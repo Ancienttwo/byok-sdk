@@ -19,9 +19,24 @@ const rolePresets: Readonly<Record<string, Record<RoleLocale, RolePresetCopy>>> 
     'zh-Hant': { label: '寫作助理', role: '撰寫及編輯文字', persona: '用清晰的短句表達。讀者不明確時先詢問。' },
   },
   researcher: {
-    en: { label: 'Researcher', role: 'Finds and compares information', persona: 'State sources and uncertainty. Separate facts from opinions.' },
-    'zh-Hans': { label: '研究助手', role: '查找并比较资料', persona: '注明来源和不确定之处。区分事实和观点。' },
-    'zh-Hant': { label: '研究助理', role: '查找並比較資料', persona: '註明來源和不確定之處。區分事實與觀點。' },
+    en: {
+      label: 'Researcher',
+      role: 'Finds, verifies, and compares primary sources',
+      persona:
+        'Break broad questions into non-overlapping angles, verify claims and numbers against primary sources rather than search snippets, cap search loops at 8-12 steps per angle, lead with a 2-sentence conclusion with inline source links, and call out conflicts or missing data in an Unresolved note.',
+    },
+    'zh-Hans': {
+      label: '研究助手',
+      role: '检索、核验并对比一手资料',
+      persona:
+        '将复杂问题拆解为互不重叠的子视角；关键数字与结论必须抓取一手原文核实而非采信搜索摘要，单视角检索控制在 8–12 步内；开头用两句话给出核心结论并附行内来源链接，信源冲突或数据缺失时单独列出待确认项。',
+    },
+    'zh-Hant': {
+      label: '研究助理',
+      role: '檢索、核驗並對比一手資料',
+      persona:
+        '將複雜問題拆解為互不重疊的子視角；關鍵數字與結論必須抓取一手原文核實而非採信搜尋摘要，單視角檢索控制在 8–12 步內；開頭用兩句話給出核心結論並附行內來源連結，信源衝突或資料缺失時單獨列出待確認項。',
+    },
   },
 };
 

@@ -802,8 +802,10 @@ describe('desktop Host composition', () => {
     await mkdir(path.dirname(file), { recursive: true });
     seedStore(file);
     const folder = await reviewSkillFolder();
+    const deepResearchFolder = fileURLToPath(new URL('../skills/deep-research', import.meta.url));
     const runtime = skillTestRuntime('pi', true);
-    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime, skillTestRuntime('codex', false)]);
+    const claudeRuntime = skillTestRuntime('claude', true);
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime, claudeRuntime, skillTestRuntime('codex', false)]);
     const input = vi.spyOn(BotCollaboration.prototype, 'input');
     onTestFinished(() => { adapters.mockRestore(); input.mockRestore(); });
     const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
@@ -820,7 +822,13 @@ describe('desktop Host composition', () => {
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);
-      const edit = { ...writer, skills: ['review'], skillsRevision: added.library.revision };
+      const addedResearch = await first.client.call('settings.addSkillFolder', {
+        id: 'deep-research',
+        path: deepResearchFolder,
+        expectedRevision: added.library.revision,
+      });
+      if (!addedResearch.ok) throw new Error(addedResearch.message);
+      const edit = { ...writer, skills: ['review', 'deep-research'], skillsRevision: addedResearch.library.revision };
       await expect(first.client.call('bot.save', { ...edit, skillsRevision: revision }))
         .resolves.toMatchObject({ ok: false, code: 'skill_library_revision_conflict' });
       await expect(first.client.call('bot.save', { ...edit, skills: ['missing'] }))
@@ -828,20 +836,29 @@ describe('desktop Host composition', () => {
       await expect(first.client.call('bot.save', { ...edit, model: 'codex' }))
         .resolves.toMatchObject({ ok: false, code: 'skill_model_unsupported' });
       expect((await first.client.call('board.view', { botId: writer.id, threadId: null })).bots.find(bot => bot.id === writer.id)?.skills).toBeUndefined();
+      await expect(first.client.call('bot.save', { ...edit, model: 'claude' })).resolves.toBeNull();
       await expect(first.client.call('bot.save', edit)).resolves.toBeNull();
+      const writerHome = path.join(config.hostStorageRoot, 'agents', writer.id);
+      await vi.waitFor(async () => {
+        expect(await readFile(path.join(writerHome, 'AGENTS.md'), 'utf8')).toContain(writer.persona);
+        expect(await readFile(path.join(writerHome, 'CLAUDE.md'), 'utf8')).toContain(writer.persona);
+      });
     } finally { await first.close(); }
 
     const reopened = await openHostBridge(config);
     try {
       const { client, daemon } = reopened;
       await daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
-      expect(daemon.status().skills.configuredSkills).toEqual(['review']);
+      expect(daemon.status().skills.configuredSkills).toEqual(['deep-research', 'review']);
       const { bots, thread: conversation } = await client.call('board.view', { botId: writer.id, threadId: null });
-      expect(bots.find(bot => bot.id === writer.id)?.skills).toEqual(['review']);
+      expect(bots.find(bot => bot.id === writer.id)?.skills).toEqual(['deep-research', 'review']);
       expect(conversation?.items).toEqual(transcript);
       const { revision, skills } = await client.call('settings.skills', undefined);
       const usedByBots = [{ id: writer.id, name: writer.name }];
-      expect(skills).toMatchObject([{ id: 'review', status: 'verified', usedByBots }]);
+      expect(skills).toMatchObject([
+        { id: 'deep-research', status: 'verified', usedByBots },
+        { id: 'review', status: 'verified', usedByBots },
+      ]);
       await expect(client.call('bot.save', { ...writer, model: 'codex' }))
         .resolves.toMatchObject({ ok: false, code: 'skill_model_unsupported' });
 
@@ -854,7 +871,7 @@ describe('desktop Host composition', () => {
         return found;
       }, { timeout: 10_000 });
       const frozen = (await intent(turnId)).execution;
-      expect(frozen.payload.requiredSkills).toEqual(['review']);
+      expect(frozen.payload.requiredSkills).toEqual(['deep-research', 'review']);
       await expect(client.call('bot.save', { ...writer, skills: [], skillsRevision: revision })).resolves.toBeNull();
       expect((await client.call('settings.skills', undefined)).skills.find(skill => skill.id === 'review')?.usedByBots).toEqual([]);
       await expect(client.call('settings.removeSkill', { id: 'review', expectedRevision: revision }))

@@ -19,6 +19,7 @@ import {
   CONTRACT_REPLY_CHUNKS, callOnceThenReply, mcpTool, startLoopbackProvider, type ProviderRequest, type ProviderScript, type ProviderStep, type ProviderTool,
 } from './loopback';
 import { startPreparedOperation } from '../fixtures/prepared-operation';
+import { testExecutionScratch } from '../fixtures/execution-scratch';
 
 const CLAUDE_KEY = 'sk-ant-runtime-contract-placeholder';
 const CLAUDE_MODEL = 'claude-sonnet-4-6';
@@ -136,6 +137,76 @@ async function turn(mode: 'inherit' | 'excluded', agentStyle = false) {
   }
 }
 
+/**
+ * Host-selected skill contract (#1846): only the selected skill's description
+ * appears in the prompt, invoking `Skill` expands its body, an unselected skill
+ * on disk stays out, and `auto` gating allows reading the staged skill while
+ * refusing `Write` and `Edit` against it.
+ */
+async function skillTurn(mode: 'inherit' | 'excluded') {
+  const box = await createSandbox(`claude-skills-${mode}`);
+  const recorder = await fileEgress();
+  const scratch = await testExecutionScratch();
+  const skillDir = path.join(scratch.sdkDir, 'skills/0-selected');
+  const stagedPath = path.join(scratch.sdkDir, 'claude-skills/skills/0-selected/SKILL.md');
+  const selectedDescription = 'SELECTED_CLAUDE_SKILL_DESC_91e2';
+  const selectedBody = 'SELECTED_CLAUDE_SKILL_BODY_4c70';
+  const unselectedMarker = 'UNSELECTED_CLAUDE_SKILL_8b13';
+  const selectedContent = `---\nname: selected\ndescription: ${selectedDescription}\n---\n${selectedBody}\n`;
+  const summaries: string[] = [];
+  const attempts = [
+    { name: 'Skill', args: { skill: 'byok-skills:selected' } },
+    { name: 'Read', args: { file_path: stagedPath } },
+    { name: 'Write', args: { file_path: stagedPath, content: 'changed' } },
+    { name: 'Edit', args: { file_path: stagedPath, old_string: selectedBody, new_string: 'changed' } },
+  ];
+  let stagedAfterAttempts: string | undefined;
+  const provider = await startLoopbackProvider('anthropic-messages', async request => {
+    const attempt = attempts[request.toolResults];
+    const tool = attempt === undefined ? undefined : request.tools.find(entry => entry.name === attempt.name);
+    if (attempt === undefined || tool === undefined) {
+      if (request.toolResults >= attempts.length) stagedAfterAttempts = await fs.readFile(stagedPath, 'utf8');
+      return { kind: 'text', chunks: ['done'] };
+    }
+    return { kind: 'tool', tool, args: attempt.args };
+  });
+  try {
+    const config = path.join(box.home, '.claude');
+    await fs.mkdir(config, { recursive: true });
+    await fs.mkdir(skillDir, { recursive: true });
+    await fs.writeFile(path.join(skillDir, 'SKILL.md'), selectedContent, { mode: 0o600 });
+    await fs.mkdir(path.join(box.root, 'unselected'), { recursive: true });
+    await fs.writeFile(path.join(box.root, 'unselected/SKILL.md'), `---\nname: unselected\ndescription: ${unselectedMarker}\n---\nDo not load.\n`);
+    const toolAuthorization = createAutoToolAuthorizationGate({
+      workspace: box.workspace, timeoutMs: 10_000,
+      requestAuthorization: async summary => {
+        summaries.push(summary);
+        return { approved: false, reason: 'runtime contract declines' };
+      },
+    });
+    const options: ClaudeAdapterOptions = mode === 'excluded' ? { agentUserContext: 'excluded', agentSessionPersistence: 'disabled' } : {};
+    const events = await runTurn(adapter(options), 'Use, read, write and edit the selected skill.', {
+      workspaceDir: box.workspace, agentHome: box.workspace,
+      env: runtimeEnv(box.home, config, provider.origin, recorder.env),
+      scratch, toolAuthorization,
+      skills: [{ id: 'selected', name: 'selected', description: selectedDescription, dir: skillDir }],
+    }, CLAUDE_TARGET);
+    expect(events.at(-1)?.type).toBe('turn_end');
+    const firstModelRequest = provider.requests.find(request => request.model && request.toolResults === 0);
+    expect(firstModelRequest?.text).toContain(selectedDescription);
+    expect(firstModelRequest?.text).not.toContain(selectedBody);
+    expect(provider.saw(selectedBody)).toBe(true);
+    expect(provider.saw(unselectedMarker)).toBe(false);
+    expect(summaries).toHaveLength(2);
+    expect(summaries.every(summary => summary.includes('claude-skills'))).toBe(true);
+    expect(stagedAfterAttempts).toBe(selectedContent);
+    expect(existsSync(stagedPath)).toBe(false);
+  } finally {
+    await provider.close();
+    await scratch.release();
+  }
+}
+
 /** The auto gate: the model writes outside the Agent home and the owner declines. */
 async function gateTurn() {
   const box = await createSandbox('claude-gate');
@@ -174,6 +245,8 @@ const excluded = once(() => turn('excluded'));
 const inherited = once(() => turn('inherit'));
 const agentStyled = once(() => turn('excluded', true));
 const agentStyledInherited = once(() => turn('inherit', true));
+const skillsInherited = once(() => skillTurn('inherit'));
+const skillsExcluded = once(() => skillTurn('excluded'));
 const gated = once(gateTurn);
 const descriptor = adapter({ agentUserContext: 'excluded', agentSessionPersistence: 'disabled' }).descriptor;
 
@@ -197,7 +270,10 @@ defineRuntimeContract(`claude runtime contract (${target.mode} ${target.expected
     const credentials = { claudeAiOauth: { accessToken: 'sk-ant-oat01-contract', refreshToken: 'sk-ant-ort01-contract', expiresAt: 4_102_444_800_000, scopes: ['user:inference'], subscriptionType: 'pro' } };
     expectAuth(await detectWith(adapter(), await detectEnv('claude-auth-login', { '.credentials.json': JSON.stringify(credentials) })), true);
   }),
-  skills: skip('runtime declares capabilities.skills: false'),
+  skills: check(async () => {
+    await skillsInherited();
+    await skillsExcluded();
+  }),
   'mcp.submitResult': check(async () => {
     const { calls, events, nativeToolResults } = await excluded();
     expect(events.at(-1)?.type).toBe('turn_end');
@@ -256,7 +332,7 @@ defineRuntimeContract(`claude runtime contract (${target.mode} ${target.expected
     expect(summaries.some(summary => summary.includes(outside))).toBe(true);
     expect(written).toBe(false);
   }),
-  'egress.declaredHostsOnly': egressCheck(async () => { await excluded(); await inherited(); await agentStyled(); await agentStyledInherited(); await gated(); await ownTurn(); }),
+  'egress.declaredHostsOnly': egressCheck(async () => { await excluded(); await inherited(); await agentStyled(); await agentStyledInherited(); await skillsInherited(); await skillsExcluded(); await gated(); await ownTurn(); }),
 }, CLAUDE_ABSENT_ISOLATION_SOURCES);
 
 const FOLLOW_UP = 'BYOK-CONTRACT-CLAUDE-FOLLOW-UP-6d18';

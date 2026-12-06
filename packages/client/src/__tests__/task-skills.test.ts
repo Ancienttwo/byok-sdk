@@ -113,7 +113,7 @@ describe('TaskRunner task-scoped skills', () => {
   });
 
   it.each([
-    ['Claude', () => new StubRuntimeAdapter('claude'), { lane: 'harness', harnessId: 'claude', selection: { mode: 'device-default' } }],
+    ['Codex', () => new StubRuntimeAdapter('codex'), { lane: 'harness', harnessId: 'codex', selection: { mode: 'device-default' } }],
     ['durable Pi', () => new PiAdapter({
       durableLane: true,
       byokLauncher: { command: FAKE_PI, profileDbPath: path.resolve('unused-profiles.db'), sessionDir: testScratchRoot() },

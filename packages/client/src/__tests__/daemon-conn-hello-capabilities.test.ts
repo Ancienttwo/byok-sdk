@@ -139,7 +139,7 @@ describe('conn.hello harnesses', () => {
 
     // Claude still supports plan; its private confirm/approval MCP path has been removed.
     expect(byId.get('claude')).toMatchObject({
-      skills: false,
+      skills: true,
       selectionModes: ['device-default', 'subscription'],
       images: true,
       steer: false,
@@ -237,7 +237,7 @@ describe('conn.hello.capabilities', () => {
 
   it.each([
     ['durable Pi', () => [new PiAdapter({ durableLane: true })]],
-    ['Claude and Codex', () => [new ClaudeAdapter(), new CodexAdapter()]],
+    ['Codex', () => [new CodexAdapter()]],
   ] as const)('withholds skill-selection with %s only', async (_label, makeAdapters) => {
     const adapters = makeAdapters();
     for (const adapter of adapters) vi.spyOn(adapter as RuntimeAdapter, 'detect').mockResolvedValue({ kind: 'available' });

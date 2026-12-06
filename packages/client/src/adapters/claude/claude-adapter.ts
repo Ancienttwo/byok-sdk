@@ -6,6 +6,7 @@ import { offerSelection, type RuntimeTaskInput } from '../../types.js';
 import { createClaudeMcpIdentityResolver } from './mcp-identity.js';
 import { CLAUDE_RUNTIME_CAPABILITIES } from './claude-capabilities.js';
 import { claudeAgentUserContextSettings } from './agent-user-context.js';
+import { stageClaudeTaskSkills } from './task-skills.js';
 import type { ExecutionScratch } from '../../daemon/retention/scratch.js';
 import { classifyDetectError, probeRuntimeVersion, probeTimeouts, runDetectCommand } from '../detect-outcome.js';
 import { bindVerifiedDetection, registerAdmissionDetect, takeVerifiedDetection } from '../../runtime-detection.js';
@@ -515,8 +516,9 @@ export class ClaudeAdapter implements RuntimeAdapter {
         })
         : undefined;
       const needsMcpConfig = Object.keys(taskMcpServers).length > 0;
+      const needsSkillsPlugin = (startInput.skills?.length ?? 0) > 0;
       const sdkDir = startInput.scratch.sdkDir;
-      if (needsMcpConfig || userContextSettings) {
+      if (needsMcpConfig || userContextSettings || needsSkillsPlugin) {
         throwIfCancelled();
       }
       // Under `agentUserContext: 'excluded'` an Agent task gets exactly the
@@ -538,6 +540,9 @@ export class ClaudeAdapter implements RuntimeAdapter {
         throwIfCancelled();
         mcpArgs.push('--mcp-config', mcpConfigPath);
       }
+      const skillsPluginDir = await stageClaudeTaskSkills(sdkDir, startInput.skills);
+      throwIfCancelled();
+      if (skillsPluginDir !== undefined) mcpArgs.push('--plugin-dir', skillsPluginDir);
       const resumeSessionId = startInput.manifest.sessionRef;
       let manifestSelection: ClaudeSelection;
       try {
