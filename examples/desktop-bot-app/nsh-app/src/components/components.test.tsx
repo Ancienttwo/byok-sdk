@@ -31,9 +31,13 @@ describe("app components on the kit", () => {
   });
 
   test("keeps CJK Markdown on the YaHei family on Windows only (ADR-052 D4)", async () => {
-    const windows = await open("./components.fixture.tsx", { platform: "windows", width: 1000, height: 600, colorScheme: "light" });
-    expect(windows.spanStyle("id:cjk-markdown >> text:中文测试").fontFamily).toBe("Microsoft YaHei UI");
-    const mac = await open("./components.fixture.tsx", { platform: "macos", width: 1000, height: 600, colorScheme: "light" });
-    expect(mac.spanStyle("id:cjk-markdown >> text:中文测试").fontFamily).toBeUndefined();
+    for (const platform of ["windows", "macos"] as const) {
+      const app = await open("./components.fixture.tsx", { platform, width: 1000, height: 600, colorScheme: "light" });
+      // Headless runs honor both overrides. A native host reports its own OS.
+      const hostPlatform = app.texts().find((text) => text.startsWith("Platform: "));
+      expect(hostPlatform).toBeDefined();
+      expect(app.spanStyle("id:cjk-markdown >> text:中文测试").fontFamily)
+        .toBe(hostPlatform === "Platform: windows" ? "Microsoft YaHei UI" : undefined);
+    }
   });
 });
