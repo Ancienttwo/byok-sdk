@@ -27,15 +27,18 @@ test('reviewed graph covers every workspace and all local dependency edges', () 
   assert.deepEqual(workspaceGraph, actual);
 });
 
-test('only the exact published v8 decoder alias may be added to the protocol manifest', t => {
-  const cwd = mkdtempSync(join(tmpdir(), 'ci-v8-alias-'));
+test('only the exact published rejection oracle cutover is admitted for wire v9', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'ci-v9-oracle-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, 'packages/protocol'), { recursive: true });
   const path = 'packages/protocol/package.json';
-  const alias = 'byok-protocol-v8-baseline';
-  const tarball = 'https://registry.npmjs.org/@byok-sdk/protocol/-/protocol-0.45.0.tgz';
-  const previous = 'https://registry.npmjs.org/@byok-sdk/protocol/-/protocol-0.44.1.tgz';
-  const manifest = { name: '@byok-sdk/protocol', version: '0.45.0', devDependencies: { 'byok-protocol-previous': previous } };
+  const oracle = 'byok-protocol-previous';
+  const baseline = 'byok-protocol-v8-baseline';
+  const tarball = version => `https://registry.npmjs.org/@byok-sdk/protocol/-/protocol-${version}.tgz`;
+  const manifest = {
+    name: '@byok-sdk/protocol', version: '0.48.0',
+    devDependencies: { [oracle]: tarball('0.44.1'), [baseline]: tarball('0.45.0') },
+  };
   const write = value => writeFileSync(join(cwd, path), JSON.stringify(value));
   const git = (...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
   assert.equal(git('init').status, 0);
@@ -46,32 +49,35 @@ test('only the exact published v8 decoder alias may be added to the protocol man
     return git('rev-parse', 'HEAD').stdout.trim();
   };
   const base = commit(manifest);
-  const withAlias = spec => ({ ...manifest, devDependencies: { ...manifest.devDependencies, [alias]: spec } });
-  write(withAlias(tarball));
+  const withOracle = spec => ({ ...manifest, devDependencies: { [oracle]: spec } });
+  const cutover = withOracle(tarball('0.48.0'));
+  write(cutover);
   assert.ok(selectImpact([path], { cwd, base }).dirs.includes('packages/protocol'));
   for (const invalid of [
-    withAlias(previous),
-    withAlias(`${tarball}#sha512-other`),
-    withAlias('npm:@byok-sdk/protocol@0.45.0'),
-    { ...withAlias(tarball), private: true },
-    { ...manifest, devDependencies: { ...manifest.devDependencies, other: tarball } },
-    { ...manifest, devDependencies: { [alias]: tarball } },
-    { ...manifest, dependencies: { [alias]: tarball } },
+    withOracle(tarball('0.44.1')),
+    withOracle(tarball('0.47.1')),
+    withOracle(`${tarball('0.48.0')}#sha512-other`),
+    withOracle('npm:@byok-sdk/protocol@0.48.0'),
+    { ...cutover, private: true },
+    { ...manifest, devDependencies: { ...manifest.devDependencies, [oracle]: tarball('0.48.0') } },
+    { ...cutover, devDependencies: { ...cutover.devDependencies, other: tarball('0.48.0') } },
+    { ...manifest, dependencies: cutover.devDependencies, devDependencies: {} },
   ]) {
     write(invalid);
     assert.throws(() => selectImpact([path], { cwd, base }), /Reviewed CI mapping required/);
   }
 
-  const pinnedBase = commit(withAlias(tarball));
-  write(withAlias(previous));
+  const pinnedBase = commit(cutover);
+  write(withOracle(tarball('0.47.1')));
+  assert.throws(() => selectImpact([path], { cwd, base: pinnedBase }), /Reviewed CI mapping required/);
+  write(manifest);
   assert.throws(() => selectImpact([path], { cwd, base: pinnedBase }), /Reviewed CI mapping required/);
 
-  // The one-time v6 removal admission expired when that alias left main.
   const v6Base = commit({ ...manifest, devDependencies: {
     ...manifest.devDependencies,
-    'byok-protocol-v6-baseline': 'https://registry.npmjs.org/@byok-sdk/protocol/-/protocol-0.41.0.tgz',
+    'byok-protocol-v6-baseline': tarball('0.41.0'),
   } });
-  write(manifest);
+  write(cutover);
   assert.throws(() => selectImpact([path], { cwd, base: v6Base }), /Reviewed CI mapping required/);
 });
 

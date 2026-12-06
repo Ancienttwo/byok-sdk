@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { createEnvelope, type Envelope, type RuntimeId } from '@byok-sdk/protocol';
+import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
 import { PROVIDER_CREDENTIAL_ENV_DENY_NAMES } from '../adapters/provider-credential-environment';
 import { PiAdapter } from '../adapters/pi/pi-adapter';
 import type { SpawnFn as PiSpawnFn } from '../adapters/pi/rpc-client';
@@ -66,16 +66,18 @@ function makeCapturingSpawn<T>(sink: { env?: NodeJS.ProcessEnv }, unwrapPiLaunch
   return fn as unknown as T;
 }
 
+type FixtureRuntime = 'pi' | 'claude' | 'codex';
+
 interface Harness {
   sent: Envelope[];
-  captured: Record<RuntimeId, { env?: NodeJS.ProcessEnv }>;
-  offer(runtime: RuntimeId, taskId: string, modelTarget?: RuntimeTaskInput['target']): Promise<void>;
+  captured: Record<FixtureRuntime, { env?: NodeJS.ProcessEnv }>;
+  offer(runtime: FixtureRuntime, taskId: string, modelTarget?: RuntimeTaskInput['target']): Promise<void>;
   /** Best-effort teardown of every task this harness offered — interrupts + closes each real fixture-backed session so no child process is left running past the test. */
   cancelAll(): Promise<void>;
 }
 
 async function makeHarness(): Promise<Harness> {
-  const captured: Record<RuntimeId, { env?: NodeJS.ProcessEnv }> = { pi: {}, claude: {}, codex: {} };
+  const captured: Harness['captured'] = { pi: {}, claude: {}, codex: {} };
 
   const piHome = await tmpDir('byok-pi-env-launcher-');
   const piAdapter = new PiAdapter({
@@ -111,7 +113,7 @@ async function makeHarness(): Promise<Harness> {
   let seq = 1;
   const taskIds: string[] = [];
 
-  async function offer(runtime: RuntimeId, taskId: string, modelTarget?: RuntimeTaskInput['target']): Promise<void> {
+  async function offer(runtime: FixtureRuntime, taskId: string, modelTarget?: RuntimeTaskInput['target']): Promise<void> {
     taskIds.push(taskId);
     // `adapter.start()` (and therefore the spawn call this test captures)
     // is awaited by `handleOffer` before `handleEnvelope` resolves, so the

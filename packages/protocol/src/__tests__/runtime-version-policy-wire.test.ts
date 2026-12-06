@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { HarnessIdSchema, PresencePublishRequestSchema, RuntimeVersionPolicyProjectionSchema } from '../index';
+import { PROTOCOL_VERSION, HarnessIdSchema, PresencePublishRequestSchema, RuntimeVersionPolicyProjectionSchema } from '../index';
 import { ConnHelloPayloadSchema, RuntimeUnavailableEntrySchema } from '../messages';
 
 const helloBase = {
-  protocolVersions: [8], capabilities: [], deviceId: 'device-1', productId: 'product-1', harnesses: [],
+  protocolVersions: [PROTOCOL_VERSION], capabilities: [], deviceId: 'device-1', productId: 'product-1', harnesses: [],
 };
 const capabilities = { selectionModes: ['device-default'], effort: false };
 const harnesses = [
@@ -47,8 +47,18 @@ describe('executor discovery on conn.hello and presence', () => {
     expect(PresencePublishRequestSchema.safeParse({ level: 'online', runtimeUnavailable: unavailable }).success).toBe(false);
   });
 
-  it('rejects an invalid verdict or a missing retry hint', () => {
-    expect(() => RuntimeVersionPolicyProjectionSchema.parse({ state: 'invented' })).toThrow();
+  it.each([
+    { state: 'warn', minimumVersion: '1.2.3' },
+    { state: 'allow', qualifiedVersion: '1.2.3' },
+    { state: 'allow', minimumVersion: '' },
+    { state: 'block', minimumVersion: 'x'.repeat(257) },
+  ])('rejects an invalid version policy on hello and presence: %j', versionPolicy => {
+    const inventory = [{ ...harnesses[0], versionPolicy }];
+    expect(ConnHelloPayloadSchema.safeParse({ ...helloBase, harnesses: inventory }).success).toBe(false);
+    expect(PresencePublishRequestSchema.safeParse({ level: 'online', harnesses: inventory }).success).toBe(false);
+  });
+
+  it('rejects a missing retry hint', () => {
     expect(() => RuntimeUnavailableEntrySchema.parse({ id: 'pi', cause: 'not_installed' })).toThrow(/retryable/);
   });
 

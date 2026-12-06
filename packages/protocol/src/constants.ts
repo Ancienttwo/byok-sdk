@@ -26,8 +26,8 @@ export const AGENT_MEMORY_MAX_SNAPSHOT_ENTRIES = 512;
  */
 export const RESIDENT_MEMORY_MAX_BYTES = 8 * 1024;
 
-/** The frozen wire runtime ids. Any other adapter id is a custom harness (`harnessId`). */
-export const RUNTIME_IDS = Object.freeze(['pi', 'claude', 'codex'] as const);
+/** The closed wire v9 runtime ids. Other adapter ids use the harness ID namespace (`harnessId`). */
+export const RUNTIME_IDS = Object.freeze(['pi', 'claude', 'codex', 'agy'] as const);
 
 /**
  * Why a runtime is unavailable before claim (#1103 D6). Append-only: a cause is

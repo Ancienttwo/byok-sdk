@@ -51,11 +51,11 @@ function rows(path: string): unknown[] {
 }
 
 ((isSqliteAvailable() || process.env.BYOK_REQUIRE_SQLITE === '1') ? describe : describe.skip)('SQLite mailbox protocol preflight', () => {
-  it('fences on wire v8', () => {
-    expect(PROTOCOL_VERSION).toBe(8);
+  it('fences on wire v9', () => {
+    expect(PROTOCOL_VERSION).toBe(9);
   });
 
-  it.each([envelope(1), envelope(2), envelope(3), envelope(4), envelope(5), envelope(6), envelope(7), envelope(9), envelope('8'), envelope(undefined), 'broken json', 'null'])('rejects unsupported pending authority without changing it: %s', async (body) => {
+  it.each([envelope(1), envelope(2), envelope(3), envelope(4), envelope(5), envelope(6), envelope(7), envelope(8), envelope(10), envelope('9'), envelope(undefined), 'broken json', 'null'])('rejects unsupported pending authority without changing it: %s', async (body) => {
     const { path } = await seed(body, 'pending');
     expect(() => open(path)).toThrow(SqliteSchemaError);
     expect(() => open(path)).toThrow(expect.objectContaining({ code: 'SQLITE_MAILBOX_PROTOCOL_UNSUPPORTED' }));

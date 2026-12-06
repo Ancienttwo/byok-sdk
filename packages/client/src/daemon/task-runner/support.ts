@@ -377,18 +377,7 @@ export function executionTerminalOf(envelope: Envelope | undefined): ExecutionRe
   }
 }
 
-/**
- * M5 (claimed runtime): `RuntimeAdapter.descriptor.id` is a bare `string` (`../types.ts`)
- * — deliberately wider than the frozen wire `RuntimeIdSchema`, so a custom,
- * embedder-supplied adapter for a runtime this protocol doesn't know about
- * can still be plugged in. `task.claim.runtime` (`TaskClaimPayloadSchema`)
- * is narrower (`'pi' | 'claude' | 'codex'`), so the picked adapter's id must
- * be checked before it can be sent on the wire — mirrors `create-daemon.ts`'s
- * own `isRuntimeId` gate for `conn.hello.runtimes` reporting. An adapter
- * whose id isn't one of these is simply omitted from `task.claim.runtime`
- * (never sent as an invalid enum value), the same fail-closed-by-omission
- * shape `detectRuntimes` already applies.
- */
+/** Checks whether the adapter ID can be sent in terminal inference usage. */
 export function isKnownRuntimeId(id: string): id is RuntimeId {
   return RuntimeIdSchema.safeParse(id).success;
 }

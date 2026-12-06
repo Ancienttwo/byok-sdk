@@ -278,9 +278,9 @@ describe('freeze guard: behavior assertions (unknown tolerance vs. fail-closed)'
     expect(result.success).toBe(false);
   });
 
-  it('the current wire major is 7', () => {
-    expect(PROTOCOL_VERSION).toBe(8);
-    expect(createEnvelope('task.started', {}, { taskId: 'task-1' }).v).toBe(8);
+  it('the current wire major is 9', () => {
+    expect(PROTOCOL_VERSION).toBe(9);
+    expect(createEnvelope('task.started', {}, { taskId: 'task-1' }).v).toBe(9);
   });
 
   it.each([1, 2, 3, 4, 5, 6])('a v%i envelope is REJECTED: there is no v1, v2, v3, v4, v5 or v6 reader', (v) => {

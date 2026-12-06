@@ -129,18 +129,13 @@ export const RuntimeCapabilitiesSchema = z.object({
 export type RuntimeCapabilities = z.infer<typeof RuntimeCapabilitiesSchema>;
 
 /**
- * The effective version policy's verdict, projected for discovery (#1103 D8, #2772).
- * Only `state` and `minimumVersion` are emitted by current daemons: `matched`
- * and the policy's block list stay local. Under the wire v8 Freeze Rule
- * (`docs/protocol.md#freeze-rule`), `state: 'warn'` and `qualifiedVersion`
- * remain accepted on the v8 decoder so published 0.45.0–0.48.0 wire v8 peers
- * continue decoding cleanly until wire v9 removes them. Absence means
- * **unknown**, never `allow`: an adapter without a policy omits the field.
+ * The effective version policy's verdict, projected for discovery (#2780).
+ * `matched` and the policy's block list stay local. An omitted projection
+ * means the policy is unknown.
  */
 export const RuntimeVersionPolicyProjectionSchema = z.object({
-  state: z.enum(['allow', 'warn', 'block']),
-  minimumVersion: z.string().min(1).max(256).optional(),
-  qualifiedVersion: z.string().min(1).max(256).optional(),
+  state: z.enum(['allow', 'block']),
+  minimumVersion: z.string().min(1).max(256),
 });
 export type RuntimeVersionPolicyProjection = z.infer<typeof RuntimeVersionPolicyProjectionSchema>;
 
@@ -1170,9 +1165,8 @@ export type OfferAdmissionTimings = z.infer<typeof OfferAdmissionTimingsSchema>;
  * the task↔runtime binding the claim itself establishes, so a control gate
  * (`steerTask()`, `packages/server`'s `hub.ts`) can key off it and stay
  * correct across reconnects, adapter-set changes, and transports. Plain
- * optional property on this already-tolerant `z.object()`, exactly like
- * `runtime` above: an old daemon simply omits it, and a consumer that gates on
- * it must fail closed on absence rather than assume a default.
+ * optional property on this `z.object()`. A consumer that gates on it must
+ * fail closed on absence.
  */
 export const TaskClaimPayloadSchema = z.object({
   deviceId: z.string(),
