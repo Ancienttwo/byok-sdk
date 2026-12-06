@@ -1,5 +1,6 @@
 import { formatDate, formatNumber, t } from "../../i18n.ts";
-import { cleanup, platform, signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View } from "nsh";
+import { revealInFileManagerLabel } from "../../desktop.ts";
 import type { BotMemory } from "../../../../src/host/conversation/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { botMemory, openBotMemory, reloadBotMemory } from "../../store.ts";
@@ -58,12 +59,6 @@ function lastDreamText(dream: BotMemory["lastDream"]): string {
     : t(dream.fallback ? "memory.dreamFallback" : "memory.dreamModel", { dream: summary, model: dream.template });
 }
 
-/** The file manager's own name for "show it there": Finder on macOS, File Explorer on Windows. */
-function revealLabel(): string {
-  if (platform.os === "macos") return t("memory.showInFinder");
-  return t(platform.os === "windows" ? "memory.showInExplorer" : "memory.showInFolder");
-}
-
 /**
  * Open MEMORY.md and Show in Finder (#2704). The shell asks the Host for the path, so the app names only the Bot; the
  * system opens the file in the owner's own editor, where they change it.
@@ -96,7 +91,7 @@ function MemoryFileActions(props: { botId: string }) {
         </Button>
         <Button testID="conv-memory-reveal" variant="ghost" size="sm" disabled={running()} onPress={() => void run(true)}>
           <Icon name="folder-open" />
-          {revealLabel()}
+          {revealInFileManagerLabel()}
         </Button>
       </View>
       <If when={failure()}>
