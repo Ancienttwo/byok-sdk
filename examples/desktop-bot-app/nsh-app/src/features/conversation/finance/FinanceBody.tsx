@@ -26,7 +26,7 @@ export const FINANCE_BODY_HEIGHTS: Readonly<Record<FinanceComponent, string>> = 
   metric_table: "h-56",
   event_timeline: "h-72",
   change_list: "h-56",
-  kpi_strip: "h-40",
+  kpi_strip: "h-72",
   valuation_sensitivity: "h-72",
 };
 

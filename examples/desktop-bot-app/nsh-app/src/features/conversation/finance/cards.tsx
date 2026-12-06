@@ -216,31 +216,37 @@ export function KpiStripCard(props: CardProps<"kpi_strip">) {
       <If when={props.item.snapshot.currency !== undefined}>
         <Text class="text-xs text-muted-foreground">{props.item.snapshot.currency}</Text>
       </If>
-      <View role="list" class="flex-row flex-wrap gap-2">
-        {props.item.snapshot.items.map((kpi, index) => {
-          const figure = formatFigure(kpiFigure(kpi, props.item.snapshot.unit), props.locale);
-          const change = kpiChange(kpi, props.item.snapshot.unit, props.locale);
-          return (
-            <Card testID={`finance-kpi-${index}`} size="xs" variant="muted" class="min-w-28 flex-1 items-start gap-1">
-              <Text class="text-xs text-muted-foreground truncate">{kpi.label}</Text>
-              {/* Stretched, so a blank value keeps a line that a screen reader reaches. */}
-              <Text accessibilityLabel={noValueLabel(figure)} class="self-stretch text-lg font-semibold text-foreground tabular-nums">
-                {figure}
-              </Text>
-              {change === null ? null : (
-                <View class="flex-row flex-wrap items-center gap-1">
-                  <DeltaText delta={change} locale={props.locale} convention={props.convention} class="text-xs" />
+      <View role="list" class="gap-2">
+        {kpiRows(props.item.snapshot.items.length).map(([start, end]) => (
+          <View class="flex-row gap-2">
+            {props.item.snapshot.items.slice(start, end).map((kpi, offset) => {
+              const figure = formatFigure(kpiFigure(kpi, props.item.snapshot.unit), props.locale);
+              const change = kpiChange(kpi, props.item.snapshot.unit, props.locale);
+              return (
+                <Card testID={`finance-kpi-${start + offset}`} size="xs" variant="muted" class="flex-1 basis-0 items-start gap-1">
+                  <Text class="self-stretch text-xs text-muted-foreground truncate">{kpi.label}</Text>
+                  {/* Stretched, so a blank value keeps a line that a screen reader reaches. */}
+                  <Text accessibilityLabel={noValueLabel(figure)} class="self-stretch text-lg font-semibold text-foreground tabular-nums">
+                    {figure}
+                  </Text>
+                  {change === null ? null : <DeltaText delta={change} locale={props.locale} convention={props.convention} class="text-xs" />}
                   {kpi.change?.vs === undefined ? null : (
-                    <Text class="text-xs text-muted-foreground">{labels().labelled(labels().columns.versus, kpi.change.vs)}</Text>
+                    <Text class="self-stretch text-xs text-muted-foreground truncate">{labels().comparedWith(kpi.change.vs)}</Text>
                   )}
-                </View>
-              )}
-            </Card>
-          );
-        })}
+                </Card>
+              );
+            })}
+          </View>
+        ))}
       </View>
     </View>
   );
+}
+
+/** The KPIs in at most two rows of at most three, the first row the fuller: 4 is 2 + 2, 5 is 3 + 2 (D2's fixed height). */
+function kpiRows(count: number): readonly (readonly [number, number])[] {
+  const perRow = count <= 3 ? count : Math.ceil(count / 2);
+  return count <= perRow ? [[0, count]] : [[0, perRow], [perRow, count]];
 }
 
 /**

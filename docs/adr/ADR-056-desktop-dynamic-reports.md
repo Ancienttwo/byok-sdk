@@ -277,7 +277,7 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 - **`kpi_strip`** 是模型填写的 `metric_tiles` 的宿主绑定版本：2..6 项，每项 `{ id, label, kind, value, change? }`，`change` 为 `percent`、`pp`（只用于 `percent` 项）或 `abs`（与该项同 `kind`），可带对比对象 `vs`。卡片每项一块，变化的颜色按涨跌配色（与 `metric_compare` 相同），符号与正负号不依赖颜色。
 - **`valuation_sensitivity`** 是两维估值网格（如按 WACC 与永续增长率的每股 DCF 价值）：`metric` 说明单元格是什么，`rows`、`columns` 两轴各 2..9 个不重复的值（轴不可为 `amount`），`values` 与两轴对齐，可选 `base`（基准情形）与 `reference`（如最新收盘价）。卡片按涨跌配色显示每格相对 `reference` 的高低，基准格加边框与粗体；读屏读出两轴位置、数值、相对参考的变化与「基准情形」。Data 标签页给出数值网格，有 `reference` 时另给一张相对变化的网格。
 - **数字证据**（D3 的默认证据）：`kpi_strip` 的每个值与变化（`pp` 变化记为普通数，所以叙述不能把 0.3 个百分点写成 0.3%）；`valuation_sensitivity` 的每个单元格、两轴的值与 `reference`。它们都是卡片显示的数。标的代码只取 `props.code`。
-- **高度**（ADR-053 D2）：`kpi_strip` 主体 `h-40`，`valuation_sensitivity` 主体 `h-72`。
+- **高度**（ADR-053 D2）：`kpi_strip` 主体 `h-72`（至多两行、每行至多三项），`valuation_sensitivity` 主体 `h-72`。
 
 ## 3. 对下游的约束
 

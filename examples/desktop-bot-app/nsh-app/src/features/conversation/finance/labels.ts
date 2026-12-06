@@ -53,6 +53,8 @@ interface FinanceLabels {
   readonly qualified: (label: string, qualifier: string) => string;
   /** A value after its label ("Previous: 1.2B"); a blank value leaves the label alone ("Previous:", ADR-056 O7). */
   readonly labelled: (label: string, value: string) => string;
+  /** What a KPI's change is measured against, under its value: "vs FY2024". */
+  readonly comparedWith: (value: string) => string;
   readonly cellAsOf: (date: string) => string;
   readonly changeSince: (date: string) => string;
   readonly outOfRange: string;
@@ -137,6 +139,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "Summary",
     qualified: (label, qualifier) => `${label} (${qualifier})`,
     labelled: (label, value) => `${label}: ${value}`.trimEnd(),
+    comparedWith: (value) => `vs ${value}`,
     cellAsOf: (date) => `as of ${date}`,
     changeSince: (date) => `Change since ${date}`,
     outOfRange: "Out of range",
@@ -216,6 +219,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "摘要",
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
     labelled: (label, value) => `${label}：${value}`,
+    comparedWith: (value) => `较${value}`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起变动`,
     outOfRange: "超出范围",
@@ -295,6 +299,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "摘要",
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
     labelled: (label, value) => `${label}：${value}`,
+    comparedWith: (value) => `較${value}`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起變動`,
     outOfRange: "超出範圍",
