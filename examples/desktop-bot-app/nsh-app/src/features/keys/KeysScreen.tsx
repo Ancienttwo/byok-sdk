@@ -16,12 +16,13 @@ import {
   type PiModelApi,
   type ProviderModelCapability,
 } from "@byok-sdk/keys/model-route";
-import { effect, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import {
   refusalOf,
   runLocked,
   storedProfile,
   submitModelRoute,
+  submitRemoveProvider,
   submitReplaceSecret,
   type Refusal,
   type SubmitOutcome,
@@ -29,7 +30,7 @@ import {
 import { bridge, submitChange } from "../../bridge.ts";
 import { boardView, shellStart, startShell } from "../../store.ts";
 import { Section } from "../settings/SettingsLayout.tsx";
-import { Badge, Button, Card, Checkbox, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea, type ToastNotify } from "../../ui/index.ts";
+import { Badge, Button, Card, Checkbox, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea, type ToastNotify } from "../../ui/index.ts";
 
 const CHOICE_KEYS: Readonly<Record<string, string>> = {
   "custom": "keys.choice.custom",
@@ -165,8 +166,17 @@ export function KeysScreen(props: KeysScreenProps) {
   const piModelText = signal(formatPiModelInitial(initialDraft));
   const replaceSecret = signal("");
   const outcome = signal<SubmitOutcome | undefined>(undefined);
-  // Single section lock shared across initial load, Save, Replace key, Reload, and post-receipt reload.
+  // Single section lock shared across initial load, Save, Replace key, Remove, Reload, and post-receipt reload.
   const busy = signal(true);
+  // The Remove provider confirmation (#2840): open, and the refusal it shows.
+  const removeOpen = signal(false);
+  const removeError = signal<string | null>(null);
+  let removeTrigger: ViewRef | undefined;
+  let keepButton: ViewRef | undefined;
+  cleanup(() => {
+    removeTrigger = undefined;
+    keepButton = undefined;
+  });
 
   // After a failed Host start every keys.submit would refuse with host_exited; only Reload retries the start.
   const startFailed = () => shellStart().status === "failed";
@@ -271,6 +281,34 @@ export function KeysScreen(props: KeysScreenProps) {
     void run(() =>
       submitReplaceSecret(stored.profile_ref, typed, (change) => submitChange(change)),
     );
+  };
+
+  /**
+   * Removes the stored profile and its key through custody (#2840), under the section lock. A refusal stays in the
+   * dialog; either way the list reloads, since custody may have removed the key before it refused.
+   */
+  const confirmRemove = () => {
+    const stored = editing();
+    if (!stored || busy() || startFailed()) {
+      return;
+    }
+    removeError.set(null);
+    busy.set(true);
+    void (async () => {
+      try {
+        const removed = await submitRemoveProvider(stored.profile_ref, (change) => submitChange(change));
+        if ("removed" in removed) {
+          removeOpen.set(false);
+          resetFormToStored(null, true);
+          props.onNotify?.("success", () => t("keys.removed", { name: stored.display_name }), () => t("keys.removedDescription"));
+        } else {
+          removeError.set(errorText(removed.refusal.code));
+        }
+        await loadList();
+      } finally {
+        busy.set(false);
+      }
+    })();
   };
 
   // The first keys.list waits for the app-startup ByokShell.start; a failed start shows its coded
@@ -718,6 +756,81 @@ export function KeysScreen(props: KeysScreenProps) {
                     </View>
                   </Field>
                 </View>
+              </Section>
+            )}
+          </If>
+
+          {/* Remove the stored profile and its key (#2840) */}
+          <If when={editing()}>
+            {(stored) => (
+              <Section
+                kind="card"
+                testID="keys-remove-section"
+                title={t("keys.removeSection")}
+                help={[t("keys.removeSectionDescription")]}
+              >
+                <View class="flex-row flex-wrap items-center justify-between gap-3 p-4">
+                  <Text class="text-sm flex-1 min-w-40 text-foreground">{t("keys.removeLead", { name: stored().display_name })}</Text>
+                  <Button
+                    testID="keys-remove-btn"
+                    variant="destructive"
+                    disabled={busy() || startFailed()}
+                    hasPopup
+                    ref={(node) => {
+                      removeTrigger = node;
+                    }}
+                    onPress={() => {
+                      removeError.set(null);
+                      removeOpen.set(true);
+                    }}
+                  >
+                    {t("keys.remove")}
+                  </Button>
+                </View>
+                <Dialog
+                  testID="keys-remove-dialog"
+                  role="alertdialog"
+                  open={removeOpen()}
+                  onOpenChange={(open) => {
+                    if (!open && !busy()) removeOpen.set(false);
+                  }}
+                  initialFocusRef={() => keepButton}
+                  onReturnFocus={() => removeTrigger?.focus()}
+                >
+                  <DialogHeader>
+                    <DialogTitle>{t("keys.removeTitle", { name: stored().display_name })}</DialogTitle>
+                    <DialogDescription>{t("keys.removeDescription")}</DialogDescription>
+                  </DialogHeader>
+                  <If when={removeError()}>
+                    <View role="alert" testID="keys-remove-error">
+                      <Text class="text-xs text-destructive">{removeError()}</Text>
+                    </View>
+                  </If>
+                  <DialogFooter>
+                    <View class="flex-row flex-wrap items-center gap-2">
+                      <Button
+                        testID="keys-remove-keep"
+                        variant="outline"
+                        disabled={busy()}
+                        ref={(node) => {
+                          keepButton = node;
+                        }}
+                        onPress={() => removeOpen.set(false)}
+                      >
+                        {t("keys.keep")}
+                      </Button>
+                      <Button
+                        testID="keys-remove-confirm"
+                        variant="destructive"
+                        loading={busy()}
+                        disabled={busy()}
+                        onPress={confirmRemove}
+                      >
+                        {t("keys.removeConfirm")}
+                      </Button>
+                    </View>
+                  </DialogFooter>
+                </Dialog>
               </Section>
             )}
           </If>
