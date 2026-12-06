@@ -13,6 +13,7 @@ import { appLocale, t } from "../../../i18n.ts";
 import { errorText } from "../../../statusCopy.ts";
 import {
   openSettings,
+  printReport,
   reportBlockRetry,
   reportPayloadOf,
   reportRead,
@@ -22,10 +23,11 @@ import {
   type ReportReadKey,
 } from "../../../store.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
-import { bodyHeight, isFinance, type PanelTab } from "../widgets/catalog.ts";
+import { isFinance, type PanelTab } from "../widgets/catalog.ts";
 import { DataView } from "../widgets/DataTable.tsx";
 import { WidgetBody } from "../widgets/WidgetBody.tsx";
-import { csvFileName, reportCsv } from "./csv.ts";
+import { reportCsv } from "./csv.ts";
+import { reportPrintHtml, type PrintHeader } from "./print.ts";
 import {
   blockSource,
   blockTables,
@@ -38,6 +40,7 @@ import {
   isSupportedReport,
   REPORT_TABS,
   reportAsOf,
+  reportFileName,
   reportTechnical,
   reportTitle,
   type BlockItem,
@@ -48,8 +51,6 @@ import {
 } from "../../../ui/index.ts";
 import { AiNarrative, type PriceConvention } from "../../../components/index.ts";
 
-/** The body height of a `compact` data block (DESIGN.md §22); a `primary` one has its component's full body height. */
-const COMPACT_BODY_HEIGHT = "h-32";
 /** A `grid` keeps its columns while its width holds two of these (points), else it is one column (ADR-056 D8). */
 const MIN_GRID_COLUMN = 240;
 /** `gap-3` between grid columns, in points. */
@@ -168,9 +169,14 @@ export function ReportDetails(props: ReportDetailsProps) {
                     showData: () => props.onTabChange("data"),
                     priceConvention: props.priceConvention,
                   };
+                  const header = (): PrintHeader => ({
+                    title: root()?.props.title ?? reportTitle(props.item),
+                    subtitle: root()?.props.subtitle,
+                    asOf: reportAsOf(props.item),
+                  });
                   return (
-                    <If when={tab() === "report"} else={<DataTab context={context} title={root()?.props.title ?? reportTitle(props.item)} />}>
-                      <Children context={context} ids={root()?.children ?? []} sections />
+                    <If when={tab() === "report"} else={<DataTab context={context} title={header().title} />}>
+                      <ReportTab context={context} header={header()} ids={root()?.children ?? []} />
                     </If>
                   );
                 }}
@@ -449,7 +455,8 @@ function BlockBody(props: { context: ReportContext; view: BlockView; emphasis: "
       return (
         <View class="gap-1">
           <ErrorBoundary fallback={() => <MutedState text={`✕ ${t("report.block.notDrawn")}`} />}>
-            <Scroll class={props.emphasis === "primary" ? bodyHeight(item.component) : COMPACT_BODY_HEIGHT} contentClass="gap-2">
+            {/* As tall as its content: the view scrolls, so a block never clips (a chat card keeps its fixed height, ADR-053 D2). */}
+            <View class="gap-2">
               {isFinance(item) ? (
                 <FinanceBody
                   item={item}
@@ -461,7 +468,7 @@ function BlockBody(props: { context: ReportContext; view: BlockView; emphasis: "
               ) : (
                 <WidgetBody content={item} tab={tab()} onTabChange={(next) => tab.set(next)} allowedOrigins={brand.externalOrigins} />
               )}
-            </Scroll>
+            </View>
           </ErrorBoundary>
           <Text testID={`report-block-${view.spec.blockId}-source`} class="text-xs text-muted-foreground">
             {blockSource(view)}
@@ -496,34 +503,68 @@ function NotLoaded(props: { context: ReportContext; view: Extract<BlockView, { s
   );
 }
 
-/** The result of the last CSV export of the open report: where it was saved, or why it was not. */
+/** The result of the last export of the open report: where its file was written, or why it was not. */
 type ExportResult = { readonly path: string } | { readonly error: string };
 
 const exportText = (result: ExportResult) =>
   "path" in result ? t("report.exportedTo", { path: result.path }) : t("report.exportFailed", { reason: result.error });
 
-/** The Data tab: Export CSV, then each block's tables in the report's block order, or why it has none. */
-function DataTab(props: { context: ReportContext; title: string }) {
-  const exported = signal<ExportResult | null>(null);
-  const exporting = signal(false);
-  const exportCsv = async () => {
-    exporting.set(true);
+const printText = (result: ExportResult) =>
+  "path" in result ? t("report.printOpened") : t("report.printFailed", { reason: result.error });
+
+/**
+ * Runs one export at a time and keeps its result: `run` gives the written file, or null when the reader cancelled,
+ * which shows nothing.
+ */
+function exporter(run: () => Promise<{ path: string } | null>) {
+  const result = signal<ExportResult | null>(null);
+  const running = signal(false);
+  const start = async () => {
+    running.set(true);
     try {
-      const saved = await saveFile(csvFileName(props.title), reportCsv(props.title, props.context.read));
-      exported.set(saved);
+      result.set(await run());
     } catch (error) {
-      exported.set({ error: error instanceof Error ? error.message : String(error) });
+      result.set({ error: error instanceof Error ? error.message : String(error) });
     } finally {
-      exporting.set(false);
+      running.set(false);
     }
   };
+  return { result, running, start };
+}
+
+/**
+ * The Report tab: Print, then the report's nodes. Print opens the report as a print document in the default browser
+ * (ADR-056 D18), at the filter values the view shows now.
+ */
+function ReportTab(props: { context: ReportContext; header: PrintHeader; ids: readonly string[] }) {
+  const printing = exporter(() =>
+    printReport(reportFileName(props.header.title, "html"), reportPrintHtml(props.header, props.context.read, props.context.filters())),
+  );
   return (
     <View class="gap-4">
       <View class="flex-row items-center gap-2">
-        <Button testID="report-export-csv" variant="outline" size="sm" disabled={exporting()} onPress={() => void exportCsv()}>
+        <Button testID="report-print" variant="outline" size="sm" disabled={printing.running()} onPress={() => void printing.start()}>
+          {t("report.print")}
+        </Button>
+        <If when={printing.result()}>
+          {(result) => <Text testID="report-print-status" class="flex-1 text-xs text-muted-foreground">{printText(result())}</Text>}
+        </If>
+      </View>
+      <Children context={props.context} ids={props.ids} sections />
+    </View>
+  );
+}
+
+/** The Data tab: Export CSV, then each block's tables in the report's block order, or why it has none. */
+function DataTab(props: { context: ReportContext; title: string }) {
+  const exporting = exporter(() => saveFile(reportFileName(props.title, "csv"), reportCsv(props.title, props.context.read)));
+  return (
+    <View class="gap-4">
+      <View class="flex-row items-center gap-2">
+        <Button testID="report-export-csv" variant="outline" size="sm" disabled={exporting.running()} onPress={() => void exporting.start()}>
           {t("report.exportCsv")}
         </Button>
-        <If when={exported()}>
+        <If when={exporting.result()}>
           {(result) => <Text testID="report-export-status" class="flex-1 text-xs text-muted-foreground">{exportText(result())}</Text>}
         </If>
       </View>

@@ -2,12 +2,20 @@ import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION, reportPayload, valid
 import { describe, expect, open, test, type App } from "nsh/test";
 import type { BotView, ConversationItem } from "../../../../../src/host/conversation/view.ts";
 import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
+import { escapeHtml, markdownHtml, PRINT_SCRIPT, PRINT_SCRIPT_HASH } from "./print.ts";
 import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NOT_DRAWN, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
 type Call = {
   readonly method: string;
-  readonly params: { readonly botId?: string; readonly itemKey?: string; readonly blockId?: string; readonly name?: string; readonly text?: string };
+  readonly params: {
+    readonly botId?: string;
+    readonly itemKey?: string;
+    readonly blockId?: string;
+    readonly name?: string;
+    readonly text?: string;
+    readonly html?: string;
+  };
 };
 
 /**
@@ -27,6 +35,7 @@ function reportShell(calls: Call[]) {
           return read;
         }
         if (method === "shell.saveFile") return { path: `/Users/reader/Downloads/${params.name}` };
+        if (method === "shell.print") return { path: `/Users/reader/Library/Application Support/BYOK Bots/print/${params.name}` };
         if (method === "thread.retryReportBlock") {
           hostRev.set(params.itemKey!, (hostRev.get(params.itemKey!) ?? 1) + 1);
           return { rev: hostRev.get(params.itemKey!) };
@@ -247,6 +256,76 @@ describe("the report's full view (ADR-056 D8)", () => {
     expect(shown(app, "report-export-status")).toBe("Saved to /Users/reader/Downloads/HBLH dashboard.csv");
   });
 
+  test("ADR-056 D18: Print opens the Report tab as a print document: every tab panel, each block's tables, AI text labelled", async () => {
+    const calls: Call[] = [];
+    const app = await launch({ calls });
+    await show(app, "ready");
+    await openReport(app, "r1");
+    await app.press("id:report-print");
+    await app.waitFor("id:report-print-status");
+    const printed = calls.find((call) => call.method === "shell.print")!;
+    expect(printed.params.name).toBe(`${TEXT.title}.html`);
+    const html = printed.params.html!;
+    expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
+    expect(html).toContain(`<title>${TEXT.title}</title>`);
+    expect(html).toContain(`<h1>${TEXT.title}</h1>`);
+    expect(html).toContain(`<p class="muted">${TEXT.subtitle}</p>`);
+    expect(html).toContain("<h2>Results</h2>");
+    // Both panels of the tabs node, each under its label: paper cannot switch tabs.
+    expect(html).toContain("<h3>Moves</h3>");
+    expect(html).toContain("<h3>Notes</h3>");
+    expect(html).toContain(TEXT.notes);
+    // Model text is set apart and labelled, with the blocks it cites; a callout keeps its tone symbol.
+    expect(html).toContain(`<p class="ai-label"><span class="ai-mark">✦</span> AI interpretation</p><p>${TEXT.reading}</p>`);
+    expect(html).toContain("Based on: FY2025 vs FY2024, Statement lines, FY2025 vs FY2024");
+    expect(html).toContain(`<h4>▲ ${TEXT.cautionTitle}</h4>`);
+    // Each block: its title, its Data tables and its source with its own Data as of.
+    for (const title of ["FY2025 vs FY2024", "Statement lines, FY2025 vs FY2024", "Watchlist, 2026-11-27"]) expect(html).toContain(`<h4>${title}</h4>`);
+    expect(html.match(/<table>/g)!.length).toBeGreaterThanOrEqual(3);
+    expect(html).toContain("Data as of ");
+    // The page loads nothing and runs only its own print script.
+    expect(html).toContain(`content="default-src 'none'; style-src 'unsafe-inline'; script-src '${PRINT_SCRIPT_HASH}'"`);
+    expect(html).toContain(`<script>${PRINT_SCRIPT}</script>`);
+    expect(html.match(/<script>/g)!.length).toBe(1);
+    // Paper reads the theme's light tokens, and AI text the ai-narrative ones.
+    expect(html).toContain("--ai-narrative:oklch(0.962 0.018 272.314)");
+    expect(html).toContain("background:var(--ai-narrative)");
+    expect(shown(app, "report-print-status")).toBe("Opened in your browser to print or save as PDF.");
+  });
+
+  test("ADR-056 D18: Print prints what the filters show now, and says which values they stand at", async () => {
+    const calls: Call[] = [];
+    const app = await launch({ calls });
+    await show(app, "filtered");
+    await openReport(app, "r11");
+    await app.press("id:report-filter-view-figures");
+    await app.press("id:report-print");
+    await app.waitFor("id:report-print-status");
+    const html = calls.find((call) => call.method === "shell.print")!.params.html!;
+    expect(html).toContain("<strong>Report filters</strong> View: Figures · Period: Full year");
+    expect(html).toContain("<h2>Key figures</h2>");
+    expect(html).not.toContain("<h2>Valuation</h2>");
+  });
+
+  test("ADR-056 D18: the print script's policy hash is the hash of the script", async () => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(PRINT_SCRIPT));
+    expect(PRINT_SCRIPT_HASH).toBe(`sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}`);
+  });
+
+  test("ADR-056 D18: print Markdown keeps no HTML, images or links, as the narrative on screen", async () => {
+    expect(escapeHtml(`<b a="x">&'`)).toBe("&lt;b a=&quot;x&quot;&gt;&amp;&#39;");
+    expect(markdownHtml("<script>alert(1)</script>")).toBe("<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
+    expect(markdownHtml("See [the filing](https://example.com) and ![chart](https://example.com/c.png).")).toBe("<p>See the filing and chart.</p>");
+    expect(markdownHtml("**Revenue** rose, *margin* held; `a<b`")).toBe("<p><strong>Revenue</strong> rose, <em>margin</em> held; <code>a&lt;b</code></p>");
+    expect(markdownHtml("## Drivers\n- one\n- two\n\n1. first\n2. second")).toBe(
+      '<p class="md-heading">Drivers</p><ul><li>one</li><li>two</li></ul><ol><li>first</li><li>second</li></ol>',
+    );
+    expect(markdownHtml("| Year | Margin |\n| --- | ---: |\n| 2025 | 31% |")).toBe(
+      "<table><thead><tr><th>Year</th><th>Margin</th></tr></thead><tbody><tr><td>2025</td><td>31%</td></tr></tbody></table>",
+    );
+    expect(markdownHtml("> quoted\n> line two")).toBe("<blockquote><p>quoted<br>line two</p></blockquote>");
+  });
+
   test("the Report tab maps every node, and the Data tab holds each block's table", async () => {
     const app = await launch();
     await show(app, "ready");
@@ -273,6 +352,19 @@ describe("the report's full view (ADR-056 D8)", () => {
     await app.press("id:inspector >> role:tab[Data]");
     expect(app.count("id:inspector >> role:table")).toBeGreaterThanOrEqual(3);
     expect(app.shows(`text:${TEXT.reading}`)).toBe(false);
+  });
+
+  test("a data block is as tall as its content: its source line sits under all of it, primary or compact", async () => {
+    const app = await launch({ width: 1024 });
+    await show(app, "ready");
+    await app.press("id:report-r1-open");
+    await app.waitFor("id:widget-sheet-details");
+    // The last tile's earlier value of the primary block, and the last line of the compact statement block.
+    for (const [block, text] of [["b_compare", "FY 2024-12-31: 6.11B"], ["b_statement", "Operating cash flow"]] as const) {
+      const shown = app.layout(`id:report-block-${block} >> text:${text}`)!;
+      const source = app.layout(`id:report-block-${block}-source`)!;
+      expect(shown.y + shown.height).toBeLessThanOrEqual(source.y);
+    }
   });
 
   test("a grid keeps its two columns where they fit and is one column where they do not", async () => {
@@ -482,7 +574,8 @@ describe("keyboard and screen reader alone (ADR-056 D8)", () => {
       expect(app.accessibility(`${view} >> role:tab[Data]`)?.selected).toBe(true);
       await app.keyboard.press("left");
       expect(app.accessibility(`${view} >> role:tab[Report]`)?.selected).toBe(true);
-      // The next stop is the report's own tab list.
+      // Then Print, then the report's own tab list.
+      await app.keyboard.press("tab");
       await app.keyboard.press("tab");
       await app.keyboard.press("right");
       expect(app.accessibility(`${view} >> role:tab[Notes]`)?.selected).toBe(true);
@@ -491,7 +584,8 @@ describe("keyboard and screen reader alone (ADR-056 D8)", () => {
         await app.keyboard.press("escape");
         await app.waitFor(view, { state: "gone" });
       } else {
-        // Shift-Tab back past both tab lists reaches Close.
+        // Shift-Tab back past both tab lists and Print reaches Close.
+        await app.keyboard.press("shift+tab");
         await app.keyboard.press("shift+tab");
         await app.keyboard.press("shift+tab");
         await app.keyboard.press("enter");

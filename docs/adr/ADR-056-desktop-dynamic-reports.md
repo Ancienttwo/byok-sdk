@@ -187,7 +187,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
   - `tabs` / `tab_panel`：`ui/Tabs`，与 widget 的 `tabs` 同一外观与键盘行为。
   - `narrative`：新的 `ui` 组件（暂名 `AiNarrative`），内部是 `MarkdownView`，固定 `html: false, images: false, links: false`，与 ADR-053 D8 的 `text` 相同；正文下方列出所引用块的标题。
   - `callout`：同一个 `AiNarrative` 外观，带 tone 符号（`info` 为 ⓘ，`caution` 为 ▲ 用 `warning` 色，`neutral` 无符号）与标题；不用 `Notice`，因为 `Notice` 的底色表示应用自己的状态，不应拿来装模型文字。
-  - `data_block`：块的主体，复用 widget 卡片的 body 绘制（`WidgetBody` 与目录分派），不带卡片页脚的 Expand（已在展开视图中）。`emphasis: primary` 用该组件的完整主体高度，`compact` 用 `layout: 'compact'`。finance 块下方显示来源与块级 Data as of。
+  - `data_block`：块的主体，复用 widget 卡片的 body 绘制（`WidgetBody` 与目录分派），不带卡片页脚的 Expand（已在展开视图中）。块与内容等高，不裁切（视图本身滚动；ADR-053 D2 的固定高度只约束聊天列表里的卡片，2026-12-06 Owner 指出固定高度截断了内容后修正）；`compact` 另带 `layout: 'compact'`。finance 块下方显示来源与块级 Data as of。
 - **四条视觉不变量**（AiphaBee 答复第 7 题，与平台无关）：
   1. 「AI 解读」隔离：`narrative` 与 `callout` 一律在 `AiNarrative` 外观里，带「AI 解读」标签（文字加符号，三种语言都有），与已核验的数据块在底色和左侧竖线上分开。数据块都是宿主绑定的种类（O11），所以研报里没有模型填数的数据块。
   2. 缺失值留空（O7）：研报与单独的 widget 卡片中，缺失值都显示为空，`accessibilityLabel` 读作「无数值」。ADR-053 D7.2–D7.4 已就地改为留空；渲染与测试的修改见 D14 切片 3。
@@ -295,7 +295,15 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 - **数字是数**：只显示一个数值的单元格在 `DataCell.value` 里带着未缩放的原值（金额按货币的「一」计，1,245.6 亿写 124560000000；百分比写百分数），CSV 写这个值，表格软件可以直接计算；变化、带限定语的单元格（如「基准情形」）与其他文字写 Data 标签页显示的文字。
 - **格式**：RFC 4180 引号、CRLF、UTF-8 带 BOM（Excel 才按 UTF-8 打开）。模型或数据工具写的文字若以 `= + - @`、制表符或回车开头，前面加单引号，打开文件不会执行公式（OWASP CSV 注入）。
 - **保存**：NSH 的 JS 侧没有保存对话框，所以 bridge 增加 `shell.saveFile({ name, text })`（bridge 21）：由壳层弹出系统保存对话框（只允许 `.csv`），写入用户选的路径并返回 `{ path }`，取消返回 `null`。文件名取自研报标题（去掉文件系统拒绝的字符，至多 80 字）；壳层再校验一次：单纯文件名、至多 120 字、`.csv` 结尾、正文至多 8 MiB。路径只来自对话框，JS 侧不能指定目录。
-- **打印导出**仍不在范围内（§4）。
+- **打印导出**见 D18。
+
+### D18. 打印导出（[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)，2026-12-06）
+
+- **为什么交给浏览器**：NSH 0.8.1 没有打印 API，也不能把视图截成图片，所以公版把研报写成一份自带样式的 HTML 打印文档，由默认浏览器打开并弹出打印对话框；用户在那里选打印机或「存为 PDF」。
+- **内容就是 Report 标签页**：标题、副标题与研报级 Data as of；节点映射与屏幕相同，只有两处因纸张而变：`tabs` 的每个面板都按顺序印出，各自以标签为小标题（纸上不能切换）；`grid` 印成一栏（与检查器相同）。筛选按读者当前的取值印出（`visibleReportElements`，与屏幕同一条规则），文档开头写明各筛选的取值。`narrative` 与 `callout` 保持「AI 解读」标签、左侧细线与所引块的标题（D8 不变量 1）；页脚说明 AI 解读由模型撰写、数据块来自数据工具。
+- **数据块印它的 Data 表**：每块是标题、`blockTables` 生成的表（与 Data 标签页、CSV 同源，不另建导出模型）与来源及该块自己的 Data as of；失败、不可用、需要升级的块印出与 Data 标签页相同的说明。图表不另画：图表块印它的数据表（Owner 2026-12-06 选定），SVG 图表留作后续 issue。
+- **安全**：模型与数据工具写的文字全部转义；Markdown 与屏幕上的 `MarkdownView` 同样不带 HTML、图片与链接（ADR-053 D8）。文档的 Content-Security-Policy 为 `default-src 'none'`，只允许内联样式与按哈希放行的唯一一段脚本（加载后调用 `print()`，屏幕上的 Print 按钮再次调用）；页面不加载任何外部资源。纸张总是浅色：打印样式取 `nsh.json` 浅色 token 的值。
+- **壳层**：bridge 增加 `shell.print({ name, html })`（bridge 22）：壳层把文档写进应用数据目录下的 `print/`（先删去上一次打印留下的 `.html`，文件夹里只有最近一份），用 NSH 的 `open_path` 以默认应用打开，返回 `{ path }`。`name` 与 `shell.saveFile` 同一套校验，只是以 `.html` 结尾；文档至多 8 MiB。渲染层不能指定目录；`openUrl` 能力仍只允许 https。
 
 ## 3. 对下游的约束
 
@@ -311,7 +319,8 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 
 ## 4. 不在本 ADR 内
 
-- `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2）；打印导出。（`kpi_strip`、`valuation_sensitivity` 已由 D15 交付，`filter_bar`、`visibleWhen` 由 D16，CSV 由 D17。）
+- `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2，见 ADR-062）。（`kpi_strip`、`valuation_sensitivity` 已由 D15 交付，`filter_bar`、`visibleWhen` 由 D16，CSV 由 D17，打印导出由 D18。）
+- 打印文档中的图表绘制（D18 中图表块只印数据表）。
 - 流式输出；筛选改变块内数据的联动（D16 的筛选只决定元素显示与否）。
 - AiphaBee 定制版的扩展点实现、其 `LOCAL_BOT_MIN_AGENT_BUILD`、其 spec §9.15 #4 修订。
 - 研报的跨 Turn 引用与跨 Bot 引用。

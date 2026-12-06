@@ -40,6 +40,9 @@ The app adds only what shadcn/ui has no token for:
 | `ai-narrative` / `-foreground` / `-rule` | indigo-50 / `foreground` / indigo-600 | indigo-950 / `foreground` / indigo-400 | model-written report text (ADR-056 D9, `AiNarrative` only) |
 | `price-up` / `price-down` | `#008932` / `#d70015` | `#30db5b` / `#ff6961` | price colors (convention-aware) |
 
+A document the app writes for a browser (a report's print document, ADR-056 D18) reads the same light values as CSS
+custom properties through `paperTokensCss()` (`paper.ts`), never literals.
+
 A brand overrides values here and nowhere else. `src/ui/theme.test.tsx` holds the resolved values and the WCAG gates:
 body text `4.5:1` on every surface, `success` / `warning` / `destructive` text `4.5:1` on `background` and `card` and
 on their own `/15` tint, focus ring, AI rule and the `status-*` marks `3:1` as non-text marks.

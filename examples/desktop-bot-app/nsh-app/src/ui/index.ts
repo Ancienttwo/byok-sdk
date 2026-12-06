@@ -19,6 +19,7 @@ export * from "./item.tsx";
 export * from "./kbd.tsx";
 export * from "./label.tsx";
 export * from "./overlay.ts";
+export * from "./paper.ts";
 export * from "./popover.tsx";
 export * from "./popup.ts";
 export * from "./progress.tsx";

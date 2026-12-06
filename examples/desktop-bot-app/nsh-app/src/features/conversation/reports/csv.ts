@@ -43,9 +43,3 @@ const safe = (text: string) => (/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
 
 /** A field is quoted when it holds a comma, a quote or a line break, and a quote inside is doubled (RFC 4180). */
 const field = (text: string) => (/[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
-
-/** A file name from the report title: the characters a file system refuses become `-`, at most 80 of them. */
-export function csvFileName(title: string): string {
-  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 80);
-  return `${base === "" ? "report" : base}.csv`;
-}

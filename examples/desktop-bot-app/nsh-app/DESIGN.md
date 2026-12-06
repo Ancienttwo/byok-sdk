@@ -654,9 +654,9 @@ tokens, and reduced motion.
   and the `Sheet`'s `w-80` are always one); `tabs` / `tab_panel` are `ui/Tabs` with the widget `tabs` look and keys, the
   selected panel kept in the store with the detail (it survives the move between inspector and `Sheet`); `narrative`
   and `callout` are `AiNarrative`; `data_block` is the block's title, its body drawn by the widget body dispatch
-  (`FinanceBody`, `WidgetBody`) with no Expand footer (`emphasis: "primary"` at the component's full body height,
-  `"compact"` with `layout: "compact"` at the compact body height `h-32`) and, under it, the block's source and its
-  own `Data as of`.
+  (`FinanceBody`, `WidgetBody`) with no Expand footer, as tall as its content (the view scrolls, so a block never
+  clips; only a chat card keeps the fixed body height of ADR-053 D2), `"compact"` with `layout: "compact"`, and, under
+  it, the block's source and its own `Data as of`.
 - **`AiNarrative`** (`src/ui`): `bg-ai-narrative` with a `border-l-2 border-ai-narrative-rule` rule and no radius (a
   quote, not a card). It always starts with the label "AI interpretation" (`AI 解读` / `AI 解讀`) in
   `text-ai-narrative-foreground` after a `✦` in `text-ai-narrative-rule`; that row is for the eye, and a screen reader
@@ -702,6 +702,14 @@ tokens, and reduced motion.
   system save dialog (`shell.saveFile`); the saved path, or why the save failed, follows as `muted-foreground` `text-xs`
   beside the button. A cancel shows nothing. The file holds every table of the Data tab, each figure as its unscaled
   number.
+- **Print** (ADR-056 D18, #2798): an `outline` `sm` Button labelled "Print…" at the top of the Report tab. It writes the
+  report as a self-contained HTML print document (`reports/print.ts`) and asks the shell to open it in the default
+  browser (`shell.print`), whose print dialog prints it or saves a PDF; "Opened in your browser…", or why it failed,
+  follows as `muted-foreground` `text-xs` beside the button. The document is the Report tab on paper: always light
+  (the light token values), the filters at the values the view shows and named at the top, every `tabs` panel under
+  its label, grids in one column, `AiNarrative` as a tinted block with its left rule and "AI interpretation" label,
+  and each data block as its Data tables with its source and Data as of. Charts print as their tables. Model text is
+  escaped, Markdown keeps no HTML, images or links, and the page loads nothing and runs only its print script.
 
 ## 23. Workspace IA & Motion Inventory — All, threads, right panel tabs, thread cards (#2711, ADR-057 phase 1)
 

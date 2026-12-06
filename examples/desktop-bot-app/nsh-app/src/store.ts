@@ -2059,6 +2059,14 @@ export function saveFile(name: string, text: string): Promise<{ path: string } |
   return bridge.call("shell.saveFile", { name, text });
 }
 
+/**
+ * Writes a report's print document in the app's print folder and opens it in the default browser, which shows the
+ * print dialog (ADR-056 D18): where it was written.
+ */
+export function printReport(name: string, html: string): Promise<{ path: string }> {
+  return bridge.call("shell.print", { name, html });
+}
+
 export function pickFolder(): Promise<{ path: string } | null> {
   return bridge.call("shell.pickFolder", undefined);
 }
