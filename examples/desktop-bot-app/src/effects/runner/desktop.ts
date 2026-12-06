@@ -193,6 +193,8 @@ class DesktopSession implements EffectSession<DesktopRunDraft, DesktopStep> {
     const code = typeof envelope.error?.code === 'string' && ERROR_CODE.test(envelope.error.code) ? envelope.error.code : undefined;
     const ref = this.refOf(step);
     if (ref !== undefined && code !== undefined && REF_ERRORS.has(code)) throw new StepFailure('ref_unknown', `ref ${ref} is unknown or stale in this app`);
+    // The device's own policy refused the step: a different outcome from a tool that failed while trying.
+    if (code === 'POLICY_DENIED') throw new StepFailure('device_denied', `the device refused ${step.op} in the app`);
     throw new StepFailure('tool_failed', `${step.op} failed in the app${code === undefined ? '' : ` (${code})`}`);
   }
 }
