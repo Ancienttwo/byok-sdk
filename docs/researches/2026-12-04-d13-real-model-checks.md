@@ -521,3 +521,34 @@ In `zh-Hans` Turn 2, claude applied two accepted patches in sequence: `baseRev: 
 - **ADR-062 §6 O4 (`maxOpsPerPatch = 16`).** Accepted 3-block dashboard extensions used 13–16 ops (claude 13 and 15 + 1; codex 14 and 16; pi 15 and 14), and both codex Turn-2 runs initially attempted 17 and 18 ops before compacting root `props`/`children` edits. `16` is tight for a 3-block extension: models recover cleanly via compaction or a second patch, but raising `maxOpsPerPatch` (e.g. to 24) would avoid those first-attempt `schema` refusals if single-call 3-block edits without compaction are desired.
 - **Bare Chinese month names (`10 月`, `11 月`).** Two of the five `patch_report` allow-list refusals (claude `11`, codex `10`) were standalone Chinese months without a day or `上旬/中旬/下旬/初/底/末` (`10 月上旬`, `10 月初`, `11 月初` and `11 月 2 日` all passed under the existing exemption). No base widget without `snapshotRef` was rendered in any Turn (ADR-056 O4 unchanged).
 - **Cross-Turn report id discovery.** Codex omitted `r1`/`r2` from both of its Turn-1 replies. Because K8 runs each Turn in a fresh session with only prior prompts and plaintext replies in `ContextPack`, and `read_report` requires `reportId`, Turn 2 relied on the prompt naming `{{reportId}}`. Without either surfacing visible report ids in `ContextPack` or offering a report-listing surface, a follow-up Turn whose Turn-1 reply omitted the id cannot discover it on its own.
+
+## 16. Report id discovery rerun (#2798, scenarios revision 3)
+
+Runner at branch `agy/codex-2798-report-list` (`780489338`, based on `origin/main @ 730c5a1d5`). On that branch `read_report` with `reportId` omitted lists the visible reports in the calling Turn's thread (`docs/researches/2026-12-07-report-id-discovery.md` §4, O1–O6 as recommended). `scenarios.json` revision 3 removes `{{reportId}}`: Turn 2 of `dashboard-extension` now only asks to update "the PRLR.FIX report" in place, with no report id and no tool names. On 2026-12-07 the dispatcher ran `dashboard-extension` in `en` and `zh-Hans` on the Mac outside the sandbox, one pass per engine, in parallel: claude (Claude Code 2.1.337, `opus`), codex (codex-cli 0.174.0, `gpt-6.2-sol`) and pi 1.8.0 (`magpie/group/deepseek-v4.1-flash`). Records are under `/Volumes/D/byok-accept/d13-report-list/<engine>/`.
+
+### 16.1 `tools/list` byte cost
+
+| Tool | Entry bytes | `inputSchema` | `description` | Budget |
+| --- | ---: | ---: | ---: | ---: |
+| `patch_report` | 1,726 | 847 | 824 | 1,873 |
+| `read_report` | 390 | 177 | 159 | 479 |
+| Whole response line | 31,214 | | | |
+
+`render_widget` and `compose_report` are unchanged from §15.1.
+
+### 16.2 Results
+
+| Engine | Locale | Turn 1 | Turn 2 | Turn 2 first call | Turn 2 `read_report` (list / by id) | `compose_report` in Turn 2 | Report after Turn 2 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| claude | en | 43 s, `r1` rev 1 | 69 s | `read_report {}` | 1 / 2 | 0 | `r1` rev 2, 6 blocks |
+| claude | zh-Hans | 48 s, `r2` rev 1 | 116 s | `read_report {}` | 1 / 2 | 0 | `r2` rev 4, 6 blocks |
+| codex | en | 61 s, `r1` rev 1 | 71 s | `read_report {}` | 1 / 2 | 0 | `r1` rev 2, 6 blocks |
+| codex | zh-Hans | 84 s, `r2` rev 2 | 71 s | a fixture data call, then `read_report {}` | 1 / 2 | 0 | `r2` rev 3, 6 blocks |
+| pi | en | 89 s, `r1` rev 1 | 72 s | `read_report {}` | 1 / 2 | 0 | `r1` rev 2, 6 blocks |
+| pi | zh-Hans | 74 s, `r2` rev 1 | 88 s | `read_report {}` | 1 / 2 | 0 | `r2` rev 2, 6 blocks |
+
+All 12 Turns concluded `replied`; every observation was complete.
+
+- **Discovery works without the id in the prompt.** In all six runs Turn 2 called `read_report` without an id exactly once, got the one report in the thread, read it by id, and extended the same report in place (Turn-1 key kept, rev raised, 3 → 6 blocks). No Turn-2 `compose_report`, no `REPORT_REV_CONFLICT`. All 21 `read_report` calls succeeded.
+- **`patch_report` outcomes.** claude 9 calls / 4 ok, codex 3 / 3, pi 3 / 2. Refusals were `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` (claude 3, pi 1: the §13/§15 allow-list class, unrelated to discovery). The two claude zh-Hans `error` outcomes carry `__unparsedToolInput`: Claude Code could not parse the model's tool input JSON, so the call never reached the Host. pi Turn 1 `en` also had 2 `SNAPSHOT_INVALID` refusals on `render_widget`, as in §13.
+- O5 (`replaces` discovery for widgets) stays out of scope.
