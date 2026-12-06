@@ -2,7 +2,9 @@ import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts
 import type { FinanceComponent } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import type { PriceConvention } from "../../../components/price.ts";
-import { ChangeListCard, EventTimelineCard, MetricCompareCard, MetricTableCard, ShareholdingCard } from "./cards.tsx";
+import {
+  ChangeListCard, EventTimelineCard, KpiStripCard, MetricCompareCard, MetricTableCard, ShareholdingCard, ValuationSensitivityCard,
+} from "./cards.tsx";
 import {
   FinancialTrendChart, PeerComparisonChart, PriceChart, PriceTrendChart, RelativeTrendChart, StatementChart,
 } from "./charts.tsx";
@@ -24,6 +26,8 @@ export const FINANCE_BODY_HEIGHTS: Readonly<Record<FinanceComponent, string>> = 
   metric_table: "h-56",
   event_timeline: "h-72",
   change_list: "h-56",
+  kpi_strip: "h-40",
+  valuation_sensitivity: "h-72",
 };
 
 export interface FinanceBodyProps {
@@ -80,5 +84,9 @@ export function FinanceBody(props: FinanceBodyProps) {
       );
     case "change_list":
       return <ChangeListCard item={props.item} locale={props.locale} convention={props.priceConvention} />;
+    case "kpi_strip":
+      return <KpiStripCard item={props.item} locale={props.locale} convention={props.priceConvention} />;
+    case "valuation_sensitivity":
+      return <ValuationSensitivityCard item={props.item} locale={props.locale} convention={props.priceConvention} />;
   }
 }

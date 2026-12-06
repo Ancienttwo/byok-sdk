@@ -39,8 +39,8 @@ function ordered(ctx: Ctx, dates: readonly string[], order: 'strictly ascending'
   });
 }
 
-function aligned(ctx: Ctx, values: readonly unknown[], length: number, path: Path): void {
-  if (values.length !== length) rule(ctx, path, 'misaligned', `Expected ${length} values, one for each date, received ${values.length}`);
+function aligned(ctx: Ctx, values: readonly unknown[], length: number, path: Path, each = 'date'): void {
+  if (values.length !== length) rule(ctx, path, 'misaligned', `Expected ${length} values, one for each ${each}, received ${values.length}`);
 }
 
 /** `format: date` states the same rule as zod's long leap-year pattern, which would repeat for every date. */
@@ -303,6 +303,24 @@ function checkCompanyUnits(
   });
 }
 
+/** A snapshot with one currency and unit for all its figures: amounts need both, per-share values the currency. */
+function checkScale(ctx: Ctx, kinds: readonly Metric['kind'][], snapshot: { currency?: string; unit?: AmountUnit }): void {
+  if (kinds.includes('amount') && snapshot.unit === undefined) rule(ctx, ['unit'], 'required', 'Amount figures need a unit');
+  if (kinds.some(kind => kind === 'amount' || kind === 'per_share') && snapshot.currency === undefined) {
+    rule(ctx, ['currency'], 'required', 'Amount and per-share figures need a currency');
+  }
+}
+
+/** A change is a percent change, a percentage-point change of a percent figure, or a difference in the figure's own kind. */
+const changeUnit = z.enum(['percent', 'pp', 'abs']);
+
+/** One axis of a sensitivity grid: the assumption it varies and its values. An amount axis would need its own unit. */
+const sensitivityAxis = z.strictObject({
+  label: label.min(1),
+  kind: metricKind.exclude(['amount']),
+  values: z.array(z.number()).min(L.sensitivityAxis.min).max(L.sensitivityAxis.max),
+}).superRefine((axis, ctx) => unique(ctx, axis.values.map(String), index => ['values', index]));
+
 /** What the data tool returns at the snapshotRef pointer. The Host copies a valid snapshot as it is (D5, O4). */
 export const FINANCE_SNAPSHOTS = {
   metric_compare: z.strictObject({
@@ -416,6 +434,45 @@ export const FINANCE_SNAPSHOTS = {
       note: financeDetail,
     })).max(L.snapshotRows),
   }),
+  // Headline figures of one subject: the host-bound counterpart of the model-filled metric_tiles (ADR-056 D15).
+  kpi_strip: z.strictObject({
+    ...dated,
+    currency: currency.optional(),
+    unit: unit.optional(),
+    items: z.array(z.strictObject({
+      id: identifier,
+      label: label.min(1),
+      kind: metricKind,
+      value: nullableNumber,
+      change: z.strictObject({ value: nullableNumber, unit: changeUnit, vs: label.min(1).optional() }).optional(),
+    })).min(L.kpis.min).max(L.kpis.max),
+  }).superRefine((snapshot, ctx) => {
+    unique(ctx, snapshot.items.map(({ id }) => id), index => ['items', index, 'id']);
+    checkScale(ctx, snapshot.items.map(({ kind }) => kind), snapshot);
+    snapshot.items.forEach(({ kind, change }, index) => {
+      if (change?.unit === 'pp' && kind !== 'percent') rule(ctx, ['items', index, 'change', 'unit'], 'enum', 'A pp change needs a percent KPI');
+    });
+  }),
+  // A two-way valuation grid, such as DCF value per share by WACC and terminal growth (ADR-056 D15).
+  valuation_sensitivity: z.strictObject({
+    ...dated,
+    currency: currency.optional(),
+    unit: unit.optional(),
+    metric: z.strictObject({ label: label.min(1), kind: metricKind }),
+    rows: sensitivityAxis,
+    columns: sensitivityAxis,
+    values: z.array(z.array(nullableNumber).max(L.sensitivityAxis.max)).max(L.sensitivityAxis.max),
+    base: z.strictObject({ row: count, column: count }).optional(),
+    reference: z.strictObject({ label: label.min(1), value: z.number() }).optional(),
+  }).superRefine((snapshot, ctx) => {
+    checkScale(ctx, [snapshot.metric.kind], snapshot);
+    aligned(ctx, snapshot.values, snapshot.rows.values.length, ['values'], 'row');
+    snapshot.values.forEach((row, index) => aligned(ctx, row, snapshot.columns.values.length, ['values', index], 'column'));
+    if (snapshot.base !== undefined) {
+      if (snapshot.base.row >= snapshot.rows.values.length) rule(ctx, ['base', 'row'], 'maximum', 'base.row must index a row');
+      if (snapshot.base.column >= snapshot.columns.values.length) rule(ctx, ['base', 'column'], 'maximum', 'base.column must index a column');
+    }
+  }),
 };
 
 /** No number, no `asOf` and no `metrics`: a finance widget's figures and their date come only from its snapshot. */
@@ -449,6 +506,8 @@ export const FINANCE_PROPS = {
   metric_table: financeCommon,
   event_timeline: financeCommon,
   change_list: financeCommon,
+  kpi_strip: financeCommon,
+  valuation_sensitivity: financeCommon,
 } satisfies Record<keyof typeof FINANCE_SNAPSHOTS, z.ZodType>;
 
 // render_widget arguments (D7.1)

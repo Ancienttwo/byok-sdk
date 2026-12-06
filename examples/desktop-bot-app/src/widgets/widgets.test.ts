@@ -360,7 +360,7 @@ it('advertises one closed root object that names every component', () => {
     type: 'object', additionalProperties: false, required: ['component', 'props'],
     properties: { component: { enum: [...ARGS_SCHEMAS.keys()] } },
   });
-  expect(ARGS_SCHEMAS.size).toBe(24);
+  expect(ARGS_SCHEMAS.size).toBe(26);
   for (const union of ['oneOf', 'anyOf', 'allOf']) expect(renderWidgetInputSchema).not.toHaveProperty(union);
 });
 

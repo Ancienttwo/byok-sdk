@@ -54,7 +54,7 @@ L1 不替换今天存在的任何东西：公版没有多块研报，所以没�
   - `check:version-authority` 与 `check:release-graph` 不受影响：子路径不增加包名，版本仍是列车版本 0.48.0，不需要升版本。
   - `docs/spec.md` 有该子路径的契约一节。
 - **版本对齐**：黄金夹具以 `@byok-sdk/protocol/report-layout/testing`（`packages/protocol/src/report-layout-testing.ts`）发布，测试在 `src/__tests__/report-layout.test.ts`；夹具与 AiphaBee 交付的版本逐字相同，只改了 protocol 的引入后缀，并加入冻结时商定的 `binding_unavailable` 用例。布局的 `z.toJSONSchema` 输出是黄金文件 `src/__tests__/golden/report-layout.schema.json`。schema 一变，黄金文件与 `api-surface/protocol.d.ts` 都在同一个提交里变化。夹具只有这一份：AiphaBee 云端与定制桌面版都直接引用这个子路径跑同一套夹具，不各存一份，免得漂移（Owner 2026-12-04 决定）。它仅供测试使用：只能从测试代码引用，任何运行时代码都不得引用；它是独立入口，运行时入口不引用它，所以不会进入运行时包，`src/__tests__/report-layout-testing-boundary.test.ts` 在任何 workspace 运行时源码引用它时失败。只在测试中用到 protocol 的下游把它放进 `devDependencies`；运行时已依赖 protocol 的下游无需额外声明。AiphaBee 随列车版本升级依赖。
-- 块仍是 ADR-053 的目录（13 个 base、11 个 finance），由公版块注册表（D12）接入；能做研报数据块的只有宿主绑定的种类（D3、O11）。
+- 块仍是 ADR-053 的目录（13 个 base、13 个 finance，后两个 finance 组件见 D15），由公版块注册表（D12）接入；能做研报数据块的只有宿主绑定的种类（D3、O11）。
 - **widget 规格是否也该迁移（核对结果，后续项）**：`examples/desktop-bot-app/src/widgets/` 是不含 UI 的 zod schema 与校验器（`spec.ts`、`validate.ts`、`limits.ts`），符合「不含 UI」。但它目前只有一个消费者：引用它的全在 `examples/desktop-bot-app` 内（Host 的 `src/host/**` 与 nsh-app 的 `import type`）；AiphaBee 云端用自己的目录（RFC v3 §1 G4 的 `packages/financial-facts/src/widgets.ts`），定制版是同一应用的定制构建，不是独立消费者。所以本 ADR 不迁移它。若 AiphaBee D7 选择公版的 11 个 finance 组件或合并两套，AiphaBee 就成为第二个消费者，届时按同一不变量把规格与校验器迁到 `@byok-sdk/protocol/widgets`，同一 PR 删除应用内的那份并改所有引用；迁移时 `validate.ts` 的 `Buffer.byteLength` 换成 `TextEncoder`，因为该子路径的 `nodeBuiltins` 应为 false。建议在 AiphaBee D7 定案时开这个后续 issue。
 
 ### D3. Host 契约：`compose_report` 只带布局（方案 D）
@@ -269,6 +269,16 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 3. **nsh-app**（已完成）：`DESIGN.md` §22 motion inventory、`ai-narrative*` token 与对比度门槛、`ui/AiNarrative`、摘要卡、经 `widgetDetail().itemKey` 的完整视图与节点映射、缺失值留空与三种语言文案落地，测试在 `nsh-app/src/features/conversation/reports/reports.test.tsx`。原计划：先写 `DESIGN.md` 的 motion inventory；`AiNarrative`、摘要卡、完整视图、节点映射、三个 token 与 `theme.test.tsx` 门槛、三种语言文案。缺失值改为留空（O7），研报与 widget 卡片一起改：`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 与它们的测试，读屏读作「无数值」。测试覆盖：真 NSH List 中摘要卡换 rev 不移动下一行；1100 pt 两侧的 inspector 与 `Sheet` 切换和焦点返回；未知 `schemaVersion`、未知节点、未知块种类的 `upgrade_required`；四条视觉不变量各一个用例；只用键盘与只用读屏完成打开与阅读；light 与 dark。
 4. **真实模型检查**（已完成，codex 与 Anthropic 模型延后到 #2722）：至少 claude、codex、pi 三个已有规范投影的引擎，用 AiphaBee case 集改写的研报场景（单标的、双标的、看板扩展）跑完整 Turn。记录 `tools/list` 中两个工具的 schema 字节数、每份研报的工具调用次数、各拒绝码的比例（特别是白名单拒绝），结果写进 `docs/researches/`。若白名单拒绝过多，带着数据回到 Owner 重议 O4。结果（`docs/researches/2026-12-04-d13-real-model-checks.md` §6–§12）：claude（Claude Code）与 pi 用 z.ai 的 GLM 模型跑完三个场景的中英文，修复后每个 Turn 都形成研报；被拒的数字没有一个出现在模型自填的 base widget 里，所以不重议 O4；比较器缺口在 #2704 内修复，余下各项记在 #2722。
 
+### D15. 关键指标条与估值敏感性（[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)，2026-12-06）
+
+§4 推迟的 `kpi_strip` 与 `valuation_sensitivity` 是**块种类**，不是 L1 节点：它们是 ADR-053 finance 目录里两个新的宿主绑定组件，经 `render_widget` + `snapshotRef` 渲染，再由 `compose_report` 的 `data_block` 引用。L1 不变。
+
+- **为什么是 finance 组件**：研报里的数据块只能是宿主绑定的种类（O11），数值只能来自数据工具。做成 L1 节点就得让模型在布局里写数字，或让布局去引用块里的某个值；前者违反 O4，后者让 L1 认识块内部，违反 D2「L1 不认识组件」。做成 finance 组件则校验（`SNAPSHOT_INVALID`）、数字证据（D3）、条目副本与摘要（D5）、渲染与 Data 标签页全部沿用现有路径。它们也能单独作为聊天里的 widget 卡片使用。
+- **`kpi_strip`** 是模型填写的 `metric_tiles` 的宿主绑定版本：2..6 项，每项 `{ id, label, kind, value, change? }`，`change` 为 `percent`、`pp`（只用于 `percent` 项）或 `abs`（与该项同 `kind`），可带对比对象 `vs`。卡片每项一块，变化的颜色按涨跌配色（与 `metric_compare` 相同），符号与正负号不依赖颜色。
+- **`valuation_sensitivity`** 是两维估值网格（如按 WACC 与永续增长率的每股 DCF 价值）：`metric` 说明单元格是什么，`rows`、`columns` 两轴各 2..9 个不重复的值（轴不可为 `amount`），`values` 与两轴对齐，可选 `base`（基准情形）与 `reference`（如最新收盘价）。卡片按涨跌配色显示每格相对 `reference` 的高低，基准格加边框与粗体；读屏读出两轴位置、数值、相对参考的变化与「基准情形」。Data 标签页给出数值网格，有 `reference` 时另给一张相对变化的网格。
+- **数字证据**（D3 的默认证据）：`kpi_strip` 的每个值与变化（`pp` 变化记为普通数，所以叙述不能把 0.3 个百分点写成 0.3%）；`valuation_sensitivity` 的每个单元格、两轴的值与 `reference`。它们都是卡片显示的数。标的代码只取 `props.code`。
+- **高度**（ADR-053 D2）：`kpi_strip` 主体 `h-40`，`valuation_sensitivity` 主体 `h-72`。
+
 ## 3. 对下游的约束
 
 | 约束 | 保护的不变量 | 下游怎么在约束内做同一件事 |
@@ -283,7 +293,7 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 
 ## 4. 不在本 ADR 内
 
-- `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2）；`filter_bar`、`visibleWhen`、`kpi_strip`、`valuation_sensitivity`；CSV 与打印导出。
+- `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2）；`filter_bar`、`visibleWhen`；CSV 与打印导出。（`kpi_strip`、`valuation_sensitivity` 已由 D15 交付。）
 - 流式输出与客户端联动筛选。
 - AiphaBee 定制版的扩展点实现、其 `LOCAL_BOT_MIN_AGENT_BUILD`、其 spec §9.15 #4 修订。
 - 研报的跨 Turn 引用与跨 Bot 引用。

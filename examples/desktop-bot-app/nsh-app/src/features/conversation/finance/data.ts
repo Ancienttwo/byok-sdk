@@ -3,7 +3,7 @@ import type { AmountUnit, FinanceSnapshotMap, Metric } from "../../../../../src/
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import { NO_VALUE } from "../noValue.ts";
 import type { DataTableModel } from "../widgets/data.ts";
-import { formatDifference, formatFigure, formatPercentChange, type Delta, type Figure } from "./format.ts";
+import { formatChange, formatDifference, formatFigure, formatPercentChange, type Delta, type Figure } from "./format.ts";
 import { LABELS } from "./labels.ts";
 
 type FigureValue = number | null | undefined;
@@ -24,7 +24,7 @@ function table(title: string, columns: readonly Column[], rows: readonly (readon
 }
 
 /** A metric's value as its declared kind reads it. Only an amount has a unit (ADR-053 D7.4). */
-export function metricFigure(metric: Metric, unit: AmountUnit | undefined, value: FigureValue): Figure {
+export function metricFigure(metric: Pick<Metric, "kind">, unit: AmountUnit | undefined, value: FigureValue): Figure {
   const { kind } = metric;
   if (kind !== "amount") return { kind, value };
   // The Host refuses a snapshot that has an amount metric and no unit (D7.4).
@@ -75,6 +75,37 @@ export function relativeChange(values: readonly (number | null)[], index: number
   const rounded = Number(value.toPrecision(4));
   return formatPercentChange(Number.isFinite(rounded) ? rounded : value);
 }
+
+type Kpi = FinanceSnapshotMap["kpi_strip"]["items"][number];
+type Sensitivity = FinanceSnapshotMap["valuation_sensitivity"];
+
+/** A KPI's value as its kind reads it. */
+export const kpiFigure = (kpi: Kpi, unit: AmountUnit | undefined): Figure => metricFigure(kpi, unit, kpi.value);
+
+/** A KPI's change as the data tool gave it; a KPI without one has none, which is not a missing value. */
+export const kpiChange = (kpi: Kpi, unit: AmountUnit | undefined, locale: RoleLocale): Delta | null =>
+  kpi.change === undefined ? null : formatChange(metricFigure(kpi, unit, null), kpi.change.value, kpi.change.unit, locale);
+
+/** An axis value of a sensitivity grid. An axis is never an amount, so it has no unit (ADR-056 D15). */
+export const axisText = (axis: Sensitivity["rows"], value: number, locale: RoleLocale) =>
+  formatFigure(metricFigure(axis, undefined, value), locale);
+
+export const cellText = (snapshot: Sensitivity, value: FigureValue, locale: RoleLocale) =>
+  formatFigure(metricFigure(snapshot.metric, snapshot.unit, value), locale);
+
+/**
+ * A grid cell against the reference, such as the last close, in percent to 4 significant digits, as relative_trend
+ * rounds. Null without a reference; a missing value or a reference that is not positive gives no change.
+ */
+export function referenceChange(value: FigureValue, reference: Sensitivity["reference"]): Delta | null {
+  if (reference === undefined) return null;
+  if (typeof value !== "number" || !(reference.value > 0)) return formatPercentChange(null);
+  const change = Number(((value / reference.value - 1) * 100).toPrecision(4));
+  return formatPercentChange(Number.isFinite(change) ? change : null);
+}
+
+export const isBaseCell = (snapshot: Sensitivity, row: number, column: number) =>
+  snapshot.base?.row === row && snapshot.base.column === column;
 
 export const periodText = (period: FinanceSnapshotMap["metric_compare"]["current"], locale: RoleLocale) =>
   `${LABELS[locale].periods[period.periodType]} ${period.periodEnd}`;
@@ -263,6 +294,44 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         [{ label: columns.code }, { label: columns.name, wide: true }, { label: columns.change, numeric: true }, { label: columns.note, wide: true }],
         item.snapshot.items.map((entry) => [entry.code, entry.name, formatPercentChange(entry.changePercent).text, entry.note]),
       )];
+    case "kpi_strip": {
+      const { unit, currency } = item.snapshot;
+      return [table(
+        currency === undefined ? title : titled(currency),
+        [{ label: columns.metric, wide: true }, { label: columns.value, numeric: true }, { label: columns.change, numeric: true }, { label: columns.versus }],
+        item.snapshot.items.map((kpi) => [
+          kpi.label,
+          formatFigure(kpiFigure(kpi, unit), locale),
+          kpiChange(kpi, unit, locale)?.text ?? NO_VALUE,
+          kpi.change?.vs ?? NO_VALUE,
+        ]),
+      )];
+    }
+    case "valuation_sensitivity": {
+      const { snapshot } = item;
+      const { rows, columns: across, values, reference } = snapshot;
+      const header = [
+        { label: labels.at(rows.label, across.label), wide: true },
+        ...across.values.map((value) => ({ label: axisText(across, value, locale), numeric: true })),
+      ];
+      const grid = (cell: (value: number | null) => string) =>
+        rows.values.map((rowValue, row) => [
+          axisText(rows, rowValue, locale),
+          ...across.values.map((_, column) => {
+            const text = cell(values[row]?.[column] ?? null);
+            return isBaseCell(snapshot, row, column) ? labels.qualified(text, labels.baseCase) : text;
+          }),
+        ]);
+      const tables = [table(titled(...[snapshot.metric.label, snapshot.currency].filter((part) => part !== undefined)), header, grid((value) => cellText(snapshot, value, locale)))];
+      if (reference !== undefined) {
+        tables.push(table(
+          titled(labels.against(columns.change, `${reference.label} ${cellText(snapshot, reference.value, locale)}`)),
+          header,
+          grid((value) => referenceChange(value, reference)!.text),
+        ));
+      }
+      return tables;
+    }
   }
 }
 
