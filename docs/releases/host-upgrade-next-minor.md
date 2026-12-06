@@ -2,7 +2,7 @@
 
 This checklist starts after the published 0.48.0 release. Hosts on an earlier
 release first follow the [0.48.0 checklist](host-upgrade-0.48.0.md) and its predecessors.
-AiphaBee follows the [0.49.0 AiphaBee checklist](host-upgrade-0.49.0-aiphabee.md) for the Board > Bot > Thread work (#2707): threads, `bot-turn-outcome.v2`, `K8_FORMAT = 6`, watches, the two-phase connector and per-Bot file scope.
+AiphaBee follows the [0.49.0 AiphaBee checklist](host-upgrade-0.49.0-aiphabee.md) for the Board > Bot > Thread work (#2707): threads, `bot-turn-outcome.v2`, `K8_FORMAT = 8`, Bot reactions, reply-only Turns (#2786), watches, the two-phase connector and per-Bot file scope.
 
 ## Runtime minimum versions (#2772)
 
