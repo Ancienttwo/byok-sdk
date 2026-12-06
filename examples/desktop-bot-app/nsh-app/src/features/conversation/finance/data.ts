@@ -2,26 +2,18 @@ import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts
 import type { AmountUnit, FinanceSnapshotMap, Metric } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import { NO_VALUE } from "../noValue.ts";
-import type { DataTableModel } from "../widgets/data.ts";
-import { formatChange, formatDifference, formatFigure, formatPercentChange, type Delta, type Figure } from "./format.ts";
+import { dataTable as table, type DataCellInput, type DataTableModel } from "../widgets/data.ts";
+import { figureValue, formatChange, formatDifference, formatFigure, formatPercentChange, type Delta, type Figure } from "./format.ts";
 import { LABELS } from "./labels.ts";
 
 type FigureValue = number | null | undefined;
 
-interface Column {
-  readonly label: string;
-  readonly numeric?: boolean;
-  /** Holds sentences. */
-  readonly wide?: boolean;
-}
-
-function table(title: string, columns: readonly Column[], rows: readonly (readonly string[])[]): DataTableModel {
-  return {
-    title,
-    header: columns.map(({ label, ...layout }) => ({ ...layout, text: label })),
-    rows: rows.map((row) => row.map((text, index) => ({ numeric: columns[index]?.numeric, wide: columns[index]?.wide, text }))),
-  };
-}
+/** A figure's Data cell: its text and, for CSV export, its unscaled number. */
+const figureCell = (figure: Figure, locale: RoleLocale): DataCellInput => {
+  const value = figureValue(figure);
+  const text = formatFigure(figure, locale);
+  return value === undefined ? text : { text, value };
+};
 
 /** A metric's value as its declared kind reads it. Only an amount has a unit (ADR-053 D7.4). */
 export function metricFigure(metric: Pick<Metric, "kind">, unit: AmountUnit | undefined, value: FigureValue): Figure {
@@ -141,8 +133,10 @@ export function metricTableModel(item: Extract<FinanceItem, { component: "metric
       metric.label,
       ...snapshot.companies.map(({ code }) => {
         const cell = snapshot.cells[metric.id]?.[code];
-        const text = formatFigure(metricFigure(metric, snapshot.unit, cell?.value), locale);
-        return cell && cell.asOf !== latest.get(code) ? labels.qualified(text, labels.cellAsOf(cell.asOf)) : text;
+        const shown = figureCell(metricFigure(metric, snapshot.unit, cell?.value), locale);
+        if (!cell || cell.asOf === latest.get(code)) return shown;
+        // A cell with its own date stays text, so the date goes with the number into a CSV.
+        return labels.qualified(typeof shown === "string" ? shown : shown.text, labels.cellAsOf(cell.asOf));
       }),
     ]),
   );
@@ -175,8 +169,8 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
           const before = values?.previous;
           return [
             metric.label,
-            formatFigure(metricFigure(metric, unit, current), locale),
-            formatFigure(metricFigure(metric, unit, before), locale),
+            figureCell(metricFigure(metric, unit, current), locale),
+            figureCell(metricFigure(metric, unit, before), locale),
             formatDifference(
               kind === "amount" ? { kind, unit, current, previous: before } : { kind, current, previous: before },
               locale,
@@ -195,7 +189,7 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         ],
         snapshot.metrics.map((metric) => [
           metric.label,
-          ...snapshot.periods.map((period) => formatFigure(metricFigure(metric, snapshot.unit, period.metrics[metric.id]), locale)),
+          ...snapshot.periods.map((period) => figureCell(metricFigure(metric, snapshot.unit, period.metrics[metric.id]), locale)),
         ]),
       )];
     }
@@ -203,7 +197,7 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
       return [table(
         titled(item.snapshot.currency),
         [{ label: columns.date }, { label: columns.close, numeric: true }],
-        item.snapshot.points.map(([date, close]) => [date, priceText(close, locale)]),
+        item.snapshot.points.map(([date, close]) => [date, figureCell({ kind: "per_share", value: close }, locale)]),
       )];
     case "price_trend":
       return [table(
@@ -214,11 +208,11 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         ],
         item.snapshot.bars.map((bar) => [
           bar.date,
-          priceText(bar.open, locale),
-          priceText(bar.high, locale),
-          priceText(bar.low, locale),
-          priceText(bar.close, locale),
-          countText(bar.volume, locale),
+          figureCell({ kind: "per_share", value: bar.open }, locale),
+          figureCell({ kind: "per_share", value: bar.high }, locale),
+          figureCell({ kind: "per_share", value: bar.low }, locale),
+          figureCell({ kind: "per_share", value: bar.close }, locale),
+          figureCell({ kind: "count", value: bar.volume }, locale),
         ]),
       )];
     case "relative_trend": {
@@ -239,8 +233,8 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         [{ label: columns.periodEnd }, { label: columns.revenue, numeric: true }, { label: columns.parentNetIncome, numeric: true }],
         item.snapshot.periods.map((period) => [
           period.periodEnd,
-          currencyText(period.revenue, locale),
-          currencyText(period.parentNetIncome, locale),
+          figureCell({ kind: "amount", unit: "one", value: period.revenue }, locale),
+          figureCell({ kind: "amount", unit: "one", value: period.parentNetIncome }, locale),
         ]),
       )];
     case "shareholding": {
@@ -249,14 +243,18 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         table(
           title,
           [{ label: columns.holder, wide: true }, { label: columns.heldPercent, numeric: true }, { label: columns.heldShares, numeric: true }],
-          holders.map((holder) => [holder.name, percentText(holder.heldPercent, locale), countText(holder.heldShares, locale)]),
+          holders.map((holder) => [
+            holder.name,
+            figureCell({ kind: "percent", value: holder.heldPercent }, locale),
+            figureCell({ kind: "count", value: holder.heldShares }, locale),
+          ]),
         ),
         table(
           titled(labels.summary),
           [{ label: columns.item }, { label: columns.value, numeric: true }],
           [
-            [labels.totalHolders, countText(totalHolders, locale)],
-            ...(freeFloatPercent === undefined ? [] : [[labels.freeFloat, percentText(freeFloatPercent, locale)]]),
+            [labels.totalHolders, figureCell({ kind: "count", value: totalHolders }, locale)],
+            ...(freeFloatPercent === undefined ? [] : [[labels.freeFloat, figureCell({ kind: "percent", value: freeFloatPercent }, locale)]]),
           ],
         ),
       ];
@@ -276,7 +274,7 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         ],
         snapshot.companies.map(({ code, name }) => [
           code === snapshot.subject ? labels.qualified(`${code} · ${name}`, labels.subject) : `${code} · ${name}`,
-          ...snapshot.metrics.map((metric) => formatFigure(metricFigure(metric, snapshot.unit, snapshot.values[metric.id]?.[code]), locale)),
+          ...snapshot.metrics.map((metric) => figureCell(metricFigure(metric, snapshot.unit, snapshot.values[metric.id]?.[code]), locale)),
         ]),
       )];
     }
@@ -301,7 +299,7 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         [{ label: columns.metric, wide: true }, { label: columns.value, numeric: true }, { label: columns.change, numeric: true }, { label: columns.versus }],
         item.snapshot.items.map((kpi) => [
           kpi.label,
-          formatFigure(kpiFigure(kpi, unit), locale),
+          figureCell(kpiFigure(kpi, unit), locale),
           kpiChange(kpi, unit, locale)?.text ?? NO_VALUE,
           kpi.change?.vs ?? NO_VALUE,
         ]),
@@ -314,16 +312,18 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
         { label: labels.at(rows.label, across.label), wide: true },
         ...across.values.map((value) => ({ label: axisText(across, value, locale), numeric: true })),
       ];
-      const grid = (cell: (value: number | null) => string) =>
-        rows.values.map((rowValue, row) => [
-          axisText(rows, rowValue, locale),
+      const grid = (cell: (value: number | null) => DataCellInput) =>
+        rows.values.map((rowValue, row): DataCellInput[] => [
+          figureCell(metricFigure(rows, undefined, rowValue), locale),
           ...across.values.map((_, column) => {
-            const text = cell(values[row]?.[column] ?? null);
+            const shown = cell(values[row]?.[column] ?? null);
+            if (!isBaseCell(snapshot, row, column)) return shown;
+            const text = typeof shown === "string" ? shown : shown.text;
             // A missing base value stays blank, so the Data table reads it as No value; the card still marks the base cell.
-            return isBaseCell(snapshot, row, column) && text !== NO_VALUE ? labels.qualified(text, labels.baseCase) : text;
+            return text === NO_VALUE ? shown : labels.qualified(text, labels.baseCase);
           }),
         ]);
-      const tables = [table(titled(...[snapshot.metric.label, snapshot.currency].filter((part) => part !== undefined)), header, grid((value) => cellText(snapshot, value, locale)))];
+      const tables = [table(titled(...[snapshot.metric.label, snapshot.currency].filter((part) => part !== undefined)), header, grid((value) => figureCell(metricFigure(snapshot.metric, snapshot.unit, value), locale)))];
       if (reference !== undefined) {
         tables.push(table(
           titled(labels.against(columns.change, `${reference.label} ${cellText(snapshot, reference.value, locale)}`)),

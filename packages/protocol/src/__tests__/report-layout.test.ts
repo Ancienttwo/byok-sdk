@@ -6,6 +6,8 @@ import {
   REPORT_SPEC_RULES,
   applyReportSpecPatch,
   buildReportEnvelope,
+  defaultReportFilterSelection,
+  visibleReportElements,
   canRetryReportBlock,
   composeReportPayload,
   findUnsupportedReportNumber,
@@ -36,6 +38,7 @@ import {
   SUBJECT_CODES,
   VALID_SPEC,
   patchPayloadLimitFixture,
+  FILTERED_SPEC,
 } from "../report-layout-testing";
 
 function hooks(evidence: Readonly<Record<string, readonly ReportEvidenceNumber[]>> = EVIDENCE, forbidden: readonly string[] = []): ReportValidationHooks {
@@ -49,6 +52,16 @@ function hooks(evidence: Readonly<Record<string, readonly ReportEvidenceNumber[]
 describe("validateReportLayout", () => {
   it("accepts the golden spec", () => {
     expect(validateReportLayout(VALID_SPEC, hooks())).toEqual({ ok: true, value: VALID_SPEC });
+  });
+
+  it("accepts the golden spec with a filter bar, and shows what each filter value selects", () => {
+    expect(validateReportLayout(FILTERED_SPEC, hooks())).toEqual({ ok: true, value: FILTERED_SPEC });
+    expect(defaultReportFilterSelection(FILTERED_SPEC)).toEqual({ period: "fy" });
+    expect([...visibleReportElements(FILTERED_SPEC, { period: "fy" })].sort()).toEqual(["blocks", "filters", "margin", "profit", "reading", "revenue", "root"]);
+    expect(visibleReportElements(FILTERED_SPEC, { period: "h1" }).has("margin")).toBe(false);
+    // A missing filter value hides what depends on it, and nothing else.
+    expect(visibleReportElements(FILTERED_SPEC, {}).has("margin")).toBe(false);
+    expect(defaultReportFilterSelection(VALID_SPEC)).toEqual({});
   });
 
   for (const testCase of INVALID_CASES)
@@ -83,6 +96,13 @@ describe("report patches", () => {
     const parsed = parseReportPatch(input);
     expect(parsed.ok ? applyReportSpecPatch(VALID_SPEC, parsed.value.ops) : parsed).toEqual({ ok: false, error: expected });
     expect(VALID_SPEC).toEqual(original);
+  });
+
+  it("revalidates the filter rules on a patched filter bar", () => {
+    const bar = FILTERED_SPEC.elements.findIndex((element) => element.type === "filter_bar");
+    const filters = [{ id: "period", label: "期间", options: [{ value: "h1", label: "上半年" }, { value: "h2", label: "下半年" }], defaultValue: "h1" }];
+    const patched = apply(FILTERED_SPEC, [{ op: "replace", path: `/elements/${bar}/props/filters`, value: filters }]);
+    expect(validateReportLayout(patched, hooks())).toMatchObject({ ok: false, error: { rule: "visible_when_unknown_value" } });
   });
 
   it("has a golden fixture for every patch rule", () => {

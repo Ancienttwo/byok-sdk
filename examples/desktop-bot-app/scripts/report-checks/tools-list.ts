@@ -30,7 +30,7 @@ export interface ToolsListMeasurement {
  */
 export const TOOL_ENTRY_BUDGET_BYTES: Readonly<Record<string, number>> = {
   render_widget: 21_695,
-  compose_report: 5_756,
+  compose_report: 7_931,
   patch_report: 1_873,
   read_report: 479,
 };

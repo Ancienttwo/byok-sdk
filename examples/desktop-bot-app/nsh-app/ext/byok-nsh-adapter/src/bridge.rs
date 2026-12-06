@@ -16,9 +16,9 @@ use nsh_core::JsonValue;
 use nsh_core::element::desktop::{launch_at_login, quit, restart, set_launch_at_login};
 use nsh_core::element::{
     AlertDialogRequest, DialogAnswer, DialogButton, DialogButtonStyle, DialogReply, Os, blocking,
-    dialog, open_path, os, pick_paths, reveal_path,
+    dialog, open_path, os, pick_paths, pick_save_path, reveal_path,
 };
-use nsh_core::file_dialog::OpenDialog;
+use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
 use zeroize::Zeroizing;
 
@@ -215,6 +215,75 @@ async fn handle_pick_folder(params: &JsonValue) -> Result<JsonValue, JsError> {
         .await
         .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
     selected_path(paths, "Folder picker")
+}
+
+/// The largest file `shell.saveFile` writes: a report's CSV is a few hundred KiB at most (ADR-056 D17).
+const SAVE_FILE_MAX_BYTES: usize = 8 * 1024 * 1024;
+
+/// The file types `shell.saveFile` writes, by extension, with the name its save dialog shows.
+const SAVE_FILE_TYPES: [(&str, &str); 1] = [("csv", "CSV")];
+
+/// `{ name, text }`: a plain file name (no folder) whose extension is a known type, and its contents.
+pub(crate) fn parse_save_file_params(params: &JsonValue) -> Result<(String, &'static str, String), JsError> {
+    let invalid = |message: &str| JsError::Error(format!("shell.saveFile: {message}")).with_code("invalid_params");
+    let object = params.as_object().ok_or_else(|| invalid("params must be { name, text }"))?;
+    if object.len() != 2 {
+        return Err(invalid("params must be { name, text }"));
+    }
+    let name = object.get("name").and_then(JsonValue::as_str).ok_or_else(|| invalid("name must be a string"))?;
+    let text = object.get("text").and_then(JsonValue::as_str).ok_or_else(|| invalid("text must be a string"))?;
+    if name.is_empty() || name.chars().count() > 120 || name.contains(['/', '\\', ':', '\0']) || name.starts_with('.') {
+        return Err(invalid("name must be a plain file name of 1 to 120 characters"));
+    }
+    let extension = Path::new(name).extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let kind = SAVE_FILE_TYPES
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(extension))
+        .map(|(_, kind)| *kind)
+        .ok_or_else(|| invalid("name must end in .csv"))?;
+    if text.len() > SAVE_FILE_MAX_BYTES {
+        return Err(invalid("text is larger than 8 MiB"));
+    }
+    Ok((name.to_owned(), kind, text.to_owned()))
+}
+
+#[cfg(test)]
+#[test]
+fn save_file_params_take_a_plain_csv_name_and_bounded_text() {
+    let ok = serde_json::json!({ "name": "HBLH report r3.csv", "text": "a,b\r\n" });
+    let (name, kind, text) = parse_save_file_params(&ok).unwrap();
+    assert_eq!((name.as_str(), kind, text.as_str()), ("HBLH report r3.csv", "CSV", "a,b\r\n"));
+    for bad in [
+        serde_json::json!(null),
+        serde_json::json!({ "name": "r.csv" }),
+        serde_json::json!({ "name": "r.csv", "text": "", "extra": 1 }),
+        serde_json::json!({ "name": "../r.csv", "text": "" }),
+        serde_json::json!({ "name": "C:r.csv", "text": "" }),
+        serde_json::json!({ "name": ".csv", "text": "" }),
+        serde_json::json!({ "name": "r.exe", "text": "" }),
+        serde_json::json!({ "name": "r.csv", "text": "x".repeat(SAVE_FILE_MAX_BYTES + 1) }),
+    ] {
+        assert_eq!(parse_save_file_params(&bad).unwrap_err().code(), Some("invalid_params"), "{bad}");
+    }
+}
+
+/// Shows the save dialog with `name` suggested and writes `text` where the user chose: `{ path }`, or null when
+/// cancelled. Only the user's choice decides the folder; the renderer never names a path (ADR-056 D17).
+async fn handle_save_file(params: &JsonValue) -> Result<JsonValue, JsError> {
+    let (name, kind, text) = parse_save_file_params(params)?;
+    let extension = Path::new(&name).extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let chosen = pick_save_path(SaveDialog::new().file_name(name).filter(FileFilter::new(kind, [extension])))
+        .await
+        .map_err(|err| JsError::Error(err).with_code("method_failed"))?;
+    let Some(path) = chosen else {
+        return Ok(JsonValue::Null);
+    };
+    let shown = selected_path(Some(vec![path.clone()]), "Save dialog")?;
+    blocking(move || std::fs::write(&path, text.as_bytes()))
+        .await
+        .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?
+        .map_err(|err| JsError::Error(format!("Could not write the file: {err}")).with_code("method_failed"))?;
+    Ok(shown)
 }
 
 #[test]
@@ -448,6 +517,7 @@ pub(crate) async fn dispatch_call(
         "settings.setLoginItem" => return handle_login_item_set(&params).await,
         "shell.pickFile" => return handle_pick_file(&params).await,
         "shell.pickFolder" => return handle_pick_folder(&params).await,
+        "shell.saveFile" => return handle_save_file(&params).await,
         _ => {}
     }
 
