@@ -319,7 +319,8 @@ export function financeTables(item: FinanceItem, locale: RoleLocale): readonly D
           axisText(rows, rowValue, locale),
           ...across.values.map((_, column) => {
             const text = cell(values[row]?.[column] ?? null);
-            return isBaseCell(snapshot, row, column) ? labels.qualified(text, labels.baseCase) : text;
+            // A missing base value stays blank, so the Data table reads it as No value; the card still marks the base cell.
+            return isBaseCell(snapshot, row, column) && text !== NO_VALUE ? labels.qualified(text, labels.baseCase) : text;
           }),
         ]);
       const tables = [table(titled(...[snapshot.metric.label, snapshot.currency].filter((part) => part !== undefined)), header, grid((value) => cellText(snapshot, value, locale)))];

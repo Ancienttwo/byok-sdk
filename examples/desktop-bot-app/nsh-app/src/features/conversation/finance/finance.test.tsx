@@ -147,4 +147,22 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
     expect(app.shows("id:finance-sensitivity-base")).toBe(false);
     expect(app.shows("id:finance-body >> text:8.4×")).toBe(true);
   });
+
+  test("the K-line menu starts at the Bot's indicators and switches the main chart and the lower pane (ADR-061)", async () => {
+    const app = await launch();
+    await show(app, "price_trend with bollinger and macd");
+    expect(app.shows("label:Indicators: BOLL · MACD")).toBe(true);
+    await app.press("id:kline-indicators-button");
+    expect(app.accessibility("id:kline-overlay-boll")?.checked).toBe("true");
+    await app.press("id:kline-pane-none");
+    expect(app.shows("label:Indicators: BOLL")).toBe(true);
+    await app.press("id:kline-indicators-button");
+    await app.press("id:kline-overlay-none");
+    expect(app.shows("label:Indicators: None")).toBe(true);
+    expect(app.shows("id:kline-indicators-button >> text:Indicators")).toBe(true);
+    // The default card: MA over the candles and no lower pane, in the reader's language.
+    await app.press("id:locale-zh-Hans");
+    await show(app, "w04");
+    expect(app.shows("label:指标: MA")).toBe(true);
+  });
 });
