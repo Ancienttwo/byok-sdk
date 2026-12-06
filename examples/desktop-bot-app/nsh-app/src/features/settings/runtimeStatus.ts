@@ -83,9 +83,11 @@ export type RuntimeSignInGuidance =
 const SIGN_IN_COMMANDS: Readonly<Record<string, string>> = {
   claude: "claude auth login",
   codex: "codex login",
+  // agy's only sign-in flag: Google sign-in in the terminal, then it exits (agy 1.5.25 `agy acp --help`).
+  agy: "agy acp --login",
 };
 
-/** Per-runtime sign-in guidance. Only Claude Code and Codex expose known terminal login commands. */
+/** Per-runtime sign-in guidance. Claude Code, Codex and Antigravity have known terminal login commands. */
 export function runtimeSignInGuidance(runtimeId: string): RuntimeSignInGuidance {
   if (runtimeId === "pi") {
     return { kind: "byok", note: t("runtime.signInKeys") };

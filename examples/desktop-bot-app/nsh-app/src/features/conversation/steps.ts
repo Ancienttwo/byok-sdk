@@ -7,9 +7,9 @@ type ToolItem = Extract<TimelineItem, { kind: "tool" }>;
 /** What a tool does, in the words of the work card and the approval card (#2697 D4). */
 export type StepKind = "command" | "read" | "write" | "edit" | "search" | "web" | "webSearch" | "other";
 
-/** Tool names the agents use (Pi, Claude Code, Codex), lower-cased, by what they do; any other tool is `other`. */
+/** Tool names the agents use (Pi, Claude Code, Codex, Antigravity), lower-cased, by what they do; any other tool is `other`. */
 const TOOL_KINDS: Readonly<Record<string, StepKind>> = {
-  bash: "command", shell: "command", local_shell: "command", exec: "command", exec_command: "command", run: "command",
+  bash: "command", shell: "command", local_shell: "command", exec: "command", exec_command: "command", run: "command", run_command: "command",
   read: "read", view: "read", cat: "read", read_file: "read", notebookread: "read",
   write: "write", write_file: "write", create: "write", create_file: "write",
   edit: "edit", multiedit: "edit", apply_patch: "edit", str_replace: "edit", notebookedit: "edit", edit_file: "edit",

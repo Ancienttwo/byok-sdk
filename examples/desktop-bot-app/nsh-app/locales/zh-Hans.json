@@ -585,7 +585,7 @@
   "mcp.lifecycle.unauthorized": "需要登录",
   "mcp.lifecycle.unobserved": "尚未检测",
   "mcp.loading": "正在加载工具集…",
-  "mcp.nativeSettingsNote": "Claude Code 和 Codex 也会加载你自己为它们设置的 MCP 服务器。",
+  "mcp.nativeSettingsNote": "Claude Code、Codex 和 Antigravity 也会加载你自己为它们设置的 MCP 服务器。",
   "mcp.notAdmitted": "未向 Bot 开放",
   "mcp.oneArgumentPerLine": "每行输入一个参数。",
   "mcp.oneToolPerLine": "每行输入一个完整工具名称。",

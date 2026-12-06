@@ -17,6 +17,7 @@ const RUNTIME_ITEMS = [
   { value: "pi", title: "Pi Runtime" },
   { value: "claude", title: "Claude Code" },
   { value: "codex", title: "Codex" },
+  { value: "agy", title: "Antigravity" },
 ];
 
 export function loadGalleryTranslations(): void {
