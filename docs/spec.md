@@ -5783,13 +5783,23 @@ and at least one ready block. Check `reportEnvelopeFits` before committing.
 Commit the new payload and increment the same revision used by single-block
 retry. A refusal leaves the stored state untouched.
 
-The desktop tools use the same thread and clear boundary. `compose_report`
-and `patch_report` return `{ id, rev }`. `read_report` returns
-`{ id, rev, spec, blocks: [{ blockId, status, attempts }] }`, with counts
-for `attempts`. After a revision conflict, read the current report before
-patching again. The desktop Host accepts up to four successful patches per
-Turn and accepts model patches while the report's revision is below 100.
-Single-block retry uses the existing per-block attempt limit.
+The desktop tools use the same Bot, thread and clear boundary.
+`compose_report` and `patch_report` return `{ id, rev }`.
+With `reportId`, `read_report` returns `{ id, rev, spec, blocks: [{ blockId, status, attempts }] }`,
+with counts for `attempts`. After a revision conflict, read the current report
+before patching again. `REPORT_NOT_FOUND` points the caller to report discovery.
+
+On the desktop Host, omit `reportId` to discover reports in the calling
+Turn's thread. Both `{}` and omitted MCP `arguments` list reports. Explicit
+MCP `arguments: null` is invalid. The list always returns
+`{ reports: [{ id, rev, title, layout, subjects, blockCount, readyBlockCount, degradedBlockCount }], truncated }`.
+It contains up to 20 visible reports, ordered by transcript anchor and then
+numeric report id, both descending. `truncated` is true when more visible
+reports exist. Each summary reflects the current revision and block statuses.
+
+The desktop Host accepts up to four successful patches per Turn and accepts
+model patches while the report's revision is below 100. Single-block retry
+uses the existing per-block attempt limit.
 
 The golden fixtures (layouts, number cases, retries and patches) are published as
 `@byok-sdk/protocol/report-layout/testing`

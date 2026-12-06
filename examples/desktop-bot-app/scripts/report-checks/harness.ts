@@ -495,8 +495,7 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
   const botId = await createCheckBot(handlers, engine, options.toolsetsRevision, `${scenario.id} ${locale}`);
   const turns: TurnRecord[] = [];
   for (const [index, prompts] of scenario.turns.entries()) {
-    const priorReportId = turns.flatMap(turn => turn.reports).at(-1)?.key;
-    const prompt = prompts[locale].replaceAll('{{reportId}}', priorReportId ?? 'r1');
+    const prompt = prompts[locale];
     const record = await runTurn({ handlers, daemon, botId, turn: index + 1, prompt, timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }) });
     turns.push(record);
     options.onTurn?.(record);

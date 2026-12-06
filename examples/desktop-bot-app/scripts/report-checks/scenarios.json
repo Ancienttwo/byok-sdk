@@ -1,5 +1,5 @@
 {
-  "revision": 2,
+  "revision": 3,
   "note": "ADR-056 D14.4 and ADR-062 D8.3 report scenarios, adapted from the AiphaBee case set. The companies are fixture data (report-fixture-data); the prompts say so. Each scenario runs in a new Bot; a scenario's Turns run in order in that Bot.",
   "scenarios": [
     {
@@ -31,8 +31,8 @@
           "zh-Hans": "请用 fixture 财务数据工具为 Pearl River Logistics（PRLR.FIX）写一份简短的研究报告：把它的财务摘要和五年财务趋势展示为数据组件，排成一份带你点评的研报。"
         },
         {
-          "en": "Update report {{reportId}} in place with patch_report (call read_report as needed) instead of composing a new report: extend it into a dashboard for PRLR.FIX, keeping its existing financial summary and trend blocks, and add its share price, largest shareholders and corporate actions as data widgets with short commentary.",
-          "zh-Hans": "请用 patch_report（按需先调用 read_report）原位更新报告 {{reportId}}，不要重新组合一份新报告：把它扩展成 PRLR.FIX 的看板，保留原有的财务摘要和趋势块，再加上股价、主要股东和公司行动作为数据组件，并附上简短点评。"
+          "en": "Update the PRLR.FIX report in place and extend it into a dashboard. Keep its existing financial summary and trend blocks, and add its share price, largest shareholders and corporate actions as data widgets with short commentary.",
+          "zh-Hans": "请在原有的 PRLR.FIX 研报上直接修改，把它扩展成看板。保留财务摘要和趋势块，再用数据组件展示股价、主要股东和公司行动，并附上简短点评。"
         }
       ]
     }

@@ -314,6 +314,7 @@ function widgetOf(row: WidgetRow): WidgetRecord {
 }
 
 interface ReportRow { id: number; bot_id: string; thread_id: string; turn_id: string; anchor: number; rev: number; payload: string; subjects: string; items: string }
+const VISIBLE_REPORT = 'bot_id = ? AND thread_id = ? AND anchor >= ?';
 
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
 const isCopies = (value: unknown): value is ReportItemCopy[] => Array.isArray(value)
@@ -347,7 +348,8 @@ export function refuseCall<E extends string>(error: E, keyword: string, pointer:
 }
 
 export const widgetTaskInactive = () => refuseCall('WIDGET_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer use the widget toolset');
-export const reportNotFound = () => refuseCall('REPORT_NOT_FOUND', 'report-not-found', '/reportId', 'No visible report has this id');
+export const reportNotFound = () => refuseCall('REPORT_NOT_FOUND', 'report-not-found', '/reportId',
+  'No visible report has this id; call read_report without reportId to list visible reports in this thread');
 
 /**
  * The Host store (#1499 s1.4): the app's own SQLite with the roster and its revision, the transcript, the
@@ -772,10 +774,19 @@ export class HostStore {
   }
 
   /** Model tools may address only reports visible in the calling Turn's thread. */
-  visibleReport(turn: { readonly botId: string; readonly threadId: string }, key: string): ReportRecord | undefined {
-    const record = this.report(turn.botId, key);
-    if (record?.threadId === turn.threadId && record.anchor >= this.clearSeq(turn.threadId)) return record;
-    return undefined;
+  visibleReport(turn: Pick<ReportRecord, 'botId' | 'threadId'>, key: string): ReportRecord | undefined {
+    const id = reportRowId(key);
+    if (id === undefined) return undefined;
+    const row = this.db.prepare(`SELECT * FROM reports WHERE ${VISIBLE_REPORT} AND id = ?`)
+      .get(turn.botId, turn.threadId, this.clearSeq(turn.threadId), id) as ReportRow | undefined;
+    return row && reportOf(row);
+  }
+
+  /** Visible reports in transcript order, newest first. */
+  visibleReports(turn: Pick<ReportRecord, 'botId' | 'threadId'>, limit = 20): { reports: ReportRecord[]; truncated: boolean } {
+    const rows = this.db.prepare(`SELECT * FROM reports WHERE ${VISIBLE_REPORT} ORDER BY anchor DESC, id DESC LIMIT ?`)
+      .all(turn.botId, turn.threadId, this.clearSeq(turn.threadId), limit + 1) as unknown as ReportRow[];
+    return { reports: rows.slice(0, limit).map(reportOf), truncated: rows.length > limit };
   }
 
   /** Checks visibility and quotas, then materializes and charges an accepted patch in one transaction. */

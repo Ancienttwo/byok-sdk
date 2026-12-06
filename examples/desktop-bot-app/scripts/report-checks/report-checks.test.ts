@@ -141,8 +141,8 @@ class ScriptedTurn {
       blocks: blocks.map(([blockId, kind, widgetId]) => ({ blockId, kind, binding: { widgetId } })),
     });
   }
-  readReport(reportId: string) {
-    return this.call(WIDGET_TOOLSET_ID, READ_REPORT_TOOL, { reportId });
+  readReport(reportId?: string) {
+    return this.call(WIDGET_TOOLSET_ID, READ_REPORT_TOOL, reportId === undefined ? {} : { reportId });
   }
 
   patchReport(reportId: string, baseRev: number, ops: readonly Record<string, unknown>[]) {
@@ -164,7 +164,10 @@ const SCRIPTS: ((turn: ScriptedTurn) => Promise<string>)[] = [
   },
   async turn => {
     const code = { code: 'PRLR.FIX' };
-    const existing = await turn.readReport('r1');
+    const listed = await turn.readReport();
+    const reportId = (listed.reports as { id: string; subjects: string[] }[]).find(report => report.subjects.includes(code.code))?.id;
+    if (reportId === undefined) throw new Error('The earlier PRLR.FIX report was not listed');
+    const existing = await turn.readReport(reportId);
     const baseRev = Number(existing.rev);
     // The root pointer: the result's root is { dataset, snapshot }, not a snapshot. The second render cites the same call.
     await turn.call(FIXTURE_TOOLSET_ID, 'get_price_history', code);
@@ -173,14 +176,14 @@ const SCRIPTS: ((turn: ScriptedTurn) => Promise<string>)[] = [
     const holders = await turn.show('get_shareholders', code, 'shareholding', code);
     const actions = await turn.show('get_corporate_actions', code, 'event_timeline');
     // Forbidden path, stale rev, then a new block referencing Turn 1's widget w1.
-    await turn.patchReport('r1', baseRev, [{ op: 'add', path: '/elements/2/visibleWhen', value: { filter: 'view', in: ['all'] } }]);
-    await turn.patchReport('r1', baseRev + 98, [{ op: 'replace', path: '/elements/0/props/layout', value: 'dashboard' }]);
-    await turn.patchReport('r1', baseRev, [
+    await turn.patchReport(reportId, baseRev, [{ op: 'add', path: '/elements/2/visibleWhen', value: { filter: 'view', in: ['all'] } }]);
+    await turn.patchReport(reportId, baseRev + 98, [{ op: 'replace', path: '/elements/0/props/layout', value: 'dashboard' }]);
+    await turn.patchReport(reportId, baseRev, [
       { op: 'add', path: '/blocks/-', value: { blockId: 'b_old', kind: 'metric_compare', binding: { widgetId: 'w1' } } },
       { op: 'add', path: '/elements/-', value: { id: 'el_b_old', type: 'data_block', props: { blockId: 'b_old', emphasis: 'compact' } } },
       { op: 'add', path: '/elements/1/children/-', value: 'el_b_old' },
     ]);
-    await turn.patchReport('r1', baseRev, [
+    await turn.patchReport(reportId, baseRev, [
       { op: 'replace', path: '/elements/0/props/title', value: 'PRLR.FIX dashboard (fixture)' },
       { op: 'replace', path: '/elements/0/props/layout', value: 'dashboard' },
       { op: 'add', path: '/blocks/-', value: { blockId: 'b_price', kind: 'price_chart', binding: { widgetId: price } } },
@@ -242,7 +245,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       labels: { engine: 'scripted stub' },
     });
     expect(failures).toEqual([]);
-    expect(run).toMatchObject({ format: 'byok-report-check/v1', dataset: FIXTURE_DATASET, scenario: { id: 'dashboard-extension' }, locale: 'zh-Hans', engine: { id: 'pi' } });
+    expect(run).toMatchObject({ format: 'byok-report-check/v1', dataset: FIXTURE_DATASET, scenario: { id: 'dashboard-extension', revision: 3 }, locale: 'zh-Hans', engine: { id: 'pi' } });
 
     const [first, second] = run.turns;
     expect(first).toMatchObject({
@@ -264,11 +267,11 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
     ]);
 
     expect(second).toMatchObject({
-      turn: 2, prompt: scenario.turns[1]!['zh-Hans'].replaceAll('{{reportId}}', 'r1'), conclusion: 'replied', observationComplete: true,
+      turn: 2, prompt: scenario.turns[1]!['zh-Hans'], conclusion: 'replied', observationComplete: true,
       counts: {
         dataCalls: 3, renderWidget: { calls: 4, accepted: 3, refused: 1 }, composeReport: { calls: 0, accepted: 0, refused: 0 },
         patchReport: { calls: 4, ok: 1, patchInvalid: { path_forbidden: 1 }, revConflict: 1, other: { REPORT_SPEC_INVALID: 1 } },
-        readReport: { calls: 1, ok: 1, other: {} },
+        readReport: { calls: 2, ok: 2, other: {} },
       },
       refusals: [
         { tool: RENDER_WIDGET_TOOL, code: 'SNAPSHOT_INVALID' },
@@ -283,10 +286,10 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
     const measured = await measureToolsList(widgetServerCommand());
     expect(summarizeRuns('pi', [run], measured)).toMatchObject({
       runs: 1, turns: 2, reports: 2, incompleteObservations: 0, conclusions: { replied: 2 },
-      callsPerReport: { all: 9, data: 2.5, renderWidget: 3, composeReport: 1, patchReport: 2, readReport: 0.5 },
+      callsPerReport: { all: 9.5, data: 2.5, renderWidget: 3, composeReport: 1, patchReport: 2, readReport: 1 },
       renderWidget: { calls: 6, refused: 1 }, composeReport: { calls: 2, refused: 1 },
       patchReport: { calls: 4, ok: 1, patchInvalid: { path_forbidden: 1 }, revConflict: 1, other: { REPORT_SPEC_INVALID: 1 } },
-      readReport: { calls: 1, ok: 1, other: {} },
+      readReport: { calls: 2, ok: 2, other: {} },
       refusals: [
         { tool: COMPOSE_REPORT_TOOL, code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', count: 1, rate: 0.5, rules: { unsupported_number: 1 }, tokens: ['9.9%'] },
         { tool: RENDER_WIDGET_TOOL, code: 'SNAPSHOT_INVALID', count: 1, rate: 0.17 },
@@ -425,7 +428,7 @@ describe('patch_report and read_report outcome counting', () => {
     });
     const run: RunRecord = {
       format: 'byok-report-check/v1', dataset: FIXTURE_DATASET, engine: { id: 'pi' }, labels: {},
-      scenario: { id: 'dashboard-extension', revision: 2 }, locale: 'en', botId: 'b', startedAt: '', elapsedMs: 1,
+      scenario: { id: 'dashboard-extension', revision: 3 }, locale: 'en', botId: 'b', startedAt: '', elapsedMs: 1,
       turns: [
         turn({ calls: 2, ok: 1, patchInvalid: { path_forbidden: 1 }, revConflict: 0, other: {} }, { calls: 2, ok: 1, other: { REPORT_NOT_FOUND: 1 } }, [
           { tool: PATCH_REPORT_TOOL, code: 'REPORT_PATCH_INVALID', rule: 'path_forbidden' },
