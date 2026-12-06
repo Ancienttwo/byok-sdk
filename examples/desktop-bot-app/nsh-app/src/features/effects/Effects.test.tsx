@@ -194,6 +194,60 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     expect(sent(calls, "effects.closeSession")).toEqual([{ botId: "w" }]);
   });
 
+  test("a fresh desktop card starts from the app, never a blank browser page (#2714 win2 bug 2)", async () => {
+    const calls: Call[] = [];
+    const desktop = card({
+      id: "c3", key: "kc3",
+      subject: { kind: "desktop", draft: { basedOn: "fresh", app: "Notepad", steps: [{ op: "type", text: "hi" }] } },
+    });
+    const host: Host = { items: [reply, desktop], effects: EMPTY_EFFECTS, summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }) };
+    const app = await openBot(calls, host);
+    await app.waitFor("id:conv-card-c3");
+    expect(app.shows("text:Starts by looking at the app as it is now.")).toBe(true);
+    expect(app.shows("text:Starts from a blank browser page.")).toBe(false);
+  });
+
+  test("a desktop run the device refused says so on the card and in Preview; the desktop session keeps its window (#2714)", async () => {
+    const calls: Call[] = [];
+    const refused = card({
+      id: "c4", key: "kc4", phase: "succeeded", deadlineAt: 9,
+      subject: { kind: "desktop", draft: { basedOn: "obs-1", app: "Notepad", steps: [{ op: "type", text: "hi" }, { op: "press", chord: "enter" }] } },
+      run: { outcome: "device_denied", previewUnavailable: false, steps: [{ index: 0, op: "type", ok: false, code: "device_denied" }] },
+    });
+    const host: Host = {
+      items: [reply, refused], summary: mainSummary("w"),
+      effects: { settings: {}, browserSessions: {}, desktopSession: { state: "ready", running: null, queued: [], latestObservation: "obs-2" } },
+    };
+    const app = await openBot(calls, host);
+    await app.waitFor("id:conv-card-c4-run");
+    expect(app.shows("text:✕ Stopped: the device refused a step")).toBe(true);
+    expect(app.shows("text:✓ Stopped: the device refused a step")).toBe(false);
+    expect(app.shows("id:conv-card-c4-run >> text:Type “hi” · The device refused this step")).toBe(true);
+    expect(app.shows("id:conv-card-c4-device-denied")).toBe(true);
+    expect(app.shows("text:You confirmed, but this device blocked the operation. Trying again will not help until the device allows it.")).toBe(true);
+
+    await app.press("id:conv-card-c4-preview");
+    await app.waitFor("id:effects-preview-c4");
+    expect(app.shows("id:effects-preview-c4 >> text:Operate Notepad")).toBe(true);
+    expect(app.shows("id:effects-preview-c4-device-denied")).toBe(true);
+    expect(app.shows("text:Open, remembers the last window for 10 minutes")).toBe(true);
+    expect(app.shows("text:Open, keeps the last page for 10 minutes")).toBe(false);
+  });
+
+  test("a step that failed for another reason is not a device refusal", async () => {
+    const calls: Call[] = [];
+    const failed = card({
+      id: "c5", key: "kc5", phase: "succeeded", deadlineAt: 9,
+      subject: { kind: "desktop", draft: { basedOn: "obs-1", app: "Notepad", steps: [{ op: "type", text: "hi" }] } },
+      run: { outcome: "tool_failed", previewUnavailable: false, steps: [{ index: 0, op: "type", ok: false, code: "tool_failed" }] },
+    });
+    const host: Host = { items: [reply, failed], summary: mainSummary("w"), effects: EMPTY_EFFECTS };
+    const app = await openBot(calls, host);
+    await app.waitFor("id:conv-card-c5-run");
+    expect(app.shows("text:✕ Stopped on a step")).toBe(true);
+    expect(app.shows("id:conv-card-c5-device-denied")).toBe(false);
+  });
+
   test("Settings › External operations registers paths through the file picker, shows a refusal by field, and lists sessions", async () => {
     const calls: Call[] = [];
     let picks = 0;

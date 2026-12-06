@@ -49,13 +49,17 @@ export const settledPhase = (phase: CardPhase): boolean =>
 const stoppedOnStep = (card: Pick<CardItem, "phase" | "run">): boolean =>
   card.phase === "succeeded" && card.run !== undefined && card.run.outcome !== "completed";
 
+/** A run the device itself refused after the owner confirmed: a retry fails the same way, so the card says so. */
+export const deviceDenied = (card: Pick<CardItem, "phase" | "run">): boolean =>
+  stoppedOnStep(card) && card.run?.outcome === "device_denied";
+
 /** The card's glyph; a run that stopped on a step takes the failure glyph, never the done one. */
 export const phaseGlyph = (card: Pick<CardItem, "phase" | "run">): string =>
   stoppedOnStep(card) ? PHASE_GLYPHS.failed : PHASE_GLYPHS[card.phase];
 
-/** A settled browser or desktop run that stopped on a step reads as stopped, not done. */
+/** A settled browser or desktop run that stopped on a step reads as stopped, not done; a device refusal names the device. */
 export function phaseText(card: Pick<CardItem, "phase" | "run" | "subject" | "runEnd">): string {
-  if (stoppedOnStep(card)) return t("effects.phase.stopped");
+  if (stoppedOnStep(card)) return t(deviceDenied(card) ? "effects.phase.deviceDenied" : "effects.phase.stopped");
   if (card.phase === "queued") return t(card.subject.kind === "desktop" ? "effects.phase.queuedDesktop" : "effects.phase.queuedBrowser");
   if (card.phase === "unknown") return t(card.runEnd === "cancelled" ? "effects.phase.stoppedByYou" : "effects.phase.unknown");
   return t(`effects.phase.${card.phase}`);

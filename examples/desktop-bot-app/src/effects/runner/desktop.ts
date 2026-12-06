@@ -66,6 +66,21 @@ function dataOf(result: McpToolResult): Record<string, unknown> | undefined {
     ? envelope.data as Record<string, unknown> : undefined;
 }
 
+/** The backend's error code, when it is code-shaped; never its message, which stays out of the report. */
+function errorCodeOf(result: McpToolResult): string | undefined {
+  const code = envelopeOf(result).error?.code;
+  return typeof code === 'string' && ERROR_CODE.test(code) ? code : undefined;
+}
+
+/**
+ * Throws `device_denied` when the device's own policy refused a call (`POLICY_DENIED`): every call a step makes goes
+ * through this, the focus lookup and the snapshot too, so a refusal never reads as a missing element or a tool failure.
+ */
+function throwIfDenied(result: McpToolResult, what: string, stateKnown = true): void {
+  if (!result.isError && envelopeOf(result).ok === true) return;
+  if (errorCodeOf(result) === 'POLICY_DENIED') throw new StepFailure('device_denied', `the device refused ${what} in the app`, stateKnown);
+}
+
 /** A single-line, quoted rendering of an app-provided label. */
 function quoted(text: string): string {
   return `"${text.replace(/[\r\n\t]+/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -156,7 +171,9 @@ class DesktopSession implements EffectSession<DesktopRunDraft, DesktopStep> {
   async postcheck(): Promise<void> {}
 
   async observe(draft: DesktopRunDraft): Promise<string> {
-    const data = dataOf(await callTool(this.client, DESKTOP_TOOLS.snapshot, { app: draft.app, interactive_only: true, compact: true }));
+    const result = await callTool(this.client, DESKTOP_TOOLS.snapshot, { app: draft.app, interactive_only: true, compact: true });
+    throwIfDenied(result, 'observing', false);
+    const data = dataOf(result);
     if (data === undefined || typeof data.tree !== 'object' || data.tree === null) {
       throw new StepFailure('tool_failed', `could not observe ${draft.app}`, false);
     }
@@ -176,7 +193,9 @@ class DesktopSession implements EffectSession<DesktopRunDraft, DesktopStep> {
 
   /** The ref of the app's focused element, from agent-desktop's own focus state. */
   async #focused(step: DesktopStep, app: string): Promise<string> {
-    const data = dataOf(await callTool(this.client, DESKTOP_TOOLS.find, { app, states: ['focused=true'], first: true }));
+    const result = await callTool(this.client, DESKTOP_TOOLS.find, { app, states: ['focused=true'], first: true });
+    throwIfDenied(result, `${step.op}`);
+    const data = dataOf(result);
     const match = data?.match as { ref_id?: unknown } | null | undefined;
     const ref = match?.ref_id;
     const snapshotId = data?.snapshot_id;
@@ -188,9 +207,9 @@ class DesktopSession implements EffectSession<DesktopRunDraft, DesktopStep> {
 
   async #act(step: DesktopStep, tool: string, args: Record<string, unknown>): Promise<void> {
     const result = await callTool(this.client, tool, args);
-    const envelope = envelopeOf(result);
-    if (!result.isError && envelope.ok === true) return;
-    const code = typeof envelope.error?.code === 'string' && ERROR_CODE.test(envelope.error.code) ? envelope.error.code : undefined;
+    if (!result.isError && envelopeOf(result).ok === true) return;
+    throwIfDenied(result, step.op);
+    const code = errorCodeOf(result);
     const ref = this.refOf(step);
     if (ref !== undefined && code !== undefined && REF_ERRORS.has(code)) throw new StepFailure('ref_unknown', `ref ${ref} is unknown or stale in this app`);
     throw new StepFailure('tool_failed', `${step.op} failed in the app${code === undefined ? '' : ` (${code})`}`);

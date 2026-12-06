@@ -314,6 +314,27 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
     expect(await started.close()).toBe(0);
   });
 
+  it('maps a device refusal of the focus lookup, the action or the snapshot to device_denied, never the backend text', async () => {
+    const lookup = await openDesktop(desktopScenario({ denied: ['desktop_find'] }));
+    const first = await lookup.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
+    const refused = await lookup.runner.run('desktop_run', draft(first.latestObservation!, [{ op: 'type', text: 'x' }, { op: 'press', chord: 'enter' }]));
+    expect(refused.outcome).toBe('device_denied');
+    expect(refused.steps).toEqual([expect.objectContaining({ index: 0, ok: false, code: 'device_denied', message: 'the device refused type in the app' })]);
+    expect(callNames(lookup.backend)).not.toContain('desktop_type');
+    expect(callNames(lookup.backend)).not.toContain('desktop_press');
+    expect(JSON.stringify(refused)).not.toContain('raw backend text');
+
+    const action = await openDesktop(desktopScenario({ denied: ['desktop_type'] }));
+    const seen = await action.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
+    const typed = await action.runner.run('desktop_run', draft(seen.latestObservation!, [{ op: 'type', text: 'x' }]));
+    expect(typed.steps[0]).toMatchObject({ ok: false, code: 'device_denied', message: 'the device refused type in the app' });
+
+    const snapshot = await openDesktop(desktopScenario({ denied: ['desktop_snapshot'] }));
+    const observed = await snapshot.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
+    expect(observed.outcome).toBe('device_denied');
+    expect(observed.steps[0]).toMatchObject({ ok: false, code: 'device_denied', message: 'the device refused observing in the app' });
+  });
+
   it('refuses an option-shaped app', async () => {
     const { runner: started, backend } = await openDesktop();
     expect((await started.run('desktop_run', { basedOn: 'fresh', app: '--headed', steps: [{ op: 'observe' }] })).outcome).toBe('invalid_draft');
