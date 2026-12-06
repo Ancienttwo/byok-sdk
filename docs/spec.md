@@ -1693,12 +1693,14 @@ and `startSessionWithCleanup`) unify ACP and OAR event projection, verified
 admission reuse, owned process-tree disposal, interrupt settlement, and
 startup and scratch cleanup across `agy`, `opencode`, `cursor`, `grok`, and `dsh`.
 
-`CursorAdapter` is an opt-in harness (`cursor-agent --force acp`, `platforms: ['darwin', 'linux']`)
+`CursorAdapter` is an opt-in harness (`cursor-agent --force acp`, `platforms: ['darwin', 'linux', 'win32']`)
 built on `AcpBaseSession` and `AcpTurnBuffer`. It isolates `CURSOR_CONFIG_DIR`
 and `CURSOR_DATA_DIR` inside `0o700` execution scratch directories (enforcing
 Cursor's 83-character POSIX `CURSOR_DATA_DIR` limit), uses the CLI's existing
 login without sending ACP `authenticate`, and remains `unqualified (fake-CLI)`
-until live authenticated execution is qualified. `cursor-acp-profile.ts`
+until live authenticated execution is qualified. Windows support uses the shared
+launcher resolver and kill-on-close Job Object and awaits logged-in live
+qualification. `cursor-acp-profile.ts`
 implements three Cursor dialect contracts:
 
 - `CURSOR_SESSIONLESS_REPLIES` intercepts all five ID-bearing sessionless
@@ -5688,8 +5690,8 @@ owns its closed list.
   in that range, such as `2/3`, is exempt too),
   `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12
   and day 1–31, including day ranges such as `11 月 18–19 日` and
-  `11月18日至19日`, and months 1–12 followed by `上旬`, `中旬` or `下旬`
-  such as `10 月中旬`; English month-name dates, the month full or abbreviated
+  `11月18日至19日`, and months 1–12 followed by `上旬`, `中旬`, `下旬`,
+  `初`, `底` or `末` such as `10 月中旬` and `11 月初`; English month-name dates, the month full or abbreviated
   before or after a day 1–31 or a day range, such as `Oct 12`, `Nov 18–19`,
   `October 30` and `3 December`, where a year written after them is exempt
   as a year), years, subject codes, ordinals, list markers and subject

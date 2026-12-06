@@ -37,29 +37,29 @@ export function sanitizeCursorExecutionEnv(env: Readonly<Record<string, string>>
   return sanitized;
 }
 
-async function allocateCursorDirs(root: string): Promise<{ readonly configDir: string; readonly dataDir: string }> {
-  const configDir = path.join(root, CURSOR_CONFIG_DIR_NAME);
-  const dataDir = path.join(root, CURSOR_DATA_DIR_NAME);
-  assertCursorDataDirLength(dataDir);
+async function allocateCursorDirs(root: string, platform: NodeJS.Platform): Promise<{ readonly configDir: string; readonly dataDir: string }> {
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  const configDir = paths.join(root, CURSOR_CONFIG_DIR_NAME);
+  const dataDir = paths.join(root, CURSOR_DATA_DIR_NAME);
+  assertCursorDataDirLength(dataDir, platform);
   await fs.mkdir(configDir, { mode: 0o700 });
   await fs.mkdir(dataDir, { mode: 0o700 });
   return { configDir, dataDir };
 }
 
-function validateCursorSessionRef(sessionRef: string): void {
+function validateCursorSessionRef(sessionRef: string, platform: NodeJS.Platform): void {
   if (
     sessionRef.length === 0 ||
     sessionRef === '.' ||
     sessionRef === '..' ||
     /[/\\\u0000-\u001f\u007f]/u.test(sessionRef) ||
-    path.basename(sessionRef) !== sessionRef
+    (platform === 'win32' && (/[<>:"|?*]/u.test(sessionRef) || /[. ]$/u.test(sessionRef)))
   ) {
     throw startFailure('Cursor sessionRef must be a single safe path segment');
   }
 }
 
-async function assertCanonicalExistingSessionDir(storeDir: string, sessionRef: string): Promise<void> {
-  const sessionDir = path.join(storeDir, sessionRef);
+async function assertCanonicalExistingSessionDir(sessionDir: string, sessionRef: string): Promise<void> {
   const stat = await fs.lstat(sessionDir).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return undefined;
     throw error;
@@ -83,25 +83,27 @@ export async function prepareCursorExecutionEnvironment(input: {
   readonly sdkDir: string;
   readonly canonicalHome: string | undefined;
   readonly sessionRef: string | undefined;
-}): Promise<Readonly<Record<string, string>>> {
+}, platform: NodeJS.Platform = process.platform): Promise<Readonly<Record<string, string>>> {
   const { env, sdkDir, canonicalHome, sessionRef } = input;
+  const paths = platform === 'win32' ? path.win32 : path.posix;
   const hasHome = canonicalHome !== undefined && canonicalHome !== '';
   if (sessionRef !== undefined) {
     if (!hasHome) throw startFailure('Cursor session resume requires a sealed canonical Agent home');
-    validateCursorSessionRef(sessionRef);
+    validateCursorSessionRef(sessionRef, platform);
   }
-  const { configDir, dataDir } = await allocateCursorDirs(sdkDir);
+  const { configDir, dataDir } = await allocateCursorDirs(sdkDir, platform);
   if (hasHome) {
     const storeDir = await linkAgentStoreEntry({
       agentHome: canonicalHome,
-      root: path.join('.byok', 'cursor'),
+      root: paths.join('.byok', 'cursor'),
       entry: CURSOR_ACP_SESSIONS_NAME,
       label: 'Cursor session store',
       targetDir: configDir,
       refuse: startFailure,
+      platform,
     });
     if (sessionRef !== undefined) {
-      await assertCanonicalExistingSessionDir(storeDir, sessionRef);
+      await assertCanonicalExistingSessionDir(paths.join(storeDir, sessionRef), sessionRef);
     }
   }
   return Object.freeze({
@@ -124,7 +126,7 @@ export async function createCursorReaderEnvironment(baseEnv: Readonly<Record<str
   const root = await createPrivateTempDir(parentDir, CURSOR_READER_TEMP_PREFIX);
   try {
     await ensureSecureDir(root);
-    const { configDir, dataDir } = await allocateCursorDirs(root);
+    const { configDir, dataDir } = await allocateCursorDirs(root, process.platform);
     return {
       env: Object.freeze({
         ...sanitizeCursorExecutionEnv(baseEnv),
