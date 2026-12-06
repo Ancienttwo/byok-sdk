@@ -165,11 +165,12 @@ export interface DropdownMenuSubProps {
 export function DropdownMenuSub(props: DropdownMenuSubProps) {
   return (
     <BaseSubmenu
-      testID={props.testID}
       disabled={Boolean(props.disabled)}
       offset={4}
       trigger={
-        <View accessibilityLabel={props.label} class={cn(popupItem, focusRing)}>
+        // The row is the menu item UI Automation reads (`nsh/base` gives it the role), so it carries the name and the
+        // `testID` (its AutomationId on Windows), as `Select`'s trigger does.
+        <View testID={props.testID} accessibilityLabel={props.label} class={cn(popupItem, focusRing)}>
           <Foreground.Provider value="text-muted-foreground">
             <ItemContent icon={props.icon} text={props.label} />
             <Icon name="chevron-right" class="text-muted-foreground" />

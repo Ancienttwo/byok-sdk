@@ -65,6 +65,7 @@ describe("the kit's overlays for screen readers (win2 150% run, #2516)", () => {
     await app.press("id:open-menu");
     await app.waitFor("role:menuitem[File]");
     expect(app.shows("role:menuitem[View]")).toBe(true);
+    expect(app.accessibility("id:demo-sub-view")?.role).toBe("menuitem");
     expect(unnamedPressables(app.accessibility())).toEqual([]);
     await app.press("role:menuitem[View]");
     await app.press("role:menuitem[Zoom]");
