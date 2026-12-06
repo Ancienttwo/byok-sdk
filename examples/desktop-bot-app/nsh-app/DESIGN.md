@@ -702,6 +702,14 @@ tokens, and reduced motion.
   system save dialog (`shell.saveFile`); the saved path, or why the save failed, follows as `muted-foreground` `text-xs`
   beside the button. A cancel shows nothing. The file holds every table of the Data tab, each figure as its unscaled
   number.
+- **Print** (ADR-056 D18, #2798): an `outline` `sm` Button labelled "Print…" at the top of the Report tab. It writes the
+  report as a self-contained HTML print document (`reports/print.ts`) and asks the shell to open it in the default
+  browser (`shell.print`), whose print dialog prints it or saves a PDF; "Opened in your browser…", or why it failed,
+  follows as `muted-foreground` `text-xs` beside the button. The document is the Report tab on paper: always light
+  (the light token values), the filters at the values the view shows and named at the top, every `tabs` panel under
+  its label, grids in one column, `AiNarrative` as a tinted block with its left rule and "AI interpretation" label,
+  and each data block as its Data tables with its source and Data as of. Charts print as their tables. Model text is
+  escaped, Markdown keeps no HTML, images or links, and the page loads nothing and runs only its print script.
 
 ## 23. Workspace IA & Motion Inventory — All, threads, right panel tabs, thread cards (#2711, ADR-057 phase 1)
 

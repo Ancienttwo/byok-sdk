@@ -194,3 +194,9 @@ export function reportTechnical(item: ReportItem, read: ReportRead | undefined):
   }
   return lines;
 }
+
+/** A file name from the report title, for its CSV or its print document: the characters a file system refuses become `-`, at most 80 of them. */
+export function reportFileName(title: string, extension: "csv" | "html"): string {
+  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 80);
+  return `${base === "" ? "report" : base}.${extension}`;
+}

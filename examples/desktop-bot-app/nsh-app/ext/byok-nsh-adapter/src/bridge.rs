@@ -217,34 +217,54 @@ async fn handle_pick_folder(params: &JsonValue) -> Result<JsonValue, JsError> {
     selected_path(paths, "Folder picker")
 }
 
-/// The largest file `shell.saveFile` writes: a report's CSV is a few hundred KiB at most (ADR-056 D17).
+/// The largest file `shell.saveFile` or `shell.print` writes: a report's CSV or print document is a few hundred KiB at
+/// most (ADR-056 D17, D18).
 const SAVE_FILE_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 /// The file types `shell.saveFile` writes, by extension, with the name its save dialog shows.
 const SAVE_FILE_TYPES: [(&str, &str); 1] = [("csv", "CSV")];
 
-/// `{ name, text }`: a plain file name (no folder) whose extension is a known type, and its contents.
-pub(crate) fn parse_save_file_params(params: &JsonValue) -> Result<(String, &'static str, String), JsError> {
-    let invalid = |message: &str| JsError::Error(format!("shell.saveFile: {message}")).with_code("invalid_params");
-    let object = params.as_object().ok_or_else(|| invalid("params must be { name, text }"))?;
+/// The file type `shell.print` writes: a self-contained HTML document.
+const PRINT_FILE_TYPES: [(&str, &str); 1] = [("html", "HTML")];
+
+/// `{ name, <body> }`: a plain file name (no folder) whose extension is one of `types`, and its contents.
+fn parse_file_params(
+    method: &str,
+    body: &str,
+    types: &[(&str, &'static str)],
+    params: &JsonValue,
+) -> Result<(String, &'static str, String), JsError> {
+    let invalid = |message: &str| JsError::Error(format!("{method}: {message}")).with_code("invalid_params");
+    let shape = format!("params must be {{ name, {body} }}");
+    let object = params.as_object().ok_or_else(|| invalid(&shape))?;
     if object.len() != 2 {
-        return Err(invalid("params must be { name, text }"));
+        return Err(invalid(&shape));
     }
     let name = object.get("name").and_then(JsonValue::as_str).ok_or_else(|| invalid("name must be a string"))?;
-    let text = object.get("text").and_then(JsonValue::as_str).ok_or_else(|| invalid("text must be a string"))?;
+    let text = object.get(body).and_then(JsonValue::as_str).ok_or_else(|| invalid(&format!("{body} must be a string")))?;
     if name.is_empty() || name.chars().count() > 120 || name.contains(['/', '\\', ':', '\0']) || name.starts_with('.') {
         return Err(invalid("name must be a plain file name of 1 to 120 characters"));
     }
     let extension = Path::new(name).extension().and_then(|extension| extension.to_str()).unwrap_or_default();
-    let kind = SAVE_FILE_TYPES
+    let kind = types
         .iter()
         .find(|(known, _)| known.eq_ignore_ascii_case(extension))
         .map(|(_, kind)| *kind)
-        .ok_or_else(|| invalid("name must end in .csv"))?;
+        .ok_or_else(|| invalid(&format!("name must end in .{}", types[0].0)))?;
     if text.len() > SAVE_FILE_MAX_BYTES {
-        return Err(invalid("text is larger than 8 MiB"));
+        return Err(invalid(&format!("{body} is larger than 8 MiB")));
     }
     Ok((name.to_owned(), kind, text.to_owned()))
+}
+
+/// `shell.saveFile`'s `{ name, text }`: a `.csv` file name and its contents.
+pub(crate) fn parse_save_file_params(params: &JsonValue) -> Result<(String, &'static str, String), JsError> {
+    parse_file_params("shell.saveFile", "text", &SAVE_FILE_TYPES, params)
+}
+
+/// `shell.print`'s `{ name, html }`: an `.html` file name and the document.
+pub(crate) fn parse_print_params(params: &JsonValue) -> Result<(String, String), JsError> {
+    parse_file_params("shell.print", "html", &PRINT_FILE_TYPES, params).map(|(name, _, html)| (name, html))
 }
 
 #[cfg(test)]
@@ -284,6 +304,69 @@ async fn handle_save_file(params: &JsonValue) -> Result<JsonValue, JsError> {
         .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?
         .map_err(|err| JsError::Error(format!("Could not write the file: {err}")).with_code("method_failed"))?;
     Ok(shown)
+}
+
+#[cfg(test)]
+#[test]
+fn print_params_take_a_plain_html_name_and_bounded_html() {
+    let ok = serde_json::json!({ "name": "HBLH report.html", "html": "<!DOCTYPE html>" });
+    assert_eq!(parse_print_params(&ok).unwrap(), ("HBLH report.html".to_owned(), "<!DOCTYPE html>".to_owned()));
+    for bad in [
+        serde_json::json!({ "name": "r.html", "text": "" }),
+        serde_json::json!({ "name": "r.csv", "html": "" }),
+        serde_json::json!({ "name": "r.htm", "html": "" }),
+        serde_json::json!({ "name": "../r.html", "html": "" }),
+        serde_json::json!({ "name": "r.html", "html": "", "extra": 1 }),
+        serde_json::json!({ "name": "r.html", "html": "x".repeat(SAVE_FILE_MAX_BYTES + 1) }),
+    ] {
+        assert_eq!(parse_print_params(&bad).unwrap_err().code(), Some("invalid_params"), "{bad}");
+    }
+}
+
+/// The folder in the app's data folder that holds the print document, only the latest one.
+const PRINT_FOLDER: &str = "print";
+
+/// Writes `html` as `name` in `folder`, after removing the documents earlier prints left there.
+fn write_print_file(folder: &Path, name: &str, html: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("html")) {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    let path = folder.join(name);
+    std::fs::write(&path, html.as_bytes())?;
+    Ok(path)
+}
+
+#[cfg(test)]
+#[test]
+fn a_print_replaces_the_last_print_document() {
+    let folder = std::env::temp_dir().join(format!("byok-print-test-{}", std::process::id())).join(PRINT_FOLDER);
+    let first = write_print_file(&folder, "a.html", "one").unwrap();
+    std::fs::write(folder.join("keep.txt"), "other").unwrap();
+    let second = write_print_file(&folder, "b.html", "two").unwrap();
+    assert!(!first.exists());
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), "two");
+    assert!(folder.join("keep.txt").exists());
+    std::fs::remove_dir_all(folder.parent().unwrap()).unwrap();
+}
+
+/// Writes a report's print document in the app's print folder and opens it in the default app for HTML, the browser,
+/// whose print dialog prints it or saves a PDF (ADR-056 D18): `{ path }`. The renderer names only the file; NSH's own
+/// `open_path` opens it, which native code reaches without a capability (`openUrl` stays https-only).
+async fn handle_print(params: &JsonValue, data_dir: Option<&Path>) -> Result<JsonValue, JsError> {
+    let (name, html) = parse_print_params(params)?;
+    let folder = data_dir
+        .ok_or_else(|| JsError::Error("shell.print: the app has no data folder".to_owned()).with_code("method_failed"))?
+        .join(PRINT_FOLDER);
+    let path = blocking(move || write_print_file(&folder, &name, &html))
+        .await
+        .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?
+        .map_err(|err| JsError::Error(format!("Could not write the print document: {err}")).with_code("method_failed"))?;
+    open_path(path.clone()).await.map_err(|err| JsError::Error(err).with_code("method_failed"))?;
+    selected_path(Some(vec![path]), "shell.print")
 }
 
 #[test]
@@ -518,6 +601,7 @@ pub(crate) async fn dispatch_call(
         "shell.pickFile" => return handle_pick_file(&params).await,
         "shell.pickFolder" => return handle_pick_folder(&params).await,
         "shell.saveFile" => return handle_save_file(&params).await,
+        "shell.print" => return handle_print(&params, data_dir).await,
         _ => {}
     }
 

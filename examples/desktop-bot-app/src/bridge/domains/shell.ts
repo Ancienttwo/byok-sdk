@@ -53,10 +53,16 @@ export interface ShellMethods {
    * (ADR-056 D17). `name` is a plain `.csv` file name; the renderer never names a folder. Null when cancelled.
    */
   'shell.saveFile': { params: { name: string; text: string }; result: { path: string } | null };
+  /**
+   * Writes `html`, a report's self-contained print document, as `name` in the app's print folder (the last print is
+   * removed first) and opens it in the default browser, whose print dialog prints it or saves a PDF (ADR-056 D18). `name`
+   * is a plain `.html` file name; the renderer never names a folder. NSH has no print API, and `openUrl` stays https-only.
+   */
+  'shell.print': { params: { name: string; html: string }; result: { path: string } };
 }
 
 export const SHELL_DOMAIN = {
   renderer: [],
-  main: ['shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory', 'shell.saveFile'],
+  main: ['shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory', 'shell.saveFile', 'shell.print'],
   shellToHost: [],
 } as const satisfies BridgeDomain<ShellMethods>;
