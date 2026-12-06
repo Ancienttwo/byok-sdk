@@ -409,3 +409,43 @@ All are `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`. Each affected Turn formed its rep
 - Codex is new to the matrix and formed a report in 7 of 8 Turns. Its most frequent refusal was snapshot lookup, with 25 of 53 `render_widget` calls unresolved. All 23 reports across the matrix had every block ready.
 - Claude and Pi again formed every report. Claude's allow-list rate was 4 of 12 (0.33), against 5 of 24 (0.21) in §12. Pi's was 6 of 19 (0.32), against 8 of 25 (0.32), and its argument-validation errors fell from 17 to 6. The engine versions and models changed, so the records measure the combined rerun conditions.
 - O4: the Turns with allow-list refusals made no `render_widget` call without a `snapshotRef`.
+
+## 14. Codex rerun with the compose_report number steer (#2798)
+
+Runner at branch `agy/codex-2798-compose-steer @ 7dd4ebec9` (origin/main `8178b12c7` plus the steer). The steer puts one sentence in the `compose_report` input schema description and repeats it in the tool description: "In cited text, use only numbers a cited block shows. Show changes, ratios and growth rates in widgets. Do not compute them in prose." `tools/list` grew from 5511 to 5743 bytes for `compose_report`. On 2026-12-06 the dispatcher ran the codex cell only, outside the sandbox, with the same scenarios, locales and setup as §13. The per-scenario JSON and summary are under `/Volumes/D/byok-accept/d14-codex/codex/`, with `codex.log` beside it.
+
+### 14.1 Results
+
+| Engine | Model | Turns | Reports formed | Calls per report | `render_widget` ok / refused / error | `compose_report` ok / refused / error | Allow-list refusals | Other refusals |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| codex (codex-cli 0.174.0) | `gpt-6.2-sol` | 8 (8 `replied`) | 8 / 8 Turns | 12.0 (3.5 data, 6.5 `render_widget`, 2.0 `compose_report`) | 32 / 20 / 0 | 8 / 8 / 0 | 2 of 16 `compose_report` calls (0.13) | `SNAPSHOT_REF_UNRESOLVED` 20 (all `/snapshotRef`); `REPORT_SPEC_INVALID` `schema` 6 |
+
+Against §13: reports formed 8 / 8 instead of 7 / 8; `SNAPSHOT_REF_UNRESOLVED` 20 of 52 `render_widget` calls instead of 25 of 53; `SNAPSHOT_REF_AMBIGUOUS` 0 instead of 1; allow-list refusals 2 of 16 `compose_report` calls instead of 2 of 14. Every observation index was complete.
+
+Per Turn (elapsed, `render_widget` calls, unresolved references, blocks in the accepted layout):
+
+| Scenario | Locale | Turn | Elapsed | `render_widget` | Unresolved | Blocks |
+| --- | --- | --- | --- | --- | --- | --- |
+| single-subject | en | 1 | 77 s | 6 | 3 | 3 |
+| single-subject | zh-Hans | 1 | 86 s | 6 | 3 | 3 |
+| two-subjects | en | 1 | 89 s | 8 | 4 | 4 |
+| two-subjects | zh-Hans | 1 | 95 s | 8 | 4 | 4 |
+| dashboard-extension | en | 1 | 74 s | 6 | 3 | 3 |
+| dashboard-extension | en | 2 | 76 s | 6 | 0 | 6 |
+| dashboard-extension | zh-Hans | 1 | 76 s | 6 | 3 | 3 |
+| dashboard-extension | zh-Hans | 2 | 86 s | 6 | 0 | 6 |
+
+### 14.2 Refusals
+
+- **`SNAPSHOT_REF_UNRESOLVED`.** All 20 used `report_fixture_data`; all 32 accepted references used `report-fixture-data`. The pattern is the same in every first Turn: one wrong reference per dataset, then the refusal lists the usable ids (`"byok-desktop-widgets", "report-fixture-data"`) and every retry resolves. No Turn gave up, unlike the §13 `single-subject`/zh-Hans Turn. Second Turns of `dashboard-extension` had none. The id list shortens recovery; it does not stop the first wrong guess.
+- **Allow-list.** Both `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`, both in second Turns, both recovered:
+  - `60` in "The share price ended the 60-session window at HK$14.38" (en): the period-count rule kept since §11, same text as §13.
+  - `11` in "收盘价在 11 月初触及图中高点" (zh-Hans): a month with a part of the month (`月初`). This form is outside the §11.3 date forms and outside the `上旬/中旬/下旬` forms proposed on `agy/codex-2722-number-forms`.
+- **Computed numbers.** None in this run, as in codex's §13 run. The computed-number refusals in §13.2 were all from Pi, so this run cannot show whether the steer reduces them; a Pi rerun would.
+- **`REPORT_SPEC_INVALID`.** All six `schema` refusals named an id with a hyphen (`/root` 3, `/elements/1/children/0` 3), e.g. `pearl-river-report`, `comparison-report`, `summary-widget`. Each Turn's next call passed.
+
+### 14.3 Findings
+
+- The steer did not cost codex anything measurable: 8 / 8 reports, the same 12.0 calls per report, the same allow-list refusal count.
+- Snapshot references are now the largest codex refusal source by count but no longer lose a report. Hyphenated ids are the second.
+- `月初` (and likely `月底`/`月末`) is a remaining date form gap for the number allow-list.

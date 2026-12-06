@@ -61,10 +61,10 @@ const SCALES: Readonly<Record<string, number>> = {
   k: 1e3,
 };
 
-// Chinese month 1–12 followed by a day 1–31, a day range or a part of the month (上旬, 中旬, 下旬).
+// Chinese month 1–12 followed by a day 1–31, a day range or a part of the month (上旬, 中旬, 下旬, 初, 底, 末).
 const ZH_MONTH = String.raw`(?:1[0-2]|0?[1-9])\s*月`;
 const ZH_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:\s*日?\s*[-–—~～至到]\s*(?:3[01]|[12]\d|0?[1-9]))?\s*日`;
-const ZH_MONTH_DETAIL = String.raw`(?:${ZH_DAYS}|[上中下]旬)`;
+const ZH_MONTH_DETAIL = String.raw`(?:${ZH_DAYS}|(?:[上中下]旬|[初底末]))`;
 
 // English month names, full or abbreviated (`Oct`, `Oct.`, `October`, `Sept`).
 const EN_MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?`;

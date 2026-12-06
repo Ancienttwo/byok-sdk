@@ -22,8 +22,11 @@ export const REPORT_ROUTE = '/desktop/widgets/report';
 /** The one catalog that the child advertises and the route validates against. */
 export const WIDGET_CATALOG = FULL_CATALOG;
 
-/** The `inputSchema` of `compose_report`: L1's layout spec as it is, with no field of this app (ADR-056 D3). */
-export const REPORT_INPUT_SCHEMA = z.toJSONSchema(reportLayoutSpec, { io: 'input' });
+/** The `inputSchema` of `compose_report`: L1's layout spec with desktop authoring guidance (ADR-056 D3). */
+export const REPORT_INPUT_SCHEMA = {
+  ...z.toJSONSchema(reportLayoutSpec, { io: 'input' }),
+  description: 'In cited text, use only numbers a cited block shows. Show changes, ratios and growth rates in widgets. Do not compute them in prose.',
+};
 
 /** How the daemon starts the widget MCP server, before the arguments that the Host and the daemon append. */
 export interface WidgetServerCommand {

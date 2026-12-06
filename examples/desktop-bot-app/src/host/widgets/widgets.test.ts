@@ -168,6 +168,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
       expect(tools?.[0]?.description).toMatch(/only metric_compare takes props\.metrics/i);
       expect(tools?.[0]?.description).toContain(`${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max}`);
       expect(tools?.[1]?.description).toMatch(/report_root/);
+      expect(tools?.[1]?.description).toContain(REPORT_INPUT_SCHEMA.description);
     }
 
     changed.mockClear();
