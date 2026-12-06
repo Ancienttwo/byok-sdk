@@ -222,3 +222,16 @@ The SDK now ships the following protocol and MCP fixes for Cursor in `@byok-sdk/
 - When a `session/request_permission` fallback offers option `CURSOR_ASK_QUESTION_SKIP_OPTION_ID` (`__ask_question_skip__`), `cursorSession` selects that skip option. Every other permission request receives `cancelled`.
 - `configureModel` normalizes model `'auto'` to `'default'` and effort `'xhigh'` to `'extra-high'` before verifying readback.
 - Per-task `McpLoopbackGateway` (`127.0.0.1:0`, `/mcp/<256-bit-token>`) replaces cleartext credential forwarding with zero-secret Streamable HTTP capability URLs for all eight bundled adapters (`mcpLoopbackGateway: true`). `CursorAdapter` keeps its fail-closed `cursorMcpHasCredentials` refusal whenever raw `env` or `headers` reach `prepare()` or `start()` without gateway mediation.
+
+## 2026-12-07 logged-in qualification run (macOS arm64)
+
+Cursor Agent CLI `2026.12.04-3564be9`, installed with the official installer, on an existing CLI login. Checkout `de9a39f97` plus the uncommitted `cursor-live.ts` change, run with `bun --no-env-file packages/client/src/__tests__/runtime-contract/cursor-live.ts`. Exit code 1. Sanitized report:
+
+```json
+{"platform":"darwin","arch":"arm64","version":"2026.12.04-3564be9","checks":{"authenticatedDetection":"pass","admission":"pass","credentialedMcpRefusal":"pass","authenticatedTurn":"pass","askQuestion":"fail","processTreeCleanup":"pass","scratchCleanup":"pass"}}
+```
+
+- The authenticated turn, admission, credentialed task-MCP refusal, process-tree cleanup and scratch cleanup pass on this host.
+- `askQuestion` fails: in three device-default prompts the model answered in text and never sent `cursor/ask_question`. That matches the 2026-11-30 result. The question-authorization path is still unverified against a live request on macOS.
+- The SDK resolves `cursor-agent` only (`packages/client/src/adapters/cursor/resolve-bin.ts`). The installer also links `~/.local/bin/agent`, but other CLIs can claim that name. On this host, another vendor's updater re-pointed `agent` to its own binary two minutes after the Cursor install. Resolving `cursor-agent` alone is correct.
+- The CLI's own `status` command reported "Not logged in" in one inherited shell environment and "Logged in" under `env -i HOME=… PATH=/usr/bin:/bin`. The SDK's allowlisted environment saw the login. That inconsistency is in the CLI's status probe and doesn't affect the SDK path.
