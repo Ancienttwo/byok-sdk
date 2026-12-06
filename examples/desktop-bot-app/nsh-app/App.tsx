@@ -36,6 +36,7 @@ import {
   hostReady,
   hostState,
   inspector,
+  inspectorShown,
   isQuitting,
   isRecoveryBusy,
   noteWindowWidth,
@@ -104,7 +105,6 @@ export function App() {
   const language = resource(() => true, loadLanguagePreference);
   const prices = resource(() => true, loadPriceConventionPreference);
   void loadPaneWidths();
-  const inspectorShown = () => route().mode === "bots" && inspector() !== null;
   /** The shell (sidebar, page, inspector) shows: the Host runs and onboarding is done. */
   const shellShown = () => hostGate() === null && !onboardingPending() && !showOnboarding();
   const win = isAvailable ? currentWindow() : null;
@@ -352,7 +352,7 @@ export function App() {
                 <Each of={[page()]} key={(current) => current}>
                   {(current) => (
                     <View class="flex-1">
-                      <ColumnHeader class="h-13 flex-row items-center px-8" frameClass="border-b border-border">
+                      <ColumnHeader column="page" class="h-13 flex-row items-center px-8" frameClass="border-b border-border">
                         <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
                           {t(`settings.page.${current()}`)}
                         </Text>
@@ -374,7 +374,7 @@ export function App() {
             {process.env.NODE_ENV !== "production" ? (
               <If when={route().mode === "gallery"}>
                 <View class="flex-1">
-                  <ColumnHeader class="h-13 flex-row items-center px-8" frameClass="border-b border-border">
+                  <ColumnHeader column="page" class="h-13 flex-row items-center px-8" frameClass="border-b border-border">
                     <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
                       {t("gallery.title")}
                     </Text>

@@ -101,7 +101,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   };
   const view = (
     <View role="navigation" accessibilityLabel={t("shell.bots")} class="flex-1">
-      <ColumnHeader testID="sidebar-header" class="h-13 flex-row items-center justify-between gap-2 px-3">
+      <ColumnHeader testID="sidebar-header" column="sidebar" class="h-13 flex-row items-center justify-between gap-2 px-3">
         <If when={showsInWindowAppMenu()} else={<View />}>
           <AppMenuButton items={props.appMenu} />
         </If>
@@ -316,7 +316,7 @@ function SettingsNav() {
   };
   return (
     <View role="navigation" accessibilityLabel={t("shell.settingsPages")} class="flex-1">
-      <ColumnHeader testID="settings-nav-header" class="h-13 flex-row items-center px-2">
+      <ColumnHeader testID="settings-nav-header" column="sidebar" class="h-13 flex-row items-center px-2">
         <Item
           size="sm"
           testID="settings-back"

@@ -88,7 +88,7 @@ function RoomHeader(props: { view: RoomView }) {
   };
   return (
     <View class="shrink-0 border-b border-border">
-      <ColumnHeader testID="room-header" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+      <ColumnHeader testID="room-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
           <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
             {props.view.room.name}
