@@ -222,7 +222,8 @@ export function ProfileEditor(props: ProfileEditorProps) {
   };
   const complete = () => {
     const current = profile();
-    if (current.name === "" || current.role === "" || current.persona === "" || current.model === ""
+    // The persona is optional (#2704): an empty one gives the Bot no extra instructions.
+    if (current.name === "" || current.role === "" || current.model === ""
       || (selectedToolsets().length > 0 && !supportsToolsets())
       || (selectedSkills().length > 0 && !supportsSkills())
       || (toolsetDraft() !== null && collision() !== undefined)) {
@@ -347,7 +348,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
               />
             </Field>
             <Field>
-              <FieldLabel required>{t("profile.persona")}</FieldLabel>
+              <FieldLabel>{t("profile.persona")}</FieldLabel>
               <Textarea
                 testID="conv-profile-persona"
                 accessibilityLabel={t("profile.persona")}

@@ -5555,7 +5555,9 @@ template is the first name in `dreaming.models` that exists and is on that devic
 else the Bot's own template. When neither exists, K8 skips that occurrence and
 records `model_unavailable`. Only the list decides what is cheap: K8 infers nothing
 from a runtime name. `snapshot().dreams` records the outcome, the template and
-whether it was a fallback.
+whether it was a fallback. `nextDream(botId)` gives when the Bot's next occurrence
+is due (the reserved slot of its open dream routine), or `undefined` while it has
+none; that occurrence dreams only if the Bot finished a Turn since its last dream.
 
 A dream is a fresh writer with `agentMemory: 'none'` and no `agentMemoryCommit`, on
 every platform. It is the write task that

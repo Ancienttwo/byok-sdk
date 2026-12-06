@@ -1,7 +1,7 @@
 import { cleanup, resource, signal } from "nsh";
 import type { SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { addSkillFolder, boardView, pickFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
+import { addSkillFolder, boardView, locateSkill, pickFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
 import { SkillsPanel, type Skill } from "./SkillsPanel.tsx";
 
 type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
@@ -12,7 +12,7 @@ type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
  */
 export function SkillsSettings() {
   const library = resource(() => readSkills());
-  const running = signal<"add" | "reload" | "remove" | null>(null);
+  const running = signal<"add" | "locate" | "reload" | "remove" | null>(null);
   const refusal = signal<Refusal | null>(null);
   // Kept as the error, not its text, so the text follows a language switch.
   const thrown = signal<{ readonly error: unknown } | null>(null);
@@ -31,7 +31,7 @@ export function SkillsSettings() {
     return refusal() ?? (library.error() === undefined ? null : bridgeErrorText(library.error()));
   };
 
-  const run = async (action: "add" | "reload" | "remove", operation: () => Promise<void>) => {
+  const run = async (action: "add" | "locate" | "reload" | "remove", operation: () => Promise<void>) => {
     if (running() !== null) return;
     refusal.set(null);
     thrown.set(null);
@@ -75,6 +75,16 @@ export function SkillsSettings() {
     });
   };
 
+  // The revision the owner saw when pressing Locate, so a library that changed while the picker was open is refused.
+  const locate = (skill: Skill) => {
+    const current = library();
+    if (current === undefined) return;
+    void run("locate", async () => {
+      const picked = await pickFolder();
+      if (mounted && picked !== null) apply(await locateSkill({ id: skill.id, path: picked.path, expectedRevision: current.revision }));
+    });
+  };
+
   const openRemove = (skill: Skill) => {
     const current = library();
     if (current === undefined || running() !== null) return;
@@ -109,6 +119,7 @@ export function SkillsSettings() {
         apply(await reloadSkills());
       })}
       onRemove={openRemove}
+      onLocate={locate}
       onConfirmRemove={confirmRemove}
       onCancelRemove={() => removal.set(null)}
     />

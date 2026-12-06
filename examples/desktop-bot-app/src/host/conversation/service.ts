@@ -16,7 +16,7 @@ import { compareNewestFirst, newestFirst, type ArtifactPlace } from '../threads/
 import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
-import { readMemoryFiles } from './memory.ts';
+import { memoryFilePath, readMemoryFiles } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
 import { cardActivity, cardItem } from './cards.ts';
 import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
@@ -30,6 +30,11 @@ export type { BoardView };
 
 const text = (value: unknown, name: string): string => {
   if (typeof value !== 'string' || value === '') throw new BridgeError('invalid_params', `${name} must be a non-empty string`);
+  return value;
+};
+/** A string that may be empty: an optional profile field such as the persona (#2704). */
+const plainText = (value: unknown, name: string): string => {
+  if (typeof value !== 'string') throw new BridgeError('invalid_params', `${name} must be a string`);
   return value;
 };
 const record = (params: unknown, method: string): Record<string, unknown> => {
@@ -240,7 +245,7 @@ export class ConversationService {
   async saveBot(params: unknown, checkSkills: CheckBotSkills): Promise<null | BotToolsetRefusal | BotSkillRefusal | BotResourceModelRefusal> {
     const value = record(params, 'bot.save');
     const profile: BotProfile = {
-      id: text(value.id, 'id'), name: text(value.name, 'name'), role: text(value.role, 'role'), persona: text(value.persona, 'persona'), model: text(value.model, 'model'),
+      id: text(value.id, 'id'), name: text(value.name, 'name'), role: text(value.role, 'role'), persona: plainText(value.persona, 'persona'), model: text(value.model, 'model'),
     };
     const selection = value.toolsets === undefined ? undefined : selectedToolsets(value.toolsets);
     const revision = selection === undefined ? undefined : text(value.toolsetsRevision, 'toolsetsRevision');
@@ -466,7 +471,7 @@ export class ConversationService {
   async memory(params: unknown): Promise<BotMemory> {
     const botId = text(record(params, 'bot.memory').botId, 'botId');
     if (!this.#store.bots().some(bot => bot.id === botId)) throw new StoreConflictError(`Unknown Bot ${botId}`);
-    const last = this.#conversation.bot.snapshot().dreams?.bots[botId]?.last;
+    const last = this.#conversation.bot.snapshot().dreams?.bots[botId]?.last, next = this.#conversation.bot.nextDream(botId);
     return {
       ...(await readMemoryFiles(path.join(this.#agentHomes, botId))),
       lastDream: last === undefined ? null : {
@@ -474,8 +479,20 @@ export class ConversationService {
         ...(last.reason === undefined ? {} : { reason: last.reason }),
         ...(last.template === undefined ? {} : { template: last.template, fallback: last.fallback }),
       },
-      nextDream: null,
+      nextDream: next === undefined ? null : new Date(next).toISOString(),
     };
+  }
+
+  /**
+   * Shell only (#2704): the path of a Bot's `MEMORY.md`, which the shell opens in its default app or shows in the file
+   * manager. The renderer names only the Bot, so it cannot have the shell open any other path.
+   */
+  async memoryFile(params: unknown): Promise<{ path: string }> {
+    const botId = text(record(params, 'bot.memoryFile').botId, 'botId');
+    if (!this.#store.bots().some(bot => bot.id === botId)) throw new StoreConflictError(`Unknown Bot ${botId}`);
+    const file = await memoryFilePath(path.join(this.#agentHomes, botId));
+    if (file === null) throw new BridgeError('method_failed', `Bot ${botId} has no MEMORY.md`);
+    return { path: file };
   }
 
   /**

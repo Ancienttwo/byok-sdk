@@ -774,6 +774,9 @@ new BotCollaboration(server, ledger, { ...options,
   `no_new_turns`, `model_unavailable`, `history_unavailable`, `bot_not_ready`,
   `bot_archived`, `bot_suspended`, `device_unavailable`, `dreaming_off` or
   `superseded` (concluded `superseded`).
+- **Next.** `nextDream(botId)` is when the Bot's next occurrence is due, the reserved
+  slot of its open dream routine, or `undefined` while it has none. That occurrence
+  dreams only if the Bot finished a Turn since its last dream (#2704).
 - **Owner.** `dreams.open` owns each dream intent, so its terminal never reaches a
   Host intent handler. `cancelHostIntent` and `failStuckIntent` refuse it.
 - **On H.** H does not run dreams yet. An owner switch moves the routines and the
