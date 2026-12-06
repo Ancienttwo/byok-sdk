@@ -1640,7 +1640,12 @@ and participates in default auto-selection ahead of Pi (`claude`, `codex`,
 `agy`, `pi`). Installation detection (`detect()`) checks native login via OAR
 `readAntigravityAuthStatus` (`agy models`) and reports `authPresent` without
 calling any BYOK `resolveKey`, while task admission (`checkAuth: false`) skips
-the auth check and omits `authPresent`. Native-lane conversations live in the
+the auth check and omits `authPresent`. `agy models` is a remote call that also
+sends agy's own telemetry to `play.googleapis.com` (only `agy acp` takes
+`--disable-telemetry`, agy 1.5.25), so a confirmed sign-in is reused for ten
+minutes per installation and the daemon's 60-second scan does not call Google
+each time; a signed-out or unknown answer is never kept, and a timed-out check
+leaves `authPresent` unset instead of marking agy unavailable. Native-lane conversations live in the
 user's `~/.gemini/antigravity-cli` under `runtime-session-external` and are
 never branded or swept by the SDK. Display-only message drafts (`messageDraft:
 true`) stream from ACP `agent_message_chunk` updates.

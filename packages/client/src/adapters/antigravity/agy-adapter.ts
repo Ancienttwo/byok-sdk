@@ -58,6 +58,8 @@ const AUTH_STATUS_TIMEOUT_MS = 25_000;
 /** Test seam only: no package entry exports it. */
 export const agyProbeTimeouts = probeTimeouts({ version: VERSION_TIMEOUT_MS, authStatus: AUTH_STATUS_TIMEOUT_MS });
 const AGY_PROVIDER_ID = 'google';
+/** How long a confirmed native sign-in is reused before `agy models` runs again. */
+const AGY_SIGNED_IN_TTL_MS = 10 * 60_000;
 
 interface AgyByokConfig {
   readonly root: string;
@@ -117,6 +119,8 @@ const refused = (body: AcpControl['response']['body'] | undefined, fallback: str
  * budget and permission policy on both lanes.
  */
 export class AgyAdapter implements RuntimeAdapter {
+  /** When `agy models` last confirmed the native sign-in, for one installation (`command`, version). */
+  #signedInAt: { readonly key: string; readonly at: number } | undefined;
   #runtimeReaders?: ReturnType<typeof createRuntimeReaders>;
 
   private get readers() {
@@ -238,41 +242,7 @@ export class AgyAdapter implements RuntimeAdapter {
       if (floorRefusal !== undefined) return floorRefusal;
       const unsupported = antigravityVersionRefusal(token);
       if (unsupported !== null) return runtimeNativeVersionRefusal(this.effectiveVersionPolicy, unsupported);
-      let authPresent: boolean | undefined;
-      if (checkAuth) {
-        const { readAntigravityAuthStatus } = await import('#byok-oar-readers');
-        let timedOut = false;
-        const status = await readAntigravityAuthStatus(
-          { kind: 'available', via: 'executable', command, version: token },
-          {
-            env,
-            timeoutMs: timeouts.authStatus,
-            ...(signal === undefined ? {} : { signal }),
-            redact: text => text,
-            spawn: () => { throw new Error('agy auth probe does not spawn a line process'); },
-            run: async (cmd, args, opts) => {
-              const outcome = await runDetectCommand(cmd, args, {
-                timeoutMs: Math.max(1, Math.ceil(opts.timeoutMs)),
-                env: opts.env,
-                cwd: opts.cwd,
-                signal: opts.signal,
-              });
-              if (outcome.kind === 'aborted') throw outcome.reason;
-              if (outcome.kind === 'timeout') {
-                timedOut = true;
-                return { ok: false, exitCode: null, stdout: '', stderr: '' };
-              }
-              if (outcome.kind === 'failed') return { ok: false, exitCode: null, stdout: '', stderr: '' };
-              return outcome.kind === 'ok'
-                ? { ok: true, exitCode: 0, stdout: outcome.stdout, stderr: outcome.stderr }
-                : { ok: false, exitCode: outcome.exitCode, stdout: outcome.stdout, stderr: outcome.stderr };
-            },
-          },
-        );
-        if (timedOut) return { kind: 'timeout' };
-        if (status.kind === 'logged_in') authPresent = true;
-        else if (status.kind === 'logged_out') authPresent = false;
-      }
+      const authPresent = checkAuth ? await this.#signedIn(command, token, env, timeouts.authStatus, signal) : undefined;
       return bindVerifiedDetection(this, {
         kind: 'available' as const,
         sessionCapabilities: (await import('#byok-acp-runtime')).antigravitySessionCapabilities(),
@@ -285,6 +255,49 @@ export class AgyAdapter implements RuntimeAdapter {
       signal?.throwIfAborted();
       return classifyDetectError(error);
     }
+  }
+
+  /**
+   * Native Google sign-in through `agy models` (OAR `readAntigravityAuthStatus`).
+   * Unlike Claude's and Codex's local login reads, it is a remote call that also
+   * sends agy's own telemetry (measured on agy 1.5.25, which has no switch for it
+   * outside `agy acp`), so a signed-in answer is kept for {@link AGY_SIGNED_IN_TTL_MS}
+   * per installation: the daemon's periodic scan does not call Google every
+   * minute. A signed-out or unknown answer is never kept, so Check again after
+   * `agy acp --login` reads afresh. A timeout or failure leaves sign-in
+   * unmeasured (`undefined`) rather than making the installation unavailable.
+   */
+  async #signedIn(command: string, version: string, env: Record<string, string>, timeoutMs: number, signal: AbortSignal | undefined): Promise<boolean | undefined> {
+    const key = `${command}\0${version}`;
+    const cached = this.#signedInAt;
+    if (cached?.key === key && Date.now() - cached.at < AGY_SIGNED_IN_TTL_MS) return true;
+    const { readAntigravityAuthStatus } = await import('#byok-oar-readers');
+    const status = await readAntigravityAuthStatus(
+      { kind: 'available', via: 'executable', command, version },
+      {
+        env,
+        timeoutMs,
+        ...(signal === undefined ? {} : { signal }),
+        redact: text => text,
+        spawn: () => { throw new Error('agy auth probe does not spawn a line process'); },
+        run: async (cmd, args, opts) => {
+          const outcome = await runDetectCommand(cmd, args, {
+            timeoutMs: Math.max(1, Math.ceil(opts.timeoutMs)), env: opts.env, cwd: opts.cwd, signal: opts.signal,
+          });
+          if (outcome.kind === 'aborted') throw outcome.reason;
+          if (outcome.kind === 'ok') return { ok: true, exitCode: 0, stdout: outcome.stdout, stderr: outcome.stderr };
+          if (outcome.kind === 'timeout' || outcome.kind === 'failed') return { ok: false, exitCode: null, stdout: '', stderr: '' };
+          return { ok: false, exitCode: outcome.exitCode, stdout: outcome.stdout, stderr: outcome.stderr };
+        },
+      },
+    );
+    signal?.throwIfAborted();
+    if (status.kind === 'logged_in') {
+      this.#signedInAt = { key, at: Date.now() };
+      return true;
+    }
+    this.#signedInAt = undefined;
+    return status.kind === 'logged_out' ? false : undefined;
   }
 
   private executionSelection(input: HarnessSelection | undefined): AgySelection {

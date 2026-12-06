@@ -890,15 +890,28 @@ describe('AgyAdapter', () => {
     const resolveKey = vi.fn(async () => 'agy-task-resolver-key-fixture');
     const adapterWithKey = agy(home, { resolveKey });
     expect(await adapterWithKey.detect()).toMatchObject({ kind: 'available', version: '1.5.25', authPresent: true, versionVerdict: { state: 'allow', minimumVersion: '1.5.22' } });
+    // A confirmed sign-in is reused: `agy models` is remote and sends agy's telemetry, so the periodic scan does not rerun it.
+    const probes = path.join(await tempDir('byok-agy-probes-'), 'probes.log');
+    vi.stubEnv('FAKE_ACP_PROBE_LOG', probes);
     vi.stubEnv('FAKE_ACP_AGY_AUTH', 'logged_out');
-    expect(await adapterWithKey.detect()).toMatchObject({ kind: 'available', version: '1.5.25', authPresent: false });
+    expect(await adapterWithKey.detect()).toMatchObject({ kind: 'available', version: '1.5.25', authPresent: true });
+    expect(readFileSync(probes, 'utf8').split('\n').filter(line => line === 'models')).toEqual([]);
+    // A signed-out or unknown answer is never kept: Check again after signing in reads afresh.
+    const signedOut = agy(home, { resolveKey });
+    expect(await signedOut.detect()).toMatchObject({ kind: 'available', version: '1.5.25', authPresent: false });
+    vi.stubEnv('FAKE_ACP_AGY_AUTH', 'logged_in');
+    expect(await signedOut.detect()).toMatchObject({ kind: 'available', version: '1.5.25', authPresent: true });
     vi.stubEnv('FAKE_ACP_AGY_AUTH', 'unknown');
-    const unknown = await adapterWithKey.detect();
+    const unknown = await agy(home, { resolveKey }).detect();
     expect(unknown).toMatchObject({ kind: 'available', version: '1.5.25' });
     expect(unknown).not.toHaveProperty('authPresent');
+    // A slow remote sign-in check leaves sign-in unmeasured; the installation stays available.
     vi.stubEnv('FAKE_ACP_AGY_AUTH', 'hang');
-    agyProbeTimeouts.override(adapterWithKey, { authStatus: 200 });
-    expect(await adapterWithKey.detect()).toEqual({ kind: 'timeout' });
+    const slow = agy(home, { resolveKey });
+    agyProbeTimeouts.override(slow, { authStatus: 200 });
+    const timedOut = await slow.detect();
+    expect(timedOut).toMatchObject({ kind: 'available', version: '1.5.25' });
+    expect(timedOut).not.toHaveProperty('authPresent');
     expect(resolveKey).not.toHaveBeenCalled();
     expect(existsSync(path.join(home, '.gemini'))).toBe(false);
   });

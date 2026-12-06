@@ -254,7 +254,9 @@ defineRuntimeContract(`agy runtime contract (${target.mode} ${target.expectedVer
     await ownedTurn(); await shellEnv(); await resume(); await daemon();
     // agy holds only the session token, so a request carrying the key came through the local proxy.
     expect(new Set(provider.requests.map(request => request.apiKey))).toEqual(new Set([REAL_KEY]));
-  }),
+  }, [
+    { phase: 'detect', target: 'play.googleapis.com:443', reason: 'detect() reads the native sign-in with `agy models`, which sends agy\'s own telemetry; only `agy acp` takes --disable-telemetry (agy 1.5.25, #2808)' },
+  ]),
 }, AGY_ABSENT_ISOLATION_SOURCES);
 
 defineRuntimeCases(`agy runtime contract: agy cases (${target.mode} ${target.expectedVersion})`, {
