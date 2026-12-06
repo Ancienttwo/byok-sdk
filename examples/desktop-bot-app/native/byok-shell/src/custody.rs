@@ -186,7 +186,7 @@ fn validate_submit_payload_is_not_list(bytes: &[u8]) -> Result<(), CustodyError>
     if let Ok(TopLevelListCheck(true)) = serde_json::from_slice::<TopLevelListCheck>(bytes) {
         return Err(CustodyError::new(
             "invalid_params",
-            "keys.submit takes configure or replace_secret; keys.list lists",
+            "keys.submit takes a change (configure, replace_secret, remove or watch_credential); keys.list lists",
         ));
     }
     Ok(())

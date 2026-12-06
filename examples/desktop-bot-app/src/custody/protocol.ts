@@ -13,23 +13,30 @@ export const CUSTODY_COMMAND = 'byok-desktop-custody';
 export type CustodyChange =
   | { readonly op: 'configure'; readonly configuration: ProviderConfiguration; readonly secret?: string }
   | { readonly op: 'replace_secret'; readonly profileRef: string; readonly secret: string }
+  /** Removes a provider profile and its key from the OS store together (#2840). It carries no secret. */
+  | { readonly op: 'remove'; readonly profileRef: string }
   /** A Cloudflare token or data-source secret for watches (ADR-058 D7): it goes to the OS store and only the Cloudflare custody role reads it. */
   | { readonly op: 'watch_credential'; readonly credential: WatchCredential; readonly secret: string };
 
 /** The receipt of a stored watch credential: which one, never its value. */
 export interface WatchCredentialStored { readonly credential: WatchCredential; readonly stored: true }
 
-/** `list` carries nothing but its op: no secret goes in, and the statuses that come out hold none. */
-/** A change to a provider profile: every change but a watch credential's. */
-export type ProviderChange = Exclude<CustodyChange, { readonly op: 'watch_credential' }>;
+/** The receipt of a removed provider profile: which one, and whether the store held it. */
+export interface ProviderRemoved { readonly profileRef: string; readonly removed: boolean }
 
-/** The status a change answers with: a watch credential's receipt, or the provider profile's status. */
-export type CustodyStatusOf<C extends CustodyChange> = C extends { readonly op: 'watch_credential' } ? WatchCredentialStored : ProviderStatus;
+/** A change that writes a provider profile or its key, and answers with the profile's status. */
+export type ProviderWrite = Extract<CustodyChange, { readonly op: 'configure' | 'replace_secret' }>;
+
+/** The status a change answers with: a watch credential's receipt, a removal's receipt, or the provider profile's status. */
+export type CustodyStatusOf<C extends CustodyChange> = C extends { readonly op: 'watch_credential' } ? WatchCredentialStored
+  : C extends { readonly op: 'remove' } ? ProviderRemoved : ProviderStatus;
+
+/** `list` carries nothing but its op: no secret goes in, and the statuses that come out hold none. */
 
 export type CustodyRequest = CustodyChange | { readonly op: 'list' };
 
 /** A change's committed profile status, or a list's statuses: secret-free, as the registry reports them. */
-export type CustodyResult = { readonly status: ProviderStatus | WatchCredentialStored } | { readonly statuses: readonly ProviderStatus[] };
+export type CustodyResult = { readonly status: ProviderStatus | WatchCredentialStored | ProviderRemoved } | { readonly statuses: readonly ProviderStatus[] };
 
 /** What crosses back to the shell: the result, or the refusal. */
 export type CustodyReceipt =

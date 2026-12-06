@@ -105,6 +105,25 @@ describe('custody child', () => {
     expect(seen).toEqual(['writer']);
   });
 
+  it('removes a profile and its key together, and answers whether the store held it (#2840)', async () => {
+    const secrets = new InMemorySecretStore<ModelProviderSecretName>();
+    const receipts: string[] = [];
+    await submitToCustody(secrets, { op: 'configure', configuration: CONFIGURATION, secret: SECRET });
+    expect(await submitToCustody(secrets, { op: 'remove', profileRef: 'writer' }, receipts)).toEqual({ profileRef: 'writer', removed: true });
+    expect(await listFromCustody(secrets)).toEqual([]);
+    const store = new SqliteProviderProfileStore({ path: keysDb, readOnly: true });
+    try {
+      expect(await secrets.scope(store.credentialNamespaceId).get(modelProviderSecretName('writer'))).toBeUndefined();
+    } finally {
+      await store.close();
+    }
+    expect(await submitToCustody(secrets, { op: 'remove', profileRef: 'writer' })).toEqual({ profileRef: 'writer', removed: false });
+    expect(receipts.join('')).not.toContain(SECRET);
+    await expect(custody(secrets, { op: 'remove', profileRef: 'writer', secret: SECRET } as unknown as CustodyRequest))
+      .rejects.toMatchObject({ code: 'custody_request_invalid' });
+    await expect(custody(secrets, { op: 'remove', profileRef: '../x' })).rejects.toMatchObject({ code: 'custody_request_invalid' });
+  });
+
   it('refuses a new profile without its secret even when the OS store still holds one under its ref', async () => {
     // As after start fresh: the keys store moved aside, its secret stayed in the OS store.
     const secrets = new InMemorySecretStore<ModelProviderSecretName>();

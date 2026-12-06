@@ -28,10 +28,22 @@ export interface WatchSubject {
   readonly preview?: NonNullable<WatchCard['preview']>;
 }
 
+/**
+ * An element a draft's step names by ref, as the card's `basedOn` observation showed it to the Bot: its role and its
+ * accessible name, in the page's or app's own words. The card shows these, never the ref (#2838).
+ */
+export interface StepTarget {
+  readonly role: string;
+  readonly name?: string;
+}
+
+/** The elements a draft's refs name, by ref. A ref its `basedOn` observation did not show has no entry. */
+export type StepTargets = Readonly<Record<string, StepTarget>>;
+
 /** What a card would do, parsed from its draft by the action the Host offered. */
 export type CardSubject =
-  | { readonly kind: 'browser'; readonly draft: BrowserRunDraft }
-  | { readonly kind: 'desktop'; readonly draft: DesktopRunDraft }
+  | { readonly kind: 'browser'; readonly draft: BrowserRunDraft; readonly targets: StepTargets }
+  | { readonly kind: 'desktop'; readonly draft: DesktopRunDraft; readonly targets: StepTargets }
   | WatchSubject
   /** `cloudflare_put_secret`: the data key's name, never its value (ADR-058 D7). */
   | { readonly kind: 'secret'; readonly name: string }

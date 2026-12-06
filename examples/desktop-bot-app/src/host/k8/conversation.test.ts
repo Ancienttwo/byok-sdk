@@ -186,7 +186,7 @@ it('runs a confirmed browser_run card on the runner and commits its result as th
   const cardOf = async () => (await shown()).items.find(item => item.kind === 'card');
   expect((await shown()).items.map(item => item.kind)).toEqual(['input', 'reply', 'card']);
   expect(await cardOf()).toMatchObject({
-    key: `k${card.id}`, id: card.id, phase: 'pending', summary: 'Open example.com', subject: { kind: 'browser', draft }, folded: false,
+    key: `k${card.id}`, id: card.id, phase: 'pending', summary: 'Open example.com', subject: { kind: 'browser', draft, targets: {} }, folded: false,
   });
   expect((await shown()).thread).toMatchObject({ status: 'needs_you', reason: { kind: 'card' } });
   await expect(service.decideCard({ cardId: 'nope', decision: 'confirmed' })).rejects.toThrow(/^card_not_found: /);

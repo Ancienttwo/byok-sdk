@@ -18,7 +18,7 @@ import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { memoryFilePath, readMemoryFiles } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
-import { cardActivity, cardItem } from './cards.ts';
+import { cardActivity, cardItem, observationTexts } from './cards.ts';
 import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
@@ -198,6 +198,8 @@ export class ConversationService {
     }));
     let view: ThreadView | undefined;
     if (selected && thread) {
+      // A card's steps name elements from the observation it is based on, which any earlier card may hold (#2838).
+      const observations = observationTexts(Object.values(state.cards));
       const mine = (turnId: string) => index.threadOf(turnId) === thread.id;
       const ended = (records.get(selected.id) ?? []).filter(turn => turn.threadId === thread.id);
       const taskReasons = new Map<string, string>();
@@ -224,7 +226,7 @@ export class ConversationService {
         questions: Object.values(state.questions).filter(question => mine(question.turnId)),
         drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(thread.id),
         confirmations: Object.values(state.cards).filter(card => mine(card.turnId))
-          .map(card => ({ turnId: card.turnId, item: cardItem(card, queuedCards) })),
+          .map(card => ({ turnId: card.turnId, item: cardItem(card, queuedCards, observations) })),
         prompts: prompts([...ended.map(record => record.projection), ...open], index),
         forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
         liveTurns: new Set(Object.keys(state.turns)),

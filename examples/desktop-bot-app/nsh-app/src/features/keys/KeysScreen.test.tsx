@@ -387,6 +387,52 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     expect(app.texts().join("\n").includes(nextKey)).toBe(false);
   });
 
+  test("Remove provider asks first, opens on Keep, then removes the profile and its key through keys.submit (#2840)", async () => {
+    const existing = makeStoredStatus({ profile_ref: "zai-old", display_name: "ZAI Old" });
+    let stored: ProviderStatus[] = [existing];
+    const submitPayloads: unknown[] = [];
+    const app = await openKeys({
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      modules: runningShell(async (method: string, params: unknown) => {
+        if (method === "keys.list") return stored;
+        if (method === "keys.submit") {
+          submitPayloads.push(params);
+          stored = [];
+          return { profileRef: "zai-old", removed: true };
+        }
+        if (method === "board.view") return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
+        return null;
+      }),
+    });
+
+    await app.waitFor("id:keys-stored-zai-old");
+    // A new provider has nothing to remove.
+    expect(app.shows("id:keys-remove-section")).toBe(false);
+    await app.press("id:keys-stored-zai-old");
+    await app.waitFor("id:keys-remove-btn");
+    expect(app.shows("text:Delete ZAI Old and its stored API key from this device.")).toBe(true);
+
+    await app.press("id:keys-remove-btn");
+    await app.waitFor("id:keys-remove-dialog");
+    expect(app.shows("text:Remove ZAI Old?")).toBe(true);
+    // Keep has the focus, so Return keeps the provider and sends nothing.
+    await app.keyboard.press("enter");
+    await app.waitFor("id:keys-remove-dialog", { state: "gone" });
+    expect(submitPayloads).toEqual([]);
+
+    await app.press("id:keys-remove-btn");
+    await app.waitFor("id:keys-remove-confirm");
+    await app.press("id:keys-remove-confirm");
+    await app.waitUntil(() => submitPayloads.length === 1);
+    expect(submitPayloads).toEqual([{ op: "remove", profileRef: "zai-old" }]);
+    await app.waitFor("id:keys-stored-zai-old", { state: "gone" });
+    await app.waitFor("id:keys-remove-dialog", { state: "gone" });
+    expect(app.shows("id:keys-remove-section")).toBe(false);
+    expect(app.shows("text:Removed ZAI Old")).toBe(true);
+  });
+
   test("Windows KeysScreen inputs preserve CJK provider names cleanly", async () => {
     const app = await openKeys({
       platform: "windows",

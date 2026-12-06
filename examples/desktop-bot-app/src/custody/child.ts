@@ -55,6 +55,12 @@ function parseRequest(value: unknown): CustodyRequest {
     if (!profileRef.success) throw invalid('profileRef is not a provider profile ref');
     return { op: 'replace_secret', profileRef: profileRef.data, secret: request.secret };
   }
+  if (request.op === 'remove') {
+    if (Object.keys(request).some(key => !['op', 'profileRef'].includes(key))) throw invalid('remove takes op and profileRef');
+    const profileRef = ProviderProfileRefSchema.safeParse(request.profileRef);
+    if (!profileRef.success) throw invalid('profileRef is not a provider profile ref');
+    return { op: 'remove', profileRef: profileRef.data };
+  }
   if (request.op === 'watch_credential') {
     if (typeof request.secret !== 'string' || request.secret.trim() === '') throw invalid('watch_credential requires a secret');
     if (Object.keys(request).some(key => !['op', 'credential', 'secret'].includes(key))) throw invalid('watch_credential takes op, credential and secret');
@@ -65,7 +71,7 @@ function parseRequest(value: unknown): CustodyRequest {
     }
     return { op: 'watch_credential', credential: request.credential as WatchCredential, secret: request.secret.trim() };
   }
-  throw invalid('op must be configure, replace_secret, watch_credential or list');
+  throw invalid('op must be configure, replace_secret, remove, watch_credential or list');
 }
 
 /**
@@ -100,6 +106,8 @@ export async function runCustody(input: Readable, keysDb: string, secretStore: S
         return { status: await registry.configure(request.configuration, request.secret) };
       }
       case 'replace_secret': return { status: await registry.replaceSecret(request.profileRef, request.secret) };
+      // The registry deletes the key from the OS store, then the profile, through its pending/commit path (#2840).
+      case 'remove': return { status: { profileRef: request.profileRef, removed: await registry.delete(request.profileRef) } };
     }
   } finally {
     await registry.close();

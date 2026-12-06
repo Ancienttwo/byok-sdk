@@ -21,9 +21,12 @@ const DRAFT = {
   ],
 } as const;
 
+/** What the card's basedOn observation showed: e5 only, so e9 reads as an element (#2838). */
+const TARGETS = { e5: { role: "textbox", name: "Quantity" } };
+
 function card(overrides: Partial<CardItem> = {}): CardItem {
   return {
-    kind: "card", key: "kc1", id: "c1", folded: false, subject: { kind: "browser", draft: DRAFT }, summary: "Put two in the cart",
+    kind: "card", key: "kc1", id: "c1", folded: false, subject: { kind: "browser", targets: TARGETS, draft: DRAFT }, summary: "Put two in the cart",
     phase: "pending", expiresAt: Date.UTC(2026, 11, 6, 9, 0), ...overrides,
   };
 }
@@ -93,8 +96,8 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     expect(app.shows("text:A page outside these sites stops the run.")).toBe(true);
     expect(app.shows("text:Starts from a blank browser page.")).toBe(true);
     expect(app.shows("id:conv-card-c1-steps >> text:Open https://shop.example.com/cart")).toBe(true);
-    expect(app.shows("id:conv-card-c1-steps >> text:Type “2” into e5")).toBe(true);
-    expect(app.shows("id:conv-card-c1-steps >> text:Click element e9")).toBe(true);
+    expect(app.shows("id:conv-card-c1-steps >> text:Type “2” into the “Quantity” text field")).toBe(true);
+    expect(app.shows("id:conv-card-c1-steps >> text:Click an element")).toBe(true);
     expect(app.shows("id:conv-card-c1-note >> text:Put two in the cart")).toBe(true);
     expect(app.shows("text:! Waiting for your confirmation")).toBe(true);
     // Decline has the focus, so Return declines; Confirm takes a deliberate press.
@@ -130,7 +133,7 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     const calls: Call[] = [];
     const desktop = card({
       id: "c2", key: "kc2", phase: "running", deadlineAt: 9,
-      subject: { kind: "desktop", draft: { basedOn: "obs-1", app: "Notes", steps: [{ op: "focus" }, { op: "type", text: "Hello" }] } },
+      subject: { kind: "desktop", targets: {}, draft: { basedOn: "obs-1", app: "Notes", steps: [{ op: "focus" }, { op: "type", text: "Hello" }] } },
     });
     const host: Host = {
       items: [reply, desktop], effects: EMPTY_EFFECTS,
@@ -177,9 +180,9 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     expect(app.shows("text:✕ Stopped on a step")).toBe(true);
     expect(app.shows("text:✓ Stopped on a step")).toBe(false);
     expect(app.accessibility("label:Done: Open https://shop.example.com/cart")).not.toBeNull();
-    expect(app.accessibility("label:Stopped here: Type “2” into e5")).not.toBeNull();
-    expect(app.accessibility("label:Not run: Click element e9")).not.toBeNull();
-    expect(app.shows("id:conv-card-c1-run >> text:Type “2” into e5 · An element the Bot had not seen")).toBe(true);
+    expect(app.accessibility("label:Stopped here: Type “2” into the “Quantity” text field")).not.toBeNull();
+    expect(app.accessibility("label:Not run: Click an element")).not.toBeNull();
+    expect(app.shows("id:conv-card-c1-run >> text:Type “2” into the “Quantity” text field · An element the Bot had not seen")).toBe(true);
 
     await app.press("id:conv-card-c1-preview");
     await app.waitFor("id:effects-preview-c1");
@@ -198,7 +201,7 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     const calls: Call[] = [];
     const desktop = card({
       id: "c3", key: "kc3",
-      subject: { kind: "desktop", draft: { basedOn: "fresh", app: "Notepad", steps: [{ op: "type", text: "hi" }] } },
+      subject: { kind: "desktop", targets: {}, draft: { basedOn: "fresh", app: "Notepad", steps: [{ op: "type", text: "hi" }] } },
     });
     const host: Host = { items: [reply, desktop], effects: EMPTY_EFFECTS, summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }) };
     const app = await openBot(calls, host);
@@ -211,7 +214,7 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     const calls: Call[] = [];
     const refused = card({
       id: "c4", key: "kc4", phase: "succeeded", deadlineAt: 9,
-      subject: { kind: "desktop", draft: { basedOn: "obs-1", app: "Notepad", steps: [{ op: "type", text: "hi" }, { op: "press", chord: "enter" }] } },
+      subject: { kind: "desktop", targets: {}, draft: { basedOn: "obs-1", app: "Notepad", steps: [{ op: "type", text: "hi" }, { op: "press", chord: "enter" }] } },
       run: { outcome: "device_denied", previewUnavailable: false, steps: [{ index: 0, op: "type", ok: false, code: "device_denied" }] },
     });
     const host: Host = {
@@ -238,7 +241,7 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     const calls: Call[] = [];
     const failed = card({
       id: "c5", key: "kc5", phase: "succeeded", deadlineAt: 9,
-      subject: { kind: "desktop", draft: { basedOn: "obs-1", app: "Notepad", steps: [{ op: "type", text: "hi" }] } },
+      subject: { kind: "desktop", targets: {}, draft: { basedOn: "obs-1", app: "Notepad", steps: [{ op: "type", text: "hi" }] } },
       run: { outcome: "tool_failed", previewUnavailable: false, steps: [{ index: 0, op: "type", ok: false, code: "tool_failed" }] },
     });
     const host: Host = { items: [reply, failed], summary: mainSummary("w"), effects: EMPTY_EFFECTS };
@@ -287,8 +290,17 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
     expect(app.shows("id:effects-preview-c1-semantic >> text:Browser · Fill")).toBe(true);
     expect(app.shows("id:effects-preview-c1-status >> text:✕ Stopped here")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-summary >> text:Type “2” into e5")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-summary >> text:Type “2” into the “Quantity” text field")).toBe(true);
     expect(app.shows("id:effects-preview-c1-summary >> text:An element the Bot had not seen")).toBe(true);
+    // At the inspector's default 360 px the badges sit on their own row, clear of Previous and Next (#2839).
+    expect(app.layout("id:inspector")?.width).toBe(360);
+    const status = app.layout("id:effects-preview-c1-status")!;
+    for (const button of ["id:effects-preview-c1-prev", "id:effects-preview-c1-next"]) {
+      const box = app.layout(button)!;
+      const apart = status.x + status.width <= box.x || box.x + box.width <= status.x
+        || status.y + status.height <= box.y || box.y + box.height <= status.y;
+      expect(apart).toBe(true);
+    }
     expect(app.shows("id:effects-preview-c1-failure")).toBe(true);
     expect(app.shows("id:effects-preview-c1-shot-0-image")).toBe(false);
     expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
@@ -302,7 +314,7 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     expect(app.shows("id:effects-preview-c1-anchor >> text:Step 3 of 3")).toBe(true);
     expect(app.shows("id:effects-preview-c1-semantic >> text:Browser · Click")).toBe(true);
     expect(app.shows("id:effects-preview-c1-status >> text:○ Not run")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-summary >> text:Click element e9")).toBe(true);
+    expect(app.shows("id:effects-preview-c1-summary >> text:Click an element")).toBe(true);
     expect(app.accessibility("id:effects-preview-c1-step-2")?.selected).toBe(true);
     expect(app.accessibility("id:effects-preview-c1-prev")?.disabled).toBe(false);
     expect(app.accessibility("id:effects-preview-c1-next")?.disabled).toBe(true);

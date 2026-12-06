@@ -318,7 +318,7 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
     const card = cardItem({
       id: report.runId, turnId: 'turn', state: 'confirmed', expiresAt: 100, conclusion: 'succeeded',
       action: { action: 'desktop_run', draft: deniedDraft, summary: 'Focus and type' }, result: settled.result,
-    }, new Set());
+    }, new Set(), new Map());
     expect(card.run).toMatchObject({
       outcome: 'device_denied',
       steps: [{ index: 0, op: 'observe', ok: true }, { ...failure, ok: false }],

@@ -147,6 +147,7 @@ Written before `KeysScreen.tsx` implementation. Every state transition accounts 
 | Select dropdown open/close (`provider_kind`, `adapter`, `auth_mode`, `thinking_level`, `model`) | `Select` popup chrome uses `motion.popup` + `popupStarting` / `popupEnding` (`duration-150` fade/scale) | `motion-reduce:transition-none` — opens/closes immediately |
 | Secret input clearing & submission feedback | Masked `Input` `motion.color`; secret signal clears synchronously before `keys.submit` FFI transfer; `Receipt` (`role="region"` + `accessibilityLiveRegion="polite"`) or `RefusalNote` (`role="alert"`) appears cleanly in-flow | `motion-reduce:transition-none`; secret-free receipt and typed refusal code appear immediately |
 | `ReplaceKeyForm` mount when editing `auth_mode !== "none"` stored profile | Conditional card section for stored-profile credential replacement + `configuration_pending` `Badge` (`warning` symbol + label) | Instant show/hide; status relies on explicit label & symbol, never color alone |
+| Remove provider (#2840) while editing a stored profile | A card section with a `destructive` Remove provider… button; it opens an `alertdialog` (kit `Dialog`) that says the profile and its API key leave this device and that Bots on its model need another model, and opens on Keep provider. Remove sends `keys.submit` `{ op: "remove", profileRef }` under the section lock; a refusal stays in the dialog as `role="alert"` text; the list reloads either way | Dialog layer fade only; instant under `motion-reduce:` |
 
 ---
 
@@ -931,11 +932,14 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
   as the Bot's ("Bot's note"), then the state line, then the buttons.
   - **Browser**: the sites the run may reach, as a list in `font-semibold` (ADR-058 D2: shown prominently), one line
     "Pages outside these sites stop the run", where it starts ("Continues on the page it last saw" or "Starts from a
-    blank browser"), and the numbered steps: Open url, Click element `e12`, Type “text” into `e5`, Press Enter, Choose
-    “value” in `e3`, Scroll down, Wait 2 s, Go back, Look at the page. Element refs and typed text are selectable
-    `font-mono`. One muted line says the Bot's threads share this browser's sign-ins (D6).
+    blank browser"), and the numbered steps: Open url, Click the “Add to cart” button, Type “text” into the “Quantity”
+    text field, Press Enter, Choose “value” in the “Size” list, Scroll down, Wait 2 s, Go back, Look at the page. A step
+    names its element as the card's `basedOn` observation showed it to the Bot: its role and name, which the Host reads
+    from that observation (`targets`). A ref the observation did not show, or a `fresh` card's, reads "an element"; the
+    ref itself is never shown (#2838). One muted line says the Bot's threads share this browser's sign-ins (D6).
   - **Desktop**: the app, a warning line "It acts as you in App, on your own screen" (D6), where it starts, and the
-    steps: Bring App to the front, Click element, Type “text”, Press Return, Scroll, Wait, Look at the window.
+    steps: Bring App to the front, Click the “Save” button, Type “text”, Press Return, Scroll, Wait, Look at the window.
+    A click names its element the same way as a browser step.
   - **Watch** (ADR-059 D9): the watch title, its source and parameters, the condition, how often, the window, sustain
     and cooldown, and for a new or changed watch the dry run: the current value and its time, whether the condition
     holds now, the next check, the usage estimate and the D10 disclaimer (the same words as Settings, §21).

@@ -169,7 +169,7 @@ function Subject(props: { subject: CardSubject; testID: string }) {
               <Text class="text-xs text-muted-foreground">{t("effects.card.sitesOnly")}</Text>
             </View>
             <Text class="text-xs text-muted-foreground">{startText("browser", subject().draft.basedOn)}</Text>
-            <Steps lines={subject().draft.steps.map((step) => browserStepText(step))} testID={props.testID} />
+            <Steps lines={subject().draft.steps.map((step) => browserStepText(step, subject().targets))} testID={props.testID} />
             <Text class="text-xs text-muted-foreground">{t("effects.card.sharedSignIn")}</Text>
           </View>
         )}
@@ -181,7 +181,7 @@ function Subject(props: { subject: CardSubject; testID: string }) {
               {t("effects.card.asYou", { app: subject().draft.app })}
             </Text>
             <Text class="text-xs text-muted-foreground">{startText("desktop", subject().draft.basedOn)}</Text>
-            <Steps lines={subject().draft.steps.map((step) => desktopStepText(step, subject().draft.app))} testID={props.testID} />
+            <Steps lines={subject().draft.steps.map((step) => desktopStepText(step, subject().draft.app, subject().targets))} testID={props.testID} />
           </View>
         )}
       </If>
