@@ -14,17 +14,15 @@ import { buildWidgetItem } from '../../widgets/validate.ts';
 import type {
   BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions,
   RoomMessageRecord, RoomProfile, RoomRow, Roster, StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
-  WidgetCaller, WidgetRecord, WidgetSource,
+  ReportWriteResult, WidgetCaller, WidgetRecord, WidgetSource,
 } from './types.ts';
 
 /**
- * Version 11 records every transcript row, widget and report under its K8 thread (ADR-057), the rooms and their
- * messages, the external-operation screenshots (ADR-058 D8), each Bot's resources (#2713) and each Bot's connector
- * switches (ADR-059 D14). There are no upgrade
+ * Version 12 records the per-Turn report patch count (ADR-062 D6). There are no upgrade
  * steps: the product has not shipped, so a store of another version is refused and the owner starts fresh with a new
  * store and K8 ledger (ADR-057 D9).
  */
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,
@@ -65,6 +63,7 @@ CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TE
   payload TEXT NOT NULL, subjects TEXT NOT NULL, items TEXT NOT NULL) STRICT;
 CREATE INDEX reports_bot ON reports (bot_id, id);
 CREATE INDEX reports_turn ON reports (turn_id);
+CREATE TABLE report_turn_patches (turn_id TEXT PRIMARY KEY, patches INTEGER NOT NULL CHECK (patches >= 1)) STRICT;
 CREATE TABLE rooms (id TEXT PRIMARY KEY, name TEXT NOT NULL, announcement TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL) STRICT;
 CREATE TABLE room_members (room_id TEXT NOT NULL REFERENCES rooms (id), bot_id TEXT NOT NULL REFERENCES bots (id),
@@ -348,6 +347,7 @@ export function refuseCall<E extends string>(error: E, keyword: string, pointer:
 }
 
 export const widgetTaskInactive = () => refuseCall('WIDGET_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer use the widget toolset');
+export const reportNotFound = () => refuseCall('REPORT_NOT_FOUND', 'report-not-found', '/reportId', 'No visible report has this id');
 
 /**
  * The Host store (#1499 s1.4): the app's own SQLite with the roster and its revision, the transcript, the
@@ -741,7 +741,7 @@ export class HostStore {
    * `stage`, which forms the payload under that id and may still refuse. A refusal writes nothing and uses no id. The
    * caller must not await between its last check and this call.
    */
-  writeReport(caller: WidgetCaller, stage: (id: ReportItemId) => ReportToolOutcome<StagedReport>): ReportToolOutcome<{ id: ReportItemId }> {
+  writeReport(caller: WidgetCaller, stage: (id: ReportItemId) => ReportToolOutcome<StagedReport>): ReportToolOutcome<ReportWriteResult> {
     const unboundSeq = this.unboundSeq(caller);
     return this.transaction(() => {
       const turn = caller.activeTurn();
@@ -759,7 +759,7 @@ export class HostStore {
       this.db.prepare(`UPDATE meta SET value = ? WHERE key = 'report_seq'`).run(value + 1);
       this.db.prepare(`INSERT INTO reports (id, bot_id, thread_id, turn_id, anchor, rev, payload, subjects, items) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`)
         .run(value + 1, turn.botId, turn.threadId, turn.id, this.turnAnchor(turn, unboundSeq), JSON.stringify(payload), JSON.stringify(subjects), JSON.stringify(items));
-      return { ok: true, value: { id } };
+      return { ok: true, value: { id, rev: 1 } };
     });
   }
 
@@ -771,6 +771,37 @@ export class HostStore {
     return row && reportOf(row);
   }
 
+  /** Model tools may address only reports visible in the calling Turn's thread. */
+  visibleReport(turn: { readonly botId: string; readonly threadId: string }, key: string): ReportRecord | undefined {
+    const record = this.report(turn.botId, key);
+    if (record?.threadId === turn.threadId && record.anchor >= this.clearSeq(turn.threadId)) return record;
+    return undefined;
+  }
+
+  /** Checks visibility and quotas, then materializes and charges an accepted patch in one transaction. */
+  patchReport(caller: WidgetCaller, key: string, stage: (record: ReportRecord, turnId: string) => ReportToolOutcome<StagedReport>):
+    ReportToolOutcome<ReportWriteResult> {
+    return this.transaction(() => {
+      const turn = caller.activeTurn();
+      if (!turn) return widgetTaskInactive();
+      const record = this.visibleReport(turn, key);
+      if (!record) return reportNotFound();
+      if (record.rev >= WIDGET_LIMITS.revsPerReport) {
+        return refuseCall('REPORT_TURN_LIMIT', 'revs-per-report', '', 'This report has reached its patch revision limit');
+      }
+      const count = this.db.prepare(`SELECT patches FROM report_turn_patches WHERE turn_id = ?`).get(turn.id) as { patches: number } | undefined;
+      if ((count?.patches ?? 0) >= WIDGET_LIMITS.reportPatchesPerTurn) {
+        return refuseCall('REPORT_TURN_LIMIT', 'report-patches-per-turn', '', 'This turn has reached its report patch limit');
+      }
+      const staged = stage(record, turn.id);
+      if (!staged.ok) return staged;
+      const rev = this.replaceReport(record, staged.value);
+      this.db.prepare(`INSERT INTO report_turn_patches (turn_id, patches) VALUES (?, 1)
+        ON CONFLICT(turn_id) DO UPDATE SET patches = patches + 1`).run(turn.id);
+      return { ok: true, value: { id: record.id, rev } };
+    });
+  }
+
   /** The Bot's reports in the order of their numeric ids. */
   reports(botId: string): ReportRecord[] {
     return (this.db.prepare(`SELECT * FROM reports WHERE bot_id = ? ORDER BY id`).all(botId) as unknown as ReportRow[]).map(reportOf);
@@ -780,19 +811,23 @@ export class HostStore {
    * Replaces a report's payload and copies with what `stage` makes of the stored report, and adds one to its rev, in one
    * transaction (ADR-056 D4). `stage` may refuse; then nothing changes. Undefined when the Bot has no such report.
    */
-  updateReport<R>(botId: string, key: string, stage: (record: ReportRecord) => { ok: true; value: Pick<ReportRecord, 'payload' | 'items'> } | { ok: false; refusal: R }):
+  updateReport<R>(botId: string, key: string, stage: (record: ReportRecord) => { ok: true; value: StagedReport } | { ok: false; refusal: R }):
     { ok: true; rev: number } | { ok: false; refusal: R } | undefined {
     return this.transaction(() => {
       const record = this.report(botId, key);
       if (!record) return undefined;
       const staged = stage(record);
       if (!staged.ok) return staged;
-      if (staged.value.payload.reportId !== record.id) throw new Error(`A staged report must keep its id ${record.id}`);
-      const rev = record.rev + 1;
-      this.db.prepare(`UPDATE reports SET rev = ?, payload = ?, items = ? WHERE id = ?`)
-        .run(rev, JSON.stringify(staged.value.payload), JSON.stringify(staged.value.items), reportRowId(record.id)!);
-      return { ok: true, rev };
+      return { ok: true, rev: this.replaceReport(record, staged.value) };
     });
+  }
+
+  private replaceReport(record: ReportRecord, { payload, subjects, items }: StagedReport): number {
+    if (payload.reportId !== record.id) throw new Error(`A staged report must keep its id ${record.id}`);
+    const rev = record.rev + 1;
+    this.db.prepare(`UPDATE reports SET rev = ?, payload = ?, subjects = ?, items = ? WHERE id = ?`)
+      .run(rev, JSON.stringify(payload), JSON.stringify(subjects), JSON.stringify(items), reportRowId(record.id)!);
+    return rev;
   }
 
   /** The Bot's Turns in transcript order. */

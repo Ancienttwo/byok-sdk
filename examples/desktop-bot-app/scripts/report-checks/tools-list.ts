@@ -24,13 +24,15 @@ export interface ToolsListMeasurement {
 }
 
 /**
- * The budget of each tool's entry: 1.1 times its 2026-12-04 measurement, rounded up, the rule the repository uses for
+ * The budget of each tool's entry: 1.1 times its initial measurement, rounded up, the rule the repository uses for
  * API surface budgets (`api-surface/entries.json`, ADR-056 D2). A schema change that grows an entry past it must
  * update this number, the test and `docs/researches/2026-12-04-d13-real-model-checks.md` together.
  */
 export const TOOL_ENTRY_BUDGET_BYTES: Readonly<Record<string, number>> = {
   render_widget: 21_695,
   compose_report: 7_931,
+  patch_report: 1_873,
+  read_report: 479,
 };
 
 const bytes = (value: unknown) => Buffer.byteLength(typeof value === 'string' ? value : JSON.stringify(value), 'utf8');

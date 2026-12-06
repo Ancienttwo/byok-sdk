@@ -7,7 +7,7 @@ import type { JsonValue } from '@byok-sdk/core';
 import type { ReportBlockAttempt, ReportBlockSpec, ReportEvidenceNumber } from '@byok-sdk/protocol/report-layout';
 import type { ReportToolOutcome } from '../../widgets/types.ts';
 import type { HostStore } from '../store/store.ts';
-import type { ReportItemId, ReportRecord, StagedReport, WidgetCaller } from '../store/types.ts';
+import type { ReportItemId, ReportRecord, ReportWriteResult, StagedReport, WidgetCaller } from '../store/types.ts';
 
 /**
  * The Host's own `REPORT_SPEC_INVALID.rule` values for the blocks of a spec, apart from L1's `REPORT_SPEC_RULES`, in
@@ -52,19 +52,21 @@ export interface ReportBlockOutcome {
 /** A block of a composing report as its registry resolved it. */
 export interface ResolvedReportBlock extends ReportBlockOutcome {
   /** What the binding names; no two blocks of a report may name the same (`block_ref_duplicate`). */
-  readonly source: string;
+  readonly source: string | undefined;
 }
 
 /** The block registry: the one place that decides what a block is and where its data comes from (ADR-056 §3). */
 export interface ReportBlockRegistry {
   /** The class of a kind, or undefined for a kind this registry does not know. Only `host_bound` kinds may be data blocks. */
   kindClass(kind: string): ReportBlockKindClass | undefined;
+  /** The original binding's deduplication key, without re-resolving its data. */
+  sourceOf(block: ReportBlockSpec): string | undefined;
   /**
    * Resolves a block of a host-bound kind to its first attempt. It runs in the synchronous step of `compose_report`,
    * so it reads Host state and never waits. It may refuse with any rule from `block_ref_binding` on, except
    * `block_ref_duplicate`, which the caller checks across blocks.
    */
-  resolve(block: ReportBlockSpec, scope: ReportScope): { ok: true; value: ResolvedReportBlock } | { ok: false; rule: Exclude<BlockRefRule, 'block_ref_unknown_kind' | 'block_ref_model_filled' | 'block_ref_duplicate'> };
+  resolve(block: ReportBlockSpec, scope: ReportScope): { ok: true; value: ResolvedReportBlock & { readonly source: string } } | { ok: false; rule: Exclude<BlockRefRule, 'block_ref_unknown_kind' | 'block_ref_model_filled' | 'block_ref_duplicate'> };
   /**
    * Reruns a block's original binding for a single-block retry, as attempt `attemptId`. Null when this registry cannot
    * rerun it, which refuses the retry as `binding_unavailable` and records nothing.
@@ -96,9 +98,11 @@ export interface ReportForbiddenTerms {
  */
 export interface ReportOutlet {
   /** Writes an accepted report in the transaction of `compose_report` (`HostStore.writeReport`). */
-  write(caller: WidgetCaller, stage: (id: ReportItemId) => ReportToolOutcome<StagedReport>): ReportToolOutcome<{ id: ReportItemId }>;
+  write(caller: WidgetCaller, stage: (id: ReportItemId) => ReportToolOutcome<StagedReport>): ReportToolOutcome<ReportWriteResult>;
+  /** Writes one accepted patch and counts it against the calling Turn. */
+  patch(caller: WidgetCaller, key: string, stage: (record: ReportRecord, turnId: string) => ReportToolOutcome<StagedReport>): ReportToolOutcome<ReportWriteResult>;
   /** Writes one retried attempt (`HostStore.updateReport`). */
-  update<R>(botId: string, key: string, stage: (record: ReportRecord) => { ok: true; value: Pick<ReportRecord, 'payload' | 'items'> } | { ok: false; refusal: R }):
+  update<R>(botId: string, key: string, stage: (record: ReportRecord) => { ok: true; value: StagedReport } | { ok: false; refusal: R }):
     { ok: true; rev: number } | { ok: false; refusal: R } | undefined;
 }
 

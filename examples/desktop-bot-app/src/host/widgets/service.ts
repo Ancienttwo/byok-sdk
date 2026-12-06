@@ -3,9 +3,10 @@ import { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion, type ByokServer 
 import type { RenderWidgetResult, ReportToolOutcome, ToolOutcome, WidgetOutcome } from '../../widgets/types.ts';
 import { validateWidgetArgs } from '../../widgets/validate.ts';
 import type { Conversation } from '../k8/conversation.ts';
+import type { ReportToolRead } from '../reports/service.ts';
 import { refuseCall, widgetTaskInactive, type HostStore } from '../store/store.ts';
-import type { ReportItemId, WidgetCaller } from '../store/types.ts';
-import { REPORT_ROUTE, WIDGET_CATALOG, WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './protocol.ts';
+import type { ReportWriteResult, WidgetCaller } from '../store/types.ts';
+import { WIDGET_CATALOG, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, type WidgetToolRoute } from './protocol.ts';
 import { resolveSnapshot, snapshotRefUnavailable, snapshotRefUnresolved } from './snapshot.ts';
 
 const SNAPSHOT_WAIT_MS = 5_000;
@@ -16,23 +17,21 @@ export type WidgetHandler = (request: Request) => Promise<Response>;
 const refused = (status: number, error: string): Response => Response.json({ error }, { status });
 
 /** The handler of each tool's route. */
-export interface WidgetToolsetHandlers {
-  readonly render: WidgetHandler;
-  readonly compose: WidgetHandler;
-}
+export type WidgetToolsetHandlers = Readonly<Record<WidgetToolRoute, WidgetHandler>>;
 
 /**
- * The widget toolset's routes on the loopback listener: `render_widget` and `compose_report`. The k8 domain binds
- * their handlers once the conversation is open. Until then, both answer 503 at once: the listener waits for its
+ * The widget toolset's routes on the loopback listener. The k8 domain binds
+ * their handlers once the conversation is open. Until then, they answer 503 at once: the listener waits for its
  * requests when it closes, so a waiting one could block the cleanup of a failed start.
  */
 export function lateWidgetRoute(): { readonly matches: (request: Request) => boolean; readonly handle: WidgetHandler; bind(handlers: WidgetToolsetHandlers): void } {
   const unavailable: WidgetHandler = async () => refused(503, 'unavailable');
-  let bound: WidgetToolsetHandlers = { render: unavailable, compose: unavailable };
-  const pathOf = (request: Request) => new URL(request.url).pathname;
+  const routes: ReadonlySet<string> = new Set(Object.values(WIDGET_TOOL_ROUTES));
+  let bound: WidgetToolsetHandlers | undefined;
+  const pathOf = (request: Request) => new URL(request.url).pathname as WidgetToolRoute;
   return {
-    matches: request => request.method === 'POST' && (pathOf(request) === WIDGET_ROUTE || pathOf(request) === REPORT_ROUTE),
-    handle: request => pathOf(request) === REPORT_ROUTE ? bound.compose(request) : bound.render(request),
+    matches: request => request.method === 'POST' && routes.has(pathOf(request)),
+    handle: request => (bound?.[pathOf(request)] ?? unavailable)(request),
     bind: handlers => { bound = handlers; },
   };
 }
@@ -53,15 +52,16 @@ export interface WidgetServiceOptions {
   readonly serverUrl: string;
   readonly conversation: Pick<Conversation, 'widgetCaller'>;
   readonly store: Pick<HostStore, 'writeWidget'>;
-  /** Validates and writes one `compose_report` call, synchronously (`reports/service.ts`). */
-  readonly composeReport: (args: unknown, caller: WidgetCaller) => ReportToolOutcome<{ id: ReportItemId }>;
+  readonly composeReport: (args: unknown, caller: WidgetCaller) => ReportToolOutcome<ReportWriteResult>;
+  readonly patchReport: (args: unknown, caller: WidgetCaller) => ReportToolOutcome<ReportWriteResult>;
+  readonly readReport: (args: unknown, caller: WidgetCaller) => ReportToolOutcome<ReportToolRead>;
   readonly changed: () => void;
   /** Aborts when the Host starts to shut down, which can be long before `close()`. */
   readonly shutdownSignal?: AbortSignal | undefined;
 }
 
 /**
- * Authorizes, validates and writes the calls of the widget toolset, `render_widget` and `compose_report`. It never
+ * Authorizes and dispatches the calls of the widget toolset. It never
  * logs, and an error never echoes an assertion, a nonce, a context path, a raw body or an argument value. A schema
  * refusal returns the structured issues of `validateWidgetArgs`, whose JSON Pointers can contain keys from the
  * arguments; a report's unsupported number returns the model's own token (ADR-056 D3).
@@ -78,11 +78,13 @@ export class WidgetService {
   /** `render_widget`. */
   readonly handle: WidgetHandler = request => this.#admit(request, envelope => this.#render(envelope));
   /** `compose_report`. */
-  readonly compose: WidgetHandler = request => this.#admit(request, envelope => this.#compose(envelope));
+  readonly compose: WidgetHandler = request => this.#admit(request, envelope => this.#reportCall(envelope, this.#options.composeReport));
+  readonly patch: WidgetHandler = request => this.#admit(request, envelope => this.#reportCall(envelope, this.#options.patchReport));
+  readonly read: WidgetHandler = request => this.#admit(request, envelope => this.#reportCall(envelope, this.#options.readReport), false);
 
-  #admit<T, E extends string>(request: Request, run: (envelope: Envelope) => Promise<ToolOutcome<T, E>>): Promise<Response> {
+  #admit<T, E extends string>(request: Request, run: (envelope: Envelope) => Promise<ToolOutcome<T, E>>, writes = true): Promise<Response> {
     if (this.#closing || this.#options.shutdownSignal?.aborted) return Promise.resolve(refused(503, 'unavailable'));
-    const call = this.#answer(request, run).catch(() => refused(500, 'internal'));
+    const call = this.#answer(request, run, writes).catch(() => refused(500, 'internal'));
     this.#calls.add(call);
     return call.finally(() => this.#calls.delete(call));
   }
@@ -93,7 +95,7 @@ export class WidgetService {
     await Promise.all(this.#calls);
   }
 
-  async #answer<T, E extends string>(request: Request, run: (envelope: Envelope) => Promise<ToolOutcome<T, E>>): Promise<Response> {
+  async #answer<T, E extends string>(request: Request, run: (envelope: Envelope) => Promise<ToolOutcome<T, E>>, writes: boolean): Promise<Response> {
     const envelope = await envelopeOf(request);
     if (!envelope) return refused(400, 'bad_envelope');
     let outcome: ToolOutcome<T, E | 'WIDGET_TASK_INACTIVE'>;
@@ -104,7 +106,7 @@ export class WidgetService {
       if (error.code !== 'task_inactive' && error.code !== 'toolset_not_offered') return refused(401, 'unauthorized');
       outcome = widgetTaskInactive();
     }
-    if (outcome.ok) this.#options.changed();
+    if (writes && outcome.ok) this.#options.changed();
     return Response.json(outcome);
   }
 
@@ -117,16 +119,15 @@ export class WidgetService {
   }
 
   /**
-   * ADR-056 D3: the attempt read is the only wait. The composition's checks, K8's transactional check and the write
-   * then run in one synchronous step.
+   * After the assertion and attempt read, report operations run in one synchronous step.
    */
-  async #compose(envelope: Envelope): Promise<ReportToolOutcome<{ id: ReportItemId }>> {
-    const { server, conversation, composeReport } = this.#options;
+  async #reportCall<T>(envelope: Envelope, run: (args: unknown, caller: WidgetCaller) => ReportToolOutcome<T>): Promise<ReportToolOutcome<T>> {
+    const { server, conversation } = this.#options;
     const { taskId, agentRef } = await this.#verify(envelope);
     const caller = conversation.widgetCaller(taskId, agentRef);
     const attempt = await server.tasks.attempt(taskId);
     if (!attempt || attempt.cancellation !== undefined || (attempt.status !== 'claimed' && attempt.status !== 'running')) return widgetTaskInactive();
-    return composeReport(envelope.arguments, caller);
+    return run(envelope.arguments, caller);
   }
 
   async #render(envelope: Envelope): Promise<WidgetOutcome<RenderWidgetResult>> {
