@@ -220,7 +220,7 @@ export function OnboardingScreen() {
         <Text role="header" accessibilityLevel={1} class="text-xl font-semibold text-foreground text-center">
           {t("onboarding.title")}
         </Text>
-        <Text class="text-sm text-muted-foreground text-center">{t("onboarding.description")}</Text>
+        <Text class="text-sm text-muted-foreground text-center text-pretty">{t("onboarding.description")}</Text>
       </View>
 
       <If when={device() === undefined && deviceFailure() === null}>

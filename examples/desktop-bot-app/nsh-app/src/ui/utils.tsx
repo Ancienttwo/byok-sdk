@@ -23,9 +23,9 @@ export const motion = {
   popupHidden: "opacity-0 scale-95",
 } as const;
 
-/** How a `Dialog` comes in: a short slide, none under reduced motion. */
-export function dialogAnimation(): "slide" | "none" {
-  return reduceMotion() ? "none" : "slide";
+/** How a `Dialog` or a `Sheet` comes in: its layer (backdrop and panel) fades, none under reduced motion. */
+export function dialogAnimation(): "fade" | "none" {
+  return reduceMotion() ? "none" : "fade";
 }
 
 /**

@@ -1,7 +1,7 @@
-import { Text, View, type JSX } from "nsh";
-import { Sheet as BaseSheet } from "nsh/base";
+import { cleanup, Text, View, type JSX, type ViewRef } from "nsh";
 import { Button } from "./button.tsx";
 import { Icon } from "./icon.tsx";
+import { ModalLayer } from "./modal.tsx";
 import { trackOverlay } from "./overlay.ts";
 import { cn, uiStrings } from "./utils.tsx";
 
@@ -18,41 +18,57 @@ export interface SheetProps {
   children?: JSX.Element;
 }
 
-/** shadcn/ui's Sheet on `nsh/base`'s: a `background` panel at an edge, `shadow-lg`, a ✕ at the top right. */
+/** Where the panel sits in the layer, and the border on its inner edge. */
+const SIDES = {
+  right: { layer: "flex-row justify-end", panel: "h-full w-80 border-l" },
+  left: { layer: "flex-row justify-start", panel: "h-full w-80 border-r" },
+  bottom: { layer: "justify-end", panel: "w-full border-t" },
+  top: { layer: "justify-start", panel: "w-full border-b" },
+} as const;
+
+/**
+ * shadcn/ui's Sheet: a `background` panel at an edge, `shadow-lg`, a ✕ at the top right, on the kit's `ModalLayer` (its
+ * backdrop is hidden from screen readers, which `nsh/base`'s `Sheet` backdrop is not). Its ✕ takes the focus as it
+ * opens; Escape and a press on the backdrop close it.
+ */
 export function Sheet(props: SheetProps) {
   trackOverlay(() => props.open);
-  const vertical = () => props.side === "bottom" || props.side === "top";
+  const side = () => SIDES[props.side ?? "right"];
+  const close = () => props.onOpenChange(false);
+  let closeButton: ViewRef | undefined;
+  cleanup(() => {
+    closeButton = undefined;
+  });
   return (
-    <BaseSheet
+    <ModalLayer
       testID={props.testID}
       open={props.open}
-      side={props.side ?? "right"}
       closeOnEscape
-      closeOnBackdropPress
       accessibilityLabel={props.accessibilityLabel}
-      backdropClass="bg-black/50"
-      popupClass={cn(
-        "gap-4 border-border bg-background shadow-lg",
-        vertical() ? "w-full border-t" : "h-full w-80 border-l",
-        props.class,
-      )}
-      onOpenChange={(e) => props.onOpenChange(e.open)}
-      onCancel={() => props.onOpenChange(false)}
+      class={side().layer}
+      onOpen={() => closeButton?.focus()}
+      onDismiss={close}
+      onBackdropPress={close}
     >
-      {/* The ✕ comes first in the focus order, before the content, and sits over its top right corner. */}
-      <View class="absolute right-3 top-3 z-10">
-        <Button
-          testID={props.testID === undefined ? undefined : `${props.testID}-close`}
-          variant="ghost"
-          size="icon-sm"
-          accessibilityLabel={uiStrings().close}
-          onPress={() => props.onOpenChange(false)}
-        >
-          <Icon name="x" class="text-muted-foreground" />
-        </Button>
+      <View class={cn("gap-4 border-border bg-background shadow-lg", side().panel, props.class)}>
+        {/* The ✕ comes first in the focus order, before the content, and sits over its top right corner. */}
+        <View class="absolute right-3 top-3 z-10">
+          <Button
+            testID={props.testID === undefined ? undefined : `${props.testID}-close`}
+            variant="ghost"
+            size="icon-sm"
+            accessibilityLabel={uiStrings().close}
+            ref={(node) => {
+              closeButton = node;
+            }}
+            onPress={close}
+          >
+            <Icon name="x" class="text-muted-foreground" />
+          </Button>
+        </View>
+        {props.children}
       </View>
-      {props.children}
-    </BaseSheet>
+    </ModalLayer>
   );
 }
 

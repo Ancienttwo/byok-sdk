@@ -279,15 +279,22 @@ export interface AppMenuEntry {
   readonly onSelect: () => void;
 }
 
+/** One top-level menu of the in-window application menu: its title (File, Bot, View…) and its own items. */
+export interface AppMenuSection {
+  readonly label: string;
+  readonly entries: readonly AppMenuEntry[];
+}
+
 /**
- * The application menu as sections for the in-window `…` menu on Windows and Linux, which show no global menu bar
- * (Shortcuts board): one section per top-level menu, its own items only. Role items (Undo, Minimize, Close Window…)
- * are the platform's and keep their own keys, so they are left out.
+ * The application menu for the in-window `…` menu on Windows and Linux, which show no global menu bar (Shortcuts
+ * board): one section per top-level menu, which the `…` menu shows as a submenu, as a menu bar would, so it stays a
+ * handful of rows at any window height and scale. Each section holds its menu's own items. Role items (Undo, Minimize,
+ * Close Window…) are the platform's and keep their own keys, so they are left out.
  */
-export function appMenuSections(items: readonly MenuItem[]): AppMenuEntry[][] {
-  const sections: AppMenuEntry[][] = [];
+export function appMenuSections(items: readonly MenuItem[]): AppMenuSection[] {
+  const sections: AppMenuSection[] = [];
   for (const item of items) {
-    if ("type" in item || item.submenu === undefined) continue;
+    if ("type" in item || item.submenu === undefined || item.label === undefined) continue;
     const entries: AppMenuEntry[] = [];
     for (const entry of item.submenu) {
       if (!entry || "type" in entry || entry.role !== undefined || entry.onSelect === undefined || entry.label === undefined) {
@@ -301,7 +308,7 @@ export function appMenuSections(items: readonly MenuItem[]): AppMenuEntry[][] {
         onSelect: entry.onSelect,
       });
     }
-    if (entries.length > 0) sections.push(entries);
+    if (entries.length > 0) sections.push({ label: item.label, entries });
   }
   return sections;
 }

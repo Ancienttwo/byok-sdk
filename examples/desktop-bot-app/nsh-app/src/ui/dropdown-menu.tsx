@@ -23,7 +23,9 @@ export interface DropdownMenuProps {
 
 /**
  * shadcn/ui's DropdownMenu on `nsh/base`'s `Menu`, which owns placement, focus, typeahead, submenus and dismissal. The
- * trigger is a prop rather than a child part: `nsh/base` anchors the popup to the element it is given.
+ * trigger is a prop rather than a child part: `nsh/base` anchors the popup to the element it is given. It comes in with
+ * the kit's popup motion and leaves at once, as a platform menu does: `nsh/base`'s menu keeps its Escape while an exit
+ * transition runs, so a dialog an item opened would lose its first Escape (PR #2827 review).
  */
 export function DropdownMenu(props: DropdownMenuProps) {
   const shown = signal(false);
@@ -37,7 +39,6 @@ export function DropdownMenu(props: DropdownMenuProps) {
       trigger={props.trigger}
       popupClass={cn(popupSurface, "min-w-32 p-1")}
       popupStartingClass={motion.popupHidden}
-      popupEndingClass={motion.popupHidden}
       onOpenChange={(e) => {
         shown.set(e.open);
         props.onOpenChange?.(e.open);
@@ -164,11 +165,12 @@ export interface DropdownMenuSubProps {
 export function DropdownMenuSub(props: DropdownMenuSubProps) {
   return (
     <BaseSubmenu
-      testID={props.testID}
       disabled={Boolean(props.disabled)}
       offset={4}
       trigger={
-        <View class={cn(popupItem, focusRing)}>
+        // The row is the menu item UI Automation reads (`nsh/base` gives it the role), so it carries the name and the
+        // `testID` (its AutomationId on Windows), as `Select`'s trigger does.
+        <View testID={props.testID} accessibilityLabel={props.label} class={cn(popupItem, focusRing)}>
           <Foreground.Provider value="text-muted-foreground">
             <ItemContent icon={props.icon} text={props.label} />
             <Icon name="chevron-right" class="text-muted-foreground" />
