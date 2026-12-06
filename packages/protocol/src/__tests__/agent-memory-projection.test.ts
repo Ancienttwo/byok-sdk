@@ -34,7 +34,7 @@ function mutation(overrides: Partial<AgentMemoryProjectionPlainMutation> = {}): 
 
 describe('Agent-memory hosted projection protocol', () => {
   it('defines a bounded, tenant/device-authenticated redacted-only mutation', () => {
-    const value = mutation();
+    const value = mutation({ runtimeId: 'agy' });
     expect(AGENT_MEMORY_PROJECTION_CAPABILITY).toBe('agent.memory.projection');
     expect(BYOK_AGENT_MEMORY_PROJECTIONS_PATH).toBe('/byok/agent-memory-projections');
     expect(AgentMemoryProjectionMutationSchema.parse(value)).toEqual(value);
@@ -76,7 +76,7 @@ describe('Agent-memory hosted projection protocol', () => {
       taskId: 'memory-task',
       agentRef: { agentId: 'agent-memory', profileRevision: 'profile-r1' },
       sessionRef: 'session-memory',
-      runtimeId: 'codex' as const,
+      runtimeId: 'agy' as const,
       grantRef: 'opaque-grant-ref',
       writerEpoch: 1,
       sourceSeq: 1,

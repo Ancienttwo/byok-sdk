@@ -43,6 +43,7 @@
 --   deploy/sql/0039_task_agent_ref_not_null.sql (task.agent_id and task.agent_profile_revision become NOT NULL; no new table or key)
 --   deploy/sql/0040_wire_v7.sql (tenant-first task_steer_refusal; byok_wire_epoch, the store's one-row wire epoch, which like the migration ledger belongs to no tenant; one-executor check on task)
 --   deploy/sql/0041_wire_v8.sql (single claimed executor column and harness presence inventory)
+--   deploy/sql/0042_wire_v9.sql (wire epoch 9 on an empty store; no new table or key)
 --
 -- Every migration must be claimed here. `check-deploy-sql-order` enforces that
 -- the moment this file exists, and the friction is the point: a new table has
@@ -1279,7 +1280,8 @@ BEGIN
   END IF;
 END $$;
 
--- Wire v8 stores one immutable claimed executor ID and one inventory per device.
+-- A wire v9 store keeps the v8 shape (one immutable claimed executor ID and one
+-- inventory per device) at wire epoch 9.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
@@ -1291,8 +1293,8 @@ BEGIN
         OR (table_name = 'device_presence' AND column_name = 'runtimes')))
     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'task'::regclass
       AND conname = 'task_claimed_executor_present' AND contype = 'c')
-    OR (SELECT epoch FROM byok_wire_epoch WHERE singleton) IS DISTINCT FROM 8 THEN
-    RAISE EXCEPTION 'wire v8 discovery/claim identity migration is incomplete';
+    OR (SELECT epoch FROM byok_wire_epoch WHERE singleton) IS DISTINCT FROM 9 THEN
+    RAISE EXCEPTION 'wire v9 store shape is incomplete';
   END IF;
 END $$;
 

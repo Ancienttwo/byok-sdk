@@ -12,6 +12,26 @@ Supersedes [Default agy detection (#2738)](#default-agy-detection-2738) before r
 - **Auto-select order and `toolAuthorization`.** `DEFAULT_RUNTIME_PREFERENCE` is now `['claude', 'codex', 'agy', 'pi']` (Pi remains the fallback). Because default `agy` is now runnable and does not support `toolAuthorizationAuto`, Hosts that set `toolAuthorization: { default: 'auto' }` without excluding `agy` in `runtimeAllowlist` must set `toolAuthorization.byRuntime.agy: 'all'`.
 - **Detection, readers, streaming, isolation, retention.** `detect()` reports `authPresent` via `agy models` on auth-checking probes and omits it on admission (`checkAuth: false`). Native `listModels()` and `accountUsage()` read default state. `messageDraft: true` streams ACP `agent_message_chunk` updates. `capabilities.isolation` reports `false` for user-context/user-MCP bits inherited on the native lane (retaining `userOutputStyle: true` as absent source). Native-lane conversations in `~/.gemini/antigravity-cli` are exempt (`runtime-session-external`) and never swept by `agy-session-store`.
 
+## Wire v9 (#2780)
+
+1. Pause new offers on wire v8, settle in-flight tasks and let devices flush
+   their outboxes and terminal receipts. Export needed history with the v8
+   build, then stop the old server and daemons.
+2. Keep the v8 stores for rollback. Use a fresh embedded SQLite database or a
+   fresh hosted PostgreSQL database initialized through
+   [0042_wire_v9.sql](../../deploy/sql/0042_wire_v9.sql). Start with fresh daemon
+   journals and outboxes, and rotate Host ledgers that contain frozen wire
+   work or outbox snapshots.
+3. Upgrade the Host, server and daemons together and pair the devices again.
+   For a fresh `storeDir` under an existing `productId`, explicitly replace the
+   old enrollment or choose a distinct `productId` to preserve it. Wire v8 and
+   v9 peers refuse each other's envelopes.
+4. Read `minimumVersion` whenever hello or presence includes `versionPolicy`
+   and remove readers for `warn` and `qualifiedVersion`. Accept `agy` in
+   `RuntimeId` fields for terminal usage, Agent-memory projections and content
+   reads and receipts. Verify pairing, harness discovery and terminal delivery
+   before resuming traffic.
+
 ## Runtime minimum versions (#2772)
 
 Runtime version requirements are now minimums (`>= X`), replacing the pinned qualified-version model ([ADR-060](../adr/ADR-060-runtime-minimum-versions.md), superseding ADR-044 §2.2/§2.3 and D3).
@@ -20,7 +40,7 @@ Runtime version requirements are now minimums (`>= X`), replacing the pinned qua
 - **Verdict and observation shape.** `RuntimeVersionVerdict` is `{ state: 'allow', minimumVersion } | { state: 'block', minimumVersion, matched }` (where `matched` is the Host block spec, `'<minimumVersion'`, or `'unreadable'`). Remove branches for `versionVerdict.state === 'warn'`, `RuntimeObservation.qualifiedVersion`, and `runtime_version_unqualified` advisories.
 - **Below-minimum detection refusal and required upgrade advice.** Any installed CLI strictly below `minimumVersion` now reports `detect()` as `{ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion, requiredVersion: minimumVersion } }` with `upgrade: { state: 'required', installedVersion?, minimumVersion, command }` and maps to `runtimeUnavailable.cause: 'version_blocked'` (`retryable: false`). Remove handling for the removed `upgrade.state === 'available'` and `upgrade.qualifiedVersion` fields (use `upgrade.minimumVersion`).
 - **Managed upgrades.** `upgradeRuntime` for managed runtimes (`claude`, `codex`, `dsh`, `opencode`) now installs npm `latest` and publishes atomically only when the probed version is `>= minimumVersion`.
-- **Wire discovery projection.** Current daemons project `HarnessInfo.versionPolicy` as `{ state: 'allow' | 'block', minimumVersion }`. Read `minimumVersion` on wire v8 (`state: 'warn'` and `qualifiedVersion?` remain accepted only on the v8 decoder for 0.45.0–0.48.0 peers until wire v9 removes them).
+- **Wire discovery projection.** Hello and presence carry the optional `HarnessInfo.versionPolicy` object with `state: 'allow' | 'block'` and a required `minimumVersion` on wire v9.
 - **Desktop Host projection.** `examples/desktop-bot-app/src/host/settings` `RuntimeView` drops `qualifiedVersion` and `verdict: 'warn'`, exposing `verdict?: 'allow' | 'block'`, `minimumVersion?: string`, and `unsupportedVersion`.
 
 ## OAR 0.142.0 (#2660)
@@ -32,7 +52,7 @@ Runtime version requirements are now minimums (`>= X`), replacing the pinned qua
 - **Durable replicas are refused.** pi-durable 1.8.0 writes SQLite schema 3. A durable replica written by 0.48.x or earlier holds schema 2 and is refused at open with `DurableReplicaFormatError` (`DURABLE_REPLICA_FORMAT`); `byok-agent upgrade check --store` reports it `rejected`. The file is left unchanged and is not migrated. Replicas are per execution, so settle or abandon in-flight durable Pi executions before upgrading, then remove the refused replicas under `<storeDir>/durable-replicas/`.
 - **Pi 1.8.0 closure.** Re-prepare Pi inputs bound to the 1.7.0 closure; they decline with `preparation_runtime_identity_mismatch`. Rebind Host accounting rulings to the new runtime identity string to avoid `accounting_policy_inapplicable`.
 - **Keys catalog.** The pinned keys catalog follows pi-ai 1.8.0 and drops 69 model IDs, among them `anthropic/claude-sonnet-4-5`, `anthropic/claude-sonnet-4-5-20250929`, `openrouter/google/gemini-2.5-pro`, `openrouter/google/gemini-2.5-flash` and `opencode-go/kimi-k2.7-code`. Review `ModelRoutePolicy.default_models` and saved profiles against `PI_MODEL_CATALOG` and select replacements.
-- **Qualified native CLIs.** Claude Code 2.1.336, Codex 0.174.0, Antigravity CLI 1.5.22 and Grok CLI 1.0.100 are the qualified versions, the `accepted` versions of OAR 0.144.0. Update Codex, Antigravity and Grok to clear the default advisory for an older version.
+- **Native CLI minimums.** Claude Code 2.1.336, Codex 0.174.0, Antigravity CLI 1.5.22 and Grok CLI 1.0.100 are the SDK minimums for those runtimes. Upgrade any installation below its minimum before admitting work.
 - **OpenCode temporary directory.** When the configured `TMPDIR` is missing, the OpenCode prompt configuration directory (vendored OAR `privateTempDir`) creates it; when it is unusable on POSIX it falls back to `/tmp` and write one `[oar] privateTempDir: ...` line to the daemon's stderr per directory and error.
 
 ## Default agy detection (#2738)

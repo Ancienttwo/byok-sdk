@@ -52,4 +52,4 @@ turn_draft_stream: {"label":"draft-stream","selection":{"mode":"device-default"}
 - **Rationale:** Verified both via unit/contract tests (`grok-adapter.test.ts`, `agy.contract.ts`) and live against `agy 1.5.25` above: `agy acp` streams incremental `agent_message_chunk` (`text_delta`) updates over ACP that `AcpProjection` projects into display-only `message_draft_delta` events ahead of the flushed `progress` + `turn_end`, matching Cursor and Grok.
 
 ### 4. Auto-select preference
-- **Decision:** `DEFAULT_RUNTIME_PREFERENCE` in `packages/client/src/daemon/task-runner/support.ts` is `['claude', 'codex', 'agy', 'pi']` (typed `readonly string[]` until the separate wire-v9 job adds `'agy'` to `RUNTIME_IDS` in `packages/protocol`). Pi remains last as fallback.
+- **Decision:** `DEFAULT_RUNTIME_PREFERENCE` in `packages/client/src/daemon/task-runner/support.ts` is `['claude', 'codex', 'agy', 'pi']` (typed `readonly RuntimeId[]`: wire v9, #2814, added `'agy'` to `RUNTIME_IDS`). Pi remains last as fallback.

@@ -1,14 +1,13 @@
 /**
  * The gates of the one `task.offer` (#925 stage 2): a daemon whose decoder
- * does not know a gated field or value stops on it instead of stripping it,
- * v8 preserves capability gates other than the two replaced by the executor descriptor, and the table names each gate once.
+ * does not know a gated field or value refuses it. The table names each gate once.
  */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import * as v7Release from 'byok-protocol-previous';
+import * as v8Release from 'byok-protocol-previous';
 
 import {
   ExecutionTargetSchema,
@@ -32,29 +31,29 @@ type Json = { [key: string]: unknown };
 type OfferRow = WireAddition & { readonly field: string };
 type OfferLine = { id: string; type: string; payload: Json };
 
-const corpusOfferLines = readFileSync(new URL('golden/v8.envelopes.ndjson', import.meta.url), 'utf8')
+const corpusOfferLines = readFileSync(new URL('golden/v9.envelopes.ndjson', import.meta.url), 'utf8')
   .trimEnd()
   .split('\n')
   .map((raw) => JSON.parse(raw) as OfferLine)
   .filter((line) => line.type === 'task.offer');
 const corpusOffers = corpusOfferLines.map((line) => line.payload);
 /**
- * The v7 offer lines the oracle's release shipped: the corpus prefix its
- * `golden/v7.releases.json` entry pins. The v8 corpus keeps each one's
- * envelope id (generate-v8-corpus.mjs), so each pairs with its v8 form.
+ * The v8 offer lines the oracle's release shipped: the corpus prefix its
+ * `golden/v8.releases.json` entry pins. The v9 corpus keeps each one's
+ * envelope id (generate-v9-corpus.mjs), so each pairs with its v9 form.
  */
 const oracleVersion = (JSON.parse(readFileSync(createRequire(import.meta.url).resolve('byok-protocol-previous/package.json'), 'utf8')) as { version: string }).version;
-const oracleLines = (JSON.parse(readFileSync(new URL('golden/v7.releases.json', import.meta.url), 'utf8')) as {
+const oracleLines = (JSON.parse(readFileSync(new URL('golden/v8.releases.json', import.meta.url), 'utf8')) as {
   releases: { version: string; envelopes: { lines: number } }[];
 }).releases.find((entry) => entry.version === oracleVersion)!.envelopes.lines;
-const v7OfferLines = readFileSync(new URL('golden/v7.envelopes.ndjson', import.meta.url), 'utf8')
+const v8OfferLines = readFileSync(new URL('golden/v8.envelopes.ndjson', import.meta.url), 'utf8')
   .trimEnd()
   .split('\n')
   .slice(0, oracleLines)
   .map((raw) => JSON.parse(raw) as OfferLine)
   .filter((line) => line.type === 'task.offer');
 
-// compat.test.ts checks array-length gates against the published decoder.
+// compat.test.ts checks array-length gates separately.
 const offerRows = WIRE_ADDITIONS.filter((entry): entry is OfferRow =>
   entry.surface === 'task.offer' && entry.field !== undefined && entry.arrayLengthGreaterThan === undefined);
 
@@ -97,7 +96,7 @@ describe('task.offer gates: an unknown gated field stops the daemon (Q4)', () =>
         const value = fieldOf(payload, row.field);
         return value !== undefined && (row.value === undefined || (Array.isArray(value) ? value.includes(row.value) : value === row.value));
       });
-      expect(lines.length, 'the v7 corpus carries the row').toBeGreaterThan(0);
+      expect(lines.length, 'the v9 corpus carries the row').toBeGreaterThan(0);
       for (const payload of lines) {
         expect(MESSAGE_PAYLOAD_SCHEMAS['task.offer'].safeParse(payload).success).toBe(true);
         expect(requiredReceiverCapabilities('task.offer', payload)).toContain(row.capability);
@@ -107,14 +106,14 @@ describe('task.offer gates: an unknown gated field stops the daemon (Q4)', () =>
   );
 });
 
-describe('task.offer gates: the published v7 oracle, with dispatchSelection moved to the target lanes (Q2)', () => {
-  it('needs exactly the flags the oracle release derived for the v7 form of every offer line it shipped', () => {
-    expect(v7OfferLines.length).toBeGreaterThan(0);
-    for (const v7Line of v7OfferLines) {
-      const v8Line = corpusOfferLines.find((line) => line.id === v7Line.id)!;
-      expect(MESSAGE_PAYLOAD_SCHEMAS['task.offer'].safeParse(v8Line.payload).success).toBe(true);
-      const v7 = v7Release.requiredReceiverCapabilities('task.offer', v7Line.payload as never) as string[];
-      expect(new Set(requiredReceiverCapabilities('task.offer', v8Line.payload)), v7Line.id).toEqual(new Set(v7.filter(flag => flag !== 'task-execution-options' && flag !== 'dispatch-selection')));
+describe('task.offer gates: parity with the published v8 oracle (Q2)', () => {
+  it('needs exactly the flags the oracle derived for every offer line it shipped', () => {
+    expect(v8OfferLines.length).toBeGreaterThan(0);
+    for (const v8Line of v8OfferLines) {
+      const v9Line = corpusOfferLines.find((line) => line.id === v8Line.id)!;
+      expect(MESSAGE_PAYLOAD_SCHEMAS['task.offer'].safeParse(v9Line.payload).success).toBe(true);
+      const expected = v8Release.requiredReceiverCapabilities('task.offer', v8Line.payload as never);
+      expect(new Set(requiredReceiverCapabilities('task.offer', v9Line.payload)), v8Line.id).toEqual(new Set(expected));
     }
   });
 });

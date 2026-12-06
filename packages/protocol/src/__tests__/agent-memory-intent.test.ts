@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PROTOCOL_VERSION,
   AGENT_MEMORY_INTENT_CAPABILITY,
   AGENT_MEMORY_INTENT_REJECTION_CODES,
   AgentMemoryIntentAvailablePayloadSchema,
@@ -115,7 +116,7 @@ describe('agent-memory-intent.v1 capability', () => {
 
 describe('agent.memory.intent.available notice', () => {
   const envelopeBase = {
-    v: 8,
+    v: PROTOCOL_VERSION,
     id: '20000000-0000-4000-8000-000000000099',
     ts: '2026-09-28T05:00:00.000Z',
     type: 'agent.memory.intent.available',

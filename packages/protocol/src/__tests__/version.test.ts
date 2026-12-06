@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { CAPABILITY_FLAGS, PROTOCOL_VERSION, SKILL_SELECTION_CAPABILITY, WIRE_ADDITIONS } from '../index';
 
 describe('protocol version and capability flags', () => {
-  it('PROTOCOL_VERSION is 8', () => {
-    expect(PROTOCOL_VERSION).toBe(8);
+  it('PROTOCOL_VERSION is 9', () => {
+    expect(PROTOCOL_VERSION).toBe(9);
   });
 
   it('includes none of the flags v6 and v7 retired', () => {

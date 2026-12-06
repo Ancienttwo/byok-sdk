@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "67f238ccfa4c374eb271478a71c7eb767103cd7d5691b2f7b25e3234537fb440"
+    "snapshotSha256": "e7bc3cac26df8c2d7974ebf1f1da8bceac1a76f8d48c55c66f030c5f16af93ce"
   },
   "configFields": {
     "status": "tracked",
@@ -725,7 +725,7 @@
     {
       "id": "runtime-minimum-versions",
       "impact": "breaking",
-      "summary": "Runtime version requirements are now minimums (>= X, ADR-060, #2772). RuntimeVersionPolicy becomes { minimumVersion, block? } (Host-only block); RuntimeVersionVerdict becomes { state: 'allow', minimumVersion } | { state: 'block', minimumVersion, matched }; unqualified, allow[], warn[], the warn verdict, RuntimeObservation.qualifiedVersion, runtime_version_unqualified advisories, and RuntimeUpgradeAdvice state 'available' are removed. Versions below minimumVersion are refused in detect() with reason 'version_unsupported', unsupportedVersion, and upgrade advice state 'required'; upgradeRuntime for managed runtimes installs npm latest and refuses to publish below minimumVersion. Wire v8 HarnessInfo.versionPolicy adds optional minimumVersion (current daemons emit { state: 'allow' | 'block', minimumVersion }).",
+      "summary": "Runtime version requirements are now minimums (>= X, ADR-060, #2772). RuntimeVersionPolicy becomes { minimumVersion, block? } (Host-only block); RuntimeVersionVerdict becomes { state: 'allow', minimumVersion } | { state: 'block', minimumVersion, matched }; unqualified, allow[], warn[], the warn verdict, RuntimeObservation.qualifiedVersion, runtime_version_unqualified advisories, and RuntimeUpgradeAdvice state 'available' are removed. Versions below minimumVersion are refused in detect() with reason 'version_unsupported', unsupportedVersion, and upgrade advice state 'required'; upgradeRuntime for managed runtimes installs npm latest and refuses to publish below minimumVersion.",
       "migration": "docs/releases/host-upgrade-next-minor.md#runtime-minimum-versions-2772",
       "items": [
         "export:@byok-sdk/client#RuntimeDetectResult",
@@ -736,13 +736,48 @@
         "export:@byok-sdk/client#RuntimeVersionVerdict",
         "export:@byok-sdk/client/adapters#RuntimeDetectResult",
         "export:@byok-sdk/client/adapters#RuntimeDetectionRefusalReason",
-        "export:@byok-sdk/client/adapters#RuntimeObservation",
+        "export:@byok-sdk/client/adapters#RuntimeObservation"
+      ]
+    },
+    {
+      "id": "wire-v9",
+      "impact": "breaking",
+      "summary": "@byok-sdk/protocol PROTOCOL_VERSION is 9. The optional hello and presence versionPolicy projection requires minimumVersion and drops warn and qualifiedVersion. RuntimeId now includes agy for terminal usage, Agent-memory projections, content reads and receipts, and DaemonConfig.runtimePreference. Drain v8 work, upgrade the Host, server and daemons together, and pair again against fresh wire stores.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#wire-v9-2780",
+      "items": [
+        "config:runtimePreference",
         "export:@byok-sdk/core#PresenceHarnessFact",
+        "export:@byok-sdk/protocol#AgentContentReadPayloadSchema",
+        "export:@byok-sdk/protocol#AgentContentReceiptPayloadSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionCommitRequestSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionCommitResponse",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionMutationSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionPlainMutationSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionReceiptSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionSealedMutation",
         "export:@byok-sdk/protocol#ConnHelloPayload",
         "export:@byok-sdk/protocol#HarnessInfo",
         "export:@byok-sdk/protocol#HarnessInventorySchema",
+        "export:@byok-sdk/protocol#PROTOCOL_VERSION",
         "export:@byok-sdk/protocol#PresencePublishRequestSchema",
-        "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema"
+        "export:@byok-sdk/protocol#RUNTIME_IDS",
+        "export:@byok-sdk/protocol#RuntimeIdSchema",
+        "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema",
+        "export:@byok-sdk/protocol#TaskCompletePayloadSchema",
+        "export:@byok-sdk/protocol#TaskFailPayloadSchema",
+        "export:@byok-sdk/protocol#TerminalInferenceUsage",
+        "export:@byok-sdk/protocol/constants#PROTOCOL_VERSION",
+        "export:@byok-sdk/protocol/constants#RUNTIME_IDS"
+      ]
+    },
+    {
+      "id": "cloud-postgres-wire-v9",
+      "impact": "breaking",
+      "acceptance": "new-path-repair",
+      "summary": "Hosted Postgres stores open only at wire epoch 9. Create a fresh database, initialize it through 0042_wire_v9.sql and pair the devices again.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#wire-v9-2780",
+      "items": [
+        "store:cloud-dataplane-postgres"
       ]
     },
     {
@@ -815,6 +850,13 @@
       "before": "optional schema-sha256=7d4f72ebf918d478",
       "after": "optional schema-sha256=75671c4df88bc8a7",
       "entry": "host-toolset-task-context"
+    },
+    {
+      "item": "config:runtimePreference",
+      "change": "changed",
+      "before": "optional schema-sha256=3e8f01f4e19c710e",
+      "after": "optional schema-sha256=e05ea4470298743d",
+      "entry": "wire-v9"
     },
     {
       "item": "config:runtimes",
@@ -1984,7 +2026,7 @@
     {
       "item": "export:@byok-sdk/core#PresenceHarnessFact",
       "change": "changed",
-      "entry": "runtime-minimum-versions"
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/core/sqlite-node#closeSqliteOnInitFailure",
@@ -2005,6 +2047,46 @@
       "item": "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
       "change": "changed",
       "entry": "pi-180-closure"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentContentReadPayloadSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentContentReceiptPayloadSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionCommitRequestSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionCommitResponse",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionMutationSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionPlainMutationSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionReceiptSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionSealedMutation",
+      "change": "changed",
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
@@ -2034,7 +2116,7 @@
     {
       "item": "export:@byok-sdk/protocol#ConnHelloPayload",
       "change": "changed",
-      "entry": "runtime-minimum-versions"
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#DECLINE_CODES",
@@ -2064,12 +2146,12 @@
     {
       "item": "export:@byok-sdk/protocol#HarnessInfo",
       "change": "changed",
-      "entry": "runtime-minimum-versions"
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#HarnessInventorySchema",
       "change": "changed",
-      "entry": "runtime-minimum-versions"
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#HarnessTodoTool",
@@ -2087,9 +2169,14 @@
       "entry": "bot-turn-outcome-v2"
     },
     {
+      "item": "export:@byok-sdk/protocol#PROTOCOL_VERSION",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
       "item": "export:@byok-sdk/protocol#PresencePublishRequestSchema",
       "change": "changed",
-      "entry": "runtime-minimum-versions"
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#REACTION_EMOJI_MAX_BYTES",
@@ -2107,19 +2194,44 @@
       "entry": "bot-turn-outcome-v2"
     },
     {
+      "item": "export:@byok-sdk/protocol#RUNTIME_IDS",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
       "item": "export:@byok-sdk/protocol#ReactAction",
       "change": "added",
       "entry": "protocol-turn-outcome-react"
     },
     {
+      "item": "export:@byok-sdk/protocol#RuntimeIdSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
       "item": "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema",
       "change": "changed",
-      "entry": "runtime-minimum-versions"
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskCompletePayloadSchema",
+      "change": "changed",
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#TaskDeclinePayload",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskFailPayloadSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TerminalInferenceUsage",
+      "change": "changed",
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#WIRE_ADDITIONS",
@@ -2165,6 +2277,16 @@
       "item": "export:@byok-sdk/protocol/constants#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
       "change": "added",
       "entry": "extended-toolset-selection"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#PROTOCOL_VERSION",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#RUNTIME_IDS",
+      "change": "changed",
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol/constants#collidingMcpToolsetServerName",
@@ -3247,6 +3369,13 @@
       "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
       "after": "k4=1 k8=8 ddl-sha256=10c5abc21474e995",
       "entry": "bot-collaboration-ledger-k8-format-8"
+    },
+    {
+      "item": "store:cloud-dataplane-postgres",
+      "change": "changed",
+      "before": "migrations=41 last=0041_wire_v8.sql sha256=22faa960dfc35ebf",
+      "after": "migrations=42 last=0042_wire_v9.sql sha256=3b97b4444def5feb",
+      "entry": "cloud-postgres-wire-v9"
     },
     {
       "item": "store:pi-durable",

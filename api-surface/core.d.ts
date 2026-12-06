@@ -1167,9 +1167,8 @@ export interface PresenceHarnessFact {
     readonly authPresent?: boolean;
     readonly capabilities: PresenceRuntimeCapabilities;
     readonly versionPolicy?: {
-        readonly state: 'allow' | 'warn' | 'block';
-        readonly minimumVersion?: string;
-        readonly qualifiedVersion?: string;
+        readonly state: 'allow' | 'block';
+        readonly minimumVersion: string;
     };
 }
 export declare function freezePresenceHarnessFact(runtime: PresenceHarnessFact): PresenceHarnessFact;

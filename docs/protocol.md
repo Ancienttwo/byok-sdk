@@ -5,8 +5,18 @@ the M1-2 (server) and M1-3 (client) implementers — the schemas in
 `packages/protocol/src/` are authoritative; this document explains the rules
 those schemas encode and why.
 
-The 0.45.0 release supports wire major `8`. Published 0.44.x packages
-use wire v7. The [Freeze rule](#freeze-rule) governs changes within v8.
+This tree speaks wire major `9`. Releases 0.45.0 through 0.48.0 speak
+wire v8. The [Freeze rule](#freeze-rule) governs changes within v9.
+
+**Wire major 9 (#2780).** Hello and presence share an optional version policy
+projection. When present, it requires `minimumVersion` and allows only
+`state: 'allow' | 'block'` (§11.4.1). The closed `RuntimeId` enum is `pi`,
+`claude`, `codex` or `agy`. Terminal inference usage, Agent-memory projection
+mutations and receipts, and content reads and receipts use this enum. Claims
+identify the selected harness through `task.claim.executor.id` (`HarnessId`).
+Wire v8 and v9 refuse each other. Drain work, upgrade peers together and start
+v9 on fresh stores.
+See the [Host upgrade checklist](releases/host-upgrade-next-minor.md#wire-v9-2780).
 
 **Wire major 8.** Every explicit offer names a harness ID and supplies exactly
 one selection. `auto` lets the device choose an advertised harness that accepts
@@ -165,10 +175,9 @@ envelope as v2. Package/application SemVer remains unrelated to wire admission.
 
 ## Freeze rule
 
-`PROTOCOL_VERSION` is `8`. Every v8 change takes exactly one of three paths.
-`packages/protocol/src/__tests__/compat.test.ts` checks compatibility.
-The suite uses 0.45.0, the first published v8 release, to check cross-release
-compatibility and 0.44.1 to check rejection across wire majors.
+`PROTOCOL_VERSION` is `9`. Every v9 change takes exactly one of three paths.
+`packages/protocol/src/__tests__/compat.test.ts` checks the initial v9
+baseline and uses published 0.48.0 to check rejection across wire majors.
 
 **Changes that need a major.** Each of these narrows something a release
 already shipped, so it takes path 1:
@@ -265,26 +274,19 @@ token and reads it as `unknown`.
   `golden/v7.http.ndjson` and `golden/v7.releases.json` (0.44.0 and 0.44.1)
   are read-only and pinned by whole-file hash. The current decoder rejects
   the v7 envelope corpus and the envelopes in v7 HTTP bodies.
-- **v8 self-consistency.** `golden/v8.envelopes.ndjson` and
-  `golden/v8.http.ndjson` cover the current schemas, including the unified
-  `harness` lane, selection modes, inventory and the frozen cross-version
-  refusal. The current decoder round-trips the envelope lines and checks
-  the HTTP bodies against their committed values. `golden/v8.releases.json`
-  registers the published 0.45.0, 0.45.1, 0.46.0, 0.46.1, 0.47.0 and 0.47.1
-  releases, each with 514 envelope and 41 HTTP lines. The 0.48.0 release
-  pins 523 envelope and 43 HTTP lines after the service-tier and task-scoped
-  skills additions (#2570 and #2580). Covered prefixes are immutable.
-- **Published rejection oracle.** `byok-protocol-previous` aliases the
-  published 0.44.1 registry tarball, the last v7 release. It rejects v8
-  envelopes, including a v8 `conn.hello`, and reads the frozen cross-version
-  refusal. The v7 release is recorded in the v7 registry.
-- **Published v8 baseline.** `byok-protocol-v8-baseline` pins the 0.45.0
-  registry tarball and its lockfile integrity. The suite checks that current
-  schemas accept the released shapes and that the published decoder reads the
-  v8 envelope corpus and published HTTP surfaces. Each new gated row must name
-  a flag unknown to 0.45.0.
+- **Retired v8 evidence (negative oracle).** `golden/v8.envelopes.ndjson`,
+  `golden/v8.http.ndjson` and `golden/v8.releases.json` are read-only and
+  pinned by whole-file hash. The current decoder rejects v8 envelopes.
+- **v9 corpus baseline.** `golden/v9.envelopes.ndjson` and
+  `golden/v9.http.ndjson` cover the current schemas. The decoder round-trips
+  the envelopes and checks the HTTP bodies against their committed values.
+  `golden/v9.releases.json` starts empty. The first stable v9 release
+  registers its prefixes, and its published decoder supplies the
+  same-major compatibility baseline.
+- **Published rejection oracle.** `byok-protocol-previous` pins the
+  published 0.48.0 registry tarball. Its decoder rejects v9 envelopes,
+  including `conn.hello`, and reads the frozen cross-version refusal.
 
-Wire v8 checks target selection against the device’s `harnesses` inventory.
 The `WireAddition` table covers server-to-daemon capability flags and uses
 `{ surface, field?, value?, arrayLengthGreaterThan?, when?, capability }` rows.
 An `arrayLengthGreaterThan` condition applies only when the field is an array
@@ -419,7 +421,7 @@ extends the earlier official-Pi exception to input-preparation v8. The strict
 preparation request, receipt binding and the prepared offer require explicit
 `agentMemory: 'none' | 'read' | 'read-write'`. `INPUT_PREPARATION_WIRE_VERSION` and
 record schema were 8 at that cut; admission requires `agent-input-preparation-v8`. The outer
-envelope was then v1 (it is v8 now). Binding and observation digests use domain v2. This is a paired
+envelope was then v1. Binding and observation digests use domain v2. This is a paired
 upgrade, with no old reader, mode default or dual token. Drain pre-cut preparation
 requests and prepared Executions first. The exception does not change unrelated
 strict messages; downstream deployment is separate from this source cut.
@@ -431,9 +433,8 @@ observability fields and events retain the tolerance described below.
 
 **One major at a time.** A server accepts only its own `PROTOCOL_VERSION`; it
 does not keep a reader for the prior major. No cut so far has an N-1 reader:
-v1 → v2, v2 → v3, v3 → v4, v4 → v5, v5 → v6, v6 → v7 and v7 → v8 each made the server
-side and the daemons upgrade together. The server accepted only `v:2`, then
-`v:3`, `v:4`, `v:5`, `v:6`, `v:7`, and now only `v:8`. A daemon whose
+each cut from v1 through v9 made the server side and the daemons upgrade
+together. The server now accepts only `v:9`. A daemon whose
 `conn.hello.protocolVersions[]` omits the server's major is refused at the
 handshake. From v7 on, that refusal has a frozen shape a peer of any major
 reads ([Cross-version refusal](#cross-version-refusal-frozen)).
@@ -592,7 +593,7 @@ information in runtime/harness discovery and the claim snapshot; absence means
 unknown. See the
 [Agent message draft lane](spec.md#agent-message-draft-lane).
 
-**Landed additive minor: version policy and `runtime_unavailable` on hello/presence (#1103 B2b, updated #2772).** `conn.hello.harnesses[]` and `PUT /byok/presence` `harnesses[]` carry an OPTIONAL `versionPolicy: { state: 'allow' | 'block', minimumVersion }` projection from current daemons (`matched` and the policy's `block` list stay local; under the wire v8 Freeze Rule, the v8 decoder still accepts `state: 'warn'` and `qualifiedVersion?` from published 0.45.0–0.48.0 peers until wire v9 removes them). `conn.hello` and `PUT /byok/presence` carry an OPTIONAL top-level `runtimeUnavailable[]` of `{ id, cause, retryable }` for non-available runtimes; presence `runtimeUnavailable[].id` accepts `HarnessId`, the same domain as `conn.hello.runtimeUnavailable` (v6, #1573). The capability flag `runtime-unavailable-cause` announced the typed cause; v6 retired it. Every field is optional: absence means unknown — never `allow` or `available`. See §11.4.1.
+**Landed additive minor: version policy and `runtime_unavailable` on hello/presence (#1103 B2b, updated #2772 and #2780).** `conn.hello.harnesses[]` and `PUT /byok/presence` `harnesses[]` can carry `versionPolicy: { state: 'allow' | 'block', minimumVersion }`. The projection is optional, and `minimumVersion` is required when it is present. Both surfaces can also carry a top-level `runtimeUnavailable[]` of `{ id, cause, retryable }`. Presence and hello use `HarnessId` for those entries (v6, #1573). The capability flag `runtime-unavailable-cause` announced the typed cause and was retired in v6. An omitted projection means unknown. See §11.4.1.
 
 **Landed additive minor: `task.fail.failure` (#869).** `task.fail`, and so
 its sealed branch, gains an OPTIONAL strict `failure: { class, resetsAt? }`.
@@ -826,16 +827,18 @@ executors that support `device-default`.
 `serviceTierFallback: 'default'` requires `serviceTier`. Both plain and sealed
 offers check the device flag `harness-service-tier` and the named harness's
 matching `capabilities.serviceTier` and `capabilities.serviceTierFallback` bits
-for the fields present. Each bit is optional in discovery. Older wire v8 servers
-read the hello and presence and strip the two bits. A queued offer whose device
-no longer advertises the required support is declined before claim.
+for the fields present. Each bit is optional in discovery. Within wire v8,
+receivers published before the service-tier addition stripped both bits. A
+queued offer whose device no longer advertises the required support is
+declined before claim.
 
 Codex and Claude verify the effective tier before sending the first prompt. An
 explicit fallback permits an applied `default` report from the same runtime.
 An open reply that omits the tier or reports a different tier outside the
 authorized fallback fails with non-retryable `invalid_request`. The daemon
 reports applied tiers as `{ type: 'service_tier', serviceTier }` in
-`task.progress`. Older v8 readers accept this as an unknown activity event.
+`task.progress`. Within wire v8, readers published before the service-tier
+addition accepted this as an unknown activity event.
 
 | Selection mode | Additional fields | Authority |
 | --- | --- | --- |
@@ -3611,7 +3614,7 @@ Every terminal payload MAY carry the same optional object:
 
 ```ts
 interface TerminalInferenceUsage {
-  runtime: 'pi' | 'claude' | 'codex';
+  runtime: RuntimeId;
   provider?: string;
   model?: string;
   promptTokens?: number;
@@ -3792,6 +3795,7 @@ upgrade of the server side and the daemons resolves it.
 | v7 daemon → v6 cloud | The v6 frame requires `v: 6`, so the whole request fails with HTTP 400. The v7 daemon halts with `ProtocolNegotiationError` (`httpStatus: 400`, no `peerVersion`) |
 | v7 daemon → v8 cloud | If the daemon reaches the messages route, the v8 cloud refuses the hello with the frozen shape above. The v7 daemon halts with `ProtocolNegotiationError`. |
 | v8 daemon → v7 cloud | The v7 cloud refuses the v8 hello with the same shape. The v8 daemon halts with `ProtocolNegotiationError`. |
+| v8 daemon → v9 cloud or v9 daemon → v8 cloud | After authentication, the cloud refuses the hello with the frozen shape. The daemon halts with `ProtocolNegotiationError`. |
 
 Authed (bearer access token). Each envelope in `messages` is routed through
 the server's single inbound gate (the reference implementation's
@@ -4385,14 +4389,15 @@ Two optional discovery projections accompany the capability matrix (#1103
 B2b, updated #2772):
 
 ```
-HarnessInfo.versionPolicy?: { state: 'allow' | 'block', minimumVersion } // wire v8 decoder still accepts 'warn' and qualifiedVersion? from 0.45.0-0.48.0 peers until v9
+HarnessInfo.versionPolicy?: { state: 'allow' | 'block', minimumVersion }
 ConnHelloPayload.runtimeUnavailable?: Array<{ id, cause, retryable }>
 PresencePublishRequest.harnesses?: HarnessInfo[]
 PresencePublishRequest.runtimeUnavailable?: Array<{ id, cause, retryable }>
 ```
 
 `state` is the effective Host version policy verdict for the installed
-version. `minimumVersion` comes from that policy (ADR-060). `matched` and the
+version. `minimumVersion` comes from that policy (ADR-060) and must be a
+string of 1–256 characters. `matched` and the
 policy's `block` list stay local. A blocked or below-minimum (`version_unsupported`)
 runtime appears in `runtimeUnavailable` with `cause: 'version_blocked'` and
 `retryable: false`.
@@ -4429,16 +4434,9 @@ claim itself establishes, so it stays correct across reconnects, adapter-set
 changes, and transports, whereas connection-level data is re-derived on every
 authenticated connection snapshot.
 
-Additive-minor, exactly like `runtime` (§3.1): a plain optional field on an
-already-tolerant payload schema, no `PROTOCOL_VERSION` bump, no emission
-gating — a new daemon sends it unconditionally regardless of the connected
-server's age, and an old server simply never reads it. A new server reading an
-old daemon's claim finds nothing and fails closed (§11.2), which is a refusal,
-not a fallback. Unlike `runtime`, it is sent even by an adapter whose id is
-outside the `RuntimeId` enum: `runtime` is a closed enum a custom adapter has
-no member of, but capabilities are a self-report any adapter can make
-honestly, and gating them would leave a custom steer-capable adapter
-permanently un-steerable.
+Any claiming harness can report capabilities alongside `executor.id`. The
+server fails closed when a task control requires a capability absent from the
+claim (§11.2).
 
 ### 11.6 `spill` on `tool_use` / `tool_result` — bounded inline event content (additive)
 
@@ -4591,10 +4589,10 @@ a normal slow turn.
 ## 13. Compatibility suite
 
 Compatibility between releases is decided by
-`packages/protocol/src/__tests__/compat.test.ts`. It checks v8
-self-consistency, verifies that the published 0.45.0 decoder reads the v8
-corpus, and verifies that 0.44.1 rejects v8 bytes. The suite and
-the behavioural tests exercise the following receiver policies.
+`packages/protocol/src/__tests__/compat.test.ts`. It checks v9
+self-consistency and verifies that v9 and the published 0.48.0 decoder
+reject each other's envelopes. The suite and the behavioural tests
+exercise the following receiver policies.
 
 1. **Unknown additive fields on observability-class messages are tolerated**
    (parsed, field stripped, no throw) —
@@ -4625,8 +4623,8 @@ the behavioural tests exercise the following receiver policies.
    through the real end-to-end `decodeEnvelope` entrypoint (not just the
    isolated payload schema) to close the loop.
 4. **Handshake version negotiation: a daemon advertising a set that contains
-   the server's single `PROTOCOL_VERSION` (`8`) agrees on it. A set
-   without it (e.g. `[7]`) gets a typed failure.** The
+   the server's single `PROTOCOL_VERSION` (`9`) agrees on it. A set
+   without it (e.g. `[8]`) gets a typed failure.** The
    schema half (`conn.hello.protocolVersions` accepts a set that overlaps the
    server's version and a disjoint one; the schema never referees
    negotiation) is in `version-negotiation-drill.test.ts`. The negotiated version is selected at
@@ -4714,9 +4712,7 @@ be one the offer's `target` allows and is not recorded (§3.1). If cloud
 ownership exists, all terminals, including recovery, must carry `executor`
 equal to `claimedExecutor`. Ordinary failures gain no exception. The terminal
 read model copies `recovery` verbatim; `TaskAttempt` remains cloud claim authority.
-Deploy the supporting server before using these recovery reports. Wire v8
-starts on the store schema defined by migration `0041_wire_v8.sql`. Recovery
-objects live in the terminal receipts.
+Recovery objects live in the terminal receipts.
 
 For journal replay, a selected but uncommitted terminal blocks admission
 even when SQLite rolled the task row back to `received`. SDK-generated oversize
@@ -4757,13 +4753,13 @@ Older consumers ignore these optional fields.
 ## SQLite startup check for wire-major upgrades
 
 The embedded server checks pending mailbox rows when it opens SQLite. A
-major other than the current `PROTOCOL_VERSION` (8), a missing major, or
+major other than the current `PROTOCOL_VERSION` (9), a missing major, or
 malformed JSON causes `SqliteSchemaError` with code
 `SQLITE_MAILBOX_PROTOCOL_UNSUPPORTED`. The check reads pending rows and
 leaves the mailbox intact.
 
-**v8 starts on a new store.** Create a fresh SQLite database even after
-draining all pending v7 rows. Export the history you need with the v7 build,
+**v9 starts on a new store.** Create a fresh SQLite database even after
+draining all pending v8 rows. Export the history you need with the v8 build,
 re-pair devices into the new store, and rotate the Host's frozen work and
 outbox snapshots. The query below checks only the wire major of pending rows.
 
@@ -4775,7 +4771,7 @@ SELECT tenant_id, device_id, seq, message_id
 FROM mailbox_message
 WHERE state = 'pending'
   AND CASE WHEN json_valid(body)
-    THEN json_type(body, '$.v') IS NOT 'integer' OR json_extract(body, '$.v') <> 8
+    THEN json_type(body, '$.v') IS NOT 'integer' OR json_extract(body, '$.v') <> 9
     ELSE 1 END;
 ```
 
@@ -4783,4 +4779,4 @@ An empty result confirms only the envelope-major check. Preserve the old
 database and follow the cutover checklist for fresh storage and device
 enrollment. Changing only the client `storeDir` keeps the OS credential for
 the same `productId`.
-[0.45.0 Host upgrade checklist](releases/host-upgrade-0.45.0.md#wire-v8-and-the-provider-store-cutover)
+[Wire v9 Host upgrade checklist](releases/host-upgrade-next-minor.md#wire-v9-2780)
