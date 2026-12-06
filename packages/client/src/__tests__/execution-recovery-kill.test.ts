@@ -53,8 +53,8 @@ class JsonChild {
 
   constructor(executable: string, configPath: string) {
     const childEnv = { ...process.env };
-    // Native custody survives these real process deaths and the final unpair:
-    // per-test Keychain on macOS, private D-Bus Secret Service on Linux CI.
+    // Custody is not the subject here: the fixture uses the in-memory test backend and carries
+    // enrollment across these real process deaths in controlDir/test-enrollment.json.
     this.child = spawn(executable, [configPath], { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stdout.setEncoding('utf8');
     this.child.stderr.setEncoding('utf8');
