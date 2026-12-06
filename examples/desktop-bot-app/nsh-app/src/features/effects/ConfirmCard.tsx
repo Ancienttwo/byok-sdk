@@ -6,8 +6,8 @@ import {
 } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
 import {
-  browserStepText, cardErrorText, cardTitle, conditionText, desktopStepText, everyText, expiresText, failureCodeText,
-  phaseGlyph, phaseText, sourceText, startText, stepText, windowText,
+  browserStepText, cardErrorText, cardTitle, conditionText, desktopStepText, deviceDenied, everyText, expiresText,
+  failureCodeText, phaseGlyph, phaseText, sourceText, startText, stepText, windowText,
 } from "./copy.ts";
 import { Button, Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
 
@@ -69,6 +69,9 @@ export function ConfirmCard(props: { item: () => CardItem }) {
           </If>
           <If when={item().phase === "unknown" || (item().phase === "running" && item().subject.kind !== "watch")}>
             <Text class="text-xs text-muted-foreground">{t("effects.card.mayHaveRun")}</Text>
+          </If>
+          <If when={deviceDenied(item())}>
+            <Text testID={`${testID()}-device-denied`} class="text-xs text-warning font-medium">{t("effects.card.deviceDenied")}</Text>
           </If>
           <If when={item().run?.previewUnavailable}>
             <Text class="text-xs text-muted-foreground">{t("effects.card.previewUnavailable")}</Text>
