@@ -1710,6 +1710,7 @@ export declare const AgentMemoryProjectionPlainMutationSchema: z.ZodObject<{
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -1736,6 +1737,7 @@ export declare const AgentMemoryProjectionSealedMutationSchema: z.ZodObject<{
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -1782,6 +1784,7 @@ export declare const AgentMemoryProjectionMutationSchema: z.ZodUnion<readonly [z
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -1805,6 +1808,7 @@ export declare const AgentMemoryProjectionMutationSchema: z.ZodUnion<readonly [z
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -1858,6 +1862,7 @@ export declare const AgentMemoryProjectionReceiptSchema: z.ZodUnion<readonly [z.
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -1888,6 +1893,7 @@ export declare const AgentMemoryProjectionReceiptSchema: z.ZodUnion<readonly [z.
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -2426,7 +2432,7 @@ export declare const AGENT_MEMORY_MAX_SNAPSHOT_FILES = 128;
 export declare const AGENT_MEMORY_MAX_FILE_BYTES: number;
 export declare const AGENT_MEMORY_MAX_SNAPSHOT_ENTRIES = 512;
 export declare const RESIDENT_MEMORY_MAX_BYTES: number;
-export declare const RUNTIME_IDS: readonly ["pi", "claude", "codex"];
+export declare const RUNTIME_IDS: readonly ["pi", "claude", "codex", "agy"];
 export declare const RUNTIME_UNAVAILABLE_CAUSES: readonly ["not_installed", "not_executable", "probe_timeout", "probe_failed", "app_server_unavailable", "acp_unavailable", "platform_unsupported", "environment_unavailable", "version_blocked", "runtime_not_configured", "runtime_not_allowed", "none_available", "agent_user_context_unavailable"];
 export type RuntimeUnavailableCause = (typeof RUNTIME_UNAVAILABLE_CAUSES)[number];
 export declare const TERMINAL_INFERENCE_USAGE_MODEL_MAX_LENGTH = 160;
@@ -3575,6 +3581,7 @@ export declare const AgentMemoryProjectionCommitRequestSchema: z.ZodUnion<readon
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -3598,6 +3605,7 @@ export declare const AgentMemoryProjectionCommitRequestSchema: z.ZodUnion<readon
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -3645,6 +3653,7 @@ export declare const AgentMemoryProjectionCommitResponseSchema: z.ZodUnion<reado
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -3675,6 +3684,7 @@ export declare const AgentMemoryProjectionCommitResponseSchema: z.ZodUnion<reado
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtimeId: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -4270,6 +4280,7 @@ import { ProviderProvisioningAvailablePayloadSchema } from './provider-provision
 import { E2eeKeyPackageAvailablePayloadSchema } from './e2ee-member.js';
 import { type PlainJsonCheck } from './plain-json.js';
 export declare const RuntimeIdSchema: z.ZodEnum<{
+    agy: "agy";
     claude: "claude";
     codex: "codex";
     pi: "pi";
@@ -5545,6 +5556,7 @@ export declare const AgentContentReadPayloadSchema: z.ZodObject<{
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtime: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -5586,6 +5598,7 @@ export declare const AgentContentReceiptPayloadSchema: z.ZodDiscriminatedUnion<[
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtime: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -5631,6 +5644,7 @@ export declare const AgentContentReceiptPayloadSchema: z.ZodDiscriminatedUnion<[
     }, z.core.$strict>;
     sessionRef: z.ZodString;
     runtime: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -5889,6 +5903,7 @@ export declare const TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS = 604800000;
 // support
 export declare const TerminalInferenceUsageSchema: z.ZodObject<{
     runtime: z.ZodEnum<{
+        agy: "agy";
         claude: "claude";
         codex: "codex";
         pi: "pi";
@@ -6556,6 +6571,7 @@ export declare const TaskCompletePayloadSchema: z.ZodUnion<readonly [z.ZodObject
     document: z.ZodOptional<z.ZodUnknown>;
     usage: z.ZodOptional<z.ZodObject<{
         runtime: z.ZodEnum<{
+            agy: "agy";
             claude: "claude";
             codex: "codex";
             pi: "pi";
@@ -6603,6 +6619,7 @@ export declare const TaskCompletePayloadSchema: z.ZodUnion<readonly [z.ZodObject
     sessionRef: z.ZodString;
     usage: z.ZodOptional<z.ZodObject<{
         runtime: z.ZodEnum<{
+            agy: "agy";
             claude: "claude";
             codex: "codex";
             pi: "pi";
@@ -6713,6 +6730,7 @@ export declare const TaskFailPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
     }, z.core.$loose>]>>;
     usage: z.ZodOptional<z.ZodObject<{
         runtime: z.ZodEnum<{
+            agy: "agy";
             claude: "claude";
             codex: "codex";
             pi: "pi";
@@ -6799,6 +6817,7 @@ export declare const TaskFailPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
     }, z.core.$loose>]>>;
     usage: z.ZodOptional<z.ZodObject<{
         runtime: z.ZodEnum<{
+            agy: "agy";
             claude: "claude";
             codex: "codex";
             pi: "pi";
@@ -6871,6 +6890,7 @@ export declare const TaskCancelledPayloadSchema: z.ZodUnion<readonly [z.ZodObjec
     reason: z.ZodOptional<z.ZodString>;
     usage: z.ZodOptional<z.ZodObject<{
         runtime: z.ZodEnum<{
+            agy: "agy";
             claude: "claude";
             codex: "codex";
             pi: "pi";
@@ -6912,6 +6932,7 @@ export declare const TaskCancelledPayloadSchema: z.ZodUnion<readonly [z.ZodObjec
     }, z.core.$strict>>;
     usage: z.ZodOptional<z.ZodObject<{
         runtime: z.ZodEnum<{
+            agy: "agy";
             claude: "claude";
             codex: "codex";
             pi: "pi";

@@ -1165,9 +1165,8 @@ export type OfferAdmissionTimings = z.infer<typeof OfferAdmissionTimingsSchema>;
  * the task↔runtime binding the claim itself establishes, so a control gate
  * (`steerTask()`, `packages/server`'s `hub.ts`) can key off it and stay
  * correct across reconnects, adapter-set changes, and transports. Plain
- * optional property on this already-tolerant `z.object()`, exactly like
- * `runtime` above: an old daemon simply omits it, and a consumer that gates on
- * it must fail closed on absence rather than assume a default.
+ * optional property on this `z.object()`. A consumer that gates on it must
+ * fail closed on absence.
  */
 export const TaskClaimPayloadSchema = z.object({
   deviceId: z.string(),

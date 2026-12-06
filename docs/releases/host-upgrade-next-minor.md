@@ -19,8 +19,10 @@ AiphaBee follows the [0.49.0 AiphaBee checklist](host-upgrade-0.49.0-aiphabee.md
    old enrollment or choose a distinct `productId` to preserve it. Wire v8 and
    v9 peers refuse each other's envelopes.
 4. Read `minimumVersion` whenever hello or presence includes `versionPolicy`
-   and remove readers for `warn` and `qualifiedVersion`. Verify pairing,
-   harness discovery and terminal delivery before resuming traffic.
+   and remove readers for `warn` and `qualifiedVersion`. Accept `agy` in
+   `RuntimeId` fields for terminal usage, Agent-memory projections and content
+   reads and receipts. Verify pairing, harness discovery and terminal delivery
+   before resuming traffic.
 
 ## Runtime minimum versions (#2772)
 

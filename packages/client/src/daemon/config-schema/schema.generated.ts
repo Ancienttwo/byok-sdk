@@ -1658,6 +1658,7 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
       "type": "array",
       "items": {
         "enum": [
+          "agy",
           "claude",
           "codex",
           "pi"

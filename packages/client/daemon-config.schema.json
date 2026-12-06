@@ -1751,6 +1751,7 @@
       "type": "array",
       "items": {
         "enum": [
+          "agy",
           "claude",
           "codex",
           "pi"

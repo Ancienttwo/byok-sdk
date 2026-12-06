@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Generate the initial v9 corpus from the frozen v8 evidence. */
+/** Generate the initial v9 corpus from the frozen v8 evidence and wire v9 additions. */
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const golden = name => new URL(`./golden/${name}`, import.meta.url);
@@ -41,7 +41,59 @@ function httpValue(surface, value) {
   return value;
 }
 
-writeLines('v9.envelopes.ndjson', readLines('v8.envelopes.ndjson').map(envelope));
+const agyExecutor = { id: 'agy' };
+const agyUsage = {
+  runtime: agyExecutor.id,
+  promptTokens: 120,
+  completionTokens: 45,
+  clientVersion: '0.49.0',
+  reportedAt: '2026-01-02T00:05:00.000Z',
+};
+const agyContent = {
+  requestId: '00000000-0000-4000-8000-000000004211',
+  surface: 'workspace',
+  actor: { kind: 'user', id: 'golden-1' },
+  agentRef: { agentId: 'golden-1', profileRevision: 'golden-1' },
+  sessionRef: 'agy-session-golden',
+  runtime: agyExecutor.id,
+  cwd: '/workspace/golden',
+  policyRevision: 'golden-1',
+  target: 'golden-1',
+  mimeType: 'text/plain',
+  decodeAs: 'bytes',
+};
+const agyReceipt = { ...agyContent, eventId: agyContent.requestId, cursor: 1 };
+const contentHash = `sha256:${'c'.repeat(64)}`;
+const v8Envelopes = readLines('v8.envelopes.ndjson');
+const agySealedTerminals = ['task.complete', 'task.fail', 'task.cancelled'].map(type => {
+  const template = v8Envelopes.find(row => row.type === type && row.payload.sealed && row.payload.usage?.runtime === 'codex');
+  return [type, { ...template.payload, executor: agyExecutor, usage: agyUsage }, { task_id: template.task_id }];
+});
+const agyEnvelopes = [
+  ['task.claim', { deviceId: 'golden-1', executor: agyExecutor }, { task_id: 'task-golden-agy-complete' }],
+  ['task.complete', { executor: agyExecutor, summary: 'done', sessionRef: agyContent.sessionRef, usage: agyUsage }, { task_id: 'task-golden-agy-complete' }],
+  ['task.fail', { executor: agyExecutor, reason: 'runtime failed', retryable: false, usage: agyUsage }, { task_id: 'task-golden-agy-fail' }],
+  ['task.cancelled', { executor: agyExecutor, reason: 'operator cancelled', usage: agyUsage }, { task_id: 'task-golden-agy-cancelled' }],
+  ['agent.content.read', { ...agyContent, policy: { maxBytes: 1, allowedMimeTypes: ['text/plain'] } }, { seq: 1 }],
+  ['agent.content.receipt', {
+    ...agyReceipt,
+    decision: 'allowed',
+    byteCount: 1,
+    contentHash,
+    blobRef: { blobId: 'golden-1', contentHash, size: 1, contentType: 'text/plain' },
+  }, {}],
+  ['agent.content.receipt', { ...agyReceipt, decision: 'denied', byteCount: 0, reason: 'byte-limit' }, {}],
+  ...agySealedTerminals,
+].map(([type, payload, routing], index) => ({
+  v: 9,
+  id: `00000000-0000-4000-8000-${String(4201 + index).padStart(12, '0')}`,
+  ts: agyUsage.reportedAt,
+  type,
+  ...routing,
+  payload,
+}));
+
+writeLines('v9.envelopes.ndjson', [...v8Envelopes.map(envelope), ...agyEnvelopes]);
 writeLines('v9.http.ndjson', readLines('v8.http.ndjson').map(line => ({
   ...line,
   body: JSON.stringify(httpValue(line.surface, JSON.parse(line.body))),

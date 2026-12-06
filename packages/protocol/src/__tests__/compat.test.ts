@@ -526,8 +526,8 @@ const v9Registry = JSON.parse(readGolden('v9.releases.json')) as { readonly rele
 
 describe('compat v9 registry', () => {
   it('preserves the initial v9 envelope and HTTP baseline', () => {
-    expect(prefixHash(v9Lines, 528)).toEqual({
-      lines: 528, sha256: '57e4702b38bcbec9a24fd33b868827886bfae97a13a1f7be0b672d4e3a2887bc',
+    expect(prefixHash(v9Lines, 538)).toEqual({
+      lines: 538, sha256: '83a329213c31351532e26e6863239db2a854dbf832db1ae257c0da60b697135e',
     });
     expect(prefixHash(v9HttpLines, 44)).toEqual({
       lines: 44, sha256: '8a7234d32cac8a7df0ea9984933329ded6e1168a4ca73d0fc682769932fffe2d',

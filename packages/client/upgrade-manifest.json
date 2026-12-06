@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "1d3a0cd394e27e41d56fa5de276147d545552a4becfbb00745018297717d99e4"
+    "snapshotSha256": "c5dc33fa30694f400acb60a7b662b65a9d76a72a2c97c6c685c64d5dd3acab0f"
   },
   "configFields": {
     "status": "tracked",
@@ -720,17 +720,32 @@
     {
       "id": "wire-v9",
       "impact": "breaking",
-      "summary": "@byok-sdk/protocol PROTOCOL_VERSION is 9. The optional hello and presence versionPolicy projection requires minimumVersion and drops warn and qualifiedVersion. Drain v8 work, upgrade the Host, server and daemons together, and pair again against fresh wire stores.",
+      "summary": "@byok-sdk/protocol PROTOCOL_VERSION is 9. The optional hello and presence versionPolicy projection requires minimumVersion and drops warn and qualifiedVersion. RuntimeId now includes agy for terminal usage, Agent-memory projections, content reads and receipts, and DaemonConfig.runtimePreference. Drain v8 work, upgrade the Host, server and daemons together, and pair again against fresh wire stores.",
       "migration": "docs/releases/host-upgrade-next-minor.md#wire-v9-2780",
       "items": [
+        "config:runtimePreference",
         "export:@byok-sdk/core#PresenceHarnessFact",
+        "export:@byok-sdk/protocol#AgentContentReadPayloadSchema",
+        "export:@byok-sdk/protocol#AgentContentReceiptPayloadSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionCommitRequestSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionCommitResponse",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionMutationSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionPlainMutationSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionReceiptSchema",
+        "export:@byok-sdk/protocol#AgentMemoryProjectionSealedMutation",
         "export:@byok-sdk/protocol#ConnHelloPayload",
         "export:@byok-sdk/protocol#HarnessInfo",
         "export:@byok-sdk/protocol#HarnessInventorySchema",
         "export:@byok-sdk/protocol#PROTOCOL_VERSION",
         "export:@byok-sdk/protocol#PresencePublishRequestSchema",
+        "export:@byok-sdk/protocol#RUNTIME_IDS",
+        "export:@byok-sdk/protocol#RuntimeIdSchema",
         "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema",
-        "export:@byok-sdk/protocol/constants#PROTOCOL_VERSION"
+        "export:@byok-sdk/protocol#TaskCompletePayloadSchema",
+        "export:@byok-sdk/protocol#TaskFailPayloadSchema",
+        "export:@byok-sdk/protocol#TerminalInferenceUsage",
+        "export:@byok-sdk/protocol/constants#PROTOCOL_VERSION",
+        "export:@byok-sdk/protocol/constants#RUNTIME_IDS"
       ]
     },
     {
@@ -796,6 +811,13 @@
       "before": "optional schema-sha256=7d4f72ebf918d478",
       "after": "optional schema-sha256=75671c4df88bc8a7",
       "entry": "host-toolset-task-context"
+    },
+    {
+      "item": "config:runtimePreference",
+      "change": "changed",
+      "before": "optional schema-sha256=3e8f01f4e19c710e",
+      "after": "optional schema-sha256=e05ea4470298743d",
+      "entry": "wire-v9"
     },
     {
       "item": "config:runtimes",
@@ -1988,6 +2010,46 @@
       "entry": "pi-180-closure"
     },
     {
+      "item": "export:@byok-sdk/protocol#AgentContentReadPayloadSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentContentReceiptPayloadSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionCommitRequestSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionCommitResponse",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionMutationSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionPlainMutationSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionReceiptSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionSealedMutation",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
       "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
@@ -2093,9 +2155,19 @@
       "entry": "bot-turn-outcome-v2"
     },
     {
+      "item": "export:@byok-sdk/protocol#RUNTIME_IDS",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
       "item": "export:@byok-sdk/protocol#ReactAction",
       "change": "added",
       "entry": "protocol-turn-outcome-react"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RuntimeIdSchema",
+      "change": "changed",
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema",
@@ -2103,9 +2175,24 @@
       "entry": "wire-v9"
     },
     {
+      "item": "export:@byok-sdk/protocol#TaskCompletePayloadSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
       "item": "export:@byok-sdk/protocol#TaskDeclinePayload",
       "change": "changed",
       "entry": "bot-turn-outcome-v2"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskFailPayloadSchema",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TerminalInferenceUsage",
+      "change": "changed",
+      "entry": "wire-v9"
     },
     {
       "item": "export:@byok-sdk/protocol#WIRE_ADDITIONS",
@@ -2154,6 +2241,11 @@
     },
     {
       "item": "export:@byok-sdk/protocol/constants#PROTOCOL_VERSION",
+      "change": "changed",
+      "entry": "wire-v9"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#RUNTIME_IDS",
       "change": "changed",
       "entry": "wire-v9"
     },

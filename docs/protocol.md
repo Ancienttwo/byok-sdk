@@ -10,8 +10,12 @@ wire v8. The [Freeze rule](#freeze-rule) governs changes within v9.
 
 **Wire major 9 (#2780).** Hello and presence share an optional version policy
 projection. When present, it requires `minimumVersion` and allows only
-`state: 'allow' | 'block'` (§11.4.1). Wire v8 and v9 refuse each other.
-Drain work, upgrade peers together and start v9 on fresh stores.
+`state: 'allow' | 'block'` (§11.4.1). The closed `RuntimeId` enum is `pi`,
+`claude`, `codex` or `agy`. Terminal inference usage, Agent-memory projection
+mutations and receipts, and content reads and receipts use this enum. Claims
+identify the selected harness through `task.claim.executor.id` (`HarnessId`).
+Wire v8 and v9 refuse each other. Drain work, upgrade peers together and start
+v9 on fresh stores.
 See the [Host upgrade checklist](releases/host-upgrade-next-minor.md#wire-v9-2780).
 
 **Wire major 8.** Every explicit offer names a harness ID and supplies exactly
@@ -3610,7 +3614,7 @@ Every terminal payload MAY carry the same optional object:
 
 ```ts
 interface TerminalInferenceUsage {
-  runtime: 'pi' | 'claude' | 'codex';
+  runtime: RuntimeId;
   provider?: string;
   model?: string;
   promptTokens?: number;
@@ -4430,16 +4434,9 @@ claim itself establishes, so it stays correct across reconnects, adapter-set
 changes, and transports, whereas connection-level data is re-derived on every
 authenticated connection snapshot.
 
-Additive-minor, exactly like `runtime` (§3.1): a plain optional field on an
-already-tolerant payload schema, no `PROTOCOL_VERSION` bump, no emission
-gating — a new daemon sends it unconditionally regardless of the connected
-server's age, and an old server simply never reads it. A new server reading an
-old daemon's claim finds nothing and fails closed (§11.2), which is a refusal,
-not a fallback. Unlike `runtime`, it is sent even by an adapter whose id is
-outside the `RuntimeId` enum: `runtime` is a closed enum a custom adapter has
-no member of, but capabilities are a self-report any adapter can make
-honestly, and gating them would leave a custom steer-capable adapter
-permanently un-steerable.
+Any claiming harness can report capabilities alongside `executor.id`. The
+server fails closed when a task control requires a capability absent from the
+claim (§11.2).
 
 ### 11.6 `spill` on `tool_use` / `tool_result` — bounded inline event content (additive)
 
