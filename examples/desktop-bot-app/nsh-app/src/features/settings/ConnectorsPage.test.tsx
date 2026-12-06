@@ -302,9 +302,9 @@ describe("Edit Bot › Tools › Connectors (ADR-059 D14)", () => {
     const order = calls.filter((call) => call.method === "bot.save" || call.method === "bot.setConnector");
     expect(order.map((call) => call.method)).toEqual(["bot.save", "bot.setConnector"]);
     expect(order[1].params).toEqual({ botId: BOT.id, connector: "cloudflare", enabled: true });
-    // The right-panel Profile stays light: no connector switches there, and nothing reads the device-wide connection.
+    // The right panel holds no settings: no connector switches there, and nothing reads the device-wide connection.
     await app.keyboard.press("mod+alt+2");
-    await app.waitFor("id:inspector-workspace");
+    await app.waitFor("id:inspector-library-tab");
     expect(app.shows("id:conv-connector-cloudflare-switch")).toBe(false);
     expect(calls.some((call) => call.method === "watch.view")).toBe(false);
   });

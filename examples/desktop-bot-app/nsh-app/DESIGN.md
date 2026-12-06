@@ -309,7 +309,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu items
   (`appMenuSections`). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
   transcript, which fills the column, and the composer pinned at the column's bottom, with the Bot sheet (§14) over them. Right: the inspector, closed by default, toggled with `mod+alt+i`;
-  `mod+alt+1..3` open its Threads / Profile / Preview tab (§23). It closes by itself when the window becomes narrower than
+  `mod+alt+1..3` open its Threads / Library / Preview tab (§23). It closes by itself when the window becomes narrower than
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
   a document tab of the inspector (§12, #2702 D11, §23), and a report's Open report its full view the same way (§22);
   `inspector()` then reads `document`. The All entry, threads, the activity pill and thread cards are §23.
@@ -344,7 +344,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 
 ---
 
-## 17. Motion Inventory — Pending approvals and the inspector's Activity tab (#2698)
+## 17. Motion Inventory — Pending approvals (#2698)
 
 Written before the P3 Bot list, tray and inspector Activity changes (`ShellSidebar.tsx`, `desktop.ts`,
 `ActivityScreen.tsx`, `ActivityCardView.tsx`). One number, three places:
@@ -364,26 +364,18 @@ Written before the P3 Bot list, tray and inspector Activity changes (`ShellSideb
   Dock on macOS (no permission asked), the taskbar button on Windows (up to `99+`; hidden with small taskbar buttons),
   Unity-launcher docks on Linux, nothing elsewhere. A refusal or an unsupported platform is ignored without a message:
   the Bot list and the tray always carry the same number. The app shows no system notifications (ADR-055).
-- **Inspector › Activity** (selected Bot only; none selected shows the inspector's "Select a Bot" line): from the store's
-  one `activity.cards` load, the cards whose `botId` is the selected Bot. **Needs you** lists the cards with pending
-  approvals, each with its pending requests and their Approve / Reject; **Tasks** lists every card of the Bot as
-  `Turn n` (the Bot's listed Turns numbered oldest first; a re-run keeps its Turn's number), its tool count, its
-  running time while it works, or how long it took once the server gave it a result (the card's `startedAt` and
-  `endedAt`, #2704), and its status (`◐ Working`, `▲ n failed`,
-  `▲ Failed`, `■ Stopped`, `■ Ended`, `✓ Done`), with its steps in a fold and decided approvals below. An empty group (Tasks,
-  Scheduled, Suggested) is one muted line, never an `Empty` box. Profile configures nothing app-wide (owner 2026-12-05):
-  the computer's name (`BoardView.deviceName`, #2704) heads Settings › Device's This device, the app's status is the
-  sidebar footer's, and connectors are Settings › Connectors'.
+- **No Activity list** (owner 2026-12-06: "activities 已经在 Threads 里有了"): the inspector's Activity tab, with its
+  Needs you and Turn cards, is retired. A pending approval is decided on its working row in the transcript (§19) and
+  its thread sits in the Threads tab's Needs you group (§23); the renderer reads `activity.card` only for working rows.
+  Nothing in the right panel configures anything (owner 2026-12-05, 2026-12-06): the computer's name
+  (`BoardView.deviceName`, #2704) heads Settings › Device's This device, the app's status is the sidebar footer's, and
+  connectors are Settings › Connectors'.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
 | A Bot's pending count changes (a request arrives, either entry decides it) | The row's glyph and `Badge` swap in place on the next `board.view` read (each Host state hint, the 1.5 s busy reread); the badge mounts and unmounts at once, without enter animation; the row keeps its height (the badge sits in the trailing column under the time) | Identical; glyph, count and the label's words always shown |
 | Tray approvals line appears, changes or leaves | The native tray menu is rebuilt from the same store state as the application menu (`syncDesktopChrome`); the OS draws it | The OS menu follows the system's reduced-motion setting |
 | App-icon badge appears, changes or clears | `Notifications.setBadge(total)` only when the total changes, in the same `syncDesktopChrome` pass as the tray; the OS draws the badge (Dock bounce and toasts are never used) | The OS's own drawing; no app animation either way |
-| Activity tab cards arriving, updating or leaving | Two `List`s (`viewport="parent"`) keyed by `taskId`, Needs you and Tasks; each recycled cell mounts its card by the current `taskId`; rows insert and update without enter animation; a decided approval moves from Needs you to its task in the same reload | No animation either way; content is the same |
-| A task's steps expand / collapse | `Collapsible` (`Collapsible reveal={!reduceMotion()}`); the expanded set stays in the store by `taskId` | `reveal={false}`: expands and collapses at once |
-| Task status and running time | Glyph plus label swap (`◐ Working` → `✓ Done` / `▲ …` / `■ …`); the running time is text that follows each `board.view` read, without a ticking animation | Identical; status never relies on color alone |
-| Approve / Reject from Needs you | As §10: native `confirmAlert`, `Button loading`, `role="alert"` refusal text, cards reload | As §10 |
 | Drag / swipe / throw | None | N/A |
 
 ---
@@ -592,7 +584,7 @@ the app's name comes from `brand.productName` (`%{product}`).
   the connected Worker with the Editor token, Refresh, Rotate inbox key and Disconnect), Data keys, Cloudflare usage and
   Events and watches: every Bot's watches, each naming its Bot, with Pause/Resume and a two-step Remove. The page reads
   `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot sheet, not the right
-  panel (owner 2026-12-05: Profile stays light): Edit Bot › Tools › Connectors (`BotConnectorsPanel.tsx`, first section
+  panel (owner 2026-12-05, 2026-12-06: the right panel holds no settings): Edit Bot › Tools › Connectors (`BotConnectorsPanel.tsx`, first section
   of the tab) reads `bot.connectors` when Tools opens and shows each connector as one `Switch` with a line on what On and
   Off mean. A switch is a draft like the toolset ticks: Save sends `bot.save`, then `bot.setConnector` for each changed
   switch (so a new Bot exists first), from the Bot's next Turn. A connector that is not connected shows "Not connected"
@@ -700,7 +692,7 @@ tokens, and reduced motion.
 
 Written before the phase 1 page code (`ShellSidebar.tsx`, `BoardScreen.tsx`, `ConversationScreen.tsx`,
 `ThreadCard.tsx`, `ThreadList.tsx`, `Inspector.tsx`, `store.ts`). It replaces the inspector tabs and the centre header
-of §16 and moves §17's Activity tab under Profile. The design reference is the "改版 v2" board (V2-Main). Board >
+of §16 and moved §17's Activity tab under Profile (retired 2026-12-06, §17). The design reference is the "改版 v2" board (V2-Main). Board >
 Bot > Thread: a Bot is a channel, a thread is one piece of its work. In phase 1 a Bot's threads are its `main` thread
 (the conversation it always had) and one thread per cross-Bot delegation it received (ADR-057 D5); a self-delegation
 is a continuation of the thread it runs in, never a thread. Rooms (group channels) arrive in phase 3 (#2707) and are
@@ -745,7 +737,7 @@ threads, and the owner writing into any open thread.
   title-bar row (owner 2026-12-05: "closable tabs, like a browser; users open several documents"), `TabsList
   variant="chips"`, then Widen / Narrow and Close at the right:
   - **Pinned tabs** **Threads** (`list-checks`, with a `secondary` count of threads that need the user or wait for
-    review) and **Profile** (`user-round`), `mod+alt+1..2`: icon only, as a browser's pinned tabs, their names in a
+    review) and **Library** (`library-big`), `mod+alt+1..2`: icon only, as a browser's pinned tabs, their names in a
     tooltip and their labels. They never close.
   - **Closable tabs**, after them: one per opened document (a widget's detail panel, §12, or a report's full view,
     §22), in the order opened, with its kind's icon (`file-text` report, `layout-dashboard` widget) and its tile's
@@ -758,21 +750,36 @@ threads, and the owner writing into any open thread.
     strip shows them as icon tabs (`w-9`, the title in the tooltip and label) with ✕ only on the selected one
     (`w-14`); past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab (checked: the shown
     one), keeping the selected tab in view. Widen gives the titles room again. The panel opens from the conversation or board header's panel button, which
-  hides while the panel shows; Close returns the focus to it. The Bot's name heads the Profile tab.
-  - **Threads**: task status only (owner 2026-12-05): the shown thread's artifact carousel with View all (§29), then
-    the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected. No form or
-    setting sits here: New thread is the conversation header's.
-  - **Profile** (light, owner 2026-12-05: per-Bot settings are Edit Bot's, app-wide ones Settings'): the Bot's name
-    with its agent under it and Edit Bot… beside it (§16), Role, Persona (when set) and Act on its own, then **Activity** (§17's task
-    cards and Needs you, unchanged) and **Workspace**: the Bot's toolsets and skills by name (none: "None"), its
-    **Folders and files** (#2713), and its memory (§14's `BotMemorySummary`). **Library** (the Bot's artifacts by
-    thread) sits between Activity and Workspace (§29).
-    - **Folders and files**: one `Card` row per resource, oldest first: the name (truncated), a quiet Folder / File
+  hides while the panel shows; Close returns the focus to it. The Bot's name heads the Library tab.
+  - **Threads**: everything the Bot does, as task status only (owner 2026-12-05, 2026-12-06): a `destructive` alert
+    line while its MEMORY.md is over its limit (tasks fail before they start), **Routines** (as the Grok app lists a
+    Bot's routines), **Suggested** while it observes (one `Card` of rows, what it would have done, newest first; not
+    drawn without any; `bot.autonomy` read while Threads shows), the shown thread's artifact carousel with View all
+    (§29), then the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected. No form or setting sits here: New thread is the
+    conversation header's.
+    - **Routines** (`Routines.tsx`, #2713, ADR-057 D8): one `Card`, an `ItemSeparator` between rows, one row per open
+      routine: a muted `clock` (a `destructive` dot on it after a scheduling error, whose words show under the row),
+      the title, and its schedule on one muted line (`Weekdays at 6:25 PM (zone)`; `· Paused` while paused; the next
+      run is in the row's label). The row opens the routine's thread. At its
+      end a `Switch` (on: runs; labelled "Run <title>") pauses and resumes it, and `⋯` opens a menu whose
+      destructive End stops it for good after `confirmAlert`. `routine.list` is read only while Threads shows a Bot.
+      None: one muted line. The Bot creates and edits routines itself; nothing here adds one.
+  - **Library** (owner 2026-12-06, the Grok app's Bot page; was Profile): the Bot's `Avatar` (`size-12`), name and
+    agent, centred, with Edit Bot… (`settings` icon button, `mod+e`) at the top right, then the Bot's artifacts (§29),
+    with no sub-tabs (owner 2026-12-06: what the Bot does is the Threads tab's). `bot.library` is read only while it
+    shows; a carousel's View all opens it. No setting sits here: role, persona, Act on its own,
+    toolsets, skills, folders and files, connectors and memory are the Bot sheet's (§14) only.
+  - **Bot settings live in Edit Bot only** (owner 2026-12-06): the sheet's Profile tab adds **Act on its own** (`Switch` with its
+    On/Off hint; read with `bot.autonomy` when the sheet opens on a saved Bot, a new Bot starts off; a draft sent with
+    `bot.setAutonomy` after `bot.save`), and Tools ends with **Folders and files**:
+    - **Folders and files** (`BotResourcesPanel.tsx`, `SheetSection`): applied at once, not with Done (the native
+      picker hands the Host a path); `bot.resources` is read while the sheet is open on a saved Bot; a new Bot shows one
+      muted line that they come once it exists. One `Card` row per resource, oldest first: the name (truncated), a quiet Folder / File
       `Badge`, a warning Missing `Badge` when the folder or the Bot's copy is gone, and the path (muted, truncated). A
       folder row has a Bot can edit `Switch` (off: read only); a file row says Read only. Unlink / Remove asks through
       `confirmAlert` first. Under the list, Link Folder… and Add File… open the native pickers (`shell.pickFolder`,
       `shell.pickFile`); a folder links read only. One muted line says the Bot asks before commands and other tools
-      while it has any. A Bot whose model cannot enforce a file scope (not Pi) shows its list and one muted line in
+      while it has any. A Bot whose model cannot enforce a file scope (not Pi) shows its list and a warning `Card` in
       place of the buttons. A refusal shows under the section in words chosen by its code.
   - **Documents**: at `1100` pt and wider, Expand, Open report and an artifact tile open the document in its own tab;
     another tab hides it without closing it (§12's focus rules), and pressing its tab shows it again on the tab
@@ -1024,11 +1031,15 @@ its anchor entry, its widgets by id, then its report; newest first is the revers
   would (the right panel shows only at `1100` pt and wider, §16). A folded artifact shows the earlier rows first, so the transcript keeps
   the panel's item. Closing the panel gives the focus back to the tile that opened it (the tab that holds it mounts it
   again and the tile claims the focus once, as §12's inspector tabs do).
-- **Library** (right panel › Profile, between Activity and Workspace): `bot.library` answers the Bot's artifacts by
-  thread, the thread with the newest artifact first, each thread's newest first; it is read only while Profile shows,
-  and again on each Host state hint. Each thread is a level-4 header (its title; `main` reads "Main") over its tiles in a
-  wrapping row. A tile of the shown thread opens at once; one of another thread opens that thread, then its panel once
-  that thread's `board.view` read lands. Empty: one muted line. A failed read shows its words and Retry.
+- **Library** (right panel › Library, owner 2026-12-06, as the Grok app's Library): a search `Input`, then
+  All / Reports / Widgets chips (`xs` `Button`s, `rounded-full`, the chosen one `default` and selected, the rest
+  `secondary`), then the artifacts. `bot.library` answers them by thread, the thread with the newest artifact first,
+  each thread's newest first; it is read only while that tab shows, and again on each Host state hint. Each thread
+  is a muted level-4 header (its title; `main` reads "Main") over one `Card` of rows: the kind glyph, the title
+  (truncated) and the kind; the row hovers `bg-accent` and takes the focus back when its panel closes, as a tile does.
+  The search matches the title, the kind or the thread's name. A row of the shown thread opens at once; one of another
+  thread opens that thread, then its panel once that thread's `board.view` read lands. Empty: one muted line; nothing
+  matching: one muted line. A failed read shows its words and Retry.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |

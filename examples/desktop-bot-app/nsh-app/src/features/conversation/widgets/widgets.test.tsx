@@ -618,15 +618,15 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
   test("at 1200 pt the details take the inspector, and closing them returns to the tab it showed", async () => {
     const app = await openApp(1200);
     await app.keyboard.press("mod+alt+2");
-    await app.waitFor("id:inspector-profile");
+    await app.waitFor("id:inspector-library-tab");
     await app.press("label:Expand Data connection");
     expect(app.shows("id:inspector >> id:widget-inspector-panel")).toBe(true);
     expect(app.shows("id:inspector >> role:table[Data connection]")).toBe(true);
-    expect(app.shows("id:inspector-profile")).toBe(false);
+    expect(app.shows("id:inspector-library-tab")).toBe(false);
     expect(app.shows("id:widget-sheet-details")).toBe(false);
     await app.press("id:widget-inspector-close");
-    expect(app.shows("id:inspector-profile")).toBe(true);
-    expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
+    expect(app.shows("id:inspector-library-tab")).toBe(true);
+    expect(app.accessibility("id:inspector-tab-library")?.selected).toBe(true);
 
     // A closed inspector opens for the details, and closes with them.
     await app.keyboard.press("mod+alt+i");
@@ -640,7 +640,7 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     await app.press("label:Expand Data connection");
     await app.keyboard.press("mod+alt+2");
     expect(app.shows("id:widget-inspector-panel")).toBe(false);
-    expect(app.shows("id:inspector-profile")).toBe(true);
+    expect(app.shows("id:inspector-library-tab")).toBe(true);
   });
 
   /**
@@ -678,8 +678,8 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     expect(preview.accessibility("role:tab[Data connection]")?.selected).toBe(true);
 
     const tabs = [
-      ["mod+alt+1", "threads", "right", "profile"],
-      ["mod+alt+2", "profile", "left", "threads"],
+      ["mod+alt+1", "threads", "right", "library"],
+      ["mod+alt+2", "library", "left", "threads"],
     ] as const;
     for (const [keys, tab, arrow, next] of tabs) {
       const app = await openApp(1200);
@@ -705,7 +705,7 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
     await app.type("id:conv-composer-input", "Hi");
     await app.keyboard.press("mod+alt+2");
     await app.waitFor("id:widget-inspector-panel", { state: "gone" });
-    expect(app.shows("id:inspector-profile")).toBe(true);
+    expect(app.shows("id:inspector-library-tab")).toBe(true);
     // The keys still reach the message field: Shift-Return adds a line there, and nothing presses Expand.
     await app.keyboard.press("shift+enter");
     expect(app.value("id:conv-composer-input")).toBe("Hi\n");

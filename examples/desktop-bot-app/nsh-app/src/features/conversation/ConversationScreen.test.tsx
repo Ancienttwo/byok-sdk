@@ -1135,15 +1135,17 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(sent).toEqual([selection, selection, selection]);
   });
 
-  test("Memory: the selected Bot's Profile summary and Memory tab read bot.memory only once that Bot shows", async () => {
+  test("Memory: the Bot sheet's Memory tab reads bot.memory only once that Bot shows", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })));
     await app.waitFor("id:conv-bot-a");
     expect(memories(calls)).toEqual([]);
-    // The summary sits under Workspace on the right panel's Profile tab (View › Profile Tab).
-    await app.keyboard.press("mod+alt+2");
+    // The right panel's Threads tab shows no memory line while MEMORY.md is within its limit.
+    await app.keyboard.press("mod+alt+1");
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:Memory: 100 B of 8 KiB · Notes: 2");
+    await app.waitFor("id:threads-routines");
+    await app.waitUntil(() => memories(calls).length > 0);
+    expect(app.shows("id:threads-memory-over-limit")).toBe(false);
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
@@ -1239,7 +1241,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     ]);
   });
 
-  test("Memory: loading shows in the summary and the tab, and a failed read shows in both and offers Retry", async () => {
+  test("Memory: loading shows in the tab, and a failed read shows there and offers Retry", async () => {
     const calls: Call[] = [];
     const loadingSeen: string[] = [];
     let app: Awaited<ReturnType<typeof openConversation>> | undefined;
@@ -1259,14 +1261,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         () => null,
         () =>
           memories(calls).length === 1
-            ? delayed("Memory: loading…", (_, reject) => reject(Object.assign(new Error("Host busy"), { code: "method_failed" })))
+            ? delayed("Loading memory…", (_, reject) => reject(Object.assign(new Error("Host busy"), { code: "method_failed" })))
             : delayed("Loading memory…", (resolve) => resolve(MEMORY)),
       ),
     );
-    // The summary sits under Workspace on the right panel's Profile tab (View › Profile Tab).
-    await app.keyboard.press("mod+alt+2");
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:Memory: unavailable");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
@@ -1278,20 +1277,20 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-memory-retry");
     await app.waitFor("id:conv-memory-resident");
     expect(app.shows("id:conv-memory-error")).toBe(false);
-    expect(loadingSeen).toEqual(["Memory: loading…", "Loading memory…"]);
+    expect(loadingSeen).toContain("Loading memory…");
   });
 
-  test("Memory: over the limit says that tasks fail before they start, with a symbol, in the summary and the tab", async () => {
+  test("Memory: over the limit says that tasks fail before they start, with a symbol, in the Threads tab and the sheet", async () => {
     const calls: Call[] = [];
     const over = { ...MEMORY, resident: { byteCount: 9000, limitBytes: 8192, overLimit: true } };
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }), () => null, () => over),
     );
-    // The summary sits under Workspace on the right panel's Profile tab (View › Profile Tab).
-    await app.keyboard.press("mod+alt+2");
+    // The Threads tab (View › Threads Tab) says so while it lasts.
+    await app.keyboard.press("mod+alt+1");
     await app.press("id:conv-bot-a");
     await app.waitFor("text:▲ Memory over limit: 8.8 KiB of 8 KiB, tasks fail before they start");
-    expect(app.accessibility("id:conv-memory-summary")?.role).toBe("alert");
+    expect(app.accessibility("id:threads-memory-over-limit")?.role).toBe("alert");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
@@ -1310,10 +1309,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         () => ({ resident: null, notes: null, lastDream: null, nextDream: null }),
       ),
     );
-    // The summary sits under Workspace on the right panel's Profile tab (View › Profile Tab).
-    await app.keyboard.press("mod+alt+2");
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:Memory: unavailable");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");

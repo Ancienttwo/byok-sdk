@@ -26,7 +26,7 @@ import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protoc
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
-export type InspectorTab = "threads" | "profile" | "preview";
+export type InspectorTab = "threads" | "library" | "preview";
 /**
  * What the right panel shows (DESIGN.md §12, §23): one of its tabs, or `document`, an opened widget's or report's
  * detail panel in its own closable tab.
@@ -42,7 +42,7 @@ export type Route =
 /** The settings pages in navigation order (`agents/pi` is reached from Agents). */
 export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "connectors", "effects", "updates", "recovery"];
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
-export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "profile", "preview"];
+export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "library", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
 export const INSPECTOR_MIN_WINDOW_WIDTH = 1100;
 
@@ -96,7 +96,6 @@ const unfoldedBotsSignal = signal<ReadonlySet<string>>(new Set());
 const activityReloadSignal = signal(0);
 const watchReloadSignal = signal(0);
 const effectsReloadSignal = signal(0);
-const expandedCardsSignal = signal<ReadonlySet<string>>(new Set());
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
 const routinesReloadSignal = signal(0);
@@ -309,19 +308,6 @@ export function setHistoryUnfolded(botId: string, unfolded: boolean): void {
 }
 
 /**
- * The app's one `activity.cards` load: it runs only while the Host runs and the inspector shows its Activity tab, and
- * loads again on each Host state hint and on `reloadActivityCards`. Closing the tab stops it, so nothing else reads the
- * cards. The resource keeps its last value after a failure: the screen checks `activityCards.error()` first.
- */
-export const activityCards = resource(
-  () =>
-    hostReady() && routeSignal().mode === "bots" && inspector() === "profile"
-      ? { tick: stateHintCount() + activityReloadSignal() }
-      : false,
-  async (): Promise<ActivityCard[]> => await bridge.call("activity.cards", undefined),
-);
-
-/**
  * Settings › Connectors › Cloudflare (ADR-059 D9, D10, D14): the one `watch.view` load while that page shows, and again on
  * each Host state hint, so a hit, a status read or a custody result shows without a reload. Null: this build ships no
  * watch Worker template.
@@ -389,25 +375,9 @@ export function reloadWatchView(): void {
   watchReloadSignal.update((n) => n + 1);
 }
 
-/** Reads `activity.cards` again (Retry, and after an approval decision). */
-export function reloadActivityCards(): void {
+/** Reads the working rows' `activity.card`s again (after an approval decision). */
+function reloadWorkingCards(): void {
   activityReloadSignal.update((n) => n + 1);
-}
-
-/** Whether the card of `taskId` shows its timeline; kept per task across reloads, recycled cells and sections. */
-export const cardExpanded = (taskId: string) => expandedCardsSignal().has(taskId);
-
-/** Shows or hides the timeline of the card of `taskId`. */
-export function setCardExpanded(taskId: string, expanded: boolean): void {
-  expandedCardsSignal.update((current) => {
-    const next = new Set(current);
-    if (expanded) {
-      next.add(taskId);
-    } else {
-      next.delete(taskId);
-    }
-    return next;
-  });
 }
 
 const decisionKey = (taskId: string, approvalId: string) => `${taskId}\n${approvalId}`;
@@ -429,10 +399,10 @@ function setApprovalDecision(key: string, decision: ApprovalDecision | null): vo
 }
 
 /**
- * Approves or rejects exactly this pending approval (`activity.approve` / `activity.reject`), from the inspector's
- * Activity card or the conversation's approval card. The Host answers a decision the other entry made first with
- * `StaleApprovalError`; either way the cards and the conversation load again, so both show the decided state, and a
- * refusal stays on the approval until the next attempt.
+ * Approves or rejects exactly this pending approval (`activity.approve` / `activity.reject`) from the conversation's
+ * approval card. The Host answers a decision made elsewhere first with `StaleApprovalError`; either way the working
+ * cards and the conversation load again, so they show the decided state, and a refusal stays on the approval until the
+ * next attempt.
  */
 export async function decideApproval(taskId: string, approvalId: string, decision: "approve" | "reject"): Promise<void> {
   const key = decisionKey(taskId, approvalId);
@@ -447,7 +417,7 @@ export async function decideApproval(taskId: string, approvalId: string, decisio
     setApprovalDecision(key, { running: null, error: toBridgeCallError(error).code });
   }
   batch(() => {
-    reloadActivityCards();
+    reloadWorkingCards();
     reloadBoardView();
   });
 }
@@ -1132,14 +1102,14 @@ function showArtifact(view: ThreadView, target: ArtifactTarget, place: ArtifactP
 const botLibraryReloadSignal = signal(0);
 
 /**
- * The selected Bot's one `bot.library` read (#2733). It runs only while the right panel shows that Bot's Profile, and
+ * The selected Bot's one `bot.library` read (#2733). It runs only while the right panel shows that Bot's Library tab, and
  * again on each Host state hint and on `reloadBotLibrary`. The value names its Bot: the resource keeps the last value
  * while the next Bot's read runs.
  */
 export const botLibrary = resource(
   () => {
     const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && botId !== null && inspector() === "profile"
+    return hostReady() && routeSignal().mode === "bots" && botId !== null && inspector() === "library"
       ? { botId, tick: stateHintCount() + botLibraryReloadSignal() }
       : false;
   },
@@ -1368,16 +1338,6 @@ export function selectedBotThreads(): BoardThreads | undefined {
 
 type BoardThreads = NonNullable<BridgeMethods["board.view"]["result"]["bot"]>;
 
-/**
- * The selected Bot's cards from the one `activity.cards` load (#2698 D2: a card names its Bot), newest first;
- * `undefined` until that load has a value or while no Bot is selected.
- */
-export function selectedBotActivity(): readonly ActivityCard[] | undefined {
-  const botId = selectedBotId();
-  const cards = activityCards();
-  return botId === null || cards === undefined ? undefined : cards.filter((card) => card.botId === botId);
-}
-
 /** The Bots the sidebar lists, in its order: `board.view`'s, filtered by the search text (name, role or model). */
 export function filteredBots(): readonly BotView[] {
   const bots = boardView()?.bots ?? [];
@@ -1598,13 +1558,13 @@ export interface RoomSheet {
 }
 
 /**
- * The selected Bot's open routines (Profile › Activity › Scheduled), read with its Activity: while the Profile tab shows
- * a Bot, and again on each Host state hint and after an owner change. The value names its Bot.
+ * The selected Bot's open routines (the Threads tab's Routines, DESIGN.md §23): read while the Threads tab shows a Bot,
+ * and again on each Host state hint and after an owner change. The value names its Bot.
  */
 export const botRoutines = resource(
   () => {
     const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
+    return hostReady() && routeSignal().mode === "bots" && inspector() === "threads" && botId !== null
       ? { botId, tick: stateHintCount() + routinesReloadSignal() }
       : false;
   },
@@ -1632,13 +1592,14 @@ export async function setRoutineLifecycle(botId: string, routineId: string, life
 }
 
 /**
- * The selected Bot's autonomy and its suggested actions (Profile), read while the Profile tab shows a Bot, and again on
- * each Host state hint and after the switch changes. The value names its Bot.
+ * The selected Bot's autonomy and its suggested actions (Threads › Suggested), read while the Threads tab shows a Bot,
+ * and again on each Host state hint and after the switch changes. The value names its Bot. The Bot sheet reads the
+ * switch itself (`readBotAutonomy`).
  */
 export const botAutonomy = resource(
   () => {
     const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
+    return hostReady() && routeSignal().mode === "bots" && inspector() === "threads" && botId !== null
       ? { botId, tick: stateHintCount() + autonomyReloadSignal() }
       : false;
   },
@@ -1656,6 +1617,11 @@ export function reloadBotAutonomy(): void {
   autonomyReloadSignal.update((n) => n + 1);
 }
 
+/** One Bot's autonomy and suggestions, read once (the Bot sheet's switch). */
+export function readBotAutonomy(botId: string): Promise<BotAutonomyView> {
+  return bridge.call("bot.autonomy", { botId });
+}
+
 /** The owner's autonomy switch for one Bot (#1229); the view and the routines are read again. */
 export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"): Promise<void> {
   try {
@@ -1668,21 +1634,23 @@ export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"
   }
 }
 
-/** #2713: the selected Bot's linked folders and uploaded files, read while its Profile shows. */
+/**
+ * #2713: the linked folders and uploaded files of the Bot the Bot sheet edits (Edit Bot › Tools), read while the sheet
+ * is open on a saved Bot, and again on each Host state hint and after each change. A new Bot has none until it exists.
+ */
 export const botResources = resource(
   () => {
-    const botId = selectedBotId();
-    return hostReady() && routeSignal().mode === "bots" && inspector() === "profile" && botId !== null
-      ? { botId, tick: stateHintCount() + resourcesReloadSignal() }
-      : false;
+    const sheet = botSheetSignal();
+    const botId = sheet === null || sheet.creating ? null : sheet.profile.id;
+    return hostReady() && botId !== null ? { botId, tick: stateHintCount() + resourcesReloadSignal() } : false;
   },
   async (source) => ({ botId: source.botId, view: await bridge.call("bot.resources", { botId: source.botId }) }),
 );
 
-/** The selected Bot's resources when the last read is its own. */
-export function selectedBotResources(): BotResourcesView | undefined {
+/** `botId`'s resources when the last read is its own. */
+export function botResourcesOf(botId: string): BotResourcesView | undefined {
   const read = botResources();
-  return read !== undefined && read.botId === selectedBotId() ? read.view : undefined;
+  return read !== undefined && read.botId === botId ? read.view : undefined;
 }
 
 /** Reads `bot.resources` again (Retry, and after each change). */

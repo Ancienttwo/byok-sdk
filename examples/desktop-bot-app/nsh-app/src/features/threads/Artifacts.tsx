@@ -1,4 +1,4 @@
-import { cleanup, effect, Scroll, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import type { ArtifactItem, LibraryThread, ThreadView } from "../../../../src/host/conversation/view.ts";
 import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
@@ -14,7 +14,7 @@ import {
 import { reportCard } from "../conversation/reports/model.ts";
 import { componentName, frameOf, panelTabs, type PanelTab } from "../conversation/widgets/catalog.ts";
 import { threadName } from "./copy.ts";
-import { Button, Card, Icon, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
+import { Button, Card, Icon, Input, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
 
 /** What a tile shows of an artifact, and the detail panel's tab that opens it. */
 interface Tile {
@@ -88,7 +88,7 @@ function SectionHeader(props: { text: string }) {
 
 /**
  * The Threads tab's carousel (DESIGN.md §29): the shown thread's artifacts, newest first, in one row that scrolls
- * sideways, then View all (Profile's Library). The Host lists their keys; the items are the thread's own. Not drawn
+ * sideways, then View all (the Library tab). The Host lists their keys; the items are the thread's own. Not drawn
  * while the thread has none.
  */
 export function ArtifactCarousel(props: { thread: ThreadView }) {
@@ -112,7 +112,7 @@ export function ArtifactCarousel(props: { thread: ThreadView }) {
               role="button"
               focusable
               accessibilityLabel={t("artifacts.viewAll")}
-              onPress={() => showInspectorTab("profile")}
+              onPress={() => showInspectorTab("library")}
               class={cn("w-32 shrink-0 active:opacity-80", motion.color, focusRing)}
             >
               <Card size="xs" class="h-20 items-center justify-center hover:bg-accent">
@@ -141,15 +141,59 @@ function libraryRead(botId: string): LibraryRead {
   return ready ?? { state: "loading" };
 }
 
+/** The Library's filter chips: every artifact, or only reports, or only widgets. */
+type LibraryFilter = "all" | "report" | "widget";
+const LIBRARY_FILTERS: readonly LibraryFilter[] = ["all", "report", "widget"];
+
 /**
- * Profile's Library (DESIGN.md §29): the Bot's artifacts by thread, the thread with the newest first, each thread's
- * artifacts newest first. Pressing an artifact of another thread opens that thread, then the artifact.
+ * The Library tab's artifacts (DESIGN.md §29), as the Grok app's Library: a search field, All / Reports / Widgets chips, then the
+ * Bot's artifacts by thread (the thread with the newest first, each thread's newest first), one row each in a card.
+ * The search matches an artifact's title or kind and its thread's name. Pressing an artifact of another thread opens
+ * that thread, then the artifact.
  */
 export function LibrarySection(props: { botId: string }) {
   const read = () => libraryRead(props.botId);
+  const query = signal("");
+  const filter = signal<LibraryFilter>("all");
+  const shown = (threads: readonly LibraryThread[]) => {
+    const words = query().trim().toLocaleLowerCase();
+    return threads.flatMap((thread) => {
+      const name = threadName(thread).toLocaleLowerCase();
+      const artifacts = thread.artifacts.filter((item) => {
+        if (filter() !== "all" && item.kind !== filter()) return false;
+        if (words === "" || name.includes(words)) return true;
+        const tile = tileOf(item);
+        return tile.title.toLocaleLowerCase().includes(words) || tile.kind.toLocaleLowerCase().includes(words);
+      });
+      return artifacts.length === 0 ? [] : [{ ...thread, artifacts }];
+    });
+  };
   return (
     <View testID="inspector-library" class="gap-3">
-      <SectionHeader text={t("shell.profile.library")} />
+      <Input
+        testID="inspector-library-search"
+        size="sm"
+        placeholder={t("artifacts.search")}
+        accessibilityLabel={t("artifacts.search")}
+        value={query()}
+        onChange={(event) => query.set(event.value)}
+      />
+      <View role="group" accessibilityLabel={t("artifacts.filter")} class="flex-row items-center gap-1.5">
+        <Each of={LIBRARY_FILTERS} key={(value) => value}>
+          {(value) => (
+            <Button
+              testID={`inspector-library-filter-${value()}`}
+              size="xs"
+              variant={filter() === value() ? "default" : "secondary"}
+              selected={filter() === value()}
+              onPress={() => filter.set(value())}
+              class={cn("rounded-full px-3", filter() === value() && "selected:bg-primary")}
+            >
+              {t(`artifacts.filter.${value()}`)}
+            </Button>
+          )}
+        </Each>
+      </View>
       <If when={read().state === "loading"}>
         <Spinner label={t("artifacts.loading")} />
       </If>
@@ -167,25 +211,70 @@ export function LibrarySection(props: { botId: string }) {
         {(threads) => (
           <If
             when={threads().length > 0}
-            else={<Text class="text-xs text-muted-foreground">{t("artifacts.libraryEmpty")}</Text>}
+            else={<Text testID="inspector-library-empty" class="text-xs text-muted-foreground">{t("artifacts.libraryEmpty")}</Text>}
           >
-            <Each of={threads()} key={(thread) => thread.threadId}>
-              {(thread) => (
-                <View testID={`library-thread-${thread().threadId}`} class="gap-1.5">
-                  <Text role="header" accessibilityLevel={4} class="text-sm font-medium text-foreground truncate">
-                    {threadName(thread())}
-                  </Text>
-                  <View class="flex-row flex-wrap gap-2">
-                    <Each of={thread().artifacts} key={(item) => item.key}>
-                      {(item) => <ArtifactTile item={item()} botId={props.botId} threadId={thread().threadId} place="library" />}
-                    </Each>
-                  </View>
-                </View>
-              )}
-            </Each>
+            <If
+              when={shown(threads()).length > 0}
+              else={<Text testID="inspector-library-no-match" class="text-xs text-muted-foreground">{t("artifacts.noMatch")}</Text>}
+            >
+              <View class="gap-3">
+                <Each of={shown(threads())} key={(thread) => thread.threadId}>
+                  {(thread) => (
+                    <View testID={`library-thread-${thread().threadId}`} class="gap-1.5">
+                      <Text role="header" accessibilityLevel={4} class="px-1 text-xs font-medium text-muted-foreground truncate">
+                        {threadName(thread())}
+                      </Text>
+                      <Card size="xs" class="p-1 gap-0">
+                        <Each of={thread().artifacts} key={(item) => item.key}>
+                          {(item) => <LibraryRow item={item()} botId={props.botId} threadId={thread().threadId} />}
+                        </Each>
+                      </Card>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
           </If>
         )}
       </If>
     </View>
   );
+}
+
+/**
+ * One artifact of the Library (DESIGN.md §29): a pressable row with the kind glyph, the title and the kind. Pressing it
+ * opens the artifact's detail panel; the row takes the focus back when that panel closes.
+ */
+function LibraryRow(props: { item: ArtifactItem; botId: string; threadId: string }) {
+  const tile = () => tileOf(props.item);
+  let node: ViewRef | undefined;
+  cleanup(() => {
+    node = undefined;
+  });
+  const view = (
+    <View
+      testID={`artifact-library-${props.item.key}`}
+      accessible
+      role="button"
+      focusable={!tile().disabled}
+      accessibilityLabel={t("artifacts.open", { kind: tile().kind, title: tile().title })}
+      accessibilityState={{ disabled: tile().disabled }}
+      ref={(next) => {
+        node = next;
+      }}
+      onPress={() => {
+        if (tile().disabled) return;
+        openArtifact({ botId: props.botId, threadId: props.threadId, key: props.item.key, tab: tile().tab }, "library");
+      }}
+      class={cn("min-h-9 flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent active:bg-accent", motion.color, focusRing, tile().disabled && "opacity-60")}
+    >
+      <Icon name={props.item.kind === "report" ? "file-text" : "layout-dashboard"} class="text-muted-foreground" />
+      <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{tile().title}</Text>
+      <Text class="shrink-0 text-xs text-muted-foreground">{tile().kind}</Text>
+    </View>
+  );
+  effect(() => {
+    if (claimArtifactFocus("library", props.item.key)) untracked(() => node?.focus());
+  });
+  return view;
 }

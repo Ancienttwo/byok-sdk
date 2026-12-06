@@ -13,6 +13,7 @@ import circleDashedSvg from "../../assets/icons/circle-dashed.svg";
 import circleDotSvg from "../../assets/icons/circle-dot.svg";
 import circlePauseSvg from "../../assets/icons/circle-pause.svg";
 import circleXSvg from "../../assets/icons/circle-x.svg";
+import clockSvg from "../../assets/icons/clock.svg";
 import copySvg from "../../assets/icons/copy.svg";
 import ellipsisSvg from "../../assets/icons/ellipsis.svg";
 import externalLinkSvg from "../../assets/icons/external-link.svg";
@@ -26,6 +27,7 @@ import italicSvg from "../../assets/icons/italic.svg";
 import keyRoundSvg from "../../assets/icons/key-round.svg";
 import layoutDashboardSvg from "../../assets/icons/layout-dashboard.svg";
 import layoutGridSvg from "../../assets/icons/layout-grid.svg";
+import libraryBigSvg from "../../assets/icons/library-big.svg";
 import listChecksSvg from "../../assets/icons/list-checks.svg";
 import loaderCircleSvg from "../../assets/icons/loader-circle.svg";
 import maximize2Svg from "../../assets/icons/maximize-2.svg";
@@ -70,6 +72,7 @@ export type IconName =
   | "circle-dot"
   | "circle-pause"
   | "circle-x"
+  | "clock"
   | "copy"
   | "ellipsis"
   | "external-link"
@@ -83,6 +86,7 @@ export type IconName =
   | "key-round"
   | "layout-dashboard"
   | "layout-grid"
+  | "library-big"
   | "list-checks"
   | "loader-circle"
   | "maximize-2"
@@ -123,6 +127,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "circle-dot": circleDotSvg,
   "circle-pause": circlePauseSvg,
   "circle-x": circleXSvg,
+  "clock": clockSvg,
   "copy": copySvg,
   "ellipsis": ellipsisSvg,
   "external-link": externalLinkSvg,
@@ -136,6 +141,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "key-round": keyRoundSvg,
   "layout-dashboard": layoutDashboardSvg,
   "layout-grid": layoutGridSvg,
+  "library-big": libraryBigSvg,
   "list-checks": listChecksSvg,
   "loader-circle": loaderCircleSvg,
   "maximize-2": maximize2Svg,

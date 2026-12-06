@@ -16,17 +16,24 @@ function wallTime(hour: number, minute: number): string {
 const list = (values: readonly string[]) => new Intl.ListFormat(formattingLocale(), { style: "short", type: "conjunction" }).format(values);
 
 /**
- * A routine's schedule in words (#2713): `Every day at 9:00`, `Mon and Wed at 9:00`, `Day 1 of every month at 9:00`,
+ * A routine's schedule in words (#2713): `Every day at 9:00`, `Weekdays at 9:00`, `Weekends at 9:00`, `Mon and Wed at 9:00`, `Day 1 of every month at 9:00`,
  * `1 Mar every year at 9:00`, with its time zone after it. The words come from the frozen schedule fields only.
  */
 export function scheduleText(schedule: RoutineScheduleFields): string {
   const time = wallTime(schedule.hour, schedule.minute);
   let when: string;
-  if ("daysOfWeek" in schedule) {
+  const days = "daysOfWeek" in schedule ? [...new Set(schedule.daysOfWeek)].sort((a, b) => DAY_INDEX[a] - DAY_INDEX[b]).join(",") : null;
+  if (days === "mon,tue,wed,thu,fri,sat,sun") {
+    when = t("routines.schedule.daily", { time });
+  } else if (days === "mon,tue,wed,thu,fri") {
+    when = t("routines.schedule.weekdays", { time });
+  } else if (days === "sat,sun") {
+    when = t("routines.schedule.weekends", { time });
+  } else if ("daysOfWeek" in schedule) {
     const weekday = new Intl.DateTimeFormat(formattingLocale(), { weekday: "short", timeZone: "UTC" });
-    const days = [...schedule.daysOfWeek].sort((a, b) => DAY_INDEX[a] - DAY_INDEX[b])
+    const names = [...schedule.daysOfWeek].sort((a, b) => DAY_INDEX[a] - DAY_INDEX[b])
       .map((day) => weekday.format(new Date(MONDAY + DAY_INDEX[day] * 86_400_000)));
-    when = t("routines.schedule.weekly", { days: list(days), time });
+    when = t("routines.schedule.weekly", { days: list(names), time });
   } else if ("dayOfMonth" in schedule) {
     when = schedule.month === undefined
       ? t("routines.schedule.monthly", { day: formatNumber(schedule.dayOfMonth), time })

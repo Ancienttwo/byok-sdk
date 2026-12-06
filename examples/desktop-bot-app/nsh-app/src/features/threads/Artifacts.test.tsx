@@ -190,11 +190,11 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     expect(lastView(calls)).toEqual({ botId: "a", threadId: EMPTY.id });
   });
 
-  test("Profile's Library lists the Bot's artifacts by thread and reads only while Profile shows", async () => {
+  test("the Library tab lists the Bot's artifacts by thread and reads only while it shows", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     expect(calls.some((call) => call.method === "bot.library")).toBe(false);
-    await app.press("id:inspector-tab-profile");
+    await app.press("id:inspector-tab-library");
     await app.waitFor(`id:library-thread-${REVIEW.id}`);
     expect(calls.filter((call) => call.method === "bot.library").map((call) => call.params)).toEqual([{ botId: "a" }]);
     expect(app.shows(`id:library-thread-${REVIEW.id} >> role:header[Results review]`)).toBe(true);
@@ -203,19 +203,35 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     expect(app.accessibility(`id:artifact-library-${STATEMENT.id}`)?.label).toBe("Open Financial statement: Statement lines, FY2025 vs FY2024");
   });
 
+  test("the Library's search and Reports / Widgets chips narrow the list", async () => {
+    const calls: Call[] = [];
+    const app = await openApp(calls);
+    await app.press("id:inspector-tab-library");
+    await app.waitFor(`id:artifact-library-${STATEMENT.id}`);
+    expect(app.accessibility("id:inspector-library-filter-all")?.selected).toBe(true);
+    await app.press("id:inspector-library-filter-report");
+    expect(app.accessibility("id:inspector-library-filter-report")?.selected).toBe(true);
+    expect(app.shows(`id:artifact-library-${STATEMENT.id}`)).toBe(false);
+    await app.press("id:inspector-library-filter-widget");
+    await app.waitFor(`id:artifact-library-${STATEMENT.id}`);
+    await app.type("id:inspector-library-search", "no such artifact");
+    await app.waitFor("id:inspector-library-no-match");
+    expect(app.shows(`id:artifact-library-${STATEMENT.id}`)).toBe(false);
+  });
+
   test("a Library artifact of another thread opens that thread, then its detail panel", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
-    await app.press("id:inspector-tab-profile");
+    await app.press("id:inspector-tab-library");
     await app.waitFor(`id:artifact-library-${STATEMENT.id}`);
     await app.press(`id:artifact-library-${STATEMENT.id}`);
     await app.waitFor("id:inspector >> id:widget-inspector-panel >> role:header[Statement lines, FY2025 vs FY2024]");
     expect(lastView(calls)).toEqual({ botId: "a", threadId: REVIEW.id });
     expect(app.layout(`id:widget-${STATEMENT.id}`)).not.toBeNull();
-    // Closing returns to Profile, and the tile takes the focus back.
+    // Closing returns to Library, and the row takes the focus back.
     await app.press("id:widget-inspector-close");
     await app.waitFor(`id:artifact-library-${STATEMENT.id}`);
-    expect(app.accessibility("id:inspector-tab-profile")?.selected).toBe(true);
+    expect(app.accessibility("id:inspector-tab-library")?.selected).toBe(true);
     await app.keyboard.press("enter");
     await app.waitFor("id:inspector >> id:widget-inspector-panel >> role:header[Statement lines, FY2025 vs FY2024]");
   });
@@ -223,7 +239,7 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
   test("an empty Library says so, and a failed read offers Retry", async () => {
     let answer: BotLibrary | Error = new Error("Host stopped");
     const app = await openApp([], () => answer);
-    await app.press("id:inspector-tab-profile");
+    await app.press("id:inspector-tab-library");
     await app.waitFor("id:inspector-library-retry");
     answer = { botId: "a", threads: [] };
     await app.press("id:inspector-library-retry");

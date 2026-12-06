@@ -23,26 +23,25 @@ import {
   widgetDetailItem,
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
-import { ActivityScreen } from "../activity/ActivityScreen.tsx";
-import { AutonomySwitch } from "../activity/AutonomySection.tsx";
-import { BotMemorySummary } from "../conversation/BotMemoryPanel.tsx";
-import { BotResourcesSection } from "./BotResources.tsx";
+import { MemoryOverLimitAlert } from "../conversation/BotMemoryPanel.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { ArtifactCarousel, artifactTitle, LibrarySection } from "../threads/Artifacts.tsx";
+import { RoutinesGroup } from "../threads/Routines.tsx";
+import { SuggestedGroup } from "../threads/Suggested.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
 import { InspectorHideButton } from "./InspectorToggle.tsx";
 import { inspectorWide, toggleInspectorWide } from "./paneWidths.ts";
 import { fitClosables } from "./stripFit.ts";
 import {
+  Avatar,
   Badge,
   Button,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   Icon,
   type IconName,
-  Separator,
   Tabs,
   TabsList,
   TabsTrigger,
@@ -50,11 +49,11 @@ import {
 } from "../../ui/index.ts";
 
 /**
- * The right panel (DESIGN.md §16, §23), a browser-like tab strip (owner 2026-12-05): Threads and Profile of the selected
+ * The right panel (DESIGN.md §16, §23), a browser-like tab strip (owner 2026-12-05): Threads and Library of the selected
  * Bot always, then closable tabs: each document opened (a widget's or a report's detail panel, DESIGN.md §12, §22,
  * #2702 D11) and Preview (external operations, §26) once opened. Closed by default; the store closes it below 1100 pt
- * of window width. Threads lists the Bot's thread groups; Profile holds its profile, its Activity (DESIGN.md §17), its
- * Library (§29) and its Workspace.
+ * of window width. Threads holds what the Bot does: its routines, suggestions and thread groups; Library (owner
+ * 2026-12-06, as the Grok app's Bot page) what it made, under its name. The Bot's settings are Edit Bot's only.
  */
 export function Inspector() {
   // A Library artifact of another thread opens once that thread shows (DESIGN.md §29).
@@ -72,7 +71,7 @@ export function Inspector() {
           <Tabs value={stripValue()} onValueChange={chooseStripTab} class="flex-1">
             <TabsList variant="chips" testID="inspector-tabs" accessibilityLabel={t("shell.inspectorTabs")} class="flex-1 overflow-hidden">
               <InspectorTabButton tab="threads" index={0} />
-              <InspectorTabButton tab="profile" index={1} />
+              <InspectorTabButton tab="library" index={1} />
               <Each of={shownClosables()} key={(tab) => tab.value}>
                 {(tab) => <ClosableStripTab tab={tab()} compact={stripFit().compact} />}
               </Each>
@@ -126,7 +125,7 @@ export function Inspector() {
       <If when={inspector() === "preview"}>
         <EffectPreview emptyText={t("preview.empty")} />
       </If>
-      <If when={inspector() === "threads" || inspector() === "profile"}>
+      <If when={inspector() === "threads" || inspector() === "library"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
           <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
             {(bot) => (
@@ -134,8 +133,8 @@ export function Inspector() {
                 <If when={inspector() === "threads"}>
                   <ThreadsTab botId={bot().id} />
                 </If>
-                <If when={inspector() === "profile"}>
-                  <ProfileTab bot={bot()} />
+                <If when={inspector() === "library"}>
+                  <LibraryTab bot={bot()} />
                 </If>
               </View>
             )}
@@ -270,14 +269,19 @@ function ClosableTab(props: {
 }
 
 /**
- * Threads: task status only (DESIGN.md §23). The shown thread's artifacts (§29), then the Bot's groups as on All,
- * without the Bot's name; the thread shown in the centre is selected. New thread lives in the conversation header.
+ * Threads: task status only (DESIGN.md §23). A memory alert while MEMORY.md is over its limit, the Bot's routines (as
+ * the Grok app lists them) and its suggestions while it observes, the shown thread's artifacts (§29), then the Bot's
+ * groups as on All, without the Bot's name; the thread shown in the centre is selected. New thread lives in the
+ * conversation header.
  */
 function ThreadsTab(props: { botId: string }) {
   const groups = () => selectedBotThreads()?.groups ?? [];
   const current = () => selectedThread()?.threadId ?? null;
   return (
     <View class="gap-4">
+      <MemoryOverLimitAlert botId={props.botId} />
+      <RoutinesGroup />
+      <SuggestedGroup />
       <If when={selectedThread()}>{(thread) => <ArtifactCarousel thread={thread()} />}</If>
       <ThreadList
         testID="inspector-threads"
@@ -299,10 +303,10 @@ function threadsWaiting(): number {
 }
 
 /** The pinned tabs' icons: they show no words, as a browser's pinned tabs, so the documents get the strip's width. */
-const PINNED_ICONS = { threads: "list-checks", profile: "user-round", preview: "eye" } as const satisfies Record<InspectorTab, IconName>;
+const PINNED_ICONS = { threads: "list-checks", library: "library-big", preview: "eye" } as const satisfies Record<InspectorTab, IconName>;
 
 /**
- * One pinned tab of the right panel (Threads, Profile): its icon, its name in a tooltip and its label. When it replaced a detail panel that had the focus (`mod+alt+1..2`, a press on it), it
+ * One pinned tab of the right panel (Threads, Library): its icon, its name in a tooltip and its label. When it replaced a detail panel that had the focus (`mod+alt+1..2`, a press on it), it
  * takes the focus once it mounts, as the newly selected tab of a tab list does (DESIGN.md §12, §22).
  */
 function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
@@ -339,78 +343,39 @@ function InspectorTabButton(props: { tab: InspectorTab; index: number }) {
   return view;
 }
 
-function Row(props: { label: string; value: string; testID: string }) {
+/**
+ * Library (owner 2026-12-06, the Grok app's Bot page): the Bot's avatar, name and agent with Edit Bot… (the Bot's one
+ * settings place), then its artifacts (§29). What the Bot does is the Threads tab's.
+ */
+function LibraryTab(props: { bot: BotView }) {
   return (
-    <View class="gap-0.5">
-      <Text class="text-xs text-muted-foreground">{props.label}</Text>
-      <Text testID={props.testID} class="text-sm text-foreground">
-        {props.value}
-      </Text>
-    </View>
-  );
-}
-
-const names = (values: readonly string[] | undefined): string =>
-  values === undefined || values.length === 0 ? t("shell.profile.none") : values.join(", ");
-
-/** Profile: the profile summary and Edit Bot…, then Activity (DESIGN.md §17), Library (§29) and Workspace. */
-function ProfileTab(props: { bot: BotView }) {
-  return (
-    <View testID="inspector-profile" class="gap-4">
-      <View class="flex-row items-start gap-2">
-        <View class="min-w-0 flex-1 gap-0.5">
-          <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground">
-            {props.bot.name}
-          </Text>
-          <Text testID="inspector-profile-agent" class="text-xs text-muted-foreground line-clamp-1">{botModelLabel(props.bot)}</Text>
-        </View>
-        <If when={!props.bot.archived}>
-          <Button
-            testID="inspector-edit-bot"
-            variant="outline"
-            size="sm"
-            accessibilityHint={shortcutLabel("mod+e")}
-            onPress={editSelectedBot}
-          >
-            {t("menu.editBot")}
-          </Button>
-        </If>
-      </View>
-      <View class="gap-3">
-        <Row testID="inspector-profile-role" label={t("shell.profile.role")} value={props.bot.role} />
-        <If when={props.bot.persona.trim() !== ""}>
-          <Row testID="inspector-profile-persona" label={t("shell.profile.persona")} value={props.bot.persona} />
-        </If>
-        <AutonomySwitch botId={props.bot.id} archived={props.bot.archived} />
-      </View>
-      <Separator />
-      <View class="gap-2">
-        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
-          {t("shell.profile.activity")}
+    <View testID="inspector-library-tab" class="gap-4">
+      <View class="relative items-center gap-1 pt-1">
+        <Avatar name={props.bot.name} accessibilityLabel="" class="size-12" />
+        <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground text-center line-clamp-1">
+          {props.bot.name}
         </Text>
-        <ActivityScreen />
+        <Text testID="inspector-library-agent" class="text-xs text-muted-foreground text-center line-clamp-1">{botModelLabel(props.bot)}</Text>
+        <If when={!props.bot.archived}>
+          <View class="absolute right-0 top-0">
+            <Tooltip content={t("menu.editBot")} placement="bottom">
+              <Button
+                testID="inspector-edit-bot"
+                variant="ghost"
+                size="icon-sm"
+                accessibilityLabel={t("menu.editBot")}
+                accessibilityHint={shortcutLabel("mod+e")}
+                onPress={editSelectedBot}
+              >
+                <Icon name="settings" />
+              </Button>
+            </Tooltip>
+          </View>
+        </If>
       </View>
-      <Separator />
       <Each of={[props.bot.id]} key={(id) => id}>
         {(id) => <LibrarySection botId={id()} />}
       </Each>
-      <Separator />
-      <View testID="inspector-workspace" class="gap-3">
-        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">
-          {t("shell.profile.workspace")}
-        </Text>
-        <Row testID="inspector-workspace-toolsets" label={t("shell.profile.toolsets")} value={names(props.bot.toolsets)} />
-        <Row testID="inspector-workspace-skills" label={t("shell.profile.skills")} value={names(props.bot.skills)} />
-        <Each of={[props.bot.id]} key={(id) => id}>
-          {(id) => <BotResourcesSection botId={id()} archived={props.bot.archived} />}
-        </Each>
-        <View class="gap-1">
-          <Text class="text-xs text-muted-foreground">{t("shell.profile.memory")}</Text>
-          <Each of={[props.bot.id]} key={(id) => id}>
-            {(id) => <BotMemorySummary botId={id()} />}
-          </Each>
-        </View>
-      </View>
     </View>
   );
 }
