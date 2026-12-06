@@ -15,7 +15,11 @@ import type {
   ReportEvidenceNumber,
   ReportLayoutError,
   ReportLayoutSpec,
+  ReportPatchError,
+  ReportPatchOp,
+  ReportPayload,
   ReportRetryRule,
+  ReportRevConflict,
 } from "./report-layout.js";
 
 const DIGEST_A = "a".repeat(64);
@@ -380,3 +384,106 @@ export const NO_READY_ATTEMPTS: Record<string, ReportBlockAttempt> = {
   b_revenue: { attemptId: "a1", status: "unavailable", code: "SOURCE_NOT_COVERED" },
   b_margin: { attemptId: "a1", status: "failed", ref: "widget:turn_1:tool:2:call_margin", code: "WIDGET_SOURCE_NOT_FOUND" },
 };
+
+type PatchEdits = "title" | "reorder" | "addBlock" | "removeMargin" | "removeRevenue" | "reviseReading" | "optionalFields";
+type ReadyAttempt = Extract<ReportBlockAttempt, { status: "ready" }>;
+
+/** ADR-062 edits against VALID_SPEC. Append first; remove indices in descending order. */
+export const PATCH_SCENARIO: Readonly<Record<PatchEdits, readonly ReportPatchOp[]> & {
+  newAttempt: ReadyAttempt;
+  overEnvelopeAttempt: ReadyAttempt;
+  conflict: ReportRevConflict;
+}> = {
+  title: [{ op: "replace", path: "/elements/0/props/title", value: "Earnings overview" }],
+  reorder: [{ op: "replace", path: "/elements/2/children", value: ["margin", "revenue"] }],
+  addBlock: [
+    { op: "add", path: "/blocks/-", value: { blockId: "b_price", kind: "price_chart", binding: { opaque: "price history" } } },
+    { op: "add", path: "/elements/-", value: { id: "price", type: "data_block", props: { blockId: "b_price", emphasis: "primary" } } },
+    { op: "add", path: "/elements/1/children/-", value: "price" },
+    { op: "add", path: "/elements/5/props/citations/1", value: "b_price" },
+  ],
+  removeMargin: [
+    { op: "replace", path: "/elements/1/children/0", value: "revenue" },
+    { op: "remove", path: "/elements/5/props/citations/1" },
+    { op: "remove", path: "/elements/4" },
+    { op: "remove", path: "/elements/2" },
+    { op: "remove", path: "/blocks/1" },
+  ],
+  removeRevenue: [
+    { op: "replace", path: "/elements/1/children", value: ["margin"] },
+    { op: "remove", path: "/elements/5" },
+    { op: "remove", path: "/elements/3" },
+    { op: "remove", path: "/elements/2" },
+    { op: "remove", path: "/blocks/0" },
+  ],
+  reviseReading: [{
+    op: "replace", path: "/elements/5/props",
+    value: { markdown: "腾讯控股（00700）营业额约 6,603亿。", citations: ["b_revenue", "b_margin"] },
+  }],
+  optionalFields: [
+    { op: "add", path: "/elements/0/props/subtitle", value: "Annual results" },
+    { op: "remove", path: "/elements/0/props/subtitle" },
+    { op: "add", path: "/elements/1/props/description", value: "Annual earnings" },
+    { op: "remove", path: "/elements/1/props/description" },
+  ],
+  newAttempt: { ...RETRY_SCENARIO.retry.attempt, attemptId: "a1" },
+  overEnvelopeAttempt: { ...RETRY_SCENARIO.retry.attempt, attemptId: "a1", staleDatasets: Array.from({ length: 8 }, (_, i) => String.fromCharCode(i).repeat(48)) },
+  conflict: { code: "REPORT_REV_CONFLICT", expectedRev: 1, currentRev: 2 },
+};
+
+const patch = (ops: unknown[]) => ({ reportId: RETRY_SCENARIO.reportId, baseRev: 1, ops });
+const invalidPatch = (rule: Exclude<ReportPatchError["rule"], "schema">, opIndex = 0) => ({
+  code: "REPORT_PATCH_INVALID", rule, opIndex,
+} as const);
+
+/** One refusal per patch rule. Application failures start from VALID_SPEC. */
+export const INVALID_PATCH_CASES: readonly { name: string; input: unknown; expected: ReportPatchError }[] = [
+  { name: "patch bytes before schema", input: { oversize: "字".repeat(6_000) }, expected: invalidPatch("patch_bytes", -1) },
+  {
+    name: "operation outside the subset",
+    input: patch([{ op: "move", path: "/elements/0/children/0", from: "/elements/1/children/0" }]),
+    expected: {
+      code: "REPORT_PATCH_INVALID", rule: "schema",
+      issues: [{ pointer: "/ops/0/op", problem: "value", expected: '"add" | "remove" | "replace"' }],
+    },
+  },
+  { name: "a block's immutable binding", input: patch([{ op: "replace", path: "/blocks/0/binding", value: {} }]), expected: invalidPatch("path_forbidden") },
+  { name: "root removal", input: patch([{ op: "remove", path: "/elements/0" }]), expected: invalidPatch("root_remove_forbidden") },
+  {
+    name: "missing target on a later op", input: patch([...PATCH_SCENARIO.title, { op: "replace", path: "/elements/0/props/subtitle", value: "Absent" }]),
+    expected: invalidPatch("path_not_found", 1),
+  },
+  { name: "out of bounds insertion", input: patch([{ op: "add", path: "/elements/0/children/2", value: "reading" }]), expected: invalidPatch("index_out_of_bounds") },
+  {
+    name: "reuse after removal in the same patch",
+    input: patch([{ op: "remove", path: "/blocks/1" }, { op: "add", path: "/blocks/-", value: VALID_SPEC.blocks[1] }]),
+    expected: invalidPatch("block_id_reused", 1),
+  },
+];
+
+/** Long but schema-valid histories leave the current payload near its serialized byte limit. */
+export function patchPayloadLimitFixture(): { payload: ReportPayload; ops: readonly ReportPatchOp[] } {
+  const blocks = Array.from({ length: 8 }, (_, i) => ({ blockId: `b_${i}`, kind: "price_chart", binding: null }));
+  const elements: ReportLayoutSpec["elements"] = [
+    { id: "root", type: "report_root", props: { title: "Overview", layout: "report" }, children: [...blocks.map((block) => block.blockId), "reading"] },
+    ...blocks.map(({ blockId }) => ({ id: blockId, type: "data_block" as const, props: { blockId, emphasis: "compact" as const } })),
+    { id: "reading", type: "narrative", props: { markdown: "Price history", citations: ["b_0"] } },
+  ];
+  const ref = "\u0001".repeat(160);
+  const records = blocks.map(({ blockId }, i) => ({
+    blockId,
+    attempts: [
+      ...["a1", "a2", "a3"].map((attemptId) => ({ attemptId, status: "failed" as const, ref, code: "NO_DATA" })),
+      {
+        ...PATCH_SCENARIO.overEnvelopeAttempt, attemptId: "a4", ref,
+        snapshot: { ref: String.fromCharCode(i).repeat(160), digest: DIGEST_A },
+        // Identical entries across attempts keep the envelope's union small.
+        staleDatasets: Array(8).fill("\u0001".repeat(48)) as string[],
+      },
+    ],
+  }));
+  return {
+    payload: { schemaVersion: "dynamic_report.v1", reportId: "large", spec: { schemaVersion: "dynamic_report.v1", root: "root", elements, blocks }, blocks: records },
+    ops: [{ op: "replace", path: "/elements/9/props/markdown", value: "字".repeat(2_000) }],
+  };
+}

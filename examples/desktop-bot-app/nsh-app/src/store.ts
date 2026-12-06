@@ -735,6 +735,9 @@ export const route = () => routeSignal();
  */
 export const inspector = (): InspectorPane | null => (widgetDetailInInspector() ? "document" : inspectorSignal());
 
+/** The inspector column shows: it is open on a Bots page (DESIGN.md §16). */
+export const inspectorShown = () => route().mode === "bots" && inspector() !== null;
+
 /** Whether the right panel lists its Preview tab. */
 export const previewTabOpen = () => previewTabOpenSignal();
 

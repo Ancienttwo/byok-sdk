@@ -3,7 +3,7 @@
  * file nor `mcp-server.ts` imports Host composition code.
  */
 import type { McpToolsetConfig } from '@byok-sdk/client';
-import { reportLayoutSpec } from '@byok-sdk/protocol/report-layout';
+import { reportLayoutSpec, reportPatchInput } from '@byok-sdk/protocol/report-layout';
 import { z } from 'zod';
 import { FULL_CATALOG } from '../../widgets/spec.ts';
 
@@ -14,10 +14,22 @@ export const WIDGET_TOOLSET_ID = 'byok-desktop-widgets';
 export const RENDER_WIDGET_TOOL = 'render_widget';
 /** ADR-056 D3: lays out a report over widgets that `render_widget` returned in this Turn. */
 export const COMPOSE_REPORT_TOOL = 'compose_report';
+export const PATCH_REPORT_TOOL = 'patch_report';
+export const READ_REPORT_TOOL = 'read_report';
 /** The argv command under which the Host executable re-enters as the widget MCP server. */
 export const WIDGET_MCP_COMMAND = 'byok-desktop-widgets-mcp';
 export const WIDGET_ROUTE = '/desktop/widgets/render';
 export const REPORT_ROUTE = '/desktop/widgets/report';
+export const REPORT_PATCH_ROUTE = '/desktop/widgets/report-patch';
+export const REPORT_READ_ROUTE = '/desktop/widgets/report-read';
+
+export const WIDGET_TOOL_ROUTES = {
+  [RENDER_WIDGET_TOOL]: WIDGET_ROUTE,
+  [COMPOSE_REPORT_TOOL]: REPORT_ROUTE,
+  [PATCH_REPORT_TOOL]: REPORT_PATCH_ROUTE,
+  [READ_REPORT_TOOL]: REPORT_READ_ROUTE,
+} as const;
+export type WidgetToolRoute = (typeof WIDGET_TOOL_ROUTES)[keyof typeof WIDGET_TOOL_ROUTES];
 
 /** The one catalog that the child advertises and the route validates against. */
 export const WIDGET_CATALOG = FULL_CATALOG;
@@ -27,6 +39,9 @@ export const REPORT_INPUT_SCHEMA = {
   ...z.toJSONSchema(reportLayoutSpec, { io: 'input' }),
   description: 'In cited text, use only numbers a cited block shows. Show changes, ratios and growth rates in widgets. Do not compute them in prose.',
 };
+export const PATCH_REPORT_INPUT_SCHEMA = z.toJSONSchema(reportPatchInput, { io: 'input' });
+export const READ_REPORT_INPUT = reportPatchInput.pick({ reportId: true });
+export const READ_REPORT_INPUT_SCHEMA = z.toJSONSchema(READ_REPORT_INPUT, { io: 'input' });
 
 /** How the daemon starts the widget MCP server, before the arguments that the Host and the daemon append. */
 export interface WidgetServerCommand {
@@ -39,7 +54,7 @@ export function widgetToolset({ command, args }: WidgetServerCommand, serverUrl:
   return {
     exposure: 'direct',
     mcpServers: {
-      [WIDGET_TOOLSET_ID]: { command, args: [...args, serverUrl], taskContext: true, approveTools: [RENDER_WIDGET_TOOL, COMPOSE_REPORT_TOOL] },
+      [WIDGET_TOOLSET_ID]: { command, args: [...args, serverUrl], taskContext: true, approveTools: Object.keys(WIDGET_TOOL_ROUTES) },
     },
   };
 }

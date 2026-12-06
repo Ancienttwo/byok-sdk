@@ -15,7 +15,7 @@ import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
-import { composeReport, ReportService } from '../reports/service.ts';
+import { composeReport, patchReport, readReport, ReportService } from '../reports/service.ts';
 import { dreamingOption, settingsFile, settingsStore } from '../settings/store.ts';
 import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
@@ -24,6 +24,7 @@ import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
 import { HostStore, StoreConflictError } from '../store/store.ts';
+import { REPORT_PATCH_ROUTE, REPORT_READ_ROUTE, REPORT_ROUTE, WIDGET_ROUTE } from '../widgets/protocol.ts';
 import { WidgetService } from '../widgets/service.ts';
 import { Conversation, routineTimeZones } from './conversation.ts';
 
@@ -131,9 +132,13 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const widgets = new WidgetService({
     server: context.server, serverUrl: context.daemonConfig.serverUrl, conversation, store, changed: () => service.changed(),
     composeReport: (args, caller) => composeReport(args, caller, reportExtensions),
+    patchReport: (args, caller) => patchReport(args, caller, reportExtensions),
+    readReport: (args, caller) => readReport(args, caller, store),
     daemon: context.daemon, shutdownSignal: context.shutdownSignal,
   });
-  context.widgets?.bind({ render: widgets.handle, compose: widgets.compose });
+  context.widgets?.bind({
+    [WIDGET_ROUTE]: widgets.handle, [REPORT_ROUTE]: widgets.compose, [REPORT_PATCH_ROUTE]: widgets.patch, [REPORT_READ_ROUTE]: widgets.read,
+  });
   return {
     handlers: {
       'board.view': params => service.view(params),

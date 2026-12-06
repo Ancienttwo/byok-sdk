@@ -9,7 +9,7 @@ import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import type { RuntimeOperationStartInput } from '@byok-sdk/client';
 import { composeHost } from '../../src/host/compose.ts';
-import { COMPOSE_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../../src/host/widgets/protocol.ts';
+import { COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../../src/host/widgets/protocol.ts';
 import { FULL_CATALOG } from '../../src/widgets/spec.ts';
 import { buildWidgetItem, validateWidgetArgs } from '../../src/widgets/validate.ts';
 import { callFixtureTool, FIXTURE_CODES, FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID, SNAPSHOT_POINTER } from './fixture-data.ts';
@@ -31,7 +31,7 @@ afterEach(async () => {
 describe('tools/list of the widget toolset', () => {
   it('measures each tool entry exactly as the server sends it, within its budget', async () => {
     const measured = await measureToolsList(widgetServerCommand());
-    expect(measured.tools.map(({ name }) => name)).toEqual([RENDER_WIDGET_TOOL, COMPOSE_REPORT_TOOL]);
+    expect(measured.tools.map(({ name }) => name)).toEqual([RENDER_WIDGET_TOOL, COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL]);
     for (const tool of measured.tools) {
       expect(tool.toolBytes).toBeGreaterThan(tool.inputSchemaBytes + tool.descriptionBytes);
       expect(tool.toolBytes, `${tool.name} grew past its budget: update TOOL_ENTRY_BUDGET_BYTES and the research record together`)
