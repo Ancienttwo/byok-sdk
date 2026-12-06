@@ -282,16 +282,18 @@ and a static tool-authorization policy in `toolAuthorization`:
   stays `runtimeAllowlist`; the Codex sandbox stays `codexSandbox`. Grok is a
   custom harness, so `createDaemon` builds it only when `runtimeAllowlist`
   lists `grok`; it runs on darwin and linux and reports `platform_unsupported`
-  elsewhere. dsh and agy require an embedded Host to supply
-  `runtimes.dsh.resolveKey` or `runtimes.agy.resolveKey` to read the provider
-  key for each authenticated spawn. Plain JSON configuration cannot start
-  dsh, and starts agy only detection-only: agy is in the default runtime set,
-  and without `runtimes.agy.home` and `resolveKey` the daemon reports it
-  present and `runtime_not_configured` but never runs it. dsh runs on macOS and Linux. Configure `runtimes.dsh` with
-  an absolute SDK-owned `home` and a `model` with `provider`, `model` and
-  `baseUrl` (required for `custom`). `sandbox` defaults to `danger-full-access`.
-  agy runs on macOS, Linux and Windows. To run it, give `runtimes.agy` an
-  absolute SDK-owned `home` with its `resolveKey`. agy rejects Host toolset entries carrying `env` or `headers`.
+  elsewhere. dsh requires an embedded Host to supply `runtimes.dsh.resolveKey`
+  to read the provider key for each authenticated spawn; plain JSON
+  configuration cannot start dsh. dsh runs on macOS and Linux. Configure
+  `runtimes.dsh` with an absolute SDK-owned `home` and a `model` with
+  `provider`, `model` and `baseUrl` (required for `custom`). `sandbox` defaults
+  to `danger-full-access`. agy is in the default runtime set, runs on macOS,
+  Linux and Windows, and uses the user's own Google sign-in under `~/.gemini`
+  by default (`device-default` and `subscription`). Setting `runtimes.agy.home`
+  (an absolute SDK-owned home) together with `runtimes.agy.resolveKey` (an
+  embedded Host key resolver) adds the Gemini-key (`byok`) lane; plain JSON
+  configuration can run agy on the user's login without setting `home` or
+  `resolveKey`. agy rejects Host toolset entries carrying `env` or `headers`.
   `createDaemonWithAdapters` rejects `runtimes`: configure injected adapters
   directly.
 - A `fileScope` is only legal when every runtime of the daemon resolves to
