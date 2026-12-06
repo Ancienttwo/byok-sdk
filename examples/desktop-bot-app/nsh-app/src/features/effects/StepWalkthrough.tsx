@@ -35,17 +35,6 @@ function statusBadgeVariant(status: WalkthroughStepStatus): BadgeVariant {
   }
 }
 
-function statusBadgeTextClass(status: WalkthroughStepStatus): string {
-  switch (status) {
-    case "done":
-      return "text-success";
-    case "failed":
-      return "text-white";
-    case "unrun":
-      return "text-foreground";
-  }
-}
-
 function statusGlyphClass(status: WalkthroughStepStatus): string {
   switch (status) {
     case "done":
@@ -203,20 +192,22 @@ export function StepWalkthrough(props: { card: EffectCard }) {
                   total: formatNumber(model().steps.length),
                 })}
               </Text>
-              <Badge testID={`${testID()}-semantic`} variant="secondary">
-                <Text class="text-xs font-medium leading-none text-secondary-foreground">
-                  {stepSemanticBadge(active())}
-                </Text>
-              </Badge>
-              <Badge
-                testID={`${testID()}-status`}
-                variant={statusBadgeVariant(active().status)}
-                accessibilityLabel={statusLabel(active().status)}
-              >
-                <Text class={cn("text-xs font-medium leading-none", statusBadgeTextClass(active().status))}>
-                  {`${active().glyph} ${statusLabel(active().status)}`}
-                </Text>
-              </Badge>
+              <Each of={[active()]} key={(step) => `${step.index}:${step.status}:${step.kind}:${step.op}`}>
+                {(step) => (
+                  <View class="flex-row flex-wrap items-center gap-1.5">
+                    <Badge testID={`${testID()}-semantic`} variant="secondary">
+                      {() => stepSemanticBadge(step())}
+                    </Badge>
+                    <Badge
+                      testID={`${testID()}-status`}
+                      variant={statusBadgeVariant(step().status)}
+                      accessibilityLabel={statusLabel(step().status)}
+                    >
+                      {() => `${step().glyph} ${statusLabel(step().status)}`}
+                    </Badge>
+                  </View>
+                )}
+              </Each>
             </View>
             <View class="flex-row items-center gap-1 shrink-0">
               <Button
