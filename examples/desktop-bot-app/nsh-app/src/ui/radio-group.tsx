@@ -71,7 +71,7 @@ export function RadioGroupItem(props: RadioGroupItemProps) {
         </If>
       </View>
       <View class="min-w-0 flex-1 gap-1">
-        <Text class="text-sm font-medium leading-none text-foreground">{props.label}</Text>
+        <Text class="text-sm font-medium leading-snug text-foreground">{props.label}</Text>
         <If when={Boolean(props.description)}>
           <Text class="text-sm text-muted-foreground">{props.description}</Text>
         </If>

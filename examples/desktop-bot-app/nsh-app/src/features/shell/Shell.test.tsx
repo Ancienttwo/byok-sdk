@@ -183,6 +183,20 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:conv-bot-bot-d-time")).toBe(false);
   });
 
+  test("a long preview stays on one line, so every Bot row keeps its height (#2716)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const now = Date.now();
+    // The Host's longest preview: 120 code points (`PREVIEW_MAX_CHARS`), here CJK, which wraps the most.
+    const long = `${"这是一条很长的回复，会在侧栏里被截成一行。".repeat(6).slice(0, 119)}…`;
+    const bots = [
+      { ...BOT_A, last: { kind: "reply", text: long, at: now } },
+      { ...BOT_B, last: { kind: "reply", text: "On it.", at: now } },
+    ];
+    const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 820, modules: botShell(calls, bots) });
+    await app.waitFor("id:conv-bot-bot-a");
+    expect(app.layout("id:conv-bot-bot-a")?.height).toBe(app.layout("id:conv-bot-bot-b")?.height);
+  });
+
   test("a Bot row shows its pending approvals as a badge and a glyph before its preview; the tray totals them (#2698 D2)", async () => {
     const calls: { method: string; params: any }[] = [];
     const now = Date.now();
