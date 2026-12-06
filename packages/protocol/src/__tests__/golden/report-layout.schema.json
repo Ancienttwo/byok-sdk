@@ -110,6 +110,9 @@
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9_]{0,47}$"
                 }
+              },
+              "visibleWhen": {
+                "$ref": "#/$defs/visibleWhen"
               }
             },
             "required": [
@@ -160,6 +163,9 @@
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9_]{0,47}$"
                 }
+              },
+              "visibleWhen": {
+                "$ref": "#/$defs/visibleWhen"
               }
             },
             "required": [
@@ -202,6 +208,9 @@
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9_]{0,47}$"
                 }
+              },
+              "visibleWhen": {
+                "$ref": "#/$defs/visibleWhen"
               }
             },
             "required": [
@@ -289,6 +298,9 @@
                   "citations"
                 ],
                 "additionalProperties": false
+              },
+              "visibleWhen": {
+                "$ref": "#/$defs/visibleWhen"
               }
             },
             "required": [
@@ -347,6 +359,9 @@
                   "citations"
                 ],
                 "additionalProperties": false
+              },
+              "visibleWhen": {
+                "$ref": "#/$defs/visibleWhen"
               }
             },
             "required": [
@@ -385,6 +400,91 @@
                 "required": [
                   "blockId",
                   "emphasis"
+                ],
+                "additionalProperties": false
+              },
+              "visibleWhen": {
+                "$ref": "#/$defs/visibleWhen"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "props"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,47}$"
+              },
+              "type": {
+                "type": "string",
+                "const": "filter_bar"
+              },
+              "props": {
+                "type": "object",
+                "properties": {
+                  "filters": {
+                    "minItems": 1,
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 24
+                        },
+                        "options": {
+                          "minItems": 2,
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "value": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_]{0,31}$"
+                              },
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 24
+                              }
+                            },
+                            "required": [
+                              "value",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "defaultValue": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "options",
+                        "defaultValue"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "filters"
                 ],
                 "additionalProperties": false
               }
@@ -431,5 +531,30 @@
     "elements",
     "blocks"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "visibleWhen": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,31}$"
+        },
+        "in": {
+          "minItems": 1,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
+        }
+      },
+      "required": [
+        "filter",
+        "in"
+      ],
+      "additionalProperties": false
+    }
+  }
 }

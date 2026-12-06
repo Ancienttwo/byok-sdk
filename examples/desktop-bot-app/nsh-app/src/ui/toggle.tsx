@@ -34,7 +34,7 @@ export function Toggle(props: ToggleProps) {
       )}
     >
       <Foreground.Provider value={props.pressed ? "text-accent-foreground" : "text-foreground"}>
-        {renderContent(props.children, cn("text-sm font-medium", props.pressed ? "text-accent-foreground" : "text-foreground"))}
+        {() => renderContent(props.children, cn("text-sm font-medium", props.pressed ? "text-accent-foreground" : "text-foreground"))}
       </Foreground.Provider>
     </BaseToggle>
   );

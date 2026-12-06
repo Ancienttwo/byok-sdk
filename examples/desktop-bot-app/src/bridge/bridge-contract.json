@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 20,
+  "bridgeVersion": 21,
   "coreMethods": [
     "hello",
     "status",
@@ -82,7 +82,8 @@
     "shell.startFresh",
     "shell.pickFile",
     "shell.pickFolder",
-    "shell.openMemory"
+    "shell.openMemory",
+    "shell.saveFile"
   ],
   "mainMethods": [
     "settings.loginItem",
@@ -94,7 +95,8 @@
     "shell.startFresh",
     "shell.pickFile",
     "shell.pickFolder",
-    "shell.openMemory"
+    "shell.openMemory",
+    "shell.saveFile"
   ],
   "hostMethods": [
     "board.view",

@@ -7,7 +7,7 @@ type Value = string | number | null | undefined;
 type ColumnType = BasePropsMap["table"]["columns"][number]["type"];
 type Delta = NonNullable<BasePropsMap["metric_tiles"]["tiles"][number]["delta"]>;
 
-interface DataColumn {
+export interface DataColumn {
   readonly label: string;
   readonly numeric?: boolean;
   /** Holds sentences or URLs. */
@@ -19,7 +19,15 @@ export interface DataCell {
   readonly text: string;
   readonly numeric?: boolean;
   readonly wide?: boolean;
+  /**
+   * The number the text shows, for CSV export: unscaled (an amount in ones of its currency) and a percent as a
+   * percentage. Only a cell that shows one figure has it; a change or a qualified cell stays text.
+   */
+  readonly value?: number;
 }
+
+/** A cell's text, or its text and the number it shows. */
+export type DataCellInput = string | { readonly text: string; readonly value?: number };
 
 export interface DataTableModel {
   readonly title: string;
@@ -49,13 +57,26 @@ export function deltaText(delta: Delta): string {
   return DIRECTIONS[delta.direction] + (delta.unit === "pp" ? t("widget.points", { value }) : value);
 }
 
-function table(title: string, columns: readonly DataColumn[], rows: readonly (readonly string[])[]): DataTableModel {
+/** The one builder of Data tables, for widgets and finance items alike. */
+export function dataTable(title: string, columns: readonly DataColumn[], rows: readonly (readonly DataCellInput[])[]): DataTableModel {
   return {
     title,
     header: columns.map(({ label, ...layout }) => ({ ...layout, text: label })),
-    rows: rows.map((row) => row.map((text, index) => ({ numeric: columns[index]?.numeric, wide: columns[index]?.wide, text }))),
+    rows: rows.map((row) =>
+      row.map((cell, index) => ({
+        numeric: columns[index]?.numeric,
+        wide: columns[index]?.wide,
+        ...(typeof cell === "string" ? { text: cell } : cell),
+      })),
+    ),
   };
 }
+
+const table = dataTable;
+
+/** A widget value with its number, when it is one. */
+const valueCell = (value: Value, type: ColumnType = "text"): DataCellInput =>
+  typeof value === "number" ? { text: formatValue(value, type), value } : formatValue(value, type);
 
 const column = (name: string, layout: Omit<DataColumn, "label"> = {}): DataColumn => ({ ...layout, label: t(`widget.column.${name}`) });
 const tone = (variant: string) => t(`widget.tone.${variant}`);
@@ -66,14 +87,14 @@ export function blockTable(block: Block): DataTableModel {
     case "text":
       return table(title, [column("text", { wide: true })], [[block.props.markdown]]);
     case "key_value":
-      return table(title, [column("label"), column("value", { wide: true })], block.props.rows.map((row) => [row.label, formatValue(row.value)]));
+      return table(title, [column("label"), column("value", { wide: true })], block.props.rows.map((row) => [row.label, valueCell(row.value)]));
     case "table": {
       const { columns, rows } = block.props;
       return table(
         title,
         columns.map(({ label, type }) => ({ label, numeric: type === "number" || type === "percent" })),
         // A row may leave a column out, and a key such as `constructor` must not read an inherited member.
-        rows.map((row) => columns.map(({ key, type }) => formatValue(Object.hasOwn(row, key) ? row[key] : null, type))),
+        rows.map((row) => columns.map(({ key, type }) => valueCell(Object.hasOwn(row, key) ? row[key] : null, type))),
       );
     }
     case "list":

@@ -30,7 +30,7 @@ export interface ToolsListMeasurement {
  */
 export const TOOL_ENTRY_BUDGET_BYTES: Readonly<Record<string, number>> = {
   render_widget: 21_695,
-  compose_report: 5_756,
+  compose_report: 7_931,
 };
 
 const bytes = (value: unknown) => Buffer.byteLength(typeof value === 'string' ? value : JSON.stringify(value), 'utf8');
