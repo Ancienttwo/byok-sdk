@@ -190,7 +190,8 @@ export async function openLTestHost(options: {
     serverUrl: `http://127.0.0.1:${address.port}`, storeDir: path.join(root, 'sdk'),
     agentHome: { hostStorageRoot: path.join(root, 'homes') }, agentEgress: { policy },
   };
-  const daemon = createDaemonWithAdapters(config, [adapter], { deviceCredentials });
+  // Retry a busy Agent-home projection on loopback without deployed reconnect delays.
+  const daemon = createDaemonWithAdapters(config, [adapter], { deviceCredentials, longPoll: { retryDelayMs: 20, idleDelayMs: 10 } });
   const pairing = await server.pairing.createPairingCode({ productId });
   const { deviceId } = await daemon.pair(pairing.code);
   await daemon.start(); await waitForReady(daemon);

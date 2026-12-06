@@ -21,8 +21,10 @@ import { TestServer } from './fixtures/test-server';
 import { PI_MODEL_FIXTURE } from '../../../keys/src/fixtures/pi-model-config';
 import { DEFAULT_AGENT_EGRESS_POLICY } from '../daemon/agent-egress-policy';
 import { FRESH_OFFER } from './fixtures/fresh-offer';
-import { captureProcessIdentity, expectProcessNotLive, tryCaptureProcessIdentity } from './support/process-liveness';
+import { captureProcessIdentity, expectProcessNotLive, processGroupSnapshotDenied, tryCaptureProcessIdentity } from './support/process-liveness';
 const BUN_BIN = resolveBunBin();
+// The recovery fixtures inspect live process groups and use ps to clean up orphaned tools.
+const recoveryTest = it.skipIf(BUN_BIN === undefined || process.platform === 'win32' || processGroupSnapshotDenied());
 const PROCESS_WAIT = { timeout: 5_000, interval: 50 };
 const RECOVERY_TIMEOUT_MS = 60_000;
 const SENTINEL = 'BYOK_KNIFE3_PROVIDER_SECRET_SENTINEL';
@@ -199,14 +201,14 @@ async function recoveryScenario(daemonOnly: boolean, interpreter = process.execP
   expect(logs.join('')).not.toContain(SENTINEL);
  }
 
-it.skipIf(BUN_BIN === undefined || process.platform === 'win32')('SIGKILL real durable execution never reopens old replica, restarts from Host only, and leaves no provider key', () => recoveryScenario(false), RECOVERY_TIMEOUT_MS);
+recoveryTest('SIGKILL real durable execution never reopens old replica, restarts from Host only, and leaves no provider key', () => recoveryScenario(false), RECOVERY_TIMEOUT_MS);
 // Durable parent-death guarantees are POSIX-only until a Windows Job Object design is validated.
 const RECOVERY_INTERPRETERS=[{name:'node-current',binary:process.execPath},...(BUN_BIN ? [{name:'bun',binary:BUN_BIN}] : []),...['/opt/homebrew/opt/node@24/bin/node','/opt/homebrew/opt/node@22/bin/node'].filter(existsSync).map(binary=>({name:binary,binary}))];
-it.skipIf(BUN_BIN === undefined || process.platform === 'win32').each(RECOVERY_INTERPRETERS)('daemon-only SIGKILL stops launcher worker detached tools through $name', ({binary}) => recoveryScenario(true,binary), RECOVERY_TIMEOUT_MS);
-it.skipIf(BUN_BIN === undefined || process.platform === 'win32').each(RECOVERY_INTERPRETERS)('daemon-only SIGKILL cancels in-flight model through $name', ({binary}) => recoveryScenario(true,binary,true), RECOVERY_TIMEOUT_MS);
+recoveryTest.each(RECOVERY_INTERPRETERS)('daemon-only SIGKILL stops launcher worker detached tools through $name', ({binary}) => recoveryScenario(true,binary), RECOVERY_TIMEOUT_MS);
+recoveryTest.each(RECOVERY_INTERPRETERS)('daemon-only SIGKILL cancels in-flight model through $name', ({binary}) => recoveryScenario(true,binary,true), RECOVERY_TIMEOUT_MS);
 
 
-it.skipIf(BUN_BIN === undefined || process.platform === 'win32')('N1 real custody startPiProvider and unmodified built worker agree on private IPC and keep key out of env', async () => {
+recoveryTest('N1 real custody startPiProvider and unmodified built worker agree on private IPC and keep key out of env', async () => {
 const __executionScratch = await testExecutionScratch();
 
   const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'byok-durable-ipc-real-'))); roots.push(root);

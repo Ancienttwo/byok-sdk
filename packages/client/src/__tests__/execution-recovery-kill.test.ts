@@ -1,6 +1,5 @@
 import { testScratchRoot } from './fixtures/execution-scratch';
 import { removeDirectoryWithRetry } from './support/cleanup-retry';
-import { createTestKeychain, type TestKeychain } from '../../../../scripts/testing/macos-keychain.mjs';
 import { writeKoffiAssetRoot } from '../../../../scripts/testing/sdk-koffi-asset-root.mjs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { promises as fs, readFileSync, writeFileSync } from 'node:fs';
@@ -10,14 +9,13 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { captureProcessIdentity, expectProcessNotLive } from './support/process-liveness';
+import { captureProcessIdentity, expectProcessNotLive, processGroupSnapshotDenied } from './support/process-liveness';
 import { BYOK_CAPABILITIES_PATH, decodeEnvelope } from '@byok-sdk/protocol';
 import { AgentHomeBusyError, AgentHomeManager } from '../agent-home';
 import { sdkNativeAssetTargets } from '../sdk-native-assets';
 import { journalWorkerBunDefine } from '../../scripts/journal-worker-source';
 
 interface ChildConfig {
-  readonly deviceCredentials?: { readonly macosKeychainPath: string };
   readonly nativeAssetRoot?: string;
   readonly scratchRoot: string;
   readonly productId: string;
@@ -127,7 +125,6 @@ class JsonChild {
 let suiteRoot: string;
 let daemonBin: string;
 let cloudBin: string;
-let keychain: TestKeychain | undefined;
 let nativeAssetRoot: string | undefined;
 let current: {
   root: string;
@@ -327,7 +324,6 @@ beforeEach(async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-execution-recovery-kill-'));
   const port = 0;
   const productId = `execution-recovery-${randomUUID()}`;
-  if (process.platform === 'darwin') keychain = await createTestKeychain();
   const cloudDb = path.join(root, 'cloud.db');
   const faultFile = path.join(root, 'cloud-after-commit.arm');
   const faultReachedFile = path.join(root, 'cloud-after-commit.reached');
@@ -350,7 +346,6 @@ beforeEach(async () => {
     cloudDb,
     cloudConfig,
     daemonBase: { scratchRoot: testScratchRoot(),
-      ...(keychain === undefined ? {} : { deviceCredentials: { macosKeychainPath: keychain.path } }),
       nativeAssetRoot,
       productId,
       serverUrl: `http://127.0.0.1:${port}`,
@@ -368,8 +363,7 @@ afterEach(async () => {
   try {
     for (const child of current.children) child.kill();
     await Promise.all(current.children.map((child) => child.exited().catch(() => undefined)));
-    // Cloud-only tests never acquire device credentials. A daemon spawn still
-    // requires cleanup even if pairing or readiness subsequently failed.
+    // A daemon spawn still requires unpair cleanup if readiness failed.
     if (current.children.some(({ child }) => child.spawnfile === daemonBin)) {
       const unpair = new JsonChild(daemonBin, await writeConfig('unpair', { ...current.daemonBase, action: 'unpair' }));
       try {
@@ -381,7 +375,6 @@ afterEach(async () => {
       }
     }
   } finally {
-    await keychain?.dispose(); keychain = undefined;
     await removeDirectoryWithRetry(current.root);
     current = undefined;
   }
@@ -412,8 +405,7 @@ describe('compiled cloud fixture port ownership', () => {
 });
 
 // The owned-runtime fixture requires POSIX process groups, SIGKILL and Perl
-// setsid. Linux runs with the real Secret Service via with-secret-service.sh;
-// macOS uses the per-test Keychain above. Windows has a separate lifecycle gate.
+// setsid. Windows has a separate lifecycle gate.
 describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('compiled daemon SIGKILL execution recovery against reconstructed durable cloud stores', () => {
   it('publishes completion input atomically while the compiled runtime polls during a paused write', async () => {
     const cloud = await startCloud();
@@ -437,7 +429,8 @@ describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('
     expect(starts()).toHaveLength(1);
   }, 30_000);
 
-  it('#384/#393: ends a SIGKILLed run\u2019s owned runtime processes before its daemon_interrupted terminal is sent', async () => {
+  it('#384/#393: ends a SIGKILLed run\u2019s owned runtime processes before its daemon_interrupted terminal is sent', async ({ skip }) => {
+    skip(process.platform === 'darwin' && processGroupSnapshotDenied(), 'requires /bin/ps to verify the orphaned runtime groups');
     const cloud = await startCloud();
     const { daemon, deviceId } = await pair(cloud, { ownedRuntimeTree: true });
     const offer = await cloud.rpc('enqueueFreshOffer', { deviceId, instruction: 'own a runtime process group' }) as { taskId: string };
@@ -482,7 +475,8 @@ describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('
     expect(starts()).toHaveLength(1);
   }, 30_000);
 
-  it('#384/#393: a normally stopped daemon leaves the owned-process ledger empty', async () => {
+  it('#384/#393: a normally stopped daemon leaves the owned-process ledger empty', async ({ skip }) => {
+    skip(process.platform === 'darwin' && processGroupSnapshotDenied(), 'requires /bin/ps to verify the owned runtime groups');
     const cloud = await startCloud();
     const { daemon, deviceId } = await pair(cloud, { ownedRuntimeTree: true });
     const offer = await cloud.rpc('enqueueFreshOffer', { deviceId, instruction: 'dispose an owned runtime process group' }) as { taskId: string };
@@ -634,9 +628,8 @@ describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('
     expect(starts()).toHaveLength(1);
   }, 30_000);
 
-  // F3 shares the native macOS/Linux suite and its OS credential authority.
-  // This fixture has an Agent home and no Git workspace configuration.
-  it.each(['terminal:before-commit', 'terminal:after-commit'] as const)(
+  // Reclaiming the killed writer requires real process identity, read via /bin/ps on macOS.
+  it.skipIf(process.platform === 'darwin' && processGroupSnapshotDenied()).each(['terminal:before-commit', 'terminal:after-commit'] as const)(
     '#554 F3: cancel initiates SIGKILL at %s and recovery keeps one terminal and one home writer',
     async fault => {
       const cloud = await startCloud();

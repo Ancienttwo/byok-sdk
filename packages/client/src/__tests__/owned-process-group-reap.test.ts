@@ -1,9 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import * as childProcess from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { captureProcessIdentity, expectProcessNotLive } from './support/process-liveness';
+import { captureProcessIdentity, expectProcessNotLive, processGroupSnapshotDenied } from './support/process-liveness';
 import {
   adoptOwnedProcessTree,
   attachOwnedProcessGroupLedger,
@@ -21,7 +22,8 @@ import { disposeDurableShellGroups } from '../adapters/pi-durable/process-groups
 import { isLiveProcessState, processSignalState, readProcessGroupRows } from '../util/process-signal-state';
 import { OWNED_PROCESSES_DIRECTORY, OwnedProcessLedger, OwnedProcessResidueError } from '../daemon/owned-process-ledger';
 import { readProcessTable, type ProcessEntry } from '../runtime/oar-process-tree.js';
-import { execFileSync } from 'node:child_process';
+
+vi.mock('node:child_process', { spy: true });
 
 /**
  * #384 item 3 / #393: what a SIGKILLed daemon's owned runtime groups leave
@@ -128,8 +130,8 @@ function recordFor(pgid: number): OwnedProcessGroupRecord {
 /** A start time later than any process now running, in this platform's table format. */
 const FUTURE_START = process.platform === 'linux' ? '999999999999999' : 'Fri Jan  1 00:00:00 2100';
 
-function synthetic(pgid: number, rootStart: string): OwnedProcessGroupRecord {
-  return { pgid, rootStart, bootId: currentBootId(), ...DEAD_WRITER };
+function synthetic(pgid: number, rootStart: string, bootId = 'fixture-boot'): OwnedProcessGroupRecord {
+  return { pgid, rootStart, bootId, ...DEAD_WRITER };
 }
 
 const NOTHING = { found: 0, terminated: 0, survived: 0, liveWriter: 0, survivors: [] };
@@ -180,7 +182,10 @@ describe('boot identity (#393)', () => {
 });
 
 describe.skipIf(process.platform === 'win32')('owned runtime process groups after a daemon SIGKILL (#384, #393)', () => {
-  it('adoption records only the group id and root start time, and the disposal receipt removes it', async () => {
+  // A live fixture's cleanup must confirm real group quiescence via /bin/ps.
+  const nativeTest = it.skipIf(processGroupSnapshotDenied());
+
+  nativeTest('adoption records only the group id and root start time, and the disposal receipt removes it', async () => {
     const seen = attachRecorder();
     const tree = await spawnOwnedTree();
     await adoptOwnedProcessTree({ child: tree.child, label: 'fixture' });
@@ -198,7 +203,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(seen.disposed).toEqual(seen.adopted);
   });
 
-  it('durable disposal reaps members born while the group continuously forks', async () => {
+  nativeTest('durable disposal reaps members born while the group continuously forks', async () => {
     for (let attempt = 0; attempt < 20; attempt++) {
       const child = spawn('/bin/sh', ['-c', 'echo ready; while :; do sleep 600 & done'],
         withOwnedProcessTree({ cwd: root, stdio: ['ignore', 'pipe', 'ignore'] }));
@@ -215,7 +220,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     }
   }, 30_000);
 
-  it('startup reclaim reaps members born while the group continuously forks', async () => {
+  nativeTest('startup reclaim reaps members born while the group continuously forks', async () => {
     const marker = path.join(root, 'reclaim-forked');
     const script = `process.on('SIGUSR2', () => require('node:child_process').spawn('/bin/sh', ['-c', 'sleep 600 & echo ready > "$1"; while :; do sleep 600 & sleep 0.01; done', 'forker', ${JSON.stringify(marker)}], { stdio: 'ignore' })); console.log('ready'); setInterval(() => {}, 1000);`;
     const child = spawn(process.execPath, ['-e', script],
@@ -249,14 +254,14 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(signals.mock.calls.some(([pid, signal]) => signal === 'SIGKILL' && late.some(entry => entry.pid === pid))).toBe(true);
   });
 
-  it('an unreadable process table fails the adoption instead of skipping the record', async () => {
+  nativeTest('an unreadable process table fails the adoption instead of skipping the record', async () => {
     attachRecorder();
     const tree = await spawnOwnedTree();
     await expect(adoptOwnedProcessTree({ child: tree.child, label: 'fixture', readProcessTableFn: () => new Map() }))
       .rejects.toThrow('the process table is unreadable');
   });
 
-  it('a running root missing from the table fails the adoption; an exited one records nothing', async () => {
+  nativeTest('a running root missing from the table fails the adoption; an exited one records nothing', async () => {
     const seen = attachRecorder();
     const running = await spawnOwnedTree();
     const withoutRoot = () => new Map([...readProcessTable()].filter(([pid]) => pid !== running.pgid));
@@ -269,7 +274,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(seen.adopted).toEqual([]);
   });
 
-  it('a ledger write failure fails the adoption', async () => {
+  nativeTest('a ledger write failure fails the adoption', async () => {
     detachers.push(attachOwnedProcessGroupLedger({
       adopted: async () => { throw new Error('ledger unavailable'); },
       disposed: async () => {},
@@ -278,7 +283,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     await expect(adoptOwnedProcessTree({ child: tree.child, label: 'fixture' })).rejects.toThrow('ledger unavailable');
   });
 
-  it('the store ledger writes one 0600 file per group with no path or command, and removes it on disposal', async () => {
+  nativeTest('the store ledger writes one 0600 file per group with no path or command, and removes it on disposal', async () => {
     const ledger = new OwnedProcessLedger(root);
     detachers.push(attachOwnedProcessGroupLedger(ledger));
     const tree = await spawnOwnedTree();
@@ -298,7 +303,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(await ledgerFiles()).toEqual([]);
   });
 
-  it('reconcile ends a crashed run’s group — in-group grandchild and own-session child included — and empties the ledger', async () => {
+  nativeTest('reconcile ends a crashed run’s group — in-group grandchild and own-session child included — and empties the ledger', async () => {
     const tree = await spawnOrphanedTree();
     const ledger = new OwnedProcessLedger(root);
     await ledger.adopted(recordFor(tree.pgid));
@@ -312,7 +317,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(await ledgerFiles()).toEqual([]);
   });
 
-  it('ends what still carries the pgid after the root itself is gone', async () => {
+  nativeTest('ends what still carries the pgid after the root itself is gone', async () => {
     const tree = await spawnOrphanedTree();
     const record = recordFor(tree.pgid);
     process.kill(tree.pgid, 'SIGKILL');
@@ -324,12 +329,12 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(groupAlive(tree.pgid)).toBe(false);
   });
 
-  it('a leaderless group holding a process older than the recorded root is not ours: no signal', async () => {
+  nativeTest('a leaderless group holding a process older than the recorded root is not ours: no signal', async () => {
     const tree = await spawnOrphanedTree();
     process.kill(tree.pgid, 'SIGKILL');
     await expect.poll(() => readProcessTable().has(tree.pgid)).toBe(false);
     // The recorded root claims to have started after every process now in the group.
-    const record = synthetic(tree.pgid, FUTURE_START);
+    const record = synthetic(tree.pgid, FUTURE_START, currentBootId());
     const signals = vi.spyOn(process, 'kill');
     expect(await reapOwnedProcessGroups([record])).toEqual({ ...NOTHING, ended: [record] });
     expect(signals.mock.calls.filter(([, signal]) => signal === 'SIGKILL')).toEqual([]);
@@ -337,7 +342,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(groupAlive(tree.pgid)).toBe(true);
   });
 
-  it('a record from an earlier boot is declared ended without any signal', async () => {
+  nativeTest('a record from an earlier boot is declared ended without any signal', async () => {
     const tree = await spawnOrphanedTree();
     const record = { ...recordFor(tree.pgid), bootId: 'an-earlier-boot' };
     const ledger = new OwnedProcessLedger(root);
@@ -348,17 +353,17 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(await ledgerFiles()).toEqual([]);
   });
 
-  it('signals nothing when the leader pid now belongs to a different process', async () => {
+  nativeTest('signals nothing when the leader pid now belongs to a different process', async () => {
     const tree = await spawnOrphanedTree();
     // Same pid, different start time: what a reused pid looks like.
-    const reused = synthetic(tree.pgid, 'Thu Jan  1 00:00:00 1970');
+    const reused = synthetic(tree.pgid, 'Thu Jan  1 00:00:00 1970', currentBootId());
     expect(await reapOwnedProcessGroups([reused])).toEqual({ ...NOTHING, ended: [reused] });
     expect(processAlive(tree.pgid)).toBe(true);
     expect(processAlive(tree.toolPid)).toBe(true);
     expect(processAlive(tree.sessionPid)).toBe(true);
   });
 
-  it('a record whose writer process still runs is left alone and kept, even in another store\u2019s ledger', async () => {
+  nativeTest('a record whose writer process still runs is left alone and kept, even in another store\u2019s ledger', async () => {
     const tree = await spawnOrphanedTree();
     const table = readProcessTable();
     const live = { ...recordFor(tree.pgid), writerPid: process.pid, writerStart: table.get(process.pid)!.start };
@@ -369,7 +374,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(await ledgerFiles()).toHaveLength(1);
   });
 
-  it('a group that is already gone is confirmed ended and its record dropped', async () => {
+  nativeTest('a group that is already gone is confirmed ended and its record dropped', async () => {
     const tree = await spawnOrphanedTree();
     const ledger = new OwnedProcessLedger(root);
     await ledger.adopted(recordFor(tree.pgid));
@@ -412,7 +417,7 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
     expect(await ledgerFiles()).toEqual([name]);
   });
 
-  it('win32 is unchanged: adoption records nothing and the reaper signals nothing', async () => {
+  nativeTest('win32 is unchanged: adoption records nothing and the reaper signals nothing', async () => {
     const seen = attachRecorder();
     const tree = await spawnOwnedTree();
     const assigned: number[] = [];
@@ -432,12 +437,20 @@ describe.skipIf(process.platform === 'win32')('owned runtime process groups afte
 
 describe('a recorded migrate group (#2011)', () => {
   it.skipIf(process.platform === 'win32')('has ended only in an earlier boot or on ESRCH; any other answer counts as running', () => {
-    const group = { pgid: 4242, rootStart: '1', bootId: currentBootId(), writerPid: process.pid, writerStart: '' };
-    const kill = (code?: string) => () => { if (code !== undefined) throw Object.assign(new Error(code), { code }); };
-    expect(ownedProcessGroupRuns({ ...group, bootId: 'an earlier boot' }, 'linux', kill())).toBe(false);
-    expect(ownedProcessGroupRuns(group, 'linux', kill('ESRCH'))).toBe(false);
-    expect(ownedProcessGroupRuns(group, 'linux', kill('EPERM'))).toBe(true);
-    expect(ownedProcessGroupRuns(group, 'linux', kill())).toBe(true);
+    // The native boot read has its own test. This case varies the recorded boot and signal result.
+    const sysctl = process.platform === 'darwin'
+      ? vi.spyOn(childProcess, 'execFileSync').mockReturnValue('11111111-2222-3333-4444-555555555555\n')
+      : undefined;
+    try {
+      const group = { pgid: 4242, rootStart: '1', bootId: currentBootId(), writerPid: process.pid, writerStart: '' };
+      const kill = (code?: string) => () => { if (code !== undefined) throw Object.assign(new Error(code), { code }); };
+      expect(ownedProcessGroupRuns({ ...group, bootId: 'an earlier boot' }, 'linux', kill())).toBe(false);
+      expect(ownedProcessGroupRuns(group, 'linux', kill('ESRCH'))).toBe(false);
+      expect(ownedProcessGroupRuns(group, 'linux', kill('EPERM'))).toBe(true);
+      expect(ownedProcessGroupRuns(group, 'linux', kill())).toBe(true);
+    } finally {
+      sysctl?.mockRestore();
+    }
   });
 
   it('win32 reads the root start in ticks, none for a missing pid, and throws on anything else', () => {

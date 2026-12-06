@@ -47,7 +47,7 @@ async function running(id: string) {
   return fixture.adapter.sessions.get(taskOf(id))!;
 }
 async function finish(id: string, document: unknown = {}) {
-  (await running(id)).finish(document);
+  await (await running(id)).finish(document);
   await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().turns[id]?.conclusion).toBeDefined(); }, { timeout: 5000 });
 }
 const instruction = (id: string) => String(fixture.ledger.snapshot().executions[taskOf(id)]!.input.payload.instruction);
