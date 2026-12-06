@@ -5676,11 +5676,11 @@ owns its closed list.
   once after a list or chain applies to every bare number in it, where the
   numbers are joined only by `、`, `,`, `，`, `→`, `~`, `～`, `–`, `—`, `to`,
   or `至` / `到` with an optional direction verb (`增`, `降`, `升`, `减`, `涨`,
-  `跌`) before it, which may itself follow one trend adverb from the closed
+  `跌`, `抬`) before it, which may itself follow one trend adverb from the closed
   list `逐年`, `逐步`, `逐季`, `逐月`, `大幅`, `小幅`, `稳步`, `持续`,
-  `进一步`, `再`, `续`, `回` (`13,900、14,870、17,480 百万`,
+  `进一步`, `一路`, `再`, `续`, `回` (`13,900、14,870、17,480 百万`,
   `14.87 → 16.21bn`, `980 增至 1,520 百万`, `13,900 逐年增至 17,480 百万`,
-  `大幅降至`, `进一步升至`); any other text or punctuation between the
+  `大幅降至`, `进一步升至`, `一路抬到`); any other text or punctuation between the
   numbers, such as a new subject (`13,900 而利润增至 1,520`), ends the chain. A unit stated elsewhere, such as in a heading, does not apply. Markdown emphasis around a number (`**13,900**`) is not part of it. Text without citations (the report
   title and subtitle, section headings and descriptions, tab labels) may use
   any block's evidence. Exempt everywhere: dates (`2025-06-30`, `2025/06`,
@@ -5688,7 +5688,8 @@ owns its closed list.
   in that range, such as `2/3`, is exempt too),
   `2025年6月`, and Chinese month-day dates with or without spaces, month 1–12
   and day 1–31, including day ranges such as `11 月 18–19 日` and
-  `11月18日至19日`; English month-name dates, the month full or abbreviated
+  `11月18日至19日`, and months 1–12 followed by `上旬`, `中旬` or `下旬`
+  such as `10 月中旬`; English month-name dates, the month full or abbreviated
   before or after a day 1–31 or a day range, such as `Oct 12`, `Nov 18–19`,
   `October 30` and `3 December`, where a year written after them is exempt
   as a year), years, subject codes, ordinals, list markers and subject
