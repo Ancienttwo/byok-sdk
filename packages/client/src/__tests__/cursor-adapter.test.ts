@@ -1,10 +1,11 @@
-import { execFileSync, type ChildProcess, type spawn } from 'node:child_process';
+import { execFileSync, spawnSync, type ChildProcess, type spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import * as processTree from '../adapters/process-tree';
 import { accessSync, chmodSync, constants as fsConstants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, promises as fs, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { agyEnvironment } from '../adapters/antigravity/agy-profile';
 import { dshEnvironment } from '../adapters/dsh/dsh-profile';
@@ -27,7 +28,9 @@ import { spawnOwnedLineProcess } from '../runtime/owned-line-process';
 import { SteerUnsupportedError, type Session, type RuntimeOperationStartInput, type RuntimeOperationInstructionStartInput, type RuntimeTaskInput } from '../types';
 import { testExecutionScratch } from './fixtures/execution-scratch';
 import { startPreparedOperation, type PreparedOperationResources } from './fixtures/prepared-operation';
+import { scriptCommand } from './fixtures/script-command';
 import { captureProcessIdentity, expectProcessNotLive } from './support/process-liveness';
+import { resolveBunBin } from './support/test-bun-bin';
 
 const AUTO = { lane: 'auto' } as const;
 const TARGET = { lane: 'harness', harnessId: 'cursor', selection: { mode: 'device-default' } } as const;
@@ -54,6 +57,7 @@ interface Fact {
   argv?: string[];
   pid?: number;
   credentialNames?: string[];
+  environmentNames?: string[];
   cursorDirs?: Record<string, string>;
   method?: string;
   params?: unknown;
@@ -94,6 +98,58 @@ async function turn(session: Session) {
   }
   return events;
 }
+
+const bun = resolveBunBin();
+describe.skipIf(bun === undefined)('Cursor live qualification command with a fake CLI', () => {
+  it.each(['qualified', 'permission-only', 'logged-out'] as const)('sanitizes launches and reports the %s result', scenario => {
+    const cwd = mkdtempSync(path.join(os.tmpdir(), 'cursor-qualification-test-'));
+    dirs.push(cwd);
+    const log = path.join(cwd, 'wire.jsonl');
+    const wrapper = path.join(cwd, 'fixture.mjs');
+    const secret = 'opaque-test-credential';
+    const account = 'test-account@example.invalid';
+    writeFileSync(wrapper, `#!/usr/bin/env node
+Object.assign(process.env, ${JSON.stringify({
+      FAKE_CURSOR_LOG: log,
+      FAKE_CURSOR_VERSION: `cursor-agent ${VERSION}\n${account} ${secret}`,
+      FAKE_CURSOR_STATUS: JSON.stringify({ isAuthenticated: scenario !== 'logged-out', email: account, token: secret }),
+      FAKE_CURSOR_LIVE_PERMISSION_ONLY: scenario === 'permission-only' ? '1' : '0',
+    })});
+await import(${JSON.stringify(pathToFileURL(fixture).href)});
+`, { mode: 0o700 });
+    const bin = scriptCommand(wrapper, cwd);
+    const credentialNames = ['GITHUB_TOKEN', 'gh_token', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'cursor_api_key'];
+    const runner = path.join(import.meta.dirname, 'runtime-contract/cursor-live.ts');
+    const launched = spawnSync(bun!, ['--no-env-file', runner], {
+      cwd, encoding: 'utf8', timeout: 60_000,
+      env: { ...process.env, BYOK_CURSOR_BIN: bin, ...Object.fromEntries(credentialNames.map(name => [name, secret])) },
+    });
+    expect(launched.error).toBeUndefined();
+    expect(launched.stderr).toBe('');
+    expect(launched.status).toBe(scenario === 'qualified' ? 0 : 1);
+    const authenticated = scenario !== 'logged-out';
+    const afterDetection = authenticated ? 'pass' : 'not-run';
+    expect(JSON.parse(launched.stdout)).toEqual({
+      platform: process.platform, arch: process.arch, version: VERSION,
+      checks: {
+        authenticatedDetection: authenticated ? 'pass' : 'fail', admission: afterDetection,
+        credentialedMcpRefusal: afterDetection, authenticatedTurn: afterDetection,
+        askQuestion: scenario === 'permission-only' ? 'fail' : afterDetection,
+        processTreeCleanup: afterDetection, scratchCleanup: 'pass',
+      },
+    });
+    const calls = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line) as Fact);
+    expect(calls.flatMap(({ argv }) => argv ? [argv] : [])).toEqual([
+      ['--version'], ['acp', '--help'], ['status', '--format', 'json'],
+      ...(authenticated ? [['--version'], ['acp', '--help'], ['--force', 'acp'], ['--force', 'acp'], ['--force', 'acp']] : []),
+    ]);
+    const denied = new Set(credentialNames.map(name => name.toUpperCase()));
+    for (const call of calls.filter(({ argv }) => argv !== undefined)) {
+      expect(call.environmentNames?.filter(name => denied.has(name.toUpperCase()))).toEqual([]);
+    }
+    expect(calls.some(({ method }) => method === 'authenticate')).toBe(false);
+  }, 70_000);
+});
 
 describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
   it.each([
