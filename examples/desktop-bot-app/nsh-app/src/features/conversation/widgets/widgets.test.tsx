@@ -8,7 +8,8 @@ import { mainThread } from "../../threads/testkit.ts";
  * At 1200 pt the detail panel opens in the inspector column; below 1100 pt in a Sheet (#2702 D11). 1000 pt tall, so the
  * tallest card (price_trend's K-line body, ADR-061) shows its footer under the fixture's buttons.
  */
-const launch = (width = 1200) => open("./widgets.fixture.tsx", { platform: "macos", width, height: 1000 });
+// Tall enough for every case button and the tallest card (price_trend) with its footer.
+const launch = (width = 1200) => open("./widgets.fixture.tsx", { platform: "macos", width, height: 1100 });
 
 /** A light theme color as `spanStyle` reports it. */
 const color = (name: "price-up" | "price-down") => RESOLVED_TOKENS.light[name];

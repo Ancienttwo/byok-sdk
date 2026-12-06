@@ -12,6 +12,7 @@ export const FINANCE_FIXTURES = [
   "new metrics in a single period", "peers without currency", "per-share values without a unit", "mixed currencies in a table",
   "six relative series", "new event types and optional terms", "watchlist row without a sparkline",
   "same date with distinct period types", "price_trend with bollinger and macd",
+  "key figures", "valuation sensitivity", "two key figures without a currency", "a sensitivity grid without a base or reference",
 ] as const;
 
 export function financeFixture(name: string): FinanceItem {
