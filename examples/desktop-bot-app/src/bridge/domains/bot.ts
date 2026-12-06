@@ -80,6 +80,11 @@ export interface BotMethods {
   /** One Bot's memory: `MEMORY.md` against its limit, its notes and its last dream. Read-only; an unknown Bot is refused. */
   'bot.memory': { params: { botId: string }; result: BotMemory };
   /**
+   * Shell only (#2704): the absolute path of the Bot's `MEMORY.md`, for `shell.openMemory`. Refused for an unknown Bot
+   * and when `MEMORY.md` is not a regular file.
+   */
+  'bot.memoryFile': { params: { botId: string }; result: { path: string } };
+  /**
    * #2733: the Bot's Library (Profile › Library): its widgets and reports by thread, newest first, reports with their
    * L1 envelopes. Read-only; an unknown Bot is refused, an archived one answers.
    */
@@ -130,5 +135,5 @@ export const BOT_DOMAIN = {
     'bot.connectors', 'bot.setConnector',
   ],
   main: [],
-  shellToHost: [],
+  shellToHost: ['bot.memoryFile'],
 } as const satisfies BridgeDomain<BotMethods>;

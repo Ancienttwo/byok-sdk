@@ -1,10 +1,10 @@
 import { formatDate, formatNumber, t } from "../../i18n.ts";
-import { Text, View } from "nsh";
+import { cleanup, platform, signal, Text, View } from "nsh";
 import type { BotMemory } from "../../../../src/host/conversation/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { botMemory, reloadBotMemory } from "../../store.ts";
+import { botMemory, openBotMemory, reloadBotMemory } from "../../store.ts";
 import { SheetSection } from "./SheetSection.tsx";
-import { Button, Card, Progress, Spinner, Switch } from "../../ui/index.ts";
+import { Button, Card, Icon, Progress, Spinner, Switch } from "../../ui/index.ts";
 
 type MemoryRead =
   | { readonly state: "loading" }
@@ -58,6 +58,58 @@ function lastDreamText(dream: BotMemory["lastDream"]): string {
     : t(dream.fallback ? "memory.dreamFallback" : "memory.dreamModel", { dream: summary, model: dream.template });
 }
 
+/** The file manager's own name for "show it there": Finder on macOS, File Explorer on Windows. */
+function revealLabel(): string {
+  if (platform.os === "macos") return t("memory.showInFinder");
+  return t(platform.os === "windows" ? "memory.showInExplorer" : "memory.showInFolder");
+}
+
+/**
+ * Open MEMORY.md and Show in Finder (#2704). The shell asks the Host for the path, so the app names only the Bot; the
+ * system opens the file in the owner's own editor, where they change it.
+ */
+function MemoryFileActions(props: { botId: string }) {
+  const failure = signal<{ readonly error: unknown } | null>(null);
+  const running = signal(false);
+  let mounted = true;
+  cleanup(() => {
+    mounted = false;
+  });
+  const run = async (reveal: boolean) => {
+    if (running()) return;
+    failure.set(null);
+    running.set(true);
+    try {
+      await openBotMemory(props.botId, reveal);
+    } catch (error) {
+      if (mounted) failure.set({ error });
+    } finally {
+      if (mounted) running.set(false);
+    }
+  };
+  return (
+    <View class="gap-2 px-3 pb-3">
+      <View class="flex-row flex-wrap items-center gap-2">
+        <Button testID="conv-memory-open" variant="outline" size="sm" disabled={running()} onPress={() => void run(false)}>
+          <Icon name="file-text" />
+          {t("memory.open")}
+        </Button>
+        <Button testID="conv-memory-reveal" variant="ghost" size="sm" disabled={running()} onPress={() => void run(true)}>
+          <Icon name="folder-open" />
+          {revealLabel()}
+        </Button>
+      </View>
+      <If when={failure()}>
+        {(current) => (
+          <View role="alert" testID="conv-memory-open-error">
+            <Text class="text-xs text-destructive">{t("memory.openFailed", { error: bridgeErrorText(current().error) })}</Text>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
 /** One label and value row of a grouped section. */
 function Row(props: { label: string; value: string; testID: string }) {
   return (
@@ -90,8 +142,8 @@ function Resident(props: { resident: NonNullable<BotMemory["resident"]> }) {
 }
 
 /**
- * The Memory tab of the Bot sheet: `MEMORY.md` against its limit, the notes, the last and next dream, and the dreaming
- * switch, which the sheet saves with the profile. A Bot being created has no home yet, so it shows only the switch.
+ * The Memory tab of the Bot sheet: `MEMORY.md` against its limit with Open and Show in Finder, the notes, the last and
+ * next dream, and the dreaming switch, which the sheet saves with the profile. A Bot being created has no home yet, so it shows only the switch.
  */
 export function BotMemoryPanel(props: {
   botId: string;
@@ -142,7 +194,12 @@ export function BotMemoryPanel(props: {
                   when={memory().resident}
                   else={<Row testID="conv-memory-resident" label={t("memory.file")} value={t("common.unavailable")} />}
                 >
-                  {(resident) => <Resident resident={resident()} />}
+                  {(resident) => (
+                    <View>
+                      <Resident resident={resident()} />
+                      <MemoryFileActions botId={props.botId} />
+                    </View>
+                  )}
                 </If>
               </Card>
             </SheetSection>
@@ -161,7 +218,16 @@ export function BotMemoryPanel(props: {
             {(memory) => (
               <View>
                 <Row testID="conv-memory-last-dream" label={t("memory.lastDream")} value={lastDreamText(memory().lastDream)} />
-                <Row testID="conv-memory-next-dream" label={t("memory.nextDream")} value={t("common.unavailable")} />
+                <Row
+                  testID="conv-memory-next-dream"
+                  label={t("memory.nextDream")}
+                  value={memory().nextDream === null ? t("memory.noDreamSlot") : formatDate(memory().nextDream ?? 0)}
+                />
+                <If when={memory().nextDream !== null}>
+                  <Text testID="conv-memory-next-dream-hint" class="px-3 pb-1.5 text-xs text-muted-foreground">
+                    {t("memory.nextDreamHint")}
+                  </Text>
+                </If>
               </View>
             )}
           </If>

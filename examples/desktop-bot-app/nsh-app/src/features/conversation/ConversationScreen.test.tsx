@@ -852,6 +852,25 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitUntil(() => views(calls).some((call) => call.params.botId === saved[0].id));
   });
 
+  test("Persona is optional: a Bot saves with an empty persona, and the field is not marked required (#2704)", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(
+      conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })),
+    );
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
+    await app.waitFor("id:conv-profile");
+    expect(app.value("id:conv-profile-persona")).toBe("Short.");
+    await app.clear("id:conv-profile-persona");
+    expect(app.value("id:conv-profile-persona")).toBe("");
+    expect(app.accessibility("id:conv-profile-save")?.disabled).not.toBe(true);
+    await app.press("id:conv-profile-save");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+    const saved = calls.filter((call) => call.method === "bot.save").map((call) => call.params);
+    expect(saved).toEqual([expect.objectContaining({ id: "a", persona: "" })]);
+  });
+
   test("Archive asks first: Escape and Keep Bot keep it, Archive permanently archives it", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
@@ -1150,12 +1169,65 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-resident");
-    for (const text of ["100 B of 8 KiB", "Files: 2 · 30 B", "Unavailable"]) {
+    for (const text of ["100 B of 8 KiB", "Files: 2 · 30 B", "Not scheduled"]) {
       expect(app.texts()).toContain(text);
     }
     expect(app.texts().some((text) => text.startsWith("✓ Succeeded · ") && text.endsWith(" · cheap"))).toBe(true);
     expect(app.shows("id:conv-memory-over-limit")).toBe(false);
     expect(memories(calls).every((call) => call.params.botId === "a")).toBe(true);
+  });
+
+  test("Memory: the next dream slot shows with its condition, and Open MEMORY.md / Show in Finder name only the Bot (#2704)", async () => {
+    const calls: Call[] = [];
+    const at = "2026-12-07T19:00:00.000Z";
+    const app = await openConversation(conversationShell(
+      calls,
+      (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }),
+      (method) => {
+        if (method === "shell.openMemory" && calls.filter((call) => call.method === method).length === 3) {
+          throw Object.assign(new Error("Bot a has no MEMORY.md"), { code: "method_failed" });
+        }
+        return null;
+      },
+      () => ({ ...MEMORY, nextDream: at }),
+    ));
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-tab-memory");
+    await app.waitFor("id:conv-memory-next-dream-hint");
+    expect(app.shows("id:conv-memory-next-dream >> text:Unavailable")).toBe(false);
+    expect(app.shows("text:The Bot dreams then only if it worked since its last dream.")).toBe(true);
+
+    await app.press("id:conv-memory-open");
+    expect(app.shows("id:conv-memory-reveal >> text:Show in Finder")).toBe(true);
+    await app.press("id:conv-memory-reveal");
+    const opened = () => calls.filter((call) => call.method === "shell.openMemory").map((call) => call.params);
+    await app.waitUntil(() => opened().length === 2);
+    expect(opened()).toEqual([{ botId: "a", reveal: false }, { botId: "a", reveal: true }]);
+    expect(app.shows("id:conv-memory-open-error")).toBe(false);
+
+    await app.press("id:conv-memory-open");
+    await app.waitFor("id:conv-memory-open-error");
+    expect(app.accessibility("id:conv-memory-open-error")?.role).toBe("alert");
+    expect(app.texts().some((text) => text.startsWith("Couldn’t open MEMORY.md: "))).toBe(true);
+  });
+
+  test("Memory: a Bot without MEMORY.md has nothing to open", async () => {
+    const calls: Call[] = [];
+    const app = await openConversation(conversationShell(
+      calls,
+      (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }),
+      () => null,
+      () => ({ ...MEMORY, resident: null }),
+    ));
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
+    await app.press("id:conv-profile-tab-memory");
+    await app.waitFor("id:conv-memory-resident");
+    expect(app.shows("id:conv-memory-open")).toBe(false);
+    expect(app.shows("id:conv-memory-reveal")).toBe(false);
   });
 
   test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {

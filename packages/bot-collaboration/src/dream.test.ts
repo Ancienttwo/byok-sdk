@@ -172,6 +172,17 @@ it('stores the local time zone at creation, and moves a routine only to an expli
   expect((only().pending ?? only().definition).timeZone).toBe(ZONE);
 });
 
+it('nextDream is the reserved 03:00 slot of the Bot\'s open dream routine, and none once dreaming is off', async () => {
+  await open();
+  const slot = only().next!.availableAt;
+  expect(bot!.nextDream('main')).toBe(slot);
+  expect(new Intl.DateTimeFormat('en-US', { timeZone: ZONE, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).format(slot)).toBe('03:00');
+  expect(bot!.nextDream('unknown')).toBeUndefined();
+  await bot!.close();
+  await open({ dreaming: false });
+  expect(bot!.nextDream('main')).toBeUndefined();
+});
+
 it('dreaming: false ends the routines and adds none', async () => {
   await open();
   expect(dreamRoutines()).toHaveLength(1);

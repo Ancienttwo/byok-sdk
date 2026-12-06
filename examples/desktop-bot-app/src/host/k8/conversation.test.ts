@@ -446,6 +446,20 @@ it('keeps a reply out of the transcript when the daemon stops between its accept
   expect(fx.store.transcript(mainThreadId(WRITER.id)).map(entry => entry.kind)).toEqual(['input']);
 });
 
+it('saves a Bot without a persona, which then runs its Turns, and refuses a persona that is not a string (#2704)', async () => {
+  const fx = await open();
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
+  try {
+    await expect(service.saveBot({ ...WRITER, persona: 5 }, checkSkills)).rejects.toMatchObject({ code: 'invalid_params' });
+    expect(await service.saveBot({ ...WRITER, persona: '' }, checkSkills)).toBeNull();
+    expect(fx.store.roster().bots).toEqual([{ ...WRITER, persona: '' }]);
+    const { turnId } = await service.send({ actionId: 'a1', botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: 'Hello' });
+    const session = await running(fx, turnId);
+    await session.close();
+  } finally { service.close(); }
+}, 30_000);
+
 it('shows a failed Turn with the server\'s task reason, and marks a Pi background refusal (R2)', async () => {
   const fx = await open();
   const changed = vi.fn();
@@ -575,8 +589,8 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
   } finally { service.close(); }
 }, 30_000);
 
-it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the SDK limit', async () => {
-  const fx = await open(), homes = path.join(fx.root, 'homes'), home = path.join(homes, WRITER.id);
+it('reads a Bot\'s memory files, last dream and next dream slot, and marks a MEMORY.md over the SDK limit', async () => {
+  const fx = await open({ models: [] }), homes = path.join(fx.root, 'homes'), home = path.join(homes, WRITER.id);
   const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: homes, models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   await service.saveBot(WRITER, checkSkills);
@@ -592,8 +606,11 @@ it('reads a Bot\'s memory files and last dream, and marks a MEMORY.md over the S
   try {
     expect(await service.memory({ botId: WRITER.id })).toEqual({
       resident: { byteCount: 100, limitBytes: RESIDENT_MEMORY_MAX_BYTES, overLimit: false }, notes: { count: 2, bytes: 30 },
-      lastDream: { outcome: 'succeeded', template: 'cheap', fallback: true, at: '2026-11-27T19:00:00.000Z' }, nextDream: null,
+      lastDream: { outcome: 'succeeded', template: 'cheap', fallback: true, at: '2026-11-27T19:00:00.000Z' },
+      nextDream: new Date(openDreams(fx)[0]!.next!.availableAt).toISOString(),
     });
+    // The shell opens or shows this path (shell.openMemory); the renderer never names one.
+    expect(await service.memoryFile({ botId: WRITER.id })).toEqual({ path: path.join(home, 'MEMORY.md') });
     await writeFile(path.join(home, 'MEMORY.md'), 'm'.repeat(RESIDENT_MEMORY_MAX_BYTES + 1));
     expect((await service.memory({ botId: WRITER.id })).resident)
       .toEqual({ byteCount: RESIDENT_MEMORY_MAX_BYTES + 1, limitBytes: RESIDENT_MEMORY_MAX_BYTES, overLimit: true });
@@ -630,14 +647,17 @@ it('saves a Bot\'s dreaming opt-out, keeps it when a save omits it, and clears i
   } finally { service.close(); }
 }, 30_000);
 
-it('answers a Bot without a home or a dream as unavailable, and refuses an unknown Bot', async () => {
+it('answers a Bot without a home, a dream or a dream slot as unavailable, and refuses an unknown Bot', async () => {
   const fx = await open();
   const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
     await service.saveBot(WRITER, checkSkills);
+    // Dreaming is off on this device, so there is no slot either.
     expect(await service.memory({ botId: WRITER.id })).toEqual({ resident: null, notes: null, lastDream: null, nextDream: null });
     await expect(service.memory({ botId: 'nobody' })).rejects.toThrow('Unknown Bot nobody');
+    await expect(service.memoryFile({ botId: WRITER.id })).rejects.toMatchObject({ code: 'method_failed' });
+    await expect(service.memoryFile({ botId: 'nobody' })).rejects.toThrow('Unknown Bot nobody');
   } finally { service.close(); }
 }, 30_000);
 
