@@ -11,6 +11,22 @@ export const snapshotRefUnresolved = () => refuseCall(
   'SNAPSHOT_REF_UNRESOLVED', 'unresolved', '/snapshotRef', 'No matching data tool result was found in this task',
 );
 
+/** Most server ids an unknown-server refusal lists. */
+const KNOWN_SERVERS_MAX = 8;
+
+/**
+ * `snapshotRef.server` names no server of the task's frozen toolsets. Some runtimes show a server id to the model in
+ * another form (Codex: `report_fixture_data` or `mcp__report_fixture_data` for `report-fixture-data`, #2722 §13.3),
+ * so the refusal lists the ids the reference can name and the model copies one in its next call.
+ */
+function unknownServer(servers: Extract<DaemonTaskMcpObservations, { status: 'active' }>['toolsetServers']): WidgetOutcome<never> {
+  const ids = Object.entries(servers).filter(([, binding]) => binding.exposure !== 'search').map(([id]) => id).sort();
+  const listed = ids.slice(0, KNOWN_SERVERS_MAX).map(id => `"${id}"`).join(', ');
+  return refuseCall('SNAPSHOT_REF_UNRESOLVED', 'unresolved', '/snapshotRef/server', ids.length === 0
+    ? 'This task has no data tool server that a snapshot can name'
+    : `This task has no data tool server by that name; set snapshotRef.server to the exact id of the server you called: ${listed}`);
+}
+
 const invalidPayload = () => refuseCall(
   'SNAPSHOT_INVALID', 'invalid-payload', '', 'The data tool result must provide a structured payload or one JSON text item',
 );
@@ -71,8 +87,8 @@ function decodePayload(result: ToolResult, ref: SnapshotRef): WidgetOutcome<unkn
 export function resolveSnapshot(observations: DaemonTaskMcpObservations, ref: SnapshotRef): WidgetOutcome<unknown> | { afterRevision: number } {
   if (observations.status !== 'active') return snapshotRefUnavailable();
   const { entries, revision, toolsetServers } = observations;
-  const binding = toolsetServers[ref.server];
-  if (binding === undefined) return snapshotRefUnresolved();
+  const binding = Object.hasOwn(toolsetServers, ref.server) ? toolsetServers[ref.server] : undefined;
+  if (binding === undefined) return unknownServer(toolsetServers);
   if (binding.exposure === 'search') return snapshotRefUnavailable();
 
   const matched = matchingUse(entries, ref);
