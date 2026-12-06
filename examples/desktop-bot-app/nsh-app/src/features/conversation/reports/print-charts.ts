@@ -70,18 +70,25 @@ interface Scale {
 function scale(values: readonly number[], from: number, to: number, zero = false, count = 4): Scale {
   let low = Math.min(...values, ...(zero ? [0] : []));
   let high = Math.max(...values, ...(zero ? [0] : []));
-  if (low === high) {
-    const pad = low === 0 ? 1 : Math.abs(low) * 0.05;
-    low -= pad;
-    high += pad;
+  // A spread finer than a 12-digit tick keeps is flat: pad it as one value.
+  if (high - low <= Math.max(Math.abs(low), Math.abs(high)) * 1e-9) {
+    const middle = low / 2 + high / 2;
+    const pad = middle === 0 ? 1 : Math.abs(middle) * 0.05;
+    low = middle - pad;
+    high = middle + pad;
   }
-  const rough = (high - low) / count;
+  const rough = high / count - low / count;
   const power = 10 ** Math.floor(Math.log10(rough));
   const error = rough / power;
   const step = (error >= Math.sqrt(50) ? 10 : error >= Math.sqrt(10) ? 5 : error >= Math.SQRT2 ? 2 : 1) * power;
   const first = Math.floor(low / step);
-  const ticks = Array.from({ length: Math.ceil(high / step) - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(12)));
-  const [min, max] = [ticks[0]!, ticks[ticks.length - 1]!];
+  const last = Math.ceil(high / step);
+  const ticks = [
+    ...new Set(Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(12)))),
+  ].filter(Number.isFinite);
+  // The domain is the exact tick span (a tick's label is rounded), kept finite at the edge of the number range.
+  const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
+  const [min, max] = [finite(first * step, low), finite(last * step, high)];
   return { ticks, map: (value) => at(from + ((value - min) / (max - min)) * (to - from)) };
 }
 
@@ -313,7 +320,8 @@ const KLINE_VOLUME = 48;
 
 /**
  * Candles and volume, as nsh-kline draws them: a session's move is open to close (up, down, or flat in the foreground);
- * a session without open, high or low draws its close only, and one without volume has no volume bar.
+ * a session missing any of open, high or low draws its close only, in the flat color, and one without volume has no
+ * volume bar. A volume bar takes the session's move whenever it has an open.
  */
 function priceTrend(snapshot: FinanceSnapshotMap["price_trend"], label: string, locale: RoleLocale): string {
   const { bars } = snapshot;
@@ -326,19 +334,21 @@ function priceTrend(snapshot: FinanceSnapshotMap["price_trend"], label: string, 
   const step = PLOT / bars.length;
   const width = Math.max(1, step * 0.7);
   const marks = bars.map((bar, index) => {
-    const direction: PriceDirection = bar.open === null ? "flat" : bar.close > bar.open ? "up" : bar.close < bar.open ? "down" : "flat";
-    const color = priceColor(direction, locale);
+    const move: PriceDirection = bar.open === null ? "flat" : bar.close > bar.open ? "up" : bar.close < bar.open ? "down" : "flat";
+    const candle = bar.open !== null && bar.high !== null && bar.low !== null ? { open: bar.open, high: bar.high, low: bar.low } : null;
+    const color = priceColor(candle === null ? "flat" : move, locale);
+    const volumeColor = priceColor(move, locale);
     const center = at(index * step + step / 2);
-    const wick = bar.high !== null && bar.low !== null
-      ? `<line x1="${center}" y1="${y.map(bar.high)}" x2="${center}" y2="${y.map(bar.low)}" style="stroke:${color}"/>`
-      : "";
-    const [from, to] = [y.map(bar.open ?? bar.close), y.map(bar.close)];
+    const wick = candle === null
+      ? ""
+      : `<line x1="${center}" y1="${y.map(candle.high)}" x2="${center}" y2="${y.map(candle.low)}" style="stroke:${color}"/>`;
+    const [from, to] = [y.map(candle?.open ?? bar.close), y.map(bar.close)];
     // A flat body or a close tick is 1 unit tall, centred on its value.
     const tall = Math.abs(to - from);
     const body = `<rect x="${at(center - width / 2)}" y="${at(tall < 1 ? Math.min(from, to) - 0.5 : Math.min(from, to))}" width="${at(width)}" height="${at(Math.max(tall, 1))}" style="fill:${color}"/>`;
     const volume = bar.volume === null
       ? ""
-      : `<rect x="${at(center - width / 2)}" y="${volumeY(bar.volume)}" width="${at(width)}" height="${at(Math.max(volumeTop + KLINE_VOLUME - volumeY(bar.volume), 1))}" style="fill:${color}" fill-opacity="0.5"/>`;
+      : `<rect x="${at(center - width / 2)}" y="${volumeY(bar.volume)}" width="${at(width)}" height="${at(Math.max(volumeTop + KLINE_VOLUME - volumeY(bar.volume), 1))}" style="fill:${volumeColor}" fill-opacity="0.5"/>`;
     return wick + body + volume;
   });
   const bottom = volumeTop + KLINE_VOLUME;

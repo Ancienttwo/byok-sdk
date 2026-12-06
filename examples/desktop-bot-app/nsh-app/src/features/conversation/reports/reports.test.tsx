@@ -444,13 +444,19 @@ describe("the report's full view (ADR-056 D8)", () => {
   });
 });
 
-/** One report with a block of each chart kind, from the golden widgets; the relative trend's first series has a name with markup. */
-function chartsRead(): ReportRead {
+type TrendBars = Extract<FinanceItem, { component: "price_trend" }>["snapshot"]["bars"];
+
+/**
+ * One report with a block of each chart kind, from the golden widgets; the relative trend's first series has a name with
+ * markup. `trend` rewrites the price trend's sessions.
+ */
+function chartsRead(trend: (bars: TrendBars) => TrendBars = (bars) => bars): ReportRead {
   const golden = (name: string) => GOLDEN.find((fixture) => fixture.name === name)!.item as FinanceItem;
   const relative = golden("w06") as Extract<FinanceItem, { component: "relative_trend" }>;
+  const prices = golden("w04") as Extract<FinanceItem, { component: "price_trend" }>;
   const items: readonly FinanceItem[] = [
     golden("w05"),
-    golden("w04"),
+    { ...prices, snapshot: { ...prices.snapshot, bars: trend(prices.snapshot.bars) } },
     { ...relative, snapshot: { ...relative.snapshot, series: relative.snapshot.series.map((each, index) => (index === 0 ? { ...each, name: "<b>HBLH</b> & co" } : each)) } },
     golden("w03"),
     golden("w02"),
@@ -481,10 +487,10 @@ function chartsRead(): ReportRead {
 }
 
 describe("print charts: each chart kind prints as inline SVG above its tables (ADR-056 D18, #2819)", () => {
-  const html = () => reportPrintHtml({ title: "Charts", asOf: "" }, chartsRead(), {});
+  const html = (read = chartsRead()) => reportPrintHtml({ title: "Charts", asOf: "" }, read, {});
   /** The chart of the printed block `title`: what comes between its title and its first table. */
-  const block = (title: string) => {
-    const found = html().split('<div class="block">').find((part) => part.startsWith(`<h4>${escapeHtml(title)}</h4>`))!;
+  const block = (title: string, read = chartsRead()) => {
+    const found = html(read).split('<div class="block">').find((part) => part.startsWith(`<h4>${escapeHtml(title)}</h4>`))!;
     const chart = found.slice(0, found.indexOf("<table>"));
     expect(chart).toContain('<div class="chart">');
     expect(chart).toContain(`<svg role="img" aria-label="${escapeHtml(title)}`);
@@ -508,6 +514,28 @@ describe("print charts: each chart kind prints as inline SVG above its tables (A
     expect(chart).toContain("fill:var(--price-up)");
     expect(chart).toContain("fill:var(--price-down)");
     expect(count(chart, /<path /g)).toBe(0);
+  });
+
+  test("price_trend: a session missing its high or low prints its close only, in the flat color, as nsh-kline draws it", () => {
+    const moved = GOLDEN.find((fixture) => fixture.name === "w04")!.item as Extract<FinanceItem, { component: "price_trend" }>;
+    const gap = moved.snapshot.bars.findIndex((bar) => bar.open !== null && bar.close > bar.open && bar.volume !== null);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    const chart = block("Close, moving averages and volume", chartsRead((bars) => bars.map((bar, index) => (index === gap ? { ...bar, high: null } : bar))));
+    // A wick is the one vertical line of a session; every session but the gap keeps its wick.
+    expect(count(chart, /<line x1="([\d.]+)" y1="[\d.]+" x2="\1"/g)).toBe(120 - 1);
+    const rects = [...chart.matchAll(/<rect [^>]*>/g)].map((match) => match[0]);
+    // Each session draws its body, then its volume bar: the gap's body is a close tick in the flat color, and its volume
+    // bar keeps the session's move.
+    expect(rects[2 * gap]).toContain("fill:var(--foreground)");
+    expect(rects[2 * gap + 1]).toContain("fill:var(--price-up)");
+  });
+
+  test("price_trend: closes apart by less than a tick label shows print a flat scale with finite coordinates", () => {
+    const chart = block("Close, moving averages and volume", chartsRead((bars) =>
+      bars.map((bar, index) => ({ ...bar, open: null, high: null, low: null, close: 100 + (index % 2) * 1e-12 }))));
+    expect(chart).not.toMatch(/NaN|Infinity/);
+    const ticks = [...chart.matchAll(/<line x1="0" y1="([^"]+)" x2="648"/g)].map((match) => match[1]);
+    expect(new Set(ticks).size).toBe(ticks.length);
   });
 
   test("relative_trend: each series by name, the benchmark dashed with a gap at each missing value, model text escaped", () => {
