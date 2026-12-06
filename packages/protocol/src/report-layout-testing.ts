@@ -275,7 +275,10 @@ export const NUMBER_CASES: readonly NumberCase[] = [
   { text: "Margins held at 45.7 percent", evidence: [], cited: true, unsupported: "45.7" },
   { text: "Sales of 3.2 m units", evidence: [{ value: 3_200_000, unit: "plain" }], cited: true, unsupported: null },
   { text: "The 5months and FY25 labels", evidence: [], cited: true, unsupported: null },
-  // Chinese dates with spaces, and day ranges (month 1–12, day 1–31).
+  // Chinese months and dates with spaces (month 1–12, day 1–31).
+  { text: "11 月走高，10月回落", evidence: [], cited: true, unsupported: null },
+  { text: "13 月", evidence: [], cited: true, unsupported: "13" },
+  { text: "12 个月", evidence: [], cited: true, unsupported: "12" },
   { text: "10 月 12 日触及区间低点", evidence: [], cited: true, unsupported: null },
   { text: "2025 年 10 月 12 日与 2025 年 6 月", evidence: [], cited: true, unsupported: null },
   { text: "11 月 18–19 日、11月18-19日、11 月 18 至 19 日、11月18日至19日", evidence: [], cited: true, unsupported: null },
