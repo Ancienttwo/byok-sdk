@@ -272,8 +272,14 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
   it('starts the server with a fixed session and requires a fresh card to observe first', async () => {
     const { runner: started, backend } = await openDesktop();
     expect(backend.log()[0]!.argv).toEqual(['mcp', '--session=byok-effects']);
-    expect((await started.run('desktop_run', draft('fresh', [{ op: 'focus' }]))).outcome).toBe('invalid_draft');
-    expect((await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]))).outcome).toBe('completed');
+    const first = await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
+    expect(first.outcome).toBe('completed');
+    expect(first.latestObservation).toMatch(OBSERVATION_ID);
+    const before = backend.calls().length;
+    expect(await started.run('desktop_run', draft('fresh', [{ op: 'focus' }]))).toMatchObject({
+      outcome: 'invalid_draft', latestObservation: first.latestObservation, observations: [],
+    });
+    expect(backend.calls()).toHaveLength(before);
   });
 
   it('starts the Windows server in headed mode for confirmed focus and type steps', async () => {

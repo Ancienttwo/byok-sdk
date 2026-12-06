@@ -21,6 +21,7 @@ import { delegationCancelAnswer, hostIntentCancelAnswer, HostIntentError, turnCa
 import { cardRunning, checkReply, collaborationDue, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, replyCheckDue, reportCardDecisions, settleCardCall, settleCardRun,
   commandBots, type Command, type CommandPorts, type KeylessCommand, type ReplyCheck } from './rules/commands.js';
 import type { CommandRecord } from './rules/commit.js';
+import type { OutcomePorts } from './rules/outcome.js';
 import { hostMessageDisposition, type MessageDisposition } from './rules/message.js';
 import { claimCardRuns, CommitConflict, commitInLedger, commitInRows, retainInLedger, syncTurnInLedger, writeLedger, type CardConnector, type CardStart, type CommitResult } from './commit.js';
 import type { CardSettle, CardSettleResult } from './rules/cards.js';
@@ -75,9 +76,11 @@ export interface BotOptions {
    * outside the Host queue, so a long effect never holds the pass. `start` returns once the connector has taken the card over;
    * a throw means it did not, and the card fails with that error. The connector reports the end of the effect with
    * `settleCard`. `signal` aborts when the start outlasts `connectorStartTimeoutMs`, the owner cancels the card, its run
-   * deadline passes, or the Host closes; each of these ends the card with `CONNECTOR_OUTCOME_UNKNOWN`.
+   * deadline passes, or the Host closes; each of these ends the card with `CONNECTOR_OUTCOME_UNKNOWN`. The optional
+   * synchronous `validateDraft` runs in the Turn's outcome transaction after the frozen schema check. Its returned
+   * reason rejects the action before staging and goes to the Bot's next Turn in the same thread.
    */
-  connector: CardConnector;
+  connector: CardConnector & Pick<OutcomePorts, 'validateDraft'>;
   /** How long `start` may take before the card ends as `start_timeout`. Default 5_000. */
   connectorStartTimeoutMs?: number;
   contextMaxBytes?: number;
@@ -772,6 +775,7 @@ export class BotCollaboration {
         committed: { intent: key => intentRows(this.ledger.snapshot()).intent(key) },
         ...botOutcomePorts({ taskId, routines: tx.routines, roomPosts: !!this.options.roomHistory,
           manage: (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, this.models(), managed, this.now(), this.options.readOnlyToolsets) }),
+        validateDraft: (action, draft) => this.options.connector.validateDraft?.(action, draft),
         ...(this.watch ? { watch: this.watchContext() } : {}),
       },
     });

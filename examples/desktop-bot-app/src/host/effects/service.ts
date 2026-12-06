@@ -4,7 +4,7 @@
  */
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { CardConnector } from '@byok-sdk/bot-collaboration/host-kit';
+import type { BotOptions } from '@byok-sdk/bot-collaboration';
 import type { SessionConfig } from '../../effects/protocol.ts';
 import { browserSessionName, runtimeRoot } from '../../effects/private-dir.ts';
 import type { HostStore } from '../store/store.ts';
@@ -92,7 +92,7 @@ export class EffectsService {
    * `agent-browser` CLI to close any leftover sessions under this Host's verified `runtimeRoot` first, then removes
    * leftovers of archived Bots.
    */
-  async bind(binding: EffectsBinding, archived: readonly string[]): Promise<(port: CardPort) => CardConnector> {
+  async bind(binding: EffectsBinding, archived: readonly string[]): Promise<(port: CardPort) => BotOptions['connector']> {
     if (this.#binding) throw new Error('External operations are already bound');
     this.#binding = binding;
     await cleanupLeftoverBrowserSessions({

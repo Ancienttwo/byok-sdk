@@ -37,13 +37,11 @@ export interface EffectSession<Draft extends { readonly steps: readonly Step[] }
   readonly backendVersion: string;
   /** The closed draft schema with `basedOn` limited to `choices`. */
   schema(choices: readonly string[]): ResultSchema;
-  /** The op a `fresh` card must start with. */
-  readonly freshOp: Step['op'];
   /** Checks beyond the schema, before any step: the failing step index (0 when it is the draft as a whole) and why. */
   validate(draft: Draft): { readonly index: number; readonly message: string } | undefined;
   /** The ref a step acts on, if any. */
   refOf(step: Step): string | undefined;
-  /** Before a card's first step when that step is not `freshOp`: the session must already satisfy the card. */
+  /** Before a card's first step when that step does not establish state: the session must already satisfy the card. */
   precheck(draft: Draft): Promise<void>;
   execute(step: Step, draft: Draft): Promise<void>;
   /** After every step that reached the backend. */

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot, type AgentMessageInput, type MessageServer,
+import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot, type AgentMessageInput, type BotOptions, type MessageServer,
   type RoutineSummary, type TeamSnapshot, type WatchOptions } from '@byok-sdk/bot-collaboration';
-import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadError, type CardConnector, type CardStart, type ConfirmableSpec, type ContextTurn,
+import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
   type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
@@ -57,7 +57,7 @@ export interface ConversationOptions {
    * The Host's external operations (ADR-058): what K8 offers a Bot Turn, and the connector of its confirmed cards, given
    * K8's side of it. K8 may start a card while it recovers, so the port answers from the moment K8 exists.
    */
-  readonly effects: { readonly offer: EffectsOffer; connector(port: CardPort): CardConnector };
+  readonly effects: { readonly offer: EffectsOffer; connector(port: CardPort): BotOptions['connector'] };
   /** The IANA zones a Bot may schedule routines in ({@link routineTimeZones}). */
   readonly timeZones: readonly string[];
   /** Watches (ADR-059), when this Host ships a watch Worker template. Absent: K8 has no watch section or branch. */
@@ -170,7 +170,10 @@ export class Conversation {
           };
           const effects = options.effects.connector(port);
           const watches = options.watches?.connector(port);
-          return { start: (card, signal) => (watches?.(card, signal) ? undefined : effects.start(card, signal)) } satisfies CardConnector;
+          return {
+            validateDraft: (action, draft) => effects.validateDraft?.(action, draft),
+            start: (card, signal) => (watches?.(card, signal) ? undefined : effects.start(card, signal)),
+          } satisfies BotOptions['connector'];
         })(),
         ...(options.watches ? { watches: options.watches.options } : {}),
         history: input => bound().history(input),

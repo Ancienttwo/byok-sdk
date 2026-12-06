@@ -9,7 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Win32JobObjectFailure, type OwnedTreeJob } from '@byok-sdk/client/adapters';
-import { outcomeOffer, type CardConnector, type CardStart } from '@byok-sdk/bot-collaboration/host-kit';
+import { botLedgerOptions, type BotOptions } from '@byok-sdk/bot-collaboration';
+import { commitInLedger, outcomeOffer, outcomeSchema, stateOf, type CardStart } from '@byok-sdk/bot-collaboration/host-kit';
+import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
 import { BROWSER_RUN, DESKTOP_RUN, EFFECT_RUN_DEADLINE_MS } from '../../effects/protocol.ts';
 import { browserRuntimePaths, browserSessionName, ensurePrivateDir } from '../../effects/private-dir.ts';
 import { EFFECT_SHOTS_PER_BOT, HostStore } from '../store/store.ts';
@@ -33,7 +35,7 @@ const SETTINGS: EffectsSettings = {
 const okProbe: ExecutableProbe = { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} };
 
 interface Fixture {
-  root: string; runtimeRoot: string | undefined; log: string; store: HostStore; service: EffectsService; connector: CardConnector;
+  root: string; runtimeRoot: string | undefined; log: string; store: HostStore; service: EffectsService; connector: BotOptions['connector'];
   settles: { cardId: string; outcome: { result: unknown } | { error: string } }[];
   owners: Map<string, { botId: string; turnId: string }>; offerChanges: number;
   skipClose?: boolean;
@@ -84,9 +86,59 @@ async function open(modes: string[] = [], options: Partial<EffectsServiceOptions
   return fixture;
 }
 
-const browserDraft = (basedOn = 'fresh', steps: unknown[] = [{ op: 'open', url: 'https://example.com/' }]) =>
+const browserDraft = (basedOn = 'fresh', steps: Json[] = [{ op: 'open', url: 'https://example.com/' }]) =>
   ({ basedOn, origins: ['https://example.com'], steps });
 const desktopDraft = (basedOn = 'fresh') => ({ basedOn, app: 'com.apple.TextEdit', steps: [{ op: 'observe' }] });
+
+it.each([
+  { action: DESKTOP_RUN, draft: { ...desktopDraft(), steps: [{ op: 'focus' }] }, reason: 'a fresh card starts with observe' },
+  { action: DESKTOP_RUN, draft: desktopDraft(), reason: undefined },
+  { action: BROWSER_RUN, draft: { ...browserDraft(), steps: [{ op: 'observe' }] }, reason: 'a fresh card starts with open' },
+  { action: BROWSER_RUN, draft: browserDraft(), reason: undefined },
+  { action: BROWSER_RUN, draft: { ...browserDraft(), steps: [{ op: 'open', url: 'https://other.example/' }] },
+    reason: 'open goes to https://other.example, which is not in origins' },
+])('stages $action with draft $draft and refusal $reason', async ({ action, draft, reason }) => {
+  const f = await open();
+  const ledger = new HostLedger(':memory:', 'effects', botLedgerOptions);
+  try {
+    const botId = 'writer', threadId = 'thread', turnId = 'turn', taskId = 'task';
+    ledger.transaction(s => {
+      const state = stateOf(s.application);
+      state.team.bots[botId] = { id: botId, name: 'Writer', role: 'Writer', persona: '', model: 'default',
+        mainBot: true, archived: false, revision: '1', readyRevision: '1',
+        execution: { deviceId: 'device', payload: { target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
+          session: { mode: 'fresh' }, instruction: 'Inspect', agentRef: { agentId: botId, profileRevision: '1' },
+          terminalProjection: { mode: 'result-document', contract: 'test', schema: { type: 'object' } } } } };
+      const turn = state.turns[turnId] = { id: turnId, root: turnId, threadId, botId, source: 'user', status: 'processing', request: 'Inspect', hop: 0 };
+      const offer = outcomeOffer({ confirmable: f.service.offer.confirmable() });
+      state.schemas[turnId] = outcomeSchema(botId, state, turn, ['default'], [], offer);
+    });
+    const proposal = { action, summary: 'Inspect', draft };
+    const publish = vi.fn(), deliver = vi.fn();
+    commitInLedger(ledger, { scope: ledger.tenant, commandId: taskId, command: {
+      kind: 'outcome', taskId, turnId, document: { confirmable_action: [proposal] },
+    } }, () => ({
+      now: () => 0, publish, deliver,
+      outcome: {
+        committed: { intent: () => undefined }, manage: () => {},
+        createRoutine: () => { throw new Error('Unexpected routine'); }, updateRoutine: () => {}, cancelRoutine: () => {},
+        validateDraft: (action, draft) => f.connector.validateDraft?.(action, draft),
+      },
+    }));
+    const state = stateOf(ledger.snapshot().application);
+    if (reason !== undefined) {
+      expect(state.cards).toEqual({});
+      expect(publish).not.toHaveBeenCalled();
+      expect(deliver).not.toHaveBeenCalled();
+      expect(state.rejected).toEqual([{ botId, threadId, taskId, action: 'confirmable_action', reason: `invalid_draft: ${reason}` }]);
+    } else {
+      expect(Object.values(state.cards)).toMatchObject([{ state: 'pending', action: proposal }]);
+      expect(state.rejected).toEqual([]);
+    }
+  } finally {
+    ledger.close();
+  }
+});
 
 /** Starts one confirmed card of a Bot, as K8 would after the claim. */
 async function start(f: Fixture, cardId: string, botId: string, action: string, draft: unknown, signal = new AbortController().signal) {

@@ -5489,6 +5489,12 @@ A confirmed `confirmable_action` card reaches the Host connector in two steps,
 so an external effect of unknown length never holds the K8 pass
 ([ADR-058](adr/ADR-058-external-effect-tools.md) D4, #2720).
 
+- A local Host can provide `connector.validateDraft(action, draft)` (#2837).
+  K8 calls it synchronously after checking the frozen schema and before
+  creating or projecting the card. A returned reason rejects the action and
+  goes into the Bot's next Turn on the same thread. The desktop Host and
+  effects runner share the draft checks, including first step `observe` for
+  desktop and `open` for browser when `basedOn` is `fresh`.
 - Each `ConfirmableSpec` carries a required `runDeadlineMs`, 1 second to 15
   minutes. It is Host policy and never enters the frozen schema. The default
   `send_message` branch runs for at most 30 seconds. K8's own `watch_*`
