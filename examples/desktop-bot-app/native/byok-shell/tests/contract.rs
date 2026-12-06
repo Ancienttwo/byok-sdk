@@ -12,14 +12,15 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 19);
+    assert_eq!(contract.bridge_version, 20);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFile"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFolder"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.openMemory"));
     let mut expected_main_methods: Vec<&str> = vec!["settings.loginItem", "settings.setLoginItem"];
     expected_main_methods.extend_from_slice(HANDLED_MAIN_METHODS);
-    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder"]);
+    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory"]);
     assert_eq!(
         expected_main_methods.as_slice(),
         contract
@@ -35,6 +36,10 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(!contract.allows_renderer_method("keys.profilesChanged"));
     assert!(!contract.allows_renderer_forwarded_host_method("keys.profilesChanged"));
     assert!(!contract.is_main_method("keys.profilesChanged"));
+    // #2704: main asks the Host for a Bot's MEMORY.md path; the renderer cannot.
+    assert!(contract.allows_shell_to_host_method("bot.memoryFile"));
+    assert!(!contract.allows_renderer_forwarded_host_method("bot.memoryFile"));
+    assert!(!contract.allows_renderer_forwarded_host_method("shell.openMemory"));
     assert!(contract.allows_renderer_forwarded_host_method("status"));
     assert!(contract.allows_renderer_forwarded_host_method("board.view"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.memory"));
@@ -91,7 +96,7 @@ fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
     let unknown_field = format!("{{\"unexpected\":true,{}}}", &valid.trim_start()[1..]);
     assert!(matches!(BridgeContract::parse_str(&unknown_field), Err(ContractError::Parse(_))));
 
-    let missing_field = valid.replace("\"shellToHostMethods\": [\n    \"keys.profilesChanged\"\n  ],\n", "");
+    let missing_field = valid.replace("\"shellToHostMethods\": [\n    \"bot.memoryFile\",\n    \"keys.profilesChanged\"\n  ],\n", "");
     assert_ne!(missing_field, valid);
     assert!(matches!(BridgeContract::parse_str(&missing_field), Err(ContractError::Parse(_))));
 

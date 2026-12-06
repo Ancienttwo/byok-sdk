@@ -4,12 +4,12 @@
  */
 import type { BridgeDomain } from '../domain.ts';
 import type {
-  AddSkillFolderParams, DeviceParams, DeviceView, DreamingSetting, HostSettings, RemoveSkillParams, RemoveToolsetParams,
+  SkillFolderParams, DeviceParams, DeviceView, DreamingSetting, HostSettings, RemoveSkillParams, RemoveToolsetParams,
   SaveToolsetParams, SkillsLibraryView, SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from '../../host/settings/types.ts';
 
 export type {
-  AddSkillFolderParams, DesktopMcpToolsetRefusalCode, DeviceParams, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams,
+  SkillFolderParams, DesktopMcpToolsetRefusalCode, DeviceParams, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams,
   SkillsLibraryView, SkillsMutationResult,
   ToolsetMutationRefusal, ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
 } from '../../host/settings/types.ts';
@@ -32,7 +32,12 @@ export interface SettingsMethods {
   'settings.removeToolset': { params: RemoveToolsetParams; result: ToolsetMutationResult };
   'settings.reloadToolsets': { params: undefined; result: ToolsetRegistryView };
   'settings.skills': { params: undefined; result: SkillsLibraryView };
-  'settings.addSkillFolder': { params: AddSkillFolderParams; result: SkillsMutationResult };
+  'settings.addSkillFolder': { params: SkillFolderParams; result: SkillsMutationResult };
+  /**
+   * #2704: points a saved skill at another folder, after its folder moved. The id, and so every Bot that uses it, stays;
+   * a folder that does not verify is refused and the saved one is kept.
+   */
+  'settings.locateSkill': { params: SkillFolderParams; result: SkillsMutationResult };
   'settings.removeSkill': { params: RemoveSkillParams; result: SkillsMutationResult };
   'settings.reloadSkills': { params: undefined; result: SkillsMutationResult };
   /** Main only: the OS's login item setting is the authority, read on every call. */
@@ -45,7 +50,7 @@ export const SETTINGS_DOMAIN = {
   renderer: [
     'settings.device', 'settings.get', 'settings.setDreaming', 'settings.exportDiagnostics',
     'settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets',
-    'settings.skills', 'settings.addSkillFolder', 'settings.removeSkill', 'settings.reloadSkills',
+    'settings.skills', 'settings.addSkillFolder', 'settings.locateSkill', 'settings.removeSkill', 'settings.reloadSkills',
   ],
   main: ['settings.loginItem', 'settings.setLoginItem'],
   shellToHost: [],

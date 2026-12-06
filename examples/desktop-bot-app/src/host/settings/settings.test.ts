@@ -450,6 +450,7 @@ describe('settings domain', () => {
       expect(before.skills).toMatchObject([{ id: 'missing', status: 'missing', code: 'path_not_found' }]);
       const add = { id: 'review', path: folder, expectedRevision: before.revision };
       expect((await call('settings.addSkillFolder', { ...add, path: 3 })).error?.code).toBe('invalid_params');
+      expect((await call('settings.locateSkill', { id: 'missing', expectedRevision: before.revision })).error?.code).toBe('invalid_params');
       const added = (await call('settings.addSkillFolder', add)).result as SkillsMutationResult;
       if (!added.ok) throw new Error(added.message);
       expect(added.library.skills).toMatchObject([{ id: 'missing' }, { id: 'review', status: 'verified' }]);

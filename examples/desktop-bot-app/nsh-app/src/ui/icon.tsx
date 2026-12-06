@@ -19,6 +19,8 @@ import ellipsisSvg from "../../assets/icons/ellipsis.svg";
 import externalLinkSvg from "../../assets/icons/external-link.svg";
 import eyeSvg from "../../assets/icons/eye.svg";
 import fileTextSvg from "../../assets/icons/file-text.svg";
+import folderOpenSvg from "../../assets/icons/folder-open.svg";
+import folderSearchSvg from "../../assets/icons/folder-search.svg";
 import gripVerticalSvg from "../../assets/icons/grip-vertical.svg";
 import hashSvg from "../../assets/icons/hash.svg";
 import inboxSvg from "../../assets/icons/inbox.svg";
@@ -78,6 +80,8 @@ export type IconName =
   | "external-link"
   | "eye"
   | "file-text"
+  | "folder-open"
+  | "folder-search"
   | "grip-vertical"
   | "hash"
   | "inbox"
@@ -133,6 +137,8 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "external-link": externalLinkSvg,
   "eye": eyeSvg,
   "file-text": fileTextSvg,
+  "folder-open": folderOpenSvg,
+  "folder-search": folderSearchSvg,
   "grip-vertical": gripVerticalSvg,
   "hash": hashSvg,
   "inbox": inboxSvg,

@@ -42,10 +42,16 @@ export interface ShellMethods {
   'shell.pickFile': { params: undefined; result: { path: string } | null };
   /** Opens a native single-folder picker: a skill folder, a Bot's linked folder. Null when cancelled. */
   'shell.pickFolder': { params: undefined; result: { path: string } | null };
+  /**
+   * #2704: opens a Bot's `MEMORY.md` in its default app, or with `reveal` shows it selected in the file manager. Main asks
+   * the Host for the path (`bot.memoryFile`), so the renderer names only the Bot. The platform's own file services do it
+   * (NSH `open_path` / `reveal_path`), not the `openUrl` capability, which stays https-only.
+   */
+  'shell.openMemory': { params: { botId: string; reveal: boolean }; result: null };
 }
 
 export const SHELL_DOMAIN = {
   renderer: [],
-  main: ['shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder'],
+  main: ['shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory'],
   shellToHost: [],
 } as const satisfies BridgeDomain<ShellMethods>;

@@ -84,7 +84,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(3);
-    expect(contract.bridgeVersion).toBe(19);
+    expect(contract.bridgeVersion).toBe(20);
     expect(contract.rendererMethods).toContain('bot.library');
     expect(contract.hostMethods).toContain('bot.library');
     expect(contract.mainMethods).not.toContain('bot.library');
@@ -97,7 +97,7 @@ describe('desktop bridge', () => {
     expect(contract.hostMethods).toEqual(expect.arrayContaining(toolsetMethods));
     expect(contract.mainMethods).toContain('shell.pickFile');
     expect(contract.hostMethods).not.toContain('shell.pickFile');
-    const skillMethods = ['settings.skills', 'settings.addSkillFolder', 'settings.removeSkill', 'settings.reloadSkills'];
+    const skillMethods = ['settings.skills', 'settings.addSkillFolder', 'settings.locateSkill', 'settings.removeSkill', 'settings.reloadSkills'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([...skillMethods, 'shell.pickFolder']));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(skillMethods));
     expect(contract.mainMethods).toContain('shell.pickFolder');
@@ -122,7 +122,7 @@ describe('desktop bridge', () => {
       expect(contract.hostMethods).toContain(method);
       expect(contract.mainMethods).not.toContain(method);
     }
-    expect(contract.shellToHostMethods).toEqual(['keys.profilesChanged']);
+    expect(contract.shellToHostMethods).toEqual(['bot.memoryFile', 'keys.profilesChanged']);
     expect(contract.hostMethods).toContain('keys.profilesChanged');
     expect(contract.rendererMethods).not.toContain('keys.profilesChanged');
     expect(contract.mainMethods).not.toContain('keys.profilesChanged');
