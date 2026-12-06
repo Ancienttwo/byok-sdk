@@ -868,7 +868,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-profile-save");
     await app.waitFor("id:conv-profile", { state: "gone" });
     const saved = calls.filter((call) => call.method === "bot.save").map((call) => call.params);
-    expect(saved).toEqual([expect.objectContaining({ id: "a", persona: "" })]);
+    expect(saved.length).toBe(1);
+    expect(saved[0]).toMatchObject({ id: "a", persona: "" });
   });
 
   test("Archive asks first: Escape and Keep Bot keep it, Archive permanently archives it", async () => {
@@ -1196,7 +1197,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-next-dream-hint");
-    expect(app.shows("id:conv-memory-next-dream >> text:Unavailable")).toBe(false);
+    expect(app.shows("text:Not scheduled")).toBe(false);
     expect(app.shows("text:The Bot dreams then only if it worked since its last dream.")).toBe(true);
 
     await app.press("id:conv-memory-open");
@@ -1211,23 +1212,6 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitFor("id:conv-memory-open-error");
     expect(app.accessibility("id:conv-memory-open-error")?.role).toBe("alert");
     expect(app.texts().some((text) => text.startsWith("Couldn’t open MEMORY.md: "))).toBe(true);
-  });
-
-  test("Memory: a Bot without MEMORY.md has nothing to open", async () => {
-    const calls: Call[] = [];
-    const app = await openConversation(conversationShell(
-      calls,
-      (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }),
-      () => null,
-      () => ({ ...MEMORY, resident: null }),
-    ));
-    await app.press("id:conv-bot-a");
-    await app.press("id:conv-more");
-    await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-memory");
-    await app.waitFor("id:conv-memory-resident");
-    expect(app.shows("id:conv-memory-open")).toBe(false);
-    expect(app.shows("id:conv-memory-reveal")).toBe(false);
   });
 
   test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
@@ -1386,8 +1370,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-resident");
-    expect(app.texts().filter((text) => text === "Unavailable").length).toBe(3);
+    // MEMORY.md and notes/; without a slot the next dream says Not scheduled, and nothing offers to open a missing file.
+    expect(app.texts().filter((text) => text === "Unavailable").length).toBe(2);
     expect(app.shows("text:No dream yet")).toBe(true);
+    expect(app.shows("text:Not scheduled")).toBe(true);
+    expect(app.shows("id:conv-memory-open")).toBe(false);
   });
 
   describe("Bot picker availability (#2546)", () => {
