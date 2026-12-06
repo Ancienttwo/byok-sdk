@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { AgyAdapter } from '../adapters/antigravity/agy-adapter';
 import { PiAdapter } from '../adapters/pi/pi-adapter';
 import { ClaudeAdapter } from '../adapters/claude/claude-adapter';
 import { CodexAdapter } from '../adapters/codex/codex-adapter';
@@ -34,6 +35,7 @@ const adapters = (): ReadonlyArray<readonly [string, RuntimeAdapter]> => [
   ['claude', new ClaudeAdapter()],
   ['codex', new CodexAdapter()],
   ['grok', new GrokAdapter()],
+  ['agy', new AgyAdapter()],
 ];
 
 describe('runtime capability matrix projection to conn.hello / presence', () => {

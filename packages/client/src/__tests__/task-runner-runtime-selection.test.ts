@@ -344,6 +344,40 @@ describe('TaskRunner.pickAdapter — runtime selection + capability matching (M5
       expect(pi.startCalls).toHaveLength(0);
     });
 
+    it('agy wins over pi when both are present', async () => {
+      const pi = new StubRuntimeAdapter('pi');
+      const agy = new StubRuntimeAdapter('agy');
+      await setup([pi, agy]);
+
+      server.send(
+        createEnvelope('task.offer', { target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'x' }, { taskId: 'task-order-agy-1', seq: server.nextSeq() }),
+      );
+
+      const claim = await server.waitFor((e) => e.type === 'task.claim' && e.task_id === 'task-order-agy-1');
+      expect(claim.payload).toMatchObject({ executor: { id: 'agy' } });
+      await server.waitFor((e) => e.type === 'task.started' && e.task_id === 'task-order-agy-1');
+      expect(agy.startCalls).toHaveLength(1);
+      expect(pi.startCalls).toHaveLength(0);
+    });
+
+    it('codex wins over agy and pi when all three are present', async () => {
+      const pi = new StubRuntimeAdapter('pi');
+      const agy = new StubRuntimeAdapter('agy');
+      const codex = new StubRuntimeAdapter('codex');
+      await setup([pi, agy, codex]);
+
+      server.send(
+        createEnvelope('task.offer', { target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'x' }, { taskId: 'task-order-agy-2', seq: server.nextSeq() }),
+      );
+
+      const claim = await server.waitFor((e) => e.type === 'task.claim' && e.task_id === 'task-order-agy-2');
+      expect(claim.payload).toMatchObject({ executor: { id: 'codex' } });
+      await server.waitFor((e) => e.type === 'task.started' && e.task_id === 'task-order-agy-2');
+      expect(codex.startCalls).toHaveLength(1);
+      expect(agy.startCalls).toHaveLength(0);
+      expect(pi.startCalls).toHaveLength(0);
+    });
+
     it('pi wins when it is the only runtime present (the fallback actually works)', async () => {
       const pi = new StubRuntimeAdapter('pi');
       await setup([pi]);

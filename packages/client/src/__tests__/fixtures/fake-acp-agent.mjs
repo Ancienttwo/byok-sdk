@@ -21,17 +21,34 @@
 // The `orphan-tool` prompt starts a tool parent in this group whose own child
 // left it (setsid) and writes their pids to FAKE_ACP_TOOL_TREE; the native
 // cancel then SIGKILLs the parent, orphaning the tool, as a real cancel can.
-// FAKE_ACP_PROBE_LOG=<path>: each `--version` / `--help` probe appends its argv line.
+// FAKE_ACP_PROBE_LOG=<path>: each `--version` / `--help` / `models` probe appends its argv line.
 // FAKE_ACP_HELP_HANG_PID_FILE=<path>: a `--help` probe writes its pid to <path> and never answers.
+// FAKE_ACP_AGY_AUTH: controls `models` auth check (`logged_in` default, `logged_out`, `unknown`, `hang`).
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);
-if (process.env.FAKE_ACP_PROBE_LOG && (args[0] === '--version' || args.includes('--help'))) appendFileSync(process.env.FAKE_ACP_PROBE_LOG, `${args.join(' ')}\n`);
+if (process.env.FAKE_ACP_PROBE_LOG && (args[0] === '--version' || args[0] === 'models' || args.includes('--help'))) appendFileSync(process.env.FAKE_ACP_PROBE_LOG, `${args.join(' ')}\n`);
 if (args[0] === '--version') {
   process.stdout.write(`${process.env.FAKE_ACP_VERSION ?? 'grok 1.0.100 (fixture)'}\n`);
+  process.exit(0);
+}
+if (args[0] === 'models') {
+  if (process.env.FAKE_ACP_AGY_AUTH === 'hang') {
+    setInterval(() => {}, 60_000);
+    await new Promise(() => {});
+  }
+  if (process.env.FAKE_ACP_AGY_AUTH === 'logged_out') {
+    process.stderr.write('Please sign in\n');
+    process.exit(1);
+  }
+  if (process.env.FAKE_ACP_AGY_AUTH === 'unknown') {
+    process.stderr.write('network unavailable\n');
+    process.exit(2);
+  }
+  process.stdout.write('gemini-3.8-flash  Gemini 3.8 Flash\n');
   process.exit(0);
 }
 if (args.includes('--help')) {
