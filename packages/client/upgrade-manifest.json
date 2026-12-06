@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "2a054e52ddf6974eca2e009c80d3b61139eac47e99cd2e69cb52541449f43364"
+    "snapshotSha256": "1c5b0cc8895c3b691d712703a399ecbc5ba9c49de1aefc4a1a173ae0ff83448b"
   },
   "configFields": {
     "status": "tracked",
@@ -760,6 +760,23 @@
         "export:@byok-sdk/core/sqlite-node#copySqliteStoreFiles",
         "export:@byok-sdk/core/sqlite-node#secureSqliteFiles",
         "export:@byok-sdk/server#LoopbackListenerOptions"
+      ]
+    },
+    {
+      "id": "report-layout-filters",
+      "impact": "additive",
+      "summary": "dynamic_report.v1 gains a report filter (#2798, ADR-056 D16): a filter_bar leaf directly under report_root holds 1 to 3 filters of 2 to 8 options, and section, grid, tabs, narrative, callout and data_block take an optional visibleWhen { filter, in }. validateReportLayout adds eight rules (filter_bar_placement, multiple_filter_bar, duplicate_filter_id, duplicate_filter_value, default_filter_value_missing, visible_when_unknown_filter, visible_when_unknown_value, filter_empty_container) and checks numbers in filter labels as headings. visibleReportElements is the one visibility rule for the validator and readers; defaultReportFilterSelection and reportFilterBar read the bar. Specs without a filter bar validate as before. A reader that switches exhaustively over element types must add filter_bar.",
+      "migration": "docs/spec.md#dynamic-report-layout-2704",
+      "items": [
+        "export:@byok-sdk/protocol/report-layout#ReportFilter",
+        "export:@byok-sdk/protocol/report-layout#ReportFilterSelection",
+        "export:@byok-sdk/protocol/report-layout#ReportVisibleWhen",
+        "export:@byok-sdk/protocol/report-layout#defaultReportFilterSelection",
+        "export:@byok-sdk/protocol/report-layout#reportFilterBar",
+        "export:@byok-sdk/protocol/report-layout#reportFilterKey",
+        "export:@byok-sdk/protocol/report-layout#reportVisibleWhen",
+        "export:@byok-sdk/protocol/report-layout#visibleReportElements",
+        "export:@byok-sdk/protocol/report-layout/testing#FILTERED_SPEC"
       ]
     }
   ],
@@ -2203,6 +2220,16 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportFilter",
+      "change": "added",
+      "entry": "report-layout-filters"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportFilterSelection",
+      "change": "added",
+      "entry": "report-layout-filters"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutElement",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2273,6 +2300,11 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#ReportVisibleWhen",
+      "change": "added",
+      "entry": "report-layout-filters"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#blockFailureCode",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2301,6 +2333,11 @@
       "item": "export:@byok-sdk/protocol/report-layout#currentReadyAttempt",
       "change": "added",
       "entry": "report-layout-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#defaultReportFilterSelection",
+      "change": "added",
+      "entry": "report-layout-filters"
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout#extractReportNumbers",
@@ -2363,6 +2400,16 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#reportFilterBar",
+      "change": "added",
+      "entry": "report-layout-filters"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout#reportFilterKey",
+      "change": "added",
+      "entry": "report-layout-filters"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#reportLayoutElement",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2383,6 +2430,11 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#reportVisibleWhen",
+      "change": "added",
+      "entry": "report-layout-filters"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout#retryReportBlock",
       "change": "added",
       "entry": "report-layout-entry"
@@ -2398,9 +2450,19 @@
       "entry": "report-layout-entry"
     },
     {
+      "item": "export:@byok-sdk/protocol/report-layout#visibleReportElements",
+      "change": "added",
+      "entry": "report-layout-filters"
+    },
+    {
       "item": "export:@byok-sdk/protocol/report-layout/testing#EVIDENCE",
       "change": "added",
       "entry": "report-layout-testing-entry"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/report-layout/testing#FILTERED_SPEC",
+      "change": "added",
+      "entry": "report-layout-filters"
     },
     {
       "item": "export:@byok-sdk/protocol/report-layout/testing#INVALID_CASES",

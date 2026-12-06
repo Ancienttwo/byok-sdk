@@ -1,5 +1,11 @@
 import { effect, ErrorBoundary, Scroll, signal, Text, View, type JSX } from "nsh";
-import type { ReportLayoutElement } from "@byok-sdk/protocol/report-layout";
+import {
+  defaultReportFilterSelection,
+  visibleReportElements,
+  type ReportFilterSelection,
+  type ReportLayoutElement,
+  type ReportLayoutSpec,
+} from "@byok-sdk/protocol/report-layout";
 import brand from "../../../../../brand.config.ts";
 import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import type { ReportRead } from "../../../../../src/host/store/types.ts";
@@ -12,12 +18,14 @@ import {
   reportRead,
   requestReport,
   retryReportBlock,
+  saveFile,
   type ReportReadKey,
 } from "../../../store.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
 import { bodyHeight, isFinance, type PanelTab } from "../widgets/catalog.ts";
 import { DataView } from "../widgets/DataTable.tsx";
 import { WidgetBody } from "../widgets/WidgetBody.tsx";
+import { csvFileName, reportCsv } from "./csv.ts";
 import {
   blockSource,
   blockTables,
@@ -35,7 +43,9 @@ import {
   type BlockItem,
   type BlockView,
 } from "./model.ts";
-import { Button, Card, Collapsible, CollapsibleTrigger, Separator, Sheet, Spinner, Tabs, TabsList, TabsTrigger } from "../../../ui/index.ts";
+import {
+  Button, Card, Collapsible, CollapsibleTrigger, Select, Separator, Sheet, Spinner, Tabs, TabsList, TabsTrigger, Toggle, ToggleGroup,
+} from "../../../ui/index.ts";
 import { AiNarrative, type PriceConvention } from "../../../components/index.ts";
 
 /** The body height of a `compact` data block (DESIGN.md §22); a `primary` one has its component's full body height. */
@@ -56,6 +66,11 @@ interface ReportContext {
   /** The selected panel of each `tabs` node, by its element id; absent: its `defaultTabId`. */
   readonly reportTabs: () => Readonly<Record<string, string>>;
   readonly onReportTabChange: (tabsId: string, panelId: string) => void;
+  /** The value of each filter: the reader's choice, else its default (ADR-056 D16). */
+  readonly filters: () => ReportFilterSelection;
+  readonly onFilterChange: (filterId: string, value: string) => void;
+  /** The ids of the elements that the filters show. */
+  readonly visible: () => ReadonlySet<string>;
   /** Opens the panel's Data tab (an event card's "+N more"). */
   readonly showData: () => void;
   readonly priceConvention?: PriceConvention;
@@ -73,7 +88,21 @@ export interface ReportDetailsProps {
   onTechnicalChange: (open: boolean) => void;
   reportTabs: Readonly<Record<string, string>>;
   onReportTabChange: (tabsId: string, panelId: string) => void;
+  reportFilters: Readonly<Record<string, string>>;
+  onReportFilterChange: (filterId: string, value: string) => void;
   priceConvention?: PriceConvention;
+}
+
+/** Each filter at the reader's value when it is still one of its options, else at its default. */
+export function filterSelection(spec: ReportLayoutSpec, chosen: Readonly<Record<string, string>>): ReportFilterSelection {
+  const values = new Map(
+    spec.elements.flatMap((element) =>
+      element.type === "filter_bar" ? element.props.filters.map((filter) => [filter.id, filter.options.map((option) => option.value)] as const) : [],
+    ),
+  );
+  const selection: Record<string, string> = { ...defaultReportFilterSelection(spec) };
+  for (const [id, value] of Object.entries(chosen)) if (values.get(id)?.includes(value)) selection[id] = value;
+  return selection;
 }
 
 /**
@@ -125,6 +154,7 @@ export function ReportDetails(props: ReportDetailsProps) {
               // A new rev draws the report again, which also clears a block that failed to draw.
               <Each of={[current()]} key={(each) => `${props.item.key}:${each.rev}`}>
                 {(each) => {
+                  const filters = () => filterSelection(each().payload.spec, props.reportFilters);
                   const context: ReportContext = {
                     botId: props.botId,
                     itemKey: props.item.key,
@@ -132,11 +162,14 @@ export function ReportDetails(props: ReportDetailsProps) {
                     elements: elementIndex(each().payload),
                     reportTabs: () => props.reportTabs,
                     onReportTabChange: props.onReportTabChange,
+                    filters,
+                    onFilterChange: props.onReportFilterChange,
+                    visible: () => visibleReportElements(each().payload.spec, filters()),
                     showData: () => props.onTabChange("data"),
                     priceConvention: props.priceConvention,
                   };
                   return (
-                    <If when={tab() === "report"} else={<DataTab context={context} />}>
+                    <If when={tab() === "report"} else={<DataTab context={context} title={root()?.props.title ?? reportTitle(props.item)} />}>
                       <Children context={context} ids={root()?.children ?? []} sections />
                     </If>
                   );
@@ -198,7 +231,7 @@ function UpgradeBody() {
 function Children(props: { context: ReportContext; ids: readonly string[]; sections?: boolean }) {
   return (
     <View class={props.sections ? "gap-4" : "gap-3"}>
-      <Each of={props.ids} key={(id) => id}>
+      <Each of={props.ids.filter((id) => props.context.visible().has(id))} key={(id) => id}>
         {(id, index) => (
           <>
             <If when={props.sections && index() > 0 && props.context.elements.get(id())?.type === "section"}>
@@ -255,6 +288,8 @@ function Node(props: { context: ReportContext; id: string }) {
       );
     case "data_block":
       return <DataBlock context={props.context} blockId={element.props.blockId} emphasis={element.props.emphasis} />;
+    case "filter_bar":
+      return <FilterBarNode context={props.context} element={element} />;
     case "report_root":
     case "tab_panel":
       // The root is the view itself, and a panel belongs to its `tabs` (L1 checks both).
@@ -267,7 +302,7 @@ function GridNode(props: { context: ReportContext; element: Extract<ReportLayout
   const width = signal(0);
   const columns = () => (width() >= 2 * MIN_GRID_COLUMN + GRID_GAP ? props.element.props.columns : 1);
   const rows = () => {
-    const ids = props.element.children;
+    const ids = props.element.children.filter((id) => props.context.visible().has(id));
     const out: string[][] = [];
     for (let at = 0; at < ids.length; at += columns()) out.push(ids.slice(at, at + columns()));
     return out;
@@ -282,6 +317,62 @@ function GridNode(props: { context: ReportContext; element: Extract<ReportLayout
             </Each>
           </View>
         )}
+      </Each>
+    </View>
+  );
+}
+
+/** A filter with this many options or fewer is a row of toggles; one with more is a Select. */
+const TOGGLE_OPTIONS = 3;
+
+/**
+ * The report's filters (ADR-056 D16): each changes what the view shows, here and nowhere else; nothing goes to the
+ * Bot. The store keeps the values with the open document, as it keeps the selected tab panels.
+ */
+function FilterBarNode(props: { context: ReportContext; element: Extract<ReportLayoutElement, { type: "filter_bar" }> }) {
+  return (
+    <View testID={`report-node-${props.element.id}`} accessibilityLabel={t("report.filters")} class="flex-row flex-wrap items-center gap-x-4 gap-y-2">
+      <Each of={props.element.props.filters} key={(filter) => filter.id}>
+        {(filter) => {
+          const value = () => props.context.filters()[filter().id] ?? filter().defaultValue;
+          const choose = (next: string) => props.context.onFilterChange(filter().id, next);
+          return (
+            <View class="flex-row items-center gap-2">
+              <Text class="text-xs font-medium text-muted-foreground">{filter().label}</Text>
+              <If
+                when={filter().options.length <= TOGGLE_OPTIONS}
+                else={
+                  <Select
+                    testID={`report-filter-${filter().id}`}
+                    size="sm"
+                    accessibilityLabel={filter().label}
+                    items={filter().options.map((option) => ({ value: option.value, title: option.label }))}
+                    value={value()}
+                    onValueChange={(next) => next !== null && choose(next)}
+                  />
+                }
+              >
+                <ToggleGroup testID={`report-filter-${filter().id}`}>
+                  <Each of={filter().options} key={(option) => option.value}>
+                    {(option) => (
+                      <Toggle
+                        testID={`report-filter-${filter().id}-${option().value}`}
+                        variant="outline"
+                        size="sm"
+                        accessibilityLabel={`${filter().label}: ${option().label}`}
+                        pressed={value() === option().value}
+                        // A pressed toggle stays pressed: a filter always has a value.
+                        onPressedChange={() => choose(option().value)}
+                      >
+                        {option().label}
+                      </Toggle>
+                    )}
+                  </Each>
+                </ToggleGroup>
+              </If>
+            </View>
+          );
+        }}
       </Each>
     </View>
   );
@@ -405,10 +496,37 @@ function NotLoaded(props: { context: ReportContext; view: Extract<BlockView, { s
   );
 }
 
-/** The Data tab: each block's tables in the report's block order, or why it has none. */
-function DataTab(props: { context: ReportContext }) {
+/** The result of the last CSV export of the open report: where it was saved, or why it was not. */
+type ExportResult = { readonly path: string } | { readonly error: string };
+
+const exportText = (result: ExportResult) =>
+  "path" in result ? t("report.exportedTo", { path: result.path }) : t("report.exportFailed", { reason: result.error });
+
+/** The Data tab: Export CSV, then each block's tables in the report's block order, or why it has none. */
+function DataTab(props: { context: ReportContext; title: string }) {
+  const exported = signal<ExportResult | null>(null);
+  const exporting = signal(false);
+  const exportCsv = async () => {
+    exporting.set(true);
+    try {
+      const saved = await saveFile(csvFileName(props.title), reportCsv(props.title, props.context.read));
+      exported.set(saved);
+    } catch (error) {
+      exported.set({ error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      exporting.set(false);
+    }
+  };
   return (
     <View class="gap-4">
+      <View class="flex-row items-center gap-2">
+        <Button testID="report-export-csv" variant="outline" size="sm" disabled={exporting()} onPress={() => void exportCsv()}>
+          {t("report.exportCsv")}
+        </Button>
+        <If when={exported()}>
+          {(result) => <Text testID="report-export-status" class="flex-1 text-xs text-muted-foreground">{exportText(result())}</Text>}
+        </If>
+      </View>
       <Each of={props.context.read.payload.spec.blocks} key={(block) => block.blockId}>
         {(block) => {
           const view = blockView(props.context.read, block().blockId);

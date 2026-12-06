@@ -54,7 +54,7 @@ L1 不替换今天存在的任何东西：公版没有多块研报，所以没�
   - `check:version-authority` 与 `check:release-graph` 不受影响：子路径不增加包名，版本仍是列车版本 0.48.0，不需要升版本。
   - `docs/spec.md` 有该子路径的契约一节。
 - **版本对齐**：黄金夹具以 `@byok-sdk/protocol/report-layout/testing`（`packages/protocol/src/report-layout-testing.ts`）发布，测试在 `src/__tests__/report-layout.test.ts`；夹具与 AiphaBee 交付的版本逐字相同，只改了 protocol 的引入后缀，并加入冻结时商定的 `binding_unavailable` 用例。布局的 `z.toJSONSchema` 输出是黄金文件 `src/__tests__/golden/report-layout.schema.json`。schema 一变，黄金文件与 `api-surface/protocol.d.ts` 都在同一个提交里变化。夹具只有这一份：AiphaBee 云端与定制桌面版都直接引用这个子路径跑同一套夹具，不各存一份，免得漂移（Owner 2026-12-04 决定）。它仅供测试使用：只能从测试代码引用，任何运行时代码都不得引用；它是独立入口，运行时入口不引用它，所以不会进入运行时包，`src/__tests__/report-layout-testing-boundary.test.ts` 在任何 workspace 运行时源码引用它时失败。只在测试中用到 protocol 的下游把它放进 `devDependencies`；运行时已依赖 protocol 的下游无需额外声明。AiphaBee 随列车版本升级依赖。
-- 块仍是 ADR-053 的目录（13 个 base、11 个 finance），由公版块注册表（D12）接入；能做研报数据块的只有宿主绑定的种类（D3、O11）。
+- 块仍是 ADR-053 的目录（13 个 base、13 个 finance，后两个 finance 组件见 D15），由公版块注册表（D12）接入；能做研报数据块的只有宿主绑定的种类（D3、O11）。
 - **widget 规格是否也该迁移（核对结果，后续项）**：`examples/desktop-bot-app/src/widgets/` 是不含 UI 的 zod schema 与校验器（`spec.ts`、`validate.ts`、`limits.ts`），符合「不含 UI」。但它目前只有一个消费者：引用它的全在 `examples/desktop-bot-app` 内（Host 的 `src/host/**` 与 nsh-app 的 `import type`）；AiphaBee 云端用自己的目录（RFC v3 §1 G4 的 `packages/financial-facts/src/widgets.ts`），定制版是同一应用的定制构建，不是独立消费者。所以本 ADR 不迁移它。若 AiphaBee D7 选择公版的 11 个 finance 组件或合并两套，AiphaBee 就成为第二个消费者，届时按同一不变量把规格与校验器迁到 `@byok-sdk/protocol/widgets`，同一 PR 删除应用内的那份并改所有引用；迁移时 `validate.ts` 的 `Buffer.byteLength` 换成 `TextEncoder`，因为该子路径的 `nodeBuiltins` 应为 false。建议在 AiphaBee D7 定案时开这个后续 issue。
 
 ### D3. Host 契约：`compose_report` 只带布局（方案 D）
@@ -269,6 +269,34 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 3. **nsh-app**（已完成）：`DESIGN.md` §22 motion inventory、`ai-narrative*` token 与对比度门槛、`ui/AiNarrative`、摘要卡、经 `widgetDetail().itemKey` 的完整视图与节点映射、缺失值留空与三种语言文案落地，测试在 `nsh-app/src/features/conversation/reports/reports.test.tsx`。原计划：先写 `DESIGN.md` 的 motion inventory；`AiNarrative`、摘要卡、完整视图、节点映射、三个 token 与 `theme.test.tsx` 门槛、三种语言文案。缺失值改为留空（O7），研报与 widget 卡片一起改：`nsh-app/src/features/conversation/widgets/data.ts:34`、`nsh-app/src/features/conversation/finance/format.ts:25`、`nsh-app/src/features/conversation/finance/data.ts:17` 与它们的测试，读屏读作「无数值」。测试覆盖：真 NSH List 中摘要卡换 rev 不移动下一行；1100 pt 两侧的 inspector 与 `Sheet` 切换和焦点返回；未知 `schemaVersion`、未知节点、未知块种类的 `upgrade_required`；四条视觉不变量各一个用例；只用键盘与只用读屏完成打开与阅读；light 与 dark。
 4. **真实模型检查**（已完成，codex 与 Anthropic 模型延后到 #2722）：至少 claude、codex、pi 三个已有规范投影的引擎，用 AiphaBee case 集改写的研报场景（单标的、双标的、看板扩展）跑完整 Turn。记录 `tools/list` 中两个工具的 schema 字节数、每份研报的工具调用次数、各拒绝码的比例（特别是白名单拒绝），结果写进 `docs/researches/`。若白名单拒绝过多，带着数据回到 Owner 重议 O4。结果（`docs/researches/2026-12-04-d13-real-model-checks.md` §6–§12）：claude（Claude Code）与 pi 用 z.ai 的 GLM 模型跑完三个场景的中英文，修复后每个 Turn 都形成研报；被拒的数字没有一个出现在模型自填的 base widget 里，所以不重议 O4；比较器缺口在 #2704 内修复，余下各项记在 #2722。
 
+### D15. 关键指标条与估值敏感性（[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)，2026-12-06）
+
+§4 推迟的 `kpi_strip` 与 `valuation_sensitivity` 是**块种类**，不是 L1 节点：它们是 ADR-053 finance 目录里两个新的宿主绑定组件，经 `render_widget` + `snapshotRef` 渲染，再由 `compose_report` 的 `data_block` 引用。L1 不变。
+
+- **为什么是 finance 组件**：研报里的数据块只能是宿主绑定的种类（O11），数值只能来自数据工具。做成 L1 节点就得让模型在布局里写数字，或让布局去引用块里的某个值；前者违反 O4，后者让 L1 认识块内部，违反 D2「L1 不认识组件」。做成 finance 组件则校验（`SNAPSHOT_INVALID`）、数字证据（D3）、条目副本与摘要（D5）、渲染与 Data 标签页全部沿用现有路径。它们也能单独作为聊天里的 widget 卡片使用。
+- **`kpi_strip`** 是模型填写的 `metric_tiles` 的宿主绑定版本：2..6 项，每项 `{ id, label, kind, value, change? }`，`change` 为 `percent`、`pp`（只用于 `percent` 项）或 `abs`（与该项同 `kind`），可带对比对象 `vs`。卡片每项一块，变化的颜色按涨跌配色（与 `metric_compare` 相同），符号与正负号不依赖颜色。
+- **`valuation_sensitivity`** 是两维估值网格（如按 WACC 与永续增长率的每股 DCF 价值）：`metric` 说明单元格是什么，`rows`、`columns` 两轴各 2..9 个不重复的值（轴不可为 `amount`），`values` 与两轴对齐，可选 `base`（基准情形）与 `reference`（如最新收盘价）。卡片按涨跌配色显示每格相对 `reference` 的高低，基准格加边框与粗体；读屏读出两轴位置、数值、相对参考的变化与「基准情形」。Data 标签页给出数值网格，有 `reference` 时另给一张相对变化的网格。
+- **数字证据**（D3 的默认证据）：`kpi_strip` 的每个值与变化（`pp` 变化记为普通数，所以叙述不能把 0.3 个百分点写成 0.3%）；`valuation_sensitivity` 的每个单元格、两轴的值与 `reference`。它们都是卡片显示的数。标的代码只取 `props.code`。
+- **高度**（ADR-053 D2）：`kpi_strip` 主体 `h-72`（至多两行、每行至多三项），`valuation_sensitivity` 主体 `h-72`。
+
+### D16. 筛选条与 `visibleWhen`（[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)，2026-12-06）
+
+筛选是 **L1 节点**，不是块种类：它只决定布局里哪些元素显示，不碰块里的数据，所以属于布局语言（D2）。
+
+- **`filter_bar`** 是叶节点，`props.filters` 1..3 个筛选，每个 `{ id, label, options (2..8 个 { value, label }), defaultValue }`。一份研报至多一个筛选条，且必须是 `report_root` 的直接子节点（`filter_bar_placement`、`multiple_filter_bar`）。筛选 id 与选项值是小写标识符，同一筛选条内 id 不重复、同一筛选内值不重复，默认值必须是其中一个选项（`duplicate_filter_id`、`duplicate_filter_value`、`default_filter_value_missing`）。
+- **`visibleWhen: { filter, in }`** 可加在除 `report_root`、`tab_panel` 与 `filter_bar` 之外的每个元素上：只在该筛选取 `in` 中的值时显示。它必须指向已有的筛选与选项（`visible_when_unknown_filter`、`visible_when_unknown_value`）。根、标签页面板与筛选条本身总是显示：隐藏根或筛选条会让读者无路可回，隐藏面板会让 `tabs` 的选中项落空。
+- **一条可见性规则**：L1 导出 `visibleReportElements(spec, selection)`（元素自身条件成立且父元素显示才显示）与 `defaultReportFilterSelection(spec)`。校验器与每个渲染器都只用这一份规则。校验时穷举全部取值组合（至多 8³ = 512 种），任何组合下显示的容器都必须还有显示的子元素（`filter_empty_container`），所以读者永远不会看到空的章节、网格或标签页。
+- **只在读者一侧**：筛选值不回传 Host，也不写进 payload；隐藏的元素仍保留它的块，Data 标签页与 CSV 照旧列出全部块。桌面版把每个筛选的取值和标签页选择一样记在打开的文档上，移到 Sheet 或检查器时保留；值不再是选项时回到默认值。
+- **呈现**（DESIGN.md §22）：至多 3 个选项的筛选是一组 outline Toggle，更多选项是 Select。筛选标签与选项文字和标题一样进入 D3 的文本检查：禁词、无 HTML，数字以全部块的数值与期间数为证据。
+
+### D17. CSV 导出（[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)，2026-12-06）
+
+- **内容就是 Data 标签页**：按研报的块顺序，每张 Data 表一段（标题行、表头、各行，段间空行）；没有表的块（失败、不可用、需要升级）一行写明原因。不另建导出模型：表由 `blockTables` 生成，与 Data 标签页同源。
+- **数字是数**：只显示一个数值的单元格在 `DataCell.value` 里带着未缩放的原值（金额按货币的「一」计，1,245.6 亿写 124560000000；百分比写百分数），CSV 写这个值，表格软件可以直接计算；变化、带限定语的单元格（如「基准情形」）与其他文字写 Data 标签页显示的文字。
+- **格式**：RFC 4180 引号、CRLF、UTF-8 带 BOM（Excel 才按 UTF-8 打开）。模型或数据工具写的文字若以 `= + - @`、制表符或回车开头，前面加单引号，打开文件不会执行公式（OWASP CSV 注入）。
+- **保存**：NSH 的 JS 侧没有保存对话框，所以 bridge 增加 `shell.saveFile({ name, text })`（bridge 21）：由壳层弹出系统保存对话框（只允许 `.csv`），写入用户选的路径并返回 `{ path }`，取消返回 `null`。文件名取自研报标题（去掉文件系统拒绝的字符，至多 80 字）；壳层再校验一次：单纯文件名、至多 120 字、`.csv` 结尾、正文至多 8 MiB。路径只来自对话框，JS 侧不能指定目录。
+- **打印导出**仍不在范围内（§4）。
+
 ## 3. 对下游的约束
 
 | 约束 | 保护的不变量 | 下游怎么在约束内做同一件事 |
@@ -283,8 +311,8 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 
 ## 4. 不在本 ADR 内
 
-- `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2）；`filter_bar`、`visibleWhen`、`kpi_strip`、`valuation_sensitivity`；CSV 与打印导出。
-- 流式输出与客户端联动筛选。
+- `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2）；打印导出。（`kpi_strip`、`valuation_sensitivity` 已由 D15 交付，`filter_bar`、`visibleWhen` 由 D16，CSV 由 D17。）
+- 流式输出；筛选改变块内数据的联动（D16 的筛选只决定元素显示与否）。
 - AiphaBee 定制版的扩展点实现、其 `LOCAL_BOT_MIN_AGENT_BUILD`、其 spec §9.15 #4 修订。
 - 研报的跨 Turn 引用与跨 Bot 引用。
 - ADR-053 回复 `MarkdownView` 默认选项的问题（ADR-053 §4 已列出）。

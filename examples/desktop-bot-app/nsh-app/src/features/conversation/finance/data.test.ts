@@ -123,6 +123,11 @@ test("a metric_table cell shows its own as-of date only when it differs from its
     "Revenue", dated("48.21B", "2025-12-31"), dated("22.65B", "2025-12-31"), dated("17.48B", "2025-12-31"), dated("6.93B", "2025-06-30"),
   ));
   expect(rows[5]).toBe(row("P/E (TTM)", "11.4×", "16.9×", "13.2×", ""));
+  // For CSV: an undated cell holds its unscaled number, a dated one stays text, a missing one has none.
+  const values = financeTables(financeFixture("w09"), "en")[0]!.rows.map((cells) => cells.map((cell) => cell.value));
+  expect(values[5]).toEqual([undefined, 11.4, 16.9, 13.2, undefined]);
+  expect(values[1]!.slice(1)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(typeof values[0]![1]).toBe("number");
 });
 
 test("the gap count of price_trend counts its null open, high, low and volume, and the other rules stay", () => {
@@ -183,3 +188,13 @@ for (const { step, values, direction, mark } of [
     expect(financeTables(overflow, "en")[0]!.rows[1]![1]!.text).toBe(`${mark} ${L.outOfRange}`);
   });
 }
+
+test("a sensitivity grid's missing base value stays blank in both Data tables, so it reads as No value", () => {
+  const item = financeFixture("valuation sensitivity");
+  if (item.component !== "valuation_sensitivity") throw new Error("not a sensitivity grid");
+  const values = item.snapshot.values.map((cells) => [...cells]);
+  values[2]![1] = null;
+  const tables = financeTables({ ...item, snapshot: { ...item.snapshot, values } }, "en");
+  for (const table of tables) expect(table.rows[2]![2]!.text).toBe("");
+  expect(financeTables(item, "en")[0]!.rows[2]![2]!.text).toBe(L.qualified("45.5", L.baseCase));
+});

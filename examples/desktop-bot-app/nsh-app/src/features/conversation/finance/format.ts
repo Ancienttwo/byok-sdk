@@ -8,7 +8,7 @@ import { LABELS } from "./labels.ts";
 type FigureValue = number | null | undefined;
 
 /** The kind that a data tool declared. Only an amount has a unit. */
-type Measure =
+export type Measure =
   | { readonly kind: "amount"; readonly unit: AmountUnit }
   | { readonly kind: "per_share" | "percent" | "ratio" | "count" | "days"; readonly unit?: never };
 
@@ -74,6 +74,13 @@ function magnitudeFormat(measure: Measure, locale: RoleLocale): (magnitude: numb
   }
 }
 
+/** A figure's number unscaled, as a CSV holds it: 1.5 hundred_million is 150,000,000. Missing is undefined. */
+export function figureValue(figure: Figure): number | undefined {
+  const { value } = figure;
+  if (value === null || value === undefined) return undefined;
+  return figure.kind === "amount" ? Number((value * UNIT_SIZES[figure.unit]).toPrecision(15)) : value;
+}
+
 export function formatFigure(figure: Figure, locale: RoleLocale): string {
   const format = magnitudeFormat(figure, locale);
   const { value } = figure;
@@ -117,3 +124,12 @@ export function formatDifference(comparison: Comparison, locale: RoleLocale): De
 
 /** A relative change that is already a percentage: 1.23 is 1.23% (ADR-053 Q11). */
 export const formatPercentChange = (value: FigureValue): Delta => delta(value, percent);
+
+/** How the data tool gave a change: a percent change, percentage points of a percent figure, or a difference in the figure's own kind. */
+export type ChangeUnit = "percent" | "pp" | "abs";
+
+/** A change that the data tool gave as one number (kpi_strip). */
+export function formatChange(measure: Measure, value: FigureValue, unit: ChangeUnit, locale: RoleLocale): Delta {
+  if (unit === "percent") return formatPercentChange(value);
+  return delta(value, unit === "pp" ? (magnitude) => digits(magnitude) + LABELS[locale].points : magnitudeFormat(measure, locale));
+}

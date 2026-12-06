@@ -47,6 +47,25 @@ export const VALID_SPEC: ReportLayoutSpec = {
   ],
 };
 
+/**
+ * The golden spec with a filter bar under the root: the margin block shows only for the full year. Elements 0 to 5 are
+ * those of `VALID_SPEC`, so its cases keep their fields; the bar is element 6.
+ */
+export const FILTERED_SPEC: ReportLayoutSpec = {
+  ...VALID_SPEC,
+  elements: [
+    { ...VALID_SPEC.elements[0]!, children: ["filters", "profit"] } as ReportLayoutSpec["elements"][number],
+    ...VALID_SPEC.elements.slice(1, 4),
+    { ...VALID_SPEC.elements[4]!, visibleWhen: { filter: "period", in: ["fy"] } } as ReportLayoutSpec["elements"][number],
+    VALID_SPEC.elements[5]!,
+    {
+      id: "filters",
+      type: "filter_bar",
+      props: { filters: [{ id: "period", label: "期间", options: [{ value: "fy", label: "全年" }, { value: "h1", label: "上半年" }], defaultValue: "fy" }] },
+    },
+  ],
+};
+
 export const SUBJECT_CODES = ["00700"] as const;
 
 /** What the model saw for each block. */
@@ -66,6 +85,8 @@ const withElements = (mutate: (elements: any[]) => void): Mutate => (spec) => {
   mutate(next.elements);
   return next;
 };
+/** A case on `FILTERED_SPEC`, whatever spec the runner passes. */
+const withFilters = (mutate: (elements: any[]) => void): Mutate => () => withElements(mutate)(FILTERED_SPEC);
 
 export interface InvalidCase {
   name: string;
@@ -191,6 +212,18 @@ export const INVALID_CASES: readonly InvalidCase[] = [
   { name: "block_not_mounted", build: (s) => { const n = clone(s); n.blocks.push({ blockId: "b_spare", kind: "price_chart", binding: null }); return n; }, expected: { code: "REPORT_SPEC_INVALID", field: "blocks[2]", rule: "block_not_mounted" } },
   { name: "raw_html", build: withElements((e) => (e[5].props.markdown = "营业额按年增长 12.3%<script>x</script>")), expected: { code: "REPORT_SPEC_INVALID", field: "elements[5].props.markdown", rule: "raw_html" } },
   { name: "forbidden_term", build: withElements((e) => (e[5].props.markdown = "建议买入，营业额按年增长 12.3%。")), forbidden: ["建议买入"], expected: { code: "REPORT_SPEC_INVALID", field: "elements[5].props.markdown", rule: "forbidden_term" } },
+  { name: "schema: visibleWhen on the root", build: withFilters((e) => (e[0].visibleWhen = { filter: "period", in: ["fy"] })), expected: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ pointer: "/elements/0/visibleWhen", problem: "unknown" }] } },
+  { name: "filter_bar_placement", build: withFilters((e) => { e[0].children = ["profit"]; e[1].children.push("filters"); }), expected: { code: "REPORT_SPEC_INVALID", field: "elements[6]", rule: "filter_bar_placement" } },
+  { name: "multiple_filter_bar", build: withFilters((e) => { e.push({ ...structuredClone(e[6]), id: "filters_2" }); e[0].children.push("filters_2"); }), expected: { code: "REPORT_SPEC_INVALID", field: "elements[7]", rule: "multiple_filter_bar" } },
+  { name: "duplicate_filter_id", build: withFilters((e) => e[6].props.filters.push(structuredClone(e[6].props.filters[0]))), expected: { code: "REPORT_SPEC_INVALID", field: "elements[6].props.filters[1].id", rule: "duplicate_filter_id" } },
+  { name: "duplicate_filter_value", build: withFilters((e) => (e[6].props.filters[0].options[1].value = "fy")), expected: { code: "REPORT_SPEC_INVALID", field: "elements[6].props.filters[0].options[1].value", rule: "duplicate_filter_value" } },
+  { name: "default_filter_value_missing", build: withFilters((e) => (e[6].props.filters[0].defaultValue = "q3")), expected: { code: "REPORT_SPEC_INVALID", field: "elements[6].props.filters[0].defaultValue", rule: "default_filter_value_missing" } },
+  { name: "visible_when_unknown_filter", build: withFilters((e) => (e[4].visibleWhen.filter = "market")), expected: { code: "REPORT_SPEC_INVALID", field: "elements[4].visibleWhen.filter", rule: "visible_when_unknown_filter" } },
+  { name: "visible_when_unknown_value", build: withFilters((e) => (e[4].visibleWhen.in = ["fy", "q3"])), expected: { code: "REPORT_SPEC_INVALID", field: "elements[4].visibleWhen.in[1]", rule: "visible_when_unknown_value" } },
+  { name: "visibleWhen without a filter bar", build: withElements((e) => (e[4].visibleWhen = { filter: "period", in: ["fy"] })), expected: { code: "REPORT_SPEC_INVALID", field: "elements[4].visibleWhen.filter", rule: "visible_when_unknown_filter" } },
+  { name: "filter_empty_container: the root", build: withFilters((e) => (e[1].visibleWhen = { filter: "period", in: ["fy"] })), expected: { code: "REPORT_SPEC_INVALID", field: "elements[0]", rule: "filter_empty_container" } },
+  { name: "filter_empty_container: a grid", build: withFilters((e) => (e[3].visibleWhen = { filter: "period", in: ["h1"] }, e[4].visibleWhen.in = ["h1"])), expected: { code: "REPORT_SPEC_INVALID", field: "elements[2]", rule: "filter_empty_container" } },
+  { name: "number: filter option label", build: withFilters((e) => (e[6].props.filters[0].options[1].label = "增长 20%")), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[6].props.filters[0].options[1].label", token: "20%" } },
   { name: "number: wrong rounding", build: withElements((e) => (e[5].props.markdown = "营业额按年增长 12.4%。")), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[5].props.markdown", token: "12.4%" } },
   { name: "number: derived value", build: withElements((e) => (e[5].props.markdown = "毛利率比增长率高 33.4 个百分点。")), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[5].props.markdown", token: "33.4" } },
   { name: "number: block not cited", build: withElements((e) => (e[5].props = { markdown: "毛利率 45.7%。", citations: ["b_revenue"] })), expected: { code: "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", field: "elements[5].props.markdown", token: "45.7%" } },
