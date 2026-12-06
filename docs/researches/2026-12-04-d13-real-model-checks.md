@@ -346,3 +346,66 @@ Totals: claude 5 = 2 model errors, 2 under the kept rule, 1 product gap; pi 8 = 
 - O4: none of the 13 tokens is in a model-written base widget. The records do not argue for reopening it.
 - Layout and argument errors now cost more calls than the allow-list: claude spent 10 of its 16 refused `compose_report` calls on `schema`, 8 of them in one Turn. Pi had 17 calls stopped by its own validation. A `schema` refusal that carries the full issue list is the change these records point to (§12.3), alongside the open `props.asOf` item in #2722.
 - `result_not_submitted` after a formed report: pi 2 of 8 Turns here, claude 1 of 8 in §10. The report path is not involved; the Turn's result contract is.
+
+## 13. Rerun on main after #2786
+
+Runner at `origin/main @ fb52fc6ea`, which includes #2786. On 2026-12-06 the dispatcher ran `examples/desktop-bot-app/scripts/report-checks/run.mjs` on the Mac outside the sandbox, one pass per engine, with the same scenarios in `en` and `zh-Hans`. The three engines ran in parallel, each with its own `/tmp` Host data root, product id `byok-report-checks` and in-memory device enrollment. The models below are the run labels. The per-scenario JSON and engine summaries are under `/Volumes/D/byok-accept/d13-rerun/<engine>/`, with a sibling `<engine>.log` for each run.
+
+### 13.1 Results
+
+| Engine | Model | Turns | Reports formed | Calls per report | `render_widget` ok / refused / error | `compose_report` ok / refused / error | Allow-list refusals | Other refusals |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude (Claude Code 2.1.337) | `opus` (Claude Code default) | 8 (8 `replied`) | 8 / 8 Turns | 9.0 (3.5 data, 4.0 `render_widget`, 1.5 `compose_report`) | 32 / 0 / 0 | 8 / 4 / 0 | 4 of 12 `compose_report` calls (0.33) | None |
+| codex (codex-cli 0.174.0) | `gpt-6.2-sol` (reasoning high) | 8 (8 `replied`) | 7 / 8 Turns | 12.0 (3.57 data, 6.43 `render_widget`, 2.0 `compose_report`) | 27 / 26 / 0 | 7 / 7 / 0 | 2 of 14 `compose_report` calls (0.14) | `SNAPSHOT_REF_UNRESOLVED` 25 and `SNAPSHOT_REF_AMBIGUOUS` 1 (all `/snapshotRef`); `REPORT_SPEC_INVALID` `schema` 5 (`/elements/0/children/0` 2, `/elements/0/children/3`, `/elements/1/children/0`, `/elements/1/children/1` 1 each) |
+| pi 1.8.0 | `magpie/group/deepseek-v4.1-flash` | 8 (8 `replied`) | 8 / 8 Turns | 11.0 (3.63 data, 5.0 `render_widget`, 2.38 `compose_report`) | 30 / 8 / 2 | 8 / 7 / 4 | 6 of 19 `compose_report` calls (0.32) | `SNAPSHOT_INVALID` `schema-mismatch` 8 (empty JSON pointer); `REPORT_SPEC_INVALID` `unknown_child` 1 (`/elements/2/children/0`) |
+
+Calls per report use the engine summary's denominator and include calls from Turns that formed a report. The tool outcome columns cover all Turns. Every observation index was complete.
+
+Per Turn, elapsed and the report formed (ready / total blocks):
+
+| Scenario | Locale | Turn | claude | codex | pi |
+| --- | --- | --- | --- | --- | --- |
+| single-subject | en | 1 | 48 s, `report` 3/3 | 77 s, `report` 3/3 | 74 s, `report` 3/3 |
+| single-subject | zh-Hans | 1 | 50 s, `report` 3/3 | 73 s, no report | 108 s, `report` 3/3 |
+| two-subjects | en | 1 | 73 s, `report` 4/4 | 121 s, `report` 4/4 | 118 s, `report` 4/4 |
+| two-subjects | zh-Hans | 1 | 96 s, `report` 4/4 | 105 s, `report` 4/4 | 166 s, `report` 4/4 |
+| dashboard-extension | en | 1 | 55 s, `report` 3/3 | 63 s, `report` 2/2 | 96 s, `report` 2/2 |
+| dashboard-extension | en | 2 | 53 s, `dashboard` 6/6 | 66 s, `dashboard` 5/5 | 77 s, `dashboard` 5/5 |
+| dashboard-extension | zh-Hans | 1 | 76 s, `report` 3/3 | 82 s, `report` 3/3 | 92 s, `report` 2/2 |
+| dashboard-extension | zh-Hans | 2 | 72 s, `dashboard` 6/6 | 61 s, `dashboard` 6/6 | 74 s, `dashboard` 5/5 |
+
+The codex `single-subject`/zh-Hans Turn fetched all three fixture datasets. It made eight `render_widget` calls, all refused: seven unresolved references using server names with underscores or an MCP prefix, and one ambiguous reference with the correct server name after it fetched the same financial summary twice. It made no `compose_report` call. The Turn concluded `replied`, with a reply saying the report had been deferred to a follow-up Turn.
+
+### 13.2 Remaining allow-list refusals
+
+All are `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`. Each affected Turn formed its report after a later call.
+
+| Engine | Token | Text | Where | Classification |
+| --- | --- | --- | --- | --- |
+| claude | `60` | "Over the last 60 sessions" | narrative (cited) | Kept rule for period counts in cited text |
+| claude | `10` | "10 月中旬回调后一路上行" | narrative | Month and part of month, outside the date forms in §11.3 |
+| claude | `0.4` | "提升 0.4 个百分点" | narrative | Model error: a computed margin difference |
+| claude | `60` | "近 60 个交易日先跌后涨再回落" | narrative (cited) | Kept rule for period counts in cited text |
+| codex | `60` | "60 closing-price observations through 27 November 2026" | section description (uncited) | Period count phrased as a count of observations |
+| codex | `60` | "The share price ended the 60-session window at HK$14.38" | narrative (cited) | Kept rule for period counts in cited text |
+| pi | `4.4%` | "operating cash flow **fell 4.4%**" | narrative | Model error: a computed change |
+| pi | `2.4 倍` | "约为 KWNE 64,300 的 2.4 倍" | narrative | Model error: a computed ratio |
+| pi | `10` | "两者在 10 月中旬同步见底" | narrative | Month and part of month, outside the date forms in §11.3 |
+| pi | `5.9%` | "roughly **5.9% CAGR**" | narrative | Model error: a computed growth rate |
+| pi | `9.51%` | "Earnings growth was slower in FY2025 (9.51%)" | narrative citing the financial trend | The summary reports the growth rate. The narrative cites only the trend block. |
+| pi | `13,900` | "收入从 **13,900** 一路抬到 **17,480** 百万港元" | narrative | Shared-unit chain with intervening words, like the gap in §12.3 |
+
+### 13.3 Schema, snapshot and argument refusals
+
+- **`WIDGET_INVALID`.** Zero on all engines. The `/props/asOf`, `/props/metrics` and `/props/action` paths from §12 did not recur.
+- **`SNAPSHOT_REF_UNRESOLVED` and `SNAPSHOT_REF_AMBIGUOUS`.** All 25 unresolved references used `report_fixture_data` or `mcp__report_fixture_data` in `snapshotRef.server`. The fixture calls and all successful codex references used `report-fixture-data`. The one ambiguous reference followed the duplicate fetch in §13.1.
+- **`SNAPSHOT_INVALID`.** Pi omitted `snapshotRef.pointer` in seven calls and recovered with `/snapshot`. The eighth used `price_trend` with `/snapshot` on a price-history result and passed on retry as `price_chart`.
+- **`REPORT_SPEC_INVALID`.** All five codex `schema` refusals named a child id containing a hyphen and gave the expected pattern, `/^[a-z][a-z0-9_]{0,47}$/`. Pi's one `unknown_child` named a block id (`b_hblh_summary`) where the layout expected an element id. Claude had no layout refusals.
+- **Pi argument validation.** The six `error` outcomes were stopped by Pi before reaching the Host. Both `render_widget` calls had unknown `props.codes`. The four `compose_report` errors were an unknown `elements.5.props.title`, a props mismatch on `elements.6` (missing `blockId` and `emphasis`, unknown `citations`, `markdown` and `type`), a callout body over the 400-character limit at `elements.10.props.body`, and unknown `children` on `elements.2`, `elements.5`, `elements.7` and `elements.9`.
+
+### 13.4 Findings
+
+- `result_not_submitted` after a formed report occurred in 0 of 23 Turns with a report, against 2 of 16 in §12. All 24 Turns here concluded `replied`.
+- Codex is new to the matrix and formed a report in 7 of 8 Turns. Its most frequent refusal was snapshot lookup, with 25 of 53 `render_widget` calls unresolved. All 23 reports across the matrix had every block ready.
+- Claude and Pi again formed every report. Claude's allow-list rate was 4 of 12 (0.33), against 5 of 24 (0.21) in §12. Pi's was 6 of 19 (0.32), against 8 of 25 (0.32), and its argument-validation errors fell from 17 to 6. The engine versions and models changed, so the records measure the combined rerun conditions.
+- O4: the Turns with allow-list refusals made no `render_widget` call without a `snapshotRef`.

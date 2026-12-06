@@ -647,6 +647,18 @@ describe('finance observation resolution', () => {
     expect(resolveSnapshot(index, ref)).toMatchObject({ ok: false, failure: { error } });
   });
 
+  it('names the servers a reference can use when its server is not one of them', () => {
+    for (const server of ['findata_x', 'mcp__findata', 'toString']) {
+      expect(resolveSnapshot(observations([]), { ...priceRef, server })).toEqual({
+        ok: false,
+        failure: {
+          error: 'SNAPSHOT_REF_UNRESOLVED', reason: 'unresolved', truncated: false,
+          issues: [{ pointer: '/snapshotRef/server', keyword: 'unresolved', message: 'This task has no data tool server by that name; set snapshotRef.server to the exact id of the server you called: "findata"' }],
+        },
+      });
+    }
+  });
+
   it('takes structured content when text is also present', () => {
     const output = { ...structured(price.payload), content: [textContent('not JSON')] };
     expect(resolveSnapshot(observations([priceUse, { ...priceResult, output }]), priceRef)).toEqual({ ok: true, value: price.payload });
