@@ -25,7 +25,7 @@ import { SETTINGS_DOMAIN, type SettingsMethods } from './domains/settings.ts';
 import { SHELL_DOMAIN, type ShellMethods } from './domains/shell.ts';
 import { THREAD_DOMAIN, type ThreadMethods } from './domains/thread.ts';
 
-export const BRIDGE_VERSION = 19;
+export const BRIDGE_VERSION = 20;
 
 /**
  * What the Host is doing. `stopped` is final for this Host process: a store

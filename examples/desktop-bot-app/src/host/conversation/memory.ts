@@ -40,6 +40,12 @@ async function notes(home: string): Promise<BotMemory['notes']> {
   return { count: files.length, bytes: sizes.reduce((total, size) => total + size, 0) };
 }
 
+/** The path of `MEMORY.md` in the Agent home at `home`; null unless it is a regular file, as {@link readMemoryFiles} reads it. */
+export async function memoryFilePath(home: string): Promise<string | null> {
+  const file = path.join(home, 'MEMORY.md');
+  return readable(async () => ((await lstat(file)).isFile() ? file : null));
+}
+
 /** Reads the memory files of the Agent home at `home`, read-only and without a lease. */
 export async function readMemoryFiles(home: string): Promise<Pick<BotMemory, 'resident' | 'notes'>> {
   const [residentValue, notesValue] = await Promise.all([readable(() => resident(home)), readable(() => notes(home))]);

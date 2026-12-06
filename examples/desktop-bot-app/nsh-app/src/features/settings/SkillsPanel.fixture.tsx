@@ -41,6 +41,8 @@ const CASES: Readonly<Record<string, Case>> = {
   "saved pack": { library: library(NOTES, TABLES) },
   adding: { library: FOLDERS, running: "add" },
   reloading: { library: FOLDERS, running: "reload" },
+  locating: { library: FOLDERS, running: "locate" },
+  "broken kinds": { library: library(NOTES, REVIEW_INVALID, TABLES) },
   error: { library: FOLDERS, failure: "The operation failed." },
   "in use": {
     library: FOLDERS,
@@ -90,6 +92,7 @@ mount(() => (
         onCancelAdd={() => record("cancel add")}
         onReload={() => record("reload")}
         onRemove={(skill) => record(`remove ${skill.id}`)}
+        onLocate={(skill) => record(`locate ${skill.id}`)}
         onConfirmRemove={() => record("confirm remove")}
         onCancelRemove={() => record("keep")}
       />

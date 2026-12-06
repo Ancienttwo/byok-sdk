@@ -32,8 +32,8 @@ export interface BotMemory {
   /** How this Bot's last dream occurrence ended (K8's `snapshot().dreams`); null before its first. `at` is ISO 8601. */
   readonly lastDream: (Pick<DreamRecord, 'outcome' | 'reason' | 'template' | 'fallback'> & { readonly at: string }) | null;
   /**
-   * Always null: bot-collaboration exposes no next-dream time. A dream runs only if the Bot worked since its last one,
-   * and that rule is private to the scheduler.
+   * When the Bot's next dream slot is due (K8's `nextDream`, ISO 8601); null while it has none: dreaming is off for the
+   * device or the Bot, or the slot is not reserved yet. The slot dreams only if the Bot finished a Turn since its last dream.
    */
-  readonly nextDream: null;
+  readonly nextDream: string | null;
 }

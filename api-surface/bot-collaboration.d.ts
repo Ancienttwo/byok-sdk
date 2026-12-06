@@ -1048,6 +1048,7 @@ export declare class BotCollaboration {
     answer(id: string, answer: string, ...by: PrincipalArg): Promise<void>;
     decide(id: string, decision: 'confirmed' | 'rejected', ...by: PrincipalArg): Promise<void>;
     routines(botId?: string): RoutineSummary[];
+    nextDream(botId: string): number | undefined;
     setRoutineLifecycle(botId: string, id: string, value: Routine['lifecycle'], ...by: PrincipalArg): Promise<void>;
     endRoutine(id: string): Promise<void>;
     updateRoutine(botId: string, action: UpdateRoutineAction, ...by: PrincipalArg): Promise<void>;

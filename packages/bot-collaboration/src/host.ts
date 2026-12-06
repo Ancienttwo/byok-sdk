@@ -27,7 +27,7 @@ import type { CardSettle, CardSettleResult } from './rules/cards.js';
 import type { RetentionInput, RetentionResult } from './retention.js';
 import { BOT_DREAM, BOT_ROUTINE, botRoutines, endable, owned, routineCalendar, routineTurn,
   ownerRoutineUpdate, updateDefinition, type BotRoutineInput, type RoutineSummary } from './routines.js';
-import { checkDreamInstruction, dreamPolicy, dreamReads, dreamYield, reconcileDreamRoutines, recordDream, syncDreams, type DreamPolicy, type DreamingOptions } from './dream.js';
+import { checkDreamInstruction, dreamPolicy, dreamReads, dreamYield, nextDreamAt, reconcileDreamRoutines, recordDream, syncDreams, type DreamPolicy, type DreamingOptions } from './dream.js';
 import { DEFAULT_AUTONOMY, autonomyOf, wouldDoRows, type Autonomy, type WouldDo } from './rules/autonomy.js';
 import { botOutcomePorts, IntentOutcomeError, outcomeFailure, routeTerminal, runHostIntentHandler, syncHead, syncTail } from './adapter-steps.js';
 import { DEVICE_CONCURRENCY, admitDeviceSlot, type DispatchIntent } from './rules/priority.js';
@@ -1169,6 +1169,11 @@ export class BotCollaboration {
       return { ...routine, threadId: routineThreadId(routine.owner, routine.id), ...(typeof next === 'number' ? { nextRunAt: next } : {}) };
     });
   }
+  /**
+   * Owner view: when the next dream occurrence of `botId` is due (epoch ms), or `undefined` while it has none reserved. The
+   * occurrence dreams only if the Bot finished a Turn since its last dream; otherwise it is skipped with `no_new_turns`.
+   */
+  nextDream(botId: string): number | undefined { return nextDreamAt(Object.values(this.ledger.snapshot().routines), botId); }
   /** Owner API: pauses, resumes or completes a routine of `botId`. Completing it stops new occurrences; accepted work finishes. */
   async setRoutineLifecycle(botId: string, id: string, value: Routine['lifecycle'], ...by: PrincipalArg): Promise<void> {
     await this.exclusive(async () => {

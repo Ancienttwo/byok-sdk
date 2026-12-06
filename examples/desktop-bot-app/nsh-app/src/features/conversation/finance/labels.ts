@@ -30,6 +30,7 @@ interface ColumnLabels {
   readonly note: string;
   readonly item: string;
   readonly value: string;
+  readonly versus: string;
 }
 
 /** The finance chrome. A metric label comes from the data tool and is never translated (ADR-053 Q9, Q16). */
@@ -52,10 +53,18 @@ interface FinanceLabels {
   readonly qualified: (label: string, qualifier: string) => string;
   /** A value after its label ("Previous: 1.2B"); a blank value leaves the label alone ("Previous:", ADR-056 O7). */
   readonly labelled: (label: string, value: string) => string;
+  /** What a KPI's change is measured against, under its value: "vs FY2024". */
+  readonly comparedWith: (value: string) => string;
   readonly cellAsOf: (date: string) => string;
   readonly changeSince: (date: string) => string;
   readonly outOfRange: string;
   readonly more: (count: string) => string;
+  /** A valuation_sensitivity cell's position: "WACC 8% · Terminal growth 2%". */
+  readonly at: (row: string, column: string) => string;
+  /** The highlighted cell of a sensitivity grid: the case the data tool marked as its base. */
+  readonly baseCase: string;
+  /** A grid cell against the reference: "+12.3% vs Last close". */
+  readonly against: (change: string, reference: string) => string;
   /** The K-line indicator menu (ADR-061): its button's name, its two groups and each choice. */
   readonly indicators: {
     readonly menu: string;
@@ -88,6 +97,8 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
       metric_table: "Metric table",
       event_timeline: "Corporate actions",
       change_list: "Watchlist changes",
+      kpi_strip: "Key figures",
+      valuation_sensitivity: "Valuation sensitivity",
     },
     reports: {
       income_statement: "Income statement",
@@ -132,6 +143,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
       note: "Note",
       item: "Item",
       value: "Value",
+      versus: "Compared with",
     },
     benchmark: "Benchmark",
     subject: "Subject",
@@ -140,10 +152,14 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "Summary",
     qualified: (label, qualifier) => `${label} (${qualifier})`,
     labelled: (label, value) => `${label}: ${value}`.trimEnd(),
+    comparedWith: (value) => `vs ${value}`,
     cellAsOf: (date) => `as of ${date}`,
     changeSince: (date) => `Change since ${date}`,
     outOfRange: "Out of range",
     more: (count) => `+${count} more`,
+    at: (row, column) => `${row} · ${column}`,
+    baseCase: "Base case",
+    against: (change, reference) => `${change} vs ${reference}`,
     indicators: {
       menu: "Indicators",
       main: "Main chart",
@@ -173,6 +189,8 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
       metric_table: "指标表",
       event_timeline: "公司行动",
       change_list: "自选股变动",
+      kpi_strip: "关键指标",
+      valuation_sensitivity: "估值敏感性",
     },
     reports: {
       income_statement: "利润表",
@@ -217,6 +235,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
       note: "备注",
       item: "项目",
       value: "数值",
+      versus: "对比",
     },
     benchmark: "基准",
     subject: "主体",
@@ -225,10 +244,14 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "摘要",
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
     labelled: (label, value) => `${label}：${value}`,
+    comparedWith: (value) => `较${value}`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起变动`,
     outOfRange: "超出范围",
     more: (count) => `另有 ${count} 条`,
+    at: (row, column) => `${row} · ${column}`,
+    baseCase: "基准情形",
+    against: (change, reference) => `较${reference} ${change}`,
     indicators: {
       menu: "指标",
       main: "主图",
@@ -258,6 +281,8 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
       metric_table: "指標表",
       event_timeline: "公司行動",
       change_list: "自選股變動",
+      kpi_strip: "關鍵指標",
+      valuation_sensitivity: "估值敏感度",
     },
     reports: {
       income_statement: "損益表",
@@ -302,6 +327,7 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
       note: "備註",
       item: "項目",
       value: "數值",
+      versus: "對比",
     },
     benchmark: "基準",
     subject: "主體",
@@ -310,10 +336,14 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     summary: "摘要",
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
     labelled: (label, value) => `${label}：${value}`,
+    comparedWith: (value) => `較${value}`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起變動`,
     outOfRange: "超出範圍",
     more: (count) => `另有 ${count} 條`,
+    at: (row, column) => `${row} · ${column}`,
+    baseCase: "基準情境",
+    against: (change, reference) => `較${reference} ${change}`,
     indicators: {
       menu: "指標",
       main: "主圖",
