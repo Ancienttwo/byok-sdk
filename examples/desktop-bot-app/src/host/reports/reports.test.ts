@@ -674,14 +674,40 @@ describe('report patches', () => {
     expect(composeReport(VALID_SPEC, turn('t1'), extensions).ok).toBe(true);
     const assertHidden = (reportId: string, caller: WidgetCaller) => {
       const refusal = failureOf(patchReport({ ...args(1), reportId }, caller, extensions));
-      expect(refusal.error).toBe('REPORT_NOT_FOUND');
+      expect(refusal).toMatchObject({ error: 'REPORT_NOT_FOUND', issues: [{
+        pointer: '/reportId', message: 'No visible report has this id; call read_report without reportId to list visible reports in this thread',
+      }] });
       expect(failureOf(readReport({ reportId }, caller, store))).toEqual(refusal);
     };
     assertHidden('r2', turn('t2'));
-    assertHidden('r1', turn('t2', CRITIC.id));
-    assertHidden('r1', turn('t2', WRITER.id, 'another-thread'));
+    for (const caller of [turn('t2', CRITIC.id, mainThreadId(WRITER.id)), turn('t2', WRITER.id, 'another-thread')]) {
+      assertHidden('r1', caller);
+      expect(readReport({}, caller, store)).toEqual({ ok: true, value: { reports: [], truncated: false } });
+    }
     store.recordClear('clear', WRITER.id, mainThreadId(WRITER.id));
     assertHidden('r1', turn('t2'));
+    expect(readReport({}, turn('t2'), store)).toEqual({ ok: true, value: { reports: [], truncated: false } });
+  });
+
+  it('lists at most 20 reports by descending anchor and numeric id, and flags any overflow', async () => {
+    const { store } = await openStore();
+    const threadId = mainThreadId(WRITER.id);
+    const extensions = goldenExtensions(store);
+    store.recordInput('early', WRITER.id, threadId, 'earlier');
+    store.bindInput('early', 'older-turn');
+    store.recordInput('late', WRITER.id, threadId, 'later');
+    for (let id = 1; id <= 20; id++) {
+      expect(composeReport(VALID_SPEC, turn(`t${id}`), extensions)).toEqual({ ok: true, value: { id: `r${id}`, rev: 1 } });
+    }
+    const expected = Array.from({ length: 20 }, (_, i) => ({ id: `r${20 - i}` }));
+    expect(readReport({}, turn('reader'), store)).toMatchObject({ ok: true, value: { reports: expected, truncated: false } });
+    expect(composeReport(VALID_SPEC, turn('older-turn'), extensions)).toEqual({ ok: true, value: { id: 'r21', rev: 1 } });
+    expect(readReport({}, turn('reader'), store)).toMatchObject({ ok: true, value: { reports: expected, truncated: true } });
+  });
+
+  it('rejects unknown read_report arguments', async () => {
+    const { store } = await openStore();
+    expect(failureOf(readReport({ limit: 1 }, turn('reader'), store))).toMatchObject({ error: 'REPORT_SPEC_INVALID', reason: 'schema' });
   });
 
   it('counts only committed patches, persists the Turn quota and checks it before revision conflicts', async () => {

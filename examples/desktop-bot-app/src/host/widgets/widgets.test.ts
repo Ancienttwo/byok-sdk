@@ -69,14 +69,23 @@ function mcpClient({ command, args = [] }: { command: string; args?: readonly st
     waiting.get(reply.id)?.(reply);
   });
   const request = (method: string, params: string) => new Promise<Reply>((resolve, reject) => {
-    waiting.set(++id, resolve);
-    child.once('exit', code => reject(new Error(`The widget child exited with ${code}: ${stderr}`)));
-    child.stdin.write(`{"jsonrpc":"2.0","id":${id},"method":"${method}","params":${params}}\n`);
+    const requestId = ++id;
+    const onExit = (code: number | null) => {
+      waiting.delete(requestId);
+      reject(new Error(`The widget child exited with ${code}: ${stderr}`));
+    };
+    waiting.set(requestId, reply => {
+      waiting.delete(requestId);
+      child.off('exit', onExit);
+      resolve(reply);
+    });
+    child.once('exit', onExit);
+    child.stdin.write(`{"jsonrpc":"2.0","id":${requestId},"method":"${method}","params":${params}}\n`);
   });
   cleanups.push(() => { child.kill(); });
   return {
     list: () => request('tools/list', '{}'),
-    call: (json: string, tool = 'render_widget') => request('tools/call', `{"name":"${tool}","arguments":${json}}`),
+    call: (json: string | undefined, tool = 'render_widget') => request('tools/call', `{"name":"${tool}"${json === undefined ? '' : `,"arguments":${json}`}}`),
     stderr: () => stderr,
   };
 }
@@ -516,6 +525,8 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect(read.rev).toBe(1);
     expect(read.payload.blocks.map(block => block.attempts.map(attempt => attempt.status))).toEqual([['ready'], ['failed']]);
     expect(read.items).toMatchObject([{ ref: 'w1@1', item: { id: 'w1', props: { value: 80 } } }]);
+    const summary = { id: 'r1', rev: 1, title: 'Backfill', layout: 'report', subjects: [], blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1 };
+    expect((await task.call('{}', 'read_report')).result?.structuredContent).toEqual({ reports: [summary], truncated: false });
 
     // The widget finishes; the user's retry reruns only the failed block, with no model call and no widget quota.
     expect((await task.call(JSON.stringify(progress(60, 'w2')))).result).toMatchObject({ structuredContent: { id: 'w2', rev: 2 } });
@@ -533,6 +544,10 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     ] });
     expect(failureOf(await task.call(patch(1), 'patch_report'))).toMatchObject({ error: 'REPORT_REV_CONFLICT', currentRev: 2 });
     changed.mockClear();
+    expect((await task.call(undefined, 'read_report')).result?.structuredContent).toEqual({
+      reports: [{ ...summary, rev: 2, readyBlockCount: 2, degradedBlockCount: 0 }], truncated: false,
+    });
+    expect((await task.call('null', 'read_report')).error?.code).toBe(-32602);
     expect((await task.call('{"reportId":"r1"}', 'read_report')).result?.structuredContent).toEqual({
       id: 'r1', rev: 2, spec: after.payload.spec,
       blocks: [{ blockId: 'b_done', status: 'ready', attempts: 1 }, { blockId: 'b_waiting', status: 'ready', attempts: 2 }],

@@ -40,7 +40,7 @@ export const REPORT_INPUT_SCHEMA = {
   description: 'In cited text, use only numbers a cited block shows. Show changes, ratios and growth rates in widgets. Do not compute them in prose.',
 };
 export const PATCH_REPORT_INPUT_SCHEMA = z.toJSONSchema(reportPatchInput, { io: 'input' });
-export const READ_REPORT_INPUT = reportPatchInput.pick({ reportId: true });
+export const READ_REPORT_INPUT = reportPatchInput.pick({ reportId: true }).partial();
 export const READ_REPORT_INPUT_SCHEMA = z.toJSONSchema(READ_REPORT_INPUT, { io: 'input' });
 
 /** How the daemon starts the widget MCP server, before the arguments that the Host and the daemon append. */

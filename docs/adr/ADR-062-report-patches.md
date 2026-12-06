@@ -285,3 +285,5 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 | O5 | Phase 2 首发是否一次开放封闭文法中的块增删（`add /blocks/-`、`remove /blocks/<idx>`），还是先只开放文字/布局修改？ | 建议 L1 与桌面 Host 一次完整支持块增删，否则无法覆盖 `dashboard-extension`（Turn 1 研报 → Turn 2 扩成看板）这一核心场景，也会迫使 L1 做第二次变更 | D2、D7 |
 | O6 | 跨补丁复用 `blockId`（补丁 1 删除 `b_x`，补丁 2 用不同绑定再加 `b_x`）：是否接受「仅禁止同补丁复用 + 重试提交前比对绑定」而不引入 `ReportPayload` 墓碑列表？ | 是。保持 `ReportPayload`（`dynamic_report.v1`）无破坏性变更，同时以 `canonicalReportJson` 绑定比对完全封闭并发重试竞态 | D2、D4 |
 | O7 | `REPORT_REV_CONFLICT` 放入 L1 `REPORT_ERROR_CODES`（由 L1 `patchReportPayload` 接收 `currentRev` 统一判定），还是与 `REPORT_TURN_LIMIT` 一样作为 Host 侧错误码？ | 建议放入 L1 `REPORT_ERROR_CODES` 并由 `patchReportPayload` 统一判定，使公版桌面端与 AiphaBee 云端共用同一码名与检查顺序，同时 `ReportPayload` 自身不新增 `rev` 字段 | D2、D4、D7 |
+
+**O1 补充（2026-12-07）。** 桌面 Host 支持省略 `reportId`，按需发现调用 Turn 所在线程中可见的研报。列表统一返回 `{ reports, truncated }`，按锚点和数字 id 由新到旧列出最多 20 条摘要。读取单份研报、列表与补丁共用可见性边界。决策依据见 [Cross-Turn Report ID Discovery §4–5](../researches/2026-12-07-report-id-discovery.md#4-recommendation)。
