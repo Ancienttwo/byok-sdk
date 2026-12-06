@@ -192,6 +192,7 @@ function Sessions(props: { view: EffectsView }) {
           {(entry) => (
             <SessionRow
               testID={`settings-effects-session-${entry()[0]}`}
+              kind="browser"
               label={t("effects.session.browserOf", { bot: name(entry()[0]) })}
               session={entry()[1]}
               close={() => closeEffectsSession({ botId: entry()[0] })}
@@ -200,7 +201,7 @@ function Sessions(props: { view: EffectsView }) {
         </Each>
         <If when={props.view.desktopSession}>
           {(session) => (
-            <SessionRow testID="settings-effects-session-desktop" label={t("effects.session.desktop")} session={session()} close={() => closeEffectsSession({ desktop: true })} />
+            <SessionRow testID="settings-effects-session-desktop" kind="desktop" label={t("effects.session.desktop")} session={session()} close={() => closeEffectsSession({ desktop: true })} />
           )}
         </If>
       </View>

@@ -279,7 +279,6 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
   it('starts the Windows server in headed mode for confirmed focus and type steps', async () => {
     const backend = fakeBackend(desktopScenario({
       headedTools: ['desktop_focus_window', 'desktop_type'],
-      policyDeniedMessage: 'Physical input needs headed mode',
     }));
     const session = await startDesktopSession(desktopConfig(backend), 'win32');
     if ('code' in session) throw new Error(session.message);
@@ -301,10 +300,8 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
   });
 
   it('carries a backend policy denial from the runner to the settled card without backend text', async () => {
-    const backendText = 'Backend policy details for the rejected focus';
-    const { runner: started, backend } = await openDesktop(desktopScenario({
-      headedTools: ['desktop_focus_window'], policyDeniedMessage: backendText,
-    }));
+    const backendText = 'raw backend text: blocked by policy';
+    const { runner: started, backend } = await openDesktop(desktopScenario({ denied: ['desktop_focus_window'] }));
     const deniedDraft: Json = { basedOn: 'fresh', app: 'com.apple.TextEdit', steps: [
       { op: 'observe' }, { op: 'focus' }, { op: 'type', text: 'hello' },
     ] };
@@ -373,6 +370,27 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
     expect(report.shots).toEqual([]);
     expect(report.steps[1]!.message).toBe('type needs a focused element in com.apple.TextEdit, and there is none');
     expect(await started.close()).toBe(0);
+  });
+
+  it('maps a device refusal of the focus lookup, the action or the snapshot to device_denied, never the backend text', async () => {
+    const lookup = await openDesktop(desktopScenario({ denied: ['desktop_find'] }));
+    const first = await lookup.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
+    const refused = await lookup.runner.run('desktop_run', draft(first.latestObservation!, [{ op: 'type', text: 'x' }, { op: 'press', chord: 'enter' }]));
+    expect(refused.outcome).toBe('device_denied');
+    expect(refused.steps).toEqual([expect.objectContaining({ index: 0, ok: false, code: 'device_denied', message: 'the device refused type in the app' })]);
+    expect(callNames(lookup.backend)).not.toContain('desktop_type');
+    expect(callNames(lookup.backend)).not.toContain('desktop_press');
+    expect(JSON.stringify(refused)).not.toContain('raw backend text');
+
+    const action = await openDesktop(desktopScenario({ denied: ['desktop_type'] }));
+    const seen = await action.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
+    const typed = await action.runner.run('desktop_run', draft(seen.latestObservation!, [{ op: 'type', text: 'x' }]));
+    expect(typed.steps[0]).toMatchObject({ ok: false, code: 'device_denied', message: 'the device refused type in the app' });
+
+    const snapshot = await openDesktop(desktopScenario({ denied: ['desktop_snapshot'] }));
+    const observed = await snapshot.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
+    expect(observed.outcome).toBe('device_denied');
+    expect(observed.steps[0]).toMatchObject({ ok: false, code: 'device_denied', message: 'the device refused observing in the app' });
   });
 
   it('refuses an option-shaped app', async () => {

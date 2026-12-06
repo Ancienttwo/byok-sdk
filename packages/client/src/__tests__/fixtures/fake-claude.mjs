@@ -448,6 +448,7 @@ function runProbeOrTurnFlow() {
     '--permission-mode': true,
     '--permission-prompt-tool': true,
     '--mcp-config': true,
+    '--plugin-dir': true,
     '--strict-mcp-config': false,
     '--settings': true,
     '--no-session-persistence': false,
