@@ -119,7 +119,8 @@ Enable the opt-in `cursor` harness by listing it in `runtimeAllowlist` or
 by supplying a `CursorAdapter` to an embedded Host. Install Cursor Agent CLI
 and run `cursor-agent login` as the device user. The SDK looks for a Host
 executable override, then `BYOK_CURSOR_BIN`, `cursor-agent` on the runtime
-`PATH`, and `~/.local/bin/cursor-agent`. It starts
+`PATH`, and the installer location (`~/.local/bin/cursor-agent` on macOS and
+Linux, `%LOCALAPPDATA%\cursor-agent\cursor-agent.exe` on Windows). It starts
 `cursor-agent --force acp` with provider credentials and Cursor auth and
 endpoint overrides stripped, including `CURSOR_WEBSITE_URL`. It uses the CLI's existing login and
 never sends the ACP `authenticate` request. The `device-default` and
@@ -133,8 +134,11 @@ Phase 1 covers macOS and Linux with a fake Cursor CLI. The
 also verified `--version`, ACP `initialize`, `CURSOR_CONFIG_DIR` and `CURSOR_DATA_DIR` isolation,
 fail-closed unauthenticated `session/new`, and owned process-tree disposal against the
 installed `2026.09.18-9a7762b` binary on macOS arm64. Cursor stays `unqualified (fake-CLI)`
-until an authenticated live model turn completes. Windows native
-`.exe` and staged-promotion `.cmd` launchers need separate qualification.
+until an authenticated live model turn completes. Windows support is
+implemented and awaits logged-in live qualification. The SDK launches the
+native `.exe` directly or resolves a recognized npm `.cmd` shim without a
+shell. A staged-promotion `.cmd` that requires `cmd.exe` is refused by the
+shared launcher resolver.
 Each execution isolates `CURSOR_CONFIG_DIR` and `CURSOR_DATA_DIR` inside the
 SDK execution scratch directory (`0o700`, stripping ambient overrides while
 keeping ambient CLI login discovery); model catalog reads (`listModels`) use an
@@ -183,6 +187,9 @@ cancellation and disposal. On POSIX, Cursor can put shell tool processes
 in separate groups. A detached background process can outlive cleanup if
 it reparents before observation, or if the Host is killed abruptly before
 it observes the process.
+On Windows, the SDK assigns the ACP process to a kill-on-close Job Object
+and disposes the owned tree when an active turn is interrupted or the session
+closes.
 
 ## OpenCode implementation and qualification (#1538)
 
@@ -1638,8 +1645,9 @@ advertises `device-default`, `taskRuntimeTarget(descriptor)` from
 `{ lane: 'harness', harnessId: descriptor.id, selection: { mode: 'device-default' } }`.
 For other advertised modes, the Host supplies the matching selection.
 `descriptor.platforms` lists the supported `process.platform` values:
-Claude, Codex, Pi and agy declare macOS, Linux and Windows. Cursor, Grok,
-dsh and durable Pi declare macOS and Linux. A descriptor without `platforms` has no platform
+Claude, Codex, Pi, agy and Cursor declare macOS, Linux and Windows. Cursor on
+Windows awaits logged-in live qualification. Grok, dsh and durable Pi declare
+macOS and Linux. A descriptor without `platforms` has no platform
 restriction. `observeRuntimeDetection` refuses an unsupported platform with
 `platform_unsupported` before `detect()` runs, and `projectRuntimeObservation`
 gives the same fields the daemon emits in its `runtimes-detected` event. Both

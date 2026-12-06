@@ -35,7 +35,7 @@ export interface CursorAdapterOptions {
   interruptTimeoutMs?: number;
 }
 
-const PLATFORMS = ['darwin', 'linux'] as const;
+const PLATFORMS: readonly NodeJS.Platform[] = ['darwin', 'linux', 'win32'];
 const DETECT_TIMEOUT_MS = 30_000;
 const STATUS_TIMEOUT_MS = 15_000;
 // Leave time for ACP's 10 s cancel fallback and process-tree cleanup.
@@ -100,7 +100,7 @@ export class CursorAdapter implements RuntimeAdapter {
   }
 
   listModels(options: RuntimeListModelsOptions = {}): Promise<RuntimeModelCatalog> {
-    if (process.platform !== 'darwin' && process.platform !== 'linux') {
+    if (!PLATFORMS.includes(process.platform)) {
       return Promise.resolve({ kind: 'unsupported', reason: 'Cursor ACP is unavailable on this platform' });
     }
     this.#runtimeReaders ??= createRuntimeReaders(this, {
@@ -116,7 +116,7 @@ export class CursorAdapter implements RuntimeAdapter {
 
   private async probe(checkAuth: boolean, signal?: AbortSignal): Promise<RuntimeDetectResult> {
     signal?.throwIfAborted();
-    if (process.platform !== 'darwin' && process.platform !== 'linux') return { kind: 'refused', reason: 'platform_unsupported' };
+    if (!PLATFORMS.includes(process.platform)) return { kind: 'refused', reason: 'platform_unsupported' };
     try {
       const env = withoutProviderCredentials((await this.runtimeEnvironment()).env);
       const resolved = this.resolveCommand(env);

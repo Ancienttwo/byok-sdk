@@ -16,14 +16,18 @@ use nsh_core::{
 
 use crate::core::{
     self, Action, Bar, Candle, DateTickKind, Direction, Fling, Frame, GestureRecognizer, Indicator,
-    InputEvent, Key, LayoutOptions, Point as CorePoint, Readout, Rect, Sign, Viewport,
+    InputEvent, Key, LayoutOptions, PaneRatios, Point as CorePoint, Readout, Rect, Sign, Viewport,
     bars_from_columns, layout, readout,
 };
 
 /// The bars shown when the data first arrives (fewer when the chart is narrow).
 const INITIAL_BARS: usize = 90;
-/// The font the axis labels are measured with; the text views draw in the app's own font at this size.
-const LABEL_FONT: &str = "11px sans-serif";
+/// The font the axis labels are measured with: `text_xs`'s size; the text views draw in the app's own font at it.
+const LABEL_FONT: &str = "12px sans-serif";
+/// The height of one legend line (`text_xs`), in points.
+const LEGEND_LINE: f32 = 16.0;
+/// A tag's horizontal padding (`px-1` in the usual `tagClass`), in points, for placing it and clearing labels under it.
+const TAG_PAD: f32 = 4.0;
 /// A frame of the fling's animation.
 const FRAME: Duration = Duration::from_millis(16);
 /// The line slots a chart colors with `seriesClasses`.
@@ -174,6 +178,15 @@ pub fn KLine(props: KLineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         let s = size.get();
         let options = LayoutOptions {
             show_volume: props.volume.get(),
+            // The price pane's legend has two lines (the session, its overlay); each lower pane has one.
+            main_legend_height: LEGEND_LINE * 2.0 + 4.0,
+            sub_legend_height: LEGEND_LINE + 2.0,
+            // The lower panes carry a legend line too, so they get more than KLineChart's 15% each.
+            pane_ratios: PaneRatios {
+                main: 0.6,
+                volume: 0.2,
+                indicator: 0.2,
+            },
             ..LayoutOptions::default()
         };
         let measure = |text: &str| measure_text(LABEL_FONT, text).0;
@@ -222,6 +235,7 @@ pub fn KLine(props: KLineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     }));
 
     let classes = props.series_classes;
+    let spots = tag_spots(frame, ctx, hovered);
     let series_class = move |i: usize| move || classes.with(|c| c.get(i).cloned());
 
     view()
@@ -254,15 +268,9 @@ pub fn KLine(props: KLineProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                 .collect::<Vec<_>>(),
         )
         .child(crosshair_layer(props.crosshair_class, frame, ctx, hovered))
-        .child(labels(frame, props.label_class))
-        .child(legend(current, legend_row, props.label_class))
-        .child(tags(
-            frame,
-            ctx,
-            hovered,
-            props.tag_class,
-            props.label_class,
-        ))
+        .child(labels(frame, spots, props.label_class))
+        .child(legend(frame, legend_row, props.label_class))
+        .child(tags(spots, props.tag_class, props.label_class))
         .child(surface(input, ctx))
 }
 
@@ -780,10 +788,34 @@ struct Label {
     text: SharedString,
 }
 
+impl Label {
+    /// The box the label's text takes, grown by `pad` on each side (a tag's padding).
+    fn boxed(&self, pad: f32) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            width: text_width(&self.text) + pad * 2.0,
+            height: LEGEND_LINE + 2.0,
+        }
+    }
+}
+
+fn overlaps(a: &Rect, b: &Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+fn text_width(text: &str) -> f32 {
+    measure_text(LABEL_FONT, text).0
+}
+
 /// The value labels at the right of each pane, the dates under the panes, and the last price.
-fn labels(frame: Memo<Frame>, class: Prop<Option<SharedString>>) -> impl IntoElement {
+fn labels(
+    frame: Memo<Frame>,
+    tags: Memo<Vec<Label>>,
+    class: Prop<Option<SharedString>>,
+) -> impl IntoElement {
     let placed = computed(move || {
-        frame.with(|f| {
+        let mut out = frame.with(|f| {
             let x = f.size.width - f.right_axis_width + 4.0;
             let panes = std::iter::once(&f.main)
                 .chain(f.volume.as_ref().map(|v| &v.pane))
@@ -799,9 +831,18 @@ fn labels(frame: Memo<Frame>, class: Prop<Option<SharedString>>) -> impl IntoEle
                     // A price label that the last price's label would cover gives way to it.
                     let covered =
                         move |y: f32| is_main && last.is_some_and(|l| (y - l.y).abs() < 14.0);
+                    // A label too close to the one kept before it in a short pane gives way.
+                    let mut kept: Option<f32> = None;
                     pane.ticks
                         .iter()
                         .filter(move |t| inside(&rect, t.y) && !covered(t.y))
+                        .filter(move |t| {
+                            let clear = kept.is_none_or(|y| (t.y - y).abs() >= 14.0);
+                            if clear {
+                                kept = Some(t.y);
+                            }
+                            clear
+                        })
                         .map(move |t| Label {
                             x,
                             y: t.y - 7.0,
@@ -826,7 +867,16 @@ fn labels(frame: Memo<Frame>, class: Prop<Option<SharedString>>) -> impl IntoEle
                 }
             }));
             out
-        })
+        });
+        // A label under a crosshair tag gives way, so none of it shows around the tag's edges.
+        tags.with(|tags| {
+            out.retain(|l| {
+                !tags
+                    .iter()
+                    .any(|t| overlaps(&l.boxed(0.0), &t.boxed(TAG_PAD)))
+            })
+        });
+        out
     });
     view()
         .absolute()
@@ -843,6 +893,7 @@ fn labels(frame: Memo<Frame>, class: Prop<Option<SharedString>>) -> impl IntoEle
                             .top(px(l.y))
                             .text_xs()
                             .tabular_nums()
+                            .whitespace_nowrap()
                             .app_class(class)
                     })
                     .collect::<Vec<_>>()
@@ -859,68 +910,124 @@ fn date_label(date: &str, kind: DateTickKind) -> String {
     }
 }
 
-/// The legend, top left: the session under the crosshair (when one is), then the lines' values at it, or at the
-/// last session. Docked there so a finger never covers it.
+/// The legends, one at the top of each pane, in the space the layout keeps clear for them: the session and the
+/// overlay's values on the price pane, the volume and its averages on the volume pane, the indicator's values on its
+/// pane. They read the session under the crosshair, else the last one, so their size never changes on hover. Each line
+/// stays on one line; what does not fit is clipped.
 fn legend(
-    current: Memo<Option<Readout>>,
+    frame: Memo<Frame>,
     row: Memo<Option<Readout>>,
     class: Prop<Option<SharedString>>,
 ) -> impl IntoElement {
-    let line = move |items: Vec<String>| {
-        view().flex_row().flex_wrap().gap_x(px(8.0)).children(
-            items
-                .into_iter()
-                .map(|s| text(s).text_xs().tabular_nums().app_class(class))
-                .collect::<Vec<_>>(),
-        )
+    let line = move |x: f32, y: f32, width: f32, items: Vec<String>| {
+        view()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(width.max(0.0)))
+            .h(px(LEGEND_LINE))
+            .overflow_hidden()
+            .flex_row()
+            .gap_x(px(8.0))
+            .children(
+                items
+                    .into_iter()
+                    .map(|s| {
+                        text(s)
+                            .text_xs()
+                            .tabular_nums()
+                            .whitespace_nowrap()
+                            .flex_shrink_0()
+                            .app_class(class)
+                    })
+                    .collect::<Vec<_>>(),
+            )
     };
     view()
         .absolute()
-        .left(px(6.0))
-        .top(px(4.0))
-        .right(px(56.0))
-        .gap(px(2.0))
+        .inset_0()
         .pointer_events(PointerEvents::None)
         .child(dynamic(move || {
-            current.with(|r| r.as_ref().map(|r| line(session(r))))
-        }))
-        .child(dynamic(move || {
-            row.with(|r| {
-                let values = r
-                    .iter()
-                    .flat_map(|r| r.indicators.iter())
-                    .filter_map(|v| {
-                        let value = v.value?;
-                        // Volume averages read like the volume axis (9.46M), prices like prices.
-                        let text = match v.kind {
-                            core::SeriesKind::VolMa(_) => volume(value),
-                            _ => number(value),
-                        };
-                        Some(format!("{} {text}", series_name(v.kind)))
-                    })
-                    .collect();
-                line(values)
+            frame.with(|f| {
+                row.with(|r| {
+                    let Some(r) = r else {
+                        return Vec::new();
+                    };
+                    let x = f.main.rect.x + 6.0;
+                    let width = f.main.rect.width - 12.0;
+                    let values = |pane: PaneOf| {
+                        r.indicators
+                            .iter()
+                            .filter(|v| pane_of(v.kind) == pane)
+                            .filter_map(|v| {
+                                let value = v.value?;
+                                // Volume averages read like the volume axis (9.46M), prices like prices.
+                                let text = match pane {
+                                    PaneOf::Volume => volume(value),
+                                    _ => number(value),
+                                };
+                                Some(format!("{} {text}", series_name(v.kind)))
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    let top = f.main.rect.y + 2.0;
+                    let mut lines = vec![
+                        line(x, top, width, session(r)),
+                        line(x, top + LEGEND_LINE, width, values(PaneOf::Main)),
+                    ];
+                    if let Some(v) = &f.volume {
+                        let mut items = r
+                            .volume
+                            .map(|v| vec![format!("VOL {}", volume(v))])
+                            .unwrap_or_default();
+                        items.extend(values(PaneOf::Volume));
+                        lines.push(line(x, v.pane.rect.y + 1.0, width, items));
+                    }
+                    if let Some(i) = &f.indicator {
+                        lines.push(line(
+                            x,
+                            i.pane.rect.y + 1.0,
+                            width,
+                            values(PaneOf::Indicator),
+                        ));
+                    }
+                    lines
+                })
             })
         }))
 }
 
-/// A session's figures, for the legend.
+/// Which pane's legend a line's value belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PaneOf {
+    Main,
+    Volume,
+    Indicator,
+}
+
+fn pane_of(kind: core::SeriesKind) -> PaneOf {
+    use core::SeriesKind as K;
+    match kind {
+        K::Ma(_) | K::Ema(_) | K::BollUpper | K::BollMid | K::BollLower => PaneOf::Main,
+        K::VolMa(_) => PaneOf::Volume,
+        _ => PaneOf::Indicator,
+    }
+}
+
+/// A session's date and prices, for the price pane's legend (its volume is on the volume pane's).
 fn session(r: &Readout) -> Vec<String> {
-    let mut items = vec![r.date.clone()];
+    // The close and its change first: on a narrow chart the line is clipped from the right.
+    let change = r
+        .change_pct
+        .map(|c| format!(" {c:+.2}%"))
+        .unwrap_or_default();
+    let mut items = vec![r.date.clone(), format!("C {}{change}", number(r.close))];
     if let (Some(o), Some(h), Some(l)) = (r.open, r.high, r.low) {
         items.extend([
             format!("O {}", number(o)),
             format!("H {}", number(h)),
             format!("L {}", number(l)),
         ]);
-    }
-    let change = r
-        .change_pct
-        .map(|c| format!(" {c:+.2}%"))
-        .unwrap_or_default();
-    items.push(format!("C {}{change}", number(r.close)));
-    if let Some(v) = r.volume {
-        items.push(format!("V {}", volume(v)));
     }
     items
 }
@@ -956,18 +1063,15 @@ fn number(v: f64) -> String {
 }
 
 /// The crosshair's tags: its value on the right axis and its date under the panes.
-fn tags(
-    frame: Memo<Frame>,
-    ctx: Ctx,
-    hovered: Memo<Option<usize>>,
-    class: Prop<Option<SharedString>>,
-    label: Prop<Option<SharedString>>,
-) -> impl IntoElement {
-    let placed = computed(move || {
+/// The crosshair's tags: its value on the right axis of the pane under it, and its session's date under the panes,
+/// centred on the session and kept inside the plot.
+fn tag_spots(frame: Memo<Frame>, ctx: Ctx, hovered: Memo<Option<usize>>) -> Memo<Vec<Label>> {
+    computed(move || {
         let (Some(at), Some(index)) = (ctx.at(), hovered.get()) else {
             return Vec::new();
         };
-        let x = ctx.viewport.get().index_to_x(index, ctx.plot_width.get());
+        let plot = ctx.plot_width.get();
+        let x = ctx.viewport.get().index_to_x(index, plot);
         frame.with(|f| {
             let panes = std::iter::once(&f.main)
                 .chain(f.volume.as_ref().map(|v| &v.pane))
@@ -985,15 +1089,23 @@ fn tags(
                 });
             }
             if let Some(date) = f.date(index) {
+                let width = text_width(date) + TAG_PAD * 2.0;
                 out.push(Label {
-                    x: (x - 34.0).max(0.0),
+                    x: (x - width / 2.0).clamp(0.0, (plot - width).max(0.0)),
                     y: f.date_axis_rect.y + 1.0,
                     text: SharedString::from(date.to_owned()),
                 });
             }
             out
         })
-    });
+    })
+}
+
+fn tags(
+    placed: Memo<Vec<Label>>,
+    class: Prop<Option<SharedString>>,
+    label: Prop<Option<SharedString>>,
+) -> impl IntoElement {
     view()
         .absolute()
         .inset_0()
@@ -1011,6 +1123,7 @@ fn tags(
                                 text(t.text.clone())
                                     .text_xs()
                                     .tabular_nums()
+                                    .whitespace_nowrap()
                                     .app_class(label),
                             )
                     })

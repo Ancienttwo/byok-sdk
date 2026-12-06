@@ -18,7 +18,7 @@ pub const DEFAULT_SPACING: f32 = 10.0;
 /// Maximum empty right padding allowed past the right edge of the last bar, in bar slots.
 pub const RIGHT_PADDING_BARS: f64 = 5.0;
 
-/// Minimum number of bars kept visible at either end of the series when clamping (capped to series length and fit).
+/// Minimum number of bars kept visible at the newest end when panning past it (capped to series length and fit).
 pub const MIN_VISIBLE_BARS: f64 = 3.0;
 
 /// Default exponential decay rate for inertial pan flings, in inverse seconds (`s^-1`).
@@ -169,8 +169,8 @@ impl Viewport {
         self.right = anchor + (width - x) as f64 / new_spacing as f64;
     }
 
-    /// Clamps `spacing` to `[MIN_SPACING, MAX_SPACING]` and clamps `right` so at least a few bars remain visible at
-    /// either end of a `len`-bar series while allowing up to [`RIGHT_PADDING_BARS`] of right padding past the last bar.
+    /// Clamps `spacing` to `[MIN_SPACING, MAX_SPACING]` and clamps `right` so bar 0 stops at the plot's left edge and at
+    /// least a few of the newest bars stay visible, with up to [`RIGHT_PADDING_BARS`] of right padding past the last bar.
     pub fn clamp(&mut self, len: usize, width: f32) {
         self.spacing = clamp_spacing(self.spacing);
         if !self.right.is_finite() {
@@ -182,11 +182,12 @@ impl Viewport {
 
         let visible_bars = width as f64 / self.spacing as f64;
         let keep = MIN_VISIBLE_BARS.min(len as f64).min(visible_bars);
-        // Leftmost scroll limit (panning right toward oldest bar 0): keep at least `keep` bars visible on the right.
-        let min_right = keep - 0.5;
+        let last_edge = len as f64 - 0.5;
+        // Oldest scroll limit: bar 0's slot stops at the plot's left edge, so the plot stays full of bars (an empty
+        // left on a phone reads as missing data). A series shorter than the plot stays pinned to the right.
+        let min_right = (visible_bars - 0.5).min(last_edge);
         // Rightmost scroll limit: allow at most `RIGHT_PADDING_BARS` past the last bar, AND keep at least `keep`
         // trailing bars visible on the left side of the plot.
-        let last_edge = len as f64 - 0.5;
         let max_by_padding = last_edge + RIGHT_PADDING_BARS;
         let max_by_visible = (len as f64 - keep - 0.5) + visible_bars;
         let max_right = max_by_padding.min(max_by_visible).max(min_right);
@@ -337,12 +338,17 @@ mod tests {
         let width = 200.0;
         let len = 50;
 
-        // Pan way right (past oldest bar): at least MIN_VISIBLE_BARS stay visible.
+        // Pan way right (past oldest bar): bar 0 stops at the left edge, and the plot stays full.
         let mut left_vp = Viewport::new(10.0, -500.0);
         left_vp.clamp(len, width);
         let vis_left = left_vp.visible(width, len);
-        assert_eq!(vis_left.start, 0);
-        assert_eq!(vis_left.len(), MIN_VISIBLE_BARS as usize);
+        assert_eq!(vis_left, 0..20);
+        assert!((left_vp.index_to_x(0, width) - 5.0).abs() < 1e-4);
+
+        // A series shorter than the plot stays pinned to the right, its newest bar at the right edge.
+        let mut short = Viewport::new(10.0, -500.0);
+        short.clamp(8, width);
+        assert!((short.right - 7.5).abs() < 1e-9);
 
         // Pan way left (past newest bar): allowed up to RIGHT_PADDING_BARS of right padding.
         let mut right_vp = Viewport::new(10.0, 500.0);
