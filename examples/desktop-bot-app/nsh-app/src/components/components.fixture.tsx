@@ -1,4 +1,4 @@
-import { mount, Text, token, View } from "nsh";
+import { mount, platform, Text, token, View } from "nsh";
 import { Bubble, HostStatus, MarkdownView } from "./index.ts";
 
 /** The app components the components test measures, on the app's canvas. */
@@ -17,6 +17,7 @@ mount(() => (
       <Bubble testID="user-bubble">User message</Bubble>
     </View>
     <Text testID="tokens">{JSON.stringify({ secondary: token("secondary"), secondaryForeground: token("secondary-foreground") })}</Text>
+    <Text>{`Platform: ${platform.os}`}</Text>
     <MarkdownView testID="cjk-markdown" markdown="中文测试" />
   </View>
 ));
