@@ -71,7 +71,7 @@ export const PROTECTED_CLASS_BOUNDS: Readonly<Record<ProtectedClassId, Protected
   'agent-home-lease': { kind: 'count', maxEntries: 1, per: 'agent-home' },
   'skill-pack-current': { kind: 'count', maxEntries: 2, per: 'skill-pack' },
   'store-authority': { kind: 'exempt', cleanedBy: 'sdk', reason: 'Fixed device records (identity, owner, locks, sockets) and self-bounded logs such as audit.jsonl, which rewrites itself past 10 MiB; none grows with task count.', api: 'removed with the store directory' },
-  'runtime-session-external': { kind: 'exempt', cleanedBy: 'host', reason: 'Claude, Codex, Grok and Pi-login session records under the runtime\'s own config directory, mixed with the user\'s sessions; their paths follow each runtime and the SDK never deletes them.', api: "ClaudeAdapterOptions.agentSessionPersistence: 'disabled' for Claude; the runtime's own session management otherwise" },
+  'runtime-session-external': { kind: 'exempt', cleanedBy: 'host', reason: 'Claude, Codex, Grok, native-login agy and Pi-login session records under the runtime\'s own config directory, mixed with the user\'s sessions; their paths follow each runtime and the SDK never deletes them.', api: "ClaudeAdapterOptions.agentSessionPersistence: 'disabled' for Claude; the runtime's own session management otherwise" },
 });
 export interface ClassAuthority {
   readonly roots: readonly string[];

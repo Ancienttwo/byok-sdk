@@ -17,6 +17,7 @@ const FRESH_OFFER = { session: { mode: 'fresh' as const }, egressPolicy: DEFAULT
 const PI_FIXTURE = fileURLToPath(new URL('./fixtures/fake-pi.mjs', import.meta.url));
 const CLAUDE_FIXTURE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 const CODEX_FIXTURE = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url));
+const AGY_FIXTURE = fileURLToPath(new URL('./fixtures/fake-acp-agent.mjs', import.meta.url));
 
 async function tmpDir(prefix: string): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -81,18 +82,22 @@ describe('createDaemon — runtimeAllowlist-driven bundled adapter set', () => {
   const ORIGINAL_PI_BIN = process.env.BYOK_PI_BIN;
   const ORIGINAL_CLAUDE_BIN = process.env.BYOK_CLAUDE_BIN;
   const ORIGINAL_CODEX_BIN = process.env.BYOK_CODEX_BIN;
+  const ORIGINAL_AGY_BIN = process.env.BYOK_AGY_BIN;
+  const ORIGINAL_ACP_VERSION = process.env.FAKE_ACP_VERSION;
 
   beforeEach(async () => {
     server = await TestServer.start();
     // createDaemon() constructs `new PiAdapter()`/`new ClaudeAdapter()`/`new
-    // CodexAdapter()` with no options, so (unlike createDaemonWithAdapters'
-    // own tests elsewhere, which hand-build adapters with an explicit
-    // resolveBin override) the fixture binaries can only be substituted
-    // out-of-process via these env vars — see each adapter's own
+    // CodexAdapter()`/`new AgyAdapter()` with no options, so (unlike
+    // createDaemonWithAdapters' own tests elsewhere, which hand-build adapters
+    // with an explicit resolveBin override) the fixture binaries can only be
+    // substituted out-of-process via these env vars — see each adapter's own
     // resolve-bin.ts doc comment for why this is the only seam available.
     process.env.BYOK_PI_BIN = PI_FIXTURE;
     process.env.BYOK_CLAUDE_BIN = CLAUDE_FIXTURE;
     process.env.BYOK_CODEX_BIN = CODEX_FIXTURE;
+    process.env.BYOK_AGY_BIN = AGY_FIXTURE;
+    process.env.FAKE_ACP_VERSION = '1.5.22';
   });
 
   afterEach(async () => {
@@ -105,6 +110,10 @@ describe('createDaemon — runtimeAllowlist-driven bundled adapter set', () => {
     else process.env.BYOK_CLAUDE_BIN = ORIGINAL_CLAUDE_BIN;
     if (ORIGINAL_CODEX_BIN === undefined) delete process.env.BYOK_CODEX_BIN;
     else process.env.BYOK_CODEX_BIN = ORIGINAL_CODEX_BIN;
+    if (ORIGINAL_AGY_BIN === undefined) delete process.env.BYOK_AGY_BIN;
+    else process.env.BYOK_AGY_BIN = ORIGINAL_AGY_BIN;
+    if (ORIGINAL_ACP_VERSION === undefined) delete process.env.FAKE_ACP_VERSION;
+    else process.env.FAKE_ACP_VERSION = ORIGINAL_ACP_VERSION;
   });
 
   it('runtimeAllowlist: ["claude", "codex"] advertises exactly those two runtimes, never pi', async () => {
@@ -143,7 +152,8 @@ describe('createDaemon — runtimeAllowlist-driven bundled adapter set', () => {
     const hello = await server.waitFor((e) => e.type === 'conn.hello');
     if (hello.type !== 'conn.hello') throw new Error('unreachable');
     const ids = (hello.payload.harnesses ?? []).map((r) => r.id).sort();
-    expect(ids).toEqual(['claude', 'codex', 'pi']);
+    expect(ids).toEqual(['agy', 'claude', 'codex', 'pi']);
+    expect(hello.payload.harnesses.find(harness => harness.id === 'agy')?.capabilities.selectionModes).toEqual(['device-default', 'subscription']);
     expect(hello.payload.harnesses.find(harness => harness.id === 'pi')?.capabilities.selectionModes).toEqual(['device-default', 'adapter-model']);
   });
 });

@@ -3,16 +3,17 @@ import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
 import { antigravityVersionRefusal } from '../../runtime/oar-version-floors.js';
 import type { spawn as nodeSpawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { oarStartClassifier, runtimeStartFailure } from '../runtime-start-failure.js';
-import type { AgentEvent, TaskFailure } from '@byok-sdk/protocol';
+import type { AgentEvent, HarnessSelection, TaskFailure } from '@byok-sdk/protocol';
 import type { ExecutionScratch } from '../../daemon/retention/scratch.js';
 import type { McpEventIdentities } from '../../mcp/event-identity.js';
 import {
   freezeRuntimeAdapterDescriptor,
+  offerSelection,
   PolicyUnsupportedError,
+  type MessageDraftDelta,
   type RuntimeAdapter,
   type RuntimeAdapterPrepareInput,
   type RuntimeAdapterPrepareResult,
@@ -40,42 +41,52 @@ import { agyEndpointOf } from './agy-endpoint.js';
 import { startAgyGeminiProxy, type AgyGeminiProxy } from './agy-gemini-proxy.js';
 import { agyPermissionDecision, type AgyReaderScope } from './permissions.js';
 import { acquireAgySessionRetention, brandAgySessionStore } from '../../util/agy-session-retention.js';
-import { classifyDetectError, probeRuntimeVersion } from '../detect-outcome.js';
-import { bindVerifiedDetection } from '../../runtime-detection.js';
+import { classifyDetectError, probeRuntimeVersion, probeTimeouts, runDetectCommand } from '../detect-outcome.js';
+import { bindVerifiedDetection, registerAdmissionDetect } from '../../runtime-detection.js';
 import { resolveRuntimeCommand, runtimeExecutableFields } from '../runtime-executable.js';
 import type { ResolvedBin } from '../codex/resolve-bin.js';
 import { AGY_RUNTIME_CAPABILITIES } from './agy-capabilities.js';
-import { agyEnvironment, agyNativeHome, agyStoreDir, ensureAgyHome } from './agy-profile.js';
+import { agyEnvironment, agyNativeEnvironment, agyNativeHome, agyStoreDir, ensureAgyHome } from './agy-profile.js';
 import { AGY_VERSION_POLICY, agyVersionToken } from './agy-version.js';
 import { AgyProjection, agyMcpEventIdentities, type AgyTurnOutcome } from './projection.js';
 import { resolveAgyBin } from './resolve-bin.js';
 
 /** Upstream's bound: the CLI can read its update state before it prints the version. */
 const VERSION_TIMEOUT_MS = 30_000;
+/** `agy models` checks Google sign-in remotely; allow headroom on loaded hosts. */
+const AUTH_STATUS_TIMEOUT_MS = 25_000;
+/** Test seam only: no package entry exports it. */
+export const agyProbeTimeouts = probeTimeouts({ version: VERSION_TIMEOUT_MS, authStatus: AUTH_STATUS_TIMEOUT_MS });
 const AGY_PROVIDER_ID = 'google';
-const AGY_NOT_CONFIGURED = 'agy is installed but not configured: set its home and Gemini key resolver (DaemonConfig.runtimes.agy)';
+/** How long a confirmed native sign-in is reused before `agy models` runs again. */
+const AGY_SIGNED_IN_TTL_MS = 10 * 60_000;
 
-interface AgyExecution {
+interface AgyByokConfig {
   readonly root: string;
   readonly resolveKey: () => Promise<string>;
 }
 
+type AgySelection =
+  | { readonly mode: 'device-default'; readonly modelId: string | undefined }
+  | { readonly mode: 'subscription'; readonly modelId: string | undefined }
+  | { readonly mode: 'byok'; readonly providerId: typeof AGY_PROVIDER_ID; readonly modelId: string };
+
 export interface AgyAdapterOptions {
   /**
    * Absolute path of the OS home (`HOME`, `USERPROFILE`) this SDK owns for the
-   * agy process and every tool it starts. It must persist across executions:
-   * agy keeps its conversations below it, and resume reads them back. It must
-   * not be the user's home or anything under the user's `~/.gemini`.
+   * optional Gemini-key (`byok`) lane and every tool it starts. It must persist
+   * across executions: agy keeps its keyed conversations below it, and resume
+   * reads them back. It must not be the user's home or anything under the
+   * user's `~/.gemini`.
    *
-   * `home` and `resolveKey` are set together or not at all. Without them the
-   * adapter only detects the installation, in a fresh temporary home it
-   * removes after each probe: it offers no selection mode, so the daemon
-   * reports agy present and `runtime_not_configured`, and it runs nothing.
+   * `home` and `resolveKey` are set together or not at all. Without them, agy
+   * runs on the user's own Google sign-in under native `~/.gemini`
+   * (`device-default`, `subscription`); setting both adds the `byok` lane.
    */
   home?: string;
-  /** Resolves the Gemini API key in the Host's credential scope just before each authenticated spawn. Set with `home`. */
+  /** Resolves the Gemini API key in the Host's credential scope just before each keyed (`byok`) spawn. Set with `home`. */
   resolveKey?: () => Promise<string>;
-  /** Model id for every session, set again on each resume. Absent: the CLI default. Requires `home` and `resolveKey`. */
+  /** Default model id for native-lane sessions when an offer omits one. Absent: the CLI default. */
   model?: string;
   /** Absolute product native asset directory; scoped to this adapter. */
   nativeAssetRoot?: string;
@@ -101,28 +112,33 @@ const refused = (body: AcpControl['response']['body'] | undefined, fallback: str
 /**
  * The Antigravity CLI over its native ACP
  * (`agy acp --dangerously-skip-permissions --process-per-session`), through
- * the vendored OAR Antigravity profile. The SDK owns the process, the OS home
- * it runs in, the record budget and the permission policy.
- *
- * `agy` is not a frozen wire runtime id, so a task reaches this adapter by the
- * custom-harness identity (`harnessId: 'agy'`).
+ * the vendored OAR Antigravity profile. By default it runs on the user's own
+ * Google sign-in under native `~/.gemini` (`device-default`, `subscription`).
+ * Configuring `home` and `resolveKey` adds the keyed Gemini (`byok`) lane in an
+ * SDK-owned home behind a loopback key proxy. The SDK owns the process, record
+ * budget and permission policy on both lanes.
  */
 export class AgyAdapter implements RuntimeAdapter {
+  /** When `agy models` last confirmed the native sign-in, for one installation (`command`, version). */
+  #signedInAt: { readonly key: string; readonly at: number } | undefined;
   #runtimeReaders?: ReturnType<typeof createRuntimeReaders>;
 
   private get readers() {
+    const keyed = this.byok;
     return this.#runtimeReaders ??= createRuntimeReaders(this, {
       nativeAssetRoot: this.options.nativeAssetRoot,
       spawnFn: this.options.spawnFn,
       command: (env) => resolveRuntimeCommand(this.options.resolveBin, () => resolveAgyBin(env)).bin.command,
       version: agyVersionToken,
       versionRefusal: antigravityVersionRefusal,
-      environment: env => ({ env: agyEnvironment(env, this.configured().root) }),
-      authenticate: async (env, signal) => {
-        await ensureAgyHome(this.configured().root);
-        const { env: authenticated, proxy, credentials } = await this.authenticatedEnvironment(env, signal);
-        return { env: authenticated, credentials, close: proxy.close };
-      },
+      environment: env => ({ env: keyed === undefined ? agyNativeEnvironment(env) : agyEnvironment(env, keyed.root) }),
+      ...(keyed === undefined ? {} : {
+        authenticate: async (env, signal) => {
+          await ensureAgyHome(keyed.root);
+          const { env: authenticated, proxy, credentials } = await this.authenticatedEnvironment(keyed, env, signal);
+          return { env: authenticated, credentials, close: proxy.close };
+        },
+      }),
     });
   }
 
@@ -140,8 +156,8 @@ export class AgyAdapter implements RuntimeAdapter {
     });
   }
 
-  /** The owned home and key resolver; absent on a detection-only adapter. */
-  private readonly execution: AgyExecution | undefined;
+  /** The optional SDK-owned home and key resolver for the Gemini `byok` lane. */
+  private readonly byok: AgyByokConfig | undefined;
   private readonly options: AgyAdapterOptions;
   private readonly environmentPolicy: RuntimeEnvironmentPolicy;
   private readonly effectiveVersionPolicy: RuntimeVersionPolicy | undefined;
@@ -151,7 +167,8 @@ export class AgyAdapter implements RuntimeAdapter {
   get descriptor() {
     return freezeRuntimeAdapterDescriptor({
       id: 'agy',
-      ...(this.execution === undefined ? { selectionModes: [] } : { selectionModes: ['byok'] as const, byokProviderId: AGY_PROVIDER_ID }),
+      selectionModes: ['device-default', 'subscription', ...(this.byok === undefined ? [] : ['byok' as const])],
+      ...(this.byok === undefined ? {} : { byokProviderId: AGY_PROVIDER_ID }),
       supportsEffort: true,
       requiresMcpToolsetToolObservation: true,
       mcpLoopbackGateway: true,
@@ -162,9 +179,10 @@ export class AgyAdapter implements RuntimeAdapter {
   }
 
   constructor(options: AgyAdapterOptions = {}) {
+    registerAdmissionDetect(this, AgyAdapter.prototype.detect, signal => this.#detectInstallation({ checkAuth: false, signal }));
+    if (options.model !== undefined && options.model.trim() === '') throw new TypeError('AgyAdapterOptions.model must not be blank');
     if (options.home === undefined && options.resolveKey === undefined) {
-      if (options.model !== undefined) throw new TypeError('AgyAdapterOptions.model requires home and resolveKey');
-      this.execution = undefined;
+      this.byok = undefined;
     } else {
       if (typeof options.home !== 'string' || !path.isAbsolute(options.home)) throw new TypeError('AgyAdapterOptions.home must be an absolute path');
       const root = path.resolve(options.home);
@@ -173,96 +191,176 @@ export class AgyAdapter implements RuntimeAdapter {
       if (candidate === comparablePath(os.homedir()) || candidate === userNative || candidate.startsWith(`${userNative}${path.sep}`))
         throw new TypeError('AgyAdapterOptions.home must not be the user\'s home or ~/.gemini');
       if (typeof options.resolveKey !== 'function') throw new TypeError('AgyAdapterOptions.resolveKey must be a function');
-      if (options.model !== undefined && options.model.trim() === '') throw new TypeError('AgyAdapterOptions.model must not be blank');
-      this.execution = { root, resolveKey: options.resolveKey };
+      this.byok = { root, resolveKey: options.resolveKey };
     }
     this.maxRetainedBytes = resolveMaxRetainedBytes(options.maxRetainedBytes, 'agy');
     this.interruptTimeoutMs = resolveInterruptTimeoutMs(options.interruptTimeoutMs, 'agy');
     this.environmentPolicy = assertRuntimeEnvironmentPolicy(options.runtimeEnvironment, 'AgyAdapterOptions.runtimeEnvironment');
     this.effectiveVersionPolicy = resolveRuntimeVersionPolicy(AGY_VERSION_POLICY, options.versionPolicy);
     this.options = { ...options };
-    if (this.execution !== undefined) brandAgySessionStore(this, agyStoreDir(this.execution.root));
-  }
-
-  /** The owned home and key resolver, which every read and run needs. */
-  private configured(): AgyExecution {
-    if (this.execution === undefined) throw new Error(AGY_NOT_CONFIGURED);
-    return this.execution;
+    // Never brand the user's native `~/.gemini/antigravity-cli`: retention only sweeps the SDK-owned BYOK store.
+    if (this.byok !== undefined) brandAgySessionStore(this, agyStoreDir(this.byok.root));
   }
 
   runtimeEnvironment(): Promise<RuntimeEnvironment> {
     return buildRuntimeEnvironment(this.environmentPolicy);
   }
 
-  private async authenticatedEnvironment(base: Readonly<NodeJS.ProcessEnv>, signal?: AbortSignal) {
-    const { root, resolveKey } = this.configured();
-    const apiKey = await resolveRuntimeApiKey('agy', resolveKey, signal);
+  private async authenticatedEnvironment(keyed: AgyByokConfig, base: Readonly<NodeJS.ProcessEnv>, signal?: AbortSignal) {
+    const apiKey = await resolveRuntimeApiKey('agy', keyed.resolveKey, signal);
     const proxy = await startAgyGeminiProxy({ apiKey, environment: base, upstreamOrigin: agyEndpointOf(this) });
-    return { env: agyEnvironment(base, root, proxy), proxy, credentials: [apiKey, proxy.token] };
+    return { env: agyEnvironment(base, keyed.root, proxy), proxy, credentials: [apiKey, proxy.token] };
   }
 
   /**
-   * Reads the installation version without resolving credentials. A caller
-   * abort rethrows its reason, before the home is written. An `available`
-   * observation carries the probed command for this adapter's `prepare()`.
-   * A detection-only adapter probes in a fresh temporary home and removes it.
+   * Reads the installation version and native Google sign-in status (`agy models`)
+   * without resolving any BYOK key. A caller abort rethrows its reason.
    */
   async detect(signal?: AbortSignal): Promise<RuntimeDetectResult> {
+    return this.#detectInstallation({ checkAuth: true, signal });
+  }
+
+  /**
+   * `checkAuth: false` (task admission and prepare()) omits `authPresent`
+   * (unmeasured) so admission does not spend its deadline on the remote
+   * `agy models` call. An `available` observation carries the probed command
+   * (`bindVerifiedDetection`) for this adapter's `prepare()`.
+   */
+  async #detectInstallation(options: { readonly checkAuth: boolean; readonly signal?: AbortSignal }): Promise<RuntimeDetectResult> {
+    const { checkAuth, signal } = options;
     signal?.throwIfAborted();
-    let probeHome: string | undefined;
     try {
       const { env: base } = await this.runtimeEnvironment();
+      const env = agyNativeEnvironment(base);
       const resolved = resolveRuntimeCommand(this.options.resolveBin, () => resolveAgyBin(base));
       const command = resolved.bin.command;
-      let home = this.execution?.root;
-      if (home === undefined) home = probeHome = await mkdtemp(path.join(os.tmpdir(), 'byok-agy-detect-'));
-      await ensureAgyHome(home);
-      const version = await probeRuntimeVersion(command, VERSION_TIMEOUT_MS, agyEnvironment(base, home), [], signal);
+      const timeouts = agyProbeTimeouts.of(this);
+      const version = await probeRuntimeVersion(command, timeouts.version, env, [], signal);
       if (version.kind !== 'available') return version;
       const token = agyVersionToken(version.stdout);
       const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
       if (floorRefusal !== undefined) return floorRefusal;
       const unsupported = antigravityVersionRefusal(token);
       if (unsupported !== null) return runtimeNativeVersionRefusal(this.effectiveVersionPolicy, unsupported);
+      const authPresent = checkAuth ? await this.#signedIn(command, token, env, timeouts.authStatus, signal) : undefined;
       return bindVerifiedDetection(this, {
         kind: 'available' as const,
         sessionCapabilities: (await import('#byok-acp-runtime')).antigravitySessionCapabilities(),
         version: token,
+        ...(authPresent === undefined ? {} : { authPresent }),
         ...runtimeExecutableFields(resolved, command),
         ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, token),
       }, command);
     } catch (error) {
       signal?.throwIfAborted();
       return classifyDetectError(error);
-    } finally {
-      if (probeHome !== undefined) await rm(probeHome, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * Native Google sign-in through `agy models` (OAR `readAntigravityAuthStatus`).
+   * Unlike Claude's and Codex's local login reads, it is a remote call that also
+   * sends agy's own telemetry (measured on agy 1.5.25, which has no switch for it
+   * outside `agy acp`), so a signed-in answer is kept for {@link AGY_SIGNED_IN_TTL_MS}
+   * per installation: the daemon's periodic scan does not call Google every
+   * minute. A signed-out or unknown answer is never kept, so Check again after
+   * `agy acp --login` reads afresh. A timeout or failure leaves sign-in
+   * unmeasured (`undefined`) rather than making the installation unavailable.
+   */
+  async #signedIn(command: string, version: string, env: Record<string, string>, timeoutMs: number, signal: AbortSignal | undefined): Promise<boolean | undefined> {
+    const key = `${command}\0${version}`;
+    const cached = this.#signedInAt;
+    if (cached?.key === key && Date.now() - cached.at < AGY_SIGNED_IN_TTL_MS) return true;
+    const { readAntigravityAuthStatus } = await import('#byok-oar-readers');
+    const status = await readAntigravityAuthStatus(
+      { kind: 'available', via: 'executable', command, version },
+      {
+        env,
+        timeoutMs,
+        ...(signal === undefined ? {} : { signal }),
+        redact: text => text,
+        spawn: () => { throw new Error('agy auth probe does not spawn a line process'); },
+        run: async (cmd, args, opts) => {
+          const outcome = await runDetectCommand(cmd, args, {
+            timeoutMs: Math.max(1, Math.ceil(opts.timeoutMs)), env: opts.env, cwd: opts.cwd, signal: opts.signal,
+          });
+          if (outcome.kind === 'aborted') throw outcome.reason;
+          if (outcome.kind === 'ok') return { ok: true, exitCode: 0, stdout: outcome.stdout, stderr: outcome.stderr };
+          if (outcome.kind === 'timeout' || outcome.kind === 'failed') return { ok: false, exitCode: null, stdout: '', stderr: '' };
+          return { ok: false, exitCode: outcome.exitCode, stdout: outcome.stdout, stderr: outcome.stderr };
+        },
+      },
+    );
+    signal?.throwIfAborted();
+    if (status.kind === 'logged_in') {
+      this.#signedInAt = { key, at: Date.now() };
+      return true;
+    }
+    this.#signedInAt = undefined;
+    return status.kind === 'logged_out' ? false : undefined;
+  }
+
+  private executionSelection(input: HarnessSelection | undefined): AgySelection {
+    if (input === undefined || input.mode === 'device-default') {
+      return { mode: 'device-default', modelId: this.options.model };
+    }
+    if (input.mode === 'subscription') {
+      if (input.modelId !== undefined && input.modelId.trim() === '') {
+        throw new PolicyUnsupportedError('agy subscription model ID must not be blank');
+      }
+      return { mode: 'subscription', modelId: input.modelId ?? this.options.model };
+    }
+    if (input.mode === 'byok' && this.byok !== undefined && input.providerId === AGY_PROVIDER_ID) {
+      if (input.modelId === undefined || input.modelId.trim() === '') {
+        throw new PolicyUnsupportedError('AGY requires an explicit BYOK model ID');
+      }
+      return { mode: 'byok', providerId: AGY_PROVIDER_ID, modelId: input.modelId };
+    }
+    throw new PolicyUnsupportedError('agy does not support the selected credential source or provider');
   }
 
   async prepare(input: RuntimeAdapterPrepareInput): Promise<RuntimeAdapterPrepareResult> {
     const { effort, target } = input.offer;
-    if (this.execution === undefined) return { kind: 'reject', reason: AGY_NOT_CONFIGURED, retryable: false };
-    if (target.lane !== 'harness' || target.harnessId !== 'agy' || target.selection.mode !== 'byok' || target.selection.providerId !== AGY_PROVIDER_ID) {
-      return { kind: 'reject', reason: 'agy requires the google BYOK provider', retryable: false };
+    if (target.lane === 'harness' && target.harnessId !== 'agy') {
+      return { kind: 'reject', reason: 'agy does not support the requested harness', retryable: false };
     }
-    const { modelId } = target.selection;
-    if (modelId === undefined || modelId.trim() === '') {
+    const requested = offerSelection(target);
+    if (requested?.mode === 'byok' && this.byok !== undefined && requested.providerId === AGY_PROVIDER_ID
+      && (requested.modelId === undefined || requested.modelId.trim() === '')) {
       return { kind: 'reject', code: 'invalid_request', reason: 'AGY requires an explicit BYOK model ID', retryable: false };
     }
+    if (requested?.mode === 'subscription' && requested.modelId !== undefined && requested.modelId.trim() === '') {
+      return { kind: 'reject', code: 'invalid_request', reason: 'agy subscription model ID must not be blank', retryable: false };
+    }
+    let selection: AgySelection;
+    try {
+      selection = this.executionSelection(requested);
+    } catch (error) {
+      return { kind: 'reject', reason: error instanceof Error ? error.message : String(error), retryable: false };
+    }
     input.signal?.throwIfAborted();
-    const verified = await verifyAdapterDetection<string>(this, input.detected, () => this.detect(input.signal), 'agy');
+    const verified = await verifyAdapterDetection<string>(this, input.detected, () => this.#detectInstallation({ checkAuth: false, signal: input.signal }), 'agy');
     if (!verified.ok) return verified.rejection;
     const { value: command, detected: { version, executableSource, versionVerdict } } = verified;
     return { kind: 'prepared', detected: { version, executableSource, versionVerdict }, operation: {
-      acquireSessionLease: (sessionRef) => acquireAgySessionRetention(agyStoreDir(this.configured().root), sessionRef),
-      start: (start) => this.start(start, command, modelId, effort),
+      ...(selection.mode === 'byok'
+        ? { acquireSessionLease: (sessionRef) => acquireAgySessionRetention(agyStoreDir(this.byok!.root), sessionRef) }
+        : {}),
+      start: (start) => this.start(start, command, selection, effort),
     } };
   }
 
-  private async start(input: RuntimeOperationStartInput, command: string, model: string | undefined, effort: string | undefined): Promise<Session> {
+  private async start(input: RuntimeOperationStartInput, command: string, selection: AgySelection, effort: string | undefined): Promise<Session> {
     if (input.kind !== 'instruction' || typeof input.instruction !== 'string') throw authority('agy requires a resolved instruction');
-    const selection = input.manifest.selection;
-    if (selection?.mode !== 'byok' || selection.providerId !== AGY_PROVIDER_ID || selection.modelId !== model || input.manifest.effort !== effort) {
+    let manifestSelection: AgySelection;
+    try {
+      manifestSelection = this.executionSelection(input.manifest.selection);
+    } catch {
+      throw authority('agy manifest differs from the admitted provider, model or effort');
+    }
+    if (manifestSelection.mode !== selection.mode || manifestSelection.modelId !== selection.modelId
+      || (selection.mode === 'byok' && (manifestSelection.mode !== 'byok' || manifestSelection.providerId !== selection.providerId))
+      || input.manifest.effort !== effort) {
       throw authority('agy manifest differs from the admitted provider, model or effort');
     }
     const cwd = input.manifest.cwd;
@@ -274,9 +372,21 @@ export class AgyAdapter implements RuntimeAdapter {
     const session = new AgySession(input.scratch, this.interruptTimeoutMs, agyMcpEventIdentities(input.mcpToolsetTools), resume, readerScope(input.manifest));
     const acp = await import('#byok-acp-runtime');
     return startSessionWithCleanup(session, async () => {
-      await ensureAgyHome(this.configured().root);
-      const { env, proxy, credentials } = await this.authenticatedEnvironment({ ...input.env, ...input.scratch.env }, input.signal);
-      session.useProxy(proxy);
+      const baseEnv = { ...input.env, ...input.scratch.env };
+      let env: Record<string, string>;
+      let credentials: string[];
+      if (selection.mode === 'byok') {
+        const keyed = this.byok;
+        if (keyed === undefined) throw authority('agy BYOK lane requires home and resolveKey');
+        await ensureAgyHome(keyed.root);
+        const authenticated = await this.authenticatedEnvironment(keyed, baseEnv, input.signal);
+        session.useProxy(authenticated.proxy);
+        env = authenticated.env;
+        credentials = authenticated.credentials;
+      } else {
+        env = agyNativeEnvironment(baseEnv);
+        credentials = [];
+      }
       if (input.signal?.aborted) throw infrastructure('agy start was aborted');
       const mcpServers = toOarMcpServers(input.mcpServers);
       const redactor = sessionCredentialRedactor({ env, mcpServers });
@@ -294,7 +404,7 @@ export class AgyAdapter implements RuntimeAdapter {
         {
           cwd, env, retainedBytes: this.maxRetainedBytes, launchArgs: ['--disable-telemetry'],
           ...(persona === undefined ? {} : { appendSystemPrompt: persona }),
-          ...(model === undefined ? {} : { model }),
+          ...(selection.modelId === undefined ? {} : { model: selection.modelId }),
           ...(effort === undefined ? {} : { effort }),
           ...(mcpServers.length === 0 ? {} : { mcpServers }),
           ...(resume === undefined ? {} : { resume }),
@@ -317,7 +427,7 @@ function readerScope(manifest: RuntimeOperationManifest): AgyReaderScope | undef
   return { home, run: manifest.cwd };
 }
 
-class AgySession extends AcpBaseSession<AgentEvent> {
+class AgySession extends AcpBaseSession<AgentEvent | MessageDraftDelta> {
   private proxy?: AgyGeminiProxy;
   private refused?: { readonly toolCallId: string; readonly reason: string };
   private projection?: AgyProjection;
@@ -364,7 +474,7 @@ class AgySession extends AcpBaseSession<AgentEvent> {
     return { outcome: { outcome: 'selected', optionId: option.optionId } };
   }
 
-  private emit(event: AgentEvent): void {
+  private emit(event: AgentEvent | MessageDraftDelta): void {
     if (event.type === 'progress' || (event.type === 'tool_use' && event.toolCallId !== this.refused?.toolCallId)) this.refused = undefined;
     this.queue.push(event);
   }

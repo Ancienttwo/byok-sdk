@@ -585,7 +585,7 @@
   "mcp.lifecycle.unauthorized": "Needs sign-in",
   "mcp.lifecycle.unobserved": "Not checked yet",
   "mcp.loading": "Loading toolsets…",
-  "mcp.nativeSettingsNote": "Claude Code and Codex also load the MCP servers you set up for them yourself.",
+  "mcp.nativeSettingsNote": "Claude Code, Codex and Antigravity also load the MCP servers you set up for them yourself.",
   "mcp.notAdmitted": "Not available to Bots",
   "mcp.oneArgumentPerLine": "Enter one argument per line.",
   "mcp.oneToolPerLine": "Enter one exact tool name per line.",

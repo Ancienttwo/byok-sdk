@@ -1552,16 +1552,16 @@
           "properties": {
             "home": {
               "type": "string",
-              "description": "`AgyAdapterOptions.home`: the absolute OS home the SDK owns for agy and its tools. It must persist across executions and must not be the user's home. Set with `resolveKey` to run agy."
+              "description": "`AgyAdapterOptions.home`: the absolute OS home the SDK owns for the optional Gemini-key (`byok`) lane and its tools. It must persist across executions and must not be the user's home. Set with `resolveKey` to add the `byok` lane."
             },
             "resolveKey": {
               "x-byok-surface": "embedded-only",
               "not": {},
-              "description": "Per-spawn Gemini API key resolver for an embedded Host. Set with `home` to run agy."
+              "description": "Per-spawn Gemini API key resolver for an embedded Host's `byok` lane. Set with `home` to add the `byok` lane."
             },
             "model": {
               "type": "string",
-              "description": "`AgyAdapterOptions.model`: the model id of every session. Default: the CLI's own. Requires `home` and `resolveKey`."
+              "description": "`AgyAdapterOptions.model`: default model id for native-lane sessions when an offer omits one. Default: the CLI's own."
             },
             "versionPolicy": {
               "type": "object",
@@ -1663,7 +1663,7 @@
             }
           },
           "additionalProperties": false,
-          "description": "agy is built by default. Without `home` and `resolveKey` it only detects\nthe installation: the daemon reports it present and `runtime_not_configured`."
+          "description": "agy is built by default and runs on the user's own Google sign-in under\nnative `~/.gemini` (`device-default`, `subscription`). Setting `home` and\n`resolveKey` together adds the Gemini-key (`byok`) lane in an SDK-owned\nhome."
         }
       },
       "additionalProperties": false,
@@ -1757,7 +1757,7 @@
           "pi"
         ]
       },
-      "description": "M5 batch-3 (workstream 1): explicit auto-select priority order for\n`TaskRunner.pickAdapter`'s no-explicit-runtime branch (`task-runner.ts`)\n— tried in listed order; the first candidate that is both PRESENT\n(`adapter.detect()`) and CAPABLE (declares the required MCP toolsets,\nresume, dispatch selection and prepared input capabilities) wins. Unset defaults to\n`DEFAULT_RUNTIME_PREFERENCE` (`task-runner.ts`): `['claude', 'codex',\n'pi']` — pi LAST, deliberately.\n\nProduct decision: pi is this SDK's FALLBACK runtime, not its default.\nBefore this field existed, the auto-select path had no notion of\npriority at all — it simply walked `deps.adapters` in whatever order\n`buildRuntimeAdapters`/the embedder constructed them, which for\n`createDaemon`'s bundled set meant its construction\norder (`DEFAULT_RUNTIME_IDS`) doubled as the de-facto selection\npriority — silently making pi the default winner whenever it was\npresent, for no better reason than being listed first in an array never\nmeant to encode a priority. This field makes the real priority an\nexplicit, independently-configurable decision instead of an accident of\nconstruction order — see `DEFAULT_RUNTIME_IDS` for the\nconstruction-vs-selection-order split this introduces.\n\nOnly affects the auto-select (`task.offer.target.lane: 'auto'`) path — an offer\nnaming an explicit runtime is unaffected (unchanged semantics: that\nexact adapter is used, or the offer is declined; never a fallback\nsubstitution). Independent of `runtimeAllowlist` above (which restricts\nWHICH runtimes are eligible at all): this only orders the attempt\nsequence among whatever that allowlist, if set, already let through."
+      "description": "M5 batch-3 (workstream 1): explicit auto-select priority order for\n`TaskRunner.pickAdapter`'s no-explicit-runtime branch (`task-runner.ts`)\n— tried in listed order; the first candidate that is both PRESENT\n(`adapter.detect()`) and CAPABLE (declares the required MCP toolsets,\nresume, dispatch selection and prepared input capabilities) wins. Unset defaults to\n`DEFAULT_RUNTIME_PREFERENCE` (`task-runner.ts`): `['claude', 'codex',\n'agy', 'pi']` — pi LAST, deliberately.\n\nProduct decision: pi is this SDK's FALLBACK runtime, not its default.\nBefore this field existed, the auto-select path had no notion of\npriority at all — it simply walked `deps.adapters` in whatever order\n`buildRuntimeAdapters`/the embedder constructed them, which for\n`createDaemon`'s bundled set meant its construction\norder (`DEFAULT_RUNTIME_IDS`) doubled as the de-facto selection\npriority — silently making pi the default winner whenever it was\npresent, for no better reason than being listed first in an array never\nmeant to encode a priority. This field makes the real priority an\nexplicit, independently-configurable decision instead of an accident of\nconstruction order — see `DEFAULT_RUNTIME_IDS` for the\nconstruction-vs-selection-order split this introduces.\n\nOnly affects the auto-select (`task.offer.target.lane: 'auto'`) path — an offer\nnaming an explicit runtime is unaffected (unchanged semantics: that\nexact adapter is used, or the offer is declined; never a fallback\nsubstitution). Independent of `runtimeAllowlist` above (which restricts\nWHICH runtimes are eligible at all): this only orders the attempt\nsequence among whatever that allowlist, if set, already let through."
     },
     "storeDir": {
       "type": "string"

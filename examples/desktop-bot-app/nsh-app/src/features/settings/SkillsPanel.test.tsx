@@ -137,7 +137,7 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
 
   test("the agents section shows the capability it is given, whatever the agent's name", async () => {
     const app = await launch("loading");
-    expect(app.shows("text:Claude Code and Codex also load your own skills.")).toBe(true);
+    expect(app.shows("text:Claude Code, Codex and Antigravity also load your own skills.")).toBe(true);
     expect(app.shows(`id:skills-agents >> text:${en["skills.agentsTitle"]}`)).toBe(true);
     expect(app.shows("id:skills-agent-claude >> text:Claude Code")).toBe(true);
     expect(app.shows("id:skills-agent-claude >> text:Not yet")).toBe(true);

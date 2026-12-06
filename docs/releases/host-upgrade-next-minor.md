@@ -4,6 +4,14 @@ This checklist starts after the published 0.48.0 release. Hosts on an earlier
 release first follow the [0.48.0 checklist](host-upgrade-0.48.0.md) and its predecessors.
 AiphaBee follows the [0.49.0 AiphaBee checklist](host-upgrade-0.49.0-aiphabee.md) for the Board > Bot > Thread work (#2707): threads, `bot-turn-outcome.v2`, `K8_FORMAT = 8`, Bot reactions, reply-only Turns (#2786), watches, the two-phase connector and per-Bot file scope.
 
+## Native-login agy (#2808)
+
+Supersedes [Default agy detection (#2738)](#default-agy-detection-2738) before release:
+
+- **Runnable by default on the user's own Google sign-in.** With no `runtimes.agy.home` / `resolveKey`, `AgyAdapter` now declares `selectionModes: ['device-default', 'subscription']` and runs `agy` in the login-shell environment against the user's native `~/.gemini` (no `HOME` override, no `--gemini-dir`, no local Gemini proxy). Setting `runtimes.agy.home` and `resolveKey` together adds the optional `'byok'` lane (`byokProviderId: 'google'`) with the SDK-owned home and proxy; the detection-only mode (`runtime_not_configured` / `selectionModes: []`) is removed. `runtimes.agy.model` may be set standalone as the native-lane default model.
+- **Auto-select order and `toolAuthorization`.** `DEFAULT_RUNTIME_PREFERENCE` is now `['claude', 'codex', 'agy', 'pi']` (Pi remains the fallback). Because default `agy` is now runnable and does not support `toolAuthorizationAuto`, Hosts that set `toolAuthorization: { default: 'auto' }` without excluding `agy` in `runtimeAllowlist` must set `toolAuthorization.byRuntime.agy: 'all'`.
+- **Detection, readers, streaming, isolation, retention.** `detect()` reports `authPresent` via `agy models` on auth-checking probes and omits it on admission (`checkAuth: false`). Native `listModels()` and `accountUsage()` read default state. `messageDraft: true` streams ACP `agent_message_chunk` updates. `capabilities.isolation` reports `false` for user-context/user-MCP bits inherited on the native lane (retaining `userOutputStyle: true` as absent source). Native-lane conversations in `~/.gemini/antigravity-cli` are exempt (`runtime-session-external`) and never swept by `agy-session-store`.
+
 ## Wire v9 (#2780)
 
 1. Pause new offers on wire v8, settle in-flight tasks and let devices flush
@@ -49,9 +57,11 @@ Runtime version requirements are now minimums (`>= X`), replacing the pinned qua
 
 ## Default agy detection (#2738)
 
-- With no `runtimeAllowlist`, the daemon now also builds Antigravity (`agy`) and reports it in `status().runtimes`, `byok-agent runtimes`, `doctor` and the `conn.hello` unavailable list. Without `runtimes.agy.home` and `resolveKey` it is detection-only: present, `runtime_not_configured`, never run. Hosts that render runtimes should expect the extra row. To keep the previous set, list `runtimeAllowlist: ['pi', 'claude', 'codex']`.
-- To run agy, set `runtimes.agy.home` and `resolveKey` together, as before; `runtimeAllowlist` no longer needs to list it. Setting only one of them, or `model` without both, is a config error.
-- `AgyAdapterOptions.home` and `resolveKey` are optional. `new AgyAdapter({})` builds the detection-only adapter.
+> Superseded before release by [Native-login agy (#2808)](#native-login-agy-2808): without `runtimes.agy.home` and `resolveKey`, `agy` now runs on the user's own Google sign-in instead of being detection-only.
+
+- With no `runtimeAllowlist`, the daemon now also builds Antigravity (`agy`) and reports it in `status().runtimes`, `byok-agent runtimes`, and `doctor`. Hosts that render runtimes should expect the extra row. To keep the previous set, list `runtimeAllowlist: ['pi', 'claude', 'codex']`.
+- Setting `runtimes.agy.home` and `resolveKey` together adds the optional Gemini-key `byok` lane (`runtimeAllowlist` no longer needs to list `agy`). Setting only one of `home` and `resolveKey` is a config error; `model` may be set standalone for the native lane.
+- `AgyAdapterOptions.home` and `resolveKey` are optional. `new AgyAdapter({})` builds the native-login adapter (`selectionModes: ['device-default', 'subscription']`).
 
 ## Bot threads (#2712)
 

@@ -42,6 +42,7 @@ const brand: BrandConfig = {
     pi: { label: 'Pi' },
     claude: { label: 'Claude Code' },
     codex: { label: 'Codex' },
+    agy: { label: 'Antigravity' },
   },
 };
 

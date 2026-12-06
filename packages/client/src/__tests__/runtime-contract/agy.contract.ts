@@ -11,7 +11,7 @@ import { AGY_ABSENT_ISOLATION_SOURCES } from '../../adapters/antigravity/agy-cap
 import type { Session } from '../../types';
 import { startPreparedOperation } from '../fixtures/prepared-operation';
 import {
-  absent, baseEnv, check, contractTarget, createSandbox, credentialFiles, defineRuntimeCases, defineRuntimeContract, detectWith, egressCheck, expectDetectedVersion,
+  absent, baseEnv, check, contractTarget, createSandbox, credentialFiles, defineRuntimeCases, defineRuntimeContract, detectWith, draftText, egressCheck, expectAuth, expectDetectedVersion,
   fileEgress, notAdvertised, once, readReceipt, runTurn, skip, spawned, writeSubmitResultServer,
 } from './contract';
 import { CONTRACT_REPLY_CHUNKS, callOnceThenReply, mcpTool, startLoopbackProvider, type ProviderScript } from './loopback';
@@ -30,7 +30,7 @@ const resolveKey = async () => REAL_KEY;
 /** One SDK-owned home for the file, as a Host keeps one across executions. */
 const ownedBox = once(() => createSandbox('agy-owned'));
 const ownedHome = async () => path.join((await ownedBox()).root, 'agy');
-const detectAdapter = async () => new AgyAdapter({ home: await ownedHome(), resolveBin, resolveKey, runtimeEnvironment: { base: 'allowlist' } });
+const detectAdapter = () => new AgyAdapter({ resolveBin, runtimeEnvironment: { base: 'allowlist' } });
 
 const submitResult = callOnceThenReply(mcpTool('host', 'submit_result'), { summary: 'runtime contract', toolSummary: 'Submit the result' });
 
@@ -198,21 +198,19 @@ const descriptor = new AgyAdapter({ home: path.resolve('/agy-descriptor-only'), 
 defineRuntimeContract(`agy runtime contract (${target.mode} ${target.expectedVersion})`, descriptor, {
   'detect.version': check(async () => {
     const box = await createSandbox('agy-version');
-    expectDetectedVersion(await detectWith(await detectAdapter(), baseEnv(box.home)), target, (version, expected) => version.trim() === expected);
+    expectDetectedVersion(await detectWith(detectAdapter(), baseEnv(box.home)), target, (version, expected) => version.trim() === expected);
   }),
   'detect.auth.absent': check(async () => {
     const box = await createSandbox('agy-auth-absent');
-    expect(await detectWith(await detectAdapter(), baseEnv(box.home))).not.toHaveProperty('authPresent');
+    expectAuth(await detectWith(detectAdapter(), baseEnv(box.home)), false);
   }),
   'detect.auth.apiKey': check(async () => {
     const box = await createSandbox('agy-auth-key');
     const refusedResolver = async () => { throw new Error('detection must not resolve a key'); };
-    const adapter = new AgyAdapter({ home: await ownedHome(), resolveBin, resolveKey: refusedResolver });
-    const result = await detectWith(adapter, baseEnv(box.home));
-    expect(result.kind).toBe('available');
-    expect(result).not.toHaveProperty('authPresent');
+    const adapter = new AgyAdapter({ home: await ownedHome(), resolveBin, resolveKey: refusedResolver, runtimeEnvironment: { base: 'allowlist' } });
+    expectAuth(await detectWith(adapter, { ...baseEnv(box.home), GEMINI_API_KEY: REAL_KEY }), false);
   }),
-  'detect.auth.login': skip('the SDK supports no Google account login: the vendor forbids third-party use of one'),
+  'detect.auth.login': skip('agy models verifies a live Google sign-in remotely and cannot be synthesized offline'),
   skills: skip('runtime declares capabilities.skills: false'),
   'mcp.submitResult': check(async () => {
     const { calls, events, provider } = await userTurn();
@@ -245,14 +243,20 @@ defineRuntimeContract(`agy runtime contract (${target.mode} ${target.expectedVer
     expect(user.provider.saw('usermcp')).toBe(false);
   }),
   'isolation.sessionPersistence': skip('agy always keeps conversations below its home, which resume needs; it has no switch'),
-  drafts: notAdvertised(descriptor, 'messageDraft'),
+  drafts: check(async () => {
+    const { events } = await userTurn();
+    expect(events.filter(event => event.type === 'message_draft_delta').map(event => event.text).join('')).toContain('runtime contract reply');
+    expect(draftText(events, descriptor)).toContain('runtime contract reply');
+  }),
   'gate.auto': notAdvertised(descriptor, 'toolAuthorizationAuto'),
   'egress.declaredHostsOnly': egressCheck(async () => {
     const { provider } = await userTurn();
     await ownedTurn(); await shellEnv(); await resume(); await daemon();
     // agy holds only the session token, so a request carrying the key came through the local proxy.
     expect(new Set(provider.requests.map(request => request.apiKey))).toEqual(new Set([REAL_KEY]));
-  }),
+  }, [
+    { phase: 'detect', target: 'play.googleapis.com:443', reason: 'detect() reads the native sign-in with `agy models`, which sends agy\'s own telemetry; only `agy acp` takes --disable-telemetry (agy 1.5.25, #2808)' },
+  ]),
 }, AGY_ABSENT_ISOLATION_SOURCES);
 
 defineRuntimeCases(`agy runtime contract: agy cases (${target.mode} ${target.expectedVersion})`, {

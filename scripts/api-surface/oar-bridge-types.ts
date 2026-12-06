@@ -375,6 +375,8 @@ import type { opencodeListModels as V_opencodeListModels } from '../../packages/
 export type Check_opencodeListModels = Assert<Assignable<typeof V_opencodeListModels, typeof Readers.opencodeListModels>>;
 import type { antigravityAccountUsage as V_antigravityAccountUsage } from '../../packages/client/vendor/oar/a62affa/runtimes/antigravity/account-usage.js';
 export type Check_antigravityAccountUsage = Assert<Assignable<typeof V_antigravityAccountUsage, typeof Readers.antigravityAccountUsage>>;
+import type { readAntigravityAuthStatus as V_readAntigravityAuthStatus } from '../../packages/client/vendor/oar/a62affa/runtimes/antigravity/auth.js';
+export type Check_readAntigravityAuthStatus = Assert<Assignable<typeof V_readAntigravityAuthStatus, typeof Readers.readAntigravityAuthStatus>>;
 import type { antigravityVersionRefusal as V_antigravityVersionRefusal } from '../../packages/client/vendor/oar/a62affa/runtimes/antigravity/version.js';
 export type Check_antigravityVersionRefusal = Assert<Assignable<typeof V_antigravityVersionRefusal, typeof VersionFloors.antigravityVersionRefusal>>;
 import type { compareSemver as V_compareSemver } from '../../packages/client/vendor/oar/a62affa/shared/semver.js';

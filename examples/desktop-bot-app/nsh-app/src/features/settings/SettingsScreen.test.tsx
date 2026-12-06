@@ -257,7 +257,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-mcp");
     await app.waitFor("id:mcp-toolset-docs");
-    expect(app.shows("id:mcp-own-settings >> text:Claude Code and Codex also load the MCP servers you set up for them yourself.")).toBe(true);
+    expect(app.shows("id:mcp-own-settings >> text:Claude Code, Codex and Antigravity also load the MCP servers you set up for them yourself.")).toBe(true);
     expect(app.shows("id:mcp-toolset-docs-status >> text:●")).toBe(true);
     expect(app.accessibility("id:mcp-toolset-docs-status")?.label).toBe("Ready");
     expect(app.accessibility("id:mcp-toolset-docs")?.selected).toBe(true);
@@ -1259,11 +1259,12 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
     }
   });
 
-  test("returns known login commands only for claude and codex and the generic note for other CLIs", () => {
+  test("returns known login commands for claude, codex and agy and the generic note for other CLIs", () => {
     expect(runtimeSignInGuidance("claude")).toMatchObject({ kind: "command", command: "claude auth login" });
     expect(runtimeSignInGuidance("codex")).toMatchObject({ kind: "command", command: "codex login" });
+    expect(runtimeSignInGuidance("agy")).toMatchObject({ kind: "command", command: "agy acp --login" });
     expect(runtimeSignInGuidance("pi")).toMatchObject({ kind: "byok" });
-    for (const id of ["grok", "agy", "opencode", "dsh"]) {
+    for (const id of ["grok", "opencode", "dsh"]) {
       expect(runtimeSignInGuidance(id)).toEqual({ kind: "cli-unknown", note: "Sign in with the CLI's own command" });
     }
   });

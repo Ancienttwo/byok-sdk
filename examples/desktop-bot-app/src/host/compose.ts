@@ -352,6 +352,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         pi: { ...hosting?.adapters.runtimes.pi, runtimeEnvironment: LOGIN_SHELL },
         claude: { runtimeEnvironment: LOGIN_SHELL },
         codex: { runtimeEnvironment: LOGIN_SHELL },
+        agy: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {

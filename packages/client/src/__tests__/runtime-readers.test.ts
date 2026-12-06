@@ -321,6 +321,53 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   expect(process.env.GEMINI_API_KEY).toBe('ambient-gemini-key');
 });
 
+it('lists agy models and reads account usage on native default state without an owned home or proxy', async () => {
+  const script = String.raw`
+const [command, query] = process.argv.slice(1);
+if (command === '--version') { console.log('1.5.22'); process.exit(0); }
+if (command === 'models') { console.log('gemini-4-neon  Gemini 4 Neon'); process.exit(0); }
+if (command === '-p' && query === '/usage') {
+  console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ name: 'Gemini Models', buckets: [{ name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.75 }] }] } } }));
+  process.exit(0);
+}
+const readline = require('node:readline');
+const options = () => [
+  { id: 'model', category: 'model', type: 'select', currentValue: 'gemini-4-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }] },
+  { id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low' }, { value: 'high' }] },
+];
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  const request = JSON.parse(line);
+  const result = request.method === 'initialize' ? { protocolVersion: 1 } : { sessionId: 'native-read-session', configOptions: options() };
+  console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }));
+});`;
+  const seen: Array<{ args: readonly string[]; env: NodeJS.ProcessEnv | undefined }> = [];
+  vi.stubEnv('GEMINI_API_KEY', 'ambient-gemini-key');
+  vi.stubEnv('GEMINI_HOME', '/ambient/gemini');
+  const adapter = new AgyAdapter({
+    resolveBin: () => ({ command: process.execPath, source: 'env' }),
+    runtimeEnvironment: { base: 'allowlist', allow: ['GEMINI_API_KEY', 'GEMINI_HOME'] },
+    spawnFn: ((_command: string, args: readonly string[], options: SpawnOptions) => {
+      seen.push({ args: [...args], env: options.env });
+      return spawn(process.execPath, ['-e', script, '--', ...args], options);
+    }) as typeof spawn,
+  });
+  await expect(adapter.listModels()).resolves.toEqual({ kind: 'ok', models: [
+    { id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', default: true, effortLevels: ['low', 'high'], defaultEffort: 'high' },
+  ] });
+  await expect(adapter.accountUsage()).resolves.toMatchObject({
+    kind: 'available', rateLimited: false,
+    windows: [expect.objectContaining({ label: 'Gemini Models · Weekly Limit' })],
+  });
+  expect(seen.map(entry => entry.args[0])).toEqual(['--version', 'acp', '--version', 'models', '-p']);
+  for (const entry of seen) {
+    expect(entry.args).not.toContain('--gemini-dir');
+    expect(entry.env?.GEMINI_HOME).toBeUndefined();
+    expect(entry.env?.GEMINI_API_KEY).toBeUndefined();
+    expect(entry.env?.GOOGLE_GEMINI_BASE_URL).toBeUndefined();
+    expect(entry.env?.AGY_CLI_DISABLE_AUTO_UPDATE).toBe('true');
+  }
+});
+
 it.each([false, true])('resolves a fresh agy key per quota command (exhausted=%s)', async exhausted => {
   const provider = await startLoopbackProvider('gemini', () => ({ kind: 'text', chunks: CONTRACT_REPLY_CHUNKS }));
   const childScript = String.raw`

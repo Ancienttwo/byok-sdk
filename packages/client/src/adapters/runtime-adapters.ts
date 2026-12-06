@@ -110,15 +110,17 @@ export interface RuntimeAdaptersRuntimes {
     runtimeEnvironment?: RuntimeEnvironmentPolicy;
   };
   /**
-   * agy is built by default. Without `home` and `resolveKey` it only detects
-   * the installation: the daemon reports it present and `runtime_not_configured`.
+   * agy is built by default and runs on the user's own Google sign-in under
+   * native `~/.gemini` (`device-default`, `subscription`). Setting `home` and
+   * `resolveKey` together adds the Gemini-key (`byok`) lane in an SDK-owned
+   * home.
    */
   agy?: {
-    /** `AgyAdapterOptions.home`: the absolute OS home the SDK owns for agy and its tools. It must persist across executions and must not be the user's home. Set with `resolveKey` to run agy. */
+    /** `AgyAdapterOptions.home`: the absolute OS home the SDK owns for the optional Gemini-key (`byok`) lane and its tools. It must persist across executions and must not be the user's home. Set with `resolveKey` to add the `byok` lane. */
     home?: AgyAdapterOptions['home'];
-    /** Per-spawn Gemini API key resolver for an embedded Host. Set with `home` to run agy. */
+    /** Per-spawn Gemini API key resolver for an embedded Host's `byok` lane. Set with `home` to add the `byok` lane. */
     resolveKey?: AgyAdapterOptions['resolveKey'];
-    /** `AgyAdapterOptions.model`: the model id of every session. Default: the CLI's own. Requires `home` and `resolveKey`. */
+    /** `AgyAdapterOptions.model`: default model id for native-lane sessions when an offer omits one. Default: the CLI's own. */
     model?: AgyAdapterOptions['model'];
     /** A complete version policy that replaces the adapter default wholesale; `block` is allowed here because it is Host configuration (#1103). */
     versionPolicy?: RuntimeVersionPolicy;
@@ -174,8 +176,8 @@ type SdkBuiltRuntimeId = keyof RuntimeAdaptersRuntimes;
  * `runtimeAllowlist` is unset, in construction and `conn.hello` reporting
  * order. Each one detects its own installation, so the daemon finds whichever
  * of them the device has. This is not the auto-select order: that is
- * `DEFAULT_RUNTIME_PREFERENCE` in the task runner (`claude`, `codex`, `pi`),
- * and agy, a custom harness, is reached only by an explicit `harnessId`.
+ * `DEFAULT_RUNTIME_PREFERENCE` in the task runner (`claude`, `codex`, `agy`,
+ * `pi`), with Pi last as the fallback.
  */
 export const DEFAULT_RUNTIME_IDS: readonly SdkBuiltRuntimeId[] = ['pi', 'claude', 'codex', 'agy'];
 
@@ -385,7 +387,8 @@ function buildDshAdapter(config: DaemonRuntimeAdaptersConfig, environment: Pick<
 
 /**
  * The `AgyAdapter` constructor is the one authority on `home`, `resolveKey`
- * and `model`; without `home` and `resolveKey` it builds a detection-only agy.
+ * and `model`; without `home` and `resolveKey` it runs agy on the user's own
+ * Google sign-in.
  */
 function buildAgyAdapter(config: DaemonRuntimeAdaptersConfig, environment: Pick<AgyAdapterOptions, 'runtimeEnvironment'>): AgyAdapter {
   const agy = config.runtimes?.agy ?? {};
@@ -483,7 +486,7 @@ function runtimeAdaptersConfigIssues(config: RuntimeAdaptersConfig): DaemonConfi
   return issues;
 }
 
-/** The key resolvers JSON cannot carry. agy's is required only with its `home`: without both, agy only detects. */
+/** The key resolvers JSON cannot carry. agy's is required only with its `home`: without both, agy runs on the user's own Google sign-in. */
 function providerKeyResolverIssues(runtimes: RuntimeAdaptersRuntimes | undefined): DaemonConfigIssue[] {
   const issues: DaemonConfigIssue[] = [];
   for (const id of ['dsh', 'agy'] as const) {
