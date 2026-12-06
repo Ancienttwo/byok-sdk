@@ -149,7 +149,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         break;
       }
     }
-    const summary = summarizeRuns(options.engine, runs);
+    const summary = summarizeRuns(options.engine, runs, measured);
     await writeFile(path.join(options.out, `${options.engine}-summary.json`), `${JSON.stringify(summary, null, 2)}\n`);
     log(`Summary: ${JSON.stringify(summary)}`);
     return runs.some(run => run.turns.some(turn => turn.mcpCalls.length > 0)) ? 0 : 1;

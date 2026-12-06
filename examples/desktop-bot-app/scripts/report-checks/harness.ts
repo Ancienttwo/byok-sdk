@@ -16,9 +16,13 @@ import type { ComposedDomains } from '../../src/host/domains.ts';
 import type { ConversationItem } from '../../src/host/conversation/view.ts';
 import type { RuntimeView } from '../../src/host/settings/types.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
-import { COMPOSE_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID, type WidgetServerCommand } from '../../src/host/widgets/protocol.ts';
+import {
+  COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID,
+  type WidgetServerCommand,
+} from '../../src/host/widgets/protocol.ts';
 import { FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID } from './fixture-data.ts';
 import scenarioFile from './scenarios.json' with { type: 'json' };
+import type { ToolBytes, ToolsListMeasurement } from './tools-list.ts';
 
 export type Handlers = ComposedDomains['handlers'];
 export type ObservationSource = Pick<Daemon, 'readTaskMcpObservations' | 'waitForTaskMcpObservations'>;
@@ -187,6 +191,8 @@ export interface Refusal {
   readonly pointer?: string;
   /** The model's own number, for `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`. */
   readonly token?: string;
+  /** The Host's current revision, for `REPORT_REV_CONFLICT`. */
+  readonly currentRev?: number;
   readonly message?: string;
 }
 
@@ -216,7 +222,9 @@ function errorTextOf(output: unknown): string | undefined {
 
 function refusalOf(tool: string, body: unknown): Refusal | undefined {
   if (typeof body !== 'object' || body === null || typeof (body as { error?: unknown }).error !== 'string') return undefined;
-  const { error, reason, issues } = body as { error: string; reason?: unknown; issues?: { pointer?: unknown; message?: unknown }[] };
+  const { error, reason, issues, currentRev } = body as {
+    error: string; reason?: unknown; issues?: { pointer?: unknown; message?: unknown }[]; currentRev?: unknown;
+  };
   const issue = Array.isArray(issues) ? issues[0] : undefined;
   const message = typeof issue?.message === 'string' ? issue.message : undefined;
   const token = error === 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER' && message !== undefined ? TOKEN.exec(message)?.[1] : undefined;
@@ -224,6 +232,7 @@ function refusalOf(tool: string, body: unknown): Refusal | undefined {
     tool, code: error, rule: typeof reason === 'string' ? reason : '',
     ...(typeof issue?.pointer === 'string' ? { pointer: issue.pointer } : {}),
     ...(token === undefined ? {} : { token }),
+    ...(typeof currentRev === 'number' ? { currentRev } : {}),
     ...(message === undefined ? {} : { message }),
   };
 }
@@ -253,6 +262,53 @@ export function mcpCalls(entries: readonly DaemonTaskMcpObservation[]): McpCall[
     }
     return [result.isError === true ? { ...base, ...errorFields(result.output, undefined) } : { ...base, outcome: 'ok' }];
   });
+}
+
+export interface PatchReportCounts {
+  readonly calls: number;
+  readonly ok: number;
+  /** `REPORT_PATCH_INVALID` counts grouped by `refusal.rule`. */
+  readonly patchInvalid: Readonly<Record<string, number>>;
+  readonly revConflict: number;
+  /** Other refusals (by refusal code) and non-refusal non-ok outcomes (`error`, `no_result`, `payload_omitted`). */
+  readonly other: Readonly<Record<string, number>>;
+}
+
+export interface ReadReportCounts {
+  readonly calls: number;
+  readonly ok: number;
+  /** Refusals (by refusal code) and non-refusal non-ok outcomes (`error`, `no_result`, `payload_omitted`). */
+  readonly other: Readonly<Record<string, number>>;
+}
+
+function increment(counts: Record<string, number>, key: string, by = 1): void {
+  counts[key] = (counts[key] ?? 0) + by;
+}
+
+const otherOutcomeKey = (call: McpCall) => call.outcome === 'refused' ? (call.refusal?.code ?? 'refused') : call.outcome;
+
+export function countPatchReportCalls(list: readonly McpCall[]): PatchReportCounts {
+  let ok = 0;
+  let revConflict = 0;
+  const patchInvalid: Record<string, number> = {};
+  const other: Record<string, number> = {};
+  for (const call of list) {
+    if (call.outcome === 'ok') ok += 1;
+    else if (call.outcome === 'refused' && call.refusal?.code === 'REPORT_PATCH_INVALID') increment(patchInvalid, call.refusal.rule || 'unknown');
+    else if (call.outcome === 'refused' && call.refusal?.code === 'REPORT_REV_CONFLICT') revConflict += 1;
+    else increment(other, otherOutcomeKey(call));
+  }
+  return { calls: list.length, ok, patchInvalid, revConflict, other };
+}
+
+export function countReadReportCalls(list: readonly McpCall[]): ReadReportCounts {
+  let ok = 0;
+  const other: Record<string, number> = {};
+  for (const call of list) {
+    if (call.outcome === 'ok') ok += 1;
+    else increment(other, otherOutcomeKey(call));
+  }
+  return { calls: list.length, ok, other };
 }
 
 export interface ReportRecordSummary {
@@ -286,6 +342,8 @@ export interface TurnRecord {
     readonly dataCalls: number;
     readonly renderWidget: { readonly calls: number; readonly accepted: number; readonly refused: number };
     readonly composeReport: { readonly calls: number; readonly accepted: number; readonly refused: number };
+    readonly patchReport: PatchReportCounts;
+    readonly readReport: ReadReportCounts;
   };
   readonly refusals: readonly Refusal[];
   readonly widgets: readonly { readonly key: string; readonly component: string; readonly rev: number; readonly state: string }[];
@@ -373,10 +431,11 @@ export async function runTurn({ handlers, daemon, botId, turn, prompt, timeoutMs
   // A new widget, or a new rev of an earlier one (`replaces`).
   const widgets = items.flatMap(item => item.kind === 'widget' && (before.get(item.key) as { rev?: number } | undefined)?.rev !== item.rev
     ? [{ key: item.key, component: item.component, rev: item.rev, state: item.state }] : []);
+  // A new report, or a new rev of an earlier one (`patch_report`).
   const reports: ReportRecordSummary[] = [];
   for (const item of items) {
-    if (item.kind !== 'report' || before.has(item.key)) continue;
-    // Compose refuses an envelope over L1's limit, so a stored report without one is a Host defect, not a model result.
+    if (item.kind !== 'report' || (before.get(item.key) as { rev?: number } | undefined)?.rev === item.rev) continue;
+    // Compose and patch refuse an envelope over L1's limit, so a stored report without one is a Host defect, not a model result.
     if (item.envelope === null) throw new Error(`Report ${item.key} has no envelope (ADR-056 D5): a Host defect`);
     const read = await handlers['thread.report']({ botId, itemKey: item.key });
     reports.push(summarizeReport(item.key, read.rev, read.payload, item.envelope.summary.subjects));
@@ -387,7 +446,13 @@ export async function runTurn({ handlers, daemon, botId, turn, prompt, timeoutMs
     ...(reply === '' ? {} : { reply }),
     observationComplete: followers.size > 0 && [...followers.values()].every(({ state }) => state.active && state.closed && !state.incomplete),
     mcpCalls: calls,
-    counts: { dataCalls: calls.filter(call => call.server === FIXTURE_TOOLSET_ID).length, renderWidget: tally(of(RENDER_WIDGET_TOOL)), composeReport: tally(of(COMPOSE_REPORT_TOOL)) },
+    counts: {
+      dataCalls: calls.filter(call => call.server === FIXTURE_TOOLSET_ID).length,
+      renderWidget: tally(of(RENDER_WIDGET_TOOL)),
+      composeReport: tally(of(COMPOSE_REPORT_TOOL)),
+      patchReport: countPatchReportCalls(of(PATCH_REPORT_TOOL)),
+      readReport: countReadReportCalls(of(READ_REPORT_TOOL)),
+    },
     refusals: calls.flatMap(call => call.refusal === undefined ? [] : [call.refusal]),
     widgets, reports,
   };
@@ -430,7 +495,9 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
   const botId = await createCheckBot(handlers, engine, options.toolsetsRevision, `${scenario.id} ${locale}`);
   const turns: TurnRecord[] = [];
   for (const [index, prompts] of scenario.turns.entries()) {
-    const record = await runTurn({ handlers, daemon, botId, turn: index + 1, prompt: prompts[locale], timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }) });
+    const priorReportId = turns.flatMap(turn => turn.reports).at(-1)?.key;
+    const prompt = prompts[locale].replaceAll('{{reportId}}', priorReportId ?? 'r1');
+    const record = await runTurn({ handlers, daemon, botId, turn: index + 1, prompt, timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }) });
     turns.push(record);
     options.onTurn?.(record);
     if (record.mcpCalls.length === 0 && record.conclusion !== 'replied') break;
@@ -446,29 +513,62 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
   };
 }
 
+export interface ToolsListSummary {
+  readonly responseBytes: number;
+  readonly tools: Readonly<Record<string, Omit<ToolBytes, 'name'>>>;
+}
+
 export interface RunSummary {
   readonly engine: string;
   readonly runs: number;
   readonly turns: number;
-  /** Turns that formed a report. */
+  /** Turns that formed or patched a report. */
   readonly reports: number;
-  /** Over the Turns that formed a report: MCP calls (data, render_widget, compose_report) per report. */
-  readonly callsPerReport: { readonly all: number | null; readonly data: number | null; readonly renderWidget: number | null; readonly composeReport: number | null };
+  /** Over the Turns that formed or patched a report: MCP calls (data, render_widget, compose_report, patch_report, read_report) per report. */
+  readonly callsPerReport: {
+    readonly all: number | null;
+    readonly data: number | null;
+    readonly renderWidget: number | null;
+    readonly composeReport: number | null;
+    readonly patchReport: number | null;
+    readonly readReport: number | null;
+  };
   readonly renderWidget: { readonly calls: number; readonly refused: number };
   readonly composeReport: { readonly calls: number; readonly refused: number };
+  readonly patchReport: PatchReportCounts;
+  readonly readReport: ReadReportCounts;
   /** Each refusal code with its count and its rate over the calls of its tool; rules and tokens listed. */
   readonly refusals: readonly { readonly tool: string; readonly code: string; readonly count: number; readonly rate: number; readonly rules: Readonly<Record<string, number>>; readonly tokens: readonly string[] }[];
   readonly conclusions: Readonly<Record<string, number>>;
   readonly incompleteObservations: number;
+  /** Measured `tools/list` wire bytes, including `patch_report` and `read_report`. */
+  readonly toolsList?: ToolsListSummary;
 }
 
 const ratio = (part: number, whole: number) => whole === 0 ? null : Math.round(part / whole * 100) / 100;
 
-export function summarizeRuns(engine: string, runs: readonly RunRecord[]): RunSummary {
+function mergeCounts(records: readonly Readonly<Record<string, number>>[]): Record<string, number> {
+  const merged: Record<string, number> = {};
+  for (const record of records) for (const [key, count] of Object.entries(record)) increment(merged, key, count);
+  return merged;
+}
+
+export function summarizeRuns(engine: string, runs: readonly RunRecord[], toolsList?: ToolsListMeasurement): RunSummary {
   const turns = runs.flatMap(run => run.turns);
   const reported = turns.filter(turn => turn.reports.length > 0);
   const sum = (list: readonly TurnRecord[], count: (turn: TurnRecord) => number) => list.reduce((total, turn) => total + count(turn), 0);
-  const calls = { render: sum(turns, turn => turn.counts.renderWidget.calls), compose: sum(turns, turn => turn.counts.composeReport.calls) };
+  const calls = {
+    render: sum(turns, turn => turn.counts.renderWidget.calls),
+    compose: sum(turns, turn => turn.counts.composeReport.calls),
+    patch: sum(turns, turn => turn.counts.patchReport.calls),
+    read: sum(turns, turn => turn.counts.readReport.calls),
+  };
+  const toolCalls: Readonly<Record<string, number>> = {
+    [RENDER_WIDGET_TOOL]: calls.render,
+    [COMPOSE_REPORT_TOOL]: calls.compose,
+    [PATCH_REPORT_TOOL]: calls.patch,
+    [READ_REPORT_TOOL]: calls.read,
+  };
   const groups = new Map<string, { tool: string; code: string; count: number; rules: Record<string, number>; tokens: string[] }>();
   for (const refusal of turns.flatMap(turn => turn.refusals)) {
     const key = `${refusal.tool}\u0000${refusal.code}`;
@@ -487,10 +587,30 @@ export function summarizeRuns(engine: string, runs: readonly RunRecord[]): RunSu
       data: ratio(sum(reported, turn => turn.counts.dataCalls), reported.length),
       renderWidget: ratio(sum(reported, turn => turn.counts.renderWidget.calls), reported.length),
       composeReport: ratio(sum(reported, turn => turn.counts.composeReport.calls), reported.length),
+      patchReport: ratio(sum(reported, turn => turn.counts.patchReport.calls), reported.length),
+      readReport: ratio(sum(reported, turn => turn.counts.readReport.calls), reported.length),
     },
     renderWidget: { calls: calls.render, refused: sum(turns, turn => turn.counts.renderWidget.refused) },
     composeReport: { calls: calls.compose, refused: sum(turns, turn => turn.counts.composeReport.refused) },
-    refusals: [...groups.values()].map(group => ({ ...group, rate: ratio(group.count, group.tool === COMPOSE_REPORT_TOOL ? calls.compose : calls.render) ?? 0 })),
+    patchReport: {
+      calls: calls.patch,
+      ok: sum(turns, turn => turn.counts.patchReport.ok),
+      patchInvalid: mergeCounts(turns.map(turn => turn.counts.patchReport.patchInvalid)),
+      revConflict: sum(turns, turn => turn.counts.patchReport.revConflict),
+      other: mergeCounts(turns.map(turn => turn.counts.patchReport.other)),
+    },
+    readReport: {
+      calls: calls.read,
+      ok: sum(turns, turn => turn.counts.readReport.ok),
+      other: mergeCounts(turns.map(turn => turn.counts.readReport.other)),
+    },
+    refusals: [...groups.values()].map(group => ({ ...group, rate: ratio(group.count, toolCalls[group.tool] ?? 0) ?? 0 })),
     conclusions, incompleteObservations: turns.filter(turn => !turn.observationComplete).length,
+    ...(toolsList === undefined ? {} : {
+      toolsList: {
+        responseBytes: toolsList.responseBytes,
+        tools: Object.fromEntries(toolsList.tools.map(({ name, toolBytes, inputSchemaBytes, descriptionBytes }) => [name, { toolBytes, inputSchemaBytes, descriptionBytes }])),
+      },
+    }),
   };
 }

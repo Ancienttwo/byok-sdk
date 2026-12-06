@@ -451,3 +451,73 @@ Per Turn (elapsed, `render_widget` calls, unresolved references, blocks in the a
 - The steer did not cost codex anything measurable: 8 / 8 reports, the same 12.0 calls per report, the same allow-list refusal count.
 - Snapshot references are now the largest codex refusal source by count but no longer lose a report. Hyphenated ids are the second.
 - `月初` (and likely `月底`/`月末`) is a remaining date form gap for the number allow-list.
+
+## 15. Patch-report real-model checks (ADR-062 D8 slice 3, #2798)
+
+Runner at branch `agy/agy-2798-patch-slice3` (based on `origin/main @ e568b136d`, plus `scenarios.json` revision 2 and the harness `patch_report` / `read_report` outcome counting). `dashboard-extension` Turn 2 asks the model to update Turn 1's report (`{{reportId}}`, interpolated by `runScenario` as `r1` in `en` and `r2` in `zh-Hans`) in place with `patch_report` (`read_report` as needed) instead of composing a new report. On 2026-12-06 the runner ran `dashboard-extension` in `en` and `zh-Hans` on this Mac outside the sandbox across `claude`, `codex` and `pi` in parallel, each with its own `/tmp` Host data root, product id `byok-report-checks` and in-memory device enrollment. The per-scenario JSON, `tools-list.json` and engine summaries are under `/Volumes/D/byok-accept/slice3/<engine>/`, with a sibling `/Volumes/D/byok-accept/slice3/<engine>.log` for each run.
+
+### 15.1 `tools/list` byte cost
+
+Measured identically on all three engines from the live `byok-desktop-widgets` server probe (compact JSON-RPC wire bytes):
+
+| Tool | Entry bytes | `inputSchema` | `description` | Budget (1.1×, rounded up) |
+| --- | ---: | ---: | ---: | ---: |
+| `render_widget` | 21,669 | 20,915 | 698 | 21,695 |
+| `compose_report` | 7,380 | 6,358 | 965 | 7,931 |
+| `patch_report` | 1,702 | 847 | 800 | 1,873 |
+| `read_report` | 435 | 201 | 180 | 479 |
+| Whole response line | 31,235 | | | |
+
+`patch_report` and `read_report` together add 2,137 entry bytes (2,139 wire bytes including the two JSON array commas), or 6.8% of the 31,235-byte `tools/list` line. Every tool entry is within `TOOL_ENTRY_BUDGET_BYTES`.
+
+### 15.2 Results
+
+| Engine | Model | Turns | Reports formed / patched | Calls per report | `render_widget` ok / refused / error | `compose_report` ok / refused / error | `read_report` ok / refused / error | `patch_report` ok / `REPORT_PATCH_INVALID` / `REPORT_REV_CONFLICT` / other | Patch calls per Turn (T1 / T2) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| claude (Claude Code 2.1.337) | `opus` | 4 (4 `replied`) | 4 / 4 Turns | 8.25 (2.5 data, 3.0 `render_widget`, 0.5 `compose_report`, 1.5 `patch_report`, 0.75 `read_report`) | 12 / 0 / 0 | 2 / 0 / 0 | 3 / 0 / 0 | 3 / 0 / 0 / 3 (`REPORT_SPEC_INVALID` `schema` 1, `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` 2) | en `0 / 2`, zh-Hans `0 / 4` (avg 1.5 all Turns, 3.0 Turn 2) |
+| codex (codex-cli 0.174.0) | `gpt-6.2-sol` | 4 (4 `replied`) | 4 / 4 Turns | 9.25 (2.5 data, 3.0 `render_widget`, 0.75 `compose_report`, 1.5 `patch_report`, 1.5 `read_report`) | 12 / 0 / 0 | 2 / 1 / 0 | 6 / 0 / 0 | 2 / 2 (`schema` 2) / 0 / 2 (`REPORT_NARRATIVE_UNSUPPORTED_NUMBER` 2) | en `0 / 2`, zh-Hans `0 / 4` (avg 1.5 all Turns, 3.0 Turn 2) |
+| pi 1.8.0 | `magpie/group/deepseek-v4.1-flash` | 4 (4 `replied`) | 4 / 4 Turns | 9.25 (2.5 data, 4.0 `render_widget`, 0.75 `compose_report`, 0.75 `patch_report`, 1.25 `read_report`) | 13 / 2 / 1 | 2 / 0 / 1 | 5 / 0 / 0 | 2 / 0 / 0 / 1 (`REPORT_NARRATIVE_UNSUPPORTED_NUMBER` 1) | en `0 / 1`, zh-Hans `0 / 2` (avg 0.75 all Turns, 1.5 Turn 2) |
+
+Every Turn concluded `replied`, every observation index was complete, and all 6 Turn-2 runs extended Turn 1's report in place with zero Turn-2 `compose_report` calls and all Turn-1 blocks retained and ready.
+
+Per Turn (elapsed, `read_report` / `patch_report` calls with op counts, and resulting report id, rev, layout and ready/total blocks):
+
+| Locale | Turn | claude | codex | pi |
+| --- | --- | --- | --- | --- |
+| en | 1 | 45 s, 0 read / 0 patch, `r1` rev 1 `report` 3/3 | 129 s, 1 read / 0 patch, `r1` rev 1 `report` 3/3 | 89 s, 1 read / 0 patch, `r1` rev 1 `report` 3/3 |
+| en | 2 | 63 s, 2 read / 2 patch (13 refused, 13 ok), `r1` rev 2 `report` 6/6 | 80 s, 2 read / 2 patch (17 refused, 14 ok), `r1` rev 2 `dashboard` 6/6 | 105 s, 2 read / 1 patch (15 ok), `r1` rev 2 `dashboard` 6/6 |
+| zh-Hans | 1 | 55 s, 0 read / 0 patch, `r2` rev 1 `report` 3/3 | 70 s, 1 read / 0 patch, `r2` rev 1 `report` 3/3 | 70 s, 0 read / 0 patch, `r2` rev 1 `report` 2/2 |
+| zh-Hans | 2 | 122 s, 1 read / 4 patch (15 refused ×2, 15 ok, 1 ok), `r2` rev 3 `report` 6/6 | 114 s, 2 read / 4 patch (18 refused, 16 refused ×2, 16 ok), `r2` rev 2 `dashboard` 6/6 | 103 s, 2 read / 2 patch (14 refused, 14 ok), `r2` rev 2 `dashboard` 5/5 |
+
+In `zh-Hans` Turn 2, claude applied two accepted patches in sequence: `baseRev: 1` (15 ops, adding the 3 new blocks/sections and updating root props and the data-scope callout) to `rev 2`, then `baseRev: 2` (1 op, `replace /elements/2/props`) to update the opening executive-summary narrative to `rev 3`. In both locales claude kept `layout: "report"` on `report_root` (`en` replaced only `subtitle` and `children`; `zh-Hans` replaced `props` with `"layout": "report"` while updating the title/subtitle to "看板"), even though both replies described the result as a dashboard.
+
+### 15.3 Refusals, errors and `visibleWhen` attempts
+
+- **`REPORT_PATCH_INVALID` rule spread.** 2 of 15 `patch_report` calls, both `rule: "schema"` at `/ops` (`expected at most 16 items`), both on codex:
+  - `schema`: 2 (`codex/en` Turn 2 sent 17 ops; `codex/zh-Hans` Turn 2 sent 18 ops, both updating root props field-by-field and appending each section individually with `/elements/0/children/-`). On the next call codex compacted to whole-object `replace /elements/0/props` and/or whole-list `replace /elements/0/children` (14 ops in `en`, 16 ops in `zh-Hans`).
+  - `patch_bytes`, `path_forbidden`, `root_remove_forbidden`, `path_not_found`, `index_out_of_bounds`, `block_id_reused`: 0 each across all three engines.
+- **`REPORT_REV_CONFLICT`.** 0 of 15 `patch_report` calls across all three engines. Every engine called `read_report` before patching (14 of 14 `read_report` calls `ok`, 0 refusals, 0 errors), and claude's follow-up patch in `zh-Hans` used `baseRev: 2`.
+- **Other `patch_report` refusals (6 of 15 calls; 0 client errors).**
+  - `REPORT_SPEC_INVALID` (`schema`): 1 (`claude/en` Turn 2, `/elements/0/props/subtitle` was 166 characters vs the 140-character limit; recovered by shortening the subtitle).
+  - `REPORT_NARRATIVE_UNSUPPORTED_NUMBER`: 5 (all in `zh-Hans` Turn 2; every Turn recovered on retry):
+
+| Engine | Token | Text | Where | Classification |
+| --- | --- | --- | --- | --- |
+| claude | `60` | "近 60 个交易日收盘价" | callout body (cited) | Kept rule for period counts in cited text |
+| claude | `11` | "11 月的回落没有对应的公司事件，短线走势偏弱。" | narrative | Bare Chinese month without day or `上旬/中旬/下旬/初/底/末` (`10 月上旬` and `11 月 2 日` in the same paragraph passed) |
+| codex | `2.2%` | "收盘价由区间首日的 14.70 港元降至 14.38 港元，累计下跌约 2.2%。" | narrative | Model error: computed percentage change |
+| codex | `10` | "10 月披露深圳新站点启用" | narrative | Bare Chinese month without day or part-of-month |
+| pi | `60` | "最近 60 个交易日里，股价走的是…" | narrative (cited) | Kept rule for period counts in cited text |
+
+- **Non-patch refusals and client errors (Turn 1).**
+  - `codex`: 1 `compose_report` `REPORT_SPEC_INVALID` `schema` (`summary-grid` hyphenated id at `/elements/1/children/0` in `en`). Zero `render_widget` refusals (0 `SNAPSHOT_REF_UNRESOLVED`, vs 20/52 in §14 and 25/53 in §13).
+  - `pi`: 2 `render_widget` `SNAPSHOT_INVALID` `schema-mismatch` (omitted `snapshotRef.pointer` in `zh-Hans`) and 2 Pi client-side schema validation `error` outcomes before reaching the Host (`render_widget` with 6 items in `props.metrics` > max 3 in `en`, where Pi also used `replaces` twice to refine `w2`/`w3`; `compose_report` citing `b1`/`b2` instead of `^b_[a-z0-9_]{1,46}$` in `zh-Hans`).
+  - `claude`: 0 Turn-1 refusals or errors.
+- **`visibleWhen` attempts.** Zero across all 3 engines and all 12 Turns (checked every MCP call input and reply across all 6 run records). No model added a `filter_bar` in Turn 1 or attempted to add, replace or remove `visibleWhen` in Turn 2; the grammar's omission of `/elements/<i>/visibleWhen` was never hit, and no model needed a workaround for it.
+
+### 15.4 Findings
+
+- **In-place patching succeeded on every engine and locale.** All 6 Turn-2 runs read the Turn-1 report with `read_report` and extended it in place with `patch_report` (0 Turn-2 `compose_report` calls, 0 `REPORT_REV_CONFLICT`, 0 path/index/block-reuse patch errors, all Turn-1 blocks preserved). Compared to §13's `dashboard-extension` Turn 2 (which re-fetched Turn-1 datasets and rendered 5–6 widgets), every engine fetched only the 3 new datasets and rendered only 3 new widgets.
+- **ADR-062 §6 O4 (`maxOpsPerPatch = 16`).** Accepted 3-block dashboard extensions used 13–16 ops (claude 13 and 15 + 1; codex 14 and 16; pi 15 and 14), and both codex Turn-2 runs initially attempted 17 and 18 ops before compacting root `props`/`children` edits. `16` is tight for a 3-block extension: models recover cleanly via compaction or a second patch, but raising `maxOpsPerPatch` (e.g. to 24) would avoid those first-attempt `schema` refusals if single-call 3-block edits without compaction are desired.
+- **Bare Chinese month names (`10 月`, `11 月`).** Two of the five `patch_report` allow-list refusals (claude `11`, codex `10`) were standalone Chinese months without a day or `上旬/中旬/下旬/初/底/末` (`10 月上旬`, `10 月初`, `11 月初` and `11 月 2 日` all passed under the existing exemption). No base widget without `snapshotRef` was rendered in any Turn (ADR-056 O4 unchanged).
+- **Cross-Turn report id discovery.** Codex omitted `r1`/`r2` from both of its Turn-1 replies. Because K8 runs each Turn in a fresh session with only prior prompts and plaintext replies in `ContextPack`, and `read_report` requires `reportId`, Turn 2 relied on the prompt naming `{{reportId}}`. Without either surfacing visible report ids in `ContextPack` or offering a report-listing surface, a follow-up Turn whose Turn-1 reply omitted the id cannot discover it on its own.
