@@ -38,7 +38,6 @@ export function Select(props: SelectProps) {
   };
   return (
     <BaseSelect
-      testID={props.testID}
       items={props.items}
       value={props.value}
       defaultValue={props.defaultValue}
@@ -49,7 +48,10 @@ export function Select(props: SelectProps) {
       onChange={(e) => props.onValueChange?.(e.value)}
       onOpenChange={(e) => shown.set(e.open)}
       trigger={
+        // The trigger is the combobox screen readers and UI Automation see, so it carries the `testID` (its AutomationId
+        // on Windows); on `nsh/base`'s `Select` the id would name a wrapper that is no element of its own.
         <View
+          testID={props.testID}
           class={cn(
             props.size === "sm" ? "h-8" : "h-9",
             "flex-row items-center justify-between gap-2 px-3 dark:hover:bg-input/50",

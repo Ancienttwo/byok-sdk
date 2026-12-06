@@ -1,9 +1,10 @@
 import { cleanup, context, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
-import { AlertDialog as BaseAlertDialog, Dialog as BaseDialog, type AlertDialogOptions as BaseAlertDialogOptions } from "nsh/base";
+import { AlertDialog as BaseAlertDialog, type AlertDialogOptions as BaseAlertDialogOptions } from "nsh/base";
 import { Button } from "./button.tsx";
 import { Icon } from "./icon.tsx";
+import { ModalLayer } from "./modal.tsx";
 import { trackOverlay } from "./overlay.ts";
-import { cn, dialogAnimation, renderContent, uiStrings } from "./utils.tsx";
+import { cn, renderContent, uiStrings } from "./utils.tsx";
 
 interface DialogState {
   setTitle: (title: string) => void;
@@ -35,9 +36,9 @@ export interface DialogProps {
 }
 
 /**
- * shadcn/ui's Dialog on `nsh/base`'s modal `Dialog`, which owns the backdrop, focus trap, Escape and screen readers. The
- * root is also the content panel (shadcn/ui's `DialogContent`): `nsh/base`'s dialog is the panel. Open it from state;
- * there is no `DialogTrigger`.
+ * shadcn/ui's Dialog on the kit's `ModalLayer` (`nsh/base`'s modal `Dialog`, which owns the focus trap, Escape and screen
+ * readers, under the kit's own backdrop). The root is also the content panel (shadcn/ui's `DialogContent`). Open it from
+ * state; there is no `DialogTrigger`.
  */
 export function Dialog(props: DialogProps) {
   const title = signal("");
@@ -59,46 +60,45 @@ export function Dialog(props: DialogProps) {
   };
   return (
     <DialogContext.Provider value={{ setTitle: (next) => title.set(next), setDescription: (next) => description.set(next) }}>
-      <BaseDialog
+      <ModalLayer
         testID={props.testID}
         open={props.open}
-        role={props.role ?? "dialog"}
-        animation={dialogAnimation()}
+        role={props.role}
         closeOnEscape={dismissible()}
-        closeOnBackdropPress={dismissible() && (props.closeOnBackdropPress ?? true)}
         accessibilityLabel={title()}
         accessibilityDescription={description()}
-        backdropClass="bg-black/50"
-        class={cn("m-auto w-full max-w-lg max-h-full gap-4 rounded-lg border border-border bg-background p-6 shadow-lg", props.class)}
+        class="items-center justify-center"
         onOpen={() => {
           // Also blurs any previously focused background input on Windows, so Escape reaches the dialog.
           (props.initialFocusRef?.() ?? closeButton)?.focus();
         }}
-        onOpenChange={(e) => {
-          if (!e.open) close();
+        onDismiss={close}
+        onBackdropPress={() => {
+          if (props.closeOnBackdropPress ?? true) close();
         }}
-        onCancel={close}
       >
-        {/* The ✕ comes first in the focus order, before the content, and sits over its top right corner. */}
-        <If when={props.showCloseButton ?? true}>
-          <View class="absolute right-3 top-3 z-10">
-            <Button
-              testID={props.testID === undefined ? undefined : `${props.testID}-close`}
-              variant="ghost"
-              size="icon-sm"
-              disabled={!dismissible()}
-              accessibilityLabel={uiStrings().close}
-              ref={(node) => {
-                closeButton = node;
-              }}
-              onPress={close}
-            >
-              <Icon name="x" class="text-muted-foreground" />
-            </Button>
-          </View>
-        </If>
-        {props.children}
-      </BaseDialog>
+        <View class={cn("w-full max-w-lg max-h-full gap-4 rounded-lg border border-border bg-background p-6 shadow-lg", props.class)}>
+          {/* The ✕ comes first in the focus order, before the content, and sits over its top right corner. */}
+          <If when={props.showCloseButton ?? true}>
+            <View class="absolute right-3 top-3 z-10">
+              <Button
+                testID={props.testID === undefined ? undefined : `${props.testID}-close`}
+                variant="ghost"
+                size="icon-sm"
+                disabled={!dismissible()}
+                accessibilityLabel={uiStrings().close}
+                ref={(node) => {
+                  closeButton = node;
+                }}
+                onPress={close}
+              >
+                <Icon name="x" class="text-muted-foreground" />
+              </Button>
+            </View>
+          </If>
+          {props.children}
+        </View>
+      </ModalLayer>
     </DialogContext.Provider>
   );
 }

@@ -527,6 +527,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:conv-more-archive");
     await app.waitFor("id:bot-archive-dialog");
     expect(app.accessibility("id:bot-archive-dialog")?.role).toBe("alertdialog");
+    // The More menu has finished closing (its exit transition), so Escape is the dialog's.
+    await app.waitFor("id:conv-more-archive", { state: "gone" });
     await app.keyboard.press("escape");
     await app.waitFor("id:bot-archive-dialog", { state: "gone" });
     expect(calls.some((call) => call.method === "bot.archive")).toBe(false);
@@ -1242,11 +1244,13 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:conv-bot-bot-a");
 
     await app.press("id:app-menu-btn");
+    await app.press("text:BYOK Bots");
     await app.press("label:Settings…");
     await app.waitFor("id:settings-page-general");
 
     await app.press("id:settings-back");
     await app.press("id:app-menu-btn");
+    await app.press("text:View");
     await app.press("label:Show Inspector");
     await app.waitFor("id:inspector");
 
@@ -1340,14 +1344,27 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
     // Only the platform's role items stay out of the `…` menu, each reachable without it (DESIGN.md §20).
     expect(roles.sort()).toEqual([...PLATFORM_ROLES].sort());
 
+    // The top level is one submenu per menu with commands, in the menu bar's order: a handful of rows at any scale.
+    const commandsOf = (menu: TemplateEntry) => (menu.submenu ?? []).filter((entry) => entry.type === undefined && entry.role === undefined);
+    const sections = menus.at(-1)!.filter((menu) => commandsOf(menu).length > 0);
+    const titles = sections.map((menu) => menu.label!);
     await app.press("id:app-menu-btn");
-    await app.waitFor("role:menuitem[Settings…]");
-    expect(menuItems(app.accessibility())).toEqual(commands.map((entry) => entry.label));
-    for (const entry of commands) {
-      if (entry.shortcut !== undefined) {
-        expect(app.shows(`label:${entry.label} >> text:${shortcutLabel(entry.shortcut, "windows")}`)).toBe(true);
+    await app.waitFor(`role:menuitem[${titles[0]}]`);
+    expect(menuItems(app.accessibility())).toEqual(titles);
+    for (const menu of sections) {
+      const own = commandsOf(menu);
+      await app.press(`text:${menu.label}`);
+      await app.waitFor(`role:menuitem[${own[0]!.label}]`);
+      expect(menuItems(app.accessibility()).filter((label) => !titles.includes(label))).toEqual(own.map((entry) => entry.label));
+      for (const entry of own) {
+        if (entry.shortcut !== undefined) {
+          expect(app.shows(`label:${entry.label} >> text:${shortcutLabel(entry.shortcut, "windows")}`)).toBe(true);
+        }
+        expect(app.accessibility(`label:${entry.label}`)?.disabled).toBe(entry.disabled === true);
       }
-      expect(app.accessibility(`label:${entry.label}`)?.disabled).toBe(entry.disabled === true);
+      // Escape closes the submenu alone, back to the top level.
+      await app.keyboard.press("escape");
+      await app.waitFor(`role:menuitem[${own[0]!.label}]`, { state: "gone" });
     }
     const labels = commands.flatMap((entry) => (entry.shortcut === undefined ? [] : [shortcutLabel(entry.shortcut, "windows")]));
     for (const key of ["Ctrl+,", "Ctrl+N", "Ctrl+E", "Ctrl+Alt+I", "Ctrl+Q"]) expect(labels).toContain(key);
@@ -1576,7 +1593,8 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
 
   test("appMenuSections lists each menu's own items without the platform's role items", () => {
     const sections = appMenuSections(buildApplicationMenuItems(menuOptions()));
-    const labels = sections.map((section) => section.map((entry) => entry.label));
+    expect(sections.map((section) => section.label)).toEqual(["BYOK Bots", "File", "Bot", "View", "Debug"]);
+    const labels = sections.map((section) => section.entries.map((entry) => entry.label));
     expect(labels[0]).toContain("Settings…");
     expect(labels.flat()).not.toContain("Undo");
     expect(labels.flat()).not.toContain("Close Window");

@@ -27,7 +27,7 @@ import {
 } from "../../store.ts";
 import { RoomList } from "../rooms/RoomList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
-import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSeparator, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
+import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
 import { HostStatus } from "../../components/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
@@ -249,8 +249,9 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
 }
 
 /**
- * Windows and Linux show no global menu bar (Shortcuts board): the same application menu items open from this button,
- * so each stays reachable with the keyboard alone. Their shortcuts work either way.
+ * Windows and Linux show no global menu bar (Shortcuts board): the same application menu opens from this button, each
+ * top-level menu as a submenu (as a menu bar's), so every item stays reachable with the keyboard alone and the menu
+ * fits at any window height and display scale. Their shortcuts work either way.
  */
 function AppMenuButton(props: { items: () => readonly DesktopMenuItem[] }) {
   const sections = () => appMenuSections(props.items());
@@ -259,13 +260,10 @@ function AppMenuButton(props: { items: () => readonly DesktopMenuItem[] }) {
       testID="app-menu"
       trigger={<Button variant="ghost" testID="app-menu-btn" size="icon-sm" accessibilityLabel={t("shell.appMenu")}><Icon name="ellipsis" /></Button>}
     >
-      <Each of={sections()} key={(section) => section[0]?.label ?? ""}>
-        {(section, index) => (
-          <View>
-            <If when={index() > 0}>
-              <DropdownMenuSeparator />
-            </If>
-            <Each of={section()} key={(entry) => entry.label}>
+      <Each of={sections()} key={(section) => section.label}>
+        {(section) => (
+          <DropdownMenuSub label={section().label}>
+            <Each of={section().entries} key={(entry) => entry.label}>
               {(entry) => {
                 const shortcut = () => (entry().shortcut === undefined ? undefined : shortcutLabel(entry().shortcut!));
                 return (
@@ -289,7 +287,7 @@ function AppMenuButton(props: { items: () => readonly DesktopMenuItem[] }) {
                 );
               }}
             </Each>
-          </View>
+          </DropdownMenuSub>
         )}
       </Each>
     </DropdownMenu>

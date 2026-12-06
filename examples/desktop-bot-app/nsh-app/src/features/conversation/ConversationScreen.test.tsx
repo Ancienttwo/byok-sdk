@@ -1255,6 +1255,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.waitFor("id:conv-profile");
+    // The More menu has finished closing (its exit transition), so Escape is the sheet's.
+    await app.waitFor("id:conv-edit-profile", { state: "gone" });
     await app.keyboard.press("escape");
     await app.waitFor("id:conv-profile", { state: "gone" });
     await app.press("id:conv-more");
@@ -1723,6 +1725,8 @@ describe("Conversation pane (#2697)", () => {
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.waitFor("id:conv-profile");
+    // The More menu has finished closing (its exit transition), so Escape is the sheet's.
+    await app.waitFor("id:conv-edit-profile", { state: "gone" });
     await app.keyboard.press("escape");
     await app.waitFor("id:conv-profile", { state: "gone" });
     await app.wait(50);
@@ -1731,6 +1735,7 @@ describe("Conversation pane (#2697)", () => {
     await app.press("id:conv-more");
     await app.press("id:conv-more-archive");
     await app.waitFor("id:bot-archive-dialog");
+    await app.waitFor("id:conv-more-archive", { state: "gone" });
 
     await app.keyboard.press("escape");
     await app.waitFor("id:bot-archive-dialog", { state: "gone" });

@@ -168,7 +168,7 @@ export function DropdownMenuSub(props: DropdownMenuSubProps) {
       disabled={Boolean(props.disabled)}
       offset={4}
       trigger={
-        <View class={cn(popupItem, focusRing)}>
+        <View accessibilityLabel={props.label} class={cn(popupItem, focusRing)}>
           <Foreground.Provider value="text-muted-foreground">
             <ItemContent icon={props.icon} text={props.label} />
             <Icon name="chevron-right" class="text-muted-foreground" />

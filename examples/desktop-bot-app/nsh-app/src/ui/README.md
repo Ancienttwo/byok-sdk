@@ -71,8 +71,8 @@ Names follow shadcn/ui. Files are kebab-case as in a shadcn/ui project (`button.
 | Toggle, Toggle Group | `Toggle`, `ToggleGroup` | `nsh/base` `Toggle` | |
 | Dropdown Menu, Context Menu | `DropdownMenu`, `DropdownMenuItem`, `…CheckboxItem`, `…Label`, `…Separator`, `…Shortcut`, `…Sub`; `ContextMenu*` | `nsh/base` `Menu`, `ContextMenu` | `ContextMenu` opens on right click, Ctrl-click, Shift+F10 and a held finger |
 | Popover, Hover Card, Tooltip | `Popover`, `HoverCard`, `Tooltip` | `nsh/base` | `Tooltip` is inverted (`bg-foreground text-background`) |
-| Dialog, Alert Dialog | `Dialog`, `DialogHeader`, `DialogTitle`, `DialogDescription`, `DialogFooter`, `DialogBody`; `showAlertDialog()` | `nsh/base` `Dialog`, `AlertDialog` | the title and description name the dialog for screen readers |
-| Sheet | `Sheet`, `SheetHeader`, `SheetTitle`, `SheetDescription`, `SheetContent`, `SheetFooter` | `nsh/base` `Sheet` | |
+| Dialog, Alert Dialog | `Dialog`, `DialogHeader`, `DialogTitle`, `DialogDescription`, `DialogFooter`, `DialogBody`; `showAlertDialog()` | `ModalLayer` (`nsh/base` `Dialog`), `AlertDialog` | the title and description name the dialog for screen readers |
+| Sheet | `Sheet`, `SheetHeader`, `SheetTitle`, `SheetDescription`, `SheetContent`, `SheetFooter` | `ModalLayer` (`nsh/base` `Dialog`) | its ✕ takes the focus as it opens |
 | Sonner | `Toaster`, `Toast` | `nsh/base` `ToastStack`, `Toast` | the app owns the queue (`App.tsx`); types `info` `success` `warning` `error` |
 | Sidebar | `Sidebar`, `SidebarHeader`, `SidebarContent`, `SidebarFooter`, `SidebarGroup`, `SidebarGroupLabel`, `SidebarMenu`, `SidebarMenuButton`, `SidebarMenuBadge`, `SidebarSeparator` | `View` + `Button` | no provider or collapse state: the app's columns are `ResizablePanelGroup` |
 | Item | `Item`, `ItemMedia`, `ItemContent`, `ItemTitle`, `ItemDescription`, `ItemActions`, `ItemGroup`, `ItemSeparator`, `ItemHeader` | `View` | pressable when it has `onPress` |
@@ -89,8 +89,11 @@ NSH has no DOM, no `asChild` and no CSS cascade, so a few shapes differ. Each ke
 
 - **Triggers are a prop** (`DropdownMenu`, `ContextMenu`, `Popover`, `HoverCard`, `Select`): `nsh/base` anchors the
   popup to the element it renders, so there is no `…Trigger` child and no `…Content` wrapper.
-- **`Dialog` is root and content in one**: `nsh/base`'s dialog is the panel. Open it from state; there is no
-  `DialogTrigger`.
+- **`Dialog` is root and content in one**: the root is the panel. Open it from state; there is no `DialogTrigger`.
+- **One modal layer under `Dialog` and `Sheet`** (`modal.tsx` `ModalLayer`): `nsh/base`'s `Dialog` for the focus trap,
+  Escape and the dialog's name, with the kit's own `bg-black/50` backdrop, hidden from screen readers and no Tab stop.
+  `nsh/base`'s own backdrop (`backdropClass`, and `Sheet`'s) is an unnamed pressable view, which Windows UI Automation
+  exposes as a focusable Button over the window (win2 150% run, #2516). The layer fades in and out as one.
 - **`Select` takes `items`** (`{ value, title }[]`) instead of `SelectItem` children: NSH's select draws the list
   itself.
 - **`Tooltip` takes `content`** (a string), the trigger as its child.
