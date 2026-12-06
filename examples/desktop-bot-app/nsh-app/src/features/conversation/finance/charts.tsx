@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Bar, Grid, Line, Plot, PlotAxis } from "nsh/base/plot";
 import { KLine, type KLineIndicator, type KLineOverlay } from "nsh-kline";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
@@ -7,7 +7,9 @@ import { noValueLabel } from "../noValue.ts";
 import { currencyText, metricFigure, percentText, periodText, priceText, rebased, relativeChange } from "./data.ts";
 import { formatFigure } from "./format.ts";
 import { LABELS } from "./labels.ts";
-import { cn } from "../../../ui/index.ts";
+import {
+  Button, cn, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuLabel, DropdownMenuSeparator, Icon,
+} from "../../../ui/index.ts";
 import { type PriceConvention, type PriceDirection, priceClass, priceMarkClass } from "../../../components/index.ts";
 
 type ChartProps<K extends keyof FinanceSnapshotMap> = {
@@ -128,19 +130,73 @@ export function PriceChart(props: ChartProps<"price_chart">) {
   );
 }
 
+const OVERLAYS = ["ma", "ema", "boll", "none"] as const satisfies readonly KLineOverlay[];
+const PANES = ["macd", "rsi", "kdj", "none"] as const satisfies readonly KLineIndicator[];
+
 /**
- * Candles, volume and the indicators that the Bot chose, drawn by nsh-kline from the snapshot's OHLCV (ADR-061). A day
- * without open, high or low draws only its close (ADR-053 D7.4); a day without volume has no volume bar.
+ * Candles, volume and indicators, drawn by nsh-kline from the snapshot's OHLCV (ADR-061). The Bot's props pick the first
+ * indicators; the menu at the top right lets the reader switch the main chart's overlay and the lower pane. A new rev
+ * remounts the body, so the Bot's choice wins again then. A day without open, high or low draws only its close
+ * (ADR-053 D7.4); a day without volume has no volume bar.
  */
 export function PriceTrendChart(props: ChartProps<"price_trend"> & { overlay?: KLineOverlay; indicator?: KLineIndicator }) {
   const mark = (direction: PriceDirection) => priceMarkClass(direction, props.locale, props.convention);
+  const words = () => LABELS[props.locale].indicators;
+  const overlay = signal<KLineOverlay>(props.overlay ?? "ma");
+  const pane = signal<KLineIndicator>(props.indicator ?? "none");
+  /** What is drawn now: "MA · MACD", or empty when both are off. */
+  const drawn = () => [overlay(), pane()].filter((key) => key !== "none").map((key) => key.toUpperCase()).join(" · ");
+  /** The button shows what is drawn, or the menu's name when nothing is. */
+  const summary = () => drawn() || words().menu;
   return (
     <View class="gap-1">
-      <Caption text={props.snapshot.currency} />
+      <View class="flex-row items-center justify-between gap-2">
+        <Caption text={props.snapshot.currency} />
+        <DropdownMenu
+          testID="kline-indicators"
+          align="end"
+          trigger={
+            <Button
+              variant="ghost"
+              size="sm"
+              testID="kline-indicators-button"
+              accessibilityLabel={`${words().menu}: ${drawn() || words().none}`}
+              class="h-7 gap-1 px-2"
+            >
+              <Text class="text-xs tabular-nums text-muted-foreground">{summary()}</Text>
+              <Icon name="chevron-down" class="size-3.5 text-muted-foreground" />
+            </Button>
+          }
+        >
+          <DropdownMenuLabel>{words().main}</DropdownMenuLabel>
+          {OVERLAYS.map((key) => (
+            <DropdownMenuCheckboxItem
+              testID={`kline-overlay-${key}`}
+              indicator="radio"
+              checked={overlay() === key}
+              onSelect={() => overlay.set(key)}
+            >
+              {words()[key]}
+            </DropdownMenuCheckboxItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{words().pane}</DropdownMenuLabel>
+          {PANES.map((key) => (
+            <DropdownMenuCheckboxItem
+              testID={`kline-pane-${key}`}
+              indicator="radio"
+              checked={pane() === key}
+              onSelect={() => pane.set(key)}
+            >
+              {words()[key]}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenu>
+      </View>
       <KLine
         data={props.snapshot.bars}
-        overlay={props.overlay ?? "ma"}
-        indicator={props.indicator ?? "none"}
+        overlay={overlay()}
+        indicator={pane()}
         upClass={mark("up")}
         downClass={mark("down")}
         flatClass={mark("flat")}
@@ -150,7 +206,7 @@ export function PriceTrendChart(props: ChartProps<"price_trend"> & { overlay?: K
         labelClass={tick()}
         tagClass="rounded-sm bg-muted px-1"
         accessibilityLabel={props.label}
-        class="h-88"
+        class="h-84"
       />
     </View>
   );

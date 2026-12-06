@@ -107,6 +107,10 @@ pub struct LayoutOptions {
     pub right_axis_padding: f32,
     /// Extra horizontal spacing added to a measured sample date width for date tick separation, in points.
     pub date_label_gap: f32,
+    /// Height at the top of the main pane kept clear of data (and ticks) for its legend lines, in points.
+    pub main_legend_height: f32,
+    /// Height at the top of the volume and indicator panes kept clear of data for their legend line, in points.
+    pub sub_legend_height: f32,
 }
 
 impl Default for LayoutOptions {
@@ -119,6 +123,8 @@ impl Default for LayoutOptions {
             date_axis_height: DEFAULT_DATE_AXIS_HEIGHT,
             right_axis_padding: DEFAULT_RIGHT_AXIS_PADDING,
             date_label_gap: DEFAULT_DATE_LABEL_GAP,
+            main_legend_height: 0.0,
+            sub_legend_height: 0.0,
         }
     }
 }
@@ -509,15 +515,8 @@ pub fn layout(
 
     // Two-pass right-axis width convergence:
     // Pass 1 estimates ticks over `size.width`; Pass 2 re-evaluates visible range and ticks on `plot_width`.
-    let axis_padding = options.right_axis_padding.max(0.0);
     let mut right_axis_width = estimate_right_axis_width(
-        bars,
-        viewport,
-        size.width,
-        &computed,
-        &bands,
-        axis_padding,
-        measure,
+        bars, viewport, size.width, &computed, &bands, options, measure,
     )
     .min(size.width);
 
@@ -528,7 +527,7 @@ pub fn layout(
         plot_width_pass2,
         &computed,
         &bands,
-        axis_padding,
+        options,
         measure,
     )
     .min(size.width);
@@ -549,7 +548,7 @@ pub fn layout(
         bars,
         &visible,
         &computed.main_overlays,
-        main_rect.y,
+        below(main_rect.y, options.main_legend_height, main_rect.bottom()),
         main_rect.bottom(),
     );
     let main_ticks = build_value_ticks(&main_scale, false);
@@ -631,7 +630,7 @@ pub fn layout(
             bars,
             &visible,
             &computed.volume_overlays,
-            rect.y,
+            below(rect.y, options.sub_legend_height, rect.bottom()),
             rect.bottom(),
         );
         let ticks = build_value_ticks(&scale, true);
@@ -679,7 +678,7 @@ pub fn layout(
             &computed.sub_lines,
             computed.sub_histogram.as_deref(),
             is_macd,
-            rect.y,
+            below(rect.y, options.sub_legend_height, rect.bottom()),
             rect.bottom(),
         );
         let ticks = build_value_ticks(&scale, false);
@@ -935,9 +934,10 @@ fn estimate_right_axis_width(
     probe_width: f32,
     computed: &ComputedIndicators,
     bands: &PaneBands,
-    padding: f32,
+    options: &LayoutOptions,
     measure: &dyn Fn(&str) -> f32,
 ) -> f32 {
+    let padding = options.right_axis_padding.max(0.0);
     if bars.is_empty() || probe_width <= 0.0 {
         return 0.0;
     }
@@ -948,7 +948,7 @@ fn estimate_right_axis_width(
         bars,
         &visible,
         &computed.main_overlays,
-        bands.main.0,
+        below(bands.main.0, options.main_legend_height, bands.main.1),
         bands.main.1,
     );
     for tick in build_value_ticks(&main_scale, false) {
@@ -956,7 +956,13 @@ fn estimate_right_axis_width(
     }
 
     if let Some((top, bottom)) = bands.volume {
-        let vol_scale = build_volume_scale(bars, &visible, &computed.volume_overlays, top, bottom);
+        let vol_scale = build_volume_scale(
+            bars,
+            &visible,
+            &computed.volume_overlays,
+            below(top, options.sub_legend_height, bottom),
+            bottom,
+        );
         for tick in build_value_ticks(&vol_scale, true) {
             max_label_w = max_label_w.max(measure(&tick.label));
         }
@@ -969,7 +975,7 @@ fn estimate_right_axis_width(
             &computed.sub_lines,
             computed.sub_histogram.as_deref(),
             is_macd,
-            top,
+            below(top, options.sub_legend_height, bottom),
             bottom,
         );
         for tick in build_value_ticks(&ind_scale, false) {
@@ -982,6 +988,11 @@ fn estimate_right_axis_width(
     } else {
         0.0
     }
+}
+
+/// The top of a pane's data area: `inset` below its top, never past its bottom.
+fn below(top: f32, inset: f32, bottom: f32) -> f32 {
+    (top + inset.max(0.0)).min(bottom)
 }
 
 fn build_main_scale(
@@ -1270,6 +1281,51 @@ mod tests {
         assert_eq!(poly.segments.len(), 2);
         assert_eq!(poly.segments[0].len(), 2);
         assert_eq!(poly.segments[1].len(), 3);
+    }
+
+    #[test]
+    fn legend_heights_keep_each_panes_data_and_ticks_below_its_legend() {
+        let bars = sample_bars();
+        let vp = Viewport::fit_all(bars.len(), 500.0);
+        let opts = LayoutOptions {
+            show_volume: true,
+            main_legend_height: 34.0,
+            sub_legend_height: 16.0,
+            ..Default::default()
+        };
+        let inds = [
+            Indicator::Ma(5),
+            Indicator::VolMa(5),
+            Indicator::default_macd(),
+        ];
+        let size = Size {
+            width: 560.0,
+            height: 420.0,
+        };
+        let frame = layout(&bars, &vp, &inds, size, &opts, &fixed_measure);
+
+        let main_top = frame.main.rect.y + 34.0;
+        assert!(frame.main.ticks.iter().all(|t| t.y >= main_top - 1e-3));
+        for candle in &frame.candles {
+            let (top, _) = candle.wick.unwrap_or(candle.body);
+            assert!(
+                top.min(candle.body.0) >= main_top - 1e-3,
+                "a candle reaches into the legend"
+            );
+        }
+        let vol = frame.volume.as_ref().expect("volume pane");
+        assert!(
+            vol.bars
+                .iter()
+                .all(|b| b.top >= vol.pane.rect.y + 16.0 - 1e-3)
+        );
+        let ind = frame.indicator.as_ref().expect("indicator pane");
+        assert!(
+            ind.pane
+                .ticks
+                .iter()
+                .all(|t| t.y >= ind.pane.rect.y + 16.0 - 1e-3)
+        );
     }
 
     #[test]
