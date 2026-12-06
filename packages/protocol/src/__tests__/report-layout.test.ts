@@ -4,6 +4,8 @@ import {
   REPORT_LIMITS,
   REPORT_SPEC_RULES,
   buildReportEnvelope,
+  defaultReportFilterSelection,
+  visibleReportElements,
   canRetryReportBlock,
   composeReportPayload,
   findUnsupportedReportNumber,
@@ -25,6 +27,7 @@ import {
   RETRY_SCENARIO,
   SUBJECT_CODES,
   VALID_SPEC,
+  FILTERED_SPEC,
 } from "../report-layout-testing";
 
 function hooks(evidence: Readonly<Record<string, readonly ReportEvidenceNumber[]>> = EVIDENCE, forbidden: readonly string[] = []): ReportValidationHooks {
@@ -38,6 +41,16 @@ function hooks(evidence: Readonly<Record<string, readonly ReportEvidenceNumber[]
 describe("validateReportLayout", () => {
   it("accepts the golden spec", () => {
     expect(validateReportLayout(VALID_SPEC, hooks())).toEqual({ ok: true, value: VALID_SPEC });
+  });
+
+  it("accepts the golden spec with a filter bar, and shows what each filter value selects", () => {
+    expect(validateReportLayout(FILTERED_SPEC, hooks())).toEqual({ ok: true, value: FILTERED_SPEC });
+    expect(defaultReportFilterSelection(FILTERED_SPEC)).toEqual({ period: "fy" });
+    expect([...visibleReportElements(FILTERED_SPEC, { period: "fy" })].sort()).toEqual(["blocks", "filters", "margin", "profit", "reading", "revenue", "root"]);
+    expect(visibleReportElements(FILTERED_SPEC, { period: "h1" }).has("margin")).toBe(false);
+    // A missing filter value hides what depends on it, and nothing else.
+    expect(visibleReportElements(FILTERED_SPEC, {}).has("margin")).toBe(false);
+    expect(defaultReportFilterSelection(VALID_SPEC)).toEqual({});
   });
 
   for (const testCase of INVALID_CASES)

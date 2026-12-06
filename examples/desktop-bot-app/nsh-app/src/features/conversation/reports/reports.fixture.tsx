@@ -3,7 +3,7 @@ import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, widgetDetailInInspector } from "../../../store.ts";
 import { loadWidgetTranslations, type PanelTab } from "../widgets/catalog.ts";
 import { WidgetDetailPane, WidgetDetailSheet } from "../widgets/WidgetCard.tsx";
-import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NEWER_NODE, NEWER_SCHEMA, NO_ENVELOPE, NOT_DRAWN, READY, UNAVAILABLE } from "./fixtures.ts";
+import { BLANKS, CARD_STATES, FAILED, FILTERED, NEWER_KIND, NEWER_NODE, NEWER_SCHEMA, NO_ENVELOPE, NOT_DRAWN, READY, UNAVAILABLE } from "./fixtures.ts";
 import { ReportCard } from "./ReportCard.tsx";
 import { ReportDetails } from "./ReportDetails.tsx";
 import { Button, Sheet } from "../../../ui/index.ts";
@@ -86,6 +86,7 @@ function StateList() {
 const wideTab = signal<PanelTab>("report");
 const wideTechnical = signal(false);
 const wideTabs = signal<Readonly<Record<string, string>>>({});
+const wideFilters = signal<Readonly<Record<string, string>>>({});
 
 function Standalone(props: { width: string }) {
   return (
@@ -100,6 +101,8 @@ function Standalone(props: { width: string }) {
         onTechnicalChange={(open) => wideTechnical.set(open)}
         reportTabs={wideTabs()}
         onReportTabChange={(tabsId, panelId) => wideTabs.update((tabs) => ({ ...tabs, [tabsId]: panelId }))}
+        reportFilters={wideFilters()}
+        onReportFilterChange={(filterId, value) => wideFilters.update((filters) => ({ ...filters, [filterId]: value }))}
       />
     </View>
   );
@@ -115,6 +118,7 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
   "newer schema": () => <Stage item={NEWER_SCHEMA.item} />,
   "no envelope": () => <Stage item={NO_ENVELOPE.item} />,
   blanks: () => <Stage item={BLANKS.item} />,
+  filtered: () => <Stage item={FILTERED.item} />,
   "states in a list": () => <StateList />,
   wide: () => <Standalone width="w-140" />,
   narrow: () => <Standalone width="w-70" />,

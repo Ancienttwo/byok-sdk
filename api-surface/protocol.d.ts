@@ -601,6 +601,8 @@
 //   ReportErrorCode -> dist/report-layout.d.ts
 //   ReportEvidenceNumber -> dist/report-layout-numbers.d.ts
 //   ReportEvidenceUnit -> dist/report-layout-numbers.d.ts
+//   ReportFilter -> dist/report-layout.d.ts
+//   ReportFilterSelection -> dist/report-layout.d.ts
 //   ReportLayoutElement -> dist/report-layout.d.ts
 //   ReportLayoutElementType -> dist/report-layout.d.ts
 //   ReportLayoutError -> dist/report-layout.d.ts
@@ -615,12 +617,14 @@
 //   ReportSpecRule -> dist/report-layout.d.ts
 //   ReportTokenUnit -> dist/report-layout-numbers.d.ts
 //   ReportValidationHooks -> dist/report-layout.d.ts
+//   ReportVisibleWhen -> dist/report-layout.d.ts
 //   blockFailureCode -> dist/report-layout.d.ts
 //   buildReportEnvelope -> dist/report-layout.d.ts
 //   canRetryReportBlock -> dist/report-layout.d.ts
 //   canonicalReportJson -> dist/report-layout.d.ts
 //   composeReportPayload -> dist/report-layout.d.ts
 //   currentReadyAttempt -> dist/report-layout.d.ts
+//   defaultReportFilterSelection -> dist/report-layout.d.ts
 //   extractReportNumbers -> dist/report-layout-numbers.d.ts
 //   findUnsupportedReportNumber -> dist/report-layout-numbers.d.ts
 //   reportBlockAttempt -> dist/report-layout.d.ts
@@ -633,15 +637,20 @@
 //   reportElementId -> dist/report-layout.d.ts
 //   reportEnvelope -> dist/report-layout.d.ts
 //   reportEnvelopeFits -> dist/report-layout.d.ts
+//   reportFilterBar -> dist/report-layout.d.ts
+//   reportFilterKey -> dist/report-layout.d.ts
 //   reportLayoutElement -> dist/report-layout.d.ts
 //   reportLayoutSpec -> dist/report-layout.d.ts
 //   reportNumberMatches -> dist/report-layout-numbers.d.ts
 //   reportPayload -> dist/report-layout.d.ts
+//   reportVisibleWhen -> dist/report-layout.d.ts
 //   retryReportBlock -> dist/report-layout.d.ts
 //   utf8Bytes -> dist/report-layout.d.ts
 //   validateReportLayout -> dist/report-layout.d.ts
+//   visibleReportElements -> dist/report-layout.d.ts
 // entry @byok-sdk/protocol/report-layout/testing
 //   EVIDENCE -> dist/report-layout-testing.d.ts
+//   FILTERED_SPEC -> dist/report-layout-testing.d.ts
 //   INVALID_CASES -> dist/report-layout-testing.d.ts
 //   InvalidCase -> dist/report-layout-testing.d.ts
 //   NO_READY_ATTEMPTS -> dist/report-layout-testing.d.ts
@@ -7288,6 +7297,7 @@ export declare function findUnsupportedReportNumber(text: string, context: Repor
 // ==== @byok-sdk/protocol dist/report-layout-testing.d.ts ====
 import type { ReportBlockAttempt, ReportEvidenceNumber, ReportLayoutError, ReportLayoutSpec } from "./report-layout.js";
 export declare const VALID_SPEC: ReportLayoutSpec;
+export declare const FILTERED_SPEC: ReportLayoutSpec;
 export declare const SUBJECT_CODES: readonly ["00700"];
 export declare const EVIDENCE: Readonly<Record<string, readonly ReportEvidenceNumber[]>>;
 // support
@@ -7384,18 +7394,41 @@ export declare const REPORT_LIMITS: {
     readonly maxSpecBytes: number;
     readonly maxPayloadBytes: number;
     readonly maxEnvelopeBytes: number;
+    readonly maxFilters: 3;
+    readonly maxFilterOptions: 8;
 };
 export declare const REPORT_ERROR_CODES: readonly ["REPORT_SPEC_INVALID", "REPORT_NARRATIVE_UNSUPPORTED_NUMBER", "REPORT_PAYLOAD_LIMIT", "REPORT_NO_READY_BLOCK", "REPORT_RETRY_REJECTED"];
 export type ReportErrorCode = (typeof REPORT_ERROR_CODES)[number];
-export declare const REPORT_SPEC_RULES: readonly ["schema", "spec_bytes", "duplicate_id", "root_not_report_root", "multiple_report_root", "unknown_child", "multiple_parents", "cycle", "orphan", "depth", "tabs_child_not_tab_panel", "tab_panel_outside_tabs", "default_tab_missing", "grid_nested_container", "duplicate_block_id", "unknown_block", "block_not_mounted", "raw_html", "forbidden_term"];
+export declare const REPORT_SPEC_RULES: readonly ["schema", "spec_bytes", "duplicate_id", "root_not_report_root", "multiple_report_root", "unknown_child", "multiple_parents", "cycle", "orphan", "depth", "tabs_child_not_tab_panel", "tab_panel_outside_tabs", "default_tab_missing", "grid_nested_container", "duplicate_block_id", "unknown_block", "block_not_mounted", "raw_html", "forbidden_term", "filter_bar_placement", "multiple_filter_bar", "duplicate_filter_id", "duplicate_filter_value", "default_filter_value_missing", "visible_when_unknown_filter", "visible_when_unknown_value", "filter_empty_container"];
 export type ReportSpecRule = (typeof REPORT_SPEC_RULES)[number];
 export declare const REPORT_RETRY_RULES: readonly ["unknown_block", "block_ready", "attempt_limit", "duplicate_attempt", "attempt_invalid", "binding_unavailable"];
 export type ReportRetryRule = (typeof REPORT_RETRY_RULES)[number];
 export declare const blockFailureCode: z.ZodString;
 export declare const reportElementId: z.ZodString;
 export declare const reportBlockId: z.ZodString;
+export declare const reportFilterKey: z.ZodString;
 export declare const reportBlockKind: z.ZodString;
+export declare const reportVisibleWhen: z.ZodObject<{
+    filter: z.ZodString;
+    in: z.ZodArray<z.ZodString>;
+}, z.core.$strict>;
+export type ReportVisibleWhen = z.infer<typeof reportVisibleWhen>;
+// support
+declare const reportFilter: z.ZodObject<{
+    id: z.ZodString;
+    label: z.ZodString;
+    options: z.ZodArray<z.ZodObject<{
+        value: z.ZodString;
+        label: z.ZodString;
+    }, z.core.$strict>>;
+    defaultValue: z.ZodString;
+}, z.core.$strict>;
+export type ReportFilter = z.infer<typeof reportFilter>;
 export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
     id: z.ZodString;
     type: z.ZodLiteral<"report_root">;
     props: z.ZodObject<{
@@ -7408,6 +7441,10 @@ export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
     }, z.core.$strict>;
     children: z.ZodArray<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
     id: z.ZodString;
     type: z.ZodLiteral<"section">;
     props: z.ZodObject<{
@@ -7416,6 +7453,10 @@ export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
     }, z.core.$strict>;
     children: z.ZodArray<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
     id: z.ZodString;
     type: z.ZodLiteral<"grid">;
     props: z.ZodObject<{
@@ -7423,6 +7464,10 @@ export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
     }, z.core.$strict>;
     children: z.ZodArray<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
     id: z.ZodString;
     type: z.ZodLiteral<"tabs">;
     props: z.ZodObject<{
@@ -7430,6 +7475,10 @@ export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
     }, z.core.$strict>;
     children: z.ZodArray<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
     id: z.ZodString;
     type: z.ZodLiteral<"tab_panel">;
     props: z.ZodObject<{
@@ -7437,6 +7486,10 @@ export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
     }, z.core.$strict>;
     children: z.ZodArray<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
     id: z.ZodString;
     type: z.ZodLiteral<"narrative">;
     props: z.ZodObject<{
@@ -7444,6 +7497,10 @@ export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
         citations: z.ZodArray<z.ZodString>;
     }, z.core.$strict>;
 }, z.core.$strict>, z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
     id: z.ZodString;
     type: z.ZodLiteral<"callout">;
     props: z.ZodObject<{
@@ -7457,6 +7514,10 @@ export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
         citations: z.ZodArray<z.ZodString>;
     }, z.core.$strict>;
 }, z.core.$strict>, z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
     id: z.ZodString;
     type: z.ZodLiteral<"data_block">;
     props: z.ZodObject<{
@@ -7465,6 +7526,24 @@ export declare const reportLayoutElement: z.ZodDiscriminatedUnion<[z.ZodObject<{
             compact: "compact";
             primary: "primary";
         }>;
+    }, z.core.$strict>;
+}, z.core.$strict>, z.ZodObject<{
+    visibleWhen?: z.ZodOptional<z.ZodObject<{
+        filter: z.ZodString;
+        in: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>> | undefined;
+    id: z.ZodString;
+    type: z.ZodLiteral<"filter_bar">;
+    props: z.ZodObject<{
+        filters: z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            label: z.ZodString;
+            options: z.ZodArray<z.ZodObject<{
+                value: z.ZodString;
+                label: z.ZodString;
+            }, z.core.$strict>>;
+            defaultValue: z.ZodString;
+        }, z.core.$strict>>;
     }, z.core.$strict>;
 }, z.core.$strict>], "type">;
 export type ReportLayoutElement = z.infer<typeof reportLayoutElement>;
@@ -7479,6 +7558,10 @@ export declare const reportLayoutSpec: z.ZodObject<{
     schemaVersion: z.ZodLiteral<"dynamic_report.v1">;
     root: z.ZodString;
     elements: z.ZodArray<z.ZodDiscriminatedUnion<[z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
         id: z.ZodString;
         type: z.ZodLiteral<"report_root">;
         props: z.ZodObject<{
@@ -7491,6 +7574,10 @@ export declare const reportLayoutSpec: z.ZodObject<{
         }, z.core.$strict>;
         children: z.ZodArray<z.ZodString>;
     }, z.core.$strict>, z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
         id: z.ZodString;
         type: z.ZodLiteral<"section">;
         props: z.ZodObject<{
@@ -7499,6 +7586,10 @@ export declare const reportLayoutSpec: z.ZodObject<{
         }, z.core.$strict>;
         children: z.ZodArray<z.ZodString>;
     }, z.core.$strict>, z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
         id: z.ZodString;
         type: z.ZodLiteral<"grid">;
         props: z.ZodObject<{
@@ -7506,6 +7597,10 @@ export declare const reportLayoutSpec: z.ZodObject<{
         }, z.core.$strict>;
         children: z.ZodArray<z.ZodString>;
     }, z.core.$strict>, z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
         id: z.ZodString;
         type: z.ZodLiteral<"tabs">;
         props: z.ZodObject<{
@@ -7513,6 +7608,10 @@ export declare const reportLayoutSpec: z.ZodObject<{
         }, z.core.$strict>;
         children: z.ZodArray<z.ZodString>;
     }, z.core.$strict>, z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
         id: z.ZodString;
         type: z.ZodLiteral<"tab_panel">;
         props: z.ZodObject<{
@@ -7520,6 +7619,10 @@ export declare const reportLayoutSpec: z.ZodObject<{
         }, z.core.$strict>;
         children: z.ZodArray<z.ZodString>;
     }, z.core.$strict>, z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
         id: z.ZodString;
         type: z.ZodLiteral<"narrative">;
         props: z.ZodObject<{
@@ -7527,6 +7630,10 @@ export declare const reportLayoutSpec: z.ZodObject<{
             citations: z.ZodArray<z.ZodString>;
         }, z.core.$strict>;
     }, z.core.$strict>, z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
         id: z.ZodString;
         type: z.ZodLiteral<"callout">;
         props: z.ZodObject<{
@@ -7540,6 +7647,10 @@ export declare const reportLayoutSpec: z.ZodObject<{
             citations: z.ZodArray<z.ZodString>;
         }, z.core.$strict>;
     }, z.core.$strict>, z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
         id: z.ZodString;
         type: z.ZodLiteral<"data_block">;
         props: z.ZodObject<{
@@ -7548,6 +7659,24 @@ export declare const reportLayoutSpec: z.ZodObject<{
                 compact: "compact";
                 primary: "primary";
             }>;
+        }, z.core.$strict>;
+    }, z.core.$strict>, z.ZodObject<{
+        visibleWhen?: z.ZodOptional<z.ZodObject<{
+            filter: z.ZodString;
+            in: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>> | undefined;
+        id: z.ZodString;
+        type: z.ZodLiteral<"filter_bar">;
+        props: z.ZodObject<{
+            filters: z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                label: z.ZodString;
+                options: z.ZodArray<z.ZodObject<{
+                    value: z.ZodString;
+                    label: z.ZodString;
+                }, z.core.$strict>>;
+                defaultValue: z.ZodString;
+            }, z.core.$strict>>;
         }, z.core.$strict>;
     }, z.core.$strict>], "type">>;
     blocks: z.ZodArray<z.ZodObject<{
@@ -7607,6 +7736,10 @@ export declare const reportPayload: z.ZodObject<{
         schemaVersion: z.ZodLiteral<"dynamic_report.v1">;
         root: z.ZodString;
         elements: z.ZodArray<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
             id: z.ZodString;
             type: z.ZodLiteral<"report_root">;
             props: z.ZodObject<{
@@ -7619,6 +7752,10 @@ export declare const reportPayload: z.ZodObject<{
             }, z.core.$strict>;
             children: z.ZodArray<z.ZodString>;
         }, z.core.$strict>, z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
             id: z.ZodString;
             type: z.ZodLiteral<"section">;
             props: z.ZodObject<{
@@ -7627,6 +7764,10 @@ export declare const reportPayload: z.ZodObject<{
             }, z.core.$strict>;
             children: z.ZodArray<z.ZodString>;
         }, z.core.$strict>, z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
             id: z.ZodString;
             type: z.ZodLiteral<"grid">;
             props: z.ZodObject<{
@@ -7634,6 +7775,10 @@ export declare const reportPayload: z.ZodObject<{
             }, z.core.$strict>;
             children: z.ZodArray<z.ZodString>;
         }, z.core.$strict>, z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
             id: z.ZodString;
             type: z.ZodLiteral<"tabs">;
             props: z.ZodObject<{
@@ -7641,6 +7786,10 @@ export declare const reportPayload: z.ZodObject<{
             }, z.core.$strict>;
             children: z.ZodArray<z.ZodString>;
         }, z.core.$strict>, z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
             id: z.ZodString;
             type: z.ZodLiteral<"tab_panel">;
             props: z.ZodObject<{
@@ -7648,6 +7797,10 @@ export declare const reportPayload: z.ZodObject<{
             }, z.core.$strict>;
             children: z.ZodArray<z.ZodString>;
         }, z.core.$strict>, z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
             id: z.ZodString;
             type: z.ZodLiteral<"narrative">;
             props: z.ZodObject<{
@@ -7655,6 +7808,10 @@ export declare const reportPayload: z.ZodObject<{
                 citations: z.ZodArray<z.ZodString>;
             }, z.core.$strict>;
         }, z.core.$strict>, z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
             id: z.ZodString;
             type: z.ZodLiteral<"callout">;
             props: z.ZodObject<{
@@ -7668,6 +7825,10 @@ export declare const reportPayload: z.ZodObject<{
                 citations: z.ZodArray<z.ZodString>;
             }, z.core.$strict>;
         }, z.core.$strict>, z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
             id: z.ZodString;
             type: z.ZodLiteral<"data_block">;
             props: z.ZodObject<{
@@ -7676,6 +7837,24 @@ export declare const reportPayload: z.ZodObject<{
                     compact: "compact";
                     primary: "primary";
                 }>;
+            }, z.core.$strict>;
+        }, z.core.$strict>, z.ZodObject<{
+            visibleWhen?: z.ZodOptional<z.ZodObject<{
+                filter: z.ZodString;
+                in: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>> | undefined;
+            id: z.ZodString;
+            type: z.ZodLiteral<"filter_bar">;
+            props: z.ZodObject<{
+                filters: z.ZodArray<z.ZodObject<{
+                    id: z.ZodString;
+                    label: z.ZodString;
+                    options: z.ZodArray<z.ZodObject<{
+                        value: z.ZodString;
+                        label: z.ZodString;
+                    }, z.core.$strict>>;
+                    defaultValue: z.ZodString;
+                }, z.core.$strict>>;
             }, z.core.$strict>;
         }, z.core.$strict>], "type">>;
         blocks: z.ZodArray<z.ZodObject<{
@@ -7774,6 +7953,12 @@ export interface ReportValidationHooks {
     forbiddenTerm?(text: string): string | null;
 }
 export declare function validateReportLayout(input: unknown, hooks: ReportValidationHooks): ReportResult<ReportLayoutSpec, ReportLayoutError>;
+export type ReportFilterSelection = Readonly<Record<string, string>>;
+export declare function reportFilterBar(spec: ReportLayoutSpec): Extract<ReportLayoutElement, {
+    type: "filter_bar";
+}> | null;
+export declare function defaultReportFilterSelection(spec: ReportLayoutSpec): ReportFilterSelection;
+export declare function visibleReportElements(spec: ReportLayoutSpec, selection: ReportFilterSelection): Set<string>;
 export declare function reportBlockStatus(record: ReportBlockRecord): ReportBlockStatus;
 export declare function currentReadyAttempt(record: ReportBlockRecord): Extract<ReportBlockAttempt, {
     status: "ready";

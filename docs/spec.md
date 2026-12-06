@@ -5621,7 +5621,18 @@ how the desktop app uses it.
   `root` id, a flat `elements` list and a `blocks` list. Elements are the
   containers `report_root`, `section`, `grid`, `tabs` and `tab_panel`, and the
   leaves `narrative`, `callout` (markdown with `citations` of block ids) and
-  `data_block` (mounts one `blockId`). Every object is closed.
+  `data_block` (mounts one `blockId`), and the `filter_bar` leaf. Every object
+  is closed.
+- Filters (#2798): at most one `filter_bar`, a direct child of the root, holds
+  1 to 3 filters `{ id, label, options (2 to 8 { value, label }), defaultValue }`.
+  `section`, `grid`, `tabs`, `narrative`, `callout` and `data_block` may take
+  `visibleWhen: { filter, in }`: the element shows while that filter has one of
+  those values and its parent shows (`visibleReportElements`, the one rule for
+  the validator and every reader). A reader starts from
+  `defaultReportFilterSelection`, filters on its own and never tells the Host;
+  a hidden element keeps its blocks. No combination of filter values may leave
+  a shown container without a shown child (`filter_empty_container`). Filter
+  and option labels are checked for numbers as headings are.
 - Blocks: `{ blockId, kind, binding }`. `blockId` matches `b_[a-z0-9_]{1,46}`
   and is fixed once the report is accepted. `kind` and `binding` are opaque to
   L1.
@@ -5641,7 +5652,7 @@ how the desktop app uses it.
   unsupported state; they never guess.
 
 **Limits** (`REPORT_LIMITS`): 40 elements, depth 4, 8 blocks, 4 attempts per
-block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
+block, 16 KiB spec, 64 KiB payload, 2 KiB envelope, 3 filters of 8 options. Bytes are UTF-8 bytes of
 `JSON.stringify`.
 
 **Errors.** Report-level codes are the closed list `REPORT_ERROR_CODES`:
@@ -5655,8 +5666,8 @@ block, 16 KiB spec, 64 KiB payload, 2 KiB envelope. Bytes are UTF-8 bytes of
 | `REPORT_RETRY_REJECTED` | `{ rule }`; `rule` is one of `REPORT_RETRY_RULES` |
 
 `validateReportLayout(input, hooks)` checks spec bytes, the schema, the tree,
-nesting, block references, raw HTML and forbidden terms, then numbers, in that
-order, and returns the first failing rule. Every rule but `schema` names one
+nesting, filters, block references, raw HTML and forbidden terms, then numbers,
+in that order, and returns the first failing rule. Every rule but `schema` names one
 field. A `schema` failure lists every field the schema refuses, in schema
 order, so the model fixes them in one call: `problem` is one of
 `REPORT_SCHEMA_PROBLEMS` (`missing` for an absent required field, `unknown`

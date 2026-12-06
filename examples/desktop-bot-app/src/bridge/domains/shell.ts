@@ -48,10 +48,15 @@ export interface ShellMethods {
    * (NSH `open_path` / `reveal_path`), not the `openUrl` capability, which stays https-only.
    */
   'shell.openMemory': { params: { botId: string; reveal: boolean }; result: null };
+  /**
+   * Opens a native save dialog with `name` suggested and writes `text` where the user chose: a report's CSV
+   * (ADR-056 D17). `name` is a plain `.csv` file name; the renderer never names a folder. Null when cancelled.
+   */
+  'shell.saveFile': { params: { name: string; text: string }; result: { path: string } | null };
 }
 
 export const SHELL_DOMAIN = {
   renderer: [],
-  main: ['shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory'],
+  main: ['shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory', 'shell.saveFile'],
   shellToHost: [],
 } as const satisfies BridgeDomain<ShellMethods>;
