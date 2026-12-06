@@ -43,7 +43,7 @@ export function Checkbox(props: CheckboxProps) {
       }
     >
       <If when={Boolean(props.label)}>
-        <Text class="text-sm font-medium leading-none text-foreground">{props.label}</Text>
+        <Text class="text-sm font-medium leading-snug text-foreground">{props.label}</Text>
       </If>
     </BaseCheckbox>
   );

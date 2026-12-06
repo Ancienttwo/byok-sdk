@@ -59,7 +59,7 @@ export function CardTitle(props: { level?: number; children?: JSX.Element }) {
     <Text
       role="header"
       accessibilityLevel={props.level ?? 2}
-      class={cn(size === "default" ? "text-base" : "text-sm", "font-semibold leading-none text-card-foreground")}
+      class={cn(size === "default" ? "text-base" : "text-sm", "font-semibold leading-snug text-card-foreground")}
     >
       {props.children}
     </Text>

@@ -96,6 +96,9 @@ NSH has no DOM, no `asChild` and no CSS cascade, so a few shapes differ. Each ke
 - **`Tooltip` takes `content`** (a string), the trigger as its child.
 - **No inherited text color**: NSH text does not inherit from a parent view, so a control passes its foreground to
   its children through the `Foreground` context, and `renderContent()` wraps a bare string child in a styled `Text`.
+- **`leading-snug` where shadcn/ui writes `leading-none`** (`Badge`, `Label`, `Switch`, `Checkbox`, `RadioGroup`,
+  `DialogTitle`, `CardTitle`): an NSH `Text` clips its glyphs to its line box, so a 1.0 line height cuts the
+  descenders (`g`, `y`) at 100 % scale on Windows. Kit text never uses `leading-none`.
 - **Kit extensions** (marked above): `Badge` / `Alert` `success` and `warning`, `Card` `size` / `variant`, `TabsList`
   `chips`, `Progress` / `Spinner` `label`.
 

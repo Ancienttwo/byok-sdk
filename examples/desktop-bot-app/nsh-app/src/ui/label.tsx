@@ -13,9 +13,9 @@ export interface LabelProps {
 export function Label(props: LabelProps) {
   return (
     <View class={cn("flex-row items-center gap-1", props.disabled ? "opacity-50" : "", props.class)}>
-      <Text class="text-sm font-medium leading-none text-foreground">{props.children}</Text>
+      <Text class="text-sm font-medium leading-snug text-foreground">{props.children}</Text>
       <If when={props.required}>
-        <Text accessibilityElementsHidden class="text-sm font-medium leading-none text-destructive">*</Text>
+        <Text accessibilityElementsHidden class="text-sm font-medium leading-snug text-destructive">*</Text>
       </If>
     </View>
   );

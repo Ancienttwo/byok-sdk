@@ -35,7 +35,7 @@ export function Switch(props: SwitchProps) {
       )}
     >
       <If when={Boolean(props.label)}>
-        <Text class="text-sm font-medium leading-none text-foreground">{props.label}</Text>
+        <Text class="text-sm font-medium leading-snug text-foreground">{props.label}</Text>
       </If>
     </BaseSwitch>
   );

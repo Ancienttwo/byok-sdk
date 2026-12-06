@@ -112,7 +112,7 @@ export function DialogTitle(props: { children: string }) {
   const dialog = DialogContext();
   effect(() => dialog.setTitle(props.children));
   return (
-    <Text role="header" accessibilityLevel={2} class="text-lg font-semibold leading-none text-foreground">
+    <Text role="header" accessibilityLevel={2} class="text-lg font-semibold leading-snug text-foreground">
       {props.children}
     </Text>
   );
