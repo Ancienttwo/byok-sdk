@@ -61,24 +61,27 @@ const SCALES: Readonly<Record<string, number>> = {
   k: 1e3,
 };
 
-// Chinese month 1–12 followed by a day 1–31, a day range or a part of the month (上旬, 中旬, 下旬, 初, 底, 末).
+// Chinese month 1–12, optionally followed by a day 1–31, a day range or a part of the month.
 const ZH_MONTH = String.raw`(?:1[0-2]|0?[1-9])\s*月`;
-const ZH_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:\s*日?\s*[-–—~～至到]\s*(?:3[01]|[12]\d|0?[1-9]))?\s*日`;
+const ZH_DAY_RANGE_SEPARATOR = String.raw`\s*日?\s*[-–—~～至到]\s*`;
+const ZH_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:${ZH_DAY_RANGE_SEPARATOR}(?:3[01]|[12]\d|0?[1-9]))?\s*日`;
 const ZH_MONTH_DETAIL = String.raw`(?:${ZH_DAYS}|(?:[上中下]旬|[初底末]))`;
+// Preserve the whole numeric expression when a month-day form has an invalid day or range.
+const ZH_BARE_MONTH_END = String.raw`(?!\s*\d+(?:${ZH_DAY_RANGE_SEPARATOR}\d+)?\s*日)`;
 
 // English month names, full or abbreviated (`Oct`, `Oct.`, `October`, `Sept`).
 const EN_MONTH = String.raw`(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?`;
 // An English day 1–31, optionally a range (`18–19`, `18-19`, `18 to 19`), not followed by more digits.
 const EN_DAYS = String.raw`(?:3[01]|[12]\d|0?[1-9])(?:\s*(?:[-–—~]|to)\s*(?:3[01]|[12]\d|0?[1-9]))?(?!\d)`;
 
-// Removed before scanning: full dates, year-month, slash month/day (`9/7`), Chinese dates and month parts,
+// Removed before scanning: full dates, year-month, slash month/day (`9/7`), Chinese months and dates,
 // English month-name dates (`Oct 12`, `Nov 18–19`, `12 Oct`, `18–19 November`) and `<0.01%` display floors.
 const DATE_PATTERNS: readonly RegExp[] = [
   /\d{4}-\d{1,2}-\d{1,2}/g,
   /\d{4}\/\d{1,2}(?:\/\d{1,2})?/g,
   /(?<![\d/.,])(?:1[0-2]|0?[1-9])\/(?:3[01]|[12]\d|0?[1-9])(?![\d/.,%])/g,
   new RegExp(String.raw`\d{4}\s*年(?:\s*${ZH_MONTH}(?:\s*${ZH_MONTH_DETAIL})?)?`, "g"),
-  new RegExp(String.raw`(?<!\d\.?)${ZH_MONTH}\s*${ZH_MONTH_DETAIL}`, "g"),
+  new RegExp(String.raw`(?<!\d\.?)${ZH_MONTH}(?:\s*${ZH_MONTH_DETAIL}|${ZH_BARE_MONTH_END})`, "g"),
   new RegExp(String.raw`\b${EN_MONTH}\s+${EN_DAYS}`, "g"),
   new RegExp(String.raw`(?<![\d.,])${EN_DAYS}\s+${EN_MONTH}(?![A-Za-z])`, "g"),
   /<0\.0*1%/g,
