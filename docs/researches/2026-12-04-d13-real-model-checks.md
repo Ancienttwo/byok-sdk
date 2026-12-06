@@ -549,6 +549,6 @@ Runner at branch `agy/codex-2798-report-list` (`780489338`, based on `origin/mai
 
 All 12 Turns concluded `replied`; every observation was complete.
 
-- **Discovery works without the id in the prompt.** In all six runs Turn 2 called `read_report` without an id exactly once, got the one report in the thread, read it by id, and extended the same report in place (Turn-1 key kept, rev raised, 3 → 6 blocks). No Turn-2 `compose_report`, no `REPORT_REV_CONFLICT`. All 21 `read_report` calls succeeded.
+- **Discovery works without the id in the prompt.** In all six runs Turn 2 called `read_report` without an id exactly once, got the one report in the thread, read it by id, and extended the same report in place (Turn-1 key kept, rev raised, 3 → 6 blocks). No Turn-2 `compose_report`, no `REPORT_REV_CONFLICT`. All 23 `read_report` calls across both Turns succeeded.
 - **`patch_report` outcomes.** claude 9 calls / 4 ok, codex 3 / 3, pi 3 / 2. Refusals were `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` (claude 3, pi 1: the §13/§15 allow-list class, unrelated to discovery). The two claude zh-Hans `error` outcomes carry `__unparsedToolInput`: Claude Code could not parse the model's tool input JSON, so the call never reached the Host. pi Turn 1 `en` also had 2 `SNAPSHOT_INVALID` refusals on `render_widget`, as in §13.
 - O5 (`replaces` discovery for widgets) stays out of scope.
