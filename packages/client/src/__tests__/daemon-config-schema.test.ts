@@ -207,7 +207,7 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     const model = id === 'dsh' ? { model: { provider: 'deepseek', model: 'deepseek-v4-flash' } } : {};
     const config = await bundled({ runtimeAllowlist: [id], toolAuthorization: { default: 'all' } });
     const jsonConfig = { ...cliInput(config), runtimes: { [id]: { home, ...model } } };
-    // JSON can carry agy's home but never its resolver, so only a detection-only agy starts from JSON.
+    // JSON can carry agy's home but never its resolver; native-login agy starts from JSON without home/resolveKey.
     expect(checkDaemonConfig(jsonConfig, { source: 'cli', localAgentRelease: OFFICIAL_LOCAL_AGENT_RELEASE }).issues)
       .toEqual([expect.objectContaining(id === 'dsh' ? { code: 'embedded_only', path: 'runtimes.dsh' } : { code: 'invalid_value', path: 'runtimes.agy.resolveKey' })]);
     for (const resolveKey of [undefined, 'fixture-key']) {
@@ -272,7 +272,7 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     const home = await tmpDir('byok-agy-ttl-home-');
     const agy = { home, resolveKey: async () => 'fixture-key' };
 
-    // The default detection-only agy has no owned home, so it holds no session store either.
+    // Native-login agy has no SDK-owned home, so it holds no agy-session-store either.
     const withoutAgy = await bundled({ storage: storage() });
     expect(checkDaemonConfig(withoutAgy, { source: 'embedded' }).ok).toBe(true);
     expect(() => createDaemon(withoutAgy)).not.toThrow();
@@ -302,12 +302,16 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     })]);
   });
 
-  it('does not check the authorization mode of the default detection-only agy', async () => {
-    const config = await bundled({ toolAuthorization: { default: 'auto', byRuntime: { codex: 'all' } } });
-    expect(checkDaemonConfig(cliInput(config), { source: 'cli', localAgentRelease: OFFICIAL_LOCAL_AGENT_RELEASE })).toMatchObject({ ok: true, issues: [] });
-    expect(() => createDaemon(config)).not.toThrow();
-    const runnable = await bundled({ toolAuthorization: { default: 'auto', byRuntime: { codex: 'all' } }, runtimes: { agy: { home: await tmpDir('byok-agy-auth-home-'), resolveKey: async () => 'fixture-key' } } });
-    expect(constructionIssues(() => createDaemon(runnable))).toEqual([expect.objectContaining({ path: 'toolAuthorization.default', message: expect.stringContaining('runtime agy the auto mode') })]);
+  it('checks the authorization mode of default native-login agy because agy is runnable without home and resolveKey', async () => {
+    const missingAgyAll = await bundled({ toolAuthorization: { default: 'auto', byRuntime: { codex: 'all' } } });
+    expect(checkDaemonConfig(cliInput(missingAgyAll), { source: 'cli', localAgentRelease: OFFICIAL_LOCAL_AGENT_RELEASE }).issues)
+      .toEqual([expect.objectContaining({ path: 'toolAuthorization.default', message: expect.stringContaining('runtime agy the auto mode') })]);
+    expect(constructionIssues(() => createDaemon(missingAgyAll))).toEqual([expect.objectContaining({ path: 'toolAuthorization.default', message: expect.stringContaining('runtime agy the auto mode') })]);
+    const allowed = await bundled({ toolAuthorization: { default: 'auto', byRuntime: { codex: 'all', agy: 'all' } } });
+    expect(checkDaemonConfig(cliInput(allowed), { source: 'cli', localAgentRelease: OFFICIAL_LOCAL_AGENT_RELEASE })).toMatchObject({ ok: true, issues: [] });
+    expect(() => createDaemon(allowed)).not.toThrow();
+    const keyed = await bundled({ toolAuthorization: { default: 'auto', byRuntime: { codex: 'all' } }, runtimes: { agy: { home: await tmpDir('byok-agy-auth-home-'), resolveKey: async () => 'fixture-key' } } });
+    expect(constructionIssues(() => createDaemon(keyed))).toEqual([expect.objectContaining({ path: 'toolAuthorization.default', message: expect.stringContaining('runtime agy the auto mode') })]);
   });
 
   it('rejects duplicate injected adapter ids at construction and preflight', async () => {

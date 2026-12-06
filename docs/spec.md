@@ -1629,31 +1629,35 @@ root ran ([#1269](https://github.com/Ancienttwo/byok-sdk/issues/1269)).
 ### agy runtime (#1469)
 
 The agy adapter runs `agy acp --dangerously-skip-permissions
---process-per-session --gemini-dir <home>/.gemini --disable-telemetry` in an OS home the SDK owns: `HOME`,
-`USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and `GEMINI_HOME` point into
-`DaemonConfig.runtimes.agy.home`, and `AGY_CLI_DISABLE_AUTO_UPDATE=true` is always
-set. It drops every inherited `GEMINI_*`, `GOOGLE_*`, `AGY_*` and
-`ANTIGRAVITY_*` name and the `XDG_*` directory names, because agy reads and
-removes `antigravity/credential-user-scope` in the user config directory.
-`DBUS_SESSION_BUS_ADDRESS` names a socket in that home that does not exist, so
-agy's look for the session bus fails as on a host with no bus. agy passes its whole
-environment to `run_command` and stdio MCP children, so no real key may enter
-it. The embedded Host's `resolveKey` callback supplies the key fresh for each
-authenticated spawn, including resume, an uncached catalog read and each
-command in a quota read. The real key stays in the SDK process. An invalid
-key or a resolver failure stops the attempt before authentication with a
-non-retryable `auth` failure. Installation detection leaves `authPresent`
-unset.
+--process-per-session --disable-telemetry` on the user's own Google sign-in by
+default (`device-default` and `subscription`): it keeps the user's login-shell
+`HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `XDG_*` and
+`DBUS_SESSION_BUS_ADDRESS` intact, strips ambient provider credentials and
+`GEMINI_*`/`GOOGLE_*`/`AGY_*`/`ANTIGRAVITY_*` overrides (including
+`GEMINI_HOME`, so no `--gemini-dir` is passed), and sets
+`AGY_CLI_DISABLE_AUTO_UPDATE=true`. agy is in the default runtime set (#2738)
+and participates in default auto-selection ahead of Pi (`claude`, `codex`,
+`agy`, `pi`). Installation detection (`detect()`) checks native login via OAR
+`readAntigravityAuthStatus` (`agy models`) and reports `authPresent` without
+calling any BYOK `resolveKey`, while task admission (`checkAuth: false`) skips
+the auth check and omits `authPresent`. Native-lane conversations live in the
+user's `~/.gemini/antigravity-cli` under `runtime-session-external` and are
+never branded or swept by the SDK. Display-only message drafts (`messageDraft:
+true`) stream from ACP `agent_message_chunk` updates.
 
-agy is in the default runtime set (#2738): an unset `runtimeAllowlist` builds
-it beside Pi, Claude Code and Codex. Without `runtimes.agy.home` and
-`resolveKey`, which are set together, the adapter is detection-only. It probes
-the installation in a fresh temporary home that it removes after each probe,
-never the user's `~/.gemini`, and declares no selection mode. The daemon
-therefore reports agy present with `runtime_not_configured` and advertises no
-agy harness, and `prepare()`, `listModels()` and `accountUsage()` refuse
-because agy is not configured. A detection-only agy owns no session store, so
-it has no `agy-session-store` retention.
+Configuring `DaemonConfig.runtimes.agy.home` and `resolveKey` together adds the
+optional Gemini-key (`byok`) lane in an OS home the SDK owns: `HOME`,
+`USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and `GEMINI_HOME` point into `home`
+(passing `--gemini-dir <home>/.gemini`), `XDG_*` is dropped, and
+`DBUS_SESSION_BUS_ADDRESS` names a non-existent socket in that home. agy passes
+its whole environment to `run_command` and stdio MCP children, so on the keyed
+lane no real key may enter it: the embedded Host's `resolveKey` callback
+supplies the key fresh for each keyed spawn, including resume, an uncached
+catalog read and each command in a quota read, while the real key stays in the
+SDK process behind the per-process loopback proxy. An invalid key or resolver
+failure stops the keyed attempt before authentication with a non-retryable
+`auth` failure. Only the SDK-owned BYOK store is branded and swept by
+`agy-session-store`.
 
 Each agy process gets one proxy, started before agy on an ephemeral `127.0.0.1`
 port and closed when agy exits. If it cannot start, the task fails before agy

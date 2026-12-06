@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "7f390df3f84e45098fcad1c0a1ff624a7dcdc5b57cb66101b4ea2a3d003fd4aa"
+    "snapshotSha256": "2a054e52ddf6974eca2e009c80d3b61139eac47e99cd2e69cb52541449f43364"
   },
   "configFields": {
     "status": "tracked",
@@ -577,8 +577,8 @@
     {
       "id": "default-agy-detection",
       "impact": "additive",
-      "summary": "@byok-sdk/client builds Antigravity (agy) by default beside Pi, Claude Code and Codex. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together; without them AgyAdapter only detects the installation in a temporary home, declares no selection mode, and the daemon reports it present with runtime_not_configured. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#default-agy-detection-2738",
+      "summary": "@byok-sdk/client builds Antigravity (agy) by default beside Pi, Claude Code and Codex and runs it on the user's own Google sign-in (selectionModes: ['device-default', 'subscription']) without a Gemini key. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together to add the optional 'byok' lane (SDK-owned home + Gemini proxy); model may be set standalone as the native-lane default. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#native-login-agy-2808",
       "items": [
         "export:@byok-sdk/client#AgyAdapterOptions",
         "export:@byok-sdk/client/adapters#AgyAdapterOptions",

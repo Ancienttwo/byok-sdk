@@ -135,7 +135,7 @@ until it has one. TTLs are `storage.retention.ttlMs[<class>]`.
 | `session-ledger` | TTL 30 days by last append | SDK, idle home |
 | `terminal-evidence` | TTL 30 days by last append | SDK, idle home |
 | `pi-session-dir` | TTL 31 days by last write; at least `session-ledger` plus one day | SDK |
-| `agy-session-store` | TTL 31 days by last write; with an `AgyAdapter`, at least `session-ledger` plus one day | SDK |
+| `agy-session-store` | TTL 31 days by last write; with a keyed `AgyAdapter` (`home` + `resolveKey`), at least `session-ledger` plus one day | SDK |
 | `codex-session-store` | TTL 31 days by last write (or `session-ledger` plus one day if longer), kept while the thread's ledger lives | SDK, idle home |
 | `grok-session-store` | TTL 31 days by a session folder's newest write (or `session-ledger` plus one day if longer), kept while the session's ledger lives | SDK, idle home |
 | `cursor-session-store` | TTL 31 days by a session folder's newest write (or `session-ledger` plus one day if longer), kept while the session's ledger lives | SDK, idle home |
@@ -148,7 +148,7 @@ until it has one. TTLs are `storage.retention.ttlMs[<class>]`.
 | `agent-content` | Exempt: Host product data | Host |
 | `byok-authority` | Exempt: a fixed set of SDK records per home with bounded log tails (plus untouched non-session entries under `.byok/cursor/` outside `acp-sessions/<session id>/`); grows with Agent count, not task count | Host, with the Agent home |
 | `store-authority` | Exempt: fixed device records and self-bounded logs (`audit.jsonl` rewrites past 10 MiB) | SDK, with the store |
-| `runtime-session-external` | Exempt: Claude, Codex, Grok and Pi-login session records under the runtime's own config directory, mixed with the user's sessions; never measured or deleted | Host: `ClaudeAdapterOptions.agentSessionPersistence: 'disabled'` for Claude, the runtime's own session management otherwise |
+| `runtime-session-external` | Exempt: Claude, Codex, Grok, native-login agy and Pi-login session records under the runtime's own config directory, mixed with the user's sessions; never measured or deleted | Host: `ClaudeAdapterOptions.agentSessionPersistence: 'disabled'` for Claude, the runtime's own session management otherwise |
 
 Session-ledger and task-terminal filenames can overlap when a sanitized runtime
 id ends in `-task`. Those files remain counted as `terminal-evidence`, but deletion
@@ -189,14 +189,17 @@ header read, are retained. A config whose `pi-session-dir` TTL is less than the
 `session-ledger` TTL plus one day fails with `LocalStorageConfigError`. A
 resume whose file was already reclaimed fails like a resume of an expired ledger.
 
-`agy-session-store` is `<home>/.gemini/antigravity-cli` of the `AgyAdapter`
-home. One session goes as a unit once its `conversations/<id>.db` is older than
-the TTL: that file with its `-wal` and `-shm`, `brain/<id>/` and
-`annotations/<id>.pbtxt`. Files in `implicit/` and `log/` go by their own last
-write. Settings and the rest stay, and `conversation_summaries.db` keeps its
-rows. A resume holds a lease the sweep cannot take, and the sweep rechecks the
-last write under that lease. A daemon with an `AgyAdapter` holds the TTL to the
-same `session-ledger` lower bound as `pi-session-dir`.
+`agy-session-store` is `<home>/.gemini/antigravity-cli` of the keyed `AgyAdapter`
+(`home` + `resolveKey`, `byok` lane). Native-lane agy runs use the user's own
+`~/.gemini/antigravity-cli` and belong to `runtime-session-external`: the SDK
+never brands, measures, or sweeps the user's native store. One keyed session
+goes as a unit once its `conversations/<id>.db` is older than the TTL: that
+file with its `-wal` and `-shm`, `brain/<id>/` and `annotations/<id>.pbtxt`.
+Files in `implicit/` and `log/` go by their own last write. Settings and the
+rest stay, and `conversation_summaries.db` keeps its rows. A keyed resume holds
+a lease the sweep cannot take, and the sweep rechecks the last write under that
+lease. A daemon with a keyed `AgyAdapter` holds the TTL to the same
+`session-ledger` lower bound as `pi-session-dir`.
 
 `codex-session-store` is the Codex rollouts that `agentUserContext: 'excluded'`
 keeps in `<home>/.byok/codex/sessions` and `archived_sessions`. A

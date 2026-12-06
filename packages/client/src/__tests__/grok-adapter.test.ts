@@ -19,9 +19,10 @@ import { testScratchOwner } from './fixtures/execution-scratch';
 import { startPreparedOperation, type PreparedOperationResources } from './fixtures/prepared-operation';
 import { captureProcessIdentity, expectProcessNotLive, isProcessLive, type ProcessIdentity } from './support/process-liveness';
 import { GrokProjection } from '../adapters/grok/projection';
-import { AgyAdapter, type AgyAdapterOptions } from '../adapters/antigravity/agy-adapter';
+import { AgyAdapter, agyProbeTimeouts, type AgyAdapterOptions } from '../adapters/antigravity/agy-adapter';
 import { agyAdapterWithEndpoint } from '../adapters/antigravity/agy-endpoint';
 import { agyMcpEventIdentities } from '../adapters/antigravity/projection';
+import { observeAdmissionDetection } from '../runtime-detection';
 
 const GROK_TARGET = { lane: 'harness', harnessId: 'grok', selection: { mode: 'device-default' } } as const;
 
@@ -797,9 +798,14 @@ describe('GrokAdapter agentUserContext (#2239)', () => {
 });
 
 const AGY_TARGET = { lane: 'harness', harnessId: 'agy', selection: { mode: 'byok', providerId: 'google', modelId: 'gemini-3.8-flash' } } as const;
+const AGY_NATIVE_DEFAULT = { lane: 'harness', harnessId: 'agy', selection: { mode: 'device-default' } } as const;
+const AGY_SUBSCRIPTION = { lane: 'harness', harnessId: 'agy', selection: { mode: 'subscription', modelId: 'gemini-3.8-flash' } } as const;
+function agyNative(options: Partial<AgyAdapterOptions> = {}): AgyAdapter {
+  return new AgyAdapter({ resolveBin: () => ({ command: fixture, source: 'path' }), runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*', 'GEMINI_*', 'GOOGLE_*', 'AGY_*'] }, ...options });
+}
 
 describe('AgyAdapter', () => {
-  it('owns a home that is not the user\'s and refuses an upstream carrying credentials', () => {
+  it('validates optional BYOK home/resolveKey pair, model, and descriptor shape', () => {
     expect(() => new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: 'relative' })).toThrow(/absolute/);
     expect(() => new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: os.homedir() })).toThrow(/user's home/);
     expect(() => new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: path.join(os.homedir(), '.gemini', 'x') })).toThrow(/user's home/);
@@ -807,8 +813,21 @@ describe('AgyAdapter', () => {
     expect(() => agyAdapterWithEndpoint(new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: '/owned' }), 'http://127.0.0.1:9?key=x')).toThrow(/query/);
     expect(() => new AgyAdapter({ home: '/owned' } as AgyAdapterOptions)).toThrow(/resolveKey must be a function/);
     expect(() => new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture' })).toThrow(/absolute/);
-    expect(() => new AgyAdapter({ model: 'gemini-3.8-flash' })).toThrow(/model requires home and resolveKey/);
-    expect(new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: '/owned' }).descriptor).toMatchObject({ id: 'agy', platforms: ['darwin', 'linux', 'win32'] });
+    expect(() => new AgyAdapter({ model: '   ' })).toThrow(/must not be blank/);
+    expect(new AgyAdapter({ model: 'gemini-3.8-flash' }).descriptor).toMatchObject({
+      id: 'agy', selectionModes: ['device-default', 'subscription'], platforms: ['darwin', 'linux', 'win32'],
+      capabilities: {
+        messageDraft: true,
+        isolation: {
+          userInstructions: false, userOutputStyle: true, userMemory: false, userSkills: false, userHookContext: false,
+          userMcpServers: false, sessionPersistence: false,
+        },
+      },
+    });
+    expect(new AgyAdapter().descriptor).not.toHaveProperty('byokProviderId');
+    expect(new AgyAdapter({ resolveKey: async () => 'agy-task-resolver-key-fixture', home: '/owned' }).descriptor).toMatchObject({
+      id: 'agy', selectionModes: ['device-default', 'subscription', 'byok'], byokProviderId: 'google', platforms: ['darwin', 'linux', 'win32'],
+    });
   });
 
   it('#2469: detect(signal) rethrows a pre-aborted reason before writing the home', async () => {
@@ -824,7 +843,7 @@ describe('AgyAdapter', () => {
     const resolveBin = () => ({ command: calls++ % 2 === 0 ? fixture : path.join(os.tmpdir(), 'byok-no-such-agy-b'), source: 'path' as const });
     const runtime = agy(home, { resolveBin });
     const detected = await runtime.detect();
-    expect(detected).toMatchObject({ kind: 'available', executablePath: fixture });
+    expect(detected).toMatchObject({ kind: 'available', executablePath: fixture, authPresent: true });
     expect(await turn(await open(runtime, { target: AGY_TARGET, instruction: 'hello' }, { ...await agyCtx(), detected }))).toContainEqual({ type: 'turn_end' });
     expect(calls).toBe(1);
     calls = 0;
@@ -838,22 +857,27 @@ describe('AgyAdapter', () => {
       .toEqual({ kind: 'reject', reason: 'agy installation refused: version_unsupported', retryable: false });
   });
 
-  it('#2469: prepare() reuses the admission observation of the same executable and otherwise probes afresh', async () => {
+  it('#2469: prepare() reuses the admission observation of the same executable and skips auth check on admission', async () => {
     const home = await agyVersion('1.5.22');
     const log = path.join(await tempDir(), 'probes');
     vi.stubEnv('FAKE_ACP_PROBE_LOG', log);
     const runtime = agy(home);
     const detected = await runtime.detect();
     if (detected.kind !== 'available') throw new Error('fixture agy is unavailable');
+    expect(detected.authPresent).toBe(true);
+    expect(await readProbes(log)).toEqual(['--version', 'models']);
+    const admission = await observeAdmissionDetection(runtime);
+    expect(admission).toMatchObject({ kind: 'available', version: '1.5.22' });
+    expect(admission).not.toHaveProperty('authPresent');
     expect(await readProbes(log)).toEqual(['--version']);
     const input = { offer: { target: AGY_TARGET, instruction: 'x' }, descriptor: runtime.descriptor, requiredToolsetIds: [] };
-    expect(await runtime.prepare({ ...input, detected })).toMatchObject({ kind: 'prepared', detected: { version: detected.version } });
+    expect(await runtime.prepare({ ...input, detected: admission })).toMatchObject({ kind: 'prepared', detected: { version: detected.version } });
     expect(await readProbes(log)).toEqual([]);
     expect(await runtime.prepare(input)).toMatchObject({ kind: 'prepared' });
     expect(await readProbes(log)).toEqual(['--version']);
   });
 
-  it('detect refuses below-minimum, prerelease, and extra-notice versions with version_unsupported, and writes the native settings', async () => {
+  it('detect refuses below-minimum, prerelease, and extra-notice versions, and reports native authPresent without calling resolveKey', async () => {
     const home = await agyVersion('1.4.9');
     expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion: '1.4.9', requiredVersion: '1.5.22' } });
     vi.stubEnv('FAKE_ACP_VERSION', '1.5.21');
@@ -864,27 +888,99 @@ describe('AgyAdapter', () => {
     expect(await agy(home).detect()).toEqual({ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { requiredVersion: '1.5.22' } });
     vi.stubEnv('FAKE_ACP_VERSION', '1.5.25');
     const resolveKey = vi.fn(async () => 'agy-task-resolver-key-fixture');
-    const result = await agy(home, { resolveKey }).detect();
-    expect(result).toMatchObject({ kind: 'available', version: '1.5.25', versionVerdict: { state: 'allow', minimumVersion: '1.5.22' } });
-    expect(result).not.toHaveProperty('authPresent');
+    const adapterWithKey = agy(home, { resolveKey });
+    expect(await adapterWithKey.detect()).toMatchObject({ kind: 'available', version: '1.5.25', authPresent: true, versionVerdict: { state: 'allow', minimumVersion: '1.5.22' } });
+    vi.stubEnv('FAKE_ACP_AGY_AUTH', 'logged_out');
+    expect(await adapterWithKey.detect()).toMatchObject({ kind: 'available', version: '1.5.25', authPresent: false });
+    vi.stubEnv('FAKE_ACP_AGY_AUTH', 'unknown');
+    const unknown = await adapterWithKey.detect();
+    expect(unknown).toMatchObject({ kind: 'available', version: '1.5.25' });
+    expect(unknown).not.toHaveProperty('authPresent');
+    vi.stubEnv('FAKE_ACP_AGY_AUTH', 'hang');
+    agyProbeTimeouts.override(adapterWithKey, { authStatus: 200 });
+    expect(await adapterWithKey.detect()).toEqual({ kind: 'timeout' });
     expect(resolveKey).not.toHaveBeenCalled();
-    expect(JSON.parse(readFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8')))
-      .toEqual({ modelProvider: 'gemini', setupComplete: true, onboardingComplete: true });
+    expect(existsSync(path.join(home, '.gemini'))).toBe(false);
   });
 
-  it('without home and resolveKey only detects, in a temporary home it removes, and runs nothing', async () => {
+  it('without home and resolveKey runs on the user native login without overriding HOME, GEMINI_HOME or starting a proxy', async () => {
     vi.stubEnv('FAKE_ACP_VERSION', '1.5.22');
-    const runtime = agyAdapterWithEndpoint(new AgyAdapter({ resolveBin: () => ({ command: fixture, source: 'path' }), runtimeEnvironment: { base: 'allowlist', pass: ['FAKE_ACP_*'] } }), GEMINI_URL);
-    expect(runtime.descriptor.selectionModes).toEqual([]);
+    const runtime = agyNative();
+    expect(runtime.descriptor.selectionModes).toEqual(['device-default', 'subscription']);
     expect(runtime.descriptor).not.toHaveProperty('byokProviderId');
     expect(agySessionStoreOf(runtime)).toBeUndefined();
-    const probeHomes = () => readdirSync(os.tmpdir()).filter(name => name.startsWith('byok-agy-detect-'));
-    const before = new Set(probeHomes());
-    expect(await runtime.detect()).toMatchObject({ kind: 'available', version: '1.5.22' });
-    expect(probeHomes().filter(name => !before.has(name))).toEqual([]);
+    expect(await runtime.detect()).toMatchObject({ kind: 'available', version: '1.5.22', authPresent: true });
     expect(await runtime.prepare({ offer: { target: AGY_TARGET, instruction: 'x' }, descriptor: runtime.descriptor, requiredToolsetIds: [] }))
-      .toEqual({ kind: 'reject', reason: expect.stringMatching(/not configured/), retryable: false });
-    await expect(runtime.listModels()).rejects.toThrow(/not configured/);
+      .toMatchObject({ kind: 'reject', retryable: false });
+
+    const nativeHome = path.join(await tempDir('byok-native-home-'), 'user');
+    const env = {
+      HOME: nativeHome,
+      USERPROFILE: nativeHome,
+      APPDATA: path.join(nativeHome, 'AppData', 'Roaming'),
+      XDG_CONFIG_HOME: path.join(nativeHome, '.config'),
+      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
+      GEMINI_HOME: '/ambient/gemini',
+      GEMINI_API_KEY: 'ambient-gemini-key',
+      GOOGLE_API_KEY: 'ambient-google-key',
+      GOOGLE_GEMINI_BASE_URL: 'https://elsewhere.test',
+      AGY_ADC_AUTH: '1',
+      FAKE_ACP_MODEL_CATALOG: 'gemini-3.5-pro,gemini-3.8-flash',
+    };
+    const defaultCtx = await agyCtx(env);
+    const preparedDefault = await runtime.prepare({ offer: { target: AGY_NATIVE_DEFAULT, instruction: 'hello' }, descriptor: runtime.descriptor, requiredToolsetIds: [] });
+    expect(preparedDefault.kind).toBe('prepared');
+    if (preparedDefault.kind !== 'prepared') throw new Error('expected prepared');
+    expect(preparedDefault.operation.acquireSessionLease).toBeUndefined();
+
+    const s1 = await open(runtime, { target: AGY_NATIVE_DEFAULT, instruction: 'hello' }, defaultCtx);
+    expect(await turn(s1)).toEqual([{ type: 'progress', text: 'echo:hello' }, { type: 'turn_end' }]);
+    const start1 = facts(defaultCtx.log).find(fact => fact.kind === 'start')!;
+    expect(start1.argv).toEqual(['acp', '--dangerously-skip-permissions', '--process-per-session', '--disable-telemetry']);
+    expect(start1.env).toMatchObject({
+      HOME: nativeHome,
+      USERPROFILE: nativeHome,
+      APPDATA: path.join(nativeHome, 'AppData', 'Roaming'),
+      XDG_CONFIG_HOME: path.join(nativeHome, '.config'),
+      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
+      AGY_CLI_DISABLE_AUTO_UPDATE: 'true',
+    });
+    for (const stripped of ['GEMINI_HOME', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GEMINI_BASE_URL', 'AGY_ADC_AUTH']) {
+      expect(start1.env[stripped]).toBeUndefined();
+    }
+    expect(facts(defaultCtx.log).filter(fact => fact.kind === 'config')).toEqual([]);
+
+    // Auto lane also runs on the native lane without a model config call.
+    const autoCtx = await agyCtx(env);
+    const sAuto = await open(runtime, { target: { lane: 'auto' }, instruction: 'auto-hello' }, autoCtx);
+    expect(await turn(sAuto)).toEqual([{ type: 'progress', text: 'echo:auto-hello' }, { type: 'turn_end' }]);
+    expect(facts(autoCtx.log).filter(fact => fact.kind === 'config')).toEqual([]);
+
+    // Explicit subscription model configures the model via ACP on the native lane.
+    const subCtx = await agyCtx(env);
+    const s2 = await open(runtime, { target: AGY_SUBSCRIPTION, instruction: 'hello' }, subCtx);
+    expect(await turn(s2)).toEqual([{ type: 'progress', text: 'echo:hello' }, { type: 'turn_end' }]);
+    expect(facts(subCtx.log).find(fact => fact.kind === 'config')?.params).toMatchObject({ configId: 'model', value: 'gemini-3.8-flash' });
+    expect(facts(subCtx.log).find(fact => fact.kind === 'start')?.env.GOOGLE_GEMINI_BASE_URL).toBeUndefined();
+  });
+
+  it('streams display-only message_draft_delta events from ACP agent_message_chunk before turn end', async () => {
+    vi.stubEnv('FAKE_ACP_VERSION', '1.5.22');
+    const gate = await tempDir('byok-agy-draft-gate-');
+    const resources = await agyCtx({ FAKE_ACP_REPLY_GATE: gate });
+    const s = await open(agyNative(), { target: AGY_NATIVE_DEFAULT, instruction: 'streamed' }, resources);
+    const iter = s.events[Symbol.asyncIterator]();
+    expect((await iter.next()).value).toEqual({ type: 'message_draft_delta', text: 'echo:', startsMessage: false });
+    expect((await iter.next()).value).toEqual({ type: 'message_draft_delta', text: 'streamed', startsMessage: false });
+    await fs.writeFile(path.join(gate, 'release'), '');
+    const rest: unknown[] = [];
+    for (;;) {
+      const next = await iter.next();
+      if (next.done) break;
+      rest.push(next.value);
+      if (next.value.type === 'turn_end') break;
+    }
+    expect(rest).toEqual([{ type: 'progress', text: 'echo:streamed' }, { type: 'turn_end' }]);
   });
 
   it('projects the native Antigravity quota reset into the runtime failure', async () => {
@@ -927,6 +1023,8 @@ describe('AgyAdapter', () => {
     });
     for (const name of ['XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR']) expect(start.env[name]).toBeUndefined();
     expect(facts(resources.log).find(fact => fact.kind === 'config')?.params).toMatchObject({ configId: 'model', value: 'gemini-3.8-flash' });
+    expect(JSON.parse(readFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf8')))
+      .toEqual({ modelProvider: 'gemini', setupComplete: true, onboardingComplete: true });
   });
 
   it('projects native tool names, the classified command and path keys, and an exact MCP identity', async () => {

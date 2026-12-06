@@ -6,3 +6,4 @@ export { claudeAccountUsage } from '../../vendor/oar/a62affa/runtimes/claude/acc
 export { dshListModels } from '../../vendor/oar/a62affa/runtimes/dsh/list-models.js';
 export { opencodeListModels } from '../../vendor/oar/a62affa/runtimes/opencode/list-models.js';
 export { antigravityAccountUsage } from '../../vendor/oar/a62affa/runtimes/antigravity/account-usage.js';
+export { readAntigravityAuthStatus } from '../../vendor/oar/a62affa/runtimes/antigravity/auth.js';

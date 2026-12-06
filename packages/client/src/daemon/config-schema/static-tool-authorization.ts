@@ -13,8 +13,8 @@ import type { DaemonConfigIssue } from './validate.js';
  *   setting, and a misspelled key would leave that runtime on `default`.
  * - A runtime whose mode resolves to `auto` must declare
  *   `toolAuthorizationAuto`; otherwise every offer to it would be declined.
- *   A runtime with no selection mode, such as a detection-only agy, receives
- *   no offer, so its mode is not checked.
+ *   A runtime with no selection mode receives no offer, so its mode is not
+ *   checked.
  * - A `fileScope` needs a canonical Agent home and is only legal for tasks
  *   whose effective mode is `auto` (#1061); `all` never blocks a call, so the
  *   two cannot be combined. Whether a supported lane/platform can enforce the

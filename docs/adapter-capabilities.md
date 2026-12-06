@@ -51,19 +51,19 @@ checks the running model's image support before delivery.
 | Resume a known native session | `resume` | yes | yes | yes | yes | yes | yes | yes | yes | no |
 | Redirect the active turn | `steer` | yes | no | yes | yes | no | no | no | yes | no |
 | Image input declared by descriptor | `images` | no | no | no | no | no | no | no | yes | no |
-| Display-only message draft | `messageDraft` | no | yes | yes | no | yes | yes | no | yes | yes |
+| Display-only message draft | `messageDraft` | yes | yes | yes | no | yes | yes | no | yes | yes |
 | Task-scoped MCP toolsets | `mcpToolsets` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
 | Task-scoped Host skills | `skills` | no | no | no | no | no | no | no | yes | no |
 | Interactive approval channel | `approvalInteractive` | no | no | no | no | no | no | no | no | no |
 | Tool authorization `auto` | `toolAuthorizationAuto` | no | yes | no | no | no | no | no | yes | yes |
 | Prepared lane | `preparedLane` | no | no | no | no | no | no | no | yes | no |
 | Durable worker lane | `durableLane` | no | no | no | no | no | no | no | no | yes |
-| Keeps user-level instructions out | `isolation.userInstructions` | yes | yes | yes | yes | yes | no | no | yes | no |
+| Keeps user-level instructions out | `isolation.userInstructions` | no | yes | yes | yes | yes | no | no | yes | no |
 | Keeps the user output style out | `isolation.userOutputStyle` | yes (no source) | yes | no | yes | no | no | no | yes (no source) | no |
 | Keeps user-level memory out | `isolation.userMemory` | no | yes | yes | yes (no source) | no | no | no | yes (no source) | no |
-| Keeps user skills out | `isolation.userSkills` | yes | no | no | yes | no | no | no | yes | no |
-| Keeps user hook context out | `isolation.userHookContext` | yes | no | no | no | no | no | no | yes | no |
-| Keeps user MCP servers out | `isolation.userMcpServers` | yes | yes | yes | yes | yes | no | no | no | no |
+| Keeps user skills out | `isolation.userSkills` | no | no | no | yes | no | no | no | yes | no |
+| Keeps user hook context out | `isolation.userHookContext` | no | no | no | no | no | no | no | yes | no |
+| Keeps user MCP servers out | `isolation.userMcpServers` | no | yes | yes | yes | yes | no | no | no | no |
 | Turns off the transcript store | `isolation.sessionPersistence` | no | yes | no | no | no | no | no | no | no |
 <!-- generated:capability-matrix:end -->
 
@@ -328,8 +328,8 @@ second registry.
   read, fails the start as non-retryable, class `invalid_request`, with Codex's
   version and the first release that has the method, or Codex's own words.
 - Message drafts come from Claude's `--include-partial-messages` text deltas,
-  Codex `item/agentMessage/delta`, Grok ACP `text_delta` and Pi `text_delta`
-  progress.
+  Codex `item/agentMessage/delta`, agy / Cursor / Grok ACP `text_delta` and Pi
+  `text_delta` progress.
 - Tool authorization `auto`: Claude gates through the SDK `PreToolUse`
   callback, confirmed by `hooks_applied`; Pi gates on the ordinary RPC lane
   with its native subagents, on the prepared lane and on the durable lane.
@@ -1082,47 +1082,54 @@ exercise it without installing another package.
 ### agy: user-level configuration
 
 The [agy adapter](../packages/client/src/adapters/antigravity/agy-adapter.ts)
-points `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and `GEMINI_HOME` into the
-Host's `home` and refuses the user's home and anything below `~/.gemini`. It
-drops ambient `GEMINI_*`, `GOOGLE_*`, `AGY_*` and `ANTIGRAVITY_*` variables and
-the `XDG_*` directory variables, because agy reads and removes
-`antigravity/credential-user-scope` in the user config directory.
-`DBUS_SESSION_BUS_ADDRESS` names a socket in the owned home that does not exist:
-agy looks for the session bus, and an address that cannot connect fails as on a
-host with no bus, without starting `dbus-launch`.
+runs on two lanes:
 
-Those directories also apply to every tool agy runs. agy and its tools cannot see
-the user's git identity or global git config, and on Linux they cannot reach the
-system keyring, because the session bus is unconnectable. git and `gh` read their
-config from the owned home; system-level git config, such as a system credential
-helper, is still read on every OS. On Windows, Credential Manager stays reachable,
-and a system-configured git credential helper can use it. On macOS, the SDK does
-not isolate the keychain, and whether agy reads it was not checked.
-`systemctl --user` stops working without
-`XDG_RUNTIME_DIR`. Container sockets are not cut off: rootless podman can fall
-back to `/run/user/<uid>`, and a rootful `/var/run/docker.sock` stays reachable
-for a user in the docker group. On Windows, npm and similar tools read
-`%APPDATA%` from the owned home. A Host that needs a git identity passes
-`GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and
-`GIT_COMMITTER_EMAIL` through `runtimeEnvironment`.
+- **Native login lane (default, `device-default` / `subscription`)**: runs
+  `agy acp --dangerously-skip-permissions --process-per-session --disable-telemetry`
+  with the user's login-shell `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`,
+  `XDG_*`, and `DBUS_SESSION_BUS_ADDRESS` intact, with no `GEMINI_HOME`, no
+  `--gemini-dir`, and no Gemini proxy, while stripping ambient provider
+  credentials and `GEMINI_*`/`GOOGLE_*`/`AGY_*`/`ANTIGRAVITY_*` overrides and
+  setting `AGY_CLI_DISABLE_AUTO_UPDATE=true`. agy uses its cached Google
+  sign-in under `~/.gemini/antigravity-cli`. Because OAR has no verified
+  separation of user configuration from agy's native login, user instructions
+  (`~/.gemini/GEMINI.md`), user skills (`.gemini/config/skills/`), user hooks
+  (`.gemini/config/hooks.json`), and user MCP servers
+  (`.gemini/config/mcp_config.json`) are inherited. The adapter descriptor
+  therefore declares `userInstructions`, `userSkills`, `userHookContext`, and
+  `userMcpServers` as `false`. Native-lane conversations live in the user's own
+  `~/.gemini/antigravity-cli` under the exempt `runtime-session-external`
+  retention class: the SDK never brands, measures, or sweeps the user's native
+  store.
+- **Keyed BYOK lane (optional, `byok`, when `home` and `resolveKey` are both
+  configured)**: points `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA` and
+  `GEMINI_HOME` into the Host's `home` and refuses the user's home and anything
+  below `~/.gemini`. It drops ambient `GEMINI_*`, `GOOGLE_*`, `AGY_*` and
+  `ANTIGRAVITY_*` variables and the `XDG_*` directory variables, because agy
+  reads and removes `antigravity/credential-user-scope` in the user config
+  directory. `DBUS_SESSION_BUS_ADDRESS` names a socket in the owned home that
+  does not exist: agy looks for the session bus, and an address that cannot
+  connect fails as on a host with no bus, without starting `dbus-launch`. Those
+  directories also apply to every tool agy runs on the keyed lane (so git and
+  `gh` read their config from the owned home, `systemctl --user` stops working
+  without `XDG_RUNTIME_DIR`, and a Host that needs a git identity passes
+  `GIT_AUTHOR_*`/`GIT_COMMITTER_*` through `runtimeEnvironment`; system-level
+  git config, Windows Credential Manager, container sockets, and macOS keychain
+  remain outside that boundary). On the keyed lane, user files under `~/.gemini`
+  stay out of agy's process home and conversations are kept in `<home>/.gemini/antigravity-cli`,
+  expired by the `agy-session-store` retention class (one owned agy home per
+  daemon).
 
-agy reads user context and MCP
-servers from `.gemini` below that home, so the user's own copies never apply and
-agy needs no option. Project context still loads: agy reads `AGENTS.md`,
-`GEMINI.md` and `.agents/AGENTS.md` from the workspace, and it walks up to a
-`.git` root. The runtime contract suite checks this with markers in the ambient
-home, and a positive control shows that files in the adapter's own home reach
-the model. Three bits have such a case: `userInstructions`
-(`~/.gemini/GEMINI.md`), `userSkills` (a skill in `.gemini/config/skills/`,
-with markers in its description and body) and `userHookContext` (a
-`SessionStart` hook in `.gemini/config/hooks.json` that adds a system
-message). `userOutputStyle` reads `yes (no source)`: the agy CLI reference
-lists no response-style setting, `verbosity` only sets what the UI shows, and
-the 1.5.1 binary has none. `userMemory` is `no`: agy has no memory tool, and
-the store of its default-off Knowledge Items could not be located, so the SDK
-makes no guarantee. agy always keeps conversations in that home, because resume needs
-them; the `agy-session-store` retention class expires them. A daemon cleans up
-sessions for one agy home only.
+Project context loads on both lanes: agy reads `AGENTS.md`, `GEMINI.md` and
+`.agents/AGENTS.md` from the workspace, and it walks up to a `.git` root.
+`userOutputStyle` reads `yes (no source)`: the agy CLI reference lists no
+response-style setting, `verbosity` only sets what the UI shows, and the 1.5.1
+binary has none. `userMemory` is `no`: agy has no memory tool, and the store of
+its default-off Knowledge Items could not be located, so the SDK makes no
+guarantee. `sessionPersistence` is `no`: agy always persists conversations
+below its home because resume needs them. The runtime contract suite continues
+to exercise keyed-lane isolation (`userInstructions`, `userSkills`,
+`userHookContext`, `userMcp`) with positive controls in the adapter's own home.
 
 ### Agent task session records
 
@@ -1143,6 +1150,8 @@ for Claude it is `agentSessionPersistence: 'disabled'`, below.
 | Pi, prepared | None: the session is in memory |
 | Pi, durable | `durable-<taskId>.sqlite` replica in the daemon store, disjoint from the Agent home, removed after its retention TTL; the lane recovers from it |
 | dsh | `<home>/sessions/<encoded cwd>/<session id>/` in the Host's dsh root, kept so that `agents.resume` works; the adapter never removes it |
+| agy, native login | `~/.gemini/antigravity-cli/conversations/<session id>.db` (plus `brain/` and `annotations/`), mixed with the user's own conversations (`runtime-session-external`, never swept by the SDK) |
+| agy, keyed BYOK | `<home>/.gemini/antigravity-cli/conversations/<session id>.db` (plus `brain/` and `annotations/`) in the SDK-owned `home`, expired by `agy-session-store` |
 
 What the upstream runtimes offer that the SDK does not use:
 
@@ -1489,34 +1498,36 @@ included; `dsh.sigkill` runs in CI. The design and probes are in
 [the dsh adapter plan](researches/2026-11-01-dsh-adapter.md) and
 [the bridge probe](researches/2026-11-06-oar-0.91.0-dsh-bridge.md).
 
-## agy adapter (custom harness)
+## agy adapter
 
-`AgyAdapter` (id `agy`, #1469) runs the Antigravity CLI over its native ACP:
-one `agy acp --dangerously-skip-permissions --process-per-session
---gemini-dir <home>/.gemini --disable-telemetry` process per Attempt, driven by the vendored OAR Antigravity
-profile, which loads lazily through the private `#byok-acp-runtime` entry. It
-runs on the custom-harness path (`harnessId: 'agy'`). It takes no dispatch
-selection. `createDaemon` and `createRuntimeAdapters` build it by default, and
-when `runtimeAllowlist` lists `agy`, from `runtimes.agy` (`home` and
-`resolveKey`, set together, and optional `model` and `versionPolicy`). Without
-`home` and `resolveKey` it is detection-only: it probes the installation in a
-temporary home, declares no selection mode, so the daemon reports it present
-with `runtime_not_configured`, and refuses to run, list models or read usage
-(#2738). The other options stay on the `AgyAdapter` constructor.
+`AgyAdapter` (id `agy`, #1469, #2808) runs the Antigravity CLI over its native
+ACP (`agy acp --dangerously-skip-permissions --process-per-session --disable-telemetry`,
+plus `--gemini-dir <home>/.gemini` on the keyed BYOK lane) — one process per
+Attempt, driven by the vendored OAR Antigravity profile, which loads lazily
+through the private `#byok-acp-runtime` entry. `createDaemon` and
+`createRuntimeAdapters` build it by default (and when `runtimeAllowlist` lists
+`agy`). By default it runs on the user's own Google sign-in under native
+`~/.gemini` and advertises `selectionModes: ['device-default', 'subscription']`
+(model id optional: absent uses agy's own default model; present selects it via
+ACP config). Configuring `runtimes.agy.home` and `resolveKey` together adds
+`byok` (`byokProviderId: 'google'`), running keyed sessions in the SDK-owned
+home behind the local Gemini proxy. The other options stay on the `AgyAdapter`
+constructor.
 
-- Credentials: `resolveKey` supplies the Gemini API key just before each
-  authenticated spawn. A missing or invalid key fails with non-retryable
-  `auth`. Installation detection omits `authPresent`. agy passes its whole
-  environment to `run_command` and stdio MCP children, so
-  the key stays in the daemon process. Each agy process gets its own proxy on an
-  ephemeral `127.0.0.1` port, started before agy and closed when agy exits. agy
-  holds that address and a random per-session token as its `GEMINI_API_KEY`. The
-  proxy refuses a request without the token, replaces the token with the real
-  key, and forwards to `https://generativelanguage.googleapis.com`, whatever the
-  request names. It stores and logs neither the key nor any body. A proxy that
-  cannot start fails the task before agy starts, and that failure is retryable.
-  `agy.keyIsolation` proves the key reaches the provider and neither a tool nor
-  a stdio MCP server.
+- Credentials: on the native lane (`device-default` / `subscription`), agy uses
+  its cached Google login under native `~/.gemini` with ambient provider
+  credentials stripped. On the keyed (`byok`) lane, `resolveKey` supplies the
+  Gemini API key just before each authenticated spawn. A missing or invalid key
+  fails with non-retryable `auth`. agy passes its whole environment to
+  `run_command` and stdio MCP children, so on the keyed lane the real key stays
+  in the daemon process behind a per-process loopback proxy on `127.0.0.1`,
+  started before agy and closed when agy exits. agy holds that address and a
+  random per-session token as its `GEMINI_API_KEY`. The proxy refuses a request
+  without the token, replaces the token with the real key, and forwards to
+  `https://generativelanguage.googleapis.com`, whatever the request names. It
+  stores and logs neither the key nor any body. A proxy that cannot start fails
+  the task before agy starts, and that failure is retryable. `agy.keyIsolation`
+  proves the key reaches the provider and neither a tool nor a stdio MCP server.
 - Residual risk: during a session, commands and MCP servers agy starts can read
   the token and spend the user's quota through the proxy, on any path of the
   Gemini API, but they cannot take the key.
@@ -1570,14 +1581,24 @@ with `runtime_not_configured`, and refuses to run, list models or read usage
   would also allow those writes. agy ends the turn after `reject_once`, so that
   Attempt fails as non-retryable `semantic`. `run_command` is never asked.
   `auto` is declined before claim.
-- Detection: `agy --version` must be at least 1.5.0, the first with native ACP
-  (an older CLI answers `acp` with its help, else `refused: acp_unavailable`),
-  and warns when it is not the qualified `1.5.20`. `authPresent` is not reported,
-  because the credential is not in agy.
-- Account usage checks login through `agy models` and runs `/usage` only after
-  a confirmed login; a signed-out account returns `reauth_required`. These
-  commands run in the SDK-owned agy home, so the stdio MCP servers in the
-  user's own `~/.gemini/config/mcp_config.json` do not start.
+- Detection: `agy --version` must satisfy the default minimum version
+  (`MINIMUM_AGY_VERSION`, currently `1.5.22`, and the OAR native ACP floor
+  `1.5.0`); lower versions are refused as `version_unsupported`. When the caller
+  asks for an auth check (`detect()`), the adapter probes native Google sign-in
+  via OAR `readAntigravityAuthStatus` (`agy models`) without calling any BYOK
+  `resolveKey`, reporting `authPresent: true` on `logged_in`, `authPresent: false`
+  on `logged_out`, omitting `authPresent` on `unknown`, and returning
+  `{ kind: 'timeout' }` on probe timeout. Task admission (`checkAuth: false`)
+  skips `agy models` and omits `authPresent`.
+- Model listing and account usage: without `home` + `resolveKey`, `listModels()`
+  and `accountUsage()` run in the user's native state (which OAR
+  `antigravityAccountUsage` requires); with `home` + `resolveKey`, both continue
+  to run against the SDK-owned BYOK home and proxy. Account usage checks login
+  through `agy models` and runs `/usage` only after a confirmed login; a
+  signed-out account returns `reauth_required`.
+- Message drafts: `messageDraft: true`, backed by ACP `agent_message_chunk`
+  (`text_delta`) updates emitted as `message_draft_delta` before the turn
+  flushes its final `progress` event.
 - Failures: a failed turn takes its class from the vendored OAR outcome, and a
   class taken from error text stays `unknown`. Resume needs `session/list` to
   confirm the saved cwd, else it fails as `authority`.

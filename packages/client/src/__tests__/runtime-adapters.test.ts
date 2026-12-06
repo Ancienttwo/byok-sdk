@@ -125,14 +125,17 @@ describe('createRuntimeAdapters', () => {
     }));
   });
 
-  it('builds agy by default, detection-only without runtimes.agy home and resolveKey', () => {
-    const detectOnly = createRuntimeAdapters({}).find((adapter) => adapter.descriptor.id === 'agy');
-    expect(detectOnly?.descriptor.selectionModes).toEqual([]);
-    expect(createRuntimeAdapters({ runtimeAllowlist: ['agy'] }).map((adapter) => adapter.descriptor.selectionModes)).toEqual([[]]);
+  it('builds agy by default on native Google sign-in, and adds byok when home and resolveKey are configured', () => {
+    const nativeOnly = createRuntimeAdapters({}).find((adapter) => adapter.descriptor.id === 'agy');
+    expect(nativeOnly?.descriptor.selectionModes).toEqual(['device-default', 'subscription']);
+    expect(nativeOnly?.descriptor).not.toHaveProperty('byokProviderId');
+    expect(createRuntimeAdapters({ runtimeAllowlist: ['agy'] }).map((adapter) => adapter.descriptor.selectionModes)).toEqual([['device-default', 'subscription']]);
+    const withModel = createRuntimeAdapters({ runtimes: { agy: { model: 'gemini-3.8-flash' } } }).find((adapter) => adapter.descriptor.id === 'agy');
+    expect(withModel?.descriptor.selectionModes).toEqual(['device-default', 'subscription']);
     const configured = createRuntimeAdapters({ runtimes: { agy: AGY } }).find((adapter) => adapter.descriptor.id === 'agy');
-    expect(configured?.descriptor).toMatchObject({ selectionModes: ['byok'], byokProviderId: 'google' });
+    expect(configured?.descriptor).toMatchObject({ selectionModes: ['device-default', 'subscription', 'byok'], byokProviderId: 'google' });
     expect(createRuntimeAdapters({ runtimeAllowlist: ['pi'] }).map((adapter) => adapter.descriptor.id)).toEqual(['pi']);
-    expectInvalid({ runtimes: { agy: { model: 'gemini-3.8-flash' } } }, 'runtimes.agy', /model requires home and resolveKey/);
+    expectInvalid({ runtimes: { agy: { model: '   ' } } }, 'runtimes.agy', /must not be blank/);
     expectInvalid({ runtimeAllowlist: ['agy'], runtimes: { agy: { ...AGY, home: 'relative' } } }, 'runtimes.agy', /absolute/);
     expectInvalid({ runtimes: { agy: { ...AGY, home: 1 as never } } }, 'runtimes.agy.home', /a string/);
   });

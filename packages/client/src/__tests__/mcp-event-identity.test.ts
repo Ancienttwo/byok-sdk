@@ -398,7 +398,7 @@ it('projects canonical Antigravity ACP MCP observations without truncation or OA
   const projection = new AgyProjection('root', agyIdentities);
   const out: AgentEvent[] = [];
   const feed = (seq: number, body: Record<string, unknown>) =>
-    projection.consume({ seq, sessionId: 'root', agentPath: [], kind: 'frame', body: { byokRoot: true, ...body } }, event => out.push(event), () => {});
+    projection.consume({ seq, sessionId: 'root', agentPath: [], kind: 'frame', body: { byokRoot: true, ...body } }, event => { if (event.type !== 'message_draft_delta') out.push(event); }, () => {});
 
   // 1. Canonical rawOutput with >10,000-char text, image mimeType, and structuredContent.
   feed(1, {

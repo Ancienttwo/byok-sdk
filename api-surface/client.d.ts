@@ -871,7 +871,7 @@ export declare class AgyAdapter implements RuntimeAdapter {
     private get readers();
     listModels(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
     accountUsage(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
-    private readonly execution;
+    private readonly byok;
     private readonly options;
     private readonly environmentPolicy;
     private readonly effectiveVersionPolicy;
@@ -879,10 +879,10 @@ export declare class AgyAdapter implements RuntimeAdapter {
     private readonly maxRetainedBytes;
     get descriptor(): import("../index.js").RuntimeAdapterDescriptor;
     constructor(options?: AgyAdapterOptions);
-    private configured;
     runtimeEnvironment(): Promise<RuntimeEnvironment>;
     private authenticatedEnvironment;
     detect(signal?: AbortSignal): Promise<RuntimeDetectResult>;
+    private executionSelection;
     prepare(input: RuntimeAdapterPrepareInput): Promise<RuntimeAdapterPrepareResult>;
     private start;
 }

@@ -42,7 +42,7 @@ function builtIns(home: string): Record<FakeRuntimeAdapterId, RuntimeAdapter> {
     pi: new PiAdapter(),
     grok: new GrokAdapter(),
     dsh: new DshAdapter({ resolveKey: async () => 'fixture-key', home, model: { provider: 'deepseek', model: 'deepseek-v4-flash' } }),
-    agy: new AgyAdapter({ resolveKey: async () => 'fixture-key', home }),
+    agy: new AgyAdapter(),
   };
 }
 
@@ -61,7 +61,7 @@ describe('session limits', () => {
     ['Claude', (limits: { interruptTimeoutMs?: number; maxRetainedBytes?: number }) => new ClaudeAdapter(limits)],
     ['Codex', (limits: { interruptTimeoutMs?: number; maxRetainedBytes?: number }) => new CodexAdapter(limits)],
     ['Grok', (limits: { interruptTimeoutMs?: number; maxRetainedBytes?: number }) => new GrokAdapter(limits)],
-    ['agy', (limits: { interruptTimeoutMs?: number; maxRetainedBytes?: number }) => new AgyAdapter({ resolveKey: async () => 'fixture-key', home: path.join(os.tmpdir(), 'agy-limits'), ...limits })],
+    ['agy', (limits: { interruptTimeoutMs?: number; maxRetainedBytes?: number }) => new AgyAdapter(limits)],
     ['dsh', (limits: { interruptTimeoutMs?: number; maxRetainedBytes?: number }) => new DshAdapter({ resolveKey: async () => 'fixture-key', home: path.join(os.tmpdir(), 'dsh-limits'), model: { provider: 'deepseek', model: 'test' }, ...limits })],
   ] as const)('%s validates limits', (label, create) => {
     expect(() => create({ interruptTimeoutMs: 0.5 })).not.toThrow();
@@ -240,7 +240,7 @@ describe('daemon detection authority', () => {
 });
 
 describe('fakeRuntimeAdapter', () => {
-  it.each(['claude', 'codex', 'pi', 'grok'] as const)('%s carries the real adapter descriptor', async (id) => {
+  it.each(['claude', 'codex', 'pi', 'grok', 'agy'] as const)('%s carries the real adapter descriptor', async (id) => {
     const real = builtIns(await tempDir())[id];
     const fake = fakeRuntimeAdapter(id);
     expect(fake.descriptor).toEqual(real.descriptor);

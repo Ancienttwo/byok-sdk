@@ -308,7 +308,7 @@ export interface DaemonConfig {
    * (`adapter.detect()`) and CAPABLE (declares the required MCP toolsets,
    * resume, dispatch selection and prepared input capabilities) wins. Unset defaults to
    * `DEFAULT_RUNTIME_PREFERENCE` (`task-runner.ts`): `['claude', 'codex',
-   * 'pi']` — pi LAST, deliberately.
+   * 'agy', 'pi']` — pi LAST, deliberately.
    *
    * Product decision: pi is this SDK's FALLBACK runtime, not its default.
    * Before this field existed, the auto-select path had no notion of

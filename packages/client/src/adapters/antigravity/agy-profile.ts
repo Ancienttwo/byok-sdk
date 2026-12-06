@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { atomicWriteFile } from '../../util/atomic-write.js';
-import { isCursorAuthEnvironmentName } from '../provider-credential-environment.js';
+import { isCursorAuthEnvironmentName, withoutProviderCredentials } from '../provider-credential-environment.js';
 import type { AgyGeminiProxy } from './agy-gemini-proxy.js';
 
 /** The native settings that select the Gemini provider. They name no auth method. */
@@ -38,9 +38,24 @@ export async function ensureAgyHome(home: string): Promise<void> {
 }
 
 /**
- * The agy process environment, which every tool it starts inherits, `HOME`
- * included. agy hands all of it to every tool and MCP child, with no name scrub
- * (measured on CLI 1.5.0), so the real key stays behind `proxy`.
+ * Native-lane environment: keeps the user's login-shell home, XDG and bus
+ * variables intact so agy reads its cached login under `~/.gemini`, drops
+ * ambient provider credentials and native Gemini/agy overrides (including
+ * `GEMINI_HOME`, so OAR passes no `--gemini-dir`), and disables auto-update.
+ */
+export function agyNativeEnvironment(base: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(withoutProviderCredentials(base))) {
+    if (value !== undefined && !NATIVE_NAMES.test(name)) env[name] = value;
+  }
+  env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
+  return env;
+}
+
+/**
+ * The keyed-lane agy process environment, which every tool it starts inherits,
+ * `HOME` included. agy hands all of it to every tool and MCP child, with no
+ * name scrub (measured on CLI 1.5.0), so the real key stays behind `proxy`.
  */
 export function agyEnvironment(base: Readonly<Record<string, string | undefined>>, home: string, proxy?: Pick<AgyGeminiProxy, 'url' | 'token'>): Record<string, string> {
   const env: Record<string, string> = {};

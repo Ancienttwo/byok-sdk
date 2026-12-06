@@ -35,7 +35,7 @@ async function fakeKey(): Promise<string> {
 /** The real adapter's default descriptor. Construction reads no file and spawns nothing. */
 function realDescriptor(id: FakeRuntimeAdapterId): RuntimeAdapterDescriptor {
   switch (id) {
-    case 'agy': return new AgyAdapter({ home: path.join(os.tmpdir(), 'byok-fake-agy'), resolveKey: fakeKey }).descriptor;
+    case 'agy': return new AgyAdapter().descriptor;
     case 'claude': return new ClaudeAdapter().descriptor;
     case 'codex': return new CodexAdapter().descriptor;
     case 'dsh': return new DshAdapter({ home: path.join(os.tmpdir(), 'byok-fake-dsh'), model: { provider: 'deepseek', model: 'deepseek-v4-flash' }, resolveKey: fakeKey }).descriptor;
