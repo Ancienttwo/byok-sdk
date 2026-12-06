@@ -8,6 +8,7 @@ import { openDelegations, type DelegationView } from './delegation.js';
 import { RUN_DEADLINE_MAX_MS, RUN_DEADLINE_MIN_MS } from './cards.js';
 import { forwardRefs, forwardTargets, NEW_THREADS, reactRefs, type Thread } from './threads.js';
 import { botWatchContext, isWatchAction, WATCH_RUN_DEADLINE_MS, watchBranches, type WatchConnection, type WatchContext, type WatchesState } from './watches.js';
+import type { ContextBotWorkspace } from './context-scope.js';
 
 /**
  * The frozen Bot Turn prompts and result schema as pure rules (#739 D1). The functions read only the
@@ -19,6 +20,7 @@ export const NEW_ROOMS = ['new_room_1'] as const;
 export interface ContextBot {
   readonly id: string; readonly name: string; readonly role: string; readonly mainBot: boolean; readonly archived: boolean;
   readonly participation?: 'suspended'; readonly readyRevision: string | null; readonly autonomy?: Autonomy;
+  readonly workspace?: ContextBotWorkspace;
 }
 /**
  * Team, delegation, reply and thread rows. The ContextPack takes its history as an argument; `turns` here are the ledger's

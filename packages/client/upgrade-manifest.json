@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.48.0",
-    "snapshotSha256": "e7bc3cac26df8c2d7974ebf1f1da8bceac1a76f8d48c55c66f030c5f16af93ce"
+    "snapshotSha256": "22fc4b18022ab93ff02f8bac731489b2816c39f04610a7184fa7b7285c44d1a3"
   },
   "configFields": {
     "status": "tracked",
@@ -835,6 +835,41 @@
         "export:@byok-sdk/protocol/report-layout#visibleReportElements",
         "export:@byok-sdk/protocol/report-layout/testing#FILTERED_SPEC"
       ]
+    },
+    {
+      "id": "watch-upgrade-impact",
+      "impact": "additive",
+      "summary": "@byok-sdk/protocol/watch adds analyzeWatchUpgradeImpact and its result types to evaluate standing watches against a target WATCH_CATALOG before a Worker template upgrade, reusing checkWatchCatalog, checkWatchConfig and nextWatchCheck without secret values.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2707",
+      "items": [
+        "export:@byok-sdk/protocol/watch#WatchUpgradeEntry",
+        "export:@byok-sdk/protocol/watch#WatchUpgradeImpact",
+        "export:@byok-sdk/protocol/watch#WatchUpgradeImpactItem",
+        "export:@byok-sdk/protocol/watch#WatchUpgradeImpactOptions",
+        "export:@byok-sdk/protocol/watch#WatchUpgradeImpactReason",
+        "export:@byok-sdk/protocol/watch#WatchUpgradeImpactSeverity",
+        "export:@byok-sdk/protocol/watch#analyzeWatchUpgradeImpact"
+      ]
+    },
+    {
+      "id": "cross-bot-context-scope",
+      "impact": "additive",
+      "summary": "@byok-sdk/bot-collaboration/rules adds closed cross-Bot ContextPack resource pruning (omit or name-only, fail-closed on unknown policies) and projectRosterEntry/projectPeerResources so Host-local fileScope paths and secret states never cross into peer ContextPacks.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2707",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/rules#CROSS_BOT_RESOURCE_POLICIES",
+        "export:@byok-sdk/bot-collaboration/rules#ContextBotResource",
+        "export:@byok-sdk/bot-collaboration/rules#ContextBotWorkspace",
+        "export:@byok-sdk/bot-collaboration/rules#CrossBotResourcePolicy",
+        "export:@byok-sdk/bot-collaboration/rules#DEFAULT_CROSS_BOT_RESOURCE_POLICY",
+        "export:@byok-sdk/bot-collaboration/rules#PeerResourceSummary",
+        "export:@byok-sdk/bot-collaboration/rules#RosterBotInput",
+        "export:@byok-sdk/bot-collaboration/rules#RosterEntry",
+        "export:@byok-sdk/bot-collaboration/rules#SelfResourceSummary",
+        "export:@byok-sdk/bot-collaboration/rules#assertCrossBotResourcePolicy",
+        "export:@byok-sdk/bot-collaboration/rules#projectPeerResources",
+        "export:@byok-sdk/bot-collaboration/rules#projectRosterEntry"
+      ]
     }
   ],
   "changes": [
@@ -1239,6 +1274,11 @@
       "entry": "k8-two-phase-connector"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CROSS_BOT_RESOURCE_POLICIES",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/rules#CardRunEnd",
       "change": "added",
       "entry": "k8-two-phase-connector"
@@ -1254,6 +1294,26 @@
       "entry": "k8-two-phase-connector"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ContextBotResource",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ContextBotWorkspace",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#CrossBotResourcePolicy",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#DEFAULT_CROSS_BOT_RESOURCE_POLICY",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
       "change": "added",
       "entry": "bot-threads"
@@ -1267,6 +1327,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
       "change": "changed",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#PeerResourceSummary",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#QueueItem",
@@ -1292,6 +1357,21 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MIN_MS",
       "change": "added",
       "entry": "k8-two-phase-connector"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#RosterBotInput",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#RosterEntry",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#SelfResourceSummary",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
@@ -1357,6 +1437,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#advanceRoomSeats",
       "change": "changed",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#assertCrossBotResourcePolicy",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#cancelCardRun",
@@ -1427,6 +1512,16 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#ownerThreadId",
       "change": "added",
       "entry": "bot-threads"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#projectPeerResources",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#projectRosterEntry",
+      "change": "added",
+      "entry": "cross-bot-context-scope"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#reactRefs",
@@ -3024,6 +3119,36 @@
       "entry": "watch-protocol-contract"
     },
     {
+      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeEntry",
+      "change": "added",
+      "entry": "watch-upgrade-impact"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpact",
+      "change": "added",
+      "entry": "watch-upgrade-impact"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpactItem",
+      "change": "added",
+      "entry": "watch-upgrade-impact"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpactOptions",
+      "change": "added",
+      "entry": "watch-upgrade-impact"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpactReason",
+      "change": "added",
+      "entry": "watch-upgrade-impact"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpactSeverity",
+      "change": "added",
+      "entry": "watch-upgrade-impact"
+    },
+    {
       "item": "export:@byok-sdk/protocol/watch#WatchUsageProjection",
       "change": "added",
       "entry": "watch-protocol-contract"
@@ -3032,6 +3157,11 @@
       "item": "export:@byok-sdk/protocol/watch#WatchWireError",
       "change": "added",
       "entry": "watch-protocol-contract"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#analyzeWatchUpgradeImpact",
+      "change": "added",
+      "entry": "watch-upgrade-impact"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#checkWatchCatalog",

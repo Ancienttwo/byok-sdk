@@ -7,6 +7,9 @@ export { COALESCE_DEFAULTS, coalescePolicy, type CoalescePolicy, type InputField
 export { commandBots, commitCommand, type KeylessCommand } from './commands.js';
 export type { CommandRecord } from './commit.js';
 export { compactVeto } from './compaction.js';
+export { CROSS_BOT_RESOURCE_POLICIES, DEFAULT_CROSS_BOT_RESOURCE_POLICY, assertCrossBotResourcePolicy, projectPeerResources, projectRosterEntry,
+  type ContextBotResource, type ContextBotWorkspace, type CrossBotResourcePolicy, type PeerResourceSummary, type RosterBotInput, type RosterEntry,
+  type SelfResourceSummary } from './context-scope.js';
 export { checkReply, delegationCancelAnswer, hostIntentCancelAnswer, observeDevices, replyCheckDue, settleDelegations, turnCancelAnswer,
   type DelegationTimers, type IntentCancelResult, type ReplyCheck, type ReplyReadback } from './delegation.js';
 export { collaborationDue } from './due.js';

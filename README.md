@@ -585,8 +585,8 @@ Third-party dependencies and code-generation evidence follow static dependency e
 | `@byok-sdk/server#byok-embedded-blob-storage` | Private embedded blob store composition | `@cfworker/json-schema`, `zod` | allowed | 293066 B |
 | `@byok-sdk/ui-runtime` | UI folds; current cloud/Hono/Zod closure | `@cfworker/json-schema`, `hono`, `zod` | allowed | 626993 B |
 | `@byok-sdk/ui-runtime/package.json` | Package metadata | — | forbidden | 1337 B |
-| `@byok-sdk/watch-worker` | Watch Worker template for workerd: createWatchWorker, WatchHub Durable Object, json-number source | — | forbidden | 58631 B |
-| `@byok-sdk/watch-worker/custody` | Cloudflare API deploy operations for the custody role process | — | forbidden | 43898 B |
+| `@byok-sdk/watch-worker` | Watch Worker template for workerd: createWatchWorker, WatchHub Durable Object, json-number source | — | forbidden | 64919 B |
+| `@byok-sdk/watch-worker/custody` | Cloudflare API deploy operations for the custody role process | — | forbidden | 49390 B |
 | `@byok-sdk/watch-worker/inbox` | Host outbound watch-inbox.v1 reader | — | forbidden | 38593 B |
 | `@byok-sdk/watch-worker/package.json` | Package metadata | — | forbidden | 1724 B |
 | `bin:byok-agent` | Device daemon CLI | `@cfworker/json-schema`, `@modelcontextprotocol/client`, `@modelcontextprotocol/core`, `eventsource`, `eventsource-parser`, `pkce-challenge`, `zod` | allowed | 3074663 B |

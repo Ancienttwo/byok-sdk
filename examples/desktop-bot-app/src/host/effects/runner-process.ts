@@ -3,7 +3,7 @@
  * process group of its own, speaking the JSON-lines wire of `src/effects/protocol.ts`. This file frames and checks the
  * lines and ends the group; the session (`sessions.ts`) owns what each message means.
  */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { assignOwnedProcessToJob, type OwnedTreeJob } from '@byok-sdk/client/adapters';
 import { resolveSystemTool } from '@byok-sdk/core/system-tool';
 import { runnerToHostSchema, RUNNER_LINE_MAX_BYTES, type HostToRunner, type RunnerToHost } from '../../effects/protocol.ts';
@@ -48,6 +48,31 @@ export interface RunnerProcessOptions {
   readonly nativeAssetRoot?: string;
   /** Windows DI seam for the kill-on-close Job Object; defaults to `@byok-sdk/client/adapters`'s `assignOwnedProcessToJob`. */
   readonly jobObject?: { assign(pid: number): Promise<OwnedTreeJob> };
+  /** POSIX DI seam for group signalling in tests; defaults to `process.kill`. */
+  readonly posixKill?: (pid: number, signal: NodeJS.Signals) => void;
+  /** POSIX DI seam for checking whether a group still holds a live non-zombie member after `EPERM`; defaults to {@link readPosixGroupLive}. */
+  readonly posixGroupLive?: (pgid: number) => boolean;
+}
+
+/**
+ * Reads POSIX `(pid, pgid, stat)` rows via `/bin/ps` and reports whether `pgid` still holds any live (non-zombie)
+ * member. Throws if the snapshot is unavailable or malformed so callers fail closed.
+ */
+export function readPosixGroupLive(pgid: number): boolean {
+  const output = execFileSync('/bin/ps', ['-eo', 'pid=,pgid=,stat='], {
+    encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C' },
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: 2_000,
+    killSignal: 'SIGKILL',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const rows = output.trim().split('\n').filter(Boolean).map(line => line.trim().split(/\s+/u));
+  if (!rows.some(([pid]) => Number(pid) === process.pid)
+    || rows.some(row => row.length !== 3 || row.slice(0, 2).some(value => !Number.isSafeInteger(Number(value)) || Number(value) < 0) || !row[2])) {
+    throw new Error('invalid process group snapshot');
+  }
+  return rows.some(row => Number(row[1]) === pgid && !row[2]!.startsWith('Z'));
 }
 
 const NEWLINE = 0x0a;
@@ -88,6 +113,8 @@ export class RunnerProcess {
   readonly #platform: NodeJS.Platform;
   readonly #nativeAssetRoot: string | undefined;
   readonly #jobObject: { assign(pid: number): Promise<OwnedTreeJob> } | undefined;
+  readonly #posixKill: ((pid: number, signal: NodeJS.Signals) => void) | undefined;
+  readonly #posixGroupLive: ((pgid: number) => boolean) | undefined;
   readonly exited: Promise<void>;
   #alive = true;
   #killed = false;
@@ -99,6 +126,8 @@ export class RunnerProcess {
     this.#platform = options.platform ?? process.platform;
     this.#nativeAssetRoot = options.nativeAssetRoot;
     this.#jobObject = options.jobObject;
+    this.#posixKill = options.posixKill;
+    this.#posixGroupLive = options.posixGroupLive;
     const child = spawn(command.command, [...command.args], {
       stdio: ['pipe', 'pipe', 'inherit'], detached: this.#platform !== 'win32', windowsHide: true,
       env: options.env ?? runnerEnvironment(process.env, this.#platform),
@@ -200,9 +229,24 @@ export class RunnerProcess {
       }
     } else {
       try {
-        process.kill(-pid, 'SIGKILL');
+        (this.#posixKill ?? process.kill)(-pid, 'SIGKILL');
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ESRCH') {
+          // Process group is already gone.
+        } else if (code === 'EPERM') {
+          // On macOS (XNU), kill(-pgid, SIGKILL) can return EPERM when only zombie/exiting entries remain in pgid.
+          // Verify quiescence via a validated ps snapshot; fail closed if any live member remains or the snapshot fails.
+          let live: boolean;
+          try {
+            live = (this.#posixGroupLive ?? readPosixGroupLive)(pid);
+          } catch {
+            throw error;
+          }
+          if (live) throw error;
+        } else {
+          throw error;
+        }
       }
     }
     await this.exited;

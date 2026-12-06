@@ -18,7 +18,7 @@ import type { CardPort } from './connector.ts';
 import type { HostContext } from '../domains.ts';
 import { createEffectsDomain } from './domain.ts';
 import { UNTRUSTED_NOTICE } from './report.ts';
-import { runnerEnvironment } from './runner-process.ts';
+import { RunnerProcess, runnerEnvironment } from './runner-process.ts';
 import { EffectsService, effectsLayout, type EffectsServiceOptions } from './service.ts';
 import { EffectSessions } from './sessions.ts';
 import { checkExecutable, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError, type ExecutableProbe } from './settings.ts';
@@ -1026,4 +1026,36 @@ it.skipIf(process.platform === 'win32')('drains in-flight pre-open browser clean
     leftoverServer.close();
     await sessions.close();
   }
+});
+
+it.skipIf(process.platform === 'win32')('on POSIX, kill treats EPERM as quiesced only when a validated snapshot shows no live member in the group', async () => {
+  const eperm = () => Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+  const noop = () => {};
+
+  // 1. EPERM with no live non-zombie member remaining (macOS zombie-group race): resolves cleanly after exit.
+  const gone = new RunnerProcess({ command: process.execPath, args: ['-e', 'process.exit(0)'] }, {
+    onMessage: noop, onMalformed: noop, onExit: noop,
+    posixKill: () => { throw eperm(); },
+    posixGroupLive: () => false,
+  });
+  await gone.exited;
+  await expect(gone.kill()).resolves.toBeUndefined();
+
+  // 2. EPERM while a live member still holds the group: fails closed with EPERM.
+  const stillLive = new RunnerProcess({ command: process.execPath, args: ['-e', 'process.exit(0)'] }, {
+    onMessage: noop, onMalformed: noop, onExit: noop,
+    posixKill: () => { throw eperm(); },
+    posixGroupLive: () => true,
+  });
+  await stillLive.exited;
+  await expect(stillLive.kill()).rejects.toMatchObject({ code: 'EPERM' });
+
+  // 3. EPERM when the process-group snapshot fails: fails closed with EPERM.
+  const snapshotFailed = new RunnerProcess({ command: process.execPath, args: ['-e', 'process.exit(0)'] }, {
+    onMessage: noop, onMalformed: noop, onExit: noop,
+    posixKill: () => { throw eperm(); },
+    posixGroupLive: () => { throw new Error('ps unavailable'); },
+  });
+  await snapshotFailed.exited;
+  await expect(snapshotFailed.kill()).rejects.toMatchObject({ code: 'EPERM' });
 });

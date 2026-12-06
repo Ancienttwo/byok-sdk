@@ -34,6 +34,7 @@ import { ColumnHeader } from "./ColumnHeader.tsx";
 import { InspectorHideButton } from "./InspectorToggle.tsx";
 import { inspectorWide, toggleInspectorWide } from "./paneWidths.ts";
 import { fitClosables } from "./stripFit.ts";
+import { WorkspaceContract } from "./WorkspaceContract.tsx";
 import {
   Avatar,
   Badge,
@@ -373,9 +374,11 @@ function LibraryTab(props: { bot: BotView }) {
           </View>
         </If>
       </View>
-      <Each of={[props.bot.id]} key={(id) => id}>
-        {(id) => <LibrarySection botId={id()} />}
-      </Each>
+      <WorkspaceContract bot={props.bot}>
+        <Each of={[props.bot.id]} key={(id) => id}>
+          {(id) => <LibrarySection botId={id()} />}
+        </Each>
+      </WorkspaceContract>
     </View>
   );
 }

@@ -51,6 +51,7 @@ function view(overrides: Partial<WatchView> = {}): WatchView {
     },
     statusReadAt: null,
     lastError: null,
+    upgradeImpact: null,
     links: { workers: "https://dash.cloudflare.com/", userApiTokens: "https://dash.cloudflare.com/profile/api-tokens", accountApiTokens: "https://dash.cloudflare.com/" },
     ...overrides,
   };
@@ -247,6 +248,91 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     await app.press("id:watches-upgrade");
     await app.waitFor("id:watches-upgrade-needed", { state: "gone" });
     expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.verifyEditor", "watch.upgradeTemplate"]);
+  });
+
+  test("upgrade_needed shows breaking, action_required and recovered watch impacts with secret names, and a clean notice when all are compatible", async () => {
+    const calls: Call[] = [];
+    let current = view({
+      connection: { ...CONNECTED, state: "upgrade_needed" },
+      credentials: { adminToken: false, editorToken: true },
+      upgradeImpact: {
+        totalWatches: 4,
+        affectedCount: 3,
+        breakingCount: 1,
+        actionRequiredCount: 1,
+        recoveredCount: 1,
+        items: [
+          {
+            watchId: "w-break",
+            title: "Legacy quote",
+            sourceId: "legacy-feed",
+            state: "active",
+            severity: "breaking",
+            reasons: ["source_removed"],
+            configMessage: 'source "legacy-feed" is not in the catalog',
+            missingSecrets: [],
+            pendingSecrets: [],
+          },
+          {
+            watchId: "w-secret",
+            title: "Keyed quote",
+            sourceId: "keyed",
+            state: "paused",
+            severity: "action_required",
+            reasons: ["secret_missing", "secret_not_in_worker"],
+            missingSecrets: ["NEW_FEED_KEY"],
+            pendingSecrets: ["OLD_FEED_KEY"],
+          },
+          {
+            watchId: "w-recover",
+            title: "HKEX quote",
+            sourceId: "hk-quote",
+            state: "active",
+            severity: "recovered",
+            reasons: ["calendar_recovered"],
+            missingSecrets: [],
+            pendingSecrets: [],
+          },
+        ],
+      },
+    });
+    const app = await openConnectors(
+      watchShell(calls, () => current, (method) => {
+        if (method === "watch.refresh") {
+          current = view({
+            connection: { ...CONNECTED, state: "upgrade_needed" },
+            credentials: { adminToken: false, editorToken: true },
+            upgradeImpact: {
+              totalWatches: 2,
+              affectedCount: 0,
+              breakingCount: 0,
+              actionRequiredCount: 0,
+              recoveredCount: 0,
+              items: [],
+            },
+          });
+        }
+        return null;
+      }),
+    );
+    await app.waitFor("id:watches-upgrade-impact");
+    expect(app.shows("id:watches-upgrade-impact-none")).toBe(false);
+    expect(app.shows("id:watches-upgrade-impact >> text:3 of 4 affected · 1 breaking · 1 action needed · 1 recovers")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-break >> text:Legacy quote")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-break >> text:Breaking")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-break >> text:Data source legacy-feed was removed in this update.")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Keyed quote")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Action needed")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Missing data key: NEW_FEED_KEY")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-secret >> text:Data key saved on this device, not yet written into the Worker: OLD_FEED_KEY")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-recover >> text:HKEX quote")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-recover >> text:Recovers")).toBe(true);
+    expect(app.shows("id:watches-upgrade-impact-w-recover >> text:Holiday table is renewed; checking will resume after updating.")).toBe(true);
+
+    await app.press("id:watches-refresh");
+    await app.waitFor("id:watches-upgrade-impact-none");
+    expect(app.shows("id:watches-upgrade-impact")).toBe(false);
+    expect(app.shows("text:All 2 watches are compatible with this update.")).toBe(true);
   });
 
   test("a watch not written back after an update says so, and Write them back retries only that", async () => {

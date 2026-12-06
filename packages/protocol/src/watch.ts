@@ -570,6 +570,122 @@ export function projectWatchUsage(configs: readonly WatchConfig[], catalog: Watc
 }
 
 // ---------------------------------------------------------------------------
+// Catalog upgrade impact analysis (ADR-059)
+// ---------------------------------------------------------------------------
+
+export interface WatchUpgradeEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly state: WatchRunState;
+  readonly config: WatchConfig;
+  readonly health?: WatchHealth | null;
+}
+
+export type WatchUpgradeImpactReason =
+  | 'source_removed'
+  | 'params_incompatible'
+  | 'cadence_incompatible'
+  | 'window_incompatible'
+  | 'config_invalid'
+  | 'secret_missing'
+  | 'secret_not_in_worker'
+  | 'calendar_expired'
+  | 'calendar_recovered';
+
+export type WatchUpgradeImpactSeverity = 'breaking' | 'action_required' | 'recovered';
+
+export interface WatchUpgradeImpactItem {
+  readonly watchId: string;
+  readonly title: string;
+  readonly sourceId: string;
+  readonly state: WatchRunState;
+  readonly severity: WatchUpgradeImpactSeverity;
+  readonly reasons: readonly WatchUpgradeImpactReason[];
+  readonly configMessage?: string;
+  readonly missingSecrets: readonly string[];
+  readonly pendingSecrets: readonly string[];
+}
+
+export interface WatchUpgradeImpactOptions {
+  readonly now: number;
+  readonly secrets?: Readonly<Record<string, 'missing' | 'in_custody' | 'in_worker'>>;
+}
+
+export interface WatchUpgradeImpact {
+  readonly totalWatches: number;
+  readonly affectedCount: number;
+  readonly breakingCount: number;
+  readonly actionRequiredCount: number;
+  readonly recoveredCount: number;
+  readonly items: readonly WatchUpgradeImpactItem[];
+}
+
+const UPGRADE_REASON: Readonly<Record<WatchConfigIssueCode, WatchUpgradeImpactReason>> = {
+  watch_source_unknown: 'source_removed',
+  watch_params_invalid: 'params_incompatible',
+  watch_every_invalid: 'cadence_incompatible',
+  watch_window_invalid: 'window_incompatible',
+  watch_config_invalid: 'config_invalid',
+};
+
+/**
+ * Evaluates standing watches against a target catalog before a template upgrade.
+ * Single source of truth: reuses {@link checkWatchCatalog}, {@link checkWatchConfig}
+ * and {@link nextWatchCheck}, never secret values.
+ */
+export function analyzeWatchUpgradeImpact(
+  watches: readonly WatchUpgradeEntry[],
+  targetCatalog: WatchCatalog,
+  options: WatchUpgradeImpactOptions,
+): WatchUpgradeImpact {
+  if (!Number.isSafeInteger(options.now)) throw new RangeError('now must be a safe-integer epoch ms');
+  checkWatchCatalog(targetCatalog);
+  const secrets = options.secrets;
+  if (secrets !== undefined && (!isRecord(secrets) || Object.values(secrets).some(s => s !== 'missing' && s !== 'in_custody' && s !== 'in_worker'))) {
+    throw new RangeError('invalid secret state');
+  }
+  const items: WatchUpgradeImpactItem[] = [];
+  const counts = { breaking: 0, action_required: 0, recovered: 0 };
+  for (const w of watches) {
+    const sourceId = isRecord(w.config?.source) && typeof w.config.source.id === 'string' ? w.config.source.id : '';
+    const c = checkWatchConfig(w.config, targetCatalog);
+    const reasons: WatchUpgradeImpactReason[] = c.ok ? [] : [UPGRADE_REASON[c.code]];
+    const src = c.ok ? c.source : targetCatalog.find(s => s.id === sourceId);
+    const miss: string[] = [];
+    const pend: string[] = [];
+    if (src && secrets !== undefined) {
+      for (const n of new Set(src.secrets)) {
+        const s = Object.hasOwn(secrets, n) ? secrets[n] : 'missing';
+        if (s === 'missing') miss.push(n);
+        else if (s === 'in_custody') pend.push(n);
+      }
+      if (miss.length) reasons.push('secret_missing');
+      if (pend.length) reasons.push('secret_not_in_worker');
+    }
+    if (c.ok) {
+      const next = nextWatchCheck(c.config, c.source, options.now);
+      if ('expired' in next) reasons.push('calendar_expired');
+      else if ('at' in next && w.health === 'calendar_expired') reasons.push('calendar_recovered');
+    }
+    if (!reasons.length) continue;
+    const severity: WatchUpgradeImpactSeverity = !c.ok || reasons.includes('calendar_expired')
+      ? 'breaking'
+      : miss.length || pend.length ? 'action_required' : 'recovered';
+    counts[severity] += 1;
+    items.push({
+      watchId: w.id, title: w.title, sourceId, state: w.state, severity, reasons,
+      ...(c.ok ? {} : { configMessage: c.message }),
+      missingSecrets: miss, pendingSecrets: pend,
+    });
+  }
+  return {
+    totalWatches: watches.length, affectedCount: items.length,
+    breakingCount: counts.breaking, actionRequiredCount: counts.action_required, recoveredCount: counts.recovered,
+    items,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Confirmable-action drafts (D9)
 // ---------------------------------------------------------------------------
 

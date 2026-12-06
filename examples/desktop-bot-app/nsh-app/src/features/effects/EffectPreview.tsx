@@ -4,11 +4,9 @@ import type { CardItem } from "../../../../src/host/conversation/view.ts";
 import type { EffectsSessionView } from "../../../../src/host/effects/types.ts";
 import { closeEffectsSession, effectsView, hostReady, selectedThread } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
-import { cardTitle, deviceDenied, failureCodeText, phaseGlyph, phaseText, stepText } from "./copy.ts";
-import { EffectShot } from "./EffectShot.tsx";
-import { Button, Card } from "../../ui/index.ts";
-
-type EffectCard = CardItem & { readonly subject: Extract<CardItem["subject"], { kind: "browser" | "desktop" }> };
+import { Button } from "../../ui/index.ts";
+import { StepWalkthrough } from "./StepWalkthrough.tsx";
+import type { EffectCard } from "./walkthrough.ts";
 
 const isEffectRun = (item: { readonly kind: string }): item is EffectCard =>
   item.kind === "card" &&
@@ -54,7 +52,7 @@ export function EffectPreview(props: { emptyText: string }) {
             </View>
           </If>
           <Each of={runs()} key={(run) => run.id}>
-            {(run) => <RunPanel card={run()} />}
+            {(run) => <StepWalkthrough card={run()} />}
           </Each>
         </View>
       </If>
@@ -106,51 +104,5 @@ export function SessionRow(props: {
         )}
       </If>
     </View>
-  );
-}
-
-/** One run: its title and phase, then each step with its glyph, words and screenshot. */
-function RunPanel(props: { card: EffectCard }) {
-  const testID = () => `effects-preview-${props.card.id}`;
-  const total = () => props.card.subject.draft.steps.length;
-  const steps = () =>
-    Array.from({ length: total() }, (_, index) => {
-      const logged = props.card.run?.steps.find((step) => step.index === index);
-      return {
-        index,
-        glyph: logged === undefined ? "○" : logged.ok ? "✓" : "✕",
-        text: `${stepText(props.card.subject, index, logged?.op ?? "")}${logged?.code === undefined ? "" : ` · ${failureCodeText(logged.code)}`}`,
-        shot: logged?.shot,
-        ran: logged !== undefined,
-      };
-    });
-  return (
-    <Card size="xs" testID={testID()} class="gap-2">
-      <Text role="header" accessibilityLevel={3} class="text-sm font-semibold text-foreground">{cardTitle(props.card.subject)}</Text>
-      <Text accessibilityLiveRegion="polite" class="text-xs text-muted-foreground">
-        {`${phaseGlyph(props.card)} ${phaseText(props.card)}`}
-      </Text>
-      <If when={deviceDenied(props.card)}>
-        <Text testID={`${testID()}-device-denied`} class="text-xs text-warning font-medium">{t("effects.card.deviceDenied")}</Text>
-      </If>
-      <View role="list" accessibilityLabel={t("effects.card.steps")} class="gap-3">
-        <Each of={steps()} key={(step) => step.index}>
-          {(step) => (
-            <View class="gap-1.5">
-              <View class="flex-row gap-2">
-                <Text accessibilityElementsHidden class="text-xs w-4 text-muted-foreground">{step().glyph}</Text>
-                <Text class="text-xs flex-1 min-w-0 text-foreground">{step().text}</Text>
-              </View>
-              <If when={step().shot}>
-                {(id) => <EffectShot id={id()} step={step().index} testID={`${testID()}-shot-${step().index}`} />}
-              </If>
-              <If when={step().ran && step().shot === undefined}>
-                <Text class="text-xs pl-6 text-muted-foreground">{t("effects.preview.noShot")}</Text>
-              </If>
-            </View>
-          )}
-        </Each>
-      </View>
-    </Card>
   );
 }
