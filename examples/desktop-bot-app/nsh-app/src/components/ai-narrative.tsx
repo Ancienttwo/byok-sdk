@@ -65,3 +65,12 @@ export function AiNarrative(props: AiNarrativeProps) {
     </View>
   );
 }
+
+/**
+ * The same look on paper (ADR-056 D18): the print document's `.ai` block, its `.ai-label` and its `✦` (`.ai-mark`), from
+ * the `ai-narrative*` tokens as `paperTokensCss()` declares them. Here, like `AiNarrative`, so the tokens have one reader.
+ */
+export const AI_NARRATIVE_PRINT_CSS = [
+  ".ai{margin:12px 0;padding:8px 12px;background:var(--ai-narrative);color:var(--ai-narrative-foreground);border-left:2px solid var(--ai-narrative-rule);break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}",
+  ".ai-label{font-size:11px;font-weight:600}.ai-mark{color:var(--ai-narrative-rule)}",
+].join("");

@@ -2,6 +2,8 @@ import { visibleReportElements, type ReportFilterSelection, type ReportLayoutEle
 import brand from "../../../../../brand.config.ts";
 import type { ReportRead } from "../../../../../src/host/store/types.ts";
 import { appLocale, t } from "../../../i18n.ts";
+import { AI_NARRATIVE_PRINT_CSS } from "../../../components/index.ts";
+import { paperTokensCss } from "../../../ui/index.ts";
 import type { DataCell, DataTableModel } from "../widgets/data.ts";
 import { blockSource, blockTables, blockTitle, blockView, citedTitles, elementIndex } from "./model.ts";
 
@@ -210,24 +212,24 @@ function inline(text: string): string {
     .join("");
 }
 
-/** A report on paper: light whatever the app's theme (paper is white), the zinc tokens' light values, A4 or Letter. */
+/** A report on paper, A4 or Letter: the theme's light tokens (`paperTokensCss`), whatever the app's theme. */
 const PRINT_CSS = [
-  ":root{color-scheme:light;--fg:oklch(0.141 0.005 285.823);--muted:oklch(0.552 0.016 285.938);--border:oklch(0.92 0.004 286.32);--ai:oklch(0.962 0.018 272.314);--ai-rule:oklch(0.511 0.262 276.966)}",
+  paperTokensCss(),
+  AI_NARRATIVE_PRINT_CSS,
   "*{box-sizing:border-box}",
-  'body{margin:0 auto;max-width:760px;padding:32px 24px;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;color:var(--fg);background:#fff}',
+  'body{margin:0 auto;max-width:760px;padding:32px 24px;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;color:var(--foreground);background:var(--background)}',
   "h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:24px 0 4px;padding-top:12px;border-top:1px solid var(--border)}",
   "section:first-child>h2{border-top:0;padding-top:0}h3{font-size:14px;margin:16px 0 6px}h4{font-size:13px;margin:0 0 6px}",
-  "h1,h2,h3,h4{break-after:avoid}p{margin:0 0 6px}.muted{color:var(--muted)}.small{font-size:11px}header{margin-bottom:16px}",
+  "h1,h2,h3,h4{break-after:avoid}p{margin:0 0 6px}.muted{color:var(--muted-foreground)}.small{font-size:11px}header{margin-bottom:16px}",
   ".filters{font-size:12px;margin:0 0 12px}.block{margin:12px 0;break-inside:avoid}.stack>*+*{margin-top:12px}",
-  ".ai{margin:12px 0;padding:8px 12px;background:var(--ai);border-left:2px solid var(--ai-rule);break-inside:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}",
-  ".ai-label{font-size:11px;font-weight:600}.ai-mark{color:var(--ai-rule)}.ai .sources{font-size:11px;margin:6px 0 0}.md-heading{font-weight:600}",
+  ".ai .sources{font-size:11px;margin:6px 0 0}.md-heading{font-weight:600}",
   ".ai ul,.ai ol{margin:0 0 6px;padding-left:20px}blockquote{margin:0 0 6px;padding-left:10px;border-left:2px solid var(--border)}",
   "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}pre{white-space:pre-wrap;margin:0 0 6px}",
   "table{width:100%;border-collapse:collapse;margin:0 0 8px;font-size:12px;font-variant-numeric:tabular-nums;break-inside:auto}",
-  "caption{text-align:left;color:var(--muted);font-size:11px;padding:0 0 4px}th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--border);vertical-align:top}",
-  "th{color:var(--muted);font-weight:500}.num{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}",
-  "footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--border);color:var(--muted);font-size:11px}",
+  "caption{text-align:left;color:var(--muted-foreground);font-size:11px;padding:0 0 4px}th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--border);vertical-align:top}",
+  "th{color:var(--muted-foreground);font-weight:500}.num{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}",
+  "footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--border);color:var(--muted-foreground);font-size:11px}",
   ".toolbar{display:flex;justify-content:flex-end;margin-bottom:8px}",
-  "button{font:inherit;font-weight:500;padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--fg);cursor:pointer}",
+  "button{font:inherit;font-weight:500;padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:var(--background);color:var(--foreground);cursor:pointer}",
   "@page{margin:16mm}@media print{body{max-width:none;padding:0}.toolbar{display:none}}",
 ].join("");
