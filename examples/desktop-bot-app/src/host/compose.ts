@@ -227,8 +227,13 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     deviceName: options.productName,
     serverUrl,
     storeDir: options.storeDir,
-    // K8 projects each Bot's persona into its Agent home; without it no Bot becomes ready.
-    agentHome: { hostStorageRoot: options.hostStorageRoot, projection: createBotPersonaProjection() },
+    // K8 projects each Bot's persona into its Agent home (`AGENTS.md`, plus `CLAUDE.md` for Claude Code); without it no Bot becomes ready.
+    agentHome: {
+      hostStorageRoot: options.hostStorageRoot,
+      projection: createBotPersonaProjection({
+        renderAdditionalFiles: ({ projection }) => [{ name: 'CLAUDE.md', body: projection.persona }],
+      }),
+    },
     agentEgress: { policy: AGENT_EGRESS_POLICY },
     // Bots run `all` unless they have resources (#2713): then their file scope runs them `auto`, where every MCP call
     // asks first. The Host's own widget toolset is trusted, so it never asks.

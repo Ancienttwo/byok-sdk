@@ -3131,11 +3131,12 @@ field.
 
 ### Runtime support and migration
 
-v1 ships the ordinary Pi RPC lane as the only `skills: true` runtime (mounted
-per operation via `additionalSkillPaths`). Claude, Codex, and every other
-bundled runtime report `skills: false` until the adapter has an explicit
-task-scoped seam and a runtime-contract positive control proving a selected
-skill reaches the model and an unselected one does not (the #1846 rule).
+The ordinary Pi RPC lane (mounted per operation via `additionalSkillPaths`) and
+Claude (staged per session into an isolated `--plugin-dir` inside execution
+scratch) declare `skills: true`. Codex and every other bundled runtime report
+`skills: false` until the adapter has an explicit task-scoped seam and a
+runtime-contract positive control proving a selected skill reaches the model and
+an unselected one does not (the #1846 rule).
 
 There is no compatibility path for the older skill seams:
 `runtimes.pi.agentSkillPaths` and `PiAdapterOptions.agentSkillPaths` are
