@@ -21,7 +21,7 @@ async function hosted(team?: SeedTeam): Promise<CommitSubject> {
   await store().seed(scope, state => seedCollaboration(state, team));
   return { scope, commit: request => store().commitIn(scope, request, vectorClock, VECTOR_ROUTINES), stored: () => store().dump(scope), state: () => store().read(scope) };
 }
-const input = (key: string, request = 'Hello'): Command => ({ kind: 'input', threadId: mainThreadId('main'), key, request, sender: 'owner' });
+const input = (key: string, request = 'Hello'): Command => ({ kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key, request, sender: 'owner' });
 const message = (turnId: string, taskId: string, body: string): Command =>
   ({ kind: 'message', turnId, message: { taskId, payload: { body, messageId: 'm1', contentHash: `sha256:${body}`, contentType: 'text/markdown' } } });
 const outcome: Command = { kind: 'outcome', turnId: 't1', taskId: 'task-1',
@@ -171,10 +171,10 @@ describe.skipIf(POSTGRES_URL === undefined)('H store on real Postgres (#793 D2a)
   it('refuses a scope row of an older store version under the lock, and writes nothing', async () => {
     const h = await hosted();
     await h.commit({ scope: h.scope, commandId: 'i1', command: input('k1') });
-    await opened!.pool.query(`UPDATE "${store().schema}".scope SET state_version = 2 WHERE scope = $1`, [JSON.stringify(h.scope)]);
+    await opened!.pool.query(`UPDATE "${store().schema}".scope SET state_version = 7 WHERE scope = $1`, [JSON.stringify(h.scope)]);
     const before = await h.stored();
     await expect(h.commit({ scope: h.scope, commandId: 'i2', command: input('k2') })).rejects.toBeInstanceOf(HostedStoreVersionError);
-    await expect(h.commit({ scope: h.scope, commandId: 'i1', command: input('k1') })).rejects.toThrow('Unsupported hosted collaboration store version 2');
+    await expect(h.commit({ scope: h.scope, commandId: 'i1', command: input('k1') })).rejects.toMatchObject({ version: 7 });
     await expect(h.state()).rejects.toBeInstanceOf(HostedStoreVersionError);
     expect(await h.stored()).toBe(before);
   });

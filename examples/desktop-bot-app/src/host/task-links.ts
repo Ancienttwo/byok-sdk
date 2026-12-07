@@ -8,11 +8,15 @@
 export interface TaskOwner {
   readonly botId: string;
   readonly turnId?: string;
+  readonly turnOrdinal?: number;
 }
+
+export type Undoability = 'undoable' | 'not-undoable' | 'unknown';
 
 /** One pending approval the user can decide inline with `activity.approve(taskId, approvalId)` or `activity.reject`. */
 export interface InlineApproval {
   readonly approvalId: string;
+  readonly undoability?: Undoability;
   /** The request's own summary, such as the command or tool it asks to run. Absent when the runtime gave none. */
   readonly summary?: string;
 }

@@ -324,12 +324,15 @@ describe('daemon tool authorization', () => {
     expect(plainDecline(sent)).toMatchObject({ code: 'tool_authorization_unsupported', reason: expect.stringMatching(/^runtime pi /) });
   });
 
-  it('declines a trusted cloud-origin offer on a runtime without read-only enforcement before claim', async () => {
+  it.each(['ingress', 'host-ledger'] as const)('declines a cloud offer from %s on an unsupported runtime before claim', async (source) => {
     const adapter = new GateCapturingAdapter(NO_AUTO, 'codex');
     const sent: Envelope[] = [];
     const resolver = vi.fn<ToolAuthorizationResolver>(() => ({ default: 'all' }));
-    const { runner } = makeRunner(adapter, sent, { toolAuthorization: resolver });
-    await offer(runner, 'cloud-unsupported', 'cloud');
+    const { runner } = makeRunner(adapter, sent, {
+      toolAuthorization: resolver,
+      ...(source === 'host-ledger' ? { resolveOfferOptions: () => ({ origin: 'cloud' as const }) } : {}),
+    });
+    await offer(runner, 'cloud-unsupported', source === 'ingress' ? 'cloud' : undefined);
 
     expect(resolver).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'cloud-unsupported', origin: 'cloud' }));
     expect(adapter.inputs).toEqual([]);

@@ -29,6 +29,8 @@ export interface ActivityCard {
   readonly botId?: string;
   /** The K8 Turn the task runs, when it runs one. A Turn keeps its id; a new execution generation gets a new task id. */
   readonly turnId?: string;
+  /** The K8 ledger's absolute ordinal for a threaded Turn. */
+  readonly turnOrdinal?: number;
   /** When the server created the task, epoch ms; absent when the server no longer holds it (#2704). */
   readonly startedAt?: number;
   /** When the task reached its result, epoch ms; absent while it runs (#2704). */
@@ -48,7 +50,7 @@ export function pendingApprovals(approvals: TaskApprovalSnapshot | null): TaskAp
 /** The pending approvals one can decide by id, for an inline approval card. */
 export function inlineApprovals(approvals: TaskApprovalSnapshot | null): InlineApproval[] {
   return pendingApprovals(approvals).flatMap(item => item.approvalId === undefined ? []
-    : [{ approvalId: item.approvalId, ...(item.summary === undefined ? {} : { summary: item.summary }) }]);
+    : [{ approvalId: item.approvalId, undoability: 'unknown', ...(item.summary === undefined ? {} : { summary: item.summary }) }]);
 }
 
 export const foldApprovals = (approvalTail: ApprovalTail | undefined): TaskApprovalSnapshot | null =>
@@ -75,7 +77,7 @@ export function activityCard(taskId: string, activity: ActivityTail | undefined,
     if (item.state === 'input-available') activeTool = item.tool;
   }
   return {
-    taskId, ...(owner === undefined ? {} : { botId: owner.botId, ...(owner.turnId === undefined ? {} : { turnId: owner.turnId }) }),
+    taskId, ...owner,
     ...times, timeline, approvals,
     summary: { tools, ...(activeTool === undefined ? {} : { activeTool }), failures, pendingApprovals: pendingApprovals(approvals).length },
   };

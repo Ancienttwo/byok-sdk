@@ -3,16 +3,17 @@ import { compactVeto, type CompactFacts } from './compaction';
 import type { Turn } from './turn';
 import type { AcceptedReply, Delegation } from './delegation';
 import type { Seat } from './rooms';
-import { mainThreadId } from './threads';
+import { addMainThread, type ThreadsState } from './threads';
 
 // #793 S8: the one compact veto of L and H, on plain rows and store facts.
 function rows() {
-  const state = { turns: {} as Record<string, Turn>, delegations: {} as Record<string, Delegation>,
+  const state = { threads: {} as ThreadsState['threads'], turns: {} as Record<string, Turn>, delegations: {} as Record<string, Delegation>,
     team: { seats: {} as Record<string, Seat> }, replies: {} as Record<string, AcceptedReply> };
+  const thread = addMainThread(state, 'main', 0);
   const intents = new Set<string>(), receipts = new Map<string, { messageId: string; contentHash: string }>();
   const facts: CompactFacts = { hasIntent: turnId => intents.has(turnId), receipt: taskId => receipts.get(taskId) };
   const turn = (id: string, fields: Partial<Turn> = {}) => {
-    state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
+    state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
   };
   const delegation = (id: string, fields: Partial<Delegation>) => {
     state.delegations[id] = { id, root: 'r', fromBotId: 'main', fromTurnId: 'x', fromTaskId: 'x', index: 0, toBotId: 'b', request: '', hop: 1,

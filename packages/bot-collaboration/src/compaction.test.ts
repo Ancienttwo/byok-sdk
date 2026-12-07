@@ -11,7 +11,7 @@ import { openTeam, settleOutsideK8, type TestTeam } from './__tests__/team.test-
 import { crossBot } from './__tests__/cross-bot.test-support';
 import { stateOf, type Delegation, type Turn } from './model';
 import { archiveBot } from './rules/team';
-import { mainThreadId } from './rules/threads';
+import { addMainThread } from './rules/threads';
 
 // #816: a K4 compaction of a Turn intent that K8 still reads.
 const base = baseTemplate('device');
@@ -121,8 +121,8 @@ it('refuses a ledger opened without the K8 compact veto or k8 format, and a ledg
   }
   new HostLedger(join(root, 'k8.sqlite'), 'tenant', botLedgerOptions).close();
   expect(() => new HostLedger(join(root, 'k8.sqlite'), 'tenant', { ...botLedgerOptions, expectedFormats: { k8: 3 } })).toThrow(HostStoreFormatError);
-  new HostLedger(join(root, 'k8-v7.sqlite'), 'tenant', { ...botLedgerOptions, expectedFormats: { k8: 7 } }).close();
-  expect(() => new HostLedger(join(root, 'k8-v7.sqlite'), 'tenant', botLedgerOptions)).toThrow(HostStoreFormatError);
+  new HostLedger(join(root, 'k8-v8.sqlite'), 'tenant', { ...botLedgerOptions, expectedFormats: { k8: 8 } }).close();
+  expect(() => new HostLedger(join(root, 'k8-v8.sqlite'), 'tenant', botLedgerOptions)).toThrow(HostStoreFormatError);
 });
 
 it('keeps the chain intent of a reply_pending delegation, and its reply check survives a compaction without the veto', async () => {
@@ -156,8 +156,9 @@ it('keeps the chain intent of a reply_pending delegation, and its reply check su
 it('refuses each key that K8 still reads, and allows a settled Turn and a key without a Turn', () => {
   const ledger = { intents: {}, executions: {}, application: {} } as unknown as LedgerState;
   const state = stateOf(ledger.application);
+  const thread = addMainThread(state, 'main', 0);
   const turn = (id: string, fields: Partial<Turn> = {}) => {
-    state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
+    state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
   };
   const intent = (id: string) => { (ledger.intents as Record<string, unknown>)[hash(id)] = { id: hash(id), key: id }; };
   const veto = (key: string) => botCompactVeto(ledger, key);

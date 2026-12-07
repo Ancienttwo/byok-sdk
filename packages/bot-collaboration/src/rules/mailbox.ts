@@ -1,9 +1,10 @@
+import type { RequestOrigin } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import type { Authority } from './coalesce.js';
 import { frame } from './frame.js';
 import { isMainThread, lowerAuthority, mainThreadId, type Thread, type ThreadMemoryWarning, type ThreadStatus, type ThreadStatusReason,
   type ThreadStatusValue, type ThreadsState } from './threads.js';
-import { addTurn, stampTurnEnded, type Turn, type TurnsState } from './turn.js';
+import { addTurn, inheritOrigin, stampTurnEnded, type Turn, type TurnsState } from './turn.js';
 
 /**
  * Per-root executor-to-`main` mailbox as pure rules (ADR-057 D1, D6).
@@ -39,6 +40,7 @@ export interface ThreadReport {
   readonly authority: Authority;
   /** Source hop inherited from `turnId` (ADR-041 §6.2). */
   readonly hop: number;
+  readonly origin: RequestOrigin;
   readonly createdAt: number;
   readonly memoryWarning?: ThreadMemoryWarning;
   /** `main` Turn id (`thread_report` or same-root owner `user` Turn) that consumed this report. */
@@ -133,6 +135,7 @@ function mergeReportsIntoTurn(
     report.consumedBy = turn.id;
     turn.authority = lowerAuthority(turn.authority ?? 'bot', report.authority);
     turn.hop = Math.max(turn.hop, report.hop);
+    turn.origin = inheritOrigin(turn.origin, report.origin);
   }
   const all = Object.values(state.mailbox?.reports ?? {}).filter(report => report.consumedBy === turn.id);
   turn.request = threadReportRequest(state, all);
@@ -168,6 +171,7 @@ export function recordThreadTurnReport(
     root: turn.root,
     authority: turn.authority ?? 'bot',
     hop: turn.hop,
+    origin: turn.origin,
     createdAt: now,
     ...(status.memoryWarning === undefined ? {} : { memoryWarning: status.memoryWarning }),
   };
@@ -202,6 +206,7 @@ export function consumeRootReports(
     if (report.consumedBy === undefined || (existingReportTurn && report.consumedBy === existingReportTurn.id)) {
       report.consumedBy = mainTurn.id;
       consumed.push(report);
+      mainTurn.origin = inheritOrigin(mainTurn.origin, report.origin);
     }
   }
   if (existingReportTurn) {
@@ -253,6 +258,7 @@ export function flushThreadReports(
       id,
       root: first.root,
       source: 'thread_report',
+      origin: inheritOrigin(...group.map(report => report.origin)),
       request,
       botId: first.botId,
       threadId: mainId,

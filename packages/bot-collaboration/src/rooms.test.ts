@@ -26,7 +26,7 @@ function setup(count = 3, admin?: string) {
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: Object.keys(state.team.bots), admin }), messages: [] };
   const rejected: string[] = [];
   const accept = (kind: string, work: () => void) => { try { work(); } catch (error) { rejected.push(`${kind}: ${(error as Error).message}`); } };
-  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', request, hop: 0, status: 'queued' }; };
+  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', origin: 'local' as const, request, hop: 0, status: 'queued' }; };
   const advance = (now = 0) => advanceRooms(ledger, state, now, add, noPublish);
   const speech = (id: string, members?: string[], now = 0, text?: string) => applySpeech(state, state.turns[id]!, {
     speech: text === undefined ? { kind: 'pass' } : { kind: 'post', text }, ...(members ? { room_call: { members } } : {}),
@@ -140,7 +140,7 @@ it('windows excess room history with a notice and keeps other Bots private turns
   roomInput(state, 'context', 'r', 'Discuss', ['b1'], noPublish); advance();
   const turn = Object.values(state.turns)[0]!;
   state.team.notes.push({ id: 'note', text: 'Shared rule' });
-  state.turns.secret = { ...turn, id: 'secret', source: 'user', botId: 'b0', threadId: mainThreadId('b0'), request: 'private owner message' };
+  state.turns.secret = { ...turn, id: 'secret', source: 'user', botId: 'b0', threadId: mainThreadId('b0'), ordinal: ++state.threads[mainThreadId('b0')]!.lastTurnOrdinal, request: 'private owner message' };
   expect(JSON.stringify(turnContext(state, turn))).not.toContain('private owner message');
   expect(JSON.stringify(turnContext(state, { ...turn, source: 'user' }))).not.toContain('private owner message');
   expect(turnContext(state, turn)).toHaveProperty('teamNotes', [{ id: 'note', text: 'Shared rule' }]);

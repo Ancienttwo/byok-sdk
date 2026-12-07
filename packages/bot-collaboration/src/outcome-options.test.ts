@@ -9,10 +9,12 @@ import { template } from './k4-fixtures.test-support';
 import { testProviderOptions } from './provider-options.test-support';
 import { addTurn, stateOf, type CollaborationState } from './model';
 import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE, outcomeOffer, outcomeSchema, TIME_ZONES_MAX, type DraftChoices, type OutcomeOffer } from './schema';
-import { BotCollaboration } from './host';
+import { BotCollaboration, type BotOptions } from './host';
 import { botLedgerOptions } from './compaction';
 import { routineViews } from './routines.test-support';
 import { roomFields } from './rules/rooms';
+import { botTurnInstruction } from './rules/context';
+import { promptActions } from './rules/schema';
 import { mainThreadId, addMainThread } from './rules/threads';
 
 /** #881: the Host's outcome offer narrows the frozen schema of new Turns. */
@@ -29,9 +31,9 @@ function ownerState(withPeer = false): { state: CollaborationState; turn: Return
     state.team.bots.helper = { id: 'helper', name: 'Helper', role: 'Worker', persona: '', model: 'default', mainBot: false, archived: false,
       revision: '1', readyRevision: '1', execution: template('device', 'helper') }; addMainThread(state, 'helper', 0);
   }
-  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1 };
-  const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
-  const exec = addTurn(state, { id: 'exec', root: 'exec', source: 'user', request: 'Run', botId: 'main', threadId: 'work', hop: 0, authority: 'owner' });
+  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1, lastTurnOrdinal: 0 };
+  const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', origin: 'local' as const, request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
+  const exec = addTurn(state, { id: 'exec', root: 'exec', source: 'user', origin: 'local' as const, request: 'Run', botId: 'main', threadId: 'work', hop: 0, authority: 'owner' });
   return { state, turn, exec };
 }
 const DRAFT: Schema = { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: { type: 'string', minLength: 1, maxLength: 12 } } };
@@ -101,6 +103,15 @@ it('offers confirmable_action without Host branches only with the watch branches
   expect(keys(schema('none'))).toEqual(['ask_user', 'status_note']);
   expect(keys(schema('connected'))).toEqual(['ask_user', 'confirmable_action', 'status_note']);
   expect(JSON.stringify(schema('connected').properties!.confirmable_action)).toContain('"watch_create"');
+  const cloud = { ...exec, origin: 'cloud' as const };
+  const connected = { connection: 'connected' as const, secrets: {}, bots: ['main'], catalog, hostBranches: ['cloudflare_put_secret'] };
+  const cloudOffer = outcomeOffer({ confirmable: [{ action: 'cloudflare_put_secret', draft: DRAFT, runDeadlineMs: 30_000 }] });
+  const cloudSchema = outcomeSchema('main', state, cloud, ['default'], [], cloudOffer, connected);
+  expect(keys(cloudSchema)).not.toContain('confirmable_action');
+  const prompt = botTurnInstruction(state, cloud, { contextMaxBytes: 32_768, turnLimit: 5, instructionMaxBytes: 65_536 },
+    [], undefined, undefined, promptActions(cloudSchema, cloudOffer, cloud), undefined, connected).instruction.split('\n\nRequest:')[0];
+  expect(prompt).toContain('This cloud request uses read-only access.');
+  expect(prompt).not.toMatch(/confirmable_action|watch_create|cloudflare_put_secret/);
 });
 
 it.each<[string, OutcomeOffer, string]>([
@@ -144,7 +155,7 @@ it('keeps both bounds with the most confirmable actions on executor and worst-ca
   expect(execSchema.properties!.confirmable_action!.items!.oneOf).toHaveLength(CONFIRMABLE_MAX);
 
   // Coordinator `main` at 16 overview threads, 16 providers, 8 long time zones and 8 routines fits both bounds.
-  for (let i = 0; i < 16; i++) state.threads[`t-${i}`] = { id: `t-${i}`, botId: 'main', title: `Thread ${i}`, origin: 'owner', state: 'open', createdAt: i + 10 };
+  for (let i = 0; i < 16; i++) state.threads[`t-${i}`] = { id: `t-${i}`, botId: 'main', title: `Thread ${i}`, origin: 'owner', state: 'open', createdAt: i + 10, lastTurnOrdinal: 0 };
   const providers = Array.from({ length: protocol.PROVIDER_ENUM_MAX }, (_, i) => `provider_${i}`);
   const mainSchema = outcomeSchema('main', state, turn, ['default'], routineViews('main', 8, 'report'), outcomeOffer({ timeZones: LONG_ZONES }), undefined, undefined, undefined, providers);
   expect(Buffer.byteLength(JSON.stringify(mainSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
@@ -162,11 +173,11 @@ afterEach(async () => {
   if (root) rmSync(root, { recursive: true, force: true });
   root = ledger = bot = undefined;
 });
-function open(outcome?: OutcomeOffer, draftChoices?: (botId: string) => DraftChoices): BotCollaboration {
+function open(outcome?: OutcomeOffer, draftChoices?: (botId: string) => DraftChoices, options?: Partial<BotOptions>): BotCollaboration {
   root ??= mkdtempSync(join(tmpdir(), 'k8-outcome-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
   return new BotCollaboration(server as never, ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} },
-    ...(outcome ? { outcome } : {}), ...(draftChoices ? { draftChoices } : {}) });
+    ...(outcome ? { outcome } : {}), ...(draftChoices ? { draftChoices } : {}), ...options });
 }
 
 it('freezes the offer of BotOptions.outcome, and a new offer changes only Turns frozen after it', async () => {
@@ -230,4 +241,31 @@ it('draftChoices that the offer cannot take fail the pass, and the Turn does not
   const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
   await expect(bot.input('k1', 'Open the page', { threadId: work })).rejects.toThrow('The browser_run draft declares no top-level string enum url');
   expect(bot.snapshot().schemas).toEqual({});
+});
+
+it('freezes cloud offers with read-only memory, allowed attachments and no routine mutations', async () => {
+  const execution = template('device');
+  const payload = { ...execution.payload, agentMemory: 'read-write' as const, requiredToolsets: ['agent-browser', 'cua-driver', 'product-read'] };
+  bot = open(undefined, undefined, {
+    execution: { ...execution, payload },
+    models: { default: { ...execution, payload } },
+    originPolicies: { cloud: { allowedToolsets: ['product-read'] } },
+  });
+  const threadId = bot.mainThreadId();
+  const cloud = await bot.input('same-key', 'Read remotely', { threadId, origin: 'cloud' });
+  const local = await bot.input('same-key', 'Read locally', { threadId });
+  expect(bot.inputRoot('same-key', { threadId, origin: 'cloud' })).toBe(cloud);
+  expect(bot.inputRoot('same-key', { threadId })).toBe(local);
+  expect(cloud).not.toBe(local);
+  expect(bot.snapshot().turns[cloud]?.origin).toBe('cloud');
+  expect(bot.snapshot().turns[local]?.origin).toBe('local');
+  const frozen = bot.core.intent(cloud)!.execution.payload;
+  expect(frozen).toMatchObject({ agentMemory: 'read', requiredToolsets: ['product-read'] });
+  const mutations = ['create_routine', 'update_routine', 'cancel_routine'];
+  const { state, turn } = ownerState();
+  const routines = routineViews('main', 1, 'report');
+  expect(keys(outcomeSchema('main', state, turn, ['default'], routines))).toEqual(expect.arrayContaining(mutations));
+  expect(keys(outcomeSchema('main', state, { ...turn, origin: 'cloud' }, ['default'], routines)).filter(action => mutations.includes(action))).toEqual([]);
+  expect(frozen.instruction).toContain('This cloud request uses read-only access.');
+  expect(frozen.instruction).not.toContain('The Host alone sets routine times.');
 });
