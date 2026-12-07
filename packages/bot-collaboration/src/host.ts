@@ -63,7 +63,7 @@ import { SYSTEM_PROMPT_MAX } from './rules/schema.js';
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
 import type { DaemonConfig } from '@byok-sdk/client';
 import { assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, coordinatorMode, dueQuotaReads, markQuotaFailure,
-  providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecution, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
+  providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecution, threadChoices, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
   type ProviderConfiguration } from './providers.js';
 import type { InboundDisposition } from './rules/inbound.js';
 export interface BotOptions {
@@ -1627,7 +1627,7 @@ export class BotCollaboration {
     const models = this.models(), modelKeys = Object.keys(models), runtime = this.options.runtime;
     const bound = (deviceId: string) => deviceRefusal(state, deviceId) === undefined;
     const providersFor = (botId: string) => availableProviderModels(state, botId, models, runtime, now, bound);
-    assignThreadProviders(state, providersFor);
+    assignThreadProviders(state, botId => threadChoices(state, botId, models, providersFor(botId)));
     let cachedWatchFacts: ReturnType<NonNullable<BotOptions['watches']>['facts']> | undefined;
     let watchFactsRead = false;
     const statusOfThread = (thread: Thread): ThreadStatus => {

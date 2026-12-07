@@ -15,8 +15,21 @@ export interface ProviderSettings {
   readonly coordinator?: string;
   readonly overlays?: Readonly<Record<string, ModelProfileOverlay>>;
 }
+/**
+ * The owner's composer pick for the threads a Bot's main opens (ADR-064 D6): one model inside the harness of the Bot's
+ * coordinator, so main's own session and cache never move, and an optional reasoning effort for that model. Absent
+ * means "auto": main picks from the whole whitelist. It narrows only the choice offered when a thread opens; threads
+ * already open keep their provider.
+ */
+export interface ThreadModelPick {
+  readonly model: string;
+  readonly effort?: string;
+}
+export interface BotProviderSettings extends ProviderSettings {
+  readonly threadModel?: ThreadModelPick;
+}
 export interface ProviderConfiguration extends ProviderSettings {
-  readonly bots?: Readonly<Record<string, ProviderSettings>>;
+  readonly bots?: Readonly<Record<string, BotProviderSettings>>;
 }
 
 type AccountUsage = Awaited<ReturnType<NonNullable<RuntimeAdapter['accountUsage']>>>;
@@ -68,6 +81,8 @@ export function coordinatorMode(runtime: BotRuntimeAccess | undefined, template:
   return template && id ? runtime?.describe(template.deviceId, id)?.coordinator : undefined;
 }
 
+const EFFORT_TOKEN = /^[\x21-\x7e]{1,64}$/u;
+
 export function validateProviderConfiguration(config: ProviderConfiguration, models: Readonly<Record<string, BotExecutionTemplate>>,
   runtime: BotRuntimeAccess | undefined): void {
   for (const { coordinator } of [config, ...Object.values(config.bots ?? {})]) {
@@ -75,6 +90,40 @@ export function validateProviderConfiguration(config: ProviderConfiguration, mod
       throw new Error(`Invalid coordinator model: ${coordinator}`);
     }
   }
+  for (const bot of Object.values(config.bots ?? {})) {
+    const pick = bot.threadModel;
+    if (pick === undefined) continue;
+    const template = own(models, pick.model);
+    const coordinator = bot.coordinator ?? config.coordinator;
+    const main = coordinator === undefined ? undefined : own(models, coordinator);
+    const runtimeId = template && runtimeIdOf(template);
+    // ADR-064 D6: never another harness than main's, so the conversation's session and cache stay where they are.
+    if (!template || !main || !runtimeId || runtimeId !== runtimeIdOf(main) || template.deviceId !== main.deviceId) {
+      throw new Error(`Invalid thread model: ${pick.model}`);
+    }
+    if (pick.effort !== undefined && (!EFFORT_TOKEN.test(pick.effort)
+      || runtime?.describe(template.deviceId, runtimeId)?.supportsEffort !== true)) {
+      throw new Error(`Invalid thread model effort: ${pick.effort}`);
+    }
+  }
+}
+
+/** The owner's composer pick for `botId`'s new threads, when it names a model this Host still lists. */
+export function threadModelPick(state: CollaborationState, botId: string,
+  models: Readonly<Record<string, BotExecutionTemplate>>): ThreadModelPick | undefined {
+  const pick = own(state.providers?.configuration?.bots, botId)?.threadModel;
+  return pick && own(models, pick.model) ? pick : undefined;
+}
+
+/**
+ * The choice a new thread of `botId` gets: only the picked model while it can take work, else the whole list (auto),
+ * so a picked model that ran out of quota never leaves main unable to open a thread.
+ */
+export function threadChoices<P extends { key: string }>(state: CollaborationState, botId: string,
+  models: Readonly<Record<string, BotExecutionTemplate>>, providers: readonly P[]): P[] {
+  const pick = threadModelPick(state, botId, models);
+  const picked = pick && providers.find(provider => provider.key === pick.model);
+  return picked ? [picked] : [...providers];
 }
 
 function profileFor(state: CollaborationState, botId: string | undefined, key: string, template: BotExecutionTemplate) {
@@ -144,7 +193,7 @@ export function availableProviders(ledger: LedgerState, state: CollaborationStat
   models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, now: number,
   bound: (deviceId: string) => boolean, limit = PROVIDER_ENUM_MAX): Array<Provider & { summary: ProviderSummary }> {
   const sourced = (field: { value: string; source: string }) => `${field.value} (${field.source})`;
-  return availableProviderModels(state, botId, models, runtime, now, bound).slice(0, limit).map((provider, index) => {
+  return threadChoices(state, botId, models, availableProviderModels(state, botId, models, runtime, now, bound)).slice(0, limit).map((provider, index) => {
     const { key, template: { deviceId }, runtimeId, profile } = provider;
     const read = usesSubscription(provider) ? state.providers?.usage?.[usageKey(deviceId, runtimeId)] : undefined;
     const windows = read?.kind === 'available' ? matchingWindows(provider, read) : undefined;
@@ -191,6 +240,10 @@ export function resolveTurnExecution(state: CollaborationState, turn: Turn, mode
   // The Bot's Agent home stays on its bound device when App coordinator settings change.
   execution.deviceId = bot.execution.deviceId;
   if (main && !coordinatorMode(runtime, execution)) return { reason: 'Unavailable coordinator runtime' };
+  const pick = reader ? threadModelPick(state, bot.id, models) : undefined;
+  if (pick?.model === key && pick.effort !== undefined && execution.payload.target.lane === 'harness') {
+    execution.payload.target.effort = pick.effort;
+  }
   execution.payload.agentRef = { agentId: bot.id, profileRevision: bot.revision };
   if (reader) {
     execution.payload.homeAccess = 'memory-reader';

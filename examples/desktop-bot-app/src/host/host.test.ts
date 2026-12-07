@@ -680,6 +680,29 @@ describe('desktop Host composition', () => {
           resourceFolders: [notes],
           mcpToolRules: effectsMcpToolRules(),
         });
+        // The owner's per-tool decision reaches the next offer without a restart, and survives a reopen of the file.
+        const before = await handlers['permissions.view'](undefined);
+        expect(before.tools.find(row => row.tool === 'agent_browser_open')).toMatchObject({
+          server: 'agent-browser', family: 'browser', access: 'write', defaultDecision: 'allow', decision: 'allow',
+        });
+        const set = await handlers['permissions.setToolDecision']({
+          expectedRevision: before.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: 'deny',
+        });
+        expect(set).toMatchObject({ ok: true });
+        expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })?.mcpToolRules)
+          .toEqual(effectsMcpToolRules({ 'agent-browser/agent_browser_open': 'deny' }));
+        await expect(handlers['permissions.setToolDecision']({
+          expectedRevision: before.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: null,
+        })).resolves.toMatchObject({ ok: false, code: 'permission_revision_conflict' });
+        const after = await handlers['permissions.view'](undefined);
+        await expect(handlers['permissions.setToolDecision']({
+          expectedRevision: after.revision, server: 'agent-browser', tool: 'no_such_tool', decision: 'ask',
+        })).resolves.toMatchObject({ ok: false, code: 'permission_tool_unknown' });
+        expect(JSON.parse(await readFile(path.join(config.hostStorageRoot, 'host', 'permissions.json'), 'utf8')).tools)
+          .toEqual({ 'agent-browser/agent_browser_open': 'deny' });
+        await handlers['permissions.setToolDecision']({ expectedRevision: after.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: null });
+        expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })?.mcpToolRules)
+          .toEqual(effectsMcpToolRules());
       } finally {
         await host.close();
       }
@@ -723,6 +746,13 @@ describe('desktop Host composition', () => {
           coordinator: 'pi',
           overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
         });
+        // ADR-064 D6: the composer pick stays inside the coordinator's harness.
+        await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'pi', bots: { b: { threadModel: { model: 'codex' } } } } }))
+          .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_thread_model:/) });
+        await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'pi', threadModel: { model: 'pi' } } }))
+          .rejects.toMatchObject({ code: 'invalid_params' });
+        const picked = await handlers['settings.setProviders']({ configuration: { ...saved.configuration, bots: { b: { threadModel: { model: 'pi' } } } } });
+        expect(picked.configuration.bots).toEqual({ b: { threadModel: { model: 'pi' } } });
         await expect(handlers['settings.clearProviderExhaustion']({ deviceId: saved.deviceId, provider: 'pi' }))
           .resolves.toMatchObject({ exhausted: [] });
       } finally {
@@ -733,6 +763,7 @@ describe('desktop Host composition', () => {
         expect((await reopened.domains.handlers['settings.providers'](undefined)).configuration).toEqual({
           coordinator: 'pi',
           overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+          bots: { b: { threadModel: { model: 'pi' } } },
         });
       } finally {
         await reopened.close();
@@ -1154,7 +1185,7 @@ describe('desktop Host composition', () => {
 
   it('merges K8 offer options with effectsMcpToolRules in lateOfferOptions and refuses calls before binding', () => {
     const rules = Object.freeze([...effectsMcpToolRules()]);
-    const offerOptions = lateOfferOptions({ local: rules, cloud: [] });
+    const offerOptions = lateOfferOptions(origin => origin === 'local' ? rules : []);
     expect(() => offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } }))
       .toThrow('Offer options resolver is not bound yet');
     offerOptions.bind(({ agentRef }) => agentRef.agentId === 'writer' ? { resourceFolders: ['/tmp/notes'] } : undefined);
@@ -1722,6 +1753,11 @@ describe('ADR-065 Host bridge', () => {
         id, label: 'Product data', source: 'product', attachment: 'selectable', locked: true, readOnly: true,
         servers: [{ name: 'product-data', transport: 'stdio', approveTools: ['read_fixture'] }], allowedOrigins: ['local', 'cloud'],
       });
+      expect(rules.tools.filter(row => row.family === 'product')).toEqual([{
+        server: 'product-data', tool: 'read_fixture', family: 'product', toolsetId: id, access: 'read', defaultDecision: 'allow', decision: 'allow',
+      }, {
+        server: 'local-data', tool: 'read_local', family: 'product', toolsetId: 'local-read', access: 'read', defaultDecision: 'ask', decision: 'ask',
+      }]);
       const resolve = daemons.mock.lastCall![0].resolveOfferOptions!;
       const offer = { taskId: 'origin-rules', agentRef: { agentId: 'reader', profileRevision: '1' } };
       const productRead = { server: 'product-data', tool: 'read_fixture', access: 'read', decision: 'allow' };

@@ -15,6 +15,7 @@ import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { permissionsFile, PermissionsDamagedError, readPermissions } from './permissions/domain.ts';
 import { productToolsetPolicy } from './permissions/product-toolsets.ts';
+import { productToolRules, toolDecisionStore } from './permissions/tool-rules.ts';
 import type { ProductReservedToolsetSpec } from './permissions/types.ts';
 import type { ConnectOptions } from './connect/domain.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
@@ -166,7 +167,7 @@ type OfferMcpToolRules = NonNullable<NonNullable<ReturnType<OfferOptionsResolver
  * Single `DaemonConfig.resolveOfferOptions` hook merging K8's per-Turn options (`resourceFolders`,
  * `disableNativeWriteTools`) with the Host's widget and effects `mcpToolRules` (ADR-043 revised, ADR-058 D1).
  */
-export function lateOfferOptions(rulesByOrigin: Readonly<Record<RequestOrigin, OfferMcpToolRules>>): {
+export function lateOfferOptions(mcpToolRules: (origin: RequestOrigin) => OfferMcpToolRules): {
   readonly resolve: OfferOptionsResolver;
   bind(resolver: OfferOptionsResolver): void;
 } {
@@ -174,9 +175,10 @@ export function lateOfferOptions(rulesByOrigin: Readonly<Record<RequestOrigin, O
   return {
     resolve: offer => {
       if (k8Resolver === undefined) throw new Error('Offer options resolver is not bound yet');
-      const mcpToolRules = rulesByOrigin[offer.origin ?? 'local'];
       const k8 = k8Resolver(offer);
-      return k8 === undefined ? { mcpToolRules } : { ...k8, mcpToolRules };
+      // Read per offer and per origin (ADR-065 D4b), so the owner's per-tool decisions apply to the next Turn without a restart.
+      const rules = mcpToolRules(offer.origin ?? 'local');
+      return k8 === undefined ? { mcpToolRules: rules } : { ...k8, mcpToolRules: rules };
     },
     bind: resolver => {
       if (k8Resolver !== undefined) throw new Error('Offer options resolver is already bound');
@@ -371,6 +373,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof PermissionsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
+  const toolDecisions = toolDecisionStore(permissions.tools ?? {});
   // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
   const externalEffect = await externalEffectRefusal(toolsets.toolsets);
   if (externalEffect) {
@@ -464,10 +467,15 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
           decision: 'allow' as const,
         }))
       : [];
-    const offerOptions = lateOfferOptions({
-      local: Object.freeze([...widgetRules, ...effectsMcpToolRules(), ...productToolsets.mcpToolRules.local, ...(options.mcpToolRules ?? [])]),
-      cloud: Object.freeze([...widgetRules, ...productToolsets.mcpToolRules.cloud, ...(options.mcpToolRules ?? [])]),
-    });
+    // Effects rules stay local: a cloud-origin offer gets no effect tools (ADR-065 O2).
+    const offerMcpToolRules = (origin: RequestOrigin) => {
+      const overrides = toolDecisions.current();
+      return Object.freeze([
+        ...widgetRules, ...(origin === 'local' ? effectsMcpToolRules(overrides) : []),
+        ...productToolRules(productToolsets.mcpToolRules[origin], overrides), ...(options.mcpToolRules ?? []),
+      ]);
+    };
+    const offerOptions = lateOfferOptions(offerMcpToolRules);
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
       skills: library.verified,
@@ -514,7 +522,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
       shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
-      connect: options.connect, usage: options.usage, productToolsets, permissions, sdkHelperHost: options.sdkHosting?.helperHost,
+      connect: options.connect, usage: options.usage, productToolsets, permissions, toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,

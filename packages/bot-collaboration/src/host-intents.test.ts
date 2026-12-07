@@ -891,3 +891,19 @@ it('clears exhaustion from an API-key provider without an account usage read', a
   expect(bot.core.intent(queued)?.phase).toBe('inflight');
   expect(read).not.toHaveBeenCalled();
 });
+
+it('opens new threads on the owner\'s composer pick with its effort, and threads already open keep their provider (ADR-064 D6)', async () => {
+  const options = testProviderOptions('default', ['default', 'spare']);
+  const models = { default: template('device'), spare: template('device') };
+  const descriptor = options.runtime!.describe('device', 'pi')!;
+  bot = openBot({}, { ...options, models, runtime: { ...options.runtime!, describe: (_device, id) => ({ ...descriptor, id, supportsEffort: true }), turnAdmitted: () => true } });
+  const before = await threadInput(bot, 'main', 'before-pick');
+  expect(bot.snapshot().threads[before.threadId]?.provider).toBe('default');
+  await bot.setProviderConfiguration({ ...options.providers, bots: { main: { threadModel: { model: 'spare', effort: 'high' } } } });
+  const after = await threadInput(bot, 'main', 'after-pick');
+  expect(bot.snapshot().threads[after.threadId]?.provider).toBe('spare');
+  expect(bot.core.intent(after.turnId)?.execution.payload.target).toMatchObject({ effort: 'high' });
+  expect(bot.snapshot().threads[before.threadId]?.provider).toBe('default');
+  await expect(bot.setProviderConfiguration({ ...options.providers, bots: { main: { threadModel: { model: 'missing' } } } }))
+    .rejects.toThrow('Invalid thread model: missing');
+});

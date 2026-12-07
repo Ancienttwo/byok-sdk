@@ -34,6 +34,16 @@ pub enum HostState {
     },
 }
 
+/// Bridge push events other than `state` that the Host may send (`src/bridge/protocol.ts` `HostBridgeEvent`). Each
+/// arrives whole, as the Host's NDJSON object, at the `on_event` observer; any other event name is a framing failure.
+pub const HOST_PUSH_EVENTS: &[&str] = &["watch.auth"];
+
+/// One Host push decoded by the reader thread, delivered in order off the reader thread.
+enum HostPush {
+    State(HostState),
+    Event(Value),
+}
+
 /// Supervisor view of Host state including restart backoff and permanent failure.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
@@ -270,18 +280,21 @@ impl BridgeClient {
             expected_bridge_version,
             hello_timeout,
             on_state,
+            |_| {},
         )
     }
 
-    pub(crate) fn connect_gated<F>(
+    pub(crate) fn connect_gated<F, E>(
         mut child: Child,
         permit: Option<Arc<crate::process_gate::HostProcessPermit>>,
         expected_bridge_version: u32,
         hello_timeout: Option<Duration>,
         on_state: F,
+        on_event: E,
     ) -> Result<Self, BridgeError>
     where
         F: Fn(HostState) + Send + Sync + 'static,
+        E: Fn(Value) + Send + Sync + 'static,
     {
         let stdin = child.stdin.take().expect("Host child stdin is piped");
         let stdout = child.stdout.take().expect("Host child stdout is piped");
@@ -295,13 +308,16 @@ impl BridgeClient {
             latch: Arc::clone(&latch),
         });
 
-        let (state_tx, state_rx) = mpsc::channel::<HostState>();
+        let (state_tx, state_rx) = mpsc::channel::<HostPush>();
         let _ = thread::Builder::new()
             .name("byok-bridge-state-dispatch".to_owned())
             .spawn(move || {
                 // Deliver state events off the reader thread so synchronous RPCs inside on_state never deadlock.
-                while let Ok(state) = state_rx.recv() {
-                    on_state(state);
+                while let Ok(push) = state_rx.recv() {
+                    match push {
+                        HostPush::State(state) => on_state(state),
+                        HostPush::Event(event) => on_event(event),
+                    }
                 }
             });
 
@@ -563,7 +579,7 @@ impl Drop for BridgeClient {
 fn handle_host_line(
     line: &str,
     shared: &Arc<ClientState>,
-    state_tx: &mpsc::Sender<HostState>,
+    state_tx: &mpsc::Sender<HostPush>,
 ) -> Result<(), BridgeError> {
     let value: Value = serde_json::from_str(line)
         .map_err(|_| BridgeError::new(BridgeErrorCode::InvalidMessage, "Bridge line is not JSON"))?;
@@ -572,6 +588,23 @@ fn handle_host_line(
         .ok_or_else(|| BridgeError::new(BridgeErrorCode::InvalidMessage, "Bridge line is not an object"))?;
 
     if let Some(event) = obj.get("event") {
+        if let Some(name) = event.as_str().filter(|name| HOST_PUSH_EVENTS.contains(name)) {
+            let payload_ok = match name {
+                "watch.auth" => obj
+                    .get("auth")
+                    .and_then(Value::as_object)
+                    .is_some_and(|auth| auth.get("state").is_some_and(Value::is_string)),
+                _ => false,
+            };
+            if !payload_ok {
+                return Err(BridgeError::new(
+                    BridgeErrorCode::InvalidMessage,
+                    format!("Invalid Host {name} event"),
+                ));
+            }
+            let _ = state_tx.send(HostPush::Event(value.clone()));
+            return Ok(());
+        }
         if event.as_str() != Some("state") {
             return Err(BridgeError::new(
                 BridgeErrorCode::InvalidMessage,
@@ -587,7 +620,7 @@ fn handle_host_line(
                 format!("Invalid Host state event: {err}"),
             )
         })?;
-        let _ = state_tx.send(state);
+        let _ = state_tx.send(HostPush::State(state));
         return Ok(());
     }
 

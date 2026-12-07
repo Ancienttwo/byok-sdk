@@ -337,7 +337,7 @@ it('registers assertion-enabled toolsets and keeps approval prompts in the runne
   const byKey = new Map(rules.map(rule => [`${rule.server}/${rule.tool}`, rule]));
   expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_snapshot`)).toMatchObject({ access: 'read', decision: 'allow' });
   expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_open`)).toMatchObject({ access: 'write', decision: 'allow' });
-  expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_click`)).toMatchObject({ access: 'write', decision: 'allow' });
+  expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_click`)).toMatchObject({ access: 'write', decision: 'ask' });
   expect(byKey.get(`${DESKTOP_TOOLSET_ID}/list_windows`)).toMatchObject({ access: 'read', decision: 'allow' });
   expect(byKey.get(`${DESKTOP_TOOLSET_ID}/click`)).toMatchObject({ access: 'write', decision: 'allow' });
   expect(byKey.get(`${DESKTOP_TOOLSET_ID}/drag`)).toMatchObject({ access: 'write', decision: 'deny' });

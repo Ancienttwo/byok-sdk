@@ -5,7 +5,7 @@ import {
 } from '../../effects/protocol.ts';
 import type { RunnerCommand } from './runner-process.ts';
 
-/** Per-tool user override map keyed by `${server}/${tool}`. */
+/** Per-tool user override map keyed by `${server}/${tool}` (Settings › Permissions, `permissions.setToolDecision`). */
 export type EffectsToolDecisionOverrides = Readonly<Record<string, 'allow' | 'ask' | 'deny'>>;
 
 /** Host-reserved toolsets attached to reader offers via `DaemonConfig.readerToolsetDefaults` (ADR-058 D1 & D3). */
@@ -29,14 +29,17 @@ export function effectsReservedToolsets(runner: RunnerCommand, serverUrl: string
   };
 }
 
-/** The gateway enforces user denials. The effects runner owns first-use grants and high-risk prompts (ADR-058 D1). */
+/**
+ * The gateway enforces the owner's per-tool decisions (allow by default, ask or deny when set). The effects runner owns
+ * first-use grants and high-risk prompts (ADR-058 D1).
+ */
 export function effectsMcpToolRules(overrides: EffectsToolDecisionOverrides = {}): readonly HostMcpToolRule[] {
   const build = (server: string, specs: Readonly<Record<string, EffectToolSpec>>): HostMcpToolRule[] =>
     Object.values(specs).map(spec => Object.freeze({
       server,
       tool: spec.name,
       access: spec.access === 'read' ? 'read' : 'write',
-      decision: overrides[`${server}/${spec.name}`] === 'deny' ? 'deny' : 'allow',
+      decision: overrides[`${server}/${spec.name}`] ?? 'allow',
     }));
   return Object.freeze([
     ...build(BROWSER_TOOLSET_ID, BROWSER_TOOL_SPECS),
