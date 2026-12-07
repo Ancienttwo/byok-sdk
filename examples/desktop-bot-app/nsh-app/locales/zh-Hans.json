@@ -1517,5 +1517,12 @@
   "agents.signInPanel.submit": "继续",
   "agents.keysRow": "我有 API 密钥",
   "agents.keysOpen": "添加密钥",
-  "runtime.signInApp": "在“设置 › AI 账号”里点一下就能登录。"
+  "runtime.signInApp": "在“设置 › AI 账号”里点一下就能登录。",
+  "usage.popover.title": "用量",
+  "usage.popover.details": "用量明细",
+  "usage.popover.accounts": "管理账号…",
+  "usage.chip.share": "%{agent} %{share}",
+  "usage.short.days": "%{days}天%{hours}时",
+  "usage.short.hours": "%{hours}时%{minutes}分",
+  "usage.short.minutes": "%{minutes}分"
 }
