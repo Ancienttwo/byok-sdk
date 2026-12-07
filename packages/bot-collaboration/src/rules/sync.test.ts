@@ -18,11 +18,14 @@ function state(archived = false, rejected: Rejection[] = []): SyncState<FreezeEx
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived, model: 'default', revision: '1', readyRevision: '1', execution } },
       rooms: {}, rounds: {}, seats: {}, notes: [], homeOperations: [] },
     delegations: {}, replies: {}, turns: {}, cards: {}, questions: {}, rejected, schemas: {}, audit: [], sequence: 0,
-    threads: { [mainThreadId('main')]: { id: mainThreadId('main'), botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 } },
+    threads: { [mainThreadId('main')]: { id: mainThreadId('main'), botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } },
   };
 }
 function turn(s: SyncState<FreezeExecution>, fields: Partial<Turn> = {}): Turn {
-  const row: Turn = { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner', ...fields };
+  const { threadId = mainThreadId('main'), ...rest } = fields;
+  const thread = s.threads[threadId]!;
+  const row: Turn = { id: 't1', root: 't1', botId: 'main', source: 'user', origin: 'local' as const, request: 'Work', hop: 0, status: 'processing', authority: 'owner', ...rest,
+    ...(fields.source === 'room_slot' ? {} : { threadId, ordinal: ++thread.lastTurnOrdinal }) };
   (s.turns as Record<string, Turn>)[row.id] = row;
   return row;
 }
@@ -216,8 +219,8 @@ describe('draft choices (ADR-058 D2)', () => {
     const s = state();
     (s.team.bots as Record<string, unknown>).helper = { ...s.team.bots.main!, id: 'helper', name: 'Helper', mainBot: false };
     const mainWork = ownerThreadId('main', 'work'), helperWork = ownerThreadId('helper', 'work');
-    (s.threads as Record<string, unknown>)[mainWork] = { id: mainWork, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0 };
-    (s.threads as Record<string, unknown>)[helperWork] = { id: helperWork, botId: 'helper', title: 'Work', origin: 'owner', state: 'open', createdAt: 0 };
+    (s.threads as Record<string, unknown>)[mainWork] = { id: mainWork, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0, lastTurnOrdinal: 0 };
+    (s.threads as Record<string, unknown>)[helperWork] = { id: helperWork, botId: 'helper', title: 'Work', origin: 'owner', state: 'open', createdAt: 0, lastTurnOrdinal: 0 };
     return {
       s,
       main: turn(s, { status: 'queued', threadId: mainWork }),
@@ -256,7 +259,7 @@ describe('draft choices (ADR-058 D2)', () => {
     const bot = s.team.bots.main!;
     (s.team.bots as Record<string, typeof bot>).main = { ...bot, execution: { payload: { agentRef } } };
     const rThread = routineThreadId('main', 'r-1');
-    (s.threads as Record<string, unknown>)[rThread] = { id: rThread, botId: 'main', title: 'Routine', origin: 'routine', state: 'open', createdAt: 0 };
+    (s.threads as Record<string, unknown>)[rThread] = { id: rThread, botId: 'main', title: 'Routine', origin: 'routine', state: 'open', createdAt: 0, lastTurnOrdinal: 0 };
     const ref = { routineId: 'r-1', definitionVersion: 1 };
     const row = turn(s, { id: 'occurrence:o1', root: 'occurrence:o1', threadId: rThread, source: 'routine', request: '', status: 'queued', sealedRoutine: ref });
     const sealedTemplate = { sealing: { scopeId: 'scope-1', epoch: 1, categories: ['task-input'] }, agentRef, notAfter: '2099-01-01T00:00:00.000Z',

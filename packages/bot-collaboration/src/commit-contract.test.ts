@@ -174,7 +174,7 @@ it('L: a projection identity conflict in a decision leaves the ledger unchanged'
 
 it('L: records owner commands only; K4 deduplicates the callbacks', () => {
   const subject = ledgerSubject();
-  subject.commit({ scope: subject.scope, commandId: 'i1', command: { kind: 'input', threadId: mainThreadId('main'), key: 'k1', request: 'Hello', sender: 'owner' } });
+  subject.commit({ scope: subject.scope, commandId: 'i1', command: { kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key: 'k1', request: 'Hello', sender: 'owner' } });
   subject.commit({ scope: subject.scope, commandId: 'task-1', command: { kind: 'outcome', turnId: 't1', taskId: 'task-1', document: {} } });
   const state = stateOf(subject.ledger.snapshot().application);
   expect(state.revision).toBe(2);
@@ -210,7 +210,7 @@ it('records the root of the input itself when the input also seals an earlier du
   const policy = coalescePolicy({ windowMs: 1000 }, 64_000);
   let now = 0;
   const run = (commandId: string, key: string) => commitCommand(state, { scope: 's', commandId,
-    command: { kind: 'input', threadId: mainThreadId('main'), key, request: key, sender: 'owner' } }, { scope: 's', recordCallbacks: true, archived: () => undefined, admitted: () => {} },
+    command: { kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key, request: key, sender: 'owner' } }, { scope: 's', recordCallbacks: true, archived: () => undefined, admitted: () => {} },
   { ...ports(state, () => {}), now: () => now, admitInput: fields => admitUserInput(state, fields, policy, now) });
   const first = run('c1', 'k1');
   now = 5000;

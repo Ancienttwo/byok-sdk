@@ -2638,6 +2638,7 @@ export interface DaemonBranding {
     accent?: string;
 }
 export interface DaemonOfferOptions {
+    readonly origin?: RequestOrigin;
     readonly resourceFolders?: readonly {
         readonly path: string;
         readonly access: 'read' | 'write';

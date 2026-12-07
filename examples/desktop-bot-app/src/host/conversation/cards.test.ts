@@ -36,6 +36,23 @@ describe('confirmation cards (DESIGN.md §26)', () => {
     expect(cardSubject(card('send_message', { text: 'hi' }))).toEqual({ kind: 'other', action: 'send_message', draft: { text: 'hi' } });
   });
 
+  it.each([
+    ['watch_pause', 'paused', 'undoable'],
+    ['watch_resume', 'active', 'undoable'],
+    ['watch_remove', 'removed', 'not-undoable'],
+  ] as const)('reports %s undoability for a watch card', (action, state, expected) => {
+    const item = cardItem(card(action, {}, { watch: { watchId: 'w1', version: 1, config, state, threadId: 'th' } }));
+    expect(item.undoability).toBe(expected);
+  });
+
+  it('reports that a Cloudflare secret write has no undo', () => {
+    expect(cardItem(card('cloudflare_put_secret', { name: 'FX_KEY' })).undoability).toBe('not-undoable');
+  });
+
+  it('reports unknown for a generic action', () => {
+    expect(cardItem(card('send_message', { text: 'hi' })).undoability).toBe('unknown');
+  });
+
   it('projects a card item and its thread activity without closed-draft browser/desktop subjects (ADR-058 D1)', () => {
     const watch = card('watch_create', {}, {
       state: 'confirmed', run: { deadlineAt: 5 },

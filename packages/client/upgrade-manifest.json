@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "6324858ac992db76f0c6c0e87dae7878183ee2b2915b10b644403f89cdd1af69"
+    "snapshotSha256": "897fa25815262cf2a376ba219eea18ac0b6ef62f0cfdde8a839d28c1526fdceb"
   },
   "configFields": {
     "status": "tracked",
@@ -136,7 +136,7 @@
       "id": "k8-format-9",
       "impact": "breaking",
       "acceptance": "reject",
-      "summary": "The Bot Collaboration ledger opens format 9 only and refuses the previous ledger without changing it. Drain work and point the upgraded Host at a fresh ledger path.",
+      "summary": "The Bot Collaboration ledger opens format 9 only and refuses the previous ledger without changing it. Drain work and point the upgraded Host at a fresh ledger path. Format 9 combines the #2856 state changes with absolute per-thread Turn ordinals (#2847).",
       "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
@@ -146,7 +146,7 @@
     {
       "id": "k8-switch-export-v4",
       "impact": "breaking",
-      "summary": "Bot Collaboration switch export and import use bundle version 4. Regenerate switch bundles from the upgraded Host and require version 4 at import.",
+      "summary": "Bot Collaboration switch export and import use bundle version 4. Regenerate switch bundles from the upgraded Host and require version 4 at import. Version 4 carries each thread’s last assigned ordinal and each threaded Turn’s ordinal.",
       "migration": "docs/releases/host-upgrade-next-minor.md#k8-switch-export-version-4-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION"
@@ -198,9 +198,21 @@
       ]
     },
     {
+      "id": "k8-request-origin",
+      "impact": "breaking",
+      "summary": "Persist trusted local/cloud origin on K8 inputs, Turns and mailbox reports in the 0.50.0 format 9 switch. Supply origin on direct K8 rows and input commands. For paired relay input, set cloud origin, bind the K8 resolver to daemon admission and read typed Turn refusal results.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-request-origin-2692",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusal",
+        "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusalCode",
+        "export:@byok-sdk/bot-collaboration/rules#InputFields",
+        "export:@byok-sdk/bot-collaboration/rules#TurnOriginPolicy"
+      ]
+    },
+    {
       "id": "bot-collaboration-v3-roles-and-actions",
       "impact": "breaking",
-      "summary": "Compose and parse bot-turn-outcome.v3 for the Turn role, and update Host action handlers and question cards for thread coordination and the required recommended choice. New Bots default to auto, and IM receives structured needs-you notices for executor threads.",
+      "summary": "Compose and parse bot-turn-outcome.v3 for the Turn role, and update Host action handlers and question cards for thread coordination and the required recommended choice. New Bots default to auto, and IM receives structured needs-you notices for executor threads. Each threaded Turn carries its absolute ordinal.",
       "migration": "docs/releases/host-upgrade-next-minor.md#bot-turn-outcome-and-thread-actions-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
@@ -254,7 +266,7 @@
     {
       "id": "k8-provider-configuration",
       "impact": "breaking",
-      "summary": "Configure an eligible coordinator and pass the enabled execution templates, profile overlays and device runtime access through BotOptions.models, BotOptions.providers and BotOptions.runtime. Revalidate the executor provider when opening or retargeting a thread and expose quota exhaustion for the selected device and account.",
+      "summary": "Configure an eligible coordinator and pass the enabled execution templates, profile overlays and device runtime access through BotOptions.models, BotOptions.providers and BotOptions.runtime. Revalidate the executor provider when opening or retargeting a thread and expose quota exhaustion for the selected device and account. Thread records also keep their last assigned Turn ordinal through retention.",
       "migration": "docs/releases/host-upgrade-next-minor.md#model-profiles-and-provider-selection-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration#BotCollaboration",
@@ -803,6 +815,16 @@
       "entry": "k8-parallel-thread-execution"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusal",
+      "change": "added",
+      "entry": "k8-request-origin"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusalCode",
+      "change": "added",
+      "entry": "k8-request-origin"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#PromptRole",
       "change": "added",
       "entry": "bot-collaboration-v3-roles-and-actions"
@@ -948,11 +970,6 @@
       "entry": "k8-thread-session-resume"
     },
     {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#retryOnAnotherAccount",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#runtimeIdOf",
       "change": "added",
       "entry": "k8-provider-configuration"
@@ -1061,6 +1078,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
       "change": "removed",
       "entry": "bot-collaboration-v3-roles-and-actions"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#InputFields",
+      "change": "changed",
+      "entry": "k8-request-origin"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
@@ -1231,6 +1253,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#TurnFailure",
       "change": "added",
       "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#TurnOriginPolicy",
+      "change": "added",
+      "entry": "k8-request-origin"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#activeThreads",
@@ -1478,24 +1505,9 @@
       "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
-      "item": "export:@byok-sdk/client#ACCOUNT_LABEL_MAX",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/client#AgentSessionHandoffStore",
       "change": "changed",
       "entry": "reader-session-unavailable"
-    },
-    {
-      "item": "export:@byok-sdk/client#ClaudeAdapter",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#CodexAdapter",
-      "change": "changed",
-      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/client#Daemon",
@@ -1558,41 +1570,6 @@
       "entry": "non-interactive-tool-authorization"
     },
     {
-      "item": "export:@byok-sdk/client#RuntimeAccount",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAccountIdentity",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAccountStoreError",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAccounts",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAccountsOptions",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAccountsView",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAdapter",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/client#RuntimeAdapterDescriptor",
       "change": "changed",
       "entry": "runtime-adapter-coordinator"
@@ -1601,56 +1578,6 @@
       "item": "export:@byok-sdk/client#RuntimeOperationStartInput",
       "change": "changed",
       "entry": "direct-mcp-tool-authorization"
-    },
-    {
-      "item": "export:@byok-sdk/client#SIGN_IN_ARGS",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SIGN_IN_ORIGINS",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SIGN_IN_TIMEOUT_MS",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SignInChange",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SignInError",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SignInPhase",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SignInProcess",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SignInSpawn",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SignInTarget",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client#SignInView",
-      "change": "added",
-      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/client#ToolAuthorizationPolicy",
@@ -1683,44 +1610,14 @@
       "entry": "oar-0146-runtime-minimums"
     },
     {
-      "item": "export:@byok-sdk/client#claudeKeychainService",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/client#createAutoToolAuthorizationGate",
       "change": "changed",
       "entry": "non-interactive-tool-authorization"
     },
     {
-      "item": "export:@byok-sdk/client#signInUrl",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#ClaudeAdapter",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#CodexAdapter",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/client/adapters#PreparedRuntimeOperation",
       "change": "changed",
       "entry": "runtime-adapter-coordinator"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
-      "change": "changed",
-      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
@@ -1771,11 +1668,6 @@
       "item": "export:@byok-sdk/core#PresenceHintInput",
       "change": "changed",
       "entry": "runtime-presence-reader-resource-folders"
-    },
-    {
-      "item": "export:@byok-sdk/core#PresenceRuntimeCapabilities",
-      "change": "changed",
-      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/core#PresenceRuntimeUnavailableFact",
@@ -1833,11 +1725,6 @@
       "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
-      "item": "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/protocol#ClassifiedModelProfile",
       "change": "added",
       "entry": "k8-provider-configuration"
@@ -1858,11 +1745,6 @@
       "entry": "k8-provider-configuration"
     },
     {
-      "item": "export:@byok-sdk/protocol#ExecutionTargetSchema",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/protocol#HarnessInfo",
       "change": "changed",
       "entry": "runtime-presence-reader-resource-folders"
@@ -1876,11 +1758,6 @@
       "item": "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
       "change": "changed",
       "entry": "runtime-adapter-coordinator"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#HostOfferSealedPayloadSchema",
-      "change": "changed",
-      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS",
@@ -2008,11 +1885,6 @@
       "entry": "k8-provider-configuration"
     },
     {
-      "item": "export:@byok-sdk/protocol#RUNTIME_ACCOUNTS_CAPABILITY",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/protocol#RequestOrigin",
       "change": "added",
       "entry": "non-interactive-tool-authorization"
@@ -2031,16 +1903,6 @@
       "item": "export:@byok-sdk/protocol#RetitleThreadAction",
       "change": "added",
       "entry": "bot-collaboration-v3-roles-and-actions"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#RuntimeAccountId",
-      "change": "added",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#RuntimeAccountIdSchema",
-      "change": "added",
-      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/protocol#SourcedValue",
@@ -2078,11 +1940,6 @@
       "entry": "runtime-adapter-coordinator"
     },
     {
-      "item": "export:@byok-sdk/protocol#TaskOfferSealedPayloadSchema",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
       "change": "changed",
       "entry": "terminal-usage-steps"
@@ -2113,11 +1970,6 @@
       "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
-      "item": "export:@byok-sdk/protocol#harnessSupportsTarget",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
       "item": "export:@byok-sdk/protocol#isLogicalModelId",
       "change": "added",
       "entry": "k8-provider-configuration"
@@ -2126,16 +1978,6 @@
       "item": "export:@byok-sdk/protocol#mergeModelProfile",
       "change": "added",
       "entry": "k8-provider-configuration"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
-      "change": "changed",
-      "entry": "runtime-accounts"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/constants#RUNTIME_ACCOUNTS_CAPABILITY",
-      "change": "added",
-      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",

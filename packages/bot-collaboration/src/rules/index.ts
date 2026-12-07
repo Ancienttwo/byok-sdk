@@ -22,7 +22,7 @@ export { hostMessageDisposition } from './message.js';
 export { admitDeviceSlot, autonomousIntentIds, BOT_THREAD_CONCURRENCY, DEVICE_CONCURRENCY, MAIN_RESERVED_SLOTS, userFirst, type DispatchIntent } from './priority.js';
 export { advanceRoomSeats, seatTurn, type SeatFacts } from './rooms.js';
 export { DEVICE_NOT_BOUND, DEVICE_SWITCHING, OFFER_WAIT_MS, syncTurn, type ExecutionUsageFact, type SealedRoutineTemplate, type SyncFacts, type SyncOptions,
-  type SyncRefusal, type SyncStep } from './sync.js';
+  type SyncRefusal, type SyncStep, type TurnOriginPolicy } from './sync.js';
 export { inactive, requireMain } from './team.js';
 export { addTurn, stampTurnEnded, type ActiveBudgetRun, type CardRunEnd, type TurnFailure } from './turn.js';
 export { ACTIVE_THREAD_STATUSES, activeThreads, BOT_ACTIVE_THREADS_MAX, delegationThreadId, forwardRefs, isMainThread, latestEndedTurn, mainThreadId,

@@ -34,7 +34,7 @@ export { cancelCardRun, cardCallDue, cardRunning, CONNECTOR_OUTCOME_UNKNOWN, end
 /** Commands with a caller key or a K4 key. The store records them, so a retry replays the first result. */
 export type KeyedCommand =
   /** Owner input to a thread (ADR-057 D7). The thread names its Bot. The Turn id comes from the thread and the caller key. */
-  | ({ kind: 'input' } & Pick<InputFields, 'threadId' | 'key' | 'request' | 'images' | 'sender'>)
+  | ({ kind: 'input' } & Pick<InputFields, 'threadId' | 'key' | 'request' | 'images' | 'sender' | 'origin'>)
   /** A received IM message that the Host classified (docs/host-im-adapter.md §3). `key` is its inbound key. */
   | { kind: 'receive'; inbound: 'owner_input'; key: string; botId: string; request: string; sender: string }
   | { kind: 'receive'; inbound: 'room_input'; key: string; roomId: string; text: string; mentions: Mentions; from: string }
@@ -258,7 +258,7 @@ export function isKeyless(command: Command): command is KeylessCommand { return 
 /** The fields that decide each command's effect: the fields that the existing identity checks compare. */
 export function commandEvidence(command: KeyedCommand): Json {
   switch (command.kind) {
-    case 'input': return { kind: command.kind, threadId: command.threadId, key: command.key, request: command.request,
+    case 'input': return { kind: command.kind, threadId: command.threadId, key: command.key, request: command.request, origin: command.origin,
       ...(command.images === undefined ? {} : { images: json(command.images) }) };
     case 'receive': return command.inbound === 'owner_input'
       ? { kind: command.kind, inbound: command.inbound, botId: command.botId, key: command.key, request: command.request }
@@ -326,8 +326,8 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       const { botId } = openThreadOf(state, command.threadId);
       activeBot(state.team, botId);
       refuseSuspended(state.team, botId);
-      return accepted(need(ports.admitInput, command.kind)({ id: hash(['user', command.threadId, command.key]), key: command.key,
-        botId, threadId: command.threadId, request: command.request, sender: command.sender, authority: 'owner',
+      return accepted(need(ports.admitInput, command.kind)({ id: hash([command.origin === 'cloud' ? 'cloud-user' : 'user', command.threadId, command.key]), key: command.key,
+        botId, threadId: command.threadId, request: command.request, sender: command.sender, authority: 'owner', origin: command.origin,
         ...(command.images === undefined ? {} : { images: command.images }) }));
     }
     case 'receive': {
@@ -338,7 +338,7 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
         // D4a: the IM channel carries only the Bot's `main` thread.
         const threadId = mainThreadId(command.botId);
         root = need(ports.admitInput, command.kind)({ id: hash(['user', threadId, command.key]), key: command.key,
-          botId: command.botId, threadId, request: command.request, sender: command.sender, authority: 'owner' });
+          botId: command.botId, threadId, request: command.request, sender: command.sender, authority: 'owner', origin: 'local' });
       } else root = roomInput(state.team, command.key, command.roomId, command.text, command.mentions, publish, command.from);
       ports.remember?.(root);
       return accepted(root);
@@ -355,11 +355,11 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       if (!answer.trim() || question.value.answerKind === 'single_choice' && !question.value.options.some(o => o.id === answer)) throw new Error('Invalid answer');
       // D4a: a question of a closed thread takes no answer. The answer Turn joins the question's thread.
       if (question.closed) throw new ThreadError('thread_closed', 'The question\'s thread is closed');
-      const { botId, threadId } = state.turns[question.turnId]!;
+      const { botId, threadId, origin } = state.turns[question.turnId]!;
       refuseSuspended(state.team, botId);
       question.answer = answer;
       const turnId = hash(['answer', command.questionId]);
-      addTurn(state, { id: turnId, root: turnId, source: 'answer', request: JSON.stringify({ question: question.value, answer }),
+      addTurn(state, { id: turnId, root: turnId, source: 'answer', origin, request: JSON.stringify({ question: question.value, answer }),
         botId, threadId: threadId!, hop: 0, authority: 'owner' });
       return accepted();
     }
@@ -605,6 +605,7 @@ function commandRoot(state: CommandState, command: Command, disposition: Disposi
 /** One command through the commit contract. The caller runs it inside one store transaction. A keyless command gets no record. */
 export function commitCommand(state: CommandState, request: CommitRequest<Command>, store: CommandStore, ports: CommandPorts): CommitResult {
   const input = request.command;
+  if (input.kind === 'input' && input.origin !== 'local' && input.origin !== 'cloud') throw new TypeError('Invalid request origin');
   const command = input.kind === 'input' ? validateInputImages(input) : input;
   let root: string | undefined;
   const decide = (out: (intent: OutboxIntent) => void): Disposition => {

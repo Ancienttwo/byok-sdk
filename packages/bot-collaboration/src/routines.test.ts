@@ -132,7 +132,7 @@ it('writes the routine Turn in the occurrence commit, promotes it as occurrence:
   const [occurrence] = occurrences(id);
   expect(occurrence).toMatchObject({ recordedAt: clock, trigger: { kind: 'scheduled', plannedAt: slot.availableAt }, hook: {} });
   const turn = bot!.snapshot().turns[`occurrence:${occurrence!.key}`]!;
-  expect(turn).toMatchObject({ root: turn.id, botId: 'main', source: 'routine', request: 'old prompt', hop: 0, authority: 'bot', status: 'processing' });
+  expect(turn).toMatchObject({ root: turn.id, botId: 'main', source: 'routine', origin: 'local' as const, request: 'old prompt', hop: 0, authority: 'bot', status: 'processing' });
   expect(routineOccurrence(turn)).toBe(occurrence!.key);
   expect(bot!.core.intent(turn.id)).toMatchObject({ source: 'routine', occurrence: occurrence!.key, waitUntil: occurrence!.recordedAt + 300_000 });
   expect(occurrences(id)[0]!.intentId).toBe(hash(turn.id));

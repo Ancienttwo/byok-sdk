@@ -3345,11 +3345,12 @@ parallel as `memory-reader` workers:
     thread on Bot B and returning `bot_reply` to Bot A's initiating thread).
     Room chat stays outside threads.
 - **Thread record and root inheritance.**
-  `Thread { id, botId, title, origin, state, provider?, reason?, session?, parentThreadId?, createdAt, closedAt? }`,
+  `Thread { id, botId, title, origin, state, lastTurnOrdinal, provider?, reason?, session?, parentThreadId?, createdAt, closedAt? }`,
   with non-blank `title` (≤ 80 code points), `origin` one of `main`, `owner`,
   `bot`, `delegation`, `routine` and `watch`, `state` `open` or `closed`, and
   `ThreadSession { provider, runtimeId, profileRevision, sessionRef }`. Every
-  non-room Turn carries an immutable `threadId` set at insert, and every
+  non-room Turn gets an immutable `threadId` and a 1-based `ordinal` at insert.
+  The thread's `lastTurnOrdinal` keeps increasing through retention. Every
   terminal path writes ledger commit sequence `endSeq` and Host clock timestamp
   `endedAt`. New roots start on `user`, `answer`, `routine`, `watch`,
   `bot_request` and owner-forwarded Turns; `continuation`, `bot_reply`,
@@ -3594,13 +3595,14 @@ parallel as `memory-reader` workers:
     named **Captain**, which is the Main Bot (with a general coordinator
     persona; renameable by the user), and the user defines any additional Bots.
 - **Format and versions.** Outcome contract `bot-turn-outcome.v3`; K8 ledger
-  format `K8_FORMAT = 9` (incorporating parallel threads, two-way mailbox,
+  format `K8_FORMAT = 9` (shipping #2856 and #2847 together, incorporating
+  parallel threads, the two-way mailbox,
   reactions of #2751, [K8 watches](#k8-watches-adr-059),
   [card connector](#k8-confirmation-card-connector-adr-058-d2) runs and
   per-root cost/time budgets); hosted example store `STORE_VERSION = 8`; owner
   switch export `SWITCH_EXPORT_VERSION = 4`. Older ledger, store and export
   formats fail closed (`HostStoreFormatError`) with no migrators. Desktop store
-  schema is `SCHEMA_VERSION = 13` and desktop bridge is `BRIDGE_VERSION = 23`
+  schema is `SCHEMA_VERSION = 14` and desktop bridge is `BRIDGE_VERSION = 24`
   with no migrators. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
   for provider selection and quota rules.
 
@@ -6149,6 +6151,8 @@ with one button; the app never asks them to run a command.
 ## Desktop Host connection, usage, and permissions bridge (ADR-065)
 
 Desktop Host bridge version 27 includes `connect.*`, `usage.*`, and `permissions.*`.
+Activity cards expose `turnOrdinal` for threaded Turns. The Host reports
+`undoability` on inline approvals and confirmation cards (#2847).
 The public desktop Host has no product account adapter, inbound MCP catalog, or
 product meter. Downstream Hosts supply those extensions through
 `HostCompositionOptions`.
@@ -6160,7 +6164,7 @@ product meter. Downstream Hosts supply those extensions through
   The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.
   The Host returns a key once and stores a salted digest. Revocation closes
   the key's sessions. The newest 500 calls retain only the defined metadata
-  columns. Host store schema 13 owns both tables.
+  columns. The Host store owns both tables.
 - Usage reads quota through the runtime adapter and passes validated product
   meter rows to the renderer. The Turn sink reads SDK device terminal evidence
   during K8 projection delivery. Sinks deduplicate retries by task ID.
@@ -6169,8 +6173,25 @@ product meter. Downstream Hosts supply those extensions through
   stay locked off (ADR-065 O2), and `DaemonConfig.resolveOfferOptions` receives
   the trusted `origin` so the Host returns MCP tool rules per origin (product
   toolsets contribute rules only to their allowed origins, while external-effect
-  rules stay local; ADR-065 D4a–D4b). Relay ingress requires the K8 origin rules
-  and the daemon's non-interactive tool authorization.
+  rules stay local, ADR-065 D4a–D4b).
+- K8 format 9 persists `RequestOrigin` on user inputs and Turns. Local desktop
+  sends and widget actions enter as `local`. Trusted product relay ingress
+  calls `BotCollaboration.input` with `{ threadId, origin: 'cloud' }`. Input
+  replay and batches are scoped by origin. Derived Turns stay cloud-origin
+  if any parent was cloud-origin, including a local answer or forward.
+- Cloud Turns freeze with read-only Agent memory and only toolsets allowed for
+  their origin. Product toolset declarations and the owner's
+  `permissions.json` selection determine attachment. User toolsets start
+  disabled for cloud. Cloud outcomes and prompts omit confirmation and
+  routine mutations. If a frozen schema still admits a confirmable action,
+  K8 publishes `Turn.refusal` with code `cloud_confirmation_unavailable`
+  without creating a card. The usage sink receives the stored Turn origin.
+- The Desktop Host resolves origin from the K8 task and Agent identities
+  before the daemon selects MCP tools or applies the reader guard. Cloud
+  resources obey the owner's workspace setting and mount read-only. The
+  daemon declines cloud work outside the ordinary Pi reader guard before
+  claim. Hosts that cannot supply trusted origin to daemon admission refuse
+  cloud Turns before submitting them.
 
 ## K8 model profiles and provider selection (ADR-064)
 
