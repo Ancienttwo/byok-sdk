@@ -383,6 +383,8 @@ reactions (#2751, ADR-057 §7) and may hold pull or signed-push numeric watches
 (ADR-059, ADR-063), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with
 `HostStoreFormatError` and left unchanged; there is no migrator. Open a new
 ledger file at a new path.
+Each threaded Turn has a write-once, 1-based `ordinal`, and its thread keeps
+the counter through retention (#2847).
 
 `inspectLedger` reads a private snapshot and refuses a potentially hot rollback
 journal instead of recovering it on that copy. Stop the ledger owner and recover

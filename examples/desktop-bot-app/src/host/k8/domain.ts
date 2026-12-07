@@ -29,7 +29,7 @@ import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
 import { StoreConflictError } from '../store/store.ts';
-import { REPORT_PATCH_ROUTE, REPORT_READ_ROUTE, REPORT_ROUTE, WIDGET_ROUTE } from '../widgets/protocol.ts';
+import { REPORT_PATCH_ROUTE, REPORT_READ_ROUTE, REPORT_ROUTE, WIDGET_ROUTE, WIDGET_TOOLSET_ID } from '../widgets/protocol.ts';
 import { WidgetService } from '../widgets/service.ts';
 import { Conversation, routineTimeZones } from './conversation.ts';
 
@@ -44,6 +44,9 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   if (deviceId === undefined) throw new Error('The daemon has no device id after start');
   const hostDir = path.join(context.hostStorageRoot, 'host');
   const store = context.store;
+  const cloudProducts = context.productToolsets.rows.filter(row => row.allowedOrigins.includes('cloud'));
+  const reservedToolsetNames = new Set(context.productToolsets.names);
+  const cloudRequired = cloudProducts.filter(row => row.attachment === 'all_bots').map(row => row.id);
   const catalogOf = (profiles: Parameters<typeof executionCatalog>[3]) =>
     executionCatalog(
       brand, deviceId, context.adapters, profiles,
@@ -72,7 +75,17 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       server: context.server, turnUsageSink: context.usage?.turnUsageSink, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
       runtime: context.runtime,
-      resourceFolders: botId => resources.folders(botId),
+      resourceFolders: (botId, origin) => origin === 'cloud' && context.permissions.current().cloud.workspaceAccess === 'disabled'
+        ? [] : resources.folders(botId),
+      originPolicies: {
+        get cloud() {
+          return {
+            allowedToolsets: [WIDGET_TOOLSET_ID, ...cloudProducts.map(row => row.id),
+              ...context.permissions.current().cloud.userToolsets.filter(id => !reservedToolsetNames.has(id))],
+            requiredToolsets: cloudRequired,
+          };
+        },
+      },
       onBotCreated: bot => context.offerOptions.bind(bot.resolveOfferOptions),
       timeZones: routineTimeZones(),
       ...(watches ? { watches: {

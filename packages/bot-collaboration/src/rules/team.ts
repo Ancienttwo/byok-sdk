@@ -135,6 +135,14 @@ export function withBotToolsets<E extends { readonly payload: { readonly require
   if (!parsed.success) throw new Error(`Bot execution requiredToolsets invalid: ${parsed.error.issues[0]?.message ?? parsed.error.message}`);
   return { ...execution, payload: { ...rest, requiredToolsets: parsed.data } } as E;
 }
+/** Admit only attachments allowed for this origin. The daemon still decides each tool call. */
+export function admitBotToolsets<E extends { readonly payload: { readonly requiredToolsets?: readonly ToolsetId[] } }>(
+  execution: E, allowed: readonly ToolsetId[], required?: readonly ToolsetId[],
+): E {
+  const { requiredToolsets, ...payload } = execution.payload;
+  const admitted = [...(requiredToolsets ?? []), ...(required ?? [])].filter(id => allowed.includes(id));
+  return withBotToolsets({ ...execution, payload }, admitted);
+}
 /** A validated copy, with the Bots sorted by id: the Bot order is not content. */
 export function teamSnapshot(value: unknown): TeamSnapshot {
   const row = value as Partial<TeamSnapshot> | null;

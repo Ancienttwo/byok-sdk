@@ -464,7 +464,8 @@ function checkCollaboration(content: SwitchContent): void {
     ensure(Array.isArray(list) && list.length > 0 && list.every(text), 'reactions');
   }
   for (const thread of Object.values(state.threads)) {
-    ensure(object(thread) && text(thread.id) && text(thread.botId) && text(thread.title) && oneOf(['open', 'closed'])(thread.state), 'thread');
+    ensure(object(thread) && text(thread.id) && text(thread.botId) && text(thread.title) && oneOf(['open', 'closed'])(thread.state)
+      && time(thread.lastTurnOrdinal), 'thread');
     ensure(optional(thread.session, session => object(session) && text(session.provider) && text(session.runtimeId)
       && text(session.profileRevision) && text(session.sessionRef)), 'thread session');
   }
@@ -474,9 +475,10 @@ function checkCollaboration(content: SwitchContent): void {
   }
   for (const turn of Object.values(state.turns)) {
     ensure(object(turn), 'turn');
-    ensure(turn.source === 'room_slot' ? turn.threadId === undefined
-      : typeof turn.threadId === 'string' && Object.hasOwn(state.threads, turn.threadId) && state.threads[turn.threadId]!.botId === turn.botId,
-    `Turn ${String(turn.id)} names no thread of its Bot`);
+    const thread = typeof turn.threadId === 'string' && Object.hasOwn(state.threads, turn.threadId) ? state.threads[turn.threadId] : undefined;
+    ensure(turn.source === 'room_slot' ? turn.threadId === undefined && turn.ordinal === undefined
+      : thread !== undefined && thread.botId === turn.botId && time(turn.ordinal) && turn.ordinal > 0 && turn.ordinal <= thread.lastTurnOrdinal,
+    `Turn ${String(turn.id)} has invalid thread or ordinal`);
     // A routine Turn's id is its occurrence's intent key, which K8 reads the occurrence from (`routineOccurrence`).
     if (turn.source === 'routine') ensure(typeof turn.id === 'string' && isOccurrenceIntentKey(turn.id), `routine Turn ${String(turn.id)} names no occurrence`);
   }

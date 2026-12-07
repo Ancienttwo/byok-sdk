@@ -247,7 +247,9 @@ function report(state: DelegationState, _batch: Batch, rows: Delegation[], id: s
   } else {
     const deliveryOnly = refusalReport && rootBudgetExhausted(state, origin.root, rootBudget, now);
     const replies = rows.map(entry);
-    const turn = addTurn(state, { id, root: origin.root, source: 'bot_reply', botId: origin.botId, threadId: origin.threadId!, hop: origin.hop,
+    const replyOrigin = rows.some(row => row.chainTurnIds.some(turnId => state.turns[turnId]?.origin === 'cloud'))
+      ? 'cloud' : origin.origin;
+    const turn = addTurn(state, { id, root: origin.root, source: 'bot_reply', origin: replyOrigin, botId: origin.botId, threadId: origin.threadId!, hop: origin.hop,
       authority: origin.authority ?? 'bot', replies, ...(refusalReport ? { refusalReport } : {}),
       request: `Delegation replies: ${replies.map(r => `${r.from} ${r.verdict}${r.reason ? ` (${r.reason})` : ''}`).join('; ')}` });
     if (deliveryOnly) {
@@ -325,7 +327,7 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
         limits.continuation++;
         (limits.threadContinuations ??= {})[threadId] = threadCont + 1;
         // A continuation keeps the thread, hop, authority and the open delegation of its parent.
-        addTurn(state, { id, root: turn.root, source: 'continuation', request: action.request, botId: turn.botId, threadId, hop: turn.hop,
+        addTurn(state, { id, root: turn.root, source: 'continuation', origin: turn.origin, request: action.request, botId: turn.botId, threadId, hop: turn.hop,
           authority: turn.authority ?? 'bot', ...(turn.delegationId ? { delegationId: turn.delegationId } : {}) });
         if (turn.delegationId) state.delegations[turn.delegationId]!.chainTurnIds.push(id);
         successor = true;
@@ -360,7 +362,7 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
       toDeviceId: target.execution.deviceId, requestTurnId: row.id, chainTurnIds: [row.id] });
     // ADR-057 D8: on B, the delegation is a thread named by the delegate title. A's side opens no thread.
     const thread = addThread(state, { id: delegationThreadId(row.id), botId: target.id, title: titles.get(row.id)!, origin: 'delegation', createdAt: now });
-    addTurn(state, { id: row.id, root: turn.root, source: 'bot_request', request: row.request, botId: target.id, threadId: thread.id,
+    addTurn(state, { id: row.id, root: turn.root, source: 'bot_request', origin: turn.origin, request: row.request, botId: target.id, threadId: thread.id,
       hop: row.hop, authority: 'bot', delegationId: row.id });
   }
   deliver(state, batch, now, undefined, rootBudget);

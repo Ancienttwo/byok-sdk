@@ -42,8 +42,8 @@ export function admitUserInput(state: CollaborationState, input: rules.InputFiel
   const admission = rules.admitUserInput(state, fields, { bot: threadCoalesceFacts(state, fields.botId, fields.threadId), turn: state.turns[fields.id] }, policy, now);
   addBatchTurns(state, admission.sealed);
   if (admission.turn) {
-    const { id, request, botId, threadId, authority, images } = fields;
-    addTurn(state, { id, root: id, source: 'user', request, botId, threadId, hop: 0, authority, ...(images === undefined ? {} : { images }) });
+    const { id, request, botId, threadId, authority, images, origin } = fields;
+    addTurn(state, { id, root: id, source: 'user', origin, request, botId, threadId, hop: 0, authority, ...(images === undefined ? {} : { images }) });
   }
   return admission.id;
 }

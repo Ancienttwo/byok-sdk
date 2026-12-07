@@ -49,7 +49,7 @@ async function setup(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> 
 const device = () => fixture!.deviceId;
 /** A Turn that a path the freeze does not refuse adds, such as a Bot outcome that delegates. */
 const seedTurn = (id: string, botId = 'main') => fixture!.ledger.transaction(s => {
-  addTurn(stateOf(s.application), { id, root: id, source: 'user', request: 'work', botId, threadId: mainThreadId(botId), hop: 0, authority: 'owner' });
+  addTurn(stateOf(s.application), { id, root: id, source: 'user', origin: 'local' as const, request: 'work', botId, threadId: mainThreadId(botId), hop: 0, authority: 'owner' });
 });
 const hostInput = (key: string, deviceId: string): IntentInput => ({ key, source: 'user', execution: template(deviceId, 'research'), waitUntil: now() + 600_000 });
 const stored = () => JSON.stringify(fixture!.ledger.snapshot());

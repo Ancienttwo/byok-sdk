@@ -2,7 +2,7 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { describe, expect, it } from 'vitest';
 import { sealSwitchExport, switchAttempts, SWITCH_EXPORT_VERSION, SwitchExportError, verifySwitchExport, type ExecutionRecord, type IntentRecord, type OccurrenceRecord, type RoutineRecord,
   type SwitchContent, type SwitchExport, type SwitchExportRefusal } from './migration';
-import { stateOf, type CollaborationState } from './model';
+import { addTurn, stateOf, type CollaborationState } from './model';
 import type { BotProfile, HomeOperation } from './team-model';
 import { addMainThread, mainThreadId } from './rules/threads';
 
@@ -40,6 +40,10 @@ const intent = (key: string, ordinal: number, extra: Partial<IntentRecord> = {})
 /** `i2` has an accepted message: its K4 receipt and its K8 reply. */
 const RECEIPT = { messageId: 'm1', contentHash: 'h1' };
 const REPLY = { turnId: 'i2', ...RECEIPT, contentType: 'text/plain', acceptedAt: 1_000 };
+
+function recordTurn(state: CollaborationState, id: string, source: 'user' | 'routine' = 'user') {
+  return addTurn(state, { id, root: id, botId: 'b1', threadId: mainThreadId('b1'), source, origin: 'local' as const, request: id, hop: 0, authority: 'owner' });
+}
 
 function content(edit: (state: CollaborationState) => void = () => {}): SwitchContent {
   const state = stateOf({});
@@ -113,8 +117,10 @@ describe('switch export format (#975)', () => {
     refused(() => verifySwitchExport({ ...sealed, devices: [{ deviceId: 'd1', frozenRevision: 4 }, sealed.devices[1]!] }), 'manifest');
     refused(() => verifySwitchExport({ ...sealed, tombstones: sealed.tombstones.slice(1) }), 'manifest');
     // The same Turns in another insertion order: K8 reads them in that order, so the state differs.
-    const turns = content(state => { state.turns.a = { id: 'a', botId: 'b1', threadId: mainThreadId('b1'), conclusion: 'answered' } as CollaborationState['turns'][string];
-      state.turns.b = { id: 'b', botId: 'b1', threadId: mainThreadId('b1'), conclusion: 'answered' } as CollaborationState['turns'][string]; });
+    const turns = content(state => {
+      recordTurn(state, 'a').conclusion = 'answered';
+      recordTurn(state, 'b').conclusion = 'answered';
+    });
     const reordered = structuredClone(turns.collaboration);
     reordered.turns = { b: reordered.turns.b!, a: reordered.turns.a! };
     const ordered = sealSwitchExport(turns);
@@ -313,22 +319,21 @@ describe('switch export format (#975)', () => {
   });
 
   it('refuses a routine Turn whose id is not an occurrence intent key, when sealed and when verified', () => {
-    const turn = (id: string) => ({ id, botId: 'b1', threadId: mainThreadId('b1'), source: 'routine', conclusion: 'answered' }) as CollaborationState['turns'][string];
-    const sealed = sealSwitchExport(content(state => { state.turns[`occurrence:${O2}`] = turn(`occurrence:${O2}`); }));
+    const sealed = sealSwitchExport(content(state => { recordTurn(state, `occurrence:${O2}`, 'routine').conclusion = 'answered'; }));
     expect(() => verifySwitchExport(sealed)).not.toThrow();
     for (const id of ['t1', 'occurrence:k', `occurrence:${O2}0`]) {
-      refused(() => sealSwitchExport(content(state => { state.turns[id] = turn(id); })), 'invalid');
+      refused(() => sealSwitchExport(content(state => { recordTurn(state, id, 'routine').conclusion = 'answered'; })), 'invalid');
       const document = structuredClone(sealed), row = document.collaboration.turns[`occurrence:${O2}`]!;
       row.id = id;
       refused(() => verifySwitchExport(document), 'invalid');
     }
     // A user Turn keeps any id.
-    expect(() => sealSwitchExport(content(state => { state.turns.t1 = { ...turn('t1'), source: 'user' }; }))).not.toThrow();
+    expect(() => sealSwitchExport(content(state => { recordTurn(state, 't1').conclusion = 'answered'; }))).not.toThrow();
   });
 
   it('refuses open work: an open Turn, an open input batch, an intent without a conclusion, a card call in flight', () => {
-    refused(() => sealSwitchExport(content(state => { state.turns.t1 = { id: 't1', botId: 'b1', threadId: mainThreadId('b1') } as CollaborationState['turns'][string]; })), 'open_work');
-    expect(() => sealSwitchExport(content(state => { state.turns.t1 = { id: 't1', botId: 'b1', threadId: mainThreadId('b1'), conclusion: 'answered' } as CollaborationState['turns'][string]; }))).not.toThrow();
+    refused(() => sealSwitchExport(content(state => { recordTurn(state, 't1'); })), 'open_work');
+    expect(() => sealSwitchExport(content(state => { recordTurn(state, 't1').conclusion = 'answered'; }))).not.toThrow();
     refused(() => sealSwitchExport(content(state => {
       state.inputBatches = { x: { id: 'x', botId: 'b1', threadId: 't1', key: 'k', inputIds: [], bytes: 0, openedAt: 0, sealAt: 1, state: 'open' } };
     })), 'open_work');

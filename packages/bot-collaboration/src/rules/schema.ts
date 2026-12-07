@@ -289,13 +289,16 @@ const WATCH_PROMPT: Readonly<Record<'any' | 'connected' | 'other', readonly stri
  * The Bot Turn prompt for `role` (`'coordinator'` or `'executor'`, ADR-057 D2). Given `actions`, it keeps only the sentences
  * for that role and those actions. Given `watch`, the connection state of a Host with watches, it adds the watch guidance (ADR-059 D9).
  */
-export function systemPrompt(actions?: readonly string[], watch?: WatchConnection, role: PromptRole = 'coordinator'): string {
+const CLOUD_ORIGIN_GUIDANCE = 'This cloud request uses read-only access. External-effect tools, routine changes, and local confirmation cards are unavailable.';
+export function systemPrompt(actions?: readonly string[], watch?: WatchConnection, role: PromptRole = 'coordinator',
+  origin: Turn['origin'] = 'local'): string {
   const lines = role === 'executor' ? EXECUTOR_PROMPT_LINES : COORDINATOR_PROMPT_LINES;
   const base = lines.map(line => line.filter(([names, , explicitOnly]) => {
     if (!names) return true;
     if (!actions) return !explicitOnly;
     return names.some(name => actions.includes(name));
   }).map(([, sentence]) => sentence).join(' ')).filter(Boolean).join('\n');
+  if (origin === 'cloud') return `${base}\n\n${CLOUD_ORIGIN_GUIDANCE}`;
   if (watch === undefined) return base;
   return [base, ...WATCH_PROMPT.any, ...(watch === 'connected' ? WATCH_PROMPT.connected : WATCH_PROMPT.other)].join('\n');
 }
@@ -304,10 +307,12 @@ export const EXECUTOR_SYSTEM_PROMPT = systemPrompt(undefined, undefined, 'execut
 const longerPrompt = (a: string, b: string) => Buffer.byteLength(a, 'utf8') >= Buffer.byteLength(b, 'utf8') ? a : b;
 /** Byte-longest non-watch role prompt, so `minimumInstructionBytes(SYSTEM_PROMPT)` bounds both coordinator and executor roles. */
 export const SYSTEM_PROMPT = [COORDINATOR_SYSTEM_PROMPT, EXECUTOR_SYSTEM_PROMPT].reduce(longerPrompt);
+export const CLOUD_SYSTEM_PROMPT_BOUND = `${SYSTEM_PROMPT}\n\n${CLOUD_ORIGIN_GUIDANCE}`;
 /** Byte-longest Bot Turn prompt across both roles and watch states, so `minimumInstructionBytes(SYSTEM_PROMPT_MAX)` bounds every Turn. */
 export const SYSTEM_PROMPT_MAX = [
   COORDINATOR_SYSTEM_PROMPT,
   EXECUTOR_SYSTEM_PROMPT,
+  CLOUD_SYSTEM_PROMPT_BOUND,
   systemPrompt(undefined, 'connected', 'coordinator'),
   systemPrompt(undefined, 'none', 'coordinator'),
   systemPrompt(undefined, 'connected', 'executor'),
@@ -319,8 +324,8 @@ export const SYSTEM_PROMPT_MAX = [
  * schema has only replies, questions and `open_thread` (ADR-059 D7), the prompt names only the actions of the Turn's frozen
  * schema, in both team modes. Otherwise it uses the full role prompt.
  */
-export function promptActions(schema: ResultSchema, offer?: CheckedOffer, turn?: Pick<Turn, 'source'>): readonly string[] | undefined {
-  return offer?.actions?.turn || turn?.source === 'watch' ? Object.keys(schema.properties ?? {}) : undefined;
+export function promptActions(schema: ResultSchema, offer?: CheckedOffer, turn?: Pick<Turn, 'source' | 'origin'>): readonly string[] | undefined {
+  return offer?.actions?.turn || turn?.source === 'watch' || turn?.origin === 'cloud' ? Object.keys(schema.properties ?? {}) : undefined;
 }
 
 export const ROOM_SYSTEM_PROMPT = `You are a room member. Use submit_result for this seat.
@@ -362,6 +367,7 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
   offer?: CheckedOffer, watch?: WatchContext, choices?: DraftChoices, historyTurnIds?: ReadonlySet<string>,
   providers: readonly string[] = [], threadMeta?: Readonly<Record<string, ThreadOverviewMeta>>) {
   const role = turnRole(state, botId, turn);
+  const cloud = turn?.origin === 'cloud';
   if (role === 'room_slot') {
     const seat = state.team.seats[turn!.id]!, room = state.team.rooms[state.team.rounds[seat.roundId]!.roomId]!;
     const members = room.members.filter(id => !inactive(state.team.bots[id]));
@@ -380,10 +386,14 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
     return composeBotTurnOutcomeSchema(fragments, []);
   }
   if (role === 'executor') {
-    const own = botWatchContext(watch, botId, turn);
-    const offered = choices ? applyDraftChoices(offer, choices) : offer?.confirmable ?? DEFAULT_CONFIRMABLE;
-    const confirmable = [...watch && !own ? offered.filter(spec => !watch.hostBranches.includes(spec.action)) : offered, ...watchBranches(state, botId, own, turn)];
-    if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
+    const effects: BotTurnOutcomeFragments = {};
+    if (!cloud) {
+      const own = botWatchContext(watch, botId, turn);
+      const offered = choices ? applyDraftChoices(offer, choices) : offer?.confirmable ?? DEFAULT_CONFIRMABLE;
+      const confirmable = [...watch && !own ? offered.filter(spec => !watch.hostBranches.includes(spec.action)) : offered, ...watchBranches(state, botId, own, turn)];
+      if (confirmable.length > CONFIRMABLE_MAX) throw new Error(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
+      if (confirmable.length) Object.assign(effects, { confirmable_action: confirmableFragment(confirmable) });
+    }
     const thread = turn!.threadId === undefined ? undefined : state.threads[turn!.threadId];
     const canResolveOwn = turn!.threadId !== undefined && thread?.origin !== 'main' && thread?.origin !== 'routine' && thread?.origin !== 'watch';
     const ownOpen = openDelegations(state, turn!, false).items.map(d => d.id);
@@ -391,7 +401,7 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
       ...(turn!.refusalReport ? {} : { delegate: f.delegate({ to: [botId] }) }),
       ...(ownOpen.length ? { cancel_delegation: f.cancelDelegation({ delegationIds: ownOpen as unknown as NonEmptyIds }) } : {}),
       ask_user: f.askUser(),
-      ...(confirmable.length ? { confirmable_action: confirmableFragment(confirmable) } : {}),
+      ...effects,
       ...(canResolveOwn ? { resolve_thread: f.resolveThread({ threadIds: [turn!.threadId!] }) } : {}),
       ...reactFragment(state, turn, historyTurnIds),
     }, offer?.actions?.turn);
@@ -413,9 +423,11 @@ export function outcomeSchema(botId: string, state: ContextState, turn?: Turn, m
     ...(!turn?.refusalReport && peers.length ? { delegate: f.delegate({ to: peers as unknown as NonEmptyIds }) } : {}),
     ...(ownOpen.length ? { cancel_delegation: f.cancelDelegation({ delegationIds: ownOpen as unknown as NonEmptyIds }) } : {}),
     ask_user: f.askUser(),
-    create_routine: f.createRoutine({ localIds: ['new_routine_1'], timeZones }),
-    ...(updatable.length ? { update_routine: f.updateRoutine({ routineIds: updatable as unknown as NonEmptyIds, timeZones }) } : {}),
-    ...(ids.length ? { cancel_routine: f.cancelRoutine({ routineIds: ids as unknown as NonEmptyIds }) } : {}),
+    ...(!cloud ? {
+      create_routine: f.createRoutine({ localIds: ['new_routine_1'], timeZones }),
+      ...(updatable.length ? { update_routine: f.updateRoutine({ routineIds: updatable as unknown as NonEmptyIds, timeZones }) } : {}),
+      ...(ids.length ? { cancel_routine: f.cancelRoutine({ routineIds: ids as unknown as NonEmptyIds }) } : {}),
+    } : {}),
     ...(providers.length && (turn === undefined || turn.threadId !== undefined)
       ? { open_thread: f.openThread({ localIds: NEW_THREADS as unknown as NonEmptyIds, providers: providers as unknown as NonEmptyIds }) } : {}),
     ...(overviewIds.length ? { message_thread: f.messageThread({ threadIds: overviewIds as unknown as NonEmptyIds }) } : {}),

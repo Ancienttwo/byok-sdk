@@ -13,7 +13,7 @@ import { createByokServer, listenLoopback } from '@byok-sdk/server';
 import type { HostBridgeEvent } from '../bridge/protocol.ts';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import type { UsageOptions } from './usage/types.ts';
-import { permissionsFile, PermissionsDamagedError, readPermissions } from './permissions/domain.ts';
+import { permissionsFile, PermissionsDamagedError, permissionsStore, readPermissions } from './permissions/domain.ts';
 import { productToolsetPolicy } from './permissions/product-toolsets.ts';
 import { productToolRules, toolDecisionStore } from './permissions/tool-rules.ts';
 import type { ProductReservedToolsetSpec } from './permissions/types.ts';
@@ -183,7 +183,7 @@ export function lateOfferOptions(mcpToolRules: (origin: RequestOrigin) => OfferM
       if (k8Resolver === undefined) throw new Error('Offer options resolver is not bound yet');
       const k8 = k8Resolver(offer);
       // Read per offer and per origin (ADR-065 D4b), so the owner's per-tool decisions apply to the next Turn without a restart.
-      const rules = mcpToolRules(offer.origin ?? 'local');
+      const rules = mcpToolRules(offer.origin === 'cloud' ? 'cloud' : k8?.origin ?? offer.origin ?? 'local');
       return k8 === undefined ? { mcpToolRules: rules } : { ...k8, mcpToolRules: rules };
     },
     bind: resolver => {
@@ -531,7 +531,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
       shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
-      connect: options.connect, usage: options.usage, productToolsets, permissions, toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
+      connect: options.connect, usage: options.usage, productToolsets, permissions: permissionsStore(permissions), toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,

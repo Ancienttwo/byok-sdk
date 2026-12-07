@@ -22,7 +22,7 @@ function setup(autonomy?: Autonomy, taskId = 'task', options: { thread?: 'main' 
     ? addThread(state, { id: ownerThreadId('main', 'work'), botId: 'main', title: 'Work', origin: 'owner', createdAt: 0 }).id
     : mainThreadId('main');
   const turn = addTurn(state, { id: 't1', root: 't1', source: options.source ?? 'user', request: 'Work', botId: 'main', threadId, hop: 0,
-    authority: options.authority ?? 'owner' });
+    authority: options.authority ?? 'owner', origin: 'local' as const });
   state.schemas.t1 = outcomeSchema('main', state, turn, ['default'], [], undefined, undefined, undefined, undefined, ['default']);
   const calls = { createRoutine: 0, updateRoutine: 0 };
   const published: string[] = [];

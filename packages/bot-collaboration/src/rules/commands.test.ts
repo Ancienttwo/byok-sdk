@@ -20,7 +20,7 @@ const mentions = { bots: [] } as never;
 
 it('names the Bots on whose devices each new command would create work', () => {
   const cases: Array<[Command, string[]]> = [
-    [{ kind: 'input', threadId: mainThreadId('a'), key: 'k', request: 'hi', sender: 'owner' }, ['a']],
+    [{ kind: 'input', origin: 'local' as const, threadId: mainThreadId('a'), key: 'k', request: 'hi', sender: 'owner' }, ['a']],
     [{ kind: 'receive', inbound: 'owner_input', key: 'k', botId: 'b', request: 'hi', sender: 'owner' }, ['b']],
     // A room input can seat any Bot member; a person is not a Bot.
     [{ kind: 'receive', inbound: 'room_input', key: 'k', roomId: 'r', text: 'hi', mentions, from: 'person' }, ['a', 'b']],
@@ -34,9 +34,9 @@ it('names the Bots on whose devices each new command would create work', () => {
 
 it('names no Bot for an unknown or prototype id, nor for a command that creates no new work', () => {
   const none: Command[] = [
-    { kind: 'input', threadId: mainThreadId('missing'), key: 'k', request: 'hi', sender: 'owner' },
-    { kind: 'input', threadId: mainThreadId('__proto__'), key: 'k', request: 'hi', sender: 'owner' },
-    { kind: 'input', threadId: '__proto__', key: 'k', request: 'hi', sender: 'owner' },
+    { kind: 'input', origin: 'local' as const, threadId: mainThreadId('missing'), key: 'k', request: 'hi', sender: 'owner' },
+    { kind: 'input', origin: 'local' as const, threadId: mainThreadId('__proto__'), key: 'k', request: 'hi', sender: 'owner' },
+    { kind: 'input', origin: 'local' as const, threadId: '__proto__', key: 'k', request: 'hi', sender: 'owner' },
     { kind: 'room_input', key: 'k', roomId: 'missing', text: 'hi', mentions },
     { kind: 'room_input', key: 'k', roomId: '__proto__', text: 'hi', mentions },
     { kind: 'answer', questionId: 'missing', answer: 'yes' },

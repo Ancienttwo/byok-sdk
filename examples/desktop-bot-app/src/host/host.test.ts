@@ -87,7 +87,7 @@ function seedStore(file: string, writerToolsets?: readonly string[]): void {
     const threadId = mainThreadId('writer');
     store.recordInput('seeded-input', 'writer', threadId, 'A question from the seeded transcript.');
     store.bindInput('seeded-input', 'seeded-turn');
-    store.recordTurn({ id: 'seeded-turn', root: 'seeded-turn', botId: 'writer', threadId, owner: 'writer', source: 'user',
+    store.recordTurn({ id: 'seeded-turn', root: 'seeded-turn', botId: 'writer', threadId, owner: 'writer', source: 'user', origin: 'local' as const,
       request: 'A question from the seeded transcript.', hop: 0, status: 'succeeded', conclusion: 'succeeded' }, { taskId: 'seeded-task', text: 'An answer from the seeded transcript.' });
     store.markRetained('seeded-turn');
   } finally { store.close(); }
@@ -684,6 +684,7 @@ describe('desktop Host composition', () => {
         const resolveOfferOptions = daemons.mock.calls[0]?.[0].resolveOfferOptions;
         expect(resolveOfferOptions).toBeDefined();
         expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({
+          origin: 'local',
           resourceFolders: [{ path: notes, access: 'write' }],
           mcpToolRules: effectsMcpToolRules(),
         });
@@ -780,7 +781,7 @@ describe('desktop Host composition', () => {
     }
   });
 
-  it('opens a store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {
+  it('preserves local Bot toolsets and freezes cloud attachments using current permissions', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
@@ -811,6 +812,21 @@ describe('desktop Host composition', () => {
         expect(servers).toEqual(expect.arrayContaining([WIDGET_TOOLSET_ID, ...ids]));
         expect(k8.core.intent(turnId)?.execution.payload.requiredToolsets).toEqual([WIDGET_TOOLSET_ID, ...ids]);
         expect(k8.snapshot().schemas[turnId]?.properties?.react?.items?.properties?.messageRef?.enum).toEqual([turnId]);
+        const cloudToolsets = async (key: string) => {
+          const { threadId } = await handlers['thread.open']({ requestId: key, botId: 'writer', title: 'Cloud read', provider: 'pi' });
+          const id = await k8.input(key, 'Read', { threadId, origin: 'cloud' });
+          return vi.waitFor(() => {
+            const intent = k8.core.intent(id);
+            if (!intent) throw new Error('Cloud Turn has not frozen');
+            return intent.execution.payload.requiredToolsets;
+          }, { timeout: 10_000 });
+        };
+        expect(await cloudToolsets('cloud-default')).toEqual([WIDGET_TOOLSET_ID]);
+        const { revision } = await handlers['permissions.view'](undefined);
+        const optedIn = ids[0]!;
+        await expect(handlers['permissions.updateOrigin']({ origin: 'cloud', expectedRevision: revision, userToolsets: [optedIn] }))
+          .resolves.toMatchObject({ ok: true });
+        expect(await cloudToolsets('cloud-opt-in')).toEqual([WIDGET_TOOLSET_ID, optedIn]);
       } finally {
         await host.close();
       }
@@ -1195,7 +1211,12 @@ describe('desktop Host composition', () => {
     const offerOptions = lateOfferOptions(origin => origin === 'local' ? rules : []);
     expect(() => offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } }))
       .toThrow('Offer options resolver is not bound yet');
-    offerOptions.bind(({ agentRef }) => agentRef.agentId === 'writer' ? { resourceFolders: [{ path: '/tmp/notes', access: 'read' }] } : undefined);
+    offerOptions.bind(({ taskId, agentRef }) => agentRef.agentId === 'writer'
+      ? { resourceFolders: [{ path: '/tmp/notes', access: 'read' as const }], ...(taskId === 'cloud-turn' ? { origin: 'cloud' as const } : {}) }
+      : undefined);
+    expect(offerOptions.resolve({ taskId: 'cloud-turn', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
+      origin: 'cloud', resourceFolders: [{ path: '/tmp/notes', access: 'read' }], mcpToolRules: [],
+    });
     expect(offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
       resourceFolders: [{ path: '/tmp/notes', access: 'read' }],
       mcpToolRules: rules,

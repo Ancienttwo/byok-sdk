@@ -14,7 +14,7 @@ function setup(spentDurationMs = 0, policy: RootBudgetPolicy = { maxDurationMs: 
   const state = stateOf({});
   for (const id of ['a', 'b', 'c']) { state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default',
     mainBot: false, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
-  const root = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
+  const root = addTurn(state, { id: 'root', root: 'root', source: 'user', origin: 'local' as const, request: 'Ask', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   state.budgets.root!.spentDurationMs = spentDurationMs;
   const emit = (_id: string, _value: Json) => {};
   const apply = (turn: Turn, task: string, to: string[], now = 0) => applyDelegate(state, turn, task,
@@ -125,7 +125,7 @@ it('randomized interleaving of two batches preserves exactly-once delivery, budg
     const r = random(seed), initial = r.int(12) * 1000;
     const policy: RootBudgetPolicy = { maxDurationMs: 10_000 };
     const { state, root, emit, apply } = setup(initial, policy);
-    const origins = [root, addTurn(state, { id: 'second', root: 'root', source: 'user', request: 'Again', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' })];
+    const origins = [root, addTurn(state, { id: 'second', root: 'root', source: 'user', origin: 'local' as const, request: 'Again', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' })];
     const targets = () => r.pick([['b', 'c'], ['c', 'b'], ['b'], ['b', 'b']]);
     const applied: Array<{ turn: Turn; task: string; to: string[]; at: number }> = [];
     let now = 0;
