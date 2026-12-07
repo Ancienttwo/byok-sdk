@@ -52,7 +52,7 @@
             "prompt",
             "refuse"
           ],
-          "description": "How an auto gate handles calls that require approval. Defaults to prompt."
+          "description": "How a call that requires approval is handled: by the auto gate, a Host MCP rule that asks, or\n`Daemon.requestToolAuthorization`. Defaults to prompt; a cloud-origin task always refuses."
         },
         "rules": {
           "type": "object",
