@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as protocol from '@byok-sdk/protocol';
 import { stateOf } from './model';
 import { outcomeSchema } from './schema';
+import { addMainThread } from './rules/threads';
+import { addTurn } from './model';
+
 import { routineViews } from './routines.test-support';
 
 afterEach(() => vi.restoreAllMocks());
@@ -13,11 +16,20 @@ it.each(['not-subset', 'schema-over-budget', 'over-budget'] as const)('propagate
   expect(compose).toHaveBeenCalledTimes(1);
 });
 
-it('keeps both schema and outcome bounds at the eight-routine limit, with self delegation only', () => {
+it('keeps both schema and outcome bounds at the eight-routine limit on main and self-delegation on executor', () => {
   const routines = routineViews('main', 8, 'report');
-  const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], routines);
-  expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
-  expect(protocol.resultOutcomeMaxBytes(schema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
-  expect(schema.properties!.delegate!.items!.properties!.to!.enum).toEqual(['main']);
-  expect(schema.properties!.update_routine!.items!.properties!.routineId!.enum).toEqual(routines.map(routine => routine.id));
+  const state = stateOf({});
+  addMainThread(state, 'main', 0);
+  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1 };
+  const mainSchema = outcomeSchema('main', state, undefined, ['default'], routines);
+  expect(Buffer.byteLength(JSON.stringify(mainSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
+  expect(protocol.resultOutcomeMaxBytes(mainSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
+  expect(mainSchema.properties!.delegate).toBeUndefined();
+  expect(mainSchema.properties!.update_routine!.items!.properties!.routineId!.enum).toEqual(routines.map(routine => routine.id));
+
+  const exec = addTurn(state, { id: 'e1', root: 'e1', botId: 'main', threadId: 'work', source: 'user', request: 'Run', hop: 0, authority: 'owner' });
+  const execSchema = outcomeSchema('main', state, exec, ['default'], routines);
+  expect(Buffer.byteLength(JSON.stringify(execSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
+  expect(protocol.resultOutcomeMaxBytes(execSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
+  expect(execSchema.properties!.delegate!.items!.properties!.to!.enum).toEqual(['main']);
 });

@@ -27,7 +27,7 @@ function open(options: Partial<BotOptions> = {}): BotCollaboration {
   ledger ??= new HostLedger(':memory:', 'tenant', botLedgerOptions);
   host = new BotCollaboration(server, ledger, {
     botId: 'main', execution: template(device), team: 'external', persona: 'external',
-    connector: { start: () => {} }, dreaming: false, readOnlyToolsets: ['quotes.read'], ...options,
+    connector: { start: () => {} }, dreaming: false, ...options,
   });
   return host;
 }
@@ -93,41 +93,30 @@ it('validates snapshot toolsets and composes a template-first union within the p
   expect(withBotToolsets(withTemplateToolsets(), undefined).payload).not.toHaveProperty('requiredToolsets');
 });
 
-it.each(['K8', 'Host'] as const)('refuses unadmitted selections atomically in %s persona mode, with and without a model', async mode => {
+it.each(['K8', 'Host'] as const)('keeps stored Bot toolsets across a missing model in %s persona mode and restores them when the model returns', async mode => {
   const bot = open({ persona: mode === 'Host' ? 'external' : undefined });
   const profile = mode === 'Host' ? { profileRevision: '1' } : {};
   const main = row('main', profile);
   await bot.applyTeam({ revision: 1, bots: [main] });
   const update = mode === 'Host' ? { ...main, profileRevision: '2' } : main;
-  const peer = row('peer', { ...profile, toolsets: ['quotes.trade'] });
-  const before = bot.ledger.snapshot();
-  await expect(bot.applyTeam({ revision: 2, bots: [{ ...update, persona: 'Edited' }, peer] })).rejects.toThrow('not declared read-only');
-  expect(bot.ledger.snapshot()).toEqual(before);
-  await expect(bot.applyTeam({ revision: 2, bots: [{ ...update, toolsets: ['quotes.trade'] }] })).rejects.toThrow('not declared read-only');
-  expect(bot.ledger.snapshot()).toEqual(before);
 
   await bot.setModels({ spare: template(device) });
-  const withoutModel = bot.ledger.snapshot();
-  await expect(bot.applyTeam({ revision: 2, bots: [{ ...update, toolsets: ['quotes.trade'] }] })).rejects.toThrow('not declared read-only');
-  expect(bot.ledger.snapshot()).toEqual(withoutModel);
-  await bot.applyTeam({ revision: 2, bots: [{ ...update, toolsets: ['quotes.read'] }] });
-  expect(bot.snapshot().team.bots.main).toMatchObject({ revision: '2', toolsets: ['quotes.read'] });
+  await bot.applyTeam({ revision: 2, bots: [{ ...update, toolsets: ['quotes.read', 'quotes.trade'] }] });
+  expect(bot.snapshot().team.bots.main).toMatchObject({ revision: '2', toolsets: ['quotes.read', 'quotes.trade'] });
   expect(bot.snapshot().team.bots.main?.execution.payload).not.toHaveProperty('requiredToolsets');
   await bot.setModels({ default: template(device) });
-  expect(bot.snapshot().team.bots.main?.execution.payload.requiredToolsets).toEqual(['quotes.read']);
+  expect(bot.snapshot().team.bots.main?.execution.payload.requiredToolsets).toEqual(['quotes.read', 'quotes.trade']);
 });
 
 it('stages every Bot execution before applying a model refresh', async () => {
   const seventeen = Array.from({ length: 17 }, (_, i) => `tool-${i}`);
-  const bot = open({ readOnlyToolsets: [...seventeen, 'quotes.read'] });
+  const bot = open();
   await bot.applyTeam({ revision: 1, bots: [row('a', { profileRevision: '1' }), row('b', { profileRevision: '1', toolsets: ['quotes.read'] })] });
   const state = bot.snapshot();
   const next = { default: withTemplateToolsets(...seventeen) };
   await expect(bot.setModels(next)).rejects.toThrow('Bot execution requiredToolsets invalid');
   expect(bot.snapshot()).toEqual(state);
-  await expect(bot.setModels({ default: withTemplateToolsets('quotes.trade') })).rejects.toThrow('not declared read-only');
-  expect(bot.snapshot()).toEqual(state);
   const draft = structuredClone(state);
-  expect(() => applyModels(draft, { default: withTemplateToolsets('tool-0') }, ['tool-0'])).toThrow('quotes.read');
+  expect(() => applyModels(draft, next)).toThrow('Bot execution requiredToolsets invalid');
   expect(draft).toEqual(state);
 });

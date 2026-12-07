@@ -17,21 +17,21 @@ function setup() {
   const turn = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   const events: string[] = [];
   const emit = (id: string, _value: Json) => { events.push(id); };
-  const apply = () => applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }, { to: 'a', title: 'Task', request: 'Continue' }] },
+  const apply = () => applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }] },
     false, 0, emit, (_kind, work) => work(), auto);
   return { state, events, emit, apply };
 }
 
 it('changes no unit twice on a replayed apply, claim, release or verdict, and keeps spent + reserved <= 12', () => {
   const { state, events, emit, apply } = setup();
-  expect(apply()).toEqual({ successor: true });
+  expect(apply()).toEqual({ successor: false });
   const saved = structuredClone(state);
   const published = [...events];
-  expect(apply()).toEqual({ successor: true });
+  expect(apply()).toEqual({ successor: false });
   expect(state).toEqual(saved);
   expect(events).toEqual(published);
   const id = hash(['task', 'delegate', 0]), bUnit = hash([id, 'B']), slot = hash(['task', 'A', 0]);
-  expect(state.budgets.root).toEqual({ continuation: 1, delegation: 0, thread: 0, reserved: 2 });
+  expect(state.budgets.root).toEqual({ continuation: 0, delegation: 0, thread: 0, reserved: 2 });
   expect(Object.values(state.units).map(unit => [unit.id, unit.state, unit.turnId])).toEqual([[slot, 'reserved', undefined], [bUnit, 'reserved', id]]);
 
   claimUnit(state, bUnit); claimUnit(state, bUnit);

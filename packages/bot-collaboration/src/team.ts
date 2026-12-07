@@ -8,9 +8,9 @@ import { roomFields, roomVisibility } from './rules/rooms.js';
 import { NEW_BOTS, NEW_ROOMS } from './rules/schema.js';
 import { DEFAULT_AUTONOMY } from './rules/autonomy.js';
 import { addMainThread } from './rules/threads.js';
-import { activeBot, admitBotToolsets, archiveBot, inactive, profileProjection, refuseExternalRooms, refuseExternalTeam, requireMain, TEAM_BOT_LIMIT, withBotSkills, withBotToolsets, type TeamSnapshotBot } from './rules/team.js';
+import { activeBot, archiveBot, inactive, profileProjection, refuseExternalRooms, refuseExternalTeam, requireMain, TEAM_BOT_LIMIT, withBotSkills, withBotToolsets, type TeamSnapshotBot } from './rules/team.js';
 
-export { activeBot, admitBotToolsets, inactive, NEW_BOTS, NEW_ROOMS, requireMain, roomFields };
+export { activeBot, inactive, NEW_BOTS, NEW_ROOMS, requireMain, roomFields };
 export const TEAM_NOTE_LIMIT = 20;
 export function projectionRequestId(value: unknown): string {
   const digest = hash(value);
@@ -90,17 +90,15 @@ export function addBot(state: CollaborationState, bot: BotProfile, now: number):
   addMainThread(state, bot.id, now);
   return bot;
 }
-export function createBot(state: CollaborationState, taskId: string, action: CreateBotAction, models: Record<string, ExecutionTemplate>, now: number,
-  readOnlyToolsets: readonly string[] = []): BotProfile {
+export function createBot(state: CollaborationState, taskId: string, action: CreateBotAction, models: Record<string, ExecutionTemplate>, now: number): BotProfile {
   if (!NEW_BOTS.includes(action.localId as typeof NEW_BOTS[number])) throw new Error('Unknown local Bot slot');
   if (Object.values(state.team.bots).filter(b => !b.archived).length >= TEAM_BOT_LIMIT) throw new Error(`Team Bot limit is ${TEAM_BOT_LIMIT}`);
   const base = models[action.model];
   if (!base) throw new Error('Unavailable model');
-  admitBotToolsets(base, readOnlyToolsets);
   const id = hash([taskId, action.localId]);
   const execution = structuredClone(base);
   execution.payload.agentRef = { agentId: id, profileRevision: '1' };
-  // A new Bot starts in observe (#1229, owner ruling): the owner sees what it would do before it does it.
+  // A new Bot defaults to `auto` (ADR-057 D10).
   const bot: BotProfile = { id, name: action.name, role: action.role, persona: action.persona, model: action.model,
     mainBot: false, archived: false, revision: '1', readyRevision: null, autonomy: DEFAULT_AUTONOMY, execution };
   addBot(state, bot, now);
@@ -109,25 +107,22 @@ export function createBot(state: CollaborationState, taskId: string, action: Cre
 }
 type BotSelections = Pick<BotProfile, 'skills' | 'toolsets'>;
 function composeBotExecution(base: ExecutionTemplate | undefined, { skills, toolsets }: BotSelections,
-  readOnlyToolsets: readonly string[], previous?: ExecutionTemplate): ExecutionTemplate {
+  previous?: ExecutionTemplate): ExecutionTemplate {
   if (!base) {
     if (!previous) throw new Error('Unavailable model');
     // #1357: Turns stay blocked until the raw template returns. The stored execution still carries the old selections.
-    admitBotToolsets({ payload: { requiredToolsets: toolsets } }, readOnlyToolsets);
     return structuredClone(previous);
   }
-  const execution = withBotToolsets(withBotSkills(structuredClone(base), skills), toolsets);
-  admitBotToolsets(execution, readOnlyToolsets);
-  return execution;
+  return withBotToolsets(withBotSkills(structuredClone(base), skills), toolsets);
 }
 function applyBotUpdate(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>,
-  readOnlyToolsets: readonly string[], selections?: BotSelections): void {
+  selections?: BotSelections): void {
   const bot = activeBot(state.team, action.botId);
   const model = action.model ?? bot.model;
   const revision = (BigInt(bot.revision) + 1n).toString();
   if (BigInt(revision) > 9223372036854775807n) throw new Error('Profile revision limit');
   const { skills, toolsets } = selections ?? bot;
-  const execution = composeBotExecution(models[model], { skills, toolsets }, readOnlyToolsets, bot.execution);
+  const execution = composeBotExecution(models[model], { skills, toolsets }, bot.execution);
   // Model selection cannot move the Bot home to another device.
   execution.deviceId = bot.execution.deviceId;
   execution.payload.agentRef = { agentId: bot.id, profileRevision: revision };
@@ -139,34 +134,33 @@ function applyBotUpdate(state: CollaborationState, action: UpdateBotAction, mode
   else delete bot.toolsets;
   projection(state, bot);
 }
-export function updateBot(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>, readOnlyToolsets: readonly string[] = []): void {
-  applyBotUpdate(state, action, models, readOnlyToolsets);
+export function updateBot(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>): void {
+  applyBotUpdate(state, action, models);
 }
 /**
  * The `teamBot` port of a team snapshot (#739 Q4c). A new Bot gets the snapshot id and its first projection.
  * A profile change takes the `update_bot` path, so it queues the same persona projection (T4).
  * Host persona mode (#879): the Bot takes the Host's profile revision and no projection is queued.
  */
-export function writeSnapshotBot(state: CollaborationState, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>, now: number,
-  readOnlyToolsets: readonly string[] = []): void {
+export function writeSnapshotBot(state: CollaborationState, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>, now: number): void {
   const write = state.team.external?.persona ? writeHostProfile : writeOwnProfile;
-  write(state, state.team.bots[row.id], row, models, readOnlyToolsets, now);
+  write(state, state.team.bots[row.id], row, models, now);
   // Not in the persona projection, so a change of it is no profile change.
   const bot = state.team.bots[row.id]!;
   if (row.dreaming === false) bot.dreaming = false;
   else delete bot.dreaming;
 }
 function writeOwnProfile(state: CollaborationState, bot: BotProfile | undefined, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>,
-  readOnlyToolsets: readonly string[], now: number): void {
+  now: number): void {
   const { skills, toolsets } = row;
   if (bot) {
     if (bot.name !== row.name || bot.role !== row.role || bot.persona !== row.persona || bot.model !== row.model
       || !same(bot.skills ?? [], skills ?? []) || !same(bot.toolsets ?? [], toolsets ?? [])) {
-      applyBotUpdate(state, { botId: row.id, name: row.name, role: row.role, persona: row.persona, model: row.model }, models, readOnlyToolsets, row);
+      applyBotUpdate(state, { botId: row.id, name: row.name, role: row.role, persona: row.persona, model: row.model }, models, row);
     }
     return;
   }
-  const execution = composeBotExecution(models[row.model], row, readOnlyToolsets);
+  const execution = composeBotExecution(models[row.model], row);
   execution.payload.agentRef = { agentId: row.id, profileRevision: '1' };
   const created: BotProfile = { id: row.id, name: row.name, role: row.role, persona: row.persona, model: row.model,
     mainBot: false, archived: false, revision: '1', readyRevision: null, autonomy: DEFAULT_AUTONOMY,
@@ -178,15 +172,14 @@ function writeOwnProfile(state: CollaborationState, bot: BotProfile | undefined,
  * Re-projects the Host's execution templates onto each unarchived Bot, a suspended one too (#1357). A Bot keeps its device,
  * and its agentRef follows its profile. A Bot whose model has no template keeps its stored one, and the freeze holds its Turns
  * with `Unavailable model` until the Host provides it. No profile field changes and no persona projection is queued.
- * A template that fails the toolset check refuses the whole call before any write.
+ * A template whose merged skills or toolsets fail validation refuses the whole call before any write.
  */
-export function applyModels(state: CollaborationState, models: Readonly<Record<string, ExecutionTemplate>>, readOnlyToolsets: readonly string[]): void {
-  for (const model of Object.values(models)) admitBotToolsets(model, readOnlyToolsets);
+export function applyModels(state: CollaborationState, models: Readonly<Record<string, ExecutionTemplate>>): void {
   const updates: Array<[BotProfile, ExecutionTemplate]> = [];
   for (const bot of Object.values(state.team.bots)) {
     const base = models[bot.model];
     if (bot.archived || !base) continue;
-    const execution = composeBotExecution(base, bot, readOnlyToolsets);
+    const execution = composeBotExecution(base, bot);
     execution.deviceId = bot.execution.deviceId;
     execution.payload.agentRef = { agentId: bot.id, profileRevision: bot.revision };
     updates.push([bot, execution]);
@@ -199,7 +192,7 @@ export function applyModels(state: CollaborationState, models: Readonly<Record<s
  * Turns wait for `persona_ready` of the new revision.
  */
 function writeHostProfile(state: CollaborationState, bot: BotProfile | undefined, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>,
-  readOnlyToolsets: readonly string[], now: number): void {
+  now: number): void {
   const revision = row.profileRevision!;
   const { skills, toolsets } = row;
   if (bot) {
@@ -211,7 +204,7 @@ function writeHostProfile(state: CollaborationState, bot: BotProfile | undefined
       return;
     }
   }
-  const execution = composeBotExecution(models[row.model], row, readOnlyToolsets, bot?.execution);
+  const execution = composeBotExecution(models[row.model], row, bot?.execution);
   // Model selection cannot move the Bot home to another device.
   if (bot) execution.deviceId = bot.execution.deviceId;
   execution.payload.agentRef = { agentId: row.id, profileRevision: revision };
@@ -228,14 +221,14 @@ function writeHostProfile(state: CollaborationState, bot: BotProfile | undefined
   }
 }
 export function applyManagement(state: CollaborationState, actor: string, taskId: string, outcome: BotTurnOutcome,
-  models: Record<string, ExecutionTemplate>, accept: (action: string, work: () => void) => void, now: number, readOnlyToolsets: readonly string[] = []): void {
+  models: Record<string, ExecutionTemplate>, accept: (action: string, work: () => void) => void, now: number): void {
   const team = state.team, local: Record<string, string> = {};
   const managed = (kind: string, work: () => void) => accept(kind, () => { requireMain(team, actor); work(); });
   // T3: the team authority owns the Bots. Team notes stay local, and rooms too unless it owns them (#1321).
   const bots = (kind: string, work: () => void) => managed(kind, () => { refuseExternalTeam(team, kind); work(); });
   const rooms = (kind: string, work: () => void) => managed(kind, () => { refuseExternalRooms(team, kind); work(); });
-  outcome.create_bot?.forEach(action => bots('create_bot', () => { local[action.localId] = createBot(state, taskId, action, models, now, readOnlyToolsets).id; }));
-  outcome.update_bot?.forEach(action => bots('update_bot', () => updateBot(state, action, models, readOnlyToolsets)));
+  outcome.create_bot?.forEach(action => bots('create_bot', () => { local[action.localId] = createBot(state, taskId, action, models, now).id; }));
+  outcome.update_bot?.forEach(action => bots('update_bot', () => updateBot(state, action, models)));
   outcome.delete_bot?.forEach(action => bots('delete_bot', () => archiveBot(team, action.botId)));
   const resolve = (fields: Partial<RoomFields>) => ({ ...fields,
     ...(fields.members ? { members: fields.members.map(id => local[id] ?? id) } : {}),

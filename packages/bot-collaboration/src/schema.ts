@@ -5,10 +5,12 @@ import * as rules from './rules/context.js';
 import { HISTORY_MAX_BYTES, HISTORY_MAX_ITEMS } from './rules/history.js';
 
 // K8 adapter for the pure schema and ContextPack rules in `rules/`. The device ledger is the history authority here.
-export { applyDraftChoices, CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE, DEFAULT_TIME_ZONES, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX, MAIN_ACTIONS, NEW_BOTS, NEW_ROOMS,
-  outcomeOffer, outcomeSchema, ROOM_SYSTEM_PROMPT, runDeadlineOf, SYSTEM_PROMPT, TIME_ZONES_MAX, TURN_ACTIONS, type CheckedOffer, type ConfirmableSpec,
-  type DraftChoices, type MainAction, type OutcomeOffer, type TurnAction } from './rules/schema.js';
-export { backgroundThread, contextTurns, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS, type ContextHistory, type ContextTurn, type InstructionLimits } from './rules/context.js';
+export { applyDraftChoices, CONFIRMABLE_MAX, COORDINATOR_SYSTEM_PROMPT, DEFAULT_CONFIRMABLE, DEFAULT_TIME_ZONES, DRAFT_CHOICE_MAX_LENGTH,
+  DRAFT_CHOICE_VALUES_MAX, EXECUTOR_SYSTEM_PROMPT, MAIN_ACTIONS, NEW_BOTS, NEW_ROOMS, outcomeOffer, outcomeSchema, ROOM_SYSTEM_PROMPT, runDeadlineOf,
+  SYSTEM_PROMPT, SYSTEM_PROMPT_MAX, TIME_ZONES_MAX, TURN_ACTIONS, turnRole, type CheckedOffer, type ConfirmableSpec, type DraftChoices, type MainAction,
+  type OutcomeOffer, type PromptRole, type ProviderSummary, type TurnAction, type TurnRole } from './rules/schema.js';
+export { backgroundThread, contextTurns, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS, type ContextHistory,
+  type ContextTurn, type CoordinatorContext, type InstructionLimits } from './rules/context.js';
 
 /** Every stored Turn and its rows, in ledger order. */
 function ledgerHistory(state: CollaborationState): rules.ContextHistory {

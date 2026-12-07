@@ -85,7 +85,7 @@ it('D7: the hit request holds only confirmed config, catalog text and numbers, w
     'Hits, oldest first:',
     '- 7.86 HKD (previous check 7.84), data as of 2026-12-04 03:04 UTC, checked 2026-12-04 03:05 UTC',
     'Data as of 2026-12-04 03:04 UTC. State this data time in your reply.',
-    'This Turn can only reply and ask the owner. If something should be done about it, ask the owner with ask_user.',
+    'This Turn can reply, ask the owner with ask_user, or open an analysis thread with open_thread.',
   ].join('\n'));
 });
 
@@ -94,7 +94,9 @@ it('D9: K8 owns the watch branch names and the watch guidance; the longest promp
   expect(SYSTEM_PROMPT).not.toContain('watch');
   expect(systemPrompt(undefined, 'connected')).toContain('Propose watch_create');
   expect(systemPrompt(undefined, 'none')).toContain('With connection none');
-  for (const connection of ['connected', 'none', 'upgrade_needed'] as const) {
-    expect(Buffer.byteLength(SYSTEM_PROMPT_MAX)).toBeGreaterThanOrEqual(Buffer.byteLength(systemPrompt(undefined, connection)));
+  for (const role of ['coordinator', 'executor'] as const) {
+    for (const connection of ['connected', 'none', 'upgrade_needed'] as const) {
+      expect(Buffer.byteLength(SYSTEM_PROMPT_MAX)).toBeGreaterThanOrEqual(Buffer.byteLength(systemPrompt(undefined, connection, role)));
+    }
   }
 });

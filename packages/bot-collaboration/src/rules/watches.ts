@@ -10,7 +10,7 @@ import type { ConfirmableSpec } from './schema.js';
 /**
  * K8 watches as pure rules (ADR-059). A watch is a K8 record, not a K4 routine (D1): its check calendar lives only in the
  * user's Worker, and K8 holds the configuration's authority. A hit enters K8 only through `recordWatchHits` (D13) and
- * becomes a `watch` Turn in the watch's standing thread that can only reply and ask (D7).
+ * becomes a `watch` Turn in the watch's standing thread that can reply, ask the owner, or open an analysis thread (D7).
  */
 
 /** The ContextPack connection states (D9). `unsupported`: a Topology H Host (D6). */
@@ -300,7 +300,7 @@ export function watchRequest(watch: Watch, source: WatchSourceDescriptor | undef
     `Hits, oldest first:`,
     ...lines,
     `Data as of ${watchTime(last.asOf, tz)}. State this data time in your reply.`,
-    'This Turn can only reply and ask the owner. If something should be done about it, ask the owner with ask_user.',
+    'This Turn can reply, ask the owner with ask_user, or open an analysis thread with open_thread.',
   ].join('\n');
 }
 

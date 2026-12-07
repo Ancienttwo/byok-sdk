@@ -21,11 +21,9 @@ async function setup(rest: Partial<BotOptions> = {}) {
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
     } }, connector: settlingConnector(() => bot, card => ({ externalId: card.id })), dreaming: false, ...rest };
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
-  // Test fixture: these cases exercise the actions the Main Bot applies. The product default is observe (#1229);
-  // autonomy.test.ts owns that default.
-  fixture.ledger.transaction(s => { stateOf(s.application).team.bots.main!.autonomy = 'auto'; });
   return options;
 }
+const workThread = (requestId = 'work') => bot!.openThread('main', { requestId, title: 'Work' });
 async function finish(id: string, outcome: unknown = {}) {
   await vi.waitFor(() => expect(fixture!.adapter.sessions.has(bot!.core.intent(id)!.taskId)).toBe(true), { timeout: 5000 });
   fixture!.adapter.sessions.get(bot!.core.intent(id)!.taskId)!.finish(outcome);
@@ -37,7 +35,8 @@ it('keeps an expired card in the next ContextPack without creating a model turn'
   let now = Date.now();
   const run = vi.fn(() => ({ ok: true }));
   await setup({ now: () => now, connector: settlingConnector(() => bot, run) });
-  const root = await bot!.input('ignored-card', 'Prepare a draft', { threadId: bot!.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot!.input('ignored-card', 'Prepare a draft', { threadId });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   const starts = fixture!.adapter.starts.length;
@@ -48,7 +47,7 @@ it('keeps an expired card in the next ContextPack without creating a model turn'
   expect(fixture!.adapter.starts).toHaveLength(starts);
   await expect(bot!.decide(card.id, 'confirmed')).rejects.toThrow('Card expired');
   expect(run).not.toHaveBeenCalled();
-  const next = await bot!.input('after-expiry', 'What changed?', { threadId: bot!.mainThreadId() });
+  const next = await bot!.input('after-expiry', 'What changed?', { threadId });
   const offer = await fixture!.server.tasks.offer(bot!.core.intent(next)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   const context = JSON.parse(String(offer.payload.instruction).split('\n\nContextPack:\n')[1]!);
@@ -64,12 +63,13 @@ it('ADR-058 D4: a start that outlasts its timeout holds no Host call, ends the c
     startSignal.addEventListener('abort', () => { abortSettle = bot!.settleCard(started.id, { result: { externalId: 'from-abort' } }); });
     return new Promise<void>(() => {});
   } } });
-  const root = await bot!.input('hung-connector', 'Send', { threadId: bot!.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot!.input('hung-connector', 'Send', { threadId });
   await finish(root, { confirmable_action: [action], ask_user: { question: 'Continue?', answerKind: 'text' } });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   const question = Object.values(bot!.snapshot().questions)[0]!;
   const decision = bot!.decide(card.id, 'confirmed');
-  const input = bot!.input('during-connector', 'New input', { threadId: bot!.mainThreadId() });
+  const input = bot!.input('during-connector', 'New input', { threadId });
   const answer = bot!.answer(question.id, 'Yes');
   const conflict = expect(bot!.decide(card.id, 'rejected')).rejects.toThrow('Card already confirmed');
   const wake = bot!.consume({ wakeId: 'malformed', dedupKey: 'malformed', availableAt: Date.now(), deliveredAt: Date.now(), delivery: 1 }, new AbortController().signal);
@@ -88,7 +88,8 @@ it('ADR-058 D4: a start that outlasts its timeout holds no Host call, ends the c
 it('ADR-058 D4: cancelCard aborts a running card, ends it as cancelled and refuses its later settle; only the owner cancels', async () => {
   let signal: AbortSignal | undefined;
   await setup({ connector: { start: (_card, startSignal) => { signal = startSignal; } } });
-  const root = await bot!.input('cancel-run', 'Send', { threadId: bot!.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot!.input('cancel-run', 'Send', { threadId });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   await bot!.decide(card.id, 'confirmed');
@@ -109,7 +110,8 @@ it('ADR-058 D4: cancelCard aborts a running card, ends it as cancelled and refus
 it('ADR-058 D4: ends a running card at its run deadline with the unknown outcome and aborts its signal', async () => {
   let now = Date.now(), signal: AbortSignal | undefined;
   await setup({ now: () => now, connector: { start: (_card, startSignal) => { signal = startSignal; } } });
-  const root = await bot!.input('deadline-run', 'Send', { threadId: bot!.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot!.input('deadline-run', 'Send', { threadId });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   await bot!.decide(card.id, 'confirmed');
@@ -143,7 +145,8 @@ it('ADR-058 D4: a running card keeps its thread working, and closing the thread 
 
 it('does not restore an uploaded decision projection after sync or restart', async () => {
   const options = await setup();
-  const root = await bot!.input('projection', 'Prepare a draft', { threadId: bot!.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot!.input('projection', 'Prepare a draft', { threadId });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   await bot!.decide(card.id, 'rejected');
@@ -164,7 +167,8 @@ it('does not restore an uploaded decision projection after sync or restart', asy
 
 it('rejects conflicting decisions and preserves same-decision replay', async () => {
   await setup();
-  const root = await bot!.input('decisions', 'Prepare a draft', { threadId: bot!.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot!.input('decisions', 'Prepare a draft', { threadId });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   await bot!.decide(card.id, 'rejected');
@@ -173,16 +177,21 @@ it('rejects conflicting decisions and preserves same-decision replay', async () 
   expect(Object.values(bot!.snapshot().turns).filter(t => t.source === 'action_result')).toHaveLength(1);
 });
 
-it('applies routine policy before questions and delegation, and publishes cards before questions', async () => {
+it('applies routine policy on main and publishes cards before questions on executor threads', async () => {
   await setup();
   for (let n = 0; n < 8; n++) await seedRoutine(bot!, `seed-${n}`, 'r');
-  const root = await bot!.input('ordered-actions', 'Prepare actions', { threadId: bot!.mainThreadId() });
+  const mainTurn = await bot!.input('routine-limit', 'Plan one more', { threadId: bot!.mainThreadId() });
+  await finish(mainTurn, { create_routine: [{ localId: 'new_routine_1', schedule: { minute: 0, hour: 9, tz: 'UTC' }, prompt: 'over the limit' }] });
+  const threadId = await workThread();
+  const root = await bot!.input('ordered-actions', 'Prepare actions', { threadId });
   fixture!.ledger.transaction(s => { stateOf(s.application).budgets[root]!.continuation = 4; });
-  await finish(root, { create_routine: [{ localId: 'new_routine_1', schedule: { minute: 0, hour: 9, tz: 'UTC' }, prompt: 'over the limit' }],
-    confirmable_action: [action], ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
-    delegate: [{ to: 'main', title: 'Task', request: 'continue' }] });
+  await finish(root, {
+    confirmable_action: [action],
+    ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommended: 'a' },
+    delegate: [{ to: 'main', title: 'Task', request: 'continue' }],
+  });
   expect(bot!.snapshot().rejected.map(r => r.action)).toEqual(['create_routine', 'delegate']);
-  const next = await bot!.input('ordered-projections', 'Prepare cards', { threadId: bot!.mainThreadId() });
+  const next = await bot!.input('ordered-projections', 'Prepare cards', { threadId });
   const prior = new Set(Object.keys(fixture!.ledger.snapshot().outbox));
   await finish(next, { confirmable_action: [action], ask_user: { question: 'Choose', answerKind: 'text' } });
   const projections = Object.entries(fixture!.ledger.snapshot().outbox).filter(([key, row]) => !prior.has(key) && row.kind === 'projection')
@@ -193,11 +202,12 @@ it('applies routine policy before questions and delegation, and publishes cards 
 it('refreshes expiry before freezing the next input without an intervening drain', async () => {
   let now = Date.now();
   await setup({ now: () => now });
-  const root = await bot!.input('expiry-race', 'Prepare a draft', { threadId: bot!.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot!.input('expiry-race', 'Prepare a draft', { threadId });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
   now += 86_400_001;
-  const next = await bot!.input('expiry-direct-input', 'What changed?', { threadId: bot!.mainThreadId() });
+  const next = await bot!.input('expiry-direct-input', 'What changed?', { threadId });
   const offer = await fixture!.server.tasks.offer(bot!.core.intent(next)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   const context = JSON.parse(String(offer.payload.instruction).split('\n\nContextPack:\n')[1]!);

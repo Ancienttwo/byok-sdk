@@ -152,7 +152,7 @@ it('applyModels and setModels preserve Bot skills onto refreshed templates and r
       revision: '1', readyRevision: '1', skills: ['s1', 's2'], execution: withTemplateSkills(['old-b']),
     },
   };
-  expect(() => applyModels(state, { m1: withTemplateSkills(['new-a']), m2: withTemplateSkills(fifteen) }, [])).toThrow('requiredSkills');
+  expect(() => applyModels(state, { m1: withTemplateSkills(['new-a']), m2: withTemplateSkills(fifteen) })).toThrow('requiredSkills');
   expect(state.team.bots.a!.execution.payload.requiredSkills).toEqual(['old-a']);
   expect(state.team.bots.b!.execution.payload.requiredSkills).toEqual(['old-b']);
 });

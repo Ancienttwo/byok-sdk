@@ -109,22 +109,24 @@ it('counts the window from the first input, puts later inputs in a new batch, an
 
 it('seals the open batch before answer, action_result, routine and continuation Turns, in arrival order (S5)', async () => {
   await setup();
-  const setupTurn = await bot.input('setup', 'Ask me and draft a message', { threadId: bot.mainThreadId() });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  const idInWork = (key: string) => hash(['user', work, key]);
+  const setupTurn = await bot.input('setup', 'Ask me and draft a message', { threadId: work });
   await finish(setupTurn, { ask_user: { question: 'Continue?', answerKind: 'text' },
     confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const question = Object.values(bot.snapshot().questions)[0]!, card = Object.values(bot.snapshot().cards)[0]!;
   const routineId = await seedRoutine(bot, 'seed', 'Daily report');
   await bot.drain();
-  const first = await bot.input('busy', 'Long task', { threadId: bot.mainThreadId() });
+  const first = await bot.input('busy', 'Long task', { threadId: work });
   await running(first);
-  const [u1, u2, u3, u4] = ['u1', 'u2', 'u3', 'u4'].map(key => idOf(key)) as [string, string, string, string];
-  await bot.input('u1', 'before the answer', { threadId: bot.mainThreadId() });
+  const [u1, u2, u3, u4] = ['u1', 'u2', 'u3', 'u4'].map(key => idInWork(key)) as [string, string, string, string];
+  await bot.input('u1', 'before the answer', { threadId: work });
   await bot.answer(question.id, 'Yes');
-  await bot.input('u2', 'before the decision', { threadId: bot.mainThreadId() });
+  await bot.input('u2', 'before the decision', { threadId: work });
   await bot.decide(card.id, 'rejected');
-  await bot.input('u3', 'before the routine', { threadId: bot.mainThreadId() });
+  await bot.input('u3', 'before the routine', { threadId: work });
   await deliverRoutine(bot, routineId, Date.now());
-  await bot.input('u4', 'before the continuation', { threadId: bot.mainThreadId() });
+  await bot.input('u4', 'before the continuation', { threadId: work });
   await finish(first, { delegate: [{ to: 'main', title: 'Task', request: 'Continue the long task' }] });
   const turns = Object.values(bot.snapshot().turns);
   const of = (source: string) => turns.find(turn => turn.source === source)!.id;

@@ -25,7 +25,7 @@ async function twoBots(): Promise<[BotProfile, BotProfile]> {
   return [profiles[0]!, profiles[1]!];
 }
 const delegationTo = (request: string) => Object.values(host().snapshot().delegations).find(row => row.request === request)!;
-/** The Main Bot is in observe by default; its delegation must apply, so the owner switches it to auto first. */
+/** Main delegates `request` to `to` from its main thread. */
 async function mainDelegates(request: string, to: string, key: string) {
   const root = await host().input(key, `Ask ${to}`, { threadId: host().mainThreadId() });
   await finish(root, { delegate: [{ to, title: 'Task', request }] });

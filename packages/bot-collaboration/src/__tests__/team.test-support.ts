@@ -24,13 +24,12 @@ import { settlingConnector } from '../card-connector.test-support.js';
  * `offline` closes the HTTP listener, so the daemon loses the server without a terminal.
  * The Host keeps its in-process server port. `online` listens again on the same port.
  * `bot` sets the external team and history options of the Host.
- * A new Bot starts in `observe` (#1229). Unless `mainAutonomy: 'observe'`, the fixture switches the Main Bot to
- * `auto`, because these suites test the autonomous actions themselves; `autonomy.test.ts` owns the product default.
+ * A new Bot starts in `auto` (ADR-057 D10). Pass `mainAutonomy: 'observe'` to switch the Main Bot to `observe`.
  */
 export async function openTeam(options: { now?: () => number; holdProjection?: () => Promise<void>; routeMessages?: boolean; secondDevice?: boolean;
   wrapServer?: (server: ByokServer) => ConstructorParameters<typeof BotCollaboration>[0]; instructionMaxBytes?: number;
   holdMessage?: (input: AgentMessageInput, stage: 'before' | 'after') => Promise<void>;
-  /** `observe` keeps the product default of the Main Bot. Default: the fixture switches it to `auto`. */
+  /** Initial autonomy of the Main Bot. Default: `'auto'` (product default). */
   mainAutonomy?: Autonomy;
   bot?: Pick<BotOptions, 'team' | 'rooms' | 'history' | 'coalesce' | 'deviceConcurrency'> & Partial<Pick<BotOptions, 'connector' | 'outcome'>> } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'k8b-'));
@@ -83,10 +82,11 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
   if (secondDevice) botOptions.models = { local: botOptions.execution, remote: { ...botOptions.execution, deviceId: secondDevice.deviceId } };
   const port = options.wrapServer?.(server) ?? server;
   host = new BotCollaboration(port, ledger, botOptions);
-  // Test fixture: the owner has switched the Main Bot to auto unless the caller tests the observe default.
-  const mainAutonomy = options.mainAutonomy ?? 'auto';
-  const setMain = (id: string) => autoBots(ledger, [id]);
-  if (mainAutonomy === 'auto' && stateOf(ledger.snapshot().application).team.bots.main) setMain('main');
+  const mainAutonomy = options.mainAutonomy;
+  const setMain = (id: string, value: Autonomy) => {
+    ledger.transaction(s => { const bot = stateOf(s.application).team.bots[id]; if (bot) bot.autonomy = value; });
+  };
+  if (mainAutonomy && stateOf(ledger.snapshot().application).team.bots.main) setMain('main', mainAutonomy);
   await daemon.start(); await waitForReady(daemon);
   return { root, server, received, get ledger() { return ledger; }, daemon, adapter, deviceId, botOptions, secondDevice,
     get host() { return host; },
@@ -96,7 +96,7 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
       await host.close(); ledger.close();
       ledger = new HostLedger(join(root, 'host.sqlite'), `product:${productId}`, botLedgerOptions);
       host = new BotCollaboration(port, ledger, botOptions);
-      if (mainAutonomy === 'auto' && stateOf(ledger.snapshot().application).team.bots.main) setMain('main');
+      if (mainAutonomy && stateOf(ledger.snapshot().application).team.bots.main) setMain('main', mainAutonomy);
       await host.recover();
     },
     async close() {

@@ -21,7 +21,8 @@ it('a 3-minute card runs while another Bot\'s input becomes a Turn and its messa
     connector: { start: (card, signal) => { started.push({ card, signal }); } },
   } });
   const [other] = await t.createBots(1) as [string];
-  const root = await t.host().input('effect', 'Open the page', { threadId: t.host().mainThreadId() });
+  const work = await t.host().openThread('main', { requestId: 'browser', title: 'Browser' });
+  const root = await t.host().input('effect', 'Open the page', { threadId: work });
   await t.finish(root, { confirmable_action: [{ action: 'browser_run', summary: 'Open the page', draft: { url: 'https://example.com' } }] });
   const card = Object.values(t.host().snapshot().cards)[0]!;
   await t.host().decide(card.id, 'confirmed');
@@ -51,8 +52,9 @@ it('a confirmed card whose action the Host offer no longer has fails with no sta
   fixture = await openTeam({ routeMessages: true, now: () => now, bot: {
     outcome: { confirmable: [BROWSER_RUN] }, connector: { start: card => { started.push(card); } },
   } });
+  const work = await t.host().openThread('main', { requestId: 'browser', title: 'Browser' });
   for (const page of [1, 2]) {
-    const turn = await t.host().input(`effect-${page}`, `Open page ${page}`, { threadId: t.host().mainThreadId() });
+    const turn = await t.host().input(`effect-${page}`, `Open page ${page}`, { threadId: work });
     await t.finish(turn, { confirmable_action: [{ action: 'browser_run', summary: `Open page ${page}`, draft: { url: `https://example.com/${page}` } }] });
   }
   const [first, second] = Object.values(t.host().snapshot().cards) as [Card, Card];

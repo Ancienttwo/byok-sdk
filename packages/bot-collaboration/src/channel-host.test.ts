@@ -77,7 +77,8 @@ it('refuses a non-owner approval, answer and cancel with an audit row, and the o
   const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
   const connector = settlingConnector(() => bot, run);
   await setup({ connector });
-  const root = await bot.input('setup', 'Ask me and draft a message', { threadId: bot.mainThreadId() });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  const root = await bot.input('setup', 'Ask me and draft a message', { threadId: work });
   await finish(root, { ask_user: { question: 'Continue?', answerKind: 'text' },
     confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!, question = Object.values(bot.snapshot().questions)[0]!;
@@ -112,7 +113,8 @@ it('refuses a given undefined, null or malformed principal as unverified, while 
   const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
   const connector = settlingConnector(() => bot, run);
   await setup({ connector });
-  const root = await bot.input('setup', 'Draft a message', { threadId: bot.mainThreadId() });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  const root = await bot.input('setup', 'Draft a message', { threadId: work });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   // For example, a button callback whose verification failed and gave no principal.

@@ -4,7 +4,7 @@ import { addTurn, json, newBudget, type Json, type Rejection, type ReplyEntry, t
 import { frame, REPLY_META_MAX_BYTES } from './frame.js';
 import { observes, type AutonomyGate } from './autonomy.js';
 import { inactive } from './team.js';
-import { addThread, delegationThreadId, ThreadError } from './threads.js';
+import { addThread, delegationThreadId, isMainThread, ThreadError } from './threads.js';
 
 /**
  * Cross-Bot delegation as pure rules (#739 D1): budget units, the batch join, verdicts, cancel arbitration and
@@ -17,7 +17,7 @@ import { addThread, delegationThreadId, ThreadError } from './threads.js';
  * Their verdict is `refused`.
  */
 export interface DelegationCancel { requestedAt: number; targetTurnId: string; delivered: boolean;
-  reason?: 'main_bot_cancelled' | 'target_archived' | 'target_suspended' }
+  reason?: 'initiator_cancelled' | 'main_bot_cancelled' | 'target_archived' | 'target_suspended' }
 export interface Delegation {
   id: string; root: string; fromBotId: string; fromTurnId: string; fromTaskId: string; index: number;
   toBotId: string; toAgentRef?: { agentId: string; profileRevision: string }; toDeviceId?: string;
@@ -253,10 +253,14 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
     for (const _ of outcome.delegate) accept('delegate', () => { throw new ThreadError('thread_closed', 'The thread is closed'); });
     return { successor };
   }
+  const main = isMainThread(state, turn.botId, turn.threadId);
   outcome.delegate?.forEach((action, index) => {
     const id = hash([taskId, 'delegate', index]);
     if (action.to === turn.botId) {
       accept('delegate', () => {
+        if (seat || main || turn.source === 'watch') {
+          throw new Error(main ? 'Coordinator main Turn cannot self-continue' : 'This Turn cannot self-continue');
+        }
         if (state.turns[id]) { successor = true; return; }
         const limits = budget(state, turn.root);
         if (limits.continuation >= 4) throw new Error('Continuation budget is 4');
@@ -270,12 +274,13 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
       return;
     }
     if (state.delegations[id]) return;
-    if (observes(gate)) { gate.record('delegate', index, json(action)); return; }
+    const roleRefusal = seat ? 'room_seat' : (!main || turn.source === 'watch') ? 'not_main_thread' : undefined;
+    if (!roleRefusal && observes(gate)) { gate.record('delegate', index, json(action)); return; }
     const target = inactive(state.team.bots[action.to]);
     const row: Delegation = { id, root: turn.root, fromBotId: turn.botId, fromTurnId: turn.id, fromTaskId: taskId, index,
       toBotId: action.to, request: action.request, hop: turn.hop + 1, chainTurnIds: [], batch: taskId, status: 'queued', revision: 0 };
     titles.set(id, action.title);
-    const reason = seat ? 'room_seat' : target ? `target_${target}` : row.hop > HOP_LIMIT ? 'hop_limit' : undefined;
+    const reason = roleRefusal ?? (target ? `target_${target}` : row.hop > HOP_LIMIT ? 'hop_limit' : undefined);
     state.delegations[id] = row;
     rows.push(row);
     if (reason) close(row, 'refused', now, reason);
@@ -435,20 +440,28 @@ export function turnCancelAnswer(state: DelegationState & { inputs?: Record<stri
 /** A delegation status that a cancel can act on (§8.8). The owner cancel refuses another one with a code before it commits (#1405). */
 export function cancellable(status: Delegation['status']): boolean { return CANCELLABLE.has(status); }
 /**
- * Open delegations that a Main Bot can cancel (§8.8): no verdict, no cancel yet, and a state that a cancel can act on.
- * ADR-057 D4a: of the Turn's own Bot, only those the Turn's thread started. Newest first; the rest are only counted.
+ * Open delegations that `turn` can cancel (ADR-041 §8.8, ADR-057 D10): no verdict, no cancel yet, and a cancellable state.
+ * Always includes this Bot's own open delegations started in `turn.threadId`. When `teamWide` is true (Main Bot on an
+ * owner-authority `main` Turn), also includes other Bots' open delegations. Newest first; the rest are only counted.
  */
-export function openDelegations(state: Pick<DelegationView, 'delegations' | 'turns'>, turn: Pick<Turn, 'botId' | 'threadId'>): { items: Delegation[]; omitted: number } {
-  // ADR-057 D4a: of the Bot's own delegations, only those its thread started. Another Bot's delegations are team work, which
-  // the Main Bot manages from any of its threads (§8.8).
-  const scoped = (d: Delegation) => d.fromBotId !== turn.botId
-    || (Object.hasOwn(state.turns, d.fromTurnId) && state.turns[d.fromTurnId]!.threadId === turn.threadId);
+export function openDelegations(
+  state: Pick<DelegationView, 'delegations' | 'turns'>,
+  turn: Pick<Turn, 'botId' | 'threadId'>,
+  teamWide = false,
+): { items: Delegation[]; omitted: number } {
+  const ownThread = (d: Delegation) => d.fromBotId === turn.botId
+    && Object.hasOwn(state.turns, d.fromTurnId) && state.turns[d.fromTurnId]!.threadId === turn.threadId;
+  const scoped = (d: Delegation) => ownThread(d) || (teamWide && d.fromBotId !== turn.botId);
   const open = Object.values(state.delegations).filter(d => !d.verdict && !d.cancel && CANCELLABLE.has(d.status) && scoped(d)).reverse();
   return { items: open.slice(0, OPEN_DELEGATIONS_MAX_ITEMS), omitted: Math.max(0, open.length - OPEN_DELEGATIONS_MAX_ITEMS) };
 }
 /** ContextPack view of the cancel enum. The enum is never cut without this notice. */
-export function openDelegationsContext(state: Pick<DelegationView, 'delegations' | 'turns'>, turn: Pick<Turn, 'botId' | 'threadId'>) {
-  const { items, omitted } = openDelegations(state, turn);
+export function openDelegationsContext(
+  state: Pick<DelegationView, 'delegations' | 'turns'>,
+  turn: Pick<Turn, 'botId' | 'threadId'>,
+  teamWide = false,
+) {
+  const { items, omitted } = openDelegations(state, turn, teamWide);
   return { items: items.map(d => ({ id: d.id, from: d.fromBotId, to: d.toBotId, status: d.status, request: cut(d.request, OPEN_REQUEST_MAX_CODE_POINTS) })),
     omitted, notice: omitted ? `${omitted} more open delegations are not listed. The owner can cancel them.` : null };
 }

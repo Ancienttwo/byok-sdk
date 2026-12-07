@@ -144,7 +144,7 @@ describe('sealed Bot routines (#953)', () => {
     const turn = collaboration.turns[`occurrence:${occurrence.key}`]!;
     expect(turn).toMatchObject({ source: 'routine', request: '', authority: 'owner', sealedRoutine: { routineId: 'r-1', definitionVersion: 1 } });
     const step = syncTurn(collaboration, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined },
-      { now: 0, models: ['default'], readOnlyToolsets: [], limits: { turnLimit: 12, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 },
+      { now: 0, models: ['default'], limits: { turnLimit: 12, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 },
         historyMode: false, routines: botRoutines(commands.list()), sealedTemplate: ref => sealedTemplate(commands.list(), ref) }, () => {});
     if (step?.kind !== 'routine') throw new Error('The sealed Turn did not freeze');
     const intent = promoteOccurrence(state, 'product:p', occurrence.key, step.execution);
