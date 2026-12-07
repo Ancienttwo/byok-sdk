@@ -2,12 +2,12 @@ import {
   checkWatchCatalog,
   checkWatchConfig,
   nextWatchCheck,
+  satisfiedOnce,
   type WatchCatalog,
   type WatchDryRunResult,
 } from '@byok-sdk/protocol/watch';
 import { watchHubName } from '../env.js';
 import type { WatchWorkerEnv } from './cf-types.js';
-import { satisfiedOnce } from './condition.js';
 import { bearerMatches, exactRecord, json, readDeployment, readJsonBody, routeError } from './http.js';
 import { createWatchHubClass, type WatchHubClass, type WatchRuntimeDeps } from './hub.js';
 import { matchWatchRoute } from './routes.js';
@@ -45,6 +45,9 @@ export function createWatchRuntime(sources: readonly WatchSource[], deps: WatchR
     if (!body) return routeError(400, 'bad_request', 'body must be { config }');
     const checked = checkWatchConfig(body.config, catalog);
     if (!checked.ok) return json(failure(checked.code, checked.message));
+    if (checked.source.channel.mode === 'signed_vendor_push') {
+      return routeError(400, 'watch_dry_run_unsupported', 'signed push sources cannot be read on demand');
+    }
     const { config } = checked;
     const now = deps.now();
     const next = nextWatchCheck(config, checked.source, now);

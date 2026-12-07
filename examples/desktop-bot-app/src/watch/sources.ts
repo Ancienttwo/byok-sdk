@@ -29,12 +29,15 @@ const fxRate = jsonNumberSource(
       base: { type: 'string', maxLength: 3, enum: CURRENCIES, description: 'Currency priced' },
       quote: { type: 'string', maxLength: 3, enum: CURRENCIES, description: 'Currency it is priced in' },
     },
-    cadence: 'daily', release: '16:30',
-    calendar: {
-      tz: 'Europe/Berlin', days: WEEKDAYS, sessions: [{ from: '00:00', to: '24:00' }],
-      holidays: {
-        through: 2027,
-        dates: ['2026-01-01', '2026-04-03', '2026-04-06', '2026-05-01', '2026-12-25', '2026-12-26', '2027-01-01', '2027-03-26', '2027-03-29', '2027-05-01', '2027-12-25', '2027-12-26'],
+    tz: 'Europe/Berlin',
+    channel: {
+      mode: 'do_alarm_pull', cadence: 'daily', release: '16:30',
+      calendar: {
+        days: WEEKDAYS, sessions: [{ from: '00:00', to: '24:00' }],
+        holidays: {
+          through: 2027,
+          dates: ['2026-01-01', '2026-04-03', '2026-04-06', '2026-05-01', '2026-12-25', '2026-12-26', '2027-01-01', '2027-03-26', '2027-03-29', '2027-05-01', '2027-12-25', '2027-12-26'],
+        },
       },
     },
     secrets: [],

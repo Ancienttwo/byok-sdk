@@ -1026,8 +1026,8 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } };
     const conversation = await Conversation.open({ server, productId, ledgerFile: path.join(root, 'k8.sqlite'), store, execution,
       models: { default: execution }, dreaming: false, readOnlyToolsets: [], effects: noEffects, timeZones: ['UTC'], watches: {
-        options: { catalog: [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
-          calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }],
+        options: { catalog: [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, tz: 'UTC', secrets: [],
+          channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } } }],
           facts: watchFacts, hostBranches: [], dryRun: async () => { throw new Error('No watch proposal'); } },
         connected: () => true, confirmable: () => [], connector: () => () => false,
       } });
