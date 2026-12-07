@@ -1,12 +1,12 @@
 import { readTaskFailure } from '@byok-sdk/protocol';
-import { enqueue, hash, project, promoteOccurrence, taskId as taskIdOf, type ApplicationRows, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
+import { enqueue, hash, project, promoteOccurrence, taskId as taskIdOf, type ApplicationRows, type ExecutionTemplate, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
 import { stateOf, type CollaborationState, type Turn, type TurnFailure } from './model.js';
 import { admitLedgerWouldDo } from './ledger-compatibility.js';
 import { intentFacts } from './delegation.js';
 import { turnIntentRetired } from './compaction.js';
 import { concludeRoutineTurn, routineOccurrence, type BotRoutine } from './routines.js';
 import { dreamHolds, dreamIntentIds } from './dream.js';
-import { syncTurn, type ExecutionUsageFact, type SyncFacts, type SyncOptions } from './rules/sync.js';
+import { syncTurn, type ExecutionUsageFact, type ResolveTurnExecution, type SyncFacts, type SyncOptions } from './rules/sync.js';
 import { autonomousIntentIds, userFirst } from './rules/priority.js';
 import { cardCallDue, cardRunning, commitCommand, endCardRun, refuseRetired, retiredIdentity, settleCardCall, startCardRun, type AdmittedIds, type Command,
   type CommandPorts } from './rules/commands.js';
@@ -81,7 +81,7 @@ function parseIsoMs(value: string | undefined): number | undefined {
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : undefined;
 }
-function terminalFailure(s: LedgerState, turnId: string): TurnFailure | undefined {
+export function terminalFailure(s: LedgerState, turnId: string): TurnFailure | undefined {
   const row = s.intents[hash(turnId)], envelope = row && s.executions[row.taskId]?.terminal?.envelope;
   if (envelope?.type !== 'task.fail') return undefined;
   const reason = 'reason' in envelope.payload && typeof envelope.payload.reason === 'string' && envelope.payload.reason ? envelope.payload.reason : undefined;
@@ -134,7 +134,8 @@ function executionUsages(s: LedgerState, turnId: string): ExecutionUsageFact[] {
  * The K4 writes stay here: `enqueue`, `promoteOccurrence`, the intent cancel and the occurrence conclusion.
  * Returns true when the step queued work or concluded an occurrence, so that K4 drains again.
  */
-export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: ApplicationRows, turn: Turn, options: SyncOptions<BotRoutine>): boolean {
+export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: ApplicationRows, turn: Turn, options: SyncOptions<BotRoutine>,
+  resolveExecution?: ResolveTurnExecution<ExecutionTemplate>): boolean {
   const facts: SyncFacts = {
     intent: intentFacts(s).intent,
     executionStarted: id => { const row = s.intents[hash(id)]; return !!row && !!s.executions[row.taskId]?.started; },
@@ -149,7 +150,7 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
     dreamHold: botId => dreamHolds(s).get(botId),
   };
   refuseImported(stateOf(s.application));
-  const step = syncTurn(stateOf(s.application), turn, facts, options, (key, value) => project(s, key, value));
+  const step = syncTurn(stateOf(s.application), turn, facts, options, (key, value) => project(s, key, value), resolveExecution);
   const more = applyStep();
   // The caller's transaction rolls the step back on an uncommitted import or an exported domain (#975).
   refuseExported(stateOf(s.application));
@@ -157,7 +158,11 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
   function applyStep(): boolean {
     switch (step?.kind) {
       case 'freeze': {
-        const intent = enqueue(s, ledger.tenant, step.input);
+        const input = step.input;
+        // A reader-capacity decline is a scheduler defect, so this lane never queues a K4 retry.
+        const intent = enqueue(s, ledger.tenant, input.execution.payload.homeAccess === 'memory-reader'
+          ? { ...input, retry: { maxAttempts: 1, delaysMs: [], retryFailures: false } }
+          : input);
         // #1229 item 1: a user-source intent goes ahead of the queued, never-submitted routine and bot_request intents
         // of the same Agent FIFO. Submitted work keeps its order and its taskId generation; the order lives in the ledger.
         if (step.input.source === 'user') prioritiseUser(s, stateOf(s.application), intent);

@@ -195,9 +195,12 @@ function blockTurn(state: Pick<SyncState<FreezeExecution>, 'team'>, turn: Turn, 
   turn.status = 'blocked'; turn.blockedReason = reason;
 }
 
+/** Host-resolved execution after provider and coordinator admission. */
+export type ResolveTurnExecution<E extends FreezeExecution> = (turn: Turn) => { execution: E; provider?: string } | { reason: string };
+
 /** Syncs one Turn with its intent: freezes the offer of a Turn without an intent, or settles the Turn of a concluded intent. */
 export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(state: SyncState<E>, turn: Turn, facts: SyncFacts,
-  options: SyncOptions<R>, publish: Publish): SyncStep<E> | undefined {
+  options: SyncOptions<R>, publish: Publish, resolveExecution?: ResolveTurnExecution<NoInfer<E>>): SyncStep<E> | undefined {
   const intent = facts.intent(turn.id), bot = state.team.bots[turn.botId];
   // A missing Bot is not archived here: its Turn stays unadmitted, as before #1319.
   const stopped = bot && inactive(bot);
@@ -304,13 +307,19 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   delete turn.profileFailure;
+  const selected = resolveExecution?.(turn);
+  if (selected && 'reason' in selected) {
+    blockTurn(state, turn, 'unavailable_model', selected.reason, publish);
+    return undefined;
+  }
   // #1357: the Host has no template of the Bot's model, for example after a device key was removed. Every Turn of the Bot,
   // a sealed routine Turn too, waits here and freezes once the Host provides the template.
-  if (!options.models.includes(bot.model)) {
+  if (!selected && !options.models.includes(bot.model)) {
     blockTurn(state, turn, 'unavailable_model', `Unavailable model: ${bot.model}`, publish);
     return undefined;
   }
-  if (turn.sealedRoutine) return freezeSealed(state, turn, turn.sealedRoutine, bot, options, publish);
+  const executionBot = selected ? { ...bot, execution: selected.execution } : bot;
+  if (turn.sealedRoutine) return freezeSealed(state, turn, turn.sealedRoutine, executionBot, options, publish);
   // Phase 2 of a history-mode sync: a Bot Turn freezes only with the history read before this transaction.
   const history = options.historyMode && turn.source !== 'room_slot' ? options.history : undefined;
   if (options.historyMode && turn.source !== 'room_slot' && !history) return undefined;
@@ -334,7 +343,8 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   state.schemas[turn.id] = schema;
-  const base = bot.execution;
+  if (selected?.provider !== undefined) turn.provider = selected.provider;
+  const base = executionBot.execution;
   const { messageEgress: egress, ...roomPayload } = base.payload;
   // A delegated reply is capped at BOT_REPLY_MAX_BYTES, and its cursor is B's Turn.
   const chain = turn.delegationId && egress ? {

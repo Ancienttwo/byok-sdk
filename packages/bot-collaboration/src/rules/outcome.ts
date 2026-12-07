@@ -5,7 +5,7 @@ import { applyDelegate, arbitrateCancel, endChain, observeStart, type Delegation
 import { applySpeech, memberPresent, roomMessageProjection, type RoomsState } from './rooms.js';
 import { inactive, requireMain } from './team.js';
 import { autonomyGate, observes, type Autonomy, type AutonomyState } from './autonomy.js';
-import { isMainThread, ThreadError, type ThreadsState } from './threads.js';
+import { isMainThread, ThreadError, type ThreadRuntimeFacts, type ThreadsState } from './threads.js';
 import { addRoutineThread, applyBotForward, applyBotReact, applyMessageThread, applyOpenThread, applyResolveThread, applyRetargetThread,
   applyRetitleThread, refuseClosedThread, type ProviderAvailable } from './thread-actions.js';
 import { isWatchAction, proposeWatch, WatchError, type WatchContext, type WatchesState } from './watches.js';
@@ -53,6 +53,7 @@ export interface OutcomePorts {
    * `open_thread` and `retarget_thread` with `provider_unavailable` (never substitutes another provider).
    */
   providerAvailable?: ProviderAvailable;
+  threadRuntime?(threadId: string): ThreadRuntimeFacts | undefined;
   /** Whether a Turn's K4 intent was submitted or has attempt evidence, used by `resolve_thread` close disposal. */
   submitted?(turnId: string): boolean;
   /** Queued unsubmitted Turn intents that `resolve_thread` asks the Host to cancel in K4. */
@@ -200,7 +201,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     ports.deliver?.(turn, `question:${id}`, formatAskUser(question));
   }
   // D5 / D7 / #2751: thread actions, reactions, resolve_thread, then delegation.
-  applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate, ports.providerAvailable);
+  applyOpenThread(state, turn, taskId, outcome, ports.now(), accept, gate, ports.providerAvailable, ports.threadRuntime);
   applyMessageThread(state, turn, taskId, outcome, accept);
   applyBotForward(state, turn, outcome, accept);
   applyRetitleThread(state, turn, outcome, accept);

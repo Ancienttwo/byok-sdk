@@ -6,7 +6,7 @@ import type { SkillId } from '@byok-sdk/protocol';
 import { HostLedger, type ExecutionServer, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { botLedgerOptions, K8_FORMAT } from './compaction';
 import { BotCollaboration, type BotOptions } from './host';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { stateOf } from './model';
 import { teamSnapshot, withBotSkills, type TeamSnapshotBot } from './rules/team';
 import { applyModels, updateBot } from './team';
@@ -40,7 +40,7 @@ function openHost(models: Record<string, ExecutionTemplate>, options: Partial<Bo
   root ??= mkdtempSync(join(tmpdir(), 'k8-bot-skills-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
   host = new BotCollaboration(FAKE_SERVER, ledger, {
-    botId: 'main',
+    ...testProviderOptions(), botId: 'main',
     execution: models.default ?? template('device'),
     models,
     connector: { start: () => {} },
@@ -229,6 +229,7 @@ it('clearing Bot skills while its model template is temporarily missing keeps th
   await host!.personaReady('helper', '1');
   expect(host!.snapshot().team.bots.helper!.execution.payload.requiredSkills).toEqual(['base', 'shared', 'extra']);
 
+  await host!.setProviderConfiguration({ coordinator: 'default', bots: { helper: { coordinator: 'spare' } } });
   // Temporarily remove the `spare` template.
   await host!.setModels({ default: withTemplateSkills() });
 
@@ -245,7 +246,7 @@ it('clearing Bot skills while its model template is temporarily missing keeps th
 
   // Existing unavailable-model gate holds the Turn; nothing freezes while `spare` is absent.
   const held = await host!.input('k-held', 'Wait for template', { threadId: host!.mainThreadId('helper') });
-  expect(host!.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: spare' });
+  expect(host!.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model' });
   expect(host!.core.intent(held)).toBeUndefined();
 
   // Restoring `spare` rebuilds from the raw template and freezes without `extra`.
@@ -379,7 +380,7 @@ it('closes the startup execution core when reopen refuses >16 merged skills so i
   root = mkdtempSync(join(tmpdir(), 'k8-bot-skills-startup-'));
   ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
   const openWith = (models: Record<string, ExecutionTemplate>) => new BotCollaboration(eventServer as never, ledger!, {
-    botId: 'main',
+    ...testProviderOptions(), botId: 'main',
     execution: models.default!,
     models,
     connector: { start: () => {} },

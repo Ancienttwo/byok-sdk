@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { BotTurnOutcome } from '@byok-sdk/protocol';
 import { HostLedger, type ExecutionServer, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration } from './host';
 import { botLedgerOptions } from './compaction';
 import { stateOf } from './model';
@@ -133,7 +133,7 @@ function personaHost(models: Record<string, ExecutionTemplate>): BotCollaboratio
     persona = { root, ledger: new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions) };
   }
   persona.host = undefined;
-  return persona.host = new BotCollaboration(FAKE as never, persona.ledger, { botId: 'main', execution: OLD, connector: { start: () => {} },
+  return persona.host = new BotCollaboration(FAKE as never, persona.ledger, { ...testProviderOptions(), botId: 'main', execution: OLD, connector: { start: () => {} },
     team: 'external', persona: 'external', models });
 }
 async function restart(models: Record<string, ExecutionTemplate>): Promise<BotCollaboration> {

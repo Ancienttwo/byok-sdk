@@ -428,7 +428,7 @@ function checkReferences(content: SwitchContent): void {
  */
 const COLLABORATION_KEYS = ['team', 'threads', 'threadViews', 'reactions', 'turns', 'budgets', 'delegations', 'batches', 'replies', 'schemas', 'questions', 'cards',
   'rejected', 'audit', 'sequence'];
-const COLLABORATION_OPTIONAL = ['inputs', 'inputBatches', 'mailbox', 'threadCleanups', 'channel', 'revision', 'commands', 'wouldDo', 'dreams', 'watches'];
+const COLLABORATION_OPTIONAL = ['inputs', 'inputBatches', 'mailbox', 'threadCleanups', 'channel', 'revision', 'commands', 'wouldDo', 'dreams', 'watches', 'providers'];
 
 /**
  * The live state of a drained domain: no owner record of the source, each routine Turn keyed by its occurrence's intent
@@ -453,7 +453,9 @@ function checkCollaboration(content: SwitchContent): void {
     && Array.isArray(state.team.homeOperations) && object(state.turns) && optional(state.inputBatches, object) && object(state.cards)
     && optional(state.wouldDo, object)
     && optional(state.mailbox, value => object(value) && object(value.reports))
-    && optional(state.threadCleanups, object),
+    && optional(state.threadCleanups, object)
+    && optional(state.providers, value => object(value) && optional(value.configuration, object)
+      && optional(value.usage, object) && optional(value.exhausted, object)),
   'collaboration state');
   for (const bot of Object.values(state.team.bots)) ensure(object(bot) && object(bot.execution) && text(bot.execution.deviceId), 'bot');
   // ADR-057 D1, D9, §7: every Bot has its main thread, every Turn but a room seat names a thread of its own Bot, and each reaction row is a non-empty emoji list.

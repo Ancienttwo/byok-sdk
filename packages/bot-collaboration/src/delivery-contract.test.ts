@@ -5,7 +5,7 @@ import { afterEach, expect, describe, it } from 'vitest';
 import { freezeRuntimeAdapterDescriptor } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { HostLedger } from '@byok-sdk/server/execution-core';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import type { ChannelPort, InboundMessage } from './channel';
 import { botLedgerOptions } from './compaction';
 import { FINAL_BODY, deliveryVectors, replyToken, type DeliverySubject } from './delivery-vectors.test-support';
@@ -79,7 +79,7 @@ async function ledgerSubject(port: ChannelPort): Promise<DeliverySubject> {
   };
   const readback = port.readback && ((id: string) => held('readback', () => port.readback!(id)));
   const base = template(fixture.deviceId);
-  const options: BotOptions = { botId: 'main', execution: { ...base,
+  const options: BotOptions = { ...testProviderOptions(), botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'delivery' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } },
     connector: { start: () => {} }, now: () => now, dreaming: false,

@@ -29,6 +29,9 @@ export interface ContextBot {
  */
 export interface ProviderSummary {
   readonly key: string;
+  readonly logicalModelId?: string;
+  readonly quotaReadAt?: number;
+  readonly quotaWindows?: readonly { readonly usedRatio: number; readonly resetsAt?: string }[];
   readonly tier?: string;
   readonly capabilities?: readonly string[];
   readonly bestFor?: string;

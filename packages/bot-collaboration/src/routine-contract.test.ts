@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi, describe } from 'vitest';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { hash, taskId } from '@byok-sdk/server/execution-core';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { openLTestHost, type LTestHost } from './l-test-host.test-support';
 import { BotCollaboration } from './host';
 import { botLedgerOptions } from './compaction';
@@ -20,7 +20,7 @@ async function ledgerSubject(): Promise<RoutineSubject> {
   let clock = Date.now(), bot: BotCollaboration | undefined;
   const fixture = await openLTestHost({ deviceCredentials: new InMemoryDeviceCredentialBackend(),
     ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot!.consume(wake, signal) });
-  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...testProviderOptions(), botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
     now: () => clock, dreaming: false });
   opened.push({ fixture, bot });
   // Test fixture: the cases create routines through the Main Bot's outcomes (#1229).

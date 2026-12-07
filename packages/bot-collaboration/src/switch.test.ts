@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { agentKey, hash, MIN_TOMBSTONE_RETENTION_MS, taskId, type IntentInput, type LedgerDump } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
 import { botLedgerOptions } from './compaction';
@@ -21,7 +21,7 @@ afterEach(async () => {
   await fixture?.close(); fixture = undefined;
 });
 const schedule = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24, tz: 'UTC' };
-const options = (): BotOptions => ({ botId: 'main', execution: template(fixture!.deviceId), connector: { start: () => {} }, now,
+const options = (): BotOptions => ({ ...testProviderOptions(), botId: 'main', execution: template(fixture!.deviceId), connector: { start: () => {} }, now,
   hostIntents: { research: () => {} }, dreaming: { timeZone: 'UTC' }, contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } });
 const device = () => fixture!.deviceId;
 let bot: BotCollaboration;
