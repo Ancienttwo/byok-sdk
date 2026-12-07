@@ -6092,7 +6092,7 @@ every supported runtime (Claude Code, Codex, agy and Pi).
 
 ## Desktop one-button AI sign-in
 
-Desktop Host bridge version 27 adds `agents.*`. The person signs in to an AI
+Desktop Host bridge version 28 adds `agents.*`. The person signs in to an AI
 with one button; the app never asks them to run a command.
 
 - `agents.signInStart({ runtime })` runs that AI's own login program from the
@@ -6112,9 +6112,30 @@ with one button; the app never asks them to run a command.
   link only when it is on the same origin list, and reads the runtimes again
   with `checkAuth` once a sign-in ends.
 
+## Desktop Tools: import from the person's AIs
+
+Desktop Host bridge version 28 adds `tools.scan` and `tools.import` (#2896).
+Settings › Tools offers the skills and MCP servers the person already set up in
+their own Claude and Codex, with one button.
+
+- `tools.scan` reads, read-only, only user-wide places: skill folders under
+  `<CLAUDE_CONFIG_DIR or ~/.claude>/skills` and `<CODEX_HOME or ~/.codex>/skills`,
+  Claude's `.claude.json` `mcpServers` and Codex's `config.toml`
+  `[mcp_servers]`. A project's own servers are not read. It never returns a
+  server's environment values.
+- A found tool is `importable` (a skill folder, or a local server without
+  `env`), `added`, `needs_key` (a local server with `env`), `remote` (an HTTP
+  server) or `unsupported`. User toolsets are local stdio servers without
+  `env`, so `needs_key` and `remote` tools are listed with the reason and
+  never imported in part.
+- `tools.import({ keys })` adds each importable tool through the same Settings
+  skill and toolset controllers as a manual add, so the SDK verifies every
+  folder and definition. A skill keeps its folder in place. The id is the
+  name's logical form, or `<id>-<claude|codex>` when that id is taken.
+
 ## Desktop Host connection, usage, and permissions bridge (ADR-065)
 
-Desktop Host bridge version 27 includes `connect.*`, `usage.*`, and `permissions.*`.
+Desktop Host bridge version 28 includes `connect.*`, `usage.*`, and `permissions.*`.
 Activity cards expose `turnOrdinal` for threaded Turns. The Host reports
 `undoability` on inline approvals and confirmation cards (#2847).
 The public desktop Host has no product account adapter, inbound MCP catalog, or

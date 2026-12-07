@@ -1,7 +1,7 @@
 import { formatDate, formatNumber, t } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
-import { boardView, openAgentSettings, openSettings } from "../../store.ts";
+import { boardView, openSettings } from "../../store.ts";
 import {
   runtimeDisplayName,
   runtimeStatus,
@@ -87,7 +87,7 @@ function AttentionItem(props: { item: Attention }) {
             variant="outline"
             size="sm"
             accessibilityLabel={t("device.openAgentNamed", { agent: agent() })}
-            onPress={() => openAgentSettings(props.item.id)}
+            onPress={() => openSettings("agents")}
           >
             {t("device.openAgents")}
           </Button>

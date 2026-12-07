@@ -6,7 +6,7 @@
 
 [Candidate notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
 
-0.50.0 keeps wire v9 and makes one K8 format switch (ledger format 9, hosted store version 8, switch export version 4) for the coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847) and request origin (ADR-065). K8 ledgers and hosted stores written by 0.49.x are refused and rebuilt, not migrated. The desktop bridge moves to version 27. The manifest has 26 breaking and 12 additive entries.
+0.50.0 keeps wire v9 and makes one K8 format switch (ledger format 9, hosted store version 8, switch export version 4) for the coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847) and request origin (ADR-065). K8 ledgers and hosted stores written by 0.49.x are refused and rebuilt, not migrated. The desktop bridge moves to version 28. The manifest has 26 breaking and 12 additive entries.
 
 - **Breaking (bot-collaboration, desktop Host, #2692).** K8 persists local and cloud request origin in the shared 0.50.0 format switch. Cloud Turns and their descendants run with read-only memory, origin-scoped tools, and typed refusal for actions that require local confirmation. [Host steps](docs/releases/host-upgrade-0.50.0.md#k8-request-origin-2692)
 
@@ -23,7 +23,8 @@
 - **Fixed (desktop, #2844).** The Linux x64 AppImage uses a static Type 2 runtime, so launching it no longer depends on the host's libfuse shared-library ABI. [Upgrade steps](docs/releases/host-upgrade-0.50.0.md#linux-x64-appimage-2844)
 - **Breaking (client, #2853).** The client vendors OAR 0.146.0 (fork `byok/0.146.0`). The default minimum versions move to agy 1.5.25 and Grok 1.0.104, the versions OAR 0.146.0 accepts; an older CLI is refused at detection with `version_unsupported` and the upgrade command. Upstream Codex model listing now reports the `defaultEffort` from Codex's own `model_reasoning_effort` configuration (OAR #1248), and Grok projects its background shell and monitor tasks (OAR #1319). The vendored session options gain `maxTokens`, which the SDK does not pass. The vendored Codex session follows upstream's experimental realtime voice controller (OAR #1350); the SDK does not expose it. [Host steps](docs/releases/host-upgrade-0.50.0.md#oar-01460-2853)
 
-- **Breaking (desktop Host).** The private native bridge moves to version 27 and adds `agents.*`: the Host runs each AI's own login program for one-button sign-in and reports its link, one-time code and phase. [Host steps](docs/releases/host-upgrade-0.50.0.md#desktop-bridge-version-27-2856-2890)
+- **Breaking (desktop Host, #2896).** The private native bridge moves to version 28 and adds `tools.scan` and `tools.import`: Settings › Tools finds the skills and local MCP servers the person's own Claude and Codex already have and imports them with one button. [Host steps](docs/releases/host-upgrade-0.50.0.md#desktop-bridge-version-28-2856-2890-2896)
+- **Breaking (desktop Host).** The private native bridge adds `agents.*`: the Host runs each AI's own login program for one-button sign-in and reports its link, one-time code and phase. [Host steps](docs/releases/host-upgrade-0.50.0.md#desktop-bridge-version-28-2856-2890-2896)
 - **Breaking (desktop Host, #2692, #2856, #2882, #2721).** The private native bridge moves to version 26 and the desktop Host store to schema 14. Desktop Host builds can inject product account and inbound MCP providers, product meters and a Turn usage sink, and locked product toolsets. The permissions bridge stores origin rules with cloud effects and confirmations locked off. [Host steps](docs/releases/host-upgrade-0.50.0.md#desktop-host-bridge-and-storage-2692)
 
 ## 0.49.0 — 2026-12-07 (published)

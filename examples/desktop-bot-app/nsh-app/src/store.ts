@@ -22,6 +22,7 @@ import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
 import type { AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
+import type { ToolsImportResult, ToolsScanView } from "../../src/bridge/domains/tools.ts";
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
@@ -83,7 +84,6 @@ const inspectorSignal = signal<InspectorTab | null>(null);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
 /** The agent shown in Settings › Agents' detail pane; null shows the first one the read reports. */
-const settingsAgentSignal = signal<string | null>(null);
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
@@ -425,16 +425,27 @@ export function reloadConnectView(): void {
   connectReloadSignal.update((n) => n + 1);
 }
 
+/** How often the sidebar's usage line reads `usage.view` again: each AI's quota is read at most hourly (owner 2026-12-07). */
+export const USAGE_REREAD_MS = 60 * 60_000;
+let usageRereadTimer: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * Settings › Usage (ADR-065 D3): `usage.view` while the page shows. The Host keeps a 60 s cache, so a state hint does
- * not reread it; Refresh calls `usage.refresh` and puts its answer here.
+ * `usage.view` (ADR-065 D3) for the sidebar's usage line and popover once the Host runs, again every hour, and again on
+ * entering Settings › Usage. The Host keeps a 60 s cache; Refresh calls `usage.refresh` and puts its answer here.
  */
 export const usageView = resource(
-  () => {
-    const route = routeSignal();
-    return hostReady() && route.mode === "settings" && route.page === "usage" ? { tick: usageReloadSignal() } : false;
+  // Only the Host, Refresh/Retry, the hourly timer and entering Settings › Usage (`navigate`) read again: other route
+  // changes must not, or each page switch past the Host's 60 s cache would ask every AI for its quota.
+  () => (hostReady() ? { tick: usageReloadSignal() } : false),
+  async (_source, info): Promise<UsageView | null> => {
+    clearTimeout(usageRereadTimer);
+    try {
+      return await bridge.call("usage.view", undefined);
+    } finally {
+      // A failed read tries again on the same hour, so one bridge error does not stop the line updating.
+      if (!info.signal.aborted) usageRereadTimer = setTimeout(reloadUsageView, USAGE_REREAD_MS);
+    }
   },
-  async (): Promise<UsageView> => await bridge.call("usage.view", undefined),
 );
 
 /** Refresh on Settings › Usage: bypasses the Host's cache and shows the fresh read. */
@@ -1435,6 +1446,8 @@ export function setPreviewHostState(next: SupervisedHostState | null): void {
  * The one route change. Leaving Bots mode closes the Bot sheet, as leaving the conversation always did: a Save that
  * lands later then changes nothing (`closeBotSheet`).
  */
+const isUsagePage = (route: Route) => route.mode === "settings" && route.page === "usage";
+
 function navigate(next: Route): void {
   batch(() => {
     onboardingDismissedSignal.set(true);
@@ -1442,6 +1455,8 @@ function navigate(next: Route): void {
       botSheetSignal.set(null);
       archiveConfirmSignal.set(null);
     }
+    // Entering Settings › Usage reads the quotas again; moving between other pages does not.
+    if (isUsagePage(next) && !isUsagePage(untracked(routeSignal))) usageReloadSignal.update((n) => n + 1);
     routeSignal.set(next);
   });
   armBusyReread(untracked(() => boardView()?.busy === true));
@@ -1455,22 +1470,6 @@ export function openBots(): void {
 /** Shows Settings in the same window, on `page`. */
 export function openSettings(page: SettingsPage = "general"): void {
   navigate({ mode: "settings", page });
-}
-
-/** Settings › Agents with `runtimeId` in its detail pane (Device's Needs attention, Agents' list). */
-export function openAgentSettings(runtimeId: string): void {
-  batch(() => {
-    settingsAgentSignal.set(runtimeId);
-    openSettings("agents");
-  });
-}
-
-/** The agent Settings › Agents shows in its detail pane, or null for the first one listed. */
-export const settingsAgent = () => settingsAgentSignal();
-
-/** Shows `runtimeId` in Settings › Agents' detail pane. */
-export function selectSettingsAgent(runtimeId: string): void {
-  settingsAgentSignal.set(runtimeId);
 }
 
 /** The toolset Settings › MCP shows in its detail pane, or null for the first one listed. */
@@ -2303,6 +2302,15 @@ export function pickFile(): Promise<{ path: string } | null> {
 
 export function readSkills(): Promise<SkillsLibraryView> {
   return bridge.call("settings.skills", undefined);
+}
+
+/** #2896: the skills and tools the person's own Claude and Codex already have. */
+export function scanAgentTools(): Promise<ToolsScanView | null> {
+  return bridge.call("tools.scan", undefined);
+}
+
+export function importAgentTools(keys: readonly string[]): Promise<ToolsImportResult> {
+  return bridge.call("tools.import", { keys });
 }
 
 /** Reads the saved library from disk and checks every entry again. */

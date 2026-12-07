@@ -210,6 +210,8 @@ const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
     dependencies: Object.freeze({
       // #2714 (ADR-058 D8): the pure-JS, BSD-3-Clause JPEG decoder the effects runner normalises screenshots with.
       'jpeg-js': '0.4.4',
+      // #2896: the pure-JS, BSD-3-Clause TOML parser Settings › Tools reads Codex's config.toml with.
+      'smol-toml': '1.9.1',
     }),
     devDependencies: Object.freeze({
       // #2704: the ISC Lucide SVGs the app's icons are copied from (NSH ships only files inside the app); never bundled.

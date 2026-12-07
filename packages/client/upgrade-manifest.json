@@ -171,12 +171,12 @@
       ]
     },
     {
-      "id": "desktop-bridge-v27",
+      "id": "desktop-bridge-v28",
       "impact": "breaking",
-      "summary": "The desktop example Host and shell require BRIDGE_VERSION 27. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in, Watch secret deletion, external-operation switches and one-button AI sign-in (agents.*).",
-      "migration": "docs/releases/host-upgrade-0.50.0.md#desktop-bridge-version-27-2856-2890",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 28. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in, Watch secret deletion, external-operation switches, one-button AI sign-in (agents.*) and Tools import (tools.*).",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#desktop-bridge-version-28-2856-2890-2896",
       "items": [
-        "behavior:desktop-bridge-v27"
+        "behavior:desktop-bridge-v28"
       ]
     },
     {
