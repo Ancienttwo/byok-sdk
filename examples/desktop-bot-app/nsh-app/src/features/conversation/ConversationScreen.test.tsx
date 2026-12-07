@@ -1500,6 +1500,55 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(calls.filter((call) => call.method === "settings.device").map((call) => call.params ?? null)).toEqual([null, { checkAuth: true }]);
     });
 
+    /** Opens the settings of Bot a on Claude Code, with Claude Code and Pi both ready; `save` answers each `bot.save`. */
+    const openSettingsOnClaude = async (calls: Call[], save: (params: any) => unknown = () => null) => {
+      const app = await openConversation(
+        conversationShell(
+          calls,
+          (params) => ({ ...pickerSnapshot([bot("a", { model: "claude" })]), ...(params.botId === null ? {} : { ...mainThread(params.botId) }) }),
+          (method, params) => (method === "bot.save" ? save(params) : null),
+          () => MEMORY,
+          () => device([{ id: "claude", present: true, outcome: "available", version: "2.0.0", verdict: "allow", authPresent: true }, PI_READY]),
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.press("id:conv-more");
+      await app.press("id:conv-edit-profile");
+      await app.waitFor("text:Claude Code · ✓ signed in");
+      return app;
+    };
+    const choosePi = async (app: Awaited<ReturnType<typeof openConversation>>) => {
+      await app.press("id:bot-settings-model");
+      await app.waitFor("role:option[Pi · ? not checked]");
+      await app.press("role:option[Pi · ? not checked]");
+      await app.waitUntil(() => !app.shows("role:option"));
+    };
+
+    test("a new AI picked while the name is empty saves with the last saved name", async () => {
+      const calls: Call[] = [];
+      const app = await openSettingsOnClaude(calls);
+      await app.clear("id:bot-settings-name");
+      await choosePi(app);
+      await app.waitUntil(() => calls.some((call) => call.method === "bot.save"));
+      expect(calls.filter((call) => call.method === "bot.save").map((call) => call.params)).toEqual([
+        { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "pi" },
+      ]);
+    });
+
+    test("typing saved while a slow AI change is still saving keeps the new AI", async () => {
+      const calls: Call[] = [];
+      const app = await openSettingsOnClaude(calls, (params) =>
+        params.model === "pi" && params.persona === "Short." ? new Promise((resolve) => setTimeout(() => resolve(null), TEXT_SAVE_DELAY_MS * 2)) : null);
+      await choosePi(app);
+      await app.type("id:bot-settings-persona", " Kind.");
+      await app.waitUntil(() => calls.filter((call) => call.method === "bot.save").length === 2, { timeout: 8000 });
+      await app.waitFor("id:bot-settings-state >> text:Saved.");
+      expect(calls.filter((call) => call.method === "bot.save").map((call) => call.params)).toEqual([
+        { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "pi" },
+        { id: "a", name: "Bot a", role: "Writes", persona: "Short. Kind.", model: "pi" },
+      ]);
+    });
+
     const WORK_KEY = { id: "pi:work", label: "Work key", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true, resources: true };
     const profileShell = (calls: Call[], pi: RuntimeView) =>
       conversationShell(calls, () => ({ ...snapshot([]), models: [...PICKER_MODELS, WORK_KEY] }), () => null, () => MEMORY, () => device([pi]));

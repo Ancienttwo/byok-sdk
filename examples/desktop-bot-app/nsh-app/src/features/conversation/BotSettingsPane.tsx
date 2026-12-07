@@ -88,8 +88,15 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
 
   const missing = (value: Saved) => value.name.trim() === "" || value.role.trim() === "";
 
-  /** Saves the profile with `selection` (a changed toolset or skill selection and its library revision). */
-  const saveProfile = (next: Saved, selection: { toolsets?: string; skills?: string } = {}) => enqueue(async () => {
+  /**
+   * Saves `patch` over the profile as last saved when the save runs, not when it was asked for, so a queued change never
+   * puts back a field that an earlier save in the queue changed. `selection` carries the library revision of a changed
+   * toolset or skill selection. Name and role in `saved` are always the last valid ones, so a switch or picker saves
+   * while a required field is being retyped.
+   */
+  const saveProfile = (patch: Partial<Saved>, selection: { toolsets?: string; skills?: string } = {}) => enqueue(async () => {
+    const last = untracked(saved);
+    const next = { ...last, ...patch };
     await saveBot({
       id: botId,
       name: next.name,
@@ -98,9 +105,9 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
       model: next.model,
       ...(selection.toolsets === undefined ? {} : { toolsets: next.toolsets, toolsetsRevision: selection.toolsets }),
       ...(selection.skills === undefined ? {} : { skills: next.skills, skillsRevision: selection.skills }),
-      ...(next.dreaming === saved().dreaming ? {} : { dreaming: next.dreaming }),
+      ...(next.dreaming === last.dreaming ? {} : { dreaming: next.dreaming }),
     });
-    if (mounted) saved.set(next);
+    saved.set(next);
   });
 
   const flushText = () => {
@@ -110,7 +117,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
     const last = untracked(saved);
     if (missing(next)) return;
     if (next.name === last.name && next.role === last.role && next.persona === last.persona) return;
-    void saveProfile({ ...last, name: next.name, role: next.role, persona: next.persona });
+    void saveProfile({ name: next.name, role: next.role, persona: next.persona });
   };
   const editText = (patch: Partial<Pick<Saved, "name" | "role" | "persona">>) => {
     draft.update((current) => ({ ...current, ...patch }));
@@ -161,7 +168,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
   const chooseModel = (value: string | null) => {
     if (value === null || value === untracked(draft).model) return;
     draft.update((current) => ({ ...current, model: value }));
-    if (!missing(untracked(draft))) void saveProfile({ ...untracked(saved), model: value });
+    void saveProfile({ model: value });
   };
 
   // Act on its own (#1229), read once; a change is sent at once.
@@ -196,7 +203,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
     const ids = [...selection].sort();
     draft.update((current) => ({ ...current, toolsets: ids }));
     if (untracked(collision) !== undefined) return;
-    void saveProfile({ ...untracked(saved), toolsets: ids }, { toolsets: registry.revision }).then(() => {
+    void saveProfile({ toolsets: ids }, { toolsets: registry.revision }).then(() => {
       if (untracked(state).kind === "failed") toolsets.refetch();
     });
   };
@@ -210,14 +217,14 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
     else selection.delete(id);
     const ids = [...selection].sort();
     draft.update((current) => ({ ...current, skills: ids }));
-    void saveProfile({ ...untracked(saved), skills: ids }, { skills: library.revision }).then(() => {
+    void saveProfile({ skills: ids }, { skills: library.revision }).then(() => {
       if (untracked(state).kind === "failed") skills.refetch();
     });
   };
 
   const toggleDreaming = (checked: boolean) => {
     draft.update((current) => ({ ...current, dreaming: checked }));
-    void saveProfile({ ...untracked(saved), dreaming: checked });
+    void saveProfile({ dreaming: checked });
   };
 
   // A switch that failed shows the saved value again, so the screen never claims a change the Host refused.
