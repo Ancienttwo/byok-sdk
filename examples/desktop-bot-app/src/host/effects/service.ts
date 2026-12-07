@@ -22,11 +22,11 @@ import { formatMcpCallResult, toolCallShot, type FormattedMcpCallResult } from '
 import type { RunnerCommand } from './runner-process.ts';
 import { EffectSessions, type EffectSessionsOptions, type SessionKey } from './sessions.ts';
 import {
-  checkSettings, hostProbe, withBotGrant, withoutBotGrants,
-  type EffectsSettingsStore, type ExecutableProbe,
+  withBotGrant, withoutBotGrants, type EffectsSettingsStore,
 } from './settings.ts';
+import type { EffectsTools } from './tools.ts';
 import type {
-  CloseSessionParams, EffectPreviewRecord, EffectShotView, EffectsSaveResult, EffectsSettings, EffectsView,
+  CloseSessionParams, EffectPreviewRecord, EffectShotView, EffectsBackend, EffectsSettings, EffectsView, SetEnabledParams,
 } from './types.ts';
 
 const PREVIEW_RECORDS_PER_THREAD = 50;
@@ -71,7 +71,7 @@ export interface EffectsServiceOptions {
   readonly settings: EffectsSettings;
   /** The Host's views changed. */
   changed(): void;
-  readonly probe?: ExecutableProbe;
+  readonly tools: EffectsTools;
   /** Directory the short runtime root goes in (POSIX); default `/tmp`. Tests keep it under their temp root. */
   readonly runtimeBase?: string;
   /** Windows: SDK native asset root holding koffi.node (`resolveSdkHosting().daemon.nativeAssetRoot`). */
@@ -115,6 +115,8 @@ export class EffectsService {
   #settings: EffectsSettings;
   #binding: EffectsBinding | undefined;
   #closed = false;
+  readonly #closing = new AbortController();
+  readonly #turnedOff = { browser: new AbortController(), desktop: new AbortController() };
   /** Settings and grant saves, one at a time. */
   #saving: Promise<unknown> = Promise.resolve();
 
@@ -138,9 +140,14 @@ export class EffectsService {
   async bind(binding: EffectsBinding, archived: readonly string[]): Promise<void> {
     if (this.#binding) throw new Error('External operations are already bound');
     this.#binding = binding;
+    await this.#options.tools.load();
+    const browser = this.#options.tools.installed('browser');
+    for (const kind of ['browser', 'desktop'] as const) {
+      if (this.#settings[kind]) this.#options.tools.prepare(kind);
+    }
     await cleanupLeftoverBrowserSessions({
       runtimeRoot: this.#layout.runtimeRoot,
-      ...(this.#settings.browser ? { executable: this.#settings.browser.agentBrowser } : {}),
+      ...(browser ? { executable: browser.agentBrowser } : {}),
       ...(this.#options.sessions?.platform === undefined ? {} : { platform: this.#options.sessions.platform }),
       ...(this.#options.sessions?.env === undefined ? {} : { env: this.#options.sessions.env }),
       ...(this.#options.sessions?.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.sessions.cleanupGraceMs }),
@@ -199,6 +206,7 @@ export class EffectsService {
     if (binding.activeTurn !== undefined && turn === undefined) return taskInactive();
     const abort = new AbortController();
     const onDisconnect = () => abort.abort();
+    if (request.signal.aborted || this.#options.shutdownSignal?.aborted) abort.abort();
     request.signal.addEventListener('abort', onDisconnect, { once: true });
     this.#options.shutdownSignal?.addEventListener('abort', onDisconnect, { once: true });
     try {
@@ -238,14 +246,31 @@ export class EffectsService {
     );
     if (!checked.ok) return refusal('invalid_arguments', checked.message);
 
-    const backend = input.kind === 'browser'
-      ? (this.#settings.browser ? { browser: this.#settings.browser } : undefined)
-      : (this.#settings.desktop ? { desktop: this.#settings.desktop } : undefined);
-    if (!backend) {
-      return refusal('effects_not_configured', `${input.kind === 'browser' ? 'Browser' : 'Desktop'} operations are not set up on this device`);
+    const kind = input.kind;
+    const backendName = kind === 'browser' ? 'Browser' : 'Computer';
+    const turnedOff = this.#turnedOff[kind].signal;
+    const off = () => refusal('effects_not_configured', `${backendName} use was turned off`);
+    if (!this.#settings[kind]) return off();
+    const signal = AbortSignal.any([input.signal, turnedOff, this.#closing.signal]);
+    const cancelled = () => refusal('aborted', 'The tool call was cancelled before it ran');
+    if (signal.aborted) return cancelled();
+    const installed = kind === 'browser' ? this.#options.tools.installed('browser') : this.#options.tools.installed('desktop');
+    if (installed === undefined) {
+      const ready = kind === 'browser' ? this.#options.tools.ensure('browser') : this.#options.tools.ensure('desktop');
+      let onAbort!: () => void;
+      const stopped = new Promise<void>(resolve => { onAbort = resolve; });
+      signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) onAbort();
+      try {
+        await Promise.race([ready, stopped]);
+      } catch {
+        if (!signal.aborted) return refusal('backend_failed', `${backendName} use could not be installed on this device`);
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+      }
     }
-    const pathRefusal = await checkSettings(backend, this.#options.probe ?? hostProbe);
-    if (pathRefusal) return refusal('backend_failed', pathRefusal.message);
+    if (turnedOff.aborted) return off();
+    if (signal.aborted) return cancelled();
 
     const callId = `fx-${randomUUID()}`;
     const key: SessionKey = input.kind === 'browser' ? { kind: 'browser', botId: input.botId } : { kind: 'desktop' };
@@ -260,7 +285,7 @@ export class EffectsService {
         const botGrants = this.grantsForBot(input.botId);
         return input.kind === 'browser' ? botGrants.sites : botGrants.apps;
       },
-      signal: input.signal,
+      signal,
       authorize: async (prompt, authSignal) => {
         const verdict = await binding.daemon.requestToolAuthorization(input.taskId, prompt.summary, authSignal);
         if (verdict.approved && !prompt.highRisk && prompt.grantScope !== undefined) {
@@ -335,38 +360,41 @@ export class EffectsService {
     const sessions = this.#sessions.view();
     const threadPreviews: Record<string, readonly EffectPreviewRecord[]> = {};
     for (const [threadId, records] of this.#previews) threadPreviews[threadId] = [...records];
+    const state = (kind: EffectsBackend) => this.#settings[kind] ? this.#options.tools.state(kind) : 'off';
     return {
       settings: this.#settings,
+      tools: { browser: state('browser'), desktop: state('desktop') },
       browserSessions: sessions.browser,
       desktopSession: sessions.desktop,
       threadPreviews,
     };
   }
 
-  /**
-   * Checks and saves the settings document. Preserves persisted per-Bot `grants` when the caller omits `grants`.
-   * Ends sessions whose backend executable paths changed or were removed.
-   */
-  saveSettings(next: EffectsSettings): Promise<EffectsSaveResult> {
-    const save = this.#saving.then(async (): Promise<EffectsSaveResult> => {
-      const refusal = await checkSettings(next, this.#options.probe ?? hostProbe);
-      if (refusal) return refusal;
-      const prior = this.#settings;
-      const merged: EffectsSettings = {
-        ...(next.browser ? { browser: next.browser } : {}),
-        ...(next.desktop ? { desktop: next.desktop } : {}),
-        ...(next.grants !== undefined ? { grants: next.grants } : prior.grants !== undefined ? { grants: prior.grants } : {}),
-      };
-      await this.#options.store.write(merged);
-      this.#settings = merged;
-      const same = (a: object | undefined, b: object | undefined) => JSON.stringify(a) === JSON.stringify(b);
-      if (!same(prior.browser, merged.browser)) await this.#sessions.endKind('browser', 'The browser settings changed');
-      if (!same(prior.desktop, merged.desktop)) await this.#sessions.endKind('desktop', 'The desktop settings changed');
+  /** Turns off admission immediately after persisting the switch and ends sessions of that kind. */
+  setEnabled({ backend, enabled }: SetEnabledParams): Promise<EffectsView> {
+    const save = this.#saving.then(async () => {
+      if (this.#settings[backend] !== enabled) {
+        const next = { ...this.#settings, [backend]: enabled };
+        await this.#options.store.write(next);
+        this.#settings = next;
+        if (enabled) {
+          this.#turnedOff[backend] = new AbortController();
+        } else {
+          this.#turnedOff[backend].abort();
+          await this.#sessions.endKind(backend, `${backend === 'browser' ? 'Browser' : 'Computer'} use was turned off`);
+        }
+      }
+      if (enabled && this.#binding) this.#options.tools.prepare(backend);
       this.#options.changed();
-      return { ok: true, view: this.view() };
+      return this.view();
     });
     this.#saving = save.catch(() => {});
     return save;
+  }
+
+  retryInstall(backend: EffectsBackend): EffectsView {
+    if (this.#settings[backend]) this.#options.tools.prepare(backend);
+    return this.view();
   }
 
   /** The owner closes a session from Preview (ADR-058 D3). Closing one that is not live does nothing. */
@@ -388,6 +416,7 @@ export class EffectsService {
   /** Host close: refuses new route calls, ends every session, and removes empty private runtimeRoot. */
   async close(): Promise<void> {
     this.#closed = true;
+    this.#closing.abort();
     await this.#sessions.close();
     await Promise.allSettled(this.#inflight);
     await this.#saving;
@@ -432,13 +461,14 @@ export class EffectsService {
   }
 
   async #forget(botId: string): Promise<void> {
+    const browser = this.#options.tools.installed('browser');
     await this.#sessions.end({ kind: 'browser', botId }, 'The Bot was archived');
     await rm(this.#layout.botDir(botId), { recursive: true, force: true });
     if (this.#layout.runtimeRoot !== undefined) {
       await cleanupBrowserSession({
         session: browserSessionName(botId),
         runtimeDir: this.#layout.browserRuntimeDir(botId),
-        ...(this.#settings.browser ? { executable: this.#settings.browser.agentBrowser } : {}),
+        ...(browser ? { executable: browser.agentBrowser } : {}),
         ...(this.#options.sessions?.platform === undefined ? {} : { platform: this.#options.sessions.platform }),
         ...(this.#options.sessions?.env === undefined ? {} : { env: this.#options.sessions.env }),
         ...(this.#options.sessions?.cleanupGraceMs === undefined ? {} : { graceMs: this.#options.sessions.cleanupGraceMs }),
@@ -459,10 +489,10 @@ export class EffectsService {
     return this.#binding;
   }
 
-  /** Fixed configuration derived only from Bot id, Host layout, and registered paths (ADR-058 D3, D4). */
+  /** Fixed configuration derived only from Bot id, Host layout, and the installed programs (ADR-058 D3, D4). */
   #config(key: SessionKey): SessionConfig {
     if (key.kind === 'browser') {
-      const browser = this.#settings.browser;
+      const browser = this.#options.tools.installed('browser');
       if (!browser) throw new Error('Browser operations are not set up on this device');
       return {
         backend: 'agent-browser',
@@ -474,7 +504,7 @@ export class EffectsService {
         runtimeDir: this.#layout.browserRuntimeDir(key.botId),
       };
     }
-    const desktop = this.#settings.desktop;
+    const desktop = this.#options.tools.installed('desktop');
     if (!desktop) throw new Error('Desktop operations are not set up on this device');
     return {
       backend: 'cua-driver',

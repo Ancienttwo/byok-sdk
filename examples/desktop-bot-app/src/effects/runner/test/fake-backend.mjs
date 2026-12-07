@@ -167,7 +167,7 @@ function cuaCall(name, args) {
     case 'get_screen_size':
       return cuaOk({ width: 1440, height: 900, scale_factor: 2 });
     case 'check_permissions':
-      return cuaOk({ accessibility: true, screen_recording: true, prompt: args.prompt === true });
+      return cuaOk({ accessibility: scenario.accessibility !== false, screen_recording: scenario.screenRecording !== false, prompt: args.prompt === true });
     case 'launch_app':
       return cuaOk({ pid: 303, name: args.name ?? 'LaunchedApp', bundle_id: args.bundle_id, windows: [{ window_id: 3, pid: 303, app_name: args.name ?? args.bundle_id }] });
     default:

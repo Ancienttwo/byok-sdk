@@ -19,5 +19,6 @@ mount(() => (
     <Text testID="tokens">{JSON.stringify({ secondary: token("secondary"), secondaryForeground: token("secondary-foreground") })}</Text>
     <Text>{`Platform: ${platform.os}`}</Text>
     <MarkdownView testID="cjk-markdown" markdown="中文测试" />
+    <MarkdownView testID="serif-markdown" markdown="回复正文" serif />
   </View>
 ));

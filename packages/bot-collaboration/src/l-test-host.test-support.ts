@@ -128,7 +128,7 @@ export class ResultStubSession implements Session {
 /** A stub `pi` runtime that spawns nothing. `sessions` maps each started task id to its session. */
 export class ResultStubAdapter implements RuntimeAdapter {
   readonly descriptor = freezeRuntimeAdapterDescriptor({
-    id: 'pi', selectionModes: ['device-default'], requiresMcpToolsetToolObservation: true,
+    id: 'pi', selectionModes: ['device-default'], coordinator: 'tools-off', requiresMcpToolsetToolObservation: true,
     // Linux hosts require the Agent-memory MCP projection for Agent-bound offers.
     capabilities: { steer: false, resume: true, mcpToolsets: true, approvalInteractive: false },
   });

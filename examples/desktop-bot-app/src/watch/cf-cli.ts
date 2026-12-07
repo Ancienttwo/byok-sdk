@@ -1,6 +1,6 @@
 /**
  * Cloudflare `cf` CLI provisioning, native device-code login (`cf auth login --no-browser`), status (`cf auth whoami`),
- * logout (`cf auth logout`), and Worker deployment / secret writes for the custody role (ADR-058 D1, D5, D7).
+ * logout (`cf auth logout`), and Worker deployment / secret changes for the custody role (ADR-058 D1, D5, D7).
  *
  * Invariants:
  * - No Cloudflare API token is ever accepted, stored, or forwarded by this module. `cf` owns its own login state.
@@ -469,7 +469,7 @@ export function startCloudflareLogin(
   };
 }
 
-/** Worker deploy & secret write interface executed inside the `byok-cloudflare-custody` role via `cf` (ADR-058 D5). */
+/** Worker deploy and secret operations executed inside the `byok-cloudflare-custody` role via `cf` (ADR-058 D5). */
 export interface CloudflareCliRunner {
   deployWorker(input: {
     readonly accountId: string;
@@ -486,6 +486,11 @@ export interface CloudflareCliRunner {
     readonly scriptName: string;
     readonly name: string;
     readonly value: string;
+  }): Promise<void>;
+  deleteSecret(input: {
+    readonly accountId: string;
+    readonly scriptName: string;
+    readonly name: string;
   }): Promise<void>;
 }
 
@@ -574,8 +579,8 @@ export default defineConfig({
 }
 
 /**
- * Default `cf`-backed Worker deployer and secret writer for `byok-cloudflare-custody` (ADR-058 D5).
- * Runs `cf deploy` and `cf workers secrets update` using `cf`'s own native sign-in, with zero stored Cloudflare tokens.
+ * Default Worker deployer and secret manager for `byok-cloudflare-custody` (ADR-058 D5).
+ * Uses `cf`'s native sign-in.
  */
 export function createCloudflareCliRunner(
   cf: CfCommand,
@@ -596,6 +601,18 @@ export function createCloudflareCliRunner(
       );
     } catch (error) {
       throw classifyCfError(error, [value], `cf workers secrets update ${name}`);
+    }
+  };
+
+  const deleteSecret: CloudflareCliRunner['deleteSecret'] = async ({ accountId, scriptName, name }) => {
+    try {
+      await runCfWithInput(
+        cf,
+        ['workers', 'secrets', 'delete', name, '--worker', scriptName, '--force'],
+        { env: envFor(accountId), timeoutMs },
+      );
+    } catch (error) {
+      throw classifyCfError(error, [], `cf workers secrets delete ${name}`);
     }
   };
 
@@ -663,5 +680,5 @@ export function createCloudflareCliRunner(
     }
   };
 
-  return { deployWorker, putSecret };
+  return { deployWorker, putSecret, deleteSecret };
 }

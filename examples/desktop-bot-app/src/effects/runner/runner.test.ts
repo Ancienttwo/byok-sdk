@@ -249,6 +249,13 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner (agent-browse
 });
 
 describe.skipIf(process.platform === 'win32')('byok-effects-runner (cua-driver MCP)', () => {
+  it.skipIf(process.platform !== 'darwin')('reports missing macOS permissions before running a desktop tool', async () => {
+    const { runner, backend } = await openDesktop(cuaScenario({ screenRecording: false }));
+    const { report } = await runner.call('get_desktop_state');
+    expect(report).toMatchObject({ ok: false, code: 'needs_permission' });
+    expect(callNames(backend)).toEqual(['check_permissions']);
+  });
+
   it('starts cua-driver mcp over stdio, checks tools/list, and rejects missing tools or parse_visual_regions', async () => {
     const missing = fakeBackend(cuaScenario({ omit: ['invoke_menu'] }));
     const refusedRunner = spawnRunner();
@@ -259,7 +266,7 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner (cua-driver M
     expect(missing.calls()).toEqual([]);
 
     const { runner: started, backend } = await openDesktop();
-    expect(backend.log()[0]!.argv).toEqual(['mcp']);
+    expect(backend.log()[0]!.argv).toEqual(process.platform === 'darwin' ? ['mcp', '--direct'] : ['mcp']);
     expect(backend.log()[0]!.env![HOST_SECRET]).toBeUndefined();
 
     // AGPL cua-perception tool and forbidden session/file-output overrides are refused before calling backend.
@@ -324,7 +331,7 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner (cua-driver M
       expect(denied.prompts[0]!.summary).toContain('will act as you in Notes');
       expect(denied.report).toMatchObject({ ok: false, code: 'tool_authorization_denied' });
     }
-    expect(backend.calls().map(call => call.name)).toEqual(['get_window_state']);
+    expect(callNames(backend).filter(name => name !== 'check_permissions')).toEqual(['get_window_state']);
   });
 
   it('drops SVG screenshots from cua-driver while keeping accessibility text', async () => {

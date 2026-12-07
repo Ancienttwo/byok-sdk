@@ -112,7 +112,8 @@ async function openSettingsPage(modules: ReturnType<typeof shell>, page?: string
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-nav-usage");
   if (page !== undefined) {
-    await app.press(`id:settings-nav-${page}`);
+    // Connect apps lives on the Connections page.
+    await app.press(`id:settings-nav-${page === "connect" ? "connectors" : page}`);
     await app.waitFor(`id:${page}-page`);
   }
   return app;
@@ -122,18 +123,20 @@ const sent = (calls: Call[], prefix: string) =>
   calls.filter((call) => call.method.startsWith(prefix) && !call.method.endsWith(".view") && call.method !== "connect.mcpCallLog");
 
 describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)", () => {
-  test("a build with no product account and no inbound MCP lists no Connect apps page and no web rules", async () => {
+  test("a build with no product account and no inbound MCP shows no Connect apps section and no web rules", async () => {
     const calls: Call[] = [];
     const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
     await app.waitUntil(() => calls.some((call) => call.method === "connect.view"));
-    expect(app.shows("id:settings-nav-connect")).toBe(false);
+    await app.press("id:settings-nav-connectors");
+    await app.waitFor("id:settings-page-connectors");
+    expect(app.shows("id:settings-page-connect")).toBe(false);
     await app.press("id:settings-nav-permissions");
     await app.waitFor("id:permissions-local");
     expect(app.shows("id:permissions-cloud")).toBe(false);
     expect(app.shows("id:permissions-product")).toBe(false);
   });
 
-  test("a failed Connect read keeps the page listed with its Retry", async () => {
+  test("a failed Connect read keeps the section with its Retry", async () => {
     const calls: Call[] = [];
     let fail = true;
     const app = await openSettingsPage(
@@ -144,8 +147,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
         },
       }),
     );
-    await app.waitFor("id:settings-nav-connect");
-    await app.press("id:settings-nav-connect");
+    await app.press("id:settings-nav-connectors");
     await app.waitFor("id:connect-retry");
     fail = false;
     await app.press("id:connect-retry");

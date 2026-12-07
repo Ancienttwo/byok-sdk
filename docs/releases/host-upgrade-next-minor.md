@@ -19,8 +19,9 @@ Manifest entry `watch-source-channels` covers ADR-063 Slice 1.
 - **After upgrading**, verify that each restored pull watch has its expected
   next check and that the Host still commits inbox hits before acknowledging
   them.
-- **Release gate.** Follow the [K8 format 9 precheck](#k8-ledger-format-9-2856)
-  before opening the upgraded ledger.
+- **Release gate.** The next MINOR makes one K8 ledger format switch, from 8
+  to 9. Follow [K8 ledger format 9 and push watch cards](#k8-ledger-format-9-and-push-watch-cards-2721)
+  before opening the ledger.
 
 ## Signed Watch Worker ingress (#2721)
 
@@ -47,13 +48,43 @@ requirement in #2881.
   most one evaluation per matching watch. Check that resulting hits arrive
   through the existing `watch-inbox.v1` reader. A signed push watch has no
   scheduled check. After the vendor finishes rotating its signing key, remove
-  the retired Worker secret through the native Cloudflare CLI.
-  Host confirmation cards and desktop custody UI for push sources are tracked
-  in Slice 3 of #2721.
+  the retired secret in Settings › Connectors › Cloudflare. Desktop custody
+  deletes it from the Worker through `cf` and clears the local credential.
+  See [K8 ledger format 9 and push watch cards](#k8-ledger-format-9-and-push-watch-cards-2721)
+  for Host confirmation cards, fan-out admission and desktop custody UI.
 - **Known limit.** Use push for discrete alerts. Every incoming request
   counts toward the Worker quota. If traffic to a leaked URL exhausts the
   quota, disconnect and reconnect to allocate a new binding URL, update the
   vendor callback, and remove the old Worker in the Cloudflare dashboard.
+
+## K8 ledger format 9 and push watch cards (#2721)
+
+Manifest entries `k8-format-9` and `watch-push-cards-and-admission` cover
+ADR-063 Slice 3 (#2877) and the [same ledger switch](#k8-ledger-format-9-2856)
+as the Bot thread changes.
+
+- **K8 ledger format 9 (`@byok-sdk/bot-collaboration`).** `Watch.config` is now
+  the channel-discriminated `WatchPullConfig | WatchPushConfig` union (`every`
+  and `window` are omitted on push watches), and `WatchCard.preview` is
+  `WatchPullPreview | WatchPushPreview`. A ledger of an earlier format (0.49.0
+  writes format 8) is refused at open with `HostStoreFormatError`
+  (`host_store_format_unsupported`) and left unchanged; there is no migrator.
+  Finish or abandon in-flight Bot collaboration work, run `inspectLedger`
+  before opening, then open a new ledger file at a new path.
+- **Push card previews and fan-out admission (`@byok-sdk/bot-collaboration/host-kit`).**
+  Narrow `WatchCard.preview` between pull dry-run readings (`'value' in preview`)
+  and push endpoint previews (`'pushPath' in preview`, carrying `{ pushPath, vendor, usage }`).
+  `signed_vendor_push` proposals skip `dryRun` and open their confirmation card
+  immediately once required `source.secrets` are `in_worker` (optional
+  `channel.auth.previousSecret` is not required). `WatchErrorCode` adds
+  `'watch_push_fanout_limit'`, enforced at proposal and confirmation across
+  live watches, pending checks and active cards (`WATCH_PUSH_FANOUT_MAX = 32`
+  per `(sourceId, params)`).
+- **Desktop secret cleanup and push endpoints (`examples/desktop-bot-app`).**
+  Settings › Connectors › Cloudflare lists inbound `/v1/push/<sourceId>` URLs
+  with the Worker quota disclaimer, marks optional rotation keys, and exposes
+  `watch.deleteSecret` (`delete_secret` in `byok-cloudflare-custody`) to remove
+  a retired secret from both the Worker and OS custody.
 
 ## Terminal usage and tool authorization (#2692)
 
@@ -124,7 +155,7 @@ Manifest entry `desktop-host-store-v14` covers the desktop store change in
   refuses older stores. Use **Start fresh** to move the previous SDK store,
   Host stores and Agent homes aside, then create a new desktop store and
   a format 9 K8 ledger.
-- Ship the Host and shell together on [bridge version 24](#desktop-bridge-version-24-2856). Custom Host entrypoints can pass their `connect`, `usage`, and `productToolsets` extensions to `runDesktopHost` from `src/host/launch.ts`. Route Start fresh through the same entrypoint so the account adapter clears its OS custody. Snapshots include the inbound MCP key digests, call metadata, and `permissions.json`.
+- Ship the Host and shell together on [bridge version 26](#desktop-bridge-version-26-2856). Custom Host entrypoints can pass their `connect`, `usage`, and `productToolsets` extensions to `runDesktopHost` from `src/host/launch.ts`. Route Start fresh through the same entrypoint so the account adapter clears its OS custody. Snapshots include the inbound MCP key digests, call metadata, and `permissions.json`.
 - After Start fresh, reconnect the product account and issue new inbound MCP keys where those providers are configured. Configure the stdio client with the command and arguments from `connect.view` and provide the one-time key through `BYOK_INBOUND_MCP_KEY`.
 - Re-add custom MCP toolsets after Start fresh. If the Host opens an earlier
   MCP toolsets file during startup, the app retires that file and shows a
@@ -164,13 +195,14 @@ Manifest entry `hosted-bot-collaboration-store-v8` covers the hosted example.
 - Point the hosted API and Worker at the new schema together. Verify that
   both can open version 8 scopes before routing work there.
 
-## Desktop bridge version 24 (#2856)
+## Desktop bridge version 26 (#2856)
 
-Manifest entry `desktop-bridge-v24` covers the desktop Host and shell protocol.
+Manifest entry `desktop-bridge-v26` covers the desktop Host and shell protocol.
 
 - Package the Host and shell together. Their bridge handshake requires
-  version 24. Update custom shells for provider settings, thread rename and
-  provider selection, MCP settings, and the `watch.auth` push event.
+  version 26. Update custom shells for provider settings, thread rename and
+  provider selection, MCP settings, `watch.deleteSecret`, the `watch.auth`
+  push event, and the external-operations switches and macOS permission checks.
 - Use the typed Connect, Usage and Permissions methods. Open device
   authorization and billing through `openAllowedExternalUrl`. Deduplicate
   Turn usage reports by task ID.
@@ -194,10 +226,12 @@ desktop example.
   Host-managed `agent-browser` and Cua Driver MCP tools for executor threads.
   Route these tools through the isolated effects runner.
 - Configure the browser tools and Cua Driver in Settings › External
-  operations. The current Host reads `host/effects.json` at schema 2 with
-  `desktop.cuaDriver`. Owners grant browser sites and desktop apps on first
-  use and confirm high-risk actions each time. Cloud-origin offers omit
-  these effect tools.
+  operations. The Host reads the browser and computer switches and per-Bot
+  grants from `host/external-operations.json` and installs programs for the
+  enabled backends (#2883). On macOS, check Accessibility and Screen Recording
+  permissions for computer use. Owners grant browser sites and desktop apps
+  on first use and confirm high-risk actions each time. Cloud-origin offers
+  omit these effect tools.
 
 ## Bot Turn outcome and thread actions (#2856)
 

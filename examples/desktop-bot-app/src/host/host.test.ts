@@ -46,12 +46,13 @@ import { inboundMcpPost } from './connect/endpoint.ts';
 import { runInboundMcpStdio } from './connect/stdio.ts';
 import { INBOUND_MCP_KEY_ENV, type InboundMcpProvider } from './connect/types.ts';
 import type { ProductMeterView } from './usage/types.ts';
+import { offlineFetch } from './effects/fake-tools.ts';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
   productId: 'byok-desktop-test', productName: 'BYOK Desktop Test', releaseVersion: '0.0.1',
   storeDir: path.join(root, 'store'), hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
-  effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
+  effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
 });
 const keysDb = () => path.join(root, 'home', 'host', 'keys.db');
 /**
@@ -279,6 +280,11 @@ describe('desktop Host composition', () => {
     const host = await composeHost(config);
     try {
       const { handlers } = host.domains;
+      // Offline, the background installs of the browser and computer programs fail at once; count only MCP changes below.
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      onTestFinished(() => quiet.mockRestore());
+      await vi.waitFor(async () => expect(await handlers['effects.settings'](undefined)).toMatchObject({ tools: { browser: 'failed', desktop: 'failed' } }));
+      onChanged.mockClear();
       const empty = await handlers['settings.toolsets'](undefined);
       expect(empty.toolsets).toEqual([]);
       await expect(handlers['settings.saveToolset']({ id: 'first', config: toolset } as never))
@@ -516,7 +522,7 @@ describe('desktop Host composition', () => {
     expect(await stoppedState(config)).toMatchObject({
       state: 'stopped', storeRefused: false,
       reason: `MCP toolset "web" server "web" is agent-browser. Bots use browser and desktop control through the Host's isolated external-operations runner: `
-        + `configure it in Settings › External operations instead. Remove the toolset from ${file} to start the Host.`,
+        + `turn them on or off in Settings › Browser and computer. Remove the toolset from ${file} to start the Host.`,
     });
     expect(await hostFiles(path.dirname(file))).toEqual(before);
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });

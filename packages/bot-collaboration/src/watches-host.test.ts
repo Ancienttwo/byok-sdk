@@ -14,13 +14,35 @@ import type { CardStart } from './commit';
 
 /** ADR-059 on an L Host: the watch cards, the hit Turns and the ledger rows, through the real SDK and daemon. */
 
-const CATALOG: WatchCatalog = [{
-  id: 'hk-quote', label: 'HK quote', unit: 'HKD', params: { symbol: { type: 'string', maxLength: 8 } }, tz: 'Asia/Hong_Kong',
-  channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '09:30', to: '12:00' }, { from: '13:00', to: '16:00' }] } },
-  secrets: ['QUOTE_KEY'],
-}];
+const CATALOG: WatchCatalog = [
+  {
+    id: 'hk-quote', label: 'HK quote', unit: 'HKD', tz: 'Asia/Hong_Kong',
+    params: { symbol: { type: 'string', maxLength: 8 } },
+    secrets: ['QUOTE_KEY'],
+    channel: {
+      mode: 'do_alarm_pull',
+      cadence: '1m',
+      calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '09:30', to: '12:00' }, { from: '13:00', to: '16:00' }] },
+    },
+  },
+  {
+    id: 'hk-push', label: 'HK alert push', unit: 'HKD', tz: 'Asia/Hong_Kong',
+    params: { symbol: { type: 'string', maxLength: 8 } },
+    secrets: ['PUSH_HMAC_SECRET'],
+    channel: {
+      mode: 'signed_vendor_push',
+      vendor: 'hk-alerts',
+      auth: { scheme: 'hmac-sha256', currentSecret: 'PUSH_HMAC_SECRET', previousSecret: 'PUSH_HMAC_SECRET_PREV' },
+      eventIdStrategy: 'vendor_event_id',
+      replayWindowSec: 300,
+      maxClockSkewSec: 60,
+    },
+  },
+];
 const CONFIG: WatchConfig = { title: 'Tencent below 380', source: { id: 'hk-quote', params: { symbol: '00700' } },
   condition: { op: 'crosses', value: 380, direction: 'down' }, every: '5m', window: 'source', sustain: 2, cooldown: '2h' };
+const PUSH_CONFIG: WatchConfig = { title: 'Tencent push below 380', source: { id: 'hk-push', params: { symbol: '00700' } },
+  condition: { op: 'lt', value: 380 }, sustain: 1, cooldown: '15m' };
 const DRY_RUN: WatchDryRunResult = { ok: true, value: 392.4, asOf: 1_796_000_000_000, checkedAt: 1_796_000_005_000, satisfied: false, nextCheckAt: 1_796_000_300_000 };
 
 let fixture: TestHost;
@@ -84,8 +106,14 @@ it('D9: a connected Bot sees its watches and the watch branches, and a dry-run c
   expect(branches(turn)).toEqual(['send_message', 'watch_create']);
   expect(instruction(turn)).toContain('prefer a watch to a scheduled routine');
   expect(instruction(turn)).toContain('Propose watch_create');
-  expect(context(turn).watches).toEqual({ connection: 'connected', watches: [], sources: [expect.objectContaining({ id: 'hk-quote', unit: 'HKD', cadence: '1m',
-    secrets: [{ name: 'QUOTE_KEY', state: 'in_worker' }] })] });
+  expect(context(turn).watches).toEqual({
+    connection: 'connected',
+    watches: [],
+    sources: [
+      expect.objectContaining({ id: 'hk-quote', unit: 'HKD', tz: 'Asia/Hong_Kong', channel: expect.objectContaining({ mode: 'do_alarm_pull', cadence: '1m' }), secrets: [{ name: 'QUOTE_KEY', state: 'in_worker' }] }),
+      expect.objectContaining({ id: 'hk-push', unit: 'HKD', tz: 'Asia/Hong_Kong', channel: { mode: 'signed_vendor_push', vendor: 'hk-alerts' }, secrets: [{ name: 'PUSH_HMAC_SECRET', state: 'missing' }] }),
+    ],
+  });
   await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch Tencent below 380', draft: { config: CONFIG } }] });
 
   // The card appears only after the dry run, with its reading and the usage estimate.
@@ -276,4 +304,40 @@ it('D9: setOffer checks the new offer beside the watch branches at the Bot limit
   const turn = await bot.input('ask', 'Watch Tencent', { threadId: work });
   await running(turn);
   expect(branches(turn)).toContain('send_message');
+});
+
+it('ADR-063 O2, O3: a signed_vendor_push watch opens its confirmation card immediately without calling dryRun and delivers hits into the same ask-only watch Turn', async () => {
+  const { dryRun, run } = await setup();
+  // Missing currentSecret blocks card creation; optional previousSecret is NOT required.
+  const blocked = await bot.input('push-blocked', 'Watch Tencent push', { threadId: bot.mainThreadId() });
+  await finish(blocked, { confirmable_action: [{ action: 'watch_create', summary: 'Push watch', draft: { config: PUSH_CONFIG } }] });
+  expect(bot.snapshot().rejected.map(r => r.reason)).toEqual(['watch_secret_missing:PUSH_HMAC_SECRET']);
+  expect(dryRun).not.toHaveBeenCalled();
+
+  facts = { ...facts, secrets: { QUOTE_KEY: 'in_worker', PUSH_HMAC_SECRET: 'in_worker' } };
+  const turn = await bot.input('push-ok', 'Watch Tencent push now', { threadId: bot.mainThreadId() });
+  await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Push watch', draft: { config: PUSH_CONFIG } }] });
+  expect(dryRun).not.toHaveBeenCalled();
+  const card = Object.values(bot.snapshot().cards).find(c => c.turnId === turn);
+  expect(card).toBeDefined();
+  expect(card!.watch).toMatchObject({
+    version: 1,
+    state: 'active',
+    config: PUSH_CONFIG,
+    preview: { pushPath: '/v1/push/hk-push', vendor: 'hk-alerts', usage: { pushWatchCount: 1, checksPerDay: 0 } },
+  });
+
+  await bot.decide(card!.id, 'confirmed');
+  await vi.waitFor(async () => { await bot.drain(); expect(bot.snapshot().cards[card!.id]!.conclusion).toBe('succeeded'); });
+  expect(run).toHaveBeenCalledTimes(1);
+  await finish(hash(['action_result', card!.id]));
+
+  const [watch] = bot.watchRows();
+  expect(watch!.config).toEqual(PUSH_CONFIG);
+  expect(await bot.recordWatchHits('bind1', [hit(1, watch!.id, { value: 375, previous: null })])).toBe(1);
+  await vi.waitFor(() => expect(Object.values(bot.snapshot().turns).filter(t => t.threadId === watch!.threadId)).toHaveLength(1));
+  const [hitTurn] = Object.values(bot.snapshot().turns).filter(t => t.threadId === watch!.threadId);
+  await running(hitTurn!.id);
+  expect(Object.keys(schemaOf(hitTurn!.id).properties!).sort()).toEqual(['ask_user', 'status_note']);
+  expect(hitTurn!.request).toContain('Asia/Hong_Kong');
 });

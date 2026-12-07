@@ -31,8 +31,8 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - **浏览器**：`agent-browser`（配合 Chrome for Testing），作为 MCP server 注入每个 runtime（Claude Code、Codex、agy、Pi）的任务 MCP 配置。
   - **桌面控制**：Cua Driver（通过 `cua-driver mcp` 走 stdio，覆盖 macOS、Windows、Linux），作为 MCP server 注入每个 runtime 的任务 MCP 配置。
   - **Cloudflare**：`cf` CLI 预装在 `PATH` 上，并附一份简短的技能/工具说明（写入各 runtime 原生技能目录或任务提示），让每个 runtime 知道何时与如何使用。
-- **默认配置就绪。** `cf` CLI、`agent-browser` 和 Cua Driver 在 Claude Code、Codex、agy、Pi 上默认配置好，用户无需手动开启或逐个登记。
-- **用户启用的 MCP 工具集直接可用。** 用户为 Bot 启用的 MCP 连接器工具集均可由线程 Turn 使用，统一走下文的按工具权限；`Settings › MCP` 管理用户 MCP 连接器，并拒绝未受控的 `agent-browser`、`cua-driver` 与旧 `agent-desktop`（`mcp_toolset_external_effect_server`），引导在 `Settings › External operations` 配置内置浏览器与桌面后端。
+- **默认配置就绪。** `cf` CLI、`agent-browser` 和 Cua Driver 在 Claude Code、Codex、agy、Pi 上默认配置好，用户无需手动开启或逐个登记；浏览器与电脑操作各有一个默认打开的开关，程序由 Host 自己安装（D7）。
+- **用户启用的 MCP 工具集直接可用。** 用户为 Bot 启用的 MCP 连接器工具集均可由线程 Turn 使用，统一走下文的按工具权限；`Settings › MCP` 管理用户 MCP 连接器，并拒绝未受控的 `agent-browser`、`cua-driver` 与旧 `agent-desktop`（`mcp_toolset_external_effect_server`），引导在 `Settings › Browser and computer` 配置内置浏览器与桌面后端。
 - **角色边界。** 按 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) R1，`main` 协调者只保留只读能力与调度动作；浏览器、桌面、Cloudflare 写操作及写类连接器工具挂给执行者线程 Turn。
 - **每个工具一层权限：`allow` / `ask` / `deny`。**
   - 按 Owner 2026-12-07 决定，Host 在所有 runtime 对每个 MCP 工具和 Host 提供的工具（浏览器、桌面、连接器）执行 `allow` / `ask` / `deny`。原生 shell 和文件工具在 Claude Code、Pi 上由 Host 执行权限策略，在 Codex、agy 上由 runtime 自身的沙盒或模式约束。Codex、agy 经 shell 执行的 `cf` 写操作不会被 Host 的 `ask` 拦截。
@@ -74,7 +74,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - **下游如何在此限制内完成同样的事**：同一 Bot 下的多个线程共享该 Bot 的浏览器登录状态（浏览器设置页需明确提示）；需要不同账号或隔离登录态的任务分配给不同 Bot。profile 从空白开始，不导入用户日常浏览器的 cookie，不 auto-connect 用户浏览器；删除 Bot 时一并删除其 profile 目录。
   - 同一个 Bot 的浏览器会话按序处理修改页面的操作，避免两个线程同时改写同一页面状态；不同 Bot 的浏览器操作可并行执行。
 - **桌面全局一份、串行执行。** 宿主只有一个用户桌面会话，因此整个 Host 同一时刻最多执行一个桌面写操作，其余排队并在线程状态中显示排队原因。桌面授权卡与高风险确认卡明确写明「将以你的身份操作 `<应用>`」。
-- **唯一桌面后端：Cua Driver。** 桌面后端只保留 Cua Driver 一套，通过 `cua-driver mcp`（stdio）统一支持 macOS、Windows 和 Linux，不维护多套桌面后端，也不做运行时切换。
+- **唯一桌面后端：Cua Driver。** 桌面后端只保留 Cua Driver 一套，通过 `cua-driver mcp`（stdio）支持 macOS、Windows 和 Linux；macOS 使用 `--direct`，让桌面后端留在 runner 的进程树内，不维护多套桌面后端，也不做运行时切换。
 
 **D5. 原生 CLI 登录原则、device-code 优先与 Cloudflare 接入（`cf` CLI）。**
 
@@ -108,6 +108,11 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 **D7. 分发与许可。**
 
 - 应用安装时预装 `cf` CLI（`npm install --global cf`，需 Node），并将 `agent-browser`（+ Chrome for Testing）与 `cua-driver` 默认注册进各 runtime 的任务 MCP 配置；Windows 上使用原生可执行文件路径，不使用 `.cmd` 垫片。
+- **浏览器与电脑操作的程序由 Host 自己安装，用户不登记任何路径（owner 2026-12-07 决定，[#2882](https://github.com/Ancienttwo/byok-sdk/issues/2882)）。** 对应开关打开时，Host 在后台下载浏览器与桌面后端的原生程序，放在 `<hostStorageRoot>/tools/<kind>`（不在 `host/` 下，存储快照与恢复不复制它们）；浏览器另运行一次 `agent-browser install` 把 Chrome for Testing 下载到同一目录。Cua Driver 使用官方 GitHub Release 的原生程序与 SHA-256 摘要。版本取发布方的最新版，低于 runner 适配的最低版本即拒绝，新版照用，由 D3 的 `tools/list` 核对兜底。安装在临时目录完成、最后写入 `installed.json` 再改名就位，半成品永不被使用；同一类程序同时只有一次安装，首次 MCP 调用会等待安装结束；安装失败时调用返回错误，后续调用或设置页的「重试」会重新安装。
+  - **保护的不变量**：Host 只运行与发布方摘要一致的程序（npm registry 的 `sha512` integrity，或发布方给出的 SHA-256），下载中被替换或截断的文件不会被执行。
+  - **下游如何在此限制内完成同样的事**：新接入的后端只要有带摘要的发布渠道，就按同样方式由 Host 下载、校验、就位；没有可校验摘要的渠道不接入。
+- **设置只有两个开关。** `Settings` 里只提供「让 Bot 使用浏览器」与「让 Bot 操作电脑」两个开关，默认打开；不想要就关掉。关闭后不再向 Turn 提供该能力，并结束对应会话。每个开关下显示程序状态：准备中、可以使用、失败（可重试）或本平台不支持。界面不出现程序名、文件路径或命令。
+- **macOS 授权引导。** 电脑操作在 macOS 上需要「辅助功能」（读取并操作其他应用）与「屏幕录制」（Preview 截图），两项都记在本应用名下，因此由 app 进程自己检查和申请：申请时先把本应用列入对应面板再直接打开该面板，用户只需打开开关；设置页实时显示两项是否已允许。没有授权时，桌面调用返回 `needs_permission`，设置页提供打开系统设置的入口，而不是笼统的「在某一步停止」。
 - 许可：`agent-browser` 为 Apache-2.0；Cua Driver 核心为 MIT。`cua-perception` 扩展为 AGPL，**不打包、不调用、不作为依赖**。
 - 发布检查保留许可扫描：构建产物中出现任何 AGPL 组件即失败。
 
@@ -147,7 +152,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - 桌面全局串行化意味着同一时间只能执行一个桌面写操作。
 - **验收要点。**
   1. **跨运行时默认可用**：Claude Code、Codex、agy、Pi 上线程 Turn 默认注入 `agent-browser`、`cua-driver` MCP 配置与 `PATH` 上的 `cf`（附说明），无需用户开启。
-  2. **权限与确认卡**：Host 对所有 runtime 的 MCP 与 Host 提供工具执行 `allow` / `ask` / `deny`（原生 shell/文件工具在 Claude Code、Pi 上走 Host 门禁，Codex、agy 走 runtime 沙盒/模式）；读操作默认 `allow`，写操作默认 `ask`；浏览器首次访问站点、桌面首次操作应用各问一次后放行（持久化于 `effects.json` `schemaVersion: 2`）；支付、提交、发布、删除等不可逆动作每次必出确认；拒绝或超时返回结构化拒绝且不执行动作。
+  2. **权限与确认卡**：Host 对所有 runtime 的 MCP 与 Host 提供工具执行 `allow` / `ask` / `deny`（原生 shell/文件工具在 Claude Code、Pi 上走 Host 门禁，Codex、agy 走 runtime 沙盒/模式）；读操作默认 `allow`，写操作默认 `ask`；浏览器首次访问站点、桌面首次操作应用各问一次后放行（持久化于 `host/external-operations.json` `schemaVersion: 1` 的 `grants`）；支付、提交、发布、删除等不可逆动作每次必出确认；拒绝或超时返回结构化拒绝且不执行动作。
   3. **浏览器隔离与生命周期**：不同 Bot 的 `agent-browser` 调用使用各自 `bot-<botId>/profile` 目录与哈希推导的 `session`/`namespace`，模型参数无法覆盖 session/profile，cookie 互不可见；会话空闲、关闭、删除 Bot 与 Host 退出后 macOS/Windows/Linux 无残留孤儿进程。
   4. **桌面跨平台**：`cua-driver mcp` 在 macOS、Windows、Linux 上正常工作；macOS 打包应用的辅助功能与屏幕录制 TCC 归属本应用；并发桌面操作正确排队。
   5. **原生 CLI 登录与 Cloudflare 凭据隔离**：默认走 `cf auth login --no-browser` 在应用内展示授权链接、一次性码和二维码（有本机浏览器时可选 `cf auth login`），应用与 SDK 不保存 Cloudflare token；Settings 显示 `cf auth whoami` 且无 token 输入；custody 仅保存数据源 API 密钥与 Worker `admin key`；custody/确认卡及 Claude Code、Pi 写操作默认 `ask`；用哨兵值验证数据源密钥经 custody 调用 `cf` 写入 Worker 后，Host 内存快照、日志、账本和 ContextPack 中均无哨兵值。

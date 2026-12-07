@@ -3,10 +3,17 @@ import type { EffectsMethods } from '../../bridge/domains/effects.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { isRecord } from '../settings/mcp-store.ts';
-import { effectsSettingsShape } from './settings.ts';
-import type { CloseSessionParams } from './types.ts';
+import type { CloseSessionParams, EffectsBackend, SetEnabledParams } from './types.ts';
 
 const invalid = (message: string) => new BridgeError('invalid_params', message);
+const isBackend = (value: unknown): value is EffectsBackend => value === 'browser' || value === 'desktop';
+
+function setEnabledParams(params: unknown): SetEnabledParams {
+  if (isRecord(params) && Object.keys(params).length === 2 && isBackend(params.backend) && typeof params.enabled === 'boolean') {
+    return { backend: params.backend, enabled: params.enabled };
+  }
+  throw invalid("effects.setEnabled needs { backend: 'browser' | 'desktop', enabled: boolean }");
+}
 
 function closeSessionParams(params: unknown): CloseSessionParams {
   if (isRecord(params) && Object.keys(params).length === 1) {
@@ -25,14 +32,12 @@ export async function createEffectsDomain(context: HostContext): Promise<HostDom
         if (params != null) throw invalid('effects.settings takes no params');
         return effects.view();
       },
-      'effects.saveSettings': params => {
-        let settings;
-        try {
-          settings = effectsSettingsShape(params);
-        } catch (error) {
-          throw invalid((error as Error).message);
+      'effects.setEnabled': params => effects.setEnabled(setEnabledParams(params)),
+      'effects.retryInstall': params => {
+        if (!isRecord(params) || Object.keys(params).length !== 1 || !isBackend(params.backend)) {
+          throw invalid("effects.retryInstall needs { backend: 'browser' | 'desktop' }");
         }
-        return effects.saveSettings(settings);
+        return effects.retryInstall(params.backend);
       },
       'effects.closeSession': async params => {
         await effects.closeSession(closeSessionParams(params));
