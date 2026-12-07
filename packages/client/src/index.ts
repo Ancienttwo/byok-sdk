@@ -237,6 +237,7 @@ export type {
   Daemon,
   EmbeddedPairingServer,
   DaemonConfig,
+  DaemonOfferOptions,
   DaemonStatus,
   DaemonOverrides,
   DaemonBranding,
@@ -694,14 +695,14 @@ export { resolveSdkHosting, SdkHostingAssetsMissingError, type SdkHosting, type 
 export type { AgentMemoryExportOptions } from './daemon/agent-memory-export.js';
 
 export {
-  classifyToolCall, createAutoToolAuthorizationGate, FileScopePolicyError, parseToolAuthorizationMode,
+  classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode,
   parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS,
 } from './tool-authorization.js';
 export type {
   ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane,
   ToolAuthorizationMode, ToolAuthorizationTask,
-  ToolAuthorizationVerdict, ToolCall, ToolFileAccess, ToolFileScope, ToolFileScopeRoot, ToolReminder, ToolRisk, ToolRiskReason,
-  ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule,
+  ToolAuthorizationVerdict, ToolCall, ToolReminder, ToolRisk, ToolRiskReason,
+  HostMcpToolRule, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule,
 } from './tool-authorization.js';
 
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';

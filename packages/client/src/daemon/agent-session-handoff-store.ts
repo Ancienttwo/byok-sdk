@@ -281,9 +281,12 @@ function missingHandoff(sessionRef: string): AgentSessionHandoffMismatchError {
 }
 
 export function sessionFileName(runtimeId: string, sessionRef: string): string {
-  const digest = createHash('sha256').update(sessionRef, 'utf8').digest('hex');
   const runtime = runtimeId.replace(/[^a-z0-9._-]/giu, '_').slice(0, 64) || 'runtime';
-  return `${runtime}-${digest}.jsonl`;
+  return `${runtime}${sessionFileSuffix(sessionRef)}`;
+}
+
+function sessionFileSuffix(sessionRef: string): string {
+  return `-${createHash('sha256').update(sessionRef, 'utf8').digest('hex')}.jsonl`;
 }
 
 function taskTerminalFileName(runtimeId: string, taskId: string): string {
@@ -316,6 +319,42 @@ async function evidenceDirectory(homeInput: string): Promise<string> {
  */
 export class AgentSessionHandoffStore {
   private readonly queues = new Map<string, Promise<void>>();
+  private readonly readerPins = new Map<string, { agentRef: AgentRef; sessionRefs: ReadonlySet<string> }>();
+
+  private readonly releasedReaderPins = new Map<string, Set<string>>();
+
+  pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void {
+    const agent = validateAgentRef(agentRef);
+    if (!Array.isArray(sessionRefs) || sessionRefs.some(ref => typeof ref !== 'string' || ref.length === 0)) {
+      throw new TypeError('pinReaderSessions requires nonempty session references in an array');
+    }
+    const refs = new Set(sessionRefs);
+    const previous = this.readerPins.get(agent.agentId);
+    const released = this.releasedReaderPins.get(agent.agentId) ?? new Set<string>();
+    for (const ref of previous?.sessionRefs ?? []) if (!refs.has(ref)) released.add(ref);
+    for (const ref of refs) released.delete(ref);
+    if (released.size > 0) this.releasedReaderPins.set(agent.agentId, released);
+    else this.releasedReaderPins.delete(agent.agentId);
+    if (refs.size === 0) this.readerPins.delete(agent.agentId);
+    else this.readerPins.set(agent.agentId, { agentRef: agent, sessionRefs: refs });
+  }
+
+  hasReleasedReaderPins(agentId: string): boolean {
+    return this.releasedReaderPins.has(agentId);
+  }
+
+  private isPinnedReader(entry: AgentSessionHandoff): boolean {
+    const pins = this.readerPins.get(entry.agentRef.agentId);
+    return entry.homeAccess === 'memory-reader' && pins !== undefined
+      && sameAgentRef(pins.agentRef, entry.agentRef) && pins.sessionRefs.has(entry.sessionRef);
+  }
+
+  async isPinnedReaderLedger(agentId: string, filePath: string): Promise<boolean> {
+    const pins = this.readerPins.get(agentId);
+    if (pins === undefined || ![...pins.sessionRefs].some(ref => path.basename(filePath).endsWith(sessionFileSuffix(ref)))) return false;
+    const entry = await this.enqueue(filePath, () => this.loadSessionLedger(filePath));
+    return entry?.agentRef.agentId === agentId && this.isPinnedReader(entry);
+  }
 
   async get(expected: AgentSessionHandoffMatch): Promise<AgentSessionHandoff | undefined> {
     const filePath = await this.filePath(expected);
@@ -357,9 +396,23 @@ export class AgentSessionHandoffStore {
    */
   async readerSessionCwd(
     expected: Omit<AgentSessionHandoffMatch, 'home' | 'cwd' | 'homeAccess'> & { readonly home: string },
+    runtimeIds: readonly string[] = [],
   ): Promise<string> {
-    const entry = await this.get({ ...expected, cwd: expected.home, homeAccess: 'memory-reader' });
-    if (entry === undefined) throw missingHandoff(expected.sessionRef);
+    const lookup = { ...expected, cwd: expected.home, homeAccess: 'memory-reader' as const };
+    const entry = await this.get(lookup);
+    if (entry === undefined) {
+      for (const runtimeId of runtimeIds) {
+        if (runtimeId === expected.runtimeId) continue;
+        const previous = await this.get({ ...lookup, runtimeId });
+        if (previous?.homeAccess === 'memory-reader' && previous.runtimeId === runtimeId
+          && previous.sessionRef === expected.sessionRef && previous.agentRef.agentId === expected.agentRef.agentId) {
+          throw new AgentSessionHandoffMismatchError(
+            `Agent session handoff ${expected.sessionRef} belongs to a different runtime`,
+          );
+        }
+      }
+      throw missingHandoff(expected.sessionRef);
+    }
     if (entry.homeAccess !== 'memory-reader') {
       throw new AgentSessionHandoffMismatchError(
         `Agent session handoff ${expected.sessionRef} is not a memory-reader session`,
@@ -367,8 +420,12 @@ export class AgentSessionHandoffStore {
     }
     const match = { ...expected, cwd: entry.cwd, homeAccess: 'memory-reader' as const };
     if (!sameMatch(entry, match)) {
+      const detail = entry.agentRef.agentId === expected.agentRef.agentId
+        && entry.agentRef.profileRevision !== expected.agentRef.profileRevision
+        ? 'has a different profileRevision'
+        : 'does not match AgentRef/profileRevision/runtime/cwd/homeAccess exactly';
       throw new AgentSessionHandoffMismatchError(
-        `Agent session handoff ${expected.sessionRef} does not match AgentRef/profileRevision/runtime/cwd/homeAccess exactly`,
+        `Agent session handoff ${expected.sessionRef} ${detail}`,
       );
     }
     assertCwdForAccess(expected.home, entry.cwd, 'memory-reader');
@@ -377,13 +434,13 @@ export class AgentSessionHandoffStore {
 
   /**
    * Reader run directories that session ledgers of this home point to, each
-   * with the last update time of its ledger in ms. Retention keeps these
-   * directories until the record is older than the age limit. A corrupt
+   * with the last update time of its ledger in ms. A pinned session projects
+   * an infinite retention timestamp. A corrupt
    * ledger throws, and the caller then skips retention.
    */
   readerRunReferences(home: string): Promise<ReadonlyMap<string, number>>;
-  readerRunReferences(home: string, canContinue: () => boolean): Promise<ReadonlyMap<string, number> | undefined>;
-  async readerRunReferences(home: string, canContinue?: () => boolean): Promise<ReadonlyMap<string, number> | undefined> {
+  readerRunReferences(home: string, canContinue: () => boolean, releasedRuns?: Map<string, () => void>): Promise<ReadonlyMap<string, number> | undefined>;
+  async readerRunReferences(home: string, canContinue?: () => boolean, releasedRuns?: Map<string, () => void>): Promise<ReadonlyMap<string, number> | undefined> {
     const directory = await evidenceDirectory(home);
     const references = new Map<string, number>();
     const cursor = await fs.opendir(directory);
@@ -394,7 +451,16 @@ export class AgentSessionHandoffStore {
       const filePath = path.join(directory, name);
       const entry = await this.enqueue(filePath, () => this.loadSessionLedger(filePath));
       if (entry?.homeAccess !== 'memory-reader') continue;
-      const updatedAt = Date.parse(entry.updatedAt);
+      const updatedAt = this.isPinnedReader(entry) ? Infinity : Date.parse(entry.updatedAt);
+      const released = this.releasedReaderPins.get(entry.agentRef.agentId);
+      if (releasedRuns !== undefined && released?.has(entry.sessionRef)) {
+        releasedRuns.set(entry.cwd, () => {
+          released.delete(entry.sessionRef);
+          if (released.size === 0 && this.releasedReaderPins.get(entry.agentRef.agentId) === released) {
+            this.releasedReaderPins.delete(entry.agentRef.agentId);
+          }
+        });
+      }
       references.set(entry.cwd, Math.max(references.get(entry.cwd) ?? updatedAt, updatedAt));
     }
     return references;

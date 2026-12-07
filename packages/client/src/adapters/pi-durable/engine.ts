@@ -17,7 +17,6 @@ export interface DurableEngineInput {
   storageFactory?: DurableStorageFactory<string>;
   shellOwnership?: { own(pid:number):Promise<void>; released(pid:number):void };
   /** The SDK scoped file tools of a file-scoped execution; they replace the native read/write/edit. */
-  fileTools?: readonly ToolRegistration[];
   beforeTool(id: string, taskId: string, call: ToolCall): Promise<void>;
   /**
    * Asked after the parent recorded the tool intent and before the tool runs;
@@ -79,8 +78,7 @@ export async function openDurableEngine(input: DurableEngineInput) {
   };
   try {
     if (!input.resume) await resetReplica(input.file); // BEFORE open: no stale scheduler may run.
-    const native = (CodingTools.tools ?? []).filter(tool => input.fileTools === undefined || tool.name === 'bash');
-    const tools = [...native, ...(input.fileTools ?? []), ...(input.tools ?? [])].map(tool => ({ ...tool, replay: 'unsafe' as const, ...(['read','write','edit'].includes(tool.name) ? { executionMode: 'sequential' as const } : {}) }));
+    const tools = [...(CodingTools.tools ?? []), ...(input.tools ?? [])].map(tool => ({ ...tool, replay: 'unsafe' as const, ...(['read','write','edit'].includes(tool.name) ? { executionMode: 'sequential' as const } : {}) }));
     const extension = defineExtension({ name: 'byok-durable', tools, hooks: [hook(ToolTask, {
       beforeTool: async (call, api) => {
         const toolCallId = `durable:${input.binding.taskId}:${api.taskId}`;

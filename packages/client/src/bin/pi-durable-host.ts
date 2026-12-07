@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { createModels, createProvider } from '@earendil-works/pi-ai/models';
 import type { Model, ProviderStreams, ToolCall } from '@earendil-works/pi-ai';
@@ -21,8 +20,6 @@ import { RPC_MAX_FRAME_BYTES } from '../util/rpc-frame.js';
 import { readJsonlLines } from '../util/jsonl-lines.js';
 import { parseToolAuthorizationIpcConfig, requestToolAuthorization } from '../tool-authorization-ipc.js';
 import { formatToolAuthorizationDenial } from '../tool-authorization.js';
-import { parseSerializedFileScopeGrant, verifySerializedFileScopeGrant } from '../file-scope-launch.js';
-import { createPiFileScopeGuard } from '../adapters/pi/file-scope-extension.js';
 
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('durable config requires an object');
@@ -52,21 +49,12 @@ export async function runPiDurableHost(argv: readonly string[]): Promise<void> {
   if (args.length !== 2 || args[0] !== '--config' || !path.isAbsolute(args[1]!)) throw new Error('durable accepts only --config <absolute path>');
   if (process.platform === 'win32') throw new Error('durable Pi requires validated parent-death process-tree recovery; Windows is unavailable');
   const config = object(readPiHostConfig(args[1]!, digest));
-  if (config.format !== 'byok.pi.durable-launch' || config.version !== 5) throw new Error('unsupported durable launch config');
+  if (config.format !== 'byok.pi.durable-launch' || config.version !== 6) throw new Error('unsupported durable launch config');
   const replica = object(config.replica);
   const agent = object(replica.agentRef);
   const authority: DurableReplicaBinding = { agentRef: { tenantId: string(agent.tenantId), agentId: string(agent.agentId), profileRevision: string(agent.profileRevision) }, taskId: string(replica.taskId), leaseId: string(replica.leaseId), canonicalHome: string(replica.canonicalHome) };
   const root = string(config.replicaRoot);
   const gate = config.toolAuthorization === null ? null : parseToolAuthorizationIpcConfig(config.toolAuthorization);
-  // #1061: every spawn, the first and each respawn, re-resolves the roots
-  // before a tool exists; a replaced or missing root fails the worker.
-  const scope = config.fileScope === null ? undefined : await (async () => {
-    if (gate === null) throw new Error('durable file scope requires the auto tool-authorization gate');
-    const grant = await verifySerializedFileScopeGrant(parseSerializedFileScopeGrant(config.fileScope, message => { throw new Error(`invalid durable file scope: ${message}`); }));
-    if (grant.home.path !== authority.canonicalHome) throw new Error('durable file scope home differs from the replica binding');
-    // The replica store may sit inside a granted root; the scoped walk prunes it.
-    return createPiFileScopeGuard({ grant, gate, excludedDirectories: [await realpath(root)] });
-  })();
   const file = await admitReplica(root, authority);
   if (typeof config.instruction !== 'string' || config.instruction.length === 0) throw new Error('durable instruction missing');
   const instruction = config.instruction;
@@ -107,17 +95,8 @@ export async function runPiDurableHost(argv: readonly string[]): Promise<void> {
       return { output: result.content, details: { ...result.details } as unknown as ToolExecutionResult['details'], isError: result.details.isError };
     } });
   }
-  const fileTools: ToolRegistration[] | undefined = scope?.tools.map(tool => ({
-    name: tool.name, description: tool.description, parameters: tool.parameters,
-    execute: async (parameters, toolApi, ctx): Promise<ToolExecutionResult> => {
-      const result = await tool.execute(`durable:${authority.taskId}:${toolApi.taskId}`, parameters as never, ctx.abortSignal, undefined, { cwd: authority.canonicalHome } as never);
-      return { output: result.content };
-    },
-  }));
   const authorize = gate === null ? undefined : async (toolCallId: string, call: ToolCall): Promise<string | undefined> => {
     const input = call.arguments as Record<string, unknown>;
-    const outOfScope = await scope?.precheck({ toolCallId, toolName: call.name, input, cwd: authority.canonicalHome });
-    if (outOfScope !== undefined) return outOfScope;
     const verdict = await requestToolAuthorization(gate, { toolCallId, toolName: call.name, input, cwd: authority.canonicalHome });
     return verdict.decision === 'deny' ? formatToolAuthorizationDenial(verdict) : undefined;
   };
@@ -148,7 +127,7 @@ export async function runPiDurableHost(argv: readonly string[]): Promise<void> {
       if (command.resume === true && command.projectionDigest !== projectionDigest) throw new Error('durable provider projection drift on recovery');
       started = true;
       engine = await openDurableEngine({ file, replicaRoot: root, binding: authority, models, model: { provider: expectedProvider, modelId }, instruction, resume: command.resume, ambient: process.env, tools,
-        ...(fileTools === undefined ? {} : { fileTools }), ...(authorize === undefined ? {} : { authorize }),
+        ...(authorize === undefined ? {} : { authorize }),
         shellOwnership:{own:pid=>new Promise<void>((resolve,reject)=>{pendingShells.set(pid,{resolve,reject});write({type:'tool_process',pid});}),released:pid=>write({type:'tool_process_closed',pid})},
         beforeTool: (nativeId, toolCallId, call) => new Promise<void>((resolve, reject) => {
           toolIds.set(nativeId, toolCallId);

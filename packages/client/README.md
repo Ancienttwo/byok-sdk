@@ -327,20 +327,10 @@ on); an `auto` task for Codex, Grok or a prepared/durable Pi
 lane is declined before claim. The classifier is lexical and is not an OS
 sandbox or a file-scope boundary.
 
-The optional `toolAuthorization.fileScope` policy gives the ordinary Pi RPC
-lane on darwin/linux a boundary for its file tools: SDK-owned `read`, `write`
-and `edit` replace the native definitions, native `find`, `grep` and `ls`
-are excluded, and every call is re-checked against the admitted roots before
-IO. Windows, prepared/durable Pi and other runtimes decline before claim rather
-than run unscoped. Inside a scoped session the auto gate asks on every call
-for every tool outside those three — `bash`, MCP servers, SDK and user
-extension tools — no matter what the built-in risk level says; only an
-explicit `allowWithoutAsking` rule (an exact tool name, a bash command glob,
-or trusted MCP identity) opts one out, and a denial carries the closed reason
-`outside-file-scope`. Subagents are not offered in a scoped session in this
-slice. This approval default is not isolation: an approved shell command still
-runs with the OS user's access, and the guard is not race-free against
-same-user processes.
+The Pi reader lane uses SDK-owned file tools that can read the Agent home
+and write to that reader's run directory. Its shell and extension tools
+remain outside the file guard and use the task approval path. The Pi dream
+lane confines file operations to `MEMORY.md` and `notes/`.
 
 For ordinary Pi RPC Agent tasks, `new PiAdapter({ agentUserContext: 'excluded' })`
 loads no user extensions, skills, templates, themes or session resource
@@ -562,6 +552,37 @@ multiplexing is not provided. Agent files
 other than the SDK-reserved `.byok` namespace are opaque; there is no
 required `artifacts/` directory and the client does not parse or index their
 contents.
+
+By default, a daemon admits up to eight concurrent reader attempts per Agent
+home and sixteen tasks across the device. Set
+`maxConcurrentReaderAttemptsPerAgentHome` or `maxConcurrentTasks` to change
+these limits. An embedded Host calls `daemon.pinReaderSessions(agentRef, sessionRefs)`
+with the Agent's full set of open reader sessions to keep their run directories
+and handoffs during cleanup.
+
+Use the embedded `resolveOfferOptions({ taskId, agentRef })` callback for Host-local
+offer policy. Set `disableNativeWriteTools` for a coordinator writer. The selected
+runtime must declare `nativeWriteToolsOff`. Claude Code and ordinary Pi disable
+native write and shell tools. Codex uses its read-only sandbox. For readers, set `resourceFolders`
+to absolute paths on a runtime that declares `readerResourceFolders`. Git
+checkouts get a linked worktree in the reader's run directory. Resume reuses that
+worktree, and removing the session from the pin set schedules cleanup after
+the home is idle. agy uses the first Host-provided resource worktree as its cwd
+and requires all supplied resource folders to be Git checkouts. The other
+runtimes also accept ordinary directories.
+
+Set `cloudflareCli: { binDir, skillId }` to put the Host-installed `cf` on the
+task PATH and mount its registered usage skill on ordinary reader offers.
+
+An embedded Host can attach its browser and desktop effects runner endpoints
+to ordinary reader offers by listing their `hostReservedToolsets` IDs in
+`readerToolsetDefaults`. The Host can forward the runner's approval requests
+with `daemon.requestToolAuthorization(taskId, summary, signal)` so they use the
+task's existing confirmation and cancellation path. Use the same offer
+callback to declare `mcpToolRules` by exact MCP server and tool name. A
+Host-classified read defaults to allow and an unclassified call defaults to
+ask. Deny blocks dispatch and high-risk calls require approval. Coordinator
+offers expose only declared read tools from Host MCP toolsets.
 
 ## Daemon task memory admission
 

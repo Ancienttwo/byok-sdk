@@ -166,12 +166,15 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
   }
   this['deviceTaskReservations'].add(taskId);
 
+  const cfSkill = payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined
+    ? this['deps'].cloudflareCli?.skillId : undefined;
   const requiredSkills = payload.requiredSkills;
+  const localSkills = cfSkill === undefined ? requiredSkills : [...new Set([...(requiredSkills ?? []), cfSkill])];
   let resolvedSkills: ResolvedSkillSnapshot[] | undefined;
-  if (requiredSkills !== undefined) {
+  if (localSkills !== undefined) {
     const snapshot = this['deps'].getSkillSnapshot?.();
     resolvedSkills = [];
-    for (const id of requiredSkills) {
+    for (const id of localSkills) {
       const skill = snapshot?.skills.get(id);
       if (skill === undefined) {
         decline({ reason: `required skill ${JSON.stringify(id)} is not configured on this daemon`, retryable: false });
@@ -181,8 +184,13 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
     }
   }
   const requiredToolsets = payload.requiredToolsets;
-  const snapshot = requiredToolsets === undefined ? undefined : this['deps'].getMcpToolsetSnapshot?.();
-  const resolvedMcp = requiredToolsets ? this['resolveMcpServers'](requiredToolsets, snapshot) : undefined;
+  const defaults = payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined
+    ? this['deps'].readerToolsetDefaults : undefined;
+  // The defaults join the local projection, while requiredToolsets still
+  // records the exact task selection supplied by the Host on the wire.
+  const localToolsets = defaults?.length ? [...new Set([...(requiredToolsets ?? []), ...defaults])] : requiredToolsets;
+  const snapshot = localToolsets === undefined ? undefined : this['deps'].getMcpToolsetSnapshot?.();
+  const resolvedMcp = localToolsets === undefined ? undefined : this['resolveMcpServers'](localToolsets, snapshot);
   if (resolvedMcp && !resolvedMcp.ok) {
     decline({ reason: resolvedMcp.reason, retryable: true });
     return undefined;

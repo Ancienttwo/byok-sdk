@@ -2,7 +2,7 @@ import { acquireAgySessionRetention, agySessionStoreOf } from '../util/agy-sessi
 import { PathMutationGateBusyError } from '../util/path-mutation-gate';
 import type { RuntimeTaskInput } from '../types';
 import { fileURLToPath } from 'node:url';
-import { spawn, type SpawnOptions } from 'node:child_process';
+import { execFileSync, spawn, type SpawnOptions } from 'node:child_process';
 import { existsSync, promises as fs, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { Server } from 'node:http';
 import os from 'node:os';
@@ -23,6 +23,7 @@ import { AgyAdapter, agyProbeTimeouts, type AgyAdapterOptions } from '../adapter
 import { agyAdapterWithEndpoint } from '../adapters/antigravity/agy-endpoint';
 import { agyMcpEventIdentities } from '../adapters/antigravity/projection';
 import { observeAdmissionDetection } from '../runtime-detection';
+import { projectReaderResourceFolders, removeReaderResourceWorktrees } from '../daemon/task-runner/resource-worktrees';
 
 const GROK_TARGET = { lane: 'harness', harnessId: 'grok', selection: { mode: 'device-default' } } as const;
 
@@ -1206,6 +1207,37 @@ describe('AgyAdapter', () => {
       await expect(s.followUp({ target: AGY_TARGET, instruction: 'x' })).rejects.toBeInstanceOf(PolicyUnsupportedError);
     } finally {
       observe.mockRestore();
+    }
+  });
+
+  it('launches agy in the reader Git resource worktree without --add-dir', async () => {
+    const sdkHome = await agyVersion('1.5.25');
+    const home = await fs.realpath(await tempDir('byok-agy-home-'));
+    const run = path.join(home, '.byok', 'runs', 'adapter-unit-test');
+    const repo = await fs.realpath(await tempDir('byok-agy-resource-'));
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+    await fs.mkdir(run, { recursive: true });
+    git('init', '--quiet');
+    const tree = git('write-tree');
+    const head = git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit-tree', tree, '-m', 'fixture');
+    git('update-ref', 'HEAD', head);
+    const resourceFolders = await projectReaderResourceFolders(run, home, [repo], true);
+    try {
+      const worktree = resourceFolders[0]!;
+      expect(path.relative(run, worktree).split(path.sep)[0]).toBe('.byok-resource-worktrees');
+      expect(git('worktree', 'list', '--porcelain')).toContain(worktree);
+      const resources = await agyCtx();
+      const session = await open(agy(sdkHome), { target: AGY_TARGET, instruction: 'hello' }, {
+        ...resources, workspaceDir: run, reader: { canonicalHome: home }, resourceFolders,
+      });
+      await turn(session);
+      const frames = facts(resources.log);
+      const launch = frames.find(fact => fact.kind === 'start');
+      expect(launch).toMatchObject({ cwd: worktree });
+      expect(launch?.argv).not.toContain('--add-dir');
+      expect(frames.find(fact => fact.kind === 'open')).toMatchObject({ method: 'session/new', params: { cwd: worktree } });
+    } finally {
+      await removeReaderResourceWorktrees(run);
     }
   });
 

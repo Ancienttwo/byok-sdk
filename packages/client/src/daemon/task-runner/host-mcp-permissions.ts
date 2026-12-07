@@ -1,0 +1,50 @@
+import {
+  classifyToolCall, describeHighRiskToolCall, type HostMcpToolRule, type ToolAuthorizationVerdict,
+} from '../../tool-authorization.js';
+import { qualifiedMcpToolName } from '../../mcp/projection.js';
+
+export function createHostMcpPermissions(
+  rules: readonly HostMcpToolRule[],
+  readOnly: boolean,
+  request: (summary: string, signal: AbortSignal) => Promise<{ approved: boolean; reason?: string }>,
+) {
+  const byServer = new Map<string, Map<string, HostMcpToolRule>>();
+  if (!Array.isArray(rules)) throw new TypeError('MCP tool rules must be an array');
+  for (const rule of rules) {
+    if (!rule || typeof rule.server !== 'string' || !rule.server || typeof rule.tool !== 'string' || !rule.tool
+      || (rule.access !== undefined && !['read', 'write', 'high-risk'].includes(rule.access))
+      || (rule.decision !== undefined && !['allow', 'ask', 'deny'].includes(rule.decision))) {
+      throw new TypeError('Invalid Host MCP tool rule');
+    }
+    let tools = byServer.get(rule.server);
+    if (tools === undefined) byServer.set(rule.server, tools = new Map());
+    if (tools.has(rule.tool)) throw new TypeError('Duplicate Host MCP tool rule');
+    tools.set(rule.tool, Object.freeze({ ...rule }));
+  }
+  const lookup = (server: string, tool: string) => byServer.get(server)?.get(tool);
+  const deny = (reason: string) => ({ decision: 'deny', code: 'tool_authorization_denied', reason }) as const;
+  return {
+    expose(server: string, tool: string): boolean {
+      return !readOnly || lookup(server, tool)?.access === 'read';
+    },
+    async authorize(
+      server: string, tool: string, args: Record<string, unknown>, cwd: string, signal: AbortSignal,
+    ): Promise<ToolAuthorizationVerdict> {
+      if (signal.aborted) return deny('Tool call was cancelled');
+      const rule = lookup(server, tool);
+      if (rule?.decision === 'deny') return deny(`Host policy denied ${server}/${tool}`);
+      const call = { toolName: qualifiedMcpToolName(server, tool), input: args, cwd, mcp: { server, tool } };
+      const risk = classifyToolCall(call, cwd);
+      if (readOnly && (rule?.access !== 'read' || risk.level === 'high')) return deny('This offer permits read-only MCP calls');
+      if (risk.level === 'normal' && rule?.access !== 'high-risk'
+        && (rule?.decision === 'allow' || (rule?.decision !== 'ask' && rule?.access === 'read'))) {
+        return { decision: 'allow' };
+      }
+      const summary = risk.level === 'high'
+        ? describeHighRiskToolCall(call, risk.reasons, risk.authorization)
+        : `Authorize MCP tool ${server}/${tool}?`;
+      const result = await request(summary, signal);
+      return result.approved && !signal.aborted ? { decision: 'allow' } : deny(result.reason ?? 'Tool authorization was declined');
+    },
+  };
+}

@@ -1,3 +1,4 @@
+import { workspaceTaskSkills } from '../workspace-task-skills.js';
 import { resolveInterruptTimeoutMs, resolveMaxRetainedBytes } from '../session-limits.js';
 import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
@@ -172,6 +173,8 @@ export class AgyAdapter implements RuntimeAdapter {
       supportsEffort: true,
       requiresMcpToolsetToolObservation: true,
       mcpLoopbackGateway: true,
+      nativeWriteToolsOff: false,
+      readerResourceFolders: true,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: AGY_RUNTIME_CAPABILITIES,
       ...(this.effectiveVersionPolicy === undefined ? {} : { versionPolicy: this.effectiveVersionPolicy }),
@@ -363,15 +366,20 @@ export class AgyAdapter implements RuntimeAdapter {
       || input.manifest.effort !== effort) {
       throw authority('agy manifest differs from the admitted provider, model or effort');
     }
-    const cwd = input.manifest.cwd;
-    if (!cwd) throw authority('agy manifest has no sealed cwd');
+    const runCwd = input.manifest.cwd;
+    if (!runCwd) throw authority('agy manifest has no sealed cwd');
+    // The first Host resource worktree is the primary workspace. An extra
+    // directory can replace the primary cwd in agy instead of extending it.
+    const cwd = input.resourceFolders?.[0] ?? runCwd;
     const resume = input.manifest.sessionRef;
     const persona = input.manifest.homeAccess === 'memory-reader'
       ? await agentPersona('agy', input.manifest, { reappliesOnResume: true })
       : undefined;
-    const session = new AgySession(input.scratch, this.interruptTimeoutMs, agyMcpEventIdentities(input.mcpToolsetTools), resume, readerScope(input.manifest));
     const acp = await import('#byok-acp-runtime');
+    const skills = workspaceTaskSkills(input, cwd);
+    const session = new AgySession(skills.scratch, this.interruptTimeoutMs, agyMcpEventIdentities(input.mcpToolsetTools), resume, readerScope(input.manifest, cwd));
     return startSessionWithCleanup(session, async () => {
+      await skills.stage();
       const baseEnv = { ...input.env, ...input.scratch.env };
       let env: Record<string, string>;
       let credentials: string[];
@@ -420,11 +428,11 @@ export class AgyAdapter implements RuntimeAdapter {
   }
 }
 
-function readerScope(manifest: RuntimeOperationManifest): AgyReaderScope | undefined {
+function readerScope(manifest: RuntimeOperationManifest, cwd: string): AgyReaderScope | undefined {
   if (manifest.homeAccess !== 'memory-reader') return undefined;
   const home = manifest.lease?.canonicalHome;
   if (!home || !manifest.cwd) throw authority('agy reader requires a sealed home and run directory');
-  return { home, run: manifest.cwd };
+  return { home, run: manifest.cwd, cwd };
 }
 
 class AgySession extends AcpBaseSession<AgentEvent | MessageDraftDelta> {

@@ -9,6 +9,16 @@
       "type": "string",
       "description": "The JSON schema this config file names for editors."
     },
+    "resolveOfferOptions": {
+      "x-byok-surface": "embedded-only",
+      "not": {},
+      "description": "Resolve local settings using the exact task and Agent identities."
+    },
+    "cloudflareCli": {
+      "x-byok-surface": "embedded-only",
+      "not": {},
+      "description": "Host-installed cf executable directory and its usage note in the local skills registry."
+    },
     "nativeSessions": {
       "type": "boolean",
       "description": "Opt in to sanitized Pi session input sent to the device BYOK model. Default false. macOS/Linux only."
@@ -127,60 +137,13 @@
           },
           "additionalProperties": false,
           "description": "User-defined rules that move single calls across the ask boundary."
-        },
-        "fileScope": {
-          "type": "object",
-          "properties": {
-            "mode": {
-              "enum": [
-                "home",
-                "workspaces"
-              ],
-              "description": "`home` grants the canonical Agent home: read+write for a writer, read-only for a memory reader."
-            },
-            "roots": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "description": "Unique, nonempty local label; never emitted on the wire. `home`, `run` and `skills` are reserved."
-                  },
-                  "path": {
-                    "type": "string",
-                    "description": "Absolute local path; canonicalized and identity-checked at admission, not\nhere. On win32 an absolute drive path (`X:\\…`) without a `\\\\` prefix,\nstream, reserved device name, or trailing dot or space."
-                  },
-                  "access": {
-                    "enum": [
-                      "read",
-                      "write"
-                    ],
-                    "description": "`write` implies `read`."
-                  }
-                },
-                "required": [
-                  "id",
-                  "path",
-                  "access"
-                ],
-                "additionalProperties": false
-              },
-              "description": "Only for `workspaces`; at least one unique-id, existing absolute root."
-            }
-          },
-          "required": [
-            "mode"
-          ],
-          "additionalProperties": false,
-          "description": "Optional explicit file scope (#1061, D15). Absent means `inherit` and\npreserves the existing behavior exactly. Only legal when the offer's\neffective mode is `auto`; an `all` runtime with a scope is rejected\nbefore claim. An unsupported lane/adapter/platform is declined as\n`file_scope_unsupported` before claim; on an admitted platform every\nroot is revalidated after claim, before runtime start, and again before\nthe Pi session exists, and an unresolvable root fails the claimed task as\n`file_scope_unavailable`. A configured scope is never silently dropped.\nSDK-owned scoped read/write/edit/find/grep/ls tools enforce the admitted\nroots and shadow the native Pi tools of the same name. Every other tool\n(shell, MCP servers, SDK and user extension tools) is outside the boundary\nand asks on every call, regardless of the built-in risk level; only an\nexplicit allowWithoutAsking rule can opt one out. It is not an OS sandbox."
         }
       },
       "required": [
         "default"
       ],
       "additionalProperties": false,
-      "description": "Per-task tool authorization, decided by this Host for every runtime:\n`all` (default) never blocks and emits a `tool-reminder` event for each\nhigh-risk call; `auto` asks the user through the task's approval path\nbefore a high-risk call runs and is declined before claim on a runtime\nwithout `toolAuthorizationAuto`. `byRuntime` overrides the mode for one\nruntime id. `rules` move single calls across the ask boundary and apply\nto every runtime. A config file and an embedded Host supply the same\nobject; it is validated, copied and frozen before claim, once per offer\n(including resume). Invalid policies decline the offer. Rules never\nchange the wire or native launch.\n\nThe optional `fileScope` (#1061) is an explicit file boundary for the\nSDK-owned file tools: absent means inherit (unchanged behavior);\n`home` authorizes the canonical Agent home; `workspaces` adds explicit\nread/write roots (ids `home`, `run` and `skills` are reserved). A writer task gets\nthe home read+write; a memory-reader task gets it read-only plus its own\nrun directory (`<home>/.byok/runs/<name>`, its cwd) read+write. It\napplies only to `auto` tasks, requires `agentHome`, and is never selected\nby the wire or the model. It is enforced on the Pi rpc and prepared\nlanes on darwin, linux and win32 and on the durable lane on darwin/linux;\nevery other platform and every non-Pi runtime declines before claim with\n`file_scope_unsupported`. On win32 a root is an absolute drive path\n(`X:\\…`); a `\\\\`-prefixed (UNC, `\\\\?\\`, `\\\\.\\`) or drive- or\nroot-relative path, a stream (`:`), a reserved device name, or a segment\nending in a dot or space is refused. After admission every configured\nroot is revalidated once before the runtime starts; a missing, symlinked,\nreplaced or otherwise unresolvable root fails the claimed task with a\ntyped `file_scope_unavailable` reason instead of starting unscoped. The\nSDK `read`/`write`/`edit`/`find`/`grep`/`ls` tools replace Pi's native\nfile tools and enforce the scope (the prepared lane has no native file\ntools). Bash, MCP and extension tools are outside the scope and ask on\nevery call unless an `allowWithoutAsking` rule matches. This is not an\nOS sandbox."
+      "description": "Per-task tool authorization, decided by this Host for every runtime:\n`all` (default) never blocks and emits a `tool-reminder` event for each\nhigh-risk call; `auto` asks the user through the task's approval path\nbefore a high-risk call runs and is declined before claim on a runtime\nwithout `toolAuthorizationAuto`. `byRuntime` overrides the mode for one\nruntime id. `rules` move single calls across the ask boundary and apply\nto every runtime. A config file and an embedded Host supply the same\nobject; it is validated, copied and frozen before claim, once per offer\n(including resume). Invalid policies decline the offer. Rules never\nchange the wire or native launch."
     },
     "localToolApproval": {
       "const": "allow",
@@ -468,11 +431,11 @@
     },
     "maxConcurrentReaderAttemptsPerAgentHome": {
       "type": "number",
-      "description": "How many `homeAccess: 'memory-reader'` Attempts this daemon lets run\nCONCURRENTLY in one canonical Agent home, across every lane and every\nsession. Default import ('./task-runner.js').DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME (4).\n\nReaders are counted apart from the writer. A home has at most one writer\nAttempt, fixed: the writer runs in the home itself, so a second writer\nwould co-write `MEMORY.md`, `notes/` and `.git`. Each reader runs in its\nown run directory, `<home>/.byok/runs/<taskId>/`. An offer over either\nlimit is declined retryably before adapter preparation, the claim, or any\nprocess side effect.\n\nValidated up front, the same way `maxTaskOutputBytes` is: a positive safe\ninteger, so `0`, a negative number, `NaN` and a non-integer are\nconstruction errors rather than a silently reinterpreted \"unlimited\".\n\nThe removed `maxConcurrentMutableSessionsPerAgentHome` is a construction\nerror: a value above 1 let Attempts co-write one home, which reader\nAttempts replace."
+      "description": "How many `homeAccess: 'memory-reader'` Attempts this daemon lets run\nCONCURRENTLY in one canonical Agent home, across every lane and every\nsession. Default import ('./task-runner.js').DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME (8).\n\nReaders are counted apart from the writer. A home has at most one writer\nAttempt, fixed: the writer runs in the home itself, so a second writer\nwould co-write `MEMORY.md`, `notes/` and `.git`. Each reader runs in its\nown run directory, `<home>/.byok/runs/<taskId>/`. An offer over either\nlimit is declined retryably before adapter preparation, the claim, or any\nprocess side effect.\n\nValidated up front, the same way `maxTaskOutputBytes` is: a positive safe\ninteger, so `0`, a negative number, `NaN` and a non-integer are\nconstruction errors rather than a silently reinterpreted \"unlimited\".\n\nThe removed `maxConcurrentMutableSessionsPerAgentHome` is a construction\nerror: a value above 1 let Attempts co-write one home, which reader\nAttempts replace."
     },
     "maxConcurrentTasks": {
       "type": "number",
-      "description": "How many tasks this daemon runs at once, across every Agent home, lane and\nruntime. Default import ('./task-runner.js').DEFAULT_MAX_CONCURRENT_TASKS (8).\n\nActive tasks and offers already admitted but still starting both count.\nAn offer over the cap is declined retryably (`task.decline` with\n`retryable: true` and no code) before adapter preparation, the claim, or\nany process side effect, so the Host can offer it again later or to\nanother device.\n\nValidated up front: a positive safe integer. There is no \"uncapped\"\nvalue; `0`, a negative number, `NaN` and a non-integer are construction\nerrors."
+      "description": "How many tasks this daemon runs at once, across every Agent home, lane and\nruntime. Default import ('./task-runner.js').DEFAULT_MAX_CONCURRENT_TASKS (16).\n\nActive tasks and offers already admitted but still starting both count.\nAn offer over the cap is declined retryably (`task.decline` with\n`retryable: true` and no code) before adapter preparation, the claim, or\nany process side effect, so the Host can offer it again later or to\nanother device.\n\nValidated up front: a positive safe integer. There is no \"uncapped\"\nvalue; `0`, a negative number, `NaN` and a non-integer are construction\nerrors."
     },
     "defaultMaxDurationMs": {
       "type": "number",
@@ -1866,6 +1829,11 @@
       "x-byok-surface": "embedded-only",
       "not": {},
       "description": "Toolsets fixed at embedded daemon construction. Offers can require them\nby id. They are excluded from discovery, status, reload and the configured\ntoolset limit. Their ids and server names must be disjoint from mcpToolsets."
+    },
+    "readerToolsetDefaults": {
+      "x-byok-surface": "embedded-only",
+      "not": {},
+      "description": "Host-reserved effects runner toolsets to attach to ordinary reader\noffers. Configure the browser and desktop endpoints in\n`hostReservedToolsets`."
     },
     "skills": {
       "type": "object",

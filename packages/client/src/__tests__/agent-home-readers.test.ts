@@ -18,6 +18,9 @@ import {
   compareAgentHomeMemory,
   digestAgentHomeMemory,
 } from '../agent-home-readers';
+import { McpStdioClient } from '../mcp/client';
+import { AgyAdapter } from '../adapters/antigravity/agy-adapter';
+import { freezeRuntimeAdapterDescriptor } from '../types';
 import { readResidentMemory } from '../resident-memory';
 import { selectReaderRuns } from '../agent-home-reader-retention';
 import { createDaemonWithAdapters, type Daemon, type DaemonConfig } from '../daemon/create-daemon';
@@ -75,10 +78,17 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     home(agentId: string): Promise<string>;
   }
 
-  async function start(overrides: Partial<DaemonConfig> = {}, options?: Parameters<typeof createDaemonWithAdapters>[2]): Promise<Harness> {
+  async function start(
+    overrides: Partial<DaemonConfig> = {},
+    options?: Parameters<typeof createDaemonWithAdapters>[2],
+    extraAdapters: StubRuntimeAdapter[] = [],
+  ): Promise<Harness> {
     const storeDir = await temp('byok-readers-store-');
     const hostStorageRoot = await temp('byok-readers-home-');
     const pi = new StubRuntimeAdapter('pi');
+    Object.defineProperty(pi, 'descriptor', { value: freezeRuntimeAdapterDescriptor({
+      ...pi.descriptor, mcpLoopbackGateway: true, nativeWriteToolsOff: true, readerResourceFolders: true,
+    }) });
     const started = createDaemonWithAdapters({ storage: { scratchRoot: testScratchRoot() },
       localAgentRelease: { version: '0.0.0-test' },
       productName: 'Readers',
@@ -88,7 +98,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
       agentHome: { hostStorageRoot },
       agentEgress: { policy: DEFAULT_AGENT_EGRESS_POLICY },
       ...overrides,
-    }, [pi], options);
+    }, [pi, ...extraAdapters], options);
     daemon = started;
     await started.pair('pairing-code');
     await started.start();
@@ -101,12 +111,20 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     };
   }
 
-  function offer(taskId: string, agentId: string, options: { reader?: boolean; sessionRef?: string; agentMemory?: 'none' } = {}): void {
+  function offer(taskId: string, agentId: string, options: {
+    reader?: boolean;
+    sessionRef?: string;
+    agentMemory?: 'none';
+    profileRevision?: string;
+    runtime?: 'pi' | 'claude' | 'codex' | 'agy';
+    requiredToolsets?: string[];
+  } = {}): void {
     server.send(createEnvelope('task.offer', {
       instruction: `work for ${agentId}`,
-      agentRef: { agentId, profileRevision: 'r1' },
-      target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
+      agentRef: { agentId, profileRevision: options.profileRevision ?? 'r1' },
+      target: { lane: 'harness', harnessId: options.runtime ?? 'pi', selection: { mode: 'device-default' } },
       ...(options.reader === true ? { homeAccess: 'memory-reader' as const } : {}),
+      ...(options.requiredToolsets === undefined ? {} : { requiredToolsets: options.requiredToolsets }),
       ...(options.agentMemory === undefined ? {} : { agentMemory: options.agentMemory }),
       ...(options.sessionRef === undefined ? FRESH_OFFER : { session: { mode: 'resume' as const, sessionRef: options.sessionRef } }),
     }, { taskId, seq: server.nextSeq() }));
@@ -195,34 +213,32 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
 
     offer('writer-1', 'shared');
     await claimed('writer-1');
-    for (const taskId of ['reader-1', 'reader-2', 'reader-3', 'reader-4']) {
+    const readers = Array.from({ length: 8 }, (_, index) => `reader-${index + 1}`);
+    for (const taskId of readers) {
       offer(taskId, 'shared', { reader: true });
       await claimed(taskId);
     }
 
-    offer('reader-5', 'shared', { reader: true });
-    expect(await declined('reader-5')).toEqual({ reason: 'agent home busy: 4 active reader attempt(s)', retryable: true, code: 'agent_home_reader_busy' });
+    offer('reader-9', 'shared', { reader: true });
+    expect(await declined('reader-9')).toEqual({ reason: 'agent home busy: 8 active reader attempt(s)', retryable: true, code: 'agent_home_reader_busy' });
     offer('writer-2', 'shared');
     expect(await declined('writer-2')).toEqual({ reason: 'agent home busy: 1 active attempt(s)', retryable: true, code: 'agent_home_writer_busy' });
 
     const cwds = harness.pi.startCalls.map((call) => call.ctx.workspaceDir);
     expect(cwds).toEqual([
       home,
-      path.join(home, '.byok', 'runs', 'reader-1'),
-      path.join(home, '.byok', 'runs', 'reader-2'),
-      path.join(home, '.byok', 'runs', 'reader-3'),
-      path.join(home, '.byok', 'runs', 'reader-4'),
+      ...readers.map(taskId => path.join(home, '.byok', 'runs', taskId)),
     ]);
-    expect(new Set(cwds).size).toBe(5);
+    expect(new Set(cwds).size).toBe(9);
     for (const cwd of cwds.slice(1)) {
       expect((await fs.lstat(cwd)).isDirectory()).toBe(true);
       expect(path.relative(home, cwd).split(path.sep)).toHaveLength(3);
     }
     expect(harness.daemon.status().agentHomeExecution).toEqual({
-      maxConcurrentReaderAttemptsPerAgentHome: 4,
+      maxConcurrentReaderAttemptsPerAgentHome: 8,
       activeHomes: 1,
-      activeAttempts: 5,
-      activeReaderAttempts: 4,
+      activeAttempts: 9,
+      activeReaderAttempts: 8,
     });
 
     // The reader prompt points at the home's memory, not at its own cwd.
@@ -241,6 +257,153 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     offer('limit-writer', 'limited');
     await claimed('limit-writer');
     expect(harness.daemon.status().agentHomeExecution.maxConcurrentReaderAttemptsPerAgentHome).toBe(2);
+  });
+
+  it('projects the Host effects runner defaults only into the reader offer', async () => {
+    const runner = path.join(import.meta.dirname, 'fixtures', 'toolset-echo-mcp.mjs');
+    const root = testScratchRoot();
+    const browser = { command: process.execPath, args: [runner, path.join(root, 'browser.jsonl')] };
+    const desktop = { command: process.execPath, args: [runner, path.join(root, 'desktop.jsonl')] };
+    const harness = await start({
+      hostReservedToolsets: {
+        'agent-browser': { mcpServers: { 'agent-browser': browser } },
+        'cua-driver': { mcpServers: { 'cua-driver': desktop } },
+      },
+      readerToolsetDefaults: ['agent-browser', 'cua-driver'],
+    });
+    offer('effects-reader', 'effects', { reader: true });
+    const admission = await server.waitFor(entry => ['task.claim', 'task.decline'].includes(entry.type) && entry.task_id === 'effects-reader');
+    expect(admission.type, JSON.stringify(admission.payload)).toBe('task.claim');
+    await claimed('effects-reader');
+    expect(harness.pi.startCalls[0]!.ctx.mcpServers).toEqual({
+      'agent-browser': { type: 'http', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/u) },
+      'cua-driver': { type: 'http', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/u) },
+    });
+    offer('effects-writer', 'effects');
+    await claimed('effects-writer');
+    expect(harness.pi.startCalls[1]!.ctx.mcpServers).toBeUndefined();
+  });
+
+  it.each([
+    { access: 'read', expectAsk: false, expectDeny: false },
+    { access: 'read', decision: 'deny', expectAsk: false, expectDeny: true },
+    { expectAsk: true, expectDeny: false },
+    { access: 'high-risk', decision: 'allow', expectAsk: true, expectDeny: false },
+  ] as const)('authorizes a Host MCP call before dispatch with policy %j', async ({ expectAsk, expectDeny, ...rule }) => {
+    const runner = path.join(import.meta.dirname, 'fixtures', 'toolset-echo-mcp.mjs');
+    const audit = path.join(testScratchRoot(), 'tool-calls.jsonl');
+    const harness = await start({
+      hostReservedToolsets: { effects: { mcpServers: { effects: { command: process.execPath, args: [runner, audit] } } } },
+      readerToolsetDefaults: ['effects'],
+      resolveOfferOptions: () => ({ mcpToolRules: [{ server: 'effects', tool: 'echo', ...rule }] }),
+    });
+    offer('mediated-reader', 'effects', { reader: true });
+    await claimed('mediated-reader');
+    const client = new McpStdioClient(harness.pi.startCalls[0]!.ctx.mcpServers!.effects!, { env: {} });
+    const calledUpstream = () => readFileSync(audit, 'utf8').includes('"kind":"tools/call"');
+    try {
+      await client.connect();
+      const result = client.callTool('echo', { text: 'approval-bound call' });
+      if (expectAsk) {
+        const pending = await server.waitFor(entry => entry.type === 'task.await_approval' && entry.task_id === 'mediated-reader');
+        expect(calledUpstream()).toBe(false);
+        await harness.daemon.approve('mediated-reader', { approvalId: payloadOf(pending).approvalId as string });
+      }
+      if (expectDeny) {
+        await expect(result).resolves.toMatchObject({ isError: true, structuredContent: { code: 'tool_authorization_denied' } });
+        expect(calledUpstream()).toBe(false);
+      } else {
+        await expect(result).resolves.toMatchObject({ isError: false, content: [{ text: 'byok-echo:approval-bound call' }] });
+        expect(calledUpstream()).toBe(true);
+      }
+      expect(server.received.filter(entry => entry.type === 'task.await_approval' && entry.task_id === 'mediated-reader')).toHaveLength(expectAsk ? 1 : 0);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('declines an agy reader with a non-Git resource folder before claim', async () => {
+    const agy = new StubRuntimeAdapter('agy');
+    Object.defineProperty(agy, 'descriptor', { value: new AgyAdapter().descriptor });
+    const folder = await temp('byok-agy-resource-');
+    try {
+      await start({ resolveOfferOptions: () => ({ resourceFolders: [folder] }) }, undefined, [agy]);
+      offer('agy-resources', 'bounded', { reader: true, runtime: 'agy' });
+      expect(await declined('agy-resources')).toEqual({
+        reason: 'resource_folder_requires_git_on_agy', retryable: false, code: 'unsupported_input',
+      });
+      expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'agy-resources')).toBe(false);
+    } finally {
+      await fs.rmdir(folder);
+    }
+  });
+
+  it('disables native writes and gives the coordinator only Host-declared read MCP tools', async () => {
+    const runner = path.join(import.meta.dirname, 'fixtures', 'toolset-echo-mcp.mjs');
+    const serverFor = (name: string) => ({ command: process.execPath, args: [runner, path.join(testScratchRoot(), name)] });
+    const harness = await start({
+      hostReservedToolsets: { connectors: { mcpServers: { reader: serverFor('reader'), writer: serverFor('writer') } } },
+      resolveOfferOptions: () => ({
+        disableNativeWriteTools: true,
+        mcpToolRules: [{ server: 'reader', tool: 'echo', access: 'read' }],
+      }),
+    });
+    offer('main-writer', 'coordinator', { requiredToolsets: ['connectors'] });
+    await claimed('main-writer');
+    const { disableNativeWriteTools, mcpServers, mcpToolsetTools } = harness.pi.startCalls[0]!.ctx;
+    expect(disableNativeWriteTools).toBe(true);
+    expect(Object.keys(mcpServers ?? {})).toEqual(['reader']);
+    expect(mcpToolsetTools?.reader?.tools.map(tool => tool.name)).toEqual(['echo']);
+  });
+
+  it('reuses a git resource worktree on resume and removes it after the active turn releases', async () => {
+    const root = await fs.realpath(await temp('byok-resource-repo-'));
+    const repo = path.join(root, 'source');
+    const nonGit = path.join(root, 'plain');
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+    try {
+      await fs.mkdir(repo);
+      await fs.mkdir(nonGit);
+      git('init', '--quiet');
+      const tree = execFileSync('git', ['-C', repo, 'mktree'], { encoding: 'utf8', input: '' }).trim();
+      const head = git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit-tree', tree, '-m', 'fixture');
+      git('update-ref', 'HEAD', head);
+      const harness = await start({ resolveOfferOptions: () => ({ resourceFolders: [repo, nonGit] }) });
+      const agent = { agentId: 'resource-reader', profileRevision: 'r1' };
+      offer('resource-first', agent.agentId, { reader: true });
+      await claimed('resource-first');
+      const first = harness.pi.startCalls[0]!.ctx;
+      const worktree = first.resourceFolders![0]!;
+      expect(path.relative(first.workspaceDir, worktree).split(path.sep)[0]).toBe('.byok-resource-worktrees');
+      expect(first.resourceFolders).toEqual([worktree, nonGit]);
+      expect(git('worktree', 'list', '--porcelain')).toContain(worktree);
+      await fs.writeFile(path.join(worktree, 'draft.txt'), 'first turn');
+      const sessionRef = harness.pi.sessions[0]!.sessionRef;
+      harness.daemon.pinReaderSessions(agent, [sessionRef]);
+      await complete(harness, 0, 'resource-first');
+      await waitUntil(() => harness.daemon.status().agentHomeExecution.activeAttempts === 0, 'the reader to release');
+      offer('resource-resume', agent.agentId, { reader: true, sessionRef });
+      await claimed('resource-resume');
+      expect(harness.pi.startCalls[1]!.ctx.resourceFolders).toEqual(first.resourceFolders);
+      harness.daemon.pinReaderSessions(agent, []);
+      expect(await fs.readFile(path.join(worktree, 'draft.txt'), 'utf8')).toBe('first turn');
+      await complete(harness, 1, 'resource-resume');
+      await waitUntil(() => !git('worktree', 'list', '--porcelain').includes(worktree), 'the closed reader worktree to unregister');
+      await expect(fs.stat(worktree)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('routes an embedded effects approval through the active reader task', async () => {
+    const { daemon } = await start();
+    offer('effects-approval', 'effects', { reader: true });
+    await claimed('effects-approval');
+    const request = daemon.requestToolAuthorization('effects-approval', 'Approve the first visit.');
+    const pending = await server.waitFor(entry => entry.type === 'task.await_approval' && entry.task_id === 'effects-approval');
+    expect(payloadOf(pending).summary).toBe('Approve the first visit.');
+    await daemon.approve('effects-approval', { approvalId: payloadOf(pending).approvalId as string });
+    await expect(request).resolves.toEqual({ approved: true });
   });
 
   it('declines a fresh reader whose taskId cannot name a run directory before any side effect', async () => {
@@ -551,6 +714,58 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     expect(harness.pi.startCalls).toHaveLength(1);
   });
 
+  it('distinguishes a revised Agent profile from other reader handoff mismatches', async () => {
+    const harness = await start();
+    offer('revision-first', 'revision', { reader: true });
+    await claimed('revision-first');
+    const sessionRef = harness.pi.sessions[0]!.sessionRef;
+    await complete(harness, 0, 'revision-first');
+    await waitUntil(() => harness.daemon.status().agentHomeExecution.activeAttempts === 0, 'the reader to release');
+
+    offer('revision-second', 'revision', { reader: true, profileRevision: 'r2', sessionRef });
+    expect(await declined('revision-second')).toEqual({
+      reason: `Agent session handoff mismatch: Agent session handoff ${sessionRef} has a different profileRevision`,
+      retryable: false,
+    });
+    expect(harness.pi.startCalls).toHaveLength(1);
+  });
+
+  it.each(['claude', 'codex', 'agy'] as const)('passes the prior reader session and its cwd to %s', async runtime => {
+    const adapter = new StubRuntimeAdapter(runtime);
+    const harness = await start({}, undefined, [adapter]);
+    const home = await harness.home('native-handoff');
+    offer('native-first', 'native-handoff', { reader: true, runtime });
+    await claimed('native-first');
+    const sessionRef = adapter.sessions[0]!.sessionRef;
+    adapter.sessions[0]!.emit({ type: 'turn_end' });
+    await server.waitFor(entry => entry.type === 'task.complete' && entry.task_id === 'native-first');
+    await waitUntil(() => harness.daemon.status().agentHomeExecution.activeAttempts === 0, 'the reader to release');
+
+    offer('native-resume', 'native-handoff', { reader: true, runtime, sessionRef });
+    await claimed('native-resume');
+    expect(adapter.startCalls[1]).toMatchObject({
+      task: { sessionRef },
+      ctx: { workspaceDir: path.join(home, '.byok', 'runs', 'native-first') },
+    });
+  });
+
+  it('declines reuse on a different runtime before starting it', async () => {
+    const codex = new StubRuntimeAdapter('codex');
+    const harness = await start({}, undefined, [codex]);
+    offer('runtime-first', 'retarget', { reader: true });
+    await claimed('runtime-first');
+    const sessionRef = harness.pi.sessions[0]!.sessionRef;
+    await complete(harness, 0, 'runtime-first');
+    await waitUntil(() => harness.daemon.status().agentHomeExecution.activeAttempts === 0, 'the reader to release');
+
+    offer('runtime-second', 'retarget', { reader: true, runtime: 'codex', sessionRef });
+    expect(await declined('runtime-second')).toEqual({
+      reason: `Agent session handoff mismatch: Agent session handoff ${sessionRef} belongs to a different runtime`,
+      retryable: false,
+    });
+    expect(codex.startCalls).toHaveLength(0);
+  });
+
   // A pass that runs out of its per-home deletion window leaves a directory cursor that the next pass resumes past
   // entries it already read. Each test waits for the home lease to release before starting maintenance.
   async function sweepUntil(harness: Harness, sweep: () => (() => void) | undefined, removed: () => Promise<boolean>,
@@ -583,6 +798,39 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     let handler: (() => void) | undefined;
     return { options: { retention: { timers: { setTimeout: (next) => { handler = next; return 'timer'; }, clearTimeout: () => {} } } }, sweep: () => handler };
   };
+
+  it('retains a pinned reader run and its handoff past the limits, then reclaims it after unpinning', async () => {
+    const retention = manualRetention();
+    let now = Date.now();
+    const harness = await start({}, { retention: { ...retention.options?.retention, clock: () => new Date(now) } });
+    const agentRef = { agentId: 'pin-reader', profileRevision: 'r1' };
+    offer('pinned-run', agentRef.agentId, { reader: true });
+    await claimed('pinned-run');
+    const sessionRef = harness.pi.sessions[0]!.sessionRef;
+    await complete(harness, 0, 'pinned-run');
+    await waitUntil(() => harness.daemon.status().agentHomeExecution.activeHomes === 0, 'the reader home lease to release');
+
+    const home = await harness.home(agentRef.agentId);
+    const runs = path.join(home, '.byok', 'runs');
+    const pinned = path.join(runs, 'pinned-run');
+    const ledgers = path.join(home, '.byok', 'runtime-sessions');
+    const ledger = path.join(ledgers, `pi-${createHash('sha256').update(sessionRef, 'utf8').digest('hex')}.jsonl`);
+    harness.daemon.pinReaderSessions(agentRef, [sessionRef]);
+    now += 31 * DAY_MS;
+    for (let index = 0; index < 32; index++) {
+      const directory = path.join(runs, `overflow-${index}`);
+      await fs.mkdir(directory);
+      const recent = new Date(now - DAY_MS);
+      await fs.utimes(directory, recent, recent);
+    }
+    await sweepUntil(harness, retention.sweep, async () => (await fs.readdir(runs)).length === 32);
+    expect(await fs.readdir(runs)).toContain('pinned-run');
+    await expect(fs.stat(ledger)).resolves.toBeDefined();
+
+    harness.daemon.pinReaderSessions(agentRef, []);
+    await sweepUntil(harness, retention.sweep, async () => !(await fs.readdir(runs)).includes('pinned-run'));
+    await expect(fs.stat(pinned)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 
   it('declines a writer resume after retention removed its expired session ledger, without retry', async () => {
     const retention = manualRetention();

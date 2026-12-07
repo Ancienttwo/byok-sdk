@@ -52,7 +52,7 @@ import {
 import {
   type RuntimeDisposalStage,
 } from '../runtime-failure.js';
-import { type ApprovalDecision, type ApprovalOrigin, type ApprovalRegistry } from './approvals.js';
+import { type ApprovalDecision, type ApprovalKind, type ApprovalOrigin, type ApprovalRegistry } from './approvals.js';
 import type { BlobClient, BlobResolver } from './blob-client.js';
 import type { SealedTasks } from './sealed-task.js';
 import type {
@@ -126,13 +126,13 @@ export const DEFAULT_MAX_TASK_OUTPUT_BYTES = 64 * 1024 * 1024;
  * at most one writer Attempt, fixed: the writer runs in the home itself, so a
  * second writer would co-write `MEMORY.md`, `notes/` and `.git`.
  */
-export const DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 4;
+export const DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8;
 
 /**
  * Default number of tasks one daemon runs at once, across every Agent home and
  * runtime: active tasks plus offers already admitted past this cap.
  */
-export const DEFAULT_MAX_CONCURRENT_TASKS = 8;
+export const DEFAULT_MAX_CONCURRENT_TASKS = 16;
 
 export interface TaskRunnerDeps {
   /** Present only when the device declared native-sessions. */
@@ -325,6 +325,10 @@ export interface TaskRunnerDeps {
   onApprovalDispatched?: (taskId: string, approvalId: string) => void;
   /** `DaemonConfig.toolAuthorization`; absent means every task runs in `all`. */
   toolAuthorization?: ToolAuthorizationResolver;
+  resolveOfferOptions?: import('./create-daemon.js').DaemonConfig['resolveOfferOptions'];
+  cloudflareCli?: import('./create-daemon.js').DaemonConfig['cloudflareCli'];
+  /** Host-reserved effects runner toolsets mounted on ordinary reader offers. */
+  readerToolsetDefaults?: readonly string[];
   /** One high-risk tool call observed in an `all` task; local observability only. */
   onToolReminder?: (reminder: ToolReminder) => void;
   /** One classified auto-gate verdict, including silent allow; local observability only. */
@@ -1391,8 +1395,8 @@ export class TaskRunner {
    * leaves the queue undispatched, a dispatched one resolves as a rejection.
    * Either way a later decision for it is stale.
    */
-  requestApproval(taskId: string, summary: string, signal?: AbortSignal): Promise<{ approved: boolean; reason?: string }> {
-    return requestApproval.call(this, taskId, summary, signal, 'task-terminal');
+  requestApproval(taskId: string, summary: string, signal?: AbortSignal, kind: ApprovalKind = 'task-terminal'): Promise<{ approved: boolean; reason?: string }> {
+    return requestApproval.call(this, taskId, summary, signal, kind);
   }
 
   /**

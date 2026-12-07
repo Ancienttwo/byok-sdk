@@ -317,20 +317,6 @@ function digestGrant(
 }
 
 /** A stable digest of the configured policy only; usable before roots resolve or in a denial audit. */
-export function fileScopePolicyDigest(fileScope: ToolFileScope): string {
-  return createHash('sha256').update(JSON.stringify({
-    version: 1,
-    mode: fileScope.mode,
-    roots: (fileScope.roots ?? []).map((root) => ({ id: root.id, path: root.path, access: root.access })),
-  })).digest('hex');
-}
-
-/**
- * Verify every configured root exists, is a real directory (not a symlink),
- * canonicalizes under its canonical parent and still has the expected identity.
- * The Agent home identity comes from the lease, never from cwd text; a memory
- * reader's run root is resolved by the same rules.
- */
 export async function resolveFileScopeGrant(input: ResolveFileScopeGrantInput): Promise<FileScopeGrant> {
   const platform = input.platform ?? process.platform;
   assertPlatform(platform);

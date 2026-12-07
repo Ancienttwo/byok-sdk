@@ -361,7 +361,7 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
     } }, 'toolAuthorization', 'invalid_value'],
     ['an unknown selector', { default: 'auto', rules: { alwaysAsk: [{ id: 'bad', match: { commandRegex: '.*' } }] } }, 'toolAuthorization.rules.alwaysAsk[0].match.commandRegex', 'unknown_field'],
     ['a relative pathGlob', { default: 'auto', rules: { alwaysAsk: [{ id: 'rel', match: { pathGlob: 'src/**' } }] } }, 'toolAuthorization', 'invalid_value'],
-    ['an invalid fileScope', { default: 'auto', fileScope: { mode: 'workspaces' } }, 'toolAuthorization.fileScope', 'invalid_file_scope'],
+    ['the removed fileScope', { default: 'auto', fileScope: { mode: 'workspaces' } }, 'toolAuthorization.fileScope', 'unknown_field'],
   ])('rejects %s at construction with DaemonConfigInvalidError', async (_label, policy, issuePath, code) => {
     const config = await bundled({ agentHome: testAgentHomeConfig(), toolAuthorization: policy as DaemonConfig['toolAuthorization'] });
     const adapters = [new StubRuntimeAdapter('pi', undefined, { steer: true, resume: true, approvalInteractive: true, toolAuthorizationAuto: true })];
