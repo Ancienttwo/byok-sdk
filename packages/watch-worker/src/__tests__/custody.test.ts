@@ -3,6 +3,7 @@ import type { WatchAdminPut, WatchConfig } from '@byok-sdk/protocol/watch';
 import {
   CLOUDFLARE_DISCONNECT_LINKS,
   connectWatchWorker,
+  deleteWatchSecret,
   putWatchSecret,
   removeWatch,
   resumeWatchGeneration,
@@ -282,6 +283,40 @@ describe('secrets', () => {
     const cf = fakeCloudflare(() => failure(400, [{ code: 10056, message: `binding value ${value} rejected` }]));
     const error = await putWatchSecret({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, name: 'QUOTES_API_KEY', value }).catch((e: unknown) => e);
     expect(JSON.stringify(error) + (error as Error).message).not.toContain(value);
+  });
+
+  it('deletes the named data-source secret using the supplied Editor token', async () => {
+    const cf = fakeCloudflare(() => envelope(null));
+    const name = 'QUOTES_PREVIOUS_KEY';
+    const receipt = await deleteWatchSecret({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, name });
+    expect(cf.requests).toHaveLength(1);
+    const [request] = cf.requests;
+    expect(request).toMatchObject({
+      method: 'DELETE',
+      url: `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${SCRIPT}/secrets/${name}`,
+      body: undefined,
+    });
+    expect(request!.headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
+    expect(receipt).toEqual({ scriptName: SCRIPT, name, deletedAt: expect.any(String) });
+  });
+
+  it.each([
+    ['BYOK_WATCH_ANYTHING', 'secret_name_reserved'],
+    ['../QUOTES_API_KEY', 'input_invalid'],
+  ])('refuses to delete %s before calling Cloudflare', async (name, code) => {
+    const cf = fakeCloudflare();
+    await expect(deleteWatchSecret({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, name }))
+      .rejects.toMatchObject({ code });
+    expect(cf.requests).toHaveLength(0);
+  });
+
+  it.each([
+    [404, 'cloudflare_api_error'],
+    [403, 'cloudflare_unauthorized'],
+  ])('surfaces a Cloudflare %i when deleting a secret', async (status, code) => {
+    const cf = fakeCloudflare(() => failure(status, []));
+    await expect(deleteWatchSecret({ accountId: ACCOUNT, apiToken: TOKEN, fetch: cf.fetch }, { bindingId: BINDING_ID, name: 'QUOTES_PREVIOUS_KEY' }))
+      .rejects.toMatchObject({ code, status });
   });
 
   it('rotates the inbox key hash', async () => {

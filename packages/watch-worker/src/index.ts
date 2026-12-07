@@ -10,11 +10,12 @@
  *
  * Bundles for workerd: no node builtin and no `cloudflare:workers` import.
  */
-import type { WatchSource } from './worker/source.js';
+import type { WatchSourceBinding } from './worker/source.js';
 import { createWatchRuntime, type WatchWorker } from './worker/worker.js';
 
-export { WatchCheckFailure, jsonNumberSource } from './worker/source.js';
-export type { JsonNumberSourceSpec, WatchSource, WatchSourceIo, WatchSourceReading } from './worker/source.js';
+export { WatchCheckFailure, jsonNumberPullChannel } from './worker/source.js';
+export type { JsonNumberPullChannelSpec, WatchPullChannel, WatchSourceBinding, WatchSourceIo, WatchSourceReading } from './worker/source.js';
+export type { WatchPushChannel, WatchPushSignature } from './worker/push.js';
 export type { WatchWorker, WatchWorkerHandler } from './worker/worker.js';
 export type { WatchHubClass, WatchHubInstance } from './worker/hub.js';
 export type { WatchWorkerEnv } from './worker/cf-types.js';
@@ -24,6 +25,6 @@ export type { WatchWorkerEnv } from './worker/cf-types.js';
  * the template's sources, whose descriptors form the catalog: checked once
  * here with `checkWatchCatalog`, which throws on a bad catalog.
  */
-export function createWatchWorker(options: { readonly sources: readonly WatchSource[] }): WatchWorker {
+export function createWatchWorker(options: { readonly sources: readonly WatchSourceBinding[] }): WatchWorker {
   return createWatchRuntime(options.sources, { now: () => Date.now(), fetch: (input, init) => fetch(input, init) });
 }

@@ -16,6 +16,7 @@
 import { mkdirSync } from 'node:fs';
 import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
 import { backendEnvironment, LINUX_DESKTOP_VARIABLES, stateDirectories } from './environment.ts';
+import { DESKTOP_REF, desktopRef, validateDesktopDraft } from '../draft.ts';
 import { DESKTOP_RUN, desktopRunDraft, type DesktopChord, type DesktopRunDraft, type DesktopSessionConfig, type DesktopStep } from '../protocol.ts';
 import { callTool, imageOf, startBackend, StepFailure, type EffectSession, type RawShot, type StartRefusal } from './session.ts';
 
@@ -32,11 +33,7 @@ export const DESKTOP_TOOLS = {
 
 /** The agent-desktop session of the Host's one desktop session (ADR-058 D6): its refs are scoped to it. */
 export const DESKTOP_SESSION = 'byok-effects';
-/** `@<snapshot_id>:e<N>`, as agent-desktop prints and validates it (crates/core/src/refs/ref_token.rs). */
-const DESKTOP_REF = /^@[A-Za-z0-9_-]{3,64}:e[1-9][0-9]{0,9}$/;
 const LOCAL_REF = /^@e[1-9][0-9]{0,9}$/;
-/** A bundle id (`com.apple.TextEdit`) or executable name (`notepad.exe`); never an option-shaped value. */
-const APP = /^[A-Za-z0-9][A-Za-z0-9 ._+-]*$/;
 /** agent-desktop's error codes for a ref it cannot resolve (the `desktop` skill, "Refs and incomplete observations"). */
 const REF_ERRORS = new Set(['STALE_REF', 'AMBIGUOUS_TARGET', 'SNAPSHOT_NOT_FOUND']);
 const ERROR_CODE = /^[A-Z][A-Z_]{0,39}$/;
@@ -74,12 +71,16 @@ function errorCodeOf(result: McpToolResult): string | undefined {
 }
 
 /**
- * Throws `device_denied` when the device's own policy refused a call (`POLICY_DENIED`): every call a step makes goes
- * through this, the focus lookup and the snapshot too, so a refusal never reads as a missing element or a tool failure.
+ * Throws `needs_permission` when the operating system has not given this app the access computer use needs
+ * (`PERM_DENIED`: macOS Accessibility or Screen Recording), and `device_denied` when the device's own policy refused a call
+ * (`POLICY_DENIED`). Every call a step makes goes through this, the focus lookup and the snapshot too, so a refusal never
+ * reads as a missing element or a tool failure.
  */
 function throwIfDenied(result: McpToolResult, what: string, stateKnown = true): void {
   if (!result.isError && envelopeOf(result).ok === true) return;
-  if (errorCodeOf(result) === 'POLICY_DENIED') throw new StepFailure('device_denied', `the device refused ${what} in the app`, stateKnown);
+  const code = errorCodeOf(result);
+  if (code === 'PERM_DENIED') throw new StepFailure('needs_permission', `this app is not allowed to control the computer yet (${what})`, stateKnown);
+  if (code === 'POLICY_DENIED') throw new StepFailure('device_denied', `the device refused ${what} in the app`, stateKnown);
 }
 
 /** A single-line, quoted rendering of an app-provided label. */
@@ -124,7 +125,6 @@ export async function startDesktopSession(config: DesktopSessionConfig, platform
 class DesktopSession implements EffectSession<DesktopRunDraft, DesktopStep> {
   readonly action = DESKTOP_RUN;
   readonly backend = 'agent-desktop';
-  readonly freshOp = 'observe';
   readonly backendVersion: string;
   private readonly client: McpStdioClient;
   private readonly platform: NodeJS.Platform;
@@ -139,18 +139,8 @@ class DesktopSession implements EffectSession<DesktopRunDraft, DesktopStep> {
     return desktopRunDraft(choices);
   }
 
-  validate(draft: DesktopRunDraft) {
-    if (!APP.test(draft.app)) return { index: 0, message: 'app must be a bundle id or an executable name' };
-    for (const [index, step] of draft.steps.entries()) {
-      const ref = this.refOf(step);
-      if (ref !== undefined && !DESKTOP_REF.test(ref)) return { index, message: 'a desktop ref looks like @s8f3k2p9:e1' };
-    }
-    return undefined;
-  }
-
-  refOf(step: DesktopStep): string | undefined {
-    return step.op === 'click' ? step.ref : undefined;
-  }
+  readonly validate = validateDesktopDraft;
+  readonly refOf = desktopRef;
 
   async precheck(): Promise<void> {}
 

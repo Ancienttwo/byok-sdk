@@ -4,6 +4,7 @@ import { formatNumber, t } from "../../i18n.ts";
 import { Badge, Button, Card, cn, Icon, Tabs, TabsList, TabsTrigger, type BadgeVariant } from "../../ui/index.ts";
 import { deviceDenied, failureCodeText } from "./copy.ts";
 import { EffectShot } from "./EffectShot.tsx";
+import { computerAccess, requestComputerAccess } from "../../store.ts";
 import {
   buildWalkthrough,
   canStepNext,
@@ -99,6 +100,8 @@ export function StepWalkthrough(props: { card: EffectCard }) {
   const trail = computed(() => walkthroughTrail(model().steps, activeIndex()));
   const active = () => model().steps[activeIndex()]!;
   const testID = () => `effects-preview-${props.card.id}`;
+  /** A computer run on macOS without Screen Recording keeps no screenshots: the Preview says why and offers the pane. */
+  const noScreenRecording = () => props.card.subject.kind === "desktop" && computerAccess()?.screenRecording === false;
 
   const selectStep = (next: number) => {
     selection.set({ cardId: props.card.id, index: clampWalkthroughIndex(next, model().steps.length) });
@@ -184,55 +187,57 @@ export function StepWalkthrough(props: { card: EffectCard }) {
         </Scroll>
 
         <View testID={`${testID()}-anchor`} class="gap-2 rounded-lg border border-border bg-muted/40 p-2.5">
-          <View class="flex-row flex-wrap items-center justify-between gap-2">
-            <View class="flex-row flex-wrap items-center gap-1.5 flex-1 min-w-0">
-              <Text testID={`${testID()}-counter`} class="text-xs font-medium text-muted-foreground tabular-nums">
+          {/* The counter and the step buttons share the first row; the badges get a row of their own, so at the
+              inspector's narrowest width they wrap there and never run under the buttons (#2839). */}
+          <View testID={`${testID()}-step-header`} class="gap-1.5">
+            <View class="flex-row items-center gap-2">
+              <Text testID={`${testID()}-counter`} class="flex-1 min-w-0 text-xs font-medium text-muted-foreground tabular-nums">
                 {t("effects.walkthrough.stepOf", {
                   current: formatNumber(active().index + 1),
                   total: formatNumber(model().steps.length),
                 })}
               </Text>
-              <Each of={[active()]} key={(step) => `${step.index}:${step.status}:${step.kind}:${step.op}`}>
-                {(step) => (
-                  <View class="flex-row flex-wrap items-center gap-1.5">
-                    <Badge testID={`${testID()}-semantic`} variant="secondary">
-                      {() => stepSemanticBadge(step())}
-                    </Badge>
-                    <Badge
-                      testID={`${testID()}-status`}
-                      variant={statusBadgeVariant(step().status)}
-                      accessibilityLabel={statusLabel(step().status)}
-                    >
-                      {() => `${step().glyph} ${statusLabel(step().status)}`}
-                    </Badge>
-                  </View>
-                )}
-              </Each>
+              <View class="flex-row items-center gap-1 shrink-0">
+                <Button
+                  testID={`${testID()}-prev`}
+                  variant="outline"
+                  size="xs"
+                  disabled={!canStepPrev(activeIndex(), model().steps.length)}
+                  accessibilityLabel={t("effects.walkthrough.prevStep")}
+                  onPress={() => stepBy("prev")}
+                >
+                  <Icon name="chevron-left" class="size-3.5" />
+                  {t("effects.walkthrough.prev")}
+                </Button>
+                <Button
+                  testID={`${testID()}-next`}
+                  variant="outline"
+                  size="xs"
+                  disabled={!canStepNext(activeIndex(), model().steps.length)}
+                  accessibilityLabel={t("effects.walkthrough.nextStep")}
+                  onPress={() => stepBy("next")}
+                >
+                  {t("effects.walkthrough.next")}
+                  <Icon name="chevron-right" class="size-3.5" />
+                </Button>
+              </View>
             </View>
-            <View class="flex-row items-center gap-1 shrink-0">
-              <Button
-                testID={`${testID()}-prev`}
-                variant="outline"
-                size="xs"
-                disabled={!canStepPrev(activeIndex(), model().steps.length)}
-                accessibilityLabel={t("effects.walkthrough.prevStep")}
-                onPress={() => stepBy("prev")}
-              >
-                <Icon name="chevron-left" class="size-3.5" />
-                {t("effects.walkthrough.prev")}
-              </Button>
-              <Button
-                testID={`${testID()}-next`}
-                variant="outline"
-                size="xs"
-                disabled={!canStepNext(activeIndex(), model().steps.length)}
-                accessibilityLabel={t("effects.walkthrough.nextStep")}
-                onPress={() => stepBy("next")}
-              >
-                {t("effects.walkthrough.next")}
-                <Icon name="chevron-right" class="size-3.5" />
-              </Button>
-            </View>
+            <Each of={[active()]} key={(step) => `${step.index}:${step.status}:${step.kind}:${step.op}`}>
+              {(step) => (
+                <View testID={`${testID()}-badges`} class="flex-row flex-wrap items-center gap-1.5">
+                  <Badge testID={`${testID()}-semantic`} variant="secondary">
+                    {() => stepSemanticBadge(step())}
+                  </Badge>
+                  <Badge
+                    testID={`${testID()}-status`}
+                    variant={statusBadgeVariant(step().status)}
+                    accessibilityLabel={statusLabel(step().status)}
+                  >
+                    {() => `${step().glyph} ${statusLabel(step().status)}`}
+                  </Badge>
+                </View>
+              )}
+            </Each>
           </View>
 
           <View testID={`${testID()}-summary`} accessibilityLiveRegion="polite" class="gap-1">
@@ -269,8 +274,18 @@ export function StepWalkthrough(props: { card: EffectCard }) {
                 )}
               </If>
               <If when={step().status !== "unrun" && step().shot === undefined}>
-                <View testID={`${testID()}-no-shot`} class="rounded-md border border-border bg-muted/30 px-3 py-2">
-                  <Text class="text-xs text-muted-foreground">{t("effects.preview.noShot")}</Text>
+                <View testID={`${testID()}-no-shot`} class="flex-row flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+                  <If when={noScreenRecording()} else={<Text class="text-xs text-muted-foreground">{t("effects.preview.noShot")}</Text>}>
+                    <Text class="text-xs flex-1 min-w-40 text-muted-foreground">{t("effects.preview.noShotScreenRecording")}</Text>
+                    <Button
+                      testID={`${testID()}-allow-screen`}
+                      variant="outline"
+                      size="sm"
+                      onPress={() => void requestComputerAccess("screenRecording").catch(() => {})}
+                    >
+                      {t("effects.settings.access.open")}
+                    </Button>
+                  </If>
                 </View>
               </If>
               <If when={step().status === "unrun"}>

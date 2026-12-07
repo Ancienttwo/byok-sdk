@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "package": "@byok-sdk/client",
   "from": {
-    "version": "0.48.0",
-    "snapshotSha256": "b6e4dbab01ceb141d0c4805046a7e15919335bfce93bf356ca1db5512c965362"
+    "version": "0.49.0",
+    "snapshotSha256": "ca623c165c5dd5b90f8687064d100316c32f8ef8782cac6f272c87bfcb47914e"
   },
   "to": {
-    "version": "0.48.0",
-    "snapshotSha256": "22fc4b18022ab93ff02f8bac731489b2816c39f04610a7184fa7b7285c44d1a3"
+    "version": "0.49.0",
+    "snapshotSha256": "55752b31831d8cb330de599df0fda93c6437c1f2b9738d42b25f2e0833d4398f"
   },
   "configFields": {
     "status": "tracked",
@@ -16,3503 +16,401 @@
   },
   "entries": [
     {
-      "id": "runtime-environment-test-sources",
-      "impact": "additive",
-      "summary": "In-process tests can set the login-shell snapshot and Windows logon registry sources through @byok-sdk/client/testing.",
-      "migration": "docs/spec.md#runtime-environment-1095",
-      "items": [
-        "export:@byok-sdk/client/testing#LoginShellSnapshot",
-        "export:@byok-sdk/client/testing#WindowsLogonRegistry",
-        "export:@byok-sdk/client/testing#setLoginShellSnapshotSource",
-        "export:@byok-sdk/client/testing#setWindowsLogonRegistrySource"
-      ]
-    },
-    {
-      "id": "embedded-host-reserved-toolsets",
-      "impact": "additive",
-      "summary": "Embedded Hosts can set DaemonConfig.hostReservedToolsets at construction. Offers select them by id. Discovery, status, the configured toolset cap, and reload results cover user toolsets. Construction and reload refuse id and server-name overlaps.",
-      "migration": "docs/spec.md#embedded-host-reserved-toolsets",
-      "items": [
-        "config:hostReservedToolsets"
-      ]
-    },
-    {
-      "id": "extended-toolset-selection",
-      "impact": "additive",
-      "summary": "Offers and input preparation support 17 requiredToolsets. Senders require the extended-toolset-selection device flag for lists longer than 16.",
-      "migration": "docs/protocol.md#freeze-rule",
-      "items": [
-        "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
-        "export:@byok-sdk/protocol#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
-        "export:@byok-sdk/protocol#WIRE_ADDITIONS",
-        "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
-        "export:@byok-sdk/protocol/constants#EXTENDED_TOOLSET_SELECTION_CAPABILITY"
-      ]
-    },
-    {
-      "id": "in-process-task-mcp-observation-index",
-      "impact": "additive",
-      "summary": "Embedded Hosts can synchronously read and asynchronously wait for a live task's bounded direct MCP observations and its frozen server-to-toolset bindings through Daemon.",
-      "migration": "docs/spec.md#in-process-task-mcp-observation-index",
-      "items": [
-        "export:@byok-sdk/client#DaemonTaskMcpObservation",
-        "export:@byok-sdk/client#DaemonTaskMcpObservations",
-        "export:@byok-sdk/client#DaemonTaskMcpServerBinding"
-      ]
-    },
-    {
-      "id": "host-toolset-task-context",
+      "id": "oar-0146-runtime-minimums",
       "impact": "breaking",
-      "summary": "Set taskContext: true on every DaemonConfig.mcpToolsets server that calls requestTaskAssertion. The daemon appends the task-context path only to servers that declare it.",
-      "migration": "docs/spec.md#task-scoped-tool-authority-byok-task-assertion-v1",
+      "summary": "@byok-sdk/client vendors OAR 0.146.0 (#2853). The default minimum versions move to agy 1.5.25 and Grok 1.0.104; an older CLI is refused at detection with version_unsupported and the upgrade command.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#oar-01460-2853",
       "items": [
-        "config:mcpToolsets",
-        "export:@byok-sdk/client#McpToolsetConfig"
+        "export:@byok-sdk/client#UpgradeableRuntimeId"
       ]
     },
     {
-      "id": "bot-profile-toolsets",
+      "id": "terminal-usage-steps",
       "impact": "additive",
-      "summary": "@byok-sdk/bot-collaboration adds optional toolsets and an optional dreaming?: false opt-out to TeamSnapshotBot and BotProfile. BotCollaboration.setReadOnlyToolsets updates the Host allowlist at runtime and refuses to remove IDs that active Bots or outstanding work still need.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2592",
+      "summary": "Terminal usage includes bounded root and subagent observations with native token counters, cache writes on Pi and Claude, and explicit granularity and truncation.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692",
       "items": [
-        "export:@byok-sdk/bot-collaboration#BotCollaboration",
-        "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
-        "export:@byok-sdk/bot-collaboration/host-kit#BotProfile"
-      ]
-    },
-    {
-      "id": "mcp-toolset-refusal-codes",
-      "impact": "additive",
-      "summary": "Hosts can read typed codes from McpToolsetValidationError and the two MCP toolset revision conflict errors to handle registry refusals.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2598",
-      "items": [
-        "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
-        "export:@byok-sdk/client#McpToolsetDefinitionRevisionConflictError",
-        "export:@byok-sdk/client#McpToolsetRefusalCode",
-        "export:@byok-sdk/client#McpToolsetRevisionConflictError",
-        "export:@byok-sdk/client#McpToolsetValidationError",
-        "export:@byok-sdk/client#McpToolsetValidationErrorCode"
-      ]
-    },
-    {
-      "id": "mcp-toolset-server-name-collision",
-      "impact": "additive",
-      "summary": "@byok-sdk/protocol/constants adds collidingMcpToolsetServerName, the one predicate every consumer uses to refuse a toolset selection in which two toolsets declare the same stdio MCP server name. Hosts and renderers call it instead of keeping a local copy.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2603",
-      "items": [
-        "export:@byok-sdk/protocol#collidingMcpToolsetServerName",
-        "export:@byok-sdk/protocol/constants#collidingMcpToolsetServerName"
-      ]
-    },
-    {
-      "id": "task-scoped-skills-registry",
-      "impact": "additive",
-      "summary": "@byok-sdk/client adds DaemonConfig.skills, the synchronous bytes-locked SkillRegistry (with SkillRegistryError, SkillRevisionConflictError, and SkillProjectionIntegrityError), Daemon.status().skills, Daemon.reloadSkills, control-socket skills.reload, and redacted effective-config skill reporting. Retention protects pinned skill-pack revisions referenced by the live snapshot.",
-      "migration": "docs/spec.md#local-skill-registry-and-bytes-locked-snapshot",
-      "items": [
-        "config:skills",
-        "export:@byok-sdk/client#ControlSkillEntryStatus",
-        "export:@byok-sdk/client#ControlSkillRegistryStatus",
-        "export:@byok-sdk/client#ControlSkillReloadReceipt",
-        "export:@byok-sdk/client#Daemon",
-        "export:@byok-sdk/client#DaemonConfig",
-        "export:@byok-sdk/client#DaemonEffectiveConfig",
-        "export:@byok-sdk/client#DaemonEffectiveSkill",
-        "export:@byok-sdk/client#DaemonEffectiveSkills",
-        "export:@byok-sdk/client#DaemonStatus",
-        "export:@byok-sdk/client#DiagnosticsSnapshot",
-        "export:@byok-sdk/client#PinnedSkillFile",
-        "export:@byok-sdk/client#ProjectedSkill",
-        "export:@byok-sdk/client#ResolvedSkillSnapshot",
-        "export:@byok-sdk/client#SKILL_PROJECTION_INTEGRITY_REASONS",
-        "export:@byok-sdk/client#SKILL_REGISTRY_ERROR_CODES",
-        "export:@byok-sdk/client#SkillConfigInput",
-        "export:@byok-sdk/client#SkillEntryStatus",
-        "export:@byok-sdk/client#SkillProjectionIntegrityError",
-        "export:@byok-sdk/client#SkillProjectionIntegrityReason",
-        "export:@byok-sdk/client#SkillRegistry",
-        "export:@byok-sdk/client#SkillRegistryError",
-        "export:@byok-sdk/client#SkillRegistryErrorCode",
-        "export:@byok-sdk/client#SkillRegistryOptions",
-        "export:@byok-sdk/client#SkillRegistrySnapshot",
-        "export:@byok-sdk/client#SkillRegistryStatus",
-        "export:@byok-sdk/client#SkillReloadReceipt",
-        "export:@byok-sdk/client#SkillRevisionConflictError",
-        "export:@byok-sdk/client#SkillSource"
-      ]
-    },
-    {
-      "id": "task-scoped-skills-pi-cutover",
-      "impact": "breaking",
-      "summary": "Register Host skills in DaemonConfig.skills and select them in each offer or template with requiredSkills. Remove agentSkillPaths from Pi adapter and runtime config and remove projectSkillPack and ProjectedSkillPack. Keep installSkillPacks for pack sources. Rename any toolAuthorization.fileScope.roots entry with id 'skills', which the SDK now reserves for projected skills. Upgrade the Pi adapter and RPC host together for launch format v12.",
-      "migration": "docs/spec.md#task-scoped-skills",
-      "items": [
-        "config:runtimes",
-        "export:@byok-sdk/client#PiAdapterOptions",
-        "export:@byok-sdk/client#ProjectedSkillPack",
-        "export:@byok-sdk/client#projectSkillPack",
-        "export:@byok-sdk/client/adapters#PiAdapterOptions",
-        "export:@byok-sdk/client/adapters#PiRuntimeConfig"
-      ]
-    },
-    {
-      "id": "task-scoped-skills-runtime-manifest",
-      "impact": "breaking",
-      "summary": "Hosts that construct a runtime operation manifest must supply requiredSkillIds. Pass [] for operations without selected skills.",
-      "migration": "docs/spec.md#task-scoped-skills",
-      "items": [
-        "export:@byok-sdk/client#RuntimeOperationManifest",
-        "export:@byok-sdk/client/adapters#RuntimeOperationManifest"
-      ]
-    },
-    {
-      "id": "task-scoped-skills-runtime-capability",
-      "impact": "additive",
-      "summary": "RuntimeCapabilities exposes optional skills support. RuntimeOperationStartInput can carry verified projected skills for the ordinary Pi RPC lane.",
-      "migration": "docs/spec.md#task-scoped-skills",
-      "items": [
-        "export:@byok-sdk/client#RuntimeCapabilities",
-        "export:@byok-sdk/client#RuntimeOperationStartInput",
-        "export:@byok-sdk/client/adapters#RuntimeCapabilities",
-        "export:@byok-sdk/client/adapters#RuntimeOperationStartInput"
-      ]
-    },
-    {
-      "id": "antigravity-print-mode-removed",
-      "impact": "breaking",
-      "summary": "@byok-sdk/client AgyAdapter.accountUsage and RuntimeAdapter.accountUsage take RuntimeReadOptions again. RuntimeAccountUsageOptions, its allowPrintMode field and the print_mode_disabled reason are removed, so Antigravity quota reads always run. The local runtimes.usage request refuses an allowPrintMode field as bad_request.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#oar-01420-2660",
-      "items": [
-        "export:@byok-sdk/client#AgyAdapter",
-        "export:@byok-sdk/client#RuntimeAdapter",
-        "export:@byok-sdk/client#UpgradeableRuntimeId",
-        "export:@byok-sdk/client/adapters#AgyAdapter",
-        "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
-        "export:@byok-sdk/client/adapters#RuntimeAccountUsageUnsupportedReason",
-        "export:@byok-sdk/client/adapters#RuntimeAdapter"
-      ]
-    },
-    {
-      "id": "cursor-session-store-retention",
-      "impact": "additive",
-      "summary": "The new expiring retention class cursor-session-store covers the ACP session stores a Cursor Agent task keeps under <Agent home>/.byok/cursor/acp-sessions/<sessionId>. A session directory is deleted once its newest write is older than DaemonConfig.storage.retention.ttlMs['cursor-session-store'] (default 31 days, or the session-ledger TTL plus one day if longer; an explicit value must be at least the session-ledger TTL plus one day), unless a live session ledger still names the session or its Agent home is running a task. A Host that switches exhaustively over retention class ids (ExpiringClassId or EXPIRING_CLASS_IDS) must add a branch for cursor-session-store. Resuming a pruned session fails through the existing missing-session path.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2579",
-      "items": [
-        "config:storage",
-        "export:@byok-sdk/client#ExpiringClassId",
-        "export:@byok-sdk/client#resolveStorageConfig"
-      ]
-    },
-    {
-      "id": "report-layout-entry",
-      "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout entry publishes the dynamic_report.v1 report layout layer (#2704): the spec, payload and envelope schemas, REPORT_LIMITS, validateReportLayout with its rule list and the field list of a schema refusal, the number allow-list, composeReportPayload, single-block retryReportBlock with its pre-check canRetryReportBlock, buildReportEnvelope and its synchronous pre-write check reportEnvelopeFits. It depends only on zod. Nothing existing changes.",
-      "migration": "docs/spec.md#dynamic-report-layout-2704",
-      "items": [
-        "entry:@byok-sdk/protocol/report-layout",
-        "export:@byok-sdk/protocol/report-layout#REPORT_ERROR_CODES",
-        "export:@byok-sdk/protocol/report-layout#REPORT_LAYOUT_SCHEMA_VERSION",
-        "export:@byok-sdk/protocol/report-layout#REPORT_LIMITS",
-        "export:@byok-sdk/protocol/report-layout#REPORT_RETRY_RULES",
-        "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
-        "export:@byok-sdk/protocol/report-layout#ReportBlockAttempt",
-        "export:@byok-sdk/protocol/report-layout#ReportBlockRecord",
-        "export:@byok-sdk/protocol/report-layout#ReportBlockSpec",
-        "export:@byok-sdk/protocol/report-layout#ReportBlockStatus",
-        "export:@byok-sdk/protocol/report-layout#ReportEnvelope",
-        "export:@byok-sdk/protocol/report-layout#ReportErrorCode",
-        "export:@byok-sdk/protocol/report-layout#ReportEvidenceNumber",
-        "export:@byok-sdk/protocol/report-layout#ReportEvidenceUnit",
-        "export:@byok-sdk/protocol/report-layout#ReportLayoutElement",
-        "export:@byok-sdk/protocol/report-layout#ReportLayoutElementType",
-        "export:@byok-sdk/protocol/report-layout#ReportLayoutError",
-        "export:@byok-sdk/protocol/report-layout#ReportLayoutSpec",
-        "export:@byok-sdk/protocol/report-layout#ReportNumberContext",
-        "export:@byok-sdk/protocol/report-layout#ReportNumberToken",
-        "export:@byok-sdk/protocol/report-layout#ReportPayload",
-        "export:@byok-sdk/protocol/report-layout#ReportResult",
-        "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
-        "export:@byok-sdk/protocol/report-layout#ReportSpecRule",
-        "export:@byok-sdk/protocol/report-layout#ReportTokenUnit",
-        "export:@byok-sdk/protocol/report-layout#ReportValidationHooks",
-        "export:@byok-sdk/protocol/report-layout#blockFailureCode",
-        "export:@byok-sdk/protocol/report-layout#buildReportEnvelope",
-        "export:@byok-sdk/protocol/report-layout#canRetryReportBlock",
-        "export:@byok-sdk/protocol/report-layout#canonicalReportJson",
-        "export:@byok-sdk/protocol/report-layout#composeReportPayload",
-        "export:@byok-sdk/protocol/report-layout#currentReadyAttempt",
-        "export:@byok-sdk/protocol/report-layout#extractReportNumbers",
-        "export:@byok-sdk/protocol/report-layout#findUnsupportedReportNumber",
-        "export:@byok-sdk/protocol/report-layout#reportBlockAttempt",
-        "export:@byok-sdk/protocol/report-layout#reportBlockId",
-        "export:@byok-sdk/protocol/report-layout#reportBlockKind",
-        "export:@byok-sdk/protocol/report-layout#reportBlockRecord",
-        "export:@byok-sdk/protocol/report-layout#reportBlockSpec",
-        "export:@byok-sdk/protocol/report-layout#reportBlockStatus",
-        "export:@byok-sdk/protocol/report-layout#reportDigest",
-        "export:@byok-sdk/protocol/report-layout#reportElementId",
-        "export:@byok-sdk/protocol/report-layout#reportEnvelope",
-        "export:@byok-sdk/protocol/report-layout#reportEnvelopeFits",
-        "export:@byok-sdk/protocol/report-layout#reportLayoutElement",
-        "export:@byok-sdk/protocol/report-layout#reportLayoutSpec",
-        "export:@byok-sdk/protocol/report-layout#reportNumberMatches",
-        "export:@byok-sdk/protocol/report-layout#reportPayload",
-        "export:@byok-sdk/protocol/report-layout#retryReportBlock",
-        "export:@byok-sdk/protocol/report-layout#utf8Bytes",
-        "export:@byok-sdk/protocol/report-layout#validateReportLayout",
-        "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-        "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem"
-      ]
-    },
-    {
-      "id": "report-layout-testing-entry",
-      "impact": "additive",
-      "summary": "The new @byok-sdk/protocol/report-layout/testing entry publishes the dynamic_report.v1 golden fixtures (#2704), the single copy every L1 host runs unchanged. Test use only: import it from test code, never from runtime code; no runtime entry imports it. Nothing existing changes.",
-      "migration": "docs/spec.md#dynamic-report-layout-2704",
-      "items": [
-        "entry:@byok-sdk/protocol/report-layout/testing",
-        "export:@byok-sdk/protocol/report-layout/testing#EVIDENCE",
-        "export:@byok-sdk/protocol/report-layout/testing#INVALID_CASES",
-        "export:@byok-sdk/protocol/report-layout/testing#InvalidCase",
-        "export:@byok-sdk/protocol/report-layout/testing#NO_READY_ATTEMPTS",
-        "export:@byok-sdk/protocol/report-layout/testing#NUMBER_CASES",
-        "export:@byok-sdk/protocol/report-layout/testing#NumberCase",
-        "export:@byok-sdk/protocol/report-layout/testing#RETRY_SCENARIO",
-        "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
-        "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC"
-      ]
-    },
-    {
-      "id": "report-layout-patches",
-      "impact": "additive",
-      "summary": "@byok-sdk/protocol/report-layout adds a restricted patch schema, preflight, ordered application and payload materialization with a shared revision conflict. Hosts revalidate the entire layout using their existing evidence hooks and check the envelope before storing the next revision. The testing entry provides shared patch fixtures.",
-      "migration": "docs/spec.md#report-patches-2798",
-      "items": [
-        "export:@byok-sdk/protocol/report-layout#REPORT_PATCH_RULES",
-        "export:@byok-sdk/protocol/report-layout#ReportPatchError",
-        "export:@byok-sdk/protocol/report-layout#ReportPatchInput",
-        "export:@byok-sdk/protocol/report-layout#ReportPatchOp",
-        "export:@byok-sdk/protocol/report-layout#ReportPatchRule",
-        "export:@byok-sdk/protocol/report-layout#ReportRevConflict",
-        "export:@byok-sdk/protocol/report-layout#applyReportSpecPatch",
-        "export:@byok-sdk/protocol/report-layout#checkReportPatchRevision",
-        "export:@byok-sdk/protocol/report-layout#parseReportPatch",
-        "export:@byok-sdk/protocol/report-layout#patchReportPayload",
-        "export:@byok-sdk/protocol/report-layout#reportPatchInput",
-        "export:@byok-sdk/protocol/report-layout/testing#INVALID_PATCH_CASES",
-        "export:@byok-sdk/protocol/report-layout/testing#PATCH_SCENARIO",
-        "export:@byok-sdk/protocol/report-layout/testing#patchPayloadLimitFixture"
-      ]
-    },
-    {
-      "id": "watch-protocol-contract",
-      "impact": "additive",
-      "summary": "@byok-sdk/protocol/watch is the single source of numeric watches (ADR-059): WatchConfig, the data-source catalog, checkWatchConfig, the check calendar (nextWatchCheck), projectWatchUsage, the watch_* draft schemas and the fixed watch-inbox.v1 wire shapes with their parsers. Hosts that offer watches validate configs and Worker responses only through it.",
-      "migration": "docs/spec.md#numeric-watches-adr-059",
-      "items": [
-        "entry:@byok-sdk/protocol/watch",
-        "export:@byok-sdk/protocol/watch#BOT_WATCH_MAX",
-        "export:@byok-sdk/protocol/watch#CLOUDFLARE_FREE_TIER",
-        "export:@byok-sdk/protocol/watch#WATCH_ACTIONS",
-        "export:@byok-sdk/protocol/watch#WATCH_CHECKS_PER_ALARM",
-        "export:@byok-sdk/protocol/watch#WATCH_CHECK_ERRORS",
-        "export:@byok-sdk/protocol/watch#WATCH_CONDITION_OPS",
-        "export:@byok-sdk/protocol/watch#WATCH_COOLDOWNS",
-        "export:@byok-sdk/protocol/watch#WATCH_DIGEST",
-        "export:@byok-sdk/protocol/watch#WATCH_EVERY_RELEASE",
-        "export:@byok-sdk/protocol/watch#WATCH_HEALTH",
-        "export:@byok-sdk/protocol/watch#WATCH_INBOX_PAGE_MAX",
-        "export:@byok-sdk/protocol/watch#WATCH_INBOX_PER_WATCH",
-        "export:@byok-sdk/protocol/watch#WATCH_INBOX_PROTOCOL",
-        "export:@byok-sdk/protocol/watch#WATCH_INTERVALS",
-        "export:@byok-sdk/protocol/watch#WATCH_PARAM_STRING_MAX",
-        "export:@byok-sdk/protocol/watch#WATCH_RESERVED_SECRET_PREFIX",
-        "export:@byok-sdk/protocol/watch#WATCH_ROUTES",
-        "export:@byok-sdk/protocol/watch#WATCH_SOURCE_MAX_BYTES_DEFAULT",
-        "export:@byok-sdk/protocol/watch#WATCH_SOURCE_MAX_BYTES_LIMIT",
-        "export:@byok-sdk/protocol/watch#WATCH_SOURCE_PARAMS_MAX",
-        "export:@byok-sdk/protocol/watch#WATCH_SUSTAIN_MAX",
-        "export:@byok-sdk/protocol/watch#WATCH_TITLE_MAX",
-        "export:@byok-sdk/protocol/watch#WATCH_USAGE_WARN_SHARE",
-        "export:@byok-sdk/protocol/watch#WatchAction",
-        "export:@byok-sdk/protocol/watch#WatchAdminPut",
-        "export:@byok-sdk/protocol/watch#WatchAdminPutResult",
-        "export:@byok-sdk/protocol/watch#WatchCadence",
-        "export:@byok-sdk/protocol/watch#WatchCatalog",
-        "export:@byok-sdk/protocol/watch#WatchCatalogError",
-        "export:@byok-sdk/protocol/watch#WatchCatalogIssueCode",
-        "export:@byok-sdk/protocol/watch#WatchCheckError",
-        "export:@byok-sdk/protocol/watch#WatchCondition",
-        "export:@byok-sdk/protocol/watch#WatchConditionOp",
-        "export:@byok-sdk/protocol/watch#WatchConfig",
-        "export:@byok-sdk/protocol/watch#WatchConfigCheck",
-        "export:@byok-sdk/protocol/watch#WatchConfigIssueCode",
-        "export:@byok-sdk/protocol/watch#WatchCooldown",
-        "export:@byok-sdk/protocol/watch#WatchDoorbell",
-        "export:@byok-sdk/protocol/watch#WatchDryRunErrorCode",
-        "export:@byok-sdk/protocol/watch#WatchDryRunRequest",
-        "export:@byok-sdk/protocol/watch#WatchDryRunResult",
-        "export:@byok-sdk/protocol/watch#WatchEvery",
-        "export:@byok-sdk/protocol/watch#WatchHealth",
-        "export:@byok-sdk/protocol/watch#WatchInboxAck",
-        "export:@byok-sdk/protocol/watch#WatchInboxAckResult",
-        "export:@byok-sdk/protocol/watch#WatchInboxHit",
-        "export:@byok-sdk/protocol/watch#WatchInboxPage",
-        "export:@byok-sdk/protocol/watch#WatchInterval",
-        "export:@byok-sdk/protocol/watch#WatchLocalWindow",
-        "export:@byok-sdk/protocol/watch#WatchNextCheck",
-        "export:@byok-sdk/protocol/watch#WatchParamSpec",
-        "export:@byok-sdk/protocol/watch#WatchRouteError",
-        "export:@byok-sdk/protocol/watch#WatchRouteErrorCode",
-        "export:@byok-sdk/protocol/watch#WatchRunState",
-        "export:@byok-sdk/protocol/watch#WatchRunStatus",
-        "export:@byok-sdk/protocol/watch#WatchSourceCalendar",
-        "export:@byok-sdk/protocol/watch#WatchSourceDescriptor",
-        "export:@byok-sdk/protocol/watch#WatchStatus",
-        "export:@byok-sdk/protocol/watch#WatchThresholdOp",
-        "export:@byok-sdk/protocol/watch#WatchUsageProjection",
-        "export:@byok-sdk/protocol/watch#WatchWireError",
-        "export:@byok-sdk/protocol/watch#checkWatchCatalog",
-        "export:@byok-sdk/protocol/watch#checkWatchConfig",
-        "export:@byok-sdk/protocol/watch#isWatchId",
-        "export:@byok-sdk/protocol/watch#isWatchSecretName",
-        "export:@byok-sdk/protocol/watch#nextWatchCheck",
-        "export:@byok-sdk/protocol/watch#parseWatchDoorbell",
-        "export:@byok-sdk/protocol/watch#parseWatchDryRunResult",
-        "export:@byok-sdk/protocol/watch#parseWatchInboxAckResult",
-        "export:@byok-sdk/protocol/watch#parseWatchInboxPage",
-        "export:@byok-sdk/protocol/watch#parseWatchStatus",
-        "export:@byok-sdk/protocol/watch#projectWatchUsage",
-        "export:@byok-sdk/protocol/watch#watchCheckMinutes",
-        "export:@byok-sdk/protocol/watch#watchConfigSchema",
-        "export:@byok-sdk/protocol/watch#watchDraftSchemas",
-        "export:@byok-sdk/protocol/watch#watchDurationMinutes",
-        "export:@byok-sdk/protocol/watch#watchLocalDate",
-        "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
-        "export:@byok-sdk/protocol/watch#WatchGenerationState",
-        "export:@byok-sdk/protocol/watch#parseWatchGenerationState"
-      ]
-    },
-    {
-      "id": "watch-worker-package",
-      "impact": "additive",
-      "summary": "New package @byok-sdk/watch-worker: the Worker template a Host deploys into the user's own Cloudflare account (createWatchWorker, the WatchHub Durable Object scheduled by alarm, jsonNumberSource), the Host's outbound inbox reader (/inbox) and the custody role's Cloudflare operations (/custody). Nothing changes for Hosts that do not offer watches.",
-      "migration": "docs/spec.md#numeric-watches-adr-059",
-      "items": [
-        "entry:@byok-sdk/watch-worker",
-        "entry:@byok-sdk/watch-worker/custody",
-        "entry:@byok-sdk/watch-worker/inbox",
-        "entry:@byok-sdk/watch-worker/package.json",
-        "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",
-        "export:@byok-sdk/watch-worker#WatchCheckFailure",
-        "export:@byok-sdk/watch-worker#WatchHubClass",
-        "export:@byok-sdk/watch-worker#WatchHubInstance",
-        "export:@byok-sdk/watch-worker#WatchSource",
-        "export:@byok-sdk/watch-worker#WatchSourceIo",
-        "export:@byok-sdk/watch-worker#WatchSourceReading",
-        "export:@byok-sdk/watch-worker#WatchWorker",
-        "export:@byok-sdk/watch-worker#WatchWorkerEnv",
-        "export:@byok-sdk/watch-worker#WatchWorkerHandler",
-        "export:@byok-sdk/watch-worker#createWatchWorker",
-        "export:@byok-sdk/watch-worker#jsonNumberSource",
-        "export:@byok-sdk/watch-worker/custody#CLOUDFLARE_DISCONNECT_LINKS",
-        "export:@byok-sdk/watch-worker/custody#CloudflareAccess",
-        "export:@byok-sdk/watch-worker/custody#CloudflareErrorDetail",
-        "export:@byok-sdk/watch-worker/custody#WatchConnectReceipt",
-        "export:@byok-sdk/watch-worker/custody#WatchCustodyError",
-        "export:@byok-sdk/watch-worker/custody#WatchCustodyErrorCode",
-        "export:@byok-sdk/watch-worker/custody#WatchDeployReceipt",
-        "export:@byok-sdk/watch-worker/custody#WatchTemplate",
-        "export:@byok-sdk/watch-worker/custody#WatchWorkerAdmin",
-        "export:@byok-sdk/watch-worker/custody#connectWatchWorker",
-        "export:@byok-sdk/watch-worker/custody#putWatchSecret",
-        "export:@byok-sdk/watch-worker/custody#removeWatch",
-        "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
-        "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
-        "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
-        "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
-        "export:@byok-sdk/watch-worker/custody#verifyWatchEditorToken",
-        "export:@byok-sdk/watch-worker/custody#watchScriptName",
-        "export:@byok-sdk/watch-worker/custody#watchTemplateDigest",
-        "export:@byok-sdk/watch-worker/custody#writeWatch",
-        "export:@byok-sdk/watch-worker/inbox#WATCH_DOORBELL_BACKOFF_MAX_MS",
-        "export:@byok-sdk/watch-worker/inbox#WATCH_DOORBELL_BACKOFF_MIN_MS",
-        "export:@byok-sdk/watch-worker/inbox#WatchConnection",
-        "export:@byok-sdk/watch-worker/inbox#WatchInboxBinding",
-        "export:@byok-sdk/watch-worker/inbox#WatchInboxError",
-        "export:@byok-sdk/watch-worker/inbox#WatchInboxErrorCode",
-        "export:@byok-sdk/watch-worker/inbox#WatchInboxLocalErrorCode",
-        "export:@byok-sdk/watch-worker/inbox#WatchInboxReader",
-        "export:@byok-sdk/watch-worker/inbox#WatchInboxReaderOptions",
-        "export:@byok-sdk/watch-worker/inbox#WebSocketLike",
-        "export:@byok-sdk/watch-worker/inbox#createWatchInboxReader",
-        "export:@byok-sdk/watch-worker/inbox#generateWatchInboxKey",
-        "export:@byok-sdk/watch-worker/inbox#watchInboxKeyHash"
-      ]
-    },
-    {
-      "id": "bot-threads",
-      "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration gives each Bot many threads that share one writer queue (ADR-057). Every Turn carries a threadId: Bot.input(key, input, { threadId }) and Bot.inputRoot(key, { threadId }) take the target thread, and Bot.mainThreadId(botId) names the Bot's main thread; there is no default thread. New Bot methods openThread (creates the thread only), threads, closeThread, reopenThread, markThreadViewed, forward and threadStatus, and rules exports for thread ids, budgets and status. contextTurns takes the thread, the ContextPack holds only that thread's history, IM delivery carries only the main thread unless queueDelivery gets threadLink, and the switch export is version 3 (version 2 is refused). Pass a threadId on every input and update exhaustive switches over SealReason, WouldDoAction, Command and TurnAction.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
-      "items": [
-        "export:@byok-sdk/bot-collaboration#BotOptions",
-        "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
-        "export:@byok-sdk/bot-collaboration/host-kit#Card",
-        "export:@byok-sdk/bot-collaboration/host-kit#ChannelOptions",
-        "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
-        "export:@byok-sdk/bot-collaboration/host-kit#Command",
-        "export:@byok-sdk/bot-collaboration/host-kit#CommandPorts",
-        "export:@byok-sdk/bot-collaboration/host-kit#ContextTurn",
-        "export:@byok-sdk/bot-collaboration/host-kit#Delegation",
-        "export:@byok-sdk/bot-collaboration/host-kit#InputBatch",
-        "export:@byok-sdk/bot-collaboration/host-kit#MessageRef",
-        "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
-        "export:@byok-sdk/bot-collaboration/host-kit#SealReason",
-        "export:@byok-sdk/bot-collaboration/host-kit#Thread",
-        "export:@byok-sdk/bot-collaboration/host-kit#ThreadError",
-        "export:@byok-sdk/bot-collaboration/host-kit#ThreadOrigin",
-        "export:@byok-sdk/bot-collaboration/host-kit#Turn",
-        "export:@byok-sdk/bot-collaboration/host-kit#TurnAction",
-        "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
-        "export:@byok-sdk/bot-collaboration/host-kit#WouldDoAction",
-        "export:@byok-sdk/bot-collaboration/host-kit#applyManagement",
-        "export:@byok-sdk/bot-collaboration/host-kit#contextPack",
-        "export:@byok-sdk/bot-collaboration/host-kit#contextTurns",
-        "export:@byok-sdk/bot-collaboration/host-kit#outcomeSchema",
-        "export:@byok-sdk/bot-collaboration/host-kit#queueDelivery",
-        "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
-        "export:@byok-sdk/bot-collaboration/host-kit#writeSnapshotBot",
-        "export:@byok-sdk/bot-collaboration/rules#BOT_THREAD_OPEN_MAX",
-        "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
-        "export:@byok-sdk/bot-collaboration/rules#InputFields",
-        "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
-        "export:@byok-sdk/bot-collaboration/rules#QueueItem",
-        "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
-        "export:@byok-sdk/bot-collaboration/rules#THREAD_BACKGROUND_TURNS",
-        "export:@byok-sdk/bot-collaboration/rules#THREAD_OPEN_LIMIT",
-        "export:@byok-sdk/bot-collaboration/rules#THREAD_STATUSES",
-        "export:@byok-sdk/bot-collaboration/rules#THREAD_TITLE_MAX_LENGTH",
-        "export:@byok-sdk/bot-collaboration/rules#ThreadErrorCode",
-        "export:@byok-sdk/bot-collaboration/rules#ThreadFacts",
-        "export:@byok-sdk/bot-collaboration/rules#ThreadStatus",
-        "export:@byok-sdk/bot-collaboration/rules#ThreadStatusReason",
-        "export:@byok-sdk/bot-collaboration/rules#ThreadStatusValue",
-        "export:@byok-sdk/bot-collaboration/rules#addRoutineThread",
-        "export:@byok-sdk/bot-collaboration/rules#addTurn",
-        "export:@byok-sdk/bot-collaboration/rules#advanceRoomSeats",
-        "export:@byok-sdk/bot-collaboration/rules#checkReply",
-        "export:@byok-sdk/bot-collaboration/rules#collaborationDue",
-        "export:@byok-sdk/bot-collaboration/rules#commandBots",
-        "export:@byok-sdk/bot-collaboration/rules#commitCommand",
-        "export:@byok-sdk/bot-collaboration/rules#delegationCancelAnswer",
-        "export:@byok-sdk/bot-collaboration/rules#delegationThreadId",
-        "export:@byok-sdk/bot-collaboration/rules#forwardRefs",
-        "export:@byok-sdk/bot-collaboration/rules#forwardTargets",
-        "export:@byok-sdk/bot-collaboration/rules#mainThreadId",
-        "export:@byok-sdk/bot-collaboration/rules#observeDevices",
-        "export:@byok-sdk/bot-collaboration/rules#ownerThreadId",
-        "export:@byok-sdk/bot-collaboration/rules#reportCardDecisions",
-        "export:@byok-sdk/bot-collaboration/rules#routineThreadId",
-        "export:@byok-sdk/bot-collaboration/rules#seatTurn",
-        "export:@byok-sdk/bot-collaboration/rules#settleDelegations",
-        "export:@byok-sdk/bot-collaboration/rules#syncTurn",
-        "export:@byok-sdk/bot-collaboration/rules#threadStatus",
-        "export:@byok-sdk/bot-collaboration/rules#turnCancelAnswer"
-      ]
-    },
-    {
-      "id": "bot-turn-outcome-v2",
-      "impact": "breaking",
-      "summary": "@byok-sdk/protocol BOT_TURN_OUTCOME_CONTRACT is bot-turn-outcome.v2: outcomes gain open_thread, forward_to_thread, react and status_note, and v1 is gone. validateResultOutcome fails with contract-unknown, and a device declines an offer with result_contract_unknown (DECLINE_CODES, TaskDeclinePayload), for any bot-turn-outcome.* contract this build does not implement (unknownSdkResultContract). RESULT_OUTCOME_MAX_BYTES rises to 128 KiB and RESULT_SCHEMA_MAX_BYTES to 32 KiB. Upgrade the Host and its devices together.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
-      "items": [
-        "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
-        "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_LIMITS",
-        "export:@byok-sdk/protocol#BotTurnOutcome",
-        "export:@byok-sdk/protocol#BotTurnOutcomeFragments",
-        "export:@byok-sdk/protocol#DECLINE_CODES",
-        "export:@byok-sdk/protocol#DelegateAction",
-        "export:@byok-sdk/protocol#ForwardToThreadAction",
+        "export:@byok-sdk/cloud#ActivityAppendRequestSchema",
+        "export:@byok-sdk/cloud#TimelineEventSchema",
+        "export:@byok-sdk/protocol#AgentEventOrUnknownSchema",
+        "export:@byok-sdk/protocol#AgentEventSchema",
         "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
-        "export:@byok-sdk/protocol#OpenThreadAction",
-        "export:@byok-sdk/protocol#RESULT_OUTCOME_MAX_BYTES",
-        "export:@byok-sdk/protocol#RESULT_SCHEMA_MAX_BYTES",
-        "export:@byok-sdk/protocol#TaskDeclinePayload",
-        "export:@byok-sdk/protocol#botTurnOutcomeFragments",
-        "export:@byok-sdk/protocol#composeBotTurnOutcomeSchema",
-        "export:@byok-sdk/protocol#unknownSdkResultContract",
-        "export:@byok-sdk/protocol#validateResultOutcome"
-      ]
-    },
-    {
-      "id": "protocol-turn-outcome-react",
-      "impact": "additive",
-      "summary": "@byok-sdk/protocol adds the Bot Turn outcome react action (#2751, ADR-057 §7): botTurnOutcomeFragments.react({ messageRefs }) admits 1 to 3 { messageRef, emoji } items (up to 16 Host-offered human input messageRefs) under bot-turn-outcome.v2, exporting ReactAction and the shared RGI emoji grapheme validator isReactionEmoji (at most REACTION_EMOJI_MAX_BYTES = 32 UTF-8 bytes). Contract rules refuse non-RGI emoji (invalid-emoji) and duplicate (messageRef, emoji) items (duplicate-reaction).",
-      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
-      "items": [
-        "export:@byok-sdk/protocol#REACTION_EMOJI_MAX_BYTES",
-        "export:@byok-sdk/protocol#ReactAction",
-        "export:@byok-sdk/protocol#isReactionEmoji"
-      ]
-    },
-    {
-      "id": "bot-collaboration-ledger-k8-format-8",
-      "impact": "breaking",
-      "acceptance": "reject",
-      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 8: collaboration state holds threads and every Turn a threadId (ADR-057), Bot emoji reactions on human input messages keyed by reactionMessageKey(ref) as string[] (#2751, ADR-057 §7), may hold watches, their pending hits and dry runs (ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A K8 ledger of an earlier format (0.48.x and earlier write format 3, and earlier pre-release format 7 owner reactions) is refused at open with HostStoreFormatError and left unchanged; it is not migrated. Finish or abandon in-flight Bot collaboration work, then open a new ledger file at a new path.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
-      "items": [
-        "store:bot-collaboration-ledger"
-      ]
-    },
-    {
-      "id": "k8-watches",
-      "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration adds numeric watches (ADR-059): BotOptions.watches (catalog, facts with bots, the Bots that may use watches, hostBranches, dryRun; a Bot outside bots sees no watch guidance or branch and its proposal is refused watch_not_enabled, ADR-059 D14), BotCollaboration.recordWatchHits, watchRows, liveWatches and setWatchState, the K8-owned watch_* confirmable branches, the ContextPack watches section, watch threads and hit Turns. SwitchExportRefusal gains watch_topology_unsupported, so an exhaustive switch over it needs the new case. Watch rows are part of K8 ledger format 8 (entry bot-collaboration-ledger-k8-format-8).",
-      "migration": "docs/spec.md#k8-watches-adr-059",
-      "items": [
-        "export:@byok-sdk/bot-collaboration#WatchOptions",
-        "export:@byok-sdk/bot-collaboration/host-kit#SwitchExportRefusal",
-        "export:@byok-sdk/bot-collaboration/host-kit#WATCH_TOPOLOGY_UNSUPPORTED",
-        "export:@byok-sdk/bot-collaboration/host-kit#Watch",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchCheck",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchConnection",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchContext",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchError",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchFacts",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchHit",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchHitDisposition",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchSecretState",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchState",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchThreadFact",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchesState",
-        "export:@byok-sdk/bot-collaboration/host-kit#watchHitId",
-        "export:@byok-sdk/bot-collaboration/host-kit#watchRequest",
-        "export:@byok-sdk/bot-collaboration/host-kit#watchThreadId"
-      ]
-    },
-    {
-      "id": "default-agy-detection",
-      "impact": "additive",
-      "summary": "@byok-sdk/client builds Antigravity (agy) by default beside Pi, Claude Code and Codex and runs it on the user's own Google sign-in (selectionModes: ['device-default', 'subscription']) without a Gemini key. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together to add the optional 'byok' lane (SDK-owned home + Gemini proxy); model may be set standalone as the native-lane default. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#native-login-agy-2808",
-      "items": [
-        "export:@byok-sdk/client#AgyAdapterOptions",
-        "export:@byok-sdk/client/adapters#AgyAdapterOptions",
-        "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes"
-      ]
-    },
-    {
-      "id": "bot-routine-owner-apis",
-      "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration owner routine APIs address a Bot: setRoutineLifecycle(botId, id, value) and updateRoutine(botId, action) are owner-only and refuse a routine of another Bot. New routines(botId?) lists each Bot routine as a RoutineSummary with its routine thread and nextRunAt; BotRoutine and RoutineSummary are exported. Pass the owning Bot's id on every routine owner call.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#owner-routine-apis-2713",
-      "items": [
-        "export:@byok-sdk/bot-collaboration#BotRoutine",
-        "export:@byok-sdk/bot-collaboration#RoutineSummary",
-        "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary"
-      ]
-    },
-    {
-      "id": "k8-two-phase-connector",
-      "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration BotOptions.connector is now { start(card, signal) } and the effect ends with BotCollaboration.settleCard; connectorTimeoutMs is removed (connectorStartTimeoutMs, default 5 s), owners cancel with cancelCard, and each ConfirmableSpec needs runDeadlineMs (1 s to 15 min; K8's watch_* branches run for 60 s). A running card makes its thread working (reason action) and closeThread cancels it. The card run fields are part of K8 ledger format 8 (entry bot-collaboration-ledger-k8-format-8).",
-      "migration": "docs/spec.md#k8-confirmation-card-connector-adr-058-d4",
-      "items": [
-        "export:@byok-sdk/bot-collaboration/host-kit#CardConnector",
-        "export:@byok-sdk/bot-collaboration/host-kit#CardStart",
-        "export:@byok-sdk/bot-collaboration/host-kit#ConfirmableSpec",
-        "export:@byok-sdk/bot-collaboration/host-kit#WATCH_RUN_DEADLINE_MS",
-        "export:@byok-sdk/bot-collaboration/host-kit#runDeadlineOf",
-        "export:@byok-sdk/bot-collaboration/rules#CARD_CANCELLED_BEFORE_START",
-        "export:@byok-sdk/bot-collaboration/rules#CONNECTOR_OUTCOME_UNKNOWN",
-        "export:@byok-sdk/bot-collaboration/rules#CardRunEnd",
-        "export:@byok-sdk/bot-collaboration/rules#CardSettle",
-        "export:@byok-sdk/bot-collaboration/rules#CardSettleResult",
-        "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MAX_MS",
-        "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MIN_MS",
-        "export:@byok-sdk/bot-collaboration/rules#cancelCardRun",
-        "export:@byok-sdk/bot-collaboration/rules#cardRunning",
-        "export:@byok-sdk/bot-collaboration/rules#endCardRun",
-        "export:@byok-sdk/bot-collaboration/rules#settleCardRun",
-        "export:@byok-sdk/bot-collaboration/rules#startCardRun",
-        "export:@byok-sdk/bot-collaboration/testing#CardCallSubject",
-        "export:@byok-sdk/bot-collaboration/testing#VectorCardStart"
-      ]
-    },
-    {
-      "id": "k8-offer-draft-choices",
-      "impact": "additive",
-      "summary": "@byok-sdk/bot-collaboration BotCollaboration.setOffer replaces the outcome offer for Turns frozen after it; a confirmed card whose action the new offer lacks fails with no start. BotOptions.draftChoices and SyncOptions.draftChoices give each Bot its own values of a top-level draft enum (ADR-058 D2 basedOn) in the schema its Turns freeze, checked by applyDraftChoices (1 to DRAFT_CHOICE_VALUES_MAX distinct strings of 1 to DRAFT_CHOICE_MAX_LENGTH characters); outcomeSchema takes them as its last argument.",
-      "migration": "docs/spec.md#k8-confirmation-card-connector-adr-058-d4",
-      "items": [
-        "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_MAX_LENGTH",
-        "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_VALUES_MAX",
-        "export:@byok-sdk/bot-collaboration/host-kit#DraftChoices",
-        "export:@byok-sdk/bot-collaboration/host-kit#applyDraftChoices"
-      ]
-    },
-    {
-      "id": "pi-180-closure",
-      "impact": "breaking",
-      "acceptance": "reject",
-      "summary": "Re-prepare Pi inputs and rebind Host accounting rulings for the 1.8.0 closure. Replace removed model IDs in the pinned keys catalog. pi-durable 1.8.0 writes SQLite schema 3, so a replica written by 0.48.x or earlier (schema 2) is refused with DurableReplicaFormatError and left unchanged; it is not migrated. Settle or abandon in-flight durable executions before upgrading.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#oar-01440-and-pi-180-2748",
-      "items": [
-        "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
-        "store:pi-durable"
-      ]
-    },
-    {
-      "id": "k8-message-reactions",
-      "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration adds Bot-side emoji reactions on human input messages (#2751, ADR-057 §7): Turn outcome action react applies at Turn end with the other outcome actions (up to 3 per Turn, 8 per message REACTION_MAX_PER_MESSAGE, idempotent add), enumerating up to 16 recent human inputs of the Turn's thread (REACT_TARGETS_MAX, reactRefs). Reactions live in ThreadsState.reactions[reactionMessageKey(ref)] as string[] in insertion order, appear briefly inline on past history lines ([reacted: ...]), and drop with their Turn on retention. TurnAction gains react and ThreadErrorCode gains not_reactable, invalid_emoji and reaction_limit. Reactions are part of K8 ledger format 8 (entry bot-collaboration-ledger-k8-format-8).",
-      "migration": "docs/releases/host-upgrade-next-minor.md#bot-threads-2712",
-      "items": [
-        "export:@byok-sdk/bot-collaboration/rules#REACT_TARGETS_MAX",
-        "export:@byok-sdk/bot-collaboration/rules#REACTION_MAX_PER_MESSAGE",
-        "export:@byok-sdk/bot-collaboration/rules#reactRefs",
-        "export:@byok-sdk/bot-collaboration/rules#reactionMessageKey"
-      ]
-    },
-    {
-      "id": "ui-runtime-todo-progress",
-      "impact": "additive",
-      "summary": "@byok-sdk/ui-runtime adds todoProgress and TodoProgress to fold a task timeline's latest readable harness todo call into { done, total }; @byok-sdk/protocol adds HARNESS_TODO_TOOLS (Pi todo, Claude Code TodoWrite, Codex update_plan), the one list the daemon's latest-value coalescing and todoProgress share. Existing exports are unchanged.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2751",
-      "items": [
-        "export:@byok-sdk/protocol#HARNESS_TODO_TOOLS",
-        "export:@byok-sdk/protocol#HarnessTodoTool",
-        "export:@byok-sdk/ui-runtime#TodoProgress",
-        "export:@byok-sdk/ui-runtime#todoProgress"
-      ]
-    },
-    {
-      "id": "server-task-terminal-at",
-      "impact": "additive",
-      "summary": "@byok-sdk/server TaskSnapshot.terminalAt is the attempt's write-once terminal time (first entry into Complete, Failed or Cancelled), absent until then and for attempts stored before it was recorded. Read it as the task's end time; updatedAt keeps moving with later record writes.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2704",
-      "items": [
-        "export:@byok-sdk/server#TaskSnapshot"
-      ]
-    },
-    {
-      "id": "mcp-toolset-observed-tools",
-      "impact": "additive",
-      "summary": "@byok-sdk/client McpToolsetStatus.observedTools (McpToolsetObservedTools) holds the tool names each server of a toolset answered to the daemon's own tools/list probe, sorted per server, with observedAt. It is recorded only when every server of the toolset answered, is bound to definitionRevision (dropped when the definition changes) and is absent until an offer or prepared input first probes the toolset. It is separate from the Host-owned lifecycle observation, which reportMcpToolsetObservation still owns alone.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2704",
-      "items": [
-        "export:@byok-sdk/client#McpToolsetObservedTools",
-        "export:@byok-sdk/client#McpToolsetStatus"
-      ]
-    },
-    {
-      "id": "win32-owned-process-job-object",
-      "impact": "additive",
-      "summary": "@byok-sdk/client/adapters exports assignOwnedProcessToJob, OwnedTreeJob and Win32JobObjectFailure so Hosts can place their own Windows child process trees (such as ADR-058 external-effect runners) in a kill-on-close Job Object without duplicating native bindings. Existing exports are unchanged.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2714",
-      "items": [
-        "export:@byok-sdk/client/adapters#OwnedTreeJob",
-        "export:@byok-sdk/client/adapters#Win32JobObjectFailure",
-        "export:@byok-sdk/client/adapters#assignOwnedProcessToJob"
-      ]
-    },
-    {
-      "id": "runtime-minimum-versions",
-      "impact": "breaking",
-      "summary": "Runtime version requirements are now minimums (>= X, ADR-060, #2772). RuntimeVersionPolicy becomes { minimumVersion, block? } (Host-only block); RuntimeVersionVerdict becomes { state: 'allow', minimumVersion } | { state: 'block', minimumVersion, matched }; unqualified, allow[], warn[], the warn verdict, RuntimeObservation.qualifiedVersion, runtime_version_unqualified advisories, and RuntimeUpgradeAdvice state 'available' are removed. Versions below minimumVersion are refused in detect() with reason 'version_unsupported', unsupportedVersion, and upgrade advice state 'required'; upgradeRuntime for managed runtimes installs npm latest and refuses to publish below minimumVersion.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#runtime-minimum-versions-2772",
-      "items": [
-        "export:@byok-sdk/client#RuntimeDetectResult",
-        "export:@byok-sdk/client#RuntimeDetectionRefusalReason",
-        "export:@byok-sdk/client#RuntimeObservation",
-        "export:@byok-sdk/client#RuntimeUpgradeAdvice",
-        "export:@byok-sdk/client#RuntimeVersionPolicy",
-        "export:@byok-sdk/client#RuntimeVersionVerdict",
-        "export:@byok-sdk/client/adapters#RuntimeDetectResult",
-        "export:@byok-sdk/client/adapters#RuntimeDetectionRefusalReason",
-        "export:@byok-sdk/client/adapters#RuntimeObservation"
-      ]
-    },
-    {
-      "id": "wire-v9",
-      "impact": "breaking",
-      "summary": "@byok-sdk/protocol PROTOCOL_VERSION is 9. The optional hello and presence versionPolicy projection requires minimumVersion and drops warn and qualifiedVersion. RuntimeId now includes agy for terminal usage, Agent-memory projections, content reads and receipts, and DaemonConfig.runtimePreference. Drain v8 work, upgrade the Host, server and daemons together, and pair again against fresh wire stores.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#wire-v9-2780",
-      "items": [
-        "config:runtimePreference",
-        "export:@byok-sdk/core#PresenceHarnessFact",
-        "export:@byok-sdk/protocol#AgentContentReadPayloadSchema",
-        "export:@byok-sdk/protocol#AgentContentReceiptPayloadSchema",
-        "export:@byok-sdk/protocol#AgentMemoryProjectionCommitRequestSchema",
-        "export:@byok-sdk/protocol#AgentMemoryProjectionCommitResponse",
-        "export:@byok-sdk/protocol#AgentMemoryProjectionMutationSchema",
-        "export:@byok-sdk/protocol#AgentMemoryProjectionPlainMutationSchema",
-        "export:@byok-sdk/protocol#AgentMemoryProjectionReceiptSchema",
-        "export:@byok-sdk/protocol#AgentMemoryProjectionSealedMutation",
-        "export:@byok-sdk/protocol#ConnHelloPayload",
-        "export:@byok-sdk/protocol#HarnessInfo",
-        "export:@byok-sdk/protocol#HarnessInventorySchema",
-        "export:@byok-sdk/protocol#PROTOCOL_VERSION",
-        "export:@byok-sdk/protocol#PresencePublishRequestSchema",
-        "export:@byok-sdk/protocol#RUNTIME_IDS",
-        "export:@byok-sdk/protocol#RuntimeIdSchema",
-        "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema",
+        "export:@byok-sdk/protocol#TERMINAL_INFERENCE_USAGE_MAX_STEPS",
         "export:@byok-sdk/protocol#TaskCompletePayloadSchema",
         "export:@byok-sdk/protocol#TaskFailPayloadSchema",
+        "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
         "export:@byok-sdk/protocol#TerminalInferenceUsage",
-        "export:@byok-sdk/protocol/constants#PROTOCOL_VERSION",
-        "export:@byok-sdk/protocol/constants#RUNTIME_IDS"
+        "export:@byok-sdk/protocol#TerminalInferenceUsageStep"
       ]
     },
     {
-      "id": "cloud-postgres-wire-v9",
+      "id": "non-interactive-tool-authorization",
+      "impact": "additive",
+      "summary": "The auto tool gate supports onAsk: refuse. Trusted cloud-origin tasks refuse interactive asks and decline before claim when read-only local-tool enforcement is unavailable.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692",
+      "items": [
+        "config:toolAuthorization",
+        "export:@byok-sdk/client#RequestOrigin",
+        "export:@byok-sdk/client#ToolAuthorizationPolicy",
+        "export:@byok-sdk/client#ToolAuthorizationTask",
+        "export:@byok-sdk/client#createAutoToolAuthorizationGate",
+        "export:@byok-sdk/protocol#DECLINE_CODES",
+        "export:@byok-sdk/protocol#RequestOrigin",
+        "export:@byok-sdk/protocol#TaskDeclinePayload"
+      ]
+    },
+    {
+      "id": "watch-source-channels",
       "impact": "breaking",
-      "acceptance": "new-path-repair",
-      "summary": "Hosted Postgres stores open only at wire epoch 9. Create a fresh database, initialize it through 0042_wire_v9.sql and pair the devices again.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#wire-v9-2780",
+      "summary": "@byok-sdk/protocol/watch requires top-level source tz and a pull or signed push channel. Move pull cadence, calendar and release into channel, keep every and window on pull configs, and read pushWatchCount separately from projected checks.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#watch-source-channels-2721",
       "items": [
-        "store:cloud-dataplane-postgres"
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_MAX",
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_FANOUT_MAX",
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT",
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT",
+        "export:@byok-sdk/protocol/watch#WATCH_ROUTES",
+        "export:@byok-sdk/protocol/watch#WatchChannelDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchConditionState",
+        "export:@byok-sdk/protocol/watch#WatchConditionStep",
+        "export:@byok-sdk/protocol/watch#WatchConfig",
+        "export:@byok-sdk/protocol/watch#WatchPullChannelDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchPullConfig",
+        "export:@byok-sdk/protocol/watch#WatchPushAuthDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchPushChannelDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchPushConfig",
+        "export:@byok-sdk/protocol/watch#WatchRouteErrorCode",
+        "export:@byok-sdk/protocol/watch#WatchSourceCalendar",
+        "export:@byok-sdk/protocol/watch#WatchSourceDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchUsageProjection",
+        "export:@byok-sdk/protocol/watch#checkWatchPushFanout",
+        "export:@byok-sdk/protocol/watch#initialConditionState",
+        "export:@byok-sdk/protocol/watch#needsLocalDate",
+        "export:@byok-sdk/protocol/watch#satisfiedOnce",
+        "export:@byok-sdk/protocol/watch#stepCondition",
+        "export:@byok-sdk/protocol/watch#watchManagedSecrets"
       ]
     },
     {
-      "id": "mcp-loopback-gateway-and-runtime-hardening",
-      "impact": "additive",
-      "summary": "Adds per-task McpLoopbackGateway capability-URL proxying with bounded Gemini schema normalization, credential-free McpLoopbackFrontHost cross-restart handoff, HTTP/env hostReservedToolsets support, shared sqlite-node helpers, and opt-in same-UID loopback verification on LoopbackListenerOptions.",
-      "migration": "docs/spec.md#embedded-host-reserved-toolsets",
+      "id": "signed-watch-worker-ingress",
+      "impact": "breaking",
+      "summary": "Worker templates pass WatchSourceBinding values to createWatchWorker. Replace jsonNumberSource with a descriptor and jsonNumberPullChannel, or register a signed vendor push adapter. Rebuild and switch templates by sealing and draining the prior generation. The Host inbox stays on watch-inbox.v1.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
       "items": [
-        "export:@byok-sdk/client#HostReservedToolsetConfig",
-        "export:@byok-sdk/client#HostReservedToolsetConfigInput",
-        "export:@byok-sdk/client#HostReservedToolsetServerConfig",
-        "export:@byok-sdk/client#MCP_SCHEMA_NORMALIZE_MAX_BYTES",
-        "export:@byok-sdk/client#McpGatewaySchemaDialect",
-        "export:@byok-sdk/client#McpHttpServerConfig",
-        "export:@byok-sdk/client#McpLoopbackFrontBinding",
-        "export:@byok-sdk/client#McpLoopbackFrontClaim",
-        "export:@byok-sdk/client#McpLoopbackFrontDispatch",
-        "export:@byok-sdk/client#McpLoopbackFrontHost",
-        "export:@byok-sdk/client#McpLoopbackFrontHostOptions",
-        "export:@byok-sdk/client#McpLoopbackFrontLease",
-        "export:@byok-sdk/client#McpLoopbackFrontReservation",
-        "export:@byok-sdk/client#McpLoopbackFrontReserveOptions",
-        "export:@byok-sdk/client#McpLoopbackGateway",
-        "export:@byok-sdk/client#McpLoopbackGatewayOptions",
-        "export:@byok-sdk/client#McpLoopbackGatewayUpstream",
-        "export:@byok-sdk/client#McpServerConfig",
-        "export:@byok-sdk/client#RuntimeAdapterDescriptor",
-        "export:@byok-sdk/client#RuntimeAdapterPrepareInput",
-        "export:@byok-sdk/client#isMcpHttpServerConfig",
-        "export:@byok-sdk/client#normalizeMcpToolSchemaForGemini",
-        "export:@byok-sdk/client#startMcpLoopbackFrontHost",
-        "export:@byok-sdk/client#startMcpLoopbackGateway",
-        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
-        "export:@byok-sdk/client/adapters#RuntimeAdapterPrepareInput",
-        "export:@byok-sdk/client/mcp-server#McpServerOptions",
-        "export:@byok-sdk/core/sqlite-node#closeSqliteOnInitFailure",
-        "export:@byok-sdk/core/sqlite-node#copySqliteStoreFiles",
-        "export:@byok-sdk/core/sqlite-node#secureSqliteFiles",
-        "export:@byok-sdk/server#LoopbackListenerOptions"
+        "export:@byok-sdk/watch-worker#JsonNumberPullChannelSpec",
+        "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",
+        "export:@byok-sdk/watch-worker#WatchPullChannel",
+        "export:@byok-sdk/watch-worker#WatchPushChannel",
+        "export:@byok-sdk/watch-worker#WatchPushSignature",
+        "export:@byok-sdk/watch-worker#WatchSource",
+        "export:@byok-sdk/watch-worker#WatchSourceBinding",
+        "export:@byok-sdk/watch-worker#createWatchWorker",
+        "export:@byok-sdk/watch-worker#jsonNumberPullChannel",
+        "export:@byok-sdk/watch-worker#jsonNumberSource"
       ]
     },
     {
-      "id": "report-layout-filters",
-      "impact": "additive",
-      "summary": "dynamic_report.v1 gains a report filter (#2798, ADR-056 D16): a filter_bar leaf directly under report_root holds 1 to 3 filters of 2 to 8 options, and section, grid, tabs, narrative, callout and data_block take an optional visibleWhen { filter, in }. validateReportLayout adds eight rules (filter_bar_placement, multiple_filter_bar, duplicate_filter_id, duplicate_filter_value, default_filter_value_missing, visible_when_unknown_filter, visible_when_unknown_value, filter_empty_container) and checks numbers in filter labels as headings. visibleReportElements is the one visibility rule for the validator and readers; defaultReportFilterSelection and reportFilterBar read the bar. Specs without a filter bar validate as before. A reader that switches exhaustively over element types must add filter_bar.",
-      "migration": "docs/spec.md#dynamic-report-layout-2704",
+      "id": "watch-generation-restore-gate",
+      "impact": "breaking",
+      "summary": "Workers built with @byok-sdk/watch-worker start each upgraded generation sealed. After restoring all watches, Hosts must call resumeWatchGeneration from @byok-sdk/watch-worker/custody for the new generation to start pull alarms and accept signed pushes.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
       "items": [
-        "export:@byok-sdk/protocol/report-layout#ReportFilter",
-        "export:@byok-sdk/protocol/report-layout#ReportFilterSelection",
-        "export:@byok-sdk/protocol/report-layout#ReportVisibleWhen",
-        "export:@byok-sdk/protocol/report-layout#defaultReportFilterSelection",
-        "export:@byok-sdk/protocol/report-layout#reportFilterBar",
-        "export:@byok-sdk/protocol/report-layout#reportFilterKey",
-        "export:@byok-sdk/protocol/report-layout#reportVisibleWhen",
-        "export:@byok-sdk/protocol/report-layout#visibleReportElements",
-        "export:@byok-sdk/protocol/report-layout/testing#FILTERED_SPEC"
+        "behavior:watch-generation-restore-gate"
       ]
     },
     {
-      "id": "watch-upgrade-impact",
+      "id": "watch-worker-delete-secret",
       "impact": "additive",
-      "summary": "@byok-sdk/protocol/watch adds analyzeWatchUpgradeImpact and its result types to evaluate standing watches against a target WATCH_CATALOG before a Worker template upgrade, reusing checkWatchCatalog, checkWatchConfig and nextWatchCheck without secret values.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2707",
+      "summary": "Custody callers can use deleteWatchSecret from @byok-sdk/watch-worker/custody to remove a retired source secret with the Worker Editor token after the vendor finishes rotating its signing key.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
       "items": [
-        "export:@byok-sdk/protocol/watch#WatchUpgradeEntry",
-        "export:@byok-sdk/protocol/watch#WatchUpgradeImpact",
-        "export:@byok-sdk/protocol/watch#WatchUpgradeImpactItem",
-        "export:@byok-sdk/protocol/watch#WatchUpgradeImpactOptions",
-        "export:@byok-sdk/protocol/watch#WatchUpgradeImpactReason",
-        "export:@byok-sdk/protocol/watch#WatchUpgradeImpactSeverity",
-        "export:@byok-sdk/protocol/watch#analyzeWatchUpgradeImpact"
-      ]
-    },
-    {
-      "id": "cross-bot-context-scope",
-      "impact": "additive",
-      "summary": "@byok-sdk/bot-collaboration/rules adds closed cross-Bot ContextPack resource pruning (omit or name-only, fail-closed on unknown policies) and projectRosterEntry/projectPeerResources so Host-local fileScope paths and secret states never cross into peer ContextPacks.",
-      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2707",
-      "items": [
-        "export:@byok-sdk/bot-collaboration/rules#CROSS_BOT_RESOURCE_POLICIES",
-        "export:@byok-sdk/bot-collaboration/rules#ContextBotResource",
-        "export:@byok-sdk/bot-collaboration/rules#ContextBotWorkspace",
-        "export:@byok-sdk/bot-collaboration/rules#CrossBotResourcePolicy",
-        "export:@byok-sdk/bot-collaboration/rules#DEFAULT_CROSS_BOT_RESOURCE_POLICY",
-        "export:@byok-sdk/bot-collaboration/rules#PeerResourceSummary",
-        "export:@byok-sdk/bot-collaboration/rules#RosterBotInput",
-        "export:@byok-sdk/bot-collaboration/rules#RosterEntry",
-        "export:@byok-sdk/bot-collaboration/rules#SelfResourceSummary",
-        "export:@byok-sdk/bot-collaboration/rules#assertCrossBotResourcePolicy",
-        "export:@byok-sdk/bot-collaboration/rules#projectPeerResources",
-        "export:@byok-sdk/bot-collaboration/rules#projectRosterEntry"
+        "export:@byok-sdk/watch-worker/custody#deleteWatchSecret"
       ]
     }
   ],
   "changes": [
     {
-      "item": "config:hostReservedToolsets",
-      "change": "added",
-      "after": "optional embedded-only schema-sha256=421bda8258876a6f",
-      "entry": "embedded-host-reserved-toolsets"
-    },
-    {
-      "item": "config:mcpToolsets",
-      "change": "changed",
-      "before": "optional schema-sha256=7d4f72ebf918d478",
-      "after": "optional schema-sha256=75671c4df88bc8a7",
-      "entry": "host-toolset-task-context"
-    },
-    {
-      "item": "config:runtimePreference",
-      "change": "changed",
-      "before": "optional schema-sha256=3e8f01f4e19c710e",
-      "after": "optional schema-sha256=e05ea4470298743d",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "config:runtimes",
-      "change": "changed",
-      "before": "optional schema-sha256=553ef9189423bdfc",
-      "after": "optional schema-sha256=37cdcadbe5713afc",
-      "entry": "task-scoped-skills-pi-cutover"
-    },
-    {
-      "item": "config:skills",
-      "change": "added",
-      "after": "optional schema-sha256=104780b58fa29a70",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "config:storage",
-      "change": "changed",
-      "before": "optional schema-sha256=0044d659c81fe859",
-      "after": "optional schema-sha256=03dd86d7c3bf50b8",
-      "entry": "cursor-session-store-retention"
-    },
-    {
-      "item": "entry:@byok-sdk/protocol/report-layout",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "entry:@byok-sdk/protocol/report-layout/testing",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "entry:@byok-sdk/protocol/watch",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "entry:@byok-sdk/watch-worker",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "entry:@byok-sdk/watch-worker/custody",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "entry:@byok-sdk/watch-worker/inbox",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "entry:@byok-sdk/watch-worker/package.json",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",
-      "change": "changed",
-      "entry": "bot-profile-toolsets"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration#BotOptions",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration#BotRoutine",
-      "change": "added",
-      "entry": "bot-routine-owner-apis"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration#RoutineSummary",
-      "change": "added",
-      "entry": "bot-routine-owner-apis"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration#TeamSnapshotBot",
-      "change": "changed",
-      "entry": "bot-profile-toolsets"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration#WatchOptions",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProfile",
-      "change": "changed",
-      "entry": "bot-profile-toolsets"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#Card",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#CardConnector",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#CardStart",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#ChannelOptions",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#Command",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#CommandPorts",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#ConfirmableSpec",
-      "change": "changed",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#ContextTurn",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_MAX_LENGTH",
-      "change": "added",
-      "entry": "k8-offer-draft-choices"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#DRAFT_CHOICE_VALUES_MAX",
-      "change": "added",
-      "entry": "k8-offer-draft-choices"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#Delegation",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#DraftChoices",
-      "change": "added",
-      "entry": "k8-offer-draft-choices"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#InputBatch",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#MessageRef",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#RoutineSummary",
-      "change": "added",
-      "entry": "bot-routine-owner-apis"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#SealReason",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#SwitchExportRefusal",
-      "change": "changed",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#Thread",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#ThreadError",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#ThreadOrigin",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#Turn",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnAction",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WATCH_RUN_DEADLINE_MS",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WATCH_TOPOLOGY_UNSUPPORTED",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#Watch",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchCheck",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchConnection",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchContext",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchError",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchFacts",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchHit",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchHitDisposition",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchSecretState",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchState",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchThreadFact",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchesState",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#WouldDoAction",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#applyDraftChoices",
-      "change": "added",
-      "entry": "k8-offer-draft-choices"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#applyManagement",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#contextPack",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#contextTurns",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#outcomeSchema",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#queueDelivery",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#runDeadlineOf",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#watchHitId",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#watchRequest",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#watchThreadId",
-      "change": "added",
-      "entry": "k8-watches"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/host-kit#writeSnapshotBot",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#BOT_THREAD_OPEN_MAX",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#CARD_CANCELLED_BEFORE_START",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#CONNECTOR_OUTCOME_UNKNOWN",
-      "change": "changed",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#CROSS_BOT_RESOURCE_POLICIES",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#CardRunEnd",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#CardSettle",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#CardSettleResult",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#ContextBotResource",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#ContextBotWorkspace",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#CrossBotResourcePolicy",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#DEFAULT_CROSS_BOT_RESOURCE_POLICY",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#InputFields",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#PeerResourceSummary",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#QueueItem",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#REACTION_MAX_PER_MESSAGE",
-      "change": "added",
-      "entry": "k8-message-reactions"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#REACT_TARGETS_MAX",
-      "change": "added",
-      "entry": "k8-message-reactions"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MAX_MS",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#RUN_DEADLINE_MIN_MS",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#RosterBotInput",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#RosterEntry",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#SelfResourceSummary",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_BACKGROUND_TURNS",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_OPEN_LIMIT",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_STATUSES",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_TITLE_MAX_LENGTH",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadErrorCode",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadFacts",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadStatus",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadStatusReason",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadStatusValue",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#addRoutineThread",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#addTurn",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#advanceRoomSeats",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#assertCrossBotResourcePolicy",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#cancelCardRun",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#cardRunning",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#checkReply",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#collaborationDue",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#commandBots",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#commitCommand",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#delegationCancelAnswer",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#delegationThreadId",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#endCardRun",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#forwardRefs",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#forwardTargets",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#mainThreadId",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#observeDevices",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#ownerThreadId",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#projectPeerResources",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#projectRosterEntry",
-      "change": "added",
-      "entry": "cross-bot-context-scope"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#reactRefs",
-      "change": "added",
-      "entry": "k8-message-reactions"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#reactionMessageKey",
-      "change": "added",
-      "entry": "k8-message-reactions"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#reportCardDecisions",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#routineThreadId",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#seatTurn",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#settleCardRun",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#settleDelegations",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#startCardRun",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#syncTurn",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#threadStatus",
-      "change": "added",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/rules#turnCancelAnswer",
-      "change": "changed",
-      "entry": "bot-threads"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/testing#CardCallSubject",
-      "change": "changed",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/bot-collaboration/testing#VectorCardStart",
-      "change": "added",
-      "entry": "k8-two-phase-connector"
-    },
-    {
-      "item": "export:@byok-sdk/client#AgyAdapter",
-      "change": "changed",
-      "entry": "antigravity-print-mode-removed"
-    },
-    {
-      "item": "export:@byok-sdk/client#AgyAdapterOptions",
-      "change": "changed",
-      "entry": "default-agy-detection"
-    },
-    {
-      "item": "export:@byok-sdk/client#ControlSkillEntryStatus",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#ControlSkillRegistryStatus",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#ControlSkillReloadReceipt",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#Daemon",
-      "change": "changed",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#DaemonConfig",
-      "change": "changed",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#DaemonEffectiveConfig",
-      "change": "changed",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#DaemonEffectiveSkill",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#DaemonEffectiveSkills",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#DaemonStatus",
-      "change": "changed",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#DaemonTaskMcpObservation",
-      "change": "added",
-      "entry": "in-process-task-mcp-observation-index"
-    },
-    {
-      "item": "export:@byok-sdk/client#DaemonTaskMcpObservations",
-      "change": "added",
-      "entry": "in-process-task-mcp-observation-index"
-    },
-    {
-      "item": "export:@byok-sdk/client#DaemonTaskMcpServerBinding",
-      "change": "added",
-      "entry": "in-process-task-mcp-observation-index"
-    },
-    {
-      "item": "export:@byok-sdk/client#DiagnosticsSnapshot",
-      "change": "changed",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#ExpiringClassId",
-      "change": "changed",
-      "entry": "cursor-session-store-retention"
-    },
-    {
-      "item": "export:@byok-sdk/client#HostReservedToolsetConfig",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#HostReservedToolsetConfigInput",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#HostReservedToolsetServerConfig",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#MCP_SCHEMA_NORMALIZE_MAX_BYTES",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#MCP_TOOLSET_VALIDATION_ERROR_CODES",
-      "change": "added",
-      "entry": "mcp-toolset-refusal-codes"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpGatewaySchemaDialect",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpHttpServerConfig",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackFrontBinding",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackFrontClaim",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackFrontDispatch",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackFrontHost",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackFrontHostOptions",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackFrontLease",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackFrontReservation",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackFrontReserveOptions",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackGateway",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackGatewayOptions",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpLoopbackGatewayUpstream",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpServerConfig",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpToolsetConfig",
-      "change": "changed",
-      "entry": "host-toolset-task-context"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpToolsetDefinitionRevisionConflictError",
-      "change": "changed",
-      "entry": "mcp-toolset-refusal-codes"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpToolsetObservedTools",
-      "change": "added",
-      "entry": "mcp-toolset-observed-tools"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpToolsetRefusalCode",
-      "change": "added",
-      "entry": "mcp-toolset-refusal-codes"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpToolsetRevisionConflictError",
-      "change": "changed",
-      "entry": "mcp-toolset-refusal-codes"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpToolsetStatus",
-      "change": "changed",
-      "entry": "mcp-toolset-observed-tools"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpToolsetValidationError",
-      "change": "added",
-      "entry": "mcp-toolset-refusal-codes"
-    },
-    {
-      "item": "export:@byok-sdk/client#McpToolsetValidationErrorCode",
-      "change": "added",
-      "entry": "mcp-toolset-refusal-codes"
-    },
-    {
-      "item": "export:@byok-sdk/client#PiAdapterOptions",
+      "item": "config:toolAuthorization",
       "change": "changed",
-      "entry": "task-scoped-skills-pi-cutover"
-    },
-    {
-      "item": "export:@byok-sdk/client#PinnedSkillFile",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#ProjectedSkill",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
+      "before": "optional schema-sha256=58f8a89f7ff38710",
+      "after": "optional schema-sha256=3b3f35571b88f0ac",
+      "entry": "non-interactive-tool-authorization"
     },
     {
-      "item": "export:@byok-sdk/client#ProjectedSkillPack",
-      "change": "removed",
-      "entry": "task-scoped-skills-pi-cutover"
-    },
-    {
-      "item": "export:@byok-sdk/client#ResolvedSkillSnapshot",
+      "item": "export:@byok-sdk/client#RequestOrigin",
       "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAdapter",
-      "change": "changed",
-      "entry": "antigravity-print-mode-removed"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAdapterDescriptor",
-      "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeAdapterPrepareInput",
-      "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeCapabilities",
-      "change": "changed",
-      "entry": "task-scoped-skills-runtime-capability"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeDetectResult",
-      "change": "changed",
-      "entry": "runtime-minimum-versions"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeDetectionRefusalReason",
-      "change": "changed",
-      "entry": "runtime-minimum-versions"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeObservation",
-      "change": "changed",
-      "entry": "runtime-minimum-versions"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeOperationManifest",
-      "change": "changed",
-      "entry": "task-scoped-skills-runtime-manifest"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeOperationStartInput",
-      "change": "changed",
-      "entry": "task-scoped-skills-runtime-capability"
-    },
-    {
-      "item": "export:@byok-sdk/client#RuntimeUpgradeAdvice",
-      "change": "changed",
-      "entry": "runtime-minimum-versions"
+      "entry": "non-interactive-tool-authorization"
     },
     {
-      "item": "export:@byok-sdk/client#RuntimeVersionPolicy",
+      "item": "export:@byok-sdk/client#ToolAuthorizationPolicy",
       "change": "changed",
-      "entry": "runtime-minimum-versions"
+      "entry": "non-interactive-tool-authorization"
     },
     {
-      "item": "export:@byok-sdk/client#RuntimeVersionVerdict",
+      "item": "export:@byok-sdk/client#ToolAuthorizationTask",
       "change": "changed",
-      "entry": "runtime-minimum-versions"
-    },
-    {
-      "item": "export:@byok-sdk/client#SKILL_PROJECTION_INTEGRITY_REASONS",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SKILL_REGISTRY_ERROR_CODES",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillConfigInput",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillEntryStatus",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillProjectionIntegrityError",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillProjectionIntegrityReason",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillRegistry",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillRegistryError",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillRegistryErrorCode",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillRegistryOptions",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillRegistrySnapshot",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillRegistryStatus",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillReloadReceipt",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillRevisionConflictError",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
-    },
-    {
-      "item": "export:@byok-sdk/client#SkillSource",
-      "change": "added",
-      "entry": "task-scoped-skills-registry"
+      "entry": "non-interactive-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/client#UpgradeableRuntimeId",
       "change": "changed",
-      "entry": "antigravity-print-mode-removed"
+      "entry": "oar-0146-runtime-minimums"
     },
     {
-      "item": "export:@byok-sdk/client#isMcpHttpServerConfig",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#normalizeMcpToolSchemaForGemini",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#projectSkillPack",
-      "change": "removed",
-      "entry": "task-scoped-skills-pi-cutover"
-    },
-    {
-      "item": "export:@byok-sdk/client#resolveStorageConfig",
+      "item": "export:@byok-sdk/client#createAutoToolAuthorizationGate",
       "change": "changed",
-      "entry": "cursor-session-store-retention"
+      "entry": "non-interactive-tool-authorization"
     },
     {
-      "item": "export:@byok-sdk/client#startMcpLoopbackFrontHost",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client#startMcpLoopbackGateway",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#AgyAdapter",
+      "item": "export:@byok-sdk/cloud#ActivityAppendRequestSchema",
       "change": "changed",
-      "entry": "antigravity-print-mode-removed"
+      "entry": "terminal-usage-steps"
     },
     {
-      "item": "export:@byok-sdk/client/adapters#AgyAdapterOptions",
+      "item": "export:@byok-sdk/cloud#TimelineEventSchema",
       "change": "changed",
-      "entry": "default-agy-detection"
+      "entry": "terminal-usage-steps"
     },
     {
-      "item": "export:@byok-sdk/client/adapters#OwnedTreeJob",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#PiAdapterOptions",
+      "item": "export:@byok-sdk/protocol#AgentEventOrUnknownSchema",
       "change": "changed",
-      "entry": "task-scoped-skills-pi-cutover"
+      "entry": "terminal-usage-steps"
     },
     {
-      "item": "export:@byok-sdk/client/adapters#PiRuntimeConfig",
+      "item": "export:@byok-sdk/protocol#AgentEventSchema",
       "change": "changed",
-      "entry": "task-scoped-skills-pi-cutover"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
-      "change": "removed",
-      "entry": "antigravity-print-mode-removed"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageUnsupportedReason",
-      "change": "changed",
-      "entry": "antigravity-print-mode-removed"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
-      "change": "changed",
-      "entry": "antigravity-print-mode-removed"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
-      "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeAdapterPrepareInput",
-      "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes",
-      "change": "changed",
-      "entry": "default-agy-detection"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeCapabilities",
-      "change": "changed",
-      "entry": "task-scoped-skills-runtime-capability"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeDetectResult",
-      "change": "changed",
-      "entry": "runtime-minimum-versions"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeDetectionRefusalReason",
-      "change": "changed",
-      "entry": "runtime-minimum-versions"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeObservation",
-      "change": "changed",
-      "entry": "runtime-minimum-versions"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeOperationManifest",
-      "change": "changed",
-      "entry": "task-scoped-skills-runtime-manifest"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#RuntimeOperationStartInput",
-      "change": "changed",
-      "entry": "task-scoped-skills-runtime-capability"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#Win32JobObjectFailure",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
-      "item": "export:@byok-sdk/client/adapters#assignOwnedProcessToJob",
-      "change": "added",
-      "entry": "win32-owned-process-job-object"
-    },
-    {
-      "item": "export:@byok-sdk/client/mcp-server#McpServerOptions",
-      "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/client/testing#LoginShellSnapshot",
-      "change": "added",
-      "entry": "runtime-environment-test-sources"
-    },
-    {
-      "item": "export:@byok-sdk/client/testing#WindowsLogonRegistry",
-      "change": "added",
-      "entry": "runtime-environment-test-sources"
-    },
-    {
-      "item": "export:@byok-sdk/client/testing#setLoginShellSnapshotSource",
-      "change": "added",
-      "entry": "runtime-environment-test-sources"
-    },
-    {
-      "item": "export:@byok-sdk/client/testing#setWindowsLogonRegistrySource",
-      "change": "added",
-      "entry": "runtime-environment-test-sources"
-    },
-    {
-      "item": "export:@byok-sdk/core#PresenceHarnessFact",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/core/sqlite-node#closeSqliteOnInitFailure",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/core/sqlite-node#copySqliteStoreFiles",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/core/sqlite-node#secureSqliteFiles",
-      "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
-    },
-    {
-      "item": "export:@byok-sdk/keys/pi-catalog#PI_MODEL_CATALOG_PI_AI_VERSION",
-      "change": "changed",
-      "entry": "pi-180-closure"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#AgentContentReadPayloadSchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#AgentContentReceiptPayloadSchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionCommitRequestSchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionCommitResponse",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionMutationSchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionPlainMutationSchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionReceiptSchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#AgentMemoryProjectionSealedMutation",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_LIMITS",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#BotTurnOutcome",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#BotTurnOutcomeFragments",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
-      "change": "changed",
-      "entry": "extended-toolset-selection"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#ConnHelloPayload",
-      "change": "changed",
-      "entry": "wire-v9"
+      "entry": "terminal-usage-steps"
     },
     {
       "item": "export:@byok-sdk/protocol#DECLINE_CODES",
       "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#DelegateAction",
-      "change": "added",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
-      "change": "added",
-      "entry": "extended-toolset-selection"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#ForwardToThreadAction",
-      "change": "added",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#HARNESS_TODO_TOOLS",
-      "change": "added",
-      "entry": "ui-runtime-todo-progress"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#HarnessInfo",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#HarnessInventorySchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#HarnessTodoTool",
-      "change": "added",
-      "entry": "ui-runtime-todo-progress"
+      "entry": "non-interactive-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
       "change": "changed",
-      "entry": "bot-turn-outcome-v2"
+      "entry": "terminal-usage-steps"
     },
     {
-      "item": "export:@byok-sdk/protocol#OpenThreadAction",
+      "item": "export:@byok-sdk/protocol#RequestOrigin",
       "change": "added",
-      "entry": "bot-turn-outcome-v2"
+      "entry": "non-interactive-tool-authorization"
     },
     {
-      "item": "export:@byok-sdk/protocol#PROTOCOL_VERSION",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#PresencePublishRequestSchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#REACTION_EMOJI_MAX_BYTES",
+      "item": "export:@byok-sdk/protocol#TERMINAL_INFERENCE_USAGE_MAX_STEPS",
       "change": "added",
-      "entry": "protocol-turn-outcome-react"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#RESULT_OUTCOME_MAX_BYTES",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#RESULT_SCHEMA_MAX_BYTES",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#RUNTIME_IDS",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#ReactAction",
-      "change": "added",
-      "entry": "protocol-turn-outcome-react"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#RuntimeIdSchema",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#RuntimeVersionPolicyProjectionSchema",
-      "change": "changed",
-      "entry": "wire-v9"
+      "entry": "terminal-usage-steps"
     },
     {
       "item": "export:@byok-sdk/protocol#TaskCompletePayloadSchema",
       "change": "changed",
-      "entry": "wire-v9"
+      "entry": "terminal-usage-steps"
     },
     {
       "item": "export:@byok-sdk/protocol#TaskDeclinePayload",
       "change": "changed",
-      "entry": "bot-turn-outcome-v2"
+      "entry": "non-interactive-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/protocol#TaskFailPayloadSchema",
       "change": "changed",
-      "entry": "wire-v9"
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
     },
     {
       "item": "export:@byok-sdk/protocol#TerminalInferenceUsage",
       "change": "changed",
-      "entry": "wire-v9"
+      "entry": "terminal-usage-steps"
     },
     {
-      "item": "export:@byok-sdk/protocol#WIRE_ADDITIONS",
-      "change": "changed",
-      "entry": "extended-toolset-selection"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#botTurnOutcomeFragments",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#collidingMcpToolsetServerName",
-      "change": "added",
-      "entry": "mcp-toolset-server-name-collision"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#composeBotTurnOutcomeSchema",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#isReactionEmoji",
-      "change": "added",
-      "entry": "protocol-turn-outcome-react"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#unknownSdkResultContract",
-      "change": "added",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol#validateResultOutcome",
-      "change": "changed",
-      "entry": "bot-turn-outcome-v2"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
-      "change": "changed",
-      "entry": "extended-toolset-selection"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/constants#EXTENDED_TOOLSET_SELECTION_CAPABILITY",
-      "change": "added",
-      "entry": "extended-toolset-selection"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/constants#PROTOCOL_VERSION",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/constants#RUNTIME_IDS",
-      "change": "changed",
-      "entry": "wire-v9"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/constants#collidingMcpToolsetServerName",
-      "change": "added",
-      "entry": "mcp-toolset-server-name-collision"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_ERROR_CODES",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_LAYOUT_SCHEMA_VERSION",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_LIMITS",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_PATCH_RULES",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_RETRY_RULES",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_SCHEMA_PROBLEMS",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#REPORT_SPEC_RULES",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportBlockAttempt",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportBlockRecord",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportBlockSpec",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportBlockStatus",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportEnvelope",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportErrorCode",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportEvidenceNumber",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportEvidenceUnit",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportFilter",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportFilterSelection",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutElement",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutElementType",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutError",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportLayoutSpec",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportNumberContext",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportNumberToken",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportPatchError",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportPatchInput",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportPatchOp",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportPatchRule",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportPayload",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportResult",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportRetryRule",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportRevConflict",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaIssue",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSchemaProblem",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportSpecRule",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportTokenUnit",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportValidationHooks",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#ReportVisibleWhen",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#applyReportSpecPatch",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#blockFailureCode",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#buildReportEnvelope",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#canRetryReportBlock",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#canonicalReportJson",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#checkReportPatchRevision",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#composeReportPayload",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#currentReadyAttempt",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#defaultReportFilterSelection",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#extractReportNumbers",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#findUnsupportedReportNumber",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#parseReportPatch",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#patchReportPayload",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportBlockAttempt",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportBlockId",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportBlockKind",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportBlockRecord",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportBlockSpec",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportBlockStatus",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportDigest",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportElementId",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportEnvelope",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportEnvelopeFits",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportFilterBar",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportFilterKey",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportLayoutElement",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportLayoutSpec",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportNumberMatches",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportPatchInput",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportPayload",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#reportVisibleWhen",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#retryReportBlock",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#utf8Bytes",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#validateReportLayout",
-      "change": "added",
-      "entry": "report-layout-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout#visibleReportElements",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#EVIDENCE",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#FILTERED_SPEC",
-      "change": "added",
-      "entry": "report-layout-filters"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#INVALID_CASES",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#INVALID_PATCH_CASES",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#InvalidCase",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#NO_READY_ATTEMPTS",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#NUMBER_CASES",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#NumberCase",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#PATCH_SCENARIO",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#RETRY_SCENARIO",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#SUBJECT_CODES",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#VALID_SPEC",
-      "change": "added",
-      "entry": "report-layout-testing-entry"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/report-layout/testing#patchPayloadLimitFixture",
-      "change": "added",
-      "entry": "report-layout-patches"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#BOT_WATCH_MAX",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#CLOUDFLARE_FREE_TIER",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_ACTIONS",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_CHECKS_PER_ALARM",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_CHECK_ERRORS",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_CONDITION_OPS",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_COOLDOWNS",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_DIGEST",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_EVERY_RELEASE",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_HEALTH",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_INBOX_PAGE_MAX",
+      "item": "export:@byok-sdk/protocol#TerminalInferenceUsageStep",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "terminal-usage-steps"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_INBOX_PER_WATCH",
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_INBOX_PROTOCOL",
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_MAX",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_INTERVALS",
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_FANOUT_MAX",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_PARAM_STRING_MAX",
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_RESERVED_SECRET_PREFIX",
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WATCH_ROUTES",
-      "change": "added",
-      "entry": "watch-protocol-contract"
+      "change": "changed",
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_SOURCE_MAX_BYTES_DEFAULT",
+      "item": "export:@byok-sdk/protocol/watch#WatchChannelDescriptor",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_SOURCE_MAX_BYTES_LIMIT",
+      "item": "export:@byok-sdk/protocol/watch#WatchConditionState",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_SOURCE_PARAMS_MAX",
+      "item": "export:@byok-sdk/protocol/watch#WatchConditionStep",
       "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_SUSTAIN_MAX",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_TITLE_MAX",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WATCH_USAGE_WARN_SHARE",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchAction",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchAdminPut",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchAdminPutResult",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchCadence",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchCatalog",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchCatalogError",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchCatalogIssueCode",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchCheckError",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchCondition",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchConditionOp",
-      "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchConfig",
-      "change": "added",
-      "entry": "watch-protocol-contract"
+      "change": "changed",
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WatchConfigCheck",
+      "item": "export:@byok-sdk/protocol/watch#WatchPullChannelDescriptor",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WatchConfigIssueCode",
+      "item": "export:@byok-sdk/protocol/watch#WatchPullConfig",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WatchCooldown",
+      "item": "export:@byok-sdk/protocol/watch#WatchPushAuthDescriptor",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WatchDoorbell",
+      "item": "export:@byok-sdk/protocol/watch#WatchPushChannelDescriptor",
       "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/protocol/watch#WatchDryRunErrorCode",
+      "item": "export:@byok-sdk/protocol/watch#WatchPushConfig",
       "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchDryRunRequest",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchDryRunResult",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchEvery",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchGenerationRequest",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchGenerationState",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchHealth",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchInboxAck",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchInboxAckResult",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchInboxHit",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchInboxPage",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchInterval",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchLocalWindow",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchNextCheck",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchParamSpec",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchRouteError",
-      "change": "added",
-      "entry": "watch-protocol-contract"
+      "entry": "watch-source-channels"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchRouteErrorCode",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchRunState",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchRunStatus",
-      "change": "added",
-      "entry": "watch-protocol-contract"
+      "change": "changed",
+      "entry": "watch-source-channels"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchSourceCalendar",
-      "change": "added",
-      "entry": "watch-protocol-contract"
+      "change": "changed",
+      "entry": "watch-source-channels"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchSourceDescriptor",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchStatus",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchThresholdOp",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeEntry",
-      "change": "added",
-      "entry": "watch-upgrade-impact"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpact",
-      "change": "added",
-      "entry": "watch-upgrade-impact"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpactItem",
-      "change": "added",
-      "entry": "watch-upgrade-impact"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpactOptions",
-      "change": "added",
-      "entry": "watch-upgrade-impact"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpactReason",
-      "change": "added",
-      "entry": "watch-upgrade-impact"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchUpgradeImpactSeverity",
-      "change": "added",
-      "entry": "watch-upgrade-impact"
+      "change": "changed",
+      "entry": "watch-source-channels"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WatchUsageProjection",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#WatchWireError",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#analyzeWatchUpgradeImpact",
-      "change": "added",
-      "entry": "watch-upgrade-impact"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#checkWatchCatalog",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#checkWatchConfig",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#isWatchId",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#isWatchSecretName",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#nextWatchCheck",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#parseWatchDoorbell",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#parseWatchDryRunResult",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#parseWatchGenerationState",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#parseWatchInboxAckResult",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#parseWatchInboxPage",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#parseWatchStatus",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#projectWatchUsage",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#watchCheckMinutes",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#watchConfigSchema",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#watchDraftSchemas",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#watchDurationMinutes",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/protocol/watch#watchLocalDate",
-      "change": "added",
-      "entry": "watch-protocol-contract"
-    },
-    {
-      "item": "export:@byok-sdk/server#LoopbackListenerOptions",
       "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/server#TaskSnapshot",
-      "change": "changed",
-      "entry": "server-task-terminal-at"
-    },
-    {
-      "item": "export:@byok-sdk/ui-runtime#TodoProgress",
+      "item": "export:@byok-sdk/protocol/watch#checkWatchPushFanout",
       "change": "added",
-      "entry": "ui-runtime-todo-progress"
+      "entry": "watch-source-channels"
     },
     {
-      "item": "export:@byok-sdk/ui-runtime#todoProgress",
+      "item": "export:@byok-sdk/protocol/watch#initialConditionState",
       "change": "added",
-      "entry": "ui-runtime-todo-progress"
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#needsLocalDate",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#satisfiedOnce",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#stepCondition",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#watchManagedSecrets",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#JsonNumberPullChannelSpec",
+      "change": "added",
+      "entry": "signed-watch-worker-ingress"
     },
     {
       "item": "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",
-      "change": "added",
-      "entry": "watch-worker-package"
+      "change": "removed",
+      "entry": "signed-watch-worker-ingress"
     },
     {
-      "item": "export:@byok-sdk/watch-worker#WatchCheckFailure",
+      "item": "export:@byok-sdk/watch-worker#WatchPullChannel",
       "change": "added",
-      "entry": "watch-worker-package"
+      "entry": "signed-watch-worker-ingress"
     },
     {
-      "item": "export:@byok-sdk/watch-worker#WatchHubClass",
+      "item": "export:@byok-sdk/watch-worker#WatchPushChannel",
       "change": "added",
-      "entry": "watch-worker-package"
+      "entry": "signed-watch-worker-ingress"
     },
     {
-      "item": "export:@byok-sdk/watch-worker#WatchHubInstance",
+      "item": "export:@byok-sdk/watch-worker#WatchPushSignature",
       "change": "added",
-      "entry": "watch-worker-package"
+      "entry": "signed-watch-worker-ingress"
     },
     {
       "item": "export:@byok-sdk/watch-worker#WatchSource",
-      "change": "added",
-      "entry": "watch-worker-package"
+      "change": "removed",
+      "entry": "signed-watch-worker-ingress"
     },
     {
-      "item": "export:@byok-sdk/watch-worker#WatchSourceIo",
+      "item": "export:@byok-sdk/watch-worker#WatchSourceBinding",
       "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker#WatchSourceReading",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker#WatchWorker",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker#WatchWorkerEnv",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker#WatchWorkerHandler",
-      "change": "added",
-      "entry": "watch-worker-package"
+      "entry": "signed-watch-worker-ingress"
     },
     {
       "item": "export:@byok-sdk/watch-worker#createWatchWorker",
+      "change": "changed",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#jsonNumberPullChannel",
       "change": "added",
-      "entry": "watch-worker-package"
+      "entry": "signed-watch-worker-ingress"
     },
     {
       "item": "export:@byok-sdk/watch-worker#jsonNumberSource",
+      "change": "removed",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker/custody#deleteWatchSecret",
       "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#CLOUDFLARE_DISCONNECT_LINKS",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#CloudflareAccess",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#CloudflareErrorDetail",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#WatchConnectReceipt",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#WatchCustodyError",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#WatchCustodyErrorCode",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#WatchDeployReceipt",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#WatchTemplate",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#WatchWorkerAdmin",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#connectWatchWorker",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#putWatchSecret",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#removeWatch",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#resumeWatchGeneration",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#sealWatchGeneration",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#verifyWatchEditorToken",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#watchScriptName",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#watchTemplateDigest",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/custody#writeWatch",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WATCH_DOORBELL_BACKOFF_MAX_MS",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WATCH_DOORBELL_BACKOFF_MIN_MS",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WatchConnection",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WatchInboxBinding",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WatchInboxError",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WatchInboxErrorCode",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WatchInboxLocalErrorCode",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WatchInboxReader",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WatchInboxReaderOptions",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#WebSocketLike",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#createWatchInboxReader",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#generateWatchInboxKey",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "export:@byok-sdk/watch-worker/inbox#watchInboxKeyHash",
-      "change": "added",
-      "entry": "watch-worker-package"
-    },
-    {
-      "item": "store:bot-collaboration-ledger",
-      "change": "changed",
-      "before": "k4=1 k8=3 ddl-sha256=10c5abc21474e995",
-      "after": "k4=1 k8=8 ddl-sha256=10c5abc21474e995",
-      "entry": "bot-collaboration-ledger-k8-format-8"
-    },
-    {
-      "item": "store:cloud-dataplane-postgres",
-      "change": "changed",
-      "before": "migrations=41 last=0041_wire_v8.sql sha256=22faa960dfc35ebf",
-      "after": "migrations=42 last=0042_wire_v9.sql sha256=3b97b4444def5feb",
-      "entry": "cloud-postgres-wire-v9"
-    },
-    {
-      "item": "store:pi-durable",
-      "change": "changed",
-      "before": "@earendil-works/pi-durable@1.7.0",
-      "after": "@earendil-works/pi-durable@1.8.0",
-      "entry": "pi-180-closure"
+      "entry": "watch-worker-delete-secret"
     }
   ]
 }

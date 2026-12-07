@@ -1,9 +1,7 @@
-# ADR-045：托管 wire 按数据类别端到端加密（#654 设计草案）
+# ADR-045：托管 wire 按数据类别端到端加密（#654）
 
-> **来源**：PR [#685](https://github.com/Ancienttwo/byok-sdk/pull/685) 加入本文；跟踪 issue [#654](https://github.com/Ancienttwo/byok-sdk/issues/654)。移入时（2026-11-01）的状态：正文状态行仍写「设计草案第二版，等待 owner 决定」；v1（C1、C3）和 v2（#1045：C2 消息正文、C4 记忆投影）已交付，见 §6.1 的后记。[`docs/security.md:910`](../security.md) 把 §11.3 的取舍作为已接受的设计引用。
-> **移入**：#1291 把本文从已退役的 plans 目录（`2026-10-22-654-hosted-wire-e2ee.md`）移到这里。正文未改；只把指向已移走或已删除文件的链接改为新位置或合入它的 PR。
-
-状态：设计草案第二版，等待 owner 决定。本文不改变现行 SDK API、wire、schema、存储或部署。
+> **来源**：PR [#685](https://github.com/Ancienttwo/byok-sdk/pull/685) 加入本文；跟踪 issue [#654](https://github.com/Ancienttwo/byok-sdk/issues/654)。v1（C1、C3）和 v2（#1045：C2 消息正文、C4 记忆投影）均已交付，见 §6.1 的后记。[`docs/security.md:910`](../security.md) 把 §11.3 的取舍作为已接受的设计引用。
+> **移入**：#1291 把本文从已退役的 plans 目录（`2026-10-22-654-hosted-wire-e2ee.md`）移到这里。只把指向已移走或已删除文件的链接改为新位置或合入它的 PR。
 
 日期：2026-10-22（Asia/Taipei）。
 SDK 基线：`7c0bbebc720de5bebb13b7529ad161b9c19f03bb`。第一版随 [PR #685](https://github.com/Ancienttwo/byok-sdk/pull/685) 合入，基线是 `473cc4c4`。第一版引用的源码文件在两个基线之间没有变化。`docs/spec.md` 的行号已按新基线更新。第二版新增的引用都按新基线核对过。

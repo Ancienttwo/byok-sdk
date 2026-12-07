@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { desktopRef, validateDesktopDraft } from '../draft.ts';
 import { desktopRunDraft, RUN_BUDGET_MS, type BrowserSessionConfig, type DesktopRunDraft, type DesktopStep } from '../protocol.ts';
 import type { McpToolResult } from './mcp-client.ts';
 import { BROWSER_TOOLS, startBrowserSession } from './browser.ts';
@@ -36,10 +37,10 @@ function stubSession(onExecute: (step: DesktopStep) => void = () => {}): EffectS
   const executed: string[] = [];
   return {
     executed,
-    action: 'desktop_run', backend: 'agent-desktop', backendVersion: '1.4.0', freshOp: 'observe',
+    action: 'desktop_run', backend: 'agent-desktop', backendVersion: '1.4.0',
     schema: desktopRunDraft,
-    validate: () => undefined,
-    refOf: step => (step.op === 'click' ? step.ref : undefined),
+    validate: validateDesktopDraft,
+    refOf: desktopRef,
     precheck: async () => {},
     execute: async step => { executed.push(step.op); onExecute(step); },
     postcheck: async () => {},

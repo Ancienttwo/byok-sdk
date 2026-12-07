@@ -72,16 +72,14 @@ export function appImageRuntimeLayout(bytes) {
   if (sections.entries.length > 0) assert.equal(bytes.readUInt16LE(58), SECTION_HEADER_SIZE, 'AppImage runtime has an invalid section header size');
 
   const segmentRange = header => fileRange(bytes, Number(header.readBigUInt64LE(8)), Number(header.readBigUInt64LE(32)), 'segment');
-  const interp = programs.entries.filter(header => header.readUInt32LE(0) === PT_INTERP);
-  assert.equal(interp.length, 1, 'AppImage runtime needs exactly one PT_INTERP');
-  const interpreterRange = segmentRange(interp[0]);
-  const loader = bytes.subarray(...interpreterRange);
-  assert.ok(loader[0] === 47 && loader.indexOf(0) === loader.length - 1, 'AppImage runtime has an invalid ELF interpreter');
+  assert.ok(!programs.entries.some(header => header.readUInt32LE(0) === PT_INTERP),
+    'Static AppImage runtime must have no PT_INTERP');
   assert.ok(programs.entries.some(header => header.readUInt32LE(0) === PT_LOAD), 'AppImage runtime needs a load segment');
   const dynamic = programs.entries.filter(header => header.readUInt32LE(0) === PT_DYNAMIC);
-  assert.equal(dynamic.length, 1, 'AppImage runtime needs exactly one PT_DYNAMIC');
+  assert.ok(dynamic.length <= 1, 'AppImage runtime must have at most one PT_DYNAMIC');
   const executable = programs.entries.filter(header => (header.readUInt32LE(4) & PF_X) !== 0).map(segmentRange);
-  const protectedRanges = [[0, ELF_HEADER_SIZE], programs.range, sections.range, interpreterRange, segmentRange(dynamic[0]), ...executable];
+  // A static PIE still carries loader data for its own relocations.
+  const protectedRanges = [[0, ELF_HEADER_SIZE], programs.range, sections.range, ...dynamic.map(segmentRange), ...executable];
   const digestRange = digestSection(bytes, sections.entries, bytes.readUInt16LE(62), protectedRanges);
   return { pie: type === ET_DYN, digestRange };
 }

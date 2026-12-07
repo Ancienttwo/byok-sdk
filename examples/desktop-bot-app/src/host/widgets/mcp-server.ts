@@ -20,7 +20,7 @@ async function callHost(call: McpServerToolCall, route: string, serverUrl: strin
   try {
     response = await fetch(new URL(route, serverUrl), {
       method: 'POST', redirect: 'error', signal: call.signal, headers: { 'content-type': 'application/json' },
-      body: `{"assertion":${JSON.stringify(issued.assertion)},"arguments":${encodeJson(call.arguments ?? null)}}`,
+      body: `{"assertion":${JSON.stringify(issued.assertion)},"arguments":${encodeJson(call.arguments ?? {})}}`,
     });
     if (response.ok) return await response.json() as ToolOutcome<unknown, string>;
   } catch {
@@ -50,11 +50,11 @@ export async function runWidgetMcpServer(args: readonly string[]): Promise<numbe
         inputSchema: REPORT_INPUT_SCHEMA,
       }, {
         name: PATCH_REPORT_TOOL,
-        description: 'Edits one visible report in this thread. Use read_report to get its current rev as baseRev and find array indices. Ops run in order against spec. Add elements or blocks only at /elements/- or /blocks/- and remove by index. Replace an element’s props, existing props field, or children list. Add or remove subtitle and description. Edit individual children or props/citations entries by index; use - to append. Put replacements and additions before removals, and remove list entries from highest index to lowest. To add a block, render its data widget in this turn, then add the block and its data_block element and mount the element in children in the same patch. Clean up mounts and citations when removing blocks. Returns id and rev. On REPORT_REV_CONFLICT, read the report again before retrying.',
+        description: `Edits a visible report in this thread. Use read_report (omit reportId to list) for baseRev and indices. Ops run in order against spec. Add elements or blocks only at /elements/- or /blocks/-. Remove by index. Replace props, existing props fields or children lists. Add or remove subtitle and description. Add, replace or remove the whole { filter, in } at /elements/<i>/visibleWhen before deleting elements. Edit children or props/citations entries by index or append with -. Put additions and replacements before removals. Delete list entries highest index first. To add a block, render its data widget this turn, then add the block, its data_block and its mount in children in one patch. Remove mounts and citations for deleted blocks. Returns id and rev. On REPORT_REV_CONFLICT, read again before retrying. ${REPORT_INPUT_SCHEMA.description}`,
         inputSchema: PATCH_REPORT_INPUT_SCHEMA,
       }, {
         name: READ_REPORT_TOOL,
-        description: 'Reads the current id, revision, layout spec and block statuses with attempt counts for a visible report in this thread. Use it before editing a report or after a revision conflict.',
+        description: 'Reads a visible report in this thread (id, revision, layout spec and block statuses with attempt counts). Omit reportId to list visible reports in this thread.',
         inputSchema: READ_REPORT_INPUT_SCHEMA,
       }],
       callTool: async call => {

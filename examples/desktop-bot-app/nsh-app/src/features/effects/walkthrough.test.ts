@@ -37,7 +37,7 @@ function makeCard(overrides: Partial<CardItem> = {}): CardItem {
     key: "kc1",
     id: "c1",
     folded: false,
-    subject: { kind: "browser", draft: BROWSER_DRAFT },
+    subject: { kind: "browser", targets: {}, draft: BROWSER_DRAFT },
     summary: "Put two in the cart",
     phase: "succeeded",
     expiresAt: Date.UTC(2026, 11, 6, 9, 0),
@@ -96,7 +96,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
       category: "interact",
       status: "failed",
       glyph: "✕",
-      text: "Type “2” into e5",
+      text: "Type “2” into an element",
       failureCode: "ref_unknown",
       failureText: "An element the Bot had not seen",
     });
@@ -109,7 +109,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
       category: "interact",
       status: "unrun",
       glyph: "○",
-      text: "Click element e9",
+      text: "Click an element",
     });
   });
 
@@ -118,7 +118,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
       makeCard({
         id: "c2",
         phase: "running",
-        subject: { kind: "desktop", draft: DESKTOP_DRAFT },
+        subject: { kind: "desktop", targets: {}, draft: DESKTOP_DRAFT },
       }),
     );
     expect(running.kind).toBe("desktop");
@@ -137,7 +137,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
       makeCard({
         id: "c3",
         phase: "succeeded",
-        subject: { kind: "desktop", draft: DESKTOP_DRAFT },
+        subject: { kind: "desktop", targets: {}, draft: DESKTOP_DRAFT },
         run: { outcome: "stale_observation", previewUnavailable: false, steps: [] },
       }),
     );
@@ -154,7 +154,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
       () =>
         buildWalkthrough(
           makeCard({
-            subject: { kind: "browser", draft: { basedOn: "", origins: ["https://a.test"], steps: [{ op: "back" }] } },
+            subject: { kind: "browser", targets: {}, draft: { basedOn: "", origins: ["https://a.test"], steps: [{ op: "back" }] } },
           }),
         ),
       "invalid_draft",
@@ -163,7 +163,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
       () =>
         buildWalkthrough(
           makeCard({
-            subject: { kind: "browser", draft: { basedOn: "fresh", origins: [], steps: [{ op: "back" }] } },
+            subject: { kind: "browser", targets: {}, draft: { basedOn: "fresh", origins: [], steps: [{ op: "back" }] } },
           }),
         ),
       "invalid_draft",
@@ -172,7 +172,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
       () =>
         buildWalkthrough(
           makeCard({
-            subject: { kind: "browser", draft: { basedOn: "fresh", origins: ["https://a.test"], steps: [] } },
+            subject: { kind: "browser", targets: {}, draft: { basedOn: "fresh", origins: ["https://a.test"], steps: [] } },
           }),
         ),
       "invalid_draft",
@@ -181,7 +181,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
       () =>
         buildWalkthrough(
           makeCard({
-            subject: { kind: "desktop", draft: { basedOn: "fresh", app: "   ", steps: [{ op: "focus" }] } },
+            subject: { kind: "desktop", targets: {}, draft: { basedOn: "fresh", app: "   ", steps: [{ op: "focus" }] } },
           }),
         ),
       "invalid_draft",
@@ -195,6 +195,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
           makeCard({
             subject: {
               kind: "browser",
+              targets: {},
               draft: {
                 basedOn: "fresh",
                 origins: ["https://shop.example.com"],
@@ -211,6 +212,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
           makeCard({
             subject: {
               kind: "desktop",
+              targets: {},
               draft: {
                 basedOn: "fresh",
                 app: "Notes",
@@ -227,6 +229,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
           makeCard({
             subject: {
               kind: "browser",
+              targets: {},
               draft: {
                 basedOn: "fresh",
                 origins: ["https://shop.example.com"],
@@ -243,6 +246,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
           makeCard({
             subject: {
               kind: "desktop",
+              targets: {},
               draft: {
                 basedOn: "fresh",
                 app: "Notes",
@@ -259,6 +263,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
           makeCard({
             subject: {
               kind: "browser",
+              targets: {},
               draft: {
                 basedOn: "fresh",
                 origins: ["https://shop.example.com"],
@@ -276,6 +281,7 @@ describe("Walkthrough pure model and state machine (#2714)", () => {
           makeCard({
             subject: {
               kind: "browser",
+              targets: {},
               draft: {
                 basedOn: "fresh",
                 origins: ["https://shop.example.com"],

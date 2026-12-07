@@ -872,6 +872,7 @@ import { type CollaborationState, type MessageRef, type Thread } from './model.j
 import { type ThreadStatus } from './rules/threads.js';
 import { type ContextTurn, type DraftChoices, type OutcomeOffer } from './schema.js';
 import { type DelegationCancelResult, type IntentCancelResult, type TurnCancelResult } from './rules/delegation.js';
+import type { OutcomePorts } from './rules/outcome.js';
 import { type MessageDisposition } from './rules/message.js';
 import { type CardConnector } from './commit.js';
 import type { CardSettle, CardSettleResult } from './rules/cards.js';
@@ -899,7 +900,7 @@ export interface BotOptions {
     channel?: ChannelOptions;
     models?: Record<string, ExecutionTemplate>;
     readOnlyToolsets?: readonly string[];
-    connector: CardConnector;
+    connector: CardConnector & Pick<OutcomePorts, 'validateDraft'>;
     connectorStartTimeoutMs?: number;
     contextMaxBytes?: number;
     contextTurnLimit?: number;
@@ -2363,7 +2364,7 @@ export type MessageDisposition = {
 export declare function hostMessageDisposition(result: unknown): MessageDisposition;
 // ==== @byok-sdk/bot-collaboration dist/rules/outcome.d.ts ====
 import { type BotTurnOutcome, type ResultSchema } from '@byok-sdk/protocol';
-import { type Card, type Question, type Turn } from './turn.js';
+import { type Card, type Json, type Question, type Turn } from './turn.js';
 import { type DelegationBot, type DelegationState, type IntentFacts, type Publish } from './delegation.js';
 import { type RoomsState } from './rooms.js';
 import { type Autonomy, type AutonomyState } from './autonomy.js';
@@ -2397,6 +2398,7 @@ export interface OutcomePorts {
     updateRoutine(turn: Turn, action: Action<'update_routine'>): void;
     cancelRoutine(turn: Turn, action: Action<'cancel_routine'>): void;
     deliver?(turn: Turn, key: string, text: string): void;
+    validateDraft?(action: string, draft: Json): string | undefined;
     watch?: WatchContext;
     roomPosts?: boolean;
 }

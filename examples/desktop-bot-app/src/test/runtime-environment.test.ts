@@ -5,6 +5,7 @@ import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { composeHost } from '../host/compose.ts';
+import { offlineFetch } from '../host/effects/fake-tools.ts';
 
 it.runIf(process.env.CI === 'true')('starts the Host daemon with the suite snapshot source', { timeout: 120_000 }, async () => {
   const sourceCalls = Reflect.get(globalThis, Symbol.for('byok.desktop-test.runtime-environment-source-calls'));
@@ -23,7 +24,7 @@ it.runIf(process.env.CI === 'true')('starts the Host daemon with the suite snaps
       productId: 'byok-desktop-env-test',
       productName: 'BYOK Desktop Environment Test',
       releaseVersion: '0.0.1',
-      effectsRunner: { command: process.execPath, args: ['-e', '0'] },
+      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch,
       storeDir: path.join(root, 'store'),
       hostStorageRoot: path.join(root, 'home'),
       deviceCredentials: new InMemoryDeviceCredentialBackend(),

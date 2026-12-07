@@ -17,12 +17,22 @@ import type {
   ReportWriteResult, WidgetCaller, WidgetRecord, WidgetSource,
 } from './types.ts';
 
+import { INBOUND_MCP_CALL_METHODS, INBOUND_MCP_CALL_OUTCOMES, INBOUND_MCP_TRANSPORTS,
+  type InboundMcpCallLogEntry, type InboundMcpKeyView, type McpCallLogParams } from '../connect/types.ts';
+
+export interface StoredInboundMcpKey extends InboundMcpKeyView {
+  readonly salt: string;
+  readonly digest: string;
+}
+
+const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
+
 /**
- * Version 12 records the per-Turn report patch count (ADR-062 D6). There are no upgrade
+ * Version 13 adds inbound MCP keys and call metadata (ADR-065 O6). There are no upgrade
  * steps: the product has not shipped, so a store of another version is refused and the owner starts fresh with a new
  * store and K8 ledger (ADR-057 D9).
  */
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,
@@ -48,7 +58,7 @@ CREATE INDEX entries_thread ON entries (thread_id, seq);
 CREATE TABLE turns (turn_id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT, root TEXT NOT NULL, seq INTEGER NOT NULL, projection TEXT NOT NULL,
   concluded INTEGER NOT NULL DEFAULT 0, retained INTEGER NOT NULL DEFAULT 0) STRICT;
 CREATE INDEX turns_bot ON turns (bot_id, seq);
-INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0);
+INSERT INTO meta (key, value) VALUES ('schema', ${SCHEMA_VERSION}), ('team_revision', 0), ('widget_seq', 0), ('report_seq', 0), ('inbound_mcp_enabled', 0);
 CREATE TABLE widgets (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TEXT NOT NULL, turn_id TEXT NOT NULL,
   anchor INTEGER NOT NULL CHECK (anchor >= 0), item TEXT NOT NULL) STRICT;
 CREATE INDEX widgets_bot ON widgets (bot_id, id);
@@ -83,6 +93,21 @@ CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TE
   step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
   height INTEGER NOT NULL CHECK (height > 0), created INTEGER NOT NULL) STRICT;
 CREATE INDEX effect_shots_bot ON effect_shots (bot_id);
+CREATE TABLE inbound_mcp_keys (
+  key_id TEXT PRIMARY KEY, name TEXT NOT NULL, salt TEXT NOT NULL, digest TEXT NOT NULL,
+  scopes_json TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER
+) STRICT;
+CREATE TABLE inbound_mcp_calls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, key_id TEXT, key_name TEXT,
+  transport TEXT NOT NULL CHECK (transport IN (${sqlEnum(INBOUND_MCP_TRANSPORTS)})),
+  method TEXT NOT NULL CHECK (method IN (${sqlEnum(INBOUND_MCP_CALL_METHODS)})),
+  tool_name TEXT, scope TEXT,
+  outcome TEXT NOT NULL CHECK (outcome IN (${sqlEnum(INBOUND_MCP_CALL_OUTCOMES)})),
+  http_status INTEGER, duration_ms INTEGER NOT NULL CHECK (duration_ms >= 0),
+  CHECK ((key_id IS NULL) = (key_name IS NULL)),
+  CHECK ((tool_name IS NULL) = (scope IS NULL)),
+  CHECK (method = 'tools/call' OR tool_name IS NULL)
+) STRICT;
 `;
 
 /** The newest screenshots a Bot keeps; an older one is deleted when a newer one is written, so the store stays bounded. */
@@ -314,6 +339,7 @@ function widgetOf(row: WidgetRow): WidgetRecord {
 }
 
 interface ReportRow { id: number; bot_id: string; thread_id: string; turn_id: string; anchor: number; rev: number; payload: string; subjects: string; items: string }
+const VISIBLE_REPORT = 'bot_id = ? AND thread_id = ? AND anchor >= ?';
 
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(entry => typeof entry === 'string');
 const isCopies = (value: unknown): value is ReportItemCopy[] => Array.isArray(value)
@@ -347,7 +373,8 @@ export function refuseCall<E extends string>(error: E, keyword: string, pointer:
 }
 
 export const widgetTaskInactive = () => refuseCall('WIDGET_TASK_INACTIVE', 'task-inactive', '', 'This task can no longer use the widget toolset');
-export const reportNotFound = () => refuseCall('REPORT_NOT_FOUND', 'report-not-found', '/reportId', 'No visible report has this id');
+export const reportNotFound = () => refuseCall('REPORT_NOT_FOUND', 'report-not-found', '/reportId',
+  'No visible report has this id; call read_report without reportId to list visible reports in this thread');
 
 /**
  * The Host store (#1499 s1.4): the app's own SQLite with the roster and its revision, the transcript, the
@@ -402,6 +429,67 @@ export class HostStore {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  inboundMcpEnabled(): boolean {
+    const row = this.db.prepare("SELECT value FROM meta WHERE key = 'inbound_mcp_enabled'").get();
+    return row?.value === 1;
+  }
+
+  setInboundMcpEnabled(enabled: boolean): void {
+    this.db.prepare("UPDATE meta SET value = ? WHERE key = 'inbound_mcp_enabled'").run(Number(enabled));
+  }
+
+  addInboundMcpKey(key: StoredInboundMcpKey): void {
+    this.db.prepare(`INSERT INTO inbound_mcp_keys (key_id, name, salt, digest, scopes_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(key.keyId, key.name, key.salt, key.digest, JSON.stringify(key.scopes), key.createdAt);
+  }
+
+  inboundMcpKey(keyId: string): StoredInboundMcpKey | undefined {
+    const row = this.db.prepare(`SELECT key_id AS keyId, name, salt, digest, scopes_json AS scopesJson, created_at AS createdAt,
+      last_used_at AS lastUsedAt, revoked_at AS revokedAt FROM inbound_mcp_keys WHERE key_id = ?`).get(keyId) as
+      (Omit<StoredInboundMcpKey, 'scopes'> & { scopesJson: string }) | undefined;
+    if (row === undefined) return undefined;
+    const { scopesJson, ...key } = row;
+    return { ...key, scopes: JSON.parse(scopesJson) };
+  }
+
+  inboundMcpKeys(): InboundMcpKeyView[] {
+    const rows = this.db.prepare(`SELECT key_id AS keyId, name, scopes_json AS scopesJson, created_at AS createdAt,
+      last_used_at AS lastUsedAt, revoked_at AS revokedAt FROM inbound_mcp_keys ORDER BY created_at DESC, key_id`).all() as
+      (Omit<InboundMcpKeyView, 'scopes'> & { scopesJson: string })[];
+    return rows.map(({ scopesJson, ...key }) => ({ ...key, scopes: JSON.parse(scopesJson) }));
+  }
+
+  revokeInboundMcpKey(keyId: string): boolean {
+    return this.db.prepare(`UPDATE inbound_mcp_keys SET revoked_at = coalesce(revoked_at, ?) WHERE key_id = ?`)
+      .run(this.now(), keyId).changes !== 0;
+  }
+
+  recordInboundMcpCall(call: Omit<InboundMcpCallLogEntry, 'id'>): void {
+    this.transaction(() => {
+      this.db.prepare(`INSERT INTO inbound_mcp_calls
+        (at, key_id, key_name, transport, method, tool_name, scope, outcome, http_status, duration_ms)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(call.at, call.keyId, call.keyName, call.transport, call.method,
+          call.toolName, call.scope, call.outcome, call.httpStatus, call.durationMs);
+      this.db.prepare(`DELETE FROM inbound_mcp_calls WHERE id <= (
+        SELECT id FROM inbound_mcp_calls ORDER BY id DESC LIMIT 1 OFFSET 500)`).run();
+      if (call.keyId !== null) {
+        this.db.prepare('UPDATE inbound_mcp_keys SET last_used_at = max(coalesce(last_used_at, 0), ?) WHERE key_id = ?')
+          .run(call.at, call.keyId);
+      }
+    });
+  }
+
+  inboundMcpCallCount(): number {
+    return this.db.prepare('SELECT count(*) AS count FROM inbound_mcp_calls').get()!.count as number;
+  }
+
+  inboundMcpCalls({ limit = 50, beforeId, keyId }: McpCallLogParams): InboundMcpCallLogEntry[] {
+    return this.db.prepare(`SELECT id, at, key_id AS keyId, key_name AS keyName, transport, method,
+      tool_name AS toolName, scope, outcome, http_status AS httpStatus, duration_ms AS durationMs
+      FROM inbound_mcp_calls WHERE (? IS NULL OR id < ?) AND (? IS NULL OR key_id = ?)
+      ORDER BY id DESC LIMIT ?`).all(beforeId ?? null, beforeId ?? null, keyId ?? null, keyId ?? null, limit) as unknown as InboundMcpCallLogEntry[];
   }
 
   private bumpRevision(to?: number): void {
@@ -772,10 +860,19 @@ export class HostStore {
   }
 
   /** Model tools may address only reports visible in the calling Turn's thread. */
-  visibleReport(turn: { readonly botId: string; readonly threadId: string }, key: string): ReportRecord | undefined {
-    const record = this.report(turn.botId, key);
-    if (record?.threadId === turn.threadId && record.anchor >= this.clearSeq(turn.threadId)) return record;
-    return undefined;
+  visibleReport(turn: Pick<ReportRecord, 'botId' | 'threadId'>, key: string): ReportRecord | undefined {
+    const id = reportRowId(key);
+    if (id === undefined) return undefined;
+    const row = this.db.prepare(`SELECT * FROM reports WHERE ${VISIBLE_REPORT} AND id = ?`)
+      .get(turn.botId, turn.threadId, this.clearSeq(turn.threadId), id) as ReportRow | undefined;
+    return row && reportOf(row);
+  }
+
+  /** Visible reports in transcript order, newest first. */
+  visibleReports(turn: Pick<ReportRecord, 'botId' | 'threadId'>, limit = 20): { reports: ReportRecord[]; truncated: boolean } {
+    const rows = this.db.prepare(`SELECT * FROM reports WHERE ${VISIBLE_REPORT} ORDER BY anchor DESC, id DESC LIMIT ?`)
+      .all(turn.botId, turn.threadId, this.clearSeq(turn.threadId), limit + 1) as unknown as ReportRow[];
+    return { reports: rows.slice(0, limit).map(reportOf), truncated: rows.length > limit };
   }
 
   /** Checks visibility and quotas, then materializes and charges an accepted patch in one transaction. */

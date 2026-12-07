@@ -31,6 +31,8 @@
  *   https://developers.cloudflare.com/durable-objects/reference/durable-object-class-migrations-legacy/
  * - Script secret (`PUT .../scripts/{script_name}/secrets`, `{ name, text, type: 'secret_text' }`):
  *   https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/secrets/methods/update
+ * - Delete script secret (`DELETE .../scripts/{script_name}/secrets/{secret_name}`):
+ *   https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/secrets/methods/delete/
  * - workers.dev route (`POST .../scripts/{script_name}/subdomain`, `{ enabled, previews_enabled }`):
  *   https://developers.cloudflare.com/api/typescript/resources/workers/subresources/scripts/subresources/subdomain/methods/create/
  * - Account subdomain (`GET /accounts/{account_id}/workers/subdomain` → `result.subdomain`):
@@ -214,7 +216,8 @@ async function accountSubdomain(call: CloudflareCall): Promise<string> {
  *    route is a script setting the upload does not touch;
  * 4. on its receipt the Host writes `generation` into its binding record, the
  *    role rewrites every non-removed watch from the K8 ledger with
- *    {@link writeWatch}, and the Host starts a new inbox reader whose cursor is 0.
+ *    {@link writeWatch}, and the role calls {@link resumeWatchGeneration} to
+ *    enable evaluations. The Host reads the new generation from cursor 0.
  *
  * Retry and recovery. When the Worker already serves `generation`, an earlier
  * attempt's upload landed although its answer was lost: the upload is sent
@@ -259,8 +262,9 @@ export async function sealWatchGeneration(worker: WatchWorkerAdmin, input: { gen
 }
 
 /**
- * `POST /v1/generation/resume`: undoes a seal when the switch is abandoned
- * (ADR-059 D5); the generation checks again from its watches' due times.
+ * `POST /v1/generation/resume`: enables evaluations after all watches are
+ * restored into a new generation, or undoes the seal on an abandoned switch.
+ * Pull checks run from the watches' due times.
  * Idempotent. `generation_mismatch` when the Worker serves another generation:
  * an upload the caller thought failed has landed, and the upgrade is finished
  * with {@link upgradeWatchTemplate} instead.
@@ -296,11 +300,27 @@ export async function putWatchSecret(
 ): Promise<{ scriptName: string; name: string; writtenAt: string }> {
   const call = cloudflareCall(access);
   const scriptName = scriptOf(input.bindingId);
-  if (typeof input.name === 'string' && input.name.startsWith(WATCH_RESERVED_SECRET_PREFIX)) throw new WatchCustodyError('secret_name_reserved', `secret names starting with ${WATCH_RESERVED_SECRET_PREFIX} belong to the template`);
-  if (!isWatchSecretName(input.name)) throw new WatchCustodyError('input_invalid', 'secret name must be an upper-case catalog secret name');
+  checkSourceSecretName(input.name);
   if (typeof input.value !== 'string' || input.value.length === 0) throw new WatchCustodyError('input_invalid', 'secret value is empty');
   await writeSecret(call, scriptName, input.name, input.value);
   return { scriptName, name: input.name, writtenAt: new Date().toISOString() };
+}
+
+/** Removes a data-source secret using the resident Editor token (ADR-063 D4). */
+export async function deleteWatchSecret(
+  access: CloudflareAccess,
+  input: { bindingId: string; name: string },
+): Promise<{ scriptName: string; name: string; deletedAt: string }> {
+  const call = cloudflareCall(access);
+  const scriptName = scriptOf(input.bindingId);
+  checkSourceSecretName(input.name);
+  await cloudflareRequest(call, 'DELETE', `/workers/scripts/${scriptName}/secrets/${input.name}`, undefined);
+  return { scriptName, name: input.name, deletedAt: new Date().toISOString() };
+}
+
+function checkSourceSecretName(name: unknown): void {
+  if (typeof name === 'string' && name.startsWith(WATCH_RESERVED_SECRET_PREFIX)) throw new WatchCustodyError('secret_name_reserved', `secret names starting with ${WATCH_RESERVED_SECRET_PREFIX} belong to the template`);
+  if (!isWatchSecretName(name)) throw new WatchCustodyError('input_invalid', 'secret name must be an upper-case catalog secret name');
 }
 
 /**

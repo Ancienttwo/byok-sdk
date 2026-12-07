@@ -77,6 +77,12 @@ An artifact SHA-256 only proves that downloaded bytes match a manifest. If the m
 
 ## Version selection
 
+0.49.0 is the MINOR candidate for all ten public packages, including the
+first publication of `@byok-sdk/watch-worker`. It moves the wire to v9 and
+carries 19 breaking and 26 additive manifest entries.
+[Candidate notes](../../docs/releases/v0.49.0.md) ·
+[Host upgrade checklist](../../docs/releases/host-upgrade-0.49.0.md)
+
 0.48.0 is the published MINOR for all nine public packages. It was published on
 npm `latest` on 2026-11-29 (UTC) from `v0.48.0` (`772b56b22`) using exact-SHA
 release validation
@@ -155,7 +161,8 @@ published on 2026-11-14 (UTC). cloud-do left the release train at 0.43.0 (#1959)
 its existing npm versions are deprecated and receive no further releases or fixes.
 See the [release notes](../../docs/releases/v0.43.0.md)
 and [Host upgrade order](../../docs/releases/v0.43.0.md#host-upgrade-order).
-The registry read of 2026-11-29 (UTC) reports `latest` 0.48.0 for all nine packages.
+The registry read of 2026-12-07 (UTC) reports `latest` 0.48.0 for the nine published
+packages and no `@byok-sdk/watch-worker` package.
 
 Use the authoritative [pre-1.0 version policy](../../docs/spec.md#pre-10-package-version-policy).
 Historical 0.27.0 preparation named train 0.27.0 and
@@ -167,15 +174,16 @@ require `runtimeEntry` and moves the pi-rpc key to private IPC (#385). Keep
 manifests, lock workspace records, version documents and packed internal
 dependencies consistent.
 
-A release set contains eight aligned packages plus keys: nine packages. From 0.28.2 all
+A release set contains nine aligned packages plus keys: ten packages, with
+`@byok-sdk/watch-worker` first published in 0.49.0. From 0.28.2 all
 of them carry one version; `check:release-graph` fails when keys
 differs from the train. `@byok-sdk/implementation-identity` remains retired. Every public package targets
-the dist-tag `latest`, observed at 0.48.0 for all nine packages on 2026-11-29 (UTC).
+the dist-tag `latest`, observed at 0.48.0 for the nine published packages on 2026-12-07 (UTC).
 The pre-publication
 [reviewed registry baseline](../../scripts/release/registry-expectations.json)
-records the historical 0.48.0 pre-publication baseline with prior `latest` 0.47.1 and
-`priorPublication: existing` for all nine packages, including
-`@byok-sdk/bot-collaboration`. Recheck registry state at each publication.
+records the 0.49.0 candidate baseline with prior `latest` 0.48.0 and
+`priorPublication: existing` for those nine packages, and
+`priorPublication: none` for `@byok-sdk/watch-worker`. Recheck registry state at each publication.
 The [implemented contract](../../scripts/release/registry-contract.mjs) verifies
 package-document absence before a declared first publication, then exact-version
 readback and the declared absent `latest` after an RC. Missing tags/versions or
@@ -234,8 +242,10 @@ the committed budgets between releases.
 4. Stage rollout, read back signature verification and agent operational health, then promote. Roll back through the host channel; do not delete quarantine or durable local/cloud truth.
 5. npm publication is a separate registry action, driven by `scripts/release/publish.mjs` against the tarballs CI already accepted. Exact package names/versions, tarball contents, local npm session/2FA policy and registry readback are all verified before the release is tagged:
 
-   The current route uses the owner's local npm session and OTP on release
-   day. Follow the local steps below. This route attaches no provenance.
+   The current route uses the owner's local npm session with npm web
+   authentication on release day: set `npm_config_auth_type=web` and the owner
+   approves each write in the browser (since 0.49.0; no OTP is typed or
+   passed). Follow the local steps below. This route attaches no provenance.
 
    Ordinary pull requests and main pushes use impact-scoped checks. Full validation is a release acceptance action only: dispatch `gh workflow run ci.yml --ref release/<version> -f release_sha=<full-approved-sha>` on the release branch below. The workflow rejects a mismatched SHA and any ref other than `main` or a `release/*` candidate branch; its `CI required` gate must succeed before consuming the release artifact. A feature, fix or diagnosis branch never runs the complete matrix: if its plan fails on an unmapped path, add a reviewed mapping in `scripts/ci/select-impact.mjs`. Do not substitute ordinary main-push success or an earlier candidate's checks for this exact-SHA release evidence.
 
@@ -250,7 +260,7 @@ the committed budgets between releases.
 
       On the release machine, Node's automatic IPv4/IPv6 family selection can time out against `registry.npmjs.org` while `curl` succeeds: `npm view` fails with `ETIMEDOUT`, or after about 79 seconds falls back to stale cache. Before running `publish.mjs`, run `export NODE_OPTIONS="--no-network-family-autoselection --dns-result-order=ipv4first"`.
 
-      After a large tarball is published, registry visibility can lag beyond the `publish.mjs` readback window. The first 0.48.0 run received `E404` for the client for roughly four minutes and exited before tagging. Re-run the same command to resume readback under the rules for uncertain or partial publication and **Partial stable** below.
+      After a large tarball is published, registry visibility can lag beyond the `publish.mjs` readback window. The first 0.48.0 run received `E404` for the client for roughly four minutes, and the first 0.49.0 run for roughly eight; both exited before tagging. Re-run the same command to resume readback under the rules for uncertain or partial publication and **Partial stable** below.
 
       npm `E409` (`Cannot publish over previously staged version`) means the registry holds a staged copy awaiting approval. The owner approves it in npmjs.com under Staged Packages or uses `npx npm@latest stage list` and `npx npm@latest stage approve <id>`. Re-run the same publish command. It skips versions already published with the frozen integrity, reads back the full release and creates the tag.
 

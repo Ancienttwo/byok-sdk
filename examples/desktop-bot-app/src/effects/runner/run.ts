@@ -6,6 +6,7 @@
  * shown in that observation's bounded text; a card may use those and the refs of its own earlier steps, nothing else.
  */
 import { validateResultOutcome } from '@byok-sdk/protocol';
+import { FRESH_OP } from '../draft.ts';
 import { BASED_ON_FRESH, OBSERVATION_ID_MAX_LENGTH, RUN_BUDGET_MS, STEPS_MAX, type RunFailureCode, type RunReport, type StepLog } from '../protocol.ts';
 import { normalizeShot } from './image/normalize.ts';
 import { newObservationId, ObservationBudget, truncateUtf8, visibleRefs } from './observations.ts';
@@ -68,10 +69,6 @@ export class RunEngine<Draft extends { readonly basedOn: string; readonly steps:
     const card = checked.canonical as Draft;
     // The runner's own latest observation decides, not the Host's view: another thread's card may have moved the page.
     if (basedOn !== BASED_ON_FRESH && basedOn !== this.#latest?.id) return report('stale_observation');
-    const first = card.steps[0]!;
-    if (basedOn === BASED_ON_FRESH && first.op !== this.session.freshOp) {
-      return fail(0, first.op, 'invalid_draft', `a fresh card starts with ${this.session.freshOp}`);
-    }
     const problem = this.session.validate(card);
     if (problem !== undefined) return fail(problem.index, card.steps[problem.index]?.op ?? 'draft', 'invalid_draft', problem.message);
 
@@ -86,7 +83,7 @@ export class RunEngine<Draft extends { readonly basedOn: string; readonly steps:
       if (ref !== undefined && !allowed.has(ref)) {
         return fail(index, step.op, 'ref_unknown', `ref ${ref} was not shown by the basedOn observation or an earlier step`);
       }
-      if (index === 0 && step.op !== this.session.freshOp) {
+      if (index === 0 && step.op !== FRESH_OP[this.session.action]) {
         try {
           await this.session.precheck(card);
         } catch (error) {

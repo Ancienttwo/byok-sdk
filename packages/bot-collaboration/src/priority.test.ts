@@ -6,15 +6,11 @@ let fixture: TestTeam;
 afterEach(async () => { await fixture?.close(); vi.restoreAllMocks(); });
 const host = () => fixture.host;
 async function running(id: string) {
-  let drained = false;
-  await vi.waitFor(async () => {
-    if (!drained) { await host().drain(); drained = true; }
-    expect(fixture.adapter.sessions.has(host().core.intent(id)!.taskId)).toBe(true);
-  }, { timeout: 5000 });
-  return fixture.adapter.sessions.get(host().core.intent(id)!.taskId)!;
+  await host().drain();
+  return fixture.adapter.whenStarted(host().core.intent(id)!.taskId);
 }
 async function finish(id: string, document: unknown = {}) {
-  (await running(id)).finish(document);
+  await (await running(id)).finish(document);
   await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().turns[id]?.status).toBe('succeeded'); }, { timeout: 5000 });
 }
 /** Two ready Bots on the one device of the fixture, so their Agent FIFOs share its slots. */

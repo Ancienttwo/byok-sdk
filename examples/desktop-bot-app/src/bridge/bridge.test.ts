@@ -84,7 +84,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(3);
-    expect(contract.bridgeVersion).toBe(22);
+    expect(contract.bridgeVersion).toBe(24);
     expect(contract.rendererMethods).toContain('bot.library');
     expect(contract.hostMethods).toContain('bot.library');
     expect(contract.mainMethods).not.toContain('bot.library');
@@ -112,7 +112,7 @@ describe('desktop bridge', () => {
     expect(contract.rendererMethods).toContain('bot.memory');
     expect(contract.hostMethods).toContain('bot.memory');
     expect(contract.mainMethods).not.toContain('bot.memory');
-    const effectsMethods = ['effects.settings', 'effects.saveSettings', 'effects.closeSession', 'effects.shot', 'thread.cancelCard'];
+    const effectsMethods = ['effects.settings', 'effects.setEnabled', 'effects.retryInstall', 'effects.closeSession', 'effects.shot', 'thread.cancelCard'];
     expect(contract.rendererMethods).toEqual(expect.arrayContaining(effectsMethods));
     expect(contract.hostMethods).toEqual(expect.arrayContaining(effectsMethods));
     expect(contract.mainMethods.filter(method => effectsMethods.includes(method))).toEqual([]);

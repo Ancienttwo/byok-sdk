@@ -2,37 +2,180 @@ import { describe, expect, it } from 'vitest';
 import {
   WATCH_CHECKS_PER_ALARM,
   WATCH_INBOX_PER_WATCH,
+  WATCH_PUSH_DEDUPE_CLEANUP_MAX,
+  WATCH_PUSH_DEDUPE_MAX,
+  WATCH_PUSH_FANOUT_MAX,
   parseWatchDryRunResult,
   parseWatchInboxAckResult,
   parseWatchInboxPage,
   parseWatchStatus,
   type WatchConfig,
+  type WatchPullConfig,
 } from '@byok-sdk/protocol/watch';
-import { WATCH_SECRETS } from '../env';
-import { ADMIN_KEY, CLOSE, INBOX_KEY, KEYED, QUOTE, TICKER, fakeSocket, harness, hkt } from './fake-do.test-support';
+import { WATCH_SECRETS, WATCH_VARS } from '../env';
+import { ADMIN_KEY, BINDING_ID, CLOSE, INBOX_KEY, KEYED, PUSH_DESCRIPTOR, PUSH_PATH, PUSH_SECRET, QUOTE, TEST_PUSH_CHANNEL, TICKER, fakeSocket, harness, hkt, pushOptions } from './fake-do.test-support';
 import { WATCH_HUB_ROWS_MAX } from './hub';
-import { jsonNumberSource } from './source';
+import { jsonNumberPullChannel } from './source';
 
-const quote = jsonNumberSource(QUOTE, { url: 'https://quotes.example/v1/{symbol}', pointer: '/price' });
-const close = jsonNumberSource(CLOSE, { url: 'https://quotes.example/close/{symbol}', pointer: '/price' });
-const ticker = jsonNumberSource(TICKER, { url: 'https://ticker.example/{pair}', pointer: '/price' });
-const keyed = jsonNumberSource(KEYED, { url: 'https://keyed.example/{pair}', pointer: '/price', secretHeader: { header: 'x-api-key', secret: 'QUOTE_API_KEY' } });
+const quote = { descriptor: QUOTE, pull: jsonNumberPullChannel({ url: 'https://quotes.example/v1/{symbol}', pointer: '/price' }) };
+const close = { descriptor: CLOSE, pull: jsonNumberPullChannel({ url: 'https://quotes.example/close/{symbol}', pointer: '/price' }) };
+const ticker = { descriptor: TICKER, pull: jsonNumberPullChannel({ url: 'https://ticker.example/{pair}', pointer: '/price' }) };
+const keyed = { descriptor: KEYED, pull: jsonNumberPullChannel({ url: 'https://keyed.example/{pair}', pointer: '/price', secretHeader: { header: 'x-api-key', secret: 'QUOTE_API_KEY' } }) };
 const SOURCES = [quote, close, ticker, keyed];
 const MIN = 60_000;
 
-function quoteConfig(overrides: Partial<WatchConfig> = {}): WatchConfig {
+function quoteConfig(overrides: Partial<WatchPullConfig> = {}): WatchPullConfig {
   return {
     title: 'Tencent below 380', source: { id: 'hk-quote', params: { symbol: '00700' } },
     condition: { op: 'lt', value: 380 }, every: '5m', window: 'source', sustain: 1, cooldown: '15m', ...overrides,
   };
 }
-function tickerConfig(overrides: Partial<WatchConfig> = {}): WatchConfig {
+function tickerConfig(overrides: Partial<WatchPullConfig> = {}): WatchPullConfig {
   return {
     title: 'BTC below 100', source: { id: 'ticker', params: { pair: 'BTCUSD' } },
     condition: { op: 'lt', value: 100 }, every: '1m', window: 'source', sustain: 1, cooldown: '15m', ...overrides,
   };
 }
 const put = (version: number, config: WatchConfig, state: 'active' | 'paused' = 'active') => ({ version, config, state });
+
+describe('WatchHub signed push (ADR-063)', () => {
+  const initial = hkt('2026-12-24', '10:02');
+  const start = (descriptor = PUSH_DESCRIPTOR) => harness([{ descriptor, push: TEST_PUSH_CHANNEL }], initial, { ALERT_KEY: PUSH_SECRET });
+  const config: WatchConfig = {
+    title: 'BTC below 100', source: { id: 'ticker', params: { pair: 'BTCUSD' } },
+    condition: { op: 'lt', value: 100 }, sustain: 1, cooldown: '15m',
+  };
+  const event = (asOf: number, eventId = 'tick-1', value = 99) => JSON.stringify({
+    params: config.source.params, value, asOf, eventId, vendorText: 'not a WatchHit field',
+  });
+
+  it('admits 32 matching rows and rejects the next write without arming an alarm', async () => {
+    const h = start();
+    for (let i = 0; i < WATCH_PUSH_FANOUT_MAX; i += 1) {
+      const result = await h.put(`w${i}`, put(1, config, i === 0 ? 'paused' : 'active'));
+      expect(result.status).toBe(200);
+      expect(result.body.nextCheckAt).toBeNull();
+    }
+    expect(h.state().alarm).toBeNull();
+    expect((await h.put('w0', put(2, config, 'paused'))).status).toBe(200);
+    expect((await h.put('other', put(1, { ...config, source: { id: 'ticker', params: { pair: 'ETHUSD' } } }))).status).toBe(200);
+    expect(await h.put('overflow', put(1, config))).toMatchObject({ status: 409, body: { error: 'watch_push_fanout_limit' } });
+    expect((await h.put('w0', put(2, config))).status).toBe(200);
+    const socket = fakeSocket();
+    h.state().acceptWebSocket(socket);
+    const before = parseWatchStatus((await h.status()).body).usage;
+    expect(await h.call('POST', PUSH_PATH, pushOptions(event(h.now), h.now))).toEqual({
+      status: 200, body: { accepted: true, matched: WATCH_PUSH_FANOUT_MAX },
+    });
+    const hits = parseWatchInboxPage((await h.inbox()).body, 0).hits;
+    expect(hits.map(hit => hit.watchId).sort()).toEqual(Array.from({ length: WATCH_PUSH_FANOUT_MAX }, (_, i) => `w${i}`).sort());
+    expect(hits[0]).toEqual({ seq: 1, generation: 1, watchId: 'w0', version: 2, checkedAt: h.now, asOf: h.now, value: 99, previous: null });
+    expect(socket.sent).toEqual([JSON.stringify({ latestSeq: WATCH_PUSH_FANOUT_MAX })]);
+    expect(parseWatchStatus((await h.status()).body).usage).toMatchObject({
+      checks: WATCH_PUSH_FANOUT_MAX, rowWrites: before.rowWrites + 2 + 2 * WATCH_PUSH_FANOUT_MAX, alarms: 0,
+    });
+  });
+
+  it('rejects a push dry run before reading the source', async () => {
+    const h = start();
+    expect(await h.call('POST', '/v1/dry-run', { body: { config } })).toMatchObject({
+      status: 400, body: { error: 'watch_dry_run_unsupported' },
+    });
+  });
+
+  it('dedupes through the signed replay boundary and evaluates a freshly signed repeat after expiry', async () => {
+    const h = start();
+    await h.put('w', put(1, { ...config, sustain: 2 }));
+    const signedAt = initial + 30_000;
+    const first = pushOptions(event(signedAt), signedAt);
+    expect((await h.call('POST', PUSH_PATH, first)).body).toEqual({ accepted: true, matched: 1 });
+    const original = h.dump();
+    h.now = signedAt + PUSH_DESCRIPTOR.channel.replayWindowSec * 1000;
+    expect((await h.call('POST', PUSH_PATH, first)).body).toEqual({ accepted: true, duplicate: true });
+    expect(h.dump()).toBe(original);
+    expect((await h.inbox()).body.hits).toEqual([]);
+    h.now += 1;
+    expect((await h.call('POST', PUSH_PATH, pushOptions(event(h.now), h.now))).body).toEqual({ accepted: true, matched: 1 });
+    expect((await h.inbox()).body.hits).toHaveLength(1);
+  });
+
+  it('dedupes an equivalent canonical numeric payload across JSON key order and other fields', async () => {
+    const h = start({ ...PUSH_DESCRIPTOR, channel: { ...PUSH_DESCRIPTOR.channel, eventIdStrategy: 'canonical_payload_hash' } });
+    await h.put('w', put(1, config));
+    expect((await h.call('POST', PUSH_PATH, pushOptions(event(h.now), h.now))).body).toEqual({ accepted: true, matched: 1 });
+    const before = h.dump();
+    const reordered = JSON.stringify({ asOf: h.now, value: 99, params: config.source.params });
+    expect((await h.call('POST', PUSH_PATH, pushOptions(reordered, h.now))).body).toEqual({ accepted: true, duplicate: true });
+    expect(h.dump()).toBe(before);
+  });
+
+  it('refuses while sealed or restoring and delivers the retry to every restored watch', async () => {
+    const h = start();
+    await h.put('w', put(1, config));
+    const sealed = await h.seal(1);
+    expect(sealed.body).toMatchObject({ sealed: true, latestSeq: 0 });
+    const before = h.dump();
+    const signed = pushOptions(event(h.now), h.now);
+    const refused = await h.request('POST', PUSH_PATH, signed);
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get('retry-after')).toBe('5');
+    expect(await refused.json()).toMatchObject({ error: 'generation_sealed' });
+    expect(h.dump()).toBe(before);
+    h.env[WATCH_VARS.generation] = '2';
+    expect(await h.call('POST', PUSH_PATH, signed)).toMatchObject({ status: 503, body: { error: 'generation_sealed' } });
+    expect((await h.put('w', put(1, config))).status).toBe(200);
+    const restoring = await h.request('POST', PUSH_PATH, signed);
+    expect(restoring.status).toBe(503);
+    expect(restoring.headers.get('retry-after')).toBe('5');
+    expect(await restoring.json()).toMatchObject({ error: 'generation_sealed' });
+    expect(h.state(`${BINDING_ID}:2`).db.prepare('SELECT * FROM push_dedupe').all()).toEqual([]);
+    expect((await h.inbox()).body.hits).toEqual([]);
+
+    expect((await h.put('w2', put(1, config))).status).toBe(200);
+    expect((await h.resume(2)).body).toMatchObject({ sealed: false, latestSeq: 0 });
+    expect((await h.call('POST', PUSH_PATH, signed)).body).toEqual({ accepted: true, matched: 2 });
+    expect((await h.inbox()).body.hits).toMatchObject([
+      { generation: 2, seq: 1, watchId: 'w' },
+      { generation: 2, seq: 2, watchId: 'w2' },
+    ]);
+  });
+
+  it('refuses a full live dedupe table and cleans at most one batch of expired rows', async () => {
+    const h = start();
+    await h.put('w', put(1, config));
+    const { db } = h.state();
+    db.prepare(`WITH RECURSIVE keys(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM keys WHERE n < ?)
+      INSERT INTO push_dedupe SELECT 'fixture-' || n, ? FROM keys`).run(WATCH_PUSH_DEDUPE_MAX, h.now);
+    const before = h.dump();
+    expect(await h.call('POST', PUSH_PATH, pushOptions(event(h.now), h.now))).toMatchObject({ status: 503, body: { error: 'push_dedupe_full' } });
+    expect(h.dump()).toBe(before);
+    h.now += 1;
+    expect((await h.call('POST', PUSH_PATH, pushOptions(event(h.now), h.now))).body).toEqual({ accepted: true, matched: 1 });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM push_dedupe').get()).toMatchObject({ n: WATCH_PUSH_DEDUPE_MAX - WATCH_PUSH_DEDUPE_CLEANUP_MAX + 1 });
+  });
+
+  it('does not write for an unsubscribed or full inbox and recovers a full push watch after ack', async () => {
+    const h = start();
+    const empty = h.dump();
+    expect((await h.call('POST', PUSH_PATH, pushOptions(event(h.now), h.now))).body).toEqual({ accepted: true, matched: 0 });
+    expect(h.dump()).toBe(empty);
+    await h.put('w', put(1, config));
+    for (let i = 0; i < 2 * WATCH_INBOX_PER_WATCH - 1; i += 1) {
+      h.now += 15 * MIN;
+      expect((await h.call('POST', PUSH_PATH, pushOptions(event(h.now, `tick-${i}`, i % 2 === 0 ? 99 : 101), h.now))).body.matched).toBe(1);
+    }
+    const full = h.dump();
+    h.now += 15 * MIN;
+    const next = pushOptions(event(h.now, 'next', 100), h.now);
+    expect((await h.call('POST', PUSH_PATH, next)).body).toEqual({ accepted: true, matched: 0 });
+    expect(h.dump()).toBe(full);
+    expect((await h.status()).body.watches[0]).toMatchObject({ health: 'inbox_full', nextCheckAt: null });
+    await h.ack(WATCH_INBOX_PER_WATCH);
+    expect((await h.status()).body.watches[0]).toMatchObject({ health: 'ok', nextCheckAt: null });
+    expect((await h.call('POST', PUSH_PATH, next)).body).toEqual({ accepted: true, matched: 1 });
+    expect(h.state().alarm).toBeNull();
+  });
+});
 
 describe('WatchHub alarm scheduling (ADR-059 D4)', () => {
   it('sets the alarm only while a watch is due and deletes it when idle', async () => {

@@ -16,6 +16,7 @@ import path from 'node:path';
 import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
 import { backendEnvironment, stateDirectories } from './environment.ts';
 import { browserRuntimePaths, ensurePrivateDir } from '../private-dir.ts';
+import { browserRef, validateBrowserDraft } from '../draft.ts';
 import { BROWSER_RUN, browserRunDraft, SESSION_IDLE_MS, type BrowserRunDraft, type BrowserSessionConfig, type BrowserStep } from '../protocol.ts';
 import { callTool, imageOf, startBackend, StepFailure, type EffectSession, type RawShot, type StartRefusal } from './session.ts';
 
@@ -54,34 +55,10 @@ const LAUNCH_BACKEND_TIMEOUT_MS = 60_000;
 const DAEMON_IDLE_TIMEOUT = `${Math.ceil((SESSION_IDLE_MS + 60_000) / 60_000)}m`;
 /** sun_path holds 104 bytes on macOS (108 on Linux) including the terminator; agent-browser refuses longer paths. */
 const SOCKET_PATH_MAX_BYTES = 103;
-const BROWSER_REF = /^e[1-9][0-9]{0,8}$/;
 /** agent-browser's session-name rule (validation.rs): letters, numbers, hyphens and underscores. */
 const SESSION_NAME = /^[\p{L}\p{N}_-]{1,64}$/u;
 /** agent-browser's messages for a ref it cannot resolve (native/element.rs). */
 const REF_ERROR = /unknown ref|ref [^ ]+ is stale|stale ref|no longer loaded|cannot be recovered/i;
-
-/** A canonical `https://host[:port]` origin, as the URL parser serialises it. */
-export function isCanonicalHttpsOrigin(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && url.origin === value;
-  } catch {
-    return false;
-  }
-}
-
-function openTargetProblem(url: string, origins: readonly string[]): string | undefined {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return 'open needs an absolute https URL';
-  }
-  if (parsed.protocol !== 'https:') return 'open needs an https URL';
-  if (parsed.username !== '' || parsed.password !== '') return 'open URLs carry no credentials';
-  if (!origins.includes(parsed.origin)) return `open goes to ${parsed.origin}, which is not in origins`;
-  return undefined;
-}
 
 interface BrowserStructured {
   readonly exitCode?: unknown;
@@ -176,7 +153,6 @@ export async function startBrowserSession(config: BrowserSessionConfig, platform
 class BrowserSession implements EffectSession<BrowserRunDraft, BrowserStep> {
   readonly action = BROWSER_RUN;
   readonly backend = 'agent-browser';
-  readonly freshOp = 'open';
   /** True once the daemon and Chrome have answered an initial read-only `get_url` probe. */
   #launched = false;
   /** `about:blank` is the page of a session that has not opened anything yet, and acceptable only then. */
@@ -196,23 +172,8 @@ class BrowserSession implements EffectSession<BrowserRunDraft, BrowserStep> {
     return browserRunDraft(choices);
   }
 
-  validate(draft: BrowserRunDraft) {
-    const bad = draft.origins.find(origin => !isCanonicalHttpsOrigin(origin));
-    if (bad !== undefined) return { index: 0, message: 'every origin must be a canonical https://host[:port] origin' };
-    for (const [index, step] of draft.steps.entries()) {
-      if (step.op === 'open') {
-        const problem = openTargetProblem(step.url, draft.origins);
-        if (problem !== undefined) return { index, message: problem };
-      }
-      const ref = this.refOf(step);
-      if (ref !== undefined && !BROWSER_REF.test(ref)) return { index, message: 'a browser ref looks like e12' };
-    }
-    return undefined;
-  }
-
-  refOf(step: BrowserStep): string | undefined {
-    return step.op === 'click' || step.op === 'fill' || step.op === 'select' ? step.ref : undefined;
-  }
+  readonly validate = validateBrowserDraft;
+  readonly refOf = browserRef;
 
   async precheck(draft: BrowserRunDraft): Promise<void> {
     await this.postcheck(draft);

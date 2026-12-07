@@ -272,8 +272,14 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
   it('starts the server with a fixed session and requires a fresh card to observe first', async () => {
     const { runner: started, backend } = await openDesktop();
     expect(backend.log()[0]!.argv).toEqual(['mcp', '--session=byok-effects']);
-    expect((await started.run('desktop_run', draft('fresh', [{ op: 'focus' }]))).outcome).toBe('invalid_draft');
-    expect((await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]))).outcome).toBe('completed');
+    const first = await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
+    expect(first.outcome).toBe('completed');
+    expect(first.latestObservation).toMatch(OBSERVATION_ID);
+    const before = backend.calls().length;
+    expect(await started.run('desktop_run', draft('fresh', [{ op: 'focus' }]))).toMatchObject({
+      outcome: 'invalid_draft', latestObservation: first.latestObservation, observations: [],
+    });
+    expect(backend.calls()).toHaveLength(before);
   });
 
   it('starts the Windows server in headed mode for confirmed focus and type steps', async () => {
@@ -318,7 +324,7 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
     const card = cardItem({
       id: report.runId, turnId: 'turn', state: 'confirmed', expiresAt: 100, conclusion: 'succeeded',
       action: { action: 'desktop_run', draft: deniedDraft, summary: 'Focus and type' }, result: settled.result,
-    }, new Set());
+    }, new Set(), new Map());
     expect(card.run).toMatchObject({
       outcome: 'device_denied',
       steps: [{ index: 0, op: 'observe', ok: true }, { ...failure, ok: false }],
@@ -327,6 +333,16 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
     const surfaced = JSON.stringify([report, settled, card, started.stderr]);
     expect(surfaced).not.toContain(backendText);
     expect(surfaced).not.toContain('POLICY_DENIED');
+  });
+
+  it('ends a run the operating system has not allowed as needs_permission, at the first observe, without backend text', async () => {
+    const { runner: started, backend } = await openDesktop(desktopScenario({ noPermission: true }));
+    const report = await started.run('desktop_run', { basedOn: 'fresh', app: 'Calculator', steps: [{ op: 'observe' }, { op: 'focus' }] });
+    expect(report.outcome).toBe('needs_permission');
+    expect(report.steps[0]).toMatchObject({ index: 0, op: 'observe', ok: false, code: 'needs_permission' });
+    expect(callNames(backend)).not.toContain('desktop_focus_window');
+    expect(await started.close()).toBe(0);
+    expect(JSON.stringify([report, started.stderr])).not.toContain('Accessibility permission not granted');
   });
 
   it('acts on refs from the accessibility tree, types at the focused element and maps chords per platform', async () => {

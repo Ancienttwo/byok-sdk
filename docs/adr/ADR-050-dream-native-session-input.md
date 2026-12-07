@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 设备读取 Pi 原生会话的工具调用摘要，在 memory-only Pi RPC lane 做梦
-status: accepted
 decidedAt: 2026-11-07
 appliesTo:
   - sdk-root
@@ -11,8 +10,6 @@ appliesTo:
 
 > **来源**：issue [#1526](https://github.com/Ancienttwo/byok-sdk/issues/1526)「设计（已定）」，承接 [#1490](https://github.com/Ancienttwo/byok-sdk/issues/1490)。
 > **关联**：[ADR-049](ADR-049-host-owned-bot-dreaming.md)（Host 做梦）、[ADR-043](ADR-043-explicit-file-scope.md)（file-scope）、[security](../security.md#native-session-input)。
-
-状态：已决定，进入 0.40 train；本文记录设计，不代表各实现切片或平台验收已完成。
 
 ## 1. 背景
 

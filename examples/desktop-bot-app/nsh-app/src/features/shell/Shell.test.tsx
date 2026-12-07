@@ -15,6 +15,7 @@ import { BridgeCallError } from "../../bridge.ts";
 import { describeHostState, trayStatusLabel, type ShellStart } from "../../store.ts";
 import { mainThread } from "../threads/testkit.ts";
 import { formatDate } from "../../i18n.ts";
+import { LIGHT_TOKENS } from "../../ui/resolved-tokens.fixture.ts";
 
 const SNAPSHOT_AT = "2026-12-01T08:30:00.000Z";
 
@@ -222,7 +223,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("id:conv-bot-bot-b-state")?.label).toBe("Working");
     expect(app.shows("id:conv-bot-bot-b-approvals")).toBe(false);
     expect(app.accessibility("id:conv-bot-bot-b")?.label).toBe("Reviewer, Reviews, Working");
-    expect(app.accessibility("id:conv-bot-bot-c-state")?.label).toBe("Runtime unavailable");
+    expect(app.accessibility("id:conv-bot-bot-c-state")?.label).toBe("AI unavailable");
     expect(app.accessibility("id:conv-bot-bot-c-approvals")?.label).toBe("1 approval pending");
 
     // The same numbers, summed, are the tray's line under its status.
@@ -940,7 +941,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       expect(app.shows("id:update-card")).toBe(false);
       expect(app.accessibility("id:host-state-screen >> id:update-error")?.role).toBe("alert");
       expect(app.shows("id:update-error >> text:The update could not be installed. The current version is still in place.")).toBe(true);
-      expect(app.shows("id:update-error >> text:The current version did not start again.")).toBe(true);
+      expect(app.shows("id:update-error >> text:The app didn’t start again after the update.")).toBe(true);
       expect(app.shows("id:update-recovery-failed")).toBe(true);
       expect(app.shows("id:update-recovered")).toBe(false);
       // The screen's own copy still names the app, and the word Host stays inside Technical details.
@@ -1263,7 +1264,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:settings-back");
     await app.press("id:app-menu-btn");
     await app.press("text:View");
-    await app.press("label:Show Inspector");
+    await app.press("label:Show Side Panel");
     await app.waitFor("id:inspector");
 
     // Ctrl is the modifier: Ctrl+Alt+I closes the inspector again.
@@ -1315,10 +1316,10 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
         inspector: app.viewStyle("id:inspector")?.backgroundColor,
       };
     }
-    // `background` (#ffffff) at 50 % over the material; the sidebar and the inspector paint nothing of their own.
-    expect(fills.windows).toEqual({ root: "#ffffff80", sidebar: undefined, inspector: undefined });
+    // `background` at 50 % over the material; the sidebar and the inspector paint nothing of their own.
+    expect(fills.windows).toEqual({ root: `${String(LIGHT_TOKENS.background).slice(0, 7)}80`, sidebar: undefined, inspector: undefined });
     for (const os of ["macos", "linux"] as const) {
-      expect(fills[os]).toEqual({ root: "#ffffffff", sidebar: "#fafafaff", inspector: undefined });
+      expect(fills[os]).toEqual({ root: LIGHT_TOKENS.background, sidebar: LIGHT_TOKENS.sidebar, inspector: undefined });
     }
   });
 
@@ -1572,11 +1573,11 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     ]);
     expect(submenu(items, "BYOK Bots").some((entry) => entry.label === "Check for Updates…")).toBe(true);
     expect(shortcuts(submenu(items, "File"))).toEqual(["New Bot… mod+n", "New Thread… mod+t", "Find Bot mod+f"]);
-    expect(shortcuts(submenu(items, "Bot"))).toEqual(["Edit Bot… mod+e", "Clear Context mod+shift+k", "Stop Turn escape"]);
+    expect(shortcuts(submenu(items, "Bot"))).toEqual(["Edit Bot… mod+e", "Clear Context mod+shift+k", "Stop escape"]);
     expect(submenu(items, "Bot").find((entry) => entry.label === "Archive Bot…")?.shortcut).toBeUndefined();
     const view = submenu(items, "View");
     expect(shortcuts(view)).toEqual([
-      "Hide Inspector mod+alt+i",
+      "Hide Side Panel mod+alt+i",
       "Threads Tab mod+alt+1",
       "Library Tab mod+alt+2",
       "Preview Tab mod+alt+3",
@@ -1614,10 +1615,10 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(bot.filter((entry) => entry.label).map((entry) => [entry.label, entry.disabled])).toEqual([
       ["Edit Bot…", true],
       ["Clear Context", true],
-      ["Stop Turn", true],
+      ["Stop", true],
       ["Archive Bot…", true],
     ]);
-    expect(submenu(buildApplicationMenuItems(menuOptions({ canStopTurn: true })), "Bot").find((entry) => entry.label === "Stop Turn")?.disabled).toBe(false);
+    expect(submenu(buildApplicationMenuItems(menuOptions({ canStopTurn: true })), "Bot").find((entry) => entry.label === "Stop")?.disabled).toBe(false);
 
     const busy = buildApplicationMenuItems(menuOptions({ host: { state: "failed", reason: "exit" }, recoveryBusy: true }));
     expect(submenu(busy, "BYOK Bots").find((entry) => entry.label === "Restart BYOK Bots")?.disabled).toBe(true);
@@ -1632,8 +1633,8 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(labels[0]).toContain("Settings…");
     expect(labels.flat()).not.toContain("Undo");
     expect(labels.flat()).not.toContain("Close Window");
-    expect(labels.flat()).toContain("Stop Turn");
-    expect(labels.flat()).toContain("Show Inspector");
+    expect(labels.flat()).toContain("Stop");
+    expect(labels.flat()).toContain("Show Side Panel");
   });
 
   test("shortcutLabel writes each keystroke as its platform does", () => {

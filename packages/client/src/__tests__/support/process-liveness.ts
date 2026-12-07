@@ -1,5 +1,16 @@
 import { observeOwnedProcessTable } from '../../adapters/process-tree';
 import type { ProcessEntry } from '../../runtime/oar-process-tree';
+import { readProcessGroupRows } from '../../util/process-signal-state';
+
+/** Native process-group tests cannot take a snapshot when the sandbox denies /bin/ps. */
+export function processGroupSnapshotDenied(): boolean {
+  if (process.platform === 'win32') return false;
+  try { readProcessGroupRows(); return false; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EPERM') return true;
+    throw error;
+  }
+}
 
 export type ProcessIdentity = Readonly<Pick<ProcessEntry, 'pid'> & Partial<Pick<ProcessEntry, 'start'>>>;
 

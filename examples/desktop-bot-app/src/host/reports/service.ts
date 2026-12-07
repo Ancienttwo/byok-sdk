@@ -251,17 +251,35 @@ export function patchReport(args: unknown, caller: WidgetCaller, extensions: Rep
   });
 }
 
-export interface ReportToolRead extends ReportWriteResult {
+interface ReportToolDetail extends ReportWriteResult {
   spec: ReportLayoutSpec;
   blocks: { blockId: string; status: ReportBlockStatus; attempts: number }[];
 }
 
-export function readReport(args: unknown, caller: WidgetCaller, store: Pick<HostStore, 'visibleReport'>): ReportToolOutcome<ReportToolRead> {
+function reportToolSummary({ id, rev, subjects, payload }: ReportRecord) {
+  const root = payload.spec.elements.find(element => element.id === payload.spec.root);
+  if (root?.type !== 'report_root') throw new Error('payload spec has no report_root');
+  const blockCount = payload.blocks.length;
+  const readyBlockCount = payload.blocks.filter(block => reportBlockStatus(block) === 'ready').length;
+  return {
+    id, rev, title: root.props.title, layout: root.props.layout, subjects,
+    blockCount, readyBlockCount, degradedBlockCount: blockCount - readyBlockCount,
+  };
+}
+
+export type ReportToolRead = ReportToolDetail | { reports: ReturnType<typeof reportToolSummary>[]; truncated: boolean };
+
+export function readReport(args: unknown, caller: WidgetCaller, store: Pick<HostStore, 'visibleReport' | 'visibleReports'>): ReportToolOutcome<ReportToolRead> {
   const turn = caller.activeTurn();
   if (!turn) return widgetTaskInactive();
   const parsed = READ_REPORT_INPUT.safeParse(args);
-  if (!parsed.success) return specInvalid('reportId', 'schema', 'Supply only the reportId to read');
-  const stored = store.visibleReport(turn, parsed.data.reportId);
+  if (!parsed.success) return specInvalid('reportId', 'schema', 'Supply only a valid reportId or omit it to list visible reports');
+  const { reportId } = parsed.data;
+  if (reportId === undefined) {
+    const { reports, truncated } = store.visibleReports(turn);
+    return { ok: true, value: { reports: reports.map(reportToolSummary), truncated } };
+  }
+  const stored = store.visibleReport(turn, reportId);
   if (!stored) return reportNotFound();
   const { id, rev, payload } = stored;
   return { ok: true, value: { id, rev, spec: payload.spec, blocks: payload.blocks.map(block => ({

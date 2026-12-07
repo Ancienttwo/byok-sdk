@@ -31,7 +31,7 @@ export function cloudflareCall(access: { accountId: string; apiToken: string; fe
  */
 export async function cloudflareRequest(
   call: CloudflareCall,
-  method: 'GET' | 'PUT' | 'POST',
+  method: 'GET' | 'PUT' | 'POST' | 'DELETE',
   path: string,
   body: FormData | Record<string, unknown> | undefined,
   extraSecrets: readonly string[] = [],

@@ -26,6 +26,7 @@ import type { BaseModelArgs, FinanceModelArgs, ModelArgs, SnapshotRef, WidgetIte
 import type { WidgetErrorCode } from '../../widgets/types.ts';
 import { composeHost, type ComposedHost, type HostCompositionOptions } from '../compose.ts';
 import { Conversation } from '../k8/conversation.ts';
+import { waitForTurnEnd } from '../../../../../scripts/testing/host-turn.ts';
 import { copyDigest, defaultReportExtensions } from '../reports/defaults.ts';
 import type { ReportBlockOutcome, ReportExtensions } from '../reports/extensions.ts';
 import { HostStore } from '../store/store.ts';
@@ -34,6 +35,7 @@ import { encodeJson, PATCH_REPORT_INPUT_SCHEMA, READ_REPORT_INPUT_SCHEMA, REPORT
 import { lateWidgetRoute, WidgetService } from './service.ts';
 import { resolveSnapshot } from './snapshot.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+import { offlineFetch } from '../effects/fake-tools.ts';
 
 const OTHER_AUDIENCE = 'other-audience';
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
@@ -69,14 +71,23 @@ function mcpClient({ command, args = [] }: { command: string; args?: readonly st
     waiting.get(reply.id)?.(reply);
   });
   const request = (method: string, params: string) => new Promise<Reply>((resolve, reject) => {
-    waiting.set(++id, resolve);
-    child.once('exit', code => reject(new Error(`The widget child exited with ${code}: ${stderr}`)));
-    child.stdin.write(`{"jsonrpc":"2.0","id":${id},"method":"${method}","params":${params}}\n`);
+    const requestId = ++id;
+    const onExit = (code: number | null) => {
+      waiting.delete(requestId);
+      reject(new Error(`The widget child exited with ${code}: ${stderr}`));
+    };
+    waiting.set(requestId, reply => {
+      waiting.delete(requestId);
+      child.off('exit', onExit);
+      resolve(reply);
+    });
+    child.once('exit', onExit);
+    child.stdin.write(`{"jsonrpc":"2.0","id":${requestId},"method":"${method}","params":${params}}\n`);
   });
   cleanups.push(() => { child.kill(); });
   return {
     list: () => request('tools/list', '{}'),
-    call: (json: string, tool = 'render_widget') => request('tools/call', `{"name":"${tool}","arguments":${json}}`),
+    call: (json: string | undefined, tool = 'render_widget') => request('tools/call', `{"name":"${tool}"${json === undefined ? '' : `,"arguments":${json}`}}`),
     stderr: () => stderr,
   };
 }
@@ -100,7 +111,7 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
   const host: ComposedHost = await composeHost({
     productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
     hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer,
-    effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: changed,
+    effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: changed,
     ...options,
   });
   let closed: Promise<void> | undefined;
@@ -239,7 +250,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(task.stderr()).toBe('');
   });
 
-  it('refuses every other assertion, task and toolset with its own error and writes nothing', async () => {
+  it('refuses every other assertion, task and toolset with its own error and writes nothing', async ({ signal }) => {
     const { handlers, store, conversation, first, render, post, send } = await openHost();
     const writeWidget = vi.spyOn(store, 'writeWidget');
     const status = async (assertion: unknown) => (await post(JSON.stringify({ assertion, arguments: progress(1) }))).status;
@@ -260,7 +271,8 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     if (!saved.ok) throw new Error(saved.message);
     const late = await first.mint();
     await first.session.finish({}, true, 'Done');
-    await vi.waitFor(() => expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded'));
+    await waitForTurnEnd(conversation.bot, first.turnId, signal);
+    expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded');
     expect(await render(late, progress(1))).toMatchObject(inactive);
 
     expect(await handlers['bot.save']({ ...WRITER, toolsets: ['own'], toolsetsRevision: saved.registry.revision })).toBeNull();
@@ -397,7 +409,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     });
     await expect(composeHost({
       productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
-      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
+      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     })).rejects.toThrow('K8 did not open');
     await expect(fetch(url!, { method: 'POST', body: '{}' })).rejects.toThrow();
   });
@@ -516,6 +528,8 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect(read.rev).toBe(1);
     expect(read.payload.blocks.map(block => block.attempts.map(attempt => attempt.status))).toEqual([['ready'], ['failed']]);
     expect(read.items).toMatchObject([{ ref: 'w1@1', item: { id: 'w1', props: { value: 80 } } }]);
+    const summary = { id: 'r1', rev: 1, title: 'Backfill', layout: 'report', subjects: [], blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1 };
+    expect((await task.call('{}', 'read_report')).result?.structuredContent).toEqual({ reports: [summary], truncated: false });
 
     // The widget finishes; the user's retry reruns only the failed block, with no model call and no widget quota.
     expect((await task.call(JSON.stringify(progress(60, 'w2')))).result).toMatchObject({ structuredContent: { id: 'w2', rev: 2 } });
@@ -533,6 +547,10 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     ] });
     expect(failureOf(await task.call(patch(1), 'patch_report'))).toMatchObject({ error: 'REPORT_REV_CONFLICT', currentRev: 2 });
     changed.mockClear();
+    expect((await task.call(undefined, 'read_report')).result?.structuredContent).toEqual({
+      reports: [{ ...summary, rev: 2, readyBlockCount: 2, degradedBlockCount: 0 }], truncated: false,
+    });
+    expect((await task.call('null', 'read_report')).error?.code).toBe(-32602);
     expect((await task.call('{"reportId":"r1"}', 'read_report')).result?.structuredContent).toEqual({
       id: 'r1', rev: 2, spec: after.payload.spec,
       blocks: [{ blockId: 'b_done', status: 'ready', attempts: 1 }, { blockId: 'b_waiting', status: 'ready', attempts: 2 }],
@@ -580,7 +598,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('Report r2 of Bot writer'), expect.any(Error));
   });
 
-  it('refuses a base widget as a block with the public registry, and answers an ended task as inactive', async () => {
+  it('refuses a base widget as a block with the public registry, and answers an ended task as inactive', async ({ signal }) => {
     const { first, store, serverUrl, conversation } = await openHost();
     const task = mcpClient(first.launch);
     expect((await task.call(JSON.stringify(progress(80)))).result).toMatchObject({ structuredContent: { id: 'w1' } });
@@ -590,7 +608,8 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
 
     const late = await first.mint();
     await first.session.finish({}, true, 'Done');
-    await vi.waitFor(() => expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded'));
+    await waitForTurnEnd(conversation.bot, first.turnId, signal);
+    expect(conversation.bot.core.intent(first.turnId)?.conclusion).toBe('succeeded');
     const answer = await fetch(new URL(REPORT_ROUTE, serverUrl), { method: 'POST', body: JSON.stringify({ assertion: late, arguments: JSON.parse(progressReport('w1', 'w1')) }) });
     expect(await answer.json()).toMatchObject({ ok: false, failure: { error: 'WIDGET_TASK_INACTIVE' } });
     expect(store.reports(WRITER.id)).toEqual([]);

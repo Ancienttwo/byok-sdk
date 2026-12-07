@@ -28,7 +28,8 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 2. Visual Language, Alignment & Geometry
 
 - **One standard: shadcn/ui (owner 2026-12-05)**. Every control is a `src/ui` kit component with shadcn/ui's name,
-  props, variants and classes (new-york v4) on the zinc theme, with Lucide icons. `src/ui/README.md` is the kit's spec:
+  props, variants and classes (new-york v4) on the app's warm white + clay palette (palette A, Radix Colors Sand,
+  owner 2026-12-07), with Lucide icons and bundled fonts (§4). `src/ui/README.md` is the kit's spec:
   its layers, the shadcn/ui mapping, the deviations NSH forces, and how to add a component. This document no longer
   restates component metrics; it records screen-level rules and motion.
 - **Three layers**: `nsh/base` behavior → the kit in `src/ui/` (all color, radius, size and motion classes) → app
@@ -36,11 +37,11 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
   glyphs and copy are not tokens: a brand cannot change them, so a status stays legible after a recolor.
 - **One look on every platform**: macOS, Windows and Linux draw the same tokens and recipes. The earlier iOS grouped
   palette and the Windows (Fluent) set (ADR-054 interim) are retired; the only platform difference in the kit is the
-  Windows CJK text font (§4). Window chrome, menus and keycaps still follow the platform (`src/desktop.ts`, §20).
+  Windows editable-text font (§4). Window chrome, menus and keycaps still follow the platform (`src/desktop.ts`, §20).
 - **Cards**: the canvas is `bg-background`; grouped content sits on `Card` (`bg-card`, `border`, `rounded-xl`,
   `shadow-sm`); overlays (`Popover`, menus, `Select`, `Dialog`, `Sheet`, toasts) use `bg-popover` / `bg-background`
-  with `border` and `shadow-md` / `shadow-lg`. Dark mode separates layers by the zinc steps (`background` zinc-950,
-  `card` / `popover` zinc-900, `secondary` / `muted` / `accent` zinc-800) and the 10–15 % white borders.
+  with `border` and `shadow-md` / `shadow-lg`. Dark mode separates layers by the Sand steps (`background` `#191918`,
+  `card` / `popover` `#222221`, `secondary` / `muted` `#2a2a28`) and solid `border` `#3b3a37`.
 - **Radius**: shadcn/ui's scale from `--radius` `0.625rem`: `rounded-sm` `6`, `rounded-md` `8` (controls, menu rows,
   tabs), `rounded-lg` `10` (dialogs, popovers, tab list), `rounded-xl` `14` (cards, the settings group);
   `rounded-2xl` for the chat composer and message bubbles; `rounded-full` for switches, badges, avatars, progress and
@@ -64,7 +65,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 
 ## 3. Semantic Theme Tokens (`nsh.json` `"theme"`)
 
-`nsh.json` `theme.cssVars` holds shadcn/ui's v4 zinc theme verbatim, in oklch, plus the app's few extensions
+`nsh.json` `theme.cssVars` holds palette A under shadcn/ui's token names, plus the app's few extensions
 (`success`, `warning`, `bubble-user*`, `ai-narrative*`, `price-up` / `price-down`). The table and the reason for each
 extension are in `src/ui/README.md` § Tokens; a downstream brand overrides values there and nowhere else. Appearance
 defaults to `"system"` (`store.ts`) and switches only through `store.setAppearance` → NSH `setColorScheme(mode)`.
@@ -78,16 +79,19 @@ contract shared with downstream builds, which override only the values and meet 
 WCAG `4.5:1` (each surface's `-foreground` on it, `muted-foreground` on `background` / `card` / `popover` / `muted`, the
 filled `primary` / `secondary` / `accent` / `destructive` labels, the user bubble), when `success` / `warning` /
 `destructive` text drops below `4.5:1` on `background`, `card` and its own `/15` badge tint, or when a non-text mark
-(the AI rule on `ai-narrative` and `card`) drops below `3:1`. zinc needs no accepted trade-off: the earlier iOS
-exceptions (white on `systemBlue` / `systemRed`) are gone.
+(the AI rule on `ai-narrative` and `card`) drops below `3:1`. Palette A needs no accepted trade-off: dark `primary`
+carries dark labels (`#1a1310`) so the clay passes `4.5:1`.
 
 ---
 
 ## 4. Typography & CJK Invariant (ADR-052 D4)
 
-- **Default UI font**: Platform native sans (`font-sans` omitted/default). Sizes follow shadcn/ui: `text-sm` body and
-  controls, `text-xs` captions and badges, `text-base` / `text-lg` titles, `font-medium` labels, `font-semibold`
-  titles.
+- **Fonts (owner 2026-12-07, font B)**: bundled with the app (`src/ui/README.md` § Fonts). UI text is Geist
+  (`font-sans`), Chinese UI text the system's sans. Page, section, dialog and sheet titles take `SERIF` (`font-serif` =
+  Source Serif 4 + Noto Serif SC, 思源宋体), and the Bot's replies take `SERIF_READING` (serif, `15` pt, relaxed
+  leading) through `MarkdownView serif`, as Claude sets its answers. Serif comes in 500 and 600 only: no faux bold.
+  Sizes follow shadcn/ui: `text-sm` body and controls, `text-xs` captions and badges, `text-base` / `text-lg` titles,
+  `font-medium` labels, `font-semibold` titles.
 - **Monospace**: Used only for identifiers, bridge method names, shortcuts (`Kbd`), and `tabular-nums` aligned numbers
   (`font-mono`).
 - **Windows CJK invariant**:
@@ -147,6 +151,7 @@ Written before `KeysScreen.tsx` implementation. Every state transition accounts 
 | Select dropdown open/close (`provider_kind`, `adapter`, `auth_mode`, `thinking_level`, `model`) | `Select` popup chrome uses `motion.popup` + `popupStarting` / `popupEnding` (`duration-150` fade/scale) | `motion-reduce:transition-none` — opens/closes immediately |
 | Secret input clearing & submission feedback | Masked `Input` `motion.color`; secret signal clears synchronously before `keys.submit` FFI transfer; `Receipt` (`role="region"` + `accessibilityLiveRegion="polite"`) or `RefusalNote` (`role="alert"`) appears cleanly in-flow | `motion-reduce:transition-none`; secret-free receipt and typed refusal code appear immediately |
 | `ReplaceKeyForm` mount when editing `auth_mode !== "none"` stored profile | Conditional card section for stored-profile credential replacement + `configuration_pending` `Badge` (`warning` symbol + label) | Instant show/hide; status relies on explicit label & symbol, never color alone |
+| Remove provider (#2840) while editing a stored profile | A card section with a `destructive` Remove provider… button; it opens an `alertdialog` (kit `Dialog`) that says the profile and its API key leave this device and that Bots on its model need another model, and opens on Keep provider. Remove sends `keys.submit` `{ op: "remove", profileRef }` under the section lock; a refusal stays in the dialog as `role="alert"` text; the list reloads either way | Dialog layer fade only; instant under `motion-reduce:` |
 
 ---
 
@@ -314,9 +319,12 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
   a document tab of the inspector (§12, #2702 D11, §23), and a report's Open report its full view the same way (§22);
   `inspector()` then reads `document`. The All entry, threads, the activity pill and thread cards are §23.
-- **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
-  Skills · MCP · Updates · Recovery, and the Host status); each page follows its Settings board (§21). Agents links to
-  `agents/pi` (the Pi API keys screen).
+- **Settings mode** (plain-app redesign, owner 2026-12-07, after the Claude app's settings): the sidebar becomes the
+  settings navigation: Back to Bots, a search field that filters the pages by name, then icon rows in groups split by
+  a hairline (`SETTINGS_NAV`): General · AI accounts · Usage | Skills · Connections · Browser and computer ·
+  Permissions | Updates | **Advanced**: Device status · Custom tools · Restore data, and the Host status. Connections
+  holds Connectors and Connect apps on one page. Each page follows its Settings board (§21). AI accounts links to
+  `agents/pi` (the API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
   app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, New
   Thread… `mod+t` (§25), Find Bot `mod+f`, Close Window; Bot Edit Bot… `mod+e`, Clear Context `mod+shift+k`, Stop Turn
@@ -487,7 +495,7 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
 ## 20. Windows Platform Pass — chrome, shortcuts & motion inventory (#2703)
 
 Boards Win-Main, Win-BotDialog, Win-Settings and Win-HostState; the Bot names, dates and counts on them are sample
-data. **The Fluent set is retired (owner 2026-12-05)**: Windows draws the same shadcn/ui kit and zinc tokens as macOS
+data. **The Fluent set is retired (owner 2026-12-05)**: Windows draws the same shadcn/ui kit and tokens as macOS
 and Linux (§2, `src/ui/README.md`). What stays platform-specific is the window chrome, the menus and keycaps
 (`src/desktop.ts`) and the CJK text font (§4).
 
@@ -546,9 +554,9 @@ Written before the P5 settings pages (`src/features/settings/*`, `src/features/k
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
 command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
 updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: a page intro line with
-the page's actions (the window header above it shows the title), sections in the platform's settings look (§20:
-settings group (`settingsLook.group`) and `settingsLook.row`, one inset grouped card of divided rows on macOS and Linux, a card per row on
-Windows; a `Item` list or a form sits on one card), help text under the section, `Alert` for every callout and
+the page's actions (the window header above it shows the title), sections in the settings look (`settingsLook`,
+owner 2026-12-07: no boxes; a section is its title, then rows divided by hairlines with a hairline under the last,
+each row a title, one plain line and its control on the trailing side), help text under the section, `Alert` for every callout and
 "needs attention" item, and a `Technical details` `Collapsible` that holds every fact a person does not act on (ids,
 paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
 the app's name comes from `brand.productName` (`%{product}`).
@@ -600,6 +608,30 @@ the app's name comes from `brand.productName` (`%{product}`).
   switch (so a new Bot exists first), from the Bot's next Turn. A connector that is not connected shows "Not connected"
   and "Connect in Settings" (leaves the sheet) instead of a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
+- **Connect apps** (ADR-065 D2, #2692): listed only when the build has a product account or inbound MCP
+  (`connect.view` is read while Settings shows, and on each Host state hint). The account card follows the adapter's
+  state: Sign in; while authorizing, the code (large, selectable, Copy), the https link the Host checked (selectable,
+  Copy, Open in browser) and the same link as a `QrCode` (kit, black on white in both themes) for a phone, with when the
+  code expires and Cancel (owner 2026-12-07: device approval, never a stored token); connected shows the account, the
+  relay `Badge`, Check again and Sign out (asks first); "sign in again" for `reauth_required`. Apps on this computer
+  (MCP): the enable `Switch`, the HTTP address and the stdio command (selectable, Copy; the key goes in the env var named
+  there, never in the command) and Test. Keys: one row per key with its scopes, created and last used, Revoke (asks
+  first; revoked keys stay listed, muted). New key is a `Dialog` (name, scope checkboxes with the provider's defaults
+  ticked); the key shows once in it, selectable with Copy, until Done. Recent calls: metadata only (tool or method, key,
+  HTTP or command, time, duration, outcome `Badge`), 20 a page with Show older.
+- **Usage** (ADR-065 D3): the product's plan first when the build has a meter (rows as `Progress` with "used of limit",
+  pending and reset; uncapped rows as a value), Manage plan opens the https billing page in the browser. Agent
+  subscriptions: one row per agent with its plan or "Limit reached" badge and one `Progress` per window (model windows
+  name the model), "Sign in" for a signed-out agent opens Settings › Agents on it (its own CLI login), and an agent that
+  reports no quota says why (own API keys, needs an update). Refresh in the intro calls `usage.refresh`; nothing else
+  rereads (the Host caches 60 s).
+- **Permissions** (ADR-065 D4): Built-in tools (the product's toolsets, each with a lock `Badge`, which Bots get it,
+  where requests may use it, its preapproved tools), On this computer (read-only summary: requests made in the app
+  follow each Bot's settings), and, only when the build has a product account, From the web: the user's MCP toolsets as
+  checkboxes (only toolsets a Bot uses can be ticked), Files read only or no access, and the locked rows (external
+  operations, confirmation cards, routine changes, memory) with a lock badge and no control. Each change sends
+  `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
+  page as its own section; there is no second permissions page.
 - **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
   snapshot note under it.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
@@ -715,8 +747,14 @@ tokens, and reduced motion.
   follows as `muted-foreground` `text-xs` beside the button. The document is the Report tab on paper: always light
   (the light token values), the filters at the values the view shows and named at the top, every `tabs` panel under
   its label, grids in one column, `AiNarrative` as a tinted block with its left rule and "AI interpretation" label,
-  and each data block as its Data tables with its source and Data as of. Charts print as their tables. Model text is
-  escaped, Markdown keeps no HTML, images or links, and the page loads nothing and runs only its print script.
+  and each data block as its chart, its Data tables, its source and Data as of. A chart block (#2819) prints its chart
+  above its tables as inline SVG (`reports/print-charts.ts`) in the shape it has on screen: lines with a gap at each
+  missing value for `price_chart` and `relative_trend`, bars for `financial_trend`, `statement_chart` and
+  `peer_comparison`, candles and volume for `price_trend` (its moving averages and indicators are computed in Rust
+  only, so paper omits them). The values come from the same `finance/data.ts` helpers as on screen; series take the
+  light `chart-1..5` tokens, each named in a legend, the benchmark dashed, and up and down follow the reader's price
+  colors. Model text is escaped, Markdown keeps no HTML, images or links, and the page loads nothing and runs only its
+  print script.
 
 ## 23. Workspace IA & Motion Inventory — All, threads, right panel tabs, thread cards (#2711, ADR-057 phase 1)
 
@@ -919,7 +957,7 @@ through the thread shown (often `main`, the coordinator).
 | Back to Main, Previous / Next Thread, Show All | The centre swaps at once when the next `board.view` read lands (§23) | Identical |
 | Drag / swipe / throw | None | N/A |
 
-## 26. External operations — confirmation cards, Preview and Settings › External operations (#2714, ADR-058)
+## 26. External operations — confirmation cards, Preview and Settings › Browser and computer (#2714, #2882, ADR-058)
 
 Written before the page code (`ConfirmCard.tsx`, `EffectPreview.tsx`, `EffectShot.tsx`, `ExternalOperationsPage.tsx`,
 `copy.ts`, `store.ts`). A Bot never holds a browser, desktop or Cloudflare tool: it proposes a confirmation card (K8's
@@ -937,11 +975,14 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
   as the Bot's ("Bot's note"), then the state line, then the buttons.
   - **Browser**: the sites the run may reach, as a list in `font-semibold` (ADR-058 D2: shown prominently), one line
     "Pages outside these sites stop the run", where it starts ("Continues on the page it last saw" or "Starts from a
-    blank browser"), and the numbered steps: Open url, Click element `e12`, Type “text” into `e5`, Press Enter, Choose
-    “value” in `e3`, Scroll down, Wait 2 s, Go back, Look at the page. Element refs and typed text are selectable
-    `font-mono`. One muted line says the Bot's threads share this browser's sign-ins (D6).
+    blank browser"), and the numbered steps: Open url, Click the “Add to cart” button, Type “text” into the “Quantity”
+    text field, Press Enter, Choose “value” in the “Size” list, Scroll down, Wait 2 s, Go back, Look at the page. A step
+    names its element as the card's `basedOn` observation showed it to the Bot: its role and name, which the Host reads
+    from that observation (`targets`). A ref the observation did not show, or a `fresh` card's, reads "an element"; the
+    ref itself is never shown (#2838). One muted line says the Bot's threads share this browser's sign-ins (D6).
   - **Desktop**: the app, a warning line "It acts as you in App, on your own screen" (D6), where it starts, and the
-    steps: Bring App to the front, Click element, Type “text”, Press Return, Scroll, Wait, Look at the window.
+    steps: Bring App to the front, Click the “Save” button, Type “text”, Press Return, Scroll, Wait, Look at the window.
+    A click names its element the same way as a browser step.
   - **Watch** (ADR-059 D9): the watch title, its source and parameters, the condition, how often, the window, sustain
     and cooldown, and for a new or changed watch the dry run: the current value and its time, whether the condition
     holds now, the next check, the usage estimate and the D10 disclaimer (the same words as Settings, §21).
@@ -969,13 +1010,23 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
   runner encoded, never a model, page or Markdown image. It loads on mount, keeps the image's aspect ratio in the
   panel's width (`w-full`, height from the PNG's size), and has the accessible label "Screenshot after step n". Loading
   shows a `Spinner`; a missing shot (dropped by the runner, or `previewUnavailable`) shows "No screenshot".
-- **Settings › External operations** (§21's page frame, a `SETTINGS_PAGES` entry after MCP): the intro line; a
-  **Browser** section (agent-browser and Chrome for Testing, each a read-only path field with Choose…, `shell.pickFile`)
-  and a **Desktop** section (agent-desktop), each with Save and Remove; the help lines say the app ships none of these
-  programs (D9), that on Windows the path is the native `.exe`, that each Bot has its own blank browser profile whose
-  sign-ins its threads share (D6), and that desktop operations act as you on your screen. A refusal names its field in
-  words (`effects_path_*`). Below, **Open sessions**: each Bot's browser session and the desktop session, with its state,
-  what it runs and how many wait, and Close. Settings › MCP's refusal of these servers points here (D6).
+- **Needs permission** (#2882, ADR-058 D7): a computer run macOS stopped because the app may not control the computer
+  yet (`needs_permission`) says so on the card in `text-warning` words, with **Open System Settings** (`outline`), which
+  lists the app in the Accessibility pane and opens it (`shell.requestComputerAccess`). In Preview, a computer step
+  without a screenshot while Screen Recording is off says why, with **Open Settings** for that pane.
+- **Settings › Browser and computer** (§21's page frame, the `effects` page; design canvas board P-Effects, page
+  普通人版 · 12-07): written for ordinary people, so no program names, paths or commands. The intro line, then one rows
+  section with two rows, each a bold title, one plain line and a trailing `Switch` (both on by default):
+  **Let Bots use a browser** (each Bot's own blank browser, never the owner's) and **Let Bots use apps on this
+  computer** (acts as you, asks before every action). Under a switched-on row its programs' state: Ready (`text-success`
+  check), Getting ready (`Spinner`, the first time downloads), Couldn't get ready with **Try again**
+  (`effects.retryInstall`), or not available on this computer. On macOS the computer row adds a small bordered list:
+  Accessibility (required) and Screen Recording (optional, Preview's screenshots), each Allowed (`success` badge) or
+  **Open Settings** (`default` for the required one, `outline` for the optional one) with Needs your OK (`warning`
+  badge) beside the required one, then one hint line that System Settings opens with the app already listed and this
+  page changes by itself; the list re-reads `shell.computerAccess` every 2 s while it shows. Turning computer use on
+  opens the Accessibility pane when it is still missing. Below, **In use now** (only while something is open): each
+  Bot's browser and the computer, with its state, what it runs and how many wait, and Close.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -983,7 +1034,7 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
 | Confirm / Decline / Stop running | Both buttons disabled, the pressed one `Button loading`; a refusal shows `role="alert"` text; the card swaps when the view reloads | Spinner static under `motion-reduce:`; states explicit in text |
 | Show in Preview | The right panel opens on Preview at once (§23) | Identical |
 | A screenshot loads | `Spinner` until `effects.shot` answers, then the `Image` with `fadeDuration={0}` | Identical |
-| Settings path chosen, saved or refused | Instant field update; Save `loading`; a refusal is `role="alert"` text under the section | Identical |
+| A switch flips, Try again, or a permission changes | The switch is disabled while `effects.setEnabled` runs; the state line is a polite live region and swaps in place; a permission badge swaps on the next 2 s read; a failure is `role="alert"` text under the row | Spinner static under `motion-reduce:`; states explicit in text |
 | A session opens, runs or closes | Rows swap at once on the next read | Identical |
 | Drag / swipe / throw | None | N/A |
 

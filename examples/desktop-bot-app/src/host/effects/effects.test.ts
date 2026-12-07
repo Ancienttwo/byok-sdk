@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { getEventListeners } from 'node:events';
 import { readFileSync, realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import net from 'node:net';
@@ -9,33 +10,35 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Win32JobObjectFailure, type OwnedTreeJob } from '@byok-sdk/client/adapters';
-import { outcomeOffer, type CardConnector, type CardStart } from '@byok-sdk/bot-collaboration/host-kit';
+import { botLedgerOptions, type BotOptions } from '@byok-sdk/bot-collaboration';
+import { commitInLedger, outcomeOffer, outcomeSchema, stateOf, type CardStart } from '@byok-sdk/bot-collaboration/host-kit';
+import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
 import { BROWSER_RUN, DESKTOP_RUN, EFFECT_RUN_DEADLINE_MS } from '../../effects/protocol.ts';
 import { browserRuntimePaths, browserSessionName, ensurePrivateDir } from '../../effects/private-dir.ts';
 import { EFFECT_SHOTS_PER_BOT, HostStore } from '../store/store.ts';
 import { cleanupLeftoverBrowserSessions } from './browser-cleanup.ts';
-import type { CardPort } from './connector.ts';
+import { untilTurnedOff, type CardPort } from './connector.ts';
 import type { HostContext } from '../domains.ts';
 import { createEffectsDomain } from './domain.ts';
 import { UNTRUSTED_NOTICE } from './report.ts';
 import { RunnerProcess, runnerEnvironment } from './runner-process.ts';
 import { EffectsService, effectsLayout, type EffectsServiceOptions } from './service.ts';
 import { EffectSessions } from './sessions.ts';
-import { checkExecutable, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError, type ExecutableProbe } from './settings.ts';
+import { DEFAULT_EFFECTS_SETTINGS, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError } from './settings.ts';
+import { EffectsTools, type BrowserTools, type DesktopTools, type InstalledTools } from './tools.ts';
+import { installTools, offlineFetch } from './fake-tools.ts';
 import type { EffectsSettings } from './types.ts';
 
 const FAKE_RUNNER = fileURLToPath(new URL('./fake-runner.mjs', import.meta.url));
-const SETTINGS: EffectsSettings = {
-  browser: { agentBrowser: '/opt/agent-browser/bin/agent-browser', chrome: '/opt/chrome/chrome' },
-  desktop: { agentDesktop: '/opt/agent-desktop/bin/agent-desktop' },
-};
-/** Every registered path is an executable file. */
-const okProbe: ExecutableProbe = { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} };
+const ON: EffectsSettings = { browser: true, desktop: true };
+/** A Chrome for Testing path for configs built by hand; the fake runner never starts it. */
+const FAKE_CHROME = '/opt/chrome/chrome';
 
 interface Fixture {
-  root: string; runtimeRoot: string | undefined; log: string; store: HostStore; service: EffectsService; connector: CardConnector;
+  root: string; runtimeRoot: string | undefined; log: string; store: HostStore; service: EffectsService; connector: BotOptions['connector'];
   settles: { cardId: string; outcome: { result: unknown } | { error: string } }[];
   owners: Map<string, { botId: string; turnId: string }>; offerChanges: number;
+  tools: InstalledTools;
   skipClose?: boolean;
 }
 let fixtures: Fixture[] = [];
@@ -57,8 +60,9 @@ afterEach(async () => {
   for (const dir of extraDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}): Promise<Fixture> {
+async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}, agentBrowser?: string): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-'));
+  const tools = await installTools(root, agentBrowser);
   const log = path.join(root, 'runner.log');
   await writeFile(log, '');
   const store = HostStore.open(':memory:');
@@ -66,10 +70,10 @@ async function open(modes: string[] = [], options: Partial<EffectsServiceOptions
   const owners = new Map<string, { botId: string; turnId: string }>();
   const runtimeBase = options.runtimeBase ?? root;
   const layout = effectsLayout(root, runtimeBase, options.sessions?.platform);
-  const fixture = { root, runtimeRoot: layout.runtimeRoot, log, store, settles, owners, offerChanges: 0 } as Fixture;
+  const fixture = { root, runtimeRoot: layout.runtimeRoot, log, store, settles, owners, offerChanges: 0, tools } as Fixture;
   const service = new EffectsService({
     hostStorageRoot: root, runner: { command: process.execPath, args: [FAKE_RUNNER, log, ...modes] },
-    store: effectsSettingsStore(effectsSettingsFile(root)), settings: SETTINGS, changed: () => {}, probe: okProbe,
+    store: effectsSettingsStore(effectsSettingsFile(root)), settings: ON, changed: () => {},
     runtimeBase,
     ...options,
     sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000, cleanupGraceMs: 2_000, ...options.sessions },
@@ -84,9 +88,59 @@ async function open(modes: string[] = [], options: Partial<EffectsServiceOptions
   return fixture;
 }
 
-const browserDraft = (basedOn = 'fresh', steps: unknown[] = [{ op: 'open', url: 'https://example.com/' }]) =>
+const browserDraft = (basedOn = 'fresh', steps: Json[] = [{ op: 'open', url: 'https://example.com/' }]) =>
   ({ basedOn, origins: ['https://example.com'], steps });
 const desktopDraft = (basedOn = 'fresh') => ({ basedOn, app: 'com.apple.TextEdit', steps: [{ op: 'observe' }] });
+
+it.each([
+  { action: DESKTOP_RUN, draft: { ...desktopDraft(), steps: [{ op: 'focus' }] }, reason: 'a fresh card starts with observe' },
+  { action: DESKTOP_RUN, draft: desktopDraft(), reason: undefined },
+  { action: BROWSER_RUN, draft: { ...browserDraft(), steps: [{ op: 'observe' }] }, reason: 'a fresh card starts with open' },
+  { action: BROWSER_RUN, draft: browserDraft(), reason: undefined },
+  { action: BROWSER_RUN, draft: { ...browserDraft(), steps: [{ op: 'open', url: 'https://other.example/' }] },
+    reason: 'open goes to https://other.example, which is not in origins' },
+])('stages $action with draft $draft and refusal $reason', async ({ action, draft, reason }) => {
+  const f = await open();
+  const ledger = new HostLedger(':memory:', 'effects', botLedgerOptions);
+  try {
+    const botId = 'writer', threadId = 'thread', turnId = 'turn', taskId = 'task';
+    ledger.transaction(s => {
+      const state = stateOf(s.application);
+      state.team.bots[botId] = { id: botId, name: 'Writer', role: 'Writer', persona: '', model: 'default',
+        mainBot: true, archived: false, revision: '1', readyRevision: '1',
+        execution: { deviceId: 'device', payload: { target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
+          session: { mode: 'fresh' }, instruction: 'Inspect', agentRef: { agentId: botId, profileRevision: '1' },
+          terminalProjection: { mode: 'result-document', contract: 'test', schema: { type: 'object' } } } } };
+      const turn = state.turns[turnId] = { id: turnId, root: turnId, threadId, botId, source: 'user', status: 'processing', request: 'Inspect', hop: 0 };
+      const offer = outcomeOffer({ confirmable: f.service.offer.confirmable() });
+      state.schemas[turnId] = outcomeSchema(botId, state, turn, ['default'], [], offer);
+    });
+    const proposal = { action, summary: 'Inspect', draft };
+    const publish = vi.fn(), deliver = vi.fn();
+    commitInLedger(ledger, { scope: ledger.tenant, commandId: taskId, command: {
+      kind: 'outcome', taskId, turnId, document: { confirmable_action: [proposal] },
+    } }, () => ({
+      now: () => 0, publish, deliver,
+      outcome: {
+        committed: { intent: () => undefined }, manage: () => {},
+        createRoutine: () => { throw new Error('Unexpected routine'); }, updateRoutine: () => {}, cancelRoutine: () => {},
+        validateDraft: (action, draft) => f.connector.validateDraft?.(action, draft),
+      },
+    }));
+    const state = stateOf(ledger.snapshot().application);
+    if (reason !== undefined) {
+      expect(state.cards).toEqual({});
+      expect(publish).not.toHaveBeenCalled();
+      expect(deliver).not.toHaveBeenCalled();
+      expect(state.rejected).toEqual([{ botId, threadId, taskId, action: 'confirmable_action', reason: `invalid_draft: ${reason}` }]);
+    } else {
+      expect(Object.values(state.cards)).toMatchObject([{ state: 'pending', action: proposal }]);
+      expect(state.rejected).toEqual([]);
+    }
+  } finally {
+    ledger.close();
+  }
+});
 
 /** Starts one confirmed card of a Bot, as K8 would after the claim. */
 async function start(f: Fixture, cardId: string, botId: string, action: string, draft: unknown, signal = new AbortController().signal) {
@@ -130,62 +184,108 @@ it('settles a run with its report once when its screenshots cannot be stored, na
   expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not be stored'), expect.any(Error));
 });
 
-it('checks registered paths: absolute, existing, a regular executable file, and a native .exe on Windows', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'effects-paths-'));
-  try {
-    const exe = path.join(root, 'agent-browser'), plain = path.join(root, 'notes.txt');
-    await writeFile(exe, '#!/bin/sh\n'); await chmod(exe, 0o755);
-    await writeFile(plain, 'text'); await chmod(plain, 0o644);
-    expect(await checkExecutable('browser.agentBrowser', exe)).toBeUndefined();
-    expect(await checkExecutable('browser.agentBrowser', 'bin/agent-browser')).toMatchObject({ code: 'effects_path_not_absolute', field: 'browser.agentBrowser' });
-    expect(await checkExecutable('browser.chrome', path.join(root, 'missing'))).toMatchObject({ code: 'effects_path_missing', field: 'browser.chrome' });
-    expect(await checkExecutable('browser.chrome', root)).toMatchObject({ code: 'effects_path_not_file' });
-    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
-      expect(await checkExecutable('desktop.agentDesktop', plain)).toMatchObject({ code: 'effects_path_not_executable' });
-    }
-    const windows: ExecutableProbe = { ...okProbe, platform: 'win32' };
-    expect(await checkExecutable('browser.agentBrowser', 'C:\\Users\\me\\AppData\\Roaming\\npm\\agent-browser.cmd', windows))
-      .toMatchObject({ code: 'effects_path_not_exe' });
-    expect(await checkExecutable('browser.agentBrowser', '\\Tools\\agent-browser.exe', windows)).toMatchObject({ code: 'effects_path_not_absolute' });
-    expect(await checkExecutable('browser.agentBrowser', '\\\\server\\share\\agent-browser.exe', windows)).toBeUndefined();
-    expect(await checkExecutable('browser.agentBrowser', 'C:\\Tools\\agent-browser.EXE', windows)).toBeUndefined();
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
-
-it('saves settings atomically, refuses a bad path naming its field, and stops on a damaged file', async () => {
-  const f = await open([], { settings: {} });
-  const missing: ExecutableProbe = { ...okProbe, stat: async file => { if (file.endsWith('chrome')) throw new Error('ENOENT'); return { isFile: () => true }; } };
-  const refusing = new EffectsService({ hostStorageRoot: f.root, runtimeBase: f.root, runner: { command: process.execPath, args: [] }, settings: {},
-    store: effectsSettingsStore(effectsSettingsFile(f.root)), changed: () => {}, probe: missing });
-  expect(await refusing.saveSettings(SETTINGS)).toMatchObject({ ok: false, code: 'effects_path_missing', field: 'browser.chrome' });
+it('turns each kind on and off: saves the switch atomically, ends its sessions and changes the offer; stops on a damaged file', async () => {
+  const f = await open();
+  expect(f.service.view()).toEqual({ settings: ON, tools: { browser: 'ready', desktop: 'ready' }, browserSessions: {}, desktopSession: null });
+  // No file yet: both kinds are on.
   await expect(readFile(effectsSettingsFile(f.root))).rejects.toThrow(/ENOENT/);
+  expect(await effectsSettingsStore(effectsSettingsFile(f.root)).read()).toEqual(DEFAULT_EFFECTS_SETTINGS);
 
-  expect(await f.service.saveSettings(SETTINGS)).toMatchObject({ ok: true, view: { settings: SETTINGS, browserSessions: {}, desktopSession: null } });
-  expect(JSON.parse(await readFile(effectsSettingsFile(f.root), 'utf8'))).toEqual({ schemaVersion: 1, ...SETTINGS });
-  expect(await effectsSettingsStore(effectsSettingsFile(f.root)).read()).toEqual(SETTINGS);
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  expect(resultOf(await settled(f, 'c1')).outcome).toBe('completed');
+  await vi.waitFor(() => expect(f.service.view().browserSessions.writer?.state).toBe('ready'));
+
+  expect(await f.service.setEnabled({ backend: 'browser', enabled: false })).toMatchObject({
+    settings: { browser: false, desktop: true }, tools: { browser: 'off', desktop: 'ready' }, browserSessions: {},
+  });
+  expect(JSON.parse(await readFile(effectsSettingsFile(f.root), 'utf8'))).toEqual({ schemaVersion: 1, browser: false, desktop: true });
   expect(f.offerChanges).toBe(1);
+  expect(f.service.offer.confirmable().map(spec => spec.action)).toEqual([DESKTOP_RUN]);
+  // The same switch again changes nothing.
+  await f.service.setEnabled({ backend: 'browser', enabled: false });
+  expect(f.offerChanges).toBe(1);
+  await expect(start(f, 'c2', 'writer', BROWSER_RUN, browserDraft())).rejects.toThrow('Browser use is turned off');
 
-  await writeFile(effectsSettingsFile(f.root), JSON.stringify({ schemaVersion: 1, browser: { agentBrowser: '/x' } }));
+  expect((await f.service.setEnabled({ backend: 'browser', enabled: true })).tools.browser).toBe('ready');
+  expect(f.offerChanges).toBe(2);
+
+  await writeFile(effectsSettingsFile(f.root), JSON.stringify({ schemaVersion: 1, browser: { agentBrowser: '/x' }, desktop: true }));
   await expect(effectsSettingsStore(effectsSettingsFile(f.root)).read()).rejects.toBeInstanceOf(EffectsSettingsDamagedError);
 });
 
-it('offers browser_run and desktop_run only for registered backends', async () => {
-  const f = await open([], { settings: {} });
+/** Tools whose browser install finishes only when the test says so, from a complete install under `root`. */
+class ManualTools extends EffectsTools {
+  #open = false;
+  #release = () => {};
+  readonly #gate = new Promise<void>(resolve => { this.#release = resolve; });
+  finish(): void {
+    this.#open = true;
+    this.#release();
+  }
+  override state(kind: 'browser' | 'desktop') {
+    return kind === 'browser' && !this.#open ? 'installing' as const : super.state(kind);
+  }
+  override ensure(kind: 'browser'): Promise<BrowserTools>;
+  override ensure(kind: 'desktop'): Promise<DesktopTools>;
+  override async ensure(kind: 'browser' | 'desktop'): Promise<BrowserTools | DesktopTools> {
+    if (kind === 'browser') await this.#gate;
+    return super.ensure(kind as 'browser');
+  }
+}
+
+it('turning a kind off settles the cards still waiting for its install as not run, and a later install starts none of them', async () => {
+  const toolsRoot = await mkdtemp(path.join(os.tmpdir(), 'effects-pending-'));
+  extraDirs.push(toolsRoot);
+  await installTools(toolsRoot);
+  const tools = new ManualTools({ root: path.join(toolsRoot, 'tools'), changed: () => {}, fetch: offlineFetch });
+  const f = await open([], { tools });
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  expect(f.service.view().tools.browser).toBe('installing');
+  expect(f.settles).toEqual([]);
+
+  await f.service.setEnabled({ backend: 'browser', enabled: false });
+  expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: Browser use was turned off' });
+  await f.service.setEnabled({ backend: 'browser', enabled: true });
+  // The install the card waited for now succeeds; the card stays settled once and the runner never starts for it.
+  tools.finish();
+  await vi.waitFor(() => expect(f.service.view().tools.browser).toBe('ready'));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(f.settles.filter(row => row.cardId === 'c1')).toHaveLength(1);
+  expect((await events(f)).filter(event => event.event === 'open')).toEqual([]);
+
+  // A card confirmed after turning it on again runs.
+  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft());
+  expect(resultOf(await settled(f, 'c2')).outcome).toBe('completed');
+});
+
+it('leaves no listener on the turned-off signal once a wait ends, however it ends', async () => {
+  const off = new AbortController();
+  for (let index = 0; index < 3; index += 1) expect(await untilTurnedOff(Promise.resolve('installed'), off.signal)).toBe('installed');
+  await expect(untilTurnedOff(Promise.reject(new Error('no registry')), off.signal)).rejects.toThrow('no registry');
+  expect(getEventListeners(off.signal, 'abort')).toHaveLength(0);
+
+  const waiting = untilTurnedOff(new Promise<never>(() => {}), off.signal);
+  expect(getEventListeners(off.signal, 'abort')).toHaveLength(1);
+  off.abort();
+  expect(await waiting).toBe('off');
+  expect(getEventListeners(off.signal, 'abort')).toHaveLength(0);
+  expect(await untilTurnedOff(Promise.resolve('installed'), off.signal)).toBe('off');
+});
+
+it('offers browser_run and desktop_run only while their switch is on', async () => {
+  const f = await open([], { settings: { browser: false, desktop: false } });
   expect(f.service.offer.confirmable()).toEqual([]);
   expect(f.service.offer.choices('writer')).toEqual({});
 
-  await f.service.saveSettings({ browser: SETTINGS.browser! });
+  await f.service.setEnabled({ backend: 'browser', enabled: true });
   expect(f.service.offer.confirmable().map(spec => [spec.action, spec.runDeadlineMs])).toEqual([[BROWSER_RUN, EFFECT_RUN_DEADLINE_MS]]);
   expect(f.service.offer.choices('writer')).toEqual({ [BROWSER_RUN]: { basedOn: ['fresh'] } });
 
-  await f.service.saveSettings(SETTINGS);
+  await f.service.setEnabled({ backend: 'desktop', enabled: true });
   const confirmable = f.service.offer.confirmable();
   expect(confirmable.map(spec => spec.action)).toEqual([BROWSER_RUN, DESKTOP_RUN]);
   // K8 takes it: each draft within the protocol's limits.
   expect(() => outcomeOffer({ actions: { turn: ['confirmable_action'] }, confirmable })).not.toThrow();
-  expect(f.offerChanges).toBe(2);
-  // Changing a path keeps the offer.
-  await f.service.saveSettings({ ...SETTINGS, desktop: { agentDesktop: '/opt/other/agent-desktop' } });
   expect(f.offerChanges).toBe(2);
 });
 
@@ -210,7 +310,7 @@ it('runs a card from fresh, settles a model result with untrusted observations, 
   // The session was opened with a configuration derived only from the Bot id and the Host layout.
   const layout = effectsLayout(f.root, f.root);
   expect((await events(f)).find(event => event.event === 'open')!.config).toEqual({
-    backend: 'agent-browser', executable: SETTINGS.browser!.agentBrowser, chromeExecutable: SETTINGS.browser!.chrome,
+    backend: 'agent-browser', executable: f.tools.browser.agentBrowser, chromeExecutable: f.tools.browser.chrome,
     session: browserSessionName('writer'), profileDir: layout.profileDir('writer'), stateDir: layout.browserStateDir('writer'),
     runtimeDir: layout.browserRuntimeDir('writer'),
   });
@@ -370,10 +470,10 @@ it('keeps the session when the owner cancels its only card while the runner open
   expect((await events(f)).filter(event => event.event === 'run-start').map(event => event.runId)).toEqual(['c2']);
 });
 
-it('refuses at start a card it cannot run: another action, an unknown card, a backend that is not set up', async () => {
-  const f = await open([], { settings: { browser: SETTINGS.browser! } });
+it('refuses at start a card it cannot run: another action, an unknown card, a kind that is turned off', async () => {
+  const f = await open([], { settings: { browser: true, desktop: false } });
   await expect(start(f, 's1', 'writer', 'send_message', { text: 'hi' })).rejects.toThrow('no connector for send_message');
-  await expect(start(f, 'x1', 'writer', DESKTOP_RUN, desktopDraft())).rejects.toThrow('Desktop operations are not set up');
+  await expect(start(f, 'x1', 'writer', DESKTOP_RUN, desktopDraft())).rejects.toThrow('Computer use is turned off');
   await expect(f.connector.start({ id: 'ghost', action: BROWSER_RUN, draft: browserDraft() as CardStart['draft'], deadlineAt: 0 }, new AbortController().signal))
     .rejects.toThrow('belongs to no active Bot');
   expect(f.settles).toEqual([]);
@@ -395,7 +495,7 @@ it('gives a runner only allowlisted environment variables', () => {
   expect(runnerEnvironment({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows', OPENAI_API_KEY: 'k' }, 'win32')).toEqual({ Path: 'C:\\Windows', SYSTEMROOT: 'C:\\Windows' });
 });
 
-it('keeps each Bot\'s newest screenshots in a schema 12 store', async () => {
+it('keeps each Bot\'s newest screenshots in a schema 13 store', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-store-'));
   try {
     const file = path.join(root, 'store.sqlite');
@@ -413,7 +513,7 @@ it('keeps each Bot\'s newest screenshots in a schema 12 store', async () => {
       expect(store.shot(other)).toMatchObject({ botId: 'critic' });
     } finally { store.close(); }
     const db = new DatabaseSync(file, { readOnly: true });
-    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 12 });
+    expect(db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()).toEqual({ value: 13 });
     db.close();
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -436,13 +536,19 @@ it('derives every session directory under the Host storage root', () => {
 });
 
 it('serves the effects bridge methods and refuses malformed params', async () => {
-  const f = await open([], { settings: {} });
+  const f = await open([], { settings: { browser: false, desktop: false } });
   const { handlers } = await createEffectsDomain({ effects: f.service } as unknown as HostContext);
   const call = (method: keyof typeof handlers, params: unknown) => Promise.resolve().then(() => handlers[method](params));
-  expect(await call('effects.settings', undefined)).toEqual({ settings: {}, browserSessions: {}, desktopSession: null });
-  await expect(call('effects.saveSettings', { browser: { agentBrowser: '/x' } })).rejects.toMatchObject({ code: 'invalid_params' });
-  await expect(call('effects.saveSettings', { cua: {} })).rejects.toThrow('Unknown external operations backend "cua"');
-  expect(await call('effects.saveSettings', { desktop: SETTINGS.desktop })).toMatchObject({ ok: true, view: { settings: { desktop: SETTINGS.desktop } } });
+  expect(await call('effects.settings', undefined)).toEqual({
+    settings: { browser: false, desktop: false }, tools: { browser: 'off', desktop: 'off' }, browserSessions: {}, desktopSession: null,
+  });
+  await expect(call('effects.setEnabled', { backend: 'cua', enabled: true })).rejects.toMatchObject({ code: 'invalid_params' });
+  await expect(call('effects.setEnabled', { backend: 'desktop' })).rejects.toMatchObject({ code: 'invalid_params' });
+  expect(await call('effects.setEnabled', { backend: 'desktop', enabled: true })).toMatchObject({
+    settings: { browser: false, desktop: true }, tools: { browser: 'off', desktop: 'ready' },
+  });
+  await expect(call('effects.retryInstall', {})).rejects.toMatchObject({ code: 'invalid_params' });
+  expect(await call('effects.retryInstall', { backend: 'desktop' })).toMatchObject({ tools: { desktop: 'ready' } });
   await expect(call('effects.closeSession', { botId: 'writer', desktop: true })).rejects.toMatchObject({ code: 'invalid_params' });
   expect(await call('effects.closeSession', { desktop: true })).toBeNull();
   await expect(call('effects.shot', {})).rejects.toMatchObject({ code: 'invalid_params' });
@@ -669,7 +775,7 @@ async function spawnKilledHostLeftover(botId: string, mode: 'setsid-daemon' | 's
   child.stdin.write(`${JSON.stringify({
     type: 'open',
     config: {
-      backend: 'agent-browser', executable, chromeExecutable: SETTINGS.browser!.chrome,
+      backend: 'agent-browser', executable, chromeExecutable: FAKE_CHROME,
       session, profileDir: layout.profileDir(botId), stateDir: layout.browserStateDir(botId), runtimeDir: sessionDir,
     },
   })}\n`);
@@ -688,13 +794,10 @@ async function spawnKilledHostLeftover(botId: string, mode: 'setsid-daemon' | 's
 
 it.skipIf(process.platform === 'win32')('next Host start closes owned leftover browser sessions via agent-browser CLI without touching another Host or signalling any process', async () => {
   const cli = await createFakeAgentBrowser();
-  const settings: EffectsSettings = {
-    ...SETTINGS,
-    browser: { agentBrowser: cli.executable, chrome: SETTINGS.browser!.chrome },
-  };
   const killed = await spawnKilledHostLeftover('writer', 'setsid-daemon', cli.executable);
+  await installTools(killed.root, cli.executable);
   // Use `/tmp` so the real Unix socket path fits macOS's 104-byte sun_path limit.
-  const host2 = await open(['setsid-daemon'], { runtimeBase: '/tmp', settings });
+  const host2 = await open(['setsid-daemon'], { runtimeBase: '/tmp' }, cli.executable);
   await start(host2, 'c2', 'writer', BROWSER_RUN, browserDraft());
   expect(resultOf(await settled(host2, 'c2')).outcome).toBe('completed');
 
@@ -716,7 +819,7 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
   const nextService = new EffectsService({
     hostStorageRoot: killed.root, runtimeBase: '/tmp',
     runner: { command: process.execPath, args: [FAKE_RUNNER, killed.log] },
-    store: effectsSettingsStore(effectsSettingsFile(killed.root)), settings, changed: () => {}, probe: okProbe,
+    store: effectsSettingsStore(effectsSettingsFile(killed.root)), settings: ON, changed: () => {},
     sessions: {
       cleanupGraceMs: 2_000,
       env: { ...process.env, BYOK_TEST_HOST_SECRET: 'must-not-leak' },
@@ -753,11 +856,8 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
 
 it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive daemon to its idleTimeout without deleting its session dir or signalling it', async () => {
   const cli = await createFakeAgentBrowser();
-  const settings: EffectsSettings = {
-    ...SETTINGS,
-    browser: { agentBrowser: cli.executable, chrome: SETTINGS.browser!.chrome },
-  };
   const hung = await spawnKilledHostLeftover('writer', 'setsid-daemon-hang', cli.executable);
+  await installTools(hung.root, cli.executable);
   expect(alive(hung.daemonPid)).toBe(true);
   expect(alive(hung.chromePid)).toBe(true);
   expect(await cli.invocations()).toEqual([]);
@@ -769,7 +869,7 @@ it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive
   const nextService = new EffectsService({
     hostStorageRoot: hung.root, runtimeBase: '/tmp',
     runner: { command: process.execPath, args: [FAKE_RUNNER, hung.log] },
-    store: effectsSettingsStore(effectsSettingsFile(hung.root)), settings, changed: () => {}, probe: okProbe,
+    store: effectsSettingsStore(effectsSettingsFile(hung.root)), settings: ON, changed: () => {},
     sessions: { cleanupGraceMs: 1_500 },
   });
   try {
@@ -793,15 +893,11 @@ it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive
 
 it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to close leftover daemons on runner crash and before opening a new lease without signalling them', async () => {
   const cli = await createFakeAgentBrowser();
-  const settings: EffectsSettings = {
-    ...SETTINGS,
-    browser: { agentBrowser: cli.executable, chrome: SETTINGS.browser!.chrome },
-  };
   const writerSession = browserSessionName('writer');
 
   // 1) Runner crashes mid-run after opening a setsid daemon: session finish sends CLI close and removes runtimeDir.
   const killSpyCrash = vi.spyOn(process, 'kill');
-  const crashed = await open(['setsid-daemon', 'crash'], { runtimeBase: '/tmp', settings });
+  const crashed = await open(['setsid-daemon', 'crash'], { runtimeBase: '/tmp' }, cli.executable);
   await start(crashed, 'c1', 'writer', BROWSER_RUN, browserDraft());
   expect(await settled(crashed, 'c1')).toEqual({ error: expect.stringContaining('exited with code 3') });
   const crashedLog = await events(crashed);
@@ -830,7 +926,7 @@ it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to
   const freshSessions = new EffectSessions({
     runner: { command: process.execPath, args: [FAKE_RUNNER, left.log] },
     config: () => ({
-      backend: 'agent-browser', executable: cli.executable, chromeExecutable: SETTINGS.browser!.chrome,
+      backend: 'agent-browser', executable: cli.executable, chromeExecutable: FAKE_CHROME,
       session: left.session, profileDir: layout.profileDir('writer'),
       stateDir: layout.browserStateDir('writer'), runtimeDir: layout.browserRuntimeDir('writer'),
     }),
@@ -980,7 +1076,7 @@ it.skipIf(process.platform === 'win32')('drains in-flight pre-open browser clean
   const sessions = new EffectSessions({
     runner: { command: process.execPath, args: [FAKE_RUNNER, log, 'touch-runtime'] },
     config: () => ({
-      backend: 'agent-browser', executable: cli.executable, chromeExecutable: SETTINGS.browser!.chrome,
+      backend: 'agent-browser', executable: cli.executable, chromeExecutable: FAKE_CHROME,
       session, profileDir: layout.profileDir('writer'),
       stateDir: layout.browserStateDir('writer'), runtimeDir,
     }),

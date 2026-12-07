@@ -1,10 +1,15 @@
 // Test-only stub implements the exported client contract. No internal SDK imports.
 import { spawn } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { buildRuntimeEnvironment, freezeRuntimeAdapterDescriptor, RuntimeDisposalFailure, type Daemon, type RuntimeAdapter, type RuntimeAdapterPrepareInput, type RuntimeEnvironment,
   type RuntimeAdapterPrepareResult, type RuntimeOperationStartInput, type RuntimeDetectResult, type Session } from '@byok-sdk/client';
-import { expect, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
+
+/** Embedded tests exercise redelivery on loopback without the deployed client's reconnect backoff. */
+export const TEST_LOOPBACK_LONG_POLL = { retryDelayMs: 20, idleDelayMs: 10 };
+
 type Event = Session['events'] extends AsyncIterable<infer E> ? E : never;
 async function submitResult(input: RuntimeOperationStartInput, outcome: unknown, signal: AbortSignal): Promise<unknown> {
   const server = input.mcpServers?.byokagentresult;
@@ -111,7 +116,17 @@ export class BotStubAdapter implements RuntimeAdapter {
   });
   readonly sessions = new Map<string, BotStubSession>();
   readonly starts: RuntimeOperationStartInput[] = [];
+  readonly #started = new EventEmitter();
   rejectNext = false;
+
+  async whenStarted(taskId: string): Promise<BotStubSession> {
+    const existing = this.sessions.get(taskId);
+    if (existing) return existing;
+    const lifetime = new AbortController();
+    onTestFinished(() => lifetime.abort());
+    await once(this.#started, taskId, { signal: lifetime.signal });
+    return this.sessions.get(taskId)!;
+  }
   // A fake runtime spawns nothing: the allowlist environment takes no login-shell capture.
   runtimeEnvironment(): Promise<RuntimeEnvironment> { return buildRuntimeEnvironment({ base: 'allowlist' }); }
   async detect(): Promise<RuntimeDetectResult> { return { kind: 'available', version: '0.0.0' }; }
@@ -119,7 +134,9 @@ export class BotStubAdapter implements RuntimeAdapter {
     if (this.rejectNext) { this.rejectNext = false; return { kind: 'reject', reason: 'stub declined', retryable: true }; }
     return { kind: 'prepared', operation: { start: async input => {
       const session = new BotStubSession(input); this.starts.push(input);
-      this.sessions.set(input.manifest.taskId, session); return session;
+      this.sessions.set(input.manifest.taskId, session);
+      this.#started.emit(input.manifest.taskId);
+      return session;
     } } };
   }
 }

@@ -21,7 +21,7 @@ test("the status line adds the reason, else the note, and pending approvals as a
   expect(statusLine({
     status: "waiting", approvals: 2, note: "ignored",
     reason: { kind: "queued", after: { kind: "dream" }, ahead: 1 },
-  })).toBe("Waiting · After dreaming, 1 ahead · 2 approvals pending");
+  })).toBe("Waiting · After memory tidying, 1 ahead · 2 approvals pending");
 });
 
 test("a watch thread reads K8's health first, then its next check (ADR-059 D7)", () => {

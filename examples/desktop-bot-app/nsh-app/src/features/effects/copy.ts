@@ -1,13 +1,12 @@
 import { formatDate, formatNumber, t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import type { BrowserStep, DesktopStep, RunFailureCode } from "../../../../src/effects/protocol.ts";
-import type { CardItem, CardPhase, CardSubject, WatchSubject } from "../../../../src/host/conversation/view.ts";
-import type { EffectsPathRefusal } from "../../../../src/host/effects/types.ts";
+import type { CardItem, CardPhase, CardSubject, StepTarget, StepTargets, WatchSubject } from "../../../../src/host/conversation/view.ts";
 import type { ThreadReason } from "../../../../src/host/threads/project.ts";
 
 /**
  * The words of external operations (ADR-058, DESIGN.md §26): a card's title and phase, each step of a draft, a run's
- * stop reason, and the refusals of the card and settings commands. The Host gives the subject parsed; this file only
+ * stop reason, and the refusals of the card commands. The Host gives the subject parsed; this file only
  * words it.
  */
 
@@ -53,6 +52,13 @@ const stoppedOnStep = (card: Pick<CardItem, "phase" | "run">): boolean =>
 export const deviceDenied = (card: Pick<CardItem, "phase" | "run">): boolean =>
   stoppedOnStep(card) && card.run?.outcome === "device_denied";
 
+/**
+ * A run macOS stopped because this app may not control the computer yet (ADR-058 D7): the card offers to open the
+ * Accessibility pane, where the app is already listed.
+ */
+export const needsPermission = (card: Pick<CardItem, "phase" | "run">): boolean =>
+  stoppedOnStep(card) && card.run?.outcome === "needs_permission";
+
 /** The card's glyph; a run that stopped on a step takes the failure glyph, never the done one. */
 export const phaseGlyph = (card: Pick<CardItem, "phase" | "run">): string =>
   stoppedOnStep(card) ? PHASE_GLYPHS.failed : PHASE_GLYPHS[card.phase];
@@ -65,19 +71,56 @@ export function phaseText(card: Pick<CardItem, "phase" | "run" | "subject" | "ru
   return t(`effects.phase.${card.phase}`);
 }
 
-/** One browser step in words. Refs and typed text are shown as written; the card marks them `font-mono`. */
-export function browserStepText(step: BrowserStep): string {
+/** Element roles the steps name in words, by the role both backends print (ARIA for browsers, agent-desktop's for apps). */
+const TARGET_ROLES: Readonly<Record<string, string>> = {
+  button: "button",
+  link: "link",
+  textbox: "field",
+  textfield: "field",
+  searchbox: "field",
+  textarea: "field",
+  combobox: "list",
+  listbox: "list",
+  popupbutton: "list",
+  checkbox: "checkbox",
+  radio: "radio",
+  radiobutton: "radio",
+  tab: "tab",
+  menuitem: "menuItem",
+  option: "option",
+  listitem: "option",
+};
+
+/** The longest element name a step shows; a longer one ends in an ellipsis. */
+const TARGET_NAME_MAX = 40;
+
+/**
+ * The element a step acts on, in words: its role and name as the card's `basedOn` observation showed them (#2838). A
+ * ref the observation did not show reads as "an element"; the ref itself is never shown.
+ */
+export function targetText(target: StepTarget | undefined): string {
+  const roleKey = target ? TARGET_ROLES[target.role.toLowerCase().replace(/[^a-z]/g, "")] : undefined;
+  const role = roleKey === undefined ? undefined : t(`effects.target.role.${roleKey}`);
+  const name = target?.name === undefined
+    ? undefined
+    : [...target.name].length > TARGET_NAME_MAX ? `${[...target.name].slice(0, TARGET_NAME_MAX - 1).join("").trimEnd()}…` : target.name;
+  if (name !== undefined) return role === undefined ? t("effects.target.name", { name }) : t("effects.target.roleName", { role, name });
+  return role === undefined ? t("effects.target.unknown") : t("effects.target.unnamed", { role });
+}
+
+/** One browser step in words; `targets` names the elements it acts on. Typed text is shown as written. */
+export function browserStepText(step: BrowserStep, targets: StepTargets): string {
   switch (step.op) {
     case "open":
       return t("effects.step.open", { url: step.url });
     case "click":
-      return t("effects.step.click", { ref: step.ref });
+      return t("effects.step.click", { target: targetText(targets[step.ref]) });
     case "fill":
-      return t("effects.step.fill", { text: step.text, ref: step.ref });
+      return t("effects.step.fill", { text: step.text, target: targetText(targets[step.ref]) });
     case "press":
       return t("effects.step.press", { key: step.key });
     case "select":
-      return t("effects.step.select", { value: step.value, ref: step.ref });
+      return t("effects.step.select", { value: step.value, target: targetText(targets[step.ref]) });
     case "scroll":
       return t(`effects.step.scroll.${step.direction}`);
     case "wait":
@@ -89,13 +132,13 @@ export function browserStepText(step: BrowserStep): string {
   }
 }
 
-/** One desktop step in words. */
-export function desktopStepText(step: DesktopStep, app: string): string {
+/** One desktop step in words; `targets` names the elements it acts on. */
+export function desktopStepText(step: DesktopStep, app: string, targets: StepTargets): string {
   switch (step.op) {
     case "focus":
       return t("effects.step.focus", { app });
     case "click":
-      return t("effects.step.click", { ref: step.ref });
+      return t("effects.step.click", { target: targetText(targets[step.ref]) });
     case "type":
       return t("effects.step.type", { text: step.text });
     case "press":
@@ -113,11 +156,11 @@ export function desktopStepText(step: DesktopStep, app: string): string {
 export function stepText(subject: CardSubject, index: number, op: string): string {
   if (subject.kind === "browser") {
     const step = subject.draft.steps[index];
-    if (step !== undefined) return browserStepText(step);
+    if (step !== undefined) return browserStepText(step, subject.targets);
   }
   if (subject.kind === "desktop") {
     const step = subject.draft.steps[index];
-    if (step !== undefined) return desktopStepText(step, subject.draft.app);
+    if (step !== undefined) return desktopStepText(step, subject.draft.app, subject.targets);
   }
   return op;
 }
@@ -148,15 +191,19 @@ export function conditionText(subject: WatchSubject): string {
   }
 }
 
-/** How often a watch checks: an interval, or once the source publishes. */
-export const everyText = (subject: WatchSubject): string =>
-  subject.config.every === "release" ? t("effects.watch.everyRelease") : t("effects.watch.every", { interval: subject.config.every });
+/** How often a watch checks: an interval, once the source publishes, or on each push (ADR-063 push sources). */
+export function everyText(subject: WatchSubject): string {
+  const every = subject.config.every;
+  if (every === undefined) return t("effects.watch.everyPush");
+  return every === "release" ? t("effects.watch.everyRelease") : t("effects.watch.every", { interval: every });
+}
 
-/** When a watch checks: the source's sessions, or a local window inside them. */
-export const windowText = (subject: WatchSubject): string =>
-  subject.config.window === "source"
-    ? t("effects.watch.windowSource")
-    : t("effects.watch.window", { from: subject.config.window.from, to: subject.config.window.to });
+/** When a watch checks: the source's sessions, or a local window inside them. A push watch has no window. */
+export function windowText(subject: WatchSubject): string | undefined {
+  const window = subject.config.window;
+  if (window === undefined) return undefined;
+  return window === "source" ? t("effects.watch.windowSource") : t("effects.watch.window", { from: window.from, to: window.to });
+}
 
 /** The source and its parameters, `fx-rate (base EUR, quote USD)`. */
 export function sourceText(subject: WatchSubject): string {
@@ -178,9 +225,5 @@ export function cardErrorText(error: { readonly code: string; readonly message: 
   const code = error.code === "invalid_params" ? /^([a-z_]+): /.exec(error.message)?.[1] : undefined;
   return code !== undefined && (CARD_REFUSALS as readonly string[]).includes(code) ? t(`effects.refusal.${code}`) : errorText(error.code);
 }
-
-/** A refused settings path, naming its field. */
-export const pathRefusalText = (refusal: EffectsPathRefusal): string =>
-  t(`effects.settings.refusal.${refusal.code}`, { field: t(`effects.settings.field.${refusal.field}`) });
 
 export const expiresText = (at: number): string => t("effects.card.expires", { at: formatDate(at) });

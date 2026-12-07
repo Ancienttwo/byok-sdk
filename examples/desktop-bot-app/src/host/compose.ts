@@ -1,4 +1,4 @@
-import { mkdir, open, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
   createDaemonWithAdapters, DaemonConfigInvalidError, DaemonHaltError, EmbeddedPairingError, McpToolsetValidationError,
@@ -7,12 +7,18 @@ import {
 } from '@byok-sdk/client';
 import { createRuntimeAdapters } from '@byok-sdk/client/adapters';
 import { createBotPersonaProjection } from '@byok-sdk/bot-collaboration';
-import { createByokServer, listenLoopback, type LoopbackPortStore } from '@byok-sdk/server';
+import { createByokServer, listenLoopback } from '@byok-sdk/server';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
+import type { UsageOptions } from './usage/types.ts';
+import { permissionsFile, PermissionsDamagedError, readPermissions } from './permissions/domain.ts';
+import { productToolsetPolicy } from './permissions/product-toolsets.ts';
+import type { ProductReservedToolsetSpec } from './permissions/types.ts';
+import type { ConnectOptions } from './connect/domain.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import type { RunnerCommand } from './effects/runner-process.ts';
 import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
+import { EffectsTools } from './effects/tools.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
@@ -31,11 +37,15 @@ import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from '.
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
 import { WatchService } from './watch/service.ts';
 import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
+import { filePortStore } from './loopback-port.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
 export interface HostCompositionOptions {
   readonly productId: string;
   readonly productName: string;
+  readonly connect?: ConnectOptions;
+  readonly usage?: UsageOptions;
+  readonly productToolsets?: readonly ProductReservedToolsetSpec[];
   /** The app's release version, reported as the daemon's Local Agent release. */
   readonly releaseVersion: string;
   /** `resolveHostLayout` output: the SDK's `storeDir` and the Host's `hostStorageRoot`. */
@@ -53,6 +63,11 @@ export interface HostCompositionOptions {
   readonly widgetServer?: WidgetServerCommand;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
   readonly effectsRunner: RunnerCommand;
+  /**
+   * How the Host downloads the browser and computer programs from the npm registry (ADR-058 D7): `fetch` in the app.
+   * The tests pass one that refuses, so no test reaches the network.
+   */
+  readonly effectsToolsFetch: typeof fetch;
   /**
    * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
    * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
@@ -108,43 +123,6 @@ export class HostEnrollmentRefusedError extends HostStoppedError {
  * the SDK sets that from `runtimes.pi.packageDir` (the asset root's) alone.
  */
 const LOGIN_SHELL: RuntimeEnvironmentPolicy = { base: 'login-shell' };
-
-/** The loopback port, claimed once and kept beside the Host stores; a damaged file stops the Host. */
-function filePortStore(file: string): LoopbackPortStore {
-  const read = async (): Promise<number | null> => {
-    let text: string;
-    try {
-      text = await readFile(file, 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }
-    const port = Number(text);
-    if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new HostStoppedError(`Loopback port file ${file} is damaged`);
-    return port;
-  };
-  return {
-    read,
-    claim: async candidate => {
-      let handle;
-      try {
-        handle = await open(file, 'wx', 0o600);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        const port = await read();
-        if (port === null) throw new HostStoppedError(`Loopback port file ${file} vanished during claim`);
-        return port;
-      }
-      try {
-        await handle.writeFile(String(candidate));
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      return candidate;
-    },
-  };
-}
 
 type ServerOptions = Parameters<typeof createByokServer>[0];
 
@@ -218,7 +196,8 @@ const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
 function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
   hosting: SdkHosting | undefined, serverUrl: string,
-  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'skills'>): DaemonConfig {
+  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'skills'>,
+  productRules: NonNullable<NonNullable<DaemonConfig['toolAuthorization']>['rules']>['allowWithoutAsking'] = []): DaemonConfig {
   return {
     productId: options.productId,
     productName: options.productName,
@@ -237,7 +216,9 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     agentEgress: { policy: AGENT_EGRESS_POLICY },
     // Bots run `all` unless they have resources (#2713): then their file scope runs them `auto`, where every MCP call
     // asks first. The Host's own widget toolset is trusted, so it never asks.
-    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [{ id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }] } },
+    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [
+      { id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }, ...productRules,
+    ] } },
     deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
@@ -254,7 +235,7 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
  */
 export async function stoppedDaemonConfig(options: Omit<HostCompositionOptions, 'onChanged'>): Promise<DaemonConfig> {
   const file = path.join(options.hostStorageRoot, 'host', 'loopback-port');
-  const port = await filePortStore(file).read();
+  const port = await filePortStore(file, message => new HostStoppedError(message)).read();
   if (port === null) throw new Error(`No loopback port at ${file}: this Host never ran, so there is no device to diagnose`);
   return hostDaemonConfig(options, hostingOf(options.sdkHosting), `http://127.0.0.1:${port}`);
 }
@@ -283,12 +264,15 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
-  if (options.widgetServer) {
-    const conflict = reservedToolsetConflict(toolsets, [WIDGET_TOOLSET_ID]);
-    if (conflict !== undefined) {
-      throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
-    }
+  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], WIDGET_TOOLSET_ID);
+  const conflict = reservedToolsetConflict(toolsets, productToolsets.names);
+  if (conflict !== undefined) {
+    throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
   }
+  const permissions = await readPermissions(permissionsFile(options.hostStorageRoot)).catch((error: unknown) => {
+    if (error instanceof PermissionsDamagedError) throw new HostStoppedError(error.message, { cause: error });
+    throw error;
+  });
   // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
   const externalEffect = await externalEffectRefusal(toolsets.toolsets);
   if (externalEffect) {
@@ -315,7 +299,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     hostMcpTaskContext: { enabled: true },
   });
   const listener = await listenLoopback({
-    portStore: filePortStore(path.join(hostDir, 'loopback-port')),
+    portStore: filePortStore(path.join(hostDir, 'loopback-port'), message => new HostStoppedError(message)),
     createHandler: () => request => widgets?.matches(request) ? widgets.handle(request) : server.hono.fetch(request),
   }).catch(async (error: unknown) => {
     await server.close();
@@ -360,11 +344,12 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         agy: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
+    const widget = options.widgetServer && widgetToolset(options.widgetServer, listener.serverUrl);
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
       skills: library.verified,
-      ...(options.widgetServer ? { hostReservedToolsets: { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } } : {}),
-    });
+      hostReservedToolsets: { ...productToolsets.configs, ...(widget ? { [WIDGET_TOOLSET_ID]: widget } : {}) },
+    }, productToolsets.allow);
     try {
       daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
     } catch (error) {
@@ -384,7 +369,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
-      Object.keys(daemonConfig.hostReservedToolsets ?? {}));
+      widget ? [WIDGET_TOOLSET_ID, ...productToolsets.requiredIds] : productToolsets.requiredIds,
+      productToolsets.selectableIds, productToolsets.names);
     const skills = new SkillsController(started, skillStore, library, options.onChanged);
     // #2713: Bot file scopes live in daemon memory; restore them before the daemon admits or resumes any Turn.
     const hostStore = HostStore.open(hostStoreDb);
@@ -398,12 +384,14 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     domains = await composeDomains({
       daemon: started, daemonConfig, adapters, shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
+      connect: options.connect, usage: options.usage, productToolsets, permissions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
       effects: new EffectsService({
         hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,
         changed: options.onChanged,
+        tools: new EffectsTools({ root: path.join(options.hostStorageRoot, 'tools'), changed: options.onChanged, fetch: options.effectsToolsFetch }),
         ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
       }),
       ...(watches ? { watches } : {}),

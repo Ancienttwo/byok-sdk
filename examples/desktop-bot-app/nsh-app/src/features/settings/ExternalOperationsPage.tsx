@@ -1,46 +1,48 @@
-import { signal, Text, untracked, View, type Signal } from "nsh";
+import { cleanup, signal, Text, View } from "nsh";
 import { t } from "../../i18n.ts";
-import type { EffectsSettings, EffectsSettingsField, EffectsView } from "../../../../src/host/effects/types.ts";
+import type { ComputerAccess } from "../../../../src/bridge/domains/shell.ts";
+import type { EffectsBackend, EffectsView, ToolState } from "../../../../src/host/effects/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { closeEffectsSession, effectsView, hostReady, pickFile, reloadEffectsView, saveEffectsSettings, boardView } from "../../store.ts";
+import {
+  boardView, closeEffectsSession, computerAccess, effectsView, holdComputerAccessPoll, hostReady, readComputerAccess, requestComputerAccess,
+  retryEffectsInstall, setEffectsEnabled,
+} from "../../store.ts";
 import { SessionRow } from "../effects/EffectPreview.tsx";
-import { pathRefusalText } from "../effects/copy.ts";
-import { PageIntro, Section } from "./SettingsLayout.tsx";
-import { Button, Field, FieldLabel, Input, Spinner } from "../../ui/index.ts";
-
-type Backend = "browser" | "desktop";
+import { PageIntro, Row, Section, SettingsGroup } from "./SettingsLayout.tsx";
+import { Badge, Button, Icon, Spinner, Switch } from "../../ui/index.ts";
 
 /**
- * Settings › External operations (DESIGN.md §26, ADR-058 D6, D9): the registered paths of agent-browser, Chrome for
- * Testing and agent-desktop, and the open sessions. The app ships none of these programs; Settings › MCP refuses them
- * and points here. A save replaces the whole document, so each section saves the other one as it is, and one save
- * runs at a time: a second section's save built beside the first's would drop it.
+ * Settings › Browser and computer (DESIGN.md §26, ADR-058 D7): one switch for browser use and one for computer use,
+ * both on by default. The Host sets up the programs itself, so the page shows only whether each is ready, with Try
+ * again after a failed download. On macOS the computer row lists the two privacy permissions; Open Settings opens the
+ * pane with this app already listed, and the list follows what the owner flips there.
  */
 export function ExternalOperationsPage() {
-  const saving = signal<Backend | null>(null);
+  cleanup(holdComputerAccessPoll());
   const failure = () => {
     const error = effectsView.error();
     return error === undefined ? null : bridgeErrorText(error);
   };
   return (
     <View testID="settings-effects" class="gap-6">
-      <PageIntro text={hostReady() ? t("effects.settings.intro") : t("settings.wait")}>
-        <Button testID="settings-effects-refresh" variant="outline" size="sm" loading={effectsView.loading()} disabled={!hostReady()} onPress={reloadEffectsView}>
-          {t("common.refresh")}
-        </Button>
-      </PageIntro>
+      <PageIntro text={hostReady() ? t("effects.settings.intro") : t("settings.wait")} />
       <If when={failure()}>
         {(message) => (
-          <View testID="settings-effects-error" role="alert">
-            <Text class="text-xs text-destructive">{t("effects.settings.loadError", { error: message() })}</Text>
+          <View testID="settings-effects-error" role="alert" class="flex-row flex-wrap items-center gap-2">
+            <Text class="text-xs flex-1 min-w-48 text-destructive">{t("effects.settings.loadError", { error: message() })}</Text>
+            <Button testID="settings-effects-reload" variant="outline" size="sm" onPress={() => effectsView.refetch()}>
+              {t("effects.settings.retry")}
+            </Button>
           </View>
         )}
       </If>
       <If when={effectsView()} else={<If when={hostReady() && failure() === null}><Spinner label={t("effects.settings.loading")} /></If>}>
         {(view) => (
           <View class="gap-6">
-            <BackendSection backend="browser" view={view()} saving={saving} />
-            <BackendSection backend="desktop" view={view()} saving={saving} />
+            <SettingsGroup testID="settings-effects-switches">
+              <KindRow kind="browser" view={view()} />
+              <KindRow kind="desktop" view={view()} />
+            </SettingsGroup>
             <Sessions view={view()} />
           </View>
         )}
@@ -49,100 +51,49 @@ export function ExternalOperationsPage() {
   );
 }
 
-const FIELDS: Readonly<Record<Backend, readonly EffectsSettingsField[]>> = {
-  browser: ["browser.agentBrowser", "browser.chrome"],
-  desktop: ["desktop.agentDesktop"],
-};
-
-function savedPaths(settings: EffectsSettings, backend: Backend): Record<string, string> {
-  if (backend === "browser") {
-    return settings.browser ? { "browser.agentBrowser": settings.browser.agentBrowser, "browser.chrome": settings.browser.chrome } : {};
-  }
-  return settings.desktop ? { "desktop.agentDesktop": settings.desktop.agentDesktop } : {};
-}
-
-/** The document a section's save sends: its own paths, or none, beside the other section as saved. */
-function nextSettings(saved: EffectsSettings, backend: Backend, paths: Record<string, string> | null): EffectsSettings {
-  const { browser, desktop } = saved;
-  if (backend === "browser") {
-    const next = paths === null ? undefined : { agentBrowser: paths["browser.agentBrowser"]!, chrome: paths["browser.chrome"]! };
-    return { ...(next ? { browser: next } : {}), ...(desktop ? { desktop } : {}) };
-  }
-  const next = paths === null ? undefined : { agentDesktop: paths["desktop.agentDesktop"]! };
-  return { ...(browser ? { browser } : {}), ...(next ? { desktop: next } : {}) };
-}
-
-/** One backend: its paths, each with Choose…, then Save and Remove; a refusal names its field. */
-function BackendSection(props: { backend: Backend; view: EffectsView; saving: Signal<Backend | null> }) {
-  const testID = `settings-effects-${props.backend}`;
-  const saved = () => savedPaths(props.view.settings, props.backend);
-  const edits = signal<Record<string, string>>({});
-  const busy = signal<"save" | "remove" | "pick" | null>(null);
+/** One kind: its title and one plain line, its programs' state, and its switch; the computer row adds the macOS list. */
+function KindRow(props: { kind: EffectsBackend; view: EffectsView }) {
+  const testID = `settings-effects-${props.kind}`;
+  const busy = signal<"switch" | "retry" | null>(null);
   const error = signal<string | null>(null);
-  const value = (field: EffectsSettingsField) => edits()[field] ?? saved()[field] ?? "";
-  const complete = () => FIELDS[props.backend].every((field) => value(field) !== "");
-  const changed = () => FIELDS[props.backend].some((field) => value(field) !== (saved()[field] ?? ""));
-  const registered = () => Object.keys(saved()).length > 0;
+  const on = () => props.view.settings[props.kind];
+  const access = () => (props.kind === "desktop" ? computerAccess() ?? null : null);
 
-  const save = async (paths: Record<string, string> | null, which: "save" | "remove") => {
-    if (untracked(props.saving) !== null) return;
-    props.saving.set(props.backend);
+  const act = async (which: "switch" | "retry", work: () => Promise<void>) => {
     busy.set(which);
     error.set(null);
     try {
-      const latest = untracked(effectsView)?.settings ?? props.view.settings;
-      const result = await saveEffectsSettings(nextSettings(latest, props.backend, paths));
-      if (result.ok) edits.set({});
-      else error.set(pathRefusalText(result));
+      await work();
     } catch (cause) {
-      error.set(bridgeErrorText(cause));
-    } finally {
-      busy.set(null);
-      props.saving.set(null);
-    }
-  };
-  const choose = async (field: EffectsSettingsField) => {
-    busy.set("pick");
-    error.set(null);
-    try {
-      const picked = await pickFile();
-      if (picked !== null) edits.update((current) => ({ ...current, [field]: picked.path }));
-    } catch (cause) {
-      error.set(bridgeErrorText(cause));
+      error.set(t("effects.settings.changeError", { error: bridgeErrorText(cause) }));
     } finally {
       busy.set(null);
     }
   };
+  const toggle = (enabled: boolean) =>
+    void act("switch", async () => {
+      await setEffectsEnabled(props.kind, enabled);
+      // Turning computer use on takes the owner straight to the permission it still needs (macOS only).
+      if (!enabled || props.kind !== "desktop") return;
+      const current = await readComputerAccess();
+      if (current !== null && !current.accessibility) await requestComputerAccess("accessibility");
+    });
 
   return (
-    <Section
-      testID={testID}
-      title={t(`effects.settings.${props.backend}`)}
-      kind="card"
-      help={props.backend === "browser"
-        ? [t("effects.settings.notShipped"), t("effects.settings.windowsExe"), t("effects.settings.browserHelp")]
-        : [t("effects.settings.notShipped"), t("effects.settings.windowsExe"), t("effects.settings.desktopHelp")]}
-    >
-      <View class="p-4 gap-3">
-        <Each of={FIELDS[props.backend]} key={(field) => field}>
-          {(field) => (
-            <Field>
-              <FieldLabel>{t(`effects.settings.field.${field()}`)}</FieldLabel>
-              <Input testID={`${testID}-${field()}`} value={value(field())} readonly accessibilityLabel={t(`effects.settings.field.${field()}`)} />
-              <View class="flex-row">
-                <Button
-                  testID={`${testID}-${field()}-pick`}
-                  variant="outline"
-                  size="sm"
-                  disabled={busy() !== null || !hostReady()}
-                  onPress={() => void choose(field())}
-                >
-                  {t("effects.settings.choose")}
-                </Button>
-              </View>
-            </Field>
-          )}
-        </Each>
+    <Row testID={testID} start>
+      <View class="flex-1 min-w-48 gap-1">
+        <Text class="text-sm font-semibold text-foreground">{t(`effects.settings.${props.kind}.title`)}</Text>
+        <Text class="text-xs text-muted-foreground">{t(`effects.settings.${props.kind}.description`)}</Text>
+        <If when={on()}>
+          <ToolStatus
+            testID={`${testID}-status`}
+            state={props.view.tools[props.kind]}
+            needsAccess={access() !== null && !access()!.accessibility}
+            retrying={busy() === "retry"}
+            retry={() => void act("retry", () => retryEffectsInstall(props.kind))}
+          />
+        </If>
+        <If when={on() ? access() : null}>{(granted) => <AccessList access={granted()} />}</If>
         <If when={error()}>
           {(message) => (
             <View testID={`${testID}-error`} role="alert">
@@ -150,61 +101,149 @@ function BackendSection(props: { backend: Backend; view: EffectsView; saving: Si
             </View>
           )}
         </If>
-        <View class="flex-row flex-wrap items-center justify-end gap-2">
-          <If when={registered()}>
-            <Button
-              testID={`${testID}-remove`}
-              variant="ghost"
-              size="sm"
-              loading={busy() === "remove"}
-              disabled={busy() !== null || props.saving() !== null || !hostReady()}
-              onPress={() => void save(null, "remove")}
-            >
-              {t("effects.settings.remove")}
-            </Button>
-          </If>
-          <Button
-            testID={`${testID}-save`}
-            size="sm"
-            loading={busy() === "save"}
-            disabled={busy() !== null || props.saving() !== null || !hostReady() || !complete() || !changed()}
-            onPress={() => void save(Object.fromEntries(FIELDS[props.backend].map((field) => [field, value(field)])), "save")}
-          >
-            {t("effects.settings.save")}
-          </Button>
-        </View>
       </View>
-    </Section>
+      <Switch
+        testID={`${testID}-switch`}
+        checked={on()}
+        disabled={busy() !== null || !hostReady()}
+        accessibilityLabel={t(`effects.settings.${props.kind}.title`)}
+        onChange={toggle}
+      />
+    </Row>
   );
 }
 
-/** The open sessions: each Bot's browser and the desktop, with Close. */
+/** Whether the switched-on kind can be used: ready, getting ready, failed with Try again, or not on this computer. */
+function ToolStatus(props: { testID: string; state: ToolState; needsAccess: boolean; retrying: boolean; retry: () => void }) {
+  return (
+    <View testID={props.testID} accessibilityLiveRegion="polite" class="mt-1 flex-row flex-wrap items-center gap-2">
+      <If when={props.state === "ready" && !props.needsAccess}>
+        <Icon name="check" class="size-3.5 text-success" />
+        <Text class="text-xs text-success">{t("effects.settings.status.ready")}</Text>
+      </If>
+      <If when={props.state === "ready" && props.needsAccess}>
+        <Icon name="triangle-alert" class="size-3.5 text-warning" />
+        <Text class="text-xs text-warning">{t("effects.settings.status.needsAccess")}</Text>
+      </If>
+      <If when={props.state === "installing" || props.state === "missing"}>
+        <Spinner label={t("effects.settings.status.installing")} />
+      </If>
+      <If when={props.state === "failed"}>
+        <Icon name="circle-alert" class="size-3.5 text-destructive" />
+        <Text class="text-xs flex-1 min-w-40 text-destructive">{t("effects.settings.status.failed")}</Text>
+        <Button testID={`${props.testID}-retry`} variant="outline" size="sm" loading={props.retrying} disabled={props.retrying} onPress={props.retry}>
+          {t("effects.settings.retry")}
+        </Button>
+      </If>
+      <If when={props.state === "unsupported"}>
+        <Text class="text-xs text-muted-foreground">{t("effects.settings.status.unsupported")}</Text>
+      </If>
+    </View>
+  );
+}
+
+/**
+ * The macOS permissions computer use needs (ADR-058 D7): Accessibility to read and click apps, required; Screen
+ * Recording only for Preview's screenshots. Open Settings lists the app in the pane and opens it.
+ */
+function AccessList(props: { access: ComputerAccess }) {
+  const opening = signal<"accessibility" | "screenRecording" | null>(null);
+  const error = signal<string | null>(null);
+  const open = async (kind: "accessibility" | "screenRecording") => {
+    opening.set(kind);
+    error.set(null);
+    try {
+      await requestComputerAccess(kind);
+    } catch (cause) {
+      error.set(t("effects.settings.changeError", { error: bridgeErrorText(cause) }));
+    } finally {
+      opening.set(null);
+    }
+  };
+  const item = (kind: "accessibility" | "screenRecording", required: boolean) => (
+    <View testID={`settings-effects-access-${kind}`} class="min-h-11 flex-row flex-wrap items-center gap-2 px-3 py-2 border-t border-border first:border-t-0">
+      <View class="flex-1 min-w-40 gap-0.5">
+        <View class="flex-row items-center gap-2">
+          <Text class="text-sm text-foreground">{t(`effects.settings.access.${kind}`)}</Text>
+          <If when={!required}>
+            <Badge variant="secondary">{t("effects.settings.access.optional")}</Badge>
+          </If>
+        </View>
+        <Text class="text-xs text-muted-foreground">{t(`effects.settings.access.${kind}Why`)}</Text>
+      </View>
+      <If
+        when={props.access[kind]}
+        else={
+          <>
+            <If when={required}>
+              <Badge testID={`settings-effects-access-${kind}-needed`} variant="warning">{t("effects.settings.access.needed")}</Badge>
+            </If>
+            <Button
+              testID={`settings-effects-access-${kind}-open`}
+              variant={required ? "default" : "outline"}
+              size="sm"
+              loading={opening() === kind}
+              disabled={opening() !== null}
+              onPress={() => void open(kind)}
+            >
+              {t("effects.settings.access.open")}
+            </Button>
+          </>
+        }
+      >
+        <Badge testID={`settings-effects-access-${kind}-allowed`} variant="success">{t("effects.settings.access.allowed")}</Badge>
+      </If>
+    </View>
+  );
+  return (
+    <View testID="settings-effects-access" class="mt-2 gap-2">
+      <View class="overflow-hidden rounded-lg border border-border">
+        {item("accessibility", true)}
+        {item("screenRecording", false)}
+      </View>
+      <If when={!props.access.accessibility || !props.access.screenRecording}>
+        <Text class="text-xs text-muted-foreground">{t("effects.settings.access.hint")}</Text>
+      </If>
+      <If when={!props.access.screenRecording}>
+        <Text class="text-xs text-muted-foreground">{t("effects.settings.access.relaunch")}</Text>
+      </If>
+      <If when={error()}>
+        {(message) => (
+          <View role="alert">
+            <Text class="text-xs text-destructive">{message()}</Text>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+/** What is in use now: each Bot's browser and the computer, with Close. Shown only while something is open. */
 function Sessions(props: { view: EffectsView }) {
   const name = (botId: string) => boardView()?.bots.find((bot) => bot.id === botId)?.name ?? botId;
   const browsers = () => Object.entries(props.view.browserSessions);
   return (
-    <Section testID="settings-effects-sessions" title={t("effects.settings.sessions")} kind="card">
-      <View class="p-4 gap-3">
-        <If when={browsers().length === 0 && props.view.desktopSession === null}>
-          <Text class="text-xs text-muted-foreground">{t("effects.settings.noSessions")}</Text>
-        </If>
-        <Each of={browsers()} key={(entry) => entry[0]}>
-          {(entry) => (
-            <SessionRow
-              testID={`settings-effects-session-${entry()[0]}`}
-              kind="browser"
-              label={t("effects.session.browserOf", { bot: name(entry()[0]) })}
-              session={entry()[1]}
-              close={() => closeEffectsSession({ botId: entry()[0] })}
-            />
-          )}
-        </Each>
-        <If when={props.view.desktopSession}>
-          {(session) => (
-            <SessionRow testID="settings-effects-session-desktop" kind="desktop" label={t("effects.session.desktop")} session={session()} close={() => closeEffectsSession({ desktop: true })} />
-          )}
-        </If>
-      </View>
-    </Section>
+    <If when={browsers().length > 0 || props.view.desktopSession !== null}>
+      <Section testID="settings-effects-sessions" title={t("effects.settings.sessions")} kind="card">
+        <View class="p-4 gap-3">
+          <Each of={browsers()} key={(entry) => entry[0]}>
+            {(entry) => (
+              <SessionRow
+                testID={`settings-effects-session-${entry()[0]}`}
+                kind="browser"
+                label={t("effects.session.browserOf", { bot: name(entry()[0]) })}
+                session={entry()[1]}
+                close={() => closeEffectsSession({ botId: entry()[0] })}
+              />
+            )}
+          </Each>
+          <If when={props.view.desktopSession}>
+            {(session) => (
+              <SessionRow testID="settings-effects-session-desktop" kind="desktop" label={t("effects.session.desktop")} session={session()} close={() => closeEffectsSession({ desktop: true })} />
+            )}
+          </If>
+        </View>
+      </Section>
+    </If>
   );
 }

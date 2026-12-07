@@ -148,6 +148,7 @@ const RUN_FAILURE_CODES: Readonly<Record<RunFailureCode, true>> = {
   aborted: true,
   run_budget: true,
   device_denied: true,
+  needs_permission: true,
 };
 
 const BROWSER_ONLY_OPS = new Set<string>(["open", "fill", "select", "back"]);

@@ -15,8 +15,8 @@ import { RuntimeExecutionFailure } from '../runtime-failure';
 import { ClaudeStreamSession } from '../adapters/claude/stream-session';
 import { sessionCredentialRedactor } from '../runtime/claude-session-runtime';
 import { memoryClaude } from './fixtures/memory-claude';
-import { foldStreamJsonStdout } from '../../vendor/oar/a62affa/shared/stream-json/projection';
-import { claudeProjectionProfile, initialClaudeProjection } from '../../vendor/oar/a62affa/runtimes/claude/projection';
+import { foldStreamJsonStdout } from '../../vendor/oar/3a62375/shared/stream-json/projection';
+import { claudeProjectionProfile, initialClaudeProjection } from '../../vendor/oar/3a62375/runtimes/claude/projection';
 
 async function tmpWorkspace(): Promise<string> {
   return fs.mkdtemp(path.join(os.tmpdir(), 'byok-claude-events-test-'));
@@ -181,7 +181,7 @@ describe('mapClaudeMessageToAgentEvents', () => {
     };
     expect(mapClaudeMessageToAgentEvents(msg, correlation, { workspaceDir: '/tmp/ws' })).toEqual({
       events: [
-        { type: 'usage', inputTokens: 2, cachedInputTokens: 7, outputTokens: 24 },
+        { type: 'usage', inputTokens: 2, cachedInputTokens: 7, cacheWriteInputTokens: 35649, outputTokens: 24 },
         { type: 'turn_end' },
       ],
     });
@@ -193,7 +193,7 @@ describe('mapClaudeMessageToAgentEvents', () => {
     expect(mapClaudeMessageToAgentEvents(msg, correlation, { workspaceDir: '/tmp/ws' })).toEqual({ events: [{ type: 'turn_end' }] });
   });
 
-  it('never maps cache_creation_input_tokens onto cachedInputTokens (a distinct, more-expensive-not-cheaper concept)', () => {
+  it('emits usage when the result reports cache creation alone', () => {
     const correlation: ToolUseCorrelation = { toolNameByUseId: new Map() };
     const msg: ClaudeStreamMessage = {
       type: 'result',
@@ -202,7 +202,9 @@ describe('mapClaudeMessageToAgentEvents', () => {
       result: 'done',
       usage: { cache_creation_input_tokens: 35649 },
     };
-    expect(mapClaudeMessageToAgentEvents(msg, correlation, { workspaceDir: '/tmp/ws' })).toEqual({ events: [{ type: 'turn_end' }] });
+    expect(mapClaudeMessageToAgentEvents(msg, correlation, { workspaceDir: '/tmp/ws' })).toEqual({
+      events: [{ type: 'usage', cacheWriteInputTokens: 35649 }, { type: 'turn_end' }],
+    });
   });
 
   it('maps a failed result (is_error:true) to an error event, preferring the errors array', () => {

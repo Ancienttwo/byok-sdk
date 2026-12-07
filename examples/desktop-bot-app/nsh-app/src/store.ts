@@ -14,12 +14,15 @@ import type {
   SkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
   SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from "../../src/bridge/domains/settings.ts";
-import type { ShellView } from "../../src/bridge/domains/shell.ts";
+import type { ComputerAccess, ShellView } from "../../src/bridge/domains/shell.ts";
 import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { WatchView } from "../../src/bridge/domains/watch.ts";
-import type { CloseSessionParams, EffectShotView, EffectsSaveResult, EffectsSettings, EffectsView } from "../../src/host/effects/types.ts";
+import type { ConnectView } from "../../src/bridge/domains/connect.ts";
+import type { UsageView } from "../../src/bridge/domains/usage.ts";
+import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
+import type { CloseSessionParams, EffectShotView, EffectsBackend, EffectsView } from "../../src/host/effects/types.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
 import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
@@ -32,15 +35,28 @@ export type InspectorTab = "threads" | "library" | "preview";
  * detail panel in its own closable tab.
  */
 export type InspectorPane = InspectorTab | "document";
-export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "connectors" | "effects" | "updates" | "recovery";
+export type SettingsPage =
+  | "general" | "agents" | "agents/pi" | "usage" | "skills" | "connectors" | "effects" | "permissions" | "updates"
+  | "device" | "mcp" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
   | { readonly mode: "bots" }
   | { readonly mode: "settings"; readonly page: SettingsPage }
   | { readonly mode: "gallery" };
 
-/** The settings pages in navigation order (`agents/pi` is reached from Agents). */
-export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "connectors", "effects", "updates", "recovery"];
+/**
+ * The settings navigation (DESIGN.md §21, plain-app redesign 2026-12-07): groups split by a hairline, everyday pages
+ * first, then what the app connects to, then updates; the last group, Advanced, holds what only a technical person
+ * needs. `agents/pi` is reached from AI accounts. Connectors also holds Connect apps.
+ */
+export const SETTINGS_NAV: readonly { readonly advanced: boolean; readonly pages: readonly SettingsPage[] }[] = [
+  { advanced: false, pages: ["general", "agents", "usage"] },
+  { advanced: false, pages: ["skills", "connectors", "effects", "permissions"] },
+  { advanced: false, pages: ["updates"] },
+  { advanced: true, pages: ["device", "mcp", "recovery"] },
+];
+/** The settings pages in navigation order. */
+export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_NAV.flatMap((group) => group.pages);
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
 export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "library", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
@@ -96,6 +112,9 @@ const unfoldedBotsSignal = signal<ReadonlySet<string>>(new Set());
 const activityReloadSignal = signal(0);
 const watchReloadSignal = signal(0);
 const effectsReloadSignal = signal(0);
+const connectReloadSignal = signal(0);
+const usageReloadSignal = signal(0);
+const permissionsReloadSignal = signal(0);
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
 const routinesReloadSignal = signal(0);
@@ -331,30 +350,151 @@ export const watchView = resource(
 );
 
 /**
- * External operations (ADR-058, DESIGN.md §26): the one `effects.settings` load, while the right panel shows Preview or
- * Settings › External operations shows, and again on each Host state hint and on `reloadEffectsView`. It carries the
- * registered paths and the open sessions.
+ * Settings › Connect apps (ADR-065 D2): the one `connect.view` load while any Settings page shows (the navigation lists
+ * Connect apps only when this build has a product account or inbound MCP), and again on each Host state hint, so a
+ * device approval, a relay change or a new inbound call shows without a reload.
+ */
+export const connectView = resource(
+  () => (hostReady() && routeSignal().mode === "settings" ? { tick: stateHintCount() + connectReloadSignal() } : false),
+  async (): Promise<ConnectView> => await bridge.call("connect.view", undefined),
+);
+
+/**
+ * Whether Settings lists Connect apps: this build has something under it (ADR-065 D2: both slots are optional), or the
+ * read failed.
+ */
+export const connectAppsAvailable = () => {
+  // A failed read keeps the page listed, so its error and Retry stay reachable.
+  if (connectView.error() !== undefined) return true;
+  const view = connectView();
+  return Boolean(view?.account ?? view?.inboundMcp);
+};
+
+/** Reads `connect.view` again (Retry, and after a Connect mutation). */
+export function reloadConnectView(): void {
+  connectReloadSignal.update((n) => n + 1);
+}
+
+/**
+ * Settings › Usage (ADR-065 D3): `usage.view` while the page shows. The Host keeps a 60 s cache, so a state hint does
+ * not reread it; Refresh calls `usage.refresh` and puts its answer here.
+ */
+export const usageView = resource(
+  () => {
+    const route = routeSignal();
+    return hostReady() && route.mode === "settings" && route.page === "usage" ? { tick: usageReloadSignal() } : false;
+  },
+  async (): Promise<UsageView> => await bridge.call("usage.view", undefined),
+);
+
+/** Refresh on Settings › Usage: bypasses the Host's cache and shows the fresh read. */
+export async function refreshUsage(): Promise<void> {
+  usageView.mutate(await bridge.call("usage.refresh", { target: "all" }));
+}
+
+/** Reads `usage.view` again (Retry). */
+export function reloadUsageView(): void {
+  usageReloadSignal.update((n) => n + 1);
+}
+
+/**
+ * Settings › Permissions (ADR-065 D4): `permissions.view` while the page shows, and again on each Host state hint, so a
+ * toolset or effects change made elsewhere shows here.
+ */
+export const permissionsView = resource(
+  () => {
+    const route = routeSignal();
+    return hostReady() && route.mode === "settings" && route.page === "permissions"
+      ? { tick: stateHintCount() + permissionsReloadSignal() }
+      : false;
+  },
+  async (): Promise<PermissionRulesView> => await bridge.call("permissions.view", undefined),
+);
+
+/** Reads `permissions.view` again (Retry, and after a revision conflict). */
+export function reloadPermissionsView(): void {
+  permissionsReloadSignal.update((n) => n + 1);
+}
+
+/** Whether Settings › Browser and computer or the right panel's Preview shows: the views that read the effects state. */
+const effectsShown = () => {
+  const route = routeSignal();
+  return route.mode === "settings" ? route.page === "effects" : route.mode === "bots" && inspector() === "preview";
+};
+
+/**
+ * Browser and computer use (ADR-058, DESIGN.md §26): the one `effects.settings` load, while the right panel shows
+ * Preview or Settings › Browser and computer shows, and again on each Host state hint and on `reloadEffectsView`. It
+ * carries the two switches, each kind's programs' state and the open sessions.
  */
 export const effectsView = resource(
-  () => {
-    if (!hostReady()) return false;
-    const route = routeSignal();
-    const shows = route.mode === "settings" ? route.page === "effects" : route.mode === "bots" && inspector() === "preview";
-    return shows ? { tick: stateHintCount() + effectsReloadSignal() } : false;
-  },
+  () => (hostReady() && effectsShown() ? { tick: stateHintCount() + effectsReloadSignal() } : false),
   async (): Promise<EffectsView> => await bridge.call("effects.settings", undefined),
 );
 
-/** Reads `effects.settings` again (Retry, and after a save or a session close). */
+/** Reads `effects.settings` again (Retry, and after a session close). */
 export function reloadEffectsView(): void {
   effectsReloadSignal.update((n) => n + 1);
 }
 
-/** Saves the registered paths (`effects.saveSettings`); a refusal names its field. */
-export async function saveEffectsSettings(settings: EffectsSettings): Promise<EffectsSaveResult> {
-  const result = await bridge.call("effects.saveSettings", settings);
-  if (result.ok) effectsView.mutate(result.view);
-  return result;
+/** Turns browser use or computer use on or off (`effects.setEnabled`); on starts its programs' install. */
+export async function setEffectsEnabled(backend: EffectsBackend, enabled: boolean): Promise<void> {
+  effectsView.mutate(await bridge.call("effects.setEnabled", { backend, enabled }));
+}
+
+/** Installs a kind's programs again after a failed install (`effects.retryInstall`). */
+export async function retryEffectsInstall(backend: EffectsBackend): Promise<void> {
+  effectsView.mutate(await bridge.call("effects.retryInstall", { backend }));
+}
+
+const computerAccessTick = signal(0);
+let computerAccessHolders = 0;
+let computerAccessTimer: ReturnType<typeof setInterval> | undefined;
+/** How often a shown checklist reads the permissions again: System Settings tells the app nothing when the owner flips them. */
+const COMPUTER_ACCESS_POLL_MS = 2000;
+
+/**
+ * What macOS allows this app for computer use (`shell.computerAccess`, ADR-058 D7), while the effects views show; null
+ * on other platforms. It is read again every two seconds while a view holds the poll (`holdComputerAccessPoll`), so a
+ * switch flipped in System Settings shows here without a reload.
+ */
+export const computerAccess = resource(
+  () => (hostReady() && effectsShown() ? { tick: computerAccessTick() } : false),
+  async (): Promise<ComputerAccess | null> => await bridge.call("shell.computerAccess", undefined),
+);
+
+/** Keeps `computerAccess` polling until the returned release runs; the last release stops the timer. */
+export function holdComputerAccessPoll(): () => void {
+  computerAccessHolders += 1;
+  if (computerAccessTimer === undefined) {
+    computerAccessTimer = setInterval(() => computerAccessTick.update((n) => n + 1), COMPUTER_ACCESS_POLL_MS);
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    computerAccessHolders -= 1;
+    if (computerAccessHolders === 0) {
+      clearInterval(computerAccessTimer);
+      computerAccessTimer = undefined;
+    }
+  };
+}
+
+/** Reads the permissions now, past the poll: a switch just turned on decides on what macOS says at that moment. */
+export async function readComputerAccess(): Promise<ComputerAccess | null> {
+  const access = await bridge.call("shell.computerAccess", undefined);
+  computerAccess.mutate(access);
+  return access;
+}
+
+/**
+ * Lists the app in System Settings' Accessibility or Screen Recording pane and opens it
+ * (`shell.requestComputerAccess`), so the owner only flips the app's switch there.
+ */
+export async function requestComputerAccess(kind: "accessibility" | "screenRecording"): Promise<void> {
+  const access = await bridge.call("shell.requestComputerAccess", { kind });
+  computerAccess.mutate(access);
 }
 
 /** Ends one session (`effects.closeSession`): its next card starts fresh (ADR-058 D5). */

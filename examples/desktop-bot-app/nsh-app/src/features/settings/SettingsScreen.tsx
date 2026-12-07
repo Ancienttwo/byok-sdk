@@ -9,6 +9,7 @@ import {
   hostReady,
   isQuitting,
   boardView,
+  connectAppsAvailable,
   openSettings,
   readDevice,
   readHostSettings,
@@ -21,6 +22,7 @@ import { KeysScreen, type KeysScreenProps } from "../keys/KeysScreen.tsx";
 import { LoginItemControl } from "../shell/LoginItemControl.tsx";
 import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
 import { AgentsPanel } from "./AgentsPanel.tsx";
+import { ConnectAppsPage } from "./ConnectAppsPage.tsx";
 import { ConnectorsPage } from "./ConnectorsPage.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
@@ -30,9 +32,11 @@ import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
 import { RecoveryPage } from "./RecoveryPage.tsx";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
+import { PermissionsPage } from "./PermissionsPage.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsSettings } from "./SkillsSettings.tsx";
 import { UpdateSettings } from "./UpdateSettings.tsx";
+import { UsagePage } from "./UsagePage.tsx";
 import { Button, Spinner, Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
 
 loadSkillsTranslations();
@@ -302,6 +306,24 @@ export function SettingsScreen(props: SettingsScreenProps) {
       <If when={props.page === "connectors"}>
         <View testID="settings-page-connectors" class="gap-6">
           <ConnectorsPage />
+          {/* Connect apps (ADR-065 D2) shares the Connections page, shown when this build has anything under it. */}
+          <If when={connectAppsAvailable()}>
+            <View testID="settings-page-connect" class="gap-6">
+              <ConnectAppsPage />
+            </View>
+          </If>
+        </View>
+      </If>
+
+      <If when={props.page === "usage"}>
+        <View testID="settings-page-usage" class="gap-6">
+          <UsagePage />
+        </View>
+      </If>
+
+      <If when={props.page === "permissions"}>
+        <View testID="settings-page-permissions" class="gap-6">
+          <PermissionsPage />
         </View>
       </If>
 

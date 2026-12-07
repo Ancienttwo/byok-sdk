@@ -1,20 +1,21 @@
 /**
- * The effects bridge domain: the external-operations settings, the live session leases and the stored screenshots
- * (ADR-058 D5, D8, D9). Methods are named `effects.<verb>`; the Host handlers live in `src/host/effects/domain.ts`.
+ * The effects bridge domain: the browser use and computer use switches with their programs' state, the live session
+ * leases and the stored screenshots (ADR-058 D5, D6, D7). Methods are named `effects.<verb>`; the Host handlers live in `src/host/effects/domain.ts`.
  */
 import type { BridgeDomain } from '../domain.ts';
-import type { CloseSessionParams, EffectShotView, EffectsSaveResult, EffectsSettings, EffectsView } from '../../host/effects/types.ts';
+import type { CloseSessionParams, EffectShotView, EffectsBackend, EffectsView, SetEnabledParams } from '../../host/effects/types.ts';
 
 export type {
-  CloseSessionParams, EffectShotView, EffectsPathRefusal, EffectsPathRefusalCode, EffectsSaveResult, EffectsSessionView, EffectsSettings,
-  EffectsSettingsField, EffectsView,
+  CloseSessionParams, EffectShotView, EffectsBackend, EffectsSessionView, EffectsSettings, EffectsView, SetEnabledParams, ToolState,
 } from '../../host/effects/types.ts';
 
 export interface EffectsMethods {
-  /** The registered backend paths and the live sessions. */
+  /** The switches, each kind's programs' state and the live sessions. */
   'effects.settings': { params: undefined; result: EffectsView };
-  /** Replaces the whole settings document once every path passes its check; a refused path names its field. */
-  'effects.saveSettings': { params: EffectsSettings; result: EffectsSaveResult };
+  /** Turns browser use or computer use on or off; on installs its programs in the background when they are missing. */
+  'effects.setEnabled': { params: SetEnabledParams; result: EffectsView };
+  /** Installs a switched-on kind's programs again after a failed install. */
+  'effects.retryInstall': { params: { backend: EffectsBackend }; result: EffectsView };
   /** The owner ends a Bot's browser session or the desktop session from Preview; its observation is gone. */
   'effects.closeSession': { params: CloseSessionParams; result: null };
   /** One stored screenshot's canonical PNG, or null once it was deleted. */
@@ -22,7 +23,7 @@ export interface EffectsMethods {
 }
 
 export const EFFECTS_DOMAIN = {
-  renderer: ['effects.settings', 'effects.saveSettings', 'effects.closeSession', 'effects.shot'],
+  renderer: ['effects.settings', 'effects.setEnabled', 'effects.retryInstall', 'effects.closeSession', 'effects.shot'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<EffectsMethods>;

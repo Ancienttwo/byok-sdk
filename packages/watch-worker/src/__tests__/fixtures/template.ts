@@ -6,21 +6,54 @@
  * check to now and sets the alarm, so the real workerd alarm runs without the
  * test waiting for the calendar.
  */
-import { createWatchWorker, jsonNumberSource } from '../../index';
+import { createWatchWorker, jsonNumberPullChannel, type WatchSourceBinding } from '../../index';
+import { WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT, WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT } from '@byok-sdk/protocol/watch';
 import type { DurableObjectState, WatchWorkerEnv } from '../../worker/cf-types';
 
-const ticker = jsonNumberSource(
-  {
+const ticker: WatchSourceBinding = {
+  descriptor: {
     id: 'ticker', label: 'Ticker', unit: 'USD',
     params: { pair: { type: 'string', maxLength: 16 } },
-    cadence: '1m',
-    calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] },
+    tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m',
+      calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } },
     secrets: ['TICKER_API_KEY'],
   },
-  { url: 'https://ticker.example/v1/{pair}', pointer: '/data/price', asOfPointer: '/data/t', asOfUnit: 's', secretHeader: { header: 'x-api-key', secret: 'TICKER_API_KEY' } },
-);
+  pull: jsonNumberPullChannel({ url: 'https://ticker.example/v1/{pair}', pointer: '/data/price', asOfPointer: '/data/t', asOfUnit: 's', secretHeader: { header: 'x-api-key', secret: 'TICKER_API_KEY' } }),
+};
 
-const { worker, WatchHub: Hub } = createWatchWorker({ sources: [ticker] });
+const alerts: WatchSourceBinding = {
+  descriptor: {
+    ...ticker.descriptor, id: 'ticker-alerts', secrets: ['ALERT_KEY'],
+    channel: {
+      mode: 'signed_vendor_push', vendor: 'test', auth: { scheme: 'hmac-sha256', currentSecret: 'ALERT_KEY' },
+      eventIdStrategy: 'vendor_event_id', replayWindowSec: WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT,
+      maxClockSkewSec: WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT,
+    },
+  },
+  push: {
+    readSignature(headers) {
+      const timestamp = headers.get('x-time');
+      const signature = headers.get('x-signature');
+      if (!timestamp || !/^\d+$/.test(timestamp) || !signature) return;
+      return {
+        timestamp: Number(timestamp), signature: Uint8Array.from(atob(signature), char => char.charCodeAt(0)),
+        signingInput(body) {
+          const prefix = new TextEncoder().encode(`${timestamp}.`);
+          const bytes = new Uint8Array(prefix.length + body.length);
+          bytes.set(prefix);
+          bytes.set(body, prefix.length);
+          return bytes;
+        },
+      };
+    },
+    extract(document, timestamp) {
+      const { pair, value, eventId } = document as Record<string, unknown>;
+      return { params: { pair }, value, asOf: timestamp, vendorEventId: eventId };
+    },
+  },
+};
+
+const { worker, WatchHub: Hub } = createWatchWorker({ sources: [ticker, alerts] });
 export default worker;
 
 export class WatchHub extends Hub {

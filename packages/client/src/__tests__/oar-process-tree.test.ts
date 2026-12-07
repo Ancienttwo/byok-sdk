@@ -1,13 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { expectProcessNotLive } from './support/process-liveness';
+import { expectProcessNotLive, processGroupSnapshotDenied } from './support/process-liveness';
 import { descendantsOf, killEntries, parseProcessPs, readProcessTable, type ProcessEntry } from '../runtime/oar-process-tree.js';
 
 // Ported from OAR v0.37.0 tests/process-tree.test.ts (6d1589d) for the vendored
 // shared/executable/process-tree.ts that src/adapters/process-tree.ts calls.
 
 const posix = process.platform !== 'win32';
+// The real OAR table used by these cases requires /bin/ps on macOS.
+const nativeTest = it.skipIf(!posix || (process.platform === 'darwin' && processGroupSnapshotDenied()));
 const SLEEP = ['-e', 'setTimeout(() => {}, 60000)'];
 // A leader in a session of its own that reports a member of its group: a process only the group signal reaches.
 const LEADER = String.raw`
@@ -71,7 +73,7 @@ describe('OAR process table', () => {
     expect(descendantsOf(table, 99)).toEqual([]);
   });
 
-  it.skipIf(!posix)('shows this process and children it just started, the detached one in its own group', async () => {
+  nativeTest('shows this process and children it just started, the detached one in its own group', async () => {
     await withChildren([sleeper(), sleeper({ detached: true })], async ([attached = 0, detached = 0]) => {
       const table = readProcessTable();
       const [host, child, session] = [table.get(process.pid), table.get(attached), table.get(detached)];
@@ -85,7 +87,7 @@ describe('OAR process table', () => {
     });
   });
 
-  it.skipIf(!posix)('killEntries spares a pid whose start time differs: it may be another process by now', async () => {
+  nativeTest('killEntries spares a pid whose start time differs: it may be another process by now', async () => {
     await withChildren([sleeper({ detached: true })], async ([pid = 0]) => {
       const table = readProcessTable();
       const current = table.get(pid);
@@ -97,7 +99,7 @@ describe('OAR process table', () => {
     });
   });
 
-  it.skipIf(!posix)('killEntries takes each entry\'s process group too, never the host or its group', async () => {
+  nativeTest('killEntries takes each entry\'s process group too, never the host or its group', async () => {
     const leader = spawn(process.execPath, ['-e', LEADER], { stdio: ['ignore', 'pipe', 'ignore'], env: {}, detached: true });
     const reported = once(leader.stdout!, 'data');
     await withChildren([leader, sleeper(), sleeper()], async ([leaderPid = 0, target = 0, sibling = 0], extra) => {

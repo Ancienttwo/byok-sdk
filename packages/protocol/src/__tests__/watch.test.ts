@@ -3,32 +3,52 @@ import {
   BOT_WATCH_MAX, CLOUDFLARE_FREE_TIER, WATCH_INBOX_PAGE_MAX, WatchCatalogError, WatchWireError,
   analyzeWatchUpgradeImpact, checkWatchCatalog, checkWatchConfig, nextWatchCheck, parseWatchDoorbell, parseWatchDryRunResult,
   parseWatchGenerationState, parseWatchInboxAckResult, parseWatchInboxPage, parseWatchStatus, projectWatchUsage, watchCheckMinutes,
-  watchDraftSchemas, watchLocalDate, type WatchCatalog, type WatchConfig, type WatchSourceDescriptor, type WatchUpgradeEntry,
+  watchDraftSchemas, watchLocalDate, watchManagedSecrets,
+  WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT, WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT,
+  type WatchCatalog, type WatchConfig, type WatchPullChannelDescriptor, type WatchPushChannelDescriptor, type WatchSourceDescriptor, type WatchUpgradeEntry,
 } from '../watch';
-import { checkResultSchema } from '../result-schema';
+import { checkResultSchema, validateResultOutcome } from '../result-schema';
 
-const HK: WatchSourceDescriptor = {
-  id: 'hk-quote', label: 'HKEX quote', unit: 'HKD',
-  params: { symbol: { type: 'string', maxLength: 8, description: 'Five-digit stock code' } },
-  cadence: '1m',
+const HK_CHANNEL: WatchPullChannelDescriptor = {
+  mode: 'do_alarm_pull', cadence: '1m',
   calendar: {
-    tz: 'Asia/Hong_Kong', days: ['mon', 'tue', 'wed', 'thu', 'fri'],
+    days: ['mon', 'tue', 'wed', 'thu', 'fri'],
     sessions: [{ from: '09:30', to: '12:00' }, { from: '13:00', to: '16:00' }],
     holidays: { through: 2027, dates: ['2026-12-25', '2026-12-26', '2027-01-01'] },
   },
+};
+const HK: WatchSourceDescriptor = {
+  id: 'hk-quote', label: 'HKEX quote', unit: 'HKD', tz: 'Asia/Hong_Kong',
+  params: { symbol: { type: 'string', maxLength: 8, description: 'Five-digit stock code' } },
+  channel: HK_CHANNEL,
   secrets: ['HK_QUOTE_KEY'],
 };
-const CPI: WatchSourceDescriptor = {
-  id: 'us-cpi', label: 'US CPI', unit: 'index', params: {}, cadence: 'daily', release: '08:30',
-  calendar: { tz: 'America/New_York', days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }] },
-  secrets: [],
+const CPI_CHANNEL: WatchPullChannelDescriptor = {
+  mode: 'do_alarm_pull', cadence: 'daily', release: '08:30',
+  calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }] },
 };
-const CATALOG: WatchCatalog = checkWatchCatalog([HK, CPI]);
+const CPI: WatchSourceDescriptor = {
+  id: 'us-cpi', label: 'US CPI', unit: 'index', tz: 'America/New_York', params: {},
+  channel: CPI_CHANNEL, secrets: [],
+};
+const PUSH_CHANNEL: WatchPushChannelDescriptor = {
+  mode: 'signed_vendor_push', vendor: 'quote-alerts',
+  auth: { scheme: 'hmac-sha256', currentSecret: 'ALERT_KEY', previousSecret: 'ALERT_OLD_KEY' },
+  eventIdStrategy: 'vendor_event_id',
+  replayWindowSec: WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT,
+  maxClockSkewSec: WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT,
+};
+const PUSH: WatchSourceDescriptor = { ...HK, id: 'hk-alert', channel: PUSH_CHANNEL, secrets: ['ALERT_KEY'] };
+const CATALOG: WatchCatalog = checkWatchCatalog([HK, CPI, PUSH]);
 const BASE: WatchConfig = {
   title: '騰訊控股 (0700.HK) 跌穿 380',
   source: { id: 'hk-quote', params: { symbol: '00700' } },
   condition: { op: 'crosses', value: 380, direction: 'down' },
   every: '5m', window: 'source', sustain: 2, cooldown: '2h',
+};
+const ALERT: WatchConfig = {
+  title: BASE.title, source: { id: PUSH.id, params: BASE.source.params },
+  condition: BASE.condition, sustain: 1, cooldown: '15m',
 };
 const iso = (r: ReturnType<typeof nextWatchCheck>) => 'at' in r ? new Date(r.at).toISOString() : 'expired' in r ? 'expired' : 'none';
 
@@ -38,12 +58,16 @@ describe('checkWatchConfig', () => {
     expect(check.ok && Object.keys(check.config)).toEqual(['title', 'source', 'condition', 'every', 'window', 'sustain', 'cooldown']);
     expect(check.ok && check.source.id).toBe('hk-quote');
   });
+  it('accepts a push config with no polling fields', () => {
+    expect(checkWatchConfig(ALERT, CATALOG)).toEqual({ ok: true, config: ALERT, source: PUSH });
+  });
   it.each([
     ['unknown field', { ...BASE, kind: 'numeric' }, 'watch_config_invalid'],
     ['long title', { ...BASE, title: 'x'.repeat(81) }, 'watch_config_invalid'],
     ['unknown source', { ...BASE, source: { id: 'nope', params: {} } }, 'watch_source_unknown'],
     ['missing param', { ...BASE, source: { id: 'hk-quote', params: {} } }, 'watch_params_invalid'],
     ['extra param', { ...BASE, source: { id: 'hk-quote', params: { symbol: '00700', url: 'https://evil' } } }, 'watch_params_invalid'],
+    ['push with polling fields', { ...ALERT, every: '5m', window: 'source' }, 'watch_config_invalid'],
     ['text condition', { ...BASE, condition: { op: 'matches', value: 'x' } }, 'watch_config_invalid'],
     ['zero delta', { ...BASE, condition: { op: 'changes', minDelta: 0 } }, 'watch_config_invalid'],
     ['NaN threshold', { ...BASE, condition: { op: 'lt', value: Number.NaN } }, 'watch_config_invalid'],
@@ -64,7 +88,7 @@ describe('checkWatchConfig', () => {
     expect(fast.ok ? 'ok' : fast.code).toBe('watch_every_invalid');
   });
   it('refuses an interval below the source cadence', () => {
-    const slow = checkWatchCatalog([{ ...HK, cadence: '15m' }]);
+    const slow = checkWatchCatalog([{ ...HK, channel: { ...HK_CHANNEL, cadence: '15m' } }]);
     const check = checkWatchConfig({ ...BASE, every: '5m' }, slow);
     expect(check.ok ? 'ok' : check.code).toBe('watch_every_invalid');
   });
@@ -73,16 +97,24 @@ describe('checkWatchConfig', () => {
 describe('checkWatchCatalog', () => {
   it.each([
     ['empty', []],
-    ['bad zone', [{ ...HK, calendar: { ...HK.calendar, tz: 'Mars/Olympus' } }]],
-    ['overlapping sessions', [{ ...HK, calendar: { ...HK.calendar, sessions: [{ from: '09:30', to: '12:00' }, { from: '11:00', to: '16:00' }] } }]],
-    ['daily without release', [{ ...CPI, release: undefined }]],
-    ['release on intraday', [{ ...HK, release: '09:00' }]],
+    ['bad zone', [{ ...HK, tz: 'Mars/Olympus' }]],
+    ['overlapping sessions', [{ ...HK, channel: { ...HK_CHANNEL, calendar: { ...HK_CHANNEL.calendar, sessions: [{ from: '09:30', to: '12:00' }, { from: '11:00', to: '16:00' }] } } }]],
+    ['daily without release', [{ ...CPI, channel: { ...CPI_CHANNEL, release: undefined } }]],
+    ['release on intraday', [{ ...HK, channel: { ...HK_CHANNEL, release: '09:00' } }]],
     ['reserved secret', [{ ...HK, secrets: ['BYOK_WATCH_ADMIN_KEY_SHA256'] }]],
-    ['holiday after through', [{ ...HK, calendar: { ...HK.calendar, holidays: { through: 2026, dates: ['2027-01-01'] } } }]],
-    ['impossible date', [{ ...HK, calendar: { ...HK.calendar, holidays: { through: 2027, dates: ['2027-02-30'] } } }]],
+    ['holiday after through', [{ ...HK, channel: { ...HK_CHANNEL, calendar: { ...HK_CHANNEL.calendar, holidays: { through: 2026, dates: ['2027-01-01'] } } } }]],
+    ['impossible date', [{ ...HK, channel: { ...HK_CHANNEL, calendar: { ...HK_CHANNEL.calendar, holidays: { through: 2027, dates: ['2027-02-30'] } } } }]],
     ['duplicate id', [HK, HK]],
+    ['push without auth', [{ ...PUSH, channel: { ...PUSH_CHANNEL, auth: undefined } }]],
+    ['global key without recipient binding', [{ ...PUSH, channel: { ...PUSH_CHANNEL, auth: { scheme: 'ed25519', keyScope: 'global' } } }]],
+    ['recipient binding secret outside required slots', [{ ...PUSH, channel: { ...PUSH_CHANNEL, auth: { scheme: 'ecdsa-p256', keyScope: 'global', recipientBinding: { secret: 'RECIPIENT_ID' } } } }]],
+    ['optional rotation slot listed as required', [{ ...PUSH, secrets: ['ALERT_KEY', 'ALERT_OLD_KEY'] }]],
+    ['replay window outside its bound', [{ ...PUSH, channel: { ...PUSH_CHANNEL, replayWindowSec: 3601 } }]],
   ])('refuses %s', (_name, catalog) => {
     expect(() => checkWatchCatalog(JSON.parse(JSON.stringify(catalog)) as WatchCatalog)).toThrow(WatchCatalogError);
+  });
+  it('includes both declared rotation slots in managed secrets', () => {
+    expect(watchManagedSecrets(PUSH)).toEqual(['ALERT_KEY', 'ALERT_OLD_KEY']);
   });
 });
 
@@ -111,9 +143,17 @@ describe('nextWatchCheck', () => {
   it('gives the local trading date', () => {
     expect(watchLocalDate(HK, Date.parse('2026-12-03T17:00:00Z'))).toBe('2026-12-04');
   });
+  it('has no scheduled check for a push source', () => {
+    expect(at(ALERT, PUSH, '2026-12-03T17:00:00Z')).toBe('none');
+  });
 });
 
 describe('projectWatchUsage', () => {
+  it('counts push subscriptions without projecting their traffic', () => {
+    expect(projectWatchUsage([BASE, ALERT], CATALOG)).toEqual({
+      ...projectWatchUsage([BASE], CATALOG), pushWatchCount: 1,
+    });
+  });
   it('counts checks per full trading day deterministically', () => {
     const usage = projectWatchUsage([BASE], CATALOG);
     // 09:30-12:00 every 5m = 31 points, 13:00-16:00 aligned from 09:30 = 37 points.
@@ -124,7 +164,7 @@ describe('projectWatchUsage', () => {
   });
   it('warns at 80% of a free-tier allowance', () => {
     const fast = { ...BASE, every: '1m' as const, window: { from: '00:00', to: '24:00' } };
-    const allDay = checkWatchCatalog([{ ...HK, calendar: { ...HK.calendar, sessions: [{ from: '00:00', to: '24:00' }] } }]);
+    const allDay = checkWatchCatalog([{ ...HK, channel: { ...HK_CHANNEL, calendar: { ...HK_CHANNEL.calendar, sessions: [{ from: '00:00', to: '24:00' }] } } }]);
     const usage = projectWatchUsage(Array.from({ length: BOT_WATCH_MAX * 4 }, () => fast), allDay);
     expect(usage.rowWritesPerDay).toBeGreaterThan(0.8 * CLOUDFLARE_FREE_TIER.durableObjectRowWritesPerDay);
     expect(usage.warn).toBe(true);
@@ -132,6 +172,11 @@ describe('projectWatchUsage', () => {
 });
 
 describe('watchDraftSchemas', () => {
+  it('admits a push draft only without polling fields', () => {
+    const projection = { contract: 'watch-config', schema: watchDraftSchemas(CATALOG, [])[0]!.draft };
+    expect(validateResultOutcome(projection, { config: ALERT }).ok).toBe(true);
+    expect(validateResultOutcome(projection, { config: { ...ALERT, every: '5m', window: 'source' } }).ok).toBe(false);
+  });
   it('derives admitted result schemas from the catalog', () => {
     const drafts = watchDraftSchemas(CATALOG, ['w1', 'w2']);
     expect(drafts.map(d => d.action)).toEqual(['watch_create', 'watch_update', 'watch_pause', 'watch_resume', 'watch_remove']);
@@ -181,10 +226,13 @@ describe('watch-inbox.v1 parsers', () => {
 });
 
 describe('nextWatchCheck cost and DST', () => {
+  const NY_CHANNEL: WatchPullChannelDescriptor = {
+    mode: 'do_alarm_pull', cadence: '1m',
+    calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] },
+  };
   const NY: WatchSourceDescriptor = {
-    id: 'ny', label: 'NY', unit: 'USD', params: {}, cadence: '1m',
-    calendar: { tz: 'America/New_York', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] },
-    secrets: [],
+    id: 'ny', label: 'NY', unit: 'USD', params: {}, tz: 'America/New_York', secrets: [],
+    channel: NY_CHANNEL,
   };
   const everyMinute: WatchConfig = { ...BASE, source: { id: 'ny', params: {} }, condition: { op: 'gt', value: 1 }, every: '1m' };
   it('resolves interval points across the spring-forward gap and the fall-back repeat', () => {
@@ -197,7 +245,7 @@ describe('nextWatchCheck cost and DST', () => {
   it('keeps the gap-shifted points of a session inside a spring-forward gap', () => {
     // A Sunday session 02:00-03:00 on 2027-03-14: 02:01-02:59 do not exist and resolve to 03:01-03:59 EDT,
     // after the 03:00 EDT point (07:00Z). Wall-clock order is not instant order here.
-    const gap: WatchSourceDescriptor = { ...NY, id: 'gap', calendar: { ...NY.calendar, sessions: [{ from: '02:00', to: '03:00' }] } };
+    const gap: WatchSourceDescriptor = { ...NY, id: 'gap', channel: { ...NY_CHANNEL, calendar: { ...NY_CHANNEL.calendar, sessions: [{ from: '02:00', to: '03:00' }] } } };
     const config = { ...everyMinute, source: { id: 'gap', params: {} } };
     expect(iso(nextWatchCheck(config, gap, Date.parse('2027-03-14T06:00:00Z')))).toBe('2027-03-14T07:00:00.000Z');
     expect(iso(nextWatchCheck(config, gap, Date.parse('2027-03-14T07:00:00Z')))).toBe('2027-03-14T07:01:00.000Z');
@@ -239,6 +287,15 @@ describe('analyzeWatchUpgradeImpact', () => {
   const entry = (id: string, config: WatchConfig, overrides: Partial<WatchUpgradeEntry> = {}): WatchUpgradeEntry => ({
     id, title: config.title, state: 'active', config, health: 'ok', ...overrides,
   });
+  it('marks a pull-to-push source change breaking and requires only the current push secret', () => {
+    const target = { ...PUSH, id: HK.id };
+    const impact = analyzeWatchUpgradeImpact([
+      entry('w-pull', BASE),
+      entry('w-push', { ...ALERT, source: { ...ALERT.source, id: HK.id } }, { health: 'calendar_expired' }),
+    ], [target], { now: NOW, secrets: { ALERT_KEY: 'in_worker' } });
+    expect(impact.breakingCount).toBe(1);
+    expect(impact.items).toMatchObject([{ watchId: 'w-pull', severity: 'breaking', missingSecrets: [], reasons: ['config_invalid'] }]);
+  });
 
   it('omits unaffected watches and counts totals accurately', () => {
     const impact = analyzeWatchUpgradeImpact(
@@ -255,8 +312,7 @@ describe('analyzeWatchUpgradeImpact', () => {
     const narrowedHk: WatchSourceDescriptor = {
       ...HK,
       params: { symbol: { type: 'string', maxLength: 8, enum: ['00005', '09988'] } },
-      cadence: '15m',
-      calendar: { ...HK.calendar, sessions: [{ from: '10:00', to: '12:00' }] },
+      channel: { ...HK_CHANNEL, cadence: '15m', calendar: { ...HK_CHANNEL.calendar, sessions: [{ from: '10:00', to: '12:00' }] } },
     };
     const target = checkWatchCatalog([narrowedHk, CPI]);
     const watches: WatchUpgradeEntry[] = [
@@ -315,7 +371,7 @@ describe('analyzeWatchUpgradeImpact', () => {
   });
 
   it('reports calendar expiration, calendar renewal recovery, and preserves severity precedence across combined reasons', () => {
-    const expiredTarget = checkWatchCatalog([{ ...HK, calendar: { ...HK.calendar, holidays: { through: 2025, dates: [] } } }]);
+    const expiredTarget = checkWatchCatalog([{ ...HK, channel: { ...HK_CHANNEL, calendar: { ...HK_CHANNEL.calendar, holidays: { through: 2025, dates: [] } } } }]);
     const expired = analyzeWatchUpgradeImpact([entry('w-exp', BASE)], expiredTarget, { now: NOW, secrets: { HK_QUOTE_KEY: 'in_worker' } });
     expect(expired.breakingCount).toBe(1);
     expect(expired.items[0]).toMatchObject({ watchId: 'w-exp', severity: 'breaking', reasons: ['calendar_expired'] });
@@ -332,7 +388,7 @@ describe('analyzeWatchUpgradeImpact', () => {
     expect(renewed.items[0]).toMatchObject({ watchId: 'w-rec', severity: 'recovered', reasons: ['calendar_recovered'] });
 
     // Precedence: action_required > recovered, breaking > action_required, preserving all reasons.
-    const combinedTarget = checkWatchCatalog([{ ...HK, cadence: '15m', secrets: ['HK_QUOTE_KEY', 'EXTRA_KEY'] }]);
+    const combinedTarget = checkWatchCatalog([{ ...HK, channel: { ...HK_CHANNEL, cadence: '15m' }, secrets: ['HK_QUOTE_KEY', 'EXTRA_KEY'] }]);
     const combined = analyzeWatchUpgradeImpact(
       [
         entry('w-break-and-sec', { ...BASE, every: '5m' }, { health: 'calendar_expired' }),
