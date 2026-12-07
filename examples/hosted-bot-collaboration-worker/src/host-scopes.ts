@@ -5,7 +5,7 @@ import type { HostConfig, ProjectionPort } from '@byok-sdk/example-hosted-bot-co
 
 /**
  * The product rows that the Worker Host reads for each scope: the owner session (the hash of its token), the owner principal,
- * and the H Host config (model templates and read-only toolsets). In a product these come from its own user and device tables.
+ * and the H Host config (model templates and dreaming settings). In a product these come from its own user and device tables.
  * Here one table stands in for them. Node writes it when it provisions a scope; the Worker only reads it.
  */
 export interface HostScope { scope: string; ownerTokenSha256: string; owner: Principal; config: HostConfig }

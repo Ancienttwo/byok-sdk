@@ -705,7 +705,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
 
   beforeAll(async () => {
     substrate = await openSubstrate();
-    await substrate.provision(scope, OWNER, { models: { default: template('pending', 'main') }, readOnlyToolsets: [], dreaming: false });
+    await substrate.provision(scope, OWNER, { models: { default: template('pending', 'main') }, dreaming: false });
     worker = await startWorker(substrate);
     for (let i = 0; i < 2; i++) {
       const { code } = await worker.admin<{ code: string }>('/host/pairing-code', { scope });
@@ -713,7 +713,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
     }
     const [one, two] = devices as [DeviceProcess, DeviceProcess];
     const a = replying(one.deviceId, 'agent-a'), b = replying(two.deviceId, 'agent-b');
-    token = await substrate.provision(scope, OWNER, { models: { local: a, remote: b }, readOnlyToolsets: [], dreaming: false });
+    token = await substrate.provision(scope, OWNER, { models: { local: a, remote: b }, dreaming: false });
     await substrate.store.seed(scope, state => {
       seedCollaboration(state);
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
@@ -767,13 +767,25 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
     await one.finish(reportTask, {});
     await until(async () => (await pass(), (await state()).turns[report]?.status === 'succeeded' || undefined));
 
+    // B's executor also reports its completed Turn to B's own coordinator after the mailbox debounce (ADR-057 D6).
+    const threadReport = await until(async () => {
+      await pass();
+      return Object.values((await state()).turns).find(turn => turn.source === 'thread_report' && turn.root === root);
+    });
+    expect(threadReport).toMatchObject({ botId: 'agent-b', threadId: mainThreadId('agent-b') });
+    const threadReportTask = taskId(threadReport.id, 0);
+    await until(async () => (await pass(), two.started.some(entry => entry.taskId === threadReportTask) || undefined));
+    expect(await attempt(threadReportTask)).toMatchObject({ device_id: two.deviceId });
+    await two.finish(threadReportTask, {});
+    await until(async () => (await pass(), (await state()).turns[threadReport.id]?.status === 'succeeded' || undefined));
+
     // Each Turn ran on its own Bot's device process, once.
     expect(one.started.map(entry => entry.taskId)).toEqual([rootTask, reportTask]);
-    expect(two.started.map(entry => entry.taskId)).toEqual([request]);
+    expect(two.started.map(entry => entry.taskId)).toEqual([request, threadReportTask]);
     expect(await attempt(reportTask)).toMatchObject({ device_id: one.deviceId });
     // One command record for each terminal outcome, and one for each Turn's reply message (`taskId:messageId`).
     const recorded = await commands();
-    for (const task of [rootTask, request, reportTask]) {
+    for (const task of [rootTask, request, reportTask, threadReportTask]) {
       expect(recorded.filter(id => id === task), task).toHaveLength(1);
       expect(recorded.filter(id => id.startsWith(`${task}:`)), `${task} reply`).toHaveLength(1);
     }
@@ -815,7 +827,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
     const events = () => printed.trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as DeviceEvent & { runtime: string });
     const runnerScope = `runner-${randomUUID()}`;
     const args = ['--server-url', worker!.base, '--root', root, '--runtime', 'stub'];
-    await substrate.provision(runnerScope, OWNER, { models: { default: template('pending', 'main') }, readOnlyToolsets: [], dreaming: false });
+    await substrate.provision(runnerScope, OWNER, { models: { default: template('pending', 'main') }, dreaming: false });
     const { code } = await worker!.admin<{ code: string }>('/host/pairing-code', { scope: runnerScope });
     const running = runDeviceRunner([...args, '--pairing-code', code], input, output, new AbortController().signal,
       (config, runtime, send) => {
@@ -838,7 +850,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
         .toMatch(/^[a-f0-9]{64}$/u);
       await substrate.store.bindDevice(runnerScope, deviceId);
       const execution = replying(deviceId, 'main');
-      const runnerToken = await substrate.provision(runnerScope, OWNER, { models: { default: execution }, readOnlyToolsets: [], dreaming: false });
+      const runnerToken = await substrate.provision(runnerScope, OWNER, { models: { default: execution }, dreaming: false });
       await substrate.store.seed(runnerScope, state => {
         seedCollaboration(state);
         Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
