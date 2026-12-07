@@ -596,6 +596,8 @@ unknown. See the
 
 **Landed additive minor: version policy and `runtime_unavailable` on hello/presence (#1103 B2b, updated #2772 and #2780).** `conn.hello.harnesses[]` and `PUT /byok/presence` `harnesses[]` can carry `versionPolicy: { state: 'allow' | 'block', minimumVersion }`. The projection is optional, and `minimumVersion` is required when it is present. Both surfaces can also carry a top-level `runtimeUnavailable[]` of `{ id, cause, retryable }`. Presence and hello use `HarnessId` for those entries (v6, #1573). The capability flag `runtime-unavailable-cause` announced the typed cause and was retired in v6. An omitted projection means unknown. See §11.4.1.
 
+**Landed additive minor: reader resource folders on the wire v9 harness inventory (#2856).** Each `conn.hello.harnesses[]` and `PUT /byok/presence` `harnesses[]` entry can carry `readerResourceFolders?: boolean` from the runtime descriptor. Hosted K8 provider selection requires an explicit `true`. Omission leaves the capability unknown.
+
 **Landed additive minor: `task.fail.failure` (#869).** `task.fail`, and so
 its sealed branch, gains an OPTIONAL strict `failure: { class, resetsAt? }`.
 `class` is a `RuntimeFailureClass` value: the vendored OAR

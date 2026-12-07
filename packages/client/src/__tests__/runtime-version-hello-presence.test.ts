@@ -46,6 +46,40 @@ function stubAuth(): AuthManager {
   } as unknown as AuthManager;
 }
 
+async function publishedPresence(inventory: Pick<ConstructorParameters<typeof PresencePublisher>[0], 'harnesses' | 'runtimeUnavailable'>) {
+  const bodies: Array<Record<string, unknown>> = [];
+  const fetchStub = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  });
+  const publisher = new PresencePublisher({
+    serverUrl: 'https://example.test',
+    auth: stubAuth(),
+    intervalMs: 30_000,
+    ...inventory,
+  });
+  vi.useFakeTimers();
+  try {
+    publisher.start();
+    await vi.advanceTimersByTimeAsync(0);
+  } finally {
+    publisher.stop();
+    vi.useRealTimers();
+    fetchStub.mockRestore();
+  }
+  expect(bodies).toHaveLength(1);
+  return bodies[0]!;
+}
+
+it('publishes reader resource-folder support from the scanned runtime descriptor', async () => {
+  const adapter = new StubRuntimeAdapter('pi');
+  Object.assign(adapter, { descriptor: { ...adapter.descriptor, readerResourceFolders: true } });
+  const { harnesses, runtimeUnavailable } = await detectRuntimes([adapter]);
+  expect(await publishedPresence({ harnesses, runtimeUnavailable })).toMatchObject({
+    harnesses: [{ id: 'pi', readerResourceFolders: true }],
+  });
+});
+
 /**
  * #1103 B2b: the daemon's one start snapshot projects onto both discovery
  * surfaces. These tests drive the real detection/projection path (stub
@@ -205,34 +239,9 @@ describe('conn.hello / presence version-policy and runtime-unavailable projectio
     const hello = await server.waitFor((event) => event.type === 'conn.hello');
     if (hello.type !== 'conn.hello') throw new Error('unreachable');
 
-    const bodies: Array<Record<string, unknown>> = [];
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-    }) as typeof globalThis.fetch;
-    vi.useFakeTimers();
-    try {
-      const publisher = new PresencePublisher({
-        serverUrl: 'https://example.test',
-        auth: stubAuth(),
-        intervalMs: 30_000,
-        harnesses: hello.payload.harnesses,
-        runtimeUnavailable: hello.payload.runtimeUnavailable,
-      });
-      publisher.start();
-      await vi.advanceTimersByTimeAsync(0);
-      publisher.stop();
-    } finally {
-      vi.useRealTimers();
-      globalThis.fetch = originalFetch;
-    }
-
-    expect(bodies).toHaveLength(1);
-    const body = bodies[0]!;
-    expect((body.harnesses as Array<{ id: string; versionPolicy?: unknown }>).map((runtime) => [runtime.id, runtime.versionPolicy]))
+    const body = await publishedPresence(hello.payload);
+    expect((body.harnesses as typeof hello.payload.harnesses).map(({ id, versionPolicy }) => [id, versionPolicy]))
       .toEqual([['pi', ALLOW], ['grok', ALLOW_GROK], ['zeta', undefined]]);
-    // Presence runtimes stay built-in; runtimeUnavailable is the conn.hello list, harness ids included.
     expect(body.runtimeUnavailable).toEqual(hello.payload.runtimeUnavailable);
   });
 });

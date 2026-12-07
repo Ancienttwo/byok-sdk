@@ -1,5 +1,5 @@
 import type { Daemon, RuntimeAdapter, RuntimeAdapterDescriptor } from '@byok-sdk/client';
-import { mergeModelProfile, PROVIDER_ENUM_MAX, type ClassifiedModelProfile, type ModelProfileOverlay } from '@byok-sdk/protocol';
+import { mergeModelProfile, PROVIDER_ENUM_MAX, type ClassifiedModelProfile, type ModelProfileOverlay, type RuntimeCapabilities } from '@byok-sdk/protocol';
 import type { ExecutionTemplate, LedgerState } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { intentFor, type CollaborationState, type Turn } from './model.js';
@@ -41,6 +41,14 @@ export interface BotRuntimeAccess {
   /** Delegate to the device daemon's runtime.usage control method. */
   accountUsage?(deviceId: string, runtimeId: string): Promise<AccountUsage>;
   pinReaderSessions?(deviceId: string, ...args: Parameters<Daemon['pinReaderSessions']>): void;
+}
+
+/** The runtime facts needed to enumerate executor providers. */
+export interface BotProviderRuntimeAccess extends Pick<BotRuntimeAccess, 'turnAdmitted'> {
+  describe(deviceId: string, runtimeId: string): {
+    readonly readerResourceFolders?: boolean;
+    readonly capabilities: Readonly<Pick<RuntimeCapabilities, 'resume' | 'durableLane'>>;
+  } | undefined;
 }
 
 const HOUR_MS = 3_600_000;
@@ -173,7 +181,7 @@ export function providerExhaustion(state: CollaborationState, deviceId: string, 
 }
 
 export function availableProviderModels(state: CollaborationState, botId: string,
-  models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, now: number,
+  models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number,
   bound: (deviceId: string) => boolean): Provider[] {
   const selected = modelsOnDevice(state, botId, models).filter(provider => {
     const { key, template: { deviceId }, runtimeId, profile } = provider;
@@ -190,7 +198,7 @@ export function availableProviderModels(state: CollaborationState, botId: string
 }
 
 export function availableProviders(ledger: LedgerState, state: CollaborationState, botId: string,
-  models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, now: number,
+  models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number,
   bound: (deviceId: string) => boolean, limit = PROVIDER_ENUM_MAX): Array<Provider & { summary: ProviderSummary }> {
   const sourced = (field: { value: string; source: string }) => `${field.value} (${field.source})`;
   return threadChoices(state, botId, models, availableProviderModels(state, botId, models, runtime, now, bound)).slice(0, limit).map((provider, index) => {
