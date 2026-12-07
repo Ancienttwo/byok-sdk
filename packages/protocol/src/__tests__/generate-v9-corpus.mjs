@@ -112,12 +112,23 @@ const coordinatorRows = [
     payload: { ...sealedDecline.payload, retryable: false, code: 'coordinator_unsupported' } },
 ];
 const envelopes = new Map(readLines('v9.envelopes.ndjson').map(row => [row.id, row]));
-for (const row of [...v8Envelopes.map(envelope), ...agyEnvelopes, ...readerDeclines, ...coordinatorRows]) {
+const readerHarness = { id: 'pi', readerResourceFolders: true, capabilities: { resume: true, selectionModes: ['device-default'], effort: false } };
+const readerDiscovery = { harnesses: [readerHarness] };
+const hello = v8Envelopes.find(row => row.type === 'conn.hello');
+const readerHello = {
+  ...envelope(hello),
+  id: '00000000-0000-4000-8000-000000004217',
+  payload: { ...discovery(hello.payload), ...readerDiscovery },
+};
+for (const row of [...v8Envelopes.map(envelope), ...agyEnvelopes, ...readerDeclines, ...coordinatorRows, readerHello]) {
   envelopes.set(row.id, row);
 }
 writeLines('v9.envelopes.ndjson', [...envelopes.values()]);
-writeLines('v9.http.ndjson', readLines('v8.http.ndjson').map(line => ({
+const http = readLines('v8.http.ndjson').map(line => ({
   ...line,
   body: JSON.stringify(httpValue(line.surface, JSON.parse(line.body))),
   value: httpValue(line.surface, line.value),
-})));
+}));
+const readerPresence = { level: 'online', ...readerDiscovery };
+http.push({ surface: 'PresencePublishRequest', body: JSON.stringify(readerPresence), value: readerPresence });
+writeLines('v9.http.ndjson', http);

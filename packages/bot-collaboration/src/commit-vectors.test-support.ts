@@ -330,13 +330,15 @@ function seedSync(state: CollaborationState): void {
   state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'continuation', request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
 }
 const NO_FACTS: SyncFacts = { intent: () => undefined, executionStarted: () => false, retired: () => undefined };
-export function syncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>): void {
+export function syncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>,
+  providerSummaries?: SyncOptions<never>['providerSummaries']): void {
   describe(`sync contract: ${name}`, () => {
     const seeded = async () => { const subject = await open(); await subject.change(seedSync); return subject; };
 
     it('stores the frozen intent input as the rule returns it, with no command record and no revision change', async () => {
       const subject = await seeded(), before = await subject.state();
-      const expected = structuredClone(before), step = syncTurn(expected, expected.turns.q1!, NO_FACTS, SYNC_OPTIONS, () => {});
+      const expected = structuredClone(before);
+      const step = syncTurn(expected, expected.turns.q1!, NO_FACTS, { ...SYNC_OPTIONS, providerSummaries }, () => {});
       await subject.sync();
       const after = await subject.state();
       expect(step).toMatchObject({ kind: 'freeze' });

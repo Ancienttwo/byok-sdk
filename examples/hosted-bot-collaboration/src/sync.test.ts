@@ -8,14 +8,14 @@ import { tenantId } from '@byok-sdk/core';
 import type { DeviceTerminal } from '@byok-sdk/cloud';
 import { DEFAULT_RETRY, enqueue, hash, HostLedger, project, taskId, type ExecutionTemplate, type FrozenInput } from '@byok-sdk/server/execution-core';
 import { template } from '@byok-sdk/example-host-execution-core/test-support';
-import { availableProviderModels, type CollaborationState, type Command, resolveTurnExecution, stateOf } from '@byok-sdk/bot-collaboration/host-kit';
+import { availableProviderModels, availableProviders, type CollaborationState, type Command, resolveTurnExecution, stateOf } from '@byok-sdk/bot-collaboration/host-kit';
 import { syncTurn } from '@byok-sdk/bot-collaboration/rules';
 import { type CardSubject, cardVectors, seedCollaboration, SYNC_OPTIONS, type SyncIntentRecord, type SyncSubject, syncVectors } from '@byok-sdk/bot-collaboration/testing';
 import { freezeIntent, type IntentFreeze } from './intents';
 import { storedKey } from './layout';
 import { testHostConfig, VECTOR_ROUTINES, vectorClock } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL } from './postgres.test-support';
-import { HostedCollaborationStore } from './store';
+import { HostedCollaborationStore, runtimeFromPresence } from './store';
 import { inSchema, lockScope } from './transaction';
 
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
@@ -93,8 +93,81 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
   beforeAll(async () => { opened = await openStore(); });
   afterAll(async () => { await opened?.close(); });
 
-  syncVectors({ describe, it, expect }, 'H HostedCollaborationStore on Postgres', hosted);
+  syncVectors({ describe, it, expect }, 'H HostedCollaborationStore on Postgres', hosted, [{
+    key: 'default', priority: 1, activeThreads: 0, logicalModelId: 'glm-5.4', tier: 'fast (sdk)',
+    capabilities: ['coding (sdk)', 'reasoning (sdk)', 'tool_reliability (sdk)'],
+    bestFor: 'Routine code edits, verification checks, and cost-effective execution (sdk)', quota: 'unsupported',
+  }]);
   cardVectors({ describe, it, expect }, 'H HostedCollaborationStore on Postgres', hostedCards);
+
+  it('offers a hosted coordinator only its Bot’s available providers from device presence', async () => {
+    const h = await hosted(), config = testHostConfig();
+    const defaultModel = config.models.default!;
+    const withHarness = (harnessId: string): ExecutionTemplate => ({ ...defaultModel,
+      payload: { ...defaultModel.payload, target: { lane: 'harness', harnessId, selection: { mode: 'device-default' } } } });
+    const models = { default: defaultModel, disabled: defaultModel, remote: { ...defaultModel, deviceId: 'other-device' },
+      absent: withHarness('absent'), unavailable: withHarness('unavailable'), noFolders: withHarness('no-folders') };
+    const capabilities = { resume: true, selectionModes: ['device-default'], effort: false };
+    const runtime = runtimeFromPresence([{
+      deviceId: 'device', productId: 'test', deviceName: 'Device', revoked: false,
+      presence: {
+        level: 'online', observedAt: new Date(SYNC_OPTIONS.now).toISOString(), expiresAt: new Date(SYNC_OPTIONS.now + 60_000).toISOString(),
+        harnesses: [
+          { id: 'pi', capabilities, readerResourceFolders: true },
+          { id: 'unavailable', capabilities, readerResourceFolders: true },
+          { id: 'no-folders', capabilities },
+        ],
+        runtimeUnavailable: [{ id: 'unavailable', cause: 'version_blocked', retryable: false }],
+      },
+    }]);
+    expect(runtime.describe('device', 'absent')).toBeUndefined();
+    const hostedStore = new HostedCollaborationStore(opened!.pool, store().schema, {
+      host: async () => ({ ...config, models, providers: { bots: { main: { overlays: {
+        default: { note: 'Prefer for research' }, disabled: { enabled: false },
+      } } } }, runtime }),
+    });
+    await h.change(state => {
+      queueTurns(state);
+      state.threads.executor = { id: 'executor', botId: 'main', title: 'Research', origin: 'owner', state: 'open',
+        provider: 'default', createdAt: SYNC_OPTIONS.now };
+    });
+
+    await hostedStore.sync(h.scope, { ...SYNC_OPTIONS, history: undefined });
+    const { payload } = await frozenExecution(h.scope, 'q1');
+    const schema = (await h.state()).schemas.q1!;
+    expect(payload.coordinator).toBe(true);
+    expect(schema.properties!.open_thread!.items!.properties!.provider!.enum).toEqual(['default']);
+    expect(schema.properties!.retarget_thread!.items!.properties!.provider!.enum).toEqual(['default']);
+    if (typeof payload.instruction !== 'string') throw new Error('Expected the inline coordinator instruction');
+    const context = JSON.parse(payload.instruction.split('\n\nContextPack:\n').at(-1)!);
+    expect(context.providers).toEqual([expect.objectContaining({
+      key: 'default', logicalModelId: 'glm-5.4', activeThreads: 0, note: 'Prefer for research (user)',
+    })]);
+  });
+
+  it('keeps the second executor input queued across syncs until the first intent settles', async () => {
+    const h = await hosted(), threadId = 'executor';
+    await h.change(state => {
+      Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
+      state.threads[threadId] = { id: threadId, botId: 'main', title: 'Research', origin: 'owner', state: 'open',
+        provider: 'default', createdAt: SYNC_OPTIONS.now };
+      for (const id of ['first', 'second']) {
+        state.turns[id] = { id, root: id, botId: 'main', threadId, source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
+      }
+    });
+
+    await h.sync();
+    expect((await frozenExecution(h.scope, 'first')).payload.homeAccess).toBe('memory-reader');
+    expect(await h.intent('second')).toBeUndefined();
+    await h.sync();
+    expect((await h.state()).turns.second?.status).toBe('queued');
+    expect(await h.intent('second')).toBeUndefined();
+
+    await h.concludeIntent('first', 'succeeded');
+    await h.sync();
+    expect((await h.state()).turns.first?.conclusion).toBe('succeeded');
+    expect((await frozenExecution(h.scope, 'second')).payload.homeAccess).toBe('memory-reader');
+  });
 
   it('requeues a declined reader resume once and applies the fresh result to the same Turn', async () => {
     const h = await hosted(), id = 'reader', threadId = 'executor', freshKey = `${id}:fresh`;
@@ -177,8 +250,10 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
         const providerState = { ...state, providers: { configuration: providers } };
         const providersFor = (botId: string) => availableProviderModels(providerState, botId, models, runtime, SYNC_OPTIONS.now, () => true);
         for (const turn of Object.values(state.turns)) {
+          const choices = availableProviders(s, providerState, turn.botId, models, runtime, SYNC_OPTIONS.now, () => true);
           const step = syncTurn(state, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined },
-            SYNC_OPTIONS, (id, value) => project(s, id, value), candidate => resolveTurnExecution(providerState, candidate, models, runtime, providersFor));
+            { ...SYNC_OPTIONS, providers: choices.map(choice => choice.key), providerSummaries: choices.map(choice => choice.summary) },
+            (id, value) => project(s, id, value), candidate => resolveTurnExecution(providerState, candidate, models, undefined, providersFor));
           if (step?.kind === 'freeze') enqueue(s, ledger.tenant, step.input);
         }
       });

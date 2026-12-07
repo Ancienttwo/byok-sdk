@@ -296,6 +296,7 @@ describe('public API surface', () => {
       'deviceProofCanonicalClaims',
       'deviceProofSigningInput',
       'freezePresenceHarnessFact',
+      'freezePresenceRuntimeUnavailable',
       'hasCapability',
       'isCanonicalTimestamp',
       'isContentHash',
