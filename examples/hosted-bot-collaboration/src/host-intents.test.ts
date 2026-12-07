@@ -121,9 +121,6 @@ describe.skipIf(POSTGRES_URL === undefined)('H Host intents on real Postgres (#9
   it('refuses a handler name, a key or an execution that the Host intent cannot own, with nothing written', async () => {
     const store = hostStore({ research: () => {}, other: () => {} }), scope = await scoped(store);
     await expect(store.enqueueHostIntent(scope, input(), 'missing', Date.now)).rejects.toThrow('Unknown Host intent handler: missing');
-    const write = template('device', 'research');
-    await expect(store.enqueueHostIntent(scope, input({ execution: { ...write, payload: { ...write.payload, requiredToolsets: ['market.write'] } } }),
-      'research', Date.now)).rejects.toThrow('market.write');
     await expect(store.enqueueHostIntent(scope, input({ retry: { maxAttempts: 2 } as never }), 'research', Date.now)).rejects.toThrow('H intents have no retry policy');
     await expect(store.enqueueHostIntent(scope, input({ execution: template('unbound', 'research') }), 'research', Date.now)).rejects.toBeInstanceOf(DeviceBindingError);
     await expect(store.enqueueHostIntent(scope, input({ key: 't1' }), 'research', Date.now)).rejects.toThrow('Host intent identity conflict: the key is a Bot Turn');
@@ -322,7 +319,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H Host intents on real Postgres (#9
       await turn(store, scope, 'u1');
       await submit();
       // A document that the frozen outcome schema of a Main Bot user Turn accepts.
-      documents.set(taskId('u1', 0), { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
+      documents.set(taskId('u1', 0), { ask_user: { question: 'Proceed?', answerKind: 'text' } });
       const probe = new HostedReconciler(opened!.pool, store.schema, store, { port: () => port, pollMs: 0, changed: found => { changed.push(found); } });
       await expect(probe.failStuckIntent(scope, 'u1')).rejects.toThrow('Intent already settled: u1');
       expect({ changed, conclusion: (await row(scope, 'u1'))?.conclusion }).toEqual({ changed: [scope], conclusion: 'succeeded' });
@@ -370,11 +367,12 @@ describe.skipIf(POSTGRES_URL === undefined)('H Host intents on real Postgres (#9
     expect(await row(scope, 'tried')).toMatchObject({ conclusion: null, submission: 'delivered' });
   });
 
-  it('#1229: keeps the last device slot for user-source work, as L\'s admitDeviceSlot', async () => {
+  it('#1229: keeps the last device slot for main-thread work, as L\'s admitDeviceSlot (ADR-057 D3)', async () => {
     const store = hostStore({ research: () => {} }), scope = await scoped(store);
-    for (const [key, source] of [['bot-a', 'bot'], ['bot-b', 'bot'], ['user-c', 'user']] as const) {
+    for (const [key, source] of [['bot-a', 'bot'], ['bot-b', 'bot']] as const) {
       await store.enqueueHostIntent(scope, input({ key, source, execution: template('device', key) }), 'research', Date.now);
     }
+    await turn(store, scope, 'main-c');
     const run = (batch?: number) => new HostedSubmitter(opened!.pool, opened!.store.schema, { port: () => port, deviceConcurrency: 2, batch }).run();
     expect(await run()).toEqual({ tried: 2, failed: [] });
     expect(await run()).toEqual({ tried: 0, failed: [] });
@@ -383,7 +381,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H Host intents on real Postgres (#9
     await store.enqueueHostIntent(scope, input({ key: 'bot-d', source: 'bot', execution: template('other', 'bot-d') }), 'research', Date.now);
     expect(await run(1)).toEqual({ tried: 1, failed: [] });
     expect((await rows(scope)).map(found => [found.key, found.submission]))
-      .toEqual([['bot-a', 'delivered'], ['bot-b', 'reserved'], ['user-c', 'delivered'], ['bot-d', 'delivered']]);
+      .toEqual([['bot-a', 'delivered'], ['bot-b', 'reserved'], ['main-c', 'delivered'], ['bot-d', 'delivered']]);
     // A held row still expires at its wait while its device stays full.
     await inSchema(opened!.pool, opened!.store.schema, client => client.query('UPDATE intent SET wait_until = 1 WHERE key = $1', [storedKey('bot-b')]));
     expect([await run(1), (await row(scope, 'bot-b'))?.conclusion]).toEqual([{ tried: 1, failed: [] }, 'expired']);

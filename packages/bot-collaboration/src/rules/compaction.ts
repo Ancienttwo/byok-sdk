@@ -1,4 +1,4 @@
-import type { Turn } from './turn.js';
+import { turnForIntent, type Turn } from './turn.js';
 import type { AcceptedReply, Delegation } from './delegation.js';
 import type { Seat } from './rooms.js';
 
@@ -23,16 +23,17 @@ export interface CompactFacts {
 const occurrenceOf = (key: string) => key.startsWith('occurrence:') ? key.slice('occurrence:'.length) : undefined;
 
 /**
- * Refuses the compaction of the intent of Turn `key` with a reason, or allows it with `undefined` (#816, #793 S8). A Turn id is
- * its intent key. K8 reads the intent of a Turn until the Turn and its readers settle, so the store keeps it until then.
+ * Refuses compaction of a Turn's intent with a reason, or allows it with `undefined` (#816, #793 S8).
+ * K8 keeps both the initial intent and the fresh replacement until the Turn and its readers settle.
  * A dream intent has no Turn, and K8 reads it until the sync closes the dream, or the next dream repeats the window (#1490).
  * Any other key without a Turn, for example a Host job, is not a K8 key. L's K4 veto and H's compaction both run this rule.
  */
-export function compactVeto(state: CompactState, key: string, facts: CompactFacts): string | undefined {
-  const occurrence = occurrenceOf(key);
+export function compactVeto(state: CompactState, intentKey: string, facts: CompactFacts): string | undefined {
+  const occurrence = occurrenceOf(intentKey);
   if (occurrence !== undefined && state.dreams && Object.hasOwn(state.dreams.open, occurrence)) return 'The dream result is not synced';
-  const turn = Object.hasOwn(state.turns, key) ? state.turns[key]! : undefined;
+  const turn = turnForIntent(state.turns, intentKey);
   if (!turn) return undefined;
+  const key = turn.id;
   // A Turn without an intent, for example one that ended before promotion, has no result left to report.
   if (!turn.conclusion || facts.hasIntent(key) && !turn.reported) return 'The Turn is not concluded and reported';
   for (const d of Object.values(state.delegations)) {

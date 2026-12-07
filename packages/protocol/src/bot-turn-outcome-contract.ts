@@ -1,5 +1,5 @@
 /**
- * Rules of the bot-turn-outcome.v2 contract that the K7 schema subset cannot
+ * Rules of the bot-turn-outcome.v3 contract that the K7 schema subset cannot
  * express. `validateResultOutcome` runs them after the schema check when the
  * projection names this contract. Only type imports from result-schema, so
  * result-schema can dispatch here without an import cycle.
@@ -8,7 +8,7 @@ import type { ResultIssue } from './result-schema.js';
 import { isReactionEmoji } from './reaction-emoji.js';
 import { checkRoutineSchedule, type RoutineSchedule } from './routine-schedule.js';
 
-export const BOT_TURN_OUTCOME_CONTRACT = 'bot-turn-outcome.v2';
+export const BOT_TURN_OUTCOME_CONTRACT = 'bot-turn-outcome.v3';
 /** Every version of the SDK Bot Turn outcome contract shares this prefix. */
 export const BOT_TURN_OUTCOME_CONTRACT_PREFIX = 'bot-turn-outcome.';
 
@@ -70,8 +70,10 @@ function emptyUpdates(outcome: Record<string, unknown>, kind: string, id: string
  * - `blank-text`: a string that is empty after trim(), outside
  *   confirmable_action[*].draft.
  * - `duplicate-option-id`: an option id repeated within ask_user.
+ * - `recommended-not-option`: an ask_user single_choice recommended id outside options[].id.
  * - `duplicate-target`: a delegate `to` repeated, this Bot included.
  * - `duplicate-local-id`: a create_bot or open_thread localId repeated.
+ * - `duplicate-thread-id`: a threadId repeated within message_thread, resolve_thread, retitle_thread, or retarget_thread.
  * - `duplicate-forward`: a forward_to_thread item that repeats the messageRef and threadId of an earlier one.
  * - `invalid-emoji`: a react emoji that is not one RGI emoji grapheme of at most REACTION_EMOJI_MAX_BYTES UTF-8 bytes.
  * - `duplicate-reaction`: a react item that repeats the messageRef and emoji of an earlier one.
@@ -90,14 +92,25 @@ export function botTurnOutcomeRuleIssues(outcome: unknown): ResultIssue[] {
   const issues: ResultIssue[] = [];
   blankText(outcome, '', issues);
   if (!isObject(outcome)) return issues;
-  const options = isObject(outcome.ask_user) ? outcome.ask_user.options : undefined;
-  if (Array.isArray(options)) {
-    repeats(options.map((option: unknown, index) => [isObject(option) ? option.id : undefined, `/ask_user/options/${index}/id`]),
-      'duplicate-option-id', 'Duplicate option id', issues);
+  if (isObject(outcome.ask_user)) {
+    const options = outcome.ask_user.options;
+    if (Array.isArray(options)) {
+      repeats(options.map((option: unknown, index) => [isObject(option) ? option.id : undefined, `/ask_user/options/${index}/id`]),
+        'duplicate-option-id', 'Duplicate option id', issues);
+      if (typeof outcome.ask_user.recommended === 'string') {
+        const optionIds = new Set(options.flatMap((option: unknown) => (isObject(option) && typeof option.id === 'string' ? [option.id] : [])));
+        if (!optionIds.has(outcome.ask_user.recommended)) {
+          issues.push({ pointer: '/ask_user/recommended', keyword: 'recommended-not-option', message: 'Recommended must be an option id' });
+        }
+      }
+    }
   }
   repeatedField(outcome, 'delegate', 'to', 'duplicate-target', 'Duplicate delegation target', issues);
   repeatedField(outcome, 'create_bot', 'localId', 'duplicate-local-id', 'Duplicate localId', issues);
   repeatedField(outcome, 'open_thread', 'localId', 'duplicate-local-id', 'Duplicate localId', issues);
+  for (const kind of ['message_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread'] as const) {
+    repeatedField(outcome, kind, 'threadId', 'duplicate-thread-id', 'Duplicate threadId', issues);
+  }
   repeats(items(outcome.forward_to_thread).map(([item, index]) => [
     typeof item.messageRef === 'string' && typeof item.threadId === 'string' ? JSON.stringify([item.messageRef, item.threadId]) : undefined,
     `/forward_to_thread/${index}`]), 'duplicate-forward', 'Duplicate forward', issues);

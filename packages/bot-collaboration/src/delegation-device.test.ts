@@ -35,11 +35,11 @@ it('uses offline presence only after offer delivery; never alters frozen input, 
   expect(d.status).toBe('queued');
   execution.submission = 'delivered';
   execution.attempt = { taskId: intent.taskId, deviceId: 'remote', status: 'offered', updatedAt: new Date(0).toISOString() } as typeof execution.attempt;
-  const frozen = structuredClone({ intent, execution, budgets: state.budgets, units: state.units });
+  const frozen = structuredClone({ intent, execution, budgets: state.budgets });
   observeDevices(s, state, offline, emit); observeDevices(s, state, offline, emit);
   expect(d.status).toBe('waiting_device');
   expect(events).toHaveLength(2); // queued and one wait event; exact re-observation is a no-op.
-  expect({ intent, execution, budgets: state.budgets, units: state.units }).toEqual(frozen);
+  expect({ intent, execution, budgets: state.budgets }).toEqual(frozen);
   observeDevices(s, state, new Map(), emit); // Missing discovery is no new evidence.
   expect(d.status).toBe('waiting_device');
   observeDevices(s, state, new Map([['remote', true]]), emit);

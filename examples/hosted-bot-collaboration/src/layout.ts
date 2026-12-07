@@ -7,8 +7,8 @@ import type { CollaborationState } from '@byok-sdk/bot-collaboration/host-kit';
 
 /** Each keyed map of the state and its entity kind. */
 export const MAPS = [
-  ['thread', ['threads']], ['thread_view', ['threadViews']], ['reaction', ['reactions']], ['turn', ['turns']], ['budget', ['budgets']], ['delegation', ['delegations']], ['batch', ['batches']], ['unit', ['units']],
-  ['reply', ['replies']], ['schema', ['schemas']], ['question', ['questions']], ['card', ['cards']],
+  ['thread', ['threads']], ['thread_view', ['threadViews']], ['reaction', ['reactions']], ['thread_cleanup', ['threadCleanups']], ['turn', ['turns']], ['budget', ['budgets']], ['delegation', ['delegations']], ['batch', ['batches']],
+  ['mailbox_report', ['mailbox', 'reports']], ['reply', ['replies']], ['schema', ['schemas']], ['question', ['questions']], ['card', ['cards']],
   ['input', ['inputs']], ['input_batch', ['inputBatches']],
   ['bot', ['team', 'bots']], ['room', ['team', 'rooms']], ['round', ['team', 'rounds']], ['seat', ['team', 'seats']], ['root', ['team', 'roots']],
   ['would_do', ['wouldDo']], ['inbound', ['channel', 'inbounds']], ['push_route', ['channel', 'pushRoutes']], ['delivery', ['channel', 'deliveries']],
@@ -39,6 +39,8 @@ export interface Split {
   frame: string;
   /** One scope row for the dream marks and open occurrences; they grow with the Bot count. */
   dreams?: string;
+  /** One scope row for provider configuration, quota reads and exhaustion marks (ADR-064). */
+  providers?: string;
   entities: Map<EntityKind, Map<string, string>>;
   /** Keyed by `kind` and owner: the owner is '' for a state list and the room key for room messages. */
   entries: Map<string, { kind: EntryKind; owner: string; bodies: string[] }>;
@@ -100,6 +102,10 @@ export function split(state: CollaborationState): Split {
     out.dreams = JSON.stringify(root.dreams);
     root.dreams = {};
   }
+  if (root.providers !== undefined) {
+    out.providers = JSON.stringify(root.providers);
+    root.providers = {};
+  }
   out.frame = JSON.stringify(root);
   if (Buffer.byteLength(out.frame) > FRAME_MAX_BYTES) throw new Error('Collaboration frame is too large: a state field has no row layout');
   return out;
@@ -112,6 +118,8 @@ export function assemble(rows: Split): CollaborationState {
   const root = JSON.parse(rows.frame) as Container;
   if (Object.hasOwn(root, 'dreams') !== (rows.dreams !== undefined)) throw new Error('Stored dream row and frame disagree');
   if (rows.dreams !== undefined) root.dreams = JSON.parse(rows.dreams);
+  if (Object.hasOwn(root, 'providers') !== (rows.providers !== undefined)) throw new Error('Stored provider row and frame disagree');
+  if (rows.providers !== undefined) root.providers = JSON.parse(rows.providers);
   for (const [kind, path] of MAPS) {
     const entities = rows.entities.get(kind);
     if (!entities?.size) continue;

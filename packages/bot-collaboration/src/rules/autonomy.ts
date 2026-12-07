@@ -2,14 +2,15 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { json, type Json } from './turn.js';
 
 /**
- * Bot autonomy as pure rules (#1229, owner ruling of 2026-10-31). A Bot starts in `observe`: its autonomous actions
- * (`create_routine`, a cross-Bot `delegate`, `room_call` and `open_thread`, ADR-057 D3) are recorded as would-do rows instead of being applied.
- * `messageEgress`, `confirmable_action` and `ask_user` are not autonomous actions and are never gated here.
- * Only the owner principal switches a Bot, and only for outcomes recorded after the switch (no replay).
+ * Bot autonomy as pure rules (#1229, ADR-057 D10). A Bot defaults to `auto`: its threads and delegations apply directly, while
+ * external actions follow tool permission rules (ADR-058). In `observe`, Bot-initiated autonomous actions (autonomous
+ * `open_thread`, cross-Bot `delegate`, `create_routine`, `room_call`) are recorded as would-do rows instead of being applied;
+ * owner-input-triggered `open_thread` still creates its thread directly. `messageEgress`, `confirmable_action` and `ask_user`
+ * are never gated here. Only the owner principal switches a Bot, and only for outcomes recorded after the switch (no replay).
  */
 export type Autonomy = 'observe' | 'auto';
-/** The default of a new Bot, and of a Bot row that has no autonomy field (an older ledger). */
-export const DEFAULT_AUTONOMY: Autonomy = 'observe';
+/** The default of a new Bot, and of a Bot row that has no autonomy field (ADR-057 D10). */
+export const DEFAULT_AUTONOMY: Autonomy = 'auto';
 /** The actions that observe records instead of applying. */
 export type WouldDoAction = 'create_routine' | 'delegate' | 'room_call' | 'open_thread';
 /**
@@ -22,7 +23,7 @@ export interface WouldDo {
 }
 /** The Host state that observe adds. It appears at the first observed action, so an older ledger reads no rows. */
 export interface AutonomyState { wouldDo?: Record<string, WouldDo> }
-/** The autonomy of a Bot. An absent row or field is `observe`, the default of a new Bot. */
+/** The autonomy of a Bot. An absent row or field is `auto`, the default of a new Bot. */
 export function autonomyOf(bot: { readonly autonomy?: Autonomy } | undefined): Autonomy {
   return bot?.autonomy ?? DEFAULT_AUTONOMY;
 }

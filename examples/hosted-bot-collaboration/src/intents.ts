@@ -1,10 +1,12 @@
 import type { Pool, PoolClient } from 'pg';
+import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
 import { agentKey, canonical, fifoHeads, frozenInput, hash, isSealed, promoteOccurrence, queuedExpiry, RetiredIntentIdentityError, SealedDispatchUnavailableError,
   submitFrozen, taskId,
-  type Conclusion, type RetryPolicy, type ExecutionTemplate, type FrozenExecutionInput, type FrozenSubmitPort, type IntentExecution, type Json } from '@byok-sdk/server/execution-core';
-import { type CollaborationState, concludeRoutineTurn, DEVICE_CONCURRENCY, dreamIntentIds, type IntentConclusions, routineOccurrence, type Turn } from '@byok-sdk/bot-collaboration/host-kit';
-import { admitDeviceSlot, autonomousIntentIds, type DispatchIntent, type SeatFacts, type settleDelegations, type SyncFacts, type SyncStep,
-  userFirst } from '@byok-sdk/bot-collaboration/rules';
+  type Conclusion, type RetryPolicy, type ExecutionTemplate, type FrozenExecutionInput, type FrozenSubmitPort, type Intent, type IntentExecution, type Json } from '@byok-sdk/server/execution-core';
+import { clearFreshReaderSession, type CollaborationState, concludeRoutineTurn, DEVICE_CONCURRENCY, dreamIntentIds, executionStartedAt,
+  failureOfTerminal, type IntentConclusions, memoryWarningOfTerminal, retryDeclinedResume, routineOccurrence, type Turn, turnIntentKey, usageOfExecution } from '@byok-sdk/bot-collaboration/host-kit';
+import { admitDeviceSlot, autonomousIntentIds, type DispatchIntent, type ExecutionUsageFact, mainThreadId, type SeatFacts, type settleDelegations, type SyncFacts, type SyncStep,
+  type TurnFailure, userFirst } from '@byok-sdk/bot-collaboration/rules';
 import { activeBinding, DeviceBindingError, deviceRefusals } from './binding';
 import { STORE_VERSION } from './ddl';
 import { idOf, storedKey } from './layout';
@@ -13,7 +15,7 @@ import { switchDueVersions, type RoutineSlice } from './routines';
 import { inSchema, lockScope } from './transaction';
 
 /**
- * What a Turn freezes: the `freeze` step input of the sync rule, or a promoted routine occurrence. `key` is the Turn id.
+ * What a Turn freezes: the `freeze` step input of the sync rule, or a promoted routine occurrence. `key` is the Turn’s live intent key.
  * A Host intent (#955) has its own key and the name of its handler.
  */
 export interface IntentFreeze<E extends IntentExecution = IntentExecution> {
@@ -101,38 +103,112 @@ export async function earlierIntent(client: PoolClient, scope: string, task: str
 }
 
 type IntentFact = NonNullable<ReturnType<SyncFacts['intent']>>;
-/**
- * The intent facts of these Turns, read from the intent rows in the caller's transaction, the keys of the started rows, the
- * envelope type and decline code of each row's terminal, and the frozen device of each open row whose delivered offer no
- * device has claimed: K8 `intentFacts.offeredTo` (delegation.ts) in H's columns, where the stored SDK attempt is still
- * `offered`. The reconciliation writes that attempt, so this fact lags the SDK by up to its poll interval.
- */
-async function loadIntentFacts(client: PoolClient, scope: string, turnIds: readonly string[]) {
-  const found = await client.query<{ key: string; task_id: string; conclusion: IntentFact['conclusion'] | null;
-    cancel_reason: IntentFact['cancelReason'] | null; started: boolean; terminal_type: string | null; decline_code: string | null;
-    offered_to: string | null; earlier_started: boolean }>(
-    `SELECT key, task_id, conclusion, cancel_reason, started, terminal->'envelope'->>'type' AS terminal_type,
-      terminal->'envelope'->'payload'->>'code' AS decline_code,
-      CASE WHEN conclusion IS NULL AND submission = 'delivered' AND NOT started AND attempt->>'status' = 'offered'
-        THEN input->>'deviceId' END AS offered_to,
-      EXISTS (SELECT 1 FROM intent_execution e WHERE e.scope = intent.scope AND e.key = intent.key
-        AND (e.started OR e.terminal->'envelope'->>'type' <> 'task.decline')) AS earlier_started
-      FROM intent WHERE scope = $1 AND key = ANY($2::text[])`,
-    [storedKey(scope), turnIds.map(storedKey)]);
-  const facts = new Map(found.rows.map(row => [row.key, { taskId: row.task_id, ...(row.conclusion ? { conclusion: row.conclusion } : {}),
-    ...(row.cancel_reason ? { cancelReason: row.cancel_reason } : {}) } satisfies IntentFact]));
-  return { intent: (turnId: string) => facts.get(storedKey(turnId)), started: new Set(found.rows.filter(row => row.started).map(row => row.key)),
-    terminals: new Map(found.rows.flatMap(row => row.terminal_type === null ? [] : [[row.key, { type: row.terminal_type, code: row.decline_code }] as const])),
-    offered: new Map(found.rows.flatMap(row => row.offered_to === null ? [] : [[row.key, row.offered_to] as const])),
-    earlierStarted: new Set(found.rows.filter(row => row.earlier_started).map(row => row.key)) };
+type Turns = CollaborationState['turns'];
+
+/** The live intent key of a Turn, or the original key of a Host intent. */
+export function liveIntentKey(turns: Turns, id: string): string {
+  return Object.hasOwn(turns, id) ? turnIntentKey(turns[id]!) : id;
+}
+
+function storedTurnKeys(turns: Turns, turnIds: readonly string[]): Map<string, string> {
+  return new Map(turnIds.map(id => [id, storedKey(liveIntentKey(turns, id))]));
+}
+
+/** K8 scheduling reads the current intents of open Turns, including terminals that K8 has yet to consume. */
+export async function turnIntents(client: PoolClient, scope: string, turns: Turns): Promise<Record<string, Intent>> {
+  const keys = Object.values(turns).filter(turn => !turn.conclusion).map(turn => storedKey(turnIntentKey(turn)));
+  const found = await client.query<{ key: string; source: Intent['source']; input: FrozenExecutionInput; conclusion: Conclusion | null;
+    tries: number; ordinal: string; agent: string; generation: number; wait_until: string; retry: RetryPolicy; next_at: string }>(
+    `SELECT key, source, input, conclusion, tries, ordinal::text, agent, generation, wait_until::text, retry, next_at::text
+      FROM intent WHERE scope = $1 AND key = ANY($2::text[])`, [storedKey(scope), keys]);
+  return Object.fromEntries(found.rows.map(row => {
+    const key = idOf(row.key), id = hash(key), { taskId, ...execution } = row.input;
+    return [id, { id, key, taskId, execution, source: row.source, agent: row.agent, sequence: Number(row.ordinal),
+      generation: row.generation, waitUntil: Number(row.wait_until), retry: row.retry, notBefore: Number(row.next_at),
+      attempts: row.tries, phase: row.conclusion ? 'settled' : row.tries > 0 ? 'inflight' : 'queued',
+      ...(row.conclusion ? { conclusion: row.conclusion } : {}) } satisfies Intent];
+  }));
 }
 /**
- * The intent facts that a command reads (K8 `CommandPorts.intents`).
- * The caller holds the scope lock.
+ * The intent facts of these Turns, read from the intent rows in the caller's transaction, the keys of the started rows, the
+ * envelope type and decline code of each row's terminal, execution timing/usage across generations (ADR-041 §6.2), structured
+ * failure/memory-warning facts (ADR-057 D9), and the frozen device of each open row whose delivered offer no device has
+ * claimed: K8 `intentFacts.offeredTo` (delegation.ts) in H's columns, where the stored SDK attempt is still `offered`.
+ * The reconciliation writes that attempt, so this fact lags the SDK by up to its poll interval.
  */
-export async function commandIntentFacts(client: PoolClient, scope: string, turnIds: readonly string[]): Promise<Pick<SyncFacts, 'intent'>> {
-  const { intent } = await loadIntentFacts(client, scope, turnIds);
-  return { intent };
+async function loadIntentFacts(client: PoolClient, scope: string, keys: readonly string[]) {
+  const scopeKey = storedKey(scope);
+  const found = await client.query<{ key: string; task_id: string; generation: number; conclusion: IntentFact['conclusion'] | null;
+    cancel_reason: IntentFact['cancelReason'] | null; started: boolean; preparation_error: string | null;
+    attempt: TaskAttempt | null; terminal: DeviceTerminal | null;
+    session_mode: string | null; offered_to: string | null }>(
+    `SELECT key, task_id, generation, conclusion, cancel_reason, started, preparation_error, attempt, terminal,
+      input->'payload'->'session'->>'mode' AS session_mode,
+      CASE WHEN conclusion IS NULL AND submission = 'delivered' AND NOT started AND attempt->>'status' = 'offered'
+        THEN input->>'deviceId' END AS offered_to
+      FROM intent WHERE scope = $1 AND key = ANY($2::text[])`,
+    [scopeKey, keys]);
+  const earlierByKey = new Map<string, Array<{ task_id: string; started: boolean; attempt: TaskAttempt; terminal: DeviceTerminal }>>();
+  if (found.rows.some(row => row.generation > 0)) {
+    const earlier = await client.query<{ key: string; task_id: string; started: boolean; attempt: TaskAttempt; terminal: DeviceTerminal }>(
+      `SELECT key, task_id, started, attempt, terminal FROM intent_execution
+        WHERE scope = $1 AND key = ANY($2::text[]) ORDER BY key, generation`,
+      [scopeKey, keys]);
+    for (const entry of earlier.rows) {
+      const list = earlierByKey.get(entry.key);
+      if (list) list.push(entry);
+      else earlierByKey.set(entry.key, [entry]);
+    }
+  }
+  const facts = new Map(found.rows.map(row => [row.key, { taskId: row.task_id, ...(row.conclusion ? { conclusion: row.conclusion } : {}),
+    ...(row.cancel_reason ? { cancelReason: row.cancel_reason } : {}) } satisfies IntentFact]));
+  const startedAt = new Map<string, number>(), usages = new Map<string, ExecutionUsageFact[]>(), failures = new Map<string, TurnFailure>();
+  const memoryWarnings = new Map<string, readonly string[]>(), prepErrors = new Map<string, string>(), earlierStarted = new Set<string>();
+  for (const row of found.rows) {
+    const claimedAt = executionStartedAt(row.attempt ?? undefined);
+    if (claimedAt !== undefined) startedAt.set(row.key, claimedAt);
+    if (row.preparation_error !== null) prepErrors.set(row.key, row.preparation_error);
+    const failure = failureOfTerminal(row.terminal?.envelope);
+    if (failure) failures.set(row.key, failure);
+    const warning = memoryWarningOfTerminal(row.terminal?.envelope);
+    if (warning?.length) memoryWarnings.set(row.key, warning);
+    const rows: ExecutionUsageFact[] = [];
+    for (const prev of earlierByKey.get(row.key) ?? []) {
+      const usage = usageOfExecution(prev.task_id, prev.started, prev.attempt ?? undefined, prev.terminal?.envelope);
+      if (usage) {
+        earlierStarted.add(row.key);
+        rows.push(usage);
+      }
+    }
+    const current = usageOfExecution(row.task_id, row.started, row.attempt ?? undefined, row.terminal?.envelope);
+    if (current) rows.push(current);
+    if (rows.length) usages.set(row.key, rows);
+  }
+  return { facts, started: new Set(found.rows.filter(row => row.started).map(row => row.key)),
+    startedAt, usages, failures, memoryWarnings, prepErrors,
+    terminals: new Map(found.rows.flatMap(row => row.terminal === null ? [] : [[row.key, row.terminal.envelope] as const])),
+    sessionModes: new Map(found.rows.flatMap(row => row.session_mode === null ? [] : [[row.key, row.session_mode] as const])),
+    offered: new Map(found.rows.flatMap(row => row.offered_to === null ? [] : [[row.key, row.offered_to] as const])),
+    earlierStarted };
+}
+/**
+ * Turn ids among `turnIds` whose K4 intent has been submitted or has attempt evidence (`tries > 0`).
+ * Used by thread close disposal (`close_thread`, `resolve_thread`, `autoCloseIdleThreads`, ADR-057 D4a/D7).
+ */
+export async function submittedIntents(client: PoolClient, scope: string, turns: Turns, turnIds: readonly string[]): Promise<Set<string>> {
+  if (!turnIds.length) return new Set();
+  const keys = storedTurnKeys(turns, turnIds);
+  const found = await client.query<{ key: string }>(
+    'SELECT key FROM intent WHERE scope = $1 AND key = ANY($2::text[]) AND tries > 0',
+    [storedKey(scope), [...keys.values()]]);
+  const submitted = new Set(found.rows.map(row => row.key));
+  return new Set(turnIds.filter(id => submitted.has(keys.get(id)!)));
+}
+/** The intent facts that a command reads (K8 `CommandPorts.intents`). The caller holds the scope lock. */
+export async function commandIntentFacts(client: PoolClient, scope: string, turns: Turns): Promise<Pick<SyncFacts, 'intent'>> {
+  const keys = storedTurnKeys(turns, Object.keys(turns));
+  const { facts } = await loadIntentFacts(client, scope, [...keys.values()]);
+  return { intent: id => facts.get(keys.get(id) ?? storedKey(id)) };
 }
 /**
  * The K8 room seat facts (#793 S6), from the intent rows of the seat Turns:
@@ -140,10 +216,10 @@ export async function commandIntentFacts(client: PoolClient, scope: string, turn
  * The caller holds the scope lock.
  */
 export async function seatFacts(client: PoolClient, scope: string, seatIds: readonly string[]): Promise<Record<string, SeatFacts>> {
-  const { intent, started } = await loadIntentFacts(client, scope, seatIds);
+  const { facts, started } = await loadIntentFacts(client, scope, seatIds.map(storedKey));
   return Object.fromEntries(seatIds.map(id => {
-    const row = intent(id);
-    return [id, { admitted: row !== undefined, started: started.has(storedKey(id)), ...(row?.conclusion ? { conclusion: row.conclusion } : {}) }];
+    const key = storedKey(id), row = facts.get(key);
+    return [id, { admitted: row !== undefined, started: started.has(key), ...(row?.conclusion ? { conclusion: row.conclusion } : {}) }];
   }));
 }
 /**
@@ -153,16 +229,38 @@ export async function seatFacts(client: PoolClient, scope: string, seatIds: read
  * freeze would refuse, and the rest of the scope syncs. The freeze still checks the binding as the last guard.
  * `dreamHold` (#2334) is K8 `dreamHolds` of the scope's routine slice, where a tried row is inflight.
  */
-export async function syncFacts(client: PoolClient, scope: string, turnIds: readonly string[], bots: CollaborationState['team']['bots'],
-  dreamHolds: ReadonlyMap<string, number>): Promise<SyncFacts> {
-  const { intent, started } = await loadIntentFacts(client, scope, turnIds);
-  // Retention retires Turn ids (#793 D2g). Compaction retires intents (#793 S8): a compacted intent comes first, as in L's sync.
-  const retired = await retiredTurns(client, storedKey(scope), turnIds), compacted = await retiredIntents(client, storedKey(scope), turnIds);
-  const devices = await deviceRefusals(client, storedKey(scope), [...new Set(Object.values(bots).map(bot => bot.execution.deviceId))]);
-  return { intent, executionStarted: turnId => started.has(storedKey(turnId)),
-    retired: turnId => compacted.has(turnId) ? 'result_retired' : retired.has(turnId) ? 'turn_retired' : undefined,
+export async function syncFacts(client: PoolClient, scope: string, state: CollaborationState,
+  dreamHolds: ReadonlyMap<string, number>): Promise<SyncFacts & {
+    terminal(turnId: string): DeviceTerminal['envelope'] | undefined;
+    retryResume(turn: Turn): boolean;
+  }> {
+  const turnIds = Object.keys(state.turns), keys = storedTurnKeys(state.turns, turnIds), bots = state.team.bots;
+  const { facts, started, startedAt, usages, failures, memoryWarnings, prepErrors, terminals, sessionModes } =
+    await loadIntentFacts(client, scope, [...keys.values()]);
+  // Retention retires Turn ids (#793 D2g). Compaction retires live intent keys (#793 S8).
+  const scopeKey = storedKey(scope);
+  const retired = await retiredTurns(client, scopeKey, turnIds);
+  const compacted = await retiredIntents(client, scopeKey, turnIds.map(id => liveIntentKey(state.turns, id)));
+  const devices = await deviceRefusals(client, scopeKey, [...new Set(Object.values(bots).map(bot => bot.execution.deviceId))]);
+  const key = (id: string) => keys.get(id) ?? storedKey(id);
+  return { intent: id => facts.get(key(id)), executionStarted: id => started.has(key(id)),
+    declineCode: id => {
+      const terminal = terminals.get(key(id));
+      return terminal?.type === 'task.decline' ? terminal.payload.code : undefined;
+    },
+    executionStartedAt: id => startedAt.get(key(id)),
+    executionUsages: id => usages.get(key(id)) ?? [],
+    failure: id => failures.get(key(id)),
+    memoryWarning: id => memoryWarnings.get(key(id)),
+    preparationError: id => prepErrors.get(key(id)),
+    retired: id => compacted.has(liveIntentKey(state.turns, id)) ? 'result_retired' : retired.has(id) ? 'turn_retired' : undefined,
     deviceRefusal: botId => Object.hasOwn(bots, botId) ? devices.get(bots[botId]!.execution.deviceId) : undefined,
-    dreamHold: botId => dreamHolds.get(botId) };
+    dreamHold: botId => dreamHolds.get(botId),
+    terminal: id => terminals.get(key(id)),
+    retryResume: turn => {
+      const stored = key(turn.id);
+      return retryDeclinedResume(state, turn, facts.get(stored)?.conclusion, sessionModes.get(stored), terminals.get(stored));
+    } };
 }
 
 /**
@@ -200,7 +298,7 @@ export async function deliverCancels(client: PoolClient, scope: string, state: C
   let delivered = false;
   for (const d of Object.values(state.delegations)) {
     if (!d.cancel || d.cancel.delivered) continue;
-    await cancelIntent(client, scope, d.cancel.targetTurnId, now);
+    await cancelIntent(client, scope, liveIntentKey(state.turns, d.cancel.targetTurnId), now);
     d.cancel.delivered = true;
     delivered = true;
   }
@@ -213,19 +311,20 @@ export async function deliverCancels(client: PoolClient, scope: string, state: C
  * row or an earlier one that an import moved (`intent_execution`, #975). A generation started when the reconciliation saw a
  * claim (`started`) or it has a terminal that is not a decline. The caller holds the scope lock.
  */
-export async function settleFacts(client: PoolClient, scope: string, turnIds: readonly string[]): Promise<SettleFacts> {
-  const { intent, started, terminals, offered, earlierStarted } = await loadIntentFacts(client, scope, turnIds);
+export async function settleFacts(client: PoolClient, scope: string, turns: Turns, turnIds: readonly string[]): Promise<SettleFacts> {
+  const keys = storedTurnKeys(turns, turnIds), key = (id: string) => keys.get(id) ?? storedKey(id);
+  const { facts, started, terminals, offered, earlierStarted } = await loadIntentFacts(client, scope, [...keys.values()]);
   return {
-    intent,
-    started: turnId => {
-      const terminal = terminals.get(storedKey(turnId));
-      return started.has(storedKey(turnId)) || terminal !== undefined && terminal.type !== 'task.decline' || earlierStarted.has(storedKey(turnId));
+    intent: id => facts.get(key(id)),
+    started: id => {
+      const stored = key(id), terminal = terminals.get(stored);
+      return started.has(stored) || terminal !== undefined && terminal.type !== 'task.decline' || earlierStarted.has(stored);
     },
-    declineCode: turnId => {
-      const terminal = terminals.get(storedKey(turnId));
-      return terminal?.type === 'task.decline' ? terminal.code ?? undefined : undefined;
+    declineCode: id => {
+      const terminal = terminals.get(key(id));
+      return terminal?.type === 'task.decline' ? terminal.payload.code : undefined;
     },
-    offeredTo: turnId => offered.get(storedKey(turnId)),
+    offeredTo: id => offered.get(key(id)),
   };
 }
 type SettleFacts = Parameters<typeof settleDelegations>[1];
@@ -239,7 +338,8 @@ export async function writeSyncStep(client: PoolClient, scope: string, state: Co
   now: number): Promise<boolean> {
   if (step.kind === 'freeze') {
     await freezeIntent(client, scope, step.input);
-    if (step.input.source === 'user') await prioritiseUser(client, scope, state, turn.id);
+    clearFreshReaderSession(state, turn, step.input.execution);
+    if (step.input.source === 'user') await prioritiseUser(client, scope, state, step.input.key);
     return true;
   }
   if (step.kind === 'routine') {
@@ -248,12 +348,13 @@ export async function writeSyncStep(client: PoolClient, scope: string, state: Co
     const intent = promoteOccurrence(slice.state, scope, routineOccurrence(turn), step.execution);
     await freezeIntent(client, scope, { key: turn.id, source: 'routine', waitUntil: intent.waitUntil, execution: step.execution },
       { ...(intent.retryUntil === undefined ? {} : { retryUntil: intent.retryUntil }), ...(intent.conclusion ? { conclusion: intent.conclusion } : {}) });
+    clearFreshReaderSession(state, turn, step.execution);
     return true;
   }
   // A concluded occurrence can make a staged version due (K8 commit.ts:54).
   if (step.kind === 'ended') return turn.source === 'routine' && concludeRoutineTurn(slice.state, turn);
   // An untried row concludes now, and L drains again for it.
-  if (step.kind === 'cancel') return cancelIntent(client, scope, turn.id, now);
+  if (step.kind === 'cancel') return cancelIntent(client, scope, turnIntentKey(turn), now);
   return false;
 }
 
@@ -286,8 +387,8 @@ export interface SubmitterOptions {
   /** The most rows that one pass takes. */
   batch?: number;
   /**
-   * The concurrent task limit of each device (#1229 item 1), as L's `deviceConcurrency`. Default 8. The submitter leaves one
-   * slot free for user-source work; submitted work is never cancelled to make room.
+   * The concurrent task limit of each device (#1229 item 1, ADR-057 D3), as L's `deviceConcurrency`. Default 16. The submitter
+   * leaves one slot free for main-thread work; submitted work is never cancelled to make room.
    */
   deviceConcurrency?: number;
   /**
@@ -302,18 +403,28 @@ type Claim = { scopeKey: string; key: string; tries: number; input: FrozenExecut
 export interface SubmitFailure { scope: string; turnId: string; error: unknown }
 export interface SubmitPass { tried: number; failed: SubmitFailure[] }
 
+/** Whether an intent row belongs to a Bot's `main` thread, matching K8 `isMainThread` / `dispatchRow` (ADR-057 D3). */
+function isMainIntent(row: { bot_id: string | null; thread_id: string | null; thread_origin: string | null }): boolean {
+  return row.thread_id !== null && (row.thread_origin === 'main' || (row.bot_id !== null && row.thread_id === mainThreadId(row.bot_id)));
+}
 /**
- * K8 `admitDeviceSlot` (#1229 item 1) for the row `key` over the open intents of its device in the scope. A row holds a slot,
- * as in L, once it is tried and has delivery or attempt evidence. Returns false for a row that is not open.
+ * K8 `admitDeviceSlot` (#1229 item 1, ADR-057 D3) for the row `key` over the open intents of its device in the scope.
+ * A row holds a slot, as in L, once it is tried and has delivery or attempt evidence. Returns false for a row that is not open.
  */
 async function admitsDeviceSlot(client: PoolClient, scopeKey: string, key: string, limit: number): Promise<boolean> {
-  const found = await client.query<{ key: string; agent: string; ordinal: string; tries: number; source: DispatchIntent['source']; device: string; occupies: boolean }>(
-    `SELECT key, agent, ordinal::text, tries, source, input->>'deviceId' AS device,
-      tries > 0 AND (submission = 'delivered' OR attempt IS NOT NULL OR started) AS occupies
-      FROM intent WHERE scope = $1 AND conclusion IS NULL
-      AND input->>'deviceId' = (SELECT input->>'deviceId' FROM intent WHERE scope = $1 AND key = $2)`, [scopeKey, key]);
+  const found = await client.query<{ key: string; agent: string; ordinal: string; tries: number; device: string; occupies: boolean;
+    bot_id: string | null; thread_id: string | null; thread_origin: string | null }>(
+    `SELECT i.key, i.agent, i.ordinal::text, i.tries, i.input->>'deviceId' AS device,
+      i.tries > 0 AND (i.submission = 'delivered' OR i.attempt IS NOT NULL OR i.started) AS occupies,
+      t.body->>'botId' AS bot_id, t.body->>'threadId' AS thread_id, th.body->>'origin' AS thread_origin
+      FROM intent i
+      LEFT JOIN entity t ON t.scope = i.scope AND t.kind = 'turn' AND t.key = i.key
+      LEFT JOIN entity th ON th.scope = i.scope AND th.kind = 'thread' AND t.body->>'threadId' IS NOT NULL
+        AND th.key = (t.body->'threadId')::text
+      WHERE i.scope = $1 AND i.conclusion IS NULL
+        AND i.input->>'deviceId' = (SELECT input->>'deviceId' FROM intent WHERE scope = $1 AND key = $2)`, [scopeKey, key]);
   const rows: DispatchIntent[] = found.rows.map(row => ({ id: row.key, agent: row.agent, sequence: Number(row.ordinal),
-    phase: row.tries === 0 ? 'queued' : 'inflight', attempts: row.tries, source: row.source, deviceId: row.device, occupies: row.occupies }));
+    phase: row.tries === 0 ? 'queued' : 'inflight', attempts: row.tries, main: isMainIntent(row), deviceId: row.device, occupies: row.occupies }));
   const intent = rows.find(row => row.id === key);
   return intent !== undefined && admitDeviceSlot(intent, rows, limit);
 }
@@ -364,23 +475,31 @@ export class HostedSubmitter {
     const batch = this.options.batch ?? 100, now = this.now();
     return inSchema(this.pool, this.schema, async client => {
       const picked: Array<{ scope: string; key: string }> = [];
-      // An untried row holds no slot, so its answer depends only on its scope, device and source while the scan reads.
+      // An untried row holds no slot, so its answer depends only on its scope, device and main-thread reservation while the scan reads.
       const answers = new Map<string, boolean>();
-      const admits = async (row: { scope: string; key: string; tries: number; device: string; source: string }) => {
+      const admits = async (row: { scope: string; key: string; tries: number; device: string; bot_id: string | null; thread_id: string | null; thread_origin: string | null }) => {
         if (row.tries > 0) return admitsDeviceSlot(client, row.scope, row.key, this.deviceConcurrency);
-        const memo = JSON.stringify([row.scope, row.device, row.source === 'user']);
+        const memo = JSON.stringify([row.scope, row.device, isMainIntent(row)]);
         if (!answers.has(memo)) answers.set(memo, await admitsDeviceSlot(client, row.scope, row.key, this.deviceConcurrency));
         return answers.get(memo)!;
       };
       let after: [string, string, string] | undefined;
       for (;;) {
         const page = await client.query<{ scope: string; key: string; next_at: string; ordinal: string; tries: number; wait_until: string;
-          retry_until: string | null; device: string; source: string }>(
+          retry_until: string | null; device: string; bot_id: string | null; thread_id: string | null; thread_origin: string | null }>(
           `SELECT i.scope, i.key, i.next_at::text, i.ordinal::text, i.tries, i.wait_until::text, i.retry_until::text,
-            i.input->>'deviceId' AS device, i.source FROM intent i JOIN scope s ON s.scope = i.scope
+            i.input->>'deviceId' AS device, t.body->>'botId' AS bot_id, t.body->>'threadId' AS thread_id, th.body->>'origin' AS thread_origin
+            FROM intent i JOIN scope s ON s.scope = i.scope
+            LEFT JOIN entity t ON t.scope = i.scope AND t.kind = 'turn' AND t.key = i.key
+            LEFT JOIN entity th ON th.scope = i.scope AND th.kind = 'thread' AND t.body->>'threadId' IS NOT NULL
+              AND th.key = (t.body->'threadId')::text
             WHERE s.state_version = $3 AND s.switch_export IS NULL AND s.switch_import IS NULL AND i.conclusion IS NULL AND i.submission <> 'delivered' AND i.cancel_reason IS NULL
-            AND i.next_at <= $1 AND NOT EXISTS (SELECT 1 FROM intent o WHERE o.scope = i.scope AND o.agent = i.agent
-              AND o.conclusion IS NULL AND o.ordinal < i.ordinal)
+            AND i.next_at <= $1 AND (
+              (i.input->'payload'->>'homeAccess') = 'memory-reader'
+              OR NOT EXISTS (SELECT 1 FROM intent o WHERE o.scope = i.scope AND o.agent = i.agent
+                AND o.conclusion IS NULL AND o.ordinal < i.ordinal
+                AND (o.input->'payload'->>'homeAccess') IS DISTINCT FROM 'memory-reader')
+            )
             ${after ? 'AND (i.next_at, i.scope, i.ordinal) > ($4::bigint, $5::text, $6::bigint)' : ''}
             ORDER BY i.next_at, i.scope, i.ordinal LIMIT $2`, [now, batch, STORE_VERSION, ...(after ?? [])]);
         for (const row of page.rows) {
@@ -454,11 +573,15 @@ export class HostedSubmitter {
           AND conclusion IS NULL AND submission <> 'delivered' AND cancel_reason IS NULL AND next_at <= $3 FOR UPDATE`, [scopeKey, key, now]);
       const row = found.rows[0];
       if (!row) return 'skipped';
-      // The K4 head: the lowest open sequence of the agent. A delivered head still holds its queue.
-      const open = await client.query<{ key: string; ordinal: string }>(
-        'SELECT key, ordinal::text FROM intent WHERE scope = $1 AND agent = $2 AND conclusion IS NULL', [scopeKey, row.agent]);
-      const [head] = fifoHeads(open.rows.map(other => ({ key: other.key, agent: row.agent, sequence: Number(other.ordinal) })));
-      if (head?.key !== key) return 'skipped';
+      // The K4 head (ADR-057 D3): the lowest open writer sequence of the agent, plus every open memory-reader.
+      const open = await client.query<{ key: string; ordinal: string; home_access: string | null }>(
+        `SELECT key, ordinal::text, input->'payload'->>'homeAccess' AS home_access FROM intent
+          WHERE scope = $1 AND agent = $2 AND conclusion IS NULL`, [scopeKey, row.agent]);
+      const heads = fifoHeads(open.rows.map(other => ({
+        key: other.key, agent: row.agent, sequence: Number(other.ordinal),
+        execution: { payload: other.home_access === 'memory-reader' ? { homeAccess: 'memory-reader' as const } : {} },
+      })));
+      if (!heads.some(head => head.key === key)) return 'skipped';
       const waitUntil = Number(row.wait_until);
       // K4 `begin`: an untried row stops at `wait_until`, or at `retry_until` when a newer routine slot ends its retries.
       // A tried row keeps its submit to `wait_until`, as K4 `submit` does not read `retryUntil`.

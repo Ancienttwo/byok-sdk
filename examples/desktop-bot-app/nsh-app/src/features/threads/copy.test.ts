@@ -1,9 +1,11 @@
 import { expect, test } from "nsh/test";
-import { refusalText, statusLine, threadErrorText } from "./copy.ts";
+import { refusalText, statusLine, threadErrorText, threadFacts } from "./copy.ts";
 
 test("a thread command's refusal reads K8's leading code; any other failure reads its bridge code (#2712)", () => {
-  expect(threadErrorText({ code: "invalid_params", message: "bot_thread_limit: A Bot has at most 32 open threads" }))
-    .toBe("This Bot has too many open threads. Close one first.");
+  expect(threadErrorText({ code: "invalid_params", message: "bot_active_thread_limit: A Bot has at most 16 active threads" }))
+    .toBe("This Bot is already doing as many things as it can. Wait for one to finish, or close one.");
+  expect(threadErrorText({ code: "invalid_params", message: "provider_unavailable: The selected provider is not available" }))
+    .toBe("That AI can't take work right now. Pick another one, or try again later.");
   expect(threadErrorText({ code: "invalid_params", message: "thread_closed: the thread is closed" }))
     .toBe("This thread is closed. Reopen it first.");
   // A refusal K8 did not word, or another bridge failure, keeps the bridge's own copy.
@@ -30,4 +32,24 @@ test("a watch thread reads K8's health first, then its next check (ADR-059 D7)",
   expect(statusLine({ ...idle, reason: { kind: "watch", state: "active", health: "source_error", nextCheckAt: 0 } }))
     .toBe("Idle · Source error");
   expect(statusLine({ ...idle, reason: { kind: "watch", state: "active" } })).toBe("Idle · Watching");
+});
+
+test("a failed, approval-waiting, out-of-quota or queued-for-capacity thread says why in plain words (#2856)", () => {
+  const base = { status: "needs_you", approvals: 0 } as const;
+  expect(statusLine({ ...base, reason: { kind: "failed", turnId: "t1", conclusion: "failed" } })).toBe("Needs you · This didn't finish");
+  expect(statusLine({ ...base, reason: { kind: "tool_approval", taskId: "k", approvalId: "a" } }))
+    .toBe("Needs you · Waiting for you to allow a tool");
+  expect(statusLine({ ...base, reason: { kind: "provider_exhausted", provider: "gone" } }))
+    .toBe("Needs you · an AI has used up its quota for now");
+  const waiting = { status: "waiting", approvals: 0 } as const;
+  expect(statusLine({ ...waiting, reason: { kind: "concurrency_full", turnId: "t1", scope: "bot" } }))
+    .toBe("Waiting · Waiting: this Bot is already doing as many things as it can");
+  expect(statusLine({ ...waiting, reason: { kind: "concurrency_full", turnId: "t1", scope: "device" } }))
+    .toBe("Waiting · Waiting: this computer is busy with other work");
+});
+
+test("the facts beside a status name the AI, a fresh start and a memory change, never an id (#2856)", () => {
+  expect(threadFacts({})).toEqual([]);
+  expect(threadFacts({ provider: "unknown-key", sessionReset: { reason: "retarget" }, memoryWarning: { turnId: "t", paths: ["MEMORY.md"] } }))
+    .toEqual(["an AI works on it", "Started over with another AI", "It changed the Bot's memory"]);
 });

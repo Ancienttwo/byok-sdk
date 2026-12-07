@@ -41,7 +41,8 @@ function watchRow(overrides: Partial<WatchRowView> = {}): WatchRowView {
 function view(overrides: Partial<WatchView> = {}): WatchView {
   return {
     connection: { state: "none" },
-    credentials: { adminToken: false, editorToken: false },
+    auth: { status: "signed_out", checkedAt: 1 },
+    login: { status: "idle" },
     secrets: [],
     pushEndpoints: [],
     watches: [],
@@ -53,7 +54,7 @@ function view(overrides: Partial<WatchView> = {}): WatchView {
     statusReadAt: null,
     lastError: null,
     upgradeImpact: null,
-    links: { workers: "https://dash.cloudflare.com/", userApiTokens: "https://dash.cloudflare.com/profile/api-tokens", accountApiTokens: "https://dash.cloudflare.com/" },
+    links: { workers: "https://dash.cloudflare.com/" },
     ...overrides,
   };
 }
@@ -64,8 +65,8 @@ const CONNECTED = {
   url: "https://byok-watch-abc.example.workers.dev",
   scriptName: "byok-watch-abc",
   generation: 1,
-  editorVerified: true,
 } as const;
+const SIGNED_IN = { status: "signed_in", accounts: [{ id: ACCOUNT, name: "Kito" }], email: "kito@example.com", checkedAt: 2 } as const;
 
 /** A started shell whose Host runs; `current` answers `watch.view` and `answer` every other watch and key call. */
 function watchShell(calls: Call[], current: () => WatchView | null, answer: (method: string, params: any) => unknown = () => null) {
@@ -116,52 +117,76 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     expect(app.shows("id:watches-section")).toBe(false);
   });
 
-  test("connect: the usage disclaimer shows first, the Admin token goes to key custody and is cleared, then Connect sends the account", async () => {
+  test("Connect runs Cloudflare's own sign-in: the link as a QR code and the one-time code, then the Worker is set up by itself", async () => {
     const calls: Call[] = [];
     let current = view();
     const app = await openConnectors(
-      watchShell(calls, () => current, (method, params) => {
-        if (method === "keys.submit") {
-          current = view({ credentials: { adminToken: true, editorToken: false } });
-          return { credential: params.credential, stored: true };
+      watchShell(calls, () => current, (method) => {
+        if (method === "watch.login") {
+          current = view({ login: { status: "challenge", mode: "device-code", verificationUrl: "https://dash.cloudflare.com/oauth/device?user_code=QX4M-82LP", userCode: "QX4M-82LP", startedAt: 1 } });
+          return current;
         }
         if (method === "watch.connect") {
-          current = view({ connection: CONNECTED, credentials: { adminToken: false, editorToken: false } });
+          current = view({ connection: CONNECTED, auth: SIGNED_IN });
           return current;
         }
         return null;
       }),
     );
-    await app.waitFor("id:watches-section");
-    expect(app.shows("id:watches-disclaimer")).toBe(true);
-    expect(app.accessibility("id:watches-connect-button")?.disabled).toBe(true);
-
-    await app.type("id:watches-admin-token", "cf-admin-secret");
+    await app.waitFor("id:watches-connect");
+    expect(app.shows("text:Cloudflare (price alerts)")).toBe(true);
+    expect(app.shows("id:watches-account")).toBe(false);
     calls.length = 0;
-    await app.press("id:watches-admin-save");
-    await app.waitFor("id:watches-admin-saved");
-    expect(sent(calls, "keys.")).toEqual([
-      { method: "keys.submit", params: { op: "watch_credential", credential: "cloudflare_admin_token", secret: "cf-admin-secret" } },
-    ]);
-    expect(app.shows("text:cf-admin-secret")).toBe(false);
+    await app.press("id:watches-connect");
+    await app.waitFor("id:watches-signin-code");
+    expect(app.shows("text:QX4M-82LP")).toBe(true);
+    expect(app.shows("id:watches-signin-qr")).toBe(true);
+    expect(app.shows("id:watches-connect")).toBe(false);
+    expect(sent(calls, "watch.")).toEqual([{ method: "watch.login", params: { mode: "device-code" } }]);
 
-    await app.type("id:watches-account", ACCOUNT);
-    await app.press("id:watches-connect-button");
-    await app.waitFor("id:watches-connected");
-    expect(sent(calls, "watch.")).toEqual([{ method: "watch.connect", params: { accountId: ACCOUNT } }]);
-    expect(app.shows("text:byok-watch-abc")).toBe(true);
+    // `cf` reports the sign-in (the Host's `watch.auth` push re-reads the page; here, leaving and coming back does): one
+    // account, so the Worker is set up without another press.
+    current = view({ auth: SIGNED_IN });
+    await app.press("id:settings-nav-general");
+    await app.press("id:settings-nav-connectors");
+    await app.waitUntil(() => sent(calls, "watch.connect").length === 1, { timeout: 4000 });
+    expect(sent(calls, "watch.connect")).toEqual([{ method: "watch.connect", params: { accountId: ACCOUNT } }]);
+    await app.waitFor("id:watches-state");
+    expect(app.shows("text:Connected · kito@example.com · 0 alerts running")).toBe(true);
+  });
+
+  test("a sign-in can be cancelled, and signed in to several accounts the owner picks one", async () => {
+    const calls: Call[] = [];
+    let current = view({ login: { status: "challenge", mode: "device-code", verificationUrl: "https://dash.cloudflare.com/oauth/device", userCode: "ABCD-1234", startedAt: 1 } });
+    const app = await openConnectors(
+      watchShell(calls, () => current, (method) => {
+        if (method === "watch.cancelLogin") {
+          current = view({ auth: { ...SIGNED_IN, accounts: [{ id: ACCOUNT, name: "Kito" }, { id: "f".repeat(32), name: "Work" }] } });
+          return current;
+        }
+        return null;
+      }),
+    );
+    await app.waitFor("id:watches-signin-cancel");
+    await app.press("id:watches-signin-cancel");
+    await app.waitFor("id:watches-account");
+    expect(app.accessibility("id:watches-connect")?.disabled).toBe(true);
+    await app.press("id:watches-account-connect");
+    await app.waitUntil(() => sent(calls, "watch.connect").length === 1);
+    expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.cancelLogin", "watch.connect"]);
+    expect(sent(calls, "watch.connect")[0]!.params).toEqual({ accountId: ACCOUNT });
   });
 
   test("connected: a missing data key is saved to custody, a saved one is written into the Worker, and a watch pauses and is removed in two steps", async () => {
     const calls: Call[] = [];
     let current = view({
       connection: CONNECTED,
-      credentials: { adminToken: false, editorToken: true },
+      auth: SIGNED_IN,
       secrets: [{ name: "DATA_API_KEY", state: "missing" }],
       watches: [watchRow()],
       usage: {
         projected: { checksPerDay: 79, rowWritesPerDay: 158, requestsPerDay: 79, pushWatchCount: 0, rowWritesShare: 0.00158, requestsShare: 0.00079, warn: false },
-        today: { day: "2026-12-04", checks: 12, rowWrites: 24, alarms: 12 },
+        today: { day: "2026-12-04", checks: 1200, rowWrites: 2400, alarms: 12 },
         freeTier: { requestsPerDay: 100_000, rowWritesPerDay: 100_000, workerRequestsPerDay: 100_000 },
       },
     });
@@ -182,12 +207,10 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
         return null;
       }),
     );
-    await app.waitFor("id:watches-usage");
-    expect(app.shows("text:Estimate for a full trading day: 79 checks, 158 row writes, 0.2% of the free tier.")).toBe(true);
-    expect(app.shows("id:watches-usage-today")).toBe(true);
-    expect(app.shows("id:watch-w-1 >> text:2 hits")).toBe(true);
+    await app.waitFor("id:watch-w-1");
+    expect(app.shows("text:Connected · kito@example.com · 1 alert running · 2.4% of today's free quota used")).toBe(true);
     // Settings lists every Bot's watches, each with its Bot.
-    expect(app.shows("text:Bot: Writer")).toBe(true);
+    expect(app.shows("text:Not checked yet. · Bot: Writer · 2 hits")).toBe(true);
 
     await app.type("id:watches-secret-input-DATA_API_KEY", "data-secret");
     calls.length = 0;
@@ -225,37 +248,40 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
       }),
     );
     await app.waitFor("id:watches-interrupted");
-    expect(app.shows("text:byok-watch-1b2ecef6742da418")).toBe(true);
-    expect(app.shows("id:watches-connect-button")).toBe(false);
+    expect(app.shows("text:Setting up didn't finish, so a Worker named byok-watch-1b2ecef6742da418 may be left in your Cloudflare account. Delete it there if you see it, then clear this to start again.")).toBe(true);
+    expect(app.shows("id:watches-connect")).toBe(false);
     await app.press("id:watches-clear");
-    await app.waitFor("id:watches-connect-button");
+    await app.waitFor("id:watches-connect");
     expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.disconnect"]);
   });
 
-  test("a Worker on another template offers Update once the Editor token is checked, and the press is the confirmation", async () => {
+  test("a Worker on another template offers Update, and the press is the confirmation", async () => {
     const calls: Call[] = [];
-    let current = view({ connection: { ...CONNECTED, state: "upgrade_needed", editorVerified: false }, credentials: { adminToken: false, editorToken: true } });
+    let current = view({ connection: { ...CONNECTED, state: "upgrade_needed" }, auth: SIGNED_IN });
     const app = await openConnectors(
       watchShell(calls, () => current, (method) => {
-        if (method === "watch.verifyEditor") current = view({ connection: { ...CONNECTED, state: "upgrade_needed" }, credentials: { adminToken: false, editorToken: true } });
-        if (method === "watch.upgradeTemplate") current = view({ connection: { ...CONNECTED, generation: 2 }, credentials: { adminToken: false, editorToken: true } });
+        if (method === "watch.upgradeTemplate") current = view({ connection: { ...CONNECTED, generation: 2 }, auth: SIGNED_IN });
         return null;
       }),
     );
     await app.waitFor("id:watches-upgrade-needed");
-    expect(app.accessibility("id:watches-upgrade")?.disabled).toBe(true);
-    await app.press("id:watches-editor-verify");
-    await app.waitUntil(() => app.accessibility("id:watches-upgrade")?.disabled === false);
     await app.press("id:watches-upgrade");
     await app.waitFor("id:watches-upgrade-needed", { state: "gone" });
-    expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.verifyEditor", "watch.upgradeTemplate"]);
+    expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.upgradeTemplate"]);
+  });
+
+  test("signed out while connected offers Sign in again", async () => {
+    const calls: Call[] = [];
+    const app = await openConnectors(watchShell(calls, () => view({ connection: CONNECTED })));
+    await app.waitFor("id:watches-signin-again");
+    await app.press("id:watches-signin-again");
+    await app.waitUntil(() => sent(calls, "watch.login").length === 1);
   });
 
   test("upgrade_needed shows breaking, action_required and recovered watch impacts with secret names, and a clean notice when all are compatible", async () => {
     const calls: Call[] = [];
     let current = view({
       connection: { ...CONNECTED, state: "upgrade_needed" },
-      credentials: { adminToken: false, editorToken: true },
       upgradeImpact: {
         totalWatches: 4,
         affectedCount: 3,
@@ -302,8 +328,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
         if (method === "watch.refresh") {
           current = view({
             connection: { ...CONNECTED, state: "upgrade_needed" },
-            credentials: { adminToken: false, editorToken: true },
-            upgradeImpact: {
+                  upgradeImpact: {
               totalWatches: 2,
               affectedCount: 0,
               breakingCount: 0,
@@ -338,7 +363,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
 
   test("a watch not written back after an update says so, and Write them back retries only that", async () => {
     const calls: Call[] = [];
-    let current = view({ connection: { ...CONNECTED, generation: 2 }, credentials: { adminToken: false, editorToken: true }, watches: [watchRow({ restoring: true })] });
+    let current = view({ connection: { ...CONNECTED, generation: 2 }, watches: [watchRow({ restoring: true })] });
     const app = await openConnectors(
       watchShell(calls, () => current, (method) => {
         if (method === "watch.restoreWatches") current = { ...current, watches: [watchRow()] };
@@ -355,7 +380,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
   test("a refused operation shows its message under the section", async () => {
     const calls: Call[] = [];
     const app = await openConnectors(
-      watchShell(calls, () => view({ connection: CONNECTED, credentials: { adminToken: false, editorToken: true }, watches: [watchRow()] }), (method) => {
+      watchShell(calls, () => view({ connection: CONNECTED, watches: [watchRow()] }), (method) => {
         if (method === "watch.setState") throw Object.assign(new Error("upgrade_needed: update the Worker first"), { code: "invalid_params" });
         return null;
       }),
@@ -370,14 +395,8 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     const calls: Call[] = [];
     let current = view({
       connection: CONNECTED,
-      credentials: { adminToken: false, editorToken: true },
       pushEndpoints: [
-        {
-          sourceId: "stripe-hook",
-          label: "Stripe payout",
-          vendor: "stripe",
-          url: "https://byok-watch-abc.example.workers.dev/v1/push/stripe-hook",
-        },
+        { sourceId: "stripe-hook", label: "Stripe payout", vendor: "stripe", url: "https://byok-watch-abc.example.workers.dev/v1/push/stripe-hook" },
       ],
       secrets: [
         { name: "STRIPE_SECRET", state: "in_worker" },
@@ -392,20 +411,15 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     const app = await openConnectors(
       watchShell(calls, () => current, (method, params) => {
         if (method === "watch.deleteSecret") {
-          current = {
-            ...current,
-            secrets: current.secrets.map((secret) => (secret.name === params.name ? { ...secret, state: "missing" } : secret)),
-          };
+          current = { ...current, secrets: current.secrets.map((secret) => (secret.name === params.name ? { ...secret, state: "missing" } : secret)) };
         }
         return null;
       }),
     );
     await app.waitFor("id:watches-push-endpoints");
-    expect(app.shows("id:watches-push-url-stripe-hook")).toBe(true);
     expect(app.shows("id:watches-push-endpoint-stripe-hook >> text:https://byok-watch-abc.example.workers.dev/v1/push/stripe-hook")).toBe(true);
     expect(app.shows("id:watches-push-disclaimer")).toBe(true);
-    expect(app.shows("id:watches-usage-push")).toBe(true);
-    expect(app.shows("id:watches-usage >> text:2 webhook watches active (event-driven; excluded from the pull estimate).")).toBe(true);
+    expect(app.texts().some((text) => text.includes("2 webhook watches active (event-driven; excluded from the pull estimate)."))).toBe(true);
     expect(app.shows("id:watches-secret-STRIPE_SECRET_OLD >> text:Rotation")).toBe(true);
 
     calls.length = 0;

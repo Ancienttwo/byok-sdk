@@ -9,7 +9,9 @@ import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
 import type { ThreadStatus } from "../../src/host/threads/project.ts";
-import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
+import type {
+  DeviceParams, DeviceView, DreamingSetting, HostSettings, ProviderConfiguration, ProvidersView,
+} from "../../src/host/settings/types.ts";
 import type {
   SkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
   SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
@@ -18,7 +20,7 @@ import type { ComputerAccess, ShellView } from "../../src/bridge/domains/shell.t
 import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
-import type { WatchView } from "../../src/bridge/domains/watch.ts";
+import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
@@ -111,6 +113,9 @@ const botMemoryReloadSignal = signal(0);
 const unfoldedBotsSignal = signal<ReadonlySet<string>>(new Set());
 const activityReloadSignal = signal(0);
 const watchReloadSignal = signal(0);
+const providersReloadSignal = signal(0);
+/** The latest `watch.auth` push of the Host's `cf auth login` (ADR-058 D5); null before one arrived. */
+const watchAuthSignal = signal<CloudflareLoginEvent | null>(null);
 const effectsReloadSignal = signal(0);
 const connectReloadSignal = signal(0);
 const usageReloadSignal = signal(0);
@@ -423,14 +428,76 @@ const effectsShown = () => {
 };
 
 /**
- * Browser and computer use (ADR-058, DESIGN.md §26): the one `effects.settings` load, while the right panel shows
- * Preview or Settings › Browser and computer shows, and again on each Host state hint and on `reloadEffectsView`. It
- * carries the two switches, each kind's programs' state and the open sessions.
+ * Browser and computer use (ADR-058, DESIGN.md §26): the one `effects.settings` load while a Bot's conversation or
+ * Settings › Browser and computer shows, and again on each Host state hint and on `reloadEffectsView`. It carries the
+ * two switches, each kind's programs' state, the open sessions, and each thread's browser and computer steps (Preview,
+ * and the thread header's link to it).
  */
 export const effectsView = resource(
-  () => (hostReady() && effectsShown() ? { tick: stateHintCount() + effectsReloadSignal() } : false),
+  () => {
+    if (!hostReady()) return false;
+    const route = routeSignal();
+    const shows = route.mode === "settings" ? route.page === "effects" : route.mode === "bots";
+    return shows ? { tick: stateHintCount() + effectsReloadSignal() } : false;
+  },
   async (): Promise<EffectsView> => await bridge.call("effects.settings", undefined),
 );
+
+/**
+ * The AIs this computer can give a Bot's tasks to (ADR-064 D3–D6): each model's name, the owner's order and choices, and
+ * which are out of quota. Loaded once the Host is ready, again on `reloadProvidersView`, and on each state hint while
+ * Settings shows. Thread rows read the names from it. Null where the Host answers none.
+ */
+export const providersView = resource(
+  () => (hostReady() ? { tick: providersReloadSignal() + (routeSignal().mode === "settings" ? stateHintCount() : 0) } : false),
+  async (): Promise<ProvidersView | null> => await bridge.call("settings.providers", undefined),
+);
+
+/** Reads `settings.providers` again (Retry). */
+export function reloadProvidersView(): void {
+  providersReloadSignal.update((n) => n + 1);
+}
+
+/** Saves the owner's AI order and choices (`settings.setProviders`); the Host answers the new view. */
+export async function saveProviders(configuration: ProviderConfiguration): Promise<void> {
+  providersView.mutate(await bridge.call("settings.setProviders", { configuration }));
+}
+
+/**
+ * The composer's model pick for `botId`'s new threads (ADR-064 D6): a model inside the harness of the Bot's coordinator,
+ * with an optional effort, or null for "auto". The Host refuses a model in another harness, so main's own session and
+ * cache never move.
+ */
+export async function setThreadModel(botId: string, pick: { model: string; effort?: string } | null): Promise<void> {
+  const view = providersView();
+  if (!view) throw new Error("The AI list is not loaded yet");
+  const { threadModel: _old, ...rest } = view.configuration.bots?.[botId] ?? {};
+  const bot = pick === null ? rest : { ...rest, threadModel: pick };
+  await saveProviders({ ...view.configuration, bots: { ...view.configuration.bots, [botId]: bot } });
+}
+
+/** The composer's current pick for `botId`'s new threads; undefined means "auto". */
+export function threadModel(botId: string): { model: string; effort?: string } | undefined {
+  return providersView()?.configuration.bots?.[botId]?.threadModel;
+}
+
+/** Lets an AI that ran out of quota take tasks again before its reset (`settings.clearProviderExhaustion`). */
+export async function clearProviderExhaustion(deviceId: string, provider: string): Promise<void> {
+  providersView.mutate(await bridge.call("settings.clearProviderExhaustion", { deviceId, provider }));
+}
+
+/** An AI's name by its model key; one this computer no longer lists reads as "an AI", never its key. */
+export function providerLabel(key: string): string {
+  return providersView()?.models.find((model) => model.id === key)?.label ?? t("threads.ai.unknown");
+}
+
+/** The latest `watch.auth` push (Settings › Connections › Cloudflare shows a failed sign-in's reason from it). */
+export const watchAuth = () => watchAuthSignal();
+
+/** Clears the last sign-in push when a new sign-in starts. */
+export function clearWatchAuth(): void {
+  watchAuthSignal.set(null);
+}
 
 /** Reads `effects.settings` again (Retry, and after a session close). */
 export function reloadEffectsView(): void {
@@ -755,6 +822,13 @@ export async function openNewThread(botId: string, title: string): Promise<strin
 /** Closes a thread (`thread.close`): K8 disposes of the work still open in it (ADR-057 D4a). */
 export async function closeThread(threadId: string): Promise<null> {
   return await bridge.call("thread.close", { threadId });
+}
+
+/** Renames a thread (`thread.rename`); K8 refuses `main` and a title outside 1 to 80 characters. */
+export async function renameThread(threadId: string, title: string): Promise<null> {
+  const result = await bridge.call("thread.rename", { threadId, title });
+  reloadBoardView();
+  return result;
 }
 
 /** Reopens a closed thread (`thread.reopen`); nothing its close disposed of comes back. */
@@ -2067,8 +2141,18 @@ export function connectShell(): () => void {
   const stopQuit = ByokShell.onQuitting(() => {
     quittingSignal.set(true);
   });
+  const stopHostEvent = ByokShell.onHostEvent((event) => {
+    const push = event as { readonly event?: unknown; readonly auth?: CloudflareLoginEvent } | null;
+    if (push?.event !== "watch.auth" || push.auth === undefined) return;
+    batch(() => {
+      watchAuthSignal.set(push.auth!);
+      watchReloadSignal.update((n) => n + 1);
+    });
+  });
+
 
   return () => {
+    stopHostEvent();
     stopQuit();
     stopPower();
     stopHint();

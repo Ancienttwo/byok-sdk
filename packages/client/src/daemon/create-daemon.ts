@@ -7,6 +7,7 @@ import { serviceEnvironmentStatus, type ServiceEnvironmentStatus } from '../logi
 import type {
   AgentEgressPolicy,
   Envelope,
+  RequestOrigin,
   RuntimeId,
 } from '@byok-sdk/protocol';
 import type {
@@ -80,9 +81,8 @@ import { composeDaemonWorkspaces } from './create-daemon/workspaces.js';
 import type { DaemonScope } from './create-daemon/scope.js';
 import { bindDaemonFunctions } from './create-daemon/functions.js';
 import { createControlMethods } from './create-daemon/control-methods.js';
-import {
-  agentScopedToolAuthorizationResolver, FileScopePolicyError, parseToolFileScope, type ToolAuthorizationPolicy, type ToolFileScope,
-} from '../tool-authorization.js';
+import { reclaimReleasedReaderWorktrees } from './task-runner/resource-worktrees.js';
+import type { ToolAuthorizationPolicy } from '../tool-authorization.js';
 import { describeEffectiveDaemonConfig, type DaemonEffectiveConfig } from './config-schema/effective.js';
 import { DaemonConfigInvalidError } from '../daemon-config-invalid-error.js';
 import { toolAuthorizationIssues } from './config-schema/static-tool-authorization.js';
@@ -106,7 +106,23 @@ export interface DaemonBranding {
   accent?: string;
 }
 
+/** Local offer settings frozen before the runtime starts. No field is accepted from the wire. */
+export interface DaemonOfferOptions {
+  /** Absolute paths outside the Agent home with the Host's per-folder access grant. */
+  readonly resourceFolders?: readonly { readonly path: string; readonly access: 'read' | 'write' }[];
+  readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
+  /** Host-installed cf binary and usage skill directories for ordinary local reader offers. */
+  readonly cloudflareCli?: { readonly binDir: string; readonly skillId: string; readonly skillDir: string };
+}
+
 export interface DaemonConfig {
+  /** Resolve local settings using the exact task and Agent identities. */
+  resolveOfferOptions?: (offer: {
+    readonly taskId: string;
+    readonly agentRef: AgentRef;
+    /** Origin supplied by trusted Host ingress. */
+    readonly origin?: RequestOrigin;
+  }) => DaemonOfferOptions | undefined;
   /** Opt in to sanitized Pi session input sent to the device BYOK model. Default false. macOS/Linux only. */
   nativeSessions?: boolean;
   /** Absolute native asset root for SDK-created runtime adapters. Custom adapters own their option. */
@@ -122,29 +138,6 @@ export interface DaemonConfig {
    * object; it is validated, copied and frozen before claim, once per offer
    * (including resume). Invalid policies decline the offer. Rules never
    * change the wire or native launch.
-   *
-   * The optional `fileScope` (#1061) is an explicit file boundary for the
-   * SDK-owned file tools: absent means inherit (unchanged behavior);
-   * `home` authorizes the canonical Agent home; `workspaces` adds explicit
-   * read/write roots (ids `home`, `run` and `skills` are reserved). A writer task gets
-   * the home read+write; a memory-reader task gets it read-only plus its own
-   * run directory (`<home>/.byok/runs/<name>`, its cwd) read+write. It
-   * applies only to `auto` tasks, requires `agentHome`, and is never selected
-   * by the wire or the model. It is enforced on the Pi rpc and prepared
-   * lanes on darwin, linux and win32 and on the durable lane on darwin/linux;
-   * every other platform and every non-Pi runtime declines before claim with
-   * `file_scope_unsupported`. On win32 a root is an absolute drive path
-   * (`X:\…`); a `\\`-prefixed (UNC, `\\?\`, `\\.\`) or drive- or
-   * root-relative path, a stream (`:`), a reserved device name, or a segment
-   * ending in a dot or space is refused. After admission every configured
-   * root is revalidated once before the runtime starts; a missing, symlinked,
-   * replaced or otherwise unresolvable root fails the claimed task with a
-   * typed `file_scope_unavailable` reason instead of starting unscoped. The
-   * SDK `read`/`write`/`edit`/`find`/`grep`/`ls` tools replace Pi's native
-   * file tools and enforce the scope (the prepared lane has no native file
-   * tools). Bash, MCP and extension tools are outside the scope and ask on
-   * every call unless an `allowWithoutAsking` rule matches. This is not an
-   * OS sandbox.
    */
   toolAuthorization?: ToolAuthorizationPolicy;
   /**
@@ -208,7 +201,7 @@ export interface DaemonConfig {
   /**
    * How many `homeAccess: 'memory-reader'` Attempts this daemon lets run
    * CONCURRENTLY in one canonical Agent home, across every lane and every
-   * session. Default {@link import('./task-runner.js').DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME} (4).
+   * session. Default {@link import('./task-runner.js').DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME} (8).
    *
    * Readers are counted apart from the writer. A home has at most one writer
    * Attempt, fixed: the writer runs in the home itself, so a second writer
@@ -228,7 +221,7 @@ export interface DaemonConfig {
   maxConcurrentReaderAttemptsPerAgentHome?: number;
   /**
    * How many tasks this daemon runs at once, across every Agent home, lane and
-   * runtime. Default {@link import('./task-runner.js').DEFAULT_MAX_CONCURRENT_TASKS} (8).
+   * runtime. Default {@link import('./task-runner.js').DEFAULT_MAX_CONCURRENT_TASKS} (16).
    *
    * Active tasks and offers already admitted but still starting both count.
    * An offer over the cap is declined retryably (`task.decline` with
@@ -365,6 +358,12 @@ export interface DaemonConfig {
    * toolset limit. Their ids and server names must be disjoint from mcpToolsets.
    */
   hostReservedToolsets?: Record<string, HostReservedToolsetConfig>;
+  /**
+   * Host-reserved effects runner toolsets to attach to ordinary reader
+   * offers. Configure the browser and desktop endpoints in
+   * `hostReservedToolsets`.
+   */
+  readerToolsetDefaults?: readonly string[];
   /**
    * Device-local skill registry behind wire-level `requiredSkills` ids. Only
    * logical ids cross the SaaS wire; local paths, installed pack names, and
@@ -826,19 +825,11 @@ export interface Daemon {
     expectedRevision: string,
   ): SkillReloadReceipt;
   /**
-   * Set or clear the file scope of one Agent (#2713), effective from its
-   * next offer; a running task keeps the scope it was admitted with. While
-   * set, that Agent's offers run `auto` with this scope in place of any
-   * `toolAuthorization.fileScope`, keeping `toolAuthorization.rules`; the
-   * scope is enforced exactly like the static one (ADR-043), so an offer to
-   * a runtime or lane that cannot carry it declines before claim as
-   * `file_scope_unsupported` and a root that fails revalidation fails the
-   * task as `file_scope_unavailable`. `undefined` clears it. The scope is
-   * copied, validated and frozen here; an invalid one throws
-   * `FileScopePolicyError` and changes nothing. Requires `agentHome`. The
-   * scopes live in memory: a Host sets them again after each construction.
+   * Replace the Host's complete set of pinned reader sessions for an Agent.
+   * An empty list unpins every session. Requires an Agent home. Hosts redeclare
+   * their open sessions when creating a daemon.
    */
-  setAgentFileScope(agentId: string, fileScope: ToolFileScope | undefined): void;
+  pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void;
   /**
    * M3-2a: local observability — subscribe to live `DaemonEvent`s (task
    * feed, connection/pairing state changes, runtime-detection results) as
@@ -870,6 +861,8 @@ export interface Daemon {
    * a different `approvalId` is a stale decision and changes nothing.
    */
   approve(taskId: string, opts: { approvalId: string }): Promise<void>;
+  /** Send a Host-owned effects runner's `ask` through the active task's tool approval path. */
+  requestToolAuthorization(taskId: string, summary: string, signal?: AbortSignal): Promise<{ approved: boolean; reason?: string }>;
   /** M3-2a: same as {@link approve} but rejects — see that method's doc comment. */
   reject(taskId: string, opts: { approvalId: string; reason?: string }): Promise<void>;
 }
@@ -980,20 +973,8 @@ function buildDaemon(
   const {
     agentMemoryMcpEnabled, resolveAgentMemoryFilesystemHelperBin, agentMemoryMcpBin,
     agentMemoryDescribeBin, agentMemoryMcpAdmission, localAgentRelease, toolsetRegistry, piByokLauncher,
-    memoryHelper, toolAuthorizationResolver: staticToolAuthorization,
+    memoryHelper, toolAuthorizationResolver, readerToolsetDefaults,
   } = resolveDaemonConfig({ overrides, config });
-  // #2713: per-Agent file scopes over the static policy, read once per offer.
-  const agentFileScopes = new Map<string, ToolFileScope>();
-  const toolAuthorizationResolver = agentScopedToolAuthorizationResolver(staticToolAuthorization, agentId => agentFileScopes.get(agentId));
-  const setAgentFileScope = (agentId: string, fileScope: ToolFileScope | undefined): void => {
-    if (typeof agentId !== 'string' || agentId.length === 0) throw new TypeError('setAgentFileScope needs a nonempty agentId');
-    if (fileScope === undefined) {
-      agentFileScopes.delete(agentId);
-      return;
-    }
-    if (!config.agentHome) throw new FileScopePolicyError('setAgentFileScope requires DaemonConfig.agentHome for the canonical Agent home root');
-    agentFileScopes.set(agentId, parseToolFileScope(fileScope));
-  };
   const adapters = buildAdapters(piByokLauncher);
   const agySessionStore = adapters.map(agySessionStoreOf).find(store => store !== undefined);
   // The durable worker's lease and journal barriers live in the Agent home.
@@ -1162,7 +1143,7 @@ function buildDaemon(
   const daemonScope: DaemonScope = {
     config, adapters, overrides, assertionProbe, agentMemoryMcpEnabled, piByokLauncher,
     resolveAgentMemoryFilesystemHelperBin, agentMemoryMcpBin, agentMemoryDescribeBin,
-    agentMemoryMcpAdmission, localAgentRelease, toolsetRegistry, memoryHelper, toolAuthorizationResolver, effectiveConfig,
+    agentMemoryMcpAdmission, localAgentRelease, toolsetRegistry, memoryHelper, toolAuthorizationResolver, readerToolsetDefaults, effectiveConfig,
     agentHomeReaderLimit, egressPolicy,
     egressBatcherOptions, presenceCadence, deviceAssertionAudiences, deviceAssertionTtlMs, storeDir, skillRegistry,
     storageConfig, retentionClock, scratchRoot, storagePressure, inputPreparationLimits,
@@ -1204,13 +1185,23 @@ function buildDaemon(
     reloadMcpToolsets,
     reportMcpToolsetObservation,
     reloadSkills,
-    setAgentFileScope,
+    pinReaderSessions(agentRef, sessionRefs) {
+      if (agentSessionHandoffs === undefined) throw new Error('pinReaderSessions requires DaemonConfig.agentHome');
+      agentSessionHandoffs.pinReaderSessions(agentRef, sessionRefs);
+      if (agentHomeManager !== undefined) {
+        void reclaimReleasedReaderWorktrees(agentHomeManager, agentSessionHandoffs, agentRef.agentId);
+      }
+    },
     subscribe,
     tasks,
     readTaskMcpObservations,
     waitForTaskMcpObservations,
     unpair,
     approve,
+    requestToolAuthorization(taskId, summary, signal) {
+      return daemonState.runner?.requestApproval(taskId, summary, signal, 'tool-authorization')
+        ?? Promise.resolve({ approved: false, reason: 'daemon is not started' });
+    },
     reject,
     whenTaskSettled: (taskId, options) => taskSettlement.wait(taskId, options?.signal),
   };

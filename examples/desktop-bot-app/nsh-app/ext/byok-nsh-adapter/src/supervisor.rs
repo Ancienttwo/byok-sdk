@@ -53,6 +53,8 @@ pub(crate) enum ShellEvent {
     State(JsonValue),
     StateHint,
     PowerError(JsonValue),
+    /// A Host push other than `state` (`byok_shell::bridge::HOST_PUSH_EVENTS`), as the Host's whole object.
+    HostEvent(JsonValue),
     Quitting,
 }
 
@@ -121,6 +123,7 @@ pub(crate) struct LocalHub {
     state_listeners: RefCell<Vec<(u64, Callback<JsonValue>)>>,
     hint_listeners: RefCell<Vec<(u64, Callback<()>)>>,
     power_error_listeners: RefCell<Vec<(u64, Callback<JsonValue>)>>,
+    host_event_listeners: RefCell<Vec<(u64, Callback<JsonValue>)>>,
     quitting_listeners: RefCell<Vec<(u64, Callback<()>)>>,
     next_listener_id: Cell<u64>,
     hub_subscription_id: Cell<Option<u64>>,
@@ -137,6 +140,7 @@ impl LocalHub {
         self.state_listeners.borrow().is_empty()
             && self.hint_listeners.borrow().is_empty()
             && self.power_error_listeners.borrow().is_empty()
+            && self.host_event_listeners.borrow().is_empty()
             && self.quitting_listeners.borrow().is_empty()
     }
 
@@ -168,6 +172,12 @@ impl LocalHub {
                     cb.post(value.clone());
                 }
             }
+            ShellEvent::HostEvent(value) => {
+                let list = self.host_event_listeners.borrow().clone();
+                for (_, cb) in list {
+                    cb.post(value.clone());
+                }
+            }
             ShellEvent::Quitting => {
                 let list = self.quitting_listeners.borrow().clone();
                 for (_, cb) in list {
@@ -183,6 +193,7 @@ impl Local for LocalHub {
         self.state_listeners.borrow_mut().clear();
         self.hint_listeners.borrow_mut().clear();
         self.power_error_listeners.borrow_mut().clear();
+        self.host_event_listeners.borrow_mut().clear();
         self.quitting_listeners.borrow_mut().clear();
         if let Some(sub_id) = self.hub_subscription_id.take() {
             event_hub().unsubscribe(sub_id);
@@ -273,6 +284,24 @@ pub(crate) fn subscribe_power_error(
         |hub, id| hub.power_error_listeners.borrow_mut().push((id, listener)),
         |hub, id| {
             hub.power_error_listeners
+                .borrow_mut()
+                .retain(|(entry, _)| *entry != id);
+        },
+    )
+}
+
+pub(crate) fn subscribe_host_event(
+    sys: &System,
+    cx: CallCx<'_>,
+    listener: Callback<JsonValue>,
+) -> Stop {
+    let locals = sys.locals.get::<LocalHub>();
+    register_stop::<JsonValue>(
+        &locals,
+        cx,
+        |hub, id| hub.host_event_listeners.borrow_mut().push((id, listener)),
+        |hub, id| {
+            hub.host_event_listeners
                 .borrow_mut()
                 .retain(|(entry, _)| *entry != id);
         },
@@ -384,12 +413,16 @@ pub(crate) fn build_runtime_shell(
     let hub = Arc::clone(event_hub());
     let hint_hub = Arc::clone(&hub);
     let power_hub = Arc::clone(&hub);
+    let event_hub_ref = Arc::clone(&hub);
     let maintenance = MaintenanceLock::new();
 
     let config = HostSupervisorConfig::new(command, contract)
         .with_maintenance_lock(maintenance.clone())
         .with_on_power_error(move |err| {
             power_hub.publish(ShellEvent::PowerError(serialize_power_error(&err)));
+        })
+        .with_on_host_event(move |event| {
+            event_hub_ref.publish(ShellEvent::HostEvent(event));
         });
 
     let supervisor = Arc::new(HostSupervisor::new(

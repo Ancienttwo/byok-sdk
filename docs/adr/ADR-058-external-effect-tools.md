@@ -32,16 +32,17 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - **桌面控制**：Cua Driver（通过 `cua-driver mcp` 走 stdio，覆盖 macOS、Windows、Linux），作为 MCP server 注入每个 runtime 的任务 MCP 配置。
   - **Cloudflare**：`cf` CLI 预装在 `PATH` 上，并附一份简短的技能/工具说明（写入各 runtime 原生技能目录或任务提示），让每个 runtime 知道何时与如何使用。
 - **默认配置就绪。** `cf` CLI、`agent-browser` 和 Cua Driver 在 Claude Code、Codex、agy、Pi 上默认配置好，用户无需手动开启或逐个登记；浏览器与电脑操作各有一个默认打开的开关，程序由 Host 自己安装（D7）。
-- **用户启用的 MCP 工具集直接可用。** 用户为 Bot 启用的 MCP 连接器工具集均可由线程 Turn 使用，统一走下文的按工具权限；`Settings › MCP` 允许配置浏览器、桌面及其他 MCP server。
+- **用户启用的 MCP 工具集直接可用。** 用户为 Bot 启用的 MCP 连接器工具集均可由线程 Turn 使用，统一走下文的按工具权限；`Settings › MCP` 管理用户 MCP 连接器，并拒绝未受控的 `agent-browser`、`cua-driver` 与旧 `agent-desktop`（`mcp_toolset_external_effect_server`），引导在 `Settings › Browser and computer` 配置内置浏览器与桌面后端。
 - **角色边界。** 按 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) R1，`main` 协调者只保留只读能力与调度动作；浏览器、桌面、Cloudflare 写操作及写类连接器工具挂给执行者线程 Turn。
 - **每个工具一层权限：`allow` / `ask` / `deny`。**
-  - Host 是权限策略的唯一权威，跨 Claude Code、Codex、agy、Pi 生效，不依赖具体 runtime 的专有审批开关。
+  - 按 Owner 2026-12-07 决定，Host 在所有 runtime 对每个 MCP 工具和 Host 提供的工具（浏览器、桌面、连接器）执行 `allow` / `ask` / `deny`。原生 shell 和文件工具在 Claude Code、Pi 上由 Host 执行权限策略，在 Codex、agy 上由 runtime 自身的沙盒或模式约束。Codex、agy 经 shell 执行的 `cf` 写操作不会被 Host 的 `ask` 拦截。
   - 读操作默认 `allow`；写操作默认 `ask`；被设为 `deny` 的工具在执行前直接拒绝。
   - **浏览器按站点首次授权**：首次访问某个站点（origin）时触发 `ask` 一次；owner 批准后，该站点上的常规后续操作按授权放行。
   - **桌面按应用首次授权**：首次操作某个桌面应用时触发 `ask` 一次；owner 批准后，该应用上的常规后续操作按授权放行。
   - **高风险与不可逆动作每次都问**：支付、提交、发布、删除及其他不可逆操作，无论对应站点或应用是否已获授权，每次调用都必须 `ask`。
   - **`ask` 复用现有确认卡。** 不引入第二套审批界面。触发 `ask` 时在所属线程呈现确认卡，清晰写明目标（站点、应用、Cloudflare 资源或工具名）、操作摘要与影响。owner 批准后放行执行；拒绝或超时则向 Turn 返回结构化拒绝，不执行外部动作。
   - **网页端派到设备执行时，网页或本地任一处批准（owner 2026-12-07 决定）。** 托管 Host（Topology H，例如 AiphaBee 网页）把线程 Turn 派到用户已配对的设备执行时，同一张确认卡同时出现在网页和设备上的本地 app，经现有端到端加密通道下发；owner 在任一端批准或拒绝即结算，另一端随之关闭。设备上的 Host 照常给 runtime 注入本 D1 的默认工具并执行权限检查。保护的不变量：批准只来自 owner 本人的已认证会话，卡片内容与结算结果不以明文经过后端；下游让用户在手机上远程批准时，用同一张卡，不另做审批通道。
+- **agy 资源文件夹。** 按 Host 提供的顺序取第一个资源文件夹的线程 git worktree 作为 cwd，不传 `--add-dir`。含非 git 资源文件夹的 offer 在 claim 前拒绝。
 - **外部内容作为数据。** 网页文本、无障碍树和外部工具返回内容进入上下文时带数据标记，不作为 owner 指令，不能绕过权限检查或提升 Turn 的 `authority`。
 
 **D2. 线程状态、终止与两段 connector 契约。**
@@ -68,12 +69,12 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 
 **D4. 浏览器按 Bot 隔离与唯一桌面后端。**
 
-- **浏览器按 Bot 隔离。** 每个 Bot 拥有独立的浏览器 profile 目录（放在 Host 存储根下），`session` 与 `namespace` 固定由 `botId` 推导为 `bot-<botId>`。
+- **浏览器按 Bot 隔离。** 每个 Bot 在 Host 存储根下拥有独立的浏览器 profile 目录（`<hostStorageRoot>/host/effects/browser/bot-<botId>/profile`），`agent-browser` 的 `session` 与 `namespace` 固定由 `botId` 哈希推导为 `b` 加 `sha256(botId)` 前 16 位十六进制字符（以满足 POSIX 104 字节 `sun_path` 长度上限，且模型参数不可覆盖）。
   - **保护的不变量**：不同 Bot 的 cookie、本地存储和登录状态彼此完全隔离，防止一个 Bot 访问另一个 Bot 的已登录会话。
   - **下游如何在此限制内完成同样的事**：同一 Bot 下的多个线程共享该 Bot 的浏览器登录状态（浏览器设置页需明确提示）；需要不同账号或隔离登录态的任务分配给不同 Bot。profile 从空白开始，不导入用户日常浏览器的 cookie，不 auto-connect 用户浏览器；删除 Bot 时一并删除其 profile 目录。
   - 同一个 Bot 的浏览器会话按序处理修改页面的操作，避免两个线程同时改写同一页面状态；不同 Bot 的浏览器操作可并行执行。
 - **桌面全局一份、串行执行。** 宿主只有一个用户桌面会话，因此整个 Host 同一时刻最多执行一个桌面写操作，其余排队并在线程状态中显示排队原因。桌面授权卡与高风险确认卡明确写明「将以你的身份操作 `<应用>`」。
-- **唯一桌面后端：Cua Driver。** 桌面后端只保留 Cua Driver 一套，通过 `cua-driver mcp`（stdio）统一支持 macOS、Windows 和 Linux，不维护多套桌面后端，也不做运行时切换。
+- **唯一桌面后端：Cua Driver。** 桌面后端只保留 Cua Driver 一套，通过 `cua-driver mcp`（stdio）支持 macOS、Windows 和 Linux；macOS 使用 `--direct`，让桌面后端留在 runner 的进程树内，不维护多套桌面后端，也不做运行时切换。
 
 **D5. 原生 CLI 登录原则、device-code 优先与 Cloudflare 接入（`cf` CLI）。**
 
@@ -94,7 +95,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - **保护的不变量**：① 应用和 SDK 不为具备原生 CLI 登录的工具持有或转发账号 token，缩小凭据托管面；② 即使发生提示词注入或模型输出泄露，模型也无法读取或外泄用户的 Cloudflare 账号凭据、数据源 API 密钥或 Worker admin key。
   - **下游如何在此限制内完成同样的事**：集成带原生 CLI 登录的工具或连接器时，优先以 device-code 模式调用 `<tool> auth login` 并在应用内展示链接、一次性码与二维码（有本机浏览器时可附本机打开选项），通过 CLI 状态命令（如 `cf auth whoami`）读取登录态；仅对无原生登录的外部数据源密钥和 Worker admin key 走 custody 表单并由 custody 进程经 `cf` 写入 Worker secret，回执中只含密钥就绪状态，不含密钥值。
 - **权限与断开。**
-  - Cloudflare 的读操作（检查登录态、查看 Worker 状态、列举资源等）默认 `allow`；写操作（部署/升级 Worker、写入/删除 Worker secret、修改/删除触发配置、断开连接及线程通过 `cf` 发起的写命令）默认 `ask`，走现有确认卡。
+  - Cloudflare 的读操作（检查登录态、查看 Worker 状态、列举资源等）默认 `allow`；经 custody / 确认卡路径及 Claude Code、Pi 原生 shell 发起的写操作（部署/升级 Worker、写入/删除 Worker secret、修改/删除触发配置、断开连接等）默认 `ask`，走现有确认卡；按 D1 边界，Codex、agy 经原生 shell 执行的 `cf` 写操作由 runtime 自身沙盒或模式约束，不经 Host `ask` 拦截。
   - 断开 Cloudflare 时清除本地绑定记录、`inbox key` 和 custody 中的 Worker admin key，停止拉取命中，并提供退出 `cf` 登录与前往 Cloudflare 控制台删除 Worker 的链接。
 
 **D6. 预览与规范化截图（沿用 ADR-052 D2 修订）。**
@@ -107,11 +108,11 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 **D7. 分发与许可。**
 
 - 应用安装时预装 `cf` CLI（`npm install --global cf`，需 Node），并将 `agent-browser`（+ Chrome for Testing）与 `cua-driver` 默认注册进各 runtime 的任务 MCP 配置；Windows 上使用原生可执行文件路径，不使用 `.cmd` 垫片。
-- **浏览器与电脑操作的程序由 Host 自己安装，用户不登记任何路径（owner 2026-12-07 决定，[#2882](https://github.com/Ancienttwo/byok-sdk/issues/2882)）。** 对应开关打开时，Host 在后台下载浏览器与桌面后端的原生程序，放在 `<hostStorageRoot>/tools/<kind>`（不在 `host/` 下，存储快照与恢复不复制它们）；浏览器另运行一次 `agent-browser install` 把 Chrome for Testing 下载到同一目录。版本取发布方的最新版，低于 runner 适配的最低版本即拒绝，新版照用，由 D3 的 `tools/list` 核对兜底。安装在临时目录完成、最后写入 `installed.json` 再改名就位，半成品永不被使用；同一类程序同时只有一次安装，首张卡片会等安装结束，安装失败则该卡片失败，下一张卡片或设置页的「重试」会重新安装。
+- **浏览器与电脑操作的程序由 Host 自己安装，用户不登记任何路径（owner 2026-12-07 决定，[#2882](https://github.com/Ancienttwo/byok-sdk/issues/2882)）。** 对应开关打开时，Host 在后台下载浏览器与桌面后端的原生程序，放在 `<hostStorageRoot>/tools/<kind>`（不在 `host/` 下，存储快照与恢复不复制它们）；浏览器另运行一次 `agent-browser install` 把 Chrome for Testing 下载到同一目录。Cua Driver 使用官方 GitHub Release 的原生程序与 SHA-256 摘要。版本取发布方的最新版，低于 runner 适配的最低版本即拒绝，新版照用，由 D3 的 `tools/list` 核对兜底。安装在临时目录完成、最后写入 `installed.json` 再改名就位，半成品永不被使用；同一类程序同时只有一次安装，首次 MCP 调用会等待安装结束；安装失败时调用返回错误，后续调用或设置页的「重试」会重新安装。
   - **保护的不变量**：Host 只运行与发布方摘要一致的程序（npm registry 的 `sha512` integrity，或发布方给出的 SHA-256），下载中被替换或截断的文件不会被执行。
   - **下游如何在此限制内完成同样的事**：新接入的后端只要有带摘要的发布渠道，就按同样方式由 Host 下载、校验、就位；没有可校验摘要的渠道不接入。
 - **设置只有两个开关。** `Settings` 里只提供「让 Bot 使用浏览器」与「让 Bot 操作电脑」两个开关，默认打开；不想要就关掉。关闭后不再向 Turn 提供该能力，并结束对应会话。每个开关下显示程序状态：准备中、可以使用、失败（可重试）或本平台不支持。界面不出现程序名、文件路径或命令。
-- **macOS 授权引导。** 电脑操作在 macOS 上需要「辅助功能」（读取并操作其他应用）与「屏幕录制」（Preview 截图），两项都记在本应用名下，因此由 app 进程自己检查和申请：申请时先把本应用列入对应面板再直接打开该面板，用户只需打开开关；设置页实时显示两项是否已允许。没有授权时，桌面卡片以 `needs_permission` 结束，并提供打开系统设置的按钮，而不是笼统的「在某一步停止」。
+- **macOS 授权引导。** 电脑操作在 macOS 上需要「辅助功能」（读取并操作其他应用）与「屏幕录制」（Preview 截图），两项都记在本应用名下，因此由 app 进程自己检查和申请：申请时先把本应用列入对应面板再直接打开该面板，用户只需打开开关；设置页实时显示两项是否已允许。没有授权时，桌面调用返回 `needs_permission`，设置页提供打开系统设置的入口，而不是笼统的「在某一步停止」。
 - 许可：`agent-browser` 为 Apache-2.0；Cua Driver 核心为 MIT。`cua-perception` 扩展为 AGPL，**不打包、不调用、不作为依赖**。
 - 发布检查保留许可扫描：构建产物中出现任何 AGPL 组件即失败。
 
@@ -119,7 +120,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 
 | 限制 | 保护的不变量 | 下游如何在此限制内完成同样的事 |
 | --- | --- | --- |
-| 浏览器、桌面、`cf` 与用户启用的工具统一走 Host 单层权限（`allow` / `ask` / `deny`）；写操作默认 `ask`，站点/应用首次问一次，支付、提交、发布、删除等不可逆动作每次都问，复用现有确认卡 | 授权与高风险确认只有一个跨运行时成立的权威，不因 runtime 差异失效 | 为工具配置 Host 权限策略并复用现有确认卡；不依赖具体 runtime 的专有审批开关，也不另造第二套审批 UI |
+| 浏览器、桌面与用户启用的 MCP 工具统一走 Host 单层权限（`allow` / `ask` / `deny`）；原生 shell 与文件工具（含经 shell 调用的 `cf`）在 Claude Code、Pi 上由 Host 门禁执行，在 Codex、agy 上由 runtime 沙盒/模式约束；写操作默认 `ask`，站点/应用首次问一次，支付、提交、发布、删除等不可逆动作每次都问，复用现有确认卡 | MCP 与 Host 提供工具的授权及高风险确认只有一个跨运行时成立的权威，原生工具边界如实声明 | 为 MCP 与 Host 工具配置 Host 权限策略并复用现有确认卡（`Daemon.requestToolAuthorization`）；不依赖具体 runtime 的专有审批开关，也不另造第二套审批 UI |
 | 浏览器按 Bot 隔离 profile 并由隔离 runner 托管；桌面经唯一后端 `cua-driver mcp` 托管并全局串行化 | 不同 Bot 的 cookie 与登录态互不可见；第三方二进制的原始解析与进程生命周期不污染 Host 与 Shell | 通过 Host 管理的 runner 入口向各 runtime 注入 MCP 配置，由 runner 按 `botId` 绑定 profile 与 session，不向模型暴露原始路径或跨 Bot 会话参数 |
 | K8 卡片执行统一采用两段 connector 契约（`start` + `settleCard` + `cancelCard`） | K8 的 `pass()` 不阻塞等待外部效果 | 短动作在 `start` 内完成后立即调用 `settleCard` |
 | 具备原生 CLI 登录的工具或连接器一律走原生登录且优先 device-code 流程（如 Cloudflare 默认走 `cf auth login --no-browser`，应用和 SDK 不保存 token）；仅无原生登录的密钥（如 Worker 数据源密钥与 admin key）经 custody 进程保存并写入，不进 Host 内存与模型 | 应用和 SDK 不扩大账号 token 托管面；模型和提示词注入无法读取或外泄账号凭据、数据源密钥或 Worker admin key；桌面、无界面与云端 Host 走同一认证路径 | 在应用内展示 device-code 授权链接、一次性码和二维码（有本机浏览器时提供本机打开便利项），通过 `cf auth whoami` 等状态命令展示登录态；仅对无原生登录的密钥走 custody 表单与 custody 进程经 `cf` 下发 Worker secret |
@@ -147,14 +148,14 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - 浏览器 profile 隔离、runner 生命周期清理、凭据隔离与 Shell PNG 解析面边界全部保留。
 - **代价与残余风险。**
   - 首次访问新站点、新应用及所有高风险/不可逆操作仍需 owner 确认。
-  - `cf` CLI 位于线程可调用路径上时，依赖 Host 权限门禁拦截写操作与认证子命令，并依赖 `cf` 自身凭据存储与环境变量过滤保证模型无法读取凭据文件或环境变量。
+  - `cf` CLI 位于线程可调用路径上时，custody / 确认卡路径及 Claude Code、Pi 原生 shell 由 Host 权限门禁拦截写操作，Codex、agy 原生 shell 由 runtime 自身沙盒/模式约束，全运行时依赖 `cf` 自身凭据存储与环境变量过滤保证模型无法读取凭据文件或环境变量。
   - 桌面全局串行化意味着同一时间只能执行一个桌面写操作。
 - **验收要点。**
   1. **跨运行时默认可用**：Claude Code、Codex、agy、Pi 上线程 Turn 默认注入 `agent-browser`、`cua-driver` MCP 配置与 `PATH` 上的 `cf`（附说明），无需用户开启。
-  2. **权限与确认卡**：读操作默认 `allow`，写操作默认 `ask`；浏览器首次访问站点、桌面首次操作应用各问一次后放行；支付、提交、发布、删除等不可逆动作每次必出确认卡；拒绝或超时返回结构化拒绝且不执行动作。
-  3. **浏览器隔离与生命周期**：不同 Bot 的 `agent-browser` 调用使用各自 `bot-<botId>` profile，模型参数无法覆盖 session/profile，cookie 互不可见；会话空闲、关闭、删除 Bot 与 Host 退出后 macOS/Windows/Linux 无残留孤儿进程。
+  2. **权限与确认卡**：Host 对所有 runtime 的 MCP 与 Host 提供工具执行 `allow` / `ask` / `deny`（原生 shell/文件工具在 Claude Code、Pi 上走 Host 门禁，Codex、agy 走 runtime 沙盒/模式）；读操作默认 `allow`，写操作默认 `ask`；浏览器首次访问站点、桌面首次操作应用各问一次后放行（持久化于 `host/external-operations.json` `schemaVersion: 1` 的 `grants`）；支付、提交、发布、删除等不可逆动作每次必出确认；拒绝或超时返回结构化拒绝且不执行动作。
+  3. **浏览器隔离与生命周期**：不同 Bot 的 `agent-browser` 调用使用各自 `bot-<botId>/profile` 目录与哈希推导的 `session`/`namespace`，模型参数无法覆盖 session/profile，cookie 互不可见；会话空闲、关闭、删除 Bot 与 Host 退出后 macOS/Windows/Linux 无残留孤儿进程。
   4. **桌面跨平台**：`cua-driver mcp` 在 macOS、Windows、Linux 上正常工作；macOS 打包应用的辅助功能与屏幕录制 TCC 归属本应用；并发桌面操作正确排队。
-  5. **原生 CLI 登录与 Cloudflare 凭据隔离**：默认走 `cf auth login --no-browser` 在应用内展示授权链接、一次性码和二维码（有本机浏览器时可选 `cf auth login`），应用与 SDK 不保存 Cloudflare token；Settings 显示 `cf auth whoami` 且无 token 输入；写操作默认 `ask`；用哨兵值验证数据源密钥经 custody 调用 `cf` 写入 Worker 后，Host 内存快照、日志、账本和 ContextPack 中均无哨兵值。
+  5. **原生 CLI 登录与 Cloudflare 凭据隔离**：默认走 `cf auth login --no-browser` 在应用内展示授权链接、一次性码和二维码（有本机浏览器时可选 `cf auth login`），应用与 SDK 不保存 Cloudflare token；Settings 显示 `cf auth whoami` 且无 token 输入；custody 仅保存数据源 API 密钥与 Worker `admin key`；custody/确认卡及 Claude Code、Pi 写操作默认 `ask`；用哨兵值验证数据源密钥经 custody 调用 `cf` 写入 Worker 后，Host 内存快照、日志、账本和 ContextPack 中均无哨兵值。
   6. **两段 connector**：长耗时确认卡执行期间不阻塞其他 Bot 或线程的输入与送达；超时按结果未知结算，`cancelCard` 可中止。
   7. **截图与许可**：Shell 只收到规范 PNG，执行进程拒绝 SVG 和超限图片；构建产物许可扫描确认无 AGPL（`cua-perception`）组件。
 

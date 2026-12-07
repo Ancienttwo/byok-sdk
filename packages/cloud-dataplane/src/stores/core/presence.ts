@@ -21,11 +21,13 @@ import { assertCollectExpiredInput, type CollectExpiredInput, type CollectExpire
 import {
   ByokCoreError,
   freezePresenceHarnessFact,
+  freezePresenceRuntimeUnavailable,
   type Clock,
   type PresenceHint,
   type PresenceHintInput,
   type PresenceLevel,
   type PresenceHarnessFact,
+  type PresenceRuntimeUnavailableFact,
   type PresenceStore,
   type TenantId,
 } from '@byok-sdk/core';
@@ -33,7 +35,7 @@ import type { Pool } from 'pg';
 import type { ByokPool } from '../../pool.js';
 
 const PRESENCE_COLUMNS =
-  'tenant_id, device_id, level, detail, configured_toolsets, client_version, protocol_versions, harnesses, observed_at, expires_at';
+  'tenant_id, device_id, level, detail, configured_toolsets, client_version, protocol_versions, harnesses, runtime_unavailable, observed_at, expires_at';
 
 interface PresenceRow {
   readonly tenant_id: string;
@@ -44,6 +46,7 @@ interface PresenceRow {
   readonly client_version: string | null;
   readonly protocol_versions: readonly number[] | null;
   readonly harnesses: readonly PresenceHarnessFact[] | null;
+  readonly runtime_unavailable: readonly PresenceRuntimeUnavailableFact[] | null;
   readonly observed_at: string;
   readonly expires_at: string;
 }
@@ -62,6 +65,7 @@ function toHint(row: PresenceRow): PresenceHint {
       ? {}
       : { protocolVersions: Object.freeze([...row.protocol_versions]) }),
     ...(row.harnesses === null ? {} : { harnesses: Object.freeze(row.harnesses.map(freezePresenceHarnessFact)) }),
+    ...(row.runtime_unavailable === null ? {} : { runtimeUnavailable: freezePresenceRuntimeUnavailable(row.runtime_unavailable) }),
     observedAt: row.observed_at,
     expiresAt: row.expires_at,
   };
@@ -124,7 +128,7 @@ export class PostgresPresenceStore implements PresenceStore {
     const allowedBefore = new Date(now.getTime() - input.minimumIntervalMs).toISOString();
     const result = await this.#pool.query<PresenceRow>(
       `INSERT INTO device_presence (${PRESENCE_COLUMNS})
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8::jsonb, $9, $10)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11)
        ON CONFLICT (tenant_id, device_id) DO UPDATE
           SET level       = EXCLUDED.level,
               detail      = EXCLUDED.detail,
@@ -132,11 +136,12 @@ export class PostgresPresenceStore implements PresenceStore {
               client_version = EXCLUDED.client_version,
               protocol_versions = EXCLUDED.protocol_versions,
               harnesses   = EXCLUDED.harnesses,
+              runtime_unavailable = EXCLUDED.runtime_unavailable,
               observed_at = EXCLUDED.observed_at,
               expires_at  = EXCLUDED.expires_at
         WHERE device_presence.expires_at <= EXCLUDED.observed_at
-           OR device_presence.observed_at <= $11
-           OR $12::boolean
+           OR device_presence.observed_at <= $12
+           OR $13::boolean
        RETURNING ${PRESENCE_COLUMNS}`,
       [
         tenant,
@@ -147,6 +152,7 @@ export class PostgresPresenceStore implements PresenceStore {
         input.clientVersion ?? null,
         input.protocolVersions === undefined ? null : JSON.stringify(input.protocolVersions),
         input.harnesses === undefined ? null : JSON.stringify(input.harnesses.map(freezePresenceHarnessFact)),
+        input.runtimeUnavailable === undefined ? null : JSON.stringify(freezePresenceRuntimeUnavailable(input.runtimeUnavailable)),
         observedAt,
         new Date(now.getTime() + input.ttlMs).toISOString(),
         allowedBefore,

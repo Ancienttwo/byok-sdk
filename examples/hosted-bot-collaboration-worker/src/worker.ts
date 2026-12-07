@@ -27,7 +27,7 @@ import { CLOUD_CAPABILITIES, createByokCloud, createHmacTokenSigner, createInPro
 import { createByokPool, createPostgresCloudStores, createPostgresCoreStores, PostgresProofReceiptRetentionAuthority } from '@byok-sdk/cloud-dataplane/runtime';
 import { COALESCE_DEFAULTS } from '@byok-sdk/bot-collaboration/rules';
 import type { FrozenSubmitPort } from '@byok-sdk/server/execution-core';
-import { EntryRefusedError, HostedCollaborationStore, HostedCommandEntry, HostedPasses, hostedMessageConsumer, UnauthenticatedError,
+import { EntryRefusedError, HostedCollaborationStore, HostedCommandEntry, HostedPasses, hostedMessageConsumer, runtimeFromPresence, UnauthenticatedError,
   type HostedSyncOptions, type HostedTaskPort, type PassReport } from '@byok-sdk/example-hosted-bot-collaboration/src/index';
 import { releaseAfterBody } from './body-lifetime';
 import { hostProjections, readHostScope, readHostScopeByToken, sha256Hex, type HostScope } from './host-scopes';
@@ -153,12 +153,18 @@ async function compose(env: Env, notify: () => void): Promise<Host> {
       return found;
     };
     const windowMs = milliseconds(env.H_COALESCE_WINDOW_MS, 'H_COALESCE_WINDOW_MS');
-    const store = new HostedCollaborationStore(hostPool, env.H_SCHEMA, { host: async key => (await config(key)).config,
-      ...(windowMs === undefined ? {} : { coalesce: { ...COALESCE_DEFAULTS, windowMs } }) });
     const objectStorage = { endpoint: env.BYOK_S3_ENDPOINT, bucket: env.BYOK_S3_BUCKET, accessKeyId: env.BYOK_S3_ACCESS_KEY_ID,
       secretAccessKey: env.BYOK_S3_SECRET_ACCESS_KEY, region: env.BYOK_S3_REGION, signingClock: clock };
     const core = createPostgresCoreStores({ pool: sdkPool, clock, objectStorage });
     const stores = await createPostgresCloudStores({ rateLimit: { tokensPerSecond: 50, burst: 100 }, pool: sdkPool, clock, crypto, objectStorage });
+    const readiness = (key: string) => cloud.readTenantReadiness(tenantOf(key));
+    const store = new HostedCollaborationStore(hostPool, env.H_SCHEMA, {
+      host: async key => {
+        const { config: hostConfig } = await config(key);
+        return { ...hostConfig, runtime: runtimeFromPresence((await readiness(key)).devices) };
+      },
+      ...(windowMs === undefined ? {} : { coalesce: { ...COALESCE_DEFAULTS, windowMs } }),
+    });
     const consumer = hostedMessageConsumer(store, { scopeOf });
     const observer: ByokCloudObserver = { onInboundCommitted: () => { notify(); } };
     const declared = fullCapabilityDeclaration();
@@ -204,7 +210,7 @@ async function compose(env: Env, notify: () => void): Promise<Host> {
     const hostPasses = new HostedPasses(hostPool, store, { task: taskPort, intervalMs: clockMs(env), sync: SYNC,
       replies: scope => ({
         agentMessage: (taskId, deviceId, agentRef) => cloud.readTaskAgentMessage(tenantOf(scope), deviceId, taskId, agentRef) }),
-      devices: scope => ({ readiness: () => cloud.readTenantReadiness(tenantOf(scope)) }),
+      devices: scope => ({ readiness: () => readiness(scope) }),
       projections: hostProjections(hostPool, env.HOST_SCHEMA),
       homes: scope => {
         const tenant = tenantOf(scope);

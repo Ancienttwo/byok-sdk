@@ -224,7 +224,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     const calls: Call[] = [];
     const base = settingsShell(calls)["byok-nsh-adapter"];
     const toolsets: ToolsetRegistryView["toolsets"] = [{
-      id: "docs", exposure: "direct", lifecycle: "ready", botAdmitted: false,
+      id: "docs", exposure: "direct", lifecycle: "ready",
       servers: [{ name: "docs-server", command: "/opt/mcp/docs", args: ["a b"], approveTools: ["read"] }],
       definitionRevision: "definition-1", observedTools: null, usedByBots: [],
     }];
@@ -277,13 +277,12 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
     await app.press("id:mcp-pick-executable-0");
     await app.waitUntil(() => app.value("id:mcp-server-command-0") === "/opt/mcp/new docs");
-    await app.press("id:mcp-bot-admitted");
     await app.press("id:mcp-save");
     await app.waitFor("id:mcp-error");
     expect(app.texts().join(" ")).toContain("The registry changed.");
     expect(app.texts().join(" ")).not.toContain("SDK detail");
     expect(calls.find((call) => call.method === "settings.saveToolset")?.params).toEqual({
-      id: "docs", botAdmitted: true, expectedRevision: "revision-1",
+      id: "docs", expectedRevision: "revision-1",
       config: { exposure: "direct", mcpServers: { "docs-server": { command: "/opt/mcp/new docs", args: ["a b"], approveTools: ["read"] } } },
     });
 
@@ -300,10 +299,30 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(Object.hasOwn(savedParams, "botAdmitted")).toBe(false);
   });
 
+  test("says once that custom tools need to be added again after the Host retired an old registry (#2856 M3)", async () => {
+    const base = settingsShell([])["byok-nsh-adapter"];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 900, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...base,
+          "ByokShell.call": (method: string, params: any) =>
+            method === "settings.toolsets"
+              ? { revision: "revision-1", toolsets: [], notice: "custom_tools_readd" }
+              : base["ByokShell.call"](method, params),
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-mcp");
+    await app.waitFor("id:mcp-readd-notice");
+    expect(app.shows("text:Your custom tools need to be added again")).toBe(true);
+  });
+
   test("lists each toolset's tools by server once a task has probed them", async () => {
     const base = settingsShell([])["byok-nsh-adapter"];
     const toolset = (id: string, servers: string[], observedTools: ToolsetRegistryView["toolsets"][number]["observedTools"]) => ({
-      id, exposure: "direct" as const, lifecycle: "unobserved" as const, botAdmitted: false,
+      id, exposure: "direct" as const, lifecycle: "unobserved" as const,
       servers: servers.map((name) => ({ name, command: `/opt/mcp/${name}`, args: [], approveTools: [] })),
       definitionRevision: `definition-${id}`, observedTools, usedByBots: [],
     });

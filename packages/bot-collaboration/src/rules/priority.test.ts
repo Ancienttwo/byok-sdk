@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
-import { DEVICE_CONCURRENCY, USER_RESERVED_SLOTS, admitDeviceSlot, isUnsubmitted, userFirst, type DispatchIntent, type QueuedIntent } from './priority';
+import { DEVICE_CONCURRENCY, MAIN_RESERVED_SLOTS, admitDeviceSlot, isUnsubmitted, userFirst, type DispatchIntent, type QueuedIntent } from './priority';
 
 const row = (id: string, sequence: number, rest: Partial<QueuedIntent> = {}): QueuedIntent =>
   ({ id, agent: 'agent-a', sequence, phase: 'queued', attempts: 0, ...rest });
-const dispatch = (id: string, source: DispatchIntent['source'], deviceId = 'device', occupies = false): DispatchIntent =>
-  ({ id, agent: 'agent-a', sequence: 1, phase: 'queued', attempts: 0, source, deviceId, occupies });
+const dispatch = (id: string, main: boolean, deviceId = 'device', occupies = false): DispatchIntent =>
+  ({ id, agent: 'agent-a', sequence: 1, phase: 'queued', attempts: 0, main, deviceId, occupies });
 
 it('puts a user intent ahead of the queued, never-submitted routine and bot_request intents of its Agent FIFO', () => {
   const inflight = row('inflight', 1, { phase: 'inflight', attempts: 1 });
@@ -38,19 +38,18 @@ it('moves no intent that a submit already began, and counts only queued intents 
   }
 });
 
-it('reserves one device slot for user work, and never moves a submitted intent to make room', () => {
-  expect(DEVICE_CONCURRENCY).toBe(8);
-  expect(USER_RESERVED_SLOTS).toBe(1);
-  const occupied = dispatch('running', 'routine', 'device', true);
-  expect(admitDeviceSlot(dispatch('next-bot', 'bot'), [occupied], 2)).toBe(false);
-  expect(admitDeviceSlot(dispatch('next-user', 'user'), [occupied], 2)).toBe(true);
+it('reserves one device slot for main work, and never moves a submitted intent to make room', () => {
+  expect(DEVICE_CONCURRENCY).toBe(16);
+  expect(MAIN_RESERVED_SLOTS).toBe(1);
+  const occupied = dispatch('running', false, 'device', true);
+  expect(admitDeviceSlot(dispatch('executor', false), [occupied], 2)).toBe(false);
+  expect(admitDeviceSlot(dispatch('main-report', true), [occupied], 2)).toBe(true);
   // The intent itself is never counted, so the check is the same before and after it becomes in-flight.
-  const start = dispatch('start', 'user');
+  const start = dispatch('start', true);
   expect(admitDeviceSlot(start, [start], 1)).toBe(true);
-  // A limit of 1 has no spare slot, so it disables the reservation instead of starving autonomous work.
-  expect(admitDeviceSlot(dispatch('solo', 'routine'), [], 1)).toBe(true);
-  expect(admitDeviceSlot(dispatch('solo', 'routine'), [occupied], 1)).toBe(false);
+  expect(admitDeviceSlot(dispatch('solo', false), [], 1)).toBe(false);
+  expect(admitDeviceSlot(dispatch('solo', false), [occupied], 1)).toBe(false);
   // Another device is not counted.
-  expect(admitDeviceSlot(dispatch('next-bot', 'routine', 'device-b'), [occupied], 1)).toBe(true);
-  expect(() => admitDeviceSlot(dispatch('x', 'user'), [], 0)).toThrow('positive safe integer');
+  expect(admitDeviceSlot(dispatch('executor', false, 'device-b'), [occupied], 2)).toBe(true);
+  expect(() => admitDeviceSlot(dispatch('x', true), [], 0)).toThrow('positive safe integer');
 });

@@ -1,11 +1,11 @@
-import { enqueue, hash, project, promoteOccurrence, type ApplicationRows, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf, type CollaborationState, type Turn } from './model.js';
+import { concludeOccurrence, enqueue, project, promoteOccurrence, taskId as taskIdOf, type ApplicationRows, type ExecutionTemplate, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
+import { intentFor, stateOf, type CollaborationState, type Turn, type TurnFailure } from './model.js';
 import { admitLedgerWouldDo } from './ledger-compatibility.js';
 import { intentFacts } from './delegation.js';
 import { turnIntentRetired } from './compaction.js';
 import { concludeRoutineTurn, routineOccurrence, type BotRoutine } from './routines.js';
 import { dreamHolds, dreamIntentIds } from './dream.js';
-import { syncTurn, type SyncFacts, type SyncOptions } from './rules/sync.js';
+import { syncTurn, type ExecutionUsageFact, type ResolveTurnExecution, type SyncFacts, type SyncOptions } from './rules/sync.js';
 import { autonomousIntentIds, userFirst } from './rules/priority.js';
 import { cardCallDue, cardRunning, commitCommand, endCardRun, refuseRetired, retiredIdentity, settleCardCall, startCardRun, type AdmittedIds, type Command,
   type CommandPorts } from './rules/commands.js';
@@ -14,6 +14,9 @@ import type { CommandRecord, CommitRequest, CommitResult } from './rules/commit.
 import { botDeviceRefusal } from './topology.js';
 import { retainRoots, type RetentionInput, type RetentionLimits, type RetentionResult } from './retention.js';
 import { refuseExported, refuseImported } from './switch.js';
+import { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume,
+  usageOfExecution } from './rules/terminal-facts.js';
+import { json, stampTurnEnded } from './rules/turn.js';
 
 // The L store of the commit contract (#739 D1): one K4 ledger transaction holds the state change,
 // the command record and the outbox rows. K4 deduplicates terminals and messages, so L records no callback.
@@ -59,7 +62,7 @@ export function commitInRows(state: CollaborationState, scope: string, request: 
 /** One retention call in one ledger transaction. K4 facts come from the same state. */
 export function retainInLedger(ledger: HostLedger, input: RetentionInput, limits: RetentionLimits): RetentionResult {
   return writeLedger(ledger, (s, rows) => retainRoots(stateOf(s.application), input, limits, {
-    hasIntent: turnId => !!s.intents[hash(turnId)],
+    hasIntent: turnId => !!intentFor(s, turnId),
     occurrenceOpen: turnId => { const occurrence = s.occurrences[routineOccurrence({ id: turnId })]; return !!occurrence && !occurrence.conclusion; },
   }, rows));
 }
@@ -68,50 +71,103 @@ export function retainInLedger(ledger: HostLedger, input: RetentionInput, limits
  * request, and a dream (#1475). A self continuation, an answer result or a Bot reply keeps its FIFO position.
  */
 function prioritiseUser(s: LedgerState, state: ReturnType<typeof stateOf>, user: Intent): void {
-  // K4 keys an intent by `hash(turn.id)`, so the priority rule compares intent ids, not Turn ids.
+  // K4 keys an intent by the hash of its key, so the priority rule compares intent ids.
   const autonomous = autonomousIntentIds(Object.values(state.turns), dreamIntentIds(state));
   const plan = userFirst(Object.values(s.intents), user.id, autonomous, s.sequence);
   if (!plan) return;
   for (const { id, sequence } of plan.assignments) s.intents[id]!.sequence = sequence;
   s.sequence = plan.sequence;
 }
+export function terminalFailure(s: LedgerState, turnId: string): TurnFailure | undefined {
+  const row = intentFor(s, turnId);
+  return failureOfTerminal(row && s.executions[row.taskId]?.terminal?.envelope);
+}
+function executionUsages(s: LedgerState, turnId: string): ExecutionUsageFact[] {
+  const row = intentFor(s, turnId);
+  if (!row) return [];
+  const usages: ExecutionUsageFact[] = [];
+  for (let generation = 0; generation <= row.generation; generation++) {
+    const id = taskIdOf(row.key, generation), execution = s.executions[id];
+    if (!execution) continue;
+    const usage = usageOfExecution(id, execution.started, execution.attempt, execution.terminal?.envelope);
+    if (usage) usages.push(usage);
+  }
+  return usages;
+}
 /**
  * One sync step of one Turn in the L ledger, inside the caller's transaction. The Host sync loop calls it for each Turn.
  * The K4 writes stay here: `enqueue`, `promoteOccurrence`, the intent cancel and the occurrence conclusion.
  * Returns true when the step queued work or concluded an occurrence, so that K4 drains again.
  */
-export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: ApplicationRows, turn: Turn, options: SyncOptions<BotRoutine>): boolean {
+export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: ApplicationRows, turn: Turn, options: SyncOptions<BotRoutine>,
+  resolveExecution?: ResolveTurnExecution<ExecutionTemplate>): boolean {
+  const state = stateOf(s.application);
+  refuseImported(state);
+  const prior = intentFor(s, turn.id);
+  const terminal = prior && s.executions[prior.taskId]?.terminal?.envelope;
+  if (retryDeclinedResume(state, turn, prior?.conclusion, prior?.execution.payload.session.mode, terminal)) {
+    refuseExported(state);
+    return true;
+  }
   const facts: SyncFacts = {
     intent: intentFacts(s).intent,
-    executionStarted: id => { const row = s.intents[hash(id)]; return !!row && !!s.executions[row.taskId]?.started; },
-    preparationError: id => s.intents[hash(id)]?.preparationError,
+    declineCode: () => terminal?.type === 'task.decline' ? terminal.payload.code : undefined,
+    executionStarted: id => { const row = intentFor(s, id); return !!row && !!s.executions[row.taskId]?.started; },
+    executionStartedAt: id => { const row = intentFor(s, id); return row ? executionStartedAt(s.executions[row.taskId]?.attempt) : undefined; },
+    executionUsages: id => executionUsages(s, id),
+    failure: id => terminalFailure(s, id),
+    memoryWarning: id => {
+      const row = intentFor(s, id);
+      return memoryWarningOfTerminal(row && s.executions[row.taskId]?.terminal?.envelope);
+    },
+    preparationError: id => intentFor(s, id)?.preparationError,
     retired: id => turnIntentRetired(ledger, s, turn, options.now) ? 'result_retired' : retiredIdentity('turn', id, (namespace, row) => rows.isRetired(namespace, row)) ? 'turn_retired' : undefined,
     // #957: a Turn whose Bot's device is frozen for a switch, or owned by H, is held and never frozen into an intent.
-    deviceRefusal: botId => botDeviceRefusal(stateOf(s.application), botId),
+    deviceRefusal: botId => botDeviceRefusal(state, botId),
     dreamHold: botId => dreamHolds(s).get(botId),
   };
-  refuseImported(stateOf(s.application));
-  const step = syncTurn(stateOf(s.application), turn, facts, options, (key, value) => project(s, key, value));
+  const step = syncTurn(state, turn, facts, options, (key, value) => project(s, key, value), resolveExecution);
   const more = applyStep();
+  const offer = step?.kind === 'freeze' ? step.input.execution : step?.kind === 'routine' ? step.execution : undefined;
+  clearFreshReaderSession(state, turn, offer);
   // The caller's transaction rolls the step back on an uncommitted import or an exported domain (#975).
-  refuseExported(stateOf(s.application));
+  refuseExported(state);
   return more;
   function applyStep(): boolean {
     switch (step?.kind) {
       case 'freeze': {
-        const intent = enqueue(s, ledger.tenant, step.input);
+        const input = step.input;
+        // A reader-capacity decline is a scheduler defect, so this lane never queues a K4 retry.
+        const intent = enqueue(s, ledger.tenant, input.execution.payload.homeAccess === 'memory-reader'
+          ? { ...input, retry: { maxAttempts: 1, delaysMs: [], retryFailures: false } }
+          : input);
         // #1229 item 1: a user-source intent goes ahead of the queued, never-submitted routine and bot_request intents
         // of the same Agent FIFO. Submitted work keeps its order and its taskId generation; the order lives in the ledger.
         if (step.input.source === 'user') prioritiseUser(s, stateOf(s.application), intent);
         return true;
       }
       case 'routine': promoteOccurrence(s, ledger.tenant, routineOccurrence(turn), step.execution); return true;
-      case 'cancel': s.intents[hash(turn.id)]!.cancelReason = 'cancelled'; return false;
+      case 'cancel': intentFor(s, turn.id)!.cancelReason = 'cancelled'; return false;
       // A concluded occurrence can make a staged version due, so the next pass drains K4 again.
       case 'ended': return turn.source === 'routine' && concludeRoutineTurn(s, turn);
       default: return false;
     }
   }
+}
+
+/** K4 marks an older unpromoted slot at wake admission. K8 settles it without waiting for the running Turn. */
+export function supersedeWaitingRoutine(s: LedgerState, turn: Turn, now: number,
+  publish: (key: string, value: Json) => void = (key, value) => project(s, key, value)): boolean {
+  if (turn.source !== 'routine' || turn.conclusion) return false;
+  const occurrence = s.occurrences[routineOccurrence(turn)];
+  if (!occurrence?.hook?.executionSuperseded || occurrence.intentId || occurrence.conclusion) return false;
+  concludeOccurrence(s, occurrence.key, 'superseded');
+  turn.status = 'failed'; turn.conclusion = 'superseded';
+  stampTurnEnded(stateOf(s.application), turn, now);
+  delete turn.blockedReason;
+  publish(`bot-turn:${turn.id}`, json({ owner: turn.botId, ...turn }));
+  turn.reported = true;
+  return true;
 }
 /** What a connector's `start` receives (ADR-058 D4): the card id, the confirmed branch and draft, and the run deadline. */
 export interface CardStart { readonly id: string; readonly action: string; readonly draft: Json; readonly deadlineAt: number }

@@ -6,7 +6,10 @@
  * approvals of its running work.
  */
 import { botRoutines, threadFacts, type CollaborationState, type Thread, type Turn, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
-import { delegationThreadId, threadStatus, type ThreadFacts, type ThreadStatusReason } from '@byok-sdk/bot-collaboration/rules';
+import {
+  delegationThreadId, threadStatus, type ThreadFacts, type ThreadMemoryWarning, type ThreadSessionReset,
+  type ThreadStatus as K8ThreadStatus, type ThreadStatusReason,
+} from '@byok-sdk/bot-collaboration/rules';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
 import type { TodoProgress } from '@byok-sdk/ui-runtime';
 import type { BotRow, TurnRecord } from '../store/types.ts';
@@ -31,10 +34,12 @@ export type ThreadReason =
   | { readonly kind: 'question'; readonly question: string }
   /** A pending confirmation card of the thread. */
   | { readonly kind: 'card' }
-  /** A confirmed card of the thread runs (ADR-058 D3): what it does and where, and whether it waits behind another. */
+  /** A confirmed card of the thread runs (ADR-058 D2): what it does and where. */
   | ({ readonly kind: 'action' } & CardActivity)
   /** An open Turn that cannot run: K8's blocked code. */
   | { readonly kind: 'blocked'; readonly code: string }
+  /** A failed Turn or pending tool approval or exhausted provider or device/bot concurrency cap (ADR-057 D9 / ADR-064). */
+  | Extract<ThreadStatusReason, { kind: 'failed' | 'tool_approval' | 'provider_exhausted' | 'concurrency_full' }>
   /** Its next Turn waits in the Bot's writer queue: what runs first, and how many items are ahead (ADR-057 D2, D4a). */
   | { readonly kind: 'queued'; readonly after: QueueLead | null; readonly ahead: number }
   /** Its inputs wait for their batch to seal. */
@@ -59,6 +64,18 @@ export interface ThreadSummary {
   readonly reason?: ThreadReason;
   /** The model's `status_note`, which K8 gives only when no structural reason applies. */
   readonly note?: string;
+  /** Bound provider template key for non-`main` threads (ADR-057 D1, ADR-064 D4). */
+  readonly provider?: string;
+  /** Coordinator's selection rationale for `provider` (ADR-057 D5, ADR-064 D4). */
+  readonly providerReason?: string;
+  /** `main` has an unviewed completed Turn (ADR-057 D9). */
+  readonly unread?: true;
+  /** Reader-attributed memory write detected on an executor Turn (ADR-057 D9). */
+  readonly memoryWarning?: ThreadMemoryWarning;
+  /** Thread started a fresh session instead of resuming (ADR-057 D4, D9). */
+  readonly sessionReset?: ThreadSessionReset;
+  /** Queue reason while waiting behind another Host-wide desktop operation (ADR-058 D4). */
+  readonly desktopQueueReason?: string;
   /** A delegation thread: the Bot that delegated it, while K8 or the transcript still knows. */
   readonly from?: string;
   /** A thread a Bot opened (`open_thread`): the thread it was opened from. */
@@ -123,10 +140,14 @@ export interface ThreadSources {
   readonly times: ReadonlyMap<string, number>;
   /** Pending approvals by Turn id. */
   readonly approvals: ReadonlyMap<string, number>;
-  /** What a running card does and where, for its thread's status (ADR-058 D3); undefined for a card K8 no longer holds. */
+  /** What a running card does and where, for its thread's status (ADR-058 D2); undefined for a card K8 no longer holds. */
   readonly cardActivity: (cardId: string) => CardActivity | undefined;
+  /** Queue reason for a thread waiting behind another Host-wide desktop operation (ADR-058 D4). */
+  readonly desktopQueueReason?: (threadId: string) => string | undefined;
   /** Todo progress by Turn id, folded from retained task activity timelines. */
   readonly progress: ReadonlyMap<string, TodoProgress>;
+  /** K8's own `threadStatus` (including scheduler/runtime facts such as `provider_exhausted`, `concurrency_full` and `tool_approval`), captured on the same ledger snapshot. */
+  readonly statusOf?: (threadId: string) => K8ThreadStatus | undefined;
 }
 
 /**
@@ -181,15 +202,22 @@ export class ThreadIndex {
     };
     for (const thread of threads) {
       const facts = factsByThread.get(thread.id)!;
-      const { status, reason, note } = threadStatus(thread, facts);
+      const { status, reason, note, unread, memoryWarning, sessionReset } = sources.statusOf?.(thread.id) ?? threadStatus(thread, facts);
       const words = reason === undefined ? undefined : this.#reason(reason, titleOf);
       const parent = thread.parentThreadId;
       const delegator = thread.origin === 'delegation' ? from.get(thread.id) : undefined;
       const progressOf = progressTurn(facts);
       const progress = progressOf === undefined ? undefined : sources.progress.get(progressOf);
+      const desktopQueueReason = sources.desktopQueueReason?.(thread.id);
       this.#summaries.set(thread.id, {
         id: thread.id, botId: thread.botId, origin: thread.origin, title: display(thread), state: thread.state, status,
         ...(words === undefined ? {} : { reason: words }), ...(note === undefined ? {} : { note }),
+        ...(thread.provider === undefined ? {} : { provider: thread.provider }),
+        ...(thread.reason === undefined ? {} : { providerReason: thread.reason }),
+        ...(unread ? { unread } : {}),
+        ...(memoryWarning === undefined ? {} : { memoryWarning }),
+        ...(sessionReset === undefined ? {} : { sessionReset }),
+        ...(desktopQueueReason === undefined ? {} : { desktopQueueReason }),
         ...(delegator === undefined ? {} : { from: delegator }),
         ...(parent === undefined ? {} : { parent: { threadId: parent, title: titleOf(parent) } }),
         approvals: approvals.get(thread.id) ?? 0, ...(progress === undefined ? {} : { progress }),
@@ -209,6 +237,7 @@ export class ThreadIndex {
       }
       case 'card': return { kind: 'card' };
       case 'blocked': return { kind: 'blocked', code: reason.reason };
+      case 'failed': case 'tool_approval': case 'provider_exhausted': case 'concurrency_full': return reason;
       case 'queued': {
         const lead = reason.behind;
         const after: QueueLead | null = lead === null ? null : lead.kind === 'dream' ? { kind: 'dream' }

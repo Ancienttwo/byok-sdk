@@ -6,6 +6,7 @@ import * as protocol from '@byok-sdk/protocol';
 import type { WatchCatalog } from '@byok-sdk/protocol/watch';
 import { canonical, HostLedger, type ExecutionServer } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { addTurn, stateOf, type CollaborationState } from './model';
 import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE, outcomeOffer, outcomeSchema, TIME_ZONES_MAX, type DraftChoices, type OutcomeOffer } from './schema';
 import { BotCollaboration } from './host';
@@ -19,12 +20,19 @@ type Schema = protocol.ResultSchema;
 const keys = (schema: Schema) => Object.keys(schema.properties ?? {});
 const schedule = (schema: Schema, action: string) => schema.properties![action]!.items!.properties!.schedule!;
 const zones = (schema: Schema, action: string) => schedule(schema, action).properties!.tz!.enum;
-/** A local team state whose Main Bot has one owner Turn `t1`. */
-function ownerState(): { state: CollaborationState; turn: ReturnType<typeof addTurn> } {
+/** A local team state whose Main Bot has one coordinator `main` Turn `t1` and one executor `owner` thread Turn `exec`. */
+function ownerState(withPeer = false): { state: CollaborationState; turn: ReturnType<typeof addTurn>; exec: ReturnType<typeof addTurn> } {
   const state = stateOf({});
-  state.team.bots.main = { id: 'main', name: 'Main Bot', role: 'Team owner', persona: '', model: 'default', mainBot: true, archived: false,
+  state.team.bots.main = { id: 'main', name: 'Captain', role: 'Coordinator', persona: '', model: 'default', mainBot: true, archived: false,
     revision: '1', readyRevision: '1', execution: template('device') }; addMainThread(state, 'main', 0);
-  return { state, turn: addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' }) };
+  if (withPeer) {
+    state.team.bots.helper = { id: 'helper', name: 'Helper', role: 'Worker', persona: '', model: 'default', mainBot: false, archived: false,
+      revision: '1', readyRevision: '1', execution: template('device', 'helper') }; addMainThread(state, 'helper', 0);
+  }
+  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1 };
+  const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
+  const exec = addTurn(state, { id: 'exec', root: 'exec', source: 'user', request: 'Run', botId: 'main', threadId: 'work', hop: 0, authority: 'owner' });
+  return { state, turn, exec };
 }
 const DRAFT: Schema = { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: { type: 'string', minLength: 1, maxLength: 12 } } };
 
@@ -35,15 +43,21 @@ it('keeps the default schema byte for byte without an offer or with an empty one
 });
 
 it('offers only the allowed actions of each Turn kind, and the frozen schema refuses the others', () => {
-  const { state, turn } = ownerState();
+  const { state, turn, exec } = ownerState(true);
   const offer = outcomeOffer({ actions: { turn: ['delegate'], main: ['team_note'] } });
   const owner = outcomeSchema('main', state, turn, ['default'], [], offer);
   // A threaded Turn always has status_note (ADR-057 D6); it is not an action, so the offer does not narrow it.
   expect(keys(owner)).toEqual(['delegate', 'status_note', 'team_note']);
   // A Bot Turn without owner authority gets only the `turn` list.
   expect(keys(outcomeSchema('main', state, { ...turn, authority: 'bot' }, ['default'], [], offer))).toEqual(['delegate', 'status_note']);
-  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: owner }, { delegate: [{ to: 'main', title: 'Task', request: 'Look' }] }).ok).toBe(true);
-  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: owner }, { ask_user: [{ question: 'Why?', answerKind: 'text' }] }).ok).toBe(false);
+  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: owner }, { delegate: [{ to: 'helper', title: 'Task', request: 'Look' }] }).ok).toBe(true);
+  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: owner }, { delegate: [{ to: 'main', title: 'Task', request: 'Look' }] }).ok).toBe(false);
+  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: owner }, { ask_user: { question: 'Why?', answerKind: 'text' } }).ok).toBe(false);
+  // An executor thread Turn narrows `delegate` to self-continuation and omits Main Bot team actions.
+  const executor = outcomeSchema('main', state, exec, ['default'], [], offer);
+  expect(keys(executor)).toEqual(['delegate', 'status_note']);
+  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: executor }, { delegate: [{ to: 'main', title: 'Task', request: 'Continue' }] }).ok).toBe(true);
+  expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: executor }, { delegate: [{ to: 'helper', title: 'Task', request: 'Cross' }] }).ok).toBe(false);
   // An empty list removes every action of that kind.
   expect(keys(outcomeSchema('main', state, turn, ['default'], [], outcomeOffer({ actions: { turn: [], main: [] } })))).toEqual(['status_note']);
 });
@@ -69,21 +83,23 @@ it('offers the Host time zones in create_routine and update_routine', () => {
   expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, routine('UTC')).ok).toBe(false);
 });
 
-it('offers the Host confirmable actions, so the connector gets only those', () => {
-  const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], [], outcomeOffer({ confirmable: [{ action: 'place_order', draft: DRAFT, runDeadlineMs: 60_000 }] }));
+it('offers the Host confirmable actions on executor threads, so the connector gets only those', () => {
+  const { state, exec } = ownerState();
+  const schema = outcomeSchema('main', state, exec, ['default'], [], outcomeOffer({ confirmable: [{ action: 'place_order', draft: DRAFT, runDeadlineMs: 60_000 }] }));
   const action = (name: string) => ({ confirmable_action: [{ action: name, summary: 'Buy', draft: { symbol: 'ACME' } }] });
   expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, action('place_order')).ok).toBe(true);
   expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema }, action('send_message')).ok).toBe(false);  // The run deadline is Host policy: it never enters the frozen schema.
   expect(JSON.stringify(schema)).not.toContain('runDeadlineMs');
 });
 
-it('offers confirmable_action without Host branches only with the watch branches (ADR-059 D9)', () => {
+it('offers confirmable_action without Host branches only with the watch branches on executor threads (ADR-059 D9)', () => {
+  const { state, exec } = ownerState();
   const offer = outcomeOffer({ actions: { turn: ['ask_user', 'confirmable_action'] }, confirmable: [] });
   const catalog: WatchCatalog = [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, tz: 'UTC', secrets: [],
     channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } } }];
-  const schema = (connection: 'connected' | 'none') => outcomeSchema('main', stateOf({}), undefined, ['default'], [], offer, { connection, secrets: {}, bots: ['main'], catalog, hostBranches: [] });
-  expect(keys(schema('none'))).toEqual(['ask_user']);
-  expect(keys(schema('connected'))).toEqual(['ask_user', 'confirmable_action']);
+  const schema = (connection: 'connected' | 'none') => outcomeSchema('main', state, exec, ['default'], [], offer, { connection, secrets: {}, bots: ['main'], catalog, hostBranches: [] });
+  expect(keys(schema('none'))).toEqual(['ask_user', 'status_note']);
+  expect(keys(schema('connected'))).toEqual(['ask_user', 'confirmable_action', 'status_note']);
   expect(JSON.stringify(schema('connected').properties!.confirmable_action)).toContain('"watch_create"');
 });
 
@@ -119,15 +135,20 @@ it('keeps both bounds with eight long time zones at the eight-routine limit', ()
   expect(zones(schema, 'update_routine')).toEqual(offer.timeZones);
 });
 
-it('keeps both bounds with the most confirmable actions, eight long time zones and the eight-routine limit', () => {
-  // `send_message` drafts with 64-byte action names, the frame of the CONFIRMABLE_MAX comment.
+it('keeps both bounds with the most confirmable actions on executor and worst-case coordinator main schema', () => {
+  const { state, turn, exec } = ownerState(true);
   const confirmable = Array.from({ length: CONFIRMABLE_MAX }, (_, n) => ({ action: `confirm_${n}`.padEnd(64, '_'), draft: DEFAULT_CONFIRMABLE[0].draft, runDeadlineMs: 60_000 }));
-  const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], routineViews('main', 8, 'report'), outcomeOffer({ timeZones: LONG_ZONES, confirmable }));
-  expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
-  // The figure of the CONFIRMABLE_MAX comment.
-  expect(Buffer.byteLength(JSON.stringify(schema))).toBe(10_961);
-  expect(protocol.resultOutcomeMaxBytes(schema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
-  expect(schema.properties!.confirmable_action!.items!.oneOf).toHaveLength(CONFIRMABLE_MAX);
+  const execSchema = outcomeSchema('main', state, exec, ['default'], [], outcomeOffer({ confirmable }));
+  expect(Buffer.byteLength(JSON.stringify(execSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
+  expect(protocol.resultOutcomeMaxBytes(execSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
+  expect(execSchema.properties!.confirmable_action!.items!.oneOf).toHaveLength(CONFIRMABLE_MAX);
+
+  // Coordinator `main` at 16 overview threads, 16 providers, 8 long time zones and 8 routines fits both bounds.
+  for (let i = 0; i < 16; i++) state.threads[`t-${i}`] = { id: `t-${i}`, botId: 'main', title: `Thread ${i}`, origin: 'owner', state: 'open', createdAt: i + 10 };
+  const providers = Array.from({ length: protocol.PROVIDER_ENUM_MAX }, (_, i) => `provider_${i}`);
+  const mainSchema = outcomeSchema('main', state, turn, ['default'], routineViews('main', 8, 'report'), outcomeOffer({ timeZones: LONG_ZONES }), undefined, undefined, undefined, providers);
+  expect(Buffer.byteLength(JSON.stringify(mainSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
+  expect(protocol.resultOutcomeMaxBytes(mainSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
 });
 
 const server = {
@@ -144,7 +165,7 @@ afterEach(async () => {
 function open(outcome?: OutcomeOffer, draftChoices?: (botId: string) => DraftChoices): BotCollaboration {
   root ??= mkdtempSync(join(tmpdir(), 'k8-outcome-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} },
+  return new BotCollaboration(server as never, ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} },
     ...(outcome ? { outcome } : {}), ...(draftChoices ? { draftChoices } : {}) });
 }
 
@@ -152,11 +173,13 @@ it('freezes the offer of BotOptions.outcome, and a new offer changes only Turns 
   expect(() => open({ timeZones: ['Mars/Olympus'] })).toThrow('Invalid time zone Mars/Olympus');
   expect(() => open({ confirmable: [{ action: 'a', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).toThrow(protocol.BotTurnOutcomeSchemaError);
   bot = open({ actions: { turn: ['delegate', 'ask_user'], main: [] } });
-  const first = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  const first = await bot.input('k1', 'Hello', { threadId: work });
   expect(keys(bot.snapshot().schemas[first]!)).toEqual(['delegate', 'ask_user', 'status_note']);
   await bot.close(); bot = undefined;
   bot = open({ actions: { turn: ['delegate'], main: [] } });
-  const second = await bot.input('k2', 'Hello again', { threadId: bot.mainThreadId() });
+  const secondThread = await bot.openThread('main', { requestId: 'second', title: 'Second thread' });
+  const second = await bot.input('k2', 'Hello again', { threadId: secondThread });
   expect({ first: keys(bot.snapshot().schemas[first]!), second: keys(bot.snapshot().schemas[second]!) })
     .toEqual({ first: ['delegate', 'ask_user', 'status_note'], second: ['delegate', 'status_note'] });
 });
@@ -170,12 +193,15 @@ const actionsOf = (schema: Schema) => {
 
 it('setOffer replaces the offer for Turns frozen after it, and refuses an offer it cannot take without changing anything', async () => {
   bot = open({ confirmable: BROWSER });
-  const first = await bot.input('k1', 'Hello', { threadId: bot.mainThreadId() });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  const first = await bot.input('k1', 'Hello', { threadId: work });
   await expect(bot.setOffer({ timeZones: ['Mars/Olympus'] })).rejects.toThrow('Invalid time zone Mars/Olympus');
   await expect(bot.setOffer({ confirmable: [{ action: 'a', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).rejects.toThrow(protocol.BotTurnOutcomeSchemaError);
-  const second = await bot.input('k2', 'Hello again', { threadId: bot.mainThreadId() });
+  const secondThread = await bot.openThread('main', { requestId: 'second', title: 'Second thread' });
+  const second = await bot.input('k2', 'Hello again', { threadId: secondThread });
   await bot.setOffer({ confirmable: [...BROWSER!, ...DEFAULT_CONFIRMABLE], actions: { turn: ['confirmable_action'], main: [] } });
-  const third = await bot.input('k3', 'And again', { threadId: bot.mainThreadId() });
+  const thirdThread = await bot.openThread('main', { requestId: 'third', title: 'Third thread' });
+  const third = await bot.input('k3', 'And again', { threadId: thirdThread });
   const schemas = bot.snapshot().schemas;
   expect([first, second, third].map(id => actionsOf(schemas[id]!))).toEqual([['browser_run'], ['browser_run'], ['browser_run', 'send_message']]);
   expect(keys(schemas[third]!)).toEqual(['confirmable_action', 'status_note']);
@@ -189,16 +215,19 @@ it('draftChoices narrows the draft enums of each Turn as it freezes, per Bot, wi
     asked.push(botId);
     return observation ? { browser_run: { basedOn: [observation, 'fresh'] } } : {};
   });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
   const basedOn = (turnId: string) => bot!.snapshot().schemas[turnId]!.properties!.confirmable_action!.items!.properties!.draft!.properties!.basedOn!.enum;
-  const fresh = await bot.input('k1', 'Open the page', { threadId: bot.mainThreadId() });
+  const fresh = await bot.input('k1', 'Open the page', { threadId: work });
   observation = 'obs-1';
-  const later = await bot.input('k2', 'Click the button', { threadId: bot.mainThreadId() });
+  const laterThread = await bot.openThread('main', { requestId: 'later', title: 'Later thread' });
+  const later = await bot.input('k2', 'Click the button', { threadId: laterThread });
   expect({ fresh: basedOn(fresh), later: basedOn(later) }).toEqual({ fresh: ['fresh'], later: ['obs-1', 'fresh'] });
   expect(asked).toEqual(['main', 'main']);
 });
 
 it('draftChoices that the offer cannot take fail the pass, and the Turn does not freeze', async () => {
   bot = open({ confirmable: BROWSER }, () => ({ browser_run: { url: ['https://example.com'] } }));
-  await expect(bot.input('k1', 'Open the page', { threadId: bot.mainThreadId() })).rejects.toThrow('The browser_run draft declares no top-level string enum url');
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  await expect(bot.input('k1', 'Open the page', { threadId: work })).rejects.toThrow('The browser_run draft declares no top-level string enum url');
   expect(bot.snapshot().schemas).toEqual({});
 });

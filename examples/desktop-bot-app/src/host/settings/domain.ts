@@ -1,20 +1,26 @@
 /** The Host side of the settings bridge domain (`src/bridge/domains/settings.ts`). Owned by A5 #1809. */
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   McpToolsetDefinitionRevisionConflictError, McpToolsetRevisionConflictError, McpToolsetValidationError,
   type Daemon, type McpToolsetRegistryStatus, type McpToolsetReloadReceipt,
 } from '@byok-sdk/client';
+import {
+  MODEL_CAPABILITIES, MODEL_FAMILIES, MODEL_RELATIVE_COSTS, MODEL_RELATIVE_SPEEDS, MODEL_TIERS, QUOTA_ACCOUNTS,
+  type ModelCapability, type ModelClassification, type ModelFamily, type ModelProfileOverlay, type ModelRelativeCost,
+  type ModelRelativeSpeed, type ModelTier, type QuotaAccount,
+} from '@byok-sdk/protocol';
 import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { BotToolsetRefusal } from '../../bridge/domains/bot.ts';
-import { type SkillFolderParams, type DeviceParams, type RemoveSkillParams, type RemoveToolsetParams, type SaveToolsetParams,
-  type SettingsMethods, type ToolsetMutationResult, type ToolsetRegistryView,
+import {
+  type ClearProviderExhaustionParams, type DeviceParams, type ProviderConfiguration, type BotProviderSettings, type ThreadModelPick,
+  type RemoveSkillParams, type RemoveToolsetParams, type SaveToolsetParams, type SetProvidersParams,
+  type SettingsMethods, type SkillFolderParams, type ToolsetMutationResult, type ToolsetRegistryView,
 } from '../../bridge/domains/settings.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { deviceSettings, exportDiagnostics } from './device.ts';
 import { changedToolsets, externalEffectRefusal, McpToolsetExternalEffectError } from './mcp-identify.ts';
-import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
+import { daemonToolsets, isRecord, MCP_TOOLSETS_SCHEMA_VERSION, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
 import type { McpToolsetsFile, ToolsetBot, ToolsetReferenceRefusal } from './types.ts';
 import { DAMAGED_SKILLS_MESSAGE } from './skills-controller.ts';
 import { SkillsDamagedError } from './skills-store.ts';
@@ -54,12 +60,13 @@ function removeToolsetParams(params: unknown): RemoveToolsetParams {
 
 function saveToolsetParams(params: unknown): SaveToolsetParams {
   const envelope = removeToolsetParams(params);
-  const { config, botAdmitted } = params as Record<string, unknown>;
-  if (!isRecord(config) || (botAdmitted !== undefined && typeof botAdmitted !== 'boolean')) {
-    throw new BridgeError('invalid_params', 'settings.saveToolset needs an object config and optional boolean botAdmitted');
+  const value = params as Record<string, unknown>;
+  checkKeys(value, ['id', 'expectedRevision', 'config'], 'settings.saveToolset');
+  if (!isRecord(value.config)) {
+    throw new BridgeError('invalid_params', 'settings.saveToolset needs an object config');
   }
   // SAFETY: The bridge owns the envelope. The daemon validates the config before it can be persisted or used.
-  return { ...envelope, config: config as unknown as SaveToolsetParams['config'], ...(botAdmitted === undefined ? {} : { botAdmitted }) };
+  return { ...envelope, config: value.config as unknown as SaveToolsetParams['config'] };
 }
 
 function noParams(params: unknown, method: string): void {
@@ -85,12 +92,134 @@ function skillFolderParams(method: string, params: unknown): SkillFolderParams {
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
 const methodFailed = (error: unknown): BridgeError => new BridgeError('method_failed', errorMessage(error));
 
+function isEnumValue<T extends string>(allowed: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value);
+}
+
+function checkKeys(value: Record<string, unknown>, allowed: readonly string[], label: string): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) throw new BridgeError('invalid_params', `${label} has unknown field ${JSON.stringify(key)}`);
+  }
+}
+
+function capabilityList(value: unknown, label: string): ModelCapability[] {
+  if (!Array.isArray(value) || !value.every(item => isEnumValue(MODEL_CAPABILITIES, item))) {
+    throw new BridgeError('invalid_params', `${label} must be an array of valid model capabilities`);
+  }
+  return [...new Set(value)];
+}
+
+function parseClassification(value: unknown, label: string): ModelClassification {
+  if (!isRecord(value)) throw new BridgeError('invalid_params', `${label} must be an object`);
+  checkKeys(value, ['tier', 'capabilities', 'bestFor', 'family', 'quotaAccount', 'relativeSpeed', 'relativeCost'], label);
+  if (!isEnumValue(MODEL_TIERS, value.tier)) throw new BridgeError('invalid_params', `${label}.tier must be "fast" or "deep"`);
+  const capabilities = capabilityList(value.capabilities, `${label}.capabilities`);
+  if (value.bestFor !== undefined && typeof value.bestFor !== 'string') throw new BridgeError('invalid_params', `${label}.bestFor must be a string`);
+  if (value.family !== undefined && !isEnumValue(MODEL_FAMILIES, value.family)) throw new BridgeError('invalid_params', `${label}.family is invalid`);
+  if (value.quotaAccount !== undefined && !isEnumValue(QUOTA_ACCOUNTS, value.quotaAccount)) throw new BridgeError('invalid_params', `${label}.quotaAccount is invalid`);
+  if (value.relativeSpeed !== undefined && !isEnumValue(MODEL_RELATIVE_SPEEDS, value.relativeSpeed)) throw new BridgeError('invalid_params', `${label}.relativeSpeed is invalid`);
+  if (value.relativeCost !== undefined && !isEnumValue(MODEL_RELATIVE_COSTS, value.relativeCost)) throw new BridgeError('invalid_params', `${label}.relativeCost is invalid`);
+  return {
+    tier: value.tier,
+    capabilities,
+    ...(value.bestFor === undefined ? {} : { bestFor: value.bestFor }),
+    ...(value.family === undefined ? {} : { family: value.family as ModelFamily }),
+    ...(value.quotaAccount === undefined ? {} : { quotaAccount: value.quotaAccount as QuotaAccount }),
+    ...(value.relativeSpeed === undefined ? {} : { relativeSpeed: value.relativeSpeed as ModelRelativeSpeed }),
+    ...(value.relativeCost === undefined ? {} : { relativeCost: value.relativeCost as ModelRelativeCost }),
+  };
+}
+
+function parseOverlay(value: unknown, label: string): ModelProfileOverlay {
+  if (!isRecord(value)) throw new BridgeError('invalid_params', `${label} must be an object`);
+  checkKeys(value, ['enabled', 'priority', 'tier', 'addCapabilities', 'removeCapabilities', 'note', 'classification', 'unavailable'], label);
+  if (value.enabled !== undefined && typeof value.enabled !== 'boolean') throw new BridgeError('invalid_params', `${label}.enabled must be a boolean`);
+  if (value.priority !== undefined && (typeof value.priority !== 'number' || !Number.isFinite(value.priority))) {
+    throw new BridgeError('invalid_params', `${label}.priority must be a finite number`);
+  }
+  if (value.tier !== undefined && !isEnumValue(MODEL_TIERS, value.tier)) throw new BridgeError('invalid_params', `${label}.tier must be "fast" or "deep"`);
+  const addCapabilities = value.addCapabilities === undefined ? undefined : capabilityList(value.addCapabilities, `${label}.addCapabilities`);
+  const removeCapabilities = value.removeCapabilities === undefined ? undefined : capabilityList(value.removeCapabilities, `${label}.removeCapabilities`);
+  if (value.note !== undefined && typeof value.note !== 'string') throw new BridgeError('invalid_params', `${label}.note must be a string`);
+  if (value.unavailable !== undefined && typeof value.unavailable !== 'boolean') throw new BridgeError('invalid_params', `${label}.unavailable must be a boolean`);
+  const classification = value.classification === undefined ? undefined : parseClassification(value.classification, `${label}.classification`);
+  return {
+    ...(value.enabled === undefined ? {} : { enabled: value.enabled }),
+    ...(value.priority === undefined ? {} : { priority: value.priority }),
+    ...(value.tier === undefined ? {} : { tier: value.tier as ModelTier }),
+    ...(addCapabilities === undefined ? {} : { addCapabilities }),
+    ...(removeCapabilities === undefined ? {} : { removeCapabilities }),
+    ...(value.note === undefined ? {} : { note: value.note }),
+    ...(classification === undefined ? {} : { classification }),
+    ...(value.unavailable === undefined ? {} : { unavailable: value.unavailable }),
+  };
+}
+
+function parseThreadModel(value: unknown, label: string): ThreadModelPick {
+  if (!isRecord(value)) throw new BridgeError('invalid_params', `${label} must be an object`);
+  checkKeys(value, ['model', 'effort'], label);
+  if (typeof value.model !== 'string' || value.model === '') throw new BridgeError('invalid_params', `${label}.model must be a non-empty string`);
+  if (value.effort !== undefined && (typeof value.effort !== 'string' || value.effort === '')) {
+    throw new BridgeError('invalid_params', `${label}.effort must be a non-empty string`);
+  }
+  return { model: value.model, ...(value.effort === undefined ? {} : { effort: value.effort }) };
+}
+
+/** App defaults (`bots` allowed) or one Bot's override (`threadModel` allowed: the composer pick is per conversation). */
+function parseProviderSettings(value: unknown, label: string, allowBots: boolean): ProviderConfiguration | BotProviderSettings {
+  if (!isRecord(value)) throw new BridgeError('invalid_params', `${label} must be an object`);
+  checkKeys(value, allowBots ? ['coordinator', 'overlays', 'bots'] : ['coordinator', 'overlays', 'threadModel'], label);
+  if (value.coordinator !== undefined && (typeof value.coordinator !== 'string' || value.coordinator === '')) {
+    throw new BridgeError('invalid_params', `${label}.coordinator must be a non-empty string`);
+  }
+  let overlays: Record<string, ModelProfileOverlay> | undefined;
+  if (value.overlays !== undefined) {
+    if (!isRecord(value.overlays)) throw new BridgeError('invalid_params', `${label}.overlays must be an object`);
+    overlays = {};
+    for (const [key, entry] of Object.entries(value.overlays)) {
+      if (key === '') throw new BridgeError('invalid_params', `${label}.overlays keys must be non-empty`);
+      overlays[key] = parseOverlay(entry, `${label}.overlays[${JSON.stringify(key)}]`);
+    }
+  }
+  const threadModel = allowBots || value.threadModel === undefined ? undefined : parseThreadModel(value.threadModel, `${label}.threadModel`);
+  let bots: Record<string, BotProviderSettings> | undefined;
+  if (allowBots && value.bots !== undefined) {
+    if (!isRecord(value.bots)) throw new BridgeError('invalid_params', `${label}.bots must be an object`);
+    bots = {};
+    for (const [botId, entry] of Object.entries(value.bots)) {
+      if (botId === '') throw new BridgeError('invalid_params', `${label}.bots keys must be non-empty`);
+      bots[botId] = parseProviderSettings(entry, `${label}.bots[${JSON.stringify(botId)}]`, false);
+    }
+  }
+  return {
+    ...(value.coordinator === undefined ? {} : { coordinator: value.coordinator }),
+    ...(overlays === undefined ? {} : { overlays }),
+    ...(bots === undefined ? {} : { bots }),
+    ...(threadModel === undefined ? {} : { threadModel }),
+  };
+}
+
+function setProvidersParams(params: unknown): SetProvidersParams {
+  if (!isRecord(params) || Object.keys(params).length !== 1 || !Object.hasOwn(params, 'configuration')) {
+    throw new BridgeError('invalid_params', 'settings.setProviders needs { configuration: ProviderConfiguration }');
+  }
+  return { configuration: parseProviderSettings(params.configuration, 'configuration', true) as ProviderConfiguration };
+}
+
+function clearProviderExhaustionParams(params: unknown): ClearProviderExhaustionParams {
+  if (!isRecord(params) || Object.keys(params).length !== 2
+    || typeof params.deviceId !== 'string' || params.deviceId === ''
+    || typeof params.provider !== 'string' || params.provider === '') {
+    throw new BridgeError('invalid_params', 'settings.clearProviderExhaustion needs { deviceId: string, provider: string }');
+  }
+  return { deviceId: params.deviceId, provider: params.provider };
+}
+
 type PolicyBot = ToolsetBot & { readonly archived: boolean; readonly toolsets?: readonly string[] };
 
 interface ToolsetUsePolicy {
   bots(): readonly PolicyBot[];
   active(): readonly { readonly botId: string; readonly toolsets: readonly string[] }[];
-  setReadOnlyToolsets(ids: readonly string[]): Promise<void>;
 }
 
 class ToolsetReferenceError extends Error {
@@ -118,8 +247,6 @@ function registryCollision(registry: McpToolsetsFile, ids: readonly string[]): s
   return collidingMcpToolsetServerName(ids.map(id => serverNames(registry.toolsets[id]?.config)));
 }
 
-const admittedIds = ({ toolsets }: McpToolsetsFile): string[] => Object.keys(toolsets).filter(id => toolsets[id]!.botAdmitted).sort();
-
 /** Owns the Host registry file and serializes registry and roster mutations. */
 export class McpToolsetsController {
   private pending: Promise<void> = Promise.resolve();
@@ -139,14 +266,6 @@ export class McpToolsetsController {
     this.committedStatus = daemon.status().toolsets;
   }
 
-  /**
-   * K8's read-only policy for a registry file: the toolsets that the user admits for Bots, and always the Host's own.
-   * K8 refuses a policy without a toolset that its templates require.
-   */
-  admittedToolsets(file: McpToolsetsFile = this.current): readonly string[] {
-    return [...admittedIds(file), ...this.reservedIds, ...this.selectableProductIds].sort();
-  }
-
   bindPolicy(policy: ToolsetUsePolicy): void {
     if (this.policy) throw new Error('MCP toolset policy is already bound');
     this.policy = policy;
@@ -164,16 +283,9 @@ export class McpToolsetsController {
     return result;
   }
 
-  private registryRevision(): string {
-    const { toolsets } = this.current;
-    const admission = Object.keys(toolsets).sort().map(id => [id, toolsets[id]!.botAdmitted]);
-    const snapshot = JSON.stringify([this.committedStatus.revision, admission]);
-    return `sha256:${createHash('sha256').update(snapshot).digest('hex')}`;
-  }
-
   private revisionConflict(expectedRevision: string | undefined, sdkRevision: string):
     (BotToolsetRefusal & { readonly code: 'mcp_toolset_revision_conflict' }) | undefined {
-    if ((expectedRevision === undefined || expectedRevision === this.registryRevision()) && sdkRevision === this.committedStatus.revision) return undefined;
+    if ((expectedRevision === undefined || expectedRevision === this.committedStatus.revision) && sdkRevision === this.committedStatus.revision) return undefined;
     return { ok: false, code: 'mcp_toolset_revision_conflict', message: 'The MCP toolset registry changed. Reload it and try again.' };
   }
 
@@ -182,7 +294,7 @@ export class McpToolsetsController {
     const conflict = this.revisionConflict(expectedRevision, this.daemon.status().toolsets.revision);
     if (conflict) return conflict;
     for (const id of ids) {
-      if (!this.selectableProductIds.includes(id) && !this.current.toolsets[id]?.botAdmitted) throw new Error(`MCP toolset ${id} is not admitted for Bots`);
+      if (!this.selectableProductIds.includes(id) && !Object.hasOwn(this.current.toolsets, id)) throw new Error(`MCP toolset ${id} is not available for Bots`);
     }
     const collision = registryCollision(this.current, ids);
     if (collision !== undefined) {
@@ -192,9 +304,7 @@ export class McpToolsetsController {
   }
 
   private assertUnused(next: McpToolsetsFile, bots: readonly PolicyBot[]): void {
-    const withdrawn = new Set(Object.entries(this.current.toolsets)
-      .filter(([id, entry]) => !Object.hasOwn(next.toolsets, id) || (entry.botAdmitted && !next.toolsets[id]!.botAdmitted))
-      .map(([id]) => id));
+    const withdrawn = new Set(Object.keys(this.current.toolsets).filter(id => !Object.hasOwn(next.toolsets, id)));
     if (withdrawn.size === 0) return;
     const usesWithdrawn = (ids: readonly string[]) => ids.some(id => withdrawn.has(id));
     const users = new Set(bots.filter(bot => !bot.archived && usesWithdrawn(bot.toolsets ?? [])).map(bot => bot.id));
@@ -222,12 +332,13 @@ export class McpToolsetsController {
     // Mirror live observations only while the daemon is on the committed definitions.
     if (live.revision === this.committedStatus.revision) this.committedStatus = live;
     return {
-      revision: this.registryRevision(),
+      revision: this.committedStatus.revision,
+      ...(this.store.retired ? { notice: 'custom_tools_readd' as const } : {}),
       toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation, observedTools }) => {
-        const { config, botAdmitted } = this.current.toolsets[id]!;
+        const { config } = this.current.toolsets[id]!;
         const { state, ...details } = observation ?? { state: 'unobserved' as const };
         return {
-          id, definitionRevision, lifecycle: state, ...details, botAdmitted,
+          id, definitionRevision, lifecycle: state, ...details,
           exposure: config.exposure ?? 'direct',
           servers: Object.entries(config.mcpServers).map(([name, { command, args = [], approveTools = [] }]) => ({ name, command, args, approveTools })),
           observedTools: observedTools ?? null,
@@ -250,11 +361,10 @@ export class McpToolsetsController {
     return this.exclusive(() => this.view());
   }
 
-  saveToolset({ id, config, botAdmitted, expectedRevision }: SaveToolsetParams): Promise<ToolsetMutationResult> {
+  saveToolset({ id, config, expectedRevision }: SaveToolsetParams): Promise<ToolsetMutationResult> {
     return this.exclusive(() => {
-      const admitted = botAdmitted ?? (Object.hasOwn(this.current.toolsets, id) && this.current.toolsets[id]!.botAdmitted);
-      const toolsets = { ...this.current.toolsets, [id]: { config, botAdmitted: admitted } };
-      return this.commit({ schemaVersion: 1, toolsets }, expectedRevision);
+      const toolsets = { ...this.current.toolsets, [id]: { config } };
+      return this.commit({ schemaVersion: MCP_TOOLSETS_SCHEMA_VERSION, toolsets }, expectedRevision);
     });
   }
 
@@ -265,7 +375,7 @@ export class McpToolsetsController {
       }
       const toolsets = { ...this.current.toolsets };
       delete toolsets[id];
-      return this.commit({ schemaVersion: 1, toolsets }, expectedRevision);
+      return this.commit({ schemaVersion: MCP_TOOLSETS_SCHEMA_VERSION, toolsets }, expectedRevision);
     });
   }
 
@@ -299,24 +409,17 @@ export class McpToolsetsController {
     // Identify only what changed: every toolset already installed passed this check at start or when it was saved.
     const externalEffect = await externalEffectRefusal(changedToolsets(this.current, next));
     if (externalEffect) throw externalEffect;
-    const previous = this.admittedToolsets();
-    const admitted = this.admittedToolsets(next);
     const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);
-    let policyUpdated = false;
     try {
-      if (!isDeepStrictEqual(previous, admitted)) {
-        await policy.setReadOnlyToolsets(admitted);
-        policyUpdated = true;
+      if (persist) {
+        await this.store.write(next);
+        this.store.retired = false;
       }
-      if (persist) await this.store.write(next);
     } catch (error) {
-      const rollback = await Promise.allSettled([
-        Promise.resolve().then(() => this.daemon.reloadMcpToolsets(daemonToolsets(this.current), receipt.revision)),
-        ...(policyUpdated ? [policy.setReadOnlyToolsets(previous)] : []),
-      ]);
-      const failures = rollback.flatMap(result => result.status === 'rejected' ? [errorMessage(result.reason)] : []);
-      if (failures.length > 0) {
-        throw methodFailed(`MCP toolsets commit failed: ${errorMessage(error)}. Rollback failed: ${failures.join(', ')}`);
+      try {
+        this.daemon.reloadMcpToolsets(daemonToolsets(this.current), receipt.revision);
+      } catch (rollbackError) {
+        throw methodFailed(`MCP toolsets commit failed: ${errorMessage(error)}. Rollback failed: ${errorMessage(rollbackError)}`);
       }
       throw error;
     }
@@ -372,6 +475,18 @@ export async function createSettingsDomain(context: HostContext): Promise<HostDo
           if (error instanceof SkillsDamagedError) throw new Error(DAMAGED_SKILLS_MESSAGE, { cause: error });
           throw error;
         }
+      },
+      'settings.providers': params => {
+        noParams(params, 'settings.providers');
+        return context.providers.view();
+      },
+      'settings.setProviders': async params => {
+        const { configuration } = setProvidersParams(params);
+        return context.providers.setConfiguration(configuration);
+      },
+      'settings.clearProviderExhaustion': async params => {
+        const { deviceId, provider } = clearProviderExhaustionParams(params);
+        return context.providers.clearExhaustion(deviceId, provider);
       },
     },
   };

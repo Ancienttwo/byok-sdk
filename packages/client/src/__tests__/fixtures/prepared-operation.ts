@@ -16,6 +16,8 @@ import {
 export interface PreparedOperationResources {
   workspaceDir: string;
   skills?: readonly ProjectedSkill[];
+  disableNativeWriteTools?: boolean;
+  resourceFolders?: readonly string[];
   scratch?: import('../../daemon/retention/scratch').ExecutionScratch;
   env: NodeJS.ProcessEnv;
   mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
@@ -89,6 +91,7 @@ export async function startPreparedOperation(
   try {
     const runtimeLaunch = await prepared.operation.resolveRuntimeLaunch?.({
       kind: 'instruction', cwd: resources.workspaceDir, env: resources.env, scratch, signal: resources.signal,
+      ...(resources.disableNativeWriteTools === undefined ? {} : { disableNativeWriteTools: resources.disableNativeWriteTools }),
       ...(manifest.lease === undefined ? {} : { agentHome: { canonicalHome: manifest.lease.canonicalHome,
         access: manifest.homeAccess ?? 'writer' } }),
     });
@@ -96,6 +99,8 @@ export async function startPreparedOperation(
       ...(runtimeLaunch === undefined ? {} : { runtimeLaunch }),
       kind: 'instruction',
       ...(resources.skills === undefined ? {} : { skills: resources.skills }),
+      ...(resources.disableNativeWriteTools === undefined ? {} : { disableNativeWriteTools: resources.disableNativeWriteTools }),
+      ...(resources.resourceFolders === undefined ? {} : { resourceFolders: resources.resourceFolders }),
       mcpEnv: projectPiMcpEnvironment(resources.env),
       manifest,
       instruction: offer.instruction,

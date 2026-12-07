@@ -1,11 +1,11 @@
 /**
- * Settings › MCP refuses the external-effect servers (ADR-058 D6). Browser and desktop control reach a Bot only through
- * a confirmation card that the effects runner executes (ADR-058 D1), so the Host does not admit agent-browser,
- * agent-desktop or Cua Driver as an MCP toolset. Before it admits a toolset, the Host starts each server once, sends an
- * MCP `initialize`, and reads the name the server reports in `serverInfo`.
+ * Settings › MCP refuses external-effect servers (ADR-058 D1, D3, D4). Browser (`agent-browser`) and desktop
+ * (`cua-driver`) control are provided by the Host's isolated effects runner with per-tool authorization and per-Bot
+ * browser isolation, so the Host does not admit `agent-browser`, `cua-driver`, or legacy `agent-desktop` as a
+ * user-configured MCP toolset. Before it admits a toolset, the Host starts each server once, sends an MCP
+ * `initialize`, and reads the name the server reports in `serverInfo`.
  *
- * The check catches a misconfiguration. It does not catch a server wrapped to report another name, so admitting a
- * toolset stays the user's declaration that the toolset is read-only.
+ * The check catches a misconfiguration. It does not catch a server wrapped to report another name.
  */
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -16,9 +16,9 @@ import { isRecord } from './mcp-store.ts';
 import type { ExternalEffectRefusalCode, McpToolsetsFile } from './types.ts';
 
 /**
- * The `serverInfo.name` of each external-effect server, read from its MCP `initialize` result:
+ * The `serverInfo.name` of each external-effect server refused in Settings › MCP, read from its MCP `initialize` result:
  * - agent-browser: `cli/src/mcp.rs` at vercel-labs/agent-browser v0.45.0;
- * - agent-desktop: `server_info()` in `src/mcp/mod.rs` at vercel-labs/agent-desktop v1.4.0;
+ * - agent-desktop (legacy): `server_info()` in `src/mcp/mod.rs` at vercel-labs/agent-desktop v1.4.0;
  * - Cua Driver: `initialize_result()` in `libs/cua-driver/rust/crates/cua-driver-core/src/protocol.rs` at
  *   trycua/cua `cua-driver-rs-v0.73.0`.
  */
@@ -37,7 +37,7 @@ export class McpToolsetExternalEffectError extends Error {
   readonly code = EXTERNAL_EFFECT_REFUSAL_CODE;
   constructor(readonly toolsetId: string, readonly serverName: string, readonly identifiedAs: string) {
     super(`MCP toolset ${JSON.stringify(toolsetId)} server ${JSON.stringify(serverName)} is ${identifiedAs}. `
-      + 'Bots use browser and desktop control only through confirmation cards: the app sets them up itself; turn them on or off in Settings › Browser and computer use.');
+      + 'Bots use browser and desktop control through the Host\'s isolated external-operations runner: turn them on or off in Settings › Browser and computer.');
     this.name = 'McpToolsetExternalEffectError';
   }
 }

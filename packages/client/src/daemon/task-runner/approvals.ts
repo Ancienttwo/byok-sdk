@@ -18,6 +18,7 @@ import {
   type ApprovalOrigin as ReducerApprovalOrigin,
 } from './state.js';
 import { hostFor, type HostApprovalRequest, type TaskRunnerHost } from './host.js';
+import { NON_INTERACTIVE_REFUSAL } from '../../tool-authorization.js';
 import { taskTearingDown, taskTerminalSelected } from './support.js';
 import { beginTerminal, drainApprovals } from './finish.js';
 
@@ -222,6 +223,10 @@ export async function requestApproval(
   // Teardown may retain ownership solely to retry disposal or terminal commit.
   if (!active || taskTearingDown(this, taskId)) {
     return { approved: false, reason: NOT_ACTIVE };
+  }
+  // ADR-065 D4c: a task that cannot prompt refuses every tool approval instead of queuing one.
+  if (kind === 'tool-authorization' && active.toolAuthorization.onAsk === 'refuse') {
+    return { approved: false, reason: NON_INTERACTIVE_REFUSAL };
   }
   const host = approvalHost.call(this);
   // A request can only be dispatched or queued for a task whose reducer phase

@@ -19,6 +19,7 @@ import {
   MESSAGE_PAYLOAD_SCHEMAS,
   SEALED_PAYLOAD_CATEGORIES,
   SessionSelectionSchema,
+  TaskOfferPayloadSchema,
   TaskOfferPlainPayloadSchema,
   TaskOfferSealedPayloadSchema,
   WIRE_ADDITIONS,
@@ -245,5 +246,23 @@ describe('native session offer admission (#1526)', () => {
   it('refuses nativeSessions with preparation in the wire decoder', () => {
     const result = TaskOfferPlainPayloadSchema.safeParse({ ...native, preparation: corpusOffers.find(p => p.preparation !== undefined)!.preparation });
     expect(result.error!.issues.some(issue => issue.path[0] === 'instruction')).toBe(true);
+  });
+});
+
+describe('coordinator offer admission', () => {
+  const ordinary = corpusOffers.find(payload => payload.coordinator === true)!;
+  it('preserves the marker through Host and wire parsing', () => {
+    expect(TaskOfferPayloadSchema.parse(HostOfferPlainPayloadSchema.parse(ordinary))).toEqual(ordinary);
+  });
+
+  it.each(['preparation', 'homeAccess', 'nativeSessions', 'sealing'])(
+    'refuses the marker on an offer with %s', field => {
+      const base = corpusOffers.find(payload => payload[field] !== undefined)!;
+      expect(TaskOfferPayloadSchema.safeParse({ ...base, coordinator: true }).success).toBe(false);
+    });
+
+  it('rejects a retryable coordinator decline', () => {
+    expect(readDeclineCode('coordinator_unsupported')).toEqual({ code: 'coordinator_unsupported' });
+    expect(MESSAGE_PAYLOAD_SCHEMAS['task.decline'].safeParse({ reason: 'Unsupported', code: 'coordinator_unsupported', retryable: true }).success).toBe(false);
   });
 });

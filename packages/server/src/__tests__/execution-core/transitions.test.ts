@@ -36,9 +36,10 @@ describe('agentKey', () => {
 });
 
 it.each([
-  ['writer', 'agent_home_writer_busy'],
-  ['memory-reader', 'agent_home_reader_busy'],
-] as const)('backs off a busy %s and settles cancellation before retry time', async (homeAccess, code) => {
+  ['fresh writer cancels in backoff', 'writer', 'agent_home_writer_busy', false],
+  ['fresh reader cancels in backoff', 'memory-reader', 'agent_home_reader_busy', false],
+  ['resuming reader retries with the same session', 'memory-reader', 'agent_home_reader_busy', true],
+] as const)('backs off a busy execution: %s', async (_name, homeAccess, code, resume) => {
   const root = mkdtempSync(join(tmpdir(), 'k4-backoff-cancel-'));
   const ledger = new HostLedger(join(root, 'host.sqlite'), 'test');
   const agentRef = { agentId: 'main', profileRevision: '1' };
@@ -48,14 +49,19 @@ it.each([
   });
   const server = { executions: { submit }, tasks: {
     offer: async (id: string) => offers.get(id),
-    // Every attempt ends with a busy decline, so the intent goes to backoff.
-    deviceTerminal: async (id: string) => offers.has(id) ? { envelope: { task_id: id, type: 'task.decline', payload: { code, retryable: true } } } : undefined,
+    deviceTerminal: async (id: string) => {
+      if (!offers.has(id)) return undefined;
+      const payload = offers.size === 1 ? { code, retryable: true } : { reason: 'Session handoff refused', retryable: false };
+      return { envelope: { task_id: id, type: 'task.decline', payload } };
+    },
     attempt: async (id: string) => offers.has(id) ? { taskId: id, deviceId: 'device', agentRef, status: 'declined' } : undefined,
     cancel: vi.fn(),
   }, wakes: { schedule: vi.fn(), cancel: vi.fn(), pending: async () => [] } } as unknown as ExecutionServer;
-  const core = new HostExecutionCore(server, ledger, { now: () => 1000 });
-  const input = { key: 'turn', source: 'user', waitUntil: 60_000, retry: { maxAttempts: 2, delaysMs: [10_000], retryFailures: false },
-    execution: { deviceId: 'device', payload: { target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, session: { mode: 'fresh' }, instruction: 'Reply.', agentRef,
+  let now = 1000;
+  const core = new HostExecutionCore(server, ledger, { now: () => now });
+  const session = resume ? { mode: 'resume', sessionRef: 'prior-session' } : { mode: 'fresh' };
+  const input = { key: 'turn', source: 'user', waitUntil: 60_000, retry: { maxAttempts: 3, delaysMs: [10_000, 10_000], retryFailures: false },
+    execution: { deviceId: 'device', payload: { target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, session, instruction: 'Reply.', agentRef,
       ...(homeAccess === 'memory-reader' ? { homeAccess } : {}),
       egressPolicy: { policyRevision: 'v1', activity: { delivery: 'latest-value', maxCoalesceMs: 250, maxEventBytes: 4096 },
         reliable: { maxPendingEventsPerAgent: 16, maxPendingBytesPerAgent: 4096, maxPendingBytesPerTenant: 16384 },
@@ -64,6 +70,19 @@ it.each([
   try {
     await core.enqueue(input);
     expect(core.intent('turn')).toMatchObject({ phase: 'backoff', notBefore: 11_000 });
+    if (resume) {
+      now = 11_000;
+      await core.drain();
+      expect(submit).toHaveBeenCalledTimes(2);
+      const [first, second] = submit.mock.calls.map(([offer]) => offer);
+      expect(second!.taskId).not.toBe(first!.taskId);
+      expect([first, second]).toEqual([
+        expect.objectContaining({ payload: expect.objectContaining({ session }) }),
+        expect.objectContaining({ payload: expect.objectContaining({ session }) }),
+      ]);
+      expect(core.intent('turn')).toMatchObject({ phase: 'settled', conclusion: 'declined', attempts: 2 });
+      return;
+    }
     await core.cancel('turn');
     expect(core.intent('turn')).toMatchObject({ phase: 'settled', conclusion: 'cancelled' });
     expect(submit).toHaveBeenCalledTimes(1);

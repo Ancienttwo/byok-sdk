@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { hash, HostLedger, MIN_TOMBSTONE_RETENTION_MS, WAKE_HORIZON_MS, type HostJobHandler, type HostJobRoutineDefinition } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { json, stateOf } from './model';
 import { botRoutines, createDefinition, endable, owned, ownerRoutineUpdate, routineOccurrence, updateDefinition } from './routines';
@@ -28,8 +29,9 @@ afterEach(async () => { await bot?.close(); await fixture?.close(); bot = undefi
 const schedule: RoutineScheduleFields = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24, tz: 'UTC' };
 async function setup(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> {
   clock = Date.now();
-  fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot!.consume(wake, signal) });
-  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
+  fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions,
+    consume: (wake, signal) => bot!.consume(wake, signal) });
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...testProviderOptions(), botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
     now: () => clock, dreaming: false, ...rest });
   return bot;
 }
@@ -64,10 +66,10 @@ it('keeps the SDK, routine calendar and K4 horizon at 368 days', () => {
   expect(WAKE_HORIZON_MS).toBe(ROUTINE_HORIZON_MS);
 });
 
-it('offers all ordinary Bot actions and rejects a target field', () => {
+it('offers coordinator routine actions on main and rejects a target field', () => {
   const routines = botRoutines([routineRow(createDefinition([], 'main', 'task-1', 0, action('old prompt'), 'bot'))]);
   const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], routines);
-  expect(Object.keys(schema.properties!)).toEqual(['delegate', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine']);
+  expect(Object.keys(schema.properties!)).toEqual(['ask_user', 'create_routine', 'update_routine', 'cancel_routine']);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { create_routine: [{ localId: 'new_routine_1', schedule: DAILY, prompt: 'test', target: 'other' }] }).ok).toBe(false);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { delegate: [{ to: 'other', title: 'Task', request: 'test' }] }).ok).toBe(false);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { update_routine: [{ routineId: routines[0]!.id, prompt: 'new' }] }).ok).toBe(true);
@@ -150,7 +152,11 @@ it('keeps a running routine Turn and only the latest queued one when slots overl
   await due(id);
   expect(occurrences(id).map(row => row.conclusion)).toEqual([undefined, 'superseded', undefined]);
   expect(turns().map(turn => turn.conclusion)).toEqual([undefined, 'superseded', undefined]);
-  expect(turns().map(turn => turn.status)).toEqual(['processing', 'failed', 'processing']);
+  expect(turns().map(turn => turn.status)).toEqual(['processing', 'failed', 'queued']);
+  expect(bot!.core.intent(turns()[1]!.id)).toBeUndefined();
+  expect(bot!.core.intent(turns()[2]!.id)).toBeUndefined();
+  await finish(turns()[0]!.id);
+  await running(turns()[2]!.id);
 });
 
 it('holds a due undelivered slot on update, runs it with the old version, and switches when its Turn settles', async () => {

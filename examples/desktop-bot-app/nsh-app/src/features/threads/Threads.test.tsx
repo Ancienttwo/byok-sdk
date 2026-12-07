@@ -631,3 +631,74 @@ describe("Live thread status (#2751, DESIGN.md §27)", () => {
     expect(still.shows("id:conv-row-dd1 >> text:3/6")).toBe(true);
   });
 });
+
+describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)", () => {
+  const SHOP: ThreadSummary = {
+    id: "owner:o1", botId: "w", origin: "owner", title: "Shop", state: "open", status: "working", approvals: 0, at: 6,
+    provider: "claude-sonnet", providerReason: "Fast enough for a price check",
+    sessionReset: { turnId: "t2", reason: "retarget" },
+  };
+  const PROVIDERS = {
+    deviceId: "dev", configuration: {}, exhausted: [],
+    models: [{ id: "claude-sonnet", label: "Sonnet", runtime: "claude", executor: true, keyProfile: false, effective: { status: "classified" } }],
+  };
+
+  function threadShell(calls: Call[]) {
+    let title = SHOP.title;
+    const summary = () => ({ ...SHOP, title });
+    return {
+      "byok-nsh-adapter": {
+        "ByokShell.start": { started: true, alreadyStarted: false, state: { state: "running", pid: 1, activeWork: 0 } },
+        "ByokShell.call": (method: string, params: any) => {
+          calls.push({ method, params });
+          if (method === "keys.list") return [];
+          if (method === "settings.providers") return PROVIDERS;
+          if (method === "effects.settings") {
+            return {
+              settings: {}, browserSessions: {}, desktopSession: null,
+              threadPreviews: { [SHOP.id]: [{ id: "p1", kind: "browser", botId: "w", threadId: SHOP.id, turnId: "t2", tool: "open", target: "shop.example.com", ok: true, at: 1 }] },
+            };
+          }
+          if (method === "thread.rename") {
+            title = params.title;
+            return null;
+          }
+          if (method === "board.view") {
+            const base = { bots: [WRITER], roles: [], models: MODELS, groups: groups([summary()]), needsYou: 0, busy: false, deviceName: "Studio Mac" };
+            if (params.botId === null) return base;
+            const thread = params.threadId === SHOP.id ? summary() : WRITER_MAIN;
+            return {
+              ...base, bot: { botId: "w", groups: groups([WRITER_MAIN, summary()]) },
+              thread: { botId: "w", threadId: thread.id, thread, items: [], artifacts: [], cancellable: [], forwardTargets: [] },
+            };
+          }
+          if (method === "bot.library") return { botId: params?.botId, threads: [] };
+          if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
+          if (method === "activity.cards") return [];
+          return null;
+        },
+      },
+    };
+  }
+
+  test("the row and the thread's header name its AI and why, say it started over, link its browser steps, and Rename edits the title", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: threadShell(calls) });
+    await app.waitFor(`id:thread-row-${SHOP.id}`);
+    expect(app.shows("text:Sonnet works on it · Started over with another AI")).toBe(true);
+    expect(app.accessibility(`id:thread-row-${SHOP.id}`)?.label).toContain("Sonnet works on it");
+
+    await app.press(`id:thread-row-${SHOP.id}`);
+    await app.waitFor("id:conv-thread-facts");
+    expect(app.shows("text:Why: Fast enough for a price check")).toBe(true);
+    await app.press("id:conv-thread-preview");
+    await app.waitFor("id:effects-preview-p1");
+
+    await app.press("id:conv-thread-rename");
+    await app.waitFor("id:conv-thread-title-input");
+    await app.type("id:conv-thread-title-input", " prices");
+    await app.press("id:conv-thread-rename-save");
+    await app.waitFor("id:conv-thread-rename");
+    expect(commands(calls, "thread.rename")).toEqual([{ threadId: SHOP.id, title: "Shop prices" }]);
+  });
+});

@@ -39,7 +39,8 @@ export function createPiHostReady(session: { readonly sessionId: string }): PiHo
 
 export interface PiRpcHostConfig {
   readonly format: 'byok.pi.rpc-launch';
-  readonly version: 12;
+  readonly version: 13;
+  readonly disableNativeWriteTools: boolean;
   /**
    * `keys-profile`: the keys launcher parents this host, and the provider key
    * arrives over its private IPC channel. `pi-auth-store`: the device's own
@@ -96,11 +97,12 @@ function failUsage(message: string): never {
 export function parsePiRpcHostConfig(value: unknown): PiRpcHostConfig {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('config must be an object');
   const raw = value as Record<string, unknown>;
-  const keys = ['format', 'version', 'credentialSource', 'cwd', 'mcp', 'agentUserContext', 'agentHome', 'skillPaths', 'agentExtensionPaths', 'toolAuthorization', 'fileScope'];
+  const keys = ['format', 'version', 'credentialSource', 'cwd', 'mcp', 'agentUserContext', 'agentHome', 'skillPaths', 'agentExtensionPaths', 'toolAuthorization', 'fileScope', 'disableNativeWriteTools'];
   if (Object.keys(raw).some((key) => !keys.includes(key)) || keys.some((key) => !(key in raw))) {
     fail(`config must contain exactly ${keys.join(', ')}`);
   }
-  if (raw.format !== 'byok.pi.rpc-launch' || raw.version !== 12) fail('unsupported config format/version');
+  if (raw.format !== 'byok.pi.rpc-launch' || raw.version !== 13) fail('unsupported config format/version');
+  if (typeof raw.disableNativeWriteTools !== 'boolean') fail('config.disableNativeWriteTools must be a boolean');
   const resources = parsePiAgentResources({ agentUserContext: raw.agentUserContext, extensionPaths: raw.agentExtensionPaths });
   const skillPaths = parsePiResourcePaths(raw.skillPaths, 'skillPaths');
   const credentialSource = raw.credentialSource;
@@ -118,6 +120,7 @@ export function parsePiRpcHostConfig(value: unknown): PiRpcHostConfig {
   }
   const mcp = parseTaskScopedMcpConfig(raw.mcp, fail);
   const fileScope = raw.fileScope === null ? null : parseSerializedFileScopeGrant(raw.fileScope, fail);
+  if (raw.disableNativeWriteTools && fileScope !== null) fail('tool-off requires the ordinary writer lane');
   if (fileScope?.mode === 'memory' && (resources.agentUserContext !== 'excluded'
     || agentHome !== raw.cwd || fileScope.home.path !== raw.cwd
     || skillPaths.length !== 0 || resources.extensionPaths.length !== 0
@@ -126,7 +129,7 @@ export function parsePiRpcHostConfig(value: unknown): PiRpcHostConfig {
     fail('memory lane requires only its Agent home and no resource or approval grants');
   }
   return {
-    format: 'byok.pi.rpc-launch', version: 12,
+    format: 'byok.pi.rpc-launch', version: 13, disableNativeWriteTools: raw.disableNativeWriteTools,
     credentialSource: credentialSource as PiRpcHostConfig['credentialSource'], cwd: raw.cwd, mcp,
     agentUserContext: resources.agentUserContext,
     agentHome: agentHome as string | null,
@@ -308,7 +311,7 @@ export async function runPiRpcHost(argv: readonly string[], packaging: 'installe
   // register, so an unscoped child never appears. bash/MCP/extensions remain
   // per-call approval.
   const subagentExtensionPaths: string[] = [];
-  if (config.credentialSource !== 'keys-profile') {
+  if (config.credentialSource !== 'keys-profile' && !config.disableNativeWriteTools) {
     const fileScoped = config.fileScope !== null && config.toolAuthorization !== null;
     if (packaging === 'installed') {
       const gateExtension = fileURLToPath(new URL('./pi-subagent-gate.js', import.meta.url));
@@ -368,10 +371,16 @@ export async function runPiRpcHost(argv: readonly string[], packaging: 'installe
     configureSession: session => refusePiSubagentHostCommands(session, [`<inline:${PI_SUBAGENT_HOST_EXTENSION}>`, ...subagentExtensionPaths]),
     provider: args.provider, model: args.model, exactModel: args.exactModel, thinking: args.thinking,
     ...(resourceAgentDir === undefined ? {} : { resourceAgentDir }),
+    ...(config.disableNativeWriteTools ? {
+      // Modifiers keep the SDK's reserved and mediated MCP tools active.
+      tools: ['-write', '-edit', '-bash', '-powershell'],
+      excludeTools: ['write', 'edit', 'bash', 'powershell'],
+    } : {}),
     resourceLoaderOptions: {
       extensionFactories,
       additionalSkillPaths: [...config.skillPaths],
-      additionalExtensionPaths: [...subagentExtensionPaths, ...config.agentExtensionPaths],
+      additionalExtensionPaths: config.disableNativeWriteTools ? [] : [...subagentExtensionPaths, ...config.agentExtensionPaths],
+      ...(config.disableNativeWriteTools ? { noExtensions: true } : {}),
       ...(agentHome === null ? {} : {
         noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
         // Only instruction files whose real path is at or below the Agent home

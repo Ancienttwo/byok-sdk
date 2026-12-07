@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { hash, HostLedger } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import type { ExecutionServer } from '@byok-sdk/server/execution-core';
 import { BotCollaboration, type BotOptions } from './host';
 import { contextPack } from './schema';
@@ -26,14 +27,13 @@ async function setup(rest: Partial<BotOptions> = {}, wrap?: (server: ExecutionSe
     agentMessage: { consume: async () => ({ outcome: 'accepted' }) },
   });
   const base = template(fixture.deviceId);
-  const options: BotOptions = { botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8a' }, payload: {
+  const options: BotOptions = { ...testProviderOptions(), botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8a' }, payload: {
     ...base.payload, messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
   } }, connector: settlingConnector(() => bot), dreaming: false, ...rest };
   bot = new BotCollaboration(wrap?.(fixture.server) ?? fixture.server, fixture.ledger, options);
-  // Test fixture: the Main Bot applies its autonomous actions; the product default is observe (#1229).
-  fixture.ledger.transaction(s => { stateOf(s.application).team.bots.main!.autonomy = 'auto'; });
   return options;
 }
+const workThread = (requestId = 'work') => bot.openThread('main', { requestId, title: 'Work' });
 async function running(id: string) {
   await vi.waitFor(() => expect(fixture.adapter.sessions.has(bot.core.intent(id)!.taskId)).toBe(true), { timeout: 5000 });
   return fixture.adapter.sessions.get(bot.core.intent(id)!.taskId)!;
@@ -91,21 +91,34 @@ it('settles a collected image on recovery and continues with the next Turn in th
   expect(bot.snapshot().turns[id]).toMatchObject(failure);
 });
 
+it('creates the first-run Bot as Captain (mainBot: true, Coordinator persona) in auto autonomy (ADR-057 D10)', async () => {
+  await setup();
+  expect(bot.snapshot().team.bots.main).toMatchObject({
+    id: 'main',
+    name: 'Captain',
+    role: 'Coordinator',
+    mainBot: true,
+    autonomy: 'auto',
+  });
+  expect(bot.snapshot().team.bots.main!.persona).toContain('coordinator');
+});
+
 it('runs submit_result -> self delegation -> confirmation -> connector -> action_result through the real SDK and daemon', async () => {
   const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
   const connector = settlingConnector(() => bot, run);
   const options = await setup({ connector });
-  const root = await bot.input('long-task', 'Prepare a message', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('long-task', 'Prepare a message', { threadId });
   await finish(root, { delegate: [{ to: 'main', title: 'Task', request: 'Prepare the final draft' }] });
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 1, delegation: 0, thread: 0 });
+  expect(bot.snapshot().budgets[root]).toMatchObject({ continuation: 1, thread: 0, threadMessage: 0, threadContinuations: { [threadId]: 1 } });
   expect(child.hop).toBe(0);
   await finish(child.id, { confirmable_action: [{ action: 'send_message', summary: 'Send draft', draft: { text: 'Hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   expect(card.state).toBe('pending');
   expect(run).not.toHaveBeenCalled();
   const offer = await fixture.server.tasks.offer(bot.core.intent(child.id)!.taskId);
-  expect(offer?.payload).toMatchObject({ terminalProjection: { contract: 'bot-turn-outcome.v2' } });
+  expect(offer?.payload).toMatchObject({ terminalProjection: { contract: 'bot-turn-outcome.v3' } });
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   expect(String(offer?.payload.instruction)).toContain('ContextPack:');
   expect(String(offer?.payload.instruction)).toContain('four continuations');
@@ -130,13 +143,15 @@ it('returns ask_user answers and keeps rejected and expired cards free of connec
   let now = Date.now();
   const run = vi.fn(() => ({ ok: true }));
   await setup({ now: () => now, connector: settlingConnector(() => bot, run) });
-  const root = await bot.input('questions', 'Ask me', { threadId: bot.mainThreadId() });
-  await finish(root, { ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] },
+  const threadId = await workThread();
+  const root = await bot.input('questions', 'Ask me', { threadId });
+  await finish(root, { ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A', consequence: 'Fast path' }, { id: 'b', label: 'B' }], recommended: 'a' },
     confirmable_action: [{ action: 'send_message', summary: 'Reject this', draft: { text: 'a' } }] });
   const question = Object.values(bot.snapshot().questions)[0]!;
   await expect(bot.answer(question.id, 'invalid')).rejects.toThrow('Invalid answer');
   await bot.answer(question.id, 'a');
   const answer = Object.values(bot.snapshot().turns).find(t => t.source === 'answer')!;
+  expect(JSON.parse(answer.request)).toMatchObject({ answer: 'a', question: { recommended: 'a', options: [{ id: 'a', label: 'A', consequence: 'Fast path' }, { id: 'b', label: 'B' }] } });
   await finish(answer.id, { confirmable_action: [{ action: 'send_message', summary: 'Expire this', draft: { text: 'b' } }] });
   const cards = Object.values(bot.snapshot().cards);
   await bot.decide(cards[0]!.id, 'rejected');
@@ -149,16 +164,17 @@ it('returns ask_user answers and keeps rejected and expired cards free of connec
 
 it('caps self continuations at four and includes policy rejection in the next frozen ContextPack', async () => {
   await setup();
-  const root = await bot.input('budget', 'Work', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('budget', 'Work', { threadId });
   let id = root;
   for (let i = 0; i < 5; i++) {
     await finish(id, { delegate: [{ to: 'main', title: 'Task', request: `step ${i}` }] });
     if (i < 4) id = Object.values(bot.snapshot().turns).filter(t => t.source === 'continuation').at(-1)!.id;
   }
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 4, delegation: 0, thread: 0 });
+  expect(bot.snapshot().budgets[root]).toMatchObject({ continuation: 4, thread: 0, threadMessage: 0, threadContinuations: { [threadId]: 4 } });
   expect(Object.values(bot.snapshot().turns)).toHaveLength(5);
   expect(contextPack(bot.snapshot()).rejectedActions).toContainEqual(expect.objectContaining({ action: 'delegate', reason: 'Continuation budget is 4' }));
-  const next = await bot.input('next', 'What happened?', { threadId: bot.mainThreadId() });
+  const next = await bot.input('next', 'What happened?', { threadId });
   const offer = await fixture.server.tasks.offer(bot.core.intent(next)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   expect(String(offer?.payload.instruction)).toContain('Continuation budget is 4');
@@ -168,7 +184,8 @@ it('caps self continuations at four and includes policy rejection in the next fr
 it('reports a failed continuation and a failed confirmed connector result', async () => {
   // A start that throws did not take the card over, so the card fails with its error (ADR-058 D4).
   await setup({ connector: { start: () => { throw new Error('provider refused'); } } });
-  const root = await bot.input('failure', 'Work', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('failure', 'Work', { threadId });
   await finish(root, { delegate: [{ to: 'main', title: 'Task', request: 'continue' }], confirmable_action: [{ action: 'send_message', summary: 'send', draft: { text: 'x' } }] });
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
   (await running(child.id)).fail();
@@ -242,24 +259,25 @@ it('settles old work before switching pending version, including pause and resum
 });
 
 it('puts a refused action in ContextPack and still applies a valid self delegation', async () => {
-  await setup();
-  const root = await bot.input('full-notes', 'Add a note', { threadId: bot.mainThreadId() });
-  fixture.ledger.transaction(s => { stateOf(s.application).team.notes = Array.from({ length: 20 }, (_, i) => ({ id: `note-${i}`, text: 'Note' })); });
-  await finish(root, { team_note: { text: 'One more' }, delegate: [{ to: 'main', title: 'Task', request: 'Explain the refusal' }] });
-  expect(bot.snapshot().team.notes).toHaveLength(20);
-  expect(bot.snapshot().rejected).toContainEqual(expect.objectContaining({ action: 'team_note', reason: 'Team note limit is 20' }));
+  await setup({ connector: { ...settlingConnector(() => bot), validateDraft: () => 'Draft policy refused' } });
+  const threadId = await workThread();
+  const root = await bot.input('full-notes', 'Send a draft', { threadId });
+  await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'One more' } }], delegate: [{ to: 'main', title: 'Task', request: 'Explain the refusal' }] });
+  expect(Object.values(bot.snapshot().cards)).toHaveLength(0);
+  expect(bot.snapshot().rejected).toContainEqual(expect.objectContaining({ action: 'confirmable_action', reason: 'Draft policy refused' }));
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
   await running(child.id);
   const offer = await fixture.server.tasks.offer(bot.core.intent(child.id)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
-  expect(String(offer.payload.instruction)).toContain('Team note limit is 20');
+  expect(String(offer.payload.instruction)).toContain('Draft policy refused');
   await finish(child.id);
 });
 
 it('replays a committed confirmation with the same connector key after restart', async () => {
   const keys: string[] = [];
   const options = await setup({ connector: settlingConnector(() => bot, card => { keys.push(card.id); return { externalId: card.id }; }) });
-  const root = await bot.input('replay', 'Send', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('replay', 'Send', { threadId });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   await bot.close();
@@ -324,7 +342,8 @@ async function observed(id: string, turn: Record<string, unknown>) {
 }
 it('#2244: a K4 event settlement advances the Turn and freezes its successor with no K8 call', async () => {
   await setup();
-  const root = await bot.input('self-success', 'Work', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('self-success', 'Work', { threadId });
   (await running(root)).finish({ delegate: [{ to: 'main', title: 'Task', request: 'Continue' }] });
   await observed(root, { status: 'succeeded' });
   expect(Object.values(fixture.ledger.snapshot().outbox)).toContainEqual(expect.objectContaining({ id: `bot-turn:${root}` }));
@@ -367,10 +386,11 @@ it('drains immediate real SDK terminals to a fixed point without stranding a con
     await vi.waitFor(async () => expect(await server.tasks.deviceTerminal(input.taskId)).toBeDefined(), { timeout: 5000 });
     return result;
   } } }));
-  const root = await bot.input('immediate-chain', 'Work through this chain', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('immediate-chain', 'Work through this chain', { threadId });
   expect(Object.values(bot.snapshot().turns)).toHaveLength(5);
   expect(Object.values(bot.snapshot().turns).every(turn => turn.status === 'succeeded')).toBe(true);
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 4, delegation: 0, thread: 0 });
+  expect(bot.snapshot().budgets[root]).toMatchObject({ continuation: 4, thread: 0, threadMessage: 0, threadContinuations: { [threadId]: 4 } });
   expect(fixture.adapter.starts).toHaveLength(5);
   expect(bot.snapshot().rejected).toContainEqual(expect.objectContaining({ action: 'delegate', reason: 'Continuation budget is 4' }));
 });
@@ -378,9 +398,14 @@ it('drains immediate real SDK terminals to a fixed point without stranding a con
 
 it('gives a user answer a new stable continuation budget', async () => {
   await setup();
-  const root = await bot.input('answer-budget', 'Ask a question', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('answer-budget', 'Ask a question', { threadId });
   await finish(root, { ask_user: { question: 'Continue?', answerKind: 'text' } });
-  fixture.ledger.transaction(s => { stateOf(s.application).budgets[root]!.continuation = 4; });
+  fixture.ledger.transaction(s => {
+    const budget = stateOf(s.application).budgets[root]!;
+    budget.continuation = 4;
+    budget.threadContinuations = { [threadId]: 4 };
+  });
   const question = Object.values(bot.snapshot().questions)[0]!;
   await bot.answer(question.id, 'Yes');
   await bot.answer(question.id, 'Yes');
@@ -402,7 +427,8 @@ it('ADR-058 D4: a run whose settle never committed ends as restart with the unkn
     return { externalId: effects.get(card.id)! };
   });
   const options = await setup({ connector });
-  const root = await bot.input('effect-before-crash', 'Send', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('effect-before-crash', 'Send', { threadId });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   const transaction = fixture.ledger.transaction.bind(fixture.ledger);
@@ -435,20 +461,20 @@ it('ADR-058 D4: a run whose settle never committed ends as restart with the unkn
 });
 
 it('delivers rejected feedback to the Bot once while preserving the first frozen ContextPack', async () => {
-  await setup();
-  const root = await bot.input('feedback-root', 'Add a note', { threadId: bot.mainThreadId() });
-  fixture.ledger.transaction(s => { stateOf(s.application).team.notes = Array.from({ length: 20 }, (_, i) => ({ id: `note-${i}`, text: 'Note' })); });
-  await finish(root, { team_note: { text: 'One more' }, delegate: [{ to: 'main', title: 'Task', request: 'Explain the refusal' }] });
+  await setup({ connector: { ...settlingConnector(() => bot), validateDraft: () => 'Draft policy refused' } });
+  const threadId = await workThread();
+  const root = await bot.input('feedback-root', 'Send a draft', { threadId });
+  await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'One more' } }], delegate: [{ to: 'main', title: 'Task', request: 'Explain the refusal' }] });
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
   const task = bot.core.intent(child.id)!.taskId;
   const frozen = structuredClone(fixture.ledger.snapshot().executions[task]!.input);
   const firstContext = JSON.parse(String(frozen.payload.instruction).split('\n\nContextPack:\n')[1]!);
-  expect(firstContext.rejectedActions[0].reason).toBe('Team note limit is 20');
+  expect(firstContext.rejectedActions[0].reason).toBe('Draft policy refused');
   expect(bot.snapshot().rejected[0]!.consumedBy).toBe(child.id);
   await finish(child.id);
   await vi.waitFor(() => expect(fixture.daemon.status().activeTaskCount).toBe(0), { timeout: 5000 });
-  fixture.ledger.transaction(s => { stateOf(s.application).rejected.push({ botId: 'main', threadId: mainThreadId('main'), taskId: 'new-policy', action: 'delegate', reason: 'new-feedback' }); });
-  const next = await bot.input('feedback-next', 'What changed?', { threadId: bot.mainThreadId() });
+  fixture.ledger.transaction(s => { stateOf(s.application).rejected.push({ botId: 'main', threadId, taskId: 'new-policy', action: 'delegate', reason: 'new-feedback' }); });
+  const next = await bot.input('feedback-next', 'What changed?', { threadId });
   const input = fixture.ledger.snapshot().executions[bot.core.intent(next)!.taskId]!.input;
   const nextContext = JSON.parse(String(input.payload.instruction).split('\n\nContextPack:\n')[1]!);
   expect(nextContext.rejectedActions.map((r: { reason: string }) => r.reason)).toEqual(['new-feedback']);
@@ -464,7 +490,8 @@ it('recovers one self continuation from a durable pre-submit failure with the sa
     return server.executions.submit(input);
   } } }));
   const submit = vi.spyOn(fixture.server.executions, 'submit');
-  const root = await bot.input('pre-submit-parent', 'Continue this work', { threadId: bot.mainThreadId() });
+  const threadId = await workThread();
+  const root = await bot.input('pre-submit-parent', 'Continue this work', { threadId });
   failBeforeSubmit = true;
   await finish(root, { delegate: [{ to: 'main', title: 'Task', request: 'Recover this continuation' }] });
   const child = Object.values(bot.snapshot().turns).find(turn => turn.source === 'continuation')!;

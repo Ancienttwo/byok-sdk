@@ -877,7 +877,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     if (fs.existsSync(flag)) {{
       fs.unlinkSync(flag);
       setTimeout(() => process.exit(2), 180);
@@ -990,7 +990,7 @@ const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 25 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 26 } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'stopped', pid: process.pid, reason: 'store_refused', storeRefused: true } }) + '\n');
     return;
   }
@@ -1188,7 +1188,7 @@ if (arg) {
   rl.on('line', line => {
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {
-      process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 25 } }) + '\n');
+      process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 26 } }) + '\n');
       process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
     } else if (msg.method === 'shutdown') {
       process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
@@ -1235,7 +1235,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     return;
   }}
   if (msg.method === 'shutdown') {{
@@ -1376,7 +1376,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'stopped', pid: process.pid, reason: 'halted', storeRefused: false }} }}) + '\n');
     return;
   }}
@@ -1471,7 +1471,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 25 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 26 } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
   } else if (msg.method === 'status') {
     process.stdout.write(JSON.stringify({ id: msg.id, result: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
@@ -1516,7 +1516,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 25 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 26 } }) + '\n');
   } else if (msg.method === 'board.view') {
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 1 } }) + '\n');
     process.stdout.write(JSON.stringify({ id: msg.id, result: { ok: true } }) + '\n');
@@ -1565,7 +1565,7 @@ const rl = readline.createInterface({{ input: process.stdin }});
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
   }} else if (msg.method === 'shutdown') {{
     process.stdout.write(JSON.stringify({reply_expr}) + '\n');
     process.exit(0);
@@ -1591,6 +1591,64 @@ rl.on('line', line => {{
 }
 
 #[test]
+fn supervisor_forwards_watch_auth_pushes_in_order_and_a_malformed_one_fails_the_bridge() {
+    let tmp = TempDir::new("byok-host-event");
+    let script = r#"
+import readline from 'node:readline';
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('close', () => process.exit(0));
+rl.on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'hello') {
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 26 } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
+  } else if (msg.method === 'watch.login') {
+    process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'starting', mode: 'device-code' } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'challenge', mode: 'device-code', verificationUrl: 'https://dash.cloudflare.com/device', userCode: 'ABCD-1234' } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
+  } else if (msg.method === 'watch.cancelLogin') {
+    process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: 'cancelled' }) + '\n');
+  } else if (msg.method === 'shutdown') {
+    process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
+    process.exit(0);
+  }
+});
+"#;
+    let spec = write_node_script(tmp.path(), "auth-host.mjs", script);
+    let contract = BridgeContract::load().expect("contract loads");
+    let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let events_ref = Arc::clone(&events);
+    let mut cfg = HostSupervisorConfig::new(spec, contract).with_on_host_event(move |event| {
+        events_ref.lock().unwrap().push(event);
+    });
+    cfg.initial_backoff = Duration::from_secs(30);
+    cfg.shutdown_grace = Duration::from_secs(3);
+    let supervisor = Arc::new(HostSupervisor::new(cfg, |_| {}, || {}));
+    supervisor.start();
+    assert!(wait_until(Duration::from_secs(5), || matches!(
+        supervisor.last_state(),
+        Some(SupervisedHostState::Running { .. })
+    )));
+
+    supervisor
+        .call_renderer_forwarded("watch.login", Value::Null)
+        .expect("watch.login answers");
+    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 2));
+    let seen = events.lock().unwrap().clone();
+    assert_eq!(seen[0], json!({ "event": "watch.auth", "auth": { "state": "starting", "mode": "device-code" } }));
+    assert_eq!(seen[1]["auth"]["userCode"], json!("ABCD-1234"));
+
+    // An event whose `auth` is not an object with a string `state` is a framing failure, like any unknown event.
+    let _ = supervisor.call_renderer_forwarded("watch.cancelLogin", Value::Null);
+    assert!(wait_until(Duration::from_secs(5), || !matches!(
+        supervisor.last_state(),
+        Some(SupervisedHostState::Running { .. })
+    )));
+    assert_eq!(events.lock().unwrap().len(), 2);
+    let _ = supervisor.stop();
+}
+
+#[test]
 fn mutating_s1_not_killed_by_recovery_deadline_and_router_checks_narrowed_contract() {
     let tmp = TempDir::new("byok-s1-nodeadline");
     let script = r#"
@@ -1611,7 +1669,7 @@ if (args[0] === 'byok-desktop-restore') {
   rl.on('line', line => {
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {
-      process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 25 } }) + '\n');
+      process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 26 } }) + '\n');
       process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'stopped', pid: process.pid, reason: 'halted', storeRefused: false } }) + '\n');
     } else if (msg.method === 'shutdown') {
       process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
@@ -1765,7 +1823,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 25 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 26 } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
   }
 });
@@ -2038,7 +2096,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     if (fs.existsSync(crashMarker)) {{
       pushState(1);
     }} else {{
@@ -2183,7 +2241,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 0 }} }}) + '\n');
     return;
   }}
@@ -2287,7 +2345,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 1 }} }}) + '\n');
     return;
   }}
@@ -2375,7 +2433,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     if (fs.existsSync(crashMarker)) {{
       process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 0 }} }}) + '\n');
     }} else {{
@@ -2490,7 +2548,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 0 }} }}) + '\n');
     return;
   }}
@@ -2630,7 +2688,7 @@ if (subcmd === {custody_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
       process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }} }}) + '\n');
     }} else if (msg.method === 'keys.profilesChanged') {{
       process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ ok: true }} }}) + '\n');
@@ -3077,7 +3135,7 @@ if (subcmd === {custody_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
@@ -3361,7 +3419,7 @@ if (subcmd === {restore_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -3493,7 +3551,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -3636,7 +3694,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 25 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'running', pid: process.pid, activeWork: 0 }},

@@ -47,17 +47,78 @@ it('#606 acceptance 4: freezes the ContextPack from injected history, and reads 
   expect(history).toEqual(injected);
 });
 
-it('informs only observing Bots that cross-Bot delegations will not be sent', () => {
+it('informs only observing Bots about observe mode; default autonomy is auto', () => {
   const current = turn('t1', 'Delegate this', 'queued');
   const history: ContextHistory = { turns: [current], cards: [], questions: [], rejected: [] };
   const state = authority();
   const instruction = (autonomy?: 'observe' | 'auto') => turnInstruction({ ...state, team: { ...state.team,
     bots: { ...state.team.bots, main: { ...state.team.bots.main!, ...(autonomy === undefined ? {} : { autonomy }) } } } },
   history, current, limits).instruction;
-  const notice = 'You are in observe mode. Cross-Bot delegate actions will not be sent; they are recorded as observations.';
+  const notice = 'You are in observe mode.';
   expect(instruction('observe')).toContain(notice);
-  expect(instruction()).toContain(notice);
+  expect(instruction('observe')).toContain('owner-input open_thread runs directly');
+  expect(instruction()).not.toContain(notice);
   expect(instruction('auto')).not.toContain(notice);
+});
+
+it('ADR-057 D2 / D7: adds threads overview and provider summaries to main ContextPack, omits on executor, and trims summaries first under budget', () => {
+  const state: ContextState = {
+    team: { bots: { main: { id: 'main', name: 'Main', role: 'Coordinator', mainBot: true, archived: false, readyRevision: '1' } },
+      rooms: {}, rounds: {}, seats: {}, notes: [], homeOperations: [] },
+    delegations: {}, replies: {},
+    threads: {
+      mainT: { id: 'mainT', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 },
+      urgent: { id: 'urgent', botId: 'main', title: 'Urgent', origin: 'bot', state: 'open', provider: 'deep', createdAt: 1 },
+      recent: { id: 'recent', botId: 'main', title: 'Recent', origin: 'bot', state: 'open', provider: 'fast', createdAt: 2 },
+    },
+    turns: {
+      u1: { id: 'u1', botId: 'main', threadId: 'urgent', request: 'Urgent opening ' + 'U'.repeat(250) },
+      r1: { id: 'r1', botId: 'main', threadId: 'recent', request: 'Recent opening ' + 'R'.repeat(250) },
+    },
+  };
+  const mainTurn: Turn = { id: 'm1', root: 'm1', botId: 'main', threadId: 'mainT', source: 'user', request: 'Status?', hop: 0, status: 'queued', authority: 'owner' };
+  const history: ContextHistory = { turns: [mainTurn], cards: [], questions: [], rejected: [] };
+  const coordinator = {
+    providers: [{ key: 'fast', tier: 'fast', bestFor: 'quick tasks' }, { key: 'deep', tier: 'deep', bestFor: 'complex work' }],
+    threadMeta: {
+      urgent: { status: 'needs_you' as const, reason: { kind: 'question' as const, questionId: 'q1' }, latestReportSummary: 'Needs input ' + 'A'.repeat(250) },
+      recent: { status: 'working' as const, latestReportSummary: 'Working ' + 'B'.repeat(250) },
+    },
+  };
+  const full = turnInstruction(state, history, mainTurn, limits, [], undefined, undefined, undefined, coordinator);
+  expect(full.instruction).toContain("You are the owner's coordinator (main thread)");
+  const fullCtx = full.context as { threads?: Array<Record<string, unknown>>; providers?: unknown[]; forwardTargets?: unknown };
+  expect(fullCtx.forwardTargets).toBeUndefined();
+  expect(fullCtx.providers).toEqual(coordinator.providers);
+  expect(fullCtx.threads).toEqual([
+    expect.objectContaining({ id: 'urgent', title: 'Urgent', status: 'needs_you', provider: 'deep', openingRequest: expect.any(String), latestReportSummary: expect.any(String) }),
+    expect.objectContaining({ id: 'recent', title: 'Recent', status: 'working', provider: 'fast', openingRequest: expect.any(String), latestReportSummary: expect.any(String) }),
+  ]);
+
+  // Executor Turn uses executor prompt and does not receive coordinator threads overview or providers
+  const execTurn: Turn = { id: 'e1', root: 'e1', botId: 'main', threadId: 'recent', source: 'user', request: 'Continue', hop: 0, status: 'queued', authority: 'owner' };
+  const exec = turnInstruction(state, { turns: [execTurn], cards: [], questions: [], rejected: [] }, execTurn, limits, [], undefined, undefined, undefined, coordinator);
+  expect(exec.instruction).toContain('You are an executor thread working on one task');
+  expect(exec.context).not.toHaveProperty('threads');
+  expect(exec.context).not.toHaveProperty('providers');
+
+  // Tight budget trims summaries first (least-urgent latestReportSummary before urgent / before dropping cards/questions)
+  const fullBytes = Buffer.byteLength(JSON.stringify(full.context), 'utf8');
+  const tightHistory: ContextHistory = {
+    turns: [mainTurn],
+    cards: [],
+    questions: [{ id: 'q-keep', turnId: 'm1', value: { question: 'Keep me?', answerKind: 'text' } }],
+    rejected: [],
+  };
+  const tight = turnInstruction(state, tightHistory, mainTurn, { ...limits, contextMaxBytes: fullBytes - 300 }, [], undefined, undefined, undefined, coordinator);
+  const tightCtx = tight.context as unknown as { threads: Array<{ id: string; title: string; status: string; provider?: string; openingRequest?: string; latestReportSummary?: string }>; questions: unknown[] };
+  // Question was preserved while recent thread's latestReportSummary was trimmed first
+  expect(tightCtx.questions).toHaveLength(1);
+  expect(tightCtx.threads.map(t => ({ id: t.id, title: t.title, status: t.status, provider: t.provider }))).toEqual([
+    { id: 'urgent', title: 'Urgent', status: 'needs_you', provider: 'deep' },
+    { id: 'recent', title: 'Recent', status: 'working', provider: 'fast' },
+  ]);
+  expect(tightCtx.threads[1]!.latestReportSummary).toBeUndefined();
 });
 
 it('selects the current Turn by id and keeps it out of the history rows', () => {

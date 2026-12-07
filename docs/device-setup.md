@@ -42,9 +42,8 @@ same sequence:
 4. Validate before starting: `byok-agent config check` for the CLI
    path, `checkDaemonConfig(config, { source: 'embedded' })` for the embedded
    path. A Host-owned config file carries the required `productName`,
-   `productId` and `serverUrl` (and normally a `storeDir`); runtime isolation,
-   a static tool-authorization mode and an optional `fileScope` are config-file
-   values too.
+   `productId` and `serverUrl` (and normally a `storeDir`). It can also set
+   runtime isolation and a static tool-authorization mode.
 5. Pair once, start, then wait for `status` to report
    `phase=running connection=open`. Local startup alone does not prove server
    acceptance or runtime credentials.
@@ -264,11 +263,7 @@ and a static tool-authorization policy in `toolAuthorization`:
     "pi": { "agentUserContext": "excluded" }
   },
   "toolAuthorization": {
-    "default": "auto",
-    "fileScope": {
-      "mode": "workspaces",
-      "roots": [{ "id": "workspace", "path": "/tmp/byok-example-workspace", "access": "read" }]
-    }
+    "default": "auto"
   }
 }
 ```
@@ -296,40 +291,11 @@ and a static tool-authorization policy in `toolAuthorization`:
   `resolveKey`. agy rejects Host toolset entries carrying `env` or `headers`.
   `createDaemonWithAdapters` rejects `runtimes`: configure injected adapters
   directly.
-- A `fileScope` is only legal when every runtime of the daemon resolves to
-  `auto`, because it never applies to an `all` task. Only Pi enforces a file
-  scope, so the example lists Pi alone. On a daemon with `fileScope`, every
-  Claude task declines before claim with `file_scope_unsupported`; Codex,
-  Grok and dsh have no `toolAuthorizationAuto` capability, so a static
-  `auto` for them is a construction error. To run Codex instead, remove
-  `fileScope`, keep Codex in `runtimeAllowlist`, and set
-  `toolAuthorization.byRuntime.codex` to `"all"`. Codex isolation still comes
-  from `runtimes.codex.agentUserMcpServers`.
 - `toolAuthorization.byRuntime` gives a runtime its own mode; `default` covers
   the rest. A `byRuntime` key that is not a runtime of the daemon is an error.
 - Static `auto` requires the runtime's `toolAuthorizationAuto` capability.
-  Codex has none: set it to `all` (as above), or remove it from
-  `runtimeAllowlist`.
-- `toolAuthorization.fileScope` applies only to `auto` tasks and requires
-  `agentHome`; the wire and the model never select it. It is enforced on the
-  Pi rpc and prepared lanes on darwin, linux and Windows, and on the durable
-  lane on darwin/linux. Every other platform and every non-Pi runtime declines
-  before claim with `file_scope_unsupported`. On Windows write each root as an
-  absolute drive path (`C:\Users\me\repo`); UNC, `\\?\`, drive- or
-  root-relative paths, streams, reserved device names and names ending in a
-  dot or space are refused with `invalid_file_scope`. A
-  memory-reader task gets the Agent home read-only and its own run directory
-  (`<home>/.byok/runs/<name>`, its cwd) read+write; the rest of `.byok` stays
-  internal. The SDK reserves the root ids `home`, `run` and `skills`.
-  Rename a configured workspace root with one of those ids to avoid
-  `invalid_file_scope`. After admission each root is revalidated once
-  before the runtime starts, and a root that no longer resolves fails the task
-  with `file_scope_unavailable`. The SDK `read`/`write`/`edit`/`find`/`grep`/
-  `ls` tools replace Pi's native file tools and are limited to the Agent home
-  plus explicit roots. Bash, MCP and extension tools are outside that boundary
-  and ask on every call; opt one out deliberately with an `allowWithoutAsking`
-  rule (exact tool name, bash command glob, or trusted MCP identity). It is
-  not an OS sandbox.
+  With the example's default `auto`, adding Codex to `runtimeAllowlist`
+  requires `toolAuthorization.byRuntime.codex` set to `"all"`.
 - An embedded Host may pass a function instead of the static policy; a config
   file cannot.
 
@@ -338,7 +304,7 @@ and a static tool-authorization policy in `toolAuthorization`:
 Use the same config path for all operations. If you installed a named service,
 use its `--name` for service operations.
 
-A device runs at most `maxConcurrentTasks` tasks at once (default 8) across
+A device runs at most `maxConcurrentTasks` tasks at once (default 16) across
 every Agent home and runtime. An offer over that cap is declined retryably
 before the claim, with no decline code, so the Host can offer it again later
 or to another device. `defaultMaxDurationMs`, when set, is the wall-clock
@@ -1175,6 +1141,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | Field | Tier | Shape |
 |-------|------|-------|
 | `$schema` | advanced | string |
+| `resolveOfferOptions` | embedded-only | embedded-only |
 | `nativeSessions` | advanced | boolean |
 | `nativeAssetRoot` | advanced | string |
 | `toolAuthorization` | advanced | object |
@@ -1184,9 +1151,6 @@ linked JSON schema for full array/union shapes and descriptions.
 | `toolAuthorization.rules` | advanced | object |
 | `toolAuthorization.rules.alwaysAsk` | advanced | array |
 | `toolAuthorization.rules.allowWithoutAsking` | advanced | array |
-| `toolAuthorization.fileScope` | advanced | object |
-| `toolAuthorization.fileScope.mode` | required when parent is set | "home" / "workspaces" |
-| `toolAuthorization.fileScope.roots` | advanced | array |
 | `localToolApproval` | common | "allow" |
 | `deviceCredentials` | advanced | object |
 | `deviceCredentials.macosKeychainPath` | advanced | string |
@@ -1365,6 +1329,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `codexSandbox` | advanced | "danger-full-access" / "inherit" / "read-only" / "workspace-write" |
 | `mcpToolsets` | advanced | object |
 | `hostReservedToolsets` | embedded-only | embedded-only |
+| `readerToolsetDefaults` | embedded-only | embedded-only |
 | `skills` | advanced | object |
 | `dangerouslyAllowInsecureRemote` | advanced | boolean |
 | `maxTaskOutputBytes` | advanced | number |
@@ -1411,7 +1376,6 @@ input or environment. Codes do not replace the reported field/path or cause.
 | `embedded_only` | no | Assemble this value in embedded code; omit it from CLI JSON. | [guide](#embedded-path) |
 | `handshake_rejected` | no | Check productId and SDK compatibility with the server, or pair again. | [guide](#troubleshooting) |
 | `host_layout_input_invalid` | no | Fix the named HostLayoutOptions field, then call resolveHostLayout again. | [guide](#directory-ownership) |
-| `invalid_file_scope` | no | Fix DaemonConfig.toolAuthorization.fileScope: use mode home or workspaces, absolute existing root paths without ~ or .. segments (on Windows an X:\ drive path, not UNC or \\?\), unique root ids, and configure it only when the effective mode is auto and agentHome is set. | [guide](#configuration) |
 | `invalid_type` | no | Fix the reported field or construction constraint, then run config check. | [guide](#configuration) |
 | `invalid_value` | no | Fix the reported field or construction constraint, then run config check. | [guide](#configuration) |
 | `invalid_version_policy` | no | Fix the reported runtime version policy field: set a valid semver minimumVersion, use exact/prefix specs in block, end a prefix with ".", remove duplicates, and configure block only from the Host. | [guide](#configuration) |
@@ -1468,6 +1432,7 @@ Manifest transition: **0.49.0 → 0.49.0**. Versions and entries below come from
 | Entry | Impact | Change and migration |
 |-------|--------|----------------------|
 | non-interactive-tool-authorization | additive | The auto tool gate supports onAsk: refuse. Trusted cloud-origin tasks refuse interactive asks and decline before claim when read-only local-tool enforcement is unavailable. [Migration](../docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692) |
+| direct-mcp-tool-authorization | breaking | Move MCP decisions to per-tool HostMcpToolRule values supplied by resolveOfferOptions, and declare eligible reader defaults in readerToolsetDefaults. Update custom gateways to authorize their mediated tools and remove the upstream allowedTools filter. [Migration](../docs/releases/host-upgrade-next-minor.md#per-offer-mcp-tool-authorization-2856) |
 <!-- generated:migrations:end -->
 
 ## Maintaining this guide

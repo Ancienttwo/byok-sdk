@@ -1,5 +1,6 @@
-import { hash, type CompactVeto, type HostLedger, type HostLedgerOptions, type LedgerState } from '@byok-sdk/server/execution-core';
-import type { CollaborationState, Turn } from './model.js';
+import { turnIntentKey } from './rules/turn.js';
+import { type CompactVeto, type HostLedger, type HostLedgerOptions, type LedgerState } from '@byok-sdk/server/execution-core';
+import { intentFor, type CollaborationState, type Turn } from './model.js';
 import { routineOccurrence } from './routines.js';
 import { compactVeto } from './rules/commands.js';
 
@@ -9,7 +10,7 @@ import { compactVeto } from './rules/commands.js';
  * written with its occurrence. So a routine Turn without its occurrence was compacted too.
  */
 export function turnIntentRetired(ledger: HostLedger, s: Pick<LedgerState, 'occurrences'>, turn: Turn, now: number): boolean {
-  return ledger.hasTombstone('intent', turn.id, now) || turn.source === 'routine' && !s.occurrences[routineOccurrence(turn)];
+  return ledger.hasTombstone('intent', turnIntentKey(turn), now) || turn.source === 'routine' && !s.occurrences[routineOccurrence(turn)];
 }
 
 /**
@@ -22,11 +23,11 @@ export const botCompactVeto: CompactVeto = (ledger, key) => {
   if (state === undefined) return undefined;
   // #975: an exported domain keeps what it exported, so nothing of it is compacted.
   if (state.switchExport) return 'switch_exported';
-  return compactVeto(state, key, { hasIntent: turnId => !!ledger.intents[hash(turnId)],
+  return compactVeto(state, key, { hasIntent: turnId => !!intentFor(ledger, turnId),
     receipt: taskId => ledger.executions[taskId]?.messageReceipt });
 };
 
-/** The format of K8 state in a Host ledger: its `k8` row of `host_store_format`. */
+/** The format of K8 state in a Host ledger: its `k8` row of `host_store_format` (ADR-057 D11). */
 export const K8_FORMAT = 9;
 /**
  * The options of every Bot ledger: the K8 compact veto and the `k8` format row. Open it with

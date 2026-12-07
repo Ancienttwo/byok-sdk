@@ -41,7 +41,7 @@ describe.skipIf(!RUN)('H Host on local workerd (#794 D3)', () => {
 
   it('provisions and rotates a scope token while preserving its entitlement', async () => {
     const scope = `provision-${randomUUID()}`, owner = { id: 'owner', kind: 'human' } as const;
-    const config = { models: { default: template('pending', 'main') }, readOnlyToolsets: [] };
+    const config = { models: { default: template('pending', 'main') } };
     const first = await h.substrate.provision(scope, owner, config);
     const dir = mkdtempSync(join(tmpdir(), 'w5-provision-'));
     try {

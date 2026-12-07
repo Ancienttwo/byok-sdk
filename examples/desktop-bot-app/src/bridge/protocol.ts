@@ -20,7 +20,7 @@ import { CONNECT_DOMAIN, type ConnectMethods } from './domains/connect.ts';
 import { EFFECTS_DOMAIN, type EffectsMethods } from './domains/effects.ts';
 import { USAGE_DOMAIN, type UsageMethods } from './domains/usage.ts';
 import { PERMISSIONS_DOMAIN, type PermissionsMethods } from './domains/permissions.ts';
-import { WATCH_DOMAIN, type WatchMethods } from './domains/watch.ts';
+import { WATCH_DOMAIN, type CloudflareLoginEvent, type WatchMethods } from './domains/watch.ts';
 import { KEYS_DOMAIN, type KeysMethods } from './domains/keys.ts';
 import { ROOM_DOMAIN, type RoomMethods } from './domains/room.ts';
 import { ROUTINE_DOMAIN, type RoutineMethods } from './domains/routine.ts';
@@ -28,7 +28,7 @@ import { SETTINGS_DOMAIN, type SettingsMethods } from './domains/settings.ts';
 import { SHELL_DOMAIN, type ShellMethods } from './domains/shell.ts';
 import { THREAD_DOMAIN, type ThreadMethods } from './domains/thread.ts';
 
-export const BRIDGE_VERSION = 25;
+export const BRIDGE_VERSION = 26;
 
 /**
  * What the Host is doing. `stopped` is final for this Host process: a store
@@ -48,8 +48,14 @@ export type SupervisedHostState =
   | { readonly state: 'restarting'; readonly inMs: number; readonly reason: string }
   | { readonly state: 'failed'; readonly reason: string };
 
-/** The one Host-to-shell push: the Host's state after every change. */
+/** Host-to-shell state push: the Host's state after every change. */
 export interface HostStateEvent { readonly event: 'state'; readonly state: HostState }
+
+/** Host-to-shell push during `cf auth login` carrying the device-code verification URL and one-time code (ADR-058 D5). */
+export interface CloudflareAuthEvent { readonly event: 'watch.auth'; readonly auth: CloudflareLoginEvent }
+
+/** Every push event sent by the Host without a request id. */
+export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent;
 
 /** The bridge's own methods. `hello` and `shutdown` belong to the shell alone. */
 export const CORE_METHODS = ['hello', 'status', 'shutdown'] as const;
@@ -160,7 +166,7 @@ export type BridgeResponse =
   | { readonly id: number; readonly result: unknown }
   | { readonly id: number; readonly error: { readonly code: BridgeErrorCode; readonly message: string } };
 
-export const encodeMessage = (message: BridgeRequest | BridgeResponse | HostStateEvent): string => `${JSON.stringify(message)}\n`;
+export const encodeMessage = (message: BridgeRequest | BridgeResponse | HostBridgeEvent): string => `${JSON.stringify(message)}\n`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -184,10 +190,13 @@ const withId = (value: Record<string, unknown>): Record<string, unknown> & { id:
 /** Parses one line from the peer. A malformed line is a broken pipe, never skipped. */
 export const decodeMessage = (line: string): Record<string, unknown> & { id: number } => withId(parseLine(line));
 
-/** Main's read of a Host line: a state push, or a reply carrying its request id. */
-export function decodeHostMessage(line: string): HostStateEvent | (Record<string, unknown> & { id: number }) {
+/** Main's read of a Host line: a push event (`state` or `watch.auth`), or a reply carrying its request id. */
+export function decodeHostMessage(line: string): HostBridgeEvent | (Record<string, unknown> & { id: number }) {
   const value = parseLine(line);
   if (!('event' in value)) return withId(value);
-  if (value.event !== 'state' || !isRecord(value.state)) throw new BridgeError('invalid_message', 'Bridge event is not a Host state');
-  return value as unknown as HostStateEvent;
+  if (value.event === 'state' && isRecord(value.state)) return value as unknown as HostStateEvent;
+  if (value.event === 'watch.auth' && isRecord(value.auth) && typeof value.auth.state === 'string') {
+    return value as unknown as CloudflareAuthEvent;
+  }
+  throw new BridgeError('invalid_message', 'Bridge event is not a valid Host event');
 }

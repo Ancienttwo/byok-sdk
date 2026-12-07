@@ -111,7 +111,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H routine scheduler on real Postgre
     expect(await intentRow(scope, tried)).toMatchObject({ tries: 1, retry_until: String(THIRD), conclusion: null });
   });
 
-  it('marks an earlier unpromoted occurrence superseded, and one sync settles its promotion and fails its Turn (fixed point)', async () => {
+  it('marks an earlier unpromoted occurrence superseded, and one sync concludes it and fails its Turn', async () => {
     const scope = await scoped(), id = await created(scope), first = occurrenceKey(id, 'scheduled', FIRST);
     clock = FIRST;
     await scheduler().run();
@@ -119,8 +119,11 @@ describe.skipIf(POSTGRES_URL === undefined)('H routine scheduler on real Postgre
     await scheduler().run();
     expect((await occurrences(scope))[0]).toMatchObject({ key: storedKey(first), execution_superseded: true, conclusion: null });
     await store().sync(scope, SYNC);
-    expect(await intentRow(scope, `occurrence:${first}`)).toMatchObject({ conclusion: 'superseded' });
+    expect(await intentRow(scope, `occurrence:${first}`)).toBeUndefined();
+    expect((await occurrences(scope))[0]).toMatchObject({ key: storedKey(first), execution_superseded: true, conclusion: 'superseded' });
     expect((await store().read(scope)).turns[`occurrence:${first}`]).toMatchObject({ status: 'failed', conclusion: 'superseded' });
+    const second = occurrenceKey(id, 'scheduled', SECOND);
+    expect(await intentRow(scope, `occurrence:${second}`)).toMatchObject({ conclusion: null });
   });
 
   it('fences a routine whose Bot device has no active H binding: nothing is written, and the row does not fill the batch', async () => {
