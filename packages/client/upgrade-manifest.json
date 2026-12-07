@@ -7,13 +7,29 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "ca623c165c5dd5b90f8687064d100316c32f8ef8782cac6f272c87bfcb47914e"
+    "snapshotSha256": "e837463c2ae1f44874c86057a49827f078146eddb25fc58bbbc9e269d0976d66"
   },
   "configFields": {
     "status": "tracked",
     "source": "packages/client/daemon-config.schema.json",
     "owner": "#1094"
   },
-  "entries": [],
-  "changes": []
+  "entries": [
+    {
+      "id": "oar-0146-runtime-minimums",
+      "impact": "breaking",
+      "summary": "@byok-sdk/client vendors OAR 0.146.0 (#2853). The default minimum versions move to agy 1.5.25 and Grok 1.0.104; an older CLI is refused at detection with version_unsupported and the upgrade command.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#oar-01460-2853",
+      "items": [
+        "export:@byok-sdk/client#UpgradeableRuntimeId"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "item": "export:@byok-sdk/client#UpgradeableRuntimeId",
+      "change": "changed",
+      "entry": "oar-0146-runtime-minimums"
+    }
+  ]
 }
