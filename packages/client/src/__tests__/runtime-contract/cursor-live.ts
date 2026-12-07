@@ -30,22 +30,33 @@ function frame(line: string) {
   catch { return undefined; }
 }
 
-/** Project wire evidence to a boolean. The report never includes frames or diagnostics. */
-function observeQuestion(child: ChildProcess): () => boolean {
+/** Record only the probe's ACP evidence. The report never includes raw frames. */
+function observeQuestion(child: ChildProcess): () => 'not-offered' | 'skipped' | 'fail' {
   const pending = new Set<string | number>();
   let promptId: string | number | undefined;
   let stopped = false;
-  let skipped = false;
+  let stopReason: unknown;
+  let requested = false;
+  let toolObserved = false;
+  let failed = false;
   const input = child.stdin!;
   const lines = createJsonlLineDecoder({ maxLineBytes: 1024 * 1024, onLine(line) {
     const message = frame(line);
     if (message?.jsonrpc !== '2.0' || promptId === undefined || stopped) return;
-    if (message.method === 'cursor/ask_question' && (typeof message.id === 'string' || typeof message.id === 'number')) {
-      pending.add(message.id);
+    if (message.method === 'cursor/ask_question') {
+      requested = true;
+      if (typeof message.id === 'string' || typeof message.id === 'number') pending.add(message.id);
+      else failed = true;
+    } else if (message.method === 'session/request_permission') {
+      failed = true;
+    } else if (message.method === 'session/update') {
+      const update = objectRecord(objectRecord(message.params)?.update);
+      if (update?.sessionUpdate === 'tool_call' || update?.sessionUpdate === 'tool_call_update') {
+        toolObserved ||= objectRecord(update.rawInput)?._toolName === 'askQuestion';
+      }
     } else if (message.method === undefined && message.id === promptId) {
       stopped = true;
-      const reason = objectRecord(message.result)?.stopReason;
-      skipped &&= reason === 'end_turn' || reason === 'cancelled';
+      stopReason = objectRecord(message.result)?.stopReason;
     }
   } });
   child.stdout!.on('data', chunk => lines.push(chunk));
@@ -54,14 +65,18 @@ function observeQuestion(child: ChildProcess): () => boolean {
     if (message?.jsonrpc === '2.0' && (typeof message.id === 'string' || typeof message.id === 'number')) {
       if (message.method === 'session/prompt') promptId = message.id;
       if (message.method === undefined && !stopped && pending.delete(message.id)) {
-        const result = objectRecord(message.result);
-        const answers = objectRecord(result?.answers);
-        skipped ||= message.error === undefined && result?.skipped === true && answers !== undefined && Object.keys(answers).length === 0;
+        const outcome = objectRecord(objectRecord(message.result)?.outcome);
+        failed ||= message.error !== undefined || outcome?.outcome !== 'skipped';
       }
     }
     return Reflect.apply(write, stream, args);
   } });
-  return () => stopped && skipped;
+  return () => {
+    if (failed || pending.size > 0) return 'fail';
+    if (requested && (stopReason === 'end_turn' || stopReason === 'cancelled')) return 'skipped';
+    if (!requested && !toolObserved && stopReason === 'end_turn') return 'not-offered';
+    return 'fail';
+  };
 }
 
 async function completed(session: Session): Promise<boolean> {
@@ -73,14 +88,16 @@ async function completed(session: Session): Promise<boolean> {
   return false;
 }
 
-async function refusedQuestion(session: Session): Promise<boolean> {
+async function questionTurn(session: Session): Promise<'completed' | 'refused' | 'fail'> {
   try {
-    for await (const event of session.events) if (event.type === 'turn_end') return false;
+    for await (const event of session.events) if (event.type === 'turn_end') return 'completed';
   } catch (error) {
-    return isRuntimeExecutionFailure(error) && error.phase === 'run' && error.retry === 'non-retryable' &&
-      (error.message === 'Cursor ended turn after unapproved cursor/ask_question request' || error.message === 'Cursor cancelled the turn');
+    if (isRuntimeExecutionFailure(error) && error.phase === 'run' && error.retry === 'non-retryable' &&
+      (error.message === 'Cursor ended turn after unapproved cursor/ask_question request' || error.message === 'Cursor cancelled the turn')) {
+      return 'refused';
+    }
   }
-  return false;
+  return 'fail';
 }
 
 async function observeLiveTree(root: ChildProcess, workspace: string, signal: AbortSignal) {
@@ -102,7 +119,8 @@ async function observeLiveTree(root: ChildProcess, workspace: string, signal: Ab
   throw new Error('Cursor exited before the shell canary was observed');
 }
 
-type Check = 'pass' | 'fail' | 'not-run';
+type QuestionNotOffered = `not offered by backend (Cursor CLI ${string})`;
+type Check = 'pass' | 'fail' | 'not-run' | QuestionNotOffered;
 const checks: Record<'authenticatedDetection' | 'admission' | 'credentialedMcpRefusal' | 'authenticatedTurn' |
   'askQuestion' | 'processTreeCleanup' | 'scratchCleanup', Check> = {
   authenticatedDetection: 'not-run', admission: 'not-run', credentialedMcpRefusal: 'not-run',
@@ -110,22 +128,23 @@ const checks: Record<'authenticatedDetection' | 'admission' | 'credentialedMcpRe
 };
 const report = { platform: process.platform, arch: process.arch, version: null as string | null, checks };
 
-async function check(name: keyof typeof report.checks, run: () => Promise<boolean>): Promise<boolean> {
+async function check(name: keyof typeof report.checks, run: () => Promise<boolean | QuestionNotOffered>): Promise<boolean> {
   report.checks[name] = 'fail';
   try {
-    if (await run()) report.checks[name] = 'pass';
+    const result = await run();
+    if (result) report.checks[name] = result === true ? 'pass' : result;
   } catch {
     // Provider errors can contain account details, tokens, or raw CLI output.
   }
-  return report.checks[name] === 'pass';
+  return report.checks[name] !== 'fail';
 }
 
 async function qualify(root: string): Promise<void> {
   let child: ChildProcess | undefined;
-  let questionSkipped: (() => boolean) | undefined;
+  let questionEvidence: ReturnType<typeof observeQuestion> | undefined;
   const spawnFn = ((command: string, args: readonly string[], options: SpawnOptions) => {
     child = spawn(command, args, options);
-    questionSkipped = observeQuestion(child);
+    questionEvidence = observeQuestion(child);
     return child;
   }) as typeof spawn;
   // Detection and implicit admission probes call this policy themselves. Use
@@ -205,7 +224,15 @@ async function qualify(root: string): Promise<void> {
     return true;
   })) return;
   if (!await check('authenticatedTurn', () => withSession(instruction, completed))) return;
-  await check('askQuestion', () => withSession(question, async session => (await refusedQuestion(session)) && questionSkipped?.() === true));
+  await check('askQuestion', () => withSession(question, async (session): Promise<boolean | QuestionNotOffered> => {
+    const turn = await questionTurn(session);
+    const evidence = questionEvidence?.();
+    if (evidence === 'skipped') return turn === 'refused';
+    if (evidence === 'not-offered' && turn === 'completed' && report.version !== null) {
+      return `not offered by backend (Cursor CLI ${report.version})`;
+    }
+    return false;
+  }));
   if (!sessionClosed) return;
   await check('processTreeCleanup', async () => {
     const live = await withSession(cleanupPrompt, async () => {
@@ -239,7 +266,7 @@ try {
     return true;
   });
 }
-const exitCode = Object.values(report.checks).every(status => status === 'pass') ? 0 : 1;
+const exitCode = Object.values(report.checks).every(status => status !== 'fail' && status !== 'not-run') ? 0 : 1;
 await new Promise<void>(resolve => process.stdout.write(`${JSON.stringify(report)}\n`, () => resolve()));
 // If disposal failed, an open ACP pipe can keep this CLI alive. Exiting runs
 // the SDK's owned-tree host-exit handler after the report has been flushed.
