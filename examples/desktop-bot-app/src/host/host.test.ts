@@ -729,7 +729,7 @@ describe('desktop Host composition', () => {
     } });
     const plain = new ResultStubAdapter();
     Object.defineProperty(plain, 'descriptor', { value: {
-      ...plain.descriptor, id: 'codex', requiresMcpToolsetToolObservation: false,
+      ...plain.descriptor, id: 'codex', coordinator: undefined, requiresMcpToolsetToolObservation: false,
       capabilities: { ...plain.descriptor.capabilities, resume: true },
     } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([pi, plain]);
