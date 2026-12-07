@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { buildRuntimeEnvironment, freezeRuntimeAdapterDescriptor, RuntimeDisposalFailure, type Daemon, type RuntimeAdapter, type RuntimeAdapterPrepareInput, type RuntimeEnvironment,
   type RuntimeAdapterPrepareResult, type RuntimeOperationStartInput, type RuntimeDetectResult, type Session } from '@byok-sdk/client';
 import { expect, onTestFinished, vi } from 'vitest';
+import { botStubDescriptor } from './bot-stub-descriptor.test-support.js';
 
 /** Embedded tests exercise redelivery on loopback without the deployed client's reconnect backoff. */
 export const TEST_LOOPBACK_LONG_POLL = { retryDelayMs: 20, idleDelayMs: 10 };
@@ -53,9 +54,8 @@ async function submitResult(input: RuntimeOperationStartInput, outcome: unknown,
 }
 
 export class BotStubSession implements Session {
-  constructor(private readonly input: RuntimeOperationStartInput) {}
+  constructor(private readonly input: RuntimeOperationStartInput, readonly sessionRef: string = randomUUID()) {}
 
-  readonly sessionRef = randomUUID();
   interrupted = false; closed = false; steered = 0; followedUp = 0;
   private readonly resultAbort = new AbortController();
   private readonly finishing = new Set<Promise<void>>();
@@ -109,11 +109,7 @@ export class BotStubSession implements Session {
   }
 }
 export class BotStubAdapter implements RuntimeAdapter {
-  readonly descriptor = freezeRuntimeAdapterDescriptor({
-    id: 'pi', selectionModes: ['device-default'], requiresMcpToolsetToolObservation: true,
-    // Linux hosts require the Agent-memory MCP projection for Agent-bound offers.
-    capabilities: { steer: false, resume: false, mcpToolsets: true, approvalInteractive: false },
-  });
+  readonly descriptor = freezeRuntimeAdapterDescriptor(botStubDescriptor);
   readonly sessions = new Map<string, BotStubSession>();
   readonly starts: RuntimeOperationStartInput[] = [];
   readonly #started = new EventEmitter();
@@ -133,7 +129,7 @@ export class BotStubAdapter implements RuntimeAdapter {
   async prepare(_input: RuntimeAdapterPrepareInput): Promise<RuntimeAdapterPrepareResult> {
     if (this.rejectNext) { this.rejectNext = false; return { kind: 'reject', reason: 'stub declined', retryable: true }; }
     return { kind: 'prepared', operation: { start: async input => {
-      const session = new BotStubSession(input); this.starts.push(input);
+      const session = new BotStubSession(input, input.manifest.sessionRef); this.starts.push(input);
       this.sessions.set(input.manifest.taskId, session);
       this.#started.emit(input.manifest.taskId);
       return session;

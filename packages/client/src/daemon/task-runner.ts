@@ -89,7 +89,7 @@ import {
 import type { AgentMemoryCommitStore } from './agent-memory-commit.js';
 import type { AgentMemoryFilesystem } from './agent-memory-filesystem.js';
 import type { ActiveTask, AgentResultContext, PendingMessageTask, ClaimedAgentFailureContext, PickResult, OfferPhaseContext, OfferRuntimeInput, HostToolsetContextEntry, McpHubAttempt, RuntimeRequirements } from './task-runner/support.js';
-import { offerSettlements, trackOffer, taskTearingDown } from './task-runner/support.js';
+import { offerSettlements, settledOrWithdrawn, trackOffer, taskTearingDown } from './task-runner/support.js';
 import { publishAgentMessage, describeAgentResult, submitAgentResult, recoverAgentMessageOutboxes, agentMessageOutbox, cancelRecoveredAgentMessage, activateAgentMessage, sendAgentMessageRecord, handleAgentMessageDisposition, agentResultStore } from './task-runner/agent-message.js';
 import { withAgentMessageMcp, withAgentResultMcp, withAgentMemoryMcp, withHostToolsetContext, resolveMcpServers, type ResolvedMcpServers } from './task-runner/mcp-contexts.js';
 import { activeMemoryContext, runMemoryOperation, quiesceAndSnapshotAgentMemory, bindAgentMemoryFilesystem } from './task-runner/agent-memory.js';
@@ -1611,6 +1611,22 @@ export class TaskRunner {
    */
   private homeFinalizations(canonicalHome: string, homeAccess: AgentHomeAccessMode): Promise<boolean>[] {
     return homeFinalizations.call(this, canonicalHome, homeAccess);
+  }
+
+  async waitForHomeProjectionFinalizations(agentRef: AgentRef, signal: AbortSignal): Promise<void> {
+    const manager = this.deps.agentHome;
+    if (manager === undefined) return;
+    const canonicalHome = await manager.layout.canonicalHomePath(agentRef);
+    if (this.stoppingOffers) return;
+
+    const finishing: Promise<boolean>[] = [];
+    for (const access of ['memory-writer', 'memory-reader'] as const) {
+      const attempts = this.homeFinalizations(canonicalHome, access);
+      if (manager.executionLeaseManager.activeAttemptCount(canonicalHome, access) > attempts.length) return;
+      finishing.push(...attempts);
+    }
+    // The last attempt can leave the registry before its group's base lease releases.
+    if (finishing.length > 0) await settledOrWithdrawn(finishing, signal);
   }
 
   private finish(taskId: string): Promise<boolean> {

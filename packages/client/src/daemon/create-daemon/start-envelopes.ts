@@ -30,6 +30,7 @@ export function composeStartEnvelopes(daemonScope: DaemonScope, run: Pick<StartR
     processAgentMemoryIntentNotice, processProviderProvisioningNotice, record, capabilities,
     blobClient,
   } = run;
+  const runSignal = daemonState.blobLifecycleAbort!.signal;
   // Both prerequisites survive process death in their existing authorities:
   // immutable terminal bytes in the journal and exact disposition in the outbox.
   // Queueing the message first is insufficient: a failed POST must not let the
@@ -73,6 +74,8 @@ export function composeStartEnvelopes(daemonScope: DaemonScope, run: Pick<StartR
       // no-op. Throwing retains the mailbox row/cursor for operator repair.
       throw new Error('task-free Agent-home projection is not configured on this daemon');
     }
+    await daemonState.runner?.waitForHomeProjectionFinalizations(envelope.payload.agentRef, runSignal);
+    runSignal.throwIfAborted();
     const outcome = await agentHomeManager.project(envelope.payload);
     await agentHomeProjectionCompletion.complete({
       requestId: envelope.payload.requestId,

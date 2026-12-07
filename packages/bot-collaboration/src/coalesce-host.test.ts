@@ -1,7 +1,6 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
-import { ReaderStubAdapter } from './__tests__/team.test-support';
 import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { deliverRoutine, seedRoutine } from './routines.test-support';
@@ -15,7 +14,7 @@ let bot: BotCollaboration;
 afterEach(async () => { await bot?.close(); await fixture?.close(); });
 /** Real embedded server, HTTP, daemon and submit_result helper, with input coalescing on by default. */
 async function setup(rest: Partial<BotOptions> = {}) {
-  const host = fixture = await openHost({ adapter: new ReaderStubAdapter(), externalCore: true, ledgerOptions: botLedgerOptions,
+  const host = fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions,
     consume: (wake, signal) => bot.consume(wake, signal), agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
   const base = template(host.deviceId);
   bot = new BotCollaboration(host.server, host.ledger, { ...testProviderOptions(), botId: 'main', execution: { ...base,
