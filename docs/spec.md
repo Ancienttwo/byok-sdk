@@ -405,10 +405,10 @@ store it owns: `inspectDaemonStores` in client (also
 `inspectProviderProfileStore` in keys. All three return core's
 `StoreCompatibility`. Checked-in stores written by recent releases pin the
 verdicts ([store compatibility precheck](upgrade-manifest.md#store-compatibility-precheck)).
-The current aligned release is `0.49.0` (candidate). The stable npm
-release is `0.48.0`, published on 2026-11-29 (UTC) with registry readback
-for all nine packages. The packed keys `@byok-sdk/core` dependency must pin
-the corresponding release version. Verify the exact `0.49.0` dependency
+The current aligned release is `0.50.0` (candidate). The stable npm
+release is `0.49.0`, published on 2026-12-07 (UTC) with registry readback
+for all ten packages. The packed keys `@byok-sdk/core` dependency must pin
+the corresponding release version. Verify the exact `0.50.0` dependency
 in an isolated install of the accepted candidate tarballs. Publication
 requires separate authorization and registry readback.
 
@@ -420,7 +420,18 @@ in the CHANGELOG, as for every other package. The dependency rules do not
 change: keys depends only on `@byok-sdk/core`, and no dispatch package depends
 on keys.
 
-0.49.0 is the MINOR candidate after 0.48.0. All ten public packages move
+0.50.0 is the MINOR candidate after 0.49.0. All ten public packages move
+together and keep wire v9. One K8 format switch (ledger format 9, hosted
+collaboration store version 8, switch export version 4) carries the
+coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847)
+and request origin (ADR-065). The 0.49.0 → 0.50.0 upgrade manifest records
+26 breaking and 12 additive entries. K8 ledgers and hosted stores written by
+0.49.x are refused and rebuilt, not migrated; wire stores and pairings carry
+forward.
+[0.50.0 candidate notes](releases/v0.50.0.md) ·
+[Host upgrade checklist](releases/host-upgrade-0.50.0.md)
+
+0.49.0 is the published MINOR after 0.48.0. All ten public packages move
 together, including the first publication of `@byok-sdk/watch-worker`, and
 the wire moves to v9. The 0.48.0 → 0.49.0 upgrade manifest records 19
 breaking and 26 additive entries. Hosts drain wire v8 work, upgrade the Host,
@@ -639,10 +650,9 @@ included additive public APIs and new public behavior. See the
 its additive APIs and persistence changes. See the
 [0.28.1 release notes](releases/v0.28.1.md).
 
-The registry read of 2026-12-07 (UTC) reports `latest` 0.48.0 for the nine
-published packages in the release train; `@byok-sdk/watch-worker` is not
-published yet, and cloud-do remains archived at 0.42.0. The earlier
-published versions include 0.42.0 (2026-11-13, UTC), 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0, 0.32.0, 0.31.0, 0.30.2, 0.30.1,
+The registry read of 2026-12-07 (UTC) reports `latest` 0.49.0 for all ten
+packages in the release train, and cloud-do remains archived at 0.42.0. The
+earlier published versions include 0.48.0, 0.42.0 (2026-11-13, UTC), 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0, 0.32.0, 0.31.0, 0.30.2, 0.30.1,
 0.30.0, 0.29.0, 0.28.3, 0.28.2, 0.28.1 / keys 0.13.1 and 0.28.0 / keys 0.13.0. The registry publication times are 2026-10-20 (UTC) for
 0.28.0 / keys 0.13.0, 2026-10-21 (UTC) for 0.28.1 / keys 0.13.1, 2026-10-22
 (UTC) for 0.28.2 and 0.28.3, 2026-10-23 (UTC) for 0.29.0, 2026-10-24 (UTC)
