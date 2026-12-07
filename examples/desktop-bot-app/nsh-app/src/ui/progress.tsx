@@ -11,6 +11,10 @@ export interface ProgressProps {
   accessibilityLabel?: string;
   /** The progress in words (a percentage), so it never depends on the bar alone. */
   valueText: string;
+  /** `sm` is the 4 pt rail of a compact list (the usage popover). */
+  size?: "default" | "sm";
+  /** `warning` colours the run when it nears its limit; the value in words says so too. */
+  tone?: "default" | "warning";
   testID?: string;
   class?: string;
 }
@@ -31,9 +35,14 @@ export function Progress(props: ProgressProps) {
         <BaseProgress
           value={props.value ?? 0}
           indeterminate={indeterminate()}
-          trackClass="h-2 w-full overflow-hidden rounded-full bg-primary/20"
+          trackClass={cn(
+            "w-full overflow-hidden rounded-full",
+            props.size === "sm" ? "h-1" : "h-2",
+            props.tone === "warning" ? "bg-warning/20" : "bg-primary/20",
+          )}
           indicatorClass={cn(
-            "h-full rounded-full bg-primary",
+            "h-full rounded-full",
+            props.tone === "warning" ? "bg-warning" : "bg-primary",
             indeterminate() && "w-1/3 animate-pulse motion-reduce:animate-none",
           )}
         />

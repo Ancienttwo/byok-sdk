@@ -81,7 +81,6 @@ const inspectorSignal = signal<InspectorTab | null>(null);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
 /** The agent shown in Settings › Agents' detail pane; null shows the first one the read reports. */
-const settingsAgentSignal = signal<string | null>(null);
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
@@ -420,16 +419,27 @@ export function reloadConnectView(): void {
   connectReloadSignal.update((n) => n + 1);
 }
 
+/** How often the sidebar's usage line reads `usage.view` again: each AI's quota is read at most hourly (owner 2026-12-07). */
+export const USAGE_REREAD_MS = 60 * 60_000;
+let usageRereadTimer: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * Settings › Usage (ADR-065 D3): `usage.view` while the page shows. The Host keeps a 60 s cache, so a state hint does
- * not reread it; Refresh calls `usage.refresh` and puts its answer here.
+ * `usage.view` (ADR-065 D3) for the sidebar's usage line and popover once the Host runs, again every hour, and again on
+ * entering Settings › Usage. The Host keeps a 60 s cache; Refresh calls `usage.refresh` and puts its answer here.
  */
 export const usageView = resource(
   () => {
     const route = routeSignal();
-    return hostReady() && route.mode === "settings" && route.page === "usage" ? { tick: usageReloadSignal() } : false;
+    return hostReady()
+      ? { tick: usageReloadSignal(), page: route.mode === "settings" && route.page === "usage" }
+      : false;
   },
-  async (): Promise<UsageView> => await bridge.call("usage.view", undefined),
+  async (_source, info): Promise<UsageView | null> => {
+    clearTimeout(usageRereadTimer);
+    const view = await bridge.call("usage.view", undefined);
+    if (!info.signal.aborted) usageRereadTimer = setTimeout(reloadUsageView, USAGE_REREAD_MS);
+    return view;
+  },
 );
 
 /** Refresh on Settings › Usage: bypasses the Host's cache and shows the fresh read. */
@@ -1327,22 +1337,6 @@ export function openBots(): void {
 /** Shows Settings in the same window, on `page`. */
 export function openSettings(page: SettingsPage = "general"): void {
   navigate({ mode: "settings", page });
-}
-
-/** Settings › Agents with `runtimeId` in its detail pane (Device's Needs attention, Agents' list). */
-export function openAgentSettings(runtimeId: string): void {
-  batch(() => {
-    settingsAgentSignal.set(runtimeId);
-    openSettings("agents");
-  });
-}
-
-/** The agent Settings › Agents shows in its detail pane, or null for the first one listed. */
-export const settingsAgent = () => settingsAgentSignal();
-
-/** Shows `runtimeId` in Settings › Agents' detail pane. */
-export function selectSettingsAgent(runtimeId: string): void {
-  settingsAgentSignal.set(runtimeId);
 }
 
 /** The toolset Settings › MCP shows in its detail pane, or null for the first one listed. */

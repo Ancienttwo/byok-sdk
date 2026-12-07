@@ -1,4 +1,5 @@
 import { formatNumber, t, tCount } from "../../i18n.ts";
+import { UsageButton } from "./UsageButton.tsx";
 import { effect, List, Scroll, signal, Text, View, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
 import type { BotState, BotView } from "../../../../src/host/conversation/view.ts";
@@ -227,6 +228,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         )}
       </List>
       <RoomList />
+      <UsageButton />
       <StatusFooter>
         <Button
           variant="ghost"
