@@ -555,7 +555,7 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
 每条 Bot 触发的 Turn 都有唯一 `root`（用户输入、回答、routine 或 watch Turn，详见 [ADR-057](./ADR-057-bot-threads.md) D1），没有无 root 的委派链。跨 Bot 委派预算按 `root` 计数。
 
 - **按 root 的成本/时间预算（用户可调，Q10）**：
-  - Host 为每个 `root` 维护可配置的成本上限与执行时长上限：`rootBudget: { maxCost?, maxDurationMs? }`（Host 提供默认值，用户可在设置中按团队并发度与任务体量调整）。
+  - Host 为每个 `root` 维护可配置的成本上限与执行时长上限：`rootBudget: { maxCost?, maxDurationMs? }`。默认 `maxDurationMs` 为 2 小时，`maxCost` 不设（owner 2026-12-07 决定）；用户可在设置中按团队并发度与任务体量调整两者。
   - 随着属于该 `root` 的各 Turn 结算，Host 在账本事务中累加实际观测到的模型费用（若有计费或估算读数，写入 `budgets[root].spentCost`）与累计执行时长（`endedAt - startedAt`，写入 `budgets[root].spentDurationMs`）。同一 intent 的重试代（generations）按实际发生的消耗累加；对不回报单次金额的订阅制账号，时间预算（`maxDurationMs`）提供跨所有 runtime 一致的兜底上限。
   - **准入检查**：在 `applyOutcome` 接受新的跨 Bot 委派项前，Host 检查该 `root` 的 `budgets[root]` 是否已达到配置的 `maxCost` 或 `maxDurationMs`。已超限时，新委派项记为 `refused`（`budget_exhausted`），记入发起线程的 `rejectedActions` 并向 A 报告一次（§8.2）。
   - **在途委派照常送达**：已经接受并在途的委派（包括因 `uncertain` 延迟回报的条目）不受后续预算耗尽阻断，照常完成并把结论送回 A（守住 I8）；若该 `root` 预算已耗尽且整次 outcome 无任何接受项，拒绝报告 Turn 仅作送达记录（`delivery only`）进入 A 的下一个 ContextPack，不再启动新的模型调用（§8.2）。

@@ -3403,7 +3403,8 @@ parallel as `memory-reader` workers:
     `provider_unavailable`.
   - Cross-Bot `delegate` (`main` only, max 2 items per outcome, required
     `title` and `request`) enforces a user-adjustable per-root cost and duration
-    budget (`rootBudget: { maxCost?, maxDurationMs? }`, refusal
+    budget (`rootBudget: { maxCost?, maxDurationMs? }`; default 2 h duration,
+    no cost cap; refusal
     `budget_exhausted`) and a hop limit of `hop ≤ 4` (`hop_limit`, anti-cycle;
     ADR-041 §6.2). Delegations can be cancelled by the owner (`user_cancelled`),
     by the initiating Bot in its initiating thread via `cancel_delegation`
