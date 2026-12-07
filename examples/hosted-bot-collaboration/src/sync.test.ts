@@ -94,8 +94,8 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
   afterAll(async () => { await opened?.close(); });
 
   syncVectors({ describe, it, expect }, 'H HostedCollaborationStore on Postgres', hosted, [{
-    key: 'default', priority: 1, activeThreads: 0, logicalModelId: 'glm-5.4', tier: 'fast (sdk)',
-    capabilities: ['coding (sdk)', 'reasoning (sdk)', 'tool_reliability (sdk)'],
+    key: 'default', priority: 1, activeThreads: 0, tier: 'fast (sdk)',
+    capabilities: ['coding (sdk)', 'reasoning (sdk)', 'tool_reliability (sdk)'], logicalModelId: 'glm-5.4',
     bestFor: 'Routine code edits, verification checks, and cost-effective execution (sdk)', quota: 'unsupported',
   }]);
   cardVectors({ describe, it, expect }, 'H HostedCollaborationStore on Postgres', hostedCards);
