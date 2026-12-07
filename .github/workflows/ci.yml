@@ -2292,7 +2292,10 @@ jobs:
     # only the app's own crates. The NSH headless step keeps its own 45-min bound
     # so a hang still fails before the job timeout.
     name: desktop ${{ matrix.lane }} (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # #2844: Linux packages build on Ubuntu 24.04, the oldest supported LTS and the
+    # ABI the AppImage runtime audits (libfuse3.so.3). ubuntu-latest is 26.04, which
+    # ships only libfuse3.so.4, so the AppImage launch smoke cannot load the runtime there.
+    runs-on: ${{ matrix.lane == 'package' && matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -2420,13 +2423,16 @@ jobs:
           commit="$(node -e "import('./examples/desktop-bot-app/scripts/nsh.mjs').then(m => console.log(m.loadPin().commit))")"
           test -n "$commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          # The runner image (ubuntu24, ubuntu26, ...) keys the caches: binaries built
+          # against a newer glibc do not run on an older image.
+          echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
       - name: Restore pinned NSH CLI cache
         if: matrix.lane != 'app'
         id: nsh-cli-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: _ops/nsh-pinned/${{ steps.nsh-pin.outputs.commit }}
-          key: nsh-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/scripts/nsh.mjs') }}
+          key: nsh-cli-${{ runner.os }}-${{ steps.nsh-pin.outputs.image }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/scripts/nsh.mjs') }}
       - name: Ensure pinned NSH CLI
         if: matrix.lane != 'app'
         shell: bash
@@ -2456,7 +2462,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: examples/desktop-bot-app/nsh-app/target
-          key: nsh-target-${{ matrix.lane }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/nsh-app/nsh.json', 'examples/desktop-bot-app/nsh-app/nsh.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.toml', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml') }}
+          key: nsh-target-${{ matrix.lane }}-${{ runner.os }}-${{ steps.nsh-pin.outputs.image }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/nsh-app/nsh.json', 'examples/desktop-bot-app/nsh-app/nsh.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.toml', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml') }}
       - name: NSH check, release build, and capability/bundle gates
         if: matrix.lane == 'package'
         shell: bash
