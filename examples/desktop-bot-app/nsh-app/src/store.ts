@@ -36,18 +36,27 @@ export type InspectorTab = "threads" | "library" | "preview";
  */
 export type InspectorPane = InspectorTab | "document";
 export type SettingsPage =
-  | "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "connectors" | "connect" | "usage" | "permissions"
-  | "effects" | "updates" | "recovery";
+  | "general" | "agents" | "agents/pi" | "usage" | "skills" | "connectors" | "effects" | "permissions" | "updates"
+  | "device" | "mcp" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
   | { readonly mode: "bots" }
   | { readonly mode: "settings"; readonly page: SettingsPage }
   | { readonly mode: "gallery" };
 
-/** The settings pages in navigation order (`agents/pi` is reached from Agents). */
-export const SETTINGS_PAGES: readonly SettingsPage[] = [
-  "general", "device", "agents", "skills", "mcp", "connectors", "connect", "usage", "permissions", "effects", "updates", "recovery",
+/**
+ * The settings navigation (DESIGN.md §21, plain-app redesign 2026-12-07): groups split by a hairline, everyday pages
+ * first, then what the app connects to, then updates; the last group, Advanced, holds what only a technical person
+ * needs. `agents/pi` is reached from AI accounts. Connectors also holds Connect apps.
+ */
+export const SETTINGS_NAV: readonly { readonly advanced: boolean; readonly pages: readonly SettingsPage[] }[] = [
+  { advanced: false, pages: ["general", "agents", "usage"] },
+  { advanced: false, pages: ["skills", "connectors", "effects", "permissions"] },
+  { advanced: false, pages: ["updates"] },
+  { advanced: true, pages: ["device", "mcp", "recovery"] },
 ];
+/** The settings pages in navigation order. */
+export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_NAV.flatMap((group) => group.pages);
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
 export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "library", "preview"];
 /** Below this window width (points) the inspector closes by itself. */

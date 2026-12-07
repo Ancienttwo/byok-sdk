@@ -19,15 +19,15 @@ export function PageIntro(props: { text?: string; testID?: string; children?: JS
 }
 
 /**
- * The settings look (DESIGN.md §20), one for every platform: a group is one shadcn/ui `Card` frame, its rows divided
- * by hairlines, as the shadcn/ui settings blocks draw them.
+ * The settings look (DESIGN.md §21, owner 2026-12-07: the Claude app's settings), one for every platform: no boxes. A
+ * group is its rows on the page itself, divided by hairlines, with a hairline under the last one.
  */
 export const settingsLook = {
-  group: "overflow-hidden rounded-xl border border-border bg-card shadow-sm",
-  row: "min-h-12 gap-3 px-4 py-3 border-t border-border first:border-t-0",
+  group: "border-b border-border",
+  row: "min-h-14 gap-3 py-3 border-t border-border first:border-t-0",
 } as const;
 
-/** A group of `Row`s on one card. */
+/** A group of `Row`s. */
 export function SettingsGroup(props: { testID?: string; children?: JSX.Element }) {
   return (
     <View testID={props.testID} class={settingsLook.group}>
@@ -37,10 +37,9 @@ export function SettingsGroup(props: { testID?: string; children?: JSX.Element }
 }
 
 /**
- * A titled group in the platform's settings look (`SettingsGroup`, DESIGN.md §20): the content of a `rows` section is
- * `Row`s (one inset grouped card on macOS and Linux, a card per row on Windows); a `card` section holds other content
- * (a `ListItem` list, a form) on one card; a `bare` section stacks content that draws its own frame (`Notice`s, or a
- * `role="list"` view in `settingsLook().group`). A trailing control sits beside the title, help text under the group.
+ * A titled group in the settings look (`SettingsGroup`, DESIGN.md §21): the content of a `rows` section is `Row`s; a
+ * `card` section holds other content (a `ListItem` list, a form) above the group's closing hairline; a `bare` section
+ * stacks content that draws its own frame (`Notice`s, or a `role="list"` view in `settingsLook.group`). A trailing control sits beside the title, help text under the group.
  */
 export function Section(props: {
   title: string;
@@ -60,7 +59,7 @@ export function Section(props: {
       </View>
       {/* One frame per call site: `kind` is fixed there, and the children are read once. */}
       {props.kind === "card" ? (
-        <Card size="xs" class="overflow-hidden">{props.children}</Card>
+        <View class={settingsLook.group}>{props.children}</View>
       ) : props.kind === "bare" ? (
         <View class="gap-2">{props.children}</View>
       ) : (
