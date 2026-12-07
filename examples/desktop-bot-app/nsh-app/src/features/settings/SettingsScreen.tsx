@@ -30,6 +30,7 @@ import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
 import { RecoveryPage } from "./RecoveryPage.tsx";
+import { ProvidersSection } from "./ProvidersSection.tsx";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 import { PermissionsPage } from "./PermissionsPage.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
@@ -266,6 +267,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
           <If when={deviceLoading()}>
             <Spinner label={t("settings.agentsLoading")} />
           </If>
+          <ProvidersSection />
         </View>
       </If>
 

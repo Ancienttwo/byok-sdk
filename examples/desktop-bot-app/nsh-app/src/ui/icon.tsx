@@ -1,6 +1,7 @@
 import { Image, type ImageAsset } from "nsh";
 import { cn, Foreground } from "./utils.tsx";
 import archiveSvg from "../../assets/icons/archive.svg";
+import arrowDownSvg from "../../assets/icons/arrow-down.svg";
 import arrowUpSvg from "../../assets/icons/arrow-up.svg";
 import boldSvg from "../../assets/icons/bold.svg";
 import checkSvg from "../../assets/icons/check.svg";
@@ -63,6 +64,7 @@ import xSvg from "../../assets/icons/x.svg";
  */
 export type IconName =
   | "archive"
+  | "arrow-down"
   | "arrow-up"
   | "bold"
   | "check"
@@ -121,6 +123,7 @@ export type IconName =
 
 const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "archive": archiveSvg,
+  "arrow-down": arrowDownSvg,
   "arrow-up": arrowUpSvg,
   "bold": boldSvg,
   "check": checkSvg,
