@@ -11,7 +11,7 @@ appliesTo:
 
 > **来源与追踪**：[#2709](https://github.com/Ancienttwo/byok-sdk/issues/2709)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)。Worker 模板、触发配置和命中送达由 [#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710) 的 [ADR-059](./ADR-059-watch-triggers.md) 决定，本 ADR 规定浏览器、桌面、Cloudflare 及其他外部操作工具的接入方式、权限模型、进程隔离与凭据边界。
 > **承接**：[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md)（禁止 WebView；Host 与 custody 是独立 OS 进程；凭据方案 A）、[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`）。[ADR-053](./ADR-053-chat-dynamic-widgets.md) D8 和 [ADR-056](./ADR-056-desktop-dynamic-reports.md) 的 `images: false` 不变。
-> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R1、R2c 及 Owner 2026-12-07 决定）更新外部工具接入方式、单层按工具权限模型、Cua Driver 唯一桌面后端与 Cloudflare `cf` CLI 登录流程。
+> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R1、R2c 及 Owner 2026-12-07 决定）更新外部工具接入方式、单层按工具权限模型、Cua Driver 唯一桌面后端、原生 CLI 登录与 device-code 优先原则，以及 Cloudflare `cf` CLI 登录流程。
 > **状态说明**：`accepted`。D6 对 ADR-052 D2 的截图解码修订保持生效（已记入 ADR-052 修订一节）。
 
 ## 1. 背景
@@ -75,21 +75,23 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 - **桌面全局一份、串行执行。** 宿主只有一个用户桌面会话，因此整个 Host 同一时刻最多执行一个桌面写操作，其余排队并在线程状态中显示排队原因。桌面授权卡与高风险确认卡明确写明「将以你的身份操作 `<应用>`」。
 - **唯一桌面后端：Cua Driver。** 桌面后端只保留 Cua Driver 一套，通过 `cua-driver mcp`（stdio）统一支持 macOS、Windows 和 Linux，不维护多套桌面后端，也不做运行时切换。
 
-**D5. Cloudflare 接入（`cf` CLI）与凭据边界。**
+**D5. 原生 CLI 登录原则、device-code 优先与 Cloudflare 接入（`cf` CLI）。**
 
-- **引导注册登录与预装。** 应用引导用户注册和登录 Cloudflare，并在安装时预装 `cf` CLI（`npm install --global cf`）。`cf` 需要 Node 运行时（`cloudflare.config.ts` 不支持 Bun）。
-- **免用户 API token 登录。**
-  - 有浏览器的设备使用 `cf auth login`（打开浏览器批准一次性码）。
-  - 没有浏览器的设备或云端 Host 使用 `cf auth login --no-browser`（显示授权链接和一次性码，用户在任意设备上完成批准）。
+- **原生 CLI 登录优先（长期原则）。** 每个工具或连接器只要有自己的原生 CLI 登录（`<tool> auth login`，支持设备码或浏览器批准），就用它完成认证；应用和 SDK 不为它保存 token，账号凭据由该 CLI 自行保存与管理。只有工具本身没有原生登录时，才允许经凭据托管保存 token。Cloudflare 经 `cf auth login` 是第一个例子。
+- **device-code 流程优先。** 很多 CLI 支持从另一台设备完成授权（device-code 流程）。只要 CLI 提供这个流程，Host 就优先走它：以 device-code 模式运行 CLI 的登录（例如 `cf auth login --no-browser`），在应用里显示授权链接、一次性码和二维码，用户在手机或另一台电脑上批准。桌面、无界面和云端 Host 走同一条路径；本机浏览器批准只是有条件时的便利选项。
+- **Cloudflare 接入：引导注册登录与预装。** 应用引导用户注册和登录 Cloudflare，并在安装时预装 `cf` CLI（`npm install --global cf`）。`cf` 需要 Node 运行时（`cloudflare.config.ts` 不支持 Bun）。
+- **Cloudflare 登录流程（默认 device-code，免用户 API token）。**
+  - 默认走 `cf auth login --no-browser` 的 device-code 流程：Host 启动该命令并在应用里显示授权链接、一次性码和二维码，用户在手机或另一台电脑上批准；桌面、无界面和云端 Host 走同一条路径。
+  - 本机有浏览器时，可按需提供 `cf auth login`（打开本机浏览器批准）作为便利选项。
   - 用户不需要在 Cloudflare 控制台创建或粘贴任何 API token；只有无人值守的 CI 环境使用 `CLOUDFLARE_API_TOKEN`。
 - **连接状态页。** `Settings › Connectors › Cloudflare` 通过 `cf auth whoami` 显示当前登录状态和账号信息，提供登录、重新登录与退出入口，不提供 token 输入框。
 - **凭据归属与保护的不变量。**
-  - `cf` 自行保存和管理账号登录凭据（不复用 Wrangler 登录）；Host 账本、ContextPack、提示词和模型工具输出均不包含 Cloudflare 凭据，模型永远看不到。
+  - `cf` 自行保存和管理账号登录凭据（不复用 Wrangler 登录）；应用、Host 账本、ContextPack、提示词和模型工具输出均不保存也不包含 Cloudflare 凭据，模型永远看不到。
   - **Worker 侧 secret 保留并继续隔离**：
-    - 数据源 API 密钥和 Watch Worker 管理路由的 admin key 经现有 custody 流程存入 OS 凭据库（TSX 掩码输入 → Shell → 一次性 custody 子进程 → OS 凭据库，ADR-052 D2 方案 A），由 custody 进程调用 `cf` 直接写成 Worker secret；原始密钥值不进入 Host 内存，也不进入模型上下文。
+    - 数据源 API 密钥（无原生 CLI 登录）和 Watch Worker 管理路由的 admin key 经现有 custody 流程存入 OS 凭据库（TSX 掩码输入 → Shell → 一次性 custody 子进程 → OS 凭据库，ADR-052 D2 方案 A），由 custody 进程调用 `cf` 直接写成 Worker secret；原始密钥值不进入 Host 内存，也不进入模型上下文。
     - `inbox key` 由 Host 生成并保存，用于出站拉取 Watch 收件箱（[ADR-059](./ADR-059-watch-triggers.md) D6）；写入 Worker 时仅把它的 SHA-256 哈希经 `cf` 写为 Worker secret。
-  - **保护的不变量**：即使发生提示词注入或模型输出泄露，模型也无法读取或外泄用户的 Cloudflare 账号凭据、数据源 API 密钥或 Worker admin key。
-  - **下游如何在此限制内完成同样的事**：下游引导用户使用 `cf auth login`（无浏览器或云端用 `--no-browser`）完成登录，通过 `cf auth whoami` 读取状态；数据源密钥走 custody 表单并由 custody 进程经 `cf` 写入 Worker secret，回执中只含密钥就绪状态，不含密钥值。
+  - **保护的不变量**：① 应用和 SDK 不为具备原生 CLI 登录的工具持有或转发账号 token，缩小凭据托管面；② 即使发生提示词注入或模型输出泄露，模型也无法读取或外泄用户的 Cloudflare 账号凭据、数据源 API 密钥或 Worker admin key。
+  - **下游如何在此限制内完成同样的事**：集成带原生 CLI 登录的工具或连接器时，优先以 device-code 模式调用 `<tool> auth login` 并在应用内展示链接、一次性码与二维码（有本机浏览器时可附本机打开选项），通过 CLI 状态命令（如 `cf auth whoami`）读取登录态；仅对无原生登录的外部数据源密钥和 Worker admin key 走 custody 表单并由 custody 进程经 `cf` 写入 Worker secret，回执中只含密钥就绪状态，不含密钥值。
 - **权限与断开。**
   - Cloudflare 的读操作（检查登录态、查看 Worker 状态、列举资源等）默认 `allow`；写操作（部署/升级 Worker、写入/删除 Worker secret、修改/删除触发配置、断开连接及线程通过 `cf` 发起的写命令）默认 `ask`，走现有确认卡。
   - 断开 Cloudflare 时清除本地绑定记录、`inbox key` 和 custody 中的 Worker admin key，停止拉取命中，并提供退出 `cf` 登录与前往 Cloudflare 控制台删除 Worker 的链接。
@@ -114,7 +116,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 | 浏览器、桌面、`cf` 与用户启用的工具统一走 Host 单层权限（`allow` / `ask` / `deny`）；写操作默认 `ask`，站点/应用首次问一次，支付、提交、发布、删除等不可逆动作每次都问，复用现有确认卡 | 授权与高风险确认只有一个跨运行时成立的权威，不因 runtime 差异失效 | 为工具配置 Host 权限策略并复用现有确认卡；不依赖具体 runtime 的专有审批开关，也不另造第二套审批 UI |
 | 浏览器按 Bot 隔离 profile 并由隔离 runner 托管；桌面经唯一后端 `cua-driver mcp` 托管并全局串行化 | 不同 Bot 的 cookie 与登录态互不可见；第三方二进制的原始解析与进程生命周期不污染 Host 与 Shell | 通过 Host 管理的 runner 入口向各 runtime 注入 MCP 配置，由 runner 按 `botId` 绑定 profile 与 session，不向模型暴露原始路径或跨 Bot 会话参数 |
 | K8 卡片执行统一采用两段 connector 契约（`start` + `settleCard` + `cancelCard`） | K8 的 `pass()` 不阻塞等待外部效果 | 短动作在 `start` 内完成后立即调用 `settleCard` |
-| Cloudflare 账号走 `cf auth login` / `--no-browser`（无用户 API token）；Worker 数据源密钥与 admin key 经 custody 进程通过 `cf` 写入，不进 Host 内存与模型 | 模型和提示词注入无法读取或外泄用户的 Cloudflare 账号凭据、数据源密钥或 Worker admin key | 通过 `cf auth whoami` 展示登录状态，通过 custody 表单和 custody 进程经 `cf` 下发 Worker secret，不在 UI 中要求粘贴 Cloudflare token |
+| 具备原生 CLI 登录的工具或连接器一律走原生登录且优先 device-code 流程（如 Cloudflare 默认走 `cf auth login --no-browser`，应用和 SDK 不保存 token）；仅无原生登录的密钥（如 Worker 数据源密钥与 admin key）经 custody 进程保存并写入，不进 Host 内存与模型 | 应用和 SDK 不扩大账号 token 托管面；模型和提示词注入无法读取或外泄账号凭据、数据源密钥或 Worker admin key；桌面、无界面与云端 Host 走同一认证路径 | 在应用内展示 device-code 授权链接、一次性码和二维码（有本机浏览器时提供本机打开便利项），通过 `cf auth whoami` 等状态命令展示登录态；仅对无原生登录的密钥走 custody 表单与 custody 进程经 `cf` 下发 Worker secret |
 | 预览不嵌 WebView，Shell 仅解码隔离进程重编码的规范 PNG | 不向 Shell 暴露网页渲染面或任意原始图片解析面（ADR-052 D2） | 截图统一在执行进程内缩放并重编码为规范 PNG 后按 id 交付 Shell |
 
 ## 3. 原则核对
@@ -125,7 +127,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 - K8 确认卡结果只有一个来源：`settleCard` 或 `runDeadlineMs` 截止结算（D2）。
 - 浏览器 `session`、`namespace`、`profile` 参数只有一个构造者：隔离执行进程（D3、D4）。
 - 桌面后端只有一套：Cua Driver（`cua-driver mcp`，D4）。
-- Cloudflare 账号登录凭据只由 `cf` 管理，Worker 数据源密钥与 admin key 只由 OS 凭据库加 custody 进程持有（D5）。
+- 具备原生 CLI 登录的工具账号凭据只由对应 CLI 自行管理（如 Cloudflare 由 `cf` 管理），无原生登录的 Worker 数据源密钥与 admin key 只由 OS 凭据库加 custody 进程持有（D5）。
 - 到达 Shell 的外部截图只有一种格式：执行进程编码的规范 PNG（D6）。
 
 **第一性原理。** 用户要的是「Bot 能在各个 runtime 上顺畅地用浏览器、桌面、Cloudflare 和其他工具干活，同时高风险动作必须经我确认、凭据不泄露、不同 Bot 的登录态不串」。顺畅意味着默认配置就绪且常规交互按站点/应用授权放行，安全意味着权限由 Host 单一裁决、高风险和不可逆动作逐次确认、第三方进程与浏览器 profile 隔离、凭据留在 `cf` 与 custody 侧不进模型。
@@ -146,7 +148,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   2. **权限与确认卡**：读操作默认 `allow`，写操作默认 `ask`；浏览器首次访问站点、桌面首次操作应用各问一次后放行；支付、提交、发布、删除等不可逆动作每次必出确认卡；拒绝或超时返回结构化拒绝且不执行动作。
   3. **浏览器隔离与生命周期**：不同 Bot 的 `agent-browser` 调用使用各自 `bot-<botId>` profile，模型参数无法覆盖 session/profile，cookie 互不可见；会话空闲、关闭、删除 Bot 与 Host 退出后 macOS/Windows/Linux 无残留孤儿进程。
   4. **桌面跨平台**：`cua-driver mcp` 在 macOS、Windows、Linux 上正常工作；macOS 打包应用的辅助功能与屏幕录制 TCC 归属本应用；并发桌面操作正确排队。
-  5. **Cloudflare `cf` 与凭据隔离**：应用引导 `cf auth login`（及无浏览器/云端 `cf auth login --no-browser`），Settings 显示 `cf auth whoami` 且无 token 输入；写操作默认 `ask`；用哨兵值验证数据源密钥经 custody 调用 `cf` 写入 Worker 后，Host 内存快照、日志、账本和 ContextPack 中均无哨兵值。
+  5. **原生 CLI 登录与 Cloudflare 凭据隔离**：默认走 `cf auth login --no-browser` 在应用内展示授权链接、一次性码和二维码（有本机浏览器时可选 `cf auth login`），应用与 SDK 不保存 Cloudflare token；Settings 显示 `cf auth whoami` 且无 token 输入；写操作默认 `ask`；用哨兵值验证数据源密钥经 custody 调用 `cf` 写入 Worker 后，Host 内存快照、日志、账本和 ContextPack 中均无哨兵值。
   6. **两段 connector**：长耗时确认卡执行期间不阻塞其他 Bot 或线程的输入与送达；超时按结果未知结算，`cancelCard` 可中止。
   7. **截图与许可**：Shell 只收到规范 PNG，执行进程拒绝 SVG 和超限图片；构建产物许可扫描确认无 AGPL（`cua-perception`）组件。
 
@@ -154,7 +156,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 
 - **仅靠各 runtime 自带的审批开关（`approveTools` / `auto`）。** Pi 忽略 `approveTools`，各 runtime 审批语义不一致，无法形成统一权限权威。
 - **封闭的固定步数卡片脚本作为唯一浏览器/桌面入口。** 每次常规浏览和观察都要逐段确认，无法流畅完成真实网页和桌面任务。
-- **用户手工创建并粘贴 Cloudflare API token。** 门槛高且步骤繁琐；`cf auth login` / `--no-browser` 可在不暴露凭据给模型的前提下完成账号登录。
+- **为具备原生 CLI 登录的工具保存用户手工创建的 API token。** 既扩大应用与 SDK 的凭据托管面，又增加用户配置门槛；优先走 `<tool> auth login` 的 device-code 流程（如 `cf auth login --no-browser`，有本机浏览器时附本机打开便利项），桌面、无界面与云端 Host 共享同一条安全路径。
 - **并存多套桌面后端并允许运行时切换。** 维护两套驱动和两套跨平台验收，违反单一事实来源。
 - **在 Preview 中嵌 WebView 或实时推流，或让 Host/Shell 直接解码原始截图。** 违反 ADR-052 D2，并把外部渲染/解码风险引入高权限进程。
 - **打包或调用 Cua 的 `cua-perception`。** AGPL 许可不兼容。
