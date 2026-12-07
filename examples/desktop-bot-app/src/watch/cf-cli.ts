@@ -151,7 +151,8 @@ type CloudflareCliState =
 export function cloudflareCliProvisioning(install: (signal: AbortSignal) => Promise<CloudflareCliInstallation>) {
   let state: CloudflareCliState = { status: 'installing' };
   let started = false;
-  const { promise: settled, resolve } = Promise.withResolvers<void>();
+  let resolve!: () => void;
+  const settled = new Promise<void>(done => { resolve = done; });
   return {
     get state(): CloudflareCliState { return state; },
     settled,
