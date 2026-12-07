@@ -10,7 +10,7 @@ composition over Postgres and R2.
 **0.49.0 is in preparation** (2026-12-07, UTC). The candidate moves the wire
 to v9, so Hosts drain v8 work, upgrade the Host, server and daemons together
 and start on fresh wire stores. K8 ledgers and durable Pi replicas written by
-0.48.x are rebuilt, not migrated. The upgrade manifest has 15 breaking and 27
+0.48.x are rebuilt, not migrated. The upgrade manifest has 19 breaking and 26
 additive entries, and `@byok-sdk/watch-worker` joins the train.
 [0.49.0 candidate notes](docs/releases/v0.49.0.md) ·
 [Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)

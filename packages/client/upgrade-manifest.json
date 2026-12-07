@@ -194,6 +194,15 @@
       ]
     },
     {
+      "id": "claude-plan-mode-denied",
+      "impact": "breaking",
+      "summary": "@byok-sdk/client ClaudeAdapter launches every Claude session with EnterPlanMode and ExitPlanMode disallowed, with or without native interactions or a PreToolUse hook, and has no option to allow them. Remove Host flows and prompts that wait for Claude to enter or leave plan mode.",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#claude-sessions-2621-2816",
+      "items": [
+        "behavior:claude-plan-mode-denied"
+      ]
+    },
+    {
       "id": "cursor-session-store-retention",
       "impact": "additive",
       "summary": "The new expiring retention class cursor-session-store covers the ACP session stores a Cursor Agent task keeps under <Agent home>/.byok/cursor/acp-sessions/<sessionId>. A session directory is deleted once its newest write is older than DaemonConfig.storage.retention.ttlMs['cursor-session-store'] (default 31 days, or the session-ledger TTL plus one day if longer; an explicit value must be at least the session-ledger TTL plus one day), unless a live session ledger still names the session or its Agent home is running a task. A Host that switches exhaustively over retention class ids (ExpiringClassId or EXPIRING_CLASS_IDS) must add a branch for cursor-session-store. Resuming a pruned session fails through the existing missing-session path.",
@@ -559,6 +568,15 @@
       ]
     },
     {
+      "id": "bot-turn-final-answer-reply",
+      "impact": "breaking",
+      "summary": "@byok-sdk/client: a Bot Turn's final answer is its reply, and submit_result only dispatches work. A result-document task whose Agent never called submit_result completes with document {} when the frozen schema admits {}; a rejected submit_result the Agent never corrected still fails as result_not_submitted. The reserved send_agent_message tool takes only body and refuses contentType with -32602, and the agent_messages.publish control request takes only {contextToken, body} and refuses contentType as bad_request; the offer fixes the content type. Upgrade the daemon with its bundled helpers and remove Host prompt text that tells Bots to call submit_result on reply-only Turns.",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#bot-turn-replies-2786",
+      "items": [
+        "behavior:bot-turn-final-answer-reply"
+      ]
+    },
+    {
       "id": "bot-collaboration-ledger-k8-format-8",
       "impact": "breaking",
       "acceptance": "reject",
@@ -597,9 +615,9 @@
       ]
     },
     {
-      "id": "default-agy-detection",
-      "impact": "additive",
-      "summary": "@byok-sdk/client builds Antigravity (agy) by default beside Pi, Claude Code and Codex and runs it on the user's own Google sign-in (selectionModes: ['device-default', 'subscription']) without a Gemini key. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together to add the optional 'byok' lane (SDK-owned home + Gemini proxy); model may be set standalone as the native-lane default. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
+      "id": "agy-default-runtime",
+      "impact": "breaking",
+      "summary": "@byok-sdk/client builds, runs and auto-selects Antigravity (agy) by default. With no runtimeAllowlist the daemon builds agy beside Pi, Claude Code and Codex and runs it on the user's own Google sign-in (selectionModes: ['device-default', 'subscription']) without a Gemini key, and DEFAULT_RUNTIME_PREFERENCE is ['claude', 'codex', 'agy', 'pi'], so an offer without a harnessId can run on agy ahead of Pi. Default agy does not declare toolAuthorizationAuto: a Host whose toolAuthorization resolves to auto for agy fails createDaemon and config check until it sets toolAuthorization.byRuntime.agy to 'all' or leaves agy out of runtimeAllowlist; list runtimeAllowlist: ['pi', 'claude', 'codex'] to keep the previous set. AgyAdapterOptions.home and resolveKey, and runtimes.agy.home and resolveKey, are optional and set together to add the optional 'byok' lane (SDK-owned home + Gemini proxy); model may be set alone as the native-lane default. Listing agy without runtimes.agy is no longer a config error, and JSON configuration may set runtimes.agy except its resolveKey.",
       "migration": "docs/releases/host-upgrade-0.49.0.md#antigravity-by-default-2738-2808",
       "items": [
         "export:@byok-sdk/client#AgyAdapterOptions",
@@ -781,6 +799,21 @@
       ]
     },
     {
+      "id": "mcp-loopback-gateway-enforcement",
+      "impact": "breaking",
+      "summary": "@byok-sdk/client enforces MCP tool approval and HTTP MCP admission at the per-task loopback gateway. Non-empty approveTools is now enforced on every bundled adapter, not only Codex: tools/list hides unlisted tools and tools/call refuses them with -32602, so list every tool a Bot needs or omit approveTools. McpServerConfig is McpStdioServerConfig | McpHttpServerConfig and RuntimeAdapterPrepareInput.mcpServers carries it; narrow with isMcpHttpServerConfig wherever code assumes stdio command and args. A Host-injected RuntimeAdapter whose descriptor does not set mcpLoopbackGateway: true declines, before claim, any offer that needs an HTTP MCP server.",
+      "migration": "docs/releases/host-upgrade-0.49.0.md#loopback-mcp-gateway-2778-2783",
+      "items": [
+        "export:@byok-sdk/client#McpHttpServerConfig",
+        "export:@byok-sdk/client#McpServerConfig",
+        "export:@byok-sdk/client#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/client#RuntimeAdapterPrepareInput",
+        "export:@byok-sdk/client#isMcpHttpServerConfig",
+        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/client/adapters#RuntimeAdapterPrepareInput"
+      ]
+    },
+    {
       "id": "mcp-loopback-gateway-and-runtime-hardening",
       "impact": "additive",
       "summary": "Adds per-task McpLoopbackGateway capability-URL proxying with bounded Gemini schema normalization, credential-free McpLoopbackFrontHost cross-restart handoff, HTTP/env hostReservedToolsets support, shared sqlite-node helpers, and opt-in same-UID loopback verification on LoopbackListenerOptions.",
@@ -791,7 +824,6 @@
         "export:@byok-sdk/client#HostReservedToolsetServerConfig",
         "export:@byok-sdk/client#MCP_SCHEMA_NORMALIZE_MAX_BYTES",
         "export:@byok-sdk/client#McpGatewaySchemaDialect",
-        "export:@byok-sdk/client#McpHttpServerConfig",
         "export:@byok-sdk/client#McpLoopbackFrontBinding",
         "export:@byok-sdk/client#McpLoopbackFrontClaim",
         "export:@byok-sdk/client#McpLoopbackFrontDispatch",
@@ -803,15 +835,9 @@
         "export:@byok-sdk/client#McpLoopbackGateway",
         "export:@byok-sdk/client#McpLoopbackGatewayOptions",
         "export:@byok-sdk/client#McpLoopbackGatewayUpstream",
-        "export:@byok-sdk/client#McpServerConfig",
-        "export:@byok-sdk/client#RuntimeAdapterDescriptor",
-        "export:@byok-sdk/client#RuntimeAdapterPrepareInput",
-        "export:@byok-sdk/client#isMcpHttpServerConfig",
         "export:@byok-sdk/client#normalizeMcpToolSchemaForGemini",
         "export:@byok-sdk/client#startMcpLoopbackFrontHost",
         "export:@byok-sdk/client#startMcpLoopbackGateway",
-        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
-        "export:@byok-sdk/client/adapters#RuntimeAdapterPrepareInput",
         "export:@byok-sdk/client/mcp-server#McpServerOptions",
         "export:@byok-sdk/core/sqlite-node#closeSqliteOnInitFailure",
         "export:@byok-sdk/core/sqlite-node#copySqliteStoreFiles",
@@ -1612,7 +1638,7 @@
     {
       "item": "export:@byok-sdk/client#AgyAdapterOptions",
       "change": "changed",
-      "entry": "default-agy-detection"
+      "entry": "agy-default-runtime"
     },
     {
       "item": "export:@byok-sdk/client#ControlSkillEntryStatus",
@@ -1717,7 +1743,7 @@
     {
       "item": "export:@byok-sdk/client#McpHttpServerConfig",
       "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+      "entry": "mcp-loopback-gateway-enforcement"
     },
     {
       "item": "export:@byok-sdk/client#McpLoopbackFrontBinding",
@@ -1777,7 +1803,7 @@
     {
       "item": "export:@byok-sdk/client#McpServerConfig",
       "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+      "entry": "mcp-loopback-gateway-enforcement"
     },
     {
       "item": "export:@byok-sdk/client#McpToolsetConfig",
@@ -1852,12 +1878,12 @@
     {
       "item": "export:@byok-sdk/client#RuntimeAdapterDescriptor",
       "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+      "entry": "mcp-loopback-gateway-enforcement"
     },
     {
       "item": "export:@byok-sdk/client#RuntimeAdapterPrepareInput",
       "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+      "entry": "mcp-loopback-gateway-enforcement"
     },
     {
       "item": "export:@byok-sdk/client#RuntimeCapabilities",
@@ -1987,7 +2013,7 @@
     {
       "item": "export:@byok-sdk/client#isMcpHttpServerConfig",
       "change": "added",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+      "entry": "mcp-loopback-gateway-enforcement"
     },
     {
       "item": "export:@byok-sdk/client#normalizeMcpToolSchemaForGemini",
@@ -2022,7 +2048,7 @@
     {
       "item": "export:@byok-sdk/client/adapters#AgyAdapterOptions",
       "change": "changed",
-      "entry": "default-agy-detection"
+      "entry": "agy-default-runtime"
     },
     {
       "item": "export:@byok-sdk/client/adapters#OwnedTreeJob",
@@ -2057,17 +2083,17 @@
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
       "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+      "entry": "mcp-loopback-gateway-enforcement"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapterPrepareInput",
       "change": "changed",
-      "entry": "mcp-loopback-gateway-and-runtime-hardening"
+      "entry": "mcp-loopback-gateway-enforcement"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeAdaptersRuntimes",
       "change": "changed",
-      "entry": "default-agy-detection"
+      "entry": "agy-default-runtime"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeCapabilities",

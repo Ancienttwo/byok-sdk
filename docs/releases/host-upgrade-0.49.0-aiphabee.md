@@ -226,6 +226,7 @@ These entries in `packages/client/upgrade-manifest.json` cover the changes above
 | --- | --- | --- |
 | `bot-threads` | Breaking | [Threads (ADR-057)](#threads-adr-057) |
 | `bot-turn-outcome-v2` | Breaking | [Bot turn outcome v2](#bot-turn-outcome-v2) |
+| `bot-turn-final-answer-reply` | Breaking (behavior) | [Bot Turn replies and submit_result (#2786)](#bot-turn-replies-and-submit_result-2786) |
 | `protocol-turn-outcome-react` | Additive | [Bot turn outcome v2](#bot-turn-outcome-v2) |
 | `bot-collaboration-ledger-k8-format-8` | Breaking (`reject`) | [K8 ledger format bump](#k8-ledger-format-bump) |
 | `k8-message-reactions` | Breaking | [Threads (ADR-057)](#threads-adr-057) |
@@ -239,6 +240,7 @@ These entries in `packages/client/upgrade-manifest.json` cover the changes above
 | `watch-worker-package` | Additive | [Numeric watches (ADR-059)](#numeric-watches-adr-059) |
 | `k8-offer-draft-choices` | Additive | [External-effect tools and the two-phase connector (ADR-058)](#external-effect-tools-and-the-two-phase-connector-adr-058) |
 | `win32-owned-process-job-object` | Additive | [External-effect tools and the two-phase connector (ADR-058)](#external-effect-tools-and-the-two-phase-connector-adr-058) |
+| `mcp-loopback-gateway-enforcement` | Breaking | [Loopback MCP gateway and fronts (#2778, #2783)](#loopback-mcp-gateway-and-fronts-2778-2783) |
 | `mcp-loopback-gateway-and-runtime-hardening` | Additive | [Loopback MCP gateway and fronts (#2778, #2783)](#loopback-mcp-gateway-and-fronts-2778-2783) |
 | `server-task-terminal-at` | Additive | [Other additive SDK updates](#other-additive-sdk-updates) |
 | `mcp-toolset-observed-tools` | Additive | [Other additive SDK updates](#other-additive-sdk-updates) |

@@ -8,8 +8,8 @@ This checklist covers the upgrade from the published 0.48.0 release to the
 Host, server and daemons upgrade together onto fresh wire stores. K8 ledgers
 and durable Pi replicas written by 0.48.x are refused and are rebuilt, not
 migrated. The 0.48.0 → 0.49.0
-[upgrade manifest](../../packages/client/upgrade-manifest.json) records 15
-breaking and 27 additive entries. All public `@byok-sdk/*` packages move to
+[upgrade manifest](../../packages/client/upgrade-manifest.json) records 19
+breaking and 26 additive entries. All public `@byok-sdk/*` packages move to
 0.49.0 together, including the first publication of `@byok-sdk/watch-worker`.
 
 AiphaBee, and any Host that embeds K8 the same way, also reads the

@@ -422,8 +422,8 @@ on keys.
 
 0.49.0 is the MINOR candidate after 0.48.0. All ten public packages move
 together, including the first publication of `@byok-sdk/watch-worker`, and
-the wire moves to v9. The 0.48.0 → 0.49.0 upgrade manifest records 15
-breaking and 27 additive entries. Hosts drain wire v8 work, upgrade the Host,
+the wire moves to v9. The 0.48.0 → 0.49.0 upgrade manifest records 19
+breaking and 26 additive entries. Hosts drain wire v8 work, upgrade the Host,
 server and daemons together, and start on fresh wire stores. K8 ledgers and
 pi-durable replicas written by 0.48.x are refused and rebuilt, not migrated.
 Provider stores carry forward.

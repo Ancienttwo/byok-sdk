@@ -6,7 +6,7 @@
 
 [Candidate notes](docs/releases/v0.49.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)
 
-0.49.0 moves the wire to v9. Wire v8 and v9 peers refuse each other: drain v8 work, upgrade the Host, server and daemons together, and start on fresh wire stores. K8 ledgers and durable Pi replicas written by 0.48.x are refused and rebuilt, not migrated. The manifest has 15 breaking and 27 additive entries. `@byok-sdk/watch-worker` joins the release train as a first publication.
+0.49.0 moves the wire to v9. Wire v8 and v9 peers refuse each other: drain v8 work, upgrade the Host, server and daemons together, and start on fresh wire stores. K8 ledgers and durable Pi replicas written by 0.48.x are refused and rebuilt, not migrated. The manifest has 19 breaking and 26 additive entries. `@byok-sdk/watch-worker` joins the release train as a first publication.
 
 ### Wire and runtimes
 
@@ -16,8 +16,8 @@
 - **Changed (client, #2755).** Pi 1.8.0 is qualified for MCP search in the ordinary lane on macOS arm64.
 - **Breaking (client, #2660).** Following OAR #1285, the client vendors OAR 0.142.0 and removes `allowPrintMode`, `RuntimeAccountUsageOptions` and `print_mode_disabled`. `AgyAdapter.accountUsage()` reads Antigravity quota without an opt-in, and `runtimes.usage` refuses an `allowPrintMode` field. [Host steps](docs/releases/host-upgrade-0.49.0.md#oar-01420-2660)
 - **Fixed (client, #2660).** The session credential redactor also covers `AWS_BEARER_TOKEN_BEDROCK`, `BOTTEGA_KEY_*` and each value in `ANTHROPIC_CUSTOM_HEADERS`, including their JSON-escaped forms, and an authorization token that begins with `/`.
-- **Changed (client, #2738 and #2808).** Antigravity (`agy`) is in the default runtime set and runs on the user's own Google sign-in (`selectionModes: ['device-default', 'subscription']`) in the login-shell environment and native `~/.gemini`. Setting `runtimes.agy.home` and `resolveKey` together adds the optional `byok` lane with the SDK-owned home and proxy. The default auto-select order is `['claude', 'codex', 'agy', 'pi']`; a Host with `toolAuthorization: { default: 'auto' }` that does not exclude `agy` sets `toolAuthorization.byRuntime.agy: 'all'`. agy message drafts stream, and native-lane conversations are never swept by `agy-session-store`. [Host steps](docs/releases/host-upgrade-0.49.0.md#antigravity-by-default-2738-2808)
-- **Changed (client, #2621).** Every Claude adapter session denies `EnterPlanMode` and `ExitPlanMode`, with no option to turn this off.
+- **Breaking (client, #2738 and #2808).** Antigravity (`agy`) is in the default runtime set and runs on the user's own Google sign-in (`selectionModes: ['device-default', 'subscription']`) in the login-shell environment and native `~/.gemini`. Setting `runtimes.agy.home` and `resolveKey` together adds the optional `byok` lane with the SDK-owned home and proxy. The default auto-select order is `['claude', 'codex', 'agy', 'pi']`; a Host with `toolAuthorization: { default: 'auto' }` that does not exclude `agy` sets `toolAuthorization.byRuntime.agy: 'all'`. agy message drafts stream, and native-lane conversations are never swept by `agy-session-store`. [Host steps](docs/releases/host-upgrade-0.49.0.md#antigravity-by-default-2738-2808)
+- **Breaking (client, #2621).** Every Claude adapter session denies `EnterPlanMode` and `ExitPlanMode`, with no option to turn this off. [Host steps](docs/releases/host-upgrade-0.49.0.md#claude-sessions-2621-2816)
 - **Added (client, #2816).** `ClaudeAdapter` supports task-scoped Host skills (`capabilities.skills: true`) through an isolated per-session plugin directory in execution scratch.
 - **Changed (client, #2757).** The runtime contract covers OpenCode 2.4's deferred Code Mode catalog, in which Host MCP tools are found through `search(...)`.
 - **Added (client, #2763).** `CodexAdapter` projects Codex `turn/plan/updated` as `update_plan` tool calls, so todo progress reads Codex plans.
@@ -60,7 +60,7 @@
 - **Added (protocol, #2603).** `collidingMcpToolsetServerName` in `@byok-sdk/protocol/constants` is the one server-name collision rule.
 - **Added (client, #2704).** `McpToolsetStatus.observedTools` lists the tool names each server of a toolset answered to the daemon's own `tools/list` probe.
 - **Fixed (client, #2591).** MCP hub `tool_search` matches server names as well as tool names and descriptions.
-- **Added (client, server, core, watch-worker, #2778 and #2783).** A per-task loopback MCP gateway gives runtimes zero-secret capability URLs and enables HTTP and `env` MCP servers on all eight bundled adapters. Non-empty `approveTools` is now enforced on every adapter, not only Codex. `startMcpLoopbackFrontHost`, shared `@byok-sdk/core/sqlite-node` helpers and opt-in same-UID loopback checks are new. [Host steps](docs/releases/host-upgrade-0.49.0.md#loopback-mcp-gateway-2778-2783)
+- **Breaking (client, server, core, watch-worker, #2778 and #2783).** A per-task loopback MCP gateway gives runtimes zero-secret capability URLs and enables HTTP and `env` MCP servers on all eight bundled adapters. Non-empty `approveTools` is now enforced on every adapter, not only Codex. `McpServerConfig` includes HTTP servers (narrow it with `isMcpHttpServerConfig`), and a Host-injected adapter without `mcpLoopbackGateway: true` declines offers that need an HTTP MCP server. `startMcpLoopbackFrontHost`, shared `@byok-sdk/core/sqlite-node` helpers and opt-in same-UID loopback checks are new. [Host steps](docs/releases/host-upgrade-0.49.0.md#loopback-mcp-gateway-2778-2783)
 
 ### Reports, UI and server
 

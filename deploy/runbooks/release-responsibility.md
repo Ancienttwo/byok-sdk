@@ -79,7 +79,7 @@ An artifact SHA-256 only proves that downloaded bytes match a manifest. If the m
 
 0.49.0 is the MINOR candidate for all ten public packages, including the
 first publication of `@byok-sdk/watch-worker`. It moves the wire to v9 and
-carries 15 breaking and 27 additive manifest entries.
+carries 19 breaking and 26 additive manifest entries.
 [Candidate notes](../../docs/releases/v0.49.0.md) ·
 [Host upgrade checklist](../../docs/releases/host-upgrade-0.49.0.md)
 

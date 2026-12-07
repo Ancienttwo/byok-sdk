@@ -13,7 +13,7 @@ publication authorization. Follow the
 ## Upgrade manifest
 
 The [0.49.0 candidate](v0.49.0.md) carries the 0.48.0 → 0.49.0 manifest
-with 15 breaking and 27 additive entries. Follow the
+with 19 breaking and 26 additive entries. Follow the
 [Host upgrade checklist](host-upgrade-0.49.0.md). Subsequent changes belong
 to the [next-MINOR checklist](host-upgrade-next-minor.md).
 
