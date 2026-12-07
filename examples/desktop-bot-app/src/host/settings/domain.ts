@@ -320,6 +320,7 @@ export class McpToolsetsController {
     if (live.revision === this.committedStatus.revision) this.committedStatus = live;
     return {
       revision: this.committedStatus.revision,
+      ...(this.store.retired ? { notice: 'custom_tools_readd' as const } : {}),
       toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation, observedTools }) => {
         const { config } = this.current.toolsets[id]!;
         const { state, ...details } = observation ?? { state: 'unobserved' as const };
@@ -397,7 +398,10 @@ export class McpToolsetsController {
     if (externalEffect) throw externalEffect;
     const receipt = this.daemon.reloadMcpToolsets(daemonToolsets(next), sdkRevision);
     try {
-      if (persist) await this.store.write(next);
+      if (persist) {
+        await this.store.write(next);
+        this.store.retired = false;
+      }
     } catch (error) {
       try {
         this.daemon.reloadMcpToolsets(daemonToolsets(this.current), receipt.revision);
