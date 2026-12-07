@@ -108,7 +108,6 @@ export interface DaemonBranding {
 
 /** Local offer settings frozen before the runtime starts. No field is accepted from the wire. */
 export interface DaemonOfferOptions {
-  readonly disableNativeWriteTools?: boolean;
   readonly resourceFolders?: readonly string[];
   readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
   /** Host-installed cf binary and usage skill directories for ordinary local reader offers. */

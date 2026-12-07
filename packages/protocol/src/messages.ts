@@ -547,6 +547,9 @@ const OFFER_FIELDS = {
 type OfferRuleInput = {
   readonly instruction?: unknown;
   readonly images?: unknown;
+  readonly coordinator?: true;
+  readonly homeAccess?: AgentHomeAccess;
+  readonly nativeSessions?: unknown;
   readonly requiredSkills?: unknown;
   readonly session: SessionSelection;
   readonly preparation?: unknown;
@@ -565,6 +568,7 @@ type OfferRuleInput = {
  *   mode.
  * - A plaintext offer that is not prepared carries an `instruction`. A sealed
  *   offer's instruction is checked by {@link sealedOfferRule}.
+ * - Only an ordinary plaintext writer offer can select coordinator mode.
  * - A fresh or prepared offer carries an `egressPolicy`; `messageEgress` needs one.
  * - A `routineRef` names an execution, so it needs a fresh session.
  *
@@ -582,6 +586,9 @@ function offerRule(payload: OfferRuleInput, ctx: z.RefinementCtx, plaintext: boo
     }
   } else if (plaintext && instruction === undefined) {
     ctx.addIssue({ code: 'custom', path: ['instruction'], message: 'an offer that is not prepared carries an instruction' });
+  }
+  if (payload.coordinator && (preparation !== undefined || payload.homeAccess !== undefined || payload.nativeSessions !== undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['coordinator'], message: 'coordinator requires an ordinary writer offer' });
   }
   if ((preparation !== undefined || session.mode === 'fresh') && egressPolicy === undefined) {
     ctx.addIssue({ code: 'custom', path: ['egressPolicy'], message: 'a fresh or prepared offer carries an egressPolicy' });
@@ -653,6 +660,7 @@ const TaskOfferPlainFields = z
     ...NO_SEALED_MEMBER,
     routineRef: z.never().optional(),
     instruction: z.union([z.string(), InstructionBlobRefSchema]).optional(),
+    coordinator: z.literal(true).optional(),
     ...OFFER_FIELDS,
   })
   .strict();
@@ -1243,6 +1251,7 @@ export const DECLINE_CODES = [
   ...PREPARED_OFFER_DECLINE_CODES,
   ...InputPreparationRejectionReasonSchema.options,
   'reader_session_unavailable',
+  'coordinator_unsupported',
 ] as const;
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 /**
@@ -1270,8 +1279,10 @@ const DeclineFields = z.object({
   admission: OfferAdmissionTimingsSchema.optional(),
 });
 
-function readerDeclineIsPermanent(payload: { code?: string; retryable?: boolean }): boolean {
-  return payload.code !== 'reader_session_unavailable' || payload.retryable !== true;
+function permanentOfferDecline(payload: { code?: string; retryable?: boolean }, ctx: z.RefinementCtx): void {
+  if (payload.retryable === true && (payload.code === 'reader_session_unavailable' || payload.code === 'coordinator_unsupported')) {
+    ctx.addIssue({ code: 'custom', message: `${payload.code} is non-retryable` });
+  }
 }
 
 /** A decline code as this version understands it: one it does not know reads as `unknown`, its raw token kept. */
@@ -1292,7 +1303,7 @@ export function readDeclineCode(code: string): TaskDeclineCodeReading {
 const TaskDeclinePlainPayloadSchema = DeclineFields.refine(
   (p) => !(SEALED_DECLINE_CODES as readonly unknown[]).includes(p.code) || (p.reason === p.code && p.retryable !== true),
   { message: 'a sealed code needs reason === code, not retryable' },
-).refine(readerDeclineIsPermanent, { message: 'reader_session_unavailable is non-retryable' });
+).superRefine(permanentOfferDecline);
 
 /**
  * daemon -> server: batch of normalized agent events.
@@ -1883,7 +1894,7 @@ export const TaskDeclineSealedPayloadSchema = DeclineFields.omit({ reason: true 
     sealed: SealedTaskOutputSchema,
   })
   .strict()
-  .refine(readerDeclineIsPermanent, { message: 'reader_session_unavailable is non-retryable' });
+  .superRefine(permanentOfferDecline);
 
 /** daemon -> server: `task.cancelled` of a sealed task. `reason` is sealed. */
 export const TaskCancelledSealedPayloadSchema = TaskCancelledPlainPayloadSchema.omit({ reason: true })

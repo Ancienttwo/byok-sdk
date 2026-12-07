@@ -3307,9 +3307,9 @@ parallel as `memory-reader` workers:
     messages to threads, receives thread reports and writes long-term memory via
     `memory_save`. It keeps read-only tools and scheduling/routing actions only,
     omitting `confirmable_action` and self-delegation continuation. Coordinator
-    eligibility is declared by `RuntimeAdapterDescriptor.coordinator`:
-    `'tools-off'` adapters (Claude Code, ordinary Pi, Codex) accept
-    `DaemonOfferOptions.disableNativeWriteTools: true` to disable native
+    eligibility is declared by `RuntimeAdapterDescriptor.coordinator`.
+    For offers carrying `coordinator: true`, `'tools-off'` adapters (Claude
+    Code, ordinary Pi, Codex) disable native
     file-write/shell tools and restrict MCP/connector servers behind a read-only
     `McpLoopbackGateway`; `'prompt-only'` adapters (`agy`, runtime enforcement
     tracked in `#2874`) rely on coordinator prompt, skills and post-run
@@ -3754,7 +3754,7 @@ For an ordinary (non-prepared) task on an adapter with `mcpLoopbackGateway: true
 `TaskRunner` starts a per-task gateway whenever any selected task MCP server is
 an `McpHttpServerConfig`, carries non-empty `env`, carries `approveTools`
 without native `mcpToolApprovals: true`, or runs under per-offer Host MCP
-permission mediation (`readerAttempt`, `DaemonOfferOptions.disableNativeWriteTools`,
+permission mediation (reader offers, `'tools-off'` coordinator offers,
 or `DaemonOfferOptions.mcpToolRules`). Each wrapped server receives a
 zero-secret capability URL config `{ type: 'http', url: 'http://127.0.0.1:<port>/mcp/<token>' }`
 with a random 256-bit base64url token, replacing the raw server entry before
@@ -3779,8 +3779,8 @@ toolset observation and `adapter.prepare()`.
   `origin` by `DaemonConfig.resolveOfferOptions` when per-offer mediation is
   active, or turning non-empty `approveTools` entries into `decision: 'allow'`
   Host rules when mediating a direct server without per-offer mediation:
-  - On gateway-mediated direct servers under local offers without
-    `disableNativeWriteTools: true`, `tools/list` lists every upstream tool.
+  - On gateway-mediated direct servers under local offers outside
+    `'tools-off'` coordinator mode, `tools/list` lists every upstream tool.
     `decision: 'deny'` denies before dispatch. For local controlled
     `readerToolsetDefaults` servers declaring `taskContext: true` that have
     rules registered on that server, undeclared tools deny fail-closed while
@@ -3794,7 +3794,7 @@ toolset observation and `adapter.prepare()`.
     asking, and remaining calls — including unclassified tools — ask through
     `task.await_approval` with kind `tool-authorization` (or refuse immediately
     when `onAsk: 'refuse'`).
-  - Under `disableNativeWriteTools: true` (local coordinator offers),
+  - Under `'tools-off'` coordinator offers,
     `tools/list` exposes only tools declared `access: 'read'` and `tools/call`
     denies non-read or high-risk calls before dispatch.
   - Under cloud-origin offers (`origin: 'cloud'`, read-only mode with
@@ -5951,12 +5951,12 @@ every supported runtime (Claude Code, Codex, agy and Pi).
   writes executed directly inside Codex or agy native shells are not
   intercepted by Host `ask`, whereas custody/confirmation-card Cloudflare
   writes and Claude Code/Pi native shells go through Host approval). `main`
-  coordinator Turns follow `RuntimeAdapterDescriptor.coordinator`: `'tools-off'`
-  adapters (Claude Code, ordinary Pi, Codex) run with
-  `disableNativeWriteTools: true` and a read-only `McpLoopbackGateway`,
+  coordinator Turns carry `coordinator: true` and follow the selected
+  `RuntimeAdapterDescriptor.coordinator`. `'tools-off'` adapters (Claude Code,
+  ordinary Pi, Codex) disable native writes and use a read-only `McpLoopbackGateway`.
   `'prompt-only'` (`agy`, runtime enforcement tracked in `#2874`) relies on
-  coordinator prompt, skills and post-run memory audit, and no `main` Turn
-  receives `confirmable_action`.
+  coordinator prompt, skills and post-run memory audit. The `main` action
+  schema excludes `confirmable_action`.
   - Read operations default to `allow`; write operations default to `ask`;
     `deny` refuses the tool before execution.
   - **Browser per-site first authorization**: the first access to a site
@@ -6160,13 +6160,14 @@ provider selection without hardcoding any provider in the SDK or Host.
   `BotCollaboration.clearProviderExhaustion`), puts the thread into
   `needs_you (provider_exhausted)` and reports to `main`, which can call
   `retarget_thread` so the next Turn starts fresh with `threadDigest`.
-- **Coordinator (`main`) model.** Configured separately from the executor
-  whitelist (App default in Settings, optional Bot override in Edit Bot),
-  referencing Host `models` keys with no hardcoded default. Hard gate: the
-  selected adapter must declare `RuntimeAdapterDescriptor.coordinator`
+- **Coordinator (`main`) model.** Use the first configured Host `models` key
+  in this order: Bot override, App default, the Bot's own `model`. The selected
+  adapter must declare `RuntimeAdapterDescriptor.coordinator`
   (`'tools-off'` on Claude Code, ordinary Pi and Codex; `'prompt-only'` on agy,
-  runtime enforcement tracked in `#2874`); templates whose adapter omits
-  `coordinator` are rejected fail-closed at configuration and at Turn freeze.
+  runtime enforcement tracked in `#2874`). The Host checks capability at
+  configuration and at Turn freeze when runtime descriptors are available.
+  Hosted scopes without descriptors rely on device admission. K8 records a
+  `coordinator_unsupported` decline as `blocked` with `Unavailable coordinator runtime`.
 
 ## K8 confirmation card connector (ADR-058 D2)
 
@@ -6846,15 +6847,13 @@ remains. Unknown indirect command forms (scripts, `eval`,
 encoded payloads, aliases) are not recognized. It is a tool gate, not an execution sandbox: an allowed shell command can
 still reach any file, network or local resource the OS user can.
 
-- **Per-offer write/shell disable for coordinator (`main`) Turns.** Adapters
-  declaring `RuntimeAdapterDescriptor.coordinator: 'tools-off'` (Claude Code,
-  ordinary Pi, Codex) accept `DaemonOfferOptions.disableNativeWriteTools: true`
-  on ordinary writer offers to disable native file-write/shell tools and put
-  selected MCP servers behind a read-only `McpLoopbackGateway`; any other offer
-  requesting `disableNativeWriteTools: true` declines before claim with
-  `tool_authorization_unsupported`. `agy` declares `coordinator: 'prompt-only'`
-  (`#2874`) and omits `disableNativeWriteTools`. Adapters omitting `coordinator`
-  cannot serve as `main` (ADR-057 D2, ADR-064 D6).
+- **Per-offer write/shell disable for coordinator (`main`) Turns.** The daemon
+  reads `coordinator: true` on an ordinary writer offer. For a `'tools-off'`
+  adapter (Claude Code, ordinary Pi, Codex), it disables native file-write and
+  shell tools and puts selected MCP servers behind a read-only `McpLoopbackGateway`.
+  `agy` declares `'prompt-only'` (`#2874`). The daemon declines before claim
+  with non-retryable `coordinator_unsupported` when the selected adapter omits
+  `coordinator` (ADR-057 D2, ADR-064 D6).
 - **Resource folders and runtime-native sandboxes (ADR-057 D2).** Bot resource
   folders are supplied per reader offer via `DaemonOfferOptions.resourceFolders`
   (up to 32 absolute paths outside the Agent home) on adapters declaring

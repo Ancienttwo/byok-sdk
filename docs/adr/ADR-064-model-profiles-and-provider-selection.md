@@ -122,8 +122,8 @@ appliesTo:
 
 **D6. 协调者（`main`）的模型单独设置。**
 
-- 协调者模型与执行者白名单分开配置：App 级在 Settings 设一个默认协调者模板，每个 Bot 在 Edit Bot 可单独覆盖（缺省继承 App 默认）。两者均引用 Host `models` 模板表的键，不写死任何 provider。
-- 可担任协调者的 runtime 由 adapter 的 `coordinator` 声明。Claude Code 与普通 Pi 声明 `tools-off`，在 `main` offer 关闭原生写文件和 shell 工具。Codex 同样声明 `tools-off`，对该 offer 启用只读沙盒。agy 声明 `prompt-only`，只读规则仅依靠协调者提示词、技能与事后记忆审计，运行时强制限制由 [#2874](https://github.com/Ancienttwo/byok-sdk/issues/2874) 跟踪。配置写入与 Turn freeze 均拒绝未声明协调者能力的模板。
+- 协调者模型与执行者白名单分开配置：按 Bot 覆盖、App 默认、Bot 自身的 `model` 的顺序选择首个已设置的模板键，统一从 Host `models` 表解析。选中的模板仍须通过协调者能力门禁。
+- K8 在 `main` Turn 冻结的普通 writer offer 中写入 `coordinator: true`。设备按所选 adapter 的声明执行：Claude Code 与普通 Pi 的 `tools-off` 关闭原生写文件和 shell 工具，Codex 的 `tools-off` 启用只读沙盒，`agy` 的 `prompt-only` 依靠协调者提示词、技能与事后记忆审计（运行时强制限制由 [#2874](https://github.com/Ancienttwo/byok-sdk/issues/2874) 跟踪）。配置写入及拥有设备描述符的 Host 在 freeze 时检查协调者能力。没有描述符的托管 Host 由设备入场检查，设备缺少该能力时返回不可重试的 `coordinator_unsupported`，K8 将该 Turn 记为 `blocked`（`Unavailable coordinator runtime`）。
 
 **D7. 对下游的限制、保护的不变量与合规做法。**
 

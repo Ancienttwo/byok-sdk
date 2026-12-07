@@ -279,7 +279,7 @@ describe('a sealed routine Turn (#953)', () => {
     const s = state();
     const bot = s.team.bots.main!;
     (s.team.bots as Record<string, typeof bot>).main = { ...bot, execution: { payload: { agentRef: { ...agentRef, profileRevision: revision },
-      instruction: 'template default', requiredToolsets: [] } as FreezeExecution['payload'] } };
+      instruction: 'template default', requiredToolsets: [], coordinator: true } as FreezeExecution['payload'] } };
     return s;
   }
   const sealedOptions = (lookup = (r: typeof ref) => r.routineId === ref.routineId && r.definitionVersion === ref.definitionVersion ? sealedTemplate : undefined):
@@ -291,6 +291,7 @@ describe('a sealed routine Turn (#953)', () => {
     expect(step?.kind).toBe('routine');
     const { payload } = (step as { execution: { payload: Record<string, unknown> } }).execution;
     expect(payload).not.toHaveProperty('instruction');
+    expect(payload).not.toHaveProperty('coordinator');
     expect(payload).toMatchObject({ agentRef, requiredToolsets: [], sealing: sealedTemplate.sealing, sealed: sealedTemplate.template,
       routineRef: { ...ref, notAfter: sealedTemplate.notAfter }, terminalProjection: { mode: 'result-document', schema: s.schemas['occurrence:o1'] } });
     expect(payload.sealed).toBe(sealedTemplate.template);

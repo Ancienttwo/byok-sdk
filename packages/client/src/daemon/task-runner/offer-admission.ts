@@ -179,10 +179,7 @@ export function admitOfferLimits(
     if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options))) {
       throw new TypeError('invalid Host offer options');
     }
-    const { disableNativeWriteTools, resourceFolders, mcpToolRules, cloudflareCli } = options ?? {};
-    if (disableNativeWriteTools !== undefined && typeof disableNativeWriteTools !== 'boolean') {
-      throw new TypeError('invalid disableNativeWriteTools');
-    }
+    const { resourceFolders, mcpToolRules, cloudflareCli } = options ?? {};
     if (resourceFolders !== undefined && (!Array.isArray(resourceFolders)
       || resourceFolders.length > 32 || !Array.from(resourceFolders).every(folder => typeof folder === 'string' && path.isAbsolute(folder)))) {
       throw new TypeError('invalid resource folders');
@@ -201,7 +198,7 @@ export function admitOfferLimits(
       if (localReader) cf = Object.freeze({ binDir, skillId, skillDir });
     }
     localOptions = Object.freeze({
-      disableNativeWriteTools, resourceFolders: Object.freeze([...(resourceFolders ?? [])]), mcpToolRules, cloudflareCli: cf,
+      resourceFolders: Object.freeze([...(resourceFolders ?? [])]), mcpToolRules, cloudflareCli: cf,
     });
   } catch {
     decline({ reason: 'Host offer options are invalid or unavailable', retryable: false, code: 'invalid_request' });

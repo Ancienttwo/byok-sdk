@@ -69,7 +69,7 @@ function own<T>(rows: Readonly<Record<string, T>> | undefined, key: string): T |
 
 export function coordinatorKey(state: CollaborationState, botId: string): string | undefined {
   const settings = state.providers?.configuration;
-  return own(settings?.bots, botId)?.coordinator ?? settings?.coordinator;
+  return own(settings?.bots, botId)?.coordinator ?? settings?.coordinator ?? own(state.team.bots, botId)?.model;
 }
 
 export function runtimeIdOf(template: BotExecutionTemplate): string | undefined {
@@ -239,7 +239,7 @@ export function resolveTurnExecution(state: CollaborationState, turn: Turn, mode
   const execution = composeBotExecution(model, bot);
   // The Bot's Agent home stays on its bound device when App coordinator settings change.
   execution.deviceId = bot.execution.deviceId;
-  if (main && !coordinatorMode(runtime, execution)) return { reason: 'Unavailable coordinator runtime' };
+  if (main && runtime !== undefined && !coordinatorMode(runtime, execution)) return { reason: 'Unavailable coordinator runtime' };
   const pick = reader ? threadModelPick(state, bot.id, models) : undefined;
   if (pick?.model === key && pick.effort !== undefined && execution.payload.target.lane === 'harness') {
     execution.payload.target.effort = pick.effort;

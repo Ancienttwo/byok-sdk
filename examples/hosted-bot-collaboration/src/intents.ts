@@ -228,6 +228,10 @@ export async function syncFacts(client: PoolClient, scope: string, state: Collab
   const devices = await deviceRefusals(client, scopeKey, [...new Set(Object.values(bots).map(bot => bot.execution.deviceId))]);
   const key = (id: string) => keys.get(id) ?? storedKey(id);
   return { intent: id => facts.get(key(id)), executionStarted: id => started.has(key(id)),
+    declineCode: id => {
+      const terminal = terminals.get(key(id));
+      return terminal?.type === 'task.decline' ? terminal.payload.code : undefined;
+    },
     executionStartedAt: id => startedAt.get(key(id)),
     executionUsages: id => usages.get(key(id)) ?? [],
     failure: id => failures.get(key(id)),

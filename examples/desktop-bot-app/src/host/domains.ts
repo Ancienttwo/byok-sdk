@@ -77,7 +77,7 @@ export interface HostContext {
   readonly adapters: readonly RuntimeAdapter[];
   /** Device runtime capabilities, Turn admission, quota reads and reader session pinning for K8 (ADR-064, ADR-057). */
   readonly runtime: BotRuntimeAccess;
-  /** Single `DaemonConfig.resolveOfferOptions` hook, bound once K8 opens so resource folders and coordinator restrictions apply. */
+  /** Single `DaemonConfig.resolveOfferOptions` hook, bound once K8 opens so reader resource folders apply. */
   readonly offerOptions: { bind(resolver: NonNullable<DaemonConfig['resolveOfferOptions']>): void };
   /** Aborted when Host shutdown starts, before in-flight RPCs are drained, so long probes cancel promptly. */
   readonly shutdownSignal?: AbortSignal;

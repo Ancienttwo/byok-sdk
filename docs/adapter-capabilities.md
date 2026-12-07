@@ -1927,10 +1927,10 @@ built-in runtime name does not inherit them.
 - `RuntimeAdapterDescriptor.coordinator?: 'tools-off' | 'prompt-only'`:
   declares whether and how the adapter serves coordinator (`main`) Turns
   (ADR-057 D2, ADR-064 D6).
-  - `'tools-off'`: the adapter accepts `disableNativeWriteTools: true` (from
-    `DaemonOfferOptions.disableNativeWriteTools`, forwarded on
+  - `'tools-off'`: the daemon maps `coordinator: true` on the offer to
+    `disableNativeWriteTools: true`, forwarded on
     `PreparedRuntimeOperation.resolveRuntimeLaunch` and
-    `RuntimeOperationStartInput`) for ordinary writer offers and enforces it
+    `RuntimeOperationStartInput`. The adapter enforces the restriction
     natively while the daemon puts selected MCP servers behind a read-only
     `McpLoopbackGateway`. `ClaudeAdapter` (`--disallowedTools` removing
     `Write,Edit,MultiEdit,NotebookEdit,Bash,PowerShell,Task,Agent` plus
@@ -1942,11 +1942,10 @@ built-in runtime name does not inherit them.
   - `'prompt-only'`: `AgyAdapter` (`agy`) declares `'prompt-only'`
     (coordinator prompt, skills and post-run memory audit; runtime enforcement
     tracked in `#2874`) and does not accept `disableNativeWriteTools: true`.
-  - Omitted (`undefined`): durable `PiAdapter`, `DshAdapter`, `GrokAdapter`,
-    `CursorAdapter` and `OpenCodeAdapter` cannot serve as `main`. Any
-    non-writer offer, prepared offer, or adapter without
-    `coordinator: 'tools-off'` that receives `disableNativeWriteTools: true`
-    declines before claim with `tool_authorization_unsupported`.
+  - Omitted (`undefined`): the daemon declines a `coordinator: true` offer
+    before claim with non-retryable `coordinator_unsupported`. This applies to
+    durable `PiAdapter`, `DshAdapter`, `GrokAdapter`, `CursorAdapter` and
+    `OpenCodeAdapter`.
 - `RuntimeAdapterDescriptor.readerResourceFolders: boolean`: declares whether
   ordinary `memory-reader` offers on this adapter admit
   `DaemonOfferOptions.resourceFolders` (up to 32 absolute paths outside the

@@ -8,8 +8,7 @@ import type { HostedStoreOptions } from './store';
 
 /** The Host config of every test scope: the snapshot Bot template of the K8 vector subject (K8 commit-contract.test.ts). */
 export const testHostConfig = (): Awaited<ReturnType<HostedStoreOptions['host']>> => ({
-  models: { default: template('device', 'main') },
-  providers: { coordinator: 'default', overlays: { default: { classification: { tier: 'fast', capabilities: ['coding'] } } } },
+  models: { default: { ...template('device', 'main'), logicalModelId: 'glm-5.4' } },
   runtime: {
     turnAdmitted: ({ payload: { target } }) => target.lane === 'harness' && target.harnessId === stubRuntimeDescriptor.id,
     describe: (_device, runtimeId) => runtimeId === stubRuntimeDescriptor.id ? stubRuntimeDescriptor : undefined,

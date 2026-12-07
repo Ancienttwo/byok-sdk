@@ -560,15 +560,15 @@ these limits. An embedded Host calls `daemon.pinReaderSessions(agentRef, session
 with the Agent's full set of open reader sessions to keep their run directories
 and handoffs during cleanup.
 
+Set `coordinator: true` on the ordinary writer offer payload. The daemon reads
+the chosen adapter's coordinator mode before claim. In `'tools-off'` mode,
+Claude Code and ordinary Pi disable native write and shell tools, and Codex
+uses its read-only sandbox. agy declares `'prompt-only'` and relies on the
+coordinator prompt, skills and post-run memory audit. An adapter without a
+coordinator mode produces a non-retryable `coordinator_unsupported` decline.
+
 Use the embedded `resolveOfferOptions({ taskId, agentRef })` callback for Host-local
-offer policy. A runtime is eligible for the coordinator role when its descriptor
-declares `coordinator`. For `coordinator: 'tools-off'`, set
-`disableNativeWriteTools` on the writer offer. Claude Code and ordinary Pi disable
-native write and shell tools, and Codex uses its read-only sandbox. The daemon
-declines a tool-off request before claim unless the runtime declares `'tools-off'`.
-agy declares `'prompt-only'`. Omit `disableNativeWriteTools` and use the
-coordinator prompt, skill, and post-run memory audit for its read-only rule.
-For readers, set `resourceFolders` to absolute paths on a runtime that declares
+offer policy. For readers, set `resourceFolders` to absolute paths on a runtime that declares
 `readerResourceFolders`. Git checkouts get a linked worktree in the reader's run
 directory. Resume reuses that
 worktree, and removing the session from the pin set schedules cleanup after
@@ -588,8 +588,7 @@ task's existing confirmation and cancellation path. Use the same offer
 callback to declare `mcpToolRules` by exact MCP server and tool name. A
 Host-classified read defaults to allow and an unclassified call defaults to
 ask. Deny blocks dispatch and high-risk calls require approval. Coordinator
-offers with `disableNativeWriteTools` expose only declared read tools from Host
-MCP toolsets.
+offers running in `'tools-off'` mode expose only declared read tools from Host MCP toolsets.
 
 ## Daemon task memory admission
 

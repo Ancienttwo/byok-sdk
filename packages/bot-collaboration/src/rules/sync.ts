@@ -10,7 +10,7 @@ import { inactive } from './team.js';
 import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
 import { isAutonomous } from './priority.js';
 import { botWatchContext, type WatchContext } from './watches.js';
-import type { SessionResetReason, ThreadOverviewMeta } from './threads.js';
+import { isMainThread, type SessionResetReason, type ThreadOverviewMeta } from './threads.js';
 
 /**
  * The per-Turn step of a Host sync as a pure rule (#793 D2b Q2). L and H run the same step, so a frozen offer is the same in both.
@@ -27,6 +27,8 @@ export interface FreezeExecution {
   readonly agentMessageContext?: { readonly freshnessCursor?: string };
   readonly payload: { readonly requiredToolsets?: readonly string[]; readonly messageEgress?: { readonly maxBytes: number };
     readonly agentMemory?: AgentMemorySelection;
+    readonly coordinator?: true;
+    readonly preparation?: unknown;
     /** Read only by a sealed routine freeze, which needs the Agent its template is sealed for. */
     readonly agentRef?: { readonly agentId: string; readonly profileRevision: string } };
 }
@@ -93,6 +95,8 @@ export interface SyncFacts extends Pick<IntentFacts, 'intent'> {
    * The store writes the execution row with the intent, so an intent always has one.
    */
   executionStarted(turnId: string): boolean;
+  /** Typed decline code of the current execution, when it ended before claim. */
+  declineCode?: IntentFacts['declineCode'];
   /** Preparation error from the K4 intent, when the store exposes it. */
   preparationError?(turnId: string): string | undefined;
   /**
@@ -217,7 +221,11 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     if (intent.conclusion !== 'succeeded' && !facts.executionStarted(turn.id)) {
       for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
     }
-    turn.status = intent.conclusion === 'succeeded' ? 'succeeded' : 'failed';
+    if (intent.conclusion === 'declined' && facts.declineCode?.(turn.id) === 'coordinator_unsupported') {
+      blockTurn(state, turn, 'unavailable_model', 'Unavailable coordinator runtime', publish);
+    } else {
+      turn.status = intent.conclusion === 'succeeded' ? 'succeeded' : 'failed';
+    }
     const newlyConcluded = turn.conclusion === undefined;
     if (newlyConcluded) {
       stampTurnEnded(state, turn, options.now);
@@ -351,16 +359,18 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   if (selected?.provider !== undefined) turn.provider = selected.provider;
   if (!routineThread && selected?.sessionReset !== undefined) turn.sessionReset = selected.sessionReset;
   const base = executionBot.execution;
-  const { messageEgress: egress, ...roomPayload } = base.payload;
+  const { coordinator: _templateCoordinator, ...payload } = base.payload;
+  const { messageEgress: egress, ...roomPayload } = payload;
   // A delegated reply is capped at BOT_REPLY_MAX_BYTES, and its cursor is B's Turn.
   const chain = turn.delegationId && egress ? {
     agentMessageContext: { ...base.agentMessageContext!, freshnessCursor: turn.id },
-    payload: { ...base.payload, messageEgress: { ...egress, maxBytes: Math.min(egress.maxBytes, BOT_REPLY_MAX_BYTES) } },
+    payload: { ...payload, messageEgress: { ...egress, maxBytes: Math.min(egress.maxBytes, BOT_REPLY_MAX_BYTES) } },
   } : undefined;
   const execution = turn.source === 'room_slot' ? { ...base, agentMessageContext: undefined,
-    payload: { ...roomPayload, agentMemory: ROOM_AGENT_MEMORY[roomPayload.agentMemory ?? 'read-if-admitted'] } } : { ...base, ...chain };
+    payload: { ...roomPayload, agentMemory: ROOM_AGENT_MEMORY[roomPayload.agentMemory ?? 'read-if-admitted'] } } : { ...base, payload, ...chain };
   // SAFETY: The offer preserves the full template E and adds only protocol payload fields for this Turn.
   const offer = { ...execution, payload: { ...execution.payload, instruction: frozen.instruction,
+    ...(isMainThread(state, turn.botId, turn.threadId) && payload.preparation === undefined ? { coordinator: true as const } : {}),
     ...(session === undefined ? {} : { session }),
     ...(turn.source === 'user' && turn.images !== undefined ? { images: turn.images } : {}),
     terminalProjection: { mode: 'result-document' as const, contract: BOT_TURN_OUTCOME_CONTRACT, schema } } } as unknown as E;
@@ -406,7 +416,7 @@ function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state
     return undefined;
   }
   state.schemas[turn.id] = schema;
-  const { instruction: _, ...payload } = bot.execution.payload as FreezeExecution['payload'] & { instruction?: unknown };
+  const { instruction: _, coordinator: _templateCoordinator, ...payload } = bot.execution.payload as FreezeExecution['payload'] & { instruction?: unknown };
   const offer = { ...bot.execution, payload: { ...payload, session: { mode: 'fresh' }, sealing: template.sealing, sealed: template.template,
     routineRef: { ...routine, notAfter: template.notAfter },
     terminalProjection: { mode: 'result-document' as const, contract: BOT_TURN_OUTCOME_CONTRACT, schema } } } as unknown as E;
