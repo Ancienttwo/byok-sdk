@@ -95,7 +95,7 @@ async function populated(): Promise<{ scope: string; routineId: string }> {
   // retention moves t1.
   await store().seed(scope, state => {
     delete state.questions.q1; delete state.cards.c1;
-    const turn = addTurn(state, { id: 'later', root: 'later', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Later', hop: 0, authority: 'owner' });
+    const turn = addTurn(state, { id: 'later', root: 'later', botId: 'main', threadId: mainThreadId('main'), source: 'user', origin: 'local' as const, request: 'Later', hop: 0, authority: 'owner' });
     Object.assign(turn, { status: 'succeeded', conclusion: 'succeeded', reported: true });
   });
   expect(await store().retain(scope, { acknowledgedRoots: ['t1'], now: slot, retentionMs: MIN_TOMBSTONE_RETENTION_MS }, { contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } }))
@@ -142,7 +142,7 @@ async function replyPending(): Promise<string> {
     withMainThread(state, 'b'); state.team.bots.b = { ...state.team.bots.main!, id: 'b', name: 'B', role: 'Reviewer', mainBot: false, execution: template('device', 'b') };
   });
   await store().bindDevice(scope, 'device');
-  const result = await store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'input', threadId: mainThreadId('main'), key: 'r1', request: 'Ask b',
+  const result = await store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key: 'r1', request: 'Ask b',
     sender: 'owner' } }, clock);
   const root = result.disposition.outcome === 'accepted' ? result.disposition.value as string : '';
   await store().sync(scope, SYNC);
@@ -173,7 +173,7 @@ const owner: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conve
 const entries: Array<[string, (scope: string, digest: string) => Promise<unknown>, 'exported' | 'switching']> = [
   ['a command that adds no execution', scope => store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'cancel_turn', turnId: 't1' } }, clock), 'exported'],
   ['a command that adds execution on the frozen device', scope => store().commit(scope, { scope, commandId: randomUUID(),
-    command: { kind: 'input', threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' } }, clock, { requireBinding: true }), 'switching'],
+    command: { kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' } }, clock, { requireBinding: true }), 'switching'],
   ['the inbound channel entry', scope => store().receive(scope, owner, IDENTITY, clock), 'switching'],
   ['a Host intent on the frozen device', scope => store().enqueueHostIntent(scope, { key: 'h2', source: 'user', execution: template('device'),
     waitUntil: NOW + 60_000 }, 'job', clock), 'switching'],
@@ -292,7 +292,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
   it('refuses an export while the drain finds open work on the device', async () => {
     const scope = await plain();
     await store().seed(scope, state => {
-      addTurn(state, { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'q1', hop: 0, authority: 'owner' });
+      addTurn(state, { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', origin: 'local' as const, request: 'q1', hop: 0, authority: 'owner' });
     });
     await store().beginSwitch(scope, 'device', 'L', 1);
     await expect(store().exportScope(scope, [{ deviceId: 'device', expectedRevision: 2 }], clock))
@@ -314,7 +314,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
 
   it('ends the export with an abort of its device: the fence lifts and the scope takes work again', async () => {
     const scope = await plain(), document = await exported(scope);
-    const input = { kind: 'input' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' as const };
+    const input = { kind: 'input' as const, origin: 'local' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' as const };
     await expect(store().audit(scope, 'line', clock)).rejects.toEqual(exportedError(document.manifest.digest));
     expect(await store().abortSwitch(scope, 'device', 2)).toEqual({ mode: 'H', revision: 3, revoked: false });
     await store().audit(scope, 'line', clock);
@@ -350,7 +350,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
     it('leaves an exported scope out of every scan: due, routine, submit, reconciliation and outbox', async () => {
       const { scope } = await populated();
       await store().seed(scope, state => {
-        const turn = addTurn(state, { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'q1', hop: 0, authority: 'owner' });
+        const turn = addTurn(state, { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', origin: 'local' as const, request: 'q1', hop: 0, authority: 'owner' });
         Object.assign(turn, { status: 'succeeded', conclusion: 'succeeded', reported: true });
       });
       await exported(scope);
@@ -569,7 +569,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch import on real Postgres (#
     await sender().run();
     const [sequence] = fromL.collaboration.team.homeOperations.map(op => op.sequence);
     expect(calls).toEqual({ reads: [`r-${sequence}`], enqueued: [`r-${sequence}`] });
-    const result = await store().commit(target, { scope: target, commandId: randomUUID(), command: { kind: 'input', threadId: mainThreadId('main'), key: 'after', request: 'Work',
+    const result = await store().commit(target, { scope: target, commandId: randomUUID(), command: { kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key: 'after', request: 'Work',
       sender: 'owner' } }, clock, { requireBinding: true });
     const turnId = result.disposition.outcome === 'accepted' ? result.disposition.value as string : '';
     await store().sync(target, SYNC);

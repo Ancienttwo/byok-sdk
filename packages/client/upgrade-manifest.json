@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "2596581b8f08d94cf5237346b256f0528cac8aef7e275c5eb3fc4d05fa8ef529"
+    "snapshotSha256": "03843d42564db800729ee89dfe94e458883a6a9ba6a168630ae691663d0f41d2"
   },
   "configFields": {
     "status": "tracked",
@@ -182,6 +182,18 @@
       "migration": "docs/releases/host-upgrade-next-minor.md#desktop-external-operations-2856",
       "items": [
         "behavior:desktop-effects-mcp-tools-v2"
+      ]
+    },
+    {
+      "id": "k8-request-origin",
+      "impact": "breaking",
+      "summary": "Persist trusted local/cloud origin on K8 inputs, Turns and mailbox reports in the 0.50.0 format 9 switch. Supply origin on direct K8 rows and input commands. For paired relay input, set cloud origin, bind the K8 resolver to daemon admission and read typed Turn refusal results.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-request-origin-2692",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusal",
+        "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusalCode",
+        "export:@byok-sdk/bot-collaboration/rules#InputFields",
+        "export:@byok-sdk/bot-collaboration/rules#TurnOriginPolicy"
       ]
     },
     {
@@ -703,6 +715,16 @@
       "entry": "k8-parallel-thread-execution"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusal",
+      "change": "added",
+      "entry": "k8-request-origin"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusalCode",
+      "change": "added",
+      "entry": "k8-request-origin"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#PromptRole",
       "change": "added",
       "entry": "bot-collaboration-v3-roles-and-actions"
@@ -948,6 +970,11 @@
       "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/rules#InputFields",
+      "change": "changed",
+      "entry": "k8-request-origin"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
       "change": "changed",
       "entry": "bot-collaboration-v3-roles-and-actions"
@@ -1116,6 +1143,11 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#TurnFailure",
       "change": "added",
       "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#TurnOriginPolicy",
+      "change": "added",
+      "entry": "k8-request-origin"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#activeThreads",

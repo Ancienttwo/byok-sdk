@@ -158,7 +158,7 @@ it('refuses each key that K8 still reads, and allows a settled Turn and a key wi
   const state = stateOf(ledger.application);
   const thread = addMainThread(state, 'main', 0);
   const turn = (id: string, fields: Partial<Turn> = {}) => {
-    state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
+    state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
   };
   const intent = (id: string) => { (ledger.intents as Record<string, unknown>)[hash(id)] = { id: hash(id), key: id }; };
   const veto = (key: string) => botCompactVeto(ledger, key);

@@ -22,7 +22,7 @@ function authority(): ContextState {
   } });
 }
 function turn(id: string, request: string, status: Turn['status'] = 'succeeded'): Turn {
-  return { id, root: id, botId: 'main', threadId: 'thread', source: 'user', request, hop: 0, status, authority: 'owner', ...(status === 'succeeded' ? { conclusion: 'succeeded' } : {}) };
+  return { id, root: id, botId: 'main', threadId: 'thread', source: 'user', origin: 'local' as const, request, hop: 0, status, authority: 'owner', ...(status === 'succeeded' ? { conclusion: 'succeeded' } : {}) };
 }
 const limits = { turnLimit: 100, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 };
 
@@ -76,7 +76,7 @@ it('ADR-057 D2 / D7: adds threads overview and provider summaries to main Contex
       r1: { id: 'r1', botId: 'main', threadId: 'recent', request: 'Recent opening ' + 'R'.repeat(250) },
     },
   };
-  const mainTurn: Turn = { id: 'm1', root: 'm1', botId: 'main', threadId: 'mainT', ordinal: 1, source: 'user', request: 'Status?', hop: 0, status: 'queued', authority: 'owner' };
+  const mainTurn: Turn = { id: 'm1', root: 'm1', botId: 'main', threadId: 'mainT', ordinal: 1, source: 'user', origin: 'local' as const, request: 'Status?', hop: 0, status: 'queued', authority: 'owner' };
   const history: ContextHistory = { turns: [mainTurn], cards: [], questions: [], rejected: [] };
   const coordinator = {
     providers: [{ key: 'fast', tier: 'fast', bestFor: 'quick tasks' }, { key: 'deep', tier: 'deep', bestFor: 'complex work' }],
@@ -96,7 +96,7 @@ it('ADR-057 D2 / D7: adds threads overview and provider summaries to main Contex
   ]);
 
   // Executor Turn uses executor prompt and does not receive coordinator threads overview or providers
-  const execTurn: Turn = { id: 'e1', root: 'e1', botId: 'main', threadId: 'recent', ordinal: 2, source: 'user', request: 'Continue', hop: 0, status: 'queued', authority: 'owner' };
+  const execTurn: Turn = { id: 'e1', root: 'e1', botId: 'main', threadId: 'recent', ordinal: 2, source: 'user', origin: 'local' as const, request: 'Continue', hop: 0, status: 'queued', authority: 'owner' };
   const exec = turnInstruction(state, { turns: [execTurn], cards: [], questions: [], rejected: [] }, execTurn, limits, [], undefined, undefined, undefined, coordinator);
   expect(exec.instruction).toContain('You are an executor thread working on one task');
   expect(exec.context).not.toHaveProperty('threads');
@@ -259,7 +259,7 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
 
   // Cross-Bot delegation Turn (`bot_request`): default 'omit' hides main's workspace from peer; 'name-only' exposes only { name, kind } and action names.
   const delegationTurn: Turn = {
-    id: 'del1', root: 't-root', botId: 'peer', threadId: 'del:del1', source: 'bot_request', request: 'Check filings',
+    id: 'del1', root: 't-root', botId: 'peer', threadId: 'del:del1', source: 'bot_request', origin: 'local' as const, request: 'Check filings',
     hop: 1, status: 'queued', authority: 'bot', delegationId: 'del1',
   };
   const delOmit = botTurnInstruction(baseState, delegationTurn, limits);
@@ -282,7 +282,7 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
 
   // Room seat Turn (`room_slot`): enforces the same policy on roster.
   const seatTurn: Turn = {
-    id: 'seat1', root: 'r-root', botId: 'peer', source: 'room_slot', request: 'Discuss', hop: 0, status: 'queued', authority: 'owner',
+    id: 'seat1', root: 'r-root', botId: 'peer', source: 'room_slot', origin: 'local' as const, request: 'Discuss', hop: 0, status: 'queued', authority: 'owner',
   };
   const seatOmit = botTurnInstruction(baseState, seatTurn, limits);
   expect(seatOmit.context.roster.find(entry => entry.id === 'main')).toEqual({ id: 'main', name: 'Main', role: 'Coordinator', mainBot: true });

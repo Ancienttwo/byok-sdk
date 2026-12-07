@@ -26,7 +26,7 @@ function setup(count = 3, admin?: string) {
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: Object.keys(state.team.bots), admin }), messages: [] };
   const rejected: string[] = [];
   const accept = (kind: string, work: () => void) => { try { work(); } catch (error) { rejected.push(`${kind}: ${(error as Error).message}`); } };
-  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', request, hop: 0, status: 'queued' }; };
+  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', origin: 'local' as const, request, hop: 0, status: 'queued' }; };
   const advance = (now = 0) => advanceRooms(ledger, state, now, add, noPublish);
   const speech = (id: string, members?: string[], now = 0, text?: string) => applySpeech(state, state.turns[id]!, {
     speech: text === undefined ? { kind: 'pass' } : { kind: 'post', text }, ...(members ? { room_call: { members } } : {}),

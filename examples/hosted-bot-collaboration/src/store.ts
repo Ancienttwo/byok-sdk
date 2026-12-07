@@ -45,7 +45,7 @@ type TurnHistory = NonNullable<SyncOptions<never>['history']>;
  * The store reads the routines and their sealed templates itself (#793 D2f, #953). The delegation timers are store options
  * (#793 S4). The model names come from the scope's Host config (#793 S9).
  */
-export type HostedSyncOptions = Omit<SyncOptions<never>, 'history' | 'routines' | 'models' | 'sealedTemplate'>
+export type HostedSyncOptions = Omit<SyncOptions<never>, 'history' | 'routines' | 'models' | 'sealedTemplate' | 'originPolicies'>
   & { history?: ReadonlyMap<string, TurnHistory>;
     /** External dream history by occurrence key, from K8 dreamReads. Absent entry waits; null records a failed read. */
     dreamHistory?: DreamSync['history'] };
@@ -619,7 +619,8 @@ export class HostedCollaborationStore {
           }
           if (turn.source === 'routine' && turn.threadId !== undefined && !turn.conclusion && !hasIntent(turn.id)
             && threadHead(slice.state, state, turn.threadId)?.id !== turn.id) continue;
-          const step = syncTurn(state, turn, facts, { ...options, models, routines, history: options.history?.get(turn.id),
+          // Hosted submission has no device-local binding for paired cloud ingress.
+          const step = syncTurn(state, turn, facts, { ...options, models, routines, originPolicies: undefined, history: options.history?.get(turn.id),
             sealedTemplate: ref => sealedTemplate(Object.values(slice.state.routines), ref) }, emit, resolveExecution);
           if (step) steps.push([turn, step]);
         }

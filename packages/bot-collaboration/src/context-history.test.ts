@@ -15,9 +15,9 @@ it('freezes the same instruction from the device ledger as from the same Bot his
   const state = stateOf({});
   for (const id of ['main', 'other']) { state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default', mainBot: id === 'main',
     archived: false, revision: '1', readyRevision: '1', execution: { deviceId: 'device', payload: { agentRef: { agentId: id, profileRevision: '1' } } } as never }; addMainThread(state, id, 0); }
-  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, threadId: mainThreadId(botId), ordinal: ++state.threads[mainThreadId(botId)]!.lastTurnOrdinal, source: 'user', request, hop: 0, status: 'succeeded', authority: 'owner', conclusion: 'succeeded' }; };
+  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, threadId: mainThreadId(botId), ordinal: ++state.threads[mainThreadId(botId)]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request, hop: 0, status: 'succeeded', authority: 'owner', conclusion: 'succeeded' }; };
   add('m1', 'main', 'Mine'); add('o1', 'other', 'Not mine'); add('m2', 'main', 'Mine too');
-  state.turns.m3 = { id: 'm3', root: 'm3', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'Now', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.m3 = { id: 'm3', root: 'm3', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Now', hop: 0, status: 'queued', authority: 'owner' };
   state.cards.c1 = { id: 'c1', turnId: 'o1', action: { action: 'send_message', summary: 'Other', draft: { text: 'x' } }, state: 'pending', expiresAt: 1 };
   state.rejected.push({ botId: 'main', threadId: mainThreadId('main'), taskId: 'a', action: 'delegate', reason: 'hop_limit' },
     { botId: 'other', threadId: mainThreadId('other'), taskId: 'b', action: 'delegate', reason: 'hop_limit' }, { botId: 'main', threadId: mainThreadId('main'), taskId: 'c', action: 'delegate', reason: 'x', consumedBy: 'm2' });
@@ -28,7 +28,7 @@ it('freezes the same instruction from the device ledger as from the same Bot his
 
 it('host-kit computes the instruction frozen by sync', () => {
   const state = stateOf({}); seedCollaboration(state);
-  const turn = state.turns.t = { id: 't', root: 't', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'Hello', hop: 0, status: 'queued', authority: 'owner' };
+  const turn = state.turns.t = { id: 't', root: 't', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Hello', hop: 0, status: 'queued', authority: 'owner' };
   const routines = [{ id: 'routine-marker', owner: 'main', lifecycle: 'active' }];
   const injected: rules.ContextTurn[] = [{ id: 'earlier', root: 'earlier', threadId: mainThreadId('main'), source: 'user', request: 'injected-marker', hop: 0, status: 'succeeded', outcomeSummary: [] }];
   const options = { ...SYNC_OPTIONS, routines, historyMode: true, history: { rows: injected, digest: 'digest' }, offer: outcomeOffer({ actions: { turn: ['ask_user'], main: [] } }) };
@@ -44,7 +44,7 @@ it('host-kit computes the instruction frozen by sync', () => {
 
 it('host-kit uses external room history in the instruction frozen by sync', () => {
   const state = stateOf({}); seedCollaboration(state);
-  const turn = state.turns.seat = { id: 'seat', root: 'root', botId: 'main', source: 'room_slot', request: 'Hello', hop: 0, status: 'queued' };
+  const turn = state.turns.seat = { id: 'seat', root: 'root', botId: 'main', source: 'room_slot', origin: 'local' as const, request: 'Hello', hop: 0, status: 'queued' };
   state.team.rooms.room = { id: 'room', name: 'Room', members: ['main'], mode: 'mention', announcement: '', visibleFrom: {}, messages: [] };
   state.team.rounds.round = { id: 'round', root: 'root', roomId: 'room', input: '', seats: ['seat'], limit: 1, counts: {}, closed: false };
   state.team.seats.seat = { id: 'seat', roundId: 'round', botId: 'main', status: 'queued', released: false, late: false };

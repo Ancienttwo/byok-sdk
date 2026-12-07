@@ -27,7 +27,7 @@ it('keeps both schema and outcome bounds at the eight-routine limit on main and 
   expect(mainSchema.properties!.delegate).toBeUndefined();
   expect(mainSchema.properties!.update_routine!.items!.properties!.routineId!.enum).toEqual(routines.map(routine => routine.id));
 
-  const exec = addTurn(state, { id: 'e1', root: 'e1', botId: 'main', threadId: 'work', source: 'user', request: 'Run', hop: 0, authority: 'owner' });
+  const exec = addTurn(state, { id: 'e1', root: 'e1', botId: 'main', threadId: 'work', source: 'user', origin: 'local' as const, request: 'Run', hop: 0, authority: 'owner' });
   const execSchema = outcomeSchema('main', state, exec, ['default'], routines);
   expect(Buffer.byteLength(JSON.stringify(execSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(execSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);

@@ -23,10 +23,10 @@ export interface RetentionSubject extends CommitSubject {
 export const RETENTION_NOW = 10_000;
 /** The pack of these vectors holds one turn: two `settledRoot` Turns are over `recentBytes`. */
 const LIMITS: RetentionLimits = { contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } };
-const input = (key: string): Extract<Command, { kind: 'input' }> => ({ kind: 'input', threadId: mainThreadId('main'), key, request: 'Hello', sender: 'owner' });
+const input = (key: string): Extract<Command, { kind: 'input' }> => ({ kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key, request: 'Hello', sender: 'owner' });
 /** A settled Turn `id` of Bot `main` that is its own root, with an answered question and a reported card. */
 function settledRoot(state: CollaborationState, id: string): void {
-  state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: id, hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'owner' };
+  state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: id, hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'owner' };
   state.budgets[id] = { continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 };
   state.questions[`${id}:q`] = { id: `${id}:q`, turnId: id, value: { question: 'Go?', answerKind: 'text' }, answer: 'yes' };
   state.cards[`${id}:c`] = { id: `${id}:c`, turnId: id, action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } },
@@ -131,7 +131,7 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
         ['an active budget run', state => { state.budgets.r1!.active = { run1: { startedAt: 0 } }; }, 'A budget run of the root is active'],
         ['an unconsumed mailbox report', state => {
           state.mailbox = { reports: { rep: { id: 'rep', botId: 'main', threadId: mainThreadId('main'), status: 'ready_for_review', summary: 'Done',
-            turnId: 'r1', root: 'r1', authority: 'owner', hop: 0, createdAt: 0 } } };
+            turnId: 'r1', root: 'r1', authority: 'owner', origin: 'local' as const, hop: 0, createdAt: 0 } } };
         }, 'A mailbox report of the root is unconsumed'],
         ['a late chain Turn', state => { state.delegations.d = { ...delegation(), verdict: 'answered', status: 'resolved', lateTurnId: 'late' }; },
           'A delegation of the root is unresolved'],
@@ -246,7 +246,7 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
     it('keeps the pack without the Turns that can still freeze, and not more', async () => {
       const queued = (status: 'queued' | 'blocked' | 'processing') => (state: CollaborationState) => {
         state.cards = {}; state.questions = {};
-        state.turns.q = { id: 'q', root: 'q', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'later', hop: 0, status, authority: 'owner' };
+        state.turns.q = { id: 'q', root: 'q', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'later', hop: 0, status, authority: 'owner' };
       };
       // q can still freeze, so the pack leaves it out and holds r2, which q will read.
       for (const status of ['queued', 'blocked'] as const) {
@@ -272,7 +272,7 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
           state.cards = {}; state.questions = {};
           state.turns[id]!.request = 'x'.repeat(size);
         }
-        for (const id of ['q1', 'q2']) state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'later', hop: 0, status: 'queued', authority: 'owner' };
+        for (const id of ['q1', 'q2']) state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'later', hop: 0, status: 'queued', authority: 'owner' };
       });
       await refused(subject, () => retain(subject, ['a9'], {}, { contextTurnLimit: 1, handoff }), error => expect((error as Error).message)
         .toBe('Retention refused: The root is in the ContextPack window of its Bot'));
@@ -282,7 +282,7 @@ export function retentionVectors({ describe, it, expect }: VectorTestApi, name: 
     it('refuses the id of a retired batch member when it returns as a Turn', async () => {
       const subject = await opened();
       const first = hash(['user', mainThreadId('main'), 'kx']), member = hash(['user', mainThreadId('main'), 'ky']);
-      const row = (id: string, key: string) => ({ id, key, botId: 'main', threadId: mainThreadId('main'), request: key, bytes: 2, sender: 'owner', authority: 'owner' as const, receivedAt: 0, batchId: first });
+      const row = (id: string, key: string) => ({ id, key, botId: 'main', threadId: mainThreadId('main'), request: key, bytes: 2, sender: 'owner', authority: 'owner' as const, origin: 'local' as const, receivedAt: 0, batchId: first });
       // A batch Turn takes its first input's id. The later member's id is retired only as an input.
       await subject.change(state => {
         settledRoot(state, first);

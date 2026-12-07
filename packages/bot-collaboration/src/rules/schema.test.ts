@@ -18,7 +18,7 @@ function roomIds(external: boolean) {
     turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, threads: {},
   };
   addMainThread(state, 'main', 0);
-  const turn = addTurn(state as never, { id: 't1', root: 't1', source: 'user', request: 'Make a room', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
+  const turn = addTurn(state as never, { id: 't1', root: 't1', source: 'user', origin: 'local' as const, request: 'Make a room', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
   const { properties } = outcomeSchema('main', state as unknown as ContextState, turn) as { properties: Record<string, RoomAction> };
   return Object.fromEntries((['create_room', 'update_room'] as const).map(action => [action, {
     members: properties[action]!.items.properties.members.items.enum, admin: properties[action]!.items.properties.admin.enum }]));
@@ -131,7 +131,7 @@ it('ADR-058 D2: an executor Turn schema takes the choices in the confirmable_act
   const state = { team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [],
     homeOperations: [], rounds: {}, seats: {}, rooms: {} }, delegations: {}, replies: {}, turns: {},
     threads: { [work]: { id: work, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } } } as unknown as ContextState;
-  const turn: Turn = { id: 't1', root: 't1', botId: 'main', threadId: work, source: 'user', request: 'Open', hop: 0, status: 'queued', authority: 'owner' };
+  const turn: Turn = { id: 't1', root: 't1', botId: 'main', threadId: work, source: 'user', origin: 'local' as const, request: 'Open', hop: 0, status: 'queued', authority: 'owner' };
   const basedOn = (choices?: DraftChoices) => outcomeSchema('main', state, turn, ['default'], [], BROWSER_OFFER, undefined, choices)
     .properties!.confirmable_action!.items!.oneOf![0]!.properties!.draft!.properties!.basedOn!.enum;
   expect(basedOn({ browser_run: { basedOn: ['obs-7', 'fresh'] } })).toEqual(['obs-7', 'fresh']);
@@ -150,7 +150,7 @@ it('ADR-057 D2 / D5: composes role-specific v3 schemas for main, executor thread
   const work = addThread(state, { id: ownerThreadId('main', 'w1'), botId: 'main', title: 'Work', origin: 'owner', createdAt: 1 });
   const routineT = addThread(state, { id: routineThreadId('main', 'r1'), botId: 'main', title: 'Daily', origin: 'routine', createdAt: 2 });
   const watchT = addThread(state, { id: watchThreadId('main', 'w1'), botId: 'main', title: 'Price', origin: 'watch', createdAt: 3 });
-  const mainTurn = addTurn(state as never, { id: 'm1', root: 'm1', source: 'user', request: 'Plan', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
+  const mainTurn = addTurn(state as never, { id: 'm1', root: 'm1', source: 'user', origin: 'local' as const, request: 'Plan', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
 
   // Coordinator main Turn with providers
   const mainSchema = outcomeSchema('main', state as unknown as ContextState, mainTurn, ['default'], [], undefined, undefined, undefined, undefined, ['fast', 'deep']);
@@ -181,7 +181,7 @@ it('ADR-057 D2 / D5: composes role-specific v3 schemas for main, executor thread
     .toThrow(BotTurnOutcomeSchemaError);
 
   // Executor owner thread: self-delegate only, confirmable_action, own resolve_thread, no coordinator actions or team management
-  const workTurn = addTurn(state as never, { id: 'e1', root: 'e1', source: 'user', request: 'Do work', botId: 'main', threadId: work.id, hop: 0, authority: 'owner' });
+  const workTurn = addTurn(state as never, { id: 'e1', root: 'e1', source: 'user', origin: 'local' as const, request: 'Do work', botId: 'main', threadId: work.id, hop: 0, authority: 'owner' });
   const execSchema = outcomeSchema('main', state as unknown as ContextState, workTurn, ['default'], [], undefined, undefined, undefined, undefined, ['fast']);
   const execProps = execSchema.properties!;
   expect(execProps.delegate!.items!.properties!.to!.enum).toEqual(['main']);
@@ -193,13 +193,13 @@ it('ADR-057 D2 / D5: composes role-specific v3 schemas for main, executor thread
   }
 
   // Routine and watch executor threads omit resolve_thread
-  const routineTurn = addTurn(state as never, { id: 'rt1', root: 'rt1', source: 'routine', request: 'Check', botId: 'main', threadId: routineT.id, hop: 0, authority: 'bot' });
+  const routineTurn = addTurn(state as never, { id: 'rt1', root: 'rt1', source: 'routine', origin: 'local' as const, request: 'Check', botId: 'main', threadId: routineT.id, hop: 0, authority: 'bot' });
   expect(outcomeSchema('main', state as unknown as ContextState, routineTurn).properties).not.toHaveProperty('resolve_thread');
-  const watchUserTurn = addTurn(state as never, { id: 'wu1', root: 'wu1', source: 'user', request: 'Tune', botId: 'main', threadId: watchT.id, hop: 0, authority: 'owner' });
+  const watchUserTurn = addTurn(state as never, { id: 'wu1', root: 'wu1', source: 'user', origin: 'local' as const, request: 'Tune', botId: 'main', threadId: watchT.id, hop: 0, authority: 'owner' });
   expect(outcomeSchema('main', state as unknown as ContextState, watchUserTurn).properties).not.toHaveProperty('resolve_thread');
 
   // Watch hit Turn: only ask_user, open_thread (when providers non-empty), status_note
-  const hitTurn = addTurn(state as never, { id: 'wh1', root: 'wh1', source: 'watch', request: 'Hit', botId: 'main', threadId: watchT.id, hop: 0, authority: 'bot' });
+  const hitTurn = addTurn(state as never, { id: 'wh1', root: 'wh1', source: 'watch', origin: 'local' as const, request: 'Hit', botId: 'main', threadId: watchT.id, hop: 0, authority: 'bot' });
   const hitWithProviders = outcomeSchema('main', state as unknown as ContextState, hitTurn, ['default'], [], undefined, undefined, undefined, undefined, ['fast']);
   expect(Object.keys(hitWithProviders.properties!).sort()).toEqual(['ask_user', 'open_thread', 'status_note']);
   const hitWithoutProviders = outcomeSchema('main', state as unknown as ContextState, hitTurn, ['default'], [], undefined, undefined, undefined, undefined, []);
@@ -218,12 +218,12 @@ it('ADR-057 D7 R5: shared thread-overview enum caps at 16 with needs_you threads
     const id = ownerThreadId('main', `t-${i}`);
     ids.push(id);
     addThread(state, { id, botId: 'main', title: `Topic ${i}`, origin: 'owner', createdAt: i });
-    addTurn(state as never, { id: `turn-${i}`, root: `turn-${i}`, source: 'user', request: `Req ${i}`, botId: 'main', threadId: id, hop: 0, authority: 'owner' });
+    addTurn(state as never, { id: `turn-${i}`, root: `turn-${i}`, source: 'user', origin: 'local' as const, request: `Req ${i}`, botId: 'main', threadId: id, hop: 0, authority: 'owner' });
   }
   // Mark two oldest threads as needs_you: they must come ahead of newer idle threads
   meta[ids[0]!] = { status: 'needs_you', reason: { kind: 'question', questionId: 'q0' } };
   meta[ids[1]!] = { status: 'needs_you', reason: { kind: 'card', cardId: 'c1' } };
-  const mainTurn = addTurn(state as never, { id: 'm1', root: 'm1', source: 'user', request: 'Route', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
+  const mainTurn = addTurn(state as never, { id: 'm1', root: 'm1', source: 'user', origin: 'local' as const, request: 'Route', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
   const schema = outcomeSchema('main', state as unknown as ContextState, mainTurn, ['default'], [], undefined, undefined, undefined, undefined, ['fast'], meta);
   const targets = schema.properties!.message_thread!.items!.properties!.threadId!.enum as string[];
   expect(targets).toHaveLength(THREAD_OVERVIEW_MAX);

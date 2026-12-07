@@ -65,7 +65,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H retention on real Postgres (#793 
     Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
     // The seed's question and card of t1 would keep it in the window as its Bot's newest ones.
     delete state.questions.q1; delete state.cards.c1;
-    state.turns.r3 = { id: 'r3', root: 'r3', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'r3', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'owner' };
+    state.turns.r3 = { id: 'r3', root: 'r3', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'r3', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'owner' };
   };
 
   /** An accepted reply of `t1`, then a retention that moves `t1` with its reply and the message's command record. */
@@ -84,7 +84,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H retention on real Postgres (#793 
     expect(await h.retain(retention(), LIMITS)).toMatchObject({ archivedCommands: 1 });
     expect(await commands(h.scope)).toEqual([]);
     await h.change(state => {
-      state.turns.ghost = { id: 'ghost', root: 'ghost', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'Late', hop: 0, status: 'processing', authority: 'owner' };
+      state.turns.ghost = { id: 'ghost', root: 'ghost', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Late', hop: 0, status: 'processing', authority: 'owner' };
     });
     return { h, input };
   }
@@ -125,13 +125,13 @@ describe.skipIf(POSTGRES_URL === undefined)('H retention on real Postgres (#793 
   it('refuses a command id or a Turn id over the K4 row id limit, as L does, and writes nothing (847-review L1)', async () => {
     const h = await hosted(), long = 'x'.repeat(1025);
     let stored = await h.stored();
-    await expect(h.commit({ scope: h.scope, commandId: long, command: { kind: 'input', threadId: mainThreadId('main'), key: 'k1', request: 'Hello', sender: 'owner' } }))
+    await expect(h.commit({ scope: h.scope, commandId: long, command: { kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key: 'k1', request: 'Hello', sender: 'owner' } }))
       .rejects.toThrow('Invalid application row id');
     expect(await h.stored()).toBe(stored);
     expect(await h.retain(retention(), LIMITS)).toMatchObject({ archivedCommands: 0 });
     // The sync reads the tombstone of each Turn id, as K4 `isRetired` in the L sync.
     await h.change(state => {
-      state.turns[long] = { id: long, root: long, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'Long', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns[long] = { id: long, root: long, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Long', hop: 0, status: 'queued', authority: 'owner' };
     });
     stored = await h.stored();
     await expect(store().sync(h.scope, { ...SYNC_OPTIONS, history: undefined })).rejects.toThrow('Invalid application row id');
@@ -153,7 +153,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H retention on real Postgres (#793 
     await store().bindDevice(h.scope, 'device');
     await h.change(state => {
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'First', hop: 0, status: 'queued', authority: 'owner' };
     });
     await opened!.pool.query(`INSERT INTO ${table('retired_identity')} (scope, kind, identity) VALUES ($1, 'row', $2)`, [storedKey(h.scope), hash(['turn', 'q1'])]);
     await store().sync(h.scope, { ...SYNC_OPTIONS, history: undefined });

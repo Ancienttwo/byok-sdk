@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Breaking (bot-collaboration, desktop Host, #2692).** K8 persists local and cloud request origin in the shared 0.50.0 format switch. Cloud Turns and their descendants run with read-only memory, origin-scoped tools, and typed refusal for actions that require local confirmation. [Host steps](docs/releases/host-upgrade-next-minor.md#k8-request-origin-2692)
+
 - **Breaking (protocol, #2721).** Watch sources declare top-level `tz` and a pull or signed push `channel`. Only pull configs carry `every` and `window`. The protocol shares numeric condition evaluation and exposes managed secret names and push subscription counts. [Host steps](docs/releases/host-upgrade-next-minor.md#watch-source-channels-2721)
 - **Breaking (watch-worker, #2721).** Worker templates use `WatchSourceBinding` and `jsonNumberPullChannel` to register pull sources. Signed vendor push sources enter the existing `watch-inbox.v1` through edge verification and Hub replay protection. [Host steps](docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721)
 - **Fixed (watch-worker and desktop Host, #2881).** A new template generation waits for the Host to restore every watch and call `resumeWatchGeneration`. Until then, signed pushes get a retryable `503 generation_sealed` and pull alarms are held. [Host steps](docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721)

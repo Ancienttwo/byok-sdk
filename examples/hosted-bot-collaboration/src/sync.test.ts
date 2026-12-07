@@ -59,8 +59,8 @@ async function hostedCards(): Promise<CardSubject> {
 function queueTurns(state: CollaborationState): void {
   Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
   state.cards.c1!.expiresAt = Number.MAX_SAFE_INTEGER;
-  state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
-  state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'continuation', request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'continuation', origin: 'local' as const, request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
 }
 const intentRow = async (scope: string, turnId: string) => (await opened!.pool.query<{ source: string; input: string; wait_until: string;
   cancel_reason: string | null; conclusion: string | null }>(
@@ -102,7 +102,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
       state.threads[threadId] = { id: threadId, botId: 'main', title: 'Research', origin: 'owner', state: 'open', provider: 'default',
         session: { provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: 'prior-session' }, createdAt: SYNC_OPTIONS.now, lastTurnOrdinal: 0 };
-      state.turns[id] = { id, root: id, botId: 'main', threadId, ordinal: ++state.threads[threadId]!.lastTurnOrdinal, source: 'user', request: 'Continue research', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns[id] = { id, root: id, botId: 'main', threadId, ordinal: ++state.threads[threadId]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Continue research', hop: 0, status: 'queued', authority: 'owner' };
       state.rejected.push({ botId: 'main', threadId, taskId: 'old-task', action: 'memory_save', reason: 'Unavailable' });
     });
     await h.sync();
@@ -343,7 +343,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
       });
       // The chain exists before the seed runs again, so the frozen schema of `t1` offers its Main Bot cancel.
       await h.change(state => {
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'First', hop: 0, status: 'processing', authority: 'owner' };
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'First', hop: 0, status: 'processing', authority: 'owner' };
         chain('running')(state);
         seedCollaboration(state);
       });
@@ -425,7 +425,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
       queueTurns(state);
       const id = `occurrence:${hash('no occurrence row')}`;
       const thread = addRoutineThread(state, 'main', 'daily', 'Daily', SYNC_OPTIONS.now);
-      state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'routine', request: 'Daily', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'routine', origin: 'local' as const, request: 'Daily', hop: 0, status: 'queued', authority: 'owner' };
     });
     const before = await h.stored();
     await expect(h.sync()).rejects.toThrow('Host occurrence not found');

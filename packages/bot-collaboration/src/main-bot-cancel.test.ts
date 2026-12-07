@@ -130,9 +130,9 @@ function team(bots: number) {
     return id;
   };
   // The delegations start in the Main Bot's main thread, which is the thread of the owner Turn (ADR-057 D4a).
-  state.turns.o = { id: 'o', root: 'r', botId: ids[0]!, threadId: mainThreadId(ids[0]!), ordinal: ++state.threads[mainThreadId(ids[0]!)]!.lastTurnOrdinal, source: 'user', request: 'o', hop: 0, status: 'succeeded',
+  state.turns.o = { id: 'o', root: 'r', botId: ids[0]!, threadId: mainThreadId(ids[0]!), ordinal: ++state.threads[mainThreadId(ids[0]!)]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'o', hop: 0, status: 'succeeded',
     authority: 'owner', conclusion: 'succeeded' };
-  const owner: Turn = { id: 'owner', root: 'owner', botId: ids[0]!, threadId: mainThreadId(ids[0]!), source: 'user', request: 'x', hop: 0, status: 'queued', authority: 'owner' };
+  const owner: Turn = { id: 'owner', root: 'owner', botId: ids[0]!, threadId: mainThreadId(ids[0]!), source: 'user', origin: 'local' as const, request: 'x', hop: 0, status: 'queued', authority: 'owner' };
   return { state, ids, open, owner };
 }
 

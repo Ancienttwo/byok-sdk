@@ -1,7 +1,7 @@
 import { BOT_TURN_OUTCOME_LIMITS, type BotTurnOutcome } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { cancelCardRun, cardCallDue, cardRunning } from './cards.js';
-import { addTurn, json, newBudget, stampTurnEnded, type Card, type MessageRef, type Question, type Turn } from './turn.js';
+import { addTurn, inheritOrigin, json, newBudget, stampTurnEnded, type Card, type MessageRef, type Question, type Turn } from './turn.js';
 import { discardThreadBatch, type Authority } from './coalesce.js';
 import { arbitrateCancel, cancellable, releaseRootBudget, type DelegationState, type IntentFact, type Publish } from './delegation.js';
 import { observes, type AutonomyGate } from './autonomy.js';
@@ -75,7 +75,7 @@ export function applyOpenThread(state: ThreadActionState, turn: Turn, taskId: st
       spendThreadBudget(state, turn.root);
       addThread(state, { id, botId: turn.botId, title, origin: 'bot', provider: action.provider, reason,
         ...(turn.threadId === undefined ? {} : { parentThreadId: turn.threadId }), createdAt: now });
-      addTurn(state, { id: hash(['thread_open', id]), root: turn.root, source: 'thread_open', request: action.request, botId: turn.botId, threadId: id,
+      addTurn(state, { id: hash(['thread_open', id]), root: turn.root, source: 'thread_open', origin: turn.origin, request: action.request, botId: turn.botId, threadId: id,
         hop: turn.hop, authority: turn.authority ?? 'bot' });
     });
   });
@@ -94,7 +94,7 @@ export function applyMessageThread(state: ThreadActionState, turn: Turn, taskId:
     const id = threadMessageTurnId(taskId, index);
     if (Object.hasOwn(state.turns, id)) return;
     spendThreadMessageBudget(state, turn.root);
-    addTurn(state, { id, root: turn.root, source: 'thread_message', request: text, botId: turn.botId, threadId: target.id,
+    addTurn(state, { id, root: turn.root, source: 'thread_message', origin: turn.origin, request: text, botId: turn.botId, threadId: target.id,
       hop: turn.hop, authority: 'bot' });
   }));
 }
@@ -208,7 +208,7 @@ export function applyBotForward(state: ThreadActionState, turn: Turn, outcome: B
     if (target.id === turn.threadId) throw new ThreadError('thread_open', 'A forward goes to another thread');
     const id = forwardTurnId(message.ref, target.id);
     if (Object.hasOwn(state.turns, id)) return;
-    addTurn(state, { id, root: turn.root, source: 'forward', request: forwardRequest(message, action.note, 'bot'), botId: turn.botId,
+    addTurn(state, { id, root: turn.root, source: 'forward', origin: inheritOrigin(turn.origin, message.turn.origin), request: forwardRequest(message, action.note, 'bot'), botId: turn.botId,
       threadId: target.id, hop: turn.hop, authority: lowerAuthority(turn.authority ?? 'bot', message.author), forwardedFrom: message.ref });
   }));
 }
@@ -248,7 +248,7 @@ export function ownerForward(state: ThreadActionState, ref: MessageRef, target: 
   const id = forwardTurnId(message.ref, thread.id);
   if (Object.hasOwn(state.turns, id)) return id;
   const authority = lowerAuthority('owner', message.author);
-  addTurn(state, { id, root: id, source: 'user', request: forwardRequest(message, target.note, authority), botId: thread.botId, threadId: thread.id,
+  addTurn(state, { id, root: id, source: 'user', origin: message.turn.origin, request: forwardRequest(message, target.note, authority), botId: thread.botId, threadId: thread.id,
     hop: 0, authority, forwardedFrom: message.ref });
   return id;
 }

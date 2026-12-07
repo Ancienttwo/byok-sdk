@@ -14,7 +14,7 @@ export async function openTeamWithQueuedDelegation() {
         next = undefined;
         // The owner Turn and the delegation become eligible in the same K8 pass. K4 dispatches the writer first.
         fixture.ledger.transaction(s => addTurn(stateOf(s.application), { id: turnId, root: turnId, botId,
-          threadId: fixture.host.mainThreadId(botId), source: 'user', authority: 'owner', hop: 0, request: 'Own work' }));
+          threadId: fixture.host.mainThreadId(botId), source: 'user', origin: 'local' as const, authority: 'owner', hop: 0, request: 'Own work' }));
       }
       return terminal;
     } },

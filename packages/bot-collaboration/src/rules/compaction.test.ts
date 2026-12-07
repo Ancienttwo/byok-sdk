@@ -13,7 +13,7 @@ function rows() {
   const intents = new Set<string>(), receipts = new Map<string, { messageId: string; contentHash: string }>();
   const facts: CompactFacts = { hasIntent: turnId => intents.has(turnId), receipt: taskId => receipts.get(taskId) };
   const turn = (id: string, fields: Partial<Turn> = {}) => {
-    state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
+    state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: '', hop: 0, status: 'succeeded', conclusion: 'succeeded', reported: true, ...fields };
   };
   const delegation = (id: string, fields: Partial<Delegation>) => {
     state.delegations[id] = { id, root: 'r', fromBotId: 'main', fromTurnId: 'x', fromTaskId: 'x', index: 0, toBotId: 'b', request: '', hop: 1,

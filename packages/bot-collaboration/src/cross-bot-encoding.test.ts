@@ -40,7 +40,7 @@ function worstCase(request: string) {
   const routines = routineViews(a, 8, worst(500));
   for (const bot of [a, b]) for (let n = 0; n < 150; n++) {
     const id = `${bot}-old-${n}`;
-    state.turns[id] = { id, root: id, botId: bot, threadId: mainThreadId(bot), ordinal: ++state.threads[mainThreadId(bot)]!.lastTurnOrdinal, source: 'user', request: worst(1000), hop: 0, status: 'succeeded', authority: 'owner', outcome: { delegate: [] } };
+    state.turns[id] = { id, root: id, botId: bot, threadId: mainThreadId(bot), ordinal: ++state.threads[mainThreadId(bot)]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: worst(1000), hop: 0, status: 'succeeded', authority: 'owner', outcome: { delegate: [] } };
     state.cards[id] = { id, turnId: id, state: n % 2 ? 'pending' : 'confirmed', expiresAt: Date.UTC(2027, 0, 1),
       action: { action: 'send_message', summary: worst(300), draft: { text: worst(1000) } } };
     state.questions[id] = { id, turnId: id, value: { question: worst(400), answerKind: 'text' } };
@@ -52,9 +52,9 @@ function worstCase(request: string) {
   delegation(d1, b); delegation(d2, c);
   state.replies[`${d1}-task`] = { turnId: d1, messageId: 'm1', contentHash: 'h1', contentType: 'text/markdown', acceptedAt: 0, body: '😀'.repeat(BOT_REPLY_MAX_BYTES / 4) };
   state.replies[`${d2}-task`] = { turnId: d2, messageId: 'm2', contentHash: 'h2', contentType: 'text/markdown', acceptedAt: 0, body: '\n"'.repeat(BOT_REPLY_MAX_BYTES / 2) };
-  const reply: Turn = { id: hash(['bot_reply', 'task']), root: 'root', botId: a, threadId: mainThreadId(a), ordinal: ++state.threads[mainThreadId(a)]!.lastTurnOrdinal, source: 'bot_reply', request: 'Delegation replies', hop: 0, status: 'queued', authority: 'owner',
+  const reply: Turn = { id: hash(['bot_reply', 'task']), root: 'root', botId: a, threadId: mainThreadId(a), ordinal: ++state.threads[mainThreadId(a)]!.lastTurnOrdinal, source: 'bot_reply', origin: 'local' as const, request: 'Delegation replies', hop: 0, status: 'queued', authority: 'owner',
     replies: [d1, d2].map((id, i) => ({ delegationId: id, from: i ? c : b, request: worst(1000), verdict: 'answered' as const, reason: 'continuation_refused', reply: `${id}-task`, continuationRefused: true as const })) };
-  const botRequest: Turn = { id: d1, root: 'root', botId: b, threadId: mainThreadId(b), ordinal: ++state.threads[mainThreadId(b)]!.lastTurnOrdinal, source: 'bot_request', request, hop: 1, status: 'queued', authority: 'bot', delegationId: d1 };
+  const botRequest: Turn = { id: d1, root: 'root', botId: b, threadId: mainThreadId(b), ordinal: ++state.threads[mainThreadId(b)]!.lastTurnOrdinal, source: 'bot_request', origin: 'local' as const, request, hop: 1, status: 'queued', authority: 'bot', delegationId: d1 };
   state.turns[reply.id] = reply; state.turns[botRequest.id] = botRequest;
   return { state, turns: [reply, botRequest], routines };
 }
@@ -105,7 +105,7 @@ it('measures the Main Bot schema with 23 cross-Bot delegate ids: eight routines 
   const { state } = worstCase('x');
   const main = Object.values(state.team.bots)[0]!;
   const routines = routineViews(main.id, 8);
-  const turn: Turn = { id: 'owner', root: 'owner', botId: main.id, threadId: mainThreadId(main.id), source: 'user', request: 'x', hop: 0, status: 'queued', authority: 'owner' };
+  const turn: Turn = { id: 'owner', root: 'owner', botId: main.id, threadId: mainThreadId(main.id), source: 'user', origin: 'local' as const, request: 'x', hop: 0, status: 'queued', authority: 'owner' };
   const rooms = state.team.rooms;
   state.team.rooms = {};
   const schema = outcomeSchema(main.id, state, turn, ['default'], routines);
@@ -143,7 +143,7 @@ it('bounds a Main Bot reply Turn that lists 24 worst-case open delegations, with
 it('#1446: a Cross-Bot Turn gives its history only the bytes left in instructionMaxBytes', () => {
   const { state, turns: [, botRequest], routines } = worstCase(worst(1000));
   for (let n = 0; n < 40; n++) {
-    state.turns[`old-${n}`] = { id: `old-${n}`, root: `old-${n}`, botId: botRequest!.botId, threadId: mainThreadId(botRequest!.botId), ordinal: ++state.threads[mainThreadId(botRequest!.botId)]!.lastTurnOrdinal, source: 'user', request: 'x'.repeat(4000), hop: 0, status: 'succeeded' };
+    state.turns[`old-${n}`] = { id: `old-${n}`, root: `old-${n}`, botId: botRequest!.botId, threadId: mainThreadId(botRequest!.botId), ordinal: ++state.threads[mainThreadId(botRequest!.botId)]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'x'.repeat(4000), hop: 0, status: 'succeeded' };
   }
   const minimum = minimumInstructionBytes(SYSTEM_PROMPT);
   const frozen = (instructionMaxBytes: number) => {

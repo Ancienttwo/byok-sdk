@@ -120,7 +120,7 @@ it('L: refuses a Turn that still has its K4 intent and is not reported, and a ro
   const root = mkdtempSync(join(tmpdir(), 'k8-retain-')); roots.push(root);
   const ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant'); closers.push(() => ledger.close());
   const occurrenceKey = hash(['routine', 1, 'slot']), routineTurn = occurrenceIntentKey(occurrenceKey);
-  const settled = (id: string, source: 'user' | 'routine' = 'user') => ({ id, root: id, botId: 'main', source, request: id, hop: 0,
+  const settled = (id: string, source: 'user' | 'routine' = 'user') => ({ id, root: id, botId: 'main', source, origin: 'local' as const, request: id, hop: 0,
     status: 'succeeded' as const, conclusion: 'succeeded', authority: 'owner' as const });
   ledger.transaction(s => {
     const state = stateOf(s.application);
@@ -207,7 +207,7 @@ it('L: refuses old would-do rows without changing the ledger (#1756)', () => {
 it('L: a question closed with its thread no longer protects its root (ADR-057 D4a)', () => {
   const root = mkdtempSync(join(tmpdir(), 'k8-retain-')); roots.push(root);
   const ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant'); closers.push(() => ledger.close());
-  const settled = (id: string) => ({ id, root: id, botId: 'main', source: 'user' as const, request: id, hop: 0,
+  const settled = (id: string) => ({ id, root: id, botId: 'main', source: 'user' as const, origin: 'local' as const, request: id, hop: 0,
     status: 'succeeded' as const, conclusion: 'succeeded', authority: 'owner' as const, reported: true });
   ledger.transaction(s => {
     const state = stateOf(s.application);

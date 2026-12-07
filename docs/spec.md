@@ -6102,8 +6102,25 @@ product meter. Downstream Hosts supply those extensions through
   stay locked off (ADR-065 O2), and `DaemonConfig.resolveOfferOptions` receives
   the trusted `origin` so the Host returns MCP tool rules per origin (product
   toolsets contribute rules only to their allowed origins, while external-effect
-  rules stay local; ADR-065 D4a–D4b). Relay ingress requires the K8 origin rules
-  and the daemon's non-interactive tool authorization.
+  rules stay local, ADR-065 D4a–D4b).
+- K8 format 9 persists `RequestOrigin` on user inputs and Turns. Local desktop
+  sends and widget actions enter as `local`. Trusted product relay ingress
+  calls `BotCollaboration.input` with `{ threadId, origin: 'cloud' }`. Input
+  replay and batches are scoped by origin. Derived Turns stay cloud-origin
+  if any parent was cloud-origin, including a local answer or forward.
+- Cloud Turns freeze with read-only Agent memory and only toolsets allowed for
+  their origin. Product toolset declarations and the owner's
+  `permissions.json` selection determine attachment. User toolsets start
+  disabled for cloud. Cloud outcomes and prompts omit confirmation and
+  routine mutations. If a frozen schema still admits a confirmable action,
+  K8 publishes `Turn.refusal` with code `cloud_confirmation_unavailable`
+  without creating a card. The usage sink receives the stored Turn origin.
+- The Desktop Host resolves origin from the K8 task and Agent identities
+  before the daemon selects MCP tools or applies the reader guard. Cloud
+  resources obey the owner's workspace setting and mount read-only. The
+  daemon declines cloud work outside the ordinary Pi reader guard before
+  claim. Hosts that cannot supply trusted origin to daemon admission refuse
+  cloud Turns before submitting them.
 
 ## K8 model profiles and provider selection (ADR-064)
 

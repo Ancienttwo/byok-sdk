@@ -160,7 +160,23 @@ Manifest entry `desktop-host-store-v14` covers the desktop store change in
 - Re-add custom MCP toolsets after Start fresh. If the Host opens an earlier
   MCP toolsets file during startup, the app retires that file and shows a
   one-time re-add notice. See [MCP toolsets version 2](#desktop-mcp-toolsets-version-2-2856).
-- Keep product relay ingress closed until K8 origin propagation and the daemon's non-interactive authorization gate are connected to the Host origin rules. This Host bridge currently reports usage for local Turns.
+## K8 request origin (#2692)
+
+Manifest entry `k8-request-origin` covers ADR-065 Slice 2. Origin lands in the
+same 0.50.0 switch to K8 ledger format 9, hosted store version 8, and switch
+export version 4 as the #2856 train and #2860 Turn ordinals.
+
+- Before upgrading, follow the [K8 format 9 precheck](#k8-ledger-format-9-2856).
+  Update direct producers of K8 `Turn`, `InputFields`, and `input` commands
+  to supply `origin`.
+- During upgrading, tag authenticated relay input with `origin: 'cloud'` in
+  `BotCollaboration.input` and install the Host ledger's
+  `resolveOfferOptions` hook on the device. The relay is responsible for
+  authenticating the origin. Local desktop sends use `local`.
+- After upgrading, check a relay request on an ordinary Pi reader thread.
+  Verify read-only memory, origin-scoped MCP tools, a cloud usage report, and
+  structured `Turn.refusal` readback for a denied confirmation. A request
+  targeting any other runtime or lane must decline before claim.
 
 ## K8 ledger format 9 (#2856)
 

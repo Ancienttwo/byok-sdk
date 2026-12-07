@@ -42,7 +42,7 @@ const RECEIPT = { messageId: 'm1', contentHash: 'h1' };
 const REPLY = { turnId: 'i2', ...RECEIPT, contentType: 'text/plain', acceptedAt: 1_000 };
 
 function recordTurn(state: CollaborationState, id: string, source: 'user' | 'routine' = 'user') {
-  return addTurn(state, { id, root: id, botId: 'b1', threadId: mainThreadId('b1'), source, request: id, hop: 0, authority: 'owner' });
+  return addTurn(state, { id, root: id, botId: 'b1', threadId: mainThreadId('b1'), source, origin: 'local' as const, request: id, hop: 0, authority: 'owner' });
 }
 
 function content(edit: (state: CollaborationState) => void = () => {}): SwitchContent {

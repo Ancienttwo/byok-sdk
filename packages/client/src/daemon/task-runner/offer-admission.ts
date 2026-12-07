@@ -169,8 +169,6 @@ export function admitOfferLimits(
   }
   this['deviceTaskReservations'].add(taskId);
 
-  // ADR-065 O2: Host effect tools are available only to ordinary local readers.
-  const localReader = origin !== 'cloud' && payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined;
   let localOptions;
   try {
     const options = this['deps'].resolveOfferOptions?.(Object.freeze({
@@ -179,7 +177,11 @@ export function admitOfferLimits(
     if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options))) {
       throw new TypeError('invalid Host offer options');
     }
-    const { resourceFolders, mcpToolRules, cloudflareCli } = options ?? {};
+    const { origin: hostOrigin, resourceFolders, mcpToolRules, cloudflareCli } = options ?? {};
+    if (hostOrigin !== undefined && hostOrigin !== 'local' && hostOrigin !== 'cloud') throw new TypeError('invalid Host offer origin');
+    origin = origin === 'cloud' ? origin : hostOrigin ?? origin;
+    // ADR-065 O2: Host effect tools are available only to ordinary local readers.
+    const localReader = origin !== 'cloud' && payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined;
     if (resourceFolders !== undefined && (!Array.isArray(resourceFolders)
       || resourceFolders.length > 32 || !Array.from(resourceFolders).every(folder => typeof folder === 'string' && path.isAbsolute(folder)))) {
       throw new TypeError('invalid resource folders');
@@ -198,7 +200,7 @@ export function admitOfferLimits(
       if (localReader) cf = Object.freeze({ binDir, skillId, skillDir });
     }
     localOptions = Object.freeze({
-      resourceFolders: Object.freeze([...(resourceFolders ?? [])]), mcpToolRules, cloudflareCli: cf,
+      resourceFolders: Object.freeze([...(resourceFolders ?? [])]), mcpToolRules, cloudflareCli: cf, localReader,
     });
   } catch {
     decline({ reason: 'Host offer options are invalid or unavailable', retryable: false, code: 'invalid_request' });
@@ -236,7 +238,7 @@ export function admitOfferLimits(
     decline({ reason: 'Cloud offers cannot use Host reader-default toolsets', retryable: false, code: 'tool_authorization_unsupported' });
     return undefined;
   }
-  const defaults = localReader ? readerDefaults : undefined;
+  const defaults = localOptions.localReader ? readerDefaults : undefined;
   // The defaults join the local projection, while requiredToolsets still
   // records the exact task selection supplied by the Host on the wire.
   const localToolsets = defaults?.length ? [...new Set([...(requiredToolsets ?? []), ...defaults])] : requiredToolsets;
@@ -263,7 +265,7 @@ export function admitOfferLimits(
       return undefined;
     }
   }
-  return { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions };
+  return { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions, origin };
 }
 
 /**

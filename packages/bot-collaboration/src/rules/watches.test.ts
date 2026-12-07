@@ -140,7 +140,7 @@ it('ADR-063 O2, O3, O7: push proposals skip dry-run, ignore optional previousSec
     (state.team.bots as Record<string, { archived: boolean }>)[botId] = { archived: false };
     addMainThread(state, botId, 0);
   }
-  const turn: Turn = { id: 't1', root: 't1', source: 'user', request: 'watch', botId: 'b', threadId: 'main:b', hop: 0, status: 'processing', authority: 'owner' };
+  const turn: Turn = { id: 't1', root: 't1', source: 'user', origin: 'local' as const, request: 'watch', botId: 'b', threadId: 'main:b', hop: 0, status: 'processing', authority: 'owner' };
   state.turns.t1 = turn;
   const ctx: WatchContext = {
     connection: 'connected',
@@ -168,7 +168,7 @@ it('ADR-063 O2, O3, O7: push proposals skip dry-run, ignore optional previousSec
   expect(() => proposeWatch(state, turn, 'task-over', 0, { action: 'watch_create', summary: 'Over', draft: json({ config: PUSH_CONFIG }) }, ctx, 200, publish))
     .toThrow(/watch_push_fanout_limit/);
   // Updating an existing watch in the 32-watch tuple still passes; confirming a race card that would become #33 fails admitWatchDecision.
-  const t0: Turn = { id: 'tb0', root: 'tb0', source: 'user', request: 'upd', botId: 'bot-0', threadId: 'main:bot-0', hop: 0, status: 'processing', authority: 'owner' };
+  const t0: Turn = { id: 'tb0', root: 'tb0', source: 'user', origin: 'local' as const, request: 'upd', botId: 'bot-0', threadId: 'main:bot-0', hop: 0, status: 'processing', authority: 'owner' };
   state.turns.tb0 = t0;
   const updateCard = proposeWatch(state, t0, 'task-upd', 0, {
     action: 'watch_update', summary: 'Update pw-0', draft: json({ watchId: 'pw-0', config: { ...PUSH_CONFIG, title: 'Updated' } }),
