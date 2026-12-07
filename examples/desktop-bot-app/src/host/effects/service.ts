@@ -67,6 +67,8 @@ export class EffectsService {
   readonly #sessions: EffectSessions;
   readonly offer: EffectsOffer;
   readonly #tools: EffectsTools;
+  /** Aborted when a kind is turned off, then replaced when it is turned on again, so a waiting card never outlives an off. */
+  readonly #turnedOff: Record<EffectsBackend, AbortController> = { browser: new AbortController(), desktop: new AbortController() };
   #settings: EffectsSettings;
   #binding: EffectsBinding | undefined;
   #closed = false;
@@ -115,6 +117,7 @@ export class EffectsService {
     for (const botId of archived) await this.#forget(botId);
     return port => effectsConnector({
       sessions: this.#sessions, enabled: kind => this.#settings[kind], ensure: kind => this.#tools.ensure(kind as 'browser'),
+      turnedOff: kind => this.#turnedOff[kind].signal,
       closed: () => this.#closed, changed: () => this.#options.changed(),
       recordShots: (owner, shots) => this.#bound().store.recordShots(owner, shots),
     }, port);
@@ -137,8 +140,8 @@ export class EffectsService {
   }
 
   /**
-   * Turns one kind on or off. Off ends its sessions and drops it from the offer; on adds it back and installs its programs
-   * in the background when they are missing.
+   * Turns one kind on or off. Off ends its sessions, settles the cards still waiting for its programs as not run, and drops
+   * it from the offer; on adds it back (new cards only) and installs its programs in the background when they are missing.
    */
   setEnabled(params: SetEnabledParams): Promise<EffectsView> {
     const save = this.#saving.then(async (): Promise<EffectsView> => {
@@ -146,6 +149,8 @@ export class EffectsService {
         const next = { ...this.#settings, [params.backend]: params.enabled };
         await this.#options.store.write(next);
         this.#settings = next;
+        if (params.enabled) this.#turnedOff[params.backend] = new AbortController();
+        else this.#turnedOff[params.backend].abort();
         if (!params.enabled) await this.#sessions.endKind(params.backend, `${params.backend === 'browser' ? 'Browser' : 'Computer'} use was turned off`);
         await this.#binding?.offerChanged();
       }

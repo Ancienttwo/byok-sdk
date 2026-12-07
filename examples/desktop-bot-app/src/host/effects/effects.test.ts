@@ -24,7 +24,7 @@ import { RunnerProcess, runnerEnvironment } from './runner-process.ts';
 import { EffectsService, effectsLayout, type EffectsServiceOptions } from './service.ts';
 import { EffectSessions } from './sessions.ts';
 import { DEFAULT_EFFECTS_SETTINGS, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError } from './settings.ts';
-import type { InstalledTools } from './tools.ts';
+import { EffectsTools, type InstalledTools } from './tools.ts';
 import { installTools } from './fake-tools.ts';
 import type { EffectsSettings } from './types.ts';
 
@@ -210,6 +210,25 @@ it('turns each kind on and off: saves the switch atomically, ends its sessions a
 
   await writeFile(effectsSettingsFile(f.root), JSON.stringify({ schemaVersion: 1, browser: { agentBrowser: '/x' }, desktop: true }));
   await expect(effectsSettingsStore(effectsSettingsFile(f.root)).read()).rejects.toBeInstanceOf(EffectsSettingsDamagedError);
+});
+
+it('turning a kind off settles the cards still waiting for its install as not run, and turning it on again revives none', async () => {
+  const toolsRoot = await mkdtemp(path.join(os.tmpdir(), 'effects-pending-'));
+  extraDirs.push(toolsRoot);
+  // The registry never answers: the install stays pending, as a slow download would.
+  const tools = new EffectsTools({ root: toolsRoot, changed: () => {}, fetch: () => new Promise<Response>(() => {}) });
+  const f = await open([], { tools });
+  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  expect(f.service.view().tools.browser).toBe('installing');
+  expect(f.settles).toEqual([]);
+
+  await f.service.setEnabled({ backend: 'browser', enabled: false });
+  expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: Browser use was turned off' });
+  await f.service.setEnabled({ backend: 'browser', enabled: true });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(f.settles.filter(row => row.cardId === 'c1')).toHaveLength(1);
+  // The runner never started for it.
+  expect((await events(f)).filter(event => event.event === 'open')).toEqual([]);
 });
 
 it('offers browser_run and desktop_run only while their switch is on', async () => {

@@ -29,6 +29,8 @@ export interface ConnectorDependencies {
   enabled(kind: EffectsBackend): boolean;
   /** Resolves once the kind's programs are installed, installing them first when needed (`EffectsTools.ensure`). */
   ensure(kind: EffectsBackend): Promise<unknown>;
+  /** Aborts when the owner turns the kind off; a card confirmed before that never starts afterwards, even once turned on again. */
+  turnedOff(kind: EffectsBackend): AbortSignal;
   recordShots(owner: EffectShotOwner, shots: readonly EffectShot[]): string[];
   /**
    * True once the Host closes. A run that ends then is not settled: its card stays running, and the next Host start ends
@@ -64,8 +66,22 @@ export function effectsConnector(deps: ConnectorDependencies, port: CardPort): B
       if (!deps.enabled(kind)) throw new Error(`${kind === 'browser' ? 'Browser' : 'Computer'} use is turned off on this device`);
       const run = job(card, signal);
       const key: SessionKey = run.action === BROWSER_RUN ? { kind: 'browser', botId: owner.botId } : { kind: 'desktop' };
-      // The first card after a fresh install waits for the programs here; a failed install settles the card as failed.
-      const ready = deps.ensure(kind).then(() => true, async (error: unknown) => {
+      // The first card after a fresh install waits for the programs here. A failed install settles the card as failed;
+      // the kind turned off while it waits settles it as not run, and nothing starts.
+      const off = deps.turnedOff(kind);
+      const turnedOff = new Promise<'off'>(resolve => {
+        if (off.aborted) resolve('off');
+        else off.addEventListener('abort', () => resolve('off'), { once: true });
+      });
+      const ready = Promise.race([deps.ensure(kind).then(() => 'installed' as const), turnedOff]).then(async state => {
+        if (deps.closed()) return false;
+        if (state === 'off' || off.aborted || !deps.enabled(kind)) {
+          await port.settle(card.id, { error: `Nothing ran: ${kind === 'browser' ? 'Browser' : 'Computer'} use was turned off` });
+          deps.changed();
+          return false;
+        }
+        return true;
+      }, async (error: unknown) => {
         if (deps.closed()) return false;
         await port.settle(card.id, { error: `tools_unavailable: ${error instanceof Error ? error.message : String(error)}` });
         deps.changed();
