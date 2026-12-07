@@ -2,9 +2,9 @@
 
 These downstream upgrade notes cover the Board > Bot > Thread work (#2707) and subsequent `0.49.0` Host changes on `main` for AiphaBee (Topology L: `packages/byok-host` and `apps/local-agent`, `docs/researches/2026-12-04-d13-dynamic-reports-aiphabee.md`).
 
-- **Target version: `0.49.0`.** The last published release is `0.48.0` (`CHANGELOG.md`, `docs/releases/v0.48.0.md`). `CHANGELOG.md` (`## Unreleased`) and `packages/client/upgrade-manifest.json` carry breaking entries, and pre-1.0 policy requires a MINOR bump for any breaking entry (`docs/upgrade-manifest.md`).
-- **Package train and wire.** Follow the [wire v9 cutover](host-upgrade-next-minor.md#wire-v9-2780) before restoring traffic. All public `@byok-sdk/*` packages move to `0.49.0` together, including the new `@byok-sdk/watch-worker` (`scripts/release/check-package-graph.mjs`, `packages/watch-worker/package.json`).
-- **Other 0.49.0 changes.** Hosts on an earlier release first apply [host-upgrade-0.48.0.md](host-upgrade-0.48.0.md). For breaking changes in `0.49.0` outside #2707, follow [host-upgrade-next-minor.md](host-upgrade-next-minor.md) and `packages/client/upgrade-manifest.json`.
+- **Target version: `0.49.0`.** The last published release is `0.48.0` (`CHANGELOG.md`, `docs/releases/v0.48.0.md`). The 0.49.0 candidate (`docs/releases/v0.49.0.md`) carries breaking entries in `packages/client/upgrade-manifest.json`, and pre-1.0 policy requires a MINOR bump for any breaking entry (`docs/upgrade-manifest.md`).
+- **Package train and wire.** Follow the [wire v9 cutover](host-upgrade-0.49.0.md#wire-v9-2780) before restoring traffic. All public `@byok-sdk/*` packages move to `0.49.0` together, including the new `@byok-sdk/watch-worker` (`scripts/release/check-package-graph.mjs`, `packages/watch-worker/package.json`).
+- **Other 0.49.0 changes.** Hosts on an earlier release first apply [host-upgrade-0.48.0.md](host-upgrade-0.48.0.md). For breaking changes in `0.49.0` outside #2707, follow [host-upgrade-0.49.0.md](host-upgrade-0.49.0.md) and `packages/client/upgrade-manifest.json`.
 
 ## Upgrade order
 
@@ -109,7 +109,7 @@ Every Bot now has several threads that share one Agent, one home and memory, and
 
 ## Numeric watches (ADR-059)
 
-A Host that does not pass `BotOptions.watches` only needs the exhaustive-switch updates (`packages/bot-collaboration/src/host.ts`, `docs/releases/host-upgrade-next-minor.md`). When AiphaBee adopts numeric watches:
+A Host that does not pass `BotOptions.watches` only needs the exhaustive-switch updates (`packages/bot-collaboration/src/host.ts`, `docs/releases/host-upgrade-0.49.0.md`). When AiphaBee adopts numeric watches:
 
 - **Hits are read outbound from the inbox; there is no webhook.**
   - Watches run in the user's own Cloudflare Worker (`@byok-sdk/watch-worker`, `packages/watch-worker/src/index.ts`), scheduled by `WatchHub` Durable Object alarms. There is no cron, no local polling and no text or event trigger (`docs/adr/ADR-059-watch-triggers.md`).
@@ -220,7 +220,7 @@ Optional capabilities added since `0.48.0` that AiphaBee can adopt when ready:
 
 ## Manifest entries for this work
 
-These entries in `packages/client/upgrade-manifest.json` cover the changes above. See [host-upgrade-next-minor.md](host-upgrade-next-minor.md) for the rest of `0.49.0`.
+These entries in `packages/client/upgrade-manifest.json` cover the changes above. See [host-upgrade-0.49.0.md](host-upgrade-0.49.0.md) for the rest of `0.49.0`.
 
 | Entry | Impact | Details |
 | --- | --- | --- |
@@ -232,8 +232,8 @@ These entries in `packages/client/upgrade-manifest.json` cover the changes above
 | `k8-watches` | Breaking | [Numeric watches (ADR-059)](#numeric-watches-adr-059) |
 | `bot-routine-owner-apis` | Breaking | [Threads (ADR-057)](#threads-adr-057) |
 | `k8-two-phase-connector` | Breaking | [External-effect tools and the two-phase connector (ADR-058)](#external-effect-tools-and-the-two-phase-connector-adr-058) |
-| `wire-v9` | Breaking | [Wire v9 (#2780)](host-upgrade-next-minor.md#wire-v9-2780) |
-| `cloud-postgres-wire-v9` | Breaking (`new-path-repair`) | [Wire v9 (#2780)](host-upgrade-next-minor.md#wire-v9-2780) |
+| `wire-v9` | Breaking | [Wire v9 (#2780)](host-upgrade-0.49.0.md#wire-v9-2780) |
+| `cloud-postgres-wire-v9` | Breaking (`new-path-repair`) | [Wire v9 (#2780)](host-upgrade-0.49.0.md#wire-v9-2780) |
 | `runtime-minimum-versions` | Breaking | [Runtime minimum versions (#2781, ADR-060)](#runtime-minimum-versions-2781-adr-060) |
 | `watch-protocol-contract` | Additive | [Numeric watches (ADR-059)](#numeric-watches-adr-059) |
 | `watch-worker-package` | Additive | [Numeric watches (ADR-059)](#numeric-watches-adr-059) |

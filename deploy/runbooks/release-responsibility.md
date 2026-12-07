@@ -77,6 +77,12 @@ An artifact SHA-256 only proves that downloaded bytes match a manifest. If the m
 
 ## Version selection
 
+0.49.0 is the MINOR candidate for all ten public packages, including the
+first publication of `@byok-sdk/watch-worker`. It moves the wire to v9 and
+carries 15 breaking and 27 additive manifest entries.
+[Candidate notes](../../docs/releases/v0.49.0.md) ·
+[Host upgrade checklist](../../docs/releases/host-upgrade-0.49.0.md)
+
 0.48.0 is the published MINOR for all nine public packages. It was published on
 npm `latest` on 2026-11-29 (UTC) from `v0.48.0` (`772b56b22`) using exact-SHA
 release validation
@@ -155,7 +161,8 @@ published on 2026-11-14 (UTC). cloud-do left the release train at 0.43.0 (#1959)
 its existing npm versions are deprecated and receive no further releases or fixes.
 See the [release notes](../../docs/releases/v0.43.0.md)
 and [Host upgrade order](../../docs/releases/v0.43.0.md#host-upgrade-order).
-The registry read of 2026-11-29 (UTC) reports `latest` 0.48.0 for all nine packages.
+The registry read of 2026-12-07 (UTC) reports `latest` 0.48.0 for the nine published
+packages and no `@byok-sdk/watch-worker` package.
 
 Use the authoritative [pre-1.0 version policy](../../docs/spec.md#pre-10-package-version-policy).
 Historical 0.27.0 preparation named train 0.27.0 and
@@ -167,15 +174,16 @@ require `runtimeEntry` and moves the pi-rpc key to private IPC (#385). Keep
 manifests, lock workspace records, version documents and packed internal
 dependencies consistent.
 
-A release set contains eight aligned packages plus keys: nine packages. From 0.28.2 all
+A release set contains nine aligned packages plus keys: ten packages, with
+`@byok-sdk/watch-worker` first published in 0.49.0. From 0.28.2 all
 of them carry one version; `check:release-graph` fails when keys
 differs from the train. `@byok-sdk/implementation-identity` remains retired. Every public package targets
-the dist-tag `latest`, observed at 0.48.0 for all nine packages on 2026-11-29 (UTC).
+the dist-tag `latest`, observed at 0.48.0 for the nine published packages on 2026-12-07 (UTC).
 The pre-publication
 [reviewed registry baseline](../../scripts/release/registry-expectations.json)
-records the historical 0.48.0 pre-publication baseline with prior `latest` 0.47.1 and
-`priorPublication: existing` for all nine packages, including
-`@byok-sdk/bot-collaboration`. Recheck registry state at each publication.
+records the 0.49.0 candidate baseline with prior `latest` 0.48.0 and
+`priorPublication: existing` for those nine packages, and
+`priorPublication: none` for `@byok-sdk/watch-worker`. Recheck registry state at each publication.
 The [implemented contract](../../scripts/release/registry-contract.mjs) verifies
 package-document absence before a declared first publication, then exact-version
 readback and the declared absent `latest` after an RC. Missing tags/versions or

@@ -93,7 +93,7 @@ function mutateResponse(fixture, selector, change) {
   fixture.responses.set(selector, good(value));
 }
 
-// Independently pin the public registry baseline reviewed for the proposed 0.48.0 release.
+// Independently pin the public registry baseline reviewed for the proposed 0.49.0 release.
 // Do not derive expected versions from the file under test.
 test('the reviewed plan enumerates all ten packages with their prior stable latest; watch-worker is a first publication', () => {
   assert.equal(names.length, 10);
@@ -102,7 +102,7 @@ test('the reviewed plan enumerates all ten packages with their prior stable late
   for (const name of names) {
     assert.deepEqual(reviewed.packages[name], name === '@byok-sdk/watch-worker'
       ? { priorPublication: 'none', previousLatest: null }
-      : { priorPublication: 'existing', previousLatest: '0.47.1' });
+      : { priorPublication: 'existing', previousLatest: '0.48.0' });
   }
 });
 

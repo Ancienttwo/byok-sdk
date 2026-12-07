@@ -405,10 +405,12 @@ store it owns: `inspectDaemonStores` in client (also
 `inspectProviderProfileStore` in keys. All three return core's
 `StoreCompatibility`. Checked-in stores written by recent releases pin the
 verdicts ([store compatibility precheck](upgrade-manifest.md#store-compatibility-precheck)).
-The current aligned release is `0.48.0`, the stable npm release published on
-2026-11-29 (UTC) with registry readback for all nine packages. The published
-keys `@byok-sdk/core` dependency must pin the corresponding release version.
-Verify the exact `0.48.0` dependency in an isolated npm install.
+The current aligned release is `0.49.0` (candidate). The stable npm
+release is `0.48.0`, published on 2026-11-29 (UTC) with registry readback
+for all nine packages. The packed keys `@byok-sdk/core` dependency must pin
+the corresponding release version. Verify the exact `0.49.0` dependency
+in an isolated install of the accepted candidate tarballs. Publication
+requires separate authorization and registry readback.
 
 The owner's 2026-10-22 decision puts keys on the release train version from
 0.28.2. Before that decision keys had its own version line, and its last
@@ -417,6 +419,16 @@ version alignment, not a breaking change. The keys changes in this train are
 in the CHANGELOG, as for every other package. The dependency rules do not
 change: keys depends only on `@byok-sdk/core`, and no dispatch package depends
 on keys.
+
+0.49.0 is the MINOR candidate after 0.48.0. All ten public packages move
+together, including the first publication of `@byok-sdk/watch-worker`, and
+the wire moves to v9. The 0.48.0 → 0.49.0 upgrade manifest records 15
+breaking and 27 additive entries. Hosts drain wire v8 work, upgrade the Host,
+server and daemons together, and start on fresh wire stores. K8 ledgers and
+pi-durable replicas written by 0.48.x are refused and rebuilt, not migrated.
+Provider stores carry forward.
+[0.49.0 candidate notes](releases/v0.49.0.md) ·
+[Host upgrade checklist](releases/host-upgrade-0.49.0.md)
 
 0.48.0 is the published MINOR after 0.47.1. All nine public packages move
 together and keep wire v8. The 0.47.1 → 0.48.0 upgrade manifest records
@@ -627,8 +639,9 @@ included additive public APIs and new public behavior. See the
 its additive APIs and persistence changes. See the
 [0.28.1 release notes](releases/v0.28.1.md).
 
-The registry read of 2026-11-29 (UTC) reports `latest` 0.48.0 for all nine
-packages in the release train; cloud-do remains archived at 0.42.0. The earlier
+The registry read of 2026-12-07 (UTC) reports `latest` 0.48.0 for the nine
+published packages in the release train; `@byok-sdk/watch-worker` is not
+published yet, and cloud-do remains archived at 0.42.0. The earlier
 published versions include 0.42.0 (2026-11-13, UTC), 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0, 0.32.0, 0.31.0, 0.30.2, 0.30.1,
 0.30.0, 0.29.0, 0.28.3, 0.28.2, 0.28.1 / keys 0.13.1 and 0.28.0 / keys 0.13.0. The registry publication times are 2026-10-20 (UTC) for
 0.28.0 / keys 0.13.0, 2026-10-21 (UTC) for 0.28.1 / keys 0.13.1, 2026-10-22
@@ -4717,7 +4730,7 @@ daemon picks an advertised executor that accepts device defaults.
 The first claim binds the actual executor to the original offer and the
 device's inventory. It records `claimedExecutor.id` once. After claim, a
 terminal echoes that identity. Hosts choose the device and the target. The
-[wire v9 Host checklist](releases/host-upgrade-next-minor.md#wire-v9-2780)
+[wire v9 Host checklist](releases/host-upgrade-0.49.0.md#wire-v9-2780)
 covers draining and rebuilding the stores. Wire v9 projects an optional
 version policy with an `allow` or `block` state and a required `minimumVersion`
 when present.
