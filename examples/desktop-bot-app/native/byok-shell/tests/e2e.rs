@@ -1600,7 +1600,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 23 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 24 } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
   } else if (msg.method === 'watch.login') {
     process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'starting', mode: 'device-code' } }) + '\n');
