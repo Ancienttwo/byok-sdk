@@ -1155,6 +1155,7 @@
   "threads.renameLabel": "Thread title",
   "threads.reopen": "Reopen",
   "threads.progress": "%{done} of %{total} steps done",
+  "threads.sessionReset.account_changed": "Switched to another account of the same AI and continued from a summary",
   "threads.sessionReset.profile_changed": "The Bot's settings changed, so it started over",
   "threads.sessionReset.reopen": "Started over after reopening",
   "threads.sessionReset.resume_failed": "Couldn't pick up where it left off, so it started over",

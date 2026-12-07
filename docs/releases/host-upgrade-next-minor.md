@@ -457,3 +457,12 @@ of a Host that keeps one sign-in per runtime.
   sign-in.
 - **Quota.** `adapter.accountUsage({ configDir })`, `daemon.accounts.usage(runtime, accountId)`
   and the `runtimes.usage` control method's `accountId` read one account.
+- **Bot threads (K8).** A Host that wants Bot threads spread over accounts
+  implements `BotRuntimeAccess.accounts(deviceId, runtimeId)` (the device's
+  managed accounts with their paused flag) and reads the named account in
+  `accountUsage(deviceId, runtimeId, account)` (`account` null = default
+  sign-in). Without `accounts`, every thread runs on the default sign-in as
+  before. Quota reads, quota marks and `Thread.session` are now per account:
+  the first hourly read after the upgrade reads every account again, and
+  quota marks written before it lapse at their reset. `SessionResetReason`
+  gains `account_changed`; show it like the other reasons.

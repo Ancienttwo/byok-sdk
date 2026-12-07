@@ -3389,15 +3389,15 @@ parallel as `memory-reader` workers:
   decides whether to call `memory_save`.
 - **Cross-Turn session resume and pinning.** `Thread.session` is written at Turn
   terminal sync; subsequent Turns on non-routine threads compare
-  `Thread.session` (`provider`, `runtimeId`, `profileRevision`) against the next
+  `Thread.session` (`provider`, `runtimeId`, `account`, `profileRevision`) against the next
   offer before freezing. Resumed Turns pass `sessionRef` so the daemon reuses
   the reader handoff and `<home>/.byok/runs/<taskId>/` run directory, and send
   an incremental ContextPack (new turns, cards and questions since the previous
   ended Turn; home memory files are always read live). Breakpoints split into
   two paths (ADR-057 D4):
   1. **K8-visible breakpoints go straight to `fresh`**: when provider
-     (`retarget`), runtime (`runtime_changed`) or Bot `profileRevision`
-     (`profile_changed`) changed, K8 offers `session: { mode: 'fresh' }`
+     (`retarget`), runtime (`runtime_changed`), account (`account_changed`,
+     ADR-066) or Bot `profileRevision` (`profile_changed`) changed, K8 offers `session: { mode: 'fresh' }`
      directly and records `sessionReset` (`reopenThread` clears `Thread.session`
      and sets `reopen`).
   2. **Device-side resume decline (`reader_session_unavailable`)**: when the
@@ -3631,6 +3631,24 @@ its single default sign-in.
 - Quota reads take an account: `accountUsage({ configDir })`,
   `daemon.accounts.usage(runtime, accountId)` and the `runtimes.usage` control
   method's `accountId`.
+- Bot threads (K8): main still picks only the provider. A subscription
+  provider's account pool is the default sign-in, then each managed account that
+  is not paused (`BotRuntimeAccess.accounts`). At a thread's first offer the Host
+  picks the pool's least used account (lowest highest-window `usedRatio` among
+  accounts that can take work, ties in pool order), records it as
+  `Thread.account` (null = default sign-in) and sends it as `target.account`;
+  later Turns stay on it while it can take work, else move to the least used
+  one. `ThreadSession.account` records where a session ran, so a move starts
+  `fresh` with `sessionReset: 'account_changed'` and the thread digest. Quota is
+  read hourly per account and quota marks are per (provider, account); an
+  account-scope failure marks that account for every subscription model of the
+  same runtime. A provider is exhausted only when every account in its pool is.
+  An executor Turn that fails with `failure.class === 'quota'` while another
+  account of its provider can take work is resubmitted there under intent key
+  `<turnId>[:fresh]:account-<n>` (`Turn.accountRetries`); only when none can
+  does the Turn fail and the thread show `needs_you (provider_exhausted)`
+  (owner decision on #2885). Main (coordinator) Turns run on the default
+  sign-in.
 
 ## Task-scoped host MCP toolsets
 
@@ -6193,7 +6211,7 @@ provider selection without hardcoding any provider in the SDK or Host.
   templates (truncated by user priority order above 16 so 16 providers plus 16
   thread summaries fit within `RESULT_SCHEMA_MAX_BYTES = 32 KiB`). Runtime
   introspection comes through `BotRuntimeAccess` (`describe`, `turnAdmitted`,
-  optional `accountUsage`, optional `pinReaderSessions`). Templates are
+  optional `accounts`, optional `accountUsage`, optional `pinReaderSessions`). Templates are
   excluded when disabled, `unclassified`, unauthenticated/unpaired
   (`reauth_required` / `unavailable`), `exhausted`, manually marked unavailable,
   failing `turnAdmitted(template)`, or backed by an adapter without
@@ -6210,8 +6228,9 @@ provider selection without hardcoding any provider in the SDK or Host.
   (`delegation`, `routine`, `watch`, and `owner` when `provider` is omitted)
   select the first entry of the Bot's effective available enum by user priority
   order and can be changed later with `retarget_thread`.
-- **Hourly quota tracking and runtime exhaustion.** Host polls each enabled
-  subscription runtime once per hour through `BotRuntimeAccess.accountUsage`
+- **Hourly quota tracking and runtime exhaustion.** Host polls each account of
+  each enabled subscription runtime once per hour through
+  `BotRuntimeAccess.accountUsage` (per-account pools: see Runtime accounts)
   (calling `RuntimeAdapter.accountUsage()` directly or over the daemon
   `runtime.usage` / `requestRuntimeUsage` control path; no separate quota
   reader). Only sanitized quota summaries (availability/exhaustion, window
@@ -6222,9 +6241,10 @@ provider selection without hardcoding any provider in the SDK or Host.
   excludes the template; `unsupported` (API-key models) stays eligible without a
   quota window. K8 `SyncFacts` carries structured
   `failure: { class, resetsAt?, scope? }`: a Turn failing with
-  `failure.class === 'quota'` immediately marks that provider `exhausted` (and
-  same-device templates sharing its non-`api_key` `quotaAccount` when
-  `scope === 'account'`) until `resetsAt` or the next clock hour (also for
+  `failure.class === 'quota'` immediately marks that provider `exhausted` on the
+  account it ran on (and every same-device subscription template of the same
+  runtime on that account when `scope === 'account'`) until `resetsAt` or the
+  next clock hour (also for
   unpolled `api_key`/`unsupported` templates; clearable via
   `BotCollaboration.clearProviderExhaustion`), puts the thread into
   `needs_you (provider_exhausted)` and reports to `main`, which can call

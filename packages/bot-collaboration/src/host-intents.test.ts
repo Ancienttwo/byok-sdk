@@ -890,6 +890,73 @@ it.each([
   expect(read).toHaveBeenCalledTimes(clockReset ? 2 : 4);
 });
 
+it('runs threads on the least used account, keeps it, and moves to another account of the same AI when one runs out (ADR-066 D4)', async () => {
+  const work = '00000000-0000-4000-8000-000000000a01', spare = '00000000-0000-4000-8000-000000000a02', paused = '00000000-0000-4000-8000-000000000a03';
+  const options = testProviderOptions();
+  const descriptor = options.runtime!.describe('device', 'pi')!;
+  const used: Record<string, number> = { default: 0.9, [work]: 0.2, [spare]: 0.5, [paused]: 0 };
+  const read = vi.fn(async (_device: string, _runtime: string, account: string | null) => ({
+    kind: 'available' as const, rateLimited: false, windows: [{ label: 'week', usedRatio: used[account ?? 'default']! }],
+  }));
+  bot = openBot({}, { now: () => Date.parse('2026-12-08T00:30:00Z'), providers: { coordinator: 'default' }, models: { default: model('opus') },
+    runtime: { ...options.runtime!, describe: () => ({ ...descriptor, accounts: { configDirEnv: 'PI_HOME' } }),
+      accounts: () => [{ id: work, paused: false }, { id: paused, paused: true }, { id: spare, paused: false }], accountUsage: read },
+  });
+  const { threadId, turnId } = await threadInput(bot, 'main', 'accounts');
+  expect(read.mock.calls.map(([, , account]) => account).sort()).toEqual([null, work, spare].sort());
+  expect(bot.core.intent(turnId)!.execution.payload.target).toMatchObject({ account: work });
+  expect(bot.snapshot().threads[threadId]?.account).toBe(work);
+
+  // The work account runs out mid-thread: the same Turn moves to the next least used account, fresh, and keeps working.
+  botTerminals.set(bot.core.intent(turnId)!.taskId, { type: 'task.fail', payload: { failure: { class: 'quota', scope: 'account' }, reason: 'Quota limit' } });
+  await bot.drain();
+  const second = bot.core.intent(`${turnId}:account-1`)!;
+  expect(second.execution.payload.target).toMatchObject({ account: spare });
+  expect(second.execution.payload.session).toEqual({ mode: 'fresh' });
+  expect(bot.snapshot().threads[threadId]?.account).toBe(spare);
+  expect(bot.snapshot().turns[turnId]?.conclusion).toBeUndefined();
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'working' });
+
+  botTerminals.set(second.taskId, { type: 'task.fail', payload: { failure: { class: 'quota', scope: 'model' } } });
+  await bot.drain();
+  const third = bot.core.intent(`${turnId}:account-2`)!;
+  expect(third.execution.payload.target).not.toHaveProperty('account');
+  expect(bot.snapshot().threads[threadId]?.account).toBeNull();
+
+  // Every account of the AI is out: only now does the thread need the person.
+  botTerminals.set(third.taskId, { type: 'task.fail', payload: { failure: { class: 'quota' } } });
+  await bot.drain();
+  expect(bot.core.intent(`${turnId}:account-3`)).toBeUndefined();
+  expect(bot.snapshot().turns[turnId]).toMatchObject({ conclusion: 'failed', accountRetries: 2 });
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'needs_you', reason: { kind: 'provider_exhausted', provider: 'default' } });
+  expect(Object.values(bot.snapshot().providers!.exhausted!).map(mark => mark.account).sort()).toEqual([null, work, spare].sort());
+});
+
+it('keeps a thread on its account and resumes there, and starts fresh when that account is paused (ADR-066 D4)', async () => {
+  const work = '00000000-0000-4000-8000-000000000b01', spare = '00000000-0000-4000-8000-000000000b02';
+  const options = testProviderOptions();
+  const descriptor = options.runtime!.describe('device', 'pi')!;
+  const used: Record<string, number> = { default: 0.9, [work]: 0.1, [spare]: 0.5 };
+  let rows = [{ id: work, paused: false }, { id: spare, paused: false }];
+  bot = openBot({}, { providers: { coordinator: 'default' }, models: { default: model('opus') },
+    runtime: { ...options.runtime!, describe: () => ({ ...descriptor, accounts: { configDirEnv: 'PI_HOME' } }), accounts: () => rows,
+      accountUsage: async (_device, _runtime, account) => ({ kind: 'available' as const, rateLimited: false,
+        windows: [{ label: 'week', usedRatio: used[account ?? 'default']! }] }) },
+  });
+  const { threadId, sessionRef } = await completeReader(bot);
+  expect(bot.snapshot().threads[threadId]?.session).toMatchObject({ account: work, sessionRef });
+  used[work] = 0.8;
+  const next = await bot.input('stays', 'Continue', { threadId });
+  expect(bot.core.intent(next)!.execution.payload).toMatchObject({ target: { account: work }, session: { mode: 'resume', sessionRef } });
+  botDocument = () => ({});
+  await bot.drain();
+
+  rows = [{ id: work, paused: true }, { id: spare, paused: false }];
+  const moved = await bot.input('moved', 'Continue', { threadId });
+  expect(bot.core.intent(moved)!.execution.payload).toMatchObject({ target: { account: spare }, session: { mode: 'fresh' } });
+  expect(bot.snapshot().turns[moved]?.sessionReset).toBe('account_changed');
+});
+
 it('clears exhaustion from an API-key provider without an account usage read', async () => {
   const read = vi.fn(async () => ({ kind: 'unsupported' as const }));
   bot = openBot({}, { runtime: { ...testProviderOptions().runtime!, accountUsage: read },

@@ -1155,6 +1155,7 @@
   "threads.renameLabel": "線程標題",
   "threads.reopen": "重新開啟",
   "threads.progress": "已完成 %{done}/%{total} 步",
+  "threads.sessionReset.account_changed": "換到同一個 AI 的另一個帳號，接著摘要繼續做",
   "threads.sessionReset.profile_changed": "Bot 的設定變了，已從頭開始",
   "threads.sessionReset.reopen": "重新打開後從頭開始",
   "threads.sessionReset.resume_failed": "沒能接上之前的進度，已從頭開始",

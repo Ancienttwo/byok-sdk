@@ -75,6 +75,11 @@ export interface Turn {
   memoryWarning?: readonly string[];
   /** ADR-057 D4 / D9: set when this Turn started a fresh session instead of resuming an earlier thread session. */
   sessionReset?: SessionResetReason;
+  /**
+   * ADR-066 D4: how many times this executor Turn was resubmitted on another account of the same AI after its account
+   * ran out of quota. Each resubmission runs under its own derived K4 intent key.
+   */
+  accountRetries?: number;
   /** History mode: the hash of the injected history that this Turn's offer froze (#739 Q4b), or of a seat's injected room messages (#883). */
   historyDigest?: string;
   /**
@@ -92,17 +97,26 @@ export interface Turn {
 }
 export interface SealedRoutineRef { routineId: string; definitionVersion: number }
 const FRESH_RETRY_SUFFIX = ':fresh';
-/** The live K4 key of a Turn. The declined resume keeps its original key for K4 readback. */
-export function turnIntentKey(turn: Pick<Turn, 'id' | 'sessionReset'>): string {
-  return turn.sessionReset === 'resume_failed' ? turn.id + FRESH_RETRY_SUFFIX : turn.id;
+const ACCOUNT_RETRY_SUFFIX = ':account-';
+/** A derived key: the Turn id, then `:fresh` after a declined resume, then `:account-<n>` after the n-th account switch. */
+const DERIVED_KEY = /^(.+?)(:fresh)?(?::account-([1-9][0-9]*))?$/u;
+type IntentKeyed = Pick<Turn, 'id' | 'sessionReset' | 'accountRetries'>;
+/** The live K4 key of a Turn. A declined resume and each account switch resubmit under a new derived key. */
+export function turnIntentKey(turn: IntentKeyed): string {
+  return turn.id + (turn.sessionReset === 'resume_failed' ? FRESH_RETRY_SUFFIX : '')
+    + (turn.accountRetries ? ACCOUNT_RETRY_SUFFIX + turn.accountRetries : '');
 }
-/** Resolve a K4 callback to its K8 Turn, including the Turn's fresh replacement. */
-export function turnForIntent<T extends Pick<Turn, 'id' | 'sessionReset'>>(turns: Readonly<Record<string, T>>, key: string): T | undefined {
+/**
+ * Resolve a K4 callback to its K8 Turn: its live key and every key it was resubmitted from (a declined resume comes
+ * first, then the account switches in order), so a superseded attempt stays the Turn's until the Turn settles.
+ */
+export function turnForIntent<T extends IntentKeyed>(turns: Readonly<Record<string, T>>, key: string): T | undefined {
   const direct = Object.hasOwn(turns, key) ? turns[key] : undefined;
-  if (direct || !key.endsWith(FRESH_RETRY_SUFFIX)) return direct;
-  const id = key.slice(0, -FRESH_RETRY_SUFFIX.length);
-  const turn = Object.hasOwn(turns, id) ? turns[id] : undefined;
-  return turn && turnIntentKey(turn) === key ? turn : undefined;
+  if (direct) return direct;
+  const [, id, fresh, retry] = DERIVED_KEY.exec(key) ?? [];
+  const turn = id !== undefined && id !== key && Object.hasOwn(turns, id) ? turns[id] : undefined;
+  if (!turn || (fresh !== undefined && turn.sessionReset !== 'resume_failed')) return undefined;
+  return Number(retry ?? 0) <= (turn.accountRetries ?? 0) ? turn : undefined;
 }
 export type Verdict = 'answered' | 'failed' | 'cancelled' | 'refused' | 'expired' | 'abandoned';
 export interface ReplyEntry {

@@ -85,6 +85,26 @@ export function retryDeclinedResume(state: ResumeState, turn: Turn, conclusion: 
   return true;
 }
 
+/**
+ * ADR-066 D4 (owner 2026-12-07): an executor Turn whose account ran out of quota moves to another account of the same
+ * AI. The Turn is resubmitted under its next derived intent key; the thread's session starts fresh with its digest
+ * (`account_changed`). Only when no account of that AI can take work does the failure end the Turn.
+ */
+export function retryOnAnotherAccount(state: ResumeState, turn: Turn, conclusion: string | undefined,
+  failure: TurnFailure | undefined, anotherAccount: ((turn: Turn) => boolean) | undefined): boolean {
+  if (turn.conclusion || turn.source === 'routine' || turn.source === 'room_slot' || turn.threadId === undefined
+    || conclusion !== 'failed' || failure?.class !== 'quota' || !anotherAccount) return false;
+  const bot = state.team.bots[turn.botId];
+  const thread = state.threads[turn.threadId];
+  const delegation = turn.delegationId === undefined ? undefined : state.delegations[turn.delegationId];
+  if (!bot || inactive(bot) || thread?.state !== 'open' || thread.origin === 'main' || thread.origin === 'routine'
+    || delegation?.cancel || !anotherAccount(turn)) return false;
+  for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
+  turn.accountRetries = (turn.accountRetries ?? 0) + 1;
+  turn.status = 'queued';
+  return true;
+}
+
 /** Clear the old pin when a fresh reader offer is frozen, even if the offer later fails. */
 export function clearFreshReaderSession(state: SessionState, turn: Turn,
   offer: { readonly payload: { readonly homeAccess?: string; readonly session?: { readonly mode: string } } } | undefined): void {

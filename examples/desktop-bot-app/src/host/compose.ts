@@ -195,10 +195,11 @@ export function lateOfferOptions(mcpToolRules: (origin: RequestOrigin) => OfferM
 
 /**
  * `BotRuntimeAccess` backed by the daemon and runtime adapters `composeHost` already holds (ADR-064 D5/D6, ADR-057 D4).
- * Uses `adapter.accountUsage` directly on the same adapter instances the daemon's `runtime.usage` control handler calls.
+ * Accounts and their quota come from the daemon's runtime accounts (ADR-066), the same reads its `runtime.usage`
+ * control handler serves.
  */
 export function hostRuntimeAccess(
-  daemon: Pick<Daemon, 'status' | 'pinReaderSessions'>,
+  daemon: Pick<Daemon, 'status' | 'pinReaderSessions' | 'accounts'>,
   adapters: readonly RuntimeAdapter[],
   shutdownSignal?: AbortSignal,
 ): BotRuntimeAccess {
@@ -226,6 +227,7 @@ export function hostRuntimeAccess(
           serviceTier: descriptor.supportsServiceTier === true,
           serviceTierFallback: descriptor.supportsServiceTierFallback === true,
           byokProviderId: descriptor.byokProviderId,
+          accounts: descriptor.accounts !== undefined,
         },
       }, target)) return false;
       if (template.payload.requiredToolsets?.length && descriptor.capabilities.mcpToolsets !== true) return false;
@@ -236,13 +238,15 @@ export function hostRuntimeAccess(
       if (observed.authPresent === false && target.selection.mode !== 'byok-profile') return false;
       return true;
     },
-    async accountUsage(deviceId, runtimeId) {
+    accounts(deviceId, runtimeId) {
+      if (deviceId !== localDeviceId()) return [];
+      return daemon.accounts.list(runtimeId).map(({ id, paused }) => ({ id, paused }));
+    },
+    async accountUsage(deviceId, runtimeId, account) {
       if (deviceId !== localDeviceId()) throw new Error('device_mismatch');
-      const adapter = byId.get(runtimeId);
-      if (!adapter?.accountUsage) return { kind: 'unsupported', reason: 'capability_unavailable' };
       const timeout = AbortSignal.timeout(10_000);
       const signal = shutdownSignal ? AbortSignal.any([shutdownSignal, timeout]) : timeout;
-      return adapter.accountUsage({ signal });
+      return daemon.accounts.usage(runtimeId, account, signal);
     },
     pinReaderSessions(deviceId, agentRef, sessionRefs) {
       if (deviceId !== localDeviceId()) return;

@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "e434a5c35fbe5d01044ce07a1f8bafa4c18d36183b17a9cb7d4f00281e7830bf"
+    "snapshotSha256": "6324858ac992db76f0c6c0e87dae7878183ee2b2915b10b644403f89cdd1af69"
   },
   "configFields": {
     "status": "tracked",
@@ -628,9 +628,10 @@
     {
       "id": "runtime-accounts",
       "impact": "additive",
-      "summary": "Several sign-ins per runtime (ADR-066). Daemon.accounts (RuntimeAccounts) adds, renews, renames, pauses, orders and removes managed Claude Code and Codex accounts, each in its own configuration directory under the store, by running the runtime's own login program; it stores no token. task.offer target.account (gated on the runtime-accounts device flag, harness capability accounts) runs that account; an unknown account is declined, an absent one runs the default sign-in. accountUsage({ configDir }) and runtimes.usage { accountId } read one account's quota.",
+      "summary": "Several sign-ins per runtime (ADR-066). Daemon.accounts (RuntimeAccounts) adds, renews, renames, pauses, orders and removes managed Claude Code and Codex accounts, each in its own configuration directory under the store, by running the runtime's own login program; it stores no token. task.offer target.account (gated on the runtime-accounts device flag, harness capability accounts) runs that account; an unknown account is declined, an absent one runs the default sign-in. accountUsage({ configDir }) and runtimes.usage { accountId } read one account's quota. Bot threads (K8) run on the least used account of their AI (BotRuntimeAccess.accounts, Thread.account), stay on it, and an executor Turn whose account ran out of quota is resubmitted on another account of the same AI (retryOnAnotherAccount, Turn.accountRetries, sessionReset account_changed).",
       "migration": "docs/releases/host-upgrade-next-minor.md#runtime-accounts-2885",
       "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#retryOnAnotherAccount",
         "export:@byok-sdk/client#ACCOUNT_LABEL_MAX",
         "export:@byok-sdk/client#ClaudeAdapter",
         "export:@byok-sdk/client#CodexAdapter",
@@ -945,6 +946,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#retryDeclinedResume",
       "change": "added",
       "entry": "k8-thread-session-resume"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#retryOnAnotherAccount",
+      "change": "added",
+      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#runtimeIdOf",

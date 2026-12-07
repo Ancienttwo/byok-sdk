@@ -14,6 +14,8 @@ export type ThreadOrigin = 'main' | 'owner' | 'bot' | 'delegation' | 'routine' |
 export interface ThreadSession {
   readonly provider: string;
   readonly runtimeId: string;
+  /** ADR-066: the managed account the session ran on (absent: the runtime's default sign-in); its sessions live in that account's folder. */
+  readonly account?: string;
   readonly profileRevision: string;
   readonly sessionRef: string;
 }
@@ -25,6 +27,11 @@ export interface Thread {
   state: 'open' | 'closed';
   /** ADR-057 D1 / ADR-064: Host `models` template key bound to this non-main thread. */
   provider?: string;
+  /**
+   * ADR-066 D4: the account the thread runs on (null: the runtime's default sign-in), picked by the Host at the first
+   * offer and kept while it can take work. Absent until then.
+   */
+  account?: string | null;
   /** ADR-057 D5: short selection rationale from `open_thread` or `retarget_thread`. */
   reason?: string;
   /** ADR-057 D4: the last session, compared with the next offer's provider, runtime and profile. */
@@ -34,7 +41,7 @@ export interface Thread {
   createdAt: number; closedAt?: number;
 }
 /** ADR-057 D4 / D9: why a thread's runtime session started fresh instead of resuming. */
-export type SessionResetReason = 'retarget' | 'reopen' | 'resume_failed' | 'runtime_changed' | 'profile_changed';
+export type SessionResetReason = 'retarget' | 'reopen' | 'resume_failed' | 'runtime_changed' | 'account_changed' | 'profile_changed';
 /**
  * ADR-057 D7: durable post-close cleanup intent for a closed non-`main` thread (unpin reader session
  * and clean its git worktree if any). `waiting_turn` waits until all already-submitted running Turns conclude,
