@@ -733,7 +733,7 @@ describe('Codex persistent app-server adapter', () => {
       launches.push(args);
       return spawn(command, args, options);
     }) as typeof spawn });
-    expect(runtime.descriptor.nativeWriteToolsOff).toBe(true);
+    expect(runtime.descriptor.coordinator).toBe('tools-off');
     await turn(await open(runtime, { ...task, target: SUBSCRIPTION_TARGET }, resources));
     expect(launches.map(args => args.filter(arg => arg.startsWith('sandbox_mode='))))
       .toEqual([['sandbox_mode="read-only"'], ['sandbox_mode="read-only"']]);

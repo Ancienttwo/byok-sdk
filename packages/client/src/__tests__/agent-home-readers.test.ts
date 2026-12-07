@@ -87,7 +87,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const hostStorageRoot = await temp('byok-readers-home-');
     const pi = new StubRuntimeAdapter('pi');
     Object.defineProperty(pi, 'descriptor', { value: freezeRuntimeAdapterDescriptor({
-      ...pi.descriptor, mcpLoopbackGateway: true, nativeWriteToolsOff: true, readerResourceFolders: true,
+      ...pi.descriptor, mcpLoopbackGateway: true, coordinator: 'tools-off', readerResourceFolders: true,
     }) });
     const started = createDaemonWithAdapters({ storage: { scratchRoot: testScratchRoot() },
       localAgentRelease: { version: '0.0.0-test' },
@@ -354,6 +354,15 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     expect(disableNativeWriteTools).toBe(true);
     expect(Object.keys(mcpServers ?? {})).toEqual(['reader']);
     expect(mcpToolsetTools?.reader?.tools.map(tool => tool.name)).toEqual(['echo']);
+  });
+
+  it('declines tool-off on a prompt-only coordinator writer before claim', async () => {
+    const agy = new StubRuntimeAdapter('agy');
+    Object.defineProperty(agy, 'descriptor', { value: new AgyAdapter().descriptor });
+    await start({ resolveOfferOptions: () => ({ disableNativeWriteTools: true }) }, undefined, [agy]);
+    offer('agy-tool-off', 'coordinator', { runtime: 'agy' });
+    expect(await declined('agy-tool-off')).toMatchObject({ retryable: false, code: 'tool_authorization_unsupported' });
+    expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'agy-tool-off')).toBe(false);
   });
 
   it('reuses a git resource worktree on resume and removes it after the active turn releases', async () => {

@@ -307,7 +307,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
       // publishes it once.
       progressMessageBoundary: 'session',
       mcpLoopbackGateway: true,
-      nativeWriteToolsOff: true,
+      coordinator: 'tools-off',
       readerResourceFolders: true,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: {

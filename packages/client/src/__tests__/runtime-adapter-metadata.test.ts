@@ -7,14 +7,14 @@ import { createEnvelope, HarnessIdSchema, RuntimeIdSchema } from '@byok-sdk/prot
 import { RUNTIME_IDS } from '@byok-sdk/protocol/constants';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  AgyAdapter, ClaudeAdapter, CodexAdapter, DshAdapter, GrokAdapter, PiAdapter,
+  AgyAdapter, ClaudeAdapter, CodexAdapter, CursorAdapter, DshAdapter, GrokAdapter, OpenCodeAdapter, PiAdapter,
   isWireRuntimeId, observeRuntimeDetection, projectRuntimeObservation, taskRuntimeTarget, validateRuntimeDetectResult,
 } from '../adapters/index';
 import { fakeRuntimeAdapter, type FakeRuntimeAdapterId } from '../testing/index';
 import { createDaemonWithAdapters, type Daemon } from '../daemon/create-daemon';
 import type { DaemonEvent } from '../daemon/observer';
 import { parseRuntimeObservations } from '../runtime-detection';
-import { freezeRuntimeAdapterDescriptor, type RuntimeAdapter } from '../types';
+import { freezeRuntimeAdapterDescriptor, type RuntimeAdapter, type RuntimeAdapterDescriptor } from '../types';
 import { testScratchRoot } from './fixtures/execution-scratch';
 import { TestServer } from './fixtures/test-server';
 
@@ -151,6 +151,22 @@ describe('supported platforms', () => {
 });
 
 describe('adapter-declared facts the daemon reads instead of the runtime id', () => {
+  it('declares each built-in coordinator mode', async () => {
+    const { agy, claude, codex, dsh, grok, pi } = builtIns(await tempDir());
+    expect(agy.descriptor.coordinator).toBe('prompt-only');
+    for (const adapter of [claude, codex, pi]) {
+      expect(adapter.descriptor.coordinator).toBe('tools-off');
+    }
+    for (const adapter of [new PiAdapter({ durableLane: true }), new CursorAdapter(), new OpenCodeAdapter(), grok, dsh]) {
+      expect(adapter.descriptor).not.toHaveProperty('coordinator');
+    }
+  });
+
+  it('rejects an unknown coordinator mode when freezing a descriptor', () => {
+    const coordinator = 'unknown' as RuntimeAdapterDescriptor['coordinator'];
+    expect(() => freezeRuntimeAdapterDescriptor({ ...new AgyAdapter().descriptor, coordinator })).toThrow(TypeError);
+  });
+
   it('only Pi declares provider profile binding, also as the durable worker', async () => {
     const adapters = builtIns(await tempDir());
     expect(Object.fromEntries(Object.entries(adapters).map(([id, adapter]) => [id, {

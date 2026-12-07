@@ -173,7 +173,7 @@ export class AgyAdapter implements RuntimeAdapter {
       supportsEffort: true,
       requiresMcpToolsetToolObservation: true,
       mcpLoopbackGateway: true,
-      nativeWriteToolsOff: false,
+      coordinator: 'prompt-only',
       readerResourceFolders: true,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: AGY_RUNTIME_CAPABILITIES,

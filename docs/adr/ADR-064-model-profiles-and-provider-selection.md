@@ -123,7 +123,7 @@ appliesTo:
 **D6. 协调者（`main`）的模型单独设置。**
 
 - 协调者模型与执行者白名单分开配置：App 级在 Settings 设一个默认协调者模板，每个 Bot 在 Edit Bot 可单独覆盖（缺省继承 App 默认）。两者均引用 Host `models` 模板表的键，不写死任何 provider。
-- 协调者模型的硬门禁：Claude Code 与普通 Pi 在 `main` offer 关闭原生写文件和 shell 工具，Codex 对该 offer 启用只读沙盒。agy 暂不作为协调者候选。配置写入与 Turn freeze 均拒绝不满足门禁的模板（[ADR-057](./ADR-057-bot-threads.md) D2）。
+- 可担任协调者的 runtime 由 adapter 的 `coordinator` 声明。Claude Code 与普通 Pi 声明 `tools-off`，在 `main` offer 关闭原生写文件和 shell 工具。Codex 同样声明 `tools-off`，对该 offer 启用只读沙盒。agy 声明 `prompt-only`，只读规则仅依靠协调者提示词、技能与事后记忆审计，运行时强制限制由 [#2874](https://github.com/Ancienttwo/byok-sdk/issues/2874) 跟踪。配置写入与 Turn freeze 均拒绝未声明协调者能力的模板。
 
 **D7. 对下游的限制、保护的不变量与合规做法。**
 
@@ -136,9 +136,9 @@ appliesTo:
 3. **用户偏好只能以差异形式保存，不得复制或覆盖 SDK 内置模型档案。**
    - 保护的不变量：内置模型档案只有 `@byok-sdk/protocol` 一个事实来源，SDK 升级更新模型路由与能力时不会与下游副本漂移。
    - 下游做法：Host 仅持久化启用开关、优先排序、标签增删、自定义备注与新模型分类，运行时按逻辑模型 id 与 SDK 档案合并。
-4. **不支持按 offer 关闭写文件与 shell 的 runtime 不能担任 `main`；不支持 `memory-reader` 与会话续接的 runtime 不能进入执行者白名单。**
-   - 保护的不变量：协调者只读边界与执行者线程并行续接契约在所有启用模板上无例外成立。
-   - 下游做法：分别为 `main` 和执行者配置满足对应门禁的模板；要接入新 runtime 时，先在 adapter 中实现对应能力并通过门禁测试。
+4. **协调者 runtime 必须声明 D6 的 `coordinator` 能力。执行者 runtime 必须支持 `memory-reader` 与会话续接。**
+   - 保护的不变量：协调者按 D6 执行只读规则，执行者线程可并行续接。
+   - 下游做法：为 `main` 按 D6 配置对应的只读措施，为执行者选择支持 reader 与续接的模板。
 5. **额度状态只由每小时一次 `accountUsage()` 与运行期 `TaskFailure(quota)` 驱动，不引入额外抓取器，也不把账号隐私字段传给模型。**
    - 保护的不变量：额度读取权威单一、请求频次可控、用户账号隐私不进入提示词或账本。
    - 下游做法：使用 Host 聚合后的脱敏额度摘要驱动设置页展示与 `main` 的 ContextPack。
@@ -175,7 +175,7 @@ appliesTo:
 1. **内置档案与合并**：`@byok-sdk/protocol` 导出全部逻辑模型档案与纯合并函数；用户差异覆写 `tier`、增删能力标签、加备注后，合并结果准确标明出处；档案外未分类模板被排除，补齐分类后立即进入枚举。
 2. **枚举与复核**：登录失效、`exhausted`、用户标不可用、未过门禁及不支持 reader 的 runtime（durable Pi、Cursor、OpenCode v2）均不进入枚举；`applyOutcome` 在模板失效时拒绝 `open_thread` / `retarget_thread`（`provider_unavailable`），不静默回退。
 3. **额度追踪与耗尽切换**：每小时调用一次 `accountUsage()`，ContextPack 中不含 `email`/`displayName`；线程收到 `failure.class === 'quota'` 后立即标为 `exhausted` 直到 `resetsAt`（无则至下次整点读取），线程进入 `needs_you (provider_exhausted)` 并回报 `main`；`main` 调用 `retarget_thread` 更换 provider 后，下一 Turn 以新会话加摘要恢复执行。
-4. **协调者模型门禁**：按 D6 验证 Claude Code、普通 Pi 的工具关闭与 Codex 的只读沙盒，agy 配置为协调者时被拒绝。全路径无写死 provider。
+4. **协调者模型门禁**：按 D6 验证 Claude Code、普通 Pi 的工具关闭，Codex 的只读沙盒，以及 agy 通过协调者提示词、技能与事后记忆审计担任协调者。全路径无写死 provider。
 5. **schema 预算**：16 个打开线程 + 16 个可用 provider 同时进入 `main` 的 offer 时，`composeBotTurnOutcomeSchema` 稳定通过 32 KiB 预算检查。
 
 ## 5. 不采用的方案

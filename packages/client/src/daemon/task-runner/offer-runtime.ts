@@ -96,7 +96,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   const disableNativeWriteTools = localOptions?.disableNativeWriteTools === true;
   const resourceFolders: readonly string[] = Object.freeze([...(localOptions?.resourceFolders ?? [])]);
   if (disableNativeWriteTools && (readerAttempt || preparation !== undefined || payload.nativeSessions !== undefined
-    || pick.descriptor.nativeWriteToolsOff !== true)) {
+    || pick.descriptor.coordinator !== 'tools-off')) {
     decline({ reason: `runtime ${pick.descriptor.id} cannot apply coordinator native-tool restrictions for this offer`,
       retryable: false, code: 'tool_authorization_unsupported' });
     return undefined;

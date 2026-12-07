@@ -523,8 +523,8 @@ export interface RuntimeAdapterDescriptor {
   readonly requiresMcpToolsetToolObservation?: boolean;
   /** Receives the local Host's exact per-tool MCP approvals; projects grants; absent = the runtime receives none; never an admission requirement. */
   readonly mcpToolApprovals?: boolean;
-  /** Supports a coordinator writer offer via native tool denial or a read-only sandbox. */
-  readonly nativeWriteToolsOff?: boolean;
+  /** Coordinator mode: native tool denial or a read-only sandbox (`tools-off`), or Host prompt, skill and audit (`prompt-only`). Omission means ineligible. */
+  readonly coordinator?: 'tools-off' | 'prompt-only';
   /** Supports Host-local resource folders on ordinary reader offers. */
   readonly readerResourceFolders?: boolean;
   /** Supports per-task zero-secret loopback Streamable HTTP MCP gateway URLs (credential/approveTools mediation). */
@@ -906,6 +906,10 @@ function progressMessageBoundaryOf(value: unknown): 'event' | 'session' {
 
 /** Copy then deeply freeze descriptor authority so callers cannot retain a mutable source reference. */
 export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescriptor): RuntimeAdapterDescriptor {
+  const { coordinator } = descriptor;
+  if (coordinator !== undefined && coordinator !== 'tools-off' && coordinator !== 'prompt-only') {
+    throw new TypeError(`invalid RuntimeAdapterDescriptor.coordinator: ${String(coordinator)}`);
+  }
   return Object.freeze({
     id: descriptor.id,
     ...(descriptor.memoryLane === undefined ? {} : { memoryLane: descriptor.memoryLane }),
@@ -917,7 +921,7 @@ export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescrip
     ...(descriptor.supportsServiceTierFallback === true ? { supportsServiceTierFallback: true } : {}),
     requiresMcpToolsetToolObservation: descriptor.requiresMcpToolsetToolObservation === true,
     ...(descriptor.mcpToolApprovals === true ? { mcpToolApprovals: true } : {}),
-    nativeWriteToolsOff: descriptor.nativeWriteToolsOff === true,
+    ...(coordinator === undefined ? {} : { coordinator }),
     readerResourceFolders: descriptor.readerResourceFolders === true,
     ...(descriptor.mcpLoopbackGateway === true ? { mcpLoopbackGateway: true } : {}),
     ...(descriptor.progressMessageBoundary === undefined ? {} : { progressMessageBoundary: progressMessageBoundaryOf(descriptor.progressMessageBoundary) }),
