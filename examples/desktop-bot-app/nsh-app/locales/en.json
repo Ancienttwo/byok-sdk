@@ -297,6 +297,7 @@
   "effects.failure.aborted": "Stopped by you",
   "effects.failure.device_denied": "The device refused this step",
   "effects.failure.invalid_draft": "The steps were not valid",
+  "effects.failure.needs_permission": "This app is not allowed to control the computer yet",
   "effects.failure.origin_not_allowed": "The page left the allowed sites",
   "effects.failure.ref_unknown": "An element the Bot had not seen",
   "effects.failure.run_budget": "The run took too long",

@@ -37,7 +37,7 @@ export class McpToolsetExternalEffectError extends Error {
   readonly code = EXTERNAL_EFFECT_REFUSAL_CODE;
   constructor(readonly toolsetId: string, readonly serverName: string, readonly identifiedAs: string) {
     super(`MCP toolset ${JSON.stringify(toolsetId)} server ${JSON.stringify(serverName)} is ${identifiedAs}. `
-      + 'Bots use browser and desktop control only through confirmation cards: register it in Settings › External operations instead.');
+      + 'Bots use browser and desktop control only through confirmation cards: the app sets them up itself; turn them on or off in Settings › Browser and computer use.');
     this.name = 'McpToolsetExternalEffectError';
   }
 }

@@ -297,6 +297,7 @@
   "effects.failure.aborted": "已被你停止",
   "effects.failure.device_denied": "设备拒绝了这一步",
   "effects.failure.invalid_draft": "步骤无效",
+  "effects.failure.needs_permission": "还没有允许这个应用控制电脑",
   "effects.failure.origin_not_allowed": "页面离开了允许的网站",
   "effects.failure.ref_unknown": "Bot 没见过这个元素",
   "effects.failure.run_budget": "操作耗时太长",

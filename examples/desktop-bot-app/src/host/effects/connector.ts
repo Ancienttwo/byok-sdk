@@ -13,8 +13,7 @@ import type { EffectShot, EffectShotOwner } from '../store/types.ts';
 import { basedOnChoices } from './offer.ts';
 import { reportShots, settleOf } from './report.ts';
 import type { EffectSessions, RunJob, SessionKey } from './sessions.ts';
-import { checkSettings, hostProbe, type ExecutableProbe } from './settings.ts';
-import type { EffectsSettings } from './types.ts';
+import type { EffectsBackend } from './types.ts';
 
 /** K8's side of the connector, bound after K8 exists. */
 export interface CardPort {
@@ -26,7 +25,10 @@ export interface CardPort {
 
 export interface ConnectorDependencies {
   readonly sessions: EffectSessions;
-  settings(): EffectsSettings;
+  /** Whether the owner's switch for this kind is on. */
+  enabled(kind: EffectsBackend): boolean;
+  /** Resolves once the kind's programs are installed, installing them first when needed (`EffectsTools.ensure`). */
+  ensure(kind: EffectsBackend): Promise<unknown>;
   recordShots(owner: EffectShotOwner, shots: readonly EffectShot[]): string[];
   /**
    * True once the Host closes. A run that ends then is not settled: its card stays running, and the next Host start ends
@@ -35,7 +37,6 @@ export interface ConnectorDependencies {
   closed(): boolean;
   /** A card settled. */
   changed(): void;
-  readonly probe?: ExecutableProbe;
 }
 
 /** The draft K8 checked against the frozen schema; the runner checks it again and refuses it as `invalid_draft`. */
@@ -59,14 +60,20 @@ export function effectsConnector(deps: ConnectorDependencies, port: CardPort): B
       if (card.action !== BROWSER_RUN && card.action !== DESKTOP_RUN) throw new Error(`This Host has no connector for ${card.action}`);
       const owner = port.owner(card.id);
       if (!owner) throw new Error(`Card ${card.id} belongs to no active Bot`);
-      const settings = deps.settings();
-      const backend = card.action === BROWSER_RUN ? settings.browser && { browser: settings.browser } : settings.desktop && { desktop: settings.desktop };
-      if (!backend) throw new Error(`${card.action === BROWSER_RUN ? 'Browser' : 'Desktop'} operations are not set up on this device`);
-      const refusal = await checkSettings(backend, deps.probe ?? hostProbe);
-      if (refusal) throw new Error(refusal.message);
+      const kind: EffectsBackend = card.action === BROWSER_RUN ? 'browser' : 'desktop';
+      if (!deps.enabled(kind)) throw new Error(`${kind === 'browser' ? 'Browser' : 'Computer'} use is turned off on this device`);
       const run = job(card, signal);
       const key: SessionKey = run.action === BROWSER_RUN ? { kind: 'browser', botId: owner.botId } : { kind: 'desktop' };
-      void deps.sessions.run(key, run).then(async outcome => {
+      // The first card after a fresh install waits for the programs here; a failed install settles the card as failed.
+      const ready = deps.ensure(kind).then(() => true, async (error: unknown) => {
+        if (deps.closed()) return false;
+        await port.settle(card.id, { error: `tools_unavailable: ${error instanceof Error ? error.message : String(error)}` });
+        deps.changed();
+        return false;
+      });
+      void ready.then(async installed => {
+        if (!installed || deps.closed()) return;
+        const outcome = await deps.sessions.run(key, run);
         if (deps.closed()) return;
         const shots = new Map<number, string>();
         let previewUnavailable = false;

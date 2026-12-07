@@ -3,42 +3,29 @@
  * (`src/bridge/domains/effects.ts`) carries. Pure types: the renderer and the NSH app import them.
  */
 
-/** The registered native executables of each backend, absolute paths (ADR-058 D9). Absent: the backend is not set up. */
+/** The two kinds of external operations, each with its own switch. */
+export type EffectsBackend = 'browser' | 'desktop';
+
+/**
+ * The owner's switches (ADR-058 D7): whether Bots may use the browser and the computer on this device. Both start on;
+ * turning one off is the only setting. The programs behind them are the Host's own business (`tools.ts`).
+ */
 export interface EffectsSettings {
-  readonly browser?: {
-    /** The native `agent-browser` executable; on Windows the `.exe`, never an npm `.cmd` shim. */
-    readonly agentBrowser: string;
-    /** The Chrome for Testing executable agent-browser drives. */
-    readonly chrome: string;
-  };
-  readonly desktop?: {
-    /** The native `agent-desktop` executable. */
-    readonly agentDesktop: string;
-  };
+  readonly browser: boolean;
+  readonly desktop: boolean;
 }
 
-/** `<hostStorageRoot>/host/effects.json`. */
+/** `<hostStorageRoot>/host/external-operations.json`. */
 export interface EffectsSettingsFile extends EffectsSettings {
   readonly schemaVersion: 1;
 }
 
-/** One settings field, for a refusal that names it. */
-export type EffectsSettingsField = 'browser.agentBrowser' | 'browser.chrome' | 'desktop.agentDesktop';
-
-/** Why a registered path is refused (ADR-058 D9). */
-export type EffectsPathRefusalCode =
-  | 'effects_path_not_absolute'
-  | 'effects_path_not_exe'
-  | 'effects_path_missing'
-  | 'effects_path_not_file'
-  | 'effects_path_not_executable';
-
-export interface EffectsPathRefusal {
-  readonly ok: false;
-  readonly code: EffectsPathRefusalCode;
-  readonly field: EffectsSettingsField;
-  readonly message: string;
-}
+/**
+ * Where a kind's programs stand: `off` while its switch is off; `missing` before the first install starts; `installing`
+ * while the Host downloads them; `ready`; `failed` when the last install failed (a retry or the next card tries again);
+ * `unsupported` on a platform the programs are not published for.
+ */
+export type ToolState = 'off' | 'missing' | 'installing' | 'ready' | 'failed' | 'unsupported';
 
 /** One live session lease (ADR-058 D5). */
 export interface EffectsSessionView {
@@ -54,13 +41,19 @@ export interface EffectsSessionView {
 
 export interface EffectsView {
   readonly settings: EffectsSettings;
+  /** Each kind's programs, `off` while its switch is off. */
+  readonly tools: Readonly<Record<EffectsBackend, ToolState>>;
   /** At most one browser session per Bot, by Bot id. */
   readonly browserSessions: Readonly<Record<string, EffectsSessionView>>;
   /** The Host's one desktop session, or null. */
   readonly desktopSession: EffectsSessionView | null;
 }
 
-export type EffectsSaveResult = { readonly ok: true; readonly view: EffectsView } | EffectsPathRefusal;
+/** `effects.setEnabled`: one switch. */
+export interface SetEnabledParams {
+  readonly backend: EffectsBackend;
+  readonly enabled: boolean;
+}
 
 /** Which session the owner closes from Preview (ADR-058 D5). */
 export type CloseSessionParams = { readonly botId: string } | { readonly desktop: true };

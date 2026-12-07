@@ -214,6 +214,7 @@ export async function runDesktopHost(exit: (code: number) => void,
     sdkHosting,
     widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
+    effectsToolsFetch: fetch,
     ...watchesOf(executable, entry),
   });
   exit(0);

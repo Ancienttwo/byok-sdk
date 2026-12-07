@@ -297,6 +297,7 @@
   "effects.failure.aborted": "已被你停止",
   "effects.failure.device_denied": "裝置拒絕了這一步",
   "effects.failure.invalid_draft": "步驟無效",
+  "effects.failure.needs_permission": "還沒有允許這個應用程式控制電腦",
   "effects.failure.origin_not_allowed": "頁面離開了允許的網站",
   "effects.failure.ref_unknown": "Bot 沒見過這個元素",
   "effects.failure.run_budget": "操作耗時太長",
