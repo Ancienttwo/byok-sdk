@@ -268,7 +268,8 @@ describe('catalog', () => {
 
 describe('Cloudflare cf CLI native login, whoami, secret stdin, and preinstall (ADR-058 D5)', () => {
   it('reports provisioning refusals through watch.login without starting a login flow', async () => {
-    const { promise: pending, reject: failInstall } = Promise.withResolvers<never>();
+    let failInstall!: (error: Error) => void;
+    const pending = new Promise<never>((_, fail) => { failInstall = fail; });
     const install = vi.fn(() => pending);
     const provisioning = cloudflareCliProvisioning(install);
     const signal = new AbortController().signal;

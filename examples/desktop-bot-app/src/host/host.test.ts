@@ -195,7 +195,8 @@ describe('desktop Host composition', () => {
     const config = options();
     const daemon = vi.spyOn(client, 'createDaemonWithAdapters');
     onTestFinished(() => daemon.mockRestore());
-    const { promise: pending, resolve: finishInstall } = Promise.withResolvers<CloudflareCliInstallation>();
+    let finishInstall!: (installation: CloudflareCliInstallation) => void;
+    const pending = new Promise<CloudflareCliInstallation>(done => { finishInstall = done; });
     const installCloudflareCli = vi.fn(() => pending);
     const input = new PassThrough(), output = new PassThrough();
     const lines = createInterface({ input: output });
