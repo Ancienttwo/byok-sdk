@@ -10,7 +10,7 @@ import { activeThreads, addThread, BOT_ACTIVE_THREADS_MAX, botThreadId, cutTitle
   lowerAuthority, openThreadOf, ownerThreadId, reactRef, REACTION_MAX_PER_MESSAGE, reactionEmoji, reactionMessageKey, routineThreadId,
   stateThreadFacts, THREAD_AUTO_CLOSE_MS, THREAD_MESSAGE_LIMIT, THREAD_OPEN_LIMIT, ThreadError, threadMessageText, threadMessageTurnId,
   threadOf, threadReason, threadStatus, threadTitle, type StateThreadFactsSlice, type Thread, type ThreadCleanupIntent, type ThreadOrigin,
-  type ThreadStatus, type ThreadsState } from './threads.js';
+  type ThreadRuntimeFacts, type ThreadStatus, type ThreadsState } from './threads.js';
 
 /**
  * The thread actions and owner thread commands of ADR-057 as pure rules: `open_thread`, `forward_to_thread` and `react` of
@@ -50,7 +50,8 @@ export type ProviderAvailable = (botId: string, providerKey: string) => boolean;
  * (`user` or `answer` with `owner` authority) creates directly; autonomous `open_thread` records as would-do.
  */
 export function applyOpenThread(state: ThreadActionState, turn: Turn, taskId: string, outcome: BotTurnOutcome, now: number,
-  accept: ThreadAccept, gate: AutonomyGate, providerAvailable?: ProviderAvailable): void {
+  accept: ThreadAccept, gate: AutonomyGate, providerAvailable?: ProviderAvailable,
+  runtimeOf?: (threadId: string) => ThreadRuntimeFacts | undefined): void {
   const allowedRole = isMainThread(state, turn.botId, turn.threadId) || turn.source === 'watch';
   const ownerTriggered = (turn.source === 'user' || turn.source === 'answer') && turn.authority === 'owner';
   outcome.open_thread?.forEach((action, index) => {
@@ -68,7 +69,7 @@ export function applyOpenThread(state: ThreadActionState, turn: Turn, taskId: st
       if (!providerAvailable || !providerAvailable(turn.botId, action.provider)) {
         throw new ThreadError('provider_unavailable', 'The selected provider is not available');
       }
-      if (activeThreads(state, turn.botId).length >= BOT_ACTIVE_THREADS_MAX) {
+      if (activeThreads(state, turn.botId, runtimeOf).length >= BOT_ACTIVE_THREADS_MAX) {
         throw new ThreadError('bot_active_thread_limit', `A Bot has at most ${BOT_ACTIVE_THREADS_MAX} active threads`);
       }
       spendThreadBudget(state, turn.root);
@@ -256,8 +257,9 @@ export function ownerForward(state: ThreadActionState, ref: MessageRef, target: 
  * D7: the owner opens an `owner` thread. It starts no Turn: its first message goes through `input(..., { threadId })` like
  * every later one, so a thread can exist, close and reopen before any message runs. `requestId` makes it idempotent.
  */
-export function openOwnerThread(state: Pick<ThreadsState, 'threads'>, botId: string, input: { requestId: string; title: string }, now: number): string {
-  return addThread(state, { id: ownerThreadId(botId, input.requestId), botId, title: threadTitle(input.title), origin: 'owner', createdAt: now }).id;
+export function openOwnerThread(state: Pick<ThreadsState, 'threads'>, botId: string, input: { requestId: string; title: string; provider?: string }, now: number): string {
+  return addThread(state, { id: ownerThreadId(botId, input.requestId), botId, title: threadTitle(input.title), origin: 'owner', createdAt: now,
+    ...(input.provider === undefined ? {} : { provider: input.provider }) }).id;
 }
 /** D8: the thread of one Bot routine, opened when the routine is created. A sealed routine shows no prompt, so its title is fixed. */
 export function addRoutineThread(state: Pick<ThreadsState, 'threads'>, botId: string, routineId: string, prompt: string | undefined, now: number): Thread {

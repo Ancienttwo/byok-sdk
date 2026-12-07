@@ -1,7 +1,7 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { deliverRoutine, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';
@@ -16,7 +16,7 @@ afterEach(async () => { await bot?.close(); await fixture?.close(); });
 async function setup(rest: Partial<BotOptions> = {}) {
   const host = fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot.consume(wake, signal), agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
   const base = template(host.deviceId);
-  bot = new BotCollaboration(host.server, host.ledger, { botId: 'main', execution: { ...base,
+  bot = new BotCollaboration(host.server, host.ledger, { ...testProviderOptions(), botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'coalesce' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } },
     connector: settlingConnector(() => bot), coalesce: {}, dreaming: false, ...rest });

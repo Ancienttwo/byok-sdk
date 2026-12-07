@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createByokServer } from '@byok-sdk/server';
 import type { InputImageBlobRef } from '@byok-sdk/protocol';
 import { hash, HostLedger } from '@byok-sdk/server/execution-core';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { botLedgerOptions } from './compaction';
 import { mainThreadId } from './rules/threads';
@@ -27,7 +27,7 @@ async function open(options: Partial<BotOptions>) {
   root = await mkdtemp(path.join(tmpdir(), 'bot-coalesce-recovery-'));
   const server = createByokServer({ productId: 'coalesce-recovery', storage: { kind: 'sqlite', path: path.join(root, 'server.sqlite') }, wake: { consume: async () => {} } });
   let ledger = new HostLedger(path.join(root, 'host.sqlite'), 'coalesce-recovery', botLedgerOptions);
-  const start = () => new BotCollaboration(server, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, coalesce: {}, dreaming: false, ...options });
+  const start = () => new BotCollaboration(server, ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} }, coalesce: {}, dreaming: false, ...options });
   const fixture = {
     bot: start(), get ledger() { return ledger; },
     async restart(next: Partial<BotOptions> = {}) {

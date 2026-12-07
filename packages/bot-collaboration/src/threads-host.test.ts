@@ -7,7 +7,7 @@ let fixture: TestTeam | undefined;
 afterEach(async () => { await fixture?.close(); fixture = undefined; });
 const t = crossBot(() => fixture!);
 
-it('ADR-057 on the Host: two owner threads share one writer queue, keep their own history and status, and close independently', async () => {
+it('ADR-057 on the Host: two reader threads run in parallel, keep their own history and status, and close independently', async () => {
   fixture = await openTeam();
   const host = t.host();
   expect(host.threads('main').map(thread => thread.origin)).toEqual(['main']);
@@ -19,11 +19,11 @@ it('ADR-057 on the Host: two owner threads share one writer queue, keep their ow
   const first = await host.input('a1', 'Book the flights', { threadId: a });
   await t.running(first);
   expect(host.threadStatus(a)).toMatchObject({ status: 'working', reason: { kind: 'running', turnId: first } });
-  // One Bot, one writer: the other thread's input waits behind the running Turn.
+  // The other reader can run while the first is still active.
   const second = await host.input('b1', 'File the return', { threadId: b });
-  expect(host.threadStatus(b)).toMatchObject({ status: 'waiting', reason: { kind: 'queued', turnId: second, behind: { kind: 'turn', id: first, threadId: a } } });
-  await t.finish(first, { status_note: 'Flights held until Friday' });
   await t.running(second);
+  expect(host.threadStatus(b)).toMatchObject({ status: 'working', reason: { kind: 'running', turnId: second } });
+  await t.finish(first, { status_note: 'Flights held until Friday' });
   // Each thread's ContextPack holds only its own history.
   expect(JSON.stringify(t.context(second).history)).not.toContain('Book the flights');
   expect(t.context(second).thread).toEqual({ id: b, title: 'Taxes', origin: 'owner' });

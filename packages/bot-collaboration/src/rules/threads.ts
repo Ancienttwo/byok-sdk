@@ -378,6 +378,7 @@ export type ThreadStatusReason =
   | { kind: 'card'; cardId: string }
   | { kind: 'blocked'; turnId: string; reason: string }
   | { kind: 'failed'; turnId: string; conclusion: string; failureClass?: string; reason?: string }
+  | { kind: 'tool_approval'; taskId: string; approvalId: string }
   | { kind: 'provider_exhausted'; turnId?: string; provider?: string; resetsAt?: string; scope?: 'account' | 'model' | 'unknown' }
   | { kind: 'running'; turnId: string }
   | { kind: 'action'; cardId: string }
@@ -420,10 +421,12 @@ export interface ThreadTurnFact {
 }
 /** Runtime/scheduler facts supplied beside the ledger rows for `threadStatus` (ADR-057 D3, D9). */
 export interface ThreadRuntimeFacts {
+  /** The current device approval cycle from the SDK task snapshot. */
+  readonly toolApproval?: { readonly taskId: string; readonly approvalId: string };
   /** Queued Turn held because Bot or device concurrency slots are full. */
   readonly concurrencyFull?: { readonly turnId: string; readonly scope?: 'bot' | 'device' };
   /** Bound provider hit quota and is awaiting retarget or reset. */
-  readonly providerExhausted?: { readonly turnId?: string; readonly provider?: string; readonly resetsAt?: string; readonly scope?: 'account' | 'model' | 'unknown' };
+  readonly providerExhausted?: { readonly turnId?: string; readonly provider?: string; readonly resetsAt?: string; readonly scope?: 'account' | 'model' | 'unknown' } | null;
   /** Explicit side-fact override for reader-attributed memory writes. */
   readonly memoryWarning?: ThreadMemoryWarning;
   /** Explicit side-fact override for runtime session reset. */
@@ -535,6 +538,7 @@ export function threadStatus(thread: Thread, facts: ThreadFacts): ThreadStatus {
   });
   if (facts.questions.length) return of('needs_you', { kind: 'question', questionId: facts.questions[0]! });
   if (facts.cards.length) return of('needs_you', { kind: 'card', cardId: facts.cards[0]! });
+  if (facts.toolApproval) return of('needs_you', { kind: 'tool_approval', ...facts.toolApproval });
   const blocked = facts.turns.find(turn => turn.status === 'blocked' && !turn.conclusion);
   if (blocked) return of('needs_you', { kind: 'blocked', turnId: blocked.id, reason: blocked.blockedReason ?? 'blocked' });
   if (facts.providerExhausted) {
@@ -559,7 +563,9 @@ export function threadStatus(thread: Thread, facts: ThreadFacts): ThreadStatus {
   const queued = facts.turns.find(turn => !turn.conclusion && turn.status !== 'blocked');
   if (queued) return of('waiting', { kind: 'queued', turnId: queued.id, behind: facts.ahead[0] ?? null, ahead: facts.ahead.length });
   if (facts.batch) return of('waiting', { kind: 'batch', batchId: facts.batch.id, sealAt: facts.batch.sealAt });
-  if (ended && isFailedTurnConclusion(ended)) return of('needs_you', failedTurnReason(thread, ended));
+  if (ended && isFailedTurnConclusion(ended) && (ended.failure?.class !== 'quota' || facts.providerExhausted !== null)) {
+    return of('needs_you', failedTurnReason(thread, ended));
+  }
   if (facts.delegations.length) return of('waiting', { kind: 'delegation', delegationIds: [...facts.delegations] });
   if (thread.origin !== 'main' && ended && isSucceededTurnConclusion(ended) && ended.endSeq !== undefined && ended.endSeq > (facts.lastViewedSeq ?? -1)) {
     return of('ready_for_review', { kind: 'reply', turnId: ended.id, seq: ended.endSeq });
@@ -623,6 +629,7 @@ export function stateThreadFacts(
     ...(options?.nextRunAt === undefined ? {} : { nextRunAt: options.nextRunAt }),
     ...(options?.watch === undefined ? {} : { watch: options.watch }),
     ...(lastViewedSeq === undefined ? {} : { lastViewedSeq }),
+    ...(options?.toolApproval === undefined ? {} : { toolApproval: options.toolApproval }),
     ...(options?.concurrencyFull === undefined ? {} : { concurrencyFull: options.concurrencyFull }),
     ...(options?.providerExhausted === undefined ? {} : { providerExhausted: options.providerExhausted }),
     ...(options?.memoryWarning === undefined ? {} : { memoryWarning: options.memoryWarning }),

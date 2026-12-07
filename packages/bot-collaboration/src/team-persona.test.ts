@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { HostLedger, type ExecutionServer } from '@byok-sdk/server/execution-core';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { botLedgerOptions } from './compaction';
 import { TeamModeError, type TeamSnapshotBot } from './rules/team';
@@ -32,7 +32,7 @@ afterEach(async () => {
 function open(options: Partial<BotOptions> = { team: 'external', persona: 'external' }): BotCollaboration {
   root ??= mkdtempSync(join(tmpdir(), 'k8-persona-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
+  return new BotCollaboration(server as never, ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
 }
 const MAIN = (profileRevision?: string, persona = 'Main persona'): TeamSnapshotBot => ({ id: 'main', name: 'Main', role: 'Team owner', persona,
   model: 'default', mainBot: true, ...(profileRevision === undefined ? {} : { profileRevision }) });

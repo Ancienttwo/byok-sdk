@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { HostLedger, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { botLedgerOptions } from './compaction';
 import { BotCollaboration, type BotOptions } from './host';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { teamSnapshot, withBotToolsets, type TeamSnapshotBot } from './rules/team';
 import { applyModels } from './team';
 
@@ -26,7 +26,7 @@ afterEach(async () => {
 function open(options: Partial<BotOptions> = {}): BotCollaboration {
   ledger ??= new HostLedger(':memory:', 'tenant', botLedgerOptions);
   host = new BotCollaboration(server, ledger, {
-    botId: 'main', execution: template(device), team: 'external', persona: 'external',
+    ...testProviderOptions(), botId: 'main', execution: template(device), team: 'external', persona: 'external',
     connector: { start: () => {} }, dreaming: false, ...options,
   });
   return host;

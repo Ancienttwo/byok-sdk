@@ -60,7 +60,7 @@ export { DEFAULT_MEMBER_MENTIONS, ROOM_GRACE_MS, ROOM_CONTEXT_BYTES, ROOM_CONTEX
 export { TEAM_NOTE_LIMIT } from './team.js';
 export { DEFAULT_AUTONOMY, autonomyOf, wouldDoRows, type Autonomy, type WouldDo, type WouldDoAction } from './rules/autonomy.js';
 export { inboundDisposition, inboundDispositions, type InboundDisposition, type InboundRow, type InboundState } from './rules/inbound.js';
-export { DEVICE_CONCURRENCY } from './rules/priority.js';
+export { BOT_THREAD_CONCURRENCY, DEVICE_CONCURRENCY, MAIN_RESERVED_SLOTS } from './rules/priority.js';
 export { DeviceModeError, type DeviceTopology, type SwitchWork } from './topology.js';
 export { SWITCH_EXPORT_VERSION, SWITCH_SECTIONS, SwitchExportError, sealSwitchExport, switchAttempts, verifySwitchExport, type ArchivedRecord, type ExecutionRecord, type IntentRecord, type MessageReceipt,
   type OccurrenceRecord, type OutboxRecord, type RoutineRecord, type SwitchContent, type SwitchDevice, type SwitchExport, type SwitchExportRefusal,

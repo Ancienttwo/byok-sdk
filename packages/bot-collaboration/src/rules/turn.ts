@@ -38,6 +38,8 @@ export interface ActiveBudgetRun {
 /** The message a forward Turn quotes (D4b): an owner input (`inputId`) or the Bot reply of Turn `turnId`. Never a copy of it. */
 export interface MessageRef { turnId: string; inputId?: string }
 export interface Turn {
+  /** The provider template bound to the frozen execution. Retargeting the thread cannot change it. */
+  provider?: string;
   id: string; root: string; botId: string;
   /**
    * ADR-057 D1: the thread of this Turn, set at insert and never changed. Absent exactly on a room seat Turn: room speech is

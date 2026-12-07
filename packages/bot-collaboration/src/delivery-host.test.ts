@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { tenantId } from '@byok-sdk/core';
 import { HostLedger } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type AgentMessageInput, type BotOptions } from './host';
 import { inboundKey, type ChannelPort, type InboundMessage } from './channel';
 import { channelContract } from './channel-contract';
@@ -55,7 +55,7 @@ async function openDeliveryHost(port: ChannelPort, rest: Partial<BotOptions> = {
   const fixture: TestHost = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, adapter, consume: (wake, signal) => bot.consume(wake, signal),
     agentMessage: { consume: async input => { received.push(input); return bot.consumeMessage(input); } } });
   const base = template(fixture.deviceId);
-  const options: BotOptions = { botId: 'main', execution: { ...base,
+  const options: BotOptions = { ...testProviderOptions(), botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'delivery' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } },
     connector: { start: () => {} }, now: () => now, dreaming: false,
@@ -128,7 +128,7 @@ it('resumes a blocked inbound and replies through its original route after the m
   h = await openDeliveryHost({ send });
   await h.bot.setModels({ spare: h.options.execution });
   const message = inbound(), root = (await h.bot.receive(message)).id!;
-  expect(h.bot.snapshot().turns[root]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: default' });
+  expect(h.bot.snapshot().turns[root]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model' });
   expect(h.bot.snapshot().channel!.inbounds[inboundKey(message)]!.reply?.token).toBe('secret-in1');
   await h.bot.setModels({ default: h.options.execution });
   await h.finish(root);

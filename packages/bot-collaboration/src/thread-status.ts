@@ -19,24 +19,20 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
   const intentOf = (key: string) => ledger.intents[hash(key)];
   const running = turns.find(turn => !turn.conclusion && intentOf(turn.id)?.phase === 'inflight');
   const queued = turns.find(turn => !turn.conclusion && turn.status !== 'blocked' && turn !== running);
-  // The Bot's writer queue is the K4 FIFO of its Agent: the open intents of that Agent ahead of the thread's first queued Turn.
-  const agent = Object.values(state.turns).map(turn => turn.botId === thread.botId ? intentOf(turn.id)?.agent : undefined).find(id => id !== undefined);
+  // Reader Turns share only their own thread queue. Main waits on the Agent's writer queue.
   const mine = queued && intentOf(queued.id);
+  const agent = Object.values(state.turns).map(turn => turn.botId === thread.botId ? intentOf(turn.id)?.agent : undefined).find(id => id !== undefined);
   const dreams = new Set(Object.keys(state.dreams?.open ?? {}).map(key => occurrenceIntentKey(key)));
   const ahead: QueueItem[] = queued === undefined || agent === undefined ? [] : Object.values(ledger.intents)
     .filter(intent => intent.agent === agent && !intent.conclusion && intent.key !== queued.id && (!mine || intent.sequence < mine.sequence))
     .sort((a, b) => b.sequence - a.sequence)
     .flatMap((intent): QueueItem[] => {
       const turn = Object.hasOwn(state.turns, intent.key) ? state.turns[intent.key]! : undefined;
-      if (turn) return [{ kind: 'turn', id: turn.id, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }) }];
-      return dreams.has(intent.key) ? [{ kind: 'dream', id: intent.key }] : [];
+      if (turn && (turn.threadId === threadId || thread.origin === 'main' && intent.execution.payload.homeAccess !== 'memory-reader')) {
+        return [{ kind: 'turn', id: turn.id, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }) }];
+      }
+      return thread.origin === 'main' && dreams.has(intent.key) ? [{ kind: 'dream', id: intent.key }] : [];
     });
-  // An open batch of another thread of the Bot seals ahead of a Turn that is not enqueued yet.
-  if (queued && !mine) {
-    for (const batch of Object.values(state.inputBatches ?? {})) {
-      if (batch.botId === thread.botId && batch.threadId !== threadId && batch.state === 'open') ahead.push({ kind: 'batch', id: batch.id, threadId: batch.threadId });
-    }
-  }
   const batch = Object.values(state.inputBatches ?? {}).find(row => row.threadId === threadId && row.state === 'open');
   const routine = thread.origin === 'routine' ? routines.find(row => routineThreadId(row.owner, row.id) === threadId) : undefined;
   const nextRunAt = routine && routine.lifecycle !== 'completed'
@@ -66,6 +62,7 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
     ...(typeof nextRunAt === 'number' ? { nextRunAt } : {}),
     ...(watch ? { watch } : {}),
     ...(viewed === undefined ? {} : { lastViewedSeq: viewed }),
+    ...(runtime?.toolApproval === undefined ? {} : { toolApproval: runtime.toolApproval }),
     ...(runtime?.concurrencyFull === undefined ? {} : { concurrencyFull: runtime.concurrencyFull }),
     ...(runtime?.providerExhausted === undefined ? {} : { providerExhausted: runtime.providerExhausted }),
     ...(runtime?.memoryWarning === undefined ? {} : { memoryWarning: runtime.memoryWarning }),

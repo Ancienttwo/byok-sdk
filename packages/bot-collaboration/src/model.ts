@@ -13,6 +13,7 @@ import type { AutonomyState, WouldDo } from './rules/autonomy.js';
 import type { DreamState } from './dream.js';
 import type { MailboxState, ThreadReport } from './rules/mailbox.js';
 import type { ThreadsState } from './rules/threads.js';
+import type { ProviderLedger } from './providers.js';
 import type { WatchesState } from './rules/watches.js';
 
 export type { Authority, InputBatch, SealReason, UserInput } from './rules/coalesce.js';
@@ -29,6 +30,7 @@ export type { MailboxState, ThreadReport } from './rules/mailbox.js';
  * occurrence hook.
  */
 export interface CollaborationState extends AutonomyState, ThreadsState {
+  providers?: ProviderLedger;
   team: TeamState; turns: Record<string, Turn>; budgets: Record<string, Budget>;
   delegations: Record<string, Delegation>; batches: Record<string, Batch>;
   replies: Record<string, AcceptedReply>;

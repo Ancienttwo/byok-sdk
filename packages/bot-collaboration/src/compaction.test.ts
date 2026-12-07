@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { CompactVetoError, HostLedger, HostStoreFormatError, MIN_TOMBSTONE_RETENTION_MS, hash, occurrenceIntentKey, type ExecutionServer, type ExecutionTemplate, type LedgerState } from '@byok-sdk/server/execution-core';
-import { template as baseTemplate } from './k4-fixtures.test-support';
+import { template as baseTemplate, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration } from './host';
 import { botCompactVeto, botLedgerOptions } from './compaction';
 import { openTeam, settleOutsideK8, type TestTeam } from './__tests__/team.test-support';
@@ -31,7 +31,7 @@ afterEach(async () => {
 function open(now: () => number) {
   const root = mkdtempSync(join(tmpdir(), 'k8-compact-')); roots.push(root);
   const file = join(root, 'host.sqlite'), ledger = new HostLedger(file, 'tenant', botLedgerOptions);
-  const bot = new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, now, connector: { start: () => {} }, dreaming: false });
+  const bot = new BotCollaboration(server as never, ledger, { ...testProviderOptions(), botId: 'main', execution: template, now, connector: { start: () => {} }, dreaming: false });
   closers.push(() => ledger.close(), () => bot.close());
   /** A maintenance writer that opens the same file without the veto. */
   const unguarded = () => {
@@ -115,7 +115,7 @@ it('refuses a ledger opened without the K8 compact veto or k8 format, and a ledg
   };
   for (const ledger of [opened('host.sqlite'), opened('other.sqlite', { ...botLedgerOptions, compactVeto: (state, key) => botCompactVeto(state, key) }),
     opened('veto-only.sqlite', { compactVeto: botCompactVeto })]) {
-    expect(() => new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, connector: { start: () => {} } }))
+    expect(() => new BotCollaboration(server as never, ledger, { ...testProviderOptions(), botId: 'main', execution: template, connector: { start: () => {} } }))
       .toThrow('Open the Host ledger with botLedgerOptions');
   }
   new HostLedger(join(root, 'k8.sqlite'), 'tenant', botLedgerOptions).close();

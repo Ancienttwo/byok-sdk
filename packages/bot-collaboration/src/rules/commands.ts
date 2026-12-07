@@ -52,7 +52,7 @@ export type KeyedCommand =
   /** Owner room (#1321). The Host gives the room id, and the command id comes from it. */
   | { kind: 'create_room'; roomId: string; fields: RoomFields }
   /** ADR-057 D7: an owner thread of `botId` and its first Turn. `requestId` is the idempotency key. */
-  | { kind: 'open_thread'; botId: string; requestId: string; title: string }
+  | { kind: 'open_thread'; botId: string; requestId: string; title: string; provider?: string }
   /**
    * ADR-057 D4b: an owner forward of `ref` to `threadId` of `botId`. A Bot reply is not stored, so `body` carries it and the
    * rules check it against the reply's `contentHash`.
@@ -135,6 +135,7 @@ export function commandBots(state: CommandScopeState, command: Command): string[
   }
 }
 export interface CommandPorts {
+  threadProviders?(botId: string): readonly string[];
   /** The Host clock. A command reads it when it needs a time. */
   now(): number;
   /**
@@ -273,7 +274,8 @@ export function commandEvidence(command: KeyedCommand): Json {
     case 'team_snapshot': return { kind: command.kind, snapshot: json(teamSnapshot(command.snapshot)) };
     case 'create_room': return { kind: command.kind, roomId: command.roomId, name: command.fields.name, members: [...command.fields.members],
       admin: command.fields.admin ?? null, announcement: command.fields.announcement ?? '' };
-    case 'open_thread': return { kind: command.kind, botId: command.botId, requestId: command.requestId, title: command.title };
+    case 'open_thread': return { kind: command.kind, botId: command.botId, requestId: command.requestId, title: command.title,
+      ...(command.provider === undefined ? {} : { provider: command.provider }) };
     case 'forward': return { kind: command.kind, ref: { turnId: command.ref.turnId, inputId: command.ref.inputId ?? null }, botId: command.botId,
       threadId: command.threadId, note: command.note ?? null, body: command.body ?? null };
   }
@@ -469,7 +471,12 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
     case 'open_thread': {
       activeBot(state.team, command.botId);
       refuseSuspended(state.team, command.botId);
-      return accepted(openOwnerThread(state, command.botId, command, ports.now()));
+      const available = ports.threadProviders?.(command.botId) ?? [];
+      if (command.provider !== undefined && !available.includes(command.provider)) {
+        throw new ThreadError('provider_unavailable', 'The selected provider is not available');
+      }
+      const provider = command.provider ?? available[0];
+      return accepted(openOwnerThread(state, command.botId, { ...command, provider }, ports.now()));
     }
     case 'forward': {
       activeBot(state.team, command.botId);

@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 import * as protocol from '@byok-sdk/protocol';
 import type { WatchCatalog } from '@byok-sdk/protocol/watch';
 import { canonical, HostLedger, type ExecutionServer } from '@byok-sdk/server/execution-core';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { addTurn, stateOf, type CollaborationState } from './model';
 import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE, outcomeOffer, outcomeSchema, TIME_ZONES_MAX, type DraftChoices, type OutcomeOffer } from './schema';
 import { BotCollaboration } from './host';
@@ -164,7 +164,7 @@ afterEach(async () => {
 function open(outcome?: OutcomeOffer, draftChoices?: (botId: string) => DraftChoices): BotCollaboration {
   root ??= mkdtempSync(join(tmpdir(), 'k8-outcome-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} },
+  return new BotCollaboration(server as never, ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} },
     ...(outcome ? { outcome } : {}), ...(draftChoices ? { draftChoices } : {}) });
 }
 
@@ -177,7 +177,8 @@ it('freezes the offer of BotOptions.outcome, and a new offer changes only Turns 
   expect(keys(bot.snapshot().schemas[first]!)).toEqual(['delegate', 'ask_user', 'status_note']);
   await bot.close(); bot = undefined;
   bot = open({ actions: { turn: ['delegate'], main: [] } });
-  const second = await bot.input('k2', 'Hello again', { threadId: work });
+  const secondThread = await bot.openThread('main', { requestId: 'second', title: 'Second thread' });
+  const second = await bot.input('k2', 'Hello again', { threadId: secondThread });
   expect({ first: keys(bot.snapshot().schemas[first]!), second: keys(bot.snapshot().schemas[second]!) })
     .toEqual({ first: ['delegate', 'ask_user', 'status_note'], second: ['delegate', 'status_note'] });
 });
@@ -195,9 +196,11 @@ it('setOffer replaces the offer for Turns frozen after it, and refuses an offer 
   const first = await bot.input('k1', 'Hello', { threadId: work });
   await expect(bot.setOffer({ timeZones: ['Mars/Olympus'] })).rejects.toThrow('Invalid time zone Mars/Olympus');
   await expect(bot.setOffer({ confirmable: [{ action: 'a', draft: { type: 'object' }, runDeadlineMs: 60_000 }] })).rejects.toThrow(protocol.BotTurnOutcomeSchemaError);
-  const second = await bot.input('k2', 'Hello again', { threadId: work });
+  const secondThread = await bot.openThread('main', { requestId: 'second', title: 'Second thread' });
+  const second = await bot.input('k2', 'Hello again', { threadId: secondThread });
   await bot.setOffer({ confirmable: [...BROWSER!, ...DEFAULT_CONFIRMABLE], actions: { turn: ['confirmable_action'], main: [] } });
-  const third = await bot.input('k3', 'And again', { threadId: work });
+  const thirdThread = await bot.openThread('main', { requestId: 'third', title: 'Third thread' });
+  const third = await bot.input('k3', 'And again', { threadId: thirdThread });
   const schemas = bot.snapshot().schemas;
   expect([first, second, third].map(id => actionsOf(schemas[id]!))).toEqual([['browser_run'], ['browser_run'], ['browser_run', 'send_message']]);
   expect(keys(schemas[third]!)).toEqual(['confirmable_action', 'status_note']);
@@ -215,7 +218,8 @@ it('draftChoices narrows the draft enums of each Turn as it freezes, per Bot, wi
   const basedOn = (turnId: string) => bot!.snapshot().schemas[turnId]!.properties!.confirmable_action!.items!.properties!.draft!.properties!.basedOn!.enum;
   const fresh = await bot.input('k1', 'Open the page', { threadId: work });
   observation = 'obs-1';
-  const later = await bot.input('k2', 'Click the button', { threadId: work });
+  const laterThread = await bot.openThread('main', { requestId: 'later', title: 'Later thread' });
+  const later = await bot.input('k2', 'Click the button', { threadId: laterThread });
   expect({ fresh: basedOn(fresh), later: basedOn(later) }).toEqual({ fresh: ['fresh'], later: ['obs-1', 'fresh'] });
   expect(asked).toEqual(['main', 'main']);
 });

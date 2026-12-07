@@ -21,16 +21,18 @@ export function autonomousIntentIds(turns: readonly Pick<Turn, 'id' | 'source'>[
  * the dispatch decision of one device.
  */
 /** The concurrent task limit of a device, as the daemon maxConcurrentTasks default (#1121). */
-export const DEVICE_CONCURRENCY = 8;
-/** The slots of a device that autonomous work may not take, so user input always has one. */
-export const USER_RESERVED_SLOTS = 1;
+export const DEVICE_CONCURRENCY = 16;
+/** The maximum number of executor Turns one Bot can run in parallel (ADR-057 D3). */
+export const BOT_THREAD_CONCURRENCY = 8;
+/** The slots of a device reserved for main-thread Turns (ADR-057 D3). */
+export const MAIN_RESERVED_SLOTS = 1;
 /** The intent fields that the priority rules read. K4 owns every other field. */
 export interface QueuedIntent {
   readonly id: string; readonly agent: string; readonly sequence: number; readonly phase: string; readonly attempts: number;
 }
 /** A dispatched intent: the fields of the device reservation, and whether it currently occupies a slot of its device. */
 export interface DispatchIntent extends QueuedIntent {
-  readonly source: 'user' | 'bot' | 'routine';
+  readonly main: boolean;
   readonly deviceId: string;
   /** The intent is submitted or has attempt evidence, so it holds a device slot until its terminal. */
   readonly occupies: boolean;
@@ -60,15 +62,14 @@ export function userFirst(rows: readonly QueuedIntent[], userIntentId: string, a
   return { assignments: order.map((row, index) => ({ id: row.id, sequence: base + 1 + index })), sequence: base + order.length };
 }
 /**
- * Whether the Host may begin the intent on its device now. User-source work may use every slot; other work leaves
- * USER_RESERVED_SLOTS free (none when the limit is 1, which has no spare slot). The rows hold the open intents of every
+ * Whether the Host may begin the intent on its device now. Main Turns may use every slot; other work leaves
+ * MAIN_RESERVED_SLOTS free. The rows hold the open intents of every
  * Agent on the device; the intent itself is not counted, so the check gives the same answer before and after the intent
  * becomes in-flight.
  */
 export function admitDeviceSlot(intent: DispatchIntent, rows: Iterable<DispatchIntent>, limit = DEVICE_CONCURRENCY): boolean {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('A device concurrency limit is a positive safe integer');
-  const reserved = Math.min(USER_RESERVED_SLOTS, limit - 1);
   let occupied = 0;
   for (const row of rows) if (row.id !== intent.id && row.deviceId === intent.deviceId && row.occupies) occupied++;
-  return occupied < limit - (intent.source === 'user' ? 0 : reserved);
+  return occupied < limit - (intent.main ? 0 : MAIN_RESERVED_SLOTS);
 }

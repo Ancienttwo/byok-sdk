@@ -5,7 +5,7 @@ import { BOT_TURN_OUTCOME_CONTRACT, validateResultOutcome, type RoutineScheduleF
 import { join } from 'node:path';
 import { hash, HostLedger, MIN_TOMBSTONE_RETENTION_MS, WAKE_HORIZON_MS, type HostJobHandler, type HostJobRoutineDefinition } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { json, stateOf } from './model';
 import { botRoutines, createDefinition, endable, owned, ownerRoutineUpdate, routineOccurrence, updateDefinition } from './routines';
@@ -29,7 +29,7 @@ const schedule: RoutineScheduleFields = { minute: 0, hour: (new Date().getUTCHou
 async function setup(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> {
   clock = Date.now();
   fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot!.consume(wake, signal) });
-  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...testProviderOptions(), botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
     now: () => clock, dreaming: false, ...rest });
   return bot;
 }

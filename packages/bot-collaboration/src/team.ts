@@ -2,6 +2,7 @@ import type { AgentHomeProjectionReadback, BotTurnOutcome, CreateBotAction, Room
 import { hash, canonical, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { json, type CollaborationState } from './model.js';
 import type { BotProfile, HomeOperation, Room, TeamState } from './team-model.js';
+import type { BotExecutionTemplate } from './providers.js';
 import type { Publish } from './rules/delegation.js';
 import { roomFields, roomVisibility } from './rules/rooms.js';
 
@@ -96,7 +97,7 @@ export function createBot(state: CollaborationState, taskId: string, action: Cre
   const base = models[action.model];
   if (!base) throw new Error('Unavailable model');
   const id = hash([taskId, action.localId]);
-  const execution = structuredClone(base);
+  const execution = composeBotExecution(base, {});
   execution.payload.agentRef = { agentId: id, profileRevision: '1' };
   // A new Bot defaults to `auto` (ADR-057 D10).
   const bot: BotProfile = { id, name: action.name, role: action.role, persona: action.persona, model: action.model,
@@ -106,14 +107,15 @@ export function createBot(state: CollaborationState, taskId: string, action: Cre
   return bot;
 }
 type BotSelections = Pick<BotProfile, 'skills' | 'toolsets'>;
-function composeBotExecution(base: ExecutionTemplate | undefined, { skills, toolsets }: BotSelections,
+export function composeBotExecution(base: BotExecutionTemplate | undefined, { skills, toolsets }: BotSelections,
   previous?: ExecutionTemplate): ExecutionTemplate {
   if (!base) {
     if (!previous) throw new Error('Unavailable model');
     // #1357: Turns stay blocked until the raw template returns. The stored execution still carries the old selections.
     return structuredClone(previous);
   }
-  return withBotToolsets(withBotSkills(structuredClone(base), skills), toolsets);
+  const { logicalModelId: _profile, ...execution } = structuredClone(base);
+  return withBotToolsets(withBotSkills(execution, skills), toolsets);
 }
 function applyBotUpdate(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>,
   selections?: BotSelections): void {

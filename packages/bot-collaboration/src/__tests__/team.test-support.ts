@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { createByokServer, type ByokServer } from '@byok-sdk/server';
-import { createDaemonWithAdapters } from '@byok-sdk/client';
+import { createDaemonWithAdapters, freezeRuntimeAdapterDescriptor } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { BotStubAdapter, TEST_LOOPBACK_LONG_POLL, waitForReady } from '../../../../examples/basic/goal-btw.test-support.js';
 import { HostLedger } from '@byok-sdk/server/execution-core';
 import { stateOf } from '../model.js';
 import type { Autonomy } from '../rules/autonomy.js';
-import { policy, template } from '../k4-fixtures.test-support.js';
+import { policy, template, testProviderOptions } from '../k4-fixtures.test-support.js';
 import { BotCollaboration, type AgentMessageInput, type BotOptions } from '../host.js';
 import { createBotPersonaProjection } from '../persona.js';
 import { enrollSecondDevice } from './second-device.test-support.js';
@@ -61,13 +61,19 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
   let http: Awaited<ReturnType<typeof listen>> | undefined = await listen(0);
   const address = http.address();
   if (!address || typeof address === 'string') throw new Error('Missing HTTP address');
-  const adapter = new BotStubAdapter();
+  const { descriptor } = new BotStubAdapter();
+  const adapter: BotStubAdapter = new class extends BotStubAdapter {
+    override readonly descriptor = freezeRuntimeAdapterDescriptor({
+      ...descriptor, coordinator: 'prompt-only', readerResourceFolders: true,
+      capabilities: { ...descriptor.capabilities, resume: true },
+    });
+  }();
   const projection = createBotPersonaProjection();
   const daemon = createDaemonWithAdapters({ productId, productName: 'K8b', localAgentRelease: { version: '0.0.0-test' },
     serverUrl: `http://127.0.0.1:${address.port}`, storeDir: join(root, 'sdk'),
     agentHome: { hostStorageRoot: join(root, 'homes'), projection: {
       ...projection, apply: async input => { await options.holdProjection?.(); return projection.apply!(input); },
-    } }, agentEgress: { policy },
+    } }, agentEgress: { policy }, resolveOfferOptions: input => host.resolveOfferOptions(input),
   }, [adapter], { deviceCredentials: new InMemoryDeviceCredentialBackend(), longPoll: TEST_LOOPBACK_LONG_POLL });
   const pairing = await server.pairing.createPairingCode({ productId });
   const { deviceId } = await daemon.pair(pairing.code);
@@ -75,7 +81,12 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
     (await server.pairing.createPairingCode({ productId })).code, join(root, 'second-device'), policy) : undefined;
   const base = template(deviceId);
   // The daily dream slot follows the wall clock, so tests opt in to dreaming explicitly.
-  const botOptions: BotOptions = { botId: 'main', execution: { ...base,
+  const providerOptions = options.secondDevice ? testProviderOptions('local', ['local', 'remote']) : testProviderOptions();
+  const botOptions: BotOptions = { ...providerOptions,
+    runtime: { ...providerOptions.runtime!, pinReaderSessions: (id, agent, refs) => {
+      if (id === deviceId) daemon.pinReaderSessions(agent, refs);
+    } },
+    botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8b' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
     } }, connector: settlingConnector(() => host), now: options.now, instructionMaxBytes: options.instructionMaxBytes, dreaming: false, ...options.bot };

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import type { WatchCatalog, WatchConfig, WatchDryRunResult, WatchInboxHit } from '@byok-sdk/protocol/watch';
-import { template } from './k4-fixtures.test-support';
+import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
 import { botLedgerOptions } from './compaction';
@@ -34,7 +34,7 @@ async function setup(rest: Partial<BotOptions> = {}, dryRun = vi.fn(async (_conf
   const base = template(fixture.deviceId);
   const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
   const connector = settlingConnector(() => bot, run);
-  const options: BotOptions = { botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8a' }, payload: {
+  const options: BotOptions = { ...testProviderOptions(), botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'k8a' }, payload: {
     ...base.payload, messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
   } }, connector, dreaming: false, watches: { catalog: CATALOG, facts: () => facts, dryRun, hostBranches: [] }, ...rest };
   bot = new BotCollaboration(fixture.server, fixture.ledger, options);
