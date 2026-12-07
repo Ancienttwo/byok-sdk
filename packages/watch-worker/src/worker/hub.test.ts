@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   WATCH_CHECKS_PER_ALARM,
   WATCH_INBOX_PER_WATCH,
+  WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT,
+  WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT,
   parseWatchDryRunResult,
   parseWatchInboxAckResult,
   parseWatchInboxPage,
   parseWatchStatus,
   type WatchConfig,
+  type WatchPullConfig,
+  type WatchSourceDescriptor,
 } from '@byok-sdk/protocol/watch';
 import { WATCH_SECRETS } from '../env';
 import { ADMIN_KEY, CLOSE, INBOX_KEY, KEYED, QUOTE, TICKER, fakeSocket, harness, hkt } from './fake-do.test-support';
@@ -20,19 +24,55 @@ const keyed = jsonNumberSource(KEYED, { url: 'https://keyed.example/{pair}', poi
 const SOURCES = [quote, close, ticker, keyed];
 const MIN = 60_000;
 
-function quoteConfig(overrides: Partial<WatchConfig> = {}): WatchConfig {
+function quoteConfig(overrides: Partial<WatchPullConfig> = {}): WatchPullConfig {
   return {
     title: 'Tencent below 380', source: { id: 'hk-quote', params: { symbol: '00700' } },
     condition: { op: 'lt', value: 380 }, every: '5m', window: 'source', sustain: 1, cooldown: '15m', ...overrides,
   };
 }
-function tickerConfig(overrides: Partial<WatchConfig> = {}): WatchConfig {
+function tickerConfig(overrides: Partial<WatchPullConfig> = {}): WatchPullConfig {
   return {
     title: 'BTC below 100', source: { id: 'ticker', params: { pair: 'BTCUSD' } },
     condition: { op: 'lt', value: 100 }, every: '1m', window: 'source', sustain: 1, cooldown: '15m', ...overrides,
   };
 }
 const put = (version: number, config: WatchConfig, state: 'active' | 'paused' = 'active') => ({ version, config, state });
+
+describe('Signed push configuration admission (ADR-063)', () => {
+  const descriptor: WatchSourceDescriptor = {
+    ...TICKER, secrets: ['ALERT_KEY'],
+    channel: {
+      mode: 'signed_vendor_push', vendor: 'ticker-alerts',
+      auth: { scheme: 'hmac-sha256', currentSecret: 'ALERT_KEY' }, eventIdStrategy: 'vendor_event_id',
+      replayWindowSec: WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT, maxClockSkewSec: WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT,
+    },
+  };
+  const read = () => { throw new Error('push source was read'); };
+  const config: WatchConfig = {
+    title: 'BTC below 100', source: { id: 'ticker', params: { pair: 'BTCUSD' } },
+    condition: { op: 'lt', value: 100 }, sustain: 1, cooldown: '15m',
+  };
+
+  it('admits 32 matching rows and rejects the next write without arming an alarm', async () => {
+    const h = harness([{ descriptor, read }], hkt('2026-12-24', '10:02'));
+    for (let i = 0; i < 32; i += 1) {
+      const result = await h.put(`w${i}`, put(1, config, i === 0 ? 'paused' : 'active'));
+      expect(result.status).toBe(200);
+      expect(result.body.nextCheckAt).toBeNull();
+    }
+    expect(h.state().alarm).toBeNull();
+    expect((await h.put('w0', put(2, config, 'paused'))).status).toBe(200);
+    expect((await h.put('other', put(1, { ...config, source: { id: 'ticker', params: { pair: 'ETHUSD' } } }))).status).toBe(200);
+    expect(await h.put('overflow', put(1, config))).toMatchObject({ status: 409, body: { error: 'watch_push_fanout_limit' } });
+  });
+
+  it('rejects a push dry run before reading the source', async () => {
+    const h = harness([{ descriptor, read }], hkt('2026-12-24', '10:02'));
+    expect(await h.call('POST', '/v1/dry-run', { body: { config } })).toMatchObject({
+      status: 400, body: { error: 'watch_dry_run_unsupported' },
+    });
+  });
+});
 
 describe('WatchHub alarm scheduling (ADR-059 D4)', () => {
   it('sets the alarm only while a watch is due and deletes it when idle', async () => {

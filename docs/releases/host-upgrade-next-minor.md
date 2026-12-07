@@ -3,6 +3,26 @@
 This checklist starts after 0.49.0. Hosts on an earlier release first follow the
 [0.49.0 checklist](host-upgrade-0.49.0.md) and its predecessors.
 
+## Watch source channels (#2721)
+
+Manifest entry `watch-source-channels` covers ADR-063 Slice 1.
+
+- **Before upgrading**, move the IANA zone from `calendar.tz` to the source's
+  top-level `tz`. Move `cadence`, `calendar` and any daily `release` into
+  `channel: { mode: 'do_alarm_pull', ... }`. Keep `every` and `window` in
+  pull watch configs. Read `pushWatchCount` separately from the pull usage
+  estimate.
+- **During upgrading**, run `analyzeWatchUpgradeImpact` against the candidate
+  catalog. Resolve any breaking configs or missing required secrets before
+  switching. Use the existing seal, drain, switch and restore sequence when
+  the template digest changes. The inbox wire version is 1 throughout.
+- **After upgrading**, verify that each restored pull watch has its expected
+  next check and that the Host still commits inbox hits before acknowledging
+  them. Signed push ingress requires the Worker and Host slices of #2721.
+- **Release gate.** The next MINOR makes one K8 ledger format switch, from 8
+  to 9. Use the format 9 release precheck before opening the ledger. Slice 1
+  leaves the current format at 8.
+
 ## Terminal usage and tool authorization (#2692)
 
 - Read the ordered observations from terminal `usage.steps`. Use
@@ -20,6 +40,18 @@ This checklist starts after 0.49.0. Hosts on an earlier release first follow the
   state, and the validated billing URL from the Host bridge. Permissions and
   remote turn views need the turn origin, locked read-only toolsets, and typed
   refusal details from the Host and K8 projections.
+
+## Report visibility patches (#2846)
+
+- Hosts that build or advertise report patches can use `add`, `replace` or
+  `remove` at `/elements/<i>/visibleWhen` after upgrading
+  `@byok-sdk/protocol`. Update any Host-owned patch tool description to send
+  the whole condition and place condition edits before element deletions.
+- Read the current report revision and indices before patching. Run
+  `validateReportLayout` on the completed candidate before committing it.
+  Renderers receive the condition through the existing report spec and read
+  the new revision through their usual refresh path. Existing reports need
+  no migration.
 
 ## OAR 0.146.0 (#2853)
 
@@ -50,3 +82,11 @@ This checklist starts after 0.49.0. Hosts on an earlier release first follow the
 - Read `undoability` on the `board.view` working row's inline approvals and
   confirmation cards. Keep the current interim copy for `unknown`. Use the
   Host's `undoable` or `not-undoable` value when present.
+
+## Desktop Host bridge and storage (#2692)
+
+- Before upgrading, drain desktop work and take a snapshot with the previous app version if you need rollback. The schema-13 Host refuses desktop stores written by schema 12. Use the app's **Start fresh** flow to set up a new store. The prior store moves aside.
+- Ship the Host and shell together on bridge version 23. Custom Host entrypoints can pass their `connect`, `usage`, and `productToolsets` extensions to `runDesktopHost` from `src/host/launch.ts`. Route Start fresh through the same entrypoint so the account adapter clears its OS custody. Snapshots include the inbound MCP key digests, call metadata, and `permissions.json`.
+- After Start fresh, reconnect the product account and issue new inbound MCP keys where those providers are configured. Configure the stdio client with the command and arguments from `connect.view` and provide the one-time key through `BYOK_INBOUND_MCP_KEY`.
+- In the renderer, use the new typed bridge methods for Connect, Usage, and Permissions. Open device authorization and billing through `openAllowedExternalUrl`. Deduplicate Turn usage reports by task ID.
+- Keep product relay ingress closed until K8 origin propagation and the daemon's non-interactive authorization gate are connected to the Host origin rules. This Host bridge currently reports usage for local Turns.

@@ -2,8 +2,6 @@
 
 > **来源**：issue [#2788](https://github.com/Ancienttwo/byok-sdk/issues/2788)；owner 决定于 2026-12-05。
 
-状态：**已批准，实施中（#2788）**。
-
 ## 1. 背景
 
 pi Bot 在 widget 详情里用 markdown 代码块画了一张 ASCII 点阵走势图。桌面端的 `price_trend` widget 基于 `nsh/base/plot`，可以用 `Bar` 的逐行 `base` 加上 `Rule` 拼出蜡烛，但它没有缩放、平移，多个指标副图也无法共用一条十字线，而这几项是 K 线图的基本要求。ADR-052 D2 不允许 app 内嵌 WebView，因此 KLineChart、Lightweight Charts、ECharts、uPlot 这类依赖 DOM 的库都无法运行。把 SVG 转成图片的方案会丢掉 hover、主题切换和读屏支持。

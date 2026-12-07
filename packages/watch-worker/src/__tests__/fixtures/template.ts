@@ -13,8 +13,8 @@ const ticker = jsonNumberSource(
   {
     id: 'ticker', label: 'Ticker', unit: 'USD',
     params: { pair: { type: 'string', maxLength: 16 } },
-    cadence: '1m',
-    calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] },
+    tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m',
+      calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } },
     secrets: ['TICKER_API_KEY'],
   },
   { url: 'https://ticker.example/v1/{pair}', pointer: '/data/price', asOfPointer: '/data/t', asOfUnit: 's', secretHeader: { header: 'x-api-key', secret: 'TICKER_API_KEY' } },

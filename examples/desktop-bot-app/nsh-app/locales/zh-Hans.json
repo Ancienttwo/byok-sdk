@@ -400,6 +400,7 @@
   "effects.watch.condition.pctMove.check": "比上次检查变动 %{pct}%",
   "effects.watch.condition.pctMove.day": "当日变动 %{pct}%",
   "effects.watch.every": "每 %{interval}",
+  "effects.watch.everyPush": "数据源每次推送时",
   "effects.watch.everyRelease": "数据源发布时",
   "effects.watch.holdsNow": "现在已满足条件。",
   "effects.watch.label.checks": "检查频率",

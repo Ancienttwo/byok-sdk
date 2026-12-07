@@ -1,7 +1,7 @@
 # ADR-043：#1061 显式授权的文件范围（设计 / 威胁模型）
 
-> **状态**：**superseded**（已被 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 取代；Host 可配置的 `ToolAuthorizationPolicy.fileScope` 与 `Daemon.setAgentFileScope` 计划在 P1 删除）。
-> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2b 及 Owner 2026-12-07 决定）标记本 ADR 为 `superseded`，删除按 Agent 的文件范围一节。
+> **已取代**：已被 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 取代；Host 可配置的 `ToolAuthorizationPolicy.fileScope` 与 `Daemon.setAgentFileScope` 计划在 P1 删除。
+> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2b 及 Owner 2026-12-07 决定）废止本 ADR 的公开策略，删除按 Agent 的文件范围一节。
 > **来源**：PR [#1204](https://github.com/Ancienttwo/byok-sdk/pull/1204)；issue [#1061](https://github.com/Ancienttwo/byok-sdk/issues/1061)。移入自已退役 plans 目录（#1291）。
 
 ## 取代说明（#2856）

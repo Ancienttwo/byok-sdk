@@ -4,13 +4,20 @@
  * (`src/host/<domain>/domain.ts`); this file only composes them. A signal one
  * domain gives another meets here, so no domain imports another.
  */
-import type { Daemon, DaemonConfig, RuntimeAdapter } from '@byok-sdk/client';
+import path from 'node:path';
+import type { Daemon, DaemonConfig, RuntimeAdapter, SdkHelperHostConfig } from '@byok-sdk/client';
 import type { AgentMessageInput, BotCollaboration } from '@byok-sdk/bot-collaboration';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { joinHandlers, type MethodHandlers, type MethodTable } from '../bridge/domain.ts';
 import { MAIN_METHODS, type HostMethods, type MainMethod } from '../bridge/protocol.ts';
 import { createActivityDomain } from './activity/domain.ts';
 import { createEffectsDomain } from './effects/domain.ts';
+import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
+import { createUsageDomain } from './usage/domain.ts';
+import type { UsageOptions } from './usage/types.ts';
+import { createPermissionsDomain, type PermissionsFile } from './permissions/domain.ts';
+import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
+import { HostStore } from './store/store.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
 import type { EffectsService } from './effects/service.ts';
@@ -33,6 +40,12 @@ export interface ServerConsumers {
 /** What a domain composes from: the running Host and the layout and daemon configuration it runs with. */
 export interface HostContext {
   readonly daemon: Daemon;
+  readonly store: HostStore;
+  readonly connect?: ConnectOptions;
+  readonly usage?: UsageOptions;
+  readonly productToolsets: ProductToolsetPolicy;
+  readonly permissions: PermissionsFile;
+  readonly sdkHelperHost?: SdkHelperHostConfig;
   readonly daemonConfig: DaemonConfig;
   /** The runtime adapters `composeHost` built for `createDaemonWithAdapters`, reused by on-demand auth probes. */
   readonly adapters: readonly RuntimeAdapter[];
@@ -93,9 +106,10 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * before it, then the failure propagates. A method two domains answer, or a
  * Host handler for a method main answers, refuses the composition.
  */
-export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks'>): Promise<ComposedDomains> {
-  const context: HostContext = { ...host, profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)), tasks: new TaskLinks() };
-  const opened: { close?(): Promise<void> }[] = [];
+export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks' | 'store'>): Promise<ComposedDomains> {
+  const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
+  const context: HostContext = { ...host, store, profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)), tasks: new TaskLinks() };
+  const opened: { close?(): Promise<void> }[] = [{ close: async () => store.close() }];
   const open = async <M extends MethodTable<M>>(create: (context: HostContext) => Promise<HostDomain<M>>) => {
     const domain = await create(context);
     opened.push(domain);
@@ -109,6 +123,9 @@ export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks
       await open(createKeysDomain),
       await open(createEffectsDomain),
       await open(createWatchDomain),
+      await open(createConnectDomain),
+      await open(createUsageDomain),
+      await open(createPermissionsDomain),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

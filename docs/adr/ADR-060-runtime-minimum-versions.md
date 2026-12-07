@@ -3,8 +3,6 @@
 > **来源**：issue [#2772](https://github.com/Ancienttwo/byok-sdk/issues/2772)；owner 决定于 2026-12-05。
 > **取代范围**：本 ADR **取代 [ADR-044](ADR-044-version-policy-and-runtime-unavailable.md) §2.2、§2.3 与 D3**（固定 `qualifiedVersion`、无 `min` 比较、`allow[]`/`warn[]`/`unqualified` 及 `warn` 判定）。保留 ADR-044 D1（唯一解析器 `resolveRuntimeVersionPolicy`、整体替换不合并、`block` 仅 Host 层配置）、D4（`block` 仅在本地准入生效）、D5（重启版本变化本地提示）、D6/D7（`runtime_unavailable` 类型化原因与 `retryable` 缺省值）。
 
-状态：**已批准并实施（#2772）**。
-
 ## 1. 背景与动机
 
 各外部 agent CLI 发布频繁。在 ADR-044 的固定限定版本模型下，每个内置 adapter 声明 `QUALIFIED_<X>_VERSION` 且默认策略带 `unqualified: 'warn'`：只要用户自动更新到更新版本（例如 `agy 1.5.25` 对 `1.5.22`），`Daemon.status()`、`doctor`、桌面端 Agents 面板和 AiphaBee 的 `version_advisory` 就会误报"未测试版本"告警。

@@ -8,6 +8,7 @@
 import { clearDeviceEnrollment, DeviceEnrollmentClearError, type DeviceCredentialBackend } from '@byok-sdk/client';
 import { ByokKeysError, inspectProviderProfileStore, SqliteProviderProfileStore } from '@byok-sdk/keys';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND, type RestoreReceipt, type SnapshotReceipt, type SnapshotStatusReceipt, type StartFreshReceipt } from '../recovery/protocol.ts';
+import type { ProductAccountAdapter } from './connect/types.ts';
 import { keysDbPath } from './keys/launcher.ts';
 import {
   asideSets,
@@ -30,6 +31,8 @@ export interface StartFreshOptions {
   readonly nativeAssetRoot?: string;
   /** Tests inject the device credential backend, as the daemon takes one. */
   readonly deviceCredentials?: DeviceCredentialBackend;
+  /** Product builds supply their custody-owning adapter to the Start fresh role. */
+  readonly productAccount?: Pick<ProductAccountAdapter, 'unpair'>;
 }
 
 /** Single-segment validation for stamps and snapshot version directory names (rejects traversal and separators). */
@@ -90,9 +93,12 @@ async function assertKeysConfigurationIdle(hostStorageRoot: string): Promise<voi
 export async function startFresh(options: StartFreshOptions): Promise<readonly Move[]> {
   const done = await moveAll(startFreshMoves(options.layout, options.stamp));
   const store = done.find(move => move.from === options.layout.storeDir);
-  if (store === undefined) return done;
   try {
-    await clearDeviceEnrollment(
+    if (options.productAccount) {
+      try { await options.productAccount.unpair(AbortSignal.timeout(30_000)); }
+      catch { throw new Error('Could not clear product account custody'); }
+    }
+    if (store !== undefined) await clearDeviceEnrollment(
       { productId: options.productId, storeDir: store.to, ...(options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }) },
       options.deviceCredentials === undefined ? undefined : { deviceCredentials: options.deviceCredentials },
     );

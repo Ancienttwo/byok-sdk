@@ -317,6 +317,7 @@ function patchTarget({ op, path }: ReportPatchOp): string[] | undefined {
     return undefined;
   }
   if (list !== "elements" || !arrayIndex.test(index)) return undefined;
+  if (member === "visibleWhen" && field === undefined) return [list, index, member];
   if (member === "children" || member === "props") {
     if (field === undefined && op === "replace") return [list, index, member];
     if (field === undefined) return undefined;

@@ -48,6 +48,14 @@ export const WATCH_SOURCE_MAX_BYTES_LIMIT = 262_144;
 export const WATCH_PARAM_STRING_MAX = 128;
 /** Parameters one source may declare. */
 export const WATCH_SOURCE_PARAMS_MAX = 8;
+/** Non-removed watches that one signed event may match (ADR-063 O7). */
+export const WATCH_PUSH_FANOUT_MAX = 32;
+/** Recommended replay and clock skew windows for signed push descriptors (ADR-063 O6). */
+export const WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT = 300;
+export const WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT = 60;
+/** Maximum dedupe rows per Hub and maximum expired rows removed per new push (ADR-063 O6). */
+export const WATCH_PUSH_DEDUPE_MAX = 2048;
+export const WATCH_PUSH_DEDUPE_CLEANUP_MAX = 64;
 /** Watch ids, binding ids and source ids: the Host's ids, bounded and URL-safe. */
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** Worker secret names a source may require. The `BYOK_WATCH_` prefix is reserved for the template's own secrets. */
@@ -111,17 +119,27 @@ export const WATCH_CONDITION_OPS = Object.freeze(['lt', 'lte', 'gt', 'gte', 'cro
 /** A local time window `HH:MM`–`HH:MM`; `to` may be `24:00`. */
 export interface WatchLocalWindow { readonly from: string; readonly to: string }
 
-/** One watch configuration version. Immutable once written: a change is a new version (D1). */
-export interface WatchConfig {
+interface WatchConfigFields {
   readonly title: string;
   readonly source: { readonly id: string; readonly params: { readonly [name: string]: string | number } };
   readonly condition: WatchCondition;
-  readonly every: WatchEvery;
-  /** `source`: the source's sessions; a local window must lie inside them. Zones and holidays come only from the catalog. */
-  readonly window: 'source' | WatchLocalWindow;
   readonly sustain: number;
   readonly cooldown: WatchCooldown;
 }
+
+export interface WatchPullConfig extends WatchConfigFields {
+  readonly every: WatchEvery;
+  /** `source`: the source's sessions; a local window must lie inside them. Zones and holidays come only from the catalog. */
+  readonly window: 'source' | WatchLocalWindow;
+}
+
+export interface WatchPushConfig extends WatchConfigFields {
+  readonly every?: never;
+  readonly window?: never;
+}
+
+/** The catalog selects the config shape by source ID. Each written version is immutable. */
+export type WatchConfig = WatchPullConfig | WatchPushConfig;
 
 // ---------------------------------------------------------------------------
 // Catalog (D4)
@@ -132,8 +150,6 @@ export type WatchParamSpec =
   | { readonly type: 'integer'; readonly minimum: number; readonly maximum: number; readonly description?: string };
 
 export interface WatchSourceCalendar {
-  /** IANA zone of the sessions, the release time and the holiday dates. */
-  readonly tz: string;
   /** Trading weekdays. */
   readonly days: readonly RoutineDayOfWeek[];
   /** Local sessions, ascending and disjoint, each `from < to` within one day (`to` may be `24:00`). */
@@ -147,24 +163,62 @@ export interface WatchSourceCalendar {
   readonly holidays?: { readonly through: number; readonly dates: readonly string[] };
 }
 
-/** The data part of one source; its fetch code lives in the Worker template (D4, D5). */
+export type WatchPushAuthDescriptor =
+  | { readonly scheme: 'hmac-sha256'; readonly currentSecret: string; readonly previousSecret?: string }
+  | { readonly scheme: 'ed25519' | 'ecdsa-p256'; readonly keyScope: 'per_endpoint'; readonly currentSecret: string; readonly previousSecret?: string }
+  | {
+    readonly scheme: 'ed25519' | 'ecdsa-p256';
+    readonly keyScope: 'global';
+    /** The signed target URL or a signed recipient ID matched against a required Worker secret. */
+    readonly recipientBinding: 'signed_binding_url' | { readonly secret: string };
+  };
+
+export interface WatchPullChannelDescriptor {
+  readonly mode: 'do_alarm_pull';
+  /** Floor of `every`; a daily source checks once after `release`. */
+  readonly cadence: WatchCadence;
+  readonly calendar: WatchSourceCalendar;
+  /** Local `HH:MM` publication time, required exactly when `cadence` is `daily`. */
+  readonly release?: string;
+}
+
+export interface WatchPushChannelDescriptor {
+  readonly mode: 'signed_vendor_push';
+  readonly vendor: string;
+  readonly auth: WatchPushAuthDescriptor;
+  readonly eventIdStrategy: 'vendor_event_id' | 'canonical_payload_hash';
+  /** 60–3600 seconds. Use {@link WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT} unless the vendor requires a different window. */
+  readonly replayWindowSec: number;
+  /** 5–300 seconds. The recommended value is {@link WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT}. */
+  readonly maxClockSkewSec: number;
+}
+
+export type WatchChannelDescriptor = WatchPullChannelDescriptor | WatchPushChannelDescriptor;
+
+/** The numeric contract of a source and its declared ingress channel (ADR-063 D1). */
 export interface WatchSourceDescriptor {
   readonly id: string;
   readonly label: string;
   readonly unit: string;
+  /** IANA zone used for scheduling, local dates and display. */
+  readonly tz: string;
   /** Closed parameter schema: every parameter is required, nothing else is accepted. */
   readonly params: { readonly [name: string]: WatchParamSpec };
-  /** The source's update interval, the floor of `every`; `daily` sources check once after `release`. */
-  readonly cadence: WatchCadence;
-  readonly calendar: WatchSourceCalendar;
-  /** Local `HH:MM` publication time of a daily source; present exactly when `cadence` is `daily`. */
-  readonly release?: string;
-  /** Worker secret names the source reads. */
+  readonly channel: WatchChannelDescriptor;
+  /** Required Worker secret names. Optional rotation slots are declared in `channel.auth`. */
   readonly secrets: readonly string[];
-  /** Response byte cap; default {@link WATCH_SOURCE_MAX_BYTES_DEFAULT}. */
+  /** Pull response or push body byte cap. Defaults to {@link WATCH_SOURCE_MAX_BYTES_DEFAULT}. */
   readonly maxBytes?: number;
 }
 export type WatchCatalog = readonly WatchSourceDescriptor[];
+
+/** Secret names custody may manage for this source, including the optional rotation slot. */
+export function watchManagedSecrets(source: WatchSourceDescriptor): readonly string[] {
+  const { channel } = source;
+  const previous = channel.mode === 'signed_vendor_push' && 'previousSecret' in channel.auth
+    ? channel.auth.previousSecret : undefined;
+  return [...new Set(previous === undefined ? source.secrets : [...source.secrets, previous])];
+}
 
 export type WatchCatalogIssueCode = 'watch_catalog_invalid';
 export class WatchCatalogError extends ProtocolError {
@@ -214,13 +268,14 @@ export function checkWatchCatalog(catalog: WatchCatalog): WatchCatalog {
   const ids = new Set<string>();
   for (const source of catalog as readonly unknown[]) {
     if (!isRecord(source)) fail('each source must be an object');
-    onlyKeys(source, ['id', 'label', 'unit', 'params', 'cadence', 'calendar', 'release', 'secrets', 'maxBytes'], 'source', fail);
+    onlyKeys(source, ['id', 'label', 'unit', 'tz', 'params', 'channel', 'secrets', 'maxBytes'], 'source', fail);
     const where = `source ${JSON.stringify(source.id)}`;
     if (typeof source.id !== 'string' || !ID.test(source.id)) fail(`${where}: id must match ${ID}`);
     if (ids.has(source.id)) fail(`${where}: duplicate id`);
     ids.add(source.id);
     if (!boundedText(source.label, 80)) fail(`${where}: label must be 1-80 characters`);
     if (typeof source.unit !== 'string' || [...source.unit].length > 16 || /[\u0000-\u001f]/.test(source.unit)) fail(`${where}: unit must be at most 16 characters`);
+    if (!isKnownTimeZone(source.tz)) fail(`${where}: tz must be a known IANA zone`);
     if (!isRecord(source.params)) fail(`${where}: params must be an object`);
     const params = Object.entries(source.params);
     if (params.length > WATCH_SOURCE_PARAMS_MAX) fail(`${where}: at most ${WATCH_SOURCE_PARAMS_MAX} params`);
@@ -241,45 +296,99 @@ export function checkWatchCatalog(catalog: WatchCatalog): WatchCatalog {
         if (!Number.isSafeInteger(spec.minimum) || !Number.isSafeInteger(spec.maximum) || (spec.minimum as number) > (spec.maximum as number)) fail(`${where}: param ${name} needs safe-integer minimum <= maximum`);
       } else fail(`${where}: param ${name} type must be string or integer`);
     }
-    const daily = source.cadence === 'daily';
-    if (!daily && !(WATCH_INTERVALS as readonly unknown[]).includes(source.cadence)) fail(`${where}: cadence must be one of ${WATCH_INTERVALS.join(', ')} or daily`);
-    if (daily !== (source.release !== undefined)) fail(`${where}: release is required exactly when cadence is daily`);
-    if (daily && minutesOf(source.release, false) === null) fail(`${where}: release must be HH:MM`);
     if (!Array.isArray(source.secrets) || source.secrets.length > 4) fail(`${where}: secrets must list at most 4 names`);
     for (const name of source.secrets as unknown[]) {
       if (!isWatchSecretName(name)) fail(`${where}: secret name ${JSON.stringify(name)} must match ${SECRET_NAME} and not start with ${WATCH_RESERVED_SECRET_PREFIX}`);
     }
     if (source.maxBytes !== undefined && (!Number.isInteger(source.maxBytes) || (source.maxBytes as number) < 1 || (source.maxBytes as number) > WATCH_SOURCE_MAX_BYTES_LIMIT)) fail(`${where}: maxBytes must be 1-${WATCH_SOURCE_MAX_BYTES_LIMIT}`);
-    const cal = source.calendar;
-    if (!isRecord(cal)) fail(`${where}: calendar must be an object`);
-    onlyKeys(cal, ['tz', 'days', 'sessions', 'holidays'], `${where} calendar`, fail);
-    if (!isKnownTimeZone(cal.tz)) fail(`${where}: calendar.tz must be a known IANA zone`);
-    if (!Array.isArray(cal.days) || cal.days.length < 1 || cal.days.length > 7) fail(`${where}: calendar.days must list 1-7 weekdays`);
-    for (const d of cal.days as unknown[]) if (!(ROUTINE_DAYS_OF_WEEK as readonly unknown[]).includes(d)) fail(`${where}: unknown weekday ${JSON.stringify(d)}`);
-    if (new Set(cal.days as unknown[]).size !== (cal.days as unknown[]).length) fail(`${where}: calendar.days repeats a day`);
-    if (!Array.isArray(cal.sessions) || cal.sessions.length < 1 || cal.sessions.length > 4) fail(`${where}: calendar.sessions must list 1-4 sessions`);
-    let last = -1;
-    for (const s of cal.sessions as unknown[]) {
-      if (!isRecord(s)) fail(`${where}: each session must be an object`);
-      onlyKeys(s, ['from', 'to'], `${where} session`, fail);
-      const from = minutesOf(s.from, false), to = minutesOf(s.to, true);
-      if (from === null || to === null || from >= to) fail(`${where}: session must be HH:MM-HH:MM with from < to`);
-      if (from! <= last) fail(`${where}: sessions must be ascending and disjoint`);
-      last = to!;
-    }
-    if (cal.holidays !== undefined) {
-      const h = cal.holidays;
-      if (!isRecord(h)) fail(`${where}: calendar.holidays must be an object`);
-      onlyKeys(h, ['through', 'dates'], `${where} holidays`, fail);
-      if (!Number.isInteger(h.through) || (h.through as number) < 2000 || (h.through as number) > 2199) fail(`${where}: holidays.through must be a year 2000-2199`);
-      if (!Array.isArray(h.dates) || h.dates.length > 400) fail(`${where}: holidays.dates must list at most 400 dates`);
-      for (const d of h.dates as unknown[]) {
-        if (!isCalendarDate(d)) fail(`${where}: holiday ${JSON.stringify(d)} must be YYYY-MM-DD`);
-        if (Number(d.slice(0, 4)) > (h.through as number)) fail(`${where}: holiday ${d} is after holidays.through`);
-      }
-    }
+    const channel = source.channel;
+    if (!isRecord(channel)) fail(`${where}: channel must be an object`);
+    if (channel.mode === 'do_alarm_pull') checkPullChannel(channel, where, fail);
+    else if (channel.mode === 'signed_vendor_push') checkPushChannel(channel, source.secrets, where, fail);
+    else fail(`${where}: unknown channel mode`);
   }
   return catalog;
+}
+
+function checkPullChannel(channel: Record<string, unknown>, where: string, fail: (message: string) => never): void {
+  onlyKeys(channel, ['mode', 'cadence', 'calendar', 'release'], `${where} channel`, fail);
+  const daily = channel.cadence === 'daily';
+  if (!daily && !(WATCH_INTERVALS as readonly unknown[]).includes(channel.cadence)) fail(`${where}: cadence must be one of ${WATCH_INTERVALS.join(', ')} or daily`);
+  if (daily !== (channel.release !== undefined)) fail(`${where}: release is required exactly when cadence is daily`);
+  if (daily && minutesOf(channel.release, false) === null) fail(`${where}: release must be HH:MM`);
+  const cal = channel.calendar;
+  if (!isRecord(cal)) fail(`${where}: calendar must be an object`);
+  onlyKeys(cal, ['days', 'sessions', 'holidays'], `${where} calendar`, fail);
+  if (!Array.isArray(cal.days) || cal.days.length < 1 || cal.days.length > 7) fail(`${where}: calendar.days must list 1-7 weekdays`);
+  for (const d of cal.days as unknown[]) if (!(ROUTINE_DAYS_OF_WEEK as readonly unknown[]).includes(d)) fail(`${where}: unknown weekday ${JSON.stringify(d)}`);
+  if (new Set(cal.days as unknown[]).size !== (cal.days as unknown[]).length) fail(`${where}: calendar.days repeats a day`);
+  if (!Array.isArray(cal.sessions) || cal.sessions.length < 1 || cal.sessions.length > 4) fail(`${where}: calendar.sessions must list 1-4 sessions`);
+  let last = -1;
+  for (const s of cal.sessions as unknown[]) {
+    if (!isRecord(s)) fail(`${where}: each session must be an object`);
+    onlyKeys(s, ['from', 'to'], `${where} session`, fail);
+    const from = minutesOf(s.from, false), to = minutesOf(s.to, true);
+    if (from === null || to === null || from >= to) fail(`${where}: session must be HH:MM-HH:MM with from < to`);
+    if (from! <= last) fail(`${where}: sessions must be ascending and disjoint`);
+    last = to!;
+  }
+  if (cal.holidays !== undefined) {
+    const h = cal.holidays;
+    if (!isRecord(h)) fail(`${where}: calendar.holidays must be an object`);
+    onlyKeys(h, ['through', 'dates'], `${where} holidays`, fail);
+    if (!Number.isInteger(h.through) || (h.through as number) < 2000 || (h.through as number) > 2199) fail(`${where}: holidays.through must be a year 2000-2199`);
+    if (!Array.isArray(h.dates) || h.dates.length > 400) fail(`${where}: holidays.dates must list at most 400 dates`);
+    for (const d of h.dates as unknown[]) {
+      if (!isCalendarDate(d)) fail(`${where}: holiday ${JSON.stringify(d)} must be YYYY-MM-DD`);
+      if (Number(d.slice(0, 4)) > (h.through as number)) fail(`${where}: holiday ${d} is after holidays.through`);
+    }
+  }
+}
+
+function checkPushChannel(
+  channel: Record<string, unknown>,
+  secrets: readonly unknown[],
+  where: string,
+  fail: (message: string) => never,
+): void {
+  onlyKeys(channel, ['mode', 'vendor', 'auth', 'eventIdStrategy', 'replayWindowSec', 'maxClockSkewSec'], `${where} channel`, fail);
+  if (typeof channel.vendor !== 'string' || !/^[A-Za-z0-9_-]{1,32}$/.test(channel.vendor)) fail(`${where}: vendor must be a 1-32 character ASCII identifier`);
+  if (channel.eventIdStrategy !== 'vendor_event_id' && channel.eventIdStrategy !== 'canonical_payload_hash') fail(`${where}: invalid eventIdStrategy`);
+  checkSeconds('replayWindowSec', 60, 3600);
+  checkSeconds('maxClockSkewSec', 5, 300);
+
+  const auth = channel.auth;
+  if (!isRecord(auth)) return fail(`${where}: push auth must be an object`);
+  const authWhere = `${where} push auth`;
+  if (auth.scheme === 'hmac-sha256') {
+    onlyKeys(auth, ['scheme', 'currentSecret', 'previousSecret'], authWhere, fail);
+  } else if (auth.scheme === 'ed25519' || auth.scheme === 'ecdsa-p256') {
+    if (auth.keyScope === 'global') {
+      onlyKeys(auth, ['scheme', 'keyScope', 'recipientBinding'], authWhere, fail);
+      const binding = auth.recipientBinding;
+      if (binding === 'signed_binding_url') return;
+      if (!isRecord(binding)) return fail(`${authWhere}: a global key requires signed recipient binding`);
+      onlyKeys(binding, ['secret'], `${authWhere} recipientBinding`, fail);
+      checkRequiredSecret(binding.secret, 'recipientBinding.secret');
+      return;
+    }
+    if (auth.keyScope !== 'per_endpoint') fail(`${authWhere}: keyScope must be per_endpoint or global`);
+    onlyKeys(auth, ['scheme', 'keyScope', 'currentSecret', 'previousSecret'], authWhere, fail);
+  } else {
+    fail(`${authWhere}: unsupported scheme`);
+  }
+  checkRequiredSecret(auth.currentSecret, 'currentSecret');
+  if (auth.previousSecret !== undefined && (!isWatchSecretName(auth.previousSecret) || secrets.includes(auth.previousSecret))) {
+    fail(`${authWhere}: previousSecret must name a separate Worker secret outside descriptor.secrets`);
+  }
+
+  function checkRequiredSecret(secret: unknown, field: string): void {
+    if (!isWatchSecretName(secret) || !secrets.includes(secret)) fail(`${authWhere}: ${field} must be declared in descriptor.secrets`);
+  }
+  function checkSeconds(field: string, min: number, max: number): void {
+    const value = channel[field];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) fail(`${where}: ${field} must be an integer ${min}-${max}`);
+  }
 }
 
 /** Why a configuration was refused. The card and the rejected-action record carry the code (D9). */
@@ -334,19 +443,21 @@ export function checkWatchConfig(config: unknown, catalog: WatchCatalog): WatchC
   try {
     function bad(message: string): never { throw new ConfigIssue('watch_config_invalid', message); }
     if (!isRecord(config)) return bad('config must be an object');
-    onlyKeys(config, ['title', 'source', 'condition', 'every', 'window', 'sustain', 'cooldown'], 'config', bad);
     if (!boundedText(config.title, WATCH_TITLE_MAX) || (config.title as string).trim() !== config.title) bad(`title must be 1-${WATCH_TITLE_MAX} code points without control characters or edge spaces`);
     const sourceRef = config.source;
     if (!isRecord(sourceRef)) return bad('source must be an object');
     onlyKeys(sourceRef, ['id', 'params'], 'source', bad);
     const source = catalog.find(s => s.id === sourceRef.id);
     if (!source) throw new ConfigIssue('watch_source_unknown', `source ${JSON.stringify(sourceRef.id)} is not in the catalog`);
+    const keys = ['title', 'source', 'condition', 'sustain', 'cooldown'];
+    if (source.channel.mode === 'do_alarm_pull') keys.push('every', 'window');
+    onlyKeys(config, keys, 'config', bad);
     const rawParams = sourceRef.params;
     if (!isRecord(rawParams)) throw new ConfigIssue('watch_params_invalid', 'source.params must be an object');
     const params: Record<string, string | number> = {};
-    for (const key of Object.keys(rawParams)) if (!(key in source.params)) throw new ConfigIssue('watch_params_invalid', `source ${source.id} has no param ${key}`);
+    for (const key of Object.keys(rawParams)) if (!Object.hasOwn(source.params, key)) throw new ConfigIssue('watch_params_invalid', `source ${source.id} has no param ${key}`);
     for (const [name, spec] of Object.entries(source.params)) {
-      const v = rawParams[name];
+      const v = Object.hasOwn(rawParams, name) ? rawParams[name] : undefined;
       if (spec.type === 'string') {
         if (!boundedText(v, spec.maxLength)) throw new ConfigIssue('watch_params_invalid', `param ${name} must be a string of 1-${spec.maxLength} characters`);
         if (spec.enum && !spec.enum.includes(v)) throw new ConfigIssue('watch_params_invalid', `param ${name} must be one of ${spec.enum.join(', ')}`);
@@ -356,46 +467,187 @@ export function checkWatchConfig(config: unknown, catalog: WatchCatalog): WatchC
         params[name] = v as number;
       }
     }
-    const condition = checkCondition(config.condition);
-    const every = config.every;
-    if (source.cadence === 'daily') {
-      if (every !== WATCH_EVERY_RELEASE) throw new ConfigIssue('watch_every_invalid', `source ${source.id} is daily: every must be "release"`);
-    } else {
-      if (!(WATCH_INTERVALS as readonly unknown[]).includes(every)) throw new ConfigIssue('watch_every_invalid', `every must be one of ${WATCH_INTERVALS.join(', ')}`);
-      if (watchDurationMinutes(every as WatchInterval) < watchDurationMinutes(source.cadence)) throw new ConfigIssue('watch_every_invalid', `every must not be shorter than the source cadence ${source.cadence}`);
-    }
-    let window: WatchConfig['window'];
-    if (config.window === 'source') window = 'source';
-    else {
-      const w = config.window;
-      if (!isRecord(w)) throw new ConfigIssue('watch_window_invalid', 'window must be "source" or { from, to }');
-      onlyKeys(w, ['from', 'to'], 'window', bad);
-      const from = minutesOf(w.from, false), to = minutesOf(w.to, true);
-      if (from === null || to === null || from >= to) throw new ConfigIssue('watch_window_invalid', 'window must be HH:MM-HH:MM with from < to');
-      if (source.cadence === 'daily') throw new ConfigIssue('watch_window_invalid', `source ${source.id} is daily: window must be "source"`);
-      const sessions = sessionMinutes(source.calendar.sessions);
-      if (from < sessions[0]![0] || to > sessions.at(-1)![1]) throw new ConfigIssue('watch_window_invalid', 'window must lie inside the source sessions');
-      if (!sessions.some(([a, b]) => Math.max(a, from) < Math.min(b, to))) throw new ConfigIssue('watch_window_invalid', 'window overlaps no source session');
-      window = { from: w.from as string, to: w.to as string };
-    }
+    const fields = {
+      title: config.title as string,
+      source: { id: source.id, params },
+      condition: checkCondition(config.condition),
+    };
     if (!Number.isInteger(config.sustain) || (config.sustain as number) < 1 || (config.sustain as number) > WATCH_SUSTAIN_MAX) bad(`sustain must be an integer 1-${WATCH_SUSTAIN_MAX}`);
     if (!(WATCH_COOLDOWNS as readonly unknown[]).includes(config.cooldown)) bad(`cooldown must be one of ${WATCH_COOLDOWNS.join(', ')}`);
-    return {
-      ok: true,
-      source,
-      config: {
-        title: config.title as string,
-        source: { id: source.id, params },
-        condition,
-        every: every as WatchEvery,
-        window,
-        sustain: config.sustain as number,
-        cooldown: config.cooldown as WatchCooldown,
-      },
-    };
+    const timing = { sustain: config.sustain as number, cooldown: config.cooldown as WatchCooldown };
+    const schedule = source.channel.mode === 'do_alarm_pull' ? checkPullSchedule(config, source.id, source.channel, bad) : {};
+    return { ok: true, source, config: { ...fields, ...schedule, ...timing } };
   } catch (error) {
     if (error instanceof ConfigIssue) return { ok: false, code: error.code, message: error.message };
     throw error;
+  }
+}
+
+function checkPullSchedule(
+  config: Record<string, unknown>,
+  sourceId: string,
+  channel: WatchPullChannelDescriptor,
+  bad: (message: string) => never,
+): Pick<WatchPullConfig, 'every' | 'window'> {
+  const every = config.every;
+  if (channel.cadence === 'daily') {
+    if (every !== WATCH_EVERY_RELEASE) throw new ConfigIssue('watch_every_invalid', `source ${sourceId} is daily: every must be "release"`);
+  } else {
+    if (!(WATCH_INTERVALS as readonly unknown[]).includes(every)) throw new ConfigIssue('watch_every_invalid', `every must be one of ${WATCH_INTERVALS.join(', ')}`);
+    if (watchDurationMinutes(every as WatchInterval) < watchDurationMinutes(channel.cadence)) throw new ConfigIssue('watch_every_invalid', `every must not be shorter than the source cadence ${channel.cadence}`);
+  }
+  let window: WatchPullConfig['window'];
+  if (config.window === 'source') window = 'source';
+  else {
+    const w = config.window;
+    if (!isRecord(w)) throw new ConfigIssue('watch_window_invalid', 'window must be "source" or { from, to }');
+    onlyKeys(w, ['from', 'to'], 'window', bad);
+    const from = minutesOf(w.from, false), to = minutesOf(w.to, true);
+    if (from === null || to === null || from >= to) throw new ConfigIssue('watch_window_invalid', 'window must be HH:MM-HH:MM with from < to');
+    if (channel.cadence === 'daily') throw new ConfigIssue('watch_window_invalid', `source ${sourceId} is daily: window must be "source"`);
+    const sessions = sessionMinutes(channel.calendar.sessions);
+    if (from < sessions[0]![0] || to > sessions.at(-1)![1]) throw new ConfigIssue('watch_window_invalid', 'window must lie inside the source sessions');
+    if (!sessions.some(([a, b]) => Math.max(a, from) < Math.min(b, to))) throw new ConfigIssue('watch_window_invalid', 'window overlaps no source session');
+    window = { from: w.from as string, to: w.to as string };
+  }
+  return { every: every as WatchEvery, window };
+}
+
+/**
+ * Admission for a signed push write. Pass the other non-removed rows, excluding
+ * the watch being written. Params are checked configs and match by value.
+ */
+export function checkWatchPushFanout(
+  config: Pick<WatchPushConfig, 'source'>,
+  peers: Iterable<Pick<WatchConfig, 'source'>>,
+): 'watch_push_fanout_limit' | null {
+  const { id, params } = config.source;
+  const entries = Object.entries(params);
+  let matches = 0;
+  for (const { source } of peers) {
+    if (source.id !== id || Object.keys(source.params).length !== entries.length) continue;
+    if (entries.every(([name, value]) => source.params[name] === value) && ++matches >= WATCH_PUSH_FANOUT_MAX) {
+      return 'watch_push_fanout_limit';
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Condition evaluation (ADR-059 D2, ADR-063 D1)
+// ---------------------------------------------------------------------------
+
+/**
+ * The condition state of one watch (ADR-059 D2), kept in its row's runtime
+ * JSON so a check is one row write (D5). Reset by a new version; kept by pause
+ * and resume.
+ */
+export interface WatchConditionState {
+  /** A hit may fire. False after a hit until the condition fails `sustain` checks in a row. */
+  readonly armed: boolean;
+  /** Consecutive checks with the predicate true. */
+  readonly streak: number;
+  /** Consecutive checks with the predicate false while disarmed. */
+  readonly rearmStreak: number;
+  /** Epoch ms before which no hit fires; 0 when none. */
+  readonly cooldownUntil: number;
+  /** The previous reading's value: the `changes` and `pctMove`/`check` base and a hit's `previous`. */
+  readonly last: number | null;
+  /** Local trading date of `dayBase` (`pctMove`/`day` only). */
+  readonly dayKey: string | null;
+  /** First reading of `dayKey`: the `pctMove`/`day` base. */
+  readonly dayBase: number | null;
+}
+
+/** The state of a new version. `crosses` starts disarmed: it must first be seen on the other side for `sustain` checks (D2). */
+export function initialConditionState(condition: WatchCondition): WatchConditionState {
+  return { armed: condition.op !== 'crosses', streak: 0, rearmStreak: 0, cooldownUntil: 0, last: null, dayKey: null, dayBase: null };
+}
+
+/** Whether the `pctMove`/`day` base applies, so the caller computes the local date only for those watches (CPU budget, D5). */
+export function needsLocalDate(condition: WatchCondition): boolean {
+  return condition.op === 'pctMove' && condition.window === 'day';
+}
+
+export interface WatchConditionStep {
+  readonly state: WatchConditionState;
+  /** Present when this reading fires: its value and the reading before it. */
+  readonly hit: { readonly value: number; readonly previous: number | null } | null;
+}
+
+/**
+ * One successful reading through the shared ADR-059 D2 state machine.
+ *
+ * - Predicate: `lt`/`lte`/`gt`/`gte` on the value; `crosses` is `value < threshold`
+ *   (down) or `> threshold` (up); `changes` needs a previous value and
+ *   `|v − last| ≥ minDelta`; `pctMove` needs a nonzero base and
+ *   `|v − base| / |base| · 100 ≥ pct`, the base being `last` (`check`) or the
+ *   day's first reading (`day`, re-based when `localDate` changes).
+ * - True: `streak + 1`, `rearmStreak = 0`; a hit fires when armed, the streak
+ *   reached `sustain` and the cooldown is over, which disarms and starts the
+ *   cooldown. A hit held back by the cooldown stays armed and fires on the
+ *   first true check after it (edge triggering, D2).
+ * - False: `streak = 0`; when disarmed, `rearmStreak + 1`, re-arming at `sustain`.
+ *
+ * `localDate` is the watch's local trading date of `now` for `pctMove`/`day`
+ * (see {@link needsLocalDate}) and null otherwise.
+ */
+export function stepCondition(
+  config: Pick<WatchConfig, 'condition' | 'sustain' | 'cooldown'>,
+  state: WatchConditionState,
+  value: number,
+  now: number,
+  localDate: string | null,
+): WatchConditionStep {
+  const { condition, sustain } = config;
+  let { dayKey, dayBase } = state;
+  if (condition.op === 'pctMove' && condition.window === 'day' && localDate !== dayKey) {
+    dayKey = localDate;
+    dayBase = value;
+  }
+  const previous = state.last;
+  const satisfied = predicate(condition, value, previous, dayBase);
+  let { armed, streak, rearmStreak, cooldownUntil } = state;
+  let hit: WatchConditionStep['hit'] = null;
+  if (satisfied) {
+    streak += 1;
+    rearmStreak = 0;
+    if (armed && streak >= sustain && now >= cooldownUntil) {
+      hit = { value, previous };
+      armed = false;
+      cooldownUntil = now + watchDurationMinutes(config.cooldown) * 60_000;
+    }
+  } else {
+    streak = 0;
+    if (!armed) {
+      rearmStreak += 1;
+      if (rearmStreak >= sustain) { armed = true; rearmStreak = 0; }
+    }
+  }
+  return { state: { armed, streak, rearmStreak, cooldownUntil, last: value, dayKey, dayBase }, hit };
+}
+
+/** The D2 predicate of one reading. */
+function predicate(condition: WatchCondition, value: number, last: number | null, dayBase: number | null): boolean {
+  switch (condition.op) {
+    case 'lt': return value < condition.value;
+    case 'lte': return value <= condition.value;
+    case 'gt': return value > condition.value;
+    case 'gte': return value >= condition.value;
+    case 'crosses': return condition.direction === 'down' ? value < condition.value : value > condition.value;
+    case 'changes': return last !== null && Math.abs(value - last) >= condition.minDelta;
+    case 'pctMove': {
+      const base = condition.window === 'check' ? last : dayBase;
+      return base !== null && base !== 0 && (Math.abs(value - base) / Math.abs(base)) * 100 >= condition.pct;
+    }
+  }
+}
+
+/** Whether one reading alone meets the condition: the dry run's `satisfied`. Conditions that need history are false (D9). */
+export function satisfiedOnce(condition: WatchCondition, value: number): boolean {
+  switch (condition.op) {
+    case 'lt': case 'lte': case 'gt': case 'gte': return predicate(condition, value, null, null);
+    default: return false;
   }
 }
 
@@ -408,8 +660,8 @@ const UTC_DAY_NAME: readonly RoutineDayOfWeek[] = ['sun', 'mon', 'tue', 'wed', '
 const CALENDAR_SEARCH_DAYS = 370;
 
 /** The local minute segments a configuration checks in, intersected with the source sessions. */
-function checkSegments(config: WatchConfig, source: WatchSourceDescriptor): Array<readonly [number, number]> {
-  const sessions = sessionMinutes(source.calendar.sessions);
+function checkSegments(config: WatchPullConfig, channel: WatchPullChannelDescriptor): Array<readonly [number, number]> {
+  const sessions = sessionMinutes(channel.calendar.sessions);
   if (config.window === 'source') return sessions;
   const from = minutesOf(config.window.from, false)!, to = minutesOf(config.window.to, true)!;
   return sessions.map(([a, b]) => [Math.max(a, from), Math.min(b, to)] as const).filter(([a, b]) => a <= b);
@@ -421,8 +673,10 @@ function checkSegments(config: WatchConfig, source: WatchSourceDescriptor): Arra
  * (both ends included). A daily watch checks at `release`.
  */
 export function watchCheckMinutes(config: WatchConfig, source: WatchSourceDescriptor): readonly number[] {
-  if (config.every === WATCH_EVERY_RELEASE) return [minutesOf(source.release, false)!];
-  const segments = checkSegments(config, source);
+  const { channel } = source;
+  if (channel.mode === 'signed_vendor_push' || config.every === undefined) return [];
+  if (config.every === WATCH_EVERY_RELEASE) return [minutesOf(channel.release, false)!];
+  const segments = checkSegments(config, channel);
   if (segments.length === 0) return [];
   const step = watchDurationMinutes(config.every);
   const start = segments[0]![0];
@@ -446,16 +700,17 @@ export type WatchNextCheck =
  * {@link watchCheckMinutes}. Assumes a config that passed
  * {@link checkWatchConfig} against `source`. Local times resolve as routines
  * do: a skipped time moves later by the gap, a repeated one takes the earlier
- * instant.
+ * instant. A push source has no scheduled check.
  */
 export function nextWatchCheck(config: WatchConfig, source: WatchSourceDescriptor, after: number): WatchNextCheck {
   if (!Number.isSafeInteger(after)) throw new RangeError('after must be a safe-integer epoch ms');
-  const cal = source.calendar;
+  if (source.channel.mode === 'signed_vendor_push') return { none: true };
+  const cal = source.channel.calendar;
   const minutes = watchCheckMinutes(config, source);
   if (minutes.length === 0) return { none: true };
   const holidays = cal.holidays ? new Set(cal.holidays.dates) : undefined;
   const days = new Set(cal.days);
-  const localAfter = zonedWallClock(cal.tz, after);
+  const localAfter = zonedWallClock(source.tz, after);
   const day0 = Math.floor(localAfter / DAY_MS) * DAY_MS;
   for (let k = -1; k <= CALENDAR_SEARCH_DAYS; k += 1) {
     const midnight = day0 + k * DAY_MS;
@@ -463,7 +718,7 @@ export function nextWatchCheck(config: WatchConfig, source: WatchSourceDescripto
     if (cal.holidays && date.getUTCFullYear() > cal.holidays.through) return { expired: true };
     if (!days.has(UTC_DAY_NAME[date.getUTCDay()]!)) continue;
     if (holidays?.has(date.toISOString().slice(0, 10))) continue;
-    const at = firstPointAfter(cal.tz, midnight, minutes, after);
+    const at = firstPointAfter(source.tz, midnight, minutes, after);
     if (at !== null) return { at };
   }
   return { none: true };
@@ -512,7 +767,7 @@ function firstPointAfter(tz: string, midnight: number, minutes: readonly number[
 
 /** The local trading date (`YYYY-MM-DD`) of an instant in the source's zone: the key of the `pctMove` day base (D2). */
 export function watchLocalDate(source: WatchSourceDescriptor, instant: number): string {
-  return new Date(zonedWallClock(source.calendar.tz, instant)).toISOString().slice(0, 10);
+  return new Date(zonedWallClock(source.tz, instant)).toISOString().slice(0, 10);
 }
 
 // ---------------------------------------------------------------------------
@@ -520,9 +775,11 @@ export function watchLocalDate(source: WatchSourceDescriptor, instant: number): 
 // ---------------------------------------------------------------------------
 
 export interface WatchUsageProjection {
-  /** Checks on a full trading day of every watch: each is one external subrequest and one row write. */
+  /** Pull checks on a full trading day: each is one external subrequest and one row write. */
   readonly checksPerDay: number;
-  /** Upper bound of hits on such a day, from each watch's cooldown and check count. */
+  /** Configured push watches. Their traffic cannot be projected from the catalog. */
+  readonly pushWatchCount: number;
+  /** Upper bound of pull hits on such a day, from each watch's cooldown and check count. */
   readonly hitsPerDayMax: number;
   /** Alarm invocations, bounded by checks (no two watches assumed to share an instant). */
   readonly alarmsPerDay: number;
@@ -541,10 +798,14 @@ export interface WatchUsageProjection {
  * Not a measurement. Configs must have passed {@link checkWatchConfig}.
  */
 export function projectWatchUsage(configs: readonly WatchConfig[], catalog: WatchCatalog): WatchUsageProjection {
-  let checks = 0, hits = 0;
+  let checks = 0, hits = 0, pushWatchCount = 0;
   for (const config of configs) {
     const source = catalog.find(s => s.id === config.source.id);
     if (!source) throw new WatchCatalogError(`source ${JSON.stringify(config.source.id)} is not in the catalog`);
+    if (source.channel.mode === 'signed_vendor_push') {
+      pushWatchCount += 1;
+      continue;
+    }
     const points = watchCheckMinutes(config, source);
     checks += points.length;
     if (points.length === 0) continue;
@@ -560,6 +821,7 @@ export function projectWatchUsage(configs: readonly WatchConfig[], catalog: Watc
   };
   return {
     checksPerDay: checks,
+    pushWatchCount,
     hitsPerDayMax: hits,
     alarmsPerDay: alarms,
     rowWritesPerDay: rowWrites,
@@ -662,7 +924,7 @@ export function analyzeWatchUpgradeImpact(
       if (miss.length) reasons.push('secret_missing');
       if (pend.length) reasons.push('secret_not_in_worker');
     }
-    if (c.ok) {
+    if (c.ok && c.source.channel.mode === 'do_alarm_pull') {
       const next = nextWatchCheck(c.config, c.source, options.now);
       if ('expired' in next) reasons.push('calendar_expired');
       else if ('at' in next && w.health === 'calendar_expired') reasons.push('calendar_recovered');
@@ -718,35 +980,35 @@ function conditionSchema(): ResultSchema {
 /** The `config` draft schema: one branch per source, each with that source's params, intervals and window. */
 export function watchConfigSchema(catalog: WatchCatalog): ResultSchema {
   const branches = catalog.map((source): ResultSchema => {
-    const daily = source.cadence === 'daily';
-    const every = daily ? [WATCH_EVERY_RELEASE] : WATCH_INTERVALS.filter(i => watchDurationMinutes(i) >= watchDurationMinutes(source.cadence as WatchInterval));
-    const window: ResultSchema = daily ? { const: 'source' } : {
-      oneOf: [
-        { const: 'source' },
-        { type: 'object', additionalProperties: false, required: ['from', 'to'], description: 'Local HH:MM inside the source sessions', properties: { from: { type: 'string', minLength: 5, maxLength: 5 }, to: { type: 'string', minLength: 5, maxLength: 5 } } },
-      ],
-    };
-    return {
-      type: 'object', additionalProperties: false,
-      required: ['title', 'source', 'condition', 'every', 'window', 'sustain', 'cooldown'],
-      properties: {
-        title: { type: 'string', minLength: 1, maxLength: WATCH_TITLE_MAX },
-        source: {
-          type: 'object', additionalProperties: false, required: ['id', 'params'],
-          properties: {
-            id: { const: source.id, description: `${source.label} (${source.unit})` },
-            params: { type: 'object', additionalProperties: false, required: Object.keys(source.params), properties: Object.fromEntries(Object.entries(source.params).map(([k, v]) => [k, paramSchema(v)])) },
-          },
+    const properties: Record<string, ResultSchema> = {
+      title: { type: 'string', minLength: 1, maxLength: WATCH_TITLE_MAX },
+      source: {
+        type: 'object', additionalProperties: false, required: ['id', 'params'],
+        properties: {
+          id: { const: source.id, description: `${source.label} (${source.unit})` },
+          params: { type: 'object', additionalProperties: false, required: Object.keys(source.params), properties: Object.fromEntries(Object.entries(source.params).map(([k, v]) => [k, paramSchema(v)])) },
         },
-        condition: conditionSchema(),
-        every: { enum: every },
-        window,
-        sustain: { type: 'integer', minimum: 1, maximum: WATCH_SUSTAIN_MAX },
-        cooldown: { enum: WATCH_COOLDOWNS },
       },
+      condition: conditionSchema(),
+      ...(source.channel.mode === 'do_alarm_pull' ? pullScheduleSchema(source.channel) : {}),
+      sustain: { type: 'integer', minimum: 1, maximum: WATCH_SUSTAIN_MAX },
+      cooldown: { enum: WATCH_COOLDOWNS },
     };
+    return { type: 'object', additionalProperties: false, required: Object.keys(properties), properties };
   });
   return branches.length === 1 ? branches[0]! : { oneOf: branches };
+}
+
+function pullScheduleSchema(channel: WatchPullChannelDescriptor): Record<string, ResultSchema> {
+  const daily = channel.cadence === 'daily';
+  const every = daily ? [WATCH_EVERY_RELEASE] : WATCH_INTERVALS.filter(i => watchDurationMinutes(i) >= watchDurationMinutes(channel.cadence as WatchInterval));
+  const window: ResultSchema = daily ? { const: 'source' } : {
+    oneOf: [
+      { const: 'source' },
+      { type: 'object', additionalProperties: false, required: ['from', 'to'], description: 'Local HH:MM inside the source sessions', properties: { from: { type: 'string', minLength: 5, maxLength: 5 }, to: { type: 'string', minLength: 5, maxLength: 5 } } },
+    ],
+  };
+  return { every: { enum: every }, window };
 }
 
 /**
@@ -781,6 +1043,8 @@ export const WATCH_ROUTES = Object.freeze({
   status: '/v1/status',
   dryRun: '/v1/dry-run',
   doorbell: '/v1/doorbell',
+  /** Signed vendor `POST`; followed by `/<sourceId>`. */
+  push: '/v1/push',
   /** `PUT` writes a version and state, `DELETE` removes; followed by `/<watchId>`. */
   watches: '/v1/watches',
   /** `POST {@link WatchGenerationRequest}`: the generation stops checking and waits for checks in flight (D5 handoff). */
@@ -846,6 +1110,7 @@ export interface WatchStatus {
   readonly generation: number;
   /** UTC date of the counters; they reset with Cloudflare's daily limits. */
   readonly day: string;
+  /** Checks count evaluations on either channel. Alarms count only DO alarms. */
   readonly usage: { readonly checks: number; readonly rowWrites: number; readonly alarms: number };
   readonly watches: readonly WatchRunStatus[];
 }
@@ -894,6 +1159,9 @@ export interface WatchGenerationState {
 export interface WatchRouteError { readonly error: WatchRouteErrorCode; readonly message: string }
 export type WatchRouteErrorCode =
   | 'unauthorized' | 'not_found' | 'method_not_allowed' | 'bad_request' | 'version_stale' | 'watch_limit' | 'not_configured'
+  | 'watch_push_fanout_limit' | 'watch_dry_run_unsupported' | 'generation_sealed' | 'push_dedupe_full'
+  | 'payload_too_large' | 'timestamp_out_of_window' | 'invalid_signature' | 'recipient_mismatch'
+  | 'secret_missing' | 'source_not_json' | 'source_not_number'
   | WatchConfigIssueCode;
 
 export class WatchWireError extends ProtocolError {

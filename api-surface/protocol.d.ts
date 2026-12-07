@@ -692,6 +692,11 @@
 //   WATCH_INBOX_PROTOCOL -> dist/watch.d.ts
 //   WATCH_INTERVALS -> dist/watch.d.ts
 //   WATCH_PARAM_STRING_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_DEDUPE_CLEANUP_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_DEDUPE_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_FANOUT_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT -> dist/watch.d.ts
+//   WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT -> dist/watch.d.ts
 //   WATCH_RESERVED_SECRET_PREFIX -> dist/watch.d.ts
 //   WATCH_ROUTES -> dist/watch.d.ts
 //   WATCH_SOURCE_MAX_BYTES_DEFAULT -> dist/watch.d.ts
@@ -707,9 +712,12 @@
 //   WatchCatalog -> dist/watch.d.ts
 //   WatchCatalogError -> dist/watch.d.ts
 //   WatchCatalogIssueCode -> dist/watch.d.ts
+//   WatchChannelDescriptor -> dist/watch.d.ts
 //   WatchCheckError -> dist/watch.d.ts
 //   WatchCondition -> dist/watch.d.ts
 //   WatchConditionOp -> dist/watch.d.ts
+//   WatchConditionState -> dist/watch.d.ts
+//   WatchConditionStep -> dist/watch.d.ts
 //   WatchConfig -> dist/watch.d.ts
 //   WatchConfigCheck -> dist/watch.d.ts
 //   WatchConfigIssueCode -> dist/watch.d.ts
@@ -730,6 +738,11 @@
 //   WatchLocalWindow -> dist/watch.d.ts
 //   WatchNextCheck -> dist/watch.d.ts
 //   WatchParamSpec -> dist/watch.d.ts
+//   WatchPullChannelDescriptor -> dist/watch.d.ts
+//   WatchPullConfig -> dist/watch.d.ts
+//   WatchPushAuthDescriptor -> dist/watch.d.ts
+//   WatchPushChannelDescriptor -> dist/watch.d.ts
+//   WatchPushConfig -> dist/watch.d.ts
 //   WatchRouteError -> dist/watch.d.ts
 //   WatchRouteErrorCode -> dist/watch.d.ts
 //   WatchRunState -> dist/watch.d.ts
@@ -749,8 +762,11 @@
 //   analyzeWatchUpgradeImpact -> dist/watch.d.ts
 //   checkWatchCatalog -> dist/watch.d.ts
 //   checkWatchConfig -> dist/watch.d.ts
+//   checkWatchPushFanout -> dist/watch.d.ts
+//   initialConditionState -> dist/watch.d.ts
 //   isWatchId -> dist/watch.d.ts
 //   isWatchSecretName -> dist/watch.d.ts
+//   needsLocalDate -> dist/watch.d.ts
 //   nextWatchCheck -> dist/watch.d.ts
 //   parseWatchDoorbell -> dist/watch.d.ts
 //   parseWatchDryRunResult -> dist/watch.d.ts
@@ -759,11 +775,14 @@
 //   parseWatchInboxPage -> dist/watch.d.ts
 //   parseWatchStatus -> dist/watch.d.ts
 //   projectWatchUsage -> dist/watch.d.ts
+//   satisfiedOnce -> dist/watch.d.ts
+//   stepCondition -> dist/watch.d.ts
 //   watchCheckMinutes -> dist/watch.d.ts
 //   watchConfigSchema -> dist/watch.d.ts
 //   watchDraftSchemas -> dist/watch.d.ts
 //   watchDurationMinutes -> dist/watch.d.ts
 //   watchLocalDate -> dist/watch.d.ts
+//   watchManagedSecrets -> dist/watch.d.ts
 // ==== @byok-sdk/protocol dist/agent-egress.d.ts ====
 import { z } from 'zod';
 export declare const AGENT_MESSAGE_DRAFT_FRAME_MAX_BYTES: number;
@@ -8618,6 +8637,11 @@ export declare const WATCH_SOURCE_MAX_BYTES_DEFAULT = 65536;
 export declare const WATCH_SOURCE_MAX_BYTES_LIMIT = 262144;
 export declare const WATCH_PARAM_STRING_MAX = 128;
 export declare const WATCH_SOURCE_PARAMS_MAX = 8;
+export declare const WATCH_PUSH_FANOUT_MAX = 32;
+export declare const WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT = 300;
+export declare const WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT = 60;
+export declare const WATCH_PUSH_DEDUPE_MAX = 2048;
+export declare const WATCH_PUSH_DEDUPE_CLEANUP_MAX = 64;
 export declare const WATCH_RESERVED_SECRET_PREFIX = "BYOK_WATCH_";
 export declare function isWatchSecretName(name: unknown): name is string;
 export declare const WATCH_USAGE_WARN_SHARE = 0.8;
@@ -8659,7 +8683,8 @@ export interface WatchLocalWindow {
     readonly from: string;
     readonly to: string;
 }
-export interface WatchConfig {
+// support
+interface WatchConfigFields {
     readonly title: string;
     readonly source: {
         readonly id: string;
@@ -8668,11 +8693,18 @@ export interface WatchConfig {
         };
     };
     readonly condition: WatchCondition;
-    readonly every: WatchEvery;
-    readonly window: 'source' | WatchLocalWindow;
     readonly sustain: number;
     readonly cooldown: WatchCooldown;
 }
+export interface WatchPullConfig extends WatchConfigFields {
+    readonly every: WatchEvery;
+    readonly window: 'source' | WatchLocalWindow;
+}
+export interface WatchPushConfig extends WatchConfigFields {
+    readonly every?: never;
+    readonly window?: never;
+}
+export type WatchConfig = WatchPullConfig | WatchPushConfig;
 export type WatchParamSpec = {
     readonly type: 'string';
     readonly maxLength: number;
@@ -8685,7 +8717,6 @@ export type WatchParamSpec = {
     readonly description?: string;
 };
 export interface WatchSourceCalendar {
-    readonly tz: string;
     readonly days: readonly RoutineDayOfWeek[];
     readonly sessions: readonly WatchLocalWindow[];
     readonly holidays?: {
@@ -8693,20 +8724,51 @@ export interface WatchSourceCalendar {
         readonly dates: readonly string[];
     };
 }
+export type WatchPushAuthDescriptor = {
+    readonly scheme: 'hmac-sha256';
+    readonly currentSecret: string;
+    readonly previousSecret?: string;
+} | {
+    readonly scheme: 'ed25519' | 'ecdsa-p256';
+    readonly keyScope: 'per_endpoint';
+    readonly currentSecret: string;
+    readonly previousSecret?: string;
+} | {
+    readonly scheme: 'ed25519' | 'ecdsa-p256';
+    readonly keyScope: 'global';
+    readonly recipientBinding: 'signed_binding_url' | {
+        readonly secret: string;
+    };
+};
+export interface WatchPullChannelDescriptor {
+    readonly mode: 'do_alarm_pull';
+    readonly cadence: WatchCadence;
+    readonly calendar: WatchSourceCalendar;
+    readonly release?: string;
+}
+export interface WatchPushChannelDescriptor {
+    readonly mode: 'signed_vendor_push';
+    readonly vendor: string;
+    readonly auth: WatchPushAuthDescriptor;
+    readonly eventIdStrategy: 'vendor_event_id' | 'canonical_payload_hash';
+    readonly replayWindowSec: number;
+    readonly maxClockSkewSec: number;
+}
+export type WatchChannelDescriptor = WatchPullChannelDescriptor | WatchPushChannelDescriptor;
 export interface WatchSourceDescriptor {
     readonly id: string;
     readonly label: string;
     readonly unit: string;
+    readonly tz: string;
     readonly params: {
         readonly [name: string]: WatchParamSpec;
     };
-    readonly cadence: WatchCadence;
-    readonly calendar: WatchSourceCalendar;
-    readonly release?: string;
+    readonly channel: WatchChannelDescriptor;
     readonly secrets: readonly string[];
     readonly maxBytes?: number;
 }
 export type WatchCatalog = readonly WatchSourceDescriptor[];
+export declare function watchManagedSecrets(source: WatchSourceDescriptor): readonly string[];
 export type WatchCatalogIssueCode = 'watch_catalog_invalid';
 export declare class WatchCatalogError extends ProtocolError {
     readonly code: WatchCatalogIssueCode;
@@ -8724,6 +8786,27 @@ export type WatchConfigCheck = {
     readonly message: string;
 };
 export declare function checkWatchConfig(config: unknown, catalog: WatchCatalog): WatchConfigCheck;
+export declare function checkWatchPushFanout(config: Pick<WatchPushConfig, 'source'>, peers: Iterable<Pick<WatchConfig, 'source'>>): 'watch_push_fanout_limit' | null;
+export interface WatchConditionState {
+    readonly armed: boolean;
+    readonly streak: number;
+    readonly rearmStreak: number;
+    readonly cooldownUntil: number;
+    readonly last: number | null;
+    readonly dayKey: string | null;
+    readonly dayBase: number | null;
+}
+export declare function initialConditionState(condition: WatchCondition): WatchConditionState;
+export declare function needsLocalDate(condition: WatchCondition): boolean;
+export interface WatchConditionStep {
+    readonly state: WatchConditionState;
+    readonly hit: {
+        readonly value: number;
+        readonly previous: number | null;
+    } | null;
+}
+export declare function stepCondition(config: Pick<WatchConfig, 'condition' | 'sustain' | 'cooldown'>, state: WatchConditionState, value: number, now: number, localDate: string | null): WatchConditionStep;
+export declare function satisfiedOnce(condition: WatchCondition, value: number): boolean;
 export declare function watchCheckMinutes(config: WatchConfig, source: WatchSourceDescriptor): readonly number[];
 export type WatchNextCheck = {
     readonly at: number;
@@ -8738,6 +8821,7 @@ export declare function nextWatchCheck(config: WatchConfig, source: WatchSourceD
 export declare function watchLocalDate(source: WatchSourceDescriptor, instant: number): string;
 export interface WatchUsageProjection {
     readonly checksPerDay: number;
+    readonly pushWatchCount: number;
     readonly hitsPerDayMax: number;
     readonly alarmsPerDay: number;
     readonly rowWritesPerDay: number;
@@ -8795,6 +8879,7 @@ export declare const WATCH_ROUTES: Readonly<{
     status: "/v1/status";
     dryRun: "/v1/dry-run";
     doorbell: "/v1/doorbell";
+    push: "/v1/push";
     watches: "/v1/watches";
     seal: "/v1/generation/seal";
     resume: "/v1/generation/resume";
@@ -8891,7 +8976,7 @@ export interface WatchRouteError {
     readonly error: WatchRouteErrorCode;
     readonly message: string;
 }
-export type WatchRouteErrorCode = 'unauthorized' | 'not_found' | 'method_not_allowed' | 'bad_request' | 'version_stale' | 'watch_limit' | 'not_configured' | WatchConfigIssueCode;
+export type WatchRouteErrorCode = 'unauthorized' | 'not_found' | 'method_not_allowed' | 'bad_request' | 'version_stale' | 'watch_limit' | 'not_configured' | 'watch_push_fanout_limit' | 'watch_dry_run_unsupported' | 'generation_sealed' | 'push_dedupe_full' | 'payload_too_large' | 'timestamp_out_of_window' | 'invalid_signature' | 'recipient_mismatch' | 'secret_missing' | 'source_not_json' | 'source_not_number' | WatchConfigIssueCode;
 export declare class WatchWireError extends ProtocolError {
     readonly code = "watch_wire_invalid";
     constructor(message: string);

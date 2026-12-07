@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 设备在 fresh task 开头注入有上限的 MEMORY.md，不加第二个常驻文件，Host 不再拼记忆
-status: accepted
 decidedAt: 2026-11-04
 appliesTo:
   - sdk-root
@@ -10,8 +9,6 @@ appliesTo:
 # ADR-048：设备在 fresh task 开头注入 `MEMORY.md`
 
 > **来源**：issue [#1439](https://github.com/Ancienttwo/byok-sdk/issues/1439)。owner 决定见 [6639942055](https://github.com/Ancienttwo/byok-sdk/issues/1439#issuecomment-6639942055)（不加单独文件，由设备注入）和 [6637367812](https://github.com/Ancienttwo/byok-sdk/issues/1439#issuecomment-6637367812)（写超上限时只恢复这个文件）。设计裁定见 [6640052385](https://github.com/Ancienttwo/byok-sdk/issues/1439#issuecomment-6640052385)，[6642973099](https://github.com/Ancienttwo/byok-sdk/issues/1439#issuecomment-6642973099) 修订了注入条件和 guidance 布局说明。
-
-状态：已决定（owner 2026-11-04）。
 
 ## 1. 背景
 

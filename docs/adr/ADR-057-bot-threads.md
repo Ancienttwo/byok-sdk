@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: K8 Bot 线程：协调者 main + 并行执行者线程（memory-reader、跨 Turn 会话续接、双向信箱、自动归类与生命周期）
-status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -12,7 +11,7 @@ appliesTo:
 > **来源与追踪**：[#2708](https://github.com/Ancienttwo/byok-sdk/issues/2708)、[#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)、[#2712](https://github.com/Ancienttwo/byok-sdk/issues/2712)、[#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751) 与 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（Bot 线程重构：协调者 + 并行线程）。下游为 AiphaBee。
 > **承接与关联**：[ADR-046](./ADR-046-bot-shape-agent-unit.md)（Agent 是核心包单位；一个 Bot 一个 home、一份 persona、一份记忆、一个 writer；执行者线程作为 `memory-reader` 可按线程选择不同 runtime 与模型）、[ADR-064](./ADR-064-model-profiles-and-provider-selection.md)（模型档案、provider 白名单、每小时额度读取与选型复核）、[ADR-058](./ADR-058-external-effect-tools.md)（外部工具与权限）、[ADR-059](./ADR-059-watch-triggers.md)（watch 线程与命中触发）。
 > **修订**：修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）：确立「协调者 `main` + 并行执行者线程」模型，规定线程 `memory-reader` 并行执行与跨 Turn 会话续接、资源文件夹与工具可写面、双向信箱、自动归类、状态与生命周期、默认 `auto` 自主度、`ask_user` 推荐与后果字段、精简 IM 通知、Main Bot / Captain 规则与 `bot-turn-outcome.v3` / `K8_FORMAT = 9`。
-> **状态说明**：`accepted`（原案 2026-12-04 签核；2026-12-07 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 融入 Owner 当日决定并原地修订，P0 文档 PR 签核后进入 P1/P2 实现与 `docs/spec.md` 同步）。
+> **签核与推进范围**：原案 2026-12-04 签核；2026-12-07 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 融入 Owner 当日决定并原地修订，P0 文档 PR 后进入 P1/P2 实现与 `docs/spec.md` 同步。
 
 ## 1. 背景与目标模型
 

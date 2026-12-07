@@ -176,7 +176,7 @@ const SCRIPTS: ((turn: ScriptedTurn) => Promise<string>)[] = [
     const holders = await turn.show('get_shareholders', code, 'shareholding', code);
     const actions = await turn.show('get_corporate_actions', code, 'event_timeline');
     // Forbidden path, stale rev, then a new block referencing Turn 1's widget w1.
-    await turn.patchReport(reportId, baseRev, [{ op: 'add', path: '/elements/2/visibleWhen', value: { filter: 'view', in: ['all'] } }]);
+    await turn.patchReport(reportId, baseRev, [{ op: 'add', path: '/elements/2/visibleWhen/in/-', value: 'all' }]);
     await turn.patchReport(reportId, baseRev + 98, [{ op: 'replace', path: '/elements/0/props/layout', value: 'dashboard' }]);
     await turn.patchReport(reportId, baseRev, [
       { op: 'add', path: '/blocks/-', value: { blockId: 'b_old', kind: 'metric_compare', binding: { widgetId: 'w1' } } },

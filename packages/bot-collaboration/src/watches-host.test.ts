@@ -14,8 +14,8 @@ import type { CardStart } from './commit';
 /** ADR-059 on an L Host: the watch cards, the hit Turns and the ledger rows, through the real SDK and daemon. */
 
 const CATALOG: WatchCatalog = [{
-  id: 'hk-quote', label: 'HK quote', unit: 'HKD', params: { symbol: { type: 'string', maxLength: 8 } }, cadence: '1m',
-  calendar: { tz: 'Asia/Hong_Kong', days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '09:30', to: '12:00' }, { from: '13:00', to: '16:00' }] },
+  id: 'hk-quote', label: 'HK quote', unit: 'HKD', params: { symbol: { type: 'string', maxLength: 8 } }, tz: 'Asia/Hong_Kong',
+  channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '09:30', to: '12:00' }, { from: '13:00', to: '16:00' }] } },
   secrets: ['QUOTE_KEY'],
 }];
 const CONFIG: WatchConfig = { title: 'Tencent below 380', source: { id: 'hk-quote', params: { symbol: '00700' } },

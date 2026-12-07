@@ -3,7 +3,7 @@
 > **Origin**: PR [#536](https://github.com/Ancienttwo/byok-sdk/pull/536), issue [#514](https://github.com/Ancienttwo/byok-sdk/issues/514). The decisions are §0 Ruling, §9 Q1–Q11 and §10 Non-goals. The other sections are their context.
 > **Moved**: #1291 moved this file here from the retired plans directory (`2026-10-19-byok-mcp-server-external-bot-beta.md`). The text is unchanged, except links to moved or removed files, which now point to the new path or to the PR that merged the removed file.
 
-Status: beta plan, docs only. No product code. Date: 2026-10-19. Q1–Q11 DECIDED (Aimpact, 2026-10-19 14:11 HKT; §9).
+Date: 2026-10-19. Q1–Q11 DECIDED (Aimpact, 2026-10-19 14:11 HKT; §9).
 PR: [#536](https://github.com/Ancienttwo/byok-sdk/pull/536) (this main document). Hermes client deltas: [#539](https://github.com/Ancienttwo/byok-sdk/pull/539), https://github.com/Ancienttwo/byok-sdk/pull/539. Optional Grok CLI runtime: [#514 plan](https://github.com/Ancienttwo/byok-sdk/pull/536).
 Baseline: byok-sdk `origin/main@5b988a6e` (includes K8-S, #525). OAR `c264f17` (0.67.0).
 

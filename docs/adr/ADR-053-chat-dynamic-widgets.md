@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: NSH 桌面对话的动态 widget：纯数据规格、Host 校验与解析、nsh/base/plot 渲染、k8.act 交互
-status: accepted
 decidedAt: 2026-11-27
 appliesTo:
   - sdk-root
@@ -11,7 +10,7 @@ appliesTo:
 
 > **来源与追踪**：总 issue [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552)，本 ADR 由调研子 issue [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) 产出，约束后续子 issue [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554)（Host 工具、校验、解析、条目投影）、[#2555](https://github.com/Ancienttwo/byok-sdk/issues/2555)（base 目录渲染）、[#2556](https://github.com/Ancienttwo/byok-sdk/issues/2556)（finance 目录渲染）、[#2557](https://github.com/Ancienttwo/byok-sdk/issues/2557)（交互方法），以及 O1 裁定后拆出的 [#2559](https://github.com/Ancienttwo/byok-sdk/issues/2559)（`@byok-sdk/server` 的 task-context 声明与断言验证，阻塞 #2554）。承接 [ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md)（NSH Mixed、D2 能力集、D3 Host/UI 边界、D6 UI 层规范）。
 > **依据文档**：[NSH 对话 widget 调研](../researches/2026-11-27-nsh-chat-widgets.md)（下称「调研」），基线 `main@18b963e8a`，NSH pin `2964346`。
-> **状态说明**：`accepted`。Owner 已于 2026-11-27 裁定 §5 的 O1–O4（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7219557886)），并已裁定 O5（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7259410190)）。D7 的 spec v1 初版已在 [#2613](https://github.com/Ancienttwo/byok-sdk/pull/2613) 落地。Owner 已于 2026-11-30 在 [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554) 裁定 D5 观测源修订（OQ1，进程内观测索引，决议记录中称方案 D2，与本 ADR 的 D2 节无关，[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)），取代原 D5 以 `server.tasks.activity` 为来源的规则。Finance 快照修订由 Owner 于 2026-12-01 裁定，见 §5。
+> **签核记录**：Owner 已于 2026-11-27 裁定 §5 的 O1–O4（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7219557886)），并已裁定 O5（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7259410190)）。D7 的 spec v1 初版已在 [#2613](https://github.com/Ancienttwo/byok-sdk/pull/2613) 落地。Owner 已于 2026-11-30 在 [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554) 裁定 D5 观测源修订（OQ1，进程内观测索引，决议记录中称方案 D2，与本 ADR 的 D2 节无关，[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)），取代原 D5 以 `server.tasks.activity` 为来源的规则。Finance 快照修订由 Owner 于 2026-12-01 裁定，见 §5。
 > **#2552 已定、本 ADR 不再讨论的事项**：widget 是纯数据，由 `nsh-app/src/ui` 的固定目录渲染，不新增 D2 能力；只有一个保留工具 `render_widget`；finance 数值走 snapshotRef，不由模型传数；Host 在所属边界校验一次，非法规格 fail closed；未知组件或版本渲染显式的不支持卡片；条目 kind 为 `widget`，key `w<id>`，带 `rev`；草稿按 widgetId 存在 store；一个交互方法推广 `k8.answer`，带幂等 actionKey；不允许掩码或秘密输入；链接只经 `links.ts`；规格与渲染器无关。
 
 ## 1. 背景

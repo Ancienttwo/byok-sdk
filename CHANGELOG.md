@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+- **Breaking (protocol, #2721).** Watch sources declare top-level `tz` and a pull or signed push `channel`. Only pull configs carry `every` and `window`. The protocol shares numeric condition evaluation and exposes managed secret names and push subscription counts. [Host steps](docs/releases/host-upgrade-next-minor.md#watch-source-channels-2721)
 - **Added (protocol, client, #2692).** Terminal usage carries up to 256 ordered root and subagent observations with runtime granularity and a truncation marker. Pi and Claude expose their native cache-write token counts separately. The `auto` tool gate can return an audited refusal without asking, and trusted cloud-origin offers require read-only enforcement before claim. [Host steps](docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692)
 - **Breaking (bot-collaboration, #2847).** K8 ledger format 9 stores absolute per-thread Turn ordinals. Earlier ledgers are refused unchanged, and owner switches require export version 4. [Host steps](docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847)
 - **Added (desktop Host, #2847).** Activity cards carry the ledger's `turnOrdinal`, and approval and confirmation cards carry the Host's `undoability`. [Host steps](docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847)
+- **Added (protocol, desktop, #2846).** `patch_report` can add, replace or remove a whole `visibleWhen` condition on an existing report element. [Host steps](docs/releases/host-upgrade-next-minor.md#report-visibility-patches-2846)
 - **Fixed (client, #2850).** `CursorAdapter` rejects ACP plan requests and skips question requests using Cursor's expected outcomes, avoiding the CLI's local plan-file and permission fallbacks.
 - **Breaking (client, #2853).** The client vendors OAR 0.146.0 (fork `byok/0.146.0`). The default minimum versions move to agy 1.5.25 and Grok 1.0.104, the versions OAR 0.146.0 accepts; an older CLI is refused at detection with `version_unsupported` and the upgrade command. Upstream Codex model listing now reports the `defaultEffort` from Codex's own `model_reasoning_effort` configuration (OAR #1248), and Grok projects its background shell and monitor tasks (OAR #1319). The vendored session options gain `maxTokens`, which the SDK does not pass. The vendored Codex session follows upstream's experimental realtime voice controller (OAR #1350); the SDK does not expose it. [Host steps](docs/releases/host-upgrade-next-minor.md#oar-01460-2853)
+
+- **Breaking (desktop Host, #2692).** The private native bridge moves to version 23 and the desktop Host store to schema 13. Desktop Host builds can inject product account and inbound MCP providers, product meters and a Turn usage sink, and locked product toolsets. The permissions bridge stores origin rules with cloud effects and confirmations locked off. [Host steps](docs/releases/host-upgrade-next-minor.md#desktop-host-bridge-and-storage-2692)
 
 ## 0.49.0 — 2026-12-07 (published)
 

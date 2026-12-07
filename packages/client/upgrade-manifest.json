@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "c35bd507e2f8bd5e49ff3cad47218eca60bcc6242fad4a34087306875ddc758c"
+    "snapshotSha256": "e8501b54d469ee4fd562dad5172d4dc46e0470e177b06a7278d01f4b78c11c23"
   },
   "configFields": {
     "status": "tracked",
@@ -22,19 +22,6 @@
       "migration": "docs/releases/host-upgrade-next-minor.md#oar-01460-2853",
       "items": [
         "export:@byok-sdk/client#UpgradeableRuntimeId"
-      ]
-    },
-    {
-      "id": "k8-turn-ordinals",
-      "impact": "breaking",
-      "acceptance": "reject",
-      "summary": "K8 ledger format 9 stores absolute per-thread Turn ordinals (#2847). Keep older ledgers unchanged and open a new ledger at a new path. Update both owners to switch export format 4 before transferring a domain.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847",
-      "items": [
-        "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
-        "export:@byok-sdk/bot-collaboration/host-kit#Thread",
-        "export:@byok-sdk/bot-collaboration/host-kit#Turn",
-        "store:bot-collaboration-ledger"
       ]
     },
     {
@@ -70,6 +57,52 @@
         "export:@byok-sdk/protocol#DECLINE_CODES",
         "export:@byok-sdk/protocol#RequestOrigin",
         "export:@byok-sdk/protocol#TaskDeclinePayload"
+      ]
+    },
+    {
+      "id": "watch-source-channels",
+      "impact": "breaking",
+      "summary": "@byok-sdk/protocol/watch requires top-level source tz and a pull or signed push channel. Move pull cadence, calendar and release into channel, keep every and window on pull configs, and read pushWatchCount separately from projected checks.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#watch-source-channels-2721",
+      "items": [
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_MAX",
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_FANOUT_MAX",
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT",
+        "export:@byok-sdk/protocol/watch#WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT",
+        "export:@byok-sdk/protocol/watch#WATCH_ROUTES",
+        "export:@byok-sdk/protocol/watch#WatchChannelDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchConditionState",
+        "export:@byok-sdk/protocol/watch#WatchConditionStep",
+        "export:@byok-sdk/protocol/watch#WatchConfig",
+        "export:@byok-sdk/protocol/watch#WatchPullChannelDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchPullConfig",
+        "export:@byok-sdk/protocol/watch#WatchPushAuthDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchPushChannelDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchPushConfig",
+        "export:@byok-sdk/protocol/watch#WatchRouteErrorCode",
+        "export:@byok-sdk/protocol/watch#WatchSourceCalendar",
+        "export:@byok-sdk/protocol/watch#WatchSourceDescriptor",
+        "export:@byok-sdk/protocol/watch#WatchUsageProjection",
+        "export:@byok-sdk/protocol/watch#checkWatchPushFanout",
+        "export:@byok-sdk/protocol/watch#initialConditionState",
+        "export:@byok-sdk/protocol/watch#needsLocalDate",
+        "export:@byok-sdk/protocol/watch#satisfiedOnce",
+        "export:@byok-sdk/protocol/watch#stepCondition",
+        "export:@byok-sdk/protocol/watch#watchManagedSecrets"
+      ]
+    },
+    {
+      "id": "k8-turn-ordinals",
+      "impact": "breaking",
+      "acceptance": "reject",
+      "summary": "K8 ledger format 9 stores absolute per-thread Turn ordinals (#2847). Keep older ledgers unchanged and open a new ledger at a new path. Update both owners to switch export format 4 before transferring a domain.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
+        "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+        "export:@byok-sdk/bot-collaboration/host-kit#Turn",
+        "store:bot-collaboration-ledger"
       ]
     }
   ],
@@ -190,6 +223,131 @@
       "item": "export:@byok-sdk/protocol#TerminalInferenceUsageStep",
       "change": "added",
       "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_MAX",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_FANOUT_MAX",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WATCH_ROUTES",
+      "change": "changed",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchChannelDescriptor",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchConditionState",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchConditionStep",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchConfig",
+      "change": "changed",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchPullChannelDescriptor",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchPullConfig",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchPushAuthDescriptor",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchPushChannelDescriptor",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchPushConfig",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchRouteErrorCode",
+      "change": "changed",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchSourceCalendar",
+      "change": "changed",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchSourceDescriptor",
+      "change": "changed",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#WatchUsageProjection",
+      "change": "changed",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#checkWatchPushFanout",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#initialConditionState",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#needsLocalDate",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#satisfiedOnce",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#stepCondition",
+      "change": "added",
+      "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/watch#watchManagedSecrets",
+      "change": "added",
+      "entry": "watch-source-channels"
     },
     {
       "item": "store:bot-collaboration-ledger",
