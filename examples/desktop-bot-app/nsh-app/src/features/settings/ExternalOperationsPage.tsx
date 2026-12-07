@@ -8,7 +8,7 @@ import {
   retryEffectsInstall, setEffectsEnabled,
 } from "../../store.ts";
 import { SessionRow } from "../effects/EffectPreview.tsx";
-import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
+import { PageIntro, Row, Section, SettingsGroup } from "./SettingsLayout.tsx";
 import { Badge, Button, Icon, Spinner, Switch } from "../../ui/index.ts";
 
 /**
@@ -39,10 +39,10 @@ export function ExternalOperationsPage() {
       <If when={effectsView()} else={<If when={hostReady() && failure() === null}><Spinner label={t("effects.settings.loading")} /></If>}>
         {(view) => (
           <View class="gap-6">
-            <Section testID="settings-effects-switches" title={t("settings.page.effects")}>
+            <SettingsGroup testID="settings-effects-switches">
               <KindRow kind="browser" view={view()} />
               <KindRow kind="desktop" view={view()} />
-            </Section>
+            </SettingsGroup>
             <Sessions view={view()} />
           </View>
         )}
