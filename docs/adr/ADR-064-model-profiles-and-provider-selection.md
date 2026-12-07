@@ -21,15 +21,15 @@ appliesTo:
 
 1. **不能写死 provider。** 不同用户的账号组合、偏好与可用性各不相同，SDK 和 Host 不能把某个具体厂商或模型写死为默认执行者或默认协调者。
 2. **模型选型需要共同语言。** `main` 要按任务复杂度和能力匹配选 provider，仅靠一个不透明的模板名（例如 `default`）无法判断谁擅长什么、谁快谁慢。
-3. **Host 已有 `models` 模板机制但缺少档案与实时状态。** K8 已通过 `BotOptions.models` 维护 Host 级执行模板表（`packages/bot-collaboration/src/host.ts:71`），`dreaming.models` 也有按列表选模型的先例，但模板表尚未关联模型画像、用户偏好差异或实时额度状态。
-4. **额度读取与运行期限流需要收口。** 各 `RuntimeAdapter` 已提供 `accountUsage?()`（`packages/client/src/types.ts:879`），`task.fail` 的 `TaskFailure` 也已携带 `{ class: 'quota', resetsAt?, scope? }`（`packages/protocol/src/messages.ts:1657-1663`），但 K8 的 `SyncFacts` 尚未接收失败类别，也没有把定期额度读取与运行期限流接到 provider 可用性判定上。
+3. **Host 已有 `models` 模板机制但缺少档案与实时状态。** K8 已通过 `BotOptions.models` 维护 Host 级执行模板表（`packages/bot-collaboration/src/host.ts`），`dreaming.models` 也有按列表选模型的先例，需要为模板表关联模型画像、用户偏好差异与实时额度状态。
+4. **额度读取与运行期限流需要收口。** 各 `RuntimeAdapter` 已提供 `accountUsage?()`（`packages/client/src/types.ts`），`task.fail` 的 `TaskFailure` 也已携带 `{ class: 'quota', resetsAt?, scope? }`（`packages/protocol/src/messages.ts`），需要把定期额度读取与运行期限流统一接到 K8 的 `SyncFacts` 与 provider 可用性判定上。
 5. **选型必须受 schema 预算与单权威校验约束。** `bot-turn-outcome` 的结果 schema 上限为 32 KiB（`RESULT_SCHEMA_MAX_BYTES`），可选 provider 枚举必须有界；且 Host 必须在应用 outcome 时复核所选 provider 此刻仍然可用。
 
 ## 2. 决定
 
 **D1. 白名单即用户启用的 Host `models` 模板。**
 
-- 可供线程选择的 provider 白名单，定义为 Host `models` 模板表（`Record<string, ExecutionTemplate>`）中用户处于启用状态的条目。
+- 可供线程选择的 provider 白名单，定义为 Host `models` 模板表（`Record<string, BotExecutionTemplate>`）中用户处于启用状态的条目。
 - `open_thread.provider` 与 `retarget_thread.provider` 取该模板表的键名，而不是直接取裸 runtime 名或底层模型字符串。这样同一个逻辑模型在不同 runtime 路线、effort 或设备上可以作为独立模板存在，且模板表始终是执行配置的唯一事实来源。
 - SDK 与 Host **不写死任何 provider**。没有启用任何可用执行者模板时，`main` 的枚举为空，无法开出执行者线程，界面明确提示用户先在 Settings 中启用至少一个可用 provider。
 
@@ -94,7 +94,7 @@ appliesTo:
   4. 处于 `exhausted` 状态（额度已耗尽）；
   5. 用户手动标为不可用；
   6. 未通过 K8 Turn 门禁；
-  7. 对应 runtime 不支持 `memory-reader` 与会话续接（排除 durable Pi、Cursor、OpenCode v2）。
+  7. 对应 adapter 未同时声明 `readerResourceFolders: true`、`capabilities.resume: true` 与 `!capabilities.durableLane`（排除 durable Pi、dsh、Grok、Cursor、OpenCode v2）。
 - **ContextPack 提示**：Host 向 `main` 的 ContextPack 提供每个可用枚举项的紧凑摘要：模板键、逻辑模型 id、合并后的 `tier` / 能力标签 / `bestFor` / 用户备注（带出处）、额度状态与最近读取时间（及已知 `resetsAt`）、该模板当前在跑的线程数、用户排序位置。
 - **`main` 决策**：
   - `open_thread` 与 `retarget_thread` 每项必填 `provider`（取自上述枚举）与 `reason`（非空白，≤ 80 码位）。
@@ -105,7 +105,7 @@ appliesTo:
 
 **D5. 额度追踪：每小时读一次 `accountUsage`，遇额度失败立即标为 `exhausted`。**
 
-- **单一读取路径**：直接调用各 runtime adapter 现有的 `accountUsage()`（`packages/client/src/types.ts:879`，通过 daemon 控制面 `requestRuntimeUsage` 读取），**不移植 `repo-harness` 的独立额度读取器**。
+- **单一读取路径**：经 `BotRuntimeAccess.accountUsage` 调用各 runtime adapter 现有的 `RuntimeAdapter.accountUsage()`（嵌入式 Host 直接调用 adapter，或经 daemon 控制面 `runtime.usage` / `requestRuntimeUsage` 读取），**不移植 `repo-harness` 的独立额度读取器**。
 - **每小时轮询**：Host 每小时对已启用的订阅类 runtime 读取一次 `accountUsage()`，缓存最近一次读取结果与读取时间戳。
 - **隐私边界**：`RuntimeAccountUsage` 是 Host 私有数据；写入 `main` ContextPack 与线程提示的只有脱敏后的额度摘要（可用/耗尽状态、窗口消耗比例、重置时间、读取时间），绝不将 `email`、`displayName`、`plan` 原文或凭据细节送入模型或账本。
 - **状态映射**：
@@ -136,9 +136,9 @@ appliesTo:
 3. **用户偏好只能以差异形式保存，不得复制或覆盖 SDK 内置模型档案。**
    - 保护的不变量：内置模型档案只有 `@byok-sdk/protocol` 一个事实来源，SDK 升级更新模型路由与能力时不会与下游副本漂移。
    - 下游做法：Host 仅持久化启用开关、优先排序、标签增删、自定义备注与新模型分类，运行时按逻辑模型 id 与 SDK 档案合并。
-4. **协调者 runtime 必须声明 D6 的 `coordinator` 能力。执行者 runtime 必须支持 `memory-reader` 与会话续接。**
-   - 保护的不变量：协调者按 D6 执行只读规则，执行者线程可并行续接。
-   - 下游做法：为 `main` 按 D6 配置对应的只读措施，为执行者选择支持 reader 与续接的模板。
+4. **协调者 runtime 必须声明 D6 的 `coordinator` 能力。执行者 runtime 必须同时声明 `readerResourceFolders: true`、`capabilities.resume: true` 与 `!capabilities.durableLane`。**
+   - 保护的不变量：协调者按 D6 执行只读规则，执行者线程可并行续接并挂载资源文件夹。
+   - 下游做法：为 `main` 按 D6 配置对应的只读措施，为执行者选择满足 `readerResourceFolders` 与续接门禁的模板。
 5. **额度状态只由每小时一次 `accountUsage()` 与运行期 `TaskFailure(quota)` 驱动，不引入额外抓取器，也不把账号隐私字段传给模型。**
    - 保护的不变量：额度读取权威单一、请求频次可控、用户账号隐私不进入提示词或账本。
    - 下游做法：使用 Host 聚合后的脱敏额度摘要驱动设置页展示与 `main` 的 ContextPack。
@@ -173,7 +173,7 @@ appliesTo:
 ## 4. 验收要点（#2856 P1）
 
 1. **内置档案与合并**：`@byok-sdk/protocol` 导出全部逻辑模型档案与纯合并函数；用户差异覆写 `tier`、增删能力标签、加备注后，合并结果准确标明出处；档案外未分类模板被排除，补齐分类后立即进入枚举。
-2. **枚举与复核**：登录失效、`exhausted`、用户标不可用、未过门禁及不支持 reader 的 runtime（durable Pi、Cursor、OpenCode v2）均不进入枚举；`applyOutcome` 在模板失效时拒绝 `open_thread` / `retarget_thread`（`provider_unavailable`），不静默回退。
+2. **枚举与复核**：登录失效、`exhausted`、用户标不可用、未过门禁及不满足 `readerResourceFolders` / `capabilities.resume` / 非 `durableLane` 的 adapter（durable Pi、dsh、Grok、Cursor、OpenCode v2）均不进入枚举；`applyOutcome` 在模板失效时拒绝 `open_thread` / `retarget_thread`（`provider_unavailable`），不静默回退。
 3. **额度追踪与耗尽切换**：每小时调用一次 `accountUsage()`，ContextPack 中不含 `email`/`displayName`；线程收到 `failure.class === 'quota'` 后立即标为 `exhausted` 直到 `resetsAt`（无则至下次整点读取），线程进入 `needs_you (provider_exhausted)` 并回报 `main`；`main` 调用 `retarget_thread` 更换 provider 后，下一 Turn 以新会话加摘要恢复执行。
 4. **协调者模型门禁**：按 D6 验证 Claude Code、普通 Pi 的工具关闭，Codex 的只读沙盒，以及 agy 通过协调者提示词、技能与事后记忆审计担任协调者。全路径无写死 provider。
 5. **schema 预算**：16 个打开线程 + 16 个可用 provider 同时进入 `main` 的 offer 时，`composeBotTurnOutcomeSchema` 稳定通过 32 KiB 预算检查。
