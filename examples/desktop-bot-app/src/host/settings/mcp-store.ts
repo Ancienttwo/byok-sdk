@@ -4,7 +4,8 @@ import type { McpToolsetConfig } from '@byok-sdk/client';
 import { writeJsonAtomically } from './atomic-json.ts';
 import type { McpToolsetsFile } from './types.ts';
 
-export const MCP_TOOLSETS_SCHEMA_VERSION = 2;
+/** The file's schema; `McpToolsetsFile` holds the number (types.ts stays free of Node imports for the renderer). */
+export const MCP_TOOLSETS_SCHEMA_VERSION: McpToolsetsFile['schemaVersion'] = 2;
 export const mcpToolsetsFile = (hostStorageRoot: string): string => path.join(hostStorageRoot, 'host', 'mcp-toolsets.json');
 
 export class McpToolsetsDamagedError extends Error {

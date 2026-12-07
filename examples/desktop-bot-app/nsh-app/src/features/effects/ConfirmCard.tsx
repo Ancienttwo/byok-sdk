@@ -1,5 +1,5 @@
 import { cleanup, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
-import { formatDate, formatNumber, t } from "../../i18n.ts";
+import { formatDate, formatNumber, t, tCount } from "../../i18n.ts";
 import type { CardItem, CardSubject, WatchSubject } from "../../../../src/host/conversation/view.ts";
 import {
   cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, setDetailsShown,
@@ -180,7 +180,7 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
           )}
         </Each>
       </View>
-      <If when={props.subject.preview}>
+      <If when={props.subject.preview && "value" in props.subject.preview ? props.subject.preview : undefined}>
         {(preview) => (
           <View class="gap-1">
             <Text class="text-xs text-foreground">
@@ -200,6 +200,20 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
             <If when={preview().usage.warn}>
               <Text class="text-xs text-warning">{t("watch.usage.warn")}</Text>
             </If>
+            <Text class="text-xs text-muted-foreground">{t("watch.disclaimer")}</Text>
+          </View>
+        )}
+      </If>
+      <If when={props.subject.preview && "pushPath" in props.subject.preview ? props.subject.preview : undefined}>
+        {(preview) => (
+          <View class="gap-1">
+            <Text class="text-xs text-foreground">
+              {t("effects.watch.pushEndpoint", { vendor: preview().vendor, path: preview().pushPath })}
+            </Text>
+            <Text class="text-xs text-muted-foreground">
+              {tCount("watch.usage.pushWatches", preview().usage.pushWatchCount)}
+            </Text>
+            <Text class="text-xs text-muted-foreground">{t("watch.pushDisclaimer")}</Text>
             <Text class="text-xs text-muted-foreground">{t("watch.disclaimer")}</Text>
           </View>
         )}

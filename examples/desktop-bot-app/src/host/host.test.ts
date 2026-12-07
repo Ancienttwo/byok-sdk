@@ -684,7 +684,7 @@ describe('desktop Host composition', () => {
         const resolveOfferOptions = daemons.mock.calls[0]?.[0].resolveOfferOptions;
         expect(resolveOfferOptions).toBeDefined();
         expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({
-          resourceFolders: [notes],
+          resourceFolders: [{ path: notes, access: 'write' }],
           mcpToolRules: effectsMcpToolRules(),
         });
         // The owner's per-tool decision reaches the next offer without a restart, and survives a reopen of the file.
@@ -729,7 +729,7 @@ describe('desktop Host composition', () => {
     } });
     const plain = new ResultStubAdapter();
     Object.defineProperty(plain, 'descriptor', { value: {
-      ...plain.descriptor, id: 'codex', requiresMcpToolsetToolObservation: false,
+      ...plain.descriptor, id: 'codex', coordinator: undefined, requiresMcpToolsetToolObservation: false,
       capabilities: { ...plain.descriptor.capabilities, resume: true },
     } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([pi, plain]);
@@ -1195,9 +1195,9 @@ describe('desktop Host composition', () => {
     const offerOptions = lateOfferOptions(origin => origin === 'local' ? rules : []);
     expect(() => offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } }))
       .toThrow('Offer options resolver is not bound yet');
-    offerOptions.bind(({ agentRef }) => agentRef.agentId === 'writer' ? { resourceFolders: ['/tmp/notes'] } : undefined);
+    offerOptions.bind(({ agentRef }) => agentRef.agentId === 'writer' ? { resourceFolders: [{ path: '/tmp/notes', access: 'read' }] } : undefined);
     expect(offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
-      resourceFolders: ['/tmp/notes'],
+      resourceFolders: [{ path: '/tmp/notes', access: 'read' }],
       mcpToolRules: rules,
     });
     expect(offerOptions.resolve({ taskId: 't2', agentRef: { agentId: 'other', profileRevision: '1' } })).toEqual({

@@ -42,6 +42,7 @@
 //   BOT_ROUTINE -> dist/routines.d.ts
 //   BOT_THREAD_CONCURRENCY -> dist/rules/priority.d.ts
 //   BotProfile -> dist/team-model.d.ts
+//   BotProviderRuntimeAccess -> dist/providers.d.ts
 //   BotRoutine -> dist/routines.d.ts
 //   BotRoutineInput -> dist/routines.d.ts
 //   BotTurnInstructionOptions -> dist/host-kit.d.ts
@@ -203,6 +204,7 @@
 //   assignThreadProviders -> dist/providers.d.ts
 //   autonomyOf -> dist/rules/autonomy.d.ts
 //   availableProviderModels -> dist/providers.d.ts
+//   availableProviders -> dist/providers.d.ts
 //   botOutcomePorts -> dist/adapter-steps.d.ts
 //   botRoutines -> dist/routines.d.ts
 //   botTurnInstruction -> dist/host-kit.d.ts
@@ -283,6 +285,7 @@
 //   syncDreams -> dist/dream.d.ts
 //   syncHead -> dist/adapter-steps.d.ts
 //   syncTail -> dist/adapter-steps.d.ts
+//   threadChoices -> dist/providers.d.ts
 //   threadFacts -> dist/thread-status.d.ts
 //   threadHead -> dist/thread-scheduling.d.ts
 //   turnForIntent -> dist/rules/turn.d.ts
@@ -675,7 +678,7 @@ export type SyncIntentRecord = Extract<SyncStep<unknown>, {
     kind: 'freeze';
 }>['input'];
 export declare const SYNC_OPTIONS: SyncOptions<never>;
-export declare function syncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>): void;
+export declare function syncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>, providerSummaries?: SyncOptions<never>['providerSummaries']): void;
 export interface SettlementSubject extends SyncSubject {
     settle(now: number, timers?: DelegationTimers): void | Promise<void>;
     submit(turnId: string): void | Promise<void>;
@@ -978,7 +981,7 @@ export { sealLedger } from './switch.js';
 export { applyHomeTerminal, applyManagement, applyModels, checkHomeReadback, failHomeFlush, homeEnqueued, homeHead, homeRequests, planHomeRetry, updateBot, writeSnapshotBot, type HomeReadback } from './team.js';
 export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume, usageOfExecution } from './rules/terminal-facts.js';
 export { turnForIntent, turnIntentKey } from './rules/turn.js';
-export { assignThreadProviders, availableProviderModels, resolveTurnExecution, runtimeIdOf } from './providers.js';
+export { assignThreadProviders, availableProviderModels, availableProviders, resolveTurnExecution, runtimeIdOf, threadChoices, type BotProviderRuntimeAccess } from './providers.js';
 export { threadHead } from './thread-scheduling.js';
 // ==== @byok-sdk/bot-collaboration dist/host.d.ts ====
 import { type HandoffPackBudgets, type UpdateRoutineAction } from '@byok-sdk/protocol';
@@ -1010,7 +1013,7 @@ import { type ChannelOptions, type Conversation, type InboundClass, type Inbound
 import { type WatchOptions } from './watches.js';
 import { type Watch } from './rules/watches.js';
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
-import type { DaemonConfig } from '@byok-sdk/client';
+import type { DaemonConfig, DaemonOfferOptions } from '@byok-sdk/client';
 import { type BotExecutionTemplate, type BotRuntimeAccess, type ProviderConfiguration } from './providers.js';
 import type { InboundDisposition } from './rules/inbound.js';
 export interface BotOptions {
@@ -1022,7 +1025,7 @@ export interface BotOptions {
     models?: Record<string, BotExecutionTemplate>;
     providers?: ProviderConfiguration;
     runtime?: BotRuntimeAccess;
-    resourceFolders?: (botId: string) => readonly string[];
+    resourceFolders?: (botId: string) => NonNullable<DaemonOfferOptions['resourceFolders']>;
     connector: CardConnector & Pick<OutcomePorts, 'validateDraft'>;
     connectorStartTimeoutMs?: number;
     contextMaxBytes?: number;
@@ -1549,9 +1552,10 @@ export interface BotPersonaProjectionOptions {
 export declare function createBotPersonaProjection(options?: BotPersonaProjectionOptions): import("@byok-sdk/client").AgentHomeProjection;
 // ==== @byok-sdk/bot-collaboration dist/providers.d.ts ====
 import type { Daemon, RuntimeAdapter, RuntimeAdapterDescriptor } from '@byok-sdk/client';
-import { type ClassifiedModelProfile, type ModelProfileOverlay } from '@byok-sdk/protocol';
-import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
+import { type ClassifiedModelProfile, type ModelProfileOverlay, type RuntimeCapabilities } from '@byok-sdk/protocol';
+import type { ExecutionTemplate, LedgerState } from '@byok-sdk/server/execution-core';
 import { type CollaborationState, type Turn } from './model.js';
+import type { ProviderSummary } from './rules/schema.js';
 import type { ResolveTurnExecution } from './rules/sync.js';
 import type { TurnFailure } from './rules/turn.js';
 export type BotExecutionTemplate = ExecutionTemplate & {
@@ -1578,6 +1582,12 @@ export interface BotRuntimeAccess {
     turnAdmitted(template: BotExecutionTemplate): boolean;
     accountUsage?(deviceId: string, runtimeId: string): Promise<AccountUsage>;
     pinReaderSessions?(deviceId: string, ...args: Parameters<Daemon['pinReaderSessions']>): void;
+}
+export interface BotProviderRuntimeAccess extends Pick<BotRuntimeAccess, 'turnAdmitted'> {
+    describe(deviceId: string, runtimeId: string): {
+        readonly readerResourceFolders?: boolean;
+        readonly capabilities: Readonly<Pick<RuntimeCapabilities, 'resume' | 'durableLane'>>;
+    } | undefined;
 }
 // support
 type QuotaWindow = Pick<Extract<AccountUsage, {
@@ -1615,7 +1625,13 @@ interface Provider {
     profile: ClassifiedModelProfile;
 }
 export declare function runtimeIdOf(template: BotExecutionTemplate): string | undefined;
-export declare function availableProviderModels(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, now: number, bound: (deviceId: string) => boolean): Provider[];
+export declare function threadChoices<P extends {
+    key: string;
+}>(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, providers: readonly P[]): P[];
+export declare function availableProviderModels(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number, bound: (deviceId: string) => boolean): Provider[];
+export declare function availableProviders(ledger: LedgerState, state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number, bound: (deviceId: string) => boolean, limit?: number): Array<Provider & {
+    summary: ProviderSummary;
+}>;
 export declare function assignThreadProviders(state: CollaborationState, providersFor: (botId: string) => readonly Provider[]): void;
 export declare function resolveTurnExecution(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly Provider[]): ReturnType<ResolveTurnExecution<ExecutionTemplate>>;
 // ==== @byok-sdk/bot-collaboration dist/retention-vectors.test-support.d.ts ====

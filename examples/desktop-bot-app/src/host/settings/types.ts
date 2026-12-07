@@ -5,7 +5,6 @@ import type {
   RuntimeObservation, SkillEntryStatus, SkillRegistryErrorCode,
 } from '@byok-sdk/client';
 import type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay } from '@byok-sdk/protocol';
-import type { MCP_TOOLSETS_SCHEMA_VERSION } from './mcp-store.ts';
 
 export type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay, BotProviderSettings, ProviderConfiguration, ProviderSettings, ThreadModelPick };
 
@@ -63,7 +62,7 @@ export interface DesktopMcpToolsetEntry {
 }
 
 export interface McpToolsetsFile {
-  readonly schemaVersion: typeof MCP_TOOLSETS_SCHEMA_VERSION;
+  readonly schemaVersion: 2;
   readonly toolsets: Readonly<Record<string, DesktopMcpToolsetEntry>>;
 }
 

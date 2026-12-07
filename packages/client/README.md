@@ -568,13 +568,15 @@ coordinator prompt, skills and post-run memory audit. An adapter without a
 coordinator mode produces a non-retryable `coordinator_unsupported` decline.
 
 Use the embedded `resolveOfferOptions({ taskId, agentRef })` callback for Host-local
-offer policy. For readers, set `resourceFolders` to absolute paths on a runtime that declares
-`readerResourceFolders`. Git checkouts get a linked worktree in the reader's run
-directory. Resume reuses that
-worktree, and removing the session from the pin set schedules cleanup after
-the home is idle. agy uses the first Host-provided resource worktree as its cwd
-and requires all supplied resource folders to be Git checkouts. The other
-runtimes also accept ordinary directories.
+offer policy. On a runtime declaring `readerResourceFolders`, reader offers accept
+up to 32 `resourceFolders` entries with `{ path, access: 'read' | 'write' }`.
+Each `path` is an absolute directory outside the Agent home. Only `'write'`
+entries grant writes, and writable Git checkouts get a detached worktree in the
+reader's run directory. `'read'` entries use the source directory. Cloud-origin
+readers receive read access to every resource. Resume reuses the worktree, and
+unpinning the session schedules cleanup after the home is idle. agy requires all
+resource folders to be Git checkouts and uses the first writable resource
+worktree as its cwd when one exists. The other runtimes accept ordinary directories.
 
 Return `cloudflareCli: { binDir, skillId, skillDir }` from `resolveOfferOptions`
 once the Host-installed `cf` is ready. Ordinary local reader offers get

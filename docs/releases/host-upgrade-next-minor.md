@@ -364,8 +364,11 @@ ADR-043 by ADR-057 D2 and ADR-058.
 - Remove `toolAuthorization.fileScope`, `Daemon.setAgentFileScope` and
   handlers for `FileScopePolicyError` or `invalid_file_scope`. Remove imports
   of `ToolFileAccess`, `ToolFileScope` and `ToolFileScopeRoot`.
-- Supply absolute, Host-local resource paths in `DaemonOfferOptions.resourceFolders`
-  for eligible readers. Git resources get session-owned worktrees. Respect
+- Supply absolute, Host-local resource folders in `DaemonOfferOptions.resourceFolders`
+  (and `BotOptions.resourceFolders`) for eligible readers as `{ path, access }`
+  entries, with `access` `'read'` or `'write'` (entry `reader-resource-folder-access`).
+  The daemon grants write only to `'write'` folders and gives cloud-origin
+  offers read access. Git resources get session-owned worktrees. Respect
   the selected runtime's workspace enforcement. agy requires Git resources
   and uses the first resource worktree as its working directory.
 
@@ -405,6 +408,20 @@ ADR-059 D5.
 - Keep watch writes, removals, seal and resume on the Worker admin API.
   After sign-in, verify the Host can administer the Worker and drain its inbox.
 
+## Hosted executor providers from device presence (#2856)
+
+Manifest entries `runtime-presence-reader-resource-folders` and
+`cloud-dataplane-presence-runtime-unavailable`.
+
+- Apply [0043_device_presence_runtime_unavailable.sql](../../deploy/sql/0043_device_presence_runtime_unavailable.sql)
+  to the hosted Postgres store before starting the new release. It adds a
+  nullable column; existing presence rows keep unknown runtime availability
+  until each device's next heartbeat.
+- A hosted Host chooses executor providers from the bound device's last
+  presence: a runtime is offered only when the device lists it, does not
+  report it unavailable and reports `readerResourceFolders`. Upgrade devices
+  and the cloud together so presence carries these facts.
+
 ## Optional Host integrations (#2856)
 
 - `bot-collaboration-thread-status-lifecycle-mailbox`. Project status from
@@ -426,6 +443,9 @@ ADR-059 D5.
   for a toolset attached via `readerToolsetDefaults`, use
   `readerDefaultToolset: true` when verifying a task assertion. This checks
   the toolset identity and the active memory-reader offer.
+- `host-kit-provider-choices`. A custom Host can import `availableProviders`,
+  `threadChoices` and `BotProviderRuntimeAccess` from Host Kit to give its
+  coordinator the same provider choices and summaries.
 - `testing-stub-runtime-descriptor`. Tests can import
   `stubRuntimeDescriptor` from `@byok-sdk/client/testing` and opt in to the
   runtime capabilities exercised by the fixture.

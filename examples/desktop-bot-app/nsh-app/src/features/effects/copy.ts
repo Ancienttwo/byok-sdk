@@ -1,12 +1,11 @@
 import { formatDate, formatNumber, t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import type { CardItem, CardPhase, CardSubject, WatchSubject } from "../../../../src/host/conversation/view.ts";
-import type { EffectsPathRefusal } from "../../../../src/host/effects/types.ts";
 import type { ThreadReason } from "../../../../src/host/threads/project.ts";
 
 /**
  * The words of confirmation cards (ADR-058, ADR-059, DESIGN.md §26): a card's title and phase, a watch's condition, and
- * the refusals of the card and settings commands. The Host gives the subject parsed; this file only
+ * the refusals of the card commands. The Host gives the subject parsed; this file only
  * words it.
  */
 
@@ -100,9 +99,5 @@ export function cardErrorText(error: { readonly code: string; readonly message: 
   const code = error.code === "invalid_params" ? /^([a-z_]+): /.exec(error.message)?.[1] : undefined;
   return code !== undefined && (CARD_REFUSALS as readonly string[]).includes(code) ? t(`effects.refusal.${code}`) : errorText(error.code);
 }
-
-/** A refused settings path, naming its field. */
-export const pathRefusalText = (refusal: EffectsPathRefusal): string =>
-  t(`effects.settings.refusal.${refusal.code}`, { field: t(`effects.settings.field.${refusal.field}`) });
 
 export const expiresText = (at: number): string => t("effects.card.expires", { at: formatDate(at) });

@@ -21,7 +21,8 @@ function card(overrides: Partial<CardItem> = {}): CardItem {
 const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEElEQVR4nGP4z8DwHwQZYAAAoqUJ9+zO2X0AAAAASUVORK5CYII=";
 
-const EMPTY_EFFECTS: EffectsView = { settings: {}, browserSessions: {}, desktopSession: null, threadPreviews: {} };
+const ON = { settings: { browser: true, desktop: true }, tools: { browser: "ready", desktop: "ready" } } as const;
+const EMPTY_EFFECTS: EffectsView = { ...ON, browserSessions: {}, desktopSession: null, threadPreviews: {} };
 
 interface Host {
   items: readonly ConversationItem[];
@@ -138,7 +139,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     const host: Host = {
       items: [reply], summary: mainSummary("w"),
       effects: {
-        settings: {},
+        ...ON,
         browserSessions: { w: { state: "ready", running: null, queued: [], queueReason: null } },
         desktopSession: { state: "ready", running: null, queued: [], queueReason: null },
         threadPreviews: {
@@ -171,55 +172,153 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(sent(calls, "effects.closeSession")).toEqual([{ botId: "w" }]);
   });
 
-  test("Settings › External operations registers paths through the file picker, shows a refusal by field, and lists sessions", async () => {
+  test("Settings › Browser and computer: two switches, the programs' state with Try again, and the macOS permission list", async () => {
     const calls: Call[] = [];
-    let picks = 0;
+    let access = { accessibility: false, screenRecording: false };
     const host: Host = {
       items: [], summary: mainSummary("w"),
-      effects: { settings: {}, browserSessions: {}, desktopSession: { state: "ready", running: "c9", queued: ["c10"], queueReason: null }, threadPreviews: {} },
+      effects: {
+        settings: { browser: true, desktop: true }, tools: { browser: "failed", desktop: "ready" },
+        browserSessions: {}, desktopSession: { state: "ready", running: "c9", queued: ["c10"], queueReason: null }, threadPreviews: {},
+      },
       answer: (method, params) => {
-        if (method === "shell.pickFile") return { path: ["/opt/agent-browser", "/opt/chrome", "/opt/cua-driver"][picks++] };
-        if (method === "effects.saveSettings") {
-          if (sent(calls, "effects.saveSettings").length === 1) {
-            return { ok: false, code: "effects_path_missing", field: "browser.chrome", message: "missing" };
-          }
-          host.effects = { ...host.effects, settings: params };
-          return { ok: true, view: host.effects };
+        if (method === "effects.retryInstall") {
+          host.effects = { ...host.effects, tools: { ...host.effects.tools, [params.backend]: "ready" } };
+          return host.effects;
+        }
+        if (method === "effects.setEnabled") {
+          const settings = { ...host.effects.settings, [params.backend]: params.enabled };
+          host.effects = { ...host.effects, settings, tools: { browser: settings.browser ? "ready" : "off", desktop: settings.desktop ? "ready" : "off" } };
+          return host.effects;
+        }
+        if (method === "shell.computerAccess") return access;
+        if (method === "shell.requestComputerAccess") {
+          access = { ...access, [params.kind]: true };
+          return access;
         }
         return null;
       },
     };
     const app = await openBot(calls, host);
-    await app.press("id:open-settings");
+    await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-nav-effects");
     await app.press("id:settings-nav-effects");
     await app.waitFor("id:settings-effects-browser");
-    expect(app.accessibility("id:settings-effects-browser-save")?.disabled).toBe(true);
+    expect(app.shows("text:Let Bots use a browser")).toBe(true);
+    expect(app.shows("text:Let Bots use apps on this computer")).toBe(true);
+    // No program names or paths anywhere on the page.
+    expect(app.shows("text:agent-browser")).toBe(false);
+    expect(app.shows("text:Chrome for Testing")).toBe(false);
 
-    await app.press("id:settings-effects-browser-browser.agentBrowser-pick");
-    await app.waitUntil(() => picks === 1);
-    await app.press("id:settings-effects-browser-browser.chrome-pick");
-    await app.waitUntil(() => picks === 2);
-    await app.waitUntil(() => app.accessibility("id:settings-effects-browser-save")?.disabled === false);
-    await app.press("id:settings-effects-browser-save");
-    await app.waitFor("id:settings-effects-browser-error");
-    expect(app.shows("id:settings-effects-browser-error >> text:Chrome for Testing: the file is not there.")).toBe(true);
+    // A failed download says so in plain words, and Try again installs again.
+    expect(app.shows("id:settings-effects-browser-status >> text:Couldn't get ready. Check your internet connection and try again.")).toBe(true);
+    await app.press("id:settings-effects-browser-status-retry");
+    expect(sent(calls, "effects.retryInstall")).toEqual([{ backend: "browser" }]);
+    await app.waitFor("id:settings-effects-browser-status >> text:Ready");
 
-    await app.press("id:settings-effects-browser-save");
-    await app.waitUntil(() => sent(calls, "effects.saveSettings").length === 2);
-    expect(sent(calls, "effects.saveSettings").at(-1)).toEqual({ browser: { agentBrowser: "/opt/agent-browser", chrome: "/opt/chrome" } });
-    await app.waitFor("id:settings-effects-browser-remove");
+    // Computer use waits for Accessibility; Open Settings asks macOS, and the list follows what was allowed.
+    await app.waitFor("id:settings-effects-access");
+    expect(app.shows("id:settings-effects-desktop-status >> text:One more step: allow Accessibility below.")).toBe(true);
+    expect(app.shows("id:settings-effects-access-accessibility-needed")).toBe(true);
+    await app.press("id:settings-effects-access-accessibility-open");
+    await app.waitFor("id:settings-effects-access-accessibility-allowed");
+    expect(sent(calls, "shell.requestComputerAccess")).toEqual([{ kind: "accessibility" }]);
+    expect(app.shows("id:settings-effects-desktop-status >> text:Ready")).toBe(true);
+    expect(app.shows("id:settings-effects-access-screenRecording-open")).toBe(true);
 
-    // A save replaces the whole document, so the desktop section's save keeps the browser paths just saved.
-    await app.press("id:settings-effects-desktop-desktop.cuaDriver-pick");
-    await app.waitUntil(() => app.accessibility("id:settings-effects-desktop-save")?.disabled === false);
-    await app.press("id:settings-effects-desktop-save");
-    await app.waitUntil(() => sent(calls, "effects.saveSettings").length === 3);
-    expect(sent(calls, "effects.saveSettings").at(-1)).toEqual({
-      browser: { agentBrowser: "/opt/agent-browser", chrome: "/opt/chrome" },
-      desktop: { cuaDriver: "/opt/cua-driver" },
-    });
+    // The switches: off hides the state; turning computer use on again goes straight to a permission it still lacks.
+    await app.press("id:settings-effects-browser-switch");
+    await app.waitUntil(() => sent(calls, "effects.setEnabled").length === 1);
+    expect(sent(calls, "effects.setEnabled")).toEqual([{ backend: "browser", enabled: false }]);
+    await app.waitUntil(() => !app.shows("id:settings-effects-browser-status"));
+    access = { accessibility: false, screenRecording: false };
+    await app.press("id:settings-effects-desktop-switch");
+    await app.waitUntil(() => sent(calls, "effects.setEnabled").length === 2);
+    await app.waitUntil(() => !app.shows("id:settings-effects-access"));
+    await app.press("id:settings-effects-desktop-switch");
+    await app.waitUntil(() => sent(calls, "effects.setEnabled").length === 3);
+    expect(sent(calls, "effects.setEnabled").at(-1)).toEqual({ backend: "desktop", enabled: true });
+    await app.waitUntil(() => sent(calls, "shell.requestComputerAccess").length === 2);
+    expect(sent(calls, "shell.requestComputerAccess").at(-1)).toEqual({ kind: "accessibility" });
 
     expect(app.shows("text:Running an operation, 1 waiting")).toBe(true);
+  });
+
+  test("Preview explains a computer step without a screenshot and offers Screen Recording", async () => {
+    const calls: Call[] = [];
+    const thread = mainId("w");
+    const host: Host = {
+      items: [reply], summary: mainSummary("w"),
+      effects: {
+        ...EMPTY_EFFECTS,
+        threadPreviews: {
+          [thread]: [{ id: "p3", kind: "desktop", botId: "w", threadId: thread, turnId: "t1", tool: "cua_click", target: "TextEdit", ok: true, at: 1 }],
+        },
+      },
+      answer: (method, params) => {
+        if (method === "shell.computerAccess") return { accessibility: true, screenRecording: false };
+        if (method === "shell.requestComputerAccess") return { accessibility: true, screenRecording: params.kind === "screenRecording" };
+        return null;
+      },
+    };
+    const app = await openBot(calls, host);
+    await app.keyboard.press("mod+alt+3");
+    await app.waitFor("id:effects-preview-p3-allow-screen");
+    expect(app.shows("text:No screenshot: allow Screen Recording so Preview can show one.")).toBe(true);
+    await app.press("id:effects-preview-p3-allow-screen");
+    await app.waitUntil(() => sent(calls, "shell.requestComputerAccess").length === 1);
+    expect(sent(calls, "shell.requestComputerAccess")).toEqual([{ kind: "screenRecording" }]);
+    await app.waitUntil(() => !app.shows("id:effects-preview-p3-no-shot"));
+  });
+
+  test("a webhook push watch card shows its endpoint and push disclaimer without window or a fabricated reading (ADR-063 O3)", async () => {
+    const calls: Call[] = [];
+    const pushCard = card({
+      id: "cw1",
+      key: "kcw1",
+      summary: "Alert when a payout exceeds 1,000 USD",
+      subject: {
+        kind: "watch",
+        action: "watch_create",
+        watchId: "w-push",
+        source: { label: "Stripe payout", unit: "USD" },
+        config: {
+          title: "Payout above 1000",
+          source: { id: "stripe-hook", params: { account: "acct_1" } },
+          condition: { op: "gt", value: 1000 },
+          sustain: 1,
+          cooldown: "1h",
+        },
+        preview: {
+          pushPath: "/v1/push/stripe-hook",
+          vendor: "stripe",
+          usage: {
+            checksPerDay: 0,
+            hitsPerDayMax: 0,
+            alarmsPerDay: 0,
+            rowWritesPerDay: 0,
+            durableObjectRequestsPerDay: 0,
+            pushWatchCount: 1,
+            share: { durableObjectRowWrites: 0, durableObjectRequests: 0 },
+            warn: false,
+          },
+        },
+      },
+    });
+    const host: Host = {
+      items: [reply, pushCard],
+      effects: EMPTY_EFFECTS,
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+    };
+    const app = await openBot(calls, host);
+    await app.waitFor("id:conv-card-cw1-watch");
+    expect(app.shows("text:Create a watch")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Payout above 1000")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Stripe payout (account acct_1)")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Above 1,000 USD")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:On each push from the source")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Webhook push from stripe to /v1/push/stripe-hook")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:1 webhook watch active (event-driven; excluded from the pull estimate).")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:When")).toBe(false);
   });
 });
