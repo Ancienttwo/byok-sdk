@@ -7,7 +7,7 @@ const UTF8 = new TextEncoder();
 
 /**
  * True when `emoji` is exactly one RGI emoji grapheme of at most {@link REACTION_EMOJI_MAX_BYTES} UTF-8 bytes.
- * Single source of truth shared by the `bot-turn-outcome.v2` contract rules and K8 (`@byok-sdk/bot-collaboration`).
+ * Single source of truth shared by the `bot-turn-outcome.v3` contract rules and K8 (`@byok-sdk/bot-collaboration`).
  */
 export function isReactionEmoji(emoji: unknown): emoji is string {
   if (typeof emoji !== 'string' || !emoji || UTF8.encode(emoji).byteLength > REACTION_EMOJI_MAX_BYTES) return false;

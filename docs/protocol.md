@@ -3497,30 +3497,59 @@ outcome nodes, not by a measured timing.
 <a id="sdk-defined-contract-rules"></a>
 **SDK-defined contracts add rules.** Once the schema passes,
 `validateResultOutcome` runs the rules of the projection's contract when it is
-one the SDK defines (today only `bot-turn-outcome.v2`). A contract id that
-starts with `bot-turn-outcome.` but that this build does not implement
-(`unknownSdkResultContract`) fails as reason `contract-unknown` before any
-other check, and a device declines such an offer with
-`result_contract_unknown` before claim (#2712). Any other contract id gets the
-schema check only. A rule failure is reason `contract-mismatch`, with
+one the SDK defines (today only `bot-turn-outcome.v3`; older versions such as
+`bot-turn-outcome.v1` and `bot-turn-outcome.v2` are not accepted). A contract
+id that starts with `bot-turn-outcome.` but that this build does not implement
+(`unknownSdkResultContract`) fails closed as reason `contract-unknown` before
+any other check, and a device declines such an offer with
+`result_contract_unknown` before claim (#2712, #2856). Any other contract id
+gets the schema check only. A rule failure is reason `contract-mismatch`, with
 the same `bytes`, `issues` and `truncated` fields. The device calls it on
 `submit_result`, so the model corrects the outcome in the same Turn; a Host
-that checks the same outcome refuses it whole. The `bot-turn-outcome.v2` rules
-cover what the K7 subset cannot express:
+that checks the same outcome refuses it whole. The `bot-turn-outcome.v3` rules
+cover what the K7 subset cannot express (ADR-057 D5, ADR-064 D4):
 
-- `duplicate-option-id`: an `ask_user` option id repeats an earlier one in the
-  same `options`; the pointer is the later id.
 - `blank-text`: any string in the outcome is empty after `trim()`, except
   inside a `confirmable_action[*].draft`, whose schema the Host defines.
-- `duplicate-local-id`: an `open_thread` (or `create_bot`) `localId` repeats
-  an earlier one; `duplicate-forward`: a `forward_to_thread` item repeats the
-  `messageRef` and `threadId` of an earlier one; `invalid-emoji`: a `react`
-  `emoji` is not one RGI emoji grapheme of at most `REACTION_EMOJI_MAX_BYTES`
-  (32) UTF-8 bytes; `duplicate-reaction`: a `react` item repeats the
-  `messageRef` and `emoji` of an earlier one.
+- `duplicate-option-id`: an `ask_user` option `id` repeats an earlier one in
+  the same `options`; the pointer is the later id.
+- `recommended-not-option`: an `ask_user` `single_choice` `recommended` value
+  does not match any `options[].id`; the pointer is `/ask_user/recommended`.
+  (`single_choice` requires `recommended` and admits an optional non-blank
+  per-option `consequence` of at most 200 code points.)
+- `duplicate-target`: a `delegate` `to` repeats an earlier target in the same
+  list.
+- `duplicate-local-id`: an `open_thread` or `create_bot` `localId` repeats an
+  earlier one. (`open_thread` items carry `{ localId, title, request, provider,
+  reason }`, with `provider` from a Host-offered enum of at most
+  `PROVIDER_ENUM_MAX = 16` entries and non-blank `reason` ≤ 80 code points.)
+- `duplicate-thread-id`: a `threadId` repeats an earlier one within a single
+  `message_thread` (`{ threadId, text }`, 1–4 items, `text` ≤ 1 000),
+  `resolve_thread` (`{ threadId }`, 1–4 items), `retitle_thread`
+  (`{ threadId, title }`, 1–4 items, `title` ≤ 80), or `retarget_thread`
+  (`{ threadId, provider, reason }`, 1–4 items, `provider` ≤ 16, `reason` ≤ 80)
+  action list. All thread-targeting fragments (`forward_to_thread`,
+  `message_thread`, `resolve_thread`, `retitle_thread`, `retarget_thread`)
+  share one Host thread-overview enum cap of `threadTargetsMaxItems = 16`.
+- `duplicate-forward`: a `forward_to_thread` item repeats the
+  `(messageRef, threadId)` pair of an earlier one.
+- `invalid-emoji`: a `react` `emoji` is not one RGI emoji grapheme of at most
+  `REACTION_EMOJI_MAX_BYTES` (32) UTF-8 bytes; `duplicate-reaction`: a `react`
+  item repeats the `(messageRef, emoji)` pair of an earlier one.
+- `duplicate-id`: a `cancel_routine` `routineId` or `cancel_delegation`
+  `delegationId` repeats an earlier one.
+- `duplicate-member`: a member repeats within `room_call`, `create_room`, or
+  `update_room`; `admin-not-member`: a `create_room` `admin` is outside its
+  `members`.
+- `empty-update`: an `update_routine` item with neither `schedule` nor
+  `prompt`, or an `update_bot` / `update_room` item that changes no field.
+- `schedule-invalid`, `schedule-unreachable`, `schedule-beyond-horizon`,
+  `tz-invalid`: a `create_routine` or `update_routine` `schedule` refused by
+  `checkRoutineSchedule`.
 
-Messages never echo the value. The K7 subset, the composed schema bytes and the
-wire are unchanged ([#1374](https://github.com/Ancienttwo/byok-sdk/issues/1374)).
+Messages never echo the value. The K7 subset and the wire envelope are
+unchanged ([#1374](https://github.com/Ancienttwo/byok-sdk/issues/1374),
+[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)).
 
 Sending `terminalProjection` needs no device capability: v6 retired
 `terminal-projection-selection` (#1573). A
