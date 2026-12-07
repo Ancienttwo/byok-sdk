@@ -1517,5 +1517,8 @@
   "tools.import.reason.unsupported": "can't be imported",
   "tools.import.done.one": "Imported %{count}. Turn it on for a Bot in its settings.",
   "tools.import.done.other": "Imported %{count}. Turn them on for a Bot in its settings.",
-  "tools.import.partly": "Imported %{count}. Some didn't come in: %{failed}"
+  "tools.import.partly": "Imported %{count}. Some didn't come in: %{failed}",
+  "tools.import.titleNone.one": "%{count} tool in your %{agents} can't come in yet",
+  "tools.import.titleNone.other": "%{count} tools in your %{agents} can't come in yet",
+  "tools.import.noneLine": "View says why. Tools that need a key or an online sign-in come in a later version."
 }

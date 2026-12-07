@@ -521,6 +521,39 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
   });
 
+  test("Import from my AIs still lists tools that can't come in, with no Import all", async () => {
+    const calls: Call[] = [];
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.scan") return { found: [{ key: "claude:mcp:notion", kind: "mcp", source: "claude", name: "notion", id: "notion", status: "remote" }] };
+      return null;
+    });
+    await app.waitFor("id:settings-tools-import-view");
+    expect(app.shows("text:1 tool in your Claude can't come in yet")).toBe(true);
+    expect(app.shows("id:settings-tools-import-all")).toBe(false);
+    await app.press("id:settings-tools-import-view");
+    await app.waitFor("id:settings-tools-found-claude:mcp:notion");
+  });
+
+  test("Import all sends a large library in turns of 128, the Host's limit", async () => {
+    const calls: Call[] = [];
+    let found = Array.from({ length: 130 }, (_, index) => ({
+      key: `claude:mcp:s${index}`, kind: "mcp", source: "claude", name: `s${index}`, id: `s${index}`, status: "importable",
+    }));
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.scan") return { found };
+      if (method !== "tools.import") return null;
+      found = found.map((entry) => (params.keys.includes(entry.key) ? { ...entry, status: "added" } : entry));
+      return { results: params.keys.map((key: string) => ({ key, ok: true, id: key.split(":")[2] })), found };
+    });
+    await app.waitFor("id:settings-tools-import-all");
+    await app.press("id:settings-tools-import-all");
+    await app.waitFor("id:settings-tools-import-outcome");
+    expect(calls.filter((call) => call.method === "tools.import").map((call) => call.params.keys.length)).toEqual([128, 2]);
+    expect(app.shows("text:Imported 130. Turn them on for a Bot in its settings.")).toBe(true);
+  });
+
   test("Import from my AIs shows nothing when the AIs have nothing new, or the Host has no tools domain", async () => {
     const calls: Call[] = [];
     const app = await openSkills(calls, (method) => {

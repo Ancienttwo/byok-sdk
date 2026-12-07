@@ -1517,5 +1517,8 @@
   "tools.import.reason.unsupported": "这个暂时导不进来",
   "tools.import.done.one": "导入了 %{count} 个。到 Bot 的设置里打开就能用。",
   "tools.import.done.other": "导入了 %{count} 个。到 Bot 的设置里打开就能用。",
-  "tools.import.partly": "导入了 %{count} 个，有的没导进来：%{failed}"
+  "tools.import.partly": "导入了 %{count} 个，有的没导进来：%{failed}",
+  "tools.import.titleNone.one": "你的 %{agents} 里有 %{count} 个工具暂时导不进来",
+  "tools.import.titleNone.other": "你的 %{agents} 里有 %{count} 个工具暂时导不进来",
+  "tools.import.noneLine": "点「查看」看原因。要密钥或要在网上登录的工具，下个版本支持。"
 }

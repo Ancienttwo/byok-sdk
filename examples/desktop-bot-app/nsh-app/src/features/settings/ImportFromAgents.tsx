@@ -1,5 +1,5 @@
 import { cleanup, resource, signal, Text, View } from "nsh";
-import type { FoundTool, ToolsScanView } from "../../../../src/bridge/domains/tools.ts";
+import type { FoundTool, ToolsImportResult, ToolsScanView } from "../../../../src/bridge/domains/tools.ts";
 import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { importAgentTools, scanAgentTools } from "../../store.ts";
@@ -8,6 +8,9 @@ import { Row, SettingsGroup } from "./SettingsLayout.tsx";
 
 /** The `.one` or `.other` form of a message that also takes other values. */
 const plural = (key: string, count: number): string => `${key}.${count === 1 ? "one" : "other"}`;
+
+/** The most keys one `tools.import` call takes (the Host's limit). */
+const IMPORT_BATCH = 128;
 
 const SOURCE_NAME: Readonly<Record<FoundTool["source"], string>> = { claude: "Claude", codex: "Codex" };
 
@@ -50,11 +53,16 @@ export function ImportFromAgents(props: { onImported?: () => void }) {
     thrown.set(null);
     outcome.set(null);
     try {
-      const result = await importAgentTools(keys);
-      if (!mounted) return;
-      scan.mutate({ found: result.found });
-      const failed = result.results.flatMap((entry) => (entry.ok ? [] : [entry.message]));
-      outcome.set({ imported: result.results.length - failed.length, failed });
+      // The Host takes at most IMPORT_BATCH keys a call; a large Import all goes in turns, each on a fresh scan.
+      const results: ToolsImportResult["results"][number][] = [];
+      for (let start = 0; start < keys.length; start += IMPORT_BATCH) {
+        const result = await importAgentTools(keys.slice(start, start + IMPORT_BATCH));
+        if (!mounted) return;
+        scan.mutate({ found: result.found });
+        results.push(...result.results);
+      }
+      const failed = results.flatMap((entry) => (entry.ok ? [] : [entry.message]));
+      outcome.set({ imported: results.length - failed.length, failed });
       props.onImported?.();
     } catch (error) {
       if (mounted) thrown.set({ error });
@@ -64,18 +72,22 @@ export function ImportFromAgents(props: { onImported?: () => void }) {
   };
 
   const names = () => {
+    if (importable().length === 0) return t("tools.import.noneLine");
     const shown = importable().slice(0, 3).map((tool) => tool.name);
     return t(importable().length > shown.length ? "tools.import.namesMore" : "tools.import.names", { names: shown.join(t("tools.import.separator")) });
   };
 
   return (
     <View testID="settings-tools-import" class="gap-2">
-      <If when={importable().length > 0}>
+      {/* Shown while anything found is not added yet: tools that cannot come in are still listed with the reason. */}
+      <If when={listed().length > 0}>
         <View class="flex-row flex-wrap items-center gap-3 py-2">
           <Icon name="arrow-down" class="size-5 text-muted-foreground" />
           <View class="flex-1 min-w-48 gap-0.5">
             <Text class="text-sm font-medium text-foreground">
-              {t(plural("tools.import.title", importable().length), { agents: agentsLabel(importable()), count: formatNumber(importable().length) })}
+              {importable().length > 0
+                ? t(plural("tools.import.title", importable().length), { agents: agentsLabel(importable()), count: formatNumber(importable().length) })
+                : t(plural("tools.import.titleNone", listed().length), { agents: agentsLabel(listed()), count: formatNumber(listed().length) })}
             </Text>
             <Text class="text-xs text-muted-foreground">{names()}</Text>
           </View>
@@ -83,12 +95,14 @@ export function ImportFromAgents(props: { onImported?: () => void }) {
             <Button testID="settings-tools-import-view" variant="outline" size="sm" onPress={() => open.update((value) => !value)}>
               {open() ? t("tools.import.hide") : t("tools.import.view")}
             </Button>
-            <Button testID="settings-tools-import-all" size="sm" disabled={busy() !== null} onPress={() => void run("all", importable().map((tool) => tool.key))}>
-              <If when={busy() === "all"}>
-                <Spinner />
-              </If>
-              {t("tools.import.all")}
-            </Button>
+            <If when={importable().length > 0}>
+              <Button testID="settings-tools-import-all" size="sm" disabled={busy() !== null} onPress={() => void run("all", importable().map((tool) => tool.key))}>
+                <If when={busy() === "all"}>
+                  <Spinner />
+                </If>
+                {t("tools.import.all")}
+              </Button>
+            </If>
           </View>
         </View>
       </If>

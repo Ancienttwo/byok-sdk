@@ -1517,5 +1517,8 @@
   "tools.import.reason.unsupported": "這個暫時匯不進來",
   "tools.import.done.one": "匯入了 %{count} 個。到 Bot 的設定裡打開就能用。",
   "tools.import.done.other": "匯入了 %{count} 個。到 Bot 的設定裡打開就能用。",
-  "tools.import.partly": "匯入了 %{count} 個，有的沒匯進來：%{failed}"
+  "tools.import.partly": "匯入了 %{count} 個，有的沒匯進來：%{failed}",
+  "tools.import.titleNone.one": "你的 %{agents} 裡有 %{count} 個工具暫時匯不進來",
+  "tools.import.titleNone.other": "你的 %{agents} 裡有 %{count} 個工具暫時匯不進來",
+  "tools.import.noneLine": "點「查看」看原因。要金鑰或要在網上登入的工具，下個版本支援。"
 }
