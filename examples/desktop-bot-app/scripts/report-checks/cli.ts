@@ -12,12 +12,14 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import manifest from '../../package.json' with { type: 'json' };
 import { composeHost, type ComposedHost } from '../../src/host/compose.ts';
+import { EFFECTS_RUNNER_COMMAND } from '../../src/effects/protocol.ts';
 import {
-  attachFixtureToolset, ENGINES, isEngine, LOCALES, preflight, runScenario, SCENARIOS, summarizeRuns, widgetServerCommand,
+  attachFixtureToolset, ENGINES, fixtureMcpToolRules, isEngine, LOCALES, preflight, runScenario, SCENARIOS, summarizeRuns, widgetServerCommand,
   type EngineId, type Locale, type RunRecord,
 } from './harness.ts';
 import { measureToolsList } from './tools-list.ts';
@@ -106,8 +108,9 @@ export async function main(argv: readonly string[]): Promise<number> {
       // The Host pairs only with its own embedded server; in-memory custody keeps this throwaway enrollment out of the OS store.
       deviceCredentials: new InMemoryDeviceCredentialBackend(),
       widgetServer: widgetServerCommand(),
-      // No external operations are registered here, so the runner never starts.
-      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
+      mcpToolRules: fixtureMcpToolRules,
+      effectsRunner: { command: process.execPath, args: [fileURLToPath(new URL('../../src/host/supervise.ts', import.meta.url)), EFFECTS_RUNNER_COMMAND] },
+      onChanged: () => {},
     });
     await host.daemon.whenOpen({ signal: AbortSignal.timeout(60_000) });
     const { handlers } = host.domains;

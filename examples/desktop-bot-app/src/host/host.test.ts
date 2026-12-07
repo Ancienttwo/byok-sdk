@@ -24,6 +24,8 @@ import { HostLedger } from '@byok-sdk/server/execution-core';
 import { BridgeClient, type HostChild } from '../bridge/client.ts';
 import { BRIDGE_VERSION, encodeMessage, type HostMethods, type HostState } from '../bridge/protocol.ts';
 import { serveBridge } from '../bridge/server.ts';
+import { DesktopResultRuntime } from '../test/result-runtime.test-support.ts';
+import { widgetTestLaunch, widgetTestServer } from '../test/widget-server.test-support.ts';
 import { composeHost, lateOfferOptions, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
@@ -95,12 +97,7 @@ async function reviewSkillFolder(): Promise<string> {
 }
 
 function skillTestRuntime(id: string, skills: boolean): ResultStubAdapter {
-  const runtime = new ResultStubAdapter();
-  Object.defineProperty(runtime, 'descriptor', { value: {
-    ...runtime.descriptor, id, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
-    capabilities: { ...runtime.descriptor.capabilities, resume: true, skills },
-  } });
-  return runtime;
+  return new DesktopResultRuntime(id, skills);
 }
 
 const PI_PROVIDER_CONFIG = {
@@ -524,13 +521,9 @@ describe('desktop Host composition', () => {
 
   it('refuses new widget calls from the start of a supervised shutdown, while a bridge call is still open', { timeout: 60_000 }, async () => {
     await makeRoot();
-    const runtime = new ResultStubAdapter();
-    // The stub command is no MCP server, so the daemon must not probe it.
-    Object.defineProperty(runtime, 'descriptor', { value: {
-      ...runtime.descriptor, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
-      capabilities: { ...runtime.descriptor.capabilities, resume: true },
-    } });
+    const runtime = new DesktopResultRuntime();
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const daemon = vi.spyOn(client, 'createDaemonWithAdapters');
     const write = vi.spyOn(HostStore.prototype, 'writeWidget');
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
@@ -557,19 +550,24 @@ describe('desktop Host composition', () => {
       replies.set(++id, resolve);
       input.write(encodeMessage({ id, method, params }));
     });
-    const host = superviseHost({ ...options(), widgetServer }, { input, output });
+    const host = superviseHost({ ...options(), widgetServer: widgetTestServer() }, { input, output });
     try {
       await call('hello', { bridgeVersion: BRIDGE_VERSION });
       await running;
-      await call('settings.setProviders', PI_PROVIDER_CONFIG);
-      await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' });
-      await call('thread.send', { actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
-      const [serverUrl, contextFile] = await vi.waitFor(() => {
-        const entry = runtime.starts[0]?.mcpServers?.[WIDGET_TOOLSET_ID];
-        const args = entry && !('url' in entry) ? entry.args : undefined;
-        if (!args) throw new Error('The task has not started');
-        return args.slice(-2) as [string, string];
+      await daemon.mock.results[0]!.value.whenOpen({ signal: AbortSignal.timeout(5000) });
+      expect(await call('settings.setProviders', PI_PROVIDER_CONFIG)).toMatchObject({ result: PI_PROVIDER_CONFIG });
+      expect(await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' })).toMatchObject({ result: null });
+      const opened = await call('thread.open', { requestId: 'widgets', botId: 'writer', title: 'Widgets', provider: 'pi' });
+      expect(opened).toMatchObject({ result: { threadId: expect.any(String) } });
+      const { threadId } = opened.result as { threadId: string };
+      expect(await call('thread.send', { actionId: 'a1', botId: 'writer', threadId, text: 'Hello' })).toMatchObject({ result: { turnId: expect.any(String) } });
+      const start = await vi.waitFor(() => {
+        const start = runtime.starts[0];
+        if (!start) throw new Error('The task has not started');
+        return start;
       }, { timeout: 15_000 });
+      const { args } = await widgetTestLaunch(start);
+      const [serverUrl, contextFile] = args.slice(-2) as [string, string];
       const mint = async () => {
         const issued = await requestTaskAssertion({ contextFile, audience: WIDGET_TOOLSET_AUDIENCE });
         if (!issued.ok) throw new Error(`No assertion: ${issued.code}`);
@@ -599,7 +597,7 @@ describe('desktop Host composition', () => {
       release();
       input.end();
       await host.catch(() => {});
-      for (const spy of [adapters, write, toolsets]) spy.mockRestore();
+      for (const spy of [adapters, daemon, write, toolsets]) spy.mockRestore();
     }
   });
 
@@ -615,11 +613,7 @@ describe('desktop Host composition', () => {
     try {
       seeded.addResource('writer', { id: 'r1', kind: 'folder', name: 'notes', path: notes, access: 'write' });
     } finally { seeded.close(); }
-    const runtime = new ResultStubAdapter();
-    Object.defineProperty(runtime, 'descriptor', { value: {
-      ...runtime.descriptor, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
-      capabilities: { ...runtime.descriptor.capabilities, resume: true },
-    } });
+    const runtime = new DesktopResultRuntime();
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
     let resolveOfferOptions: DaemonConfig['resolveOfferOptions'];
     const create = client.createDaemonWithAdapters;
@@ -719,11 +713,7 @@ describe('desktop Host composition', () => {
     const ids = toolsetIds(16);
     await writeFile(file, toolsetsFile(Object.fromEntries(ids.map(id => [id, id]))));
     seedStore(store, ids);
-    const runtime = new ResultStubAdapter();
-    Object.defineProperty(runtime, 'descriptor', { value: {
-      ...runtime.descriptor, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
-      capabilities: { ...runtime.descriptor.capabilities, resume: true },
-    } });
+    const runtime = new DesktopResultRuntime();
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
     const input = vi.spyOn(BotCollaboration.prototype, 'input');
     try {
@@ -735,14 +725,14 @@ describe('desktop Host composition', () => {
         expect((await handlers['board.view']({ botId: 'writer', threadId: null })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
         const { turnId } = await handlers['thread.send']({ actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
         expect('thread.react' in handlers).toBe(false);
+        const k8 = input.mock.contexts.at(-1);
+        if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
         const servers = await vi.waitFor(() => {
-          const started = runtime.starts[0]?.mcpServers;
+          const started = runtime.starts.find(({ manifest }) => manifest.taskId === k8.core.intent(turnId)?.taskId)?.mcpServers;
           if (!started) throw new Error('The task has not started');
           return Object.keys(started);
         }, { timeout: 15_000 });
         expect(servers).toEqual(expect.arrayContaining([WIDGET_TOOLSET_ID, ...ids]));
-        const k8 = input.mock.contexts.at(-1);
-        if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
         expect(k8.core.intent(turnId)?.execution.payload.requiredToolsets).toEqual([WIDGET_TOOLSET_ID, ...ids]);
         expect(k8.snapshot().schemas[turnId]?.properties?.react?.items?.properties?.messageRef?.enum).toEqual([turnId]);
       } finally {

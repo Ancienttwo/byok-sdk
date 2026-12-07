@@ -10,11 +10,11 @@ import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { createByokServer, listenLoopback, type ByokServer, type LoopbackListener } from '@byok-sdk/server';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { createBotPersonaProjection, type AgentMessageInput, type BotRuntimeAccess, type ProviderConfiguration } from '@byok-sdk/bot-collaboration';
-import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { RESIDENT_MEMORY_MAX_BYTES } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
+import { desktopStubDescriptor, DesktopResultRuntime } from '../../test/result-runtime.test-support.ts';
 import type { BasePropsMap, WidgetItemId } from '../../widgets/spec.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
@@ -49,10 +49,7 @@ const DEFAULT_PROVIDERS: ProviderConfiguration = {
 function testRuntime(deviceId: string, daemon?: Pick<Daemon, 'pinReaderSessions'>,
   onPin?: (agentRef: Parameters<Daemon['pinReaderSessions']>[0], refs: readonly string[]) => void): BotRuntimeAccess {
   return {
-    describe: (id, runtimeId) => id === deviceId && runtimeId === 'pi' ? {
-      id: 'pi', selectionModes: ['device-default'], coordinator: 'prompt-only', readerResourceFolders: true,
-      capabilities: { steer: false, resume: true, mcpToolsets: true, skills: true, approvalInteractive: false },
-    } : undefined,
+    describe: (id, runtimeId) => id === deviceId && runtimeId === desktopStubDescriptor.id ? desktopStubDescriptor : undefined,
     turnAdmitted: template => template.deviceId === deviceId && template.payload.target.lane === 'harness' && template.payload.target.harnessId === 'pi',
     pinReaderSessions: (id, agentRef, refs) => {
       if (id !== deviceId) return;
@@ -63,7 +60,7 @@ function testRuntime(deviceId: string, daemon?: Pick<Daemon, 'pinReaderSessions'
 }
 
 interface Fixture {
-  root: string; server: ByokServer; listener: LoopbackListener; daemon: Daemon; adapter: ResultStubAdapter; store: HostStore;
+  root: string; server: ByokServer; listener: LoopbackListener; daemon: Daemon; adapter: DesktopResultRuntime; store: HostStore;
   conversation: Conversation; execution: ExecutionTemplate; deviceCredentials: InMemoryDeviceCredentialBackend; runtime: BotRuntimeAccess;
 }
 let f: Fixture | undefined;
@@ -106,11 +103,7 @@ async function open(dreaming: { models: string[] } | false = false,
   let port: number | null = null;
   const listener = await listenLoopback({ portStore: { read: async () => port, claim: async candidate => (port = candidate) },
     createHandler: () => request => server.hono.fetch(request) });
-  const adapter = new ResultStubAdapter(), deviceCredentials = new InMemoryDeviceCredentialBackend();
-  Object.defineProperty(adapter, 'descriptor', { value: {
-    ...adapter.descriptor, coordinator: 'prompt-only', readerResourceFolders: true,
-    capabilities: { ...adapter.descriptor.capabilities, resume: true, mcpToolsets: true, skills: true },
-  } });
+  const adapter = new DesktopResultRuntime(), deviceCredentials = new InMemoryDeviceCredentialBackend();
   const daemon = newDaemon({ root, listener, adapter, deviceCredentials });
   const { deviceId } = await daemon.pair((await server.pairing.createPairingCode({ productId })).code);
   await daemon.start(); await ready(daemon);
@@ -1074,11 +1067,15 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       await ended(fx, a);
       const b = (await service.send({ actionId: 'b1', botId: WRITER.id, threadId: topic, text: 'In topic' })).turnId;
       expect(historyOf(fx, b)).toEqual([]);
-      await (await running(fx, b)).finish({}, true, 'Topic answer');
+      const firstTopicSession = await running(fx, b);
+      await firstTopicSession.finish({}, true, 'Topic answer');
       await ended(fx, b);
       const c = (await service.send({ actionId: 'b2', botId: WRITER.id, threadId: topic, text: 'Again' })).turnId;
-      expect(historyOf(fx, c).map(turn => turn.lines)).toEqual([[{ speaker: 'user', text: 'In topic' }, { speaker: 'bot', text: 'Topic answer' }]]);
-      await (await running(fx, c)).finish({}, true, 'Again answer');
+      expect(historyOf(fx, c)).toEqual([]);
+      const resumed = await running(fx, c);
+      expect(fx.conversation.bot.core.intent(c)?.execution.payload.session).toEqual({ mode: 'resume', sessionRef: firstTopicSession.sessionRef });
+      expect(resumed.sessionRef).toBe(firstTopicSession.sessionRef);
+      await resumed.finish({}, true, 'Again answer');
       await ended(fx, c);
       expect(texts(fx, main)).toEqual(['In main', 'Main answer']);
       expect(texts(fx, topic)).toEqual(['In topic', 'Topic answer', 'Again', 'Again answer']);
@@ -1188,7 +1185,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } finally { service.close(); }
   }, 60_000);
 
-  it('offers react on human input Turns, projects Bot reactions on input rows only, shows past reactions on history lines, and drops them on retention (#2751)', async () => {
+  it('offers react on human inputs, projects Bot reactions only on inputs, and keeps resumed context incremental (#2751)', async () => {
     const fx = await open(), service = serviceOf(fx);
     try {
       const topic = await topicOf(fx, service);
@@ -1208,7 +1205,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       expect(reply).not.toHaveProperty('reactable');
       expect(reply).not.toHaveProperty('reactions');
 
-      // Next Turn in this thread offers both human inputs in react, carries no owner reactions section, and shows the Bot's past reactions inline on the history line.
+      // A resumed Turn can react to either human input and omits the exchange already in its session.
       const second = (await service.send({ actionId: 'r2', botId: WRITER.id, threadId: topic, text: 'Publish it' })).turnId;
       const secondSession = await running(fx, second);
       expect(fx.conversation.bot.snapshot().schemas[second]!.properties!.react!.items!.properties!.messageRef!.enum).toEqual([first, second]);
@@ -1219,7 +1216,8 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       };
       expect(context.reactions).toBeUndefined();
       expect(context.messageRefs).toEqual([second]);
-      expect(context.history.recent[0]!.lines[0]).toEqual({ speaker: 'user', text: 'Draft the release note [reacted: 👍 🎉]' });
+      expect(context.history.recent).toEqual([]);
+      expect(secondSession.sessionRef).toBe(firstSession.sessionRef);
 
       // Idempotent repeat on `first` plus a reaction on `second`.
       await secondSession.finish({ react: [{ messageRef: first, emoji: '👍' }, { messageRef: second, emoji: '❤️' }] }, true, 'Published.');

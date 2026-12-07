@@ -10,12 +10,11 @@
  */
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Daemon, DaemonTaskMcpObservation, McpToolsetConfig } from '@byok-sdk/client';
+import type { Daemon, DaemonTaskMcpObservation, HostMcpToolRule, McpToolsetConfig } from '@byok-sdk/client';
 import type { ReportPayload } from '@byok-sdk/protocol/report-layout';
 import type { ComposedDomains } from '../../src/host/domains.ts';
 import type { ConversationItem } from '../../src/host/conversation/view.ts';
 import type { RuntimeView } from '../../src/host/settings/types.ts';
-import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import {
   COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID,
   type WidgetServerCommand,
@@ -80,6 +79,11 @@ export function fixtureToolset(): McpToolsetConfig {
     mcpServers: { [FIXTURE_TOOLSET_ID]: { command: process.execPath, args: [here('./fixture-mcp.ts')], approveTools: FIXTURE_TOOLS.map(({ name }) => name) } },
   };
 }
+
+/** The scenario's own fixture data tools only read static data (ADR-058 D1). */
+export const fixtureMcpToolRules: readonly HostMcpToolRule[] = FIXTURE_TOOLS.map(({ name }) => ({
+  server: FIXTURE_TOOLSET_ID, tool: name, access: 'read', decision: 'allow',
+}));
 
 // Preflight
 
@@ -371,6 +375,7 @@ export interface TurnOptions {
   readonly handlers: Handlers;
   readonly daemon: ObservationSource;
   readonly botId: string;
+  readonly threadId: string;
   readonly turn: number;
   readonly prompt: string;
   readonly timeoutMs: number;
@@ -382,11 +387,11 @@ const workingOf = (items: readonly ConversationItem[], turnId: string) =>
   items.find((item): item is Extract<ConversationItem, { kind: 'working' }> => item.kind === 'working' && item.turnId === turnId);
 
 /** Sends one prompt and waits until K8 ends its Turn, or cancels it at the deadline; then records it. */
-export async function runTurn({ handlers, daemon, botId, turn, prompt, timeoutMs, pollMs = 250 }: TurnOptions): Promise<TurnRecord> {
-  const itemsOf = async () => (await handlers['board.view']({ botId, threadId: null })).thread?.items ?? [];
+export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt, timeoutMs, pollMs = 250 }: TurnOptions): Promise<TurnRecord> {
+  const itemsOf = async () => (await handlers['board.view']({ botId, threadId })).thread?.items ?? [];
   const before = new Map((await itemsOf()).map(item => [item.key, item]));
   const started = Date.now();
-  const { turnId } = await handlers['thread.send']({ actionId: randomUUID(), botId, threadId: mainThreadId(botId), text: prompt });
+  const { turnId } = await handlers['thread.send']({ actionId: randomUUID(), botId, threadId, text: prompt });
   const stop = new AbortController();
   const followers = new Map<string, ReturnType<typeof followObservations>>();
   let items: readonly ConversationItem[] = [];
@@ -493,10 +498,18 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
   const { handlers, daemon, engine, runtime, scenario, locale, timeoutMs } = options;
   const startedAt = new Date();
   const botId = await createCheckBot(handlers, engine, options.toolsetsRevision, `${scenario.id} ${locale}`);
+  const provider = ENGINES[engine].model;
+  // Report creation and patching belong to one executor thread (ADR-057 D2/D4).
+  const { configuration } = await handlers['settings.providers'](undefined);
+  await handlers['settings.setProviders']({ configuration: { ...configuration, bots: {
+    ...configuration.bots,
+    [botId]: { overlays: { [provider]: { classification: { tier: 'deep', capabilities: ['reasoning'] } } } },
+  } } });
+  const { threadId } = await handlers['thread.open']({ requestId: randomUUID(), botId, title: 'Report checks', provider });
   const turns: TurnRecord[] = [];
   for (const [index, prompts] of scenario.turns.entries()) {
     const prompt = prompts[locale];
-    const record = await runTurn({ handlers, daemon, botId, turn: index + 1, prompt, timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }) });
+    const record = await runTurn({ handlers, daemon, botId, threadId, turn: index + 1, prompt, timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }) });
     turns.push(record);
     options.onTurn?.(record);
     if (record.mcpCalls.length === 0 && record.conclusion !== 'replied') break;
