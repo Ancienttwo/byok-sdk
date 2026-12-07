@@ -41,7 +41,7 @@ appliesTo:
 **D2. 角色分工、可写面与提示词（R1、R2b、R2c）。**
 
 - **`main` Turn（协调者）**：
-  - outcome 仅包含调度与沟通动作：`open_thread`、`message_thread`、`forward_to_thread`、跨 Bot `delegate`（目标枚举不含本 Bot）、`cancel_delegation`、`ask_user`、routine 动作（`create_routine`、`update_routine`、`cancel_routine`）、`react`、`resolve_thread`、`retitle_thread`、`retarget_thread`、`status_note`；当该 Bot 是 Main Bot 且处于非 Room 的 owner 权限 Turn 时，同时提供团队管理动作（`create_bot`、`update_bot`、`delete_bot`、`create_room`、`update_room`、`team_note`、`room_call`）。
+  - outcome 仅包含调度与沟通动作：`open_thread`、`message_thread`、`forward_to_thread`、跨 Bot `delegate`（目标枚举不含本 Bot）、`cancel_delegation`、`ask_user`、routine 动作（`create_routine`、`update_routine`、`cancel_routine`）、`react`、`resolve_thread`、`retitle_thread`、`retarget_thread`、`status_note`；当该 Bot 是 Main Bot 且处于非 Room 的 owner 权限 Turn 时，同时提供团队管理动作（`create_bot`、`update_bot`、`delete_bot`、`create_room`、`update_room`、`team_note`）。
   - `main` 不提供自委派续跑，也不提供 `confirmable_action`。
   - 工具面：只保留只读能力。原生写文件与 shell 在 offer 的工具授权里关闭；MCP / 连接器工具仅开放只读工具；长期记忆写入只经 `memory_save`。不能按 offer 关闭写文件和 shell 的 runtime 不能担任 `main`（[ADR-064](./ADR-064-model-profiles-and-provider-selection.md) D6）。
 - **执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`）**：
@@ -246,7 +246,7 @@ appliesTo:
 
 - 只支持 `bot-turn-outcome.v3`，daemon 对未知 `bot-turn-outcome.*` 合约名在 claim 前拒绝（D5）。
 - `K8_FORMAT = 9`、托管 `STORE_VERSION = 8`、`SWITCH_EXPORT_VERSION = 4` 与桌面端存储均不写迁移器，旧格式 fail-closed 拒绝（D11）。
-- 输入与转发一律显式携带 `threadId`，不设隐式缺省路由；不设「单对话模式」开关；IM 渠道不发逐 Turn 线程通知；执行者线程一律并行执行，默认自主度为 `act`。
+- 输入与转发一律显式携带 `threadId`，不设隐式缺省路由；不设「单对话模式」开关；IM 渠道不发逐 Turn 线程通知；执行者线程一律并行执行，默认自主度为 `auto`。
 
 **第一性原理。** 用户要在一个 Bot 内同时推进多件任务且互不串线，同时保持人格与长期记忆统一。最小且自洽的架构是：一个 Bot 仍对应一个 Agent home 和唯一 writer（协调者 `main`），所有任务线程作为 `memory-reader` 在各自固定 run 目录里并行执行并跨 Turn 续接，通过星形双向信箱与 `main` 汇总和路由，由 K8 统一掌控单线程单活、并发槽位、状态计算与生命周期。
 
