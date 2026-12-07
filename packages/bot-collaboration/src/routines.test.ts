@@ -64,10 +64,10 @@ it('keeps the SDK, routine calendar and K4 horizon at 368 days', () => {
   expect(WAKE_HORIZON_MS).toBe(ROUTINE_HORIZON_MS);
 });
 
-it('offers all ordinary Bot actions and rejects a target field', () => {
+it('offers coordinator routine actions on main and rejects a target field', () => {
   const routines = botRoutines([routineRow(createDefinition([], 'main', 'task-1', 0, action('old prompt'), 'bot'))]);
   const schema = outcomeSchema('main', stateOf({}), undefined, ['default'], routines);
-  expect(Object.keys(schema.properties!)).toEqual(['delegate', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine']);
+  expect(Object.keys(schema.properties!)).toEqual(['ask_user', 'create_routine', 'update_routine', 'cancel_routine']);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { create_routine: [{ localId: 'new_routine_1', schedule: DAILY, prompt: 'test', target: 'other' }] }).ok).toBe(false);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { delegate: [{ to: 'other', title: 'Task', request: 'test' }] }).ok).toBe(false);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema }, { update_routine: [{ routineId: routines[0]!.id, prompt: 'new' }] }).ok).toBe(true);

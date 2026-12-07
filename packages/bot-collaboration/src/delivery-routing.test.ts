@@ -5,7 +5,7 @@ import { createByokServer } from '@byok-sdk/server';
 import { BotCollaboration } from './host';
 import { addTurn, stateOf } from './model';
 import { inboundKey, type InboundMessage } from './channel';
-import { cleanReplyTokens, deliveryRoute, enablePush, queueDelivery, refuseRoute, rememberFilteredInbound, rememberInbound, resendUnknown, revokePush } from './delivery-routing';
+import { cleanReplyTokens, deliveryRoute, enablePush, queueDelivery, queueNeedsYouNotice, refuseRoute, rememberFilteredInbound, rememberInbound, resendUnknown, revokePush } from './delivery-routing';
 import { inboundDispositionsOf } from './inbound';
 import { botLedgerOptions } from './compaction';
 import { addMainThread, mainThreadId } from './rules/threads';
@@ -214,4 +214,41 @@ it('keeps persisted pending deliveries dormant when the channel is not configure
   } finally {
     await bot.close(); await server.close(); db.close(); vi.useRealTimers();
   }
+});
+
+it('ADR-057 D10 R9: suppresses per-Turn non-main replies and emits only structured needs_you notices with threadLink', () => {
+  const db = ledger();
+  db.transaction(s => {
+    const state = stateOf(s.application);
+    enablePush(state, conversation, 'fake', 'target', 'owner', 100);
+    state.threads.work = { id: 'work', botId: 'main', title: 'Build release', origin: 'owner', state: 'open', createdAt: 1 };
+    const exec = addTurn(state, { id: 'exec', root: 'exec', botId: 'main', threadId: 'work', source: 'user', request: 'Ship it', hop: 0, authority: 'owner' });
+    const link = (threadId: string) => `app://thread/${threadId}`;
+
+    // Normal per-Turn final reply on an executor thread emits NO IM delivery even with threadLink configured.
+    expect(queueDelivery(s, state, exec, 'task-1', 'msg-1', 'Working on it', 100, false, link)).toBeUndefined();
+    expect(state.audit).toContain('Delivery thread_not_main: task-1 msg-1');
+    expect(Object.values(state.channel!.deliveries)).toEqual([]);
+
+    // Without threadLink, needs_you items also emit no delivery.
+    expect(queueDelivery(s, state, exec, 'task-1', 'question:q1', 'Pick one?', 100, false, undefined)).toBeUndefined();
+    expect(state.audit).toContain('Delivery thread_not_main: task-1 needs_you:question');
+
+    // With threadLink, question/card emits ONE structured needs_you notice carrying threadId, title, reason, and link.
+    const noticeRow = queueDelivery(s, state, exec, 'task-1', 'question:q1', 'Pick one?', 100, false, link)!;
+    expect(noticeRow).toMatchObject({
+      messageId: 'needs-you:exec',
+      body: 'Build release: needs you (question). app://thread/work',
+      notice: { threadId: 'work', title: 'Build release', reason: 'question', link: 'app://thread/work' },
+    });
+    expect(noticeRow.body).not.toContain('has a new reply');
+
+    // A direct needs_you notice (e.g. failed/blocked) preserves structured notice on resendUnknown.
+    const exec2 = addTurn(state, { id: 'exec2', root: 'exec2', botId: 'main', threadId: 'work', source: 'user', request: 'Retry', hop: 0, authority: 'owner' });
+    const blocked = queueNeedsYouNotice(s, state, exec2, 'task-2', 'blocked', 100, link)!;
+    expect(blocked.notice).toEqual({ threadId: 'work', title: 'Build release', reason: 'blocked', link: 'app://thread/work' });
+    blocked.state = 'unknown'; blocked.attempts = 1;
+    const resent = resendUnknown(state, blocked.id, 101);
+    expect(resent.notice).toEqual(blocked.notice);
+  });
 });

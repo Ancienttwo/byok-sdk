@@ -12,14 +12,17 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 export function json(value: unknown): Json { return JSON.parse(JSON.stringify(value)) as Json; }
 
 /**
- * Where a Turn comes from. `thread_open` is the first Turn of a thread that an `open_thread` action opened; `forward` is a
- * Turn that a Bot's `forward_to_thread` action made (ADR-057 D3, D4b). An owner forward is a `user` Turn. `watch` reports the
- * hits of one watch in its standing thread (ADR-059 D7).
+ * Where a Turn comes from. `thread_open` is the first Turn of a thread that an `open_thread` action opened; `thread_message`
+ * is a coordinator message sent via `message_thread`; `thread_report` delivers executor thread reports to `main`; `forward` is
+ * a Turn that a Bot's `forward_to_thread` action made (ADR-057 D1, D5, D6). An owner forward is a `user` Turn. `watch` reports
+ * the hits of one watch in its standing thread (ADR-059 D7).
+ * Root inheritance (ADR-057 D1): `user`, `answer`, `routine`, `watch`, `bot_request` and owner forwards start a new root;
+ * `continuation`, `bot_reply`, `action_result`, `thread_open`, `thread_message`, `thread_report` and Bot forwards inherit root.
  */
 export type TurnSource = 'user' | 'continuation' | 'answer' | 'action_result' | 'routine' | 'room_slot' | 'bot_request' | 'bot_reply'
-  | 'thread_open' | 'forward' | 'watch';
+  | 'thread_open' | 'thread_message' | 'thread_report' | 'forward' | 'watch';
 export const TURN_SOURCES: readonly TurnSource[] = ['user', 'continuation', 'answer', 'action_result', 'routine', 'room_slot', 'bot_request',
-  'bot_reply', 'thread_open', 'forward', 'watch'];
+  'bot_reply', 'thread_open', 'thread_message', 'thread_report', 'forward', 'watch'];
 /** The message a forward Turn quotes (D4b): an owner input (`inputId`) or the Bot reply of Turn `turnId`. Never a copy of it. */
 export interface MessageRef { turnId: string; inputId?: string }
 export interface Turn {

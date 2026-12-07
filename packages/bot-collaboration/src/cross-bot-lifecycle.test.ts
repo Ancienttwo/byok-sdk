@@ -119,7 +119,7 @@ it('§8.4 claimed and running -> tasks.cancel interrupts B, refused at the termi
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
   const root = await t.host().input('ask-running', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
-  expect(toEnum(root)).toEqual([a, 'main', b]);
+  expect(toEnum(root)).toEqual(['main', b]);
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Long work' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
@@ -132,7 +132,7 @@ it('§8.4 claimed and running -> tasks.cancel interrupts B, refused at the termi
   await refusedOnce(d.id, a);
   // Enum refresh (§2.4): the next schema and roster drop the archived Bot.
   const next = await t.host().input('after-archive', 'Ask again', { threadId: t.host().mainThreadId(a) });
-  expect(toEnum(next)).toEqual([a, 'main']);
+  expect(toEnum(next)).toEqual(['main']);
   expect(t.context(next).roster.map((bot: { id: string }) => bot.id)).not.toContain(b);
   await t.finish(next);
 });

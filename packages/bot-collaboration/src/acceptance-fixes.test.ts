@@ -45,14 +45,15 @@ it('keeps real outcome refusals private to their originating Bot in ordinary and
   const refusal = await host().input('private-main', 'Add a note', { threadId: host().mainThreadId() });
   fixture.ledger.transaction(s => { stateOf(s.application).team.notes = Array.from({ length: 20 }, (_, i) => ({ id: `note-${i}`, text: 'Note' })); });
   await finish(refusal, { team_note: { text: 'One more' } });
-  const memberRefusal = await host().input('private-member', 'Ask once', { threadId: host().mainThreadId(bots[0]!.id) });
+  const memberThread = await host().openThread(bots[0]!.id, { requestId: 'work', title: 'Work' });
+  const memberRefusal = await host().input('private-member', 'Ask once', { threadId: memberThread });
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[memberRefusal]!.continuation = 4; });
   await finish(memberRefusal, { delegate: [{ to: bots[0]!.id, title: 'Task', request: 'continue' }] });
   expect(host().snapshot().rejected).toEqual(expect.arrayContaining([
     expect.objectContaining({ botId: 'main', reason: 'Team note limit is 20' }),
     expect.objectContaining({ botId: bots[0]!.id, reason: 'Continuation budget is 4' }),
   ]));
-  const member = await host().input('member-context', 'Read my own refusals', { threadId: host().mainThreadId(bots[0]!.id) });
+  const member = await host().input('member-context', 'Read my own refusals', { threadId: memberThread });
   expect((await context(member)).rejectedActions).toEqual([expect.objectContaining({ botId: bots[0]!.id, reason: 'Continuation budget is 4' })]);
   expect((await offered(member)).instruction).not.toContain('Team note limit is 20');
   await finish(member);

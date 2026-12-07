@@ -87,8 +87,6 @@ it('refuses a handler name, a key or an execution that the Host intent cannot ow
   paused = true;
   bot = openBot({ research: () => {}, other: () => {} });
   await expect(bot.enqueueHostIntent(input(), 'missing')).rejects.toThrow('Unknown Host intent handler: missing');
-  await expect(bot.enqueueHostIntent(input({ execution: { ...template('device', 'research'),
-    payload: { ...template('device', 'research').payload, requiredToolsets: ['market.write'] } } }), 'research')).rejects.toThrow('market.write');
   await bot.enqueueHostIntent(input(), 'research');
   await expect(bot.enqueueHostIntent(input(), 'other')).rejects.toThrow('Host intent identity conflict');
   await expect(bot.enqueueHostIntent(input({ waitUntil: WAIT_UNTIL + 1 }), 'research')).rejects.toThrow('Intent identity conflict');

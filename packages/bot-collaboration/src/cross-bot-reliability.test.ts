@@ -199,12 +199,13 @@ it('keeps spent + reserved <= 12 inside every ledger transaction of a delegation
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[root]!.delegation = 9; });
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Within budget' }] });
   const d = t.delegationOf(t.taskOf(root));
-  await t.finish(d.id, { delegate: [{ to: a, title: 'Task', request: 'Ask back' }] });
-  const back = t.delegationOf(t.taskOf(d.id));
-  expect(back).toMatchObject({ verdict: 'refused', reason: 'budget_exhausted' });
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 10, reserved: 2 });
-  await t.finish(hash(['bot_reply', d.id]));
-  await t.finish(hash(['bot_reply', t.taskOf(d.id)]));
+  await t.finish(d.id);
+  const replyId = hash(['bot_reply', d.id]);
+  await t.finish(replyId, { delegate: [{ to: b, title: 'Task', request: 'Over remaining budget' }] });
+  const over = t.delegationOf(t.taskOf(replyId));
+  expect(over).toMatchObject({ verdict: 'refused', reason: 'budget_exhausted' });
+  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 11, reserved: 1 });
+  await t.finish(hash(['bot_reply', t.taskOf(replyId)]));
   const settled = structuredClone(t.host().snapshot().units);
   // Recovery replays sync on the same ledger object, so the spy still checks each transaction.
   await t.host().close();
@@ -229,7 +230,7 @@ it('keeps a target with a pending newer profile in the enum; its bot_request wai
   expect(t.host().snapshot().team.bots[b]).toMatchObject({ revision: '2', readyRevision: null });
   const root = await t.host().input('ask-pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   await t.running(root);
-  expect(t.host().snapshot().schemas[root]!.properties!.delegate!.items!.properties!.to!.enum).toEqual([a, 'main', b]);
+  expect(t.host().snapshot().schemas[root]!.properties!.delegate!.items!.properties!.to!.enum).toEqual(['main', b]);
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'After your new profile' }] });
   const d = t.delegationOf(t.taskOf(root));
   expect(d).toMatchObject({ status: 'queued', toAgentRef: { agentId: b, profileRevision: '2' } });

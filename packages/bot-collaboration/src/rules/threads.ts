@@ -9,12 +9,24 @@ import type { MessageRef, Turn } from './turn.js';
  * holds no status: `threadStatus` derives it each time (D6).
  */
 export type ThreadOrigin = 'main' | 'owner' | 'bot' | 'delegation' | 'routine' | 'watch';
+/** ADR-057 D4: cross-Turn runtime session bound to an executor thread. Cleared on retarget/reopen so the next Turn starts fresh. */
+export interface ThreadSession {
+  readonly provider: string;
+  readonly runtimeId: string;
+  readonly sessionRef: string;
+}
 export interface Thread {
   id: string; botId: string;
   /** At most `THREAD_TITLE_MAX_LENGTH` code points, never blank. */
   title: string;
   origin: ThreadOrigin;
   state: 'open' | 'closed';
+  /** ADR-057 D1 / ADR-064: Host `models` template key bound to this non-main thread. */
+  provider?: string;
+  /** ADR-057 D5: short selection rationale from `open_thread` or `retarget_thread`. */
+  reason?: string;
+  /** ADR-057 D4: active runtime session; cleared on `retarget_thread` or `reopenThread`. */
+  session?: ThreadSession;
   /** A `bot` thread: the thread of the Turn whose `open_thread` opened it. Its first Turn reads that thread as background (D4). */
   parentThreadId?: string;
   createdAt: number; closedAt?: number;
@@ -44,8 +56,11 @@ export const BOT_THREAD_OPEN_MAX = 8;
 /** D4: the Turns of the opening thread that a `bot` thread's first Turn gets as background. */
 export const THREAD_BACKGROUND_TURNS = 8;
 export const THREAD_TITLE_MAX_LENGTH = BOT_TURN_OUTCOME_LIMITS.threadTitleMaxLength;
-/** D4b: the Host enumerates at most this many forward targets. */
-export const FORWARD_TARGETS_MAX = BOT_TURN_OUTCOME_LIMITS.forwardTargetsMaxItems;
+export const THREAD_REASON_MAX_LENGTH = BOT_TURN_OUTCOME_LIMITS.threadReasonMaxLength;
+export const THREAD_MESSAGE_MAX_LENGTH = BOT_TURN_OUTCOME_LIMITS.messageThreadTextMaxLength;
+/** D5 / D7 R5: shared thread-overview cap for `main` ContextPack and all thread-target action enums. */
+export const THREAD_OVERVIEW_MAX = BOT_TURN_OUTCOME_LIMITS.threadTargetsMaxItems;
+const THREAD_OVERVIEW_SUMMARY_MAX_LENGTH = 300;
 /** Host slots of `open_thread.localId`. */
 export const NEW_THREADS = ['new_thread_1', 'new_thread_2', 'new_thread_3', 'new_thread_4'] as const;
 
@@ -55,6 +70,7 @@ export const REACT_TARGETS_MAX = BOT_TURN_OUTCOME_LIMITS.reactTargetsMaxItems;
 export const REACTION_MAX_PER_MESSAGE = 8;
 
 export type ThreadErrorCode = 'thread_not_found' | 'thread_closed' | 'thread_open' | 'main_thread' | 'routine_open' | 'invalid_title'
+  | 'invalid_reason' | 'invalid_text' | 'provider_unavailable' | 'not_main_thread' | 'not_own_thread'
   | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'not_reactable' | 'thread_budget_exhausted'
   | 'bot_thread_limit' | 'watch_open' | 'invalid_emoji' | 'reaction_limit';
 /**
@@ -75,6 +91,12 @@ export function botThreadId(taskId: string, localId: string): string { return ha
 export function delegationThreadId(delegationId: string): string { return hash(['thread', 'delegation', delegationId]); }
 /** D8: the thread of one Bot routine. */
 export function routineThreadId(botId: string, routineId: string): string { return hash(['thread', 'routine', botId, routineId]); }
+/** D5: the Turn id of one `message_thread` item of task `taskId`. */
+export function threadMessageTurnId(taskId: string, index: number): string { return hash(['thread_message', taskId, index]); }
+/** Whether `threadId` is `botId`'s coordinator `main` thread. */
+export function isMainThread(state: Pick<ThreadsState, 'threads'>, botId: string, threadId: string | undefined): boolean {
+  return threadId !== undefined && (state.threads[threadId]?.origin === 'main' || threadId === mainThreadId(botId));
+}
 
 /** A title that is not blank and has at most THREAD_TITLE_MAX_LENGTH code points. */
 export function threadTitle(title: unknown): string {
@@ -82,6 +104,20 @@ export function threadTitle(title: unknown): string {
     throw new ThreadError('invalid_title', `A thread title has 1 to ${THREAD_TITLE_MAX_LENGTH} code points and is not blank`);
   }
   return title;
+}
+/** A provider-selection reason that is not blank and has at most THREAD_REASON_MAX_LENGTH code points. */
+export function threadReason(reason: unknown): string {
+  if (typeof reason !== 'string' || !reason.trim() || [...reason].length > THREAD_REASON_MAX_LENGTH) {
+    throw new ThreadError('invalid_reason', `A thread reason has 1 to ${THREAD_REASON_MAX_LENGTH} code points and is not blank`);
+  }
+  return reason;
+}
+/** A `message_thread` body that is not blank and has at most THREAD_MESSAGE_MAX_LENGTH code points. */
+export function threadMessageText(text: unknown): string {
+  if (typeof text !== 'string' || !text.trim() || [...text].length > THREAD_MESSAGE_MAX_LENGTH) {
+    throw new ThreadError('invalid_text', `A thread message has 1 to ${THREAD_MESSAGE_MAX_LENGTH} code points and is not blank`);
+  }
+  return text;
 }
 /** The first `max` code points of the first line of `text`, for a title that a Host derives (a routine prompt). */
 export function cutTitle(text: string, max = THREAD_TITLE_MAX_LENGTH): string {
@@ -137,18 +173,89 @@ export function forwardRef(turn: Pick<Turn, 'id' | 'source' | 'authority' | 'for
   if (!forwardRefs(turn).includes(ref)) throw new ThreadError('not_forwardable', 'A Bot forwards only the owner inputs of its own Turn');
   return { turnId: turn.id, inputId: ref };
 }
+/** Optional per-thread status and summary facts computed outside `ContextState` (from `threadStatus` and inbox reports). */
+export interface ThreadOverviewMeta {
+  readonly status?: ThreadStatusValue;
+  readonly reason?: ThreadStatusReason;
+  readonly openingRequest?: string;
+  readonly latestReportSummary?: string;
+}
+/** One row of `main`'s thread overview (ADR-057 D7 R5). All thread-target action enums share this exact list. */
+export interface ThreadOverviewEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly origin: Exclude<ThreadOrigin, 'main'>;
+  readonly status: ThreadStatusValue;
+  readonly reason?: ThreadStatusReason;
+  readonly provider?: string;
+  openingRequest?: string;
+  latestReportSummary?: string;
+}
+type OverviewTurnRow = Pick<Turn, 'botId' | 'threadId'>
+  & Partial<Pick<Turn, 'id' | 'status' | 'conclusion' | 'blockedReason' | 'request'>>;
+const cutCodePoints = (text: string, max: number): string => [...text].slice(0, max).join('');
 /**
- * D4b: the threads that a Bot Turn may forward to: at most FORWARD_TARGETS_MAX open threads of the same Bot other than the
- * Turn's own, most recently active first. Activity is the ledger order of each thread's last Turn; a thread with no Turn
- * counts from its creation, after every thread that has one.
+ * ADR-057 D5 / D7 R5: the single source of truth for `main`'s `threads` overview and every thread-target enum
+ * (`forward_to_thread`, `message_thread`, `resolve_thread`, `retitle_thread`, `retarget_thread`).
+ * Lists all `needs_you` open non-`main` threads of `botId` first, then the most recently active remaining open non-`main`
+ * threads, capped at `THREAD_OVERVIEW_MAX` (16).
  */
-export function forwardTargets(state: Pick<ThreadsState, 'threads'> & { readonly turns: Readonly<Record<string, Pick<Turn, 'botId' | 'threadId'>>> },
-  turn: Pick<Turn, 'botId' | 'threadId'>): string[] {
+export function threadOverview(
+  state: Pick<ThreadsState, 'threads'> & { readonly turns: Readonly<Record<string, OverviewTurnRow>> },
+  botId: string,
+  meta?: Readonly<Record<string, ThreadOverviewMeta>>,
+): ThreadOverviewEntry[] {
   const last = new Map<string, number>();
-  Object.values(state.turns).forEach((row, index) => { if (row.botId === turn.botId && row.threadId !== undefined) last.set(row.threadId, index); });
-  return Object.values(state.threads).filter(thread => thread.botId === turn.botId && thread.state === 'open' && thread.id !== turn.threadId)
-    .map((thread, order) => ({ id: thread.id, rank: last.get(thread.id) ?? -1, created: thread.createdAt, order }))
-    .sort((a, b) => b.rank - a.rank || b.created - a.created || b.order - a.order).slice(0, FORWARD_TARGETS_MAX).map(row => row.id);
+  const firstRequest = new Map<string, string>();
+  const fallback = new Map<string, { status: ThreadStatusValue; reason?: ThreadStatusReason }>();
+  Object.entries(state.turns).forEach(([turnId, row], index) => {
+    if (row.botId !== botId || row.threadId === undefined) return;
+    last.set(row.threadId, index);
+    if (!firstRequest.has(row.threadId) && typeof row.request === 'string' && row.request.trim()) {
+      firstRequest.set(row.threadId, row.request);
+    }
+    if (!row.conclusion) {
+      const current = fallback.get(row.threadId);
+      if (row.status === 'blocked') {
+        if (current?.status !== 'needs_you') {
+          fallback.set(row.threadId, { status: 'needs_you', reason: { kind: 'blocked', turnId: row.id ?? turnId, reason: row.blockedReason ?? 'blocked' } });
+        }
+      } else if (row.status === 'processing') {
+        if (!current || current.status === 'waiting') {
+          fallback.set(row.threadId, { status: 'working', reason: { kind: 'running', turnId: row.id ?? turnId } });
+        }
+      } else if (!current) {
+        fallback.set(row.threadId, { status: 'waiting' });
+      }
+    }
+  });
+  return Object.values(state.threads)
+    .filter((thread): thread is Thread & { origin: Exclude<ThreadOrigin, 'main'> } =>
+      thread.botId === botId && thread.state === 'open' && thread.origin !== 'main')
+    .map((thread, order) => {
+      const info = meta && Object.hasOwn(meta, thread.id) ? meta[thread.id] : undefined;
+      const derived = fallback.get(thread.id);
+      const status: ThreadStatusValue = info?.status ?? derived?.status ?? 'idle';
+      const reason = info?.status !== undefined ? info.reason : derived?.reason;
+      const rawOpening = info?.openingRequest ?? firstRequest.get(thread.id);
+      const openingRequest = rawOpening && rawOpening.trim() ? cutCodePoints(rawOpening, THREAD_OVERVIEW_SUMMARY_MAX_LENGTH) : undefined;
+      const latestReportSummary = info?.latestReportSummary && info.latestReportSummary.trim()
+        ? cutCodePoints(info.latestReportSummary, THREAD_OVERVIEW_SUMMARY_MAX_LENGTH) : undefined;
+      const entry: ThreadOverviewEntry = {
+        id: thread.id,
+        title: thread.title,
+        origin: thread.origin,
+        status,
+        ...(reason === undefined ? {} : { reason }),
+        ...(thread.provider === undefined ? {} : { provider: thread.provider }),
+        ...(openingRequest === undefined ? {} : { openingRequest }),
+        ...(latestReportSummary === undefined ? {} : { latestReportSummary }),
+      };
+      return { entry, needsYou: status === 'needs_you' ? 1 : 0, rank: last.get(thread.id) ?? -1, created: thread.createdAt, order };
+    })
+    .sort((a, b) => b.needsYou - a.needsYou || b.rank - a.rank || b.created - a.created || b.order - a.order)
+    .slice(0, THREAD_OVERVIEW_MAX)
+    .map(row => row.entry);
 }
 /** The forward Turn id: one per (quoted message, target thread), so a repeat forward is the same Turn (D4b). */
 export function forwardTurnId(ref: MessageRef, threadId: string): string {

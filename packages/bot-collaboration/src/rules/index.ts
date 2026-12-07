@@ -18,10 +18,11 @@ export { admitDeviceSlot, autonomousIntentIds, userFirst, type DispatchIntent } 
 export { advanceRoomSeats, seatTurn, type SeatFacts } from './rooms.js';
 export { DEVICE_NOT_BOUND, DEVICE_SWITCHING, OFFER_WAIT_MS, syncTurn, type SealedRoutineTemplate, type SyncFacts, type SyncOptions, type SyncRefusal,
   type SyncStep } from './sync.js';
-export { admitBotToolsets, inactive, requireMain } from './team.js';
+export { inactive, requireMain } from './team.js';
 export { addTurn, type CardRunEnd } from './turn.js';
-export { BOT_THREAD_OPEN_MAX, delegationThreadId, FORWARD_TARGETS_MAX, forwardRefs, forwardTargets, mainThreadId, ownerThreadId, REACT_TARGETS_MAX,
-  REACTION_MAX_PER_MESSAGE, reactRefs, reactionMessageKey, routineThreadId, THREAD_BACKGROUND_TURNS,
-  THREAD_OPEN_LIMIT, THREAD_STATUSES, THREAD_TITLE_MAX_LENGTH, threadStatus, type QueueItem, type ThreadErrorCode, type ThreadFacts,
-  type ThreadStatus, type ThreadStatusReason, type ThreadStatusValue } from './threads.js';
-export { addRoutineThread } from './thread-actions.js';
+export { BOT_THREAD_OPEN_MAX, delegationThreadId, forwardRefs, isMainThread, mainThreadId, ownerThreadId, REACT_TARGETS_MAX,
+  REACTION_MAX_PER_MESSAGE, reactRefs, reactionMessageKey, routineThreadId, THREAD_BACKGROUND_TURNS, THREAD_MESSAGE_MAX_LENGTH,
+  THREAD_OPEN_LIMIT, THREAD_OVERVIEW_MAX, THREAD_REASON_MAX_LENGTH, THREAD_STATUSES, THREAD_TITLE_MAX_LENGTH, threadMessageTurnId,
+  threadOverview, threadStatus, type QueueItem, type ThreadErrorCode, type ThreadFacts, type ThreadOverviewEntry, type ThreadOverviewMeta,
+  type ThreadSession, type ThreadStatus, type ThreadStatusReason, type ThreadStatusValue } from './threads.js';
+export { addRoutineThread, type ProviderAvailable } from './thread-actions.js';

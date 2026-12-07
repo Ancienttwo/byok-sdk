@@ -13,8 +13,8 @@ it('A delegates to B on the same device: queued -> running -> answered, one repl
   const [a, b] = await t.createBots(2) as [string, string];
   const root = await t.host().input('ask-b', 'Ask Bot 2 to check the numbers', { threadId: t.host().mainThreadId(a) });
   const offer = t.host().snapshot().schemas[root]!;
-  // Security: a normal Bot schema lists Bot ids only, and offers no management.
-  expect(offer.properties!.delegate!.items!.properties!.to!.enum).toEqual([a, 'main', b]);
+  // Security: a normal Bot schema on main lists peer Bot ids only, and offers no management.
+  expect(offer.properties!.delegate!.items!.properties!.to!.enum).toEqual(['main', b]);
   for (const kind of ['create_bot', 'update_bot', 'delete_bot', 'create_room', 'update_room', 'team_note']) expect(offer.properties).not.toHaveProperty(kind);
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Check the numbers "Q3"\n' }] });
   const rootTask = t.taskOf(root);
@@ -105,6 +105,6 @@ it('delivers all refused items of one outcome in one refusal report Turn whose s
   expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 1, reserved: 0 });
   // A newer schema drops the archived Bot from the enum.
   const next = await t.host().input('after-archive', 'Ask again', { threadId: t.host().mainThreadId(a) });
-  expect(t.host().snapshot().schemas[next]!.properties!.delegate!.items!.properties!.to!.enum).toEqual([a, 'main']);
+  expect(t.host().snapshot().schemas[next]!.properties!.delegate!.items!.properties!.to!.enum).toEqual(['main']);
   await t.finish(next);
 });

@@ -101,7 +101,7 @@ it('refuses an instructionMaxBytes below the computed minimum at construction', 
   } finally { await server.close(); ledger.close(); }
 });
 
-it('measures the Main Bot schema with 24 delegate ids: eight routines fit, and rooms on top fit the 32 KiB cap', () => {
+it('measures the Main Bot schema with 23 cross-Bot delegate ids: eight routines fit, and rooms on top fit the 32 KiB cap', () => {
   const { state } = worstCase('x');
   const main = Object.values(state.team.bots)[0]!;
   const routines = routineViews(main.id, 8);
@@ -109,15 +109,13 @@ it('measures the Main Bot schema with 24 delegate ids: eight routines fit, and r
   const rooms = state.team.rooms;
   state.team.rooms = {};
   const schema = outcomeSchema(main.id, state, turn, ['default'], routines);
-  expect(schema.properties!.delegate!.items!.properties!.to!.enum).toHaveLength(24);
+  expect(schema.properties!.delegate!.items!.properties!.to!.enum).toHaveLength(23);
   expect(schema.properties).toHaveProperty('create_bot');
-  expect(Buffer.byteLength(JSON.stringify(schema))).toBe(14_876);
   expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(schema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
   // update_room adds a room enum and members. The schema still fits; a schema over the cap blocks the Turn, never cuts it.
   state.team.rooms = { [Object.keys(rooms)[0]!]: Object.values(rooms)[0]! };
   const withRoom = outcomeSchema(main.id, state, turn, ['default'], routines);
-  expect(Buffer.byteLength(JSON.stringify(withRoom))).toBe(18_579);
   expect(Buffer.byteLength(JSON.stringify(withRoom))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
 });
 

@@ -61,9 +61,11 @@ const branches = (id: string) => {
 function hit(seq: number, watchId: string, fields: Partial<WatchInboxHit> = {}): WatchInboxHit {
   return { generation: 1, seq, watchId, version: 1, checkedAt: 1_796_001_000_000 + seq, asOf: 1_796_001_000_000, value: 379 - seq, previous: 381, ...fields };
 }
-/** A watch created through its card, as the Bot proposes it and the owner confirms it. */
+const workThread = (requestId = 'watch-work') => bot.openThread('main', { requestId, title: 'Watch setup' });
+/** A watch created through its card on an executor thread, as the Bot proposes it and the owner confirms it. */
 async function createWatch(): Promise<{ watchId: string; threadId: string }> {
-  const turn = await bot.input(`create-${Math.random()}`, 'Tell me when Tencent drops below 380', { threadId: bot.mainThreadId() });
+  const work = await workThread(`create-${Math.random()}`);
+  const turn = await bot.input(`create-${Math.random()}`, 'Tell me when Tencent drops below 380', { threadId: work });
   await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch Tencent below 380', draft: { config: CONFIG } }] });
   const card = await vi.waitFor(() => { const row = Object.values(bot.snapshot().cards).find(c => c.turnId === turn); expect(row).toBeDefined(); return row!; });
   await bot.decide(card.id, 'confirmed');
@@ -75,7 +77,8 @@ async function createWatch(): Promise<{ watchId: string; threadId: string }> {
 
 it('D9: a connected Bot sees its watches and the watch branches, and a dry-run card writes the watch and its thread only after the connector succeeds', async () => {
   const { connector, run, dryRun } = await setup();
-  const turn = await bot.input('ask', 'Tell me when Tencent drops below 380', { threadId: bot.mainThreadId() });
+  const work = await workThread();
+  const turn = await bot.input('ask', 'Tell me when Tencent drops below 380', { threadId: work });
   await running(turn);
   expect(branches(turn)).toEqual(['send_message', 'watch_create']);
   expect(instruction(turn)).toContain('prefer a watch to a scheduled routine');
@@ -110,7 +113,7 @@ it('D9: a connected Bot sees its watches and the watch branches, and a dry-run c
   expect(bot.threadStatus(watch!.threadId)).toMatchObject({ status: 'idle', reason: { kind: 'watch', state: 'active', health: 'ok', lastCheckedAt: 1_796_001_900_000,
     nextCheckAt: 1_796_002_200_000 } });
   // The Bot now sees its watch and can update, pause, resume or remove it.
-  const next = await bot.input('next', 'And now?', { threadId: bot.mainThreadId() });
+  const next = await bot.input('next', 'And now?', { threadId: work });
   await running(next);
   expect(branches(next)).toEqual(['send_message', 'watch_create', 'watch_update', 'watch_pause', 'watch_resume', 'watch_remove']);
   expect(context(next).watches.watches).toEqual([expect.objectContaining({ id: watch!.id, title: 'Tencent below 380', version: 1, state: 'active',
@@ -132,8 +135,8 @@ it('D7: hits become one ask-only watch Turn per watch, a resend is a no-op, and 
   expect(first!.request).toContain('Asia/Hong_Kong');
   expect(first!.request.match(/^- /gm)).toHaveLength(2);
   await running(first!.id);
-  // Only replies and questions: no effect can follow from the hit's data, and the prompt names none.
-  expect(Object.keys(schemaOf(first!.id).properties!).sort()).toEqual(['ask_user', 'status_note']);
+  // Replies, questions, or opening an analysis thread (ADR-059 D7 / ADR-057 D2): no confirmable effect can follow from the hit's data.
+  expect(Object.keys(schemaOf(first!.id).properties!).sort()).toEqual(['ask_user', 'open_thread', 'status_note']);
   expect(instruction(first!.id)).not.toContain('confirmable_action');
   expect(instruction(first!.id)).not.toContain('prefer a watch');
   // A hit while the Turn runs waits; it does not change the frozen request.
@@ -162,18 +165,19 @@ it('D7: a hit of an older version or of an unknown watch starts no Turn', async 
 it('D9: a failed dry run or a missing secret makes no card, and the next Turn of the thread sees why', async () => {
   const dryRun = vi.fn(async (): Promise<WatchDryRunResult> => ({ ok: false, code: 'source_http_error', message: 'HTTP 404' }));
   await setup({}, dryRun);
-  const turn = await bot.input('ask', 'Watch it', { threadId: bot.mainThreadId() });
+  const work = await workThread();
+  const turn = await bot.input('ask', 'Watch it', { threadId: work });
   await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch', draft: { config: CONFIG } }] });
   await vi.waitFor(() => expect(bot.snapshot().rejected.map(r => r.reason)).toEqual(['watch_dry_run_failed:source_http_error']));
   expect(Object.values(bot.snapshot().cards)).toEqual([]);
 
   facts = { connection: 'connected', secrets: { QUOTE_KEY: 'in_custody' }, bots: ['main'] };
-  const second = await bot.input('again', 'Try again', { threadId: bot.mainThreadId() });
+  const second = await bot.input('again', 'Try again', { threadId: work });
   await running(second);
   expect(context(second).rejectedActions.map((r: { reason: string }) => r.reason)).toEqual(['watch_dry_run_failed:source_http_error']);
   expect(context(second).watches.sources[0].secrets).toEqual([{ name: 'QUOTE_KEY', state: 'in_custody' }]);
   await finish(second, { confirmable_action: [{ action: 'watch_create', summary: 'Watch', draft: { config: CONFIG } }] });
-  expect(bot.snapshot().rejected.at(-1)).toMatchObject({ reason: 'watch_secret_missing:QUOTE_KEY', threadId: bot.mainThreadId() });
+  expect(bot.snapshot().rejected.at(-1)).toMatchObject({ reason: 'watch_secret_missing:QUOTE_KEY', threadId: work });
   expect(dryRun).toHaveBeenCalledTimes(1);
 });
 
@@ -184,7 +188,8 @@ it('D1: the ninth watch of a Bot is refused', async () => {
     state.watches = { rows: {}, hits: {}, checks: {}, cursors: {} };
     for (let i = 0; i < 8; i += 1) state.watches.rows[`w${i}`] = { id: `w${i}`, botId: 'main', threadId: `t${i}`, version: 1, config: CONFIG, state: 'paused', createdAt: 0 };
   });
-  const turn = await bot.input('ask', 'One more', { threadId: bot.mainThreadId() });
+  const work = await workThread();
+  const turn = await bot.input('ask', 'One more', { threadId: work });
   await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch', draft: { config: CONFIG } }] });
   expect(bot.snapshot().rejected.map(r => r.reason)).toEqual(['watch_limit']);
 });
@@ -209,7 +214,8 @@ it('D9: removing a watch closes its thread, and its thread does not close while 
 it('D9: without a connection the Bot gets the guidance to connect and no watch branch', async () => {
   await setup();
   facts = { connection: 'none', secrets: {}, bots: ['main'] };
-  const turn = await bot.input('ask', 'Watch Tencent', { threadId: bot.mainThreadId() });
+  const work = await workThread();
+  const turn = await bot.input('ask', 'Watch Tencent', { threadId: work });
   await running(turn);
   expect(branches(turn)).toEqual(['send_message']);
   expect(instruction(turn)).toContain('With connection none');
@@ -220,7 +226,8 @@ it('a Bot the owner has not let use watches sees a Host without watches, and its
   await setup({ watches: { catalog: CATALOG, facts: () => facts, dryRun: vi.fn(async () => DRY_RUN), hostBranches: ['send_message'] } });
   const { watchId, threadId } = await createWatch();
   facts = { ...facts, bots: [] };
-  const turn = await bot.input('ask', 'Watch Tencent', { threadId: bot.mainThreadId() });
+  const work = await workThread();
+  const turn = await bot.input('ask', 'Watch Tencent', { threadId: work });
   await running(turn);
   // Neither K8's watch branches nor the Host's own Cloudflare branch: no confirmable_action at all here.
   expect(schemaOf(turn).properties!.confirmable_action).toBeUndefined();
@@ -236,7 +243,8 @@ it('a Bot the owner has not let use watches sees a Host without watches, and its
 
 it('a watch proposal frozen before the owner turned the Bot off is refused watch_not_enabled', async () => {
   await setup();
-  const turn = await bot.input('ask', 'Watch it', { threadId: bot.mainThreadId() });
+  const work = await workThread();
+  const turn = await bot.input('ask', 'Watch it', { threadId: work });
   await running(turn);
   facts = { ...facts, bots: [] };
   await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Watch', draft: { config: CONFIG } }] });
@@ -263,7 +271,8 @@ it('D9: setOffer checks the new offer beside the watch branches at the Bot limit
   await setup();
   const full = Array.from({ length: CONFIRMABLE_MAX }, (_, n) => ({ action: `a${n}`, draft: DEFAULT_CONFIRMABLE[0].draft, runDeadlineMs: 60_000 }));
   await expect(bot.setOffer({ confirmable: full })).rejects.toThrow(`An offer with its watch branches has at most ${CONFIRMABLE_MAX} confirmable actions`);
-  const turn = await bot.input('ask', 'Watch Tencent', { threadId: bot.mainThreadId() });
+  const work = await workThread();
+  const turn = await bot.input('ask', 'Watch Tencent', { threadId: work });
   await running(turn);
   expect(branches(turn)).toContain('send_message');
 });

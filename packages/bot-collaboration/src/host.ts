@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { ownReadOnlyToolsets } from './toolset-policy.js';
-import { admitBotToolsets, inactive } from './rules/team.js';
-import { buildHandoffPack, type HandoffPackBudgets, type UpdateRoutineAction } from '@byok-sdk/protocol';
+import { inactive } from './rules/team.js';
+import { buildHandoffPack, PROVIDER_ENUM_MAX, type HandoffPackBudgets, type UpdateRoutineAction } from '@byok-sdk/protocol';
 import type { ByokServer, CreateByokServerOptions, DueWake } from '@byok-sdk/server';
 import { enqueue, HostExecutionCore, WakeDispatchError, settle, type ExecutionServer, type HostOptions, type Intent, type IntentInput, type OutcomeTransaction,
   type MessageTransaction } from '@byok-sdk/server/execution-core';
@@ -9,7 +8,7 @@ import type { HostJobHandler, Routine } from '@byok-sdk/server/execution-core';
 import { HostLedger, type Conclusion } from '@byok-sdk/server/execution-core';
 import { canonical, hash, isOccurrenceIntentKey, project, setLifecycle, time, type ApplicationRows, type ExecutionTemplate, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
 import { stateOf, type CollaborationState, type MessageRef, type Thread, type Turn } from './model.js';
-import { mainThreadId, routineThreadId, threadOf, threadStatus, type ThreadStatus } from './rules/threads.js';
+import { isMainThread, mainThreadId, ownerThreadId, routineThreadId, threadOf, threadStatus, type ThreadOverviewMeta, type ThreadStatus } from './rules/threads.js';
 import { threadFacts } from './thread-status.js';
 import { checkLedgerWouldDo } from './ledger-compatibility.js';
 import { backgroundThread, contextTurns, DEFAULT_HANDOFF_BUDGETS, outcomeOffer, outcomeSchema, SYSTEM_PROMPT, type CheckedOffer, type ContextTurn,
@@ -69,8 +68,6 @@ export interface BotOptions {
    * template by model name to every unarchived Bot. A Bot whose model has none keeps its Turns blocked (`Unavailable model`).
    */
   models?: Record<string, ExecutionTemplate>;
-  /** Host-owned read-only toolset IDs. Default empty. The Host's local tool server must enforce read-only behavior. */
-  readOnlyToolsets?: readonly string[];
   /**
    * The connector of confirmed cards (ADR-058 D4). The Host claims each card's one `start` in the ledger before it calls it,
    * outside the Host queue, so a long effect never holds the pass. `start` returns once the connector has taken the card over;
@@ -270,6 +267,10 @@ function watchBudgetState(botId: string): CollaborationState {
   }
   return { ...stateOf({}), watches: { rows, hits: {}, checks: {}, cursors: {} } };
 }
+/** A synthetic executor Turn for checking `confirmable_action` and `watch_*` schemas at construction and `setOffer`. */
+function executorBudgetTurn(botId: string): Turn {
+  return { id: 'check', root: 'check', botId, threadId: ownerThreadId(botId, 'check'), source: 'user', request: 'check', hop: 0, status: 'queued', authority: 'owner' };
+}
 /** The local K8 Host. Use one instance per ledger tenant. */
 export class BotCollaboration {
   readonly core: HostExecutionCore;
@@ -304,13 +305,14 @@ export class BotCollaboration {
   private readonly intentFailures = new Map<string, IntentOutcomeError>();
   /** The last audited reason of each refused key, so a stuck intent adds one audit row and not one per pass. */
   private readonly auditedFailures = new Map<string, string>();
+  /** Queued unsubmitted Turn intents that `resolve_thread` asked the Host to cancel in K4. */
+  private readonly pendingTurnCancels = new Set<string>();
   constructor(readonly server: ExecutionServer & HomeServer & MessageServer & Partial<Pick<ByokServer, 'machines'>>, readonly ledger: HostLedger, private readonly options: BotOptions) {
     if (!options.botId || options.execution.payload.agentRef.agentId !== options.botId) throw new Error('Select this Bot Agent');
     // #816: every compaction of this ledger must ask K8 first. #2286: the ledger's k8 row is the format of the K8 state.
     if (ledger.compactVeto !== botCompactVeto || ledger.formats.k8 !== K8_FORMAT) throw new Error('Open the Host ledger with botLedgerOptions');
     options = this.options = { ...options, execution: structuredClone(options.execution),
-      ...(options.models === undefined ? {} : { models: structuredClone(options.models) }),
-      readOnlyToolsets: ownReadOnlyToolsets(options.readOnlyToolsets) };
+      ...(options.models === undefined ? {} : { models: structuredClone(options.models) }) };
     const persisted = ledger.snapshot(), state = stateOf(persisted.application), team = state.team;
     checkLedgerWouldDo(ledger, state);
     // #957: the owner records are read before any pass. Each refusal reads them again in the transaction that would write.
@@ -333,7 +335,6 @@ export class BotCollaboration {
     if (team.external && !!team.external.rooms !== (options.rooms === 'external')) {
       throw new Error(`This ledger has ${team.external.rooms ? 'external' : 'local'} rooms`);
     }
-    this.admitReadOnlyToolsets(persisted, options.readOnlyToolsets ?? [], state.switchExport ? undefined : this.models());
     this.hostIntentHandlers = new Map(Object.entries(options.hostIntents ?? {}));
     this.hostIntentMessageHandlers = new Map(Object.entries(options.hostIntentMessages ?? {}));
     for (const name of this.hostIntentMessageHandlers.keys()) {
@@ -416,14 +417,15 @@ export class BotCollaboration {
             state.team.external ??= { revision: 0, ...(options.persona === 'external' ? { persona: true as const } : {}),
               ...(options.rooms === 'external' ? { rooms: true as const } : {}) };
           } else {
-            // ADR-057 D1: the Main Bot gets its `main` thread when it is created.
-            if (!state.team.bots[options.botId]) addBot(state, { id: options.botId, name: 'Main Bot', role: 'Team owner', persona: '',
+            // ADR-057 D1, D10: the first-run Main Bot is named Captain with a generic coordinator persona and its `main` thread.
+            if (!state.team.bots[options.botId]) addBot(state, { id: options.botId, name: 'Captain', role: 'Coordinator',
+              persona: "You are Captain, the owner's coordinator. Understand goals, talk through options, dispatch execution to threads or team Bots, and track progress.",
               model: Object.keys(this.models())[0]!, mainBot: true, archived: false, autonomy: DEFAULT_AUTONOMY,
               revision: options.execution.payload.agentRef.profileRevision, readyRevision: options.execution.payload.agentRef.profileRevision,
               execution: structuredClone(options.execution) }, this.now());
           }
           // #1357: the stored templates become the Host's current ones. Frozen intents keep the execution they froze with.
-          applyModels(state, this.models(), options.readOnlyToolsets ?? []);
+          applyModels(state, this.models());
         });
       } catch (error) {
         this.closed = true;
@@ -433,44 +435,19 @@ export class BotCollaboration {
     }
   }
   private models(): Record<string, ExecutionTemplate> { return this.options.models ?? { default: this.options.execution }; }
-  private admitReadOnlyToolsets(persisted: LedgerState, readOnlyToolsets: readonly string[], rebuilding?: Readonly<Record<string, ExecutionTemplate>>): void {
-    admitBotToolsets(this.options.execution, readOnlyToolsets);
-    for (const model of Object.values(this.models())) admitBotToolsets(model, readOnlyToolsets);
-    for (const bot of Object.values(stateOf(persisted.application).team.bots)) {
-      if (bot.archived) continue;
-      admitBotToolsets({ payload: { requiredToolsets: bot.toolsets } }, readOnlyToolsets);
-      // On reopen, applyModels admits the replacement execution for Bots with a current template.
-      if (!rebuilding?.[bot.model]) admitBotToolsets(bot.execution, readOnlyToolsets);
-    }
-    // Recovery can resubmit a frozen older generation after the Bot changes models.
-    // Historical settled executions remain readable, and outstanding work must still be admitted.
-    for (const intent of Object.values(persisted.intents)) {
-      if (intent.conclusion) continue;
-      admitBotToolsets(intent.execution, readOnlyToolsets);
-      const execution = persisted.executions[intent.taskId];
-      if (execution) admitBotToolsets(execution.input, readOnlyToolsets);
-    }
-  }
-  /** Replaces the Host's read-only toolset policy if it still admits all active references. */
-  setReadOnlyToolsets(ids: readonly string[]): Promise<void> {
-    return this.exclusive(async () => {
-      const next = ownReadOnlyToolsets(ids);
-      this.admitReadOnlyToolsets(this.ledger.snapshot(), next);
-      this.options.readOnlyToolsets = next;
-    });
-  }
   /**
    * Replaces the Host's model templates at run time (#1357), for example after a device key changed. Each unarchived Bot takes
    * the template of its model; a Turn frozen before keeps its execution. No profile revision, readiness or persona projection
    * changes. A Bot whose model is missing keeps its Turns blocked until a later call provides it. A template that fails the
-   * toolset check, or model names that the outcome schema cannot take, refuse the call and change nothing.
+   * toolset/skill merge, or model names that the outcome schema cannot take, refuse the call and change nothing.
    */
   setModels(models: Readonly<Record<string, ExecutionTemplate>>): Promise<void> {
     return this.exclusive(async () => {
       const next = structuredClone(models) as Record<string, ExecutionTemplate>;
-      // The model names enter the Main Bot's create_bot and update_bot schemas, as at construction.
-      outcomeSchema(this.options.botId, stateOf({}), undefined, Object.keys(next), [], this.offer);
-      this.write(s => applyModels(stateOf(s.application), next, this.options.readOnlyToolsets ?? []));
+      const keys = Object.keys(next);
+      // The model/provider names enter the coordinator schema, as at construction.
+      outcomeSchema(this.options.botId, stateOf({}), undefined, keys, [], this.offer, undefined, undefined, undefined, keys.slice(0, PROVIDER_ENUM_MAX));
+      this.write(s => applyModels(stateOf(s.application), next));
       this.options.models = next;
       await this.process();
     });
@@ -488,15 +465,17 @@ export class BotCollaboration {
     });
   }
   /**
-   * Checks an offer as the outcome schema takes it: composed once, so a Host draft outside the protocol limits fails here
-   * and not at each Turn, and with watches, beside the `watch_*` branches at the Bot limit with every catalog source
-   * (ADR-059 D9).
+   * Checks an offer across both coordinator and executor roles: composed once, so a Host draft outside the protocol limits
+   * fails here and not at each Turn, and with watches, beside the `watch_*` branches at the Bot limit with every catalog
+   * source (ADR-059 D9).
    */
   private checkedOffer(offer: OutcomeOffer): CheckedOffer {
     const checked = outcomeOffer(offer), models = Object.keys(this.models());
-    outcomeSchema(this.options.botId, stateOf({}), undefined, models, [], checked);
+    const providers = models.slice(0, PROVIDER_ENUM_MAX);
+    outcomeSchema(this.options.botId, stateOf({}), undefined, models, [], checked, undefined, undefined, undefined, providers);
+    outcomeSchema(this.options.botId, stateOf({}), executorBudgetTurn(this.options.botId), models, [], checked);
     if (this.watch) {
-      outcomeSchema(this.options.botId, watchBudgetState(this.options.botId), undefined, models, [], checked,
+      outcomeSchema(this.options.botId, watchBudgetState(this.options.botId), executorBudgetTurn(this.options.botId), models, [], checked,
         { connection: 'connected', secrets: {}, bots: [this.options.botId], catalog: this.watch.catalog, hostBranches: this.watch.hostBranches });
     }
     return checked;
@@ -767,14 +746,22 @@ export class BotCollaboration {
     }
   }
   private commitBotOutcome(state: CollaborationState, key: string, taskId: string, document: unknown, tx: OutcomeTransaction): void {
+    const committed = this.ledger.snapshot();
     this.commitCallback(state, tx.rows, taskId, { kind: 'outcome', turnId: key, taskId, document: document as Json }, {
       publish: tx.publish,
       ...this.deliverPort(state, taskId),
       outcome: {
         // The terminal transaction has not written yet, so a ledger snapshot is the committed state.
-        committed: { intent: key => intentRows(this.ledger.snapshot()).intent(key) },
-        ...botOutcomePorts({ taskId, routines: tx.routines, roomPosts: !!this.options.roomHistory,
-          manage: (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, this.models(), managed, this.now(), this.options.readOnlyToolsets) }),
+        committed: { intent: id => intentRows(committed).intent(id) },
+        ...botOutcomePorts({
+          taskId,
+          routines: tx.routines,
+          roomPosts: !!this.options.roomHistory,
+          manage: (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, this.models(), managed, this.now()),
+          providerAvailable: (_botId, providerKey) => Object.hasOwn(this.models(), providerKey),
+          submitted: turnId => { const intent = committed.intents[hash(turnId)]; return !!intent && !(intent.phase === 'queued' && intent.attempts === 0); },
+          onCloseCancel: turnIds => { for (const turnId of turnIds) this.pendingTurnCancels.add(turnId); },
+        }),
         validateDraft: (action, draft) => this.options.connector.validateDraft?.(action, draft),
         ...(this.watch ? { watch: this.watchContext() } : {}),
       },
@@ -805,8 +792,6 @@ export class BotCollaboration {
       if (input.execution.payload.messageEgress && !this.hostIntentMessageHandlers.has(handler)) {
         throw new Error(`Host intent handler ${handler} has no message handler`);
       }
-      // A restart admits every open intent, so a Host intent passes the same toolset admission as a Bot execution.
-      admitBotToolsets(input.execution, this.options.readOnlyToolsets);
       this.write(s => {
         const state = stateOf(s.application), owner = hostIntent(state, input.key);
         if (Object.hasOwn(state.turns, input.key)) throw new Error('Host intent identity conflict: the key is a Bot Turn');
@@ -930,7 +915,7 @@ export class BotCollaboration {
       return { now: this.now, admit: next => admitCommand(state, next), publish: (key, value) => project(s, key, value), intents: intentRows(s),
         admitInput: fields => admitUserInput(state, fields, this.coalesce, this.now()),
         contentDigest: text => `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`,
-        updatePersona: (botId, persona) => updateBot(state, { botId, persona }, this.models(), this.options.readOnlyToolsets),
+        updatePersona: (botId, persona) => updateBot(state, { botId, persona }, this.models()),
         routes: {
           enable: (conversation, channel, target, owner) => enablePush(state, conversation, channel, target, owner, this.now()).id,
           revoke: routeId => revokePush(state, routeId, this.now()),
@@ -1035,6 +1020,13 @@ export class BotCollaboration {
     if (failure) throw failure.error;
   }
 
+  private async deliverTurnCancels(): Promise<void> {
+    for (const key of [...this.pendingTurnCancels]) {
+      const target = this.core.intent(key);
+      if (target && !target.conclusion) await this.core.cancel(key);
+      this.pendingTurnCancels.delete(key);
+    }
+  }
   /**
    * Host persona mode (#879): the Host applied `revision` of this Bot's profile to its Agent home. The current revision
    * readies the Bot. An older revision changes nothing, and a newer one refuses.
@@ -1061,7 +1053,7 @@ export class BotCollaboration {
     await this.exclusive(async () => {
       const valid = teamSnapshot(snapshot);
       const { disposition } = this.commitOwner(hash(['team', valid.revision]), { kind: 'team_snapshot', snapshot: valid },
-        (_s, state) => ({ teamBot: row => writeSnapshotBot(state, row, this.models(), this.now(), this.options.readOnlyToolsets) }));
+        (_s, state) => ({ teamBot: row => writeSnapshotBot(state, row, this.models(), this.now()) }));
       await this.process();
       if (disposition.outcome === 'refused') throw new TeamModeError('stale_team', disposition.reason ?? 'stale_team');
     });
@@ -1072,7 +1064,7 @@ export class BotCollaboration {
       await this.process();
     });
   }
-  /** The resolved autonomy of one Bot (#1229). A Bot without the field is in observe, the default of a new Bot. */
+  /** The resolved autonomy of one Bot (#1229, ADR-057 D10). A Bot without the field is in `auto`, the default of a new Bot. */
   autonomy(botId: string): Autonomy {
     const bots = this.snapshot().team.bots, bot = Object.hasOwn(bots, botId) ? bots[botId] : undefined;
     if (!bot) throw new Error('Bot not found');
@@ -1389,8 +1381,25 @@ export class BotCollaboration {
     // ADR-059 D7: hits that waited for their watch's open Turn to end join a new one, before the Turn steps freeze it.
     if (watch) materializeWatchTurns(state, { hasIntent: turnId => !!s.intents[hash(turnId)], catalog: watch.catalog }, (key, value) => project(s, key, value));
     const limits = { turnLimit: this.contextTurnLimit, contextMaxBytes: this.contextMaxBytes, instructionMaxBytes: this.instructionMaxBytes, handoff: this.handoff };
+    const modelKeys = Object.keys(this.models());
+    const providers = modelKeys.slice(0, PROVIDER_ENUM_MAX);
+    const providerSummaries = providers.map((key, index) => ({ key, priority: index + 1 }));
+    let cachedWatchFacts: ReturnType<NonNullable<BotOptions['watches']>['facts']> | undefined;
+    let watchFactsRead = false;
+    const overviewMeta = (botId: string): Record<string, ThreadOverviewMeta> => {
+      if (!watchFactsRead) { watchFactsRead = true; cachedWatchFacts = this.watch?.facts(); }
+      const meta: Record<string, ThreadOverviewMeta> = {};
+      for (const thread of Object.values(state.threads)) {
+        if (thread.botId !== botId || thread.state !== 'open' || thread.origin === 'main') continue;
+        const status = threadStatus(thread, threadFacts(s, thread.id, this.owner.id, routines, cachedWatchFacts));
+        meta[thread.id] = { status: status.status, ...(status.reason === undefined ? {} : { reason: status.reason }) };
+      }
+      return meta;
+    };
     const materialized = advanceRoomsAndTurns(s, state, this.now(), turn => syncTurnInLedger(this.ledger, s, rows, turn, { now: this.now(),
-      models: Object.keys(this.models()), readOnlyToolsets: this.options.readOnlyToolsets ?? [], limits, historyMode: !!this.options.history,
+      models: modelKeys, providers, providerSummaries,
+      ...(isMainThread(state, turn.botId, turn.threadId) ? { threadOverviewMeta: overviewMeta(turn.botId) } : {}),
+      limits, historyMode: !!this.options.history,
       history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
       offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}) }), (key, value) => project(s, key, value));
     // After the Turns of this pass, so a dream queues behind them.
@@ -1615,14 +1624,16 @@ export class BotCollaboration {
     do {
       // A failed delivery keeps `delivered = false`. The timer retries it.
       await this.deliverCancels().catch(() => {});
+      await this.deliverTurnCancels().catch(() => {});
       const admitted = await this.syncWithHistory();
       await flushHomes(this.server, this.ledger, this.now);
       this.intentFailures.clear();
       try { await this.core.drain(); } catch (error) { failure ??= { error }; }
       const refused = this.reportIntentFailures();
       if (refused) failure ??= { error: refused };
-      // A Main Bot cancel applied in this drain commits with delivered = false.
+      // A delegation cancel or resolve_thread cancel applied in this drain commits pending cancels.
       await this.deliverCancels().catch(() => {});
+      await this.deliverTurnCancels().catch(() => {});
       let materialized = await this.syncWithHistory();
       await this.refreshDevices();
       this.flushCards();

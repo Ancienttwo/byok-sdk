@@ -134,7 +134,7 @@ function personaHost(models: Record<string, ExecutionTemplate>): BotCollaboratio
   }
   persona.host = undefined;
   return persona.host = new BotCollaboration(FAKE as never, persona.ledger, { botId: 'main', execution: OLD, connector: { start: () => {} },
-    team: 'external', persona: 'external', models, readOnlyToolsets: ['docs'] });
+    team: 'external', persona: 'external', models });
 }
 async function restart(models: Record<string, ExecutionTemplate>): Promise<BotCollaboration> {
   await persona!.host!.close();
@@ -160,21 +160,6 @@ it('#1357: setModels re-projects the templates, a later freeze uses them, a froz
   expect(profile(host, 'main')).toEqual(before);
   expect(before).toMatchObject({ revision: '5', readyRevision: '5' });
   expect(host.snapshot().team.homeOperations).toEqual([]);
-});
-
-it('#1357: refuses setModels with a template outside the read-only toolsets, and changes neither the state nor the models', async () => {
-  const host = personaHost({ default: OLD, spare: OLD });
-  await host.applyTeam(snapshot(1, HOST_MAIN, HELPER));
-  await host.personaReady('helper', '1');
-  const before = host.snapshot();
-  const bad = { ...OLD, payload: { ...OLD.payload, requiredToolsets: ['write'] } };
-  await expect(host.setModels({ default: NEW, other: bad })).rejects.toThrow('not declared read-only by the Host: write');
-  expect(host.snapshot()).toEqual(before);
-  // The models still name `spare`, so the helper freezes with its old template.
-  const turnId = await host.input('k1', 'Hello', { threadId: host.mainThreadId('helper') });
-  const execution = frozen(host, turnId);
-  expect(execution).toMatchObject({ deviceId: 'device', payload: { agentRef: { agentId: 'helper', profileRevision: '1' } } });
-  expect(execution?.payload).not.toHaveProperty('requiredToolsets');
 });
 
 it('#1357: a missing template holds only that Bot, a suspended one too, across setModels and a restart, until a call returns it', async () => {

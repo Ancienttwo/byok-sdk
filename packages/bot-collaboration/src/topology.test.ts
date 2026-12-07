@@ -239,7 +239,8 @@ it('refuses to open a ledger with a malformed topology record', async () => {
 
 it('refuses an answer and a card decision for a Bot on the frozen device, and returns the first result of an exact replay', async () => {
   await setup();
-  const root = await bot!.input('ask', 'Prepare a draft', { threadId: bot!.mainThreadId() });
+  const work = await bot!.openThread('main', { requestId: 'work', title: 'Work' });
+  const root = await bot!.input('ask', 'Prepare a draft', { threadId: work });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }],
     ask_user: { question: 'Continue?', answerKind: 'text' } });
   const card = Object.values(bot!.snapshot().cards)[0]!, question = Object.values(bot!.snapshot().questions)[0]!;

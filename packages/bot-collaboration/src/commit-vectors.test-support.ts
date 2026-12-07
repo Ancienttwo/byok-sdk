@@ -43,11 +43,11 @@ export type SeedTeam = 'local' | 'external' | 'rooms';
 export function seedCollaboration(state: CollaborationState, team: SeedTeam = 'local'): void {
   state.team.bots.main = { id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'default', mainBot: true, archived: false,
     revision: '1', readyRevision: '1', execution: template('device', 'main'),
-    // A new Bot starts in `observe` (#1229); the vectors that run autonomous actions seed the Main Bot as `auto`.
+    // ADR-057 §2a: DEFAULT_AUTONOMY is `auto`; seeded explicitly so vector state is self-documenting.
     autonomy: 'auto' }; addMainThread(state, 'main', 0);
   state.turns.t1 = { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner' };
   state.budgets.t1 = { continuation: 0, delegation: 0, thread: 0 };
-  state.schemas.t1 = outcomeSchema('main', state, state.turns.t1);
+  state.schemas.t1 = outcomeSchema('main', state, state.turns.t1, ['default'], [], undefined, undefined, undefined, undefined, ['default']);
   state.questions.q1 = { id: 'q1', turnId: 't1', value: { question: 'Go?', answerKind: 'text' } };
   state.cards.c1 = { id: 'c1', turnId: 't1', action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } }, state: 'pending', expiresAt: 0 };
   if (team === 'external') state.team.external = { revision: 1 };
@@ -287,10 +287,10 @@ export function commitVectors({ describe, it, expect }: VectorTestApi, name: str
     });
 
     it('returns the outbox rows that the commit wrote', async () => {
-      const subject = await open(), card = hash(['task-1', 'confirmable_action', 0]);
+      const subject = await open(), question = hash(['task-1', 'ask_user']);
       const result = await subject.commit(request(subject, 'task-1', { kind: 'outcome', turnId: 't1', taskId: 'task-1',
-        document: { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] } }));
-      expect(result).toEqual({ revision: 1, disposition: { outcome: 'accepted' }, outbox: [{ kind: 'projection', id: `card:${card}` }] });
+        document: { ask_user: { question: 'Proceed?', answerKind: 'text' } } }));
+      expect(result).toEqual({ revision: 1, disposition: { outcome: 'accepted' }, outbox: [{ kind: 'projection', id: `question:${question}` }] });
     });
   });
 }
@@ -316,8 +316,8 @@ export interface SyncSubject extends CommitSubject {
   projection(id: string): Json[] | Promise<Json[]>;
 }
 export type SyncIntentRecord = Extract<SyncStep<unknown>, { kind: 'freeze' }>['input'];
-/** The sync options of the vectors. A Bot with an undeclared connector toolset cannot freeze. */
-export const SYNC_OPTIONS: SyncOptions<never> = { now: VECTOR_NOW, models: ['default'], readOnlyToolsets: [],
+/** The sync options of the vectors. */
+export const SYNC_OPTIONS: SyncOptions<never> = { now: VECTOR_NOW, models: ['default'], providers: ['default'],
   limits: { turnLimit: 12, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 }, historyMode: false, routines: [] };
 /**
  * `t1` is concluded and reported. `q1` (a user Turn) and `q2` (a continuation) wait for an offer. Card `c1` stays pending,
@@ -381,30 +381,6 @@ export function syncVectors({ describe, it, expect }: VectorTestApi, name: strin
     });
   });
 }
-/**
- * The sync vector of a stored template that differs from the Host's (#1358): only L keeps such a template at freeze time,
- * since H re-projects the scope config's templates at each sync.
- */
-export function staleTemplateSyncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>): void {
-  describe(`sync contract, stored template: ${name}`, () => {
-    const seeded = async () => { const subject = await open(); await subject.change(seedSync); return subject; };
-
-    it('writes nothing when a later Turn of the same sync throws', async () => {
-      const subject = await seeded();
-      await subject.change(state => {
-        const base = template('device', 'b2');
-        state.team.bots.b2 = { ...state.team.bots.main!, id: 'b2', name: 'B2', mainBot: false,
-          execution: { ...base, payload: { ...base.payload, requiredToolsets: ['github'] } } }; addMainThread(state, 'b2', 0);
-        state.turns.q3 = { id: 'q3', root: 'q3', botId: 'b2', threadId: mainThreadId('b2'), source: 'user', request: 'Tools', hop: 0, status: 'queued', authority: 'owner' };
-      });
-      const before = await subject.stored();
-      await expect(settle(() => subject.sync())).rejects.toThrow('not declared read-only by the Host: github');
-      expect(await subject.stored()).toBe(before);
-      expect(await subject.intent('q1')).toBeUndefined();
-    });
-  });
-}
-
 /**
  * #793 D2f-5: the delegation settlement of the Host sync. `settle` is one Host sync: the per-Turn steps of the sync contract,
  * then K8 `settleDelegations` on the store's own intent facts, as L's sync runs it after the Turn steps. A store may run more
@@ -538,7 +514,7 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
         { id: 'b', name: 'B', role: 'Reviewer', persona: '', model: 'default', mainBot: false, ...b }] } });
       const input = (botId: string, key: string): Command => ({ kind: 'input', threadId: mainThreadId(botId), key, request: key, sender: 'owner' });
       const targets = async (turnId: string) => ((await subject.state()).schemas[turnId] as {
-        properties: { delegate: { items: { properties: { to: { enum: string[] } } } } } }).properties.delegate.items.properties.to.enum;
+        properties: { delegate?: { items: { properties: { to: { enum: string[] } } } } } }).properties.delegate?.items.properties.to.enum;
       await subject.change(state => {
         state.team.external = { revision: 1 };
         state.team.bots.b!.autonomy = 'auto';
@@ -562,7 +538,7 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       const own = await commit(subject, input('main', 'k2')) as string;
       const round = await commit(subject, { kind: 'room_input', key: 'm1', roomId: 'r', text: 'Hello', mentions: 'all' }) as string;
       await settled(subject);
-      expect(await targets(own)).toEqual(['main']);
+      expect(await targets(own)).toBeUndefined();
       const team = (await subject.state()).team, seat = team.rounds[round]!.seats[0]!;
       expect(team.rounds[round]!.seats.map(id => team.seats[id]!.botId)).toEqual(['main']);
       // A room_call that names the suspended Bot from a closed round (a late seat) is refused, and opens no round. The seat
@@ -586,7 +562,7 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       const restored = await commit(subject, input('b', 'kb')) as string, next = await commit(subject, input('main', 'k3')) as string;
       await settled(subject);
       expect(await subject.intent(restored)).toMatchObject({ key: restored });
-      expect(await targets(next)).toEqual(['main', 'b']);
+      expect(await targets(next)).toEqual(['b']);
     });
 
     it('archives a room that a rooms-mode snapshot no longer lists: its seats are removed, a started seat\'s speech is audit only (#1321)', async () => {
@@ -661,11 +637,11 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
     });
 
     for (const tried of [false, true]) {
-      it(`resolves a Main Bot cancel of ${tried ? 'a tried' : 'an untried'} target from a later owner Turn's outcome once the target concluded`, async () => {
+      it(`resolves an originator cancel of ${tried ? 'a tried' : 'an untried'} target from a later Turn's outcome once the target concluded`, async () => {
         const { subject, id, delegation } = await delegated();
         if (tried) await subject.submit(id);
         await owner(subject, 'r2', { cancel_delegation: [{ delegationId: id }] });
-        expect(await delegation()).toMatchObject({ cancel: { reason: 'main_bot_cancelled', targetTurnId: id } });
+        expect(await delegation()).toMatchObject({ cancel: { reason: 'initiator_cancelled', targetTurnId: id } });
         if (tried) {
           const open = await delegation();
           expect(open).not.toHaveProperty('verdict');
@@ -673,7 +649,7 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
         }
         await subject.conclude(id, 'cancelled', 'cancelled');
         await settled(subject);
-        expect(await delegation()).toMatchObject({ verdict: 'cancelled', reason: 'main_bot_cancelled', status: 'resolved' });
+        expect(await delegation()).toMatchObject({ verdict: 'cancelled', reason: 'initiator_cancelled', status: 'resolved' });
       });
     }
   });

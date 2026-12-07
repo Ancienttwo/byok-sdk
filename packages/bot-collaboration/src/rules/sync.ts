@@ -4,12 +4,13 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { json, type SealedRoutineRef, type Turn } from './turn.js';
 import { BOT_REPLY_MAX_BYTES, type IntentFacts, type Publish } from './delegation.js';
 import { CurrentRequestTooLargeError } from './history.js';
-import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices } from './schema.js';
+import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices, type ProviderSummary } from './schema.js';
 import { botTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
-import { admitBotToolsets, inactive } from './team.js';
+import { inactive } from './team.js';
 import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
 import { isAutonomous } from './priority.js';
 import { botWatchContext, type WatchContext } from './watches.js';
+import type { ThreadOverviewMeta } from './threads.js';
 
 /**
  * The per-Turn step of a Host sync as a pure rule (#793 D2b Q2). L and H run the same step, so a frozen offer is the same in both.
@@ -105,7 +106,12 @@ export interface SyncOptions<R extends ContextRoutine> {
   now: number;
   /** The model names of the Host's execution templates. */
   models: readonly string[];
-  readOnlyToolsets: readonly string[];
+  /** ADR-057 D5 / ADR-064 D4: available provider template keys (<= PROVIDER_ENUM_MAX). Empty omits `open_thread`/`retarget_thread`. */
+  providers?: readonly string[];
+  /** ADR-057 D2 / ADR-064 D4: Host-supplied provider summaries included in coordinator `main` ContextPack. */
+  providerSummaries?: readonly ProviderSummary[];
+  /** ADR-057 D7: per-thread status and summary facts for `main`'s `threads` overview. */
+  threadOverviewMeta?: Readonly<Record<string, ThreadOverviewMeta>>;
   limits: InstructionLimits;
   /** History mode: a Bot Turn freezes only with its history from the external authority, read before this transaction. */
   historyMode: boolean;
@@ -178,7 +184,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   // A missing Bot is not archived here: its Turn stays unadmitted, as before #1319.
   const stopped = bot && inactive(bot);
   if (intent) {
-    if (!intent.conclusion) return stopped && !facts.executionStarted(turn.id) ? { kind: 'cancel' } : undefined;
+    if (!intent.conclusion) return (stopped || turn.conclusion === 'cancelled') && !facts.executionStarted(turn.id) ? { kind: 'cancel' } : undefined;
     // Work that never started did not consume its rejected actions.
     if (intent.conclusion !== 'succeeded' && !facts.executionStarted(turn.id)) {
       for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
@@ -255,11 +261,15 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   const room = options.roomHistoryMode && turn.source === 'room_slot' ? options.roomHistory : undefined;
   if (options.roomHistoryMode && turn.source === 'room_slot' && !room) return undefined;
   const historyTurnIds = history ? new Set(history.rows.map(row => row.id)) : undefined;
+  const providers = options.providers ?? [];
+  const coordinator = options.providerSummaries || options.threadOverviewMeta
+    ? { ...(options.providerSummaries ? { providers: options.providerSummaries } : {}),
+      ...(options.threadOverviewMeta ? { threadMeta: options.threadOverviewMeta } : {}) } : undefined;
   let schema: ResultSchema, frozen: ReturnType<typeof botTurnInstruction>;
   try {
-    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds);
+    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds, providers, options.threadOverviewMeta);
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
-      history?.background, botWatchContext(options.watch, turn.botId, turn));
+      history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator);
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
@@ -269,7 +279,6 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   }
   state.schemas[turn.id] = schema;
   const base = bot.execution;
-  admitBotToolsets(base, options.readOnlyToolsets);
   const { messageEgress: egress, ...roomPayload } = base.payload;
   // A delegated reply is capped at BOT_REPLY_MAX_BYTES, and its cursor is B's Turn.
   const chain = turn.delegationId && egress ? {
@@ -296,7 +305,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
 
 /**
  * A sealed routine Turn (#953): the offer carries the member's template byte for byte in place of an instruction, with no
- * ContextPack and no history, and the plaintext `bot-turn-outcome.v2` result contract. Only a reseal fixes a missing
+ * ContextPack and no history, and the plaintext `bot-turn-outcome.v3` result contract. Only a reseal fixes a missing
  * template or a Bot Agent that the template is not sealed for, so those end the Turn `failed`: a blocked routine Turn keeps
  * its occurrence open, and an open occurrence stops the version switch that the reseal needs. An outcome schema over
  * budget depends on the state, not on the version, so it blocks the Turn as for a plain one until the state shrinks.
@@ -316,14 +325,13 @@ function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state
   if (!template) return fail(SEALED_ROUTINE_TEMPLATE_MISSING);
   if (template.agentRef.agentId !== current?.agentId || template.agentRef.profileRevision !== current.profileRevision) return fail(SEALED_ROUTINE_AGENT_CHANGED);
   let schema: ResultSchema;
-  try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId)); }
+  try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), undefined, options.providers ?? [], options.threadOverviewMeta); }
   catch (error) {
     if (!(error instanceof BotTurnOutcomeSchemaError) || error.code !== 'schema-over-budget') throw error;
     blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
     return undefined;
   }
   state.schemas[turn.id] = schema;
-  admitBotToolsets(bot.execution, options.readOnlyToolsets);
   const { instruction: _, ...payload } = bot.execution.payload as FreezeExecution['payload'] & { instruction?: unknown };
   const offer = { ...bot.execution, payload: { ...payload, sealing: template.sealing, sealed: template.template,
     routineRef: { ...routine, notAfter: template.notAfter },
