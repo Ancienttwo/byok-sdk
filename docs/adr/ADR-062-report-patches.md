@@ -373,7 +373,7 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
     1. **优先按容器挂载**：`visibleReportElements` 要求父元素与自身同时可见，给 `section`/`grid`/`tabs` 设置 1 条 `visibleWhen` 即可控制其整棵子树，无需逐叶节点设置。
     2. **拆分为同 Turn 内连续的 2–3 个合法补丁**（每次基于返回的最新 `rev` 递增 `baseRev`，在 `reportPatchesPerTurn = 4` 内）：
        - 新增筛选时：补丁 1 先加并挂载 `filter_bar`（无任何 `visibleWhen` 的 `filter_bar` 本身合法）及首批满足非空容器的 `visibleWhen`（至多 14 条），补丁 2 补齐剩余元素；
-       - 拆除筛选时：补丁 1 先 `remove` 至多 16 个元素的 `visibleWhen`（移除 `visibleWhen` 只会单调放宽可见性，绝不会触发 `filter_empty_container`），补丁 2 清除剩余 `visibleWhen` 并摘除/删除 `filter_bar`。
+       - 拆除筛选时：补丁 1 先 `remove` 至多 16 个元素的 `visibleWhen`，补丁 2 清除剩余 `visibleWhen` 并摘除/删除 `filter_bar`。移除 `visibleWhen` 会放宽该元素自身的可见性，但仍可能让一个容器在某个筛选值下变成「可见却为空」：容器与其唯一子元素都只在 `period = fy` 显示时，只移除容器的条件，`h1` 下容器可见而子元素不可见，`validateReportLayout` 以 `filter_empty_container` 拒绝该补丁。因此跨补丁拆分移除时须**先子后父**：同一子树里，先移除后代元素的 `visibleWhen`，再移除祖先容器的；每个补丁提交后的研报都必须独立满足非空容器不变量，这由 `validateReportLayout` 逐补丁校验，不另设例外。
 - **与统一 `rev` 及 D4 单块重试的交互**：`visibleWhen` 补丁不改动 `blocks[]`、`attempts[]` 或 `items`，不触发保留块重解析，与 D4 单块重试继续共享同一单调 `rev` 与 `baseRev` 冲突检测。
 
 ### 5. 示例（基于黄金夹具 `VALID_SPEC` 与 `FILTERED_SPEC`）
