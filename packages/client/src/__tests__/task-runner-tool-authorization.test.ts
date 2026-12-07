@@ -15,7 +15,7 @@ import { createSessionKernel } from '../../vendor/oar/3a62375/shared/session-ker
 import { freshTestAgentRef, testAgentHomeDeps } from './fixtures/test-agent';
 import { testScratchOwner } from './fixtures/execution-scratch';
 import { describe, expect, it, vi } from 'vitest';
-import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
+import { createEnvelope, type Envelope, type RequestOrigin } from '@byok-sdk/protocol';
 import { APPROVAL_REQUIRES_HOST, ApprovalRegistry, ApprovalRequiresHostError } from '../daemon/approvals';
 import { connectControlClient } from '../daemon/control-client';
 import { ControlError } from '../daemon/control-protocol';
@@ -26,7 +26,7 @@ import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtu
 import { FRESH_OFFER, freshOfferEgressDeps, resumeSession } from './fixtures/fresh-offer';
 import { advertiseEveryDeviceFlag } from './support/advertised-capabilities';
 import type { RuntimeAdapter, RuntimeAdapterPrepareInput, RuntimeAdapterPrepareResult, RuntimeCapabilities, RuntimeOperationStartInput } from '../types';
-import type { ToolAuthorizationDecision, ToolAuthorizationResolver, ToolAuthorizationTask, ToolReminder } from '../tool-authorization';
+import { parseToolAuthorizationPolicy, toolAuthorizationResolver, type ToolAuthorizationDecision, type ToolAuthorizationResolver, type ToolAuthorizationTask, type ToolReminder } from '../tool-authorization';
 
 const unusedBlobClient: BlobResolver = {
   resolveInstruction: async () => { throw new Error('not used in this test'); },
@@ -57,8 +57,8 @@ function makeRunner(adapter: RuntimeAdapter, sent: Envelope[], extra: Partial<Pi
   });
   return { runner, approvalRegistry };
 }
-async function offer(runner: TaskRunner, taskId: string): Promise<void> {
-  await runner.handleEnvelope(createEnvelope('task.offer', { target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'do work' }, { taskId, seq: 1 }));
+async function offer(runner: TaskRunner, taskId: string, origin?: RequestOrigin): Promise<void> {
+  await runner.handleEnvelope(createEnvelope('task.offer', { target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'do work' }, { taskId, seq: 1 }), origin);
 }
 const plainDecline = (sent: Envelope[]) => {
   const decline = sent.find(e => e.type === 'task.decline');
@@ -66,6 +66,28 @@ const plainDecline = (sent: Envelope[]) => {
 };
 
 describe('daemon tool authorization', () => {
+  it('carries refuse through policy resolution and audits the refusal without queuing approval', async () => {
+    const adapter = new GateCapturingAdapter(AUTO_CAPABLE);
+    const sent: Envelope[] = [];
+    const decisions: ToolAuthorizationDecision[] = [];
+    const policy = parseToolAuthorizationPolicy({ default: 'auto', onAsk: 'refuse' });
+    const { runner, approvalRegistry } = makeRunner(adapter, sent, {
+      toolAuthorization: toolAuthorizationResolver(policy),
+      onToolAuthorizationDecision: decision => decisions.push(decision),
+    });
+
+    await offer(runner, 'non-interactive-auto');
+    const input = adapter.inputs[0]!;
+    await expect(input.toolAuthorization!.authorize({
+      toolCallId: 'ask', toolName: 'bash', input: { command: 'sudo true' }, cwd: input.manifest.workspace.workspaceDir,
+    })).resolves.toMatchObject({
+      decision: 'deny', code: 'tool_authorization_denied', reason: expect.stringMatching(/^cloud_confirmation_unavailable:/),
+    });
+    expect(approvalRegistry.list()).toEqual([]);
+    expect(sent.some(event => event.type === 'task.await_approval')).toBe(false);
+    expect(decisions).toEqual([expect.objectContaining({ decision: 'deny', code: 'tool_authorization_denied', toolCallId: 'ask' })]);
+  });
+
   it('F6 preserves suppressed built-in risks in an auto allow audit', async () => {
     const adapter = new GateCapturingAdapter(AUTO_CAPABLE);
     const sent: Envelope[] = [];
@@ -198,7 +220,7 @@ describe('daemon tool authorization', () => {
     const sent: Envelope[] = [];
     const reminders: ToolReminder[] = [];
     const seen: ToolAuthorizationTask[] = [];
-    const resolver: ToolAuthorizationResolver = (task) => { seen.push(task); return { default: 'auto' }; };
+    const resolver: ToolAuthorizationResolver = (task) => { seen.push(task); return { default: 'auto', onAsk: 'prompt' }; };
     const { runner, approvalRegistry } = makeRunner(adapter, sent, { toolAuthorization: resolver, onToolReminder: r => reminders.push(r) });
     await offer(runner, 'task-auto');
     expect(seen).toEqual([expect.objectContaining({ taskId: 'task-auto', runtimeId: 'pi', agentRef: expect.any(Object) })]);
@@ -293,6 +315,19 @@ describe('daemon tool authorization', () => {
     expect(adapter.inputs).toEqual([]);
     expect(sent.some(e => e.type === 'task.claim')).toBe(false);
     expect(plainDecline(sent)).toMatchObject({ code: 'tool_authorization_unsupported', reason: expect.stringMatching(/^runtime pi /) });
+  });
+
+  it('declines a trusted cloud-origin offer on a runtime without read-only enforcement before claim', async () => {
+    const adapter = new GateCapturingAdapter(NO_AUTO, 'codex');
+    const sent: Envelope[] = [];
+    const resolver = vi.fn<ToolAuthorizationResolver>(() => ({ default: 'all' }));
+    const { runner } = makeRunner(adapter, sent, { toolAuthorization: resolver });
+    await offer(runner, 'cloud-unsupported', 'cloud');
+
+    expect(resolver).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'cloud-unsupported', origin: 'cloud' }));
+    expect(adapter.inputs).toEqual([]);
+    expect(sent.some(event => event.type === 'task.claim')).toBe(false);
+    expect(plainDecline(sent)).toMatchObject({ code: 'cloud_runtime_enforcement_unsupported', retryable: false });
   });
 
   it('all uses the same rule precedence: ask reminds, allow suppresses, floor still reminds', async () => {

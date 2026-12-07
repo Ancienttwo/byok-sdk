@@ -4,7 +4,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
+import { createEnvelope, TERMINAL_INFERENCE_USAGE_MAX_STEPS, type Envelope } from '@byok-sdk/protocol';
 import { RuntimeExecutionFailure } from '../runtime-failure';
 import { ApprovalRegistry } from '../daemon/approvals';
 import type { BlobResolver } from '../daemon/blob-client';
@@ -82,7 +82,7 @@ describe('TaskRunner terminal inference usage projection', () => {
     const session = adapter.sessions[0]!;
 
     session.emit({ type: 'usage', inputTokens: 100, outputTokens: 20 });
-    session.emit({ type: 'usage', inputTokens: 0, outputTokens: 5 });
+    session.emit({ type: 'usage', inputTokens: 0, cachedInputTokens: 0, outputTokens: 5, reasoningTokens: 2 });
     session.emit({ type: 'usage', inputTokens: 99, outputTokens: 9, agentPath: ['child'] });
     session.emit({ type: 'usage', contextSource: 'estimate', contextTokens: 5000, contextWindow: 1000000 });
     session.emit({ type: 'turn_end' });
@@ -93,8 +93,17 @@ describe('TaskRunner terminal inference usage projection', () => {
       runtime: 'codex',
       promptTokens: 0,
       completionTokens: 5,
+      cachedInputTokens: 0,
+      reasoningTokens: 2,
+      stepGranularity: 'turn_aggregate',
+      steps: [
+        { scope: 'root', inputTokens: 100, outputTokens: 20 },
+        { scope: 'root', inputTokens: 0, cachedInputTokens: 0, outputTokens: 5, reasoningTokens: 2 },
+        { scope: 'subagent', inputTokens: 99, outputTokens: 9 },
+      ],
       clientVersion: '0.6.0',
     });
+    expect(completed.payload.usage).not.toHaveProperty('stepsTruncated');
     expect(completed.payload.usage?.reportedAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*\.\d{3}Z$/);
     expect(completed.payload.usage?.durationMs).toEqual(expect.any(Number));
     expect(completed.payload.usage && Object.hasOwn(completed.payload.usage, 'provider')).toBe(false);
@@ -158,7 +167,7 @@ describe('TaskRunner terminal inference usage projection', () => {
     expect(failed.payload.usage && Object.hasOwn(failed.payload.usage, 'completionTokens')).toBe(false);
   });
 
-  it('omits usage when the last Pi observation carries neither token count, rather than fabricating a block', async () => {
+  it('keeps a total-only Pi observation without inventing the prompt or completion counts', async () => {
     const adapter = new StubRuntimeAdapter('pi');
     const sent: Envelope[] = [];
     const runner = await makeRunner(adapter, sent);
@@ -173,7 +182,30 @@ describe('TaskRunner terminal inference usage projection', () => {
 
     await vi.waitFor(() => expect(sent.some((item) => item.type === 'task.complete' && item.task_id === taskId)).toBe(true));
     const completed = terminal(sent, taskId, 'task.complete');
-    expect(Object.hasOwn(completed.payload, 'usage')).toBe(false);
+    expect(completed.payload.usage).toMatchObject({ stepGranularity: 'step', steps: [{ scope: 'root', totalTokens: 9 }] });
+    expect(completed.payload.usage).not.toHaveProperty('promptTokens');
+    expect(completed.payload.usage).not.toHaveProperty('completionTokens');
+  });
+
+  it('retains the first 256 Pi steps in order and marks truncation without freezing the last root summary', async () => {
+    const adapter = new StubRuntimeAdapter('pi');
+    const sent: Envelope[] = [];
+    const runner = await makeRunner(adapter, sent);
+    const taskId = 'terminal-pi-truncated-steps';
+    await startTask(runner, taskId, 'pi');
+    const session = adapter.sessions[0]!;
+    const steps = Array.from({ length: TERMINAL_INFERENCE_USAGE_MAX_STEPS }, (_, inputTokens) =>
+      ({ scope: 'root' as const, inputTokens, cacheWriteInputTokens: 1 }));
+    for (const { inputTokens, cacheWriteInputTokens } of steps) {
+      session.emit({ type: 'usage', inputTokens, cacheWriteInputTokens });
+    }
+    session.emit({ type: 'usage', inputTokens: 999 });
+    session.emit({ type: 'turn_end' });
+
+    await vi.waitFor(() => expect(sent.some((item) => item.type === 'task.complete' && item.task_id === taskId)).toBe(true));
+    expect(terminal(sent, taskId, 'task.complete').payload.usage).toMatchObject({
+      promptTokens: 999, stepGranularity: 'step', steps, stepsTruncated: true,
+    });
   });
 
   it('omits usage for a cancelled Pi task without a native usage observation', async () => {
