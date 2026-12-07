@@ -101,7 +101,13 @@ async function turn(session: Session) {
 
 const bun = resolveBunBin();
 describe.skipIf(bun === undefined)('Cursor live qualification command with a fake CLI', () => {
-  it.each(['qualified', 'permission-only', 'logged-out'] as const)('sanitizes launches and reports the %s result', scenario => {
+  it.each([
+    ['qualified', 'pass', 0],
+    ['not-offered', `not offered by backend (Cursor CLI ${VERSION})`, 0],
+    ['tool-only', 'fail', 1],
+    ['permission-only', 'fail', 1],
+    ['logged-out', 'not-run', 1],
+  ] as const)('sanitizes launches and reports the %s result', (scenario, askQuestion, exitCode) => {
     const cwd = mkdtempSync(path.join(os.tmpdir(), 'cursor-qualification-test-'));
     dirs.push(cwd);
     const log = path.join(cwd, 'wire.jsonl');
@@ -113,7 +119,7 @@ Object.assign(process.env, ${JSON.stringify({
       FAKE_CURSOR_LOG: log,
       FAKE_CURSOR_VERSION: `cursor-agent ${VERSION}\n${account} ${secret}`,
       FAKE_CURSOR_STATUS: JSON.stringify({ isAuthenticated: scenario !== 'logged-out', email: account, token: secret }),
-      FAKE_CURSOR_LIVE_PERMISSION_ONLY: scenario === 'permission-only' ? '1' : '0',
+      FAKE_CURSOR_LIVE_QUESTION: scenario,
     })});
 await import(${JSON.stringify(pathToFileURL(fixture).href)});
 `, { mode: 0o700 });
@@ -126,7 +132,7 @@ await import(${JSON.stringify(pathToFileURL(fixture).href)});
     });
     expect(launched.error).toBeUndefined();
     expect(launched.stderr).toBe('');
-    expect(launched.status).toBe(scenario === 'qualified' ? 0 : 1);
+    expect(launched.status).toBe(exitCode);
     const authenticated = scenario !== 'logged-out';
     const afterDetection = authenticated ? 'pass' : 'not-run';
     expect(JSON.parse(launched.stdout)).toEqual({
@@ -134,7 +140,7 @@ await import(${JSON.stringify(pathToFileURL(fixture).href)});
       checks: {
         authenticatedDetection: authenticated ? 'pass' : 'fail', admission: afterDetection,
         credentialedMcpRefusal: afterDetection, authenticatedTurn: afterDetection,
-        askQuestion: scenario === 'permission-only' ? 'fail' : afterDetection,
+        askQuestion,
         processTreeCleanup: afterDetection, scratchCleanup: 'pass',
       },
     });
@@ -522,24 +528,24 @@ describe.skipIf(process.platform === 'win32')('Cursor fake CLI', () => {
     expect(configCalls).toContainEqual(expect.objectContaining({ configId: 'reasoning_effort', value: 'extra-high' }));
   });
 
-  it('answers cursor/create_plan and cursor/ask_question structurally, selects __ask_question_skip__ fallback, and fails closed', async () => {
+  it.each([
+    ['plan', 'planReply', 'rejected'],
+    ['question', 'questionReply', 'skipped'],
+  ] as const)('answers the Cursor %s request and fails the turn closed', async (instruction, fact, outcome) => {
     const box = setup();
-    const planSession = await box.start({ instruction: 'plan' });
-    await expect(turn(planSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
-    expect(box.facts()).toContainEqual({ planReply: CURSOR_SESSIONLESS_REPLIES['cursor/create_plan'] });
+    const session = await box.start({ instruction });
+    await expect(turn(session)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
+    expect(box.facts().find(entry => entry[fact] !== undefined)?.[fact]).toEqual({ outcome: { outcome } });
+  });
 
-    const questionSession = await box.start({ instruction: 'question' });
-    await expect(turn(questionSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
-    expect(box.facts()).toContainEqual({ questionReply: CURSOR_SESSIONLESS_REPLIES['cursor/ask_question'] });
-
-    const fallbackBox = setup({ FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK: '1' });
-    const fallbackSession = await fallbackBox.start({ instruction: 'question' });
+  it('selects an explicit skip in a native question permission request', async () => {
+    const fallbackBox = setup();
+    const fallbackSession = await fallbackBox.start({ instruction: 'question-permission-fallback' });
     await expect(turn(fallbackSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
-    expect(fallbackBox.facts()).toContainEqual({ questionReply: CURSOR_SESSIONLESS_REPLIES['cursor/ask_question'] });
     expect(fallbackBox.facts()).toContainEqual({ permission: { outcome: { outcome: 'cancelled' } } });
 
-    const skipBox = setup({ FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK: '1', FAKE_CURSOR_QUESTION_SKIP_OPTION: '1' });
-    const skipSession = await skipBox.start({ instruction: 'question' });
+    const skipBox = setup({ FAKE_CURSOR_QUESTION_SKIP_OPTION: '1' });
+    const skipSession = await skipBox.start({ instruction: 'question-permission-fallback' });
     await expect(turn(skipSession)).rejects.toMatchObject({ phase: 'run', retry: 'non-retryable' });
     expect(skipBox.facts()).toContainEqual({ permission: { outcome: { outcome: 'selected', optionId: CURSOR_ASK_QUESTION_SKIP_OPTION_ID } } });
   });
