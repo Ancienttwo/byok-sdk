@@ -422,7 +422,7 @@
       }
     },
     "main": {
-      "source": "workspace at f1df0bfdcd3e9c851c1cecab680b004be9f3c1f1",
+      "source": "workspace at 34960ca5a563029ac713f301ad849607e494c444",
       "piDurable": "1.8.0",
       "ledgerTenant": "store-fixture",
       "stores": {
@@ -437,7 +437,7 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "rejected"
+        "bot-collaboration-ledger": "accepted"
       }
     }
   }
