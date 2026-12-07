@@ -263,7 +263,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.waitFor("text:Working on it");
     await app.press("id:conv-send-stop");
-    await app.waitFor("text:○ Turn cancelled", { timeout: 4000 });
+    await app.waitFor("text:○ Stopped", { timeout: 4000 });
     expect(app.shows("text:Working on it")).toBe(false);
   });
 
@@ -1198,7 +1198,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-next-dream-hint");
     expect(app.shows("text:Not scheduled")).toBe(false);
-    expect(app.shows("text:The Bot dreams then only if it worked since its last dream.")).toBe(true);
+    expect(app.shows("text:The Bot tidies then only if it did something since the last time.")).toBe(true);
 
     await app.press("id:conv-memory-open");
     expect(app.shows("id:conv-memory-reveal >> text:Show in Finder")).toBe(true);
@@ -1211,7 +1211,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-memory-open");
     await app.waitFor("id:conv-memory-open-error");
     expect(app.accessibility("id:conv-memory-open-error")?.role).toBe("alert");
-    expect(app.texts().some((text) => text.startsWith("Couldn’t open MEMORY.md: "))).toBe(true);
+    expect(app.texts().some((text) => text.startsWith("Couldn’t open the memory: "))).toBe(true);
   });
 
   test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
@@ -1345,14 +1345,14 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     // The Threads tab (View › Threads Tab) says so while it lasts.
     await app.keyboard.press("mod+alt+1");
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:▲ Memory over limit: 8.8 KiB of 8 KiB, tasks fail before they start");
+    await app.waitFor("text:▲ Memory over its limit: 8.8 KiB of 8 KiB. The Bot can’t start work");
     expect(app.accessibility("id:threads-memory-over-limit")?.role).toBe("alert");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:conv-profile-tab-memory");
     await app.waitFor("id:conv-memory-over-limit");
     expect(app.accessibility("id:conv-memory-over-limit")?.role).toBe("alert");
-    expect(app.shows("text:▲ MEMORY.md is over the 8 KiB limit (9,000 B): tasks fail before they start until it is back within the limit.")).toBe(true);
+    expect(app.shows("text:▲ Memory is over its 8 KiB limit (9,000 B). The Bot can’t start work until it’s shorter.")).toBe(true);
   });
 
   test("Memory: values the Host cannot read show as unavailable, never 0", async () => {
@@ -1413,7 +1413,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows("id:conv-profile-model-status")).toBe(false);
       await app.press("id:conv-profile-model");
       expect(app.shows("text:Uses your existing sign-in")).toBe(true);
-      expect(item(app, "Codex · ⊘ version blocked")?.disabled).toBe(true);
+      expect(item(app, "Codex · ⊘ version can’t be used")?.disabled).toBe(true);
       expect(item(app, "Claude Code · ▲ signed out")?.disabled).toBe(true);
       expect(item(app, "Pi · ? not checked")?.disabled).toBe(false);
       expect(app.shows("label:grok · – not installed")).toBe(false);
@@ -1531,7 +1531,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await startNewBot(app);
       await app.waitFor("id:conv-profile-no-agent");
       await app.press("id:conv-profile-model");
-      expect(item(app, "Work key · ⊘ version blocked")?.disabled).toBe(true);
+      expect(item(app, "Work key · ⊘ version can’t be used")?.disabled).toBe(true);
     });
   });
 });
@@ -1699,7 +1699,7 @@ describe("Conversation pane (#2697)", () => {
     expect(app.enabled("id:conv-send-stop")).toBe(true);
     await app.press("id:conv-send-stop");
     await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Stop", { timeout: 4000 });
-    expect(app.shows("text:Return to send · ⇧Return for a new line · Esc stops the turn")).toBe(true);
+    expect(app.shows("text:Return to send · ⇧Return for a new line · Esc to stop")).toBe(true);
     expect(calls.filter((call) => call.method === "thread.send").map((call) => call.params.text)).toEqual(["Merge it if CI is green."]);
 
     await app.press("id:conv-send-stop");
@@ -1767,7 +1767,7 @@ describe("Conversation pane (#2697)", () => {
     const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
     expect(app.shows(`text:Context cleared · ${date}`)).toBe(true);
     expect(app.accessibility("id:conv-row-e1")?.label).toBe(`Context cleared ${date}. The Bot no longer sees the messages above.`);
-    expect(app.shows("text:✕ Turn failed")).toBe(true);
+    expect(app.shows("text:✕ Didn’t finish")).toBe(true);
     expect(app.viewStyle("id:conv-row-e2")?.backgroundColor).not.toBe(undefined);
     expect(app.viewStyle("id:conv-row-e3")?.backgroundColor).toBe(undefined);
   });
