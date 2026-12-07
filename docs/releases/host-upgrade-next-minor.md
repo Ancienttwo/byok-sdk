@@ -66,8 +66,8 @@ requirement in #2881.
   [terminal inference usage](../spec.md#terminal-inference-usage-observation).
 - Keep `onAsk: 'prompt'` for interactive approval. Use `onAsk: 'refuse'` in
   an `auto` policy when local confirmation is unavailable. The Host's paired
-  ingress must supply trusted `origin: 'cloud'` and an enforceable read-only
-  scope. Surface `cloud_runtime_enforcement_unsupported` as a runtime
+  ingress must supply trusted `origin: 'cloud'`; such a Turn runs only as an
+  ordinary Pi reader under the daemon's read-only reader guard. Surface `cloud_runtime_enforcement_unsupported` as a runtime
   selection refusal and `cloud_confirmation_unavailable` as a tool refusal.
 - The desktop Usage view needs runtime quota availability, product meter
   state, and the validated billing URL from the Host bridge. Permissions and

@@ -6624,8 +6624,10 @@ reached through the existing gate.
   without asking. Rules can upgrade an ordinary call or allow an otherwise
   high-risk call. With `onAsk: 'refuse'`, a call that still requires approval
   returns `tool_authorization_denied` with reason prefix
-  `cloud_confirmation_unavailable` and emits the regular decision audit.
-  This disposition creates zero approval waits. The default `onAsk: 'prompt'`
+  `cloud_confirmation_unavailable` and emits the regular decision audit. The
+  same refusal answers a Host MCP rule that asks and
+  `Daemon.requestToolAuthorization` for that task, so the disposition creates
+  zero approval waits. The default `onAsk: 'prompt'`
   requests user authorization through the
   task's single approval path (`task.await_approval`, answered by the wire
   `task.approve`/`task.reject` or the in-process `Daemon.approve`/`reject`), and
@@ -6657,13 +6659,16 @@ it never runs ungated, and no third mode exists. Current coverage:
 | agy | Declined before claim | No pre-execution hook; a permission request covers only files outside the workspace |
 
 The local ingress can attach `RequestOrigin` (`local` or `cloud`) to the task
-facts seen by the daemon's policy resolver. Cloud-origin offers require an
-enforceable `auto` file scope with read-only workspace roots and memory-reader
-home access. Offers without that enforcement decline before claim with
+facts seen by the daemon's policy resolver. A cloud-origin offer always runs
+with `onAsk: 'refuse'` and only under the daemon's internal reader guard: an
+ordinary Pi `memory-reader` attempt on the RPC lane, where the Agent home and
+every Host resource folder are read-only and writes stay in the attempt's run
+directory. Any other offer declines before claim with
 `cloud_runtime_enforcement_unsupported`. Cloud gates refuse calls that need
 approval and allow only explicitly trusted MCP rules to admit tools outside
-the scoped file-tool boundary. The Host owns the selection of read-only MCP
-tools and supplies the trusted origin independently of the task payload.
+the scoped file-tool boundary, and Host-mediated MCP servers expose only the
+tools a `HostMcpToolRule` classifies as `read`. The Host supplies the trusted
+origin independently of the task payload.
 
 Classification is one function (`classifyToolCall`) used by both modes. The
 precedence is **Always Ask > sensitive-path floor > Allow without Asking >
