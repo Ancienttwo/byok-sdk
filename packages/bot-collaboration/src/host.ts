@@ -61,7 +61,7 @@ import { settleWatchCardInLedger, watchContext, watchOptions, type WatchOptions 
 import { liveWatches, materializeWatchTurns, recordWatchHits, settleWatchCheck, type Watch, type WatchContext, type WatchesState } from './rules/watches.js';
 import { SYSTEM_PROMPT_MAX } from './rules/schema.js';
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
-import type { DaemonConfig } from '@byok-sdk/client';
+import type { DaemonConfig, DaemonOfferOptions } from '@byok-sdk/client';
 import { assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, dueQuotaReads, markQuotaFailure,
   providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecution, threadChoices, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
   type ProviderConfiguration } from './providers.js';
@@ -82,7 +82,7 @@ export interface BotOptions {
   /** Device runtime capabilities, K8 Turn admission and daemon controls. */
   runtime?: BotRuntimeAccess;
   /** Local resource folders granted to reader Turns of this Bot. */
-  resourceFolders?: (botId: string) => readonly string[];
+  resourceFolders?: (botId: string) => NonNullable<DaemonOfferOptions['resourceFolders']>;
   /**
    * The connector of confirmed cards (ADR-058 D4). The Host claims each card's one `start` in the ledger before it calls it,
    * outside the Host queue, so a long effect never holds the pass. `start` returns once the connector has taken the card over;

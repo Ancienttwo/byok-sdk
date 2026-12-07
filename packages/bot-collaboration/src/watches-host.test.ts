@@ -1,13 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
-import type { WatchCatalog, WatchConfig, WatchDryRunResult, WatchInboxHit } from '@byok-sdk/protocol/watch';
+import { BOT_WATCH_MAX, WATCH_PUSH_FANOUT_MAX, type WatchCatalog, type WatchConfig, type WatchDryRunResult, type WatchInboxHit } from '@byok-sdk/protocol/watch';
 import { template } from './k4-fixtures.test-support';
 import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
 import { botLedgerOptions } from './compaction';
-import { WATCH_RUN_DEADLINE_MS, watchThreadId, type WatchFacts } from './rules/watches';
+import { addMainThread, botThreadId } from './rules/threads';
+import { applyWatchWrite, WATCH_RUN_DEADLINE_MS, watchThreadId, type WatchFacts } from './rules/watches';
 import { settlingConnector } from './card-connector.test-support';
 import { CONFIRMABLE_MAX, DEFAULT_CONFIRMABLE } from './schema';
 import type { CardStart } from './commit';
@@ -165,7 +166,7 @@ it('D7: hits become one ask-only watch Turn per watch, a resend is a no-op, and 
   expect(first!.request.match(/^- /gm)).toHaveLength(2);
   await running(first!.id);
   // Replies, questions, or opening an analysis thread (ADR-059 D7 / ADR-057 D2): no confirmable effect can follow from the hit's data.
-  expect(Object.keys(schemaOf(first!.id).properties!).sort()).toEqual(['ask_user', 'open_thread', 'status_note']);
+  expect(Object.keys(schemaOf(first!.id).properties!).sort()).toEqual(['ask_user', 'status_note']);
   expect(instruction(first!.id)).not.toContain('confirmable_action');
   expect(instruction(first!.id)).not.toContain('prefer a watch');
   // A hit while the Turn runs waits; it does not change the frozen request.
@@ -306,16 +307,26 @@ it('D9: setOffer checks the new offer beside the watch branches at the Bot limit
   expect(branches(turn)).toContain('send_message');
 });
 
-it('ADR-063 O2, O3: a signed_vendor_push watch opens its confirmation card immediately without calling dryRun and delivers hits into the same ask-only watch Turn', async () => {
+it('a signed_vendor_push watch opens its confirmation card immediately without a dry run and delivers hits into a watch Turn', async () => {
   const { dryRun, run } = await setup();
+  const main = await bot.input('push-request', 'Watch Tencent push', { threadId: bot.mainThreadId() });
+  const open = { localId: 'new_thread_1', title: 'Tencent push watch', request: 'Propose the Tencent push watch', provider: 'default', reason: 'Watch setup' };
+  await finish(main, { open_thread: [open] });
+  const threadId = botThreadId(taskOf(main), open.localId);
+  const blocked = await vi.waitFor(() => {
+    const turn = Object.values(bot.snapshot().turns).find(t => t.threadId === threadId && t.source === 'thread_open');
+    expect(turn).toBeDefined();
+    return turn!.id;
+  });
+
   // Missing currentSecret blocks card creation; optional previousSecret is NOT required.
-  const blocked = await bot.input('push-blocked', 'Watch Tencent push', { threadId: bot.mainThreadId() });
   await finish(blocked, { confirmable_action: [{ action: 'watch_create', summary: 'Push watch', draft: { config: PUSH_CONFIG } }] });
   expect(bot.snapshot().rejected.map(r => r.reason)).toEqual(['watch_secret_missing:PUSH_HMAC_SECRET']);
+  expect(Object.values(bot.snapshot().cards)).toEqual([]);
   expect(dryRun).not.toHaveBeenCalled();
 
   facts = { ...facts, secrets: { QUOTE_KEY: 'in_worker', PUSH_HMAC_SECRET: 'in_worker' } };
-  const turn = await bot.input('push-ok', 'Watch Tencent push now', { threadId: bot.mainThreadId() });
+  const turn = await bot.input('push-ok', 'Watch Tencent push now', { threadId });
   await finish(turn, { confirmable_action: [{ action: 'watch_create', summary: 'Push watch', draft: { config: PUSH_CONFIG } }] });
   expect(dryRun).not.toHaveBeenCalled();
   const card = Object.values(bot.snapshot().cards).find(c => c.turnId === turn);
@@ -334,6 +345,26 @@ it('ADR-063 O2, O3: a signed_vendor_push watch opens its confirmation card immed
 
   const [watch] = bot.watchRows();
   expect(watch!.config).toEqual(PUSH_CONFIG);
+
+  // Fill the shared push target with existing watches, using peer Bots to stay within the per-Bot limit.
+  fixture.ledger.transaction(s => {
+    const state = stateOf(s.application);
+    const now = Date.now();
+    for (let i = 0; i < WATCH_PUSH_FANOUT_MAX - 1; i += 1) {
+      const botId = `push-peer-${Math.floor(i / BOT_WATCH_MAX)}`;
+      if (i % BOT_WATCH_MAX === 0) {
+        state.team.bots[botId] = { ...state.team.bots.main!, id: botId, name: botId, mainBot: false, execution: template(fixture.deviceId, botId) };
+        addMainThread(state, botId, now);
+      }
+      applyWatchWrite(state, botId, { watchId: `peer-watch-${i}`, version: 1, config: PUSH_CONFIG, state: 'active' }, now, () => {}, () => {});
+    }
+  });
+  const over = await bot.input('push-over', 'Create another watch for the same push source', { threadId });
+  await finish(over, { confirmable_action: [{ action: 'watch_create', summary: 'Another push watch', draft: { config: PUSH_CONFIG } }] });
+  expect(bot.snapshot().rejected.at(-1)).toMatchObject({ reason: 'watch_push_fanout_limit', threadId });
+  expect(Object.values(bot.snapshot().cards).some(c => c.turnId === over)).toBe(false);
+  expect(dryRun).not.toHaveBeenCalled();
+
   expect(await bot.recordWatchHits('bind1', [hit(1, watch!.id, { value: 375, previous: null })])).toBe(1);
   await vi.waitFor(() => expect(Object.values(bot.snapshot().turns).filter(t => t.threadId === watch!.threadId)).toHaveLength(1));
   const [hitTurn] = Object.values(bot.snapshot().turns).filter(t => t.threadId === watch!.threadId);

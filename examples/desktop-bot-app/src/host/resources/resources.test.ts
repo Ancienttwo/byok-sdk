@@ -33,7 +33,7 @@ describe('Bot resources (#2713, ADR-043 revised)', () => {
     const fx = fixture();
     const folder = tmp('byok-resources-folder-');
     expect(await fx.resources.linkFolder({ botId: 'pi-bot', resourceId: 'r1', path: folder, access: 'read' })).toBeNull();
-    expect(fx.resources.folders('pi-bot')).toEqual([folder]);
+    expect(fx.resources.folders('pi-bot')).toEqual([{ path: folder, access: 'read' }]);
     expect(await fx.resources.view({ botId: 'pi-bot' })).toEqual({
       supported: true,
       resources: [expect.objectContaining({ id: 'r1', kind: 'folder', name: path.basename(folder), path: folder, access: 'read', available: true })],
@@ -44,6 +44,7 @@ describe('Bot resources (#2713, ADR-043 revised)', () => {
       .toMatchObject({ ok: false, code: 'resource_exists' });
     await fx.resources.setFolderAccess({ botId: 'pi-bot', resourceId: 'r1', access: 'write' });
     expect(fx.store.resources('pi-bot')).toEqual([expect.objectContaining({ access: 'write' })]);
+    expect(fx.resources.folders('pi-bot')).toEqual([{ path: folder, access: 'write' }]);
     // Another Bot's folders are untouched.
     expect(fx.resources.folders('cursor-bot')).toEqual([]);
   });
@@ -88,8 +89,9 @@ describe('Bot resources (#2713, ADR-043 revised)', () => {
     const copy = path.join(filesDir, 'brief.md');
     expect(await readFile(copy, 'utf8')).toBe('the brief');
     if (process.platform !== 'win32') expect((await stat(copy)).mode & 0o777).toBe(0o600);
-    expect(fx.resources.folders('pi-bot')).toEqual([filesDir]);
-    expect(botResourceFolders(fx.store.resources('pi-bot'), filesDir)).toEqual([filesDir]);
+    const grants = [{ path: filesDir, access: 'read' }];
+    expect(fx.resources.folders('pi-bot')).toEqual(grants);
+    expect(botResourceFolders(fx.store.resources('pi-bot'), filesDir)).toEqual(grants);
     expect(fx.store.resources('pi-bot')).toEqual([expect.objectContaining({ id: 'f1', kind: 'file', name: 'brief.md', path: copy, access: 'read' })]);
     // The copy is the Bot's: changing the original later does not reach it.
     await writeFile(source, 'changed');
@@ -113,7 +115,7 @@ describe('Bot resources (#2713, ADR-043 revised)', () => {
     await writeFile(path.join(copy, 'held.md'), 'Held.');
     await expect(fx.resources.remove({ botId: 'pi-bot', resourceId: 'f1' })).rejects.toThrow();
     expect(fx.store.resources('pi-bot')).toEqual([expect.objectContaining({ id: 'f1', kind: 'file' })]);
-    expect(fx.resources.folders('pi-bot')).toEqual([botFilesDir(fx.hostStorageRoot, 'pi-bot')]);
+    expect(fx.resources.folders('pi-bot')).toEqual([{ path: botFilesDir(fx.hostStorageRoot, 'pi-bot'), access: 'read' }]);
     await rm(copy, { recursive: true });
     await writeFile(copy, 'Brief.');
     expect(await fx.resources.remove({ botId: 'pi-bot', resourceId: 'f1' })).toBeNull();
@@ -156,7 +158,7 @@ describe('Bot resources (#2713, ADR-043 revised)', () => {
     const fx = fixture();
     const folder = tmp('byok-resources-folder-');
     await fx.resources.linkFolder({ botId: 'pi-bot', resourceId: 'r1', path: folder, access: 'write' });
-    expect(fx.resources.folders('pi-bot')).toEqual([folder]);
+    expect(fx.resources.folders('pi-bot')).toEqual([{ path: folder, access: 'write' }]);
     await rm(folder, { recursive: true });
     expect((await fx.resources.view({ botId: 'pi-bot' })).resources[0]).toMatchObject({ id: 'r1', available: false });
     fx.store.archiveBot('pi-bot');

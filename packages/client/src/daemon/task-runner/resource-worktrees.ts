@@ -1,5 +1,6 @@
 import type { AgentHomeManager } from '../../agent-home.js';
 import type { AgentSessionHandoffStore } from '../agent-session-handoff-store.js';
+import type { DaemonOfferOptions } from '../create-daemon.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -10,6 +11,8 @@ const exec = promisify(execFile);
 const RESOURCE_WORKTREES = '.byok-resource-worktrees';
 
 export class AgyResourceFolderRequiresGitError extends Error {}
+
+type ResourceFolder = NonNullable<DaemonOfferOptions['resourceFolders']>[number];
 
 function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -46,22 +49,30 @@ async function registeredWorktree(source: string, target: string): Promise<boole
 
 /** Runs under the reader lease, including on resume, so a session uses one worktree per source. */
 export async function projectReaderResourceFolders(
-  runDir: string, home: string, folders: readonly string[], requireGit: boolean,
-): Promise<readonly string[]> {
-  const sources = await Promise.all(folders.map(async folder => {
+  runDir: string, home: string, folders: readonly ResourceFolder[], requireGit: boolean,
+): Promise<readonly ResourceFolder[]> {
+  const sources = await Promise.all(folders.map(async ({ path: folder, access }) => {
     const source = await fs.realpath(folder);
     if (!(await fs.stat(source)).isDirectory() || within(source, home) || within(home, source)) {
       throw new Error('reader resource folders must be directories outside the Agent home');
     }
-    const gitEntry = await fs.lstat(path.join(source, '.git')).catch(error => { if (!missing(error)) throw error; });
+    const gitEntry = access === 'write' || requireGit
+      ? await fs.lstat(path.join(source, '.git')).catch(error => { if (!missing(error)) throw error; })
+      : undefined;
     if (gitEntry === undefined && requireGit) throw new AgyResourceFolderRequiresGitError();
-    return { source, isGit: gitEntry !== undefined };
+    return { source, access, isGit: gitEntry !== undefined };
   }));
-  const projected = new Set<string>();
+  const unique = new Map<string, typeof sources[number]>();
+  for (const folder of sources) {
+    const previous = unique.get(folder.source);
+    if (previous !== undefined && previous.access !== folder.access) throw new Error('conflicting resource folder access');
+    unique.set(folder.source, folder);
+  }
+  const projected: ResourceFolder[] = [];
   let root: string | undefined;
-  for (const { source, isGit } of sources) {
-    if (!isGit) {
-      projected.add(source);
+  for (const { source, access, isGit } of unique.values()) {
+    if (!isGit || access === 'read') {
+      projected.push(Object.freeze({ path: source, access }));
       continue;
     }
     if (root === undefined) {
@@ -81,9 +92,9 @@ export async function projectReaderResourceFolders(
       await git(source, 'worktree', 'add', '--detach', '--', target, 'HEAD');
     }
     if (await fs.realpath(target) !== target) throw new Error('reader resource worktree path has changed');
-    projected.add(target);
+    projected.push(Object.freeze({ path: target, access }));
   }
-  return Object.freeze([...projected]);
+  return Object.freeze(projected);
 }
 
 /** Unregister linked worktrees before the reader-run sweeper removes their files. */

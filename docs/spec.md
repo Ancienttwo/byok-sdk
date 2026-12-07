@@ -3360,16 +3360,19 @@ parallel as `memory-reader` workers:
   and `forward(ref, { botId, threadId, ... })` require an explicit `threadId`
   (IM adapters route to `main` explicitly).
 - **Resource folders and memory isolation.** Bot resource folders are passed per
-  reader offer via `DaemonOfferOptions.resourceFolders` (up to 32 absolute paths
-  outside the Agent home) on adapters declaring
+  reader offer via `DaemonOfferOptions.resourceFolders` (up to 32 entries of
+  `{ path, access: 'read' | 'write' }` with absolute paths outside the Agent
+  home) on adapters declaring
   `RuntimeAdapterDescriptor.readerResourceFolders: true` (Claude Code via
   `--add-dir`, Codex via `workspace-write` writable roots and
   `additionalDirectories`, ordinary Pi via its internal reader home guard, and
-  agy using the first projected Git worktree in Host order as its primary `cwd`
+  agy using the first writable Git worktree in Host order as its primary `cwd`
   with no `--add-dir`; non-Git resource folders decline before claim on agy
   with `unsupported_input` / `resource_folder_requires_git_on_agy`, and
   non-reader, prepared or non-supporting adapters decline before claim with
-  `unsupported_input`). When a resource folder is a Git repository, the daemon
+  `unsupported_input`). Uploaded files share a read-only resource directory.
+  A read-only entry uses its source directory. When a writable resource folder
+  is a Git repository, the daemon
   creates one detached Git worktree per repository inside the thread run
   directory at `<runDir>/.byok-resource-worktrees/<sha256(source)>` (with
   `core.hooksPath` disabled), reuses it across session resumes and reclaims it
@@ -6872,26 +6875,28 @@ still reach any file, network or local resource the OS user can.
   `coordinator` (ADR-057 D2, ADR-064 D6).
 - **Resource folders and runtime-native sandboxes (ADR-057 D2).** Bot resource
   folders are supplied per reader offer via `DaemonOfferOptions.resourceFolders`
-  (up to 32 absolute paths outside the Agent home) on adapters declaring
+  (up to 32 entries of `{ path, access: 'read' | 'write' }` with absolute paths
+  outside the Agent home) on adapters declaring
   `RuntimeAdapterDescriptor.readerResourceFolders: true` (Claude Code via
   `--add-dir`, Codex via `workspace-write` writable roots and
   `additionalDirectories`, ordinary Pi via its internal reader home guard, and
-  agy using the first projected Git worktree as primary `cwd` with no
+  agy using the first writable Git worktree as primary `cwd` with no
   `--add-dir`; non-Git folders decline before claim on agy with
   `unsupported_input` / `resource_folder_requires_git_on_agy`, and non-reader,
   prepared or non-supporting adapters decline before claim with
-  `unsupported_input`). When a resource folder is a Git repository, each worker
-  thread operates in a detached Git worktree created inside the thread's run
+  `unsupported_input`). Read-only entries use the source directory. Cloud-origin
+  reader offers give every resource read access. When a writable resource folder
+  is a Git repository, each thread operates in a detached Git worktree inside its run
   directory at `<runDir>/.byok-resource-worktrees/<sha256(source)>` (reclaimed
   under the idle home lease after unpinning via
-  `reclaimReleasedReaderWorktrees`). Writes are bounded by each runtime's native
-  sandbox (or internal Pi reader guard) to the thread run directory plus
-  resource folders, with no read path fence.
+  `reclaimReleasedReaderWorktrees`). The daemon grants write access to the run
+  directory and `'write'` entries. Pi's internal reader guard receives both
+  access modes. Native workspace configuration receives only writable roots.
 - **Internal-only Pi guards.** `packages/client` retains two internal,
   non-public file guards for Pi: (1) the ADR-050 dreaming `memory` lane guard
   confining dreaming to `MEMORY.md` and `notes/`, and (2) the Pi `memory-reader`
   home guard keeping the Agent home read-only while permitting writes in the
-  thread run directory and Bot resource folders when Pi lacks a native OS
+  thread run directory and writable Bot resource folders when Pi lacks a native OS
   sandbox.
 
 ## Daemon configuration contract (#1094)
