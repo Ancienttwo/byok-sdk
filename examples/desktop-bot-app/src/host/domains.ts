@@ -11,6 +11,7 @@ import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { joinHandlers, type MethodHandlers, type MethodTable } from '../bridge/domain.ts';
 import { MAIN_METHODS, type HostMethods, type MainMethod } from '../bridge/protocol.ts';
 import { createActivityDomain } from './activity/domain.ts';
+import { createAgentsDomain } from './agents/domain.ts';
 import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
 import { createUsageDomain } from './usage/domain.ts';
@@ -164,6 +165,7 @@ export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks
       await open(createConnectDomain),
       await open(createUsageDomain),
       await open(createPermissionsDomain),
+      await open(createAgentsDomain),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

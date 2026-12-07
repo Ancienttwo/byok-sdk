@@ -2,7 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import type { ToolsetRegistryView } from "../../../../src/bridge/domains/settings.ts";
 import type { DeviceView, DreamingSetting, RuntimeView } from "../../../../src/host/settings/types.ts";
 import {
-  runtimeSignInGuidance,
+  runtimeSignInNote,
   runtimeStatus,
   runtimeStatusMeta,
   runtimeStatusNeedsAttention,
@@ -62,6 +62,8 @@ function settingsShell(
     device?: (params: any) => DeviceView | Promise<DeviceView>;
     dreaming?: () => DreamingSetting;
     save?: (setting: DreamingSetting) => unknown;
+    /** Answers `agents.*`; without it the Host has no agents domain (null), so no AI offers Sign in. */
+    agents?: (method: string, params: any) => unknown;
   } = {},
 ) {
   return {
@@ -81,9 +83,20 @@ function settingsShell(
         if (method === "settings.loginItem") return { supported: true, enabled: false };
         if (method === "settings.toolsets") return { revision: "revision-1", toolsets: [] };
         if (method === "settings.skills") return { revision: "skills-1", skills: [] };
+        if (method.startsWith("agents.")) return options.agents?.(method, params) ?? null;
         return null;
       },
     },
+  };
+}
+
+/** `agents.view` as the Host answers it: each AI it can sign in to, with its own account and that account's sign-in. */
+function agentsView(signIns: Record<string, any> = {}) {
+  return {
+    runtimes: ["claude", "codex", "agy"].map((runtime) => ({
+      runtime,
+      accounts: [{ accountId: null, signIn: signIns[runtime] ?? null }],
+    })),
   };
 }
 
@@ -737,14 +750,17 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     }
     await app.press("id:settings-nav-agents");
     await app.waitFor("id:settings-agent-codex-status");
-    for (const [row, badge] of [["settings-agents-pi", "settings-agent-pi-status"], ["settings-agent-codex", "settings-agent-codex-status"]]) {
-      const agentRow = app.layout(`id:${row}`)!;
-      const agentBadge = app.layout(`id:${badge}`)!;
-      expect(agentBadge.x + agentBadge.width <= agentRow.x + agentRow.width).toBe(true);
+    const agentRow = app.layout("id:settings-agent-codex")!;
+    for (const id of ["settings-agent-codex-status", "settings-agent-codex-check-again"]) {
+      const part = app.layout(`id:${id}`)!;
+      expect(part.x + part.width <= agentRow.x + agentRow.width).toBe(true);
     }
+    const keys = app.layout("id:settings-agents-pi")!;
+    const keysRow = app.layout("id:settings-agents-pi-row")!;
+    expect(keys.x + keys.width <= keysRow.x + keysRow.width).toBe(true);
   });
 
-  test("AgentsPanel renders every runtime state, sign-in guidance with a Copy button only for a known command, and Check again sends checkAuth: true", async () => {
+  test("AgentsPanel shows each AI on one row with its status, offers Sign in only where the app can run it, and Check again sends checkAuth: true", async () => {
     const calls: Call[] = [];
     const initialRuntimes: RuntimeView[] = [
       {
@@ -771,35 +787,11 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
           command: "upgradeRuntime({ installRoot, runtimeId: 'codex' })",
         },
       },
-      {
-        id: "opencode",
-        present: true,
-        outcome: "available",
-        version: "0.9.0",
-      },
-      {
-        id: "grok",
-        present: false,
-        outcome: "timeout",
-      },
-      {
-        id: "dsh",
-        present: true,
-        outcome: "available",
-        version: "0.1.0",
-        verdict: "block",
-      },
-      {
-        id: "agy",
-        present: false,
-        outcome: "not-found",
-      },
-      {
-        id: "pi",
-        present: false,
-        outcome: "refused",
-        reason: "runtime_environment_unavailable",
-      },
+      { id: "opencode", present: true, outcome: "available", version: "0.9.0" },
+      { id: "grok", present: false, outcome: "timeout" },
+      { id: "dsh", present: true, outcome: "available", version: "0.1.0", verdict: "block" },
+      { id: "agy", present: false, outcome: "not-found" },
+      { id: "pi", present: false, outcome: "refused", reason: "runtime_environment_unavailable" },
     ];
     let checked = false;
     const app = await open("../../../App.tsx", {
@@ -810,24 +802,19 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         device: (params) => {
           if (params?.checkAuth === true) {
             checked = true;
-            return {
-              ...DEVICE,
-              runtimes: initialRuntimes.map((rt) =>
-                rt.id === "claude" ? { ...rt, authPresent: true } : rt,
-              ),
-            };
+            return { ...DEVICE, runtimes: initialRuntimes.map((rt) => (rt.id === "claude" ? { ...rt, authPresent: true } : rt)) };
           }
           return { ...DEVICE, runtimes: initialRuntimes };
         },
+        agents: (method) => (method === "agents.view" ? agentsView() : null),
       }),
     });
 
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-agents");
-    await app.waitFor("id:settings-agents");
+    await app.waitFor("id:settings-agent-claude-sign-in");
 
-    // Each status shows the glyph and label of runtimeStatus.ts (StatusGlyphs board), and only warn and bad ones are
-    // coloured: the label never depends on colour alone.
+    // Each status shows the glyph and label of runtimeStatus.ts (StatusGlyphs board): the label never depends on colour.
     const glyphs = [
       ["claude", "▲", "signed out"],
       ["codex", "↑", "needs update"],
@@ -835,53 +822,37 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       ["grok", "◐", "check timed out"],
       ["dsh", "⊘", "version can’t be used"],
       ["agy", "■", "not installed"],
-      ["pi", "✕", "can't run"],
     ] as const;
     for (const [id, symbol, label] of glyphs) {
       expect(app.accessibility(`id:settings-agent-${id}-status`)?.label).toBe(label);
       expect(app.shows(`id:settings-agent-${id}-status >> text:${symbol}`)).toBe(true);
     }
-    // The CLIs use the person's own sign-in; Pi is the one agent that uses API keys, and opens them.
+    // Each row says in plain words what the person can do now.
+    expect(app.shows("id:settings-agent-claude-line >> text:Not signed in yet")).toBe(true);
+    expect(app.shows("id:settings-agent-codex-line >> text:Needs an update before Bots can use it")).toBe(true);
+    expect(app.shows("id:settings-agent-agy-line >> text:Not on this computer yet")).toBe(true);
+    expect(app.shows("id:settings-agent-grok-line >> text:The check took too long")).toBe(true);
+    // Pi uses API keys: its own row opens them, and it is not an AI row.
     expect(app.shows("id:settings-agent-pi")).toBe(false);
-    expect(app.shows("id:settings-agents-pi")).toBe(true);
-    expect(app.texts().join(" ")).not.toContain("runtime_environment_unavailable");
+    expect(app.shows("id:settings-agents-pi-row")).toBe(true);
+    const text = app.texts().join(" ");
+    for (const word of ["runtime_environment_unavailable", "claude auth login", "codex login", "Terminal", "0.174.0"]) {
+      expect(text).not.toContain(word);
+    }
 
-    // The first CLI is selected: a signed-out agent says so, and shows its known login command as selectable text with
-    // a Copy button beside it (ADR-055 D3).
-    expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
-    expect(app.accessibility("id:settings-agent-detail-status")?.label).toBe("signed out");
-    expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copy")).toBe(true);
+    // Only an installed AI the app can sign in to offers Sign in; the others offer Check again.
+    expect(app.shows("id:settings-agent-claude-sign-in >> text:Sign in")).toBe(true);
     expect(app.shows("id:settings-agent-claude-check-again")).toBe(false);
-    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(false);
-    await app.press("id:settings-agent-claude-details");
-    expect(app.accessibility("id:settings-agent-claude-details")?.expanded).toBe(true);
-    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(true);
-
-    await app.press("id:settings-agent-codex");
-    expect(app.accessibility("id:settings-agent-codex")?.selected).toBe(true);
-    // Below its minimum version (#2772) the agent can't run: no login command, the notice and the update to make.
-    expect(app.accessibility("id:settings-agent-detail-status")?.label).toBe("needs update");
-    expect(app.shows("id:settings-agent-codex-signin-cmd")).toBe(false);
-    expect(app.shows("id:settings-agent-codex-notice")).toBe(true);
-    expect(app.shows("id:settings-agent-codex-upgrade >> text:Update to 0.174.0 or newer")).toBe(true);
-    expect(app.shows("text:Oldest version that works")).toBe(false);
-    await app.press("id:settings-agent-codex-details");
-    expect(app.shows("text:Oldest version that works")).toBe(true);
-
-    // A CLI without a known login command shows no command, only its note and Check again.
-    for (const id of ["opencode", "grok", "dsh", "agy"]) {
-      await app.press(`id:settings-agent-${id}`);
-      expect(app.shows(`id:settings-agent-${id}-signin-cmd`)).toBe(false);
-      expect(app.shows(`id:settings-agent-${id}-signin-copy`)).toBe(false);
-      expect(app.shows(`id:settings-agent-${id}-signin-note`)).toBe(true);
+    for (const id of ["codex", "opencode", "grok", "dsh", "agy"]) {
+      expect(app.shows(`id:settings-agent-${id}-sign-in`)).toBe(false);
       expect(app.enabled(`id:settings-agent-${id}-check-again`)).toBe(true);
     }
-    expect(app.shows("id:settings-agent-agy-signin-note >> text:Install Antigravity, then choose Check again.")).toBe(true);
-    await app.press("id:settings-agent-opencode");
-    expect(app.shows("id:settings-agent-opencode-signin-note >> text:Sign in inside OpenCode, then choose Check again.")).toBe(true);
-    expect(app.shows("id:settings-agent-opencode-notice")).toBe(false);
+
+    // Program path, versions and checks stay behind Technical details.
+    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(false);
+    await app.press("id:settings-agents-details");
+    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(true);
+    expect(app.shows("text:Codex · Oldest version that works")).toBe(true);
 
     // Initial load sends default (no checkAuth: true).
     const initialCalls = calls.filter((call) => call.method === "settings.device");
@@ -892,12 +863,12 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-agent-opencode-check-again");
     await app.waitUntil(() => checked && app.accessibility("id:settings-agent-claude-status")?.label === "signed in");
     expect(app.shows("id:settings-agent-claude-status >> text:✓")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-line >> text:Signed in and ready")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-sign-in >> text:Switch account")).toBe(true);
     expect(count(calls, "settings.get")).toBe(1);
     const deviceCalls = calls.filter((call) => call.method === "settings.device");
     expect(deviceCalls).toHaveLength(2);
     expect(deviceCalls[1]?.params).toEqual({ checkAuth: true });
-    await app.press("id:settings-agent-claude");
-    expect(app.shows("id:settings-agent-claude-notice")).toBe(false);
 
     // Device's Check again stays on the default no-probe call.
     await app.press("id:settings-nav-device");
@@ -905,6 +876,23 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-refresh");
     await app.waitUntil(() => count(calls, "settings.device") === 4);
     expect(calls.filter((call) => call.method === "settings.device").slice(2).map((call) => call.params)).toEqual([null, null]);
+  });
+
+  test("without the Host's sign-in, no AI offers Sign in and each offers Check again", async () => {
+    const calls: Call[] = [];
+    const runtimes: RuntimeView[] = [
+      { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false },
+    ];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.waitFor("id:settings-agent-claude-check-again");
+    expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
   });
 
   test("Recovery explains the snapshot and Start fresh while the app runs, and offers no action or update content", async () => {
@@ -946,88 +934,144 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     }
   });
 
-  test("Copy puts the exact login command on the clipboard, says Copied, and is reachable by keyboard and screen reader (ADR-055 D3)", async () => {
+  test("Sign in runs the AI's own login: link, QR and code for a phone, a pasted code goes back to it, and signed in reads the AIs again", async () => {
     const calls: Call[] = [];
-    const runtimes: RuntimeView[] = [
-      { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false },
-      { id: "codex", present: true, outcome: "available", version: "0.50.0", verdict: "allow", authPresent: false },
-    ];
-    const writes: string[] = [];
-    let answer: "written" | "failed" | "requested" = "written";
+    let authPresent = false;
+    let signIn: any = null;
+    const url = "https://claude.ai/oauth/authorize?code=true&client_id=x";
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
       modules: {
-        ...settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
-        nsh: {
-          "Clipboard.writeText": (text: string) => {
-            writes.push(text);
-            return answer;
+        ...settingsShell(calls, {
+          device: () => ({
+            ...DEVICE,
+            runtimes: [{ id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent }],
+          }),
+          agents: (method, params) => {
+            if (method === "agents.view") return agentsView({ claude: signIn });
+            if (method === "agents.signInStart") {
+              signIn = { sessionId: "s1", runtime: params.runtime, phase: "waiting", url, needsCode: true, expiresAt: "2026-12-07T12:00:00.000Z" };
+              return { ok: true, ...signIn };
+            }
+            if (method === "agents.signInSubmitCode") {
+              signIn = { ...signIn, phase: "verifying" };
+              return { ok: true, ...signIn };
+            }
+            if (method === "agents.signInCancel") {
+              signIn = { ...signIn, phase: "cancelled" };
+              return { ok: true, ...signIn };
+            }
+            return null;
           },
-        },
+        }),
       },
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-agents");
-    await app.waitFor("id:settings-agent-claude-signin-copy");
+    await app.press("id:settings-agent-claude-sign-in");
+    await app.waitFor("id:settings-agent-claude-signin");
+    expect(calls.find((call) => call.method === "agents.signInStart")?.params).toEqual({ runtime: "claude" });
 
-    // Screen readers hear what the button copies; the command itself stays selectable text next to it.
-    const copy = app.accessibility("id:settings-agent-claude-signin-copy");
-    expect(copy?.role).toBe("button");
-    expect(copy?.label).toBe("Copy sign-in command");
-    expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
-    expect(writes).toEqual([]);
+    // While it runs, the row says so and offers no second Sign in; the panel holds the link as a QR code and a button.
+    expect(app.shows("id:settings-agent-claude-line >> text:Signing in: confirm in the browser that just opened")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
+    expect(app.shows("id:settings-agent-claude-signin-qr")).toBe(true);
+    expect(app.shows("text:Browser didn’t open? Scan with your phone, or open the link.")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-code")).toBe(false);
+    await app.press("id:settings-agent-claude-signin-open");
+    await app.waitUntil(() => app.openedUrls().length === 1);
+    expect(app.openedUrls()).toEqual([url]);
 
-    // Keyboard only: Copy is the page's last Tab stop, so Shift+Tab from the window reaches it, and Space presses it.
-    await app.keyboard.press("shift+tab");
-    await app.keyboard.press("space");
-    await app.waitUntil(() => writes.length === 1);
-    expect(writes).toEqual(["claude auth login"]);
-    await app.waitFor("id:settings-agent-claude-signin-copy >> text:Copied");
-    expect(app.accessibility("id:settings-agent-claude-signin-copy")?.label).toBe("Copied");
-    expect(app.shows("id:settings-agent-claude-signin-copy-error")).toBe(false);
+    // The code the browser shows goes back to the login program.
+    expect(app.enabled("id:settings-agent-claude-signin-submit")).toBe(false);
+    await app.type("id:settings-agent-claude-signin-input", "  abc#123  ");
+    await app.press("id:settings-agent-claude-signin-submit");
+    await app.waitUntil(() => calls.some((call) => call.method === "agents.signInSubmitCode"));
+    expect(calls.find((call) => call.method === "agents.signInSubmitCode")?.params).toEqual({ sessionId: "s1", code: "  abc#123  " });
+    await app.waitFor("id:settings-agent-claude-line >> text:Checking the code…");
+    expect(app.shows("id:settings-agent-claude-signin-input")).toBe(false);
 
-    // Codex copies its own command.
-    await app.press("id:settings-agent-codex");
-    await app.press("id:settings-agent-codex-signin-copy");
-    await app.waitUntil(() => writes.length === 2);
-    expect(writes[1]).toBe("codex login");
-    await app.waitFor("id:settings-agent-codex-signin-copy >> text:Copied");
-
-    // A refused write says so and points to the selectable text; it never claims Copied.
-    answer = "failed";
-    await app.press("id:settings-agent-claude");
-    await app.press("id:settings-agent-claude-signin-copy");
-    await app.waitFor("id:settings-agent-claude-signin-copy-error");
-    expect(app.accessibility("id:settings-agent-claude-signin-copy-error")?.role).toBe("alert");
-    expect(app.shows("text:Couldn’t copy. Select the text and copy it yourself.")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copied")).toBe(false);
-
-    // A platform that does not report the write (Linux: "requested") changes nothing on screen.
-    answer = "requested";
-    await app.press("id:settings-agent-claude-signin-copy");
-    await app.waitUntil(() => writes.length === 4);
-    await app.waitUntil(() => !app.shows("id:settings-agent-claude-signin-copy-error"));
-    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copy")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copied")).toBe(false);
+    // Signed in: the panel closes and the AIs are read again with checkAuth, so the row turns ready by itself.
+    authPresent = true;
+    // The app reads the view again on its own while a sign-in runs.
+    signIn = { ...signIn, phase: "signedIn" };
+    await app.waitFor("id:settings-agent-claude-line >> text:Signed in and ready");
+    expect(app.shows("id:settings-agent-claude-signin")).toBe(false);
+    expect(calls.filter((call) => call.method === "settings.device").at(-1)?.params).toEqual({ checkAuth: true });
+    expect(app.shows("id:settings-agent-claude-sign-in >> text:Switch account")).toBe(true);
   });
 
-  test("Copy writes the headless clipboard itself, without a stand-in (ADR-055 D3)", async () => {
+  test("a sign-in that has not printed its link yet can still be cancelled", async () => {
     const calls: Call[] = [];
-    const runtimes: RuntimeView[] = [
-      { id: "codex", present: true, outcome: "available", version: "0.50.0", verdict: "allow", authPresent: true },
-    ];
+    let signIn: any = { sessionId: "s3", runtime: "claude", phase: "starting", expiresAt: "2026-12-07T12:00:00.000Z" };
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
-      modules: settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
+      modules: settingsShell(calls, {
+        device: () => ({
+          ...DEVICE,
+          runtimes: [{ id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false }],
+        }),
+        agents: (method) => {
+          if (method === "agents.view") return agentsView({ claude: signIn });
+          if (method === "agents.signInCancel") {
+            signIn = { ...signIn, phase: "cancelled" };
+            return { ok: true, ...signIn };
+          }
+          return null;
+        },
+      }),
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-agents");
-    await app.press("id:settings-agent-codex-signin-copy");
-    await app.waitUntil(() => app.clipboard() === "codex login");
+    await app.waitFor("id:settings-agent-claude-signin >> text:Opening the sign-in page…");
+    expect(app.shows("id:settings-agent-claude-signin-open")).toBe(false);
+    await app.press("id:settings-agent-claude-signin-cancel");
+    await app.waitFor("id:settings-agent-claude-sign-in");
+    expect(calls.find((call) => call.method === "agents.signInCancel")?.params).toEqual({ sessionId: "s3" });
+  });
+
+  test("a sign-in that shows a one-time code shows it, and Cancel stops it", async () => {
+    const calls: Call[] = [];
+    let signIn: any = null;
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      locale: "zh-CN",
+      storage: { language: "zh-Hans" },
+      modules: settingsShell(calls, {
+        device: () => ({
+          ...DEVICE,
+          runtimes: [{ id: "codex", present: true, outcome: "available", version: "0.180.0", verdict: "allow", authPresent: false }],
+        }),
+        agents: (method, params) => {
+          if (method === "agents.view") return agentsView({ codex: signIn });
+          if (method === "agents.signInStart") {
+            signIn = { sessionId: "s2", runtime: params.runtime, phase: "waiting", url: "https://auth.openai.com/codex/device", userCode: "ABCD-12345", expiresAt: "2026-12-07T12:00:00.000Z" };
+            return { ok: true, ...signIn };
+          }
+          if (method === "agents.signInCancel") {
+            signIn = { ...signIn, phase: "cancelled" };
+            return { ok: true, ...signIn };
+          }
+          return null;
+        },
+      }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.press("id:settings-agent-codex-sign-in >> text:登录");
+    await app.waitFor("id:settings-agent-codex-signin >> text:ABCD-12345");
+    expect(app.shows("id:settings-agent-codex-signin-code")).toBe(true);
+    expect(app.shows("id:settings-agent-codex-signin-input")).toBe(false);
+    await app.press("id:settings-agent-codex-signin-cancel");
+    await app.waitUntil(() => !app.shows("id:settings-agent-codex-signin"));
+    expect(calls.find((call) => call.method === "agents.signInCancel")?.params).toEqual({ sessionId: "s2" });
+    expect(app.shows("id:settings-agent-codex-sign-in")).toBe(true);
   });
 
   test("Device lists what needs attention first, and its Open Agents shows that agent", async () => {
@@ -1058,9 +1102,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(attention.y < checks.y || attention.x < checks.x).toBe(true);
 
     await app.press("id:settings-attention-claude-open");
-    await app.waitFor("id:settings-agent-detail");
-    expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
-    expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
+    await app.waitFor("id:settings-agent-claude-line >> text:Not signed in yet");
+    expect(app.accessibility("id:settings-nav-agents")?.selected).toBe(true);
   });
 
   test("a Host that restarts while Settings stays mounted gets the default read without replaying checkAuth", async () => {
@@ -1278,13 +1321,13 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
     }
   });
 
-  test("returns known login commands for claude, codex and agy and the generic note for other CLIs", () => {
-    expect(runtimeSignInGuidance("claude")).toMatchObject({ kind: "command", command: "claude auth login" });
-    expect(runtimeSignInGuidance("codex")).toMatchObject({ kind: "command", command: "codex login" });
-    expect(runtimeSignInGuidance("agy")).toMatchObject({ kind: "command", command: "agy acp --login" });
-    expect(runtimeSignInGuidance("pi")).toMatchObject({ kind: "byok" });
+  test("points claude, codex and agy to the one-button sign-in, Pi to its keys, and other CLIs to their own app", () => {
+    for (const id of ["claude", "codex", "agy"]) {
+      expect(runtimeSignInNote(id)).toBe("Sign in with one button under Settings › AI accounts.");
+    }
+    expect(runtimeSignInNote("pi")).toBe("Add API keys under Settings › AI accounts.");
     for (const id of ["grok", "opencode", "dsh"]) {
-      expect(runtimeSignInGuidance(id)).toEqual({ kind: "cli-unknown", note: "Sign in inside the AI app itself" });
+      expect(runtimeSignInNote(id)).toBe("Sign in inside the AI app itself");
     }
   });
 });
