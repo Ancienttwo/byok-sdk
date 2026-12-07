@@ -26,7 +26,8 @@ export function workspaceTaskSkills(input: RuntimeOperationStartInput, workspace
         const dest = path.join(root, `byok-${projectionId}-${path.basename(canonical)}`);
         await fs.mkdir(dest, { mode: 0o700 });
         staged.push(dest);
-        await fs.cp(canonical, dest, { recursive: true, force: false, errorOnExist: true });
+        // dest is this projection's fresh directory (mkdir above refuses an existing one), so cp only fills it.
+        await fs.cp(canonical, dest, { recursive: true, force: false });
       }
     },
     scratch: Object.freeze({ ...scratch, release: async () => {

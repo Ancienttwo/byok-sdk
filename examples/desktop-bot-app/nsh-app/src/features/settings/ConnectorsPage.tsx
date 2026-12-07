@@ -233,8 +233,8 @@ function CloudflareRow(props: { view: WatchView; connected: Connected | null }) 
   };
   return (
     <View testID="watches-cloudflare" class="flex-row items-center gap-3 py-3">
-      <View accessibilityElementsHidden class="size-10 items-center justify-center rounded-lg" style={{ backgroundColor: "#F38020" }}>
-        <Text class="text-sm font-semibold" style={{ color: "#ffffff" }}>CF</Text>
+      <View accessibilityElementsHidden class="size-10 items-center justify-center rounded-lg bg-primary">
+        <Text class="text-sm font-semibold text-primary-foreground">CF</Text>
       </View>
       <View class="flex-1 min-w-0 gap-0.5">
         <Text class="text-sm font-medium text-foreground">Cloudflare</Text>
