@@ -3186,6 +3186,7 @@ export declare const PresencePublishRequestSchema: z.ZodObject<{
         id: z.ZodString;
         version: z.ZodOptional<z.ZodString>;
         authPresent: z.ZodOptional<z.ZodBoolean>;
+        readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
         capabilities: z.ZodObject<{
             steer: z.ZodOptional<z.ZodBoolean>;
             images: z.ZodOptional<z.ZodBoolean>;
@@ -4476,6 +4477,7 @@ export declare const HarnessInfoSchema: z.ZodObject<{
     id: z.ZodString;
     version: z.ZodOptional<z.ZodString>;
     authPresent: z.ZodOptional<z.ZodBoolean>;
+    readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
     capabilities: z.ZodObject<{
         steer: z.ZodOptional<z.ZodBoolean>;
         images: z.ZodOptional<z.ZodBoolean>;
@@ -4526,6 +4528,7 @@ export declare const HarnessInventorySchema: z.ZodArray<z.ZodObject<{
     id: z.ZodString;
     version: z.ZodOptional<z.ZodString>;
     authPresent: z.ZodOptional<z.ZodBoolean>;
+    readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
     capabilities: z.ZodObject<{
         steer: z.ZodOptional<z.ZodBoolean>;
         images: z.ZodOptional<z.ZodBoolean>;
@@ -4621,6 +4624,7 @@ export declare const ConnHelloPayloadSchema: z.ZodObject<{
         id: z.ZodString;
         version: z.ZodOptional<z.ZodString>;
         authPresent: z.ZodOptional<z.ZodBoolean>;
+        readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
         capabilities: z.ZodObject<{
             steer: z.ZodOptional<z.ZodBoolean>;
             images: z.ZodOptional<z.ZodBoolean>;

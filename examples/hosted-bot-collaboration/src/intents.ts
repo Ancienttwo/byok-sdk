@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
 import { agentKey, canonical, fifoHeads, frozenInput, hash, isSealed, promoteOccurrence, queuedExpiry, RetiredIntentIdentityError, SealedDispatchUnavailableError,
   submitFrozen, taskId,
-  type Conclusion, type RetryPolicy, type ExecutionTemplate, type FrozenExecutionInput, type FrozenSubmitPort, type IntentExecution, type Json } from '@byok-sdk/server/execution-core';
+  type Conclusion, type RetryPolicy, type ExecutionTemplate, type FrozenExecutionInput, type FrozenSubmitPort, type Intent, type IntentExecution, type Json } from '@byok-sdk/server/execution-core';
 import { clearFreshReaderSession, type CollaborationState, concludeRoutineTurn, DEVICE_CONCURRENCY, dreamIntentIds, executionStartedAt,
   failureOfTerminal, type IntentConclusions, memoryWarningOfTerminal, retryDeclinedResume, routineOccurrence, type Turn, turnIntentKey, usageOfExecution } from '@byok-sdk/bot-collaboration/host-kit';
 import { admitDeviceSlot, autonomousIntentIds, type DispatchIntent, type ExecutionUsageFact, mainThreadId, type SeatFacts, type settleDelegations, type SyncFacts, type SyncStep,
@@ -112,6 +112,22 @@ export function liveIntentKey(turns: Turns, id: string): string {
 
 function storedTurnKeys(turns: Turns, turnIds: readonly string[]): Map<string, string> {
   return new Map(turnIds.map(id => [id, storedKey(liveIntentKey(turns, id))]));
+}
+
+/** K8 scheduling reads the current intents of open Turns, including terminals that K8 has yet to consume. */
+export async function turnIntents(client: PoolClient, scope: string, turns: Turns): Promise<Record<string, Intent>> {
+  const keys = Object.values(turns).filter(turn => !turn.conclusion).map(turn => storedKey(turnIntentKey(turn)));
+  const found = await client.query<{ key: string; source: Intent['source']; input: FrozenExecutionInput; conclusion: Conclusion | null;
+    tries: number; ordinal: string; agent: string; generation: number; wait_until: string; retry: RetryPolicy; next_at: string }>(
+    `SELECT key, source, input, conclusion, tries, ordinal::text, agent, generation, wait_until::text, retry, next_at::text
+      FROM intent WHERE scope = $1 AND key = ANY($2::text[])`, [storedKey(scope), keys]);
+  return Object.fromEntries(found.rows.map(row => {
+    const key = idOf(row.key), id = hash(key), { taskId, ...execution } = row.input;
+    return [id, { id, key, taskId, execution, source: row.source, agent: row.agent, sequence: Number(row.ordinal),
+      generation: row.generation, waitUntil: Number(row.wait_until), retry: row.retry, notBefore: Number(row.next_at),
+      attempts: row.tries, phase: row.conclusion ? 'settled' : row.tries > 0 ? 'inflight' : 'queued',
+      ...(row.conclusion ? { conclusion: row.conclusion } : {}) } satisfies Intent];
+  }));
 }
 /**
  * The intent facts of these Turns, read from the intent rows in the caller's transaction, the keys of the started rows, the

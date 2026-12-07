@@ -1,4 +1,4 @@
-export { CallbackCommandError, HOST_JOB_EXECUTION_UNSUPPORTED, HostedCollaborationStore, InboundCommandError, type DueReplyCheck, type HostConfig,
+export { CallbackCommandError, HOST_JOB_EXECUTION_UNSUPPORTED, HostedCollaborationStore, InboundCommandError, runtimeFromPresence, type DueReplyCheck, type HostConfig,
   type DeviceWork, type HostIntent, type HostedStoreOptions, type HostedSyncOptions, type InboundIdentity, type Publish, type ReaderSessionPin, type ReplyFence, type StorePorts, type SyncResult } from './store';
 export { HostedOldWouldDoError, HostedStoreSchemaError, HostedStoreVersionError } from './transaction';
 export { DDL, STORE_VERSION } from './ddl';

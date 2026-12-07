@@ -224,7 +224,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     const calls: Call[] = [];
     const base = settingsShell(calls)["byok-nsh-adapter"];
     const toolsets: ToolsetRegistryView["toolsets"] = [{
-      id: "docs", exposure: "direct", lifecycle: "ready", botAdmitted: false,
+      id: "docs", exposure: "direct", lifecycle: "ready",
       servers: [{ name: "docs-server", command: "/opt/mcp/docs", args: ["a b"], approveTools: ["read"] }],
       definitionRevision: "definition-1", observedTools: null, usedByBots: [],
     }];
@@ -322,7 +322,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   test("lists each toolset's tools by server once a task has probed them", async () => {
     const base = settingsShell([])["byok-nsh-adapter"];
     const toolset = (id: string, servers: string[], observedTools: ToolsetRegistryView["toolsets"][number]["observedTools"]) => ({
-      id, exposure: "direct" as const, lifecycle: "unobserved" as const, botAdmitted: false,
+      id, exposure: "direct" as const, lifecycle: "unobserved" as const,
       servers: servers.map((name) => ({ name, command: `/opt/mcp/${name}`, args: [], approveTools: [] })),
       definitionRevision: `definition-${id}`, observedTools, usedByBots: [],
     });

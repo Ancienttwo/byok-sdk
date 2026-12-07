@@ -1,7 +1,7 @@
 {
   "name": "@byok-sdk/watch-worker",
   "version": "0.49.0",
-  "description": "BYOK SDK watch Worker template: WatchHub Durable Object alarm scheduling, the watch-inbox.v1 inbox, the Host inbox reader and Worker admin operations",
+  "description": "BYOK SDK watch Worker template: WatchHub Durable Object alarm scheduling, the watch-inbox.v1 inbox, the Host inbox reader and custody deploy operations",
   "type": "module",
   "license": "MIT",
   "repository": {

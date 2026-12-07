@@ -15,7 +15,7 @@ import { AgentSessionHandoffMismatchError } from '../agent-session-handoff-store
 
 export interface OfferWorkspaceInput extends Pick<OfferRequest, 'agentRef' | 'readerAttempt' | 'sessionRef' | 'homeAccess' | 'homeBusyCode'> {
   readonly pick: OfferRuntime['pick'];
-  readonly resourceFolders: readonly string[];
+  readonly resourceFolders: OfferRuntime['resourceFolders'];
   readonly prepared: OfferRuntime['prepared'];
   readonly messageRequirement: ActiveTask['messageRequirement'];
   readonly terminalProjection: ActiveTask['terminalProjection'];
@@ -75,7 +75,7 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
   }
 
   const workspaceDir = agentBinding.lease.cwd;
-  let resourceFolders: readonly string[] = [];
+  let resourceFolders: OfferWorkspaceInput['resourceFolders'] = [];
   let appliedAgentHomeProjection: TerminalAgentHomeProjection | undefined;
   let readerMemoryBaseline: ActiveTask['readerMemoryBaseline'];
   let sessionLease: RuntimeSessionLease | undefined;

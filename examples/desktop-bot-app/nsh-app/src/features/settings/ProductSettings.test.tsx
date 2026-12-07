@@ -63,7 +63,7 @@ function permissions(overrides: Partial<PermissionRulesView> = {}): PermissionRu
   return {
     revision: 0,
     productToolsets: [],
-    userToolsets: [{ id: "notes", botAdmitted: false }, { id: "scratch", botAdmitted: false }],
+    userToolsets: [{ id: "notes" }, { id: "scratch" }],
     effects: { browser: false, desktop: false, cloudflare: false, watch: false },
     tools: [
       { server: "agent-browser", tool: "agent_browser_open", family: "browser", toolsetId: "agent-browser", access: "write", defaultDecision: "allow", decision: "allow" },

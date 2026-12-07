@@ -1,4 +1,5 @@
 import { testRuntimeEnvironment } from './runtime-env';
+import { fileScopeGateBinding, type FileScopeGateBinding } from '../../file-scope-gate-binding';
 import { projectPiMcpEnvironment } from '../../adapters/pi/mcp-environment';
 import type { RuntimeEnvironment } from '../../runtime/environment';
 import type { RuntimeInputOptions, RuntimeTaskInput } from '../../types';
@@ -217,6 +218,7 @@ export class StubRuntimeAdapter implements RuntimeAdapter {
     ctx: {
       workspaceDir: string;
       resourceFolders?: RuntimeOperationStartInput['resourceFolders'];
+      fileScope?: FileScopeGateBinding['grant'];
       disableNativeWriteTools?: boolean;
       env: NodeJS.ProcessEnv;
       mcpServers?: RuntimeOperationStartInput['mcpServers'];
@@ -337,6 +339,7 @@ export class StubRuntimeAdapter implements RuntimeAdapter {
       this.sessions.push(preparedSession);
       return preparedSession;
     }
+    const fileScope = startInput.toolAuthorization === undefined ? undefined : fileScopeGateBinding(startInput.toolAuthorization)?.grant;
     this.startCalls.push({
       task: {
         instruction: startInput.instruction,
@@ -348,6 +351,7 @@ export class StubRuntimeAdapter implements RuntimeAdapter {
         workspaceDir: startInput.manifest.workspace.workspaceDir,
         env: startInput.env,
         ...(startInput.resourceFolders === undefined ? {} : { resourceFolders: startInput.resourceFolders }),
+        ...(fileScope === undefined ? {} : { fileScope }),
         ...(startInput.disableNativeWriteTools === undefined ? {} : { disableNativeWriteTools: startInput.disableNativeWriteTools }),
         ...(startInput.mcpServers === undefined ? {} : { mcpServers: startInput.mcpServers }),
         ...(startInput.mcpToolsetTools === undefined ? {} : { mcpToolsetTools: startInput.mcpToolsetTools }),

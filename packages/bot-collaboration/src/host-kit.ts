@@ -85,5 +85,6 @@ export { applyHomeTerminal, applyManagement, applyModels, checkHomeReadback, fai
 export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume,
   usageOfExecution } from './rules/terminal-facts.js';
 export { turnForIntent, turnIntentKey } from './rules/turn.js';
-export { assignThreadProviders, availableProviderModels, resolveTurnExecution, runtimeIdOf } from './providers.js';
+export { assignThreadProviders, availableProviderModels, availableProviders, resolveTurnExecution, runtimeIdOf, threadChoices,
+  type BotProviderRuntimeAccess } from './providers.js';
 export { threadHead } from './thread-scheduling.js';

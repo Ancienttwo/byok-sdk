@@ -154,6 +154,7 @@ export const HarnessInfoSchema = z.object({
   id: HarnessIdSchema,
   version: z.string().min(1).max(128).optional(),
   authPresent: z.boolean().optional(),
+  readerResourceFolders: z.boolean().optional(),
   capabilities: RuntimeCapabilitiesSchema.extend({
     selectionModes: z.array(SelectionModeSchema).max(SelectionModeSchema.options.length)
       .refine(modes => new Set(modes).size === modes.length, 'duplicate selection mode'),

@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "03843d42564db800729ee89dfe94e458883a6a9ba6a168630ae691663d0f41d2"
+    "snapshotSha256": "81438697226502f926d8b384541113f87f7d34449012da89133905f28c28f785"
   },
   "configFields": {
     "status": "tracked",
@@ -120,6 +120,19 @@
       ]
     },
     {
+      "id": "watch-push-cards-and-admission",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration/host-kit splits WatchCard.preview into WatchPullPreview | WatchPushPreview (WatchCardPreview) so signed_vendor_push proposals skip dryRun and carry { pushPath, vendor, usage }, and adds watch_push_fanout_limit to WatchErrorCode for the 32-watch per-(sourceId, params) fan-out cap (#2721, ADR-063).",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-and-push-watch-cards-2721",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchCardPreview",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchPullPreview",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchPushPreview"
+      ]
+    },
+    {
       "id": "k8-format-9",
       "impact": "breaking",
       "acceptance": "reject",
@@ -160,7 +173,7 @@
     {
       "id": "desktop-bridge-v26",
       "impact": "breaking",
-      "summary": "The desktop example Host and shell require BRIDGE_VERSION 26. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in.",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 26. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in, Watch secret deletion and external-operation switches.",
       "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-26-2856",
       "items": [
         "behavior:desktop-bridge-v26"
@@ -319,7 +332,8 @@
         "export:@byok-sdk/bot-collaboration/rules#MAIN_RESERVED_SLOTS",
         "export:@byok-sdk/bot-collaboration/rules#ThreadCoalesceFacts",
         "export:@byok-sdk/bot-collaboration/rules#ThreadRuntimeFacts",
-        "export:@byok-sdk/bot-collaboration/rules#observeDevices"
+        "export:@byok-sdk/bot-collaboration/rules#observeDevices",
+        "export:@byok-sdk/bot-collaboration/testing#syncVectors"
       ]
     },
     {
@@ -576,16 +590,51 @@
       ]
     },
     {
-      "id": "watch-push-cards-and-admission",
+      "id": "reader-resource-folder-access",
       "impact": "breaking",
-      "summary": "@byok-sdk/bot-collaboration/host-kit splits WatchCard.preview into WatchPullPreview | WatchPushPreview (WatchCardPreview) so signed_vendor_push proposals skip dryRun and carry { pushPath, vendor, usage }, and adds watch_push_fanout_limit to WatchErrorCode for the 32-watch per-(sourceId, params) fan-out cap (#2721, ADR-063).",
-      "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-and-push-watch-cards-2721",
+      "summary": "@byok-sdk/client DaemonOfferOptions.resourceFolders and @byok-sdk/bot-collaboration BotOptions.resourceFolders take { path, access } entries instead of paths. The daemon grants write only to 'write' folders and forces read for cloud-origin offers. Return each folder's access from resolveOfferOptions and resourceFolders.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#reader-resource-folders-and-file-scope-2856",
       "items": [
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchCardPreview",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchPullPreview",
-        "export:@byok-sdk/bot-collaboration/host-kit#WatchPushPreview"
+        "behavior:reader-resource-folder-access"
+      ]
+    },
+    {
+      "id": "host-kit-provider-choices",
+      "impact": "additive",
+      "summary": "@byok-sdk/bot-collaboration/host-kit exports availableProviders, threadChoices and BotProviderRuntimeAccess so a custom Host can offer the same provider choices and summaries to the coordinator as the built-in Hosts.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#BotProviderRuntimeAccess",
+        "export:@byok-sdk/bot-collaboration/host-kit#availableProviders",
+        "export:@byok-sdk/bot-collaboration/host-kit#threadChoices"
+      ]
+    },
+    {
+      "id": "runtime-presence-reader-resource-folders",
+      "impact": "additive",
+      "summary": "Hello and presence harness entries may carry readerResourceFolders, and @byok-sdk/core presence keeps runtimeUnavailable (PresenceRuntimeUnavailableFact, freezePresenceRuntimeUnavailable), so a hosted Host can choose executor providers from the bound device's last presence.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#hosted-executor-providers-from-device-presence-2856",
+      "items": [
+        "export:@byok-sdk/core#PresenceHarnessFact",
+        "export:@byok-sdk/core#PresenceHint",
+        "export:@byok-sdk/core#PresenceHintInput",
+        "export:@byok-sdk/core#PresenceRuntimeUnavailableFact",
+        "export:@byok-sdk/core#TenantReadinessPresence",
+        "export:@byok-sdk/core#freezePresenceRuntimeUnavailable",
+        "export:@byok-sdk/protocol#ConnHelloPayload",
+        "export:@byok-sdk/protocol#HarnessInfo",
+        "export:@byok-sdk/protocol#HarnessInventorySchema",
+        "export:@byok-sdk/protocol#PresencePublishRequestSchema"
+      ]
+    },
+    {
+      "id": "cloud-dataplane-presence-runtime-unavailable",
+      "impact": "breaking",
+      "acceptance": "migrate",
+      "summary": "@byok-sdk/cloud-dataplane stores a device's runtimeUnavailable presence facts. Apply deploy/sql/0043_device_presence_runtime_unavailable.sql before starting the new release; existing rows keep unknown availability until the next heartbeat.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#hosted-executor-providers-from-device-presence-2856",
+      "items": [
+        "store:cloud-dataplane-postgres"
       ]
     }
   ],
@@ -658,6 +707,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BOT_THREAD_CONCURRENCY",
       "change": "added",
       "entry": "k8-parallel-thread-execution"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProviderRuntimeAccess",
+      "change": "added",
+      "entry": "host-kit-provider-choices"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
@@ -820,6 +874,11 @@
       "entry": "k8-provider-configuration"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#availableProviders",
+      "change": "added",
+      "entry": "host-kit-provider-choices"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#botOutcomePorts",
       "change": "changed",
       "entry": "bot-collaboration-v3-roles-and-actions"
@@ -873,6 +932,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#supersedeWaitingRoutine",
       "change": "added",
       "entry": "k8-routine-slot-supersession"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#threadChoices",
+      "change": "added",
+      "entry": "host-kit-provider-choices"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
@@ -1385,6 +1449,11 @@
       "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
+      "item": "export:@byok-sdk/bot-collaboration/testing#syncVectors",
+      "change": "changed",
+      "entry": "k8-parallel-thread-execution"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration/testing#threadLifecycleVectors",
       "change": "added",
       "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
@@ -1540,6 +1609,36 @@
       "entry": "terminal-usage-steps"
     },
     {
+      "item": "export:@byok-sdk/core#PresenceHarnessFact",
+      "change": "changed",
+      "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/core#PresenceHint",
+      "change": "changed",
+      "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/core#PresenceHintInput",
+      "change": "changed",
+      "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/core#PresenceRuntimeUnavailableFact",
+      "change": "added",
+      "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/core#TenantReadinessPresence",
+      "change": "changed",
+      "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/core#freezePresenceRuntimeUnavailable",
+      "change": "added",
+      "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
       "item": "export:@byok-sdk/protocol#AgentEventOrUnknownSchema",
       "change": "changed",
       "entry": "terminal-usage-steps"
@@ -1585,6 +1684,11 @@
       "entry": "k8-provider-configuration"
     },
     {
+      "item": "export:@byok-sdk/protocol#ConnHelloPayload",
+      "change": "changed",
+      "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
       "item": "export:@byok-sdk/protocol#DECLINE_CODES",
       "change": "changed",
       "entry": "non-interactive-tool-authorization"
@@ -1593,6 +1697,16 @@
       "item": "export:@byok-sdk/protocol#EffectiveModelProfile",
       "change": "added",
       "entry": "k8-provider-configuration"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessInfo",
+      "change": "changed",
+      "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessInventorySchema",
+      "change": "changed",
+      "entry": "runtime-presence-reader-resource-folders"
     },
     {
       "item": "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
@@ -1703,6 +1817,11 @@
       "item": "export:@byok-sdk/protocol#PROVIDER_ENUM_MAX",
       "change": "added",
       "entry": "k8-provider-configuration"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#PresencePublishRequestSchema",
+      "change": "changed",
+      "entry": "runtime-presence-reader-resource-folders"
     },
     {
       "item": "export:@byok-sdk/protocol#ProfileFieldSource",
@@ -2065,6 +2184,13 @@
       "before": "k4=1 k8=8 ddl-sha256=10c5abc21474e995",
       "after": "k4=1 k8=9 ddl-sha256=10c5abc21474e995",
       "entry": "k8-format-9"
+    },
+    {
+      "item": "store:cloud-dataplane-postgres",
+      "change": "changed",
+      "before": "migrations=42 last=0042_wire_v9.sql sha256=3b97b4444def5feb",
+      "after": "migrations=43 last=0043_device_presence_runtime_unavailable.sql sha256=28c5b946ac672a89",
+      "entry": "cloud-dataplane-presence-runtime-unavailable"
     }
   ]
 }

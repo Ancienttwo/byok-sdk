@@ -619,7 +619,7 @@ async function startAndActivateRuntime(
     try {
       fileScopeGrant = await resolveFileScopeGrant({
         fileScope: { mode: input.resourceFolders.length > 0 ? 'workspaces' : 'home', roots: input.resourceFolders.map((folder, index) => ({
-          id: `resource-${index + 1}`, path: folder, access: origin === 'cloud' ? 'read' as const : 'write' as const,
+          id: `resource-${index + 1}`, ...folder,
         })) },
         ...(projectedSkillsRoot === undefined ? {} : { skillsRoot: projectedSkillsRoot }),
         home: { path: agentBinding.resolution.canonicalHome, identity: agentBinding.lease.homeIdentity },
@@ -725,6 +725,12 @@ async function startAndActivateRuntime(
       return;
     }
   }
+  const writableResourcePaths = input.resourceFolders.filter(folder => folder.access === 'write').map(folder => folder.path);
+  // A nonempty list enables Codex's workspace-write sandbox. An all-read offer
+  // still needs that sandbox with the thread run directory as its sole writable root.
+  if (pick.descriptor.id === 'codex' && input.resourceFolders.length > 0 && writableResourcePaths.length === 0) {
+    writableResourcePaths.push(agentBinding.lease.cwd);
+  }
   const startInput: RuntimeOperationStartInput = {
     scratch,
     ...(input.sessionLease === undefined ? {} : { sessionLease: input.sessionLease }),
@@ -743,7 +749,7 @@ async function startAndActivateRuntime(
     } }),
     mcpEnv,
     ...(input.disableNativeWriteTools ? { disableNativeWriteTools: true } : {}),
-    ...(input.resourceFolders.length === 0 ? {} : { resourceFolders: input.resourceFolders }),
+    ...(writableResourcePaths.length === 0 ? {} : { resourceFolders: Object.freeze(writableResourcePaths) }),
     ...(memoryGrant === undefined ? {} : { memoryLane: memoryGrant }),
     ...(runtimeLaunch === undefined ? {} : { runtimeLaunch }),
     // The two lanes are mutually exclusive authority over the same bytes,

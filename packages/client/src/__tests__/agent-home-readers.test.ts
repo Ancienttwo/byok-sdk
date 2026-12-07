@@ -21,9 +21,10 @@ import {
 import { McpStdioClient } from '../mcp/client';
 import { AgyAdapter } from '../adapters/antigravity/agy-adapter';
 import { freezeRuntimeAdapterDescriptor } from '../types';
+import { resolveFileScopeTarget } from '../file-scope-guard';
 import { readResidentMemory } from '../resident-memory';
 import { selectReaderRuns } from '../agent-home-reader-retention';
-import { createDaemonWithAdapters, type Daemon, type DaemonConfig } from '../daemon/create-daemon';
+import { createDaemonWithAdapters, type Daemon, type DaemonConfig, type DaemonOfferOptions } from '../daemon/create-daemon';
 import { AgentSessionHandoffStore } from '../daemon/agent-session-handoff-store';
 import { ApprovalRegistry } from '../daemon/approvals';
 import { TaskRunner } from '../daemon/task-runner';
@@ -340,12 +341,39 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     Object.defineProperty(agy, 'descriptor', { value: new AgyAdapter().descriptor });
     const folder = await temp('byok-agy-resource-');
     try {
-      await start({ resolveOfferOptions: () => ({ resourceFolders: [folder] }) }, undefined, [agy]);
+      await start({ resolveOfferOptions: () => ({ resourceFolders: [{ path: folder, access: 'write' }] }) }, undefined, [agy]);
       offer('agy-resources', 'bounded', { reader: true, runtime: 'agy' });
       expect(await declined('agy-resources')).toEqual({
         reason: 'resource_folder_requires_git_on_agy', retryable: false, code: 'unsupported_input',
       });
       expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'agy-resources')).toBe(false);
+    } finally {
+      await fs.rmdir(folder);
+    }
+  });
+
+  it.each([
+    ['bare paths', ['/tmp/notes']],
+    ['invalid access', [{ path: '/tmp/notes', access: 'edit' }]],
+    ['relative paths', [{ path: 'notes', access: 'read' }]],
+  ])('declines resource folders with %s before claim', async (_name, value) => {
+    const resourceFolders = value as unknown as NonNullable<DaemonOfferOptions['resourceFolders']>;
+    await start({ resolveOfferOptions: () => ({ resourceFolders }) });
+    offer('bad-resource-folders', 'reader', { reader: true });
+    expect(await declined('bad-resource-folders')).toMatchObject({ retryable: false, code: 'invalid_request' });
+    expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'bad-resource-folders')).toBe(false);
+  });
+
+  it('gives an all-read Codex offer only the run directory as a native writable root', async () => {
+    const codex = new StubRuntimeAdapter('codex');
+    Object.defineProperty(codex, 'descriptor', { value: freezeRuntimeAdapterDescriptor({ ...codex.descriptor, readerResourceFolders: true }) });
+    const folder = await temp('byok-codex-resource-');
+    try {
+      await start({ resolveOfferOptions: () => ({ resourceFolders: [{ path: folder, access: 'read' }] }) }, undefined, [codex]);
+      offer('codex-read-resource', 'reader', { reader: true, runtime: 'codex' });
+      await claimed('codex-read-resource');
+      const { resourceFolders, workspaceDir } = codex.startCalls[0]!.ctx;
+      expect(resourceFolders).toEqual([workspaceDir]);
     } finally {
       await fs.rmdir(folder);
     }
@@ -389,7 +417,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'unsupported-coordinator')).toBe(false);
   });
 
-  it('reuses a git resource worktree on resume and removes it after the active turn releases', async () => {
+  it('gives Pi write access to the reusable git worktree and keeps the read-only folder unwritable', async () => {
     const root = await fs.realpath(await temp('byok-resource-repo-'));
     const repo = path.join(root, 'source');
     const nonGit = path.join(root, 'plain');
@@ -401,14 +429,22 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
       const tree = execFileSync('git', ['-C', repo, 'mktree'], { encoding: 'utf8', input: '' }).trim();
       const head = git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit-tree', tree, '-m', 'fixture');
       git('update-ref', 'HEAD', head);
-      const harness = await start({ resolveOfferOptions: () => ({ resourceFolders: [repo, nonGit] }) });
+      const harness = await start({ resolveOfferOptions: () => ({ resourceFolders: [{ path: repo, access: 'write' }, { path: nonGit, access: 'read' }] }) });
       const agent = { agentId: 'resource-reader', profileRevision: 'r1' };
       offer('resource-first', agent.agentId, { reader: true });
       await claimed('resource-first');
       const first = harness.pi.startCalls[0]!.ctx;
       const worktree = first.resourceFolders![0]!;
       expect(path.relative(first.workspaceDir, worktree).split(path.sep)[0]).toBe('.byok-resource-worktrees');
-      expect(first.resourceFolders).toEqual([worktree, nonGit]);
+      expect(first.resourceFolders).toEqual([worktree]);
+      const grant = first.fileScope!;
+      const cwd = first.workspaceDir;
+      await expect(resolveFileScopeTarget({ grant, cwd, path: nonGit, kind: 'directory', access: 'read' }))
+        .resolves.toMatchObject({ root: { path: nonGit, access: 'read' } });
+      await expect(resolveFileScopeTarget({ grant, cwd, path: path.join(nonGit, 'draft.txt'), access: 'write' }))
+        .rejects.toMatchObject({ reason: 'read_only' });
+      await expect(resolveFileScopeTarget({ grant, cwd, path: path.join(worktree, 'draft.txt'), access: 'write' }))
+        .resolves.toMatchObject({ root: { path: worktree, access: 'write' } });
       expect(git('worktree', 'list', '--porcelain')).toContain(worktree);
       await fs.writeFile(path.join(worktree, 'draft.txt'), 'first turn');
       const sessionRef = harness.pi.sessions[0]!.sessionRef;
@@ -418,6 +454,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
       offer('resource-resume', agent.agentId, { reader: true, sessionRef });
       await claimed('resource-resume');
       expect(harness.pi.startCalls[1]!.ctx.resourceFolders).toEqual(first.resourceFolders);
+      expect(harness.pi.startCalls[1]!.ctx.fileScope?.roots).toEqual(grant.roots);
       harness.daemon.pinReaderSessions(agent, []);
       expect(await fs.readFile(path.join(worktree, 'draft.txt'), 'utf8')).toBe('first turn');
       await complete(harness, 1, 'resource-resume');

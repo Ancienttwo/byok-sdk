@@ -713,7 +713,9 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
     }
     const [one, two] = devices as [DeviceProcess, DeviceProcess];
     const a = replying(one.deviceId, 'agent-a'), b = replying(two.deviceId, 'agent-b');
-    token = await substrate.provision(scope, OWNER, { models: { local: a, remote: b }, dreaming: false });
+    token = await substrate.provision(scope, OWNER, {
+      models: { local: a, remote: { ...b, logicalModelId: 'glm-5.4' } }, dreaming: false,
+    });
     await substrate.store.seed(scope, state => {
       seedCollaboration(state);
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
@@ -730,6 +732,13 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
       state.turns.t1!.threadId = mainThreadId('agent-a');
     });
     for (const device of devices) await substrate.store.bindDevice(scope, device.deviceId);
+    await until(async () => {
+      const { rows } = await substrate.pool.query<{ device_id: string }>(
+        `SELECT device_id FROM "${substrate.sdkSchema}".device_presence
+         WHERE tenant_id = $1 AND expires_at > $2
+           AND harnesses @> '[{"id":"pi","readerResourceFolders":true}]'::jsonb`, [scope, new Date().toISOString()]);
+      return devices.every(device => rows.some(row => row.device_id === device.deviceId)) || undefined;
+    });
   });
   afterAll(async () => {
     for (const device of devices) await device.stop();
@@ -759,6 +768,7 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
     const delegationId = hash([rootTask, 'delegate', 0]), request = taskId(delegationId, 0);
     await until(async () => (await pass(), two.started.some(entry => entry.taskId === request) || undefined));
     expect((await state()).delegations[delegationId]).toMatchObject({ toDeviceId: two.deviceId, toAgentRef: { agentId: 'agent-b' } });
+    expect((await state()).turns[delegationId]).toMatchObject({ botId: 'agent-b', provider: 'remote' });
     expect(await attempt(request)).toMatchObject({ device_id: two.deviceId });
     await two.finish(request, {});
 

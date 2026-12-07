@@ -94,7 +94,7 @@ async function open(dreaming: { models: string[] } | false = false,
   extra?: {
     models?: (execution: ExecutionTemplate) => Record<string, ExecutionTemplate>;
     onPin?: (agentRef: Parameters<Daemon['pinReaderSessions']>[0], refs: readonly string[]) => void;
-    resourceFolders?: (botId: string) => readonly string[];
+    resourceFolders?: NonNullable<Parameters<typeof Conversation.open>[0]['resourceFolders']>;
     originPolicies?: Parameters<typeof Conversation.open>[0]['originPolicies'];
     turnUsageSink?: Parameters<typeof Conversation.open>[0]['turnUsageSink'];
   }): Promise<Fixture> {

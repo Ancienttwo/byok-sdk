@@ -48,7 +48,7 @@ import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { NewThreadDialog } from "../threads/NewThread.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 import {
-  Badge, Button, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, Icon, Input, Spinner, cn, focusRing, motion,
+  Badge, Button, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, Icon, Input, Spinner, cn, focusRing, motion, SERIF,
 } from "../../ui/index.ts";
 
 /**
@@ -252,7 +252,7 @@ function ConversationHeader() {
     <View class="shrink-0 border-b border-border">
       <ColumnHeader testID="conv-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
-          <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
+          <Text role="header" accessibilityLevel={1} class={`${SERIF} text-base font-semibold text-foreground`}>
             {selectedBot()?.name ?? ""}
           </Text>
           <Badge variant="secondary" testID="conv-header-agent">{selectedBot() ? botModelLabel(selectedBot()!) : ""}</Badge>

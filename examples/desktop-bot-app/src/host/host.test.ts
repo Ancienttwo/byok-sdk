@@ -685,7 +685,7 @@ describe('desktop Host composition', () => {
         expect(resolveOfferOptions).toBeDefined();
         expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({
           origin: 'local',
-          resourceFolders: [notes],
+          resourceFolders: [{ path: notes, access: 'write' }],
           mcpToolRules: effectsMcpToolRules(),
         });
         // The owner's per-tool decision reaches the next offer without a restart, and survives a reopen of the file.
@@ -730,7 +730,7 @@ describe('desktop Host composition', () => {
     } });
     const plain = new ResultStubAdapter();
     Object.defineProperty(plain, 'descriptor', { value: {
-      ...plain.descriptor, id: 'codex', requiresMcpToolsetToolObservation: false,
+      ...plain.descriptor, id: 'codex', coordinator: undefined, requiresMcpToolsetToolObservation: false,
       capabilities: { ...plain.descriptor.capabilities, resume: true },
     } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([pi, plain]);
@@ -1212,13 +1212,13 @@ describe('desktop Host composition', () => {
     expect(() => offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } }))
       .toThrow('Offer options resolver is not bound yet');
     offerOptions.bind(({ taskId, agentRef }) => agentRef.agentId === 'writer'
-      ? { resourceFolders: ['/tmp/notes'], ...(taskId === 'cloud-turn' ? { origin: 'cloud' as const } : {}) }
+      ? { resourceFolders: [{ path: '/tmp/notes', access: 'read' as const }], ...(taskId === 'cloud-turn' ? { origin: 'cloud' as const } : {}) }
       : undefined);
     expect(offerOptions.resolve({ taskId: 'cloud-turn', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
-      origin: 'cloud', resourceFolders: ['/tmp/notes'], mcpToolRules: [],
+      origin: 'cloud', resourceFolders: [{ path: '/tmp/notes', access: 'read' }], mcpToolRules: [],
     });
     expect(offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
-      resourceFolders: ['/tmp/notes'],
+      resourceFolders: [{ path: '/tmp/notes', access: 'read' }],
       mcpToolRules: rules,
     });
     expect(offerOptions.resolve({ taskId: 't2', agentRef: { agentId: 'other', profileRevision: '1' } })).toEqual({

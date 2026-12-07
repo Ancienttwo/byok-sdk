@@ -62,7 +62,7 @@ import { settleWatchCardInLedger, watchContext, watchOptions, type WatchOptions 
 import { liveWatches, materializeWatchTurns, recordWatchHits, settleWatchCheck, type Watch, type WatchContext, type WatchesState } from './rules/watches.js';
 import { CLOUD_SYSTEM_PROMPT_BOUND, SYSTEM_PROMPT_MAX } from './rules/schema.js';
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
-import type { DaemonConfig } from '@byok-sdk/client';
+import type { DaemonConfig, DaemonOfferOptions } from '@byok-sdk/client';
 import { assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, dueQuotaReads, markQuotaFailure,
   providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecution, threadChoices, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
   type ProviderConfiguration } from './providers.js';
@@ -83,7 +83,7 @@ export interface BotOptions {
   /** Device runtime capabilities, K8 Turn admission and daemon controls. */
   runtime?: BotRuntimeAccess;
   /** Local resource folders granted to reader Turns of this Bot. */
-  resourceFolders?: (botId: string, origin: RequestOrigin) => readonly string[];
+  resourceFolders?: (botId: string, origin: RequestOrigin) => NonNullable<DaemonOfferOptions['resourceFolders']>;
   /** Read at freeze. A cloud policy requires the device to use this Host's resolveOfferOptions. */
   readonly originPolicies?: Readonly<Partial<Record<RequestOrigin, TurnOriginPolicy>>>;
   /**

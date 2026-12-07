@@ -10,6 +10,7 @@ import { outboundErrorMessage } from '../outbound-error.js';
 import { hostDeclineSender, offeredPreparation, settledOrWithdrawn } from './support.js';
 import { INPUT_IMAGES_CAPABILITY } from '@byok-sdk/protocol/constants';
 import type { TaskRunner } from '../task-runner.js';
+import type { DaemonOfferOptions } from '../create-daemon.js';
 import type { AcceptedOfferPayload } from './support.js';
 import type { OfferAdmissionTiming } from './offer-admission-timing.js';
 import { hostFor } from './host.js';
@@ -182,10 +183,18 @@ export function admitOfferLimits(
     origin = origin === 'cloud' ? origin : hostOrigin ?? origin;
     // ADR-065 O2: Host effect tools are available only to ordinary local readers.
     const localReader = origin !== 'cloud' && payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined;
-    if (resourceFolders !== undefined && (!Array.isArray(resourceFolders)
-      || resourceFolders.length > 32 || !Array.from(resourceFolders).every(folder => typeof folder === 'string' && path.isAbsolute(folder)))) {
+    if (resourceFolders !== undefined && (!Array.isArray(resourceFolders) || resourceFolders.length > 32)) {
       throw new TypeError('invalid resource folders');
     }
+    const folders: NonNullable<DaemonOfferOptions['resourceFolders']> = Array.from(resourceFolders ?? [], folder => {
+      if (!folder || typeof folder !== 'object' || Array.isArray(folder)) throw new TypeError('invalid resource folder');
+      const { path: folderPath, access } = folder;
+      if (typeof folderPath !== 'string' || !path.isAbsolute(folderPath) || (access !== 'read' && access !== 'write')) {
+        throw new TypeError('invalid resource folder');
+      }
+      // ADR-065 D4b restricts cloud-origin offers to read-only resources.
+      return Object.freeze({ path: folderPath, access: origin === 'cloud' ? 'read' : access });
+    });
     let cf: typeof cloudflareCli;
     if (cloudflareCli !== undefined) {
       if (!cloudflareCli || typeof cloudflareCli !== 'object' || Array.isArray(cloudflareCli)) {
@@ -200,7 +209,7 @@ export function admitOfferLimits(
       if (localReader) cf = Object.freeze({ binDir, skillId, skillDir });
     }
     localOptions = Object.freeze({
-      resourceFolders: Object.freeze([...(resourceFolders ?? [])]), mcpToolRules, cloudflareCli: cf, localReader,
+      resourceFolders: Object.freeze(folders), mcpToolRules, cloudflareCli: cf, localReader,
     });
   } catch {
     decline({ reason: 'Host offer options are invalid or unavailable', retryable: false, code: 'invalid_request' });
