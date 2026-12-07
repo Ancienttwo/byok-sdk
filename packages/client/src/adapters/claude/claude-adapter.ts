@@ -307,6 +307,8 @@ export class ClaudeAdapter implements RuntimeAdapter {
       // publishes it once.
       progressMessageBoundary: 'session',
       mcpLoopbackGateway: true,
+      nativeWriteToolsOff: true,
+      readerResourceFolders: true,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: {
         ...CLAUDE_RUNTIME_CAPABILITIES,
@@ -525,7 +527,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
       // `--mcp-config` servers, or none. Otherwise they are added to the
       // user's own MCP configuration. The user's settings, deny rules and
       // hooks load either way, as in OAR.
-      if (userContextSettings) mcpArgs.push('--strict-mcp-config');
+      if (userContextSettings || startInput.disableNativeWriteTools) mcpArgs.push('--strict-mcp-config');
       if (needsMcpConfig) {
         const mcpConfigPath = path.join(sdkDir, 'mcp-config.json');
         const claudeMcpServers = Object.fromEntries(Object.entries(taskMcpServers).map(([name, server]) => [
@@ -625,7 +627,9 @@ export class ClaudeAdapter implements RuntimeAdapter {
         ...(effort === undefined ? [] : ['--effort', effort]),
         ...(resumeSessionId ? ['--resume', resumeSessionId] : []),
         // Claude stores plan-mode files in its config home, outside the Execution's file scope.
-        '--disallowedTools', 'EnterPlanMode,ExitPlanMode',
+        '--disallowedTools', startInput.disableNativeWriteTools
+          ? 'EnterPlanMode,ExitPlanMode,Write,Edit,MultiEdit,NotebookEdit,Bash,PowerShell,Task,Agent' : 'EnterPlanMode,ExitPlanMode',
+        ...(startInput.resourceFolders?.length ? ['--add-dir', ...startInput.resourceFolders] : []),
         // YOLO by default, as in OAR (`runtimes/claude/session.ts`). Native
         // interactions need the stdio prompt tool to relay AskUserQuestion;
         // the bridge passes every other request through (see the class doc).

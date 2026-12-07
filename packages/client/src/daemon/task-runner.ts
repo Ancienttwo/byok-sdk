@@ -325,6 +325,8 @@ export interface TaskRunnerDeps {
   onApprovalDispatched?: (taskId: string, approvalId: string) => void;
   /** `DaemonConfig.toolAuthorization`; absent means every task runs in `all`. */
   toolAuthorization?: ToolAuthorizationResolver;
+  resolveOfferOptions?: import('./create-daemon.js').DaemonConfig['resolveOfferOptions'];
+  cloudflareCli?: import('./create-daemon.js').DaemonConfig['cloudflareCli'];
   /** Host-reserved effects runner toolsets mounted on ordinary reader offers. */
   readerToolsetDefaults?: readonly string[];
   /** One high-risk tool call observed in an `all` task; local observability only. */

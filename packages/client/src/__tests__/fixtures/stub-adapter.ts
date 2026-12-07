@@ -216,6 +216,8 @@ export class StubRuntimeAdapter implements RuntimeAdapter {
     task: RuntimeTaskInput;
     ctx: {
       workspaceDir: string;
+      resourceFolders?: RuntimeOperationStartInput['resourceFolders'];
+      disableNativeWriteTools?: boolean;
       env: NodeJS.ProcessEnv;
       mcpServers?: RuntimeOperationStartInput['mcpServers'];
       mcpToolsetTools?: RuntimeOperationStartInput['mcpToolsetTools'];
@@ -345,6 +347,8 @@ export class StubRuntimeAdapter implements RuntimeAdapter {
       ctx: {
         workspaceDir: startInput.manifest.workspace.workspaceDir,
         env: startInput.env,
+        ...(startInput.resourceFolders === undefined ? {} : { resourceFolders: startInput.resourceFolders }),
+        ...(startInput.disableNativeWriteTools === undefined ? {} : { disableNativeWriteTools: startInput.disableNativeWriteTools }),
         ...(startInput.mcpServers === undefined ? {} : { mcpServers: startInput.mcpServers }),
         ...(startInput.mcpToolsetTools === undefined ? {} : { mcpToolsetTools: startInput.mcpToolsetTools }),
         ...(startInput.mcpToolApprovals === undefined ? {} : { mcpToolApprovals: startInput.mcpToolApprovals }),

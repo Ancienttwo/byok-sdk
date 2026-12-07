@@ -18,6 +18,8 @@ import {
   compareAgentHomeMemory,
   digestAgentHomeMemory,
 } from '../agent-home-readers';
+import { McpStdioClient } from '../mcp/client';
+import { freezeRuntimeAdapterDescriptor } from '../types';
 import { readResidentMemory } from '../resident-memory';
 import { selectReaderRuns } from '../agent-home-reader-retention';
 import { createDaemonWithAdapters, type Daemon, type DaemonConfig } from '../daemon/create-daemon';
@@ -83,6 +85,9 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const storeDir = await temp('byok-readers-store-');
     const hostStorageRoot = await temp('byok-readers-home-');
     const pi = new StubRuntimeAdapter('pi');
+    Object.defineProperty(pi, 'descriptor', { value: freezeRuntimeAdapterDescriptor({
+      ...pi.descriptor, mcpLoopbackGateway: true, nativeWriteToolsOff: true, readerResourceFolders: true,
+    }) });
     const started = createDaemonWithAdapters({ storage: { scratchRoot: testScratchRoot() },
       localAgentRelease: { version: '0.0.0-test' },
       productName: 'Readers',
@@ -111,12 +116,14 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     agentMemory?: 'none';
     profileRevision?: string;
     runtime?: 'pi' | 'claude' | 'codex' | 'agy';
+    requiredToolsets?: string[];
   } = {}): void {
     server.send(createEnvelope('task.offer', {
       instruction: `work for ${agentId}`,
       agentRef: { agentId, profileRevision: options.profileRevision ?? 'r1' },
       target: { lane: 'harness', harnessId: options.runtime ?? 'pi', selection: { mode: 'device-default' } },
       ...(options.reader === true ? { homeAccess: 'memory-reader' as const } : {}),
+      ...(options.requiredToolsets === undefined ? {} : { requiredToolsets: options.requiredToolsets }),
       ...(options.agentMemory === undefined ? {} : { agentMemory: options.agentMemory }),
       ...(options.sessionRef === undefined ? FRESH_OFFER : { session: { mode: 'resume' as const, sessionRef: options.sessionRef } }),
     }, { taskId, seq: server.nextSeq() }));
@@ -267,10 +274,122 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const admission = await server.waitFor(entry => ['task.claim', 'task.decline'].includes(entry.type) && entry.task_id === 'effects-reader');
     expect(admission.type, JSON.stringify(admission.payload)).toBe('task.claim');
     await claimed('effects-reader');
-    expect(harness.pi.startCalls[0]!.ctx.mcpServers).toEqual({ 'agent-browser': browser, 'cua-driver': desktop });
+    expect(harness.pi.startCalls[0]!.ctx.mcpServers).toEqual({
+      'agent-browser': { type: 'http', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/u) },
+      'cua-driver': { type: 'http', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/u) },
+    });
     offer('effects-writer', 'effects');
     await claimed('effects-writer');
     expect(harness.pi.startCalls[1]!.ctx.mcpServers).toBeUndefined();
+  });
+
+  it.each([
+    { access: 'read', expectAsk: false, expectDeny: false },
+    { access: 'read', decision: 'deny', expectAsk: false, expectDeny: true },
+    { expectAsk: true, expectDeny: false },
+    { access: 'high-risk', decision: 'allow', expectAsk: true, expectDeny: false },
+  ] as const)('authorizes a Host MCP call before dispatch with policy %j', async ({ expectAsk, expectDeny, ...rule }) => {
+    const runner = path.join(import.meta.dirname, 'fixtures', 'toolset-echo-mcp.mjs');
+    const audit = path.join(testScratchRoot(), 'tool-calls.jsonl');
+    const harness = await start({
+      hostReservedToolsets: { effects: { mcpServers: { effects: { command: process.execPath, args: [runner, audit] } } } },
+      readerToolsetDefaults: ['effects'],
+      resolveOfferOptions: () => ({ mcpToolRules: [{ server: 'effects', tool: 'echo', ...rule }] }),
+    });
+    offer('mediated-reader', 'effects', { reader: true });
+    await claimed('mediated-reader');
+    const client = new McpStdioClient(harness.pi.startCalls[0]!.ctx.mcpServers!.effects!, { env: {} });
+    const calledUpstream = () => readFileSync(audit, 'utf8').includes('"kind":"tools/call"');
+    try {
+      await client.connect();
+      const result = client.callTool('echo', { text: 'approval-bound call' });
+      if (expectAsk) {
+        const pending = await server.waitFor(entry => entry.type === 'task.await_approval' && entry.task_id === 'mediated-reader');
+        expect(calledUpstream()).toBe(false);
+        await harness.daemon.approve('mediated-reader', { approvalId: payloadOf(pending).approvalId as string });
+      }
+      if (expectDeny) {
+        await expect(result).resolves.toMatchObject({ isError: true, structuredContent: { code: 'tool_authorization_denied' } });
+        expect(calledUpstream()).toBe(false);
+      } else {
+        await expect(result).resolves.toMatchObject({ isError: false, content: [{ text: 'byok-echo:approval-bound call' }] });
+        expect(calledUpstream()).toBe(true);
+      }
+      expect(server.received.filter(entry => entry.type === 'task.await_approval' && entry.task_id === 'mediated-reader')).toHaveLength(expectAsk ? 1 : 0);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('declines agy resource folders and Codex tool-off before claim', async () => {
+    const agy = new StubRuntimeAdapter('agy');
+    const codex = new StubRuntimeAdapter('codex');
+    await start({
+      resolveOfferOptions: ({ taskId }) => taskId === 'agy-resources'
+        ? { resourceFolders: [os.tmpdir()] } : { disableNativeWriteTools: true },
+    }, undefined, [agy, codex]);
+    offer('agy-resources', 'bounded', { reader: true, runtime: 'agy' });
+    expect(await declined('agy-resources')).toMatchObject({ reason: expect.stringContaining('reader resource folders'), retryable: false });
+    offer('codex-tool-off', 'bounded', { runtime: 'codex' });
+    expect(await declined('codex-tool-off')).toMatchObject({ reason: expect.stringContaining('disable native file-write and shell tools'), retryable: false });
+    expect(server.received.filter(entry => entry.type === 'task.claim')).toEqual([]);
+  });
+
+  it('disables native writes and gives the coordinator only Host-declared read MCP tools', async () => {
+    const runner = path.join(import.meta.dirname, 'fixtures', 'toolset-echo-mcp.mjs');
+    const serverFor = (name: string) => ({ command: process.execPath, args: [runner, path.join(testScratchRoot(), name)] });
+    const harness = await start({
+      hostReservedToolsets: { connectors: { mcpServers: { reader: serverFor('reader'), writer: serverFor('writer') } } },
+      resolveOfferOptions: () => ({
+        disableNativeWriteTools: true,
+        mcpToolRules: [{ server: 'reader', tool: 'echo', access: 'read' }],
+      }),
+    });
+    offer('main-writer', 'coordinator', { requiredToolsets: ['connectors'] });
+    await claimed('main-writer');
+    const { disableNativeWriteTools, mcpServers, mcpToolsetTools } = harness.pi.startCalls[0]!.ctx;
+    expect(disableNativeWriteTools).toBe(true);
+    expect(Object.keys(mcpServers ?? {})).toEqual(['reader']);
+    expect(mcpToolsetTools?.reader?.tools.map(tool => tool.name)).toEqual(['echo']);
+  });
+
+  it('reuses a git resource worktree on resume and removes it after the active turn releases', async () => {
+    const root = await fs.realpath(await temp('byok-resource-repo-'));
+    const repo = path.join(root, 'source');
+    const nonGit = path.join(root, 'plain');
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+    try {
+      await fs.mkdir(repo);
+      await fs.mkdir(nonGit);
+      git('init', '--quiet');
+      const tree = execFileSync('git', ['-C', repo, 'mktree'], { encoding: 'utf8', input: '' }).trim();
+      const head = git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit-tree', tree, '-m', 'fixture');
+      git('update-ref', 'HEAD', head);
+      const harness = await start({ resolveOfferOptions: () => ({ resourceFolders: [repo, nonGit] }) });
+      const agent = { agentId: 'resource-reader', profileRevision: 'r1' };
+      offer('resource-first', agent.agentId, { reader: true });
+      await claimed('resource-first');
+      const first = harness.pi.startCalls[0]!.ctx;
+      const worktree = first.resourceFolders![0]!;
+      expect(path.relative(first.workspaceDir, worktree).split(path.sep)[0]).toBe('.byok-resource-worktrees');
+      expect(first.resourceFolders).toEqual([worktree, nonGit]);
+      expect(git('worktree', 'list', '--porcelain')).toContain(worktree);
+      await fs.writeFile(path.join(worktree, 'draft.txt'), 'first turn');
+      const sessionRef = harness.pi.sessions[0]!.sessionRef;
+      harness.daemon.pinReaderSessions(agent, [sessionRef]);
+      await complete(harness, 0, 'resource-first');
+      await waitUntil(() => harness.daemon.status().agentHomeExecution.activeAttempts === 0, 'the reader to release');
+      offer('resource-resume', agent.agentId, { reader: true, sessionRef });
+      await claimed('resource-resume');
+      expect(harness.pi.startCalls[1]!.ctx.resourceFolders).toEqual(first.resourceFolders);
+      harness.daemon.pinReaderSessions(agent, []);
+      expect(await fs.readFile(path.join(worktree, 'draft.txt'), 'utf8')).toBe('first turn');
+      await complete(harness, 1, 'resource-resume');
+      await waitUntil(() => !git('worktree', 'list', '--porcelain').includes(worktree), 'the closed reader worktree to unregister');
+      await expect(fs.stat(worktree)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 
   it('routes an embedded effects approval through the active reader task', async () => {

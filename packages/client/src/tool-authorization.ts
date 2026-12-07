@@ -565,6 +565,14 @@ function classifySingleToolCall(
     : { level: 'high', reasons: Object.freeze([...reasons]), authorization: BUILT_IN_AUTHORIZATION };
 }
 
+/** Exact Host-owned MCP identity and effect classification. Unclassified calls default to writes. */
+export interface HostMcpToolRule {
+  readonly server: string;
+  readonly tool: string;
+  readonly access?: 'read' | 'write' | 'high-risk';
+  readonly decision?: 'allow' | 'ask' | 'deny';
+}
+
 export type ToolAuthorizationDenialCode = 'tool_authorization_denied' | 'tool_authorization_unavailable';
 export type ToolAuthorizationVerdict =
   | { readonly decision: 'allow'; readonly authorization?: ToolAuthorizationReason }
@@ -692,13 +700,14 @@ export function createAutoToolAuthorizationGate(input: {
   readonly timeoutMs: number;
   readonly rules?: ToolAuthorizationRules;
   readonly mcpIdentities?: ReadonlyMap<string, { readonly server: string; readonly tool: string }>;
+  readonly mediatedMcpServers?: ReadonlySet<string>;
   /** Called for every classified decision and for a denial that happened before classification. */
   readonly onDecision?: (decision: { readonly call: ToolCall; readonly risk?: ToolRisk; readonly verdict: ToolAuthorizationVerdict }) => void;
   /** Aborting `signal` must withdraw the request so a later decision cannot revive it. */
   readonly requestAuthorization: (summary: string, signal: AbortSignal) => Promise<{ approved: boolean; reason?: string }>;
 }): ToolAuthorizationGate {
   const rules = parseToolAuthorizationPolicy({ default: 'auto', ...(input.rules === undefined ? {} : { rules: input.rules }) }).rules;
-  const needsMcpIdentity = [...(rules?.alwaysAsk ?? []), ...(rules?.allowWithoutAsking ?? [])]
+  const needsMcpIdentity = (input.mediatedMcpServers?.size ?? 0) > 0 || [...(rules?.alwaysAsk ?? []), ...(rules?.allowWithoutAsking ?? [])]
     .some(rule => rule.match.mcpServer !== undefined || rule.match.mcpTool !== undefined);
   // The reference is only used inside `authorize`, after the daemon has bound
   // (or not bound) this attempt's file-scope grant; it is never called before
@@ -759,6 +768,8 @@ export function createAutoToolAuthorizationGate(input: {
           if (needsMcpIdentity && nativeCall.toolName.startsWith('mcp__') && mcp === undefined) return identityUnavailable();
           if (mcp !== undefined) call = { ...nativeCall, mcp };
         }
+        // A task-scoped gateway owns the decision for these exact tools.
+        if (call.mcp !== undefined && input.mediatedMcpServers?.has(call.mcp.server)) return allow();
         risk = classifyToolCall(call, input.workspace, input.home, rules, { platform: input.platform });
         // #1061: in a file-scoped session every tool outside the SDK file
         // boundary asks on every call. Risk heuristics cannot auto-allow it;

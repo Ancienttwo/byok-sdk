@@ -237,6 +237,7 @@ export type {
   Daemon,
   EmbeddedPairingServer,
   DaemonConfig,
+  DaemonOfferOptions,
   DaemonStatus,
   DaemonOverrides,
   DaemonBranding,
@@ -701,7 +702,7 @@ export type {
   ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane,
   ToolAuthorizationMode, ToolAuthorizationTask,
   ToolAuthorizationVerdict, ToolCall, ToolReminder, ToolRisk, ToolRiskReason,
-  ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule,
+  HostMcpToolRule, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule,
 } from './tool-authorization.js';
 
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';

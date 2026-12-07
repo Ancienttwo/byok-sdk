@@ -17,6 +17,7 @@ import { heldLogin } from '../../adapters/grok/held-login.js';
 import type { ScratchRoot } from './scratch.js';
 import { authorityBudget, classBudget, registryPassInspections, RETENTION_LIMITS, type RetentionLimits } from './runtime-accounting.js';
 import { TreeCleanup } from './tree-cleanup.js';
+import { removeReaderResourceWorktrees } from '../task-runner/resource-worktrees.js';
 import { selectReaderRuns } from '../../agent-home-reader-retention.js';
 import { agentSessionFileTtlMs, isAgentSessionLedgerName, isAgentTaskTerminalName, codexThreadIdFromRolloutName, isCodexRolloutFileName, isPiSessionFileName, piSessionRefFromFileName, pruneByLastWrite } from './session-ledgers.js';
 import { existingDirectory, measureTree, removeOwnedPath } from './usage.js';
@@ -314,14 +315,21 @@ export function createRetentionRegistry(options: ProducerOptions): RetentionRegi
         // Complete authority is read under this lease using the original pass's
         // soft budget. Only deletion gets a fresh window (limits.homeDeletionWindowMs); references are
         // never cached across passes or used when the scan is incomplete.
+        const releasedRuns = new Map<string, () => void>();
         const referenced = id === 'reader-run'
-          ? await options.handoffs!.readerRunReferences(home, authorityBudget(budget).available)
+          ? await options.handoffs!.readerRunReferences(home, authorityBudget(budget).available, releasedRuns)
           : undefined;
         if (id === 'reader-run' && referenced === undefined) return;
         const deadline = performance.now() + limits.homeDeletionWindowMs;
         const homeBudget: SweepBudget = { ...budget, available: () => { if (performance.now() >= deadline) { budget.truncate(); return false; } return budget.available(); } };
         if (referenced !== undefined) {
           const runsRoot = path.join(home, '.byok', 'runs');
+          for (const [dir, forget] of releasedRuns) {
+            if (!homeBudget.available()) break;
+            if (referenced.get(dir) === Infinity) continue;
+            await removeReaderResourceWorktrees(dir);
+            forget();
+          }
           const candidates = selectReaderRuns({ runsRoot, active: new Set(), referenced,
             nowMs: budget.now.getTime(), maxAgeMs: config.ttlMs['reader-run'],
             entries: entries('reader-run', runsRoot, homeBudget),
@@ -331,6 +339,7 @@ export function createRetentionRegistry(options: ProducerOptions): RetentionRegi
             if (!homeBudget.available()) break;
             // Candidate policy is recomputed under each new idle lease. The original mtime
             // survives our partial unlinks; otherwise they would restart the run's TTL.
+            await removeReaderResourceWorktrees(dir);
             await reclaimTree(runsRoot, dir, async () => true, budget, homeBudget.available);
           }
         } else if (id === 'agent-result') {

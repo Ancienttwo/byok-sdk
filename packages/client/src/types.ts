@@ -523,6 +523,10 @@ export interface RuntimeAdapterDescriptor {
   readonly requiresMcpToolsetToolObservation?: boolean;
   /** Receives the local Host's exact per-tool MCP approvals; projects grants; absent = the runtime receives none; never an admission requirement. */
   readonly mcpToolApprovals?: boolean;
+  /** Can disable the runtime’s native file-write and shell tools for one ordinary writer offer. */
+  readonly nativeWriteToolsOff?: boolean;
+  /** Supports Host-local resource folders on ordinary reader offers. */
+  readonly readerResourceFolders?: boolean;
   /** Supports per-task zero-secret loopback Streamable HTTP MCP gateway URLs (credential/approveTools mediation). */
   readonly mcpLoopbackGateway?: boolean;
   /**
@@ -765,6 +769,10 @@ interface RuntimeOperationStartBase {
   readonly runtimeLaunch?: RuntimeLaunchResources;
   /** Exact daemon MCP admission environment; Pi requires it and never inherits runtime credentials. */
   readonly mcpEnv?: Readonly<Record<string, string>>;
+  /** Host-local directories, projected into the runtime’s reader workspace. */
+  readonly resourceFolders?: readonly string[];
+  /** Close the ordinary writer’s native shell and file-write tool surface. */
+  readonly disableNativeWriteTools?: boolean;
   /** Startup cancellation only; rejection must preserve unresolved process ownership. */
   readonly signal?: AbortSignal;
   readonly manifest: RuntimeOperationManifest;
@@ -907,6 +915,8 @@ export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescrip
     ...(descriptor.supportsServiceTierFallback === true ? { supportsServiceTierFallback: true } : {}),
     requiresMcpToolsetToolObservation: descriptor.requiresMcpToolsetToolObservation === true,
     ...(descriptor.mcpToolApprovals === true ? { mcpToolApprovals: true } : {}),
+    nativeWriteToolsOff: descriptor.nativeWriteToolsOff === true,
+    readerResourceFolders: descriptor.readerResourceFolders === true,
     ...(descriptor.mcpLoopbackGateway === true ? { mcpLoopbackGateway: true } : {}),
     ...(descriptor.progressMessageBoundary === undefined ? {} : { progressMessageBoundary: progressMessageBoundaryOf(descriptor.progressMessageBoundary) }),
     ...(descriptor.trajectoryEvidence === 'event-stream' ? { trajectoryEvidence: 'event-stream' as const } : {}),

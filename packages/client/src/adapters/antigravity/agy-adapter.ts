@@ -1,3 +1,4 @@
+import { workspaceTaskSkills } from '../workspace-task-skills.js';
 import { resolveInterruptTimeoutMs, resolveMaxRetainedBytes } from '../session-limits.js';
 import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
@@ -172,6 +173,8 @@ export class AgyAdapter implements RuntimeAdapter {
       supportsEffort: true,
       requiresMcpToolsetToolObservation: true,
       mcpLoopbackGateway: true,
+      nativeWriteToolsOff: false,
+      readerResourceFolders: false,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: AGY_RUNTIME_CAPABILITIES,
       ...(this.effectiveVersionPolicy === undefined ? {} : { versionPolicy: this.effectiveVersionPolicy }),
@@ -369,9 +372,11 @@ export class AgyAdapter implements RuntimeAdapter {
     const persona = input.manifest.homeAccess === 'memory-reader'
       ? await agentPersona('agy', input.manifest, { reappliesOnResume: true })
       : undefined;
-    const session = new AgySession(input.scratch, this.interruptTimeoutMs, agyMcpEventIdentities(input.mcpToolsetTools), resume, readerScope(input.manifest));
     const acp = await import('#byok-acp-runtime');
+    const skills = workspaceTaskSkills(input);
+    const session = new AgySession(skills.scratch, this.interruptTimeoutMs, agyMcpEventIdentities(input.mcpToolsetTools), resume, readerScope(input.manifest));
     return startSessionWithCleanup(session, async () => {
+      await skills.stage();
       const baseEnv = { ...input.env, ...input.scratch.env };
       let env: Record<string, string>;
       let credentials: string[];

@@ -284,7 +284,7 @@ export async function handleOffer(
 
     stage('workspace');
     const workspace = await bindOfferWorkspace.call(this, phase, held, {
-      agentRef, readerAttempt, sessionRef, homeAccess, homeBusyCode, pick, prepared, messageRequirement, terminalProjection,
+      agentRef, readerAttempt, sessionRef, homeAccess, homeBusyCode, pick, prepared, resourceFolders: runtime.resourceFolders, messageRequirement, terminalProjection,
     });
     if (workspace === undefined) return;
     stageSucceeded('workspace');
@@ -318,6 +318,8 @@ export async function handleOffer(
     await startOfferRuntime.call(this, phase, held, {
       agentBinding, sessionLease, ordinaryMemoryMode, ordinaryMemoryMcp, readerAttempt, sessionRef, env, mcpEnv, mcpToolsetTools, mcpToolApprovals, pick, prepared, scratch, manifest,
       preparedLaunch, runtimeLaunch, resolvedInstruction, images, taskMcpServers, blobAbort, startupDeadline, toolAuthorization,
+      disableNativeWriteTools: runtime.disableNativeWriteTools, mediatedMcpServers: runtime.mediatedMcpServers,
+      bindMcpPermissionContext: runtime.bindMcpPermissionContext, resourceFolders: workspace.resourceFolders,
       projectedSkills: sealed.projectedSkills, projectedSkillsRoot: sealed.projectedSkillsRoot, scopedReader: sealed.scopedReader,
     }, {
       agentBinding, readerAttempt, pick, scratch, appliedAgentHomeProjection, readerMemoryBaseline, preparedObservation, toolAuthorization,

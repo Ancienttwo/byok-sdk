@@ -560,11 +560,26 @@ these limits. An embedded Host calls `daemon.pinReaderSessions(agentRef, session
 with the Agent's full set of open reader sessions to keep their run directories
 and handoffs during cleanup.
 
+Use the embedded `resolveOfferOptions({ taskId, agentRef })` callback for Host-local
+offer policy. Set `disableNativeWriteTools` for a coordinator writer. The selected
+runtime must declare `nativeWriteToolsOff`. For readers, set `resourceFolders`
+to absolute paths on a runtime that declares `readerResourceFolders`. Git
+checkouts get a linked worktree in the reader's run directory. Resume reuses that
+worktree, and removing the session from the pin set schedules cleanup after
+the home is idle. Other folders are passed through as directories.
+
+Set `cloudflareCli: { binDir, skillId }` to put the Host-installed `cf` on the
+task PATH and mount its registered usage skill on ordinary reader offers.
+
 An embedded Host can attach its browser and desktop effects runner endpoints
 to ordinary reader offers by listing their `hostReservedToolsets` IDs in
 `readerToolsetDefaults`. The Host can forward the runner's approval requests
 with `daemon.requestToolAuthorization(taskId, summary, signal)` so they use the
-task's existing confirmation and cancellation path.
+task's existing confirmation and cancellation path. Use the same offer
+callback to declare `mcpToolRules` by exact MCP server and tool name. A
+Host-classified read defaults to allow and an unclassified call defaults to
+ask. Deny blocks dispatch and high-risk calls require approval. Coordinator
+offers expose only declared read tools from Host MCP toolsets.
 
 ## Daemon task memory admission
 

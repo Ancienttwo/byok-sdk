@@ -1,3 +1,4 @@
+import { workspaceTaskSkills } from '../workspace-task-skills.js';
 import { resolveInterruptTimeoutMs, resolveMaxRetainedBytes } from '../session-limits.js';
 import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
@@ -201,6 +202,8 @@ export class CodexAdapter implements RuntimeAdapter {
     platforms: ['darwin', 'linux', 'win32'],
     mcpToolApprovals: true,
     mcpLoopbackGateway: true,
+    nativeWriteToolsOff: false,
+    readerResourceFolders: true,
     capabilities: {
       ...CODEX_RUNTIME_CAPABILITIES,
       isolation: {
@@ -391,7 +394,6 @@ export class CodexAdapter implements RuntimeAdapter {
     if (excludeUserContext) env.CODEX_HOME = await createCodexAgentHome(resources.env, scratch.sdkDir, agentHome.canonicalHome);
     const sandbox = this.options.sandbox ?? 'danger-full-access';
     const launchArgs = [
-      ...(sandbox === 'inherit' ? [] : ['-c', `sandbox_mode="${sandbox}"`]),
       ...(agentHome?.access === 'memory-reader' ? READER_PROJECT_ROOT_ARGS : []),
       // Plugin sync and memory processing can start before the first thread opens.
       ...(excludeUserMcp || excludeUserContext ? DISABLE_PLUGINS_ARGS : []),
@@ -400,7 +402,7 @@ export class CodexAdapter implements RuntimeAdapter {
       ...ENABLE_UPDATE_PLAN_ARGS,
     ];
     return Object.freeze({ cwd, agentHome: agentHome === undefined ? undefined : Object.freeze({ ...agentHome }), scratch,
-      env: Object.freeze(env), launchArgs: Object.freeze(launchArgs), excludeUserMcp, excludeUserContext, release: () => scratch.release() });
+      env: Object.freeze(env), sandbox, launchArgs: Object.freeze(launchArgs), excludeUserMcp, excludeUserContext, release: () => scratch.release() });
   }
 
   async #readSubscription(invocation: RuntimeInvocation, launch: CodexAppServerLaunch, signal?: AbortSignal): Promise<boolean> {
@@ -412,6 +414,7 @@ export class CodexAdapter implements RuntimeAdapter {
     let child: ReturnType<typeof spawn> | undefined;
     // account/read needs neither feature. Suppress their startup work even when the task inherits it.
     const launchArgs = [
+      ...(launch.sandbox === 'inherit' ? [] : ['-c', `sandbox_mode=${JSON.stringify(launch.sandbox)}`]),
       ...launch.launchArgs,
       ...(launch.excludeUserMcp || launch.excludeUserContext ? [] : DISABLE_PLUGINS_ARGS),
       ...(launch.excludeUserContext ? [] : DISABLE_MEMORIES_ARGS),
@@ -473,8 +476,9 @@ export class CodexAdapter implements RuntimeAdapter {
     const taskServers = mcpServers.map(server => server.name);
     if (taskServers.length > 0 && !mcpAllowlistSupported) throw authority(CODEX_MCP_TOOL_ALLOWLIST_REFUSAL);
     const excludeUserMcp = this.options.agentUserMcpServers === 'excluded' && input.manifest.agentRef !== undefined;
+    const skills = workspaceTaskSkills(input);
     const session = new CodexSession(
-      input.scratch,
+      skills.scratch,
       workspace,
       model,
       executionOptions,
@@ -487,8 +491,20 @@ export class CodexAdapter implements RuntimeAdapter {
     let rootPid: number | undefined;
     const cleanupOnAbort = process.platform !== 'win32';
     try {
+      await skills.stage();
       const launch = admittedLaunch ?? await this.#appServerLaunch({ kind: input.kind, cwd, env: input.env, scratch: input.scratch, agentHome });
       const { excludeUserMcp, excludeUserContext } = launch;
+      const resourceFolders = input.resourceFolders ?? [];
+      const sandbox = resourceFolders.length > 0 ? 'workspace-write' : launch.sandbox;
+      const launchArgs = [
+        ...(sandbox === 'inherit' ? [] : ['-c', `sandbox_mode=${JSON.stringify(sandbox)}`]),
+        ...(resourceFolders.length === 0 ? [] : [
+          '-c', `sandbox_workspace_write.writable_roots=${JSON.stringify([workspace, ...resourceFolders])}`,
+          '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true',
+          '-c', 'sandbox_workspace_write.exclude_slash_tmp=true',
+        ]),
+        ...launch.launchArgs,
+      ];
       const redactor = sessionCredentialRedactor({ env: launch.env, mcpServers });
       const spawned = createOwnedLineProcessSpawn({
         nativeAssetRoot: this.options.nativeAssetRoot, spawnFn: this.options.spawnFn, stderrRedactor: redactor,
@@ -515,11 +531,12 @@ export class CodexAdapter implements RuntimeAdapter {
           ...(effort === undefined ? {} : { effort }),
           ...(serviceTier === undefined ? {} : { serviceTier }),
           ...(serviceTierFallback === undefined ? {} : { serviceTierFallback }),
-          // The shared launch arguments already contain the SDK's sandbox override.
+          // A resource offer overrides config and persisted rollout sandbox settings.
           sandboxMode: 'inherit',
+          ...(input.resourceFolders === undefined ? {} : { additionalDirectories: input.resourceFolders }),
           ...(mcpServers.length === 0 ? {} : { mcpServers }),
           // Outside plan mode Codex refuses request_user_input unless this feature is on (Codex >= 0.107.0 asks and resolves).
-          launchArgs: this.options.nativeInteractions === undefined ? launch.launchArgs : [...launch.launchArgs, ...DEFAULT_MODE_USER_INPUT_ARGS],
+          launchArgs: this.options.nativeInteractions === undefined ? launchArgs : [...launchArgs, ...DEFAULT_MODE_USER_INPUT_ARGS],
           ...(input.manifest.sessionRef === undefined
             ? {}
             : { resume: input.manifest.sessionRef }),
@@ -539,8 +556,10 @@ export class CodexAdapter implements RuntimeAdapter {
             }
             if (excludeUserContext) assertCodexFileCredentials(effective!);
             const userServerNames = inspectUserMcp ? codexUserMcpServerNames(effective!, taskServers) : [];
+            // The session may resume a rollout with different persisted permissions.
+            const scoped = resourceFolders.length > 0 ? { ...params, sandbox: 'workspace-write' } : params;
             return withCodexMcpToolGrants(
-              excludeUserMcp ? withCodexUserMcpServersExcluded(params, userServerNames) : params,
+              excludeUserMcp ? withCodexUserMcpServersExcluded(scoped, userServerNames) : scoped,
               taskServers,
               input.mcpToolApprovals,
             );
@@ -602,6 +621,7 @@ interface CodexAppServerLaunch {
   readonly agentHome?: CodexLaunchInput['agentHome'];
   readonly scratch: ExecutionScratch;
   readonly env: Readonly<Record<string, string>>;
+  readonly sandbox: CodexSandboxSetting;
   readonly launchArgs: readonly string[];
   readonly excludeUserMcp: boolean;
   readonly excludeUserContext: boolean;

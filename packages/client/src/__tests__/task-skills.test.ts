@@ -48,8 +48,9 @@ function runnerFor(adapters: RuntimeAdapter[], registry: SkillRegistry, extra: P
   });
   const claims = () => sent.filter(e => e.type === 'task.claim');
   const decline = () => sent.find(e => e.type === 'task.decline')?.payload;
-  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[], reader = false) => runner.handleEnvelope(createEnvelope('task.offer', {
-    target, ...FRESH_OFFER, agentRef: freshTestAgentRef(), instruction: 'Review.', requiredSkills: [SKILL_ID],
+  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[], reader = false, wireSkill = true) => runner.handleEnvelope(createEnvelope('task.offer', {
+    target, ...FRESH_OFFER, agentRef: freshTestAgentRef(), instruction: 'Review.',
+    ...(wireSkill ? { requiredSkills: [SKILL_ID] } : {}),
     ...(reader ? { homeAccess: 'memory-reader' as const } : {}),
     ...(requiredToolsets === undefined ? {} : { requiredToolsets }),
   }, { taskId: TASK_ID, seq: 1 }));
@@ -89,14 +90,14 @@ async function packSkill() {
     lock: () => acquirePathMutationGate({ scope: 'skill-pack-store', targetPath: skillPacksRoot(dataDir) }) };
 }
 
-function capturingPi(launches: Array<{ config: PiRpcHostConfig; skillText: string }>) {
+function capturingPi(launches: Array<{ config: PiRpcHostConfig; skillText: string; env: NodeJS.ProcessEnv }>) {
   const pi = new PiAdapter({
     resolveBin: () => ({ command: FAKE_PI, source: 'env' }),
     runtimeEnvironment: { base: 'allowlist', allow: ['PATH', 'HOME'] },
     spawnFn: ((_command: string, args: readonly string[], options: SpawnOptions = {}) => {
       const configPath = args[args.indexOf('--config') + 1]!;
       const config = JSON.parse(readFileSync(configPath, 'utf8')) as PiRpcHostConfig;
-      launches.push({ config, skillText: readFileSync(path.join(config.skillPaths[0]!, 'SKILL.md'), 'utf8') });
+      launches.push({ config, env: options.env ?? {}, skillText: readFileSync(path.join(config.skillPaths[0]!, 'SKILL.md'), 'utf8') });
       return spawn(process.execPath, [FAKE_PI, ...args], options);
     }) as typeof spawn,
   });
@@ -105,6 +106,22 @@ function capturingPi(launches: Array<{ config: PiRpcHostConfig; skillText: strin
 }
 
 describe('TaskRunner task-scoped skills', () => {
+  it('prepends the Host cf directory and stages its default reader skill without a wire skill id', async () => {
+    const binDir = path.join(testScratchRoot(), 'cf-bin');
+    const { registry } = await fileSkill();
+    const launches: Array<{ config: PiRpcHostConfig; skillText: string; env: NodeJS.ProcessEnv }> = [];
+    const fixture = runnerFor([capturingPi(launches)], registry, { cloudflareCli: { binDir, skillId: SKILL_ID } });
+    try {
+      await fixture.offer(undefined, undefined, true, false);
+      expect(fixture.claims()).toHaveLength(1);
+      const [launch] = launches;
+      expect(launch?.env.PATH?.split(path.delimiter)[0]).toBe(binDir);
+      expect(launch?.skillText).toBe(skillText('Snapshot A'));
+    } finally {
+      await fixture.cancel();
+    }
+  });
+
   it('declines an unknown skill before claim', async () => {
     const fixture = runnerFor([new PiAdapter()], new SkillRegistry());
     await fixture.offer();
@@ -114,7 +131,7 @@ describe('TaskRunner task-scoped skills', () => {
   });
 
   it.each([
-    ['Codex', () => new StubRuntimeAdapter('codex'), { lane: 'harness', harnessId: 'codex', selection: { mode: 'device-default' } }],
+    ['Cursor', () => new StubRuntimeAdapter('cursor'), { lane: 'harness', harnessId: 'cursor', selection: { mode: 'device-default' } }],
     ['durable Pi', () => new PiAdapter({
       durableLane: true,
       byokLauncher: { command: FAKE_PI, profileDbPath: path.resolve('unused-profiles.db'), sessionDir: testScratchRoot() },
@@ -183,7 +200,7 @@ describe('TaskRunner task-scoped skills', () => {
   it('waits before claim, then launches the original snapshot in the scoped Pi RPC lane', async () => {
     const { dataDir, config, registry, lock } = await packSkill();
     const gate = await lock();
-    const launches: Array<{ config: PiRpcHostConfig; skillText: string }> = [];
+    const launches: Array<{ config: PiRpcHostConfig; skillText: string; env: NodeJS.ProcessEnv }> = [];
     const pi = capturingPi(launches);
     const unsupported = new StubRuntimeAdapter('claude');
     const fixture = runnerFor([unsupported, pi], registry, {
@@ -206,7 +223,7 @@ describe('TaskRunner task-scoped skills', () => {
       expect(unsupported.startCalls).toHaveLength(0);
       expect(launches).toHaveLength(1);
       const { config: launch, skillText: text } = launches[0]!;
-      expect(launch.version).toBe(12);
+      expect(launch.version).toBe(13);
       expect(launch.fileScope?.skills).toMatchObject({ id: 'skills', access: 'read' });
       expect(launch.skillPaths).toEqual([path.join(launch.fileScope!.skills!.path, '0-review')]);
       expect(text).toBe(skillText('Snapshot A'));

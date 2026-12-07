@@ -267,6 +267,8 @@ export class PiAdapter implements RuntimeAdapter {
     // themselves, so pi is the one bundled adapter that needs this.
     requiresMcpToolsetToolObservation: true,
     mcpLoopbackGateway: true,
+    nativeWriteToolsOff: true,
+    readerResourceFolders: true,
     // Octop T0 (`docs/researches/2026-10-20-octop-t0-pi-trajectory.md`): Pi 1.3.0
     // pairs `tool_execution_start`/`_end` by `toolCallId` over RPC, and
     // `PiSession` turns only a non-aborted `agent_settled` into `turn_end`.
@@ -312,7 +314,7 @@ export class PiAdapter implements RuntimeAdapter {
     // Windows waits for validated parent-death Job Object recovery.
     // The durable worker re-resolves the scope on every spawn and swaps its
     // native file tools for the SDK scoped ones.
-    if (options.durableLane === true) this.descriptor = freezeRuntimeAdapterDescriptor({ ...this.descriptor, supportsEffort: false, memoryLane: undefined, trajectoryEvidence: undefined, platforms: ['darwin', 'linux'], capabilities: PI_DURABLE_RUNTIME_CAPABILITIES });
+    if (options.durableLane === true) this.descriptor = freezeRuntimeAdapterDescriptor({ ...this.descriptor, supportsEffort: false, nativeWriteToolsOff: false, readerResourceFolders: false, memoryLane: undefined, trajectoryEvidence: undefined, platforms: ['darwin', 'linux'], capabilities: PI_DURABLE_RUNTIME_CAPABILITIES });
     validatePiByokLauncherConfig(options.byokLauncher);
     if (options.sdkHelperHost !== undefined) resolveSdkReservedHelperBin('pi-rpc', options.sdkHelperHost);
   }
@@ -772,7 +774,8 @@ export class PiAdapter implements RuntimeAdapter {
             // What is written is the START observation, already compared
             // above with the one this operation was admitted with.
             const serialized = serializePiHostConfig({
-              format: 'byok.pi.rpc-launch', version: 12,
+              format: 'byok.pi.rpc-launch', version: 13,
+              disableNativeWriteTools: startInput.disableNativeWriteTools === true,
               // Digest-bound, as in the prepared lane: under `keys-profile`
               // the host takes the provider key over the launcher's private
               // IPC channel and refuses to start without it.

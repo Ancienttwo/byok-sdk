@@ -166,12 +166,15 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
   }
   this['deviceTaskReservations'].add(taskId);
 
+  const cfSkill = payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined
+    ? this['deps'].cloudflareCli?.skillId : undefined;
   const requiredSkills = payload.requiredSkills;
+  const localSkills = cfSkill === undefined ? requiredSkills : [...new Set([...(requiredSkills ?? []), cfSkill])];
   let resolvedSkills: ResolvedSkillSnapshot[] | undefined;
-  if (requiredSkills !== undefined) {
+  if (localSkills !== undefined) {
     const snapshot = this['deps'].getSkillSnapshot?.();
     resolvedSkills = [];
-    for (const id of requiredSkills) {
+    for (const id of localSkills) {
       const skill = snapshot?.skills.get(id);
       if (skill === undefined) {
         decline({ reason: `required skill ${JSON.stringify(id)} is not configured on this daemon`, retryable: false });

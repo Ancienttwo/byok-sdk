@@ -46,6 +46,8 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
     getMcpToolsetSnapshot: () => toolsetRegistry.snapshot(),
     ...(readerToolsetDefaults === undefined ? {} : { readerToolsetDefaults }),
     recordMcpToolsetObservedTools: (...args) => toolsetRegistry.recordObservedTools(...args),
+    resolveOfferOptions: config.resolveOfferOptions,
+    cloudflareCli: config.cloudflareCli === undefined ? undefined : Object.freeze({ ...config.cloudflareCli }),
     getSkillSnapshot: () => skillRegistry.snapshot(),
     // The prepared-Execution lane, present only on a daemon whose input
     // preparation service actually constructed — which is also the only

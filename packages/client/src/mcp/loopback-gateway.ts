@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { formatToolAuthorizationDenial, type ToolAuthorizationVerdict } from '../tool-authorization.js';
 import type { Tool } from '@modelcontextprotocol/client';
 import {
   createMcpHttpServer,
@@ -23,8 +24,11 @@ export type McpLoopbackGatewayUpstream =
     readonly kind?: 'spec';
     readonly spec: McpServerSpec;
     readonly cwd?: string;
+    readonly env?: Readonly<Record<string, string>>;
     readonly allowedTools?: readonly string[];
     readonly callTimeoutMs?: number;
+    readonly exposeTool?: (name: string) => boolean;
+    readonly authorize?: (call: Parameters<McpServerToolHandler>[0]) => Promise<ToolAuthorizationVerdict>;
   }
   | {
     readonly kind: 'custom';
@@ -163,7 +167,7 @@ async function writeFetchResponse(response: ServerResponse, webResponse: Respons
  *
  * Exposes zero-secret capability URLs (`/mcp/<256-bit-token>`) to Agent CLIs,
  * injects upstream `env`/`headers` strictly inside the gateway, enforces
- * `approveTools` allowlists on both `tools/list` and `tools/call`, optionally
+ * `approveTools` allowlists and Host call authorization before dispatch, optionally
  * normalizes tool schemas for Gemini/Antigravity within 16 MiB, and aborts all
  * in-flight upstream tool calls immediately upon revocation or teardown.
  */
@@ -195,7 +199,7 @@ export async function startMcpLoopbackGateway(
       route.connectAbort = connectAbort;
       const client = new McpStdioClient(route.upstream.spec, {
         label: `MCP gateway upstream "${route.name}"`,
-        env: baseEnv,
+        env: route.upstream.env ?? baseEnv,
         ...(route.upstream.cwd === undefined ? {} : { cwd: route.upstream.cwd }),
       });
       route.client = client;
@@ -223,7 +227,8 @@ export async function startMcpLoopbackGateway(
     }
 
     const tools = rawTools
-      .filter((tool) => route.allowedTools === undefined || route.allowedTools.has(tool.name))
+      .filter((tool) => (route.allowedTools === undefined || route.allowedTools.has(tool.name))
+        && (route.upstream.kind === 'custom' || route.upstream.exposeTool?.(tool.name) !== false))
       .map((tool) => normalizeToolDefinition(tool, dialect));
 
     const httpServer = createMcpHttpServer({
@@ -244,7 +249,17 @@ export async function startMcpLoopbackGateway(
         route.activeCalls.add(callAbort);
         const signal = AbortSignal.any([call.signal, callAbort.signal]);
         try {
-          return await invokeUpstream({ ...call, signal });
+          const request = { ...call, signal };
+          const verdict = route.upstream.kind === 'custom' ? undefined : await route.upstream.authorize?.(request);
+          if (verdict?.decision === 'deny') {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: formatToolAuthorizationDenial(verdict) }],
+              structuredContent: { code: verdict.code, reason: verdict.reason },
+            };
+          }
+          signal.throwIfAborted();
+          return await invokeUpstream(request);
         } finally {
           route.activeCalls.delete(callAbort);
         }

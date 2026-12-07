@@ -80,6 +80,7 @@ import { composeDaemonWorkspaces } from './create-daemon/workspaces.js';
 import type { DaemonScope } from './create-daemon/scope.js';
 import { bindDaemonFunctions } from './create-daemon/functions.js';
 import { createControlMethods } from './create-daemon/control-methods.js';
+import { reclaimReleasedReaderWorktrees } from './task-runner/resource-worktrees.js';
 import type { ToolAuthorizationPolicy } from '../tool-authorization.js';
 import { describeEffectiveDaemonConfig, type DaemonEffectiveConfig } from './config-schema/effective.js';
 import { DaemonConfigInvalidError } from '../daemon-config-invalid-error.js';
@@ -104,7 +105,18 @@ export interface DaemonBranding {
   accent?: string;
 }
 
+/** Local offer settings frozen before the runtime starts. No field is accepted from the wire. */
+export interface DaemonOfferOptions {
+  readonly disableNativeWriteTools?: boolean;
+  readonly resourceFolders?: readonly string[];
+  readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
+}
+
 export interface DaemonConfig {
+  /** Resolve local settings using the exact task and Agent identities. */
+  resolveOfferOptions?: (offer: { readonly taskId: string; readonly agentRef: AgentRef }) => DaemonOfferOptions | undefined;
+  /** Host-installed cf executable directory and its usage note in the local skills registry. */
+  cloudflareCli?: { readonly binDir: string; readonly skillId: string };
   /** Opt in to sanitized Pi session input sent to the device BYOK model. Default false. macOS/Linux only. */
   nativeSessions?: boolean;
   /** Absolute native asset root for SDK-created runtime adapters. Custom adapters own their option. */
@@ -1170,6 +1182,9 @@ function buildDaemon(
     pinReaderSessions(agentRef, sessionRefs) {
       if (agentSessionHandoffs === undefined) throw new Error('pinReaderSessions requires DaemonConfig.agentHome');
       agentSessionHandoffs.pinReaderSessions(agentRef, sessionRefs);
+      if (agentHomeManager !== undefined) {
+        void reclaimReleasedReaderWorktrees(agentHomeManager, agentSessionHandoffs, agentRef.agentId);
+      }
     },
     subscribe,
     tasks,

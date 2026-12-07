@@ -321,14 +321,26 @@ export class AgentSessionHandoffStore {
   private readonly queues = new Map<string, Promise<void>>();
   private readonly readerPins = new Map<string, { agentRef: AgentRef; sessionRefs: ReadonlySet<string> }>();
 
+  private readonly releasedReaderPins = new Map<string, Set<string>>();
+
   pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void {
     const agent = validateAgentRef(agentRef);
     if (!Array.isArray(sessionRefs) || sessionRefs.some(ref => typeof ref !== 'string' || ref.length === 0)) {
       throw new TypeError('pinReaderSessions requires nonempty session references in an array');
     }
     const refs = new Set(sessionRefs);
+    const previous = this.readerPins.get(agent.agentId);
+    const released = this.releasedReaderPins.get(agent.agentId) ?? new Set<string>();
+    for (const ref of previous?.sessionRefs ?? []) if (!refs.has(ref)) released.add(ref);
+    for (const ref of refs) released.delete(ref);
+    if (released.size > 0) this.releasedReaderPins.set(agent.agentId, released);
+    else this.releasedReaderPins.delete(agent.agentId);
     if (refs.size === 0) this.readerPins.delete(agent.agentId);
     else this.readerPins.set(agent.agentId, { agentRef: agent, sessionRefs: refs });
+  }
+
+  hasReleasedReaderPins(agentId: string): boolean {
+    return this.releasedReaderPins.has(agentId);
   }
 
   private isPinnedReader(entry: AgentSessionHandoff): boolean {
@@ -427,8 +439,8 @@ export class AgentSessionHandoffStore {
    * ledger throws, and the caller then skips retention.
    */
   readerRunReferences(home: string): Promise<ReadonlyMap<string, number>>;
-  readerRunReferences(home: string, canContinue: () => boolean): Promise<ReadonlyMap<string, number> | undefined>;
-  async readerRunReferences(home: string, canContinue?: () => boolean): Promise<ReadonlyMap<string, number> | undefined> {
+  readerRunReferences(home: string, canContinue: () => boolean, releasedRuns?: Map<string, () => void>): Promise<ReadonlyMap<string, number> | undefined>;
+  async readerRunReferences(home: string, canContinue?: () => boolean, releasedRuns?: Map<string, () => void>): Promise<ReadonlyMap<string, number> | undefined> {
     const directory = await evidenceDirectory(home);
     const references = new Map<string, number>();
     const cursor = await fs.opendir(directory);
@@ -440,6 +452,15 @@ export class AgentSessionHandoffStore {
       const entry = await this.enqueue(filePath, () => this.loadSessionLedger(filePath));
       if (entry?.homeAccess !== 'memory-reader') continue;
       const updatedAt = this.isPinnedReader(entry) ? Infinity : Date.parse(entry.updatedAt);
+      const released = this.releasedReaderPins.get(entry.agentRef.agentId);
+      if (releasedRuns !== undefined && released?.has(entry.sessionRef)) {
+        releasedRuns.set(entry.cwd, () => {
+          released.delete(entry.sessionRef);
+          if (released.size === 0 && this.releasedReaderPins.get(entry.agentRef.agentId) === released) {
+            this.releasedReaderPins.delete(entry.agentRef.agentId);
+          }
+        });
+      }
       references.set(entry.cwd, Math.max(references.get(entry.cwd) ?? updatedAt, updatedAt));
     }
     return references;

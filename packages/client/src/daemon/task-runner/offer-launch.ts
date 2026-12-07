@@ -528,6 +528,7 @@ export interface OfferStartInput
   extends Pick<OfferRequest, 'ordinaryMemoryMode' | 'ordinaryMemoryMcp' | 'readerAttempt' | 'sessionRef'>,
     Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'mcpToolApprovals' | 'pick' | 'prepared' | 'scratch'>,
     Pick<OfferManifest, 'manifest' | 'preparedLaunch' | 'runtimeLaunch' | 'toolAuthorization' | 'projectedSkills' | 'projectedSkillsRoot' | 'scopedReader'>,
+    Pick<OfferRuntime, 'disableNativeWriteTools' | 'mediatedMcpServers' | 'bindMcpPermissionContext'>, Pick<OfferWorkspace, 'resourceFolders'>,
     Pick<OfferClaim, 'resolvedInstruction' | 'taskMcpServers' | 'images'> {
   readonly agentBinding: OfferWorkspace['agentBinding'];
   readonly sessionLease: OfferWorkspace['sessionLease'];
@@ -554,6 +555,7 @@ export async function startOfferRuntime(
 ): Promise<void> {
   let settleLaunch!: () => void;
   const launch: LaunchGate = { settled: false, promise: new Promise<void>((resolve) => { settleLaunch = resolve; }) };
+  input.bindMcpPermissionContext(launch.promise);
   try {
     await startAndActivateRuntime.call(this, phase, held, input, activation, launch);
   } finally {
@@ -599,7 +601,9 @@ async function startAndActivateRuntime(
   if (scopedReader && !blobAbort.signal.aborted) {
     try {
       fileScopeGrant = await resolveFileScopeGrant({
-        fileScope: { mode: 'home' },
+        fileScope: { mode: input.resourceFolders.length > 0 ? 'workspaces' : 'home', roots: input.resourceFolders.map((folder, index) => ({
+          id: `resource-${index + 1}`, path: folder, access: 'write' as const,
+        })) },
         ...(projectedSkillsRoot === undefined ? {} : { skillsRoot: projectedSkillsRoot }),
         home: { path: agentBinding.resolution.canonicalHome, identity: agentBinding.lease.homeIdentity },
         attempt: { homeAccess: 'memory-reader', cwd: agentBinding.lease.cwd },
@@ -607,7 +611,7 @@ async function startAndActivateRuntime(
       this['deps'].onFileScopeAudit?.(Object.freeze<FileScopeAudit>({
         taskId, decision: 'policy-adoption', lane: 'rpc', homeAccess: 'memory-reader',
         scope: { source: 'host', mode: fileScopeGrant.mode, digest: fileScopeGrant.digest },
-        rootIds: ['home', 'run', ...(fileScopeGrant.skills === undefined ? [] : ['skills'])],
+        rootIds: ['home', 'run', ...(fileScopeGrant.skills === undefined ? [] : ['skills']), ...fileScopeGrant.roots.map(root => root.id)],
       }));
     } catch (error) {
       const reason = error instanceof FileScopeGuardError ? `${error.code}: ${error.message}` : 'file_scope_unavailable';
@@ -651,6 +655,7 @@ async function startAndActivateRuntime(
     workspace: manifest.workspace.workspaceDir,
     rules: toolAuthorization.rules,
     mcpIdentities: mcpEventIdentities(mcpToolsetTools),
+    mediatedMcpServers: input.mediatedMcpServers,
     onDecision: ({ call, risk, verdict }) => this['deps'].onToolAuthorizationDecision?.(Object.freeze({
       taskId, toolName: call.toolName, toolCallId: call.toolCallId, decision: verdict.decision,
       authorization: risk?.authorization ?? Object.freeze({ source: 'built-in' as const, ruleIds: Object.freeze([]) }),
@@ -718,6 +723,8 @@ async function startAndActivateRuntime(
       },
     } }),
     mcpEnv,
+    ...(input.disableNativeWriteTools ? { disableNativeWriteTools: true } : {}),
+    ...(input.resourceFolders.length === 0 ? {} : { resourceFolders: input.resourceFolders }),
     ...(memoryGrant === undefined ? {} : { memoryLane: memoryGrant }),
     ...(runtimeLaunch === undefined ? {} : { runtimeLaunch }),
     // The two lanes are mutually exclusive authority over the same bytes,
