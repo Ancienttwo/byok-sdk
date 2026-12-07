@@ -21,7 +21,7 @@ export const AGY_RUNTIME_CAPABILITIES: RuntimeCapabilities = Object.freeze({
   resume: true,
   approvalInteractive: false,
   mcpToolsets: true,
-  skills: false,
+  skills: true,
   messageDraft: true,
   preparedLane: false,
   isolation: Object.freeze({

@@ -11,7 +11,7 @@ import { resolveHostLayout } from '@byok-sdk/client/host-layout';
 import brand from '../../brand.config.ts';
 import manifest from '../../package.json' with { type: 'json' };
 import { joinHandlers } from '../bridge/domain.ts';
-import { encodeMessage, type HostState } from '../bridge/protocol.ts';
+import { encodeMessage, type HostBridgeEvent, type HostState } from '../bridge/protocol.ts';
 import { serveBridge, type BridgeHandlers } from '../bridge/server.ts';
 import { composeHost, HostEnrollmentRefusedError, HostStoppedError, stoppedDaemonConfig, type ComposedHost, type HostCompositionOptions } from './compose.ts';
 import { exportDiagnostics } from './settings/device.ts';
@@ -26,6 +26,7 @@ import { runWidgetMcpServer } from './widgets/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
 import { runEffectsRunner } from '../effects/runner/main.ts';
 import { platformSecretStore } from './keys/secret-store.ts';
+import { cfCommandOf, cfInstallLayout, cloudflareCliProvisioning, createCloudflareCliRunner, ensureCloudflareCli } from '../watch/cf-cli.ts';
 import { CLOUDFLARE_CUSTODY_COMMAND, WATCH_CREDENTIAL_NAMESPACE } from '../watch/custody/protocol.ts';
 import { runCloudflareCustodyCommand } from '../watch/custody/role.ts';
 import { WATCH_SOURCE_SECRETS } from '../watch/sources.ts';
@@ -41,14 +42,20 @@ import { embeddedWatchTemplate } from '../watch/template-embed.ts';
  * process exits non-zero and main restarts it.
  */
 export async function superviseHost(
-  options: Omit<HostCompositionOptions, 'onChanged' | 'shutdownSignal'>,
+  { installCloudflareCli, ...options }: Omit<HostCompositionOptions, 'onChanged' | 'onEvent' | 'shutdownSignal' | 'cloudflareCli'>
+    & { readonly installCloudflareCli?: typeof ensureCloudflareCli },
   io: { input: Readable; output: Writable } = { input: process.stdin, output: process.stdout },
 ): Promise<void> {
   let state: HostState = { state: 'starting', pid: process.pid };
   const shutdown = new AbortController();
+  const cloudflareCli = installCloudflareCli && cloudflareCliProvisioning(signal =>
+    installCloudflareCli(options.hostStorageRoot, { signal }));
+  const emit = (event: HostBridgeEvent) => {
+    io.output.write(encodeMessage(event));
+  };
   const push = (next: HostState) => {
     state = next;
-    io.output.write(encodeMessage({ event: 'state', state }));
+    emit({ event: 'state', state });
   };
   let composing: Promise<ComposedHost | undefined> = Promise.resolve(undefined);
   const status = () => state;
@@ -70,7 +77,10 @@ export async function superviseHost(
     let host: ComposedHost;
     try {
       // A domain's view change re-sends the unchanged state: main turns every state push into one coalesced renderer hint.
-      host = await composeHost({ ...options, onChanged: () => push(state), shutdownSignal: shutdown.signal });
+      host = await composeHost({
+        ...options, ...(cloudflareCli ? { cloudflareCli } : {}),
+        onChanged: () => push(state), onEvent: emit, shutdownSignal: shutdown.signal,
+      });
     } catch (error) {
       if (!(error instanceof HostStoreRefusedError || error instanceof HostStoppedError)) throw error;
       // A stopped Host still exports diagnostics, with the config it would have run its daemon with.
@@ -95,6 +105,8 @@ export async function superviseHost(
     host.daemon.subscribe(observe);
     observe();
     if (!closing) methods = served;
+    // Provision only after the Host accepted and opened its stores (ADR-058 D5).
+    cloudflareCli?.start(shutdown.signal);
     return host;
   };
 
@@ -157,17 +169,18 @@ export async function runDesktopHost(exit: (code: number) => void,
     exit(await runEffectsRunner(args.slice(1)));
     return;
   }
+  const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
   if (args[0] === CLOUDFLARE_CUSTODY_COMMAND) {
-    // ADR-058 D5, D7: the request travels on stdin only, and only this role reads the watch credentials.
+    // ADR-058 D5: the request travels on stdin only, and only this role reads watch data-source secrets and the admin key.
     if (args.length !== 1) throw new Error(`${CLOUDFLARE_CUSTODY_COMMAND} takes no arguments`);
     const nativeAssetRoot = keysNativeAssetRoot();
     exit(await runCloudflareCustodyCommand(process.stdin, process.stdout, () => ({
       secrets: platformSecretStore<string>(nativeAssetRoot === undefined ? {} : { nativeAssetRoot }).scope(WATCH_CREDENTIAL_NAMESPACE),
       template: embeddedWatchTemplate(), sourceSecrets: WATCH_SOURCE_SECRETS,
+      cf: createCloudflareCliRunner(cfCommandOf(cfInstallLayout(layout.hostStorageRoot).binDir)),
     })));
     return;
   }
-  const layout = resolveHostLayout({ productId: brand.productId, productName: brand.productName });
   if (args[0] === INBOUND_MCP_STDIO) {
     exit(await runInboundMcpStdio(layout.hostStorageRoot, args.slice(1)));
     return;
@@ -216,6 +229,7 @@ export async function runDesktopHost(exit: (code: number) => void,
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
     effectsToolsFetch: fetch,
     ...watchesOf(executable, entry),
+    installCloudflareCli: ensureCloudflareCli,
   });
   exit(0);
 }

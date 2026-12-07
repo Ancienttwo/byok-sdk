@@ -23,6 +23,19 @@ function rich(): CollaborationState {
     // #823 adds `root` to the record type; the row layout must keep it (#793 25a).
     i2: { evidence: 'sha256:y', result: { revision: 2, disposition: { outcome: 'accepted' }, outbox: [] }, root: 'turn:t1' } as CommandRecord };
   state.inputs = {};
+  state.threads.exec1 = { id: 'exec1', botId: 'main', title: 'Research', origin: 'owner', state: 'open', provider: 'default', reason: 'Fast',
+    session: { provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: 'sess-1' }, createdAt: 100 };
+  state.budgets.t1 = { continuation: 1, thread: 1, threadMessage: 2, spentDurationMs: 450, spentCost: 0.02,
+    threadContinuations: { exec1: 1 }, active: { 'task-active': { startedAt: 200 } }, settled: { 'task-done': true } };
+  state.mailbox = { reports: { rep1: { id: 'rep1', botId: 'main', threadId: 'exec1', status: 'ready_for_review',
+    reason: { kind: 'reply', turnId: 't1', seq: 1 }, summary: 'Done', turnId: 't1', root: 't1', authority: 'owner', hop: 0, createdAt: 300 } } };
+  state.threadCleanups = { cl1: { id: 'cl1', botId: 'main', threadId: 'exec1', closedAt: 400,
+    session: { provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: 'sess-1' }, waitingTurnIds: [], status: 'ready', readyAt: 400 } };
+  state.providers = {
+    configuration: { coordinator: 'default', overlays: { default: { priority: 1, note: 'Primary' } }, bots: { main: { coordinator: 'default' } } },
+    usage: { u1: { kind: 'available', readAt: 500, rateLimited: false, windows: [{ usedRatio: 0.25 }] } },
+    exhausted: { e1: { deviceId: 'device', provider: 'default', until: 900, turnId: 't1', scope: 'model' } },
+  };
   return state;
 }
 
@@ -39,9 +52,15 @@ describe('H row layout (#793 D2a)', () => {
     expect(frame.team.rooms).toEqual({});
     expect(frame.team.notes).toEqual([]);
     expect(frame.commands).toEqual({});
+    expect(frame.mailbox).toEqual({ reports: {} });
+    expect(frame.threadCleanups).toEqual({});
+    expect(frame.providers).toEqual({});
     expect(frame.revision).toBe(4);
     expect(frame.team.external).toEqual({ revision: 1 });
     expect([...rows.entities.get('turn')!.keys()]).toEqual(['"2"', '"10"', '"t1"', '"b"', '"__proto__"', '"\\ud800"']);
+    expect([...rows.entities.get('mailbox_report')!.keys()]).toEqual(['"rep1"']);
+    expect([...rows.entities.get('thread_cleanup')!.keys()]).toEqual(['"cl1"']);
+    expect(rows.providers).toBeDefined();
     expect(rows.entries.get('room_message\u0000"r1"')!.bodies).toHaveLength(2);
     expect(rows.commands.get('"i1"')).not.toHaveProperty('root');
     expect(rows.commands.get('"i2"')!.root).toBe('turn:t1');

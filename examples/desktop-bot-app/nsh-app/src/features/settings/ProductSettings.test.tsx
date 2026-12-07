@@ -63,8 +63,13 @@ function permissions(overrides: Partial<PermissionRulesView> = {}): PermissionRu
   return {
     revision: 0,
     productToolsets: [],
-    userToolsets: [{ id: "notes", botAdmitted: true }, { id: "scratch", botAdmitted: false }],
+    userToolsets: [{ id: "notes" }, { id: "scratch" }],
     effects: { browser: false, desktop: false, cloudflare: false, watch: false },
+    tools: [
+      { server: "agent-browser", tool: "agent_browser_open", family: "browser", toolsetId: "agent-browser", access: "write", defaultDecision: "allow", decision: "allow" },
+      { server: "agent-browser", tool: "agent_browser_snapshot", family: "browser", toolsetId: "agent-browser", access: "read", defaultDecision: "allow", decision: "deny" },
+      { server: "cua-driver", tool: "kill_app", family: "desktop", toolsetId: "cua-driver", access: "high-risk", defaultDecision: "allow", decision: "allow" },
+    ],
     rules: {
       local: { userToolsets: "bot_selection", workspaceAccess: "bot_resources", effectTools: "allow", confirmationMode: "prompt", routineMutations: "allow", memoryMode: "inherit" },
       cloud: { userToolsets: [], workspaceAccess: "read_only", effectTools: "refuse", confirmationMode: "refuse_typed", routineMutations: "refuse", memoryMode: "read_only" },
@@ -399,7 +404,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:usage-billing")).toBe(true);
   });
 
-  test("web rules: locked rows have no control, a tool is opted in by revision, and a non-admitted tool cannot be", async () => {
+  test("web rules: locked rows have no control, a tool is opted in by revision", async () => {
     const calls: Call[] = [];
     let current = permissions({
       productToolsets: [{
@@ -424,11 +429,50 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitFor("id:permissions-cloud");
     expect(app.shows("id:permissions-product-acme-market >> text:Locked")).toBe(true);
     expect(app.shows("id:permissions-cloud-effects >> text:Locked")).toBe(true);
-    expect(app.accessibility("id:permissions-cloud-toolset-scratch")?.disabled).toBe(true);
     await app.press("id:permissions-cloud-toolset-notes");
     await app.waitUntil(() => app.accessibility("id:permissions-cloud-toolset-notes")?.checked === "true");
     expect(sent(calls, "permissions.")).toEqual([
       { method: "permissions.updateOrigin", params: { origin: "cloud", expectedRevision: 0, userToolsets: ["notes"] } },
+    ]);
+  });
+
+  test("each tool's allow / ask / deny: plain names, the default shown when changed, and the default clears the override (#2856)", async () => {
+    const calls: Call[] = [];
+    let current = permissions();
+    const app = await openSettingsPage(
+      shell(calls, {
+        connect: () => PUBLIC_CONNECT,
+        permissions: () => current,
+        answer: (method, params) => {
+          if (method === "permissions.setToolDecision") {
+            const tools = (current.tools ?? []).map((row) =>
+              row.server === params.server && row.tool === params.tool ? { ...row, decision: params.decision ?? row.defaultDecision } : row,
+            );
+            current = permissions({ ...current, revision: current.revision + 1, tools });
+            return { ok: true, view: current };
+          }
+          return null;
+        },
+      }),
+      "permissions",
+    );
+    await app.waitFor("id:permissions-tools");
+    expect(app.shows("text:Open a web page")).toBe(true);
+    expect(app.shows("text:Changes things")).toBe(true);
+    expect(app.shows("text:Only looks · Default: Allow")).toBe(true);
+    expect(app.shows("text:Risky: it always asks you first")).toBe(true);
+    expect(app.shows("text:agent_browser_open")).toBe(false);
+
+    await app.press("id:permissions-tool-agent-browser-agent_browser_open-decision");
+    await app.press("text:Ask me each time");
+    await app.waitUntil(() => sent(calls, "permissions.").length === 1);
+    await app.waitFor("text:Changes things · Default: Allow");
+    await app.press("id:permissions-tool-agent-browser-agent_browser_snapshot-decision");
+    await app.press("text:Allow >> nth=1");
+    await app.waitUntil(() => sent(calls, "permissions.").length === 2);
+    expect(sent(calls, "permissions.")).toEqual([
+      { method: "permissions.setToolDecision", params: { expectedRevision: 0, server: "agent-browser", tool: "agent_browser_open", decision: "ask" } },
+      { method: "permissions.setToolDecision", params: { expectedRevision: 1, server: "agent-browser", tool: "agent_browser_snapshot", decision: null } },
     ]);
   });
 });

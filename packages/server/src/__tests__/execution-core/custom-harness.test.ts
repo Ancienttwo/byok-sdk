@@ -26,6 +26,18 @@ it.each([undefined, { lane: 'auto' }, { ...PI, selection: undefined }, { ...PI, 
   { ...PI, harnessId: null }, MIXED, { ...GROK, selection: { mode: 'device-default', modelId: 'unexpected' } }])(
   'rejects malformed or mixed execution identity: %j', target => expect(() => validateInput(input(target))).toThrow());
 
+it('rejects a writer resume template', () => {
+  const candidate = input(PI);
+  Object.assign(candidate.execution.payload, { session: { mode: 'resume', sessionRef: 'prior-session' } });
+  expect(() => validateInput(candidate)).toThrow('fresh session or memory-reader resume');
+});
+
+it('rejects a prepared execution template', () => {
+  const candidate = input(PI);
+  Object.assign(candidate.execution.payload, { preparation: { reference: 'prepared', requestDigest: 'digest' } });
+  expect(() => validateInput(candidate)).toThrow('unprepared execution template');
+});
+
 it.each([PI, GROK])('preserves %j through enqueue, submit, settle and durable replay', async selection => {
   const root = mkdtempSync(join(tmpdir(), 'k4-identity-'));
   const filename = join(root, 'host.sqlite');

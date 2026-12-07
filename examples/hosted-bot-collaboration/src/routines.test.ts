@@ -334,14 +334,34 @@ describe.skipIf(POSTGRES_URL === undefined)('H routines on real Postgres (#793 D
     expect(await occurrenceRow(scope, key)).toEqual({ execution_superseded: false, conclusion: null });
   });
 
-  it('settles the promotion of an occurrence that a newer slot superseded, and the next sync fails its Turn', async () => {
+  it('keeps a running routine Turn and supersedes an older queued slot before promotion', async () => {
     const scope = await scoped(), id = await created(scope);
-    const { key, turn } = await fired(scope, id, FIRST);
-    await query(`UPDATE ${table('occurrence')} SET execution_superseded = true WHERE scope = $1 AND key = $2`, [storedKey(scope), storedKey(key)]);
-    await store().sync(scope, SYNC);
-    expect(await intentRow(scope, turn)).toMatchObject({ source: 'routine', retry_until: null, conclusion: 'superseded' });
-    await store().sync(scope, SYNC);
-    expect((await store().read(scope)).turns[turn]).toMatchObject({ status: 'failed', conclusion: 'superseded' });
+    const fire = async (at: number) => {
+      expect(await store().fire(scope, id, at)).toBe('fired');
+      const key = hash([id, 1, { kind: 'scheduled', plannedAt: at }]);
+      return { key, turn: `occurrence:${key}` };
+    };
+    const running = await fire(FIRST);
+    await store().sync(scope, { ...SYNC, now: FIRST });
+    await query(`UPDATE ${table('intent')} SET tries = 1, started = true, submission = 'delivered' WHERE scope = $1 AND key = $2`,
+      [storedKey(scope), storedKey(running.turn)]);
+    const old = await fire(SECOND);
+    await store().sync(scope, { ...SYNC, now: SECOND });
+    expect(await intentRow(scope, old.turn)).toBeUndefined();
+    const third = slotAfter(SECOND), latest = await fire(third);
+    await store().sync(scope, { ...SYNC, now: third });
+    const { turns } = await store().read(scope);
+    expect(turns[running.turn]).toMatchObject({ status: 'processing' });
+    expect(turns[old.turn]).toMatchObject({ status: 'failed', conclusion: 'superseded' });
+    expect(turns[latest.turn]).toMatchObject({ status: 'queued' });
+    expect(await occurrenceRow(scope, old.key)).toEqual({ execution_superseded: true, conclusion: 'superseded' });
+    expect(await intentRow(scope, old.turn)).toBeUndefined();
+    expect(await intentRow(scope, latest.turn)).toBeUndefined();
+
+    expect(await store().finish(scope, running.turn, completed(running.turn, { status_note: 'Done' }), () => third)).toBe('succeeded');
+    await store().sync(scope, { ...SYNC, now: third });
+    expect(await intentRow(scope, latest.turn)).toMatchObject({ source: 'routine', input: { payload: { session: { mode: 'fresh' } } },
+      conclusion: null });
   });
 
   it('concludes the occurrence cancelled when its routine Turn ends before promotion', async () => {

@@ -103,6 +103,16 @@ impl ByokShell {
         supervisor::subscribe_power_error(&sys, cx, listener)
     }
 
+    /// Subscribes to the Host's push events other than state (such as `watch.auth` during a Cloudflare sign-in), each the
+    /// Host's whole object, and returns an unsubscribe `Stop` callback.
+    pub fn on_host_event(
+        sys: System,
+        cx: CallCx<'_>,
+        #[args(event)] listener: Callback<JsonValue>,
+    ) -> Stop {
+        supervisor::subscribe_host_event(&sys, cx, listener)
+    }
+
     /// Subscribes to app shutdown initiation (before 10s Host graceful drain finishes) and returns an unsubscribe `Stop` callback.
     pub fn on_quitting(sys: System, cx: CallCx<'_>, listener: Callback<()>) -> Stop {
         supervisor::subscribe_quitting(&sys, cx, listener)
@@ -503,7 +513,7 @@ if (subcmd === {custody_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 27 }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
@@ -842,7 +852,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 27 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
@@ -1139,7 +1149,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 27 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
@@ -1417,7 +1427,7 @@ if (subcmd === {restore_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 27 }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -1693,7 +1703,7 @@ if (subcmd === {restore_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 27 }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -1813,7 +1823,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 27 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -1945,7 +1955,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 26 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 27 }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},

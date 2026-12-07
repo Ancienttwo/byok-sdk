@@ -10,7 +10,7 @@ import type { InstalledTools } from './tools.ts';
 export async function installTools(root: string, agentBrowser?: string): Promise<InstalledTools> {
   const layout = {
     browser: { agentBrowser: 'agent-browser', chrome: path.join('home', '.agent-browser', 'browsers', 'chrome-linux64', 'chrome') },
-    desktop: { agentDesktop: 'agent-desktop' },
+    desktop: { cuaDriver: process.platform === 'win32' ? 'cua-driver.exe' : 'cua-driver' },
   };
   const installed: Record<string, Record<string, string>> = {};
   for (const [kind, files] of Object.entries(layout)) {
@@ -23,6 +23,7 @@ export async function installTools(root: string, agentBrowser?: string): Promise
       await chmod(file, 0o755);
       installed[kind]![name] = file;
     }
+    if (kind === 'desktop' && process.platform === 'win32') await writeFile(path.join(dir, 'cua-driver-uia.exe'), 'helper');
     await writeFile(path.join(dir, 'installed.json'), JSON.stringify({ schemaVersion: 1, version: '1.0.0', files }));
   }
   return installed as unknown as InstalledTools;

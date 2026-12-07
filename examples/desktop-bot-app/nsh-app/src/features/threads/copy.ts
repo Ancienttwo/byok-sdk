@@ -2,7 +2,7 @@ import { formatDate, formatNumber, t, tCount } from "../../i18n.ts";
 import type { ThreadRefusalCode } from "../../../../src/bridge/domains/thread.ts";
 import type { ThreadReason, ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { errorText, failureText } from "../../statusCopy.ts";
-import { botName } from "../../store.ts";
+import { botName, providerLabel } from "../../store.ts";
 import { actionReasonText } from "../effects/copy.ts";
 import type { IconName } from "../../ui/index.ts";
 
@@ -36,6 +36,15 @@ function queueText(reason: Extract<ThreadReason, { kind: "queued" }>): string {
   return t("threads.reason.queuedAfter", { title: threadName(reason.after), ahead });
 }
 
+/** An AI that hit its usage limit: which one, and when it comes back when the AI said so. */
+function providerExhaustedText(reason: Extract<ThreadReason, { kind: "provider_exhausted" }>): string {
+  const ai = reason.provider === undefined ? t("threads.ai.unknown") : providerLabel(reason.provider);
+  const at = reason.resetsAt === undefined ? Number.NaN : Date.parse(reason.resetsAt);
+  return Number.isNaN(at)
+    ? t("threads.reason.provider_exhausted", { ai })
+    : t("threads.reason.provider_exhaustedUntil", { ai, at: formatDate(at) });
+}
+
 /** The words of a status reason (the Host's structured reason, from K8; the UI never derives one). */
 export function reasonText(reason: ThreadReason): string {
   switch (reason.kind) {
@@ -57,6 +66,14 @@ export function reasonText(reason: ThreadReason): string {
         : t("threads.reason.delegation", { bot: nameOf(reason.botId) });
     case "scheduled":
       return t("threads.reason.scheduled", { at: formatDate(reason.nextRunAt) });
+    case "failed":
+      return t("threads.reason.failed");
+    case "tool_approval":
+      return t("threads.reason.tool_approval");
+    case "provider_exhausted":
+      return providerExhaustedText(reason);
+    case "concurrency_full":
+      return t(reason.scope === "device" ? "threads.reason.concurrency_full.device" : "threads.reason.concurrency_full.bot");
     case "watch":
       if (reason.state === "paused") return t("threads.reason.watchPaused");
       if (reason.health !== undefined && reason.health !== "ok") return t(`watch.health.${reason.health}`);
@@ -97,7 +114,14 @@ const REFUSAL_KEYS: Readonly<Record<ThreadRefusalCode, string>> = {
   content_mismatch: "threads.refusal.message_not_found",
   not_forwardable: "threads.refusal.not_forwardable",
   thread_budget_exhausted: "threads.refusal.thread_budget_exhausted",
-  bot_thread_limit: "threads.refusal.bot_thread_limit",
+  bot_active_thread_limit: "threads.refusal.bot_active_thread_limit",
+  thread_message_budget_exhausted: "threads.refusal.thread_message_budget_exhausted",
+  forward_limit: "threads.refusal.forward_limit",
+  provider_unavailable: "threads.refusal.provider_unavailable",
+  not_main_thread: "threads.refusal.not_main_thread",
+  not_own_thread: "threads.refusal.thread_not_found",
+  invalid_reason: "threads.refusal.invalid_text",
+  invalid_text: "threads.refusal.invalid_text",
   watch_open: "threads.refusal.watch_open",
 };
 
@@ -110,6 +134,22 @@ export function refusalText(code: string): string {
 export function threadErrorText(error: { readonly code: string; readonly message: string }): string {
   const code = error.code === "invalid_params" ? /^([a-z_]+): /.exec(error.message)?.[1] : undefined;
   return code !== undefined && Object.hasOwn(REFUSAL_KEYS, code) ? refusalText(code) : errorText(error.code);
+}
+
+/** Why a thread started over instead of continuing its earlier conversation with the AI (ADR-057 D4). */
+export const sessionResetText = (reset: NonNullable<ThreadSummary["sessionReset"]>): string =>
+  t(`threads.sessionReset.${reset.reason}`);
+
+/**
+ * The facts beside a thread's status, in words: which AI works on it, that it started over, and that it changed the
+ * Bot's memory. Each is a fact, never a status.
+ */
+export function threadFacts(thread: Pick<ThreadSummary, "provider" | "sessionReset" | "memoryWarning">): string[] {
+  return [
+    ...(thread.provider === undefined ? [] : [t("threads.fact.provider", { ai: providerLabel(thread.provider) })]),
+    ...(thread.sessionReset === undefined ? [] : [sessionResetText(thread.sessionReset)]),
+    ...(thread.memoryWarning === undefined ? [] : [t("threads.fact.memoryWarning")]),
+  ];
 }
 
 type Progress = NonNullable<ThreadSummary["progress"]>;
@@ -125,7 +165,7 @@ export const progressLabel = (progress: Progress): string =>
 export function threadLabel(thread: ThreadSummary, withBot: boolean): string {
   const name = threadName(thread);
   return [withBot ? `${nameOf(thread.botId)}: ${name}` : name, statusLine(thread),
-    ...(thread.progress === undefined ? [] : [progressLabel(thread.progress)])].join(", ");
+    ...(thread.progress === undefined ? [] : [progressLabel(thread.progress)]), ...threadFacts(thread)].join(", ");
 }
 
 export { nameOf as threadBotName };

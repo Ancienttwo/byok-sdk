@@ -4,6 +4,7 @@ import {
   type Daemon, type SkillEntryStatus, type SkillRegistryErrorCode, type SkillRegistryStatus,
 } from '@byok-sdk/client';
 import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
+import { CLOUDFLARE_CLI_SKILL_ID } from '../../watch/cf-cli.ts';
 import { isRecord } from './mcp-store.ts';
 import { SkillsDamagedError, type SkillsFile, type skillsStore } from './skills-store.ts';
 import type { SkillFolderParams, BrokenSkill, RemoveSkillParams, SkillBot,
@@ -64,7 +65,11 @@ function hasNetworkPathPrefix(source: unknown): boolean {
   return isRecord(source) && typeof source.path === 'string' && /^[\\/]{2}/.test(source.path);
 }
 
-function probeLibrary(file: string, saved: SkillsFile, changedId?: string): SkillsLibrary {
+function probeLibrary(
+  file: string,
+  saved: SkillsFile,
+  changedId?: string,
+): SkillsLibrary {
   const ids = Object.keys(saved.skills);
   if (ids.length > CONFIGURED_SKILLS_MAX_ITEMS) {
     const detail = `expected at most ${CONFIGURED_SKILLS_MAX_ITEMS} saved skills`;
@@ -74,6 +79,11 @@ function probeLibrary(file: string, saved: SkillsFile, changedId?: string): Skil
   const verified: [string, SkillEntryStatus['source']][] = [];
   const broken: BrokenSkill[] = [];
   for (const id of ids.sort()) {
+    if (id === CLOUDFLARE_CLI_SKILL_ID) {
+      const detail = `Skill ${JSON.stringify(id)} uses an id that this app reserves`;
+      if (id === changedId) throw new SkillChangeError('invalid_skill_id', detail);
+      throw new SkillsDamagedError(file, detail);
+    }
     const source = saved.skills[id]!;
     try {
       // A network share is not a local folder, and probing it can contact the server.

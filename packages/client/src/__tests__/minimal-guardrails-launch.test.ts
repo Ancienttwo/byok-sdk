@@ -85,6 +85,18 @@ describe('Claude launch', () => {
     expect(args).not.toContain('--strict-mcp-config');
   });
 
+  it('passes per-offer native tool denials to Claude Code', async () => {
+    const argv: string[][] = [];
+    const adapter = new ClaudeAdapter({ resolveBin: () => ({ command: FAKE_CLAUDE, source: 'path' }), spawnFn: capturing(argv) });
+    const session = await startPreparedOperation(adapter, { target: { lane: 'auto' }, instruction: 'coordinate' }, {
+      ...await resources(process.env), disableNativeWriteTools: true,
+    });
+    sessions.push(session);
+    const args = argv[0]!;
+    expect(args[args.indexOf('--disallowedTools') + 1]!.split(',')).toEqual(expect.arrayContaining(['Write', 'Edit', 'Bash', 'Agent']));
+    expect(args).toContain('--strict-mcp-config');
+  });
+
   it('keeps the native interaction launch on the stdio prompt tool, without the skip flag', async () => {
     const directory = await tempDir('byok-minimal-guardrails-native-');
     const transcript = path.join(directory, 'transcript.jsonl');
@@ -180,7 +192,7 @@ describe('Codex sandbox', () => {
 });
 
 describe('Pi launch', () => {
-  it('passes no tool selection flags and writes a v9 launch config with no auto gate or file scope', async () => {
+  it('passes no tool selection flags and writes a v13 launch config with no auto gate or file scope', async () => {
     const argv: string[][] = [];
     const adapter = new PiAdapter({
       resolveBin: () => ({ command: FAKE_PI, source: 'env' }),
@@ -199,7 +211,7 @@ describe('Pi launch', () => {
     expect(args).toContain('--mode');
     for (const flag of ['--tools', '--exclude-tools', '--no-tools', '--no-skills', '--no-extensions']) expect(args).not.toContain(flag);
     const config = JSON.parse(await fs.readFile(args[args.indexOf('--config') + 1]!, 'utf8')) as Record<string, unknown> & { mcp: Record<string, unknown> };
-    expect(config).toMatchObject({ format: 'byok.pi.rpc-launch', version: 12, credentialSource: 'pi-auth-store', agentUserContext: 'inherit', agentHome: null, toolAuthorization: null, fileScope: null });
+    expect(config).toMatchObject({ format: 'byok.pi.rpc-launch', version: 13, disableNativeWriteTools: false, credentialSource: 'pi-auth-store', agentUserContext: 'inherit', agentHome: null, toolAuthorization: null, fileScope: null });
     expect(config).not.toHaveProperty('binding');
     expect(config).not.toHaveProperty('policy');
     expect(config.mcp).not.toHaveProperty('permissionMode');

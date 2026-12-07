@@ -1,6 +1,7 @@
 import { hash, type Conclusion } from '@byok-sdk/server/execution-core';
 import type { CollaborationState, Turn } from './model.js';
-import { inboundKey, type Conversation, type Delivery, type InboundMessage, type PushRoute, type ReplyRoute } from './channel.js';
+import { turnIntentKey } from './rules/turn.js';
+import { inboundKey, type Conversation, type Delivery, type InboundMessage, type PushRoute, type ReplyRoute, type ThreadNeedsYouNotice } from './channel.js';
 import { deliveryId } from './delivery.js';
 import { supersededDeliveryIds } from './delivery-superseded.js';
 import { mainThreadId } from './rules/threads.js';
@@ -35,9 +36,11 @@ function turnRoot(state: CollaborationState, turn: Turn): string {
 }
 function rootOpen(ledger: IntentConclusions, state: CollaborationState, root: string, conversation: Conversation): boolean {
   return Object.values(state.turns).some(turn => turnRoot(state, turn) === root && sameConversation(turnConversation(state, turn), conversation)
-    && !turn.conclusion && !ledger.intents[hash(turn.id)]?.conclusion && !['failed', 'delivered'].includes(turn.status)
+    && !turn.conclusion && !ledger.intents[hash(turnIntentKey(turn))]?.conclusion && !['failed', 'delivered'].includes(turn.status)
     && (turn.status !== 'blocked' || !state.team.seats[turn.id]))
     || Object.values(state.inputBatches ?? {}).some(batch => batch.id === root && batch.state === 'open')
+    || Object.values(state.mailbox?.reports ?? {}).some(report => report.root === root && report.consumedBy === undefined
+      && sameConversation({ kind: 'direct', id: report.botId }, conversation))
     || Object.values(state.team.seats).some(seat => state.team.rounds[seat.roundId]?.root === root && !seat.released);
 }
 /** Save with input admission, replacing a filtered row. Redelivery of an admitted input never refreshes its token. */
@@ -86,10 +89,41 @@ export function revokePush(state: CollaborationState, id: string, now: number): 
 function activePush(state: CollaborationState, conversation: Conversation): PushRoute | undefined {
   return Object.values(state.channel?.pushRoutes ?? {}).find(route => route.revokedAt === undefined && sameConversation(route.conversation, conversation));
 }
-function insert(state: CollaborationState, input: Pick<Delivery, 'taskId' | 'turnId' | 'messageId' | 'body' | 'conversation' | 'channel' | 'route'>,
+function insert(state: CollaborationState, input: Pick<Delivery, 'taskId' | 'turnId' | 'messageId' | 'body' | 'conversation' | 'channel' | 'route' | 'notice'>,
   staged = false): Delivery {
   const id = deliveryId(input.taskId, input.messageId, input.route);
   return channelState(state).deliveries[id] ??= { id, ...input, state: staged ? 'staged' : 'pending', attempts: 0 };
+}
+/**
+ * ADR-057 D10 R9: queues a single `needs_you` IM notification (carrying thread title, reason and link fields) for an
+ * executor thread. Returns `undefined` when `threadLink` is absent or no delivery route is active.
+ */
+export function queueNeedsYouNotice(ledger: IntentConclusions, state: CollaborationState, turn: Turn, taskId: string, reason: string, now: number,
+  threadLink?: (threadId: string) => string): Delivery | undefined {
+  const thread = turn.threadId === undefined ? undefined : state.threads[turn.threadId];
+  if (!threadLink || !thread || thread.origin === 'main') {
+    state.audit.push(`Delivery thread_not_main: ${taskId} needs_you:${reason}`);
+    return undefined;
+  }
+  const link = threadLink(thread.id);
+  const notice: ThreadNeedsYouNotice = { threadId: thread.id, title: thread.title, reason, link };
+  const body = `${thread.title}: needs you (${reason}). ${link}`;
+  return queueMainDelivery(ledger, state, { ...turn, threadId: mainThreadId(turn.botId) }, taskId, `needs-you:${turn.id}`, body, now, false, notice);
+}
+function queueMainDelivery(ledger: IntentConclusions, state: CollaborationState, turn: Turn, taskId: string, messageId: string, body: string, now: number,
+  staged: boolean, notice?: ThreadNeedsYouNotice): Delivery | undefined {
+  const conversation = turnConversation(state, turn), root = turnRoot(state, turn);
+  const inbound = Object.values(state.channel?.inbounds ?? {}).filter(row => row.root === root && sameConversation(row.conversation, conversation))
+    .sort((a, b) => b.sequence - a.sequence)[0];
+  if (inbound?.reply?.token && inbound.reply.expiresAt > now && rootOpen(ledger, state, root, conversation)) {
+    return insert(state, { taskId, turnId: turn.id, messageId, body, conversation, channel: inbound.reply.channel, route: { kind: 'reply', inboundId: inbound.id },
+      ...(notice ? { notice } : {}) }, staged);
+  }
+  const push = activePush(state, conversation);
+  if (push) return insert(state, { taskId, turnId: turn.id, messageId, body, conversation, channel: push.channel, route: { kind: 'push', pushRouteId: push.id },
+    ...(notice ? { notice } : {}) }, staged);
+  state.audit.push(`Delivery ${inbound?.reply ? 'reply_route_expired' : 'no_push_route'}: ${taskId} ${messageId}`);
+  return undefined;
 }
 /**
  * Called in the content acceptance transaction. No external call or projection contains the token. A `staged` delivery
@@ -97,24 +131,17 @@ function insert(state: CollaborationState, input: Pick<Delivery, 'taskId' | 'tur
  */
 export function queueDelivery(ledger: IntentConclusions, state: CollaborationState, turn: Turn, taskId: string, messageId: string, body: string, now: number,
   staged = false, threadLink?: (threadId: string) => string): Delivery | undefined {
-  // ADR-057 D4a: the IM channel carries only the Bot's `main` thread. A Turn of another thread sends one notice with the
-  // thread's title and a link to open it; its replies, questions and cards stay in the app. Without `threadLink` it sends none.
+  // ADR-057 D10 R9: IM carries only `main` replies/questions and `needs_you` notifications for executor threads.
+  // Normal per-Turn replies on non-`main` threads emit no IM notification (progress flows through `main`'s reports).
   if (turn.threadId !== undefined && turn.threadId !== mainThreadId(turn.botId)) {
-    const thread = state.threads[turn.threadId];
-    if (!threadLink || !thread) { state.audit.push(`Delivery thread_not_main: ${taskId} ${messageId}`); return undefined; }
-    const notice = `${thread.title}: ${messageId.startsWith('question:') || messageId.startsWith('card:') ? 'needs you' : 'has a new reply'}. ${threadLink(thread.id)}`;
-    return queueDelivery(ledger, state, { ...turn, threadId: mainThreadId(turn.botId) }, taskId, `thread-notice:${turn.id}`, notice, now, staged);
+    const reason = messageId.startsWith('question:') ? 'question' : messageId.startsWith('card:') ? 'card' : undefined;
+    if (reason === undefined) {
+      state.audit.push(`Delivery thread_not_main: ${taskId} ${messageId}`);
+      return undefined;
+    }
+    return queueNeedsYouNotice(ledger, state, turn, taskId, reason, now, threadLink);
   }
-  const conversation = turnConversation(state, turn), root = turnRoot(state, turn);
-  const inbound = Object.values(state.channel?.inbounds ?? {}).filter(row => row.root === root && sameConversation(row.conversation, conversation))
-    .sort((a, b) => b.sequence - a.sequence)[0];
-  if (inbound?.reply?.token && inbound.reply.expiresAt > now && rootOpen(ledger, state, root, conversation)) {
-    return insert(state, { taskId, turnId: turn.id, messageId, body, conversation, channel: inbound.reply.channel, route: { kind: 'reply', inboundId: inbound.id } }, staged);
-  }
-  const push = activePush(state, conversation);
-  if (push) return insert(state, { taskId, turnId: turn.id, messageId, body, conversation, channel: push.channel, route: { kind: 'push', pushRouteId: push.id } }, staged);
-  state.audit.push(`Delivery ${inbound?.reply ? 'reply_route_expired' : 'no_push_route'}: ${taskId} ${messageId}`);
-  return undefined;
+  return queueMainDelivery(ledger, state, turn, taskId, messageId, body, now, staged);
 }
 /** The outcome transaction of task `taskId` makes its staged deliveries sendable. The only promotion (#1762). */
 export function promoteStaged(state: CollaborationState, taskId: string): string[] {
@@ -128,7 +155,8 @@ export function promoteStaged(state: CollaborationState, taskId: string): string
  */
 export function withholdStaged(ledger: IntentConclusions, state: CollaborationState): void {
   for (const row of Object.values(state.channel?.deliveries ?? {})) {
-    if (row.state !== 'staged' || !ledger.intents[hash(row.turnId)]?.conclusion) continue;
+    const turn = state.turns[row.turnId];
+    if (row.state !== 'staged' || !ledger.intents[hash(turn ? turnIntentKey(turn) : row.turnId)]?.conclusion) continue;
     row.state = 'rejected'; row.code = 'outcome_not_applied';
     state.audit.push(`Delivery outcome_not_applied: ${row.taskId} ${row.messageId}`);
   }
@@ -151,7 +179,7 @@ export function refuseRoute(state: CollaborationState, row: Delivery): void {
   state.audit.push(`Delivery ${row.code}: ${row.taskId} ${row.messageId}`);
   const push = row.route.kind === 'reply' ? activePush(state, row.conversation) : undefined;
   if (push) insert(state, { taskId: row.taskId, turnId: row.turnId, messageId: row.messageId, body: row.body, conversation: row.conversation,
-    channel: push.channel, route: { kind: 'push', pushRouteId: push.id } });
+    channel: push.channel, route: { kind: 'push', pushRouteId: push.id }, ...(row.notice ? { notice: { ...row.notice } } : {}) });
 }
 /**
  * A reply is sent after its Turn concluded (#1762), so an open delivery keeps its token until expiry: a staged row waits for
@@ -177,7 +205,7 @@ export function resendUnknown(state: CollaborationState, id: string, now: number
   const route: Delivery['route'] = available.kind === 'reply' ? old.route : { kind: 'push', pushRouteId: available.id };
   const nextId = deliveryId(old.taskId, old.messageId, route, String(++state.sequence));
   const row: Delivery = { id: nextId, taskId: old.taskId, turnId: old.turnId, messageId: old.messageId, body: old.body, conversation: { ...old.conversation },
-    channel: available.channel, route: { ...route }, state: 'pending', attempts: 0, resendOf: old.id };
+    channel: available.channel, route: { ...route }, state: 'pending', attempts: 0, resendOf: old.id, ...(old.notice ? { notice: { ...old.notice } } : {}) };
   state.channel!.deliveries[nextId] = row;
   return row;
 }

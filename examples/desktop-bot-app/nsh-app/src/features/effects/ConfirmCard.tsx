@@ -1,32 +1,31 @@
 import { cleanup, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { formatDate, formatNumber, t, tCount } from "../../i18n.ts";
-import type { CardItem, CardSubject, EffectRunView, WatchSubject } from "../../../../src/host/conversation/view.ts";
+import type { CardItem, CardSubject, WatchSubject } from "../../../../src/host/conversation/view.ts";
 import {
-  cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, requestComputerAccess, setDetailsShown, showEffectsPreview,
+  cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, setDetailsShown,
 } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
 import {
-  browserStepText, cardErrorText, cardTitle, conditionText, desktopStepText, deviceDenied, everyText, expiresText,
-  failureCodeText, needsPermission, phaseGlyph, phaseText, sourceText, startText, stepText, windowText,
+  cardErrorText, cardTitle, conditionText, everyText, expiresText, phaseGlyph, phaseText, sourceText, windowText,
 } from "./copy.ts";
 import { Button, Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
 
 /**
- * A confirmation card in the transcript (DESIGN.md §26, ADR-058 D1, D2): everything the card would run, in words, then
- * the Bot's own note, the card's phase, and Decline / Confirm while it waits, Stop while it runs, the steps once it ran.
+ * A confirmation card in the transcript (DESIGN.md §26, ADR-058 D2, ADR-059 D9): everything the card would run, in
+ * words, then the Bot's own note, the card's phase, and Decline / Confirm while it waits, Stop while it runs.
  * K8's `confirmed` is the one authority of the owner's yes: these buttons are the only way to give it.
  */
 export function ConfirmCard(props: { item: () => CardItem }) {
   const item = props.item;
   const testID = () => `conv-card-${item().id}`;
   const command = createCommand(cardErrorText);
-  const pressed = signal<"confirm" | "reject" | "stop" | "access" | null>(null);
-  const run = (which: "confirm" | "reject" | "stop" | "access", work: () => Promise<unknown>) => {
+  const pressed = signal<"confirm" | "reject" | "stop" | null>(null);
+  const run = (which: "confirm" | "reject" | "stop", work: () => Promise<unknown>) => {
     pressed.set(which);
     void command.run(work).finally(() => pressed.set(null));
   };
   const pending = () => item().phase === "pending";
-  const stoppable = () => item().phase === "starting" || item().phase === "queued" || item().phase === "running";
+  const stoppable = () => item().phase === "starting" || item().phase === "running";
 
   let declineButton: ViewRef | undefined;
   cleanup(() => {
@@ -59,7 +58,6 @@ export function ConfirmCard(props: { item: () => CardItem }) {
             <Text class="text-sm text-foreground">{item().summary}</Text>
           </View>
         </If>
-        <If when={item().run}>{(result) => <RunSteps run={result()} subject={item().subject} testID={testID()} />}</If>
         <View accessibilityLiveRegion="polite" class="gap-0.5">
           <Text testID={`${testID()}-phase`} class="text-xs text-muted-foreground">
             {`${phaseGlyph(item())} ${phaseText(item())}`}
@@ -69,27 +67,6 @@ export function ConfirmCard(props: { item: () => CardItem }) {
           </If>
           <If when={item().phase === "unknown" || (item().phase === "running" && item().subject.kind !== "watch")}>
             <Text class="text-xs text-muted-foreground">{t("effects.card.mayHaveRun")}</Text>
-          </If>
-          <If when={deviceDenied(item())}>
-            <Text testID={`${testID()}-device-denied`} class="text-xs text-warning font-medium">{t("effects.card.deviceDenied")}</Text>
-          </If>
-          <If when={needsPermission(item())}>
-            <View testID={`${testID()}-needs-permission`} class="mt-1 flex-row flex-wrap items-center gap-2">
-              <Text class="text-xs flex-1 min-w-40 text-warning font-medium">{t("effects.card.needsPermission")}</Text>
-              <Button
-                testID={`${testID()}-open-access`}
-                variant="outline"
-                size="sm"
-                loading={pressed() === "access"}
-                disabled={pressed() !== null}
-                onPress={() => run("access", () => requestComputerAccess("accessibility"))}
-              >
-                {t("effects.card.openSystemSettings")}
-              </Button>
-            </View>
-          </If>
-          <If when={item().run?.previewUnavailable}>
-            <Text class="text-xs text-muted-foreground">{t("effects.card.previewUnavailable")}</Text>
           </If>
         </View>
         <If when={item().error}>
@@ -153,13 +130,6 @@ export function ConfirmCard(props: { item: () => CardItem }) {
             </Button>
           </View>
         </If>
-        <If when={item().run !== undefined && (item().subject.kind === "browser" || item().subject.kind === "desktop")}>
-          <View class="flex-row">
-            <Button testID={`${testID()}-preview`} variant="link" size="sm" onPress={showEffectsPreview}>
-              {t("effects.card.showPreview")}
-            </Button>
-          </View>
-        </If>
       </View>
     </Card>
   );
@@ -169,37 +139,6 @@ export function ConfirmCard(props: { item: () => CardItem }) {
 function Subject(props: { subject: CardSubject; testID: string }) {
   return (
     <View testID={`${props.testID}-subject`} class="gap-2">
-      <If when={props.subject.kind === "browser" ? props.subject : undefined}>
-        {(subject) => (
-          <View class="gap-2">
-            <View class="gap-0.5">
-              <Text class="text-xs text-muted-foreground">{t("effects.card.sites")}</Text>
-              <Each of={subject().draft.origins} key={(origin) => origin}>
-                {(origin) => (
-                  <View selectable>
-                    <Text class="text-sm font-semibold text-foreground">{origin()}</Text>
-                  </View>
-                )}
-              </Each>
-              <Text class="text-xs text-muted-foreground">{t("effects.card.sitesOnly")}</Text>
-            </View>
-            <Text class="text-xs text-muted-foreground">{startText("browser", subject().draft.basedOn)}</Text>
-            <Steps lines={subject().draft.steps.map((step) => browserStepText(step, subject().targets))} testID={props.testID} />
-            <Text class="text-xs text-muted-foreground">{t("effects.card.sharedSignIn")}</Text>
-          </View>
-        )}
-      </If>
-      <If when={props.subject.kind === "desktop" ? props.subject : undefined}>
-        {(subject) => (
-          <View class="gap-2">
-            <Text testID={`${props.testID}-as-you`} class="text-sm text-warning font-medium">
-              {t("effects.card.asYou", { app: subject().draft.app })}
-            </Text>
-            <Text class="text-xs text-muted-foreground">{startText("desktop", subject().draft.basedOn)}</Text>
-            <Steps lines={subject().draft.steps.map((step) => desktopStepText(step, subject().draft.app, subject().targets))} testID={props.testID} />
-          </View>
-        )}
-      </If>
       <If when={props.subject.kind === "watch" ? props.subject : undefined}>
         {(subject) => <WatchFacts subject={subject()} testID={props.testID} />}
       </If>
@@ -213,22 +152,6 @@ function Subject(props: { subject: CardSubject; testID: string }) {
           </View>
         )}
       </If>
-    </View>
-  );
-}
-
-/** The draft's steps, numbered. Typed text and element refs stay selectable. */
-function Steps(props: { lines: readonly string[]; testID: string }) {
-  return (
-    <View testID={`${props.testID}-steps`} role="list" accessibilityLabel={t("effects.card.steps")} class="gap-1" selectable>
-      <Each of={props.lines} key="index">
-        {(line, index) => (
-          <View class="flex-row gap-2">
-            <Text class="text-xs w-5 text-right text-muted-foreground tabular-nums">{`${formatNumber(index() + 1)}.`}</Text>
-            <Text class="flex-1 min-w-0 text-sm text-foreground">{line()}</Text>
-          </View>
-        )}
-      </Each>
     </View>
   );
 }
@@ -294,34 +217,6 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
             <Text class="text-xs text-muted-foreground">{t("watch.disclaimer")}</Text>
           </View>
         )}
-      </If>
-    </View>
-  );
-}
-
-/** A settled run's steps: `✓` done, `✕` stopped here with the reason, `○` not run. */
-function RunSteps(props: { run: EffectRunView; subject: CardSubject; testID: string }) {
-  const total = () => (props.subject.kind === "browser" || props.subject.kind === "desktop" ? props.subject.draft.steps.length : props.run.steps.length);
-  const rows = () =>
-    Array.from({ length: total() }, (_, index) => {
-      const logged = props.run.steps.find((step) => step.index === index);
-      const glyph = logged === undefined ? "○" : logged.ok ? "✓" : "✕";
-      const words = stepText(props.subject, index, logged?.op ?? "");
-      const why = logged?.code === undefined ? "" : ` · ${failureCodeText(logged.code)}`;
-      return { glyph, text: `${words}${why}`, label: t(logged === undefined ? "effects.run.notRun" : logged.ok ? "effects.run.done" : "effects.run.failed", { step: words }) };
-    });
-  return (
-    <View testID={`${props.testID}-run`} role="list" accessibilityLabel={t("effects.card.steps")} class="gap-1">
-      <Each of={rows()} key="index">
-        {(row) => (
-          <View accessible accessibilityLabel={row().label} class="flex-row gap-2">
-            <Text accessibilityElementsHidden class="text-xs w-5 text-right text-muted-foreground">{row().glyph}</Text>
-            <Text class="text-xs flex-1 min-w-0 text-foreground">{row().text}</Text>
-          </View>
-        )}
-      </Each>
-      <If when={props.run.outcome !== "completed" && props.run.steps.length === 0}>
-        <Text class="text-xs text-muted-foreground">{failureCodeText(props.run.outcome as Exclude<EffectRunView["outcome"], "completed">)}</Text>
       </If>
     </View>
   );

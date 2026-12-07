@@ -10,8 +10,8 @@ const auto: AutonomyGate = { autonomy: 'auto', record: () => { throw new Error('
 /** A plain collaboration slice and K4 facts by Turn id. The rules need no ledger and no Host. */
 function setup(targets = ['b']) {
   const bot = (id: string) => ({ id, name: id, archived: false, execution: { deviceId: `${id}-device`, payload: { agentRef: { agentId: id, profileRevision: '1' } } } });
-  const state: DelegationState = { team: { bots: { a: bot('a'), b: bot('b'), c: bot('c') } }, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {},
-    replies: {}, rejected: [], audit: [], threads: {} };
+  const state: DelegationState = { team: { bots: { a: bot('a'), b: bot('b'), c: bot('c') } }, turns: {}, budgets: {}, delegations: {}, batches: {},
+    replies: {}, rejected: [], audit: [], threads: {}, sequence: 0 };
   for (const id of ['a', 'b', 'c']) addMainThread(state, id, 0);
   const root = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   const events: string[] = [], emit = (id: string) => { events.push(id); };
@@ -25,20 +25,20 @@ function setup(targets = ['b']) {
   return { state, d, intents, facts, events, emit };
 }
 
-it('admits a delegation as a B request Turn with reserved units, from rows and facts only', () => {
+it('admits a delegation as a B request Turn with zero initial root duration/cost spend, from rows and facts only', () => {
   const { state, d, events } = setup();
-  expect(state.turns[d.id]).toMatchObject({ source: 'bot_request', botId: 'b', hop: 1, authority: 'bot', delegationId: d.id, unit: hash([d.id, 'B']) });
+  expect(state.turns[d.id]).toMatchObject({ source: 'bot_request', botId: 'b', hop: 1, authority: 'bot', delegationId: d.id });
   expect(d).toMatchObject({ status: 'queued', toAgentRef: { agentId: 'b', profileRevision: '1' }, toDeviceId: 'b-device', revision: 1 });
-  expect(state.budgets.root).toEqual({ continuation: 0, delegation: 0, thread: 0, reserved: 2 });
+  expect(state.budgets.root).toEqual({ continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 });
   expect(events).toEqual([`delegation:${d.id}:1`]);
 });
 
-it('spends the B unit at the first observed start, and maps a decline to a verdict with the busy rule', () => {
+it('reserves root budget at the first observed start, and maps a decline to a verdict with the busy rule', () => {
   for (const [code, reason] of [['agent_home_writer_busy', 'busy'], [undefined, 'busy'], ['model_unavailable', 'model_unavailable']] as const) {
     const { state, d, intents, facts, emit } = setup();
     intents[d.id] = { taskId: 'b-task', started: true };
     settleDelegations(state, facts, 1, emit);
-    expect(state.units[hash([d.id, 'B'])]!.state).toBe('spent');
+    expect(state.budgets.root!.active).toEqual({ 'b-task': { startedAt: 1 } });
     expect(d.status).toBe('running');
     intents[d.id] = { taskId: 'b-task', conclusion: 'declined', ...(code ? { declineCode: code } : {}) };
     settleDelegations(state, facts, 2, emit);
@@ -77,7 +77,7 @@ it('ignores a failed reply check after its delegation resolves and excludes reso
   expect(delegationDue(state)).toEqual([]);
 });
 
-it('keeps an uncertain sibling reply slot when a report arrives during initiator suspension', () => {
+it('delivers an uncertain sibling reply once the initiator returns after suspension, even if root budget is exhausted', () => {
   const { state, d, intents, facts, emit } = setup(['b', 'c']);
   const sibling = state.delegations[hash(['task', 'delegate', 1])]!;
   intents[sibling.id] = { taskId: 'c-task', started: true };
@@ -89,10 +89,8 @@ it('keeps an uncertain sibling reply slot when a report arrives during initiator
   resolveDelegation(state, d, 'answered', 13, emit);
   expect(d).toMatchObject({ verdict: 'answered', undelivered: 'initiator_suspended' });
   expect(d.replyTurnId).toBeUndefined();
-  const slots = state.batches.task!.slots;
-  expect(slots.map(id => state.units[id]!.state)).toEqual(['reserved', 'released']);
   state.team.bots = { ...state.team.bots, a: initiator };
-  resolveDelegation(state, sibling, 'answered', 14, emit);
-  expect(state.turns[sibling.replyTurnId!]).toMatchObject({ source: 'bot_reply', botId: 'a', status: 'queued', unit: slots[0] });
-  expect(state.units[slots[0]!]).toMatchObject({ state: 'reserved', turnId: sibling.replyTurnId });
+  // ADR-041 §6.2 / I8: an already-accepted in-flight delegation delivers a runnable reply Turn even when root budget is exhausted.
+  resolveDelegation(state, sibling, 'answered', 14, emit, undefined, undefined, { maxDurationMs: 1 });
+  expect(state.turns[sibling.replyTurnId!]).toMatchObject({ source: 'bot_reply', botId: 'a', status: 'queued' });
 });

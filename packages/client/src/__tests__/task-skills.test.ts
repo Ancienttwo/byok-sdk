@@ -4,7 +4,7 @@ import { promises as fs, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
-import { createEnvelope, decodeEnvelope, type Envelope, type ExecutionTarget } from '@byok-sdk/protocol';
+import { createEnvelope, decodeEnvelope, type Envelope, type ExecutionTarget, type RequestOrigin } from '@byok-sdk/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { PiAdapter } from '../adapters/pi/pi-adapter';
 import type { PiRpcHostConfig } from '../bin/pi-rpc-host';
@@ -48,10 +48,12 @@ function runnerFor(adapters: RuntimeAdapter[], registry: SkillRegistry, extra: P
   });
   const claims = () => sent.filter(e => e.type === 'task.claim');
   const decline = () => sent.find(e => e.type === 'task.decline')?.payload;
-  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[]) => runner.handleEnvelope(createEnvelope('task.offer', {
-    target, ...FRESH_OFFER, agentRef: freshTestAgentRef(), instruction: 'Review.', requiredSkills: [SKILL_ID],
+  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[], reader = false, wireSkill = true, origin?: RequestOrigin) => runner.handleEnvelope(createEnvelope('task.offer', {
+    target, ...FRESH_OFFER, agentRef: freshTestAgentRef(), instruction: 'Review.',
+    ...(wireSkill ? { requiredSkills: [SKILL_ID] } : {}),
+    ...(reader ? { homeAccess: 'memory-reader' as const } : {}),
     ...(requiredToolsets === undefined ? {} : { requiredToolsets }),
-  }, { taskId: TASK_ID, seq: 1 }));
+  }, { taskId: TASK_ID, seq: 1 }), origin);
   const cancel = () => runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId: TASK_ID, seq: 2 }));
   return { snapshots, scratchRoot, claims, decline, offer, cancel };
 }
@@ -88,14 +90,22 @@ async function packSkill() {
     lock: () => acquirePathMutationGate({ scope: 'skill-pack-store', targetPath: skillPacksRoot(dataDir) }) };
 }
 
-function capturingPi(launches: Array<{ config: PiRpcHostConfig; skillText: string }>) {
+interface PiLaunch {
+  config: PiRpcHostConfig;
+  skillText?: string;
+  env: NodeJS.ProcessEnv;
+}
+
+function capturingPi(launches: PiLaunch[]) {
   const pi = new PiAdapter({
     resolveBin: () => ({ command: FAKE_PI, source: 'env' }),
     runtimeEnvironment: { base: 'allowlist', allow: ['PATH', 'HOME'] },
     spawnFn: ((_command: string, args: readonly string[], options: SpawnOptions = {}) => {
       const configPath = args[args.indexOf('--config') + 1]!;
       const config = JSON.parse(readFileSync(configPath, 'utf8')) as PiRpcHostConfig;
-      launches.push({ config, skillText: readFileSync(path.join(config.skillPaths[0]!, 'SKILL.md'), 'utf8') });
+      const [skillPath] = config.skillPaths;
+      launches.push({ config, env: options.env ?? {},
+        skillText: skillPath === undefined ? undefined : readFileSync(path.join(skillPath, 'SKILL.md'), 'utf8') });
       return spawn(process.execPath, [FAKE_PI, ...args], options);
     }) as typeof spawn,
   });
@@ -104,6 +114,49 @@ function capturingPi(launches: Array<{ config: PiRpcHostConfig; skillText: strin
 }
 
 describe('TaskRunner task-scoped skills', () => {
+  it.each([
+    { origin: 'local', ready: true, binds: true },
+    { origin: 'local', ready: false, binds: false },
+    { origin: 'cloud', ready: true, binds: false },
+  ] as const)('projects the Host cf binding for origin=$origin and ready=$ready (binds=$binds)', async ({ origin, ready, binds }) => {
+    const binDir = path.join(testScratchRoot(), 'cf-bin');
+    const { entry } = await fileSkill();
+    const launches: PiLaunch[] = [];
+    const cloudflareCli = { binDir, skillId: SKILL_ID, skillDir: path.dirname(entry) };
+    const resolveOfferOptions = vi.fn(() => ready ? { cloudflareCli } : {});
+    const fixture = runnerFor([capturingPi(launches)], new SkillRegistry(), { resolveOfferOptions });
+    try {
+      await fixture.offer(undefined, undefined, true, false, origin);
+      expect(resolveOfferOptions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId: TASK_ID, origin }));
+      expect(fixture.claims()).toHaveLength(1);
+      expect(launches).toHaveLength(1);
+      const [launch] = launches;
+      const pathEntries = Object.entries(launch!.env).find(([key]) => key.toUpperCase() === 'PATH')?.[1]?.split(path.delimiter);
+      if (binds) {
+        expect(pathEntries?.[0]).toBe(binDir);
+        expect(launch!.config.skillPaths).toHaveLength(1);
+        expect(launch!.skillText).toBe(skillText('Snapshot A'));
+      } else {
+        expect(pathEntries ?? []).not.toContain(binDir);
+        expect(launch!.config.skillPaths).toEqual([]);
+      }
+    } finally {
+      await fixture.cancel();
+    }
+  });
+
+  it('declines a Cloudflare CLI binding whose bin directory contains multiple PATH entries', async () => {
+    const { entry } = await fileSkill();
+    const skillDir = path.dirname(entry);
+    const binDir = [skillDir, path.join(skillDir, 'bin')].join(path.delimiter);
+    const fixture = runnerFor([capturingPi([])], new SkillRegistry(), {
+      resolveOfferOptions: () => ({ cloudflareCli: { binDir, skillId: SKILL_ID, skillDir } }),
+    });
+    await fixture.offer(undefined, undefined, true, false, 'local');
+    expect(fixture.decline()).toMatchObject({ code: 'invalid_request', retryable: false });
+    expect(fixture.claims()).toHaveLength(0);
+  });
+
   it('declines an unknown skill before claim', async () => {
     const fixture = runnerFor([new PiAdapter()], new SkillRegistry());
     await fixture.offer();
@@ -113,7 +166,7 @@ describe('TaskRunner task-scoped skills', () => {
   });
 
   it.each([
-    ['Codex', () => new StubRuntimeAdapter('codex'), { lane: 'harness', harnessId: 'codex', selection: { mode: 'device-default' } }],
+    ['Cursor', () => new StubRuntimeAdapter('cursor'), { lane: 'harness', harnessId: 'cursor', selection: { mode: 'device-default' } }],
     ['durable Pi', () => new PiAdapter({
       durableLane: true,
       byokLauncher: { command: FAKE_PI, profileDbPath: path.resolve('unused-profiles.db'), sessionDir: testScratchRoot() },
@@ -182,15 +235,14 @@ describe('TaskRunner task-scoped skills', () => {
   it('waits before claim, then launches the original snapshot in the scoped Pi RPC lane', async () => {
     const { dataDir, config, registry, lock } = await packSkill();
     const gate = await lock();
-    const launches: Array<{ config: PiRpcHostConfig; skillText: string }> = [];
+    const launches: PiLaunch[] = [];
     const pi = capturingPi(launches);
     const unsupported = new StubRuntimeAdapter('claude');
     const fixture = runnerFor([unsupported, pi], registry, {
       runtimePreference: ['claude', 'pi'],
-      toolAuthorization: () => ({ default: 'auto', fileScope: { mode: 'home' } }),
     });
     const scratch = vi.spyOn(fixture.scratchRoot, 'create');
-    const active = fixture.offer();
+    const active = fixture.offer(undefined, undefined, true);
     try {
       try {
         await vi.waitFor(() => expect(scratch).toHaveBeenCalledTimes(1));
@@ -206,7 +258,7 @@ describe('TaskRunner task-scoped skills', () => {
       expect(unsupported.startCalls).toHaveLength(0);
       expect(launches).toHaveLength(1);
       const { config: launch, skillText: text } = launches[0]!;
-      expect(launch.version).toBe(12);
+      expect(launch.version).toBe(13);
       expect(launch.fileScope?.skills).toMatchObject({ id: 'skills', access: 'read' });
       expect(launch.skillPaths).toEqual([path.join(launch.fileScope!.skills!.path, '0-review')]);
       expect(text).toBe(skillText('Snapshot A'));

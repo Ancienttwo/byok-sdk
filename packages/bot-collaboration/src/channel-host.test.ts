@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { inboundKey, type InboundMessage, type Principal } from './channel';
 import { botLedgerOptions } from './compaction';
@@ -16,7 +17,7 @@ afterEach(async () => { await bot?.close(); await fixture?.close(); });
 async function setup(rest: Partial<BotOptions> = {}): Promise<BotOptions> {
   fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot.consume(wake, signal), agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
   const base = template(fixture.deviceId);
-  const options: BotOptions = { botId: 'main', execution: { ...base,
+  const options: BotOptions = { ...testProviderOptions(), botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'channel' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } },
     connector: settlingConnector(() => bot), dreaming: false, ...rest };
@@ -77,7 +78,8 @@ it('refuses a non-owner approval, answer and cancel with an audit row, and the o
   const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
   const connector = settlingConnector(() => bot, run);
   await setup({ connector });
-  const root = await bot.input('setup', 'Ask me and draft a message', { threadId: bot.mainThreadId() });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  const root = await bot.input('setup', 'Ask me and draft a message', { threadId: work });
   await finish(root, { ask_user: { question: 'Continue?', answerKind: 'text' },
     confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!, question = Object.values(bot.snapshot().questions)[0]!;
@@ -112,7 +114,8 @@ it('refuses a given undefined, null or malformed principal as unverified, while 
   const run = vi.fn((card: CardStart) => ({ ok: true, externalId: card.id }));
   const connector = settlingConnector(() => bot, run);
   await setup({ connector });
-  const root = await bot.input('setup', 'Draft a message', { threadId: bot.mainThreadId() });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  const root = await bot.input('setup', 'Draft a message', { threadId: work });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
   // For example, a button callback whose verification failed and gave no principal.

@@ -4,8 +4,9 @@ Cloudflare Worker template for numeric watches, deployed into the end user's
 own Cloudflare account. The root entry builds the Worker (`createWatchWorker`)
 and its `WatchHub` Durable Object, which schedules checks with Durable Object
 alarms and keeps hits in the fixed `watch-inbox.v1` inbox; `./inbox` is the
-Host's outbound inbox reader and `./custody` holds the Cloudflare API
-operations the custody role process runs. The design is
+Host's outbound inbox reader. The custody role uses `./custody` for the deployed
+Worker's admin routes and the Host-installed `cf` CLI for deployment and secret
+writes. The design is
 [ADR-059](../../docs/adr/ADR-059-watch-triggers.md).
 
 MIT licensed. Node.js 24.22.3 or newer.

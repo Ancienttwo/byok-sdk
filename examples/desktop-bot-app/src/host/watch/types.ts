@@ -1,6 +1,49 @@
-/** The watch views the bridge carries (ADR-059 D9, D10). No field holds a credential: the inbox key stays in the Host. */
+/** The watch views the bridge carries (ADR-058 D5; ADR-059 D9, D10). No field holds a credential: the inbox key stays in the Host. */
 import type { WatchCheckError, WatchHealth, WatchUpgradeImpact } from '@byok-sdk/protocol/watch';
 import type { WatchSecretState, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
+
+/** Non-secret Cloudflare account entry reported by `cf auth whoami` for Settings › Connectors › Cloudflare. */
+export interface CloudflareAccountInfo {
+  readonly id: string;
+  readonly name?: string;
+}
+
+/** Current `cf` CLI sign-in state read from `cf auth whoami` (ADR-058 D5). Never stored in ledger or sent to models. */
+export type CloudflareAuthState =
+  | { readonly status: 'unknown' }
+  | { readonly status: 'cli_missing'; readonly message: string }
+  | { readonly status: 'signed_out'; readonly checkedAt: number }
+  | {
+    readonly status: 'signed_in';
+    readonly accounts: readonly CloudflareAccountInfo[];
+    readonly email?: string;
+    readonly checkedAt: number;
+  };
+
+/** Active `cf auth login` flow shown in Settings › Connectors › Cloudflare (ADR-058 D5). */
+export type CloudflareLoginState =
+  | { readonly status: 'idle' }
+  | { readonly status: 'starting'; readonly mode: 'device-code' | 'browser'; readonly startedAt: number }
+  | {
+    readonly status: 'challenge';
+    readonly mode: 'device-code';
+    readonly verificationUrl: string;
+    readonly userCode: string;
+    readonly startedAt: number;
+  };
+
+/** Host-to-UI bridge event emitted during `cf auth login` (ADR-058 D5). */
+export type CloudflareLoginEvent =
+  | { readonly state: 'starting'; readonly mode: 'device-code' | 'browser' }
+  | { readonly state: 'challenge'; readonly mode: 'device-code'; readonly verificationUrl: string; readonly userCode: string }
+  | { readonly state: 'succeeded'; readonly accounts: readonly CloudflareAccountInfo[]; readonly email?: string }
+  | { readonly state: 'cancelled' }
+  | { readonly state: 'failed'; readonly code: string; readonly message: string };
+
+export interface WatchLoginParams {
+  /** Default `'device-code'` (`cf auth login --no-browser`). `'browser'` runs `cf auth login` as a local convenience. */
+  readonly mode?: 'device-code' | 'browser';
+}
 
 export type WatchConnectionView =
   | { readonly state: 'none' }
@@ -15,8 +58,6 @@ export type WatchConnectionView =
     readonly url: string;
     readonly scriptName: string;
     readonly generation: number;
-    /** The resident per-Worker Editor token was proven (ADR-058 D7). */
-    readonly editorVerified: boolean;
   };
 
 export interface WatchRowView {
@@ -50,8 +91,10 @@ export interface WatchPushEndpointView {
 
 export interface WatchView {
   readonly connection: WatchConnectionView;
-  /** Which Cloudflare tokens custody holds, by presence only. */
-  readonly credentials: { readonly adminToken: boolean; readonly editorToken: boolean };
+  /** Native `cf` CLI login state from `cf auth whoami` (ADR-058 D5). */
+  readonly auth: CloudflareAuthState;
+  /** Active device-code or browser login flow, if one is in progress. */
+  readonly login: CloudflareLoginState;
   readonly secrets: readonly { readonly name: string; readonly state: WatchSecretState; readonly optional?: boolean }[];
   /** Public Worker inbound URLs for `signed_vendor_push` sources while connected (ADR-063 D2.3). */
   readonly pushEndpoints: readonly WatchPushEndpointView[];
@@ -70,6 +113,6 @@ export interface WatchView {
   readonly lastError: { readonly code: string; readonly message: string; readonly at: number } | null;
   /** Standing-watch impact against this build's catalog while `connection.state === 'upgrade_needed'`; null otherwise. */
   readonly upgradeImpact: WatchUpgradeImpact | null;
-  /** The dashboard pages where the owner deletes the Worker and revokes the tokens (ADR-058 D7). */
-  readonly links: { readonly workers: string; readonly userApiTokens: string; readonly accountApiTokens: string };
+  /** Dashboard link where the owner deletes the Worker after disconnect (ADR-058 D5). */
+  readonly links: { readonly workers: string };
 }

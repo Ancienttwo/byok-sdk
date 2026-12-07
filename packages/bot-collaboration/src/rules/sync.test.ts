@@ -4,11 +4,11 @@ import { DEVICE_NOT_BOUND, DEVICE_SWITCHING, syncTurn, type DeviceRefusal, type 
   type SyncRefusal, type SyncState } from './sync';
 import type { Json, Rejection, Turn } from './turn';
 import type { IntentFact } from './delegation';
-import { outcomeOffer, SYSTEM_PROMPT, systemPrompt, type CheckedOffer, type DraftChoices } from './schema';
+import { COORDINATOR_SYSTEM_PROMPT, outcomeOffer, systemPrompt, type CheckedOffer, type DraftChoices } from './schema';
 import { canonical } from '@byok-sdk/server/execution-core/canonical';
-import { mainThreadId } from './threads';
+import { mainThreadId, ownerThreadId, routineThreadId } from './threads';
 
-const OPTIONS: SyncOptions<never> = { now: 1000, models: ['default'], readOnlyToolsets: [],
+const OPTIONS: SyncOptions<never> = { now: 1000, models: ['default'], providers: ['default'],
   limits: { turnLimit: 12, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 }, historyMode: false, routines: [] };
 const execution: FreezeExecution = { payload: {} };
 
@@ -185,7 +185,7 @@ describe('syncTurn', () => {
     expect([waiting.status, ready.schemas.t1]).toEqual(['queued', undefined]);
   });
 
-  it('#881: freezes a prompt with only the offered actions in both team modes, and the full prompt otherwise', () => {
+  it('#881: freezes a prompt with only the offered actions in both team modes, and the full role prompt otherwise', () => {
     const prompt = (external: boolean, offer?: CheckedOffer) => {
       const s = state();
       Object.assign(s.team.bots.main!, { autonomy: 'auto' });
@@ -194,14 +194,14 @@ describe('syncTurn', () => {
       if (step?.kind !== 'freeze') throw new Error('The Turn did not freeze');
       return (step.input.execution as { payload: { instruction: string } }).payload.instruction.split('\n\nRequest:\n')[0];
     };
-    const delegateOnly = outcomeOffer({ actions: { turn: ['delegate'] } });
-    expect(prompt(true, delegateOnly)).toBe(systemPrompt(['delegate', 'status_note']));
-    expect(prompt(true, delegateOnly)).not.toContain('ask_user');
-    expect(prompt(false, delegateOnly)).toBe(systemPrompt(['delegate', 'status_note']));
-    // No offer, or an offer that does not narrow the Turn actions: the prompt is unchanged.
+    const openOnly = outcomeOffer({ actions: { turn: ['open_thread'] } });
+    expect(prompt(true, openOnly)).toBe(systemPrompt(['open_thread', 'status_note'], undefined, 'coordinator'));
+    expect(prompt(true, openOnly)).not.toContain('ask_user');
+    expect(prompt(false, openOnly)).toBe(systemPrompt(['open_thread', 'status_note'], undefined, 'coordinator'));
+    // No offer, or an offer that does not narrow the Turn actions: the full coordinator prompt is unchanged.
     for (const external of [true, false]) {
-      expect(prompt(external)).toBe(SYSTEM_PROMPT);
-      expect(prompt(external, outcomeOffer({ timeZones: ['Asia/Shanghai'] }))).toBe(SYSTEM_PROMPT);
+      expect(prompt(external)).toBe(COORDINATOR_SYSTEM_PROMPT);
+      expect(prompt(external, outcomeOffer({ timeZones: ['Asia/Shanghai'] }))).toBe(COORDINATOR_SYSTEM_PROMPT);
     }
   });
 });
@@ -211,11 +211,18 @@ describe('draft choices (ADR-058 D2)', () => {
     required: ['basedOn', 'url'], properties: { basedOn: { enum: ['fresh'] }, url: { type: 'string', minLength: 1, maxLength: 200 } } } }] });
   const basedOn = (s: SyncState<FreezeExecution>, turnId: string) =>
     s.schemas[turnId]!.properties!.confirmable_action!.items!.properties!.draft!.properties!.basedOn!.enum;
-  /** The state with a second ready Bot `helper`, and a queued Turn of each Bot. */
+  /** The state with a second ready Bot `helper`, and a queued executor-thread Turn of each Bot. */
   function twoBots() {
     const s = state();
     (s.team.bots as Record<string, unknown>).helper = { ...s.team.bots.main!, id: 'helper', name: 'Helper', mainBot: false };
-    return { s, main: turn(s, { status: 'queued' }), helper: turn(s, { id: 't2', root: 't2', botId: 'helper', status: 'queued' }) };
+    const mainWork = ownerThreadId('main', 'work'), helperWork = ownerThreadId('helper', 'work');
+    (s.threads as Record<string, unknown>)[mainWork] = { id: mainWork, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0 };
+    (s.threads as Record<string, unknown>)[helperWork] = { id: helperWork, botId: 'helper', title: 'Work', origin: 'owner', state: 'open', createdAt: 0 };
+    return {
+      s,
+      main: turn(s, { status: 'queued', threadId: mainWork }),
+      helper: turn(s, { id: 't2', root: 't2', botId: 'helper', threadId: helperWork, status: 'queued' }),
+    };
   }
 
   it('freezes each Turn with the choices of its own Bot, and the static enum without a callback', () => {
@@ -248,8 +255,10 @@ describe('draft choices (ADR-058 D2)', () => {
     const s = state(), agentRef = { agentId: 'main', profileRevision: '1' };
     const bot = s.team.bots.main!;
     (s.team.bots as Record<string, typeof bot>).main = { ...bot, execution: { payload: { agentRef } } };
+    const rThread = routineThreadId('main', 'r-1');
+    (s.threads as Record<string, unknown>)[rThread] = { id: rThread, botId: 'main', title: 'Routine', origin: 'routine', state: 'open', createdAt: 0 };
     const ref = { routineId: 'r-1', definitionVersion: 1 };
-    const row = turn(s, { id: 'occurrence:o1', root: 'occurrence:o1', source: 'routine', request: '', status: 'queued', sealedRoutine: ref });
+    const row = turn(s, { id: 'occurrence:o1', root: 'occurrence:o1', threadId: rThread, source: 'routine', request: '', status: 'queued', sealedRoutine: ref });
     const sealedTemplate = { sealing: { scopeId: 'scope-1', epoch: 1, categories: ['task-input'] }, agentRef, notAfter: '2099-01-01T00:00:00.000Z',
       template: { ciphertext: 'c' } } as unknown as SealedRoutineTemplate;
     const step = syncTurn(s, row, facts(), { ...OPTIONS, offer, sealedTemplate: () => sealedTemplate,
@@ -270,7 +279,7 @@ describe('a sealed routine Turn (#953)', () => {
     const s = state();
     const bot = s.team.bots.main!;
     (s.team.bots as Record<string, typeof bot>).main = { ...bot, execution: { payload: { agentRef: { ...agentRef, profileRevision: revision },
-      instruction: 'template default', requiredToolsets: [] } as FreezeExecution['payload'] } };
+      instruction: 'template default', requiredToolsets: [], coordinator: true } as FreezeExecution['payload'] } };
     return s;
   }
   const sealedOptions = (lookup = (r: typeof ref) => r.routineId === ref.routineId && r.definitionVersion === ref.definitionVersion ? sealedTemplate : undefined):
@@ -282,6 +291,7 @@ describe('a sealed routine Turn (#953)', () => {
     expect(step?.kind).toBe('routine');
     const { payload } = (step as { execution: { payload: Record<string, unknown> } }).execution;
     expect(payload).not.toHaveProperty('instruction');
+    expect(payload).not.toHaveProperty('coordinator');
     expect(payload).toMatchObject({ agentRef, requiredToolsets: [], sealing: sealedTemplate.sealing, sealed: sealedTemplate.template,
       routineRef: { ...ref, notAfter: sealedTemplate.notAfter }, terminalProjection: { mode: 'result-document', schema: s.schemas['occurrence:o1'] } });
     expect(payload.sealed).toBe(sealedTemplate.template);

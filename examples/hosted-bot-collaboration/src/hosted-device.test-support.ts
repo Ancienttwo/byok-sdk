@@ -48,7 +48,11 @@ export async function openHostedDevice(cloud: CanaryCloud, tenant: TenantId, ser
     /** The SDK calls of the tenant, as H binds them. */
     const port: FrozenSubmitPort & HostedTaskPort = {
       submit: input => cloud.submitAgentExecution(tenant, input),
-      submitSealed: input => cloud.submitSealedAgentExecution(tenant, input),
+      submitSealed: input => {
+        const { session } = input.payload;
+        if (session.mode !== 'fresh') throw new Error('A hosted sealed routine must start a fresh session');
+        return cloud.submitSealedAgentExecution(tenant, { ...input, payload: { ...input.payload, session } });
+      },
       offer: taskId => cloud.readTaskOffer(tenant, taskId),
       attempt: taskId => cloud.readTaskAttempt(tenant, taskId),
       deviceTerminal: taskId => cloud.readDeviceTerminal(tenant, taskId),

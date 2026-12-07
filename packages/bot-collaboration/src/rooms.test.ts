@@ -92,9 +92,9 @@ it('requires explicit speech, offers management only to Main Bots, and checks cu
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: group }, { speech: { kind: 'pass' } }).ok).toBe(true);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: group }, { room_call: { members: ['b0'] }, speech: { kind: 'pass' } }).ok).toBe(true);
   expect(group.properties).not.toHaveProperty('create_bot');
-  const ordinary = { ...turn, source: 'user', authority: 'owner' } as Turn;
-  expect(outcomeSchema('b1', state, ordinary).properties).not.toHaveProperty('speech');
-  const main = outcomeSchema('b0', state, ordinary);
+  const ordinary = (botId: string) => ({ ...turn, botId, threadId: mainThreadId(botId), source: 'user', authority: 'owner' } as Turn);
+  expect(outcomeSchema('b1', state, ordinary('b1')).properties).not.toHaveProperty('speech');
+  const main = outcomeSchema('b0', state, ordinary('b0'));
   expect(Object.keys(main.properties!)).toEqual(expect.arrayContaining(['create_bot', 'update_bot', 'delete_bot', 'create_room', 'team_note']));
   state.team.bots.b0!.mainBot = false;
   applyManagement(state, 'b0', 'stale-role', { team_note: { text: 'forbidden' } }, { default: template('device') }, accept, 0);

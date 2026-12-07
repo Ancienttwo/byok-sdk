@@ -263,10 +263,10 @@ export async function handleOffer(
     stageSucceeded('home');
 
     stage('limits');
-    const offerLimits = this['admitOfferLimits'](phase, payload);
+    const offerLimits = this['admitOfferLimits'](phase, payload, agentRef, origin);
     if (offerLimits === undefined) return;
     stageSucceeded('limits');
-    const { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills } = offerLimits;
+    const { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions } = offerLimits;
 
     stage('runtime');
     const runtime = await this['prepareOfferRuntime'](phase, {
@@ -276,7 +276,7 @@ export async function handleOffer(
         return scratch;
       },
       payload, agentRef, preparation, preparedMemorySelected, ordinaryMemoryMode, ordinaryMemoryMcp, messageRequirement, terminalProjection,
-      readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, blobAbort,
+      readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, localOptions, blobAbort, origin,
     });
     if (runtime === undefined) return;
     stageSucceeded('runtime');
@@ -285,7 +285,7 @@ export async function handleOffer(
 
     stage('workspace');
     const workspace = await bindOfferWorkspace.call(this, phase, held, {
-      agentRef, readerAttempt, sessionRef, homeAccess, homeBusyCode, pick, prepared, messageRequirement, terminalProjection,
+      agentRef, readerAttempt, sessionRef, homeAccess, homeBusyCode, pick, prepared, resourceFolders: runtime.resourceFolders, messageRequirement, terminalProjection,
     });
     if (workspace === undefined) return;
     stageSucceeded('workspace');
@@ -295,7 +295,7 @@ export async function handleOffer(
     const sealed = await sealOfferManifest.call(this, phase, {
       agentBinding, agentRef, agentMemory, preparation, preparedMemorySelected, readerAttempt, sessionRef, env, mcpEnv,
       mcpToolsetTools, offered, pick, prepared, scratch, requiredToolsets, resolvedMcp, requiredSkills, projectedSkills, projectedSkillsRoot, workspaceDir, blobAbort,
-      preparationLane, terminalProjection, searchServers, innerNonces,
+      preparationLane, terminalProjection, searchServers, innerNonces, disableNativeWriteTools: runtime.disableNativeWriteTools,
       origin, nativeSessions: payload.nativeSessions !== undefined,
     });
     if (sealed === undefined) return;
@@ -321,7 +321,9 @@ export async function handleOffer(
       origin,
       agentBinding, sessionLease, ordinaryMemoryMode, ordinaryMemoryMcp, readerAttempt, sessionRef, env, mcpEnv, mcpToolsetTools, mcpToolApprovals, pick, prepared, scratch, manifest,
       preparedLaunch, runtimeLaunch, resolvedInstruction, images, taskMcpServers, blobAbort, startupDeadline, toolAuthorization,
-      projectedSkills: sealed.projectedSkills, projectedSkillsRoot: sealed.projectedSkillsRoot,
+      disableNativeWriteTools: runtime.disableNativeWriteTools, mediatedMcpServers: runtime.mediatedMcpServers,
+      bindMcpPermissionContext: runtime.bindMcpPermissionContext, resourceFolders: workspace.resourceFolders,
+      projectedSkills: sealed.projectedSkills, projectedSkillsRoot: sealed.projectedSkillsRoot, scopedReader: sealed.scopedReader,
     }, {
       agentBinding, readerAttempt, pick, scratch, appliedAgentHomeProjection, readerMemoryBaseline, preparedObservation, toolAuthorization,
       workspaceDir, blobAbort, payload, messageRequirement, terminalProjection, mcpHub, resolvedMcp,
