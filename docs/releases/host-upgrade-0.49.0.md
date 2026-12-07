@@ -1,14 +1,14 @@
 # Host upgrade to 0.49.0
 
-This checklist covers the upgrade from the published 0.48.0 release to the
-0.49.0 candidate. Hosts on an earlier release first follow the
+This checklist covers the upgrade from 0.48.0 to the published 0.49.0
+release. Hosts on an earlier release first follow the
 [0.48.0 checklist](host-upgrade-0.48.0.md) and its predecessors.
 
 0.49.0 moves the wire to v9. Wire v8 and v9 peers refuse each other, so the
 Host, server and daemons upgrade together onto fresh wire stores. K8 ledgers
 and durable Pi replicas written by 0.48.x are refused and are rebuilt, not
 migrated. The 0.48.0 → 0.49.0
-[upgrade manifest](../../packages/client/upgrade-manifest.json) records 19
+[archived upgrade manifest](../../packages/client/upgrade-history/0.48.0-0.49.0.json) records 19
 breaking and 26 additive entries. All public `@byok-sdk/*` packages move to
 0.49.0 together, including the first publication of `@byok-sdk/watch-worker`.
 

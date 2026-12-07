@@ -242,8 +242,10 @@ the committed budgets between releases.
 4. Stage rollout, read back signature verification and agent operational health, then promote. Roll back through the host channel; do not delete quarantine or durable local/cloud truth.
 5. npm publication is a separate registry action, driven by `scripts/release/publish.mjs` against the tarballs CI already accepted. Exact package names/versions, tarball contents, local npm session/2FA policy and registry readback are all verified before the release is tagged:
 
-   The current route uses the owner's local npm session and OTP on release
-   day. Follow the local steps below. This route attaches no provenance.
+   The current route uses the owner's local npm session with npm web
+   authentication on release day: set `npm_config_auth_type=web` and the owner
+   approves each write in the browser (since 0.49.0; no OTP is typed or
+   passed). Follow the local steps below. This route attaches no provenance.
 
    Ordinary pull requests and main pushes use impact-scoped checks. Full validation is a release acceptance action only: dispatch `gh workflow run ci.yml --ref release/<version> -f release_sha=<full-approved-sha>` on the release branch below. The workflow rejects a mismatched SHA and any ref other than `main` or a `release/*` candidate branch; its `CI required` gate must succeed before consuming the release artifact. A feature, fix or diagnosis branch never runs the complete matrix: if its plan fails on an unmapped path, add a reviewed mapping in `scripts/ci/select-impact.mjs`. Do not substitute ordinary main-push success or an earlier candidate's checks for this exact-SHA release evidence.
 
@@ -258,7 +260,7 @@ the committed budgets between releases.
 
       On the release machine, Node's automatic IPv4/IPv6 family selection can time out against `registry.npmjs.org` while `curl` succeeds: `npm view` fails with `ETIMEDOUT`, or after about 79 seconds falls back to stale cache. Before running `publish.mjs`, run `export NODE_OPTIONS="--no-network-family-autoselection --dns-result-order=ipv4first"`.
 
-      After a large tarball is published, registry visibility can lag beyond the `publish.mjs` readback window. The first 0.48.0 run received `E404` for the client for roughly four minutes and exited before tagging. Re-run the same command to resume readback under the rules for uncertain or partial publication and **Partial stable** below.
+      After a large tarball is published, registry visibility can lag beyond the `publish.mjs` readback window. The first 0.48.0 run received `E404` for the client for roughly four minutes, and the first 0.49.0 run for roughly eight; both exited before tagging. Re-run the same command to resume readback under the rules for uncertain or partial publication and **Partial stable** below.
 
       npm `E409` (`Cannot publish over previously staged version`) means the registry holds a staged copy awaiting approval. The owner approves it in npmjs.com under Staged Packages or uses `npx npm@latest stage list` and `npx npm@latest stage approve <id>`. Re-run the same publish command. It skips versions already published with the frozen integrity, reads back the full release and creates the tag.
 

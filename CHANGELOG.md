@@ -4,9 +4,9 @@
 
 - **Breaking (client, #2853).** The client vendors OAR 0.146.0 (fork `byok/0.146.0`). The default minimum versions move to agy 1.5.25 and Grok 1.0.104, the versions OAR 0.146.0 accepts; an older CLI is refused at detection with `version_unsupported` and the upgrade command. Upstream Codex model listing now reports the `defaultEffort` from Codex's own `model_reasoning_effort` configuration (OAR #1248), and Grok projects its background shell and monitor tasks (OAR #1319). The vendored session options gain `maxTokens`, which the SDK does not pass. The vendored Codex session follows upstream's experimental realtime voice controller (OAR #1350); the SDK does not expose it. [Host steps](docs/releases/host-upgrade-next-minor.md#oar-01460-2853)
 
-## 0.49.0 (prepared, 2026-12-07)
+## 0.49.0 — 2026-12-07 (published)
 
-[Candidate notes](docs/releases/v0.49.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)
+[Release notes](docs/releases/v0.49.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)
 
 0.49.0 moves the wire to v9. Wire v8 and v9 peers refuse each other: drain v8 work, upgrade the Host, server and daemons together, and start on fresh wire stores. K8 ledgers and durable Pi replicas written by 0.48.x are refused and rebuilt, not migrated. The manifest has 19 breaking and 26 additive entries. `@byok-sdk/watch-worker` joins the release train as a first publication.
 

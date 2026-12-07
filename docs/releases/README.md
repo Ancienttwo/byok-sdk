@@ -5,17 +5,20 @@ This page holds the standing steps that every release repeats.
 
 ## Publishing
 
-The current route uses the owner's local npm session and OTP on release
-day. Use the accepted CI artifacts, print the plan, then obtain the owner's
+The current route uses the owner's local npm session with npm web
+authentication (`npm_config_auth_type=web`, approved in the browser) on
+release day. Use the accepted CI artifacts, print the plan, then obtain the owner's
 publication authorization. Follow the
 [release responsibility runbook](../../deploy/runbooks/release-responsibility.md#release-checklist).
 
 ## Upgrade manifest
 
-The [0.49.0 candidate](v0.49.0.md) carries the 0.48.0 → 0.49.0 manifest
+The [0.49.0 release](v0.49.0.md) carries the 0.48.0 → 0.49.0 manifest
 with 19 breaking and 26 additive entries. Follow the
-[Host upgrade checklist](host-upgrade-0.49.0.md). Subsequent changes belong
-to the [next-MINOR checklist](host-upgrade-next-minor.md).
+[Host upgrade checklist](host-upgrade-0.49.0.md). The cut manifest is archived
+at `packages/client/upgrade-history/0.48.0-0.49.0.json` and the baseline reflects
+the published snapshot. Subsequent changes belong to the
+[next-MINOR checklist](host-upgrade-next-minor.md).
 
 The [0.48.0 release](v0.48.0.md) carries the 0.47.1 → 0.48.0 manifest
 with three breaking and seven additive entries. Follow the
@@ -68,7 +71,7 @@ A release ships `packages/client/upgrade-manifest.json` with one entry per Host-
 from evidence, not the author's judgment (see "Freeze rule" in
 `docs/protocol.md`). The wire is at major 9
 ([Wire v9](host-upgrade-0.49.0.md#wire-v9-2780)). 0.48.0 is the last v8 release,
-and the 0.49.0 candidate is the first v9 release.
+and 0.49.0 is the first v9 release.
 
 Retired v2 evidence. `golden/v2.envelopes.ndjson`, `golden/v2.http.ndjson`
 and the v2 registry `golden/releases.json` (floor 0.25.0; 0.25.0, 0.26.0 and
@@ -107,7 +110,7 @@ rejects v8 envelopes.
 v9 evidence. The initial `golden/v9.envelopes.ndjson` and
 `golden/v9.http.ndjson` derive from the frozen v8 corpus through
 `packages/protocol/src/__tests__/generate-v9-corpus.mjs`. `golden/v9.releases.json`
-registers the 0.49.0 candidate with 538 envelope and 44 HTTP lines. Each
+registers the 0.49.0 release with 538 envelope and 44 HTTP lines. Each
 registered stable release pins line counts and SHA-256 prefixes for both
 corpora. Covered prefixes are immutable, and further lines are append-only.
 
