@@ -7,6 +7,7 @@ import { botName, clearWatchAuth, hostReady, reloadWatchView, watchAuth, watchVi
 import { CLOUDFLARE_LINK_ORIGINS, type WatchRowView, type WatchView } from "../../../../src/bridge/domains/watch.ts";
 import { Alert, AlertTitle, Badge, Button, Empty, EmptyHeader, EmptyTitle, Icon, Input, QrCode, Select, Spinner } from "../../ui/index.ts";
 import { PageIntro, Section } from "./SettingsLayout.tsx";
+import { CopyButton } from "../../components/copy-button.tsx";
 import { loadWatchImpactTranslations } from "./watchImpactCopy.ts";
 
 loadWatchImpactTranslations();
@@ -219,6 +220,8 @@ function CloudflareRow(props: { view: WatchView; connected: Connected | null }) 
     if (signedIn?.email !== undefined) parts.push(signedIn.email);
     const running = props.view.watches.filter((watch) => watch.state === "active").length;
     parts.push(tCount("watch.row.running", running));
+    const pushWatches = props.view.usage.projected.pushWatchCount;
+    if (pushWatches > 0) parts.push(tCount("watch.usage.pushWatches", pushWatches));
     const today = props.view.usage.today;
     if (today !== null) parts.push(t("watch.row.today", { share: percent(today.rowWrites / props.view.usage.freeTier.rowWritesPerDay) }));
     return parts.join(" · ");
@@ -378,6 +381,7 @@ function ConnectedBody(props: { view: WatchView; connection: Connected }) {
           </View>
         </View>
       </If>
+      <PushEndpointsList view={props.view} />
       <SecretsList view={props.view} />
       <WatchList view={props.view} />
       <If when={props.view.usage.projected.warn}>
@@ -426,26 +430,62 @@ function ConnectedBody(props: { view: WatchView; connection: Connected }) {
   );
 }
 
-/** Data-source keys (ADR-059 D9): missing → saved on this computer → written into the Worker. A value never comes back. */
+/** Inbound webhook URLs for `signed_vendor_push` sources while connected (ADR-063 D2.3, O7). */
+function PushEndpointsList(props: { view: WatchView }) {
+  return (
+    <If when={props.view.pushEndpoints.length > 0}>
+      <View testID="watches-push-endpoints" class="gap-2">
+        <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">{t("watch.push.title")}</Text>
+        <Each of={props.view.pushEndpoints} key={(endpoint) => endpoint.sourceId}>
+          {(endpoint) => (
+            <View testID={`watches-push-endpoint-${endpoint().sourceId}`} class="gap-0.5">
+              <View class="flex-row items-center gap-2">
+                <Text class="text-xs font-medium text-foreground flex-1">{endpoint().label}</Text>
+                <Badge variant="outline">{endpoint().vendor}</Badge>
+              </View>
+              <View class="flex-row items-center gap-2">
+                <View class="flex-1" selectable>
+                  <Text testID={`watches-push-url-${endpoint().sourceId}`} class="text-xs font-mono text-muted-foreground">
+                    {endpoint().url}
+                  </Text>
+                </View>
+                <CopyButton text={endpoint().url} accessibilityLabel={t("watch.copyLink")} />
+              </View>
+            </View>
+          )}
+        </Each>
+        <Text testID="watches-push-disclaimer" class="text-xs text-muted-foreground">{t("watch.pushDisclaimer")}</Text>
+      </View>
+    </If>
+  );
+}
+
+/**
+ * Data-source keys (ADR-059 D9, ADR-063 D2.3): missing → saved on this computer → written into the Worker, or deleted
+ * after rotation. A value never comes back.
+ */
 function SecretsList(props: { view: WatchView }) {
   return (
     <If when={props.view.secrets.length > 0}>
       <View testID="watches-secrets" class="gap-2">
         <Text role="header" accessibilityLevel={3} class="text-xs font-semibold text-muted-foreground">{t("watch.secrets.title")}</Text>
         <Each of={props.view.secrets} key={(secret) => secret.name}>
-          {(secret) => <SecretRow name={secret().name} state={secret().state} />}
+          {(secret) => <SecretRow name={secret().name} state={secret().state} optional={secret().optional === true} />}
         </Each>
       </View>
     </If>
   );
 }
 
-function SecretRow(props: { name: string; state: "in_worker" | "in_custody" | "missing" }) {
+function SecretRow(props: { name: string; state: "in_worker" | "in_custody" | "missing"; optional: boolean }) {
   const typed = signal("");
   return (
     <View testID={`watches-secret-${props.name}`} class="gap-1">
       <View class="flex-row items-center gap-2">
         <Text class="text-xs font-medium text-foreground flex-1">{props.name}</Text>
+        <If when={props.optional}>
+          <Badge variant="outline">{t("watch.secret.optional")}</Badge>
+        </If>
         <Badge variant={props.state === "in_worker" ? "success" : props.state === "in_custody" ? "secondary" : "outline"}>{t(`watch.secret.${props.state}`)}</Badge>
       </View>
       <If when={props.state === "missing"}>
@@ -484,6 +524,19 @@ function SecretRow(props: { name: string; state: "in_worker" | "in_custody" | "m
             onPress={() => void run(() => bridge.call("watch.putSecret", { name: props.name }))}
           >
             {t("watch.secret.put")}
+          </Button>
+        </View>
+      </If>
+      <If when={props.state === "in_worker"}>
+        <View class="flex-row">
+          <Button
+            testID={`watches-secret-delete-${props.name}`}
+            variant="ghost"
+            size="sm"
+            loading={busy()}
+            onPress={() => void run(() => bridge.call("watch.deleteSecret", { name: props.name }))}
+          >
+            {t("watch.secret.delete")}
           </Button>
         </View>
       </If>
