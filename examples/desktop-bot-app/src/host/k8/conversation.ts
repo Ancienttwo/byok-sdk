@@ -6,7 +6,6 @@ import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadErro
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
 import type { CardPort } from '../effects/connector.ts';
-import type { EffectsOffer } from '../effects/offer.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TaskOwner } from '../task-links.ts';
 import type { BotProfile, InputEntry, RoomMentions, RoomProfile, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
@@ -53,11 +52,6 @@ export interface ConversationOptions {
   readonly readOnlyToolsets: readonly string[];
   /** K8's `dreaming` from the user's settings (`dreamingOption`): `false` turns dreaming off and ends open dream routines. */
   readonly dreaming: { readonly models: readonly string[] } | false;
-  /**
-   * The Host's external operations (ADR-058): what K8 offers a Bot Turn, and the connector of its confirmed cards, given
-   * K8's side of it. K8 may start a card while it recovers, so the port answers from the moment K8 exists.
-   */
-  readonly effects: { readonly offer: EffectsOffer; connector(port: CardPort): BotOptions['connector'] };
   /** The IANA zones a Bot may schedule routines in ({@link routineTimeZones}). */
   readonly timeZones: readonly string[];
   /** Watches (ADR-059), when this Host ships a watch Worker template. Absent: K8 has no watch section or branch. */
@@ -95,21 +89,19 @@ function teamSnapshot(roster: Roster): TeamSnapshot {
 /**
  * What K8 offers every Bot Turn of this Host. A Bot splits work into its own threads, forwards owner input between
  * them (ADR-057 D3, D4b), reacts to human inputs of the thread (ADR-057 §7), and schedules its own routines in the
- * device's zones; each occurrence is a Turn in the routine's
- * own thread (#2713, ADR-057 D8). `confirmable_action` comes only with the external operations the settings register
- * (ADR-058 D1) or with connected watches (ADR-059 D9).
+ * device's zones; each occurrence is a Turn in the routine's own thread (#2713, ADR-057 D8). `confirmable_action`
+ * comes only with connected watches (ADR-059 D9); browser and desktop tools run as MCP tools on reader Turns (ADR-058 D1).
  */
-export function hostOffer(options: Pick<ConversationOptions, 'effects' | 'timeZones' | 'watches'>): OutcomeOffer {
+export function hostOffer(options: Pick<ConversationOptions, 'timeZones' | 'watches'>): OutcomeOffer {
   // ADR-059 D9: while watches are connected K8 adds its `watch_*` branches, so `confirmable_action` is offered even with
   // no Host branch of its own.
   const watching = options.watches?.connected() === true;
-  const confirmable = [...options.effects.offer.confirmable(), ...(watching ? options.watches!.confirmable() : [])];
+  const confirmable = watching ? [...options.watches!.confirmable()] : [];
   const turn = ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', 'react', ...ROUTINE_ACTIONS] as const;
   return confirmable.length || watching
     ? { actions: { turn: [...turn, 'confirmable_action'] }, confirmable, timeZones: options.timeZones }
     : { actions: { turn: [...turn] }, timeZones: options.timeZones };
 }
-const confirmableActions = (offer: OutcomeOffer): ReadonlySet<string> => new Set(offer.confirmable?.map(spec => spec.action));
 /** The Bot and Turn of a card, while its Bot is not archived. */
 function cardOwner(bot: BotCollaboration, cardId: string): { botId: string; turnId: string } | undefined {
   const { cards, turns, team } = bot.snapshot();
@@ -131,11 +123,6 @@ export class Conversation {
   readonly bot: BotCollaboration;
   /** K8's current `models`: `options.models` until {@link setModels} replaces them. */
   private models: Readonly<Record<string, ExecutionTemplate>>;
-  /**
-   * The confirmable actions of the offer K8 holds. K8 refuses a draft choice for an action its offer lacks, and the
-   * settings change before the offer does, so the choices name only these.
-   */
-  private offered: ReadonlySet<string> = new Set();
   private constructor(options: ConversationOptions, bot: BotCollaboration) {
     this.options = options;
     this.bot = bot;
@@ -159,22 +146,20 @@ export class Conversation {
         // the messages its Bot can see from the store.
         team: 'external', rooms: 'external', dreaming: options.dreaming, readOnlyToolsets: options.readOnlyToolsets,
         outcome: offer,
-        draftChoices: botId => {
-          const offered = bound().offered;
-          return Object.fromEntries(Object.entries(options.effects.offer.choices(botId)).filter(([action]) => offered.has(action)));
-        },
-        connector: (() => {
-          const port: CardPort = {
-            owner: cardId => cardOwner(bound().bot, cardId),
-            settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
-          };
-          const effects = options.effects.connector(port);
-          const watches = options.watches?.connector(port);
-          return {
-            validateDraft: (action, draft) => effects.validateDraft?.(action, draft),
-            start: (card, signal) => (watches?.(card, signal) ? undefined : effects.start(card, signal)),
-          } satisfies BotOptions['connector'];
-        })(),
+        ...(options.watches ? {
+          connector: (() => {
+            const port: CardPort = {
+              owner: cardId => cardOwner(bound().bot, cardId),
+              settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
+            };
+            const watches = options.watches.connector(port);
+            return {
+              start: (card, signal) => {
+                if (!watches(card, signal)) throw new Error(`This Host has no connector for ${card.action}`);
+              },
+            } satisfies BotOptions['connector'];
+          })(),
+        } : {}),
         ...(options.watches ? { watches: options.watches.options } : {}),
         history: input => bound().history(input),
         roomHistory: input => bound().roomHistory(input),
@@ -186,7 +171,6 @@ export class Conversation {
       throw error;
     }
     conversation = new Conversation(options, bot);
-    conversation.offered = confirmableActions(offer);
     try {
       await conversation.applyRoster(options.store.roster());
       await bot.recover();
@@ -357,11 +341,10 @@ export class Conversation {
     this.models = models;
   }
 
-  /** The Host's offer changed (external operations settings, the watch connection or its secrets): Turns frozen from now on take it. */
+  /** The Host's offer changed (the watch connection or its secrets): Turns frozen from now on take it. */
   async offerChanged(): Promise<void> {
     const offer = hostOffer(this.options);
     await this.bot.setOffer(offer);
-    this.offered = confirmableActions(offer);
   }
 
   /** The Bot's routines, each with its thread and next run (K8 `routines`). */

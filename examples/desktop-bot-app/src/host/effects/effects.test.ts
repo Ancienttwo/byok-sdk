@@ -1,48 +1,77 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import net from 'node:net';
-import { createInterface } from 'node:readline';
-import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Win32JobObjectFailure, type OwnedTreeJob } from '@byok-sdk/client/adapters';
-import { botLedgerOptions, type BotOptions } from '@byok-sdk/bot-collaboration';
-import { commitInLedger, outcomeOffer, outcomeSchema, stateOf, type CardStart } from '@byok-sdk/bot-collaboration/host-kit';
-import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
-import { BROWSER_RUN, DESKTOP_RUN, EFFECT_RUN_DEADLINE_MS } from '../../effects/protocol.ts';
+import type { OwnedTreeJob } from '@byok-sdk/client/adapters';
+import { TASK_ASSERTION_SCHEMA_ID } from '@byok-sdk/core';
+import type { ByokServer } from '@byok-sdk/server';
+import {
+  BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID, EFFECTS_BRIDGE_TOKEN_ENV, EFFECTS_BROWSER_ROUTE,
+  EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE,
+} from '../../effects/protocol.ts';
 import { browserRuntimePaths, browserSessionName, ensurePrivateDir } from '../../effects/private-dir.ts';
+import type { HostContext } from '../domains.ts';
 import { EFFECT_SHOTS_PER_BOT, HostStore } from '../store/store.ts';
 import { cleanupLeftoverBrowserSessions } from './browser-cleanup.ts';
-import type { CardPort } from './connector.ts';
-import type { HostContext } from '../domains.ts';
 import { createEffectsDomain } from './domain.ts';
+import {
+  createEffectsBridgeToken, effectsMcpToolRules, effectsReservedToolsets, verifyEffectsBridgeRequest,
+} from './mcp-endpoint.ts';
 import { UNTRUSTED_NOTICE } from './report.ts';
 import { RunnerProcess, runnerEnvironment } from './runner-process.ts';
-import { EffectsService, effectsLayout, type EffectsServiceOptions } from './service.ts';
-import { EffectSessions } from './sessions.ts';
-import { checkExecutable, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError, type ExecutableProbe } from './settings.ts';
+import { EffectsService, effectsLayout, type EffectsBinding, type EffectsServiceOptions } from './service.ts';
+import { DESKTOP_QUEUE_REASON, EffectSessions } from './sessions.ts';
+import {
+  checkExecutable, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError, type ExecutableProbe,
+} from './settings.ts';
 import type { EffectsSettings } from './types.ts';
 
 const FAKE_RUNNER = fileURLToPath(new URL('./fake-runner.mjs', import.meta.url));
+const SERVER_URL = 'http://127.0.0.1:43123';
+const PRODUCT_ID = 'desktop-bot-app';
+const DEVICE_ID = 'device-test-1';
 const SETTINGS: EffectsSettings = {
   browser: { agentBrowser: '/opt/agent-browser/bin/agent-browser', chrome: '/opt/chrome/chrome' },
-  desktop: { agentDesktop: '/opt/agent-desktop/bin/agent-desktop' },
+  desktop: { cuaDriver: '/opt/cua-driver/bin/cua-driver' },
 };
 /** Every registered path is an executable file. */
 const okProbe: ExecutableProbe = { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} };
 
+interface AuthRequest {
+  readonly taskId: string;
+  readonly summary: string;
+  readonly signal: AbortSignal | undefined;
+}
+
 interface Fixture {
-  root: string; runtimeRoot: string | undefined; log: string; store: HostStore; service: EffectsService; connector: BotOptions['connector'];
-  settles: { cardId: string; outcome: { result: unknown } | { error: string } }[];
-  owners: Map<string, { botId: string; turnId: string }>; offerChanges: number;
+  root: string;
+  runtimeRoot: string | undefined;
+  log: string;
+  store: HostStore;
+  service: EffectsService;
+  authRequests: AuthRequest[];
+  authHandler: (req: AuthRequest) => Promise<{ approved: boolean; reason?: string }>;
+  tasks: Map<string, {
+    botId: string;
+    profileRevision: string;
+    homeAccess: 'memory-reader' | 'memory-writer';
+    status: 'claimed' | 'running' | 'completed';
+    cancelled?: boolean;
+  }>;
   skipClose?: boolean;
 }
+
 let fixtures: Fixture[] = [];
 const extraPids: number[] = [];
 const extraDirs: string[] = [];
+
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const f of fixtures) {
@@ -59,386 +88,673 @@ afterEach(async () => {
   for (const dir of extraDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
+function fakeServer(tasks: Fixture['tasks']): Pick<ByokServer, 'tasks'> {
+  return {
+    tasks: {
+      attempt: async taskId => {
+        const entry = tasks.get(taskId);
+        if (!entry) return undefined;
+        return {
+          taskId,
+          deviceId: DEVICE_ID,
+          status: entry.status,
+          agentRef: { agentId: entry.botId, profileRevision: entry.profileRevision },
+          ...(entry.cancelled ? { cancellation: { requestedAt: new Date().toISOString() } } : {}),
+        } as never;
+      },
+      offer: async taskId => {
+        const entry = tasks.get(taskId);
+        if (!entry) return undefined;
+        return {
+          taskId,
+          deviceId: DEVICE_ID,
+          payload: {
+            homeAccess: entry.homeAccess,
+            agentRef: { agentId: entry.botId, profileRevision: entry.profileRevision },
+          },
+        } as never;
+      },
+    } as Pick<ByokServer, 'tasks'>['tasks'],
+  };
+}
+
+function fakeBinding(
+  store: HostStore,
+  tasks: Fixture['tasks'],
+  onAuth: (req: AuthRequest) => Promise<{ approved: boolean; reason?: string }>,
+): EffectsBinding {
+  return {
+    store,
+    server: fakeServer(tasks),
+    serverUrl: SERVER_URL,
+    productId: PRODUCT_ID,
+    daemon: {
+      status: () => ({ deviceId: DEVICE_ID }) as never,
+      requestToolAuthorization: (taskId, summary, signal) => onAuth({ taskId, summary, signal }),
+    },
+  };
+}
+
+function makeAssertion(overrides: Partial<{
+  issuer: string;
+  productId: string;
+  deviceId: string;
+  audience: string;
+  jti: string;
+  issuedAt: string;
+  expiresAt: string;
+  taskId: string;
+  agentId: string;
+  profileRevision: string;
+  toolsetId: string;
+}> = {}) {
+  const now = Date.now();
+  return {
+    schema: TASK_ASSERTION_SCHEMA_ID,
+    algorithm: 'ed25519',
+    protected: {
+      version: 1,
+      issuer: overrides.issuer ?? new URL(SERVER_URL).origin,
+      productId: overrides.productId ?? PRODUCT_ID,
+      deviceId: overrides.deviceId ?? DEVICE_ID,
+      audience: overrides.audience ?? EFFECTS_TOOLSET_AUDIENCE,
+      jti: overrides.jti ?? randomBytes(16).toString('base64url'),
+      issuedAt: overrides.issuedAt ?? new Date(now - 1_000).toISOString(),
+      expiresAt: overrides.expiresAt ?? new Date(now + 60_000).toISOString(),
+      taskId: overrides.taskId ?? 'task-1',
+      agentRef: {
+        agentId: overrides.agentId ?? 'writer',
+        profileRevision: overrides.profileRevision ?? 'rev-1',
+      },
+      toolsetId: overrides.toolsetId ?? BROWSER_TOOLSET_ID,
+    },
+    signature: Buffer.alloc(64, 7).toString('base64url'),
+  };
+}
+
 async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-'));
   const log = path.join(root, 'runner.log');
   await writeFile(log, '');
   const store = HostStore.open(':memory:');
-  const settles: Fixture['settles'] = [];
-  const owners = new Map<string, { botId: string; turnId: string }>();
   const runtimeBase = options.runtimeBase ?? root;
   const layout = effectsLayout(root, runtimeBase, options.sessions?.platform);
-  const fixture = { root, runtimeRoot: layout.runtimeRoot, log, store, settles, owners, offerChanges: 0 } as Fixture;
+  const authRequests: AuthRequest[] = [];
+  const tasks: Fixture['tasks'] = new Map();
+  const fixture = {
+    root,
+    runtimeRoot: layout.runtimeRoot,
+    log,
+    store,
+    authRequests,
+    tasks,
+    authHandler: async () => ({ approved: true }),
+  } as unknown as Fixture;
   const service = new EffectsService({
-    hostStorageRoot: root, runner: { command: process.execPath, args: [FAKE_RUNNER, log, ...modes] },
-    store: effectsSettingsStore(effectsSettingsFile(root)), settings: SETTINGS, changed: () => {}, probe: okProbe,
+    hostStorageRoot: root,
+    runner: { command: process.execPath, args: [FAKE_RUNNER, log, ...modes] },
+    store: effectsSettingsStore(effectsSettingsFile(root)),
+    settings: SETTINGS,
+    changed: () => {},
+    probe: okProbe,
     runtimeBase,
     ...options,
     sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000, cleanupGraceMs: 2_000, ...options.sessions },
   });
-  const port: CardPort = {
-    owner: cardId => owners.get(cardId),
-    settle: async (cardId, outcome) => { settles.push({ cardId, outcome }); return { outcome: 'settled' }; },
-  };
-  const connect = await service.bind({ store, offerChanged: async () => { fixture.offerChanges++; } }, []);
-  Object.assign(fixture, { service, connector: connect(port) });
+  await service.bind(fakeBinding(store, tasks, async req => {
+    fixture.authRequests.push(req);
+    return fixture.authHandler(req);
+  }), []);
+  fixture.service = service;
   fixtures.push(fixture);
   return fixture;
 }
 
-const browserDraft = (basedOn = 'fresh', steps: Json[] = [{ op: 'open', url: 'https://example.com/' }]) =>
-  ({ basedOn, origins: ['https://example.com'], steps });
-const desktopDraft = (basedOn = 'fresh') => ({ basedOn, app: 'com.apple.TextEdit', steps: [{ op: 'observe' }] });
-
-it.each([
-  { action: DESKTOP_RUN, draft: { ...desktopDraft(), steps: [{ op: 'focus' }] }, reason: 'a fresh card starts with observe' },
-  { action: DESKTOP_RUN, draft: desktopDraft(), reason: undefined },
-  { action: BROWSER_RUN, draft: { ...browserDraft(), steps: [{ op: 'observe' }] }, reason: 'a fresh card starts with open' },
-  { action: BROWSER_RUN, draft: browserDraft(), reason: undefined },
-  { action: BROWSER_RUN, draft: { ...browserDraft(), steps: [{ op: 'open', url: 'https://other.example/' }] },
-    reason: 'open goes to https://other.example, which is not in origins' },
-])('stages $action with draft $draft and refusal $reason', async ({ action, draft, reason }) => {
-  const f = await open();
-  const ledger = new HostLedger(':memory:', 'effects', botLedgerOptions);
-  try {
-    const botId = 'writer', threadId = 'thread', turnId = 'turn', taskId = 'task';
-    ledger.transaction(s => {
-      const state = stateOf(s.application);
-      state.team.bots[botId] = { id: botId, name: 'Writer', role: 'Writer', persona: '', model: 'default',
-        mainBot: true, archived: false, revision: '1', readyRevision: '1',
-        execution: { deviceId: 'device', payload: { target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
-          session: { mode: 'fresh' }, instruction: 'Inspect', agentRef: { agentId: botId, profileRevision: '1' },
-          terminalProjection: { mode: 'result-document', contract: 'test', schema: { type: 'object' } } } } };
-      const turn = state.turns[turnId] = { id: turnId, root: turnId, threadId, botId, source: 'user', status: 'processing', request: 'Inspect', hop: 0 };
-      const offer = outcomeOffer({ confirmable: f.service.offer.confirmable() });
-      state.schemas[turnId] = outcomeSchema(botId, state, turn, ['default'], [], offer);
-    });
-    const proposal = { action, summary: 'Inspect', draft };
-    const publish = vi.fn(), deliver = vi.fn();
-    commitInLedger(ledger, { scope: ledger.tenant, commandId: taskId, command: {
-      kind: 'outcome', taskId, turnId, document: { confirmable_action: [proposal] },
-    } }, () => ({
-      now: () => 0, publish, deliver,
-      outcome: {
-        committed: { intent: () => undefined }, manage: () => {},
-        createRoutine: () => { throw new Error('Unexpected routine'); }, updateRoutine: () => {}, cancelRoutine: () => {},
-        validateDraft: (action, draft) => f.connector.validateDraft?.(action, draft),
-      },
-    }));
-    const state = stateOf(ledger.snapshot().application);
-    if (reason !== undefined) {
-      expect(state.cards).toEqual({});
-      expect(publish).not.toHaveBeenCalled();
-      expect(deliver).not.toHaveBeenCalled();
-      expect(state.rejected).toEqual([{ botId, threadId, taskId, action: 'confirmable_action', reason: `invalid_draft: ${reason}` }]);
-    } else {
-      expect(Object.values(state.cards)).toMatchObject([{ state: 'pending', action: proposal }]);
-      expect(state.rejected).toEqual([]);
-    }
-  } finally {
-    ledger.close();
-  }
-});
-
-/** Starts one confirmed card of a Bot, as K8 would after the claim. */
-async function start(f: Fixture, cardId: string, botId: string, action: string, draft: unknown, signal = new AbortController().signal) {
-  f.owners.set(cardId, { botId, turnId: `turn-${cardId}` });
-  const card: CardStart = { id: cardId, action, draft: draft as CardStart['draft'], deadlineAt: Date.now() + EFFECT_RUN_DEADLINE_MS };
-  await f.connector.start(card, signal);
+function callBrowser(
+  f: Fixture,
+  botId: string,
+  tool: string,
+  args: Record<string, unknown> = {},
+  extra: { taskId?: string; turnId?: string; threadId?: string; signal?: AbortSignal } = {},
+) {
+  return f.service.callTool({
+    kind: 'browser',
+    taskId: extra.taskId ?? `task-${botId}`,
+    botId,
+    turnId: extra.turnId ?? `turn-${botId}`,
+    threadId: extra.threadId ?? `thread-${botId}`,
+    tool,
+    arguments: args,
+    signal: extra.signal ?? new AbortController().signal,
+  });
 }
-const settled = (f: Fixture, cardId: string) => vi.waitFor(() => {
-  const found = f.settles.find(row => row.cardId === cardId);
-  if (!found) throw new Error(`Card ${cardId} has not settled`);
-  return found.outcome;
-}, { timeout: 10_000 });
+
+function callDesktop(
+  f: Fixture,
+  botId: string,
+  tool: string,
+  args: Record<string, unknown> = {},
+  extra: { taskId?: string; turnId?: string; threadId?: string; signal?: AbortSignal } = {},
+) {
+  return f.service.callTool({
+    kind: 'desktop',
+    taskId: extra.taskId ?? `task-${botId}`,
+    botId,
+    turnId: extra.turnId ?? `turn-${botId}`,
+    threadId: extra.threadId ?? `thread-${botId}`,
+    tool,
+    arguments: args,
+    signal: extra.signal ?? new AbortController().signal,
+  });
+}
+
 async function events(f: Fixture): Promise<Array<Record<string, unknown> & { pid: number; event: string; at: number }>> {
   return (await readFile(f.log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
 }
+
 /** A killed process that nobody reaped yet is a zombie: dead for this purpose. */
 const alive = (pid: number) => {
   try { process.kill(pid, 0); } catch { return false; }
   if (process.platform !== 'linux') return true;
   try { return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return false; }
 };
-const resultOf = (outcome: { result: unknown } | { error: string }) => {
-  if (!('result' in outcome)) throw new Error(`Expected a result, got the error ${outcome.error}`);
-  return outcome.result as Record<string, unknown> & { steps: Record<string, unknown>[]; nextBasedOn: string[] };
-};
-
-it('settles a run with its report once when its screenshots cannot be stored, naming no screenshot', async () => {
-  const f = await open();
-  const recordShots = vi.spyOn(f.store, 'recordShots').mockImplementation(() => { throw new Error('database or disk is full'); });
-  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft('fresh', [{ op: 'open', url: 'https://example.com/' }, { op: 'observe' }]));
-  const result = resultOf(await settled(f, 'c1'));
-  expect(recordShots).toHaveBeenCalledTimes(1);
-  expect(result).toMatchObject({
-    action: BROWSER_RUN, outcome: 'completed', previewUnavailable: true, latestObservation: 'obs-0000000000000002',
-    nextBasedOn: ['obs-0000000000000002', 'fresh'], observations: { untrusted: true, items: [{ step: 0 }, { step: 1 }] },
-  });
-  expect(result.steps.map(step => step.shot)).toEqual([undefined, undefined]);
-  await new Promise(resolve => setTimeout(resolve, 50));
-  expect(f.settles.filter(row => row.cardId === 'c1')).toHaveLength(1);
-  expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not be stored'), expect.any(Error));
-});
 
 it('checks registered paths: absolute, existing, a regular executable file, and a native .exe on Windows', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-paths-'));
   try {
-    const exe = path.join(root, 'agent-browser'), plain = path.join(root, 'notes.txt');
+    const exe = path.join(root, 'cua-driver'), plain = path.join(root, 'notes.txt');
     await writeFile(exe, '#!/bin/sh\n'); await chmod(exe, 0o755);
     await writeFile(plain, 'text'); await chmod(plain, 0o644);
-    expect(await checkExecutable('browser.agentBrowser', exe)).toBeUndefined();
+    expect(await checkExecutable('desktop.cuaDriver', exe)).toBeUndefined();
     expect(await checkExecutable('browser.agentBrowser', 'bin/agent-browser')).toMatchObject({ code: 'effects_path_not_absolute', field: 'browser.agentBrowser' });
     expect(await checkExecutable('browser.chrome', path.join(root, 'missing'))).toMatchObject({ code: 'effects_path_missing', field: 'browser.chrome' });
     expect(await checkExecutable('browser.chrome', root)).toMatchObject({ code: 'effects_path_not_file' });
     if (process.platform !== 'win32' && process.getuid?.() !== 0) {
-      expect(await checkExecutable('desktop.agentDesktop', plain)).toMatchObject({ code: 'effects_path_not_executable' });
+      expect(await checkExecutable('desktop.cuaDriver', plain)).toMatchObject({ code: 'effects_path_not_executable' });
     }
     const windows: ExecutableProbe = { ...okProbe, platform: 'win32' };
     expect(await checkExecutable('browser.agentBrowser', 'C:\\Users\\me\\AppData\\Roaming\\npm\\agent-browser.cmd', windows))
       .toMatchObject({ code: 'effects_path_not_exe' });
+    expect(await checkExecutable('desktop.cuaDriver', 'C:\\Tools\\cua-driver.cmd', windows))
+      .toMatchObject({ code: 'effects_path_not_exe' });
     expect(await checkExecutable('browser.agentBrowser', '\\Tools\\agent-browser.exe', windows)).toMatchObject({ code: 'effects_path_not_absolute' });
     expect(await checkExecutable('browser.agentBrowser', '\\\\server\\share\\agent-browser.exe', windows)).toBeUndefined();
-    expect(await checkExecutable('browser.agentBrowser', 'C:\\Tools\\agent-browser.EXE', windows)).toBeUndefined();
+    expect(await checkExecutable('desktop.cuaDriver', 'C:\\Tools\\cua-driver.EXE', windows)).toBeUndefined();
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-it('saves settings atomically, refuses a bad path naming its field, and stops on a damaged file', async () => {
+it('saves schemaVersion 2 settings atomically, preserves persisted grants on path updates, and fails closed on v1 or damaged files', async () => {
   const f = await open([], { settings: {} });
   const missing: ExecutableProbe = { ...okProbe, stat: async file => { if (file.endsWith('chrome')) throw new Error('ENOENT'); return { isFile: () => true }; } };
-  const refusing = new EffectsService({ hostStorageRoot: f.root, runtimeBase: f.root, runner: { command: process.execPath, args: [] }, settings: {},
-    store: effectsSettingsStore(effectsSettingsFile(f.root)), changed: () => {}, probe: missing });
+  const refusing = new EffectsService({
+    hostStorageRoot: f.root, runtimeBase: f.root, runner: { command: process.execPath, args: [] }, settings: {},
+    store: effectsSettingsStore(effectsSettingsFile(f.root)), changed: () => {}, probe: missing,
+  });
   expect(await refusing.saveSettings(SETTINGS)).toMatchObject({ ok: false, code: 'effects_path_missing', field: 'browser.chrome' });
   await expect(readFile(effectsSettingsFile(f.root))).rejects.toThrow(/ENOENT/);
 
-  expect(await f.service.saveSettings(SETTINGS)).toMatchObject({ ok: true, view: { settings: SETTINGS, browserSessions: {}, desktopSession: null } });
-  expect(JSON.parse(await readFile(effectsSettingsFile(f.root), 'utf8'))).toEqual({ schemaVersion: 1, ...SETTINGS });
-  expect(await effectsSettingsStore(effectsSettingsFile(f.root)).read()).toEqual(SETTINGS);
-  expect(f.offerChanges).toBe(1);
+  const withGrants: EffectsSettings = {
+    ...SETTINGS,
+    grants: { writer: { sites: ['https://example.com'], apps: ['TextEdit'] } },
+  };
+  expect(await f.service.saveSettings(withGrants)).toMatchObject({
+    ok: true,
+    view: { settings: withGrants, browserSessions: {}, desktopSession: null, threadPreviews: {} },
+  });
+  expect(JSON.parse(await readFile(effectsSettingsFile(f.root), 'utf8'))).toEqual({ schemaVersion: 2, ...withGrants });
+  expect(await effectsSettingsStore(effectsSettingsFile(f.root)).read()).toEqual(withGrants);
 
-  await writeFile(effectsSettingsFile(f.root), JSON.stringify({ schemaVersion: 1, browser: { agentBrowser: '/x' } }));
+  // Updating executable paths without passing `grants` preserves existing per-Bot grants.
+  expect(await f.service.saveSettings({
+    browser: SETTINGS.browser!,
+    desktop: { cuaDriver: '/opt/other/cua-driver' },
+  })).toMatchObject({
+    ok: true,
+    view: {
+      settings: {
+        browser: SETTINGS.browser,
+        desktop: { cuaDriver: '/opt/other/cua-driver' },
+        grants: { writer: { sites: ['https://example.com'], apps: ['TextEdit'] } },
+      },
+    },
+  });
+
+  // Schema v1 and legacy `agentDesktop` both fail closed (no migration or alias).
+  await writeFile(effectsSettingsFile(f.root), JSON.stringify({ schemaVersion: 1, browser: SETTINGS.browser }));
+  await expect(effectsSettingsStore(effectsSettingsFile(f.root)).read()).rejects.toBeInstanceOf(EffectsSettingsDamagedError);
+
+  await writeFile(effectsSettingsFile(f.root), JSON.stringify({ schemaVersion: 2, desktop: { agentDesktop: '/opt/agent-desktop' } }));
   await expect(effectsSettingsStore(effectsSettingsFile(f.root)).read()).rejects.toBeInstanceOf(EffectsSettingsDamagedError);
 });
 
-it('offers browser_run and desktop_run only for registered backends', async () => {
-  const f = await open([], { settings: {} });
-  expect(f.service.offer.confirmable()).toEqual([]);
-  expect(f.service.offer.choices('writer')).toEqual({});
+it('registers controlled hostReservedToolsets and classifies every MCP tool as read, write, or high-risk', () => {
+  const token = createEffectsBridgeToken();
+  const reserved = effectsReservedToolsets({ command: '/app/host', args: ['byok-effects-runner'] }, SERVER_URL, token);
+  expect(Object.keys(reserved).sort()).toEqual([BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID]);
+  expect(reserved[BROWSER_TOOLSET_ID]).toEqual({
+    exposure: 'direct',
+    mcpServers: {
+      [BROWSER_TOOLSET_ID]: {
+        command: '/app/host',
+        args: ['byok-effects-runner', 'mcp', 'browser', SERVER_URL],
+        env: { [EFFECTS_BRIDGE_TOKEN_ENV]: token },
+        taskContext: true,
+      },
+    },
+  });
+  expect(reserved[DESKTOP_TOOLSET_ID]).toEqual({
+    exposure: 'direct',
+    mcpServers: {
+      [DESKTOP_TOOLSET_ID]: {
+        command: '/app/host',
+        args: ['byok-effects-runner', 'mcp', 'desktop', SERVER_URL],
+        env: { [EFFECTS_BRIDGE_TOKEN_ENV]: token },
+        taskContext: true,
+      },
+    },
+  });
 
-  await f.service.saveSettings({ browser: SETTINGS.browser! });
-  expect(f.service.offer.confirmable().map(spec => [spec.action, spec.runDeadlineMs])).toEqual([[BROWSER_RUN, EFFECT_RUN_DEADLINE_MS]]);
-  expect(f.service.offer.choices('writer')).toEqual({ [BROWSER_RUN]: { basedOn: ['fresh'] } });
-
-  await f.service.saveSettings(SETTINGS);
-  const confirmable = f.service.offer.confirmable();
-  expect(confirmable.map(spec => spec.action)).toEqual([BROWSER_RUN, DESKTOP_RUN]);
-  // K8 takes it: each draft within the protocol's limits.
-  expect(() => outcomeOffer({ actions: { turn: ['confirmable_action'] }, confirmable })).not.toThrow();
-  expect(f.offerChanges).toBe(2);
-  // Changing a path keeps the offer.
-  await f.service.saveSettings({ ...SETTINGS, desktop: { agentDesktop: '/opt/other/agent-desktop' } });
-  expect(f.offerChanges).toBe(2);
+  const rules = effectsMcpToolRules({
+    [`${BROWSER_TOOLSET_ID}/agent_browser_click`]: 'ask',
+    [`${DESKTOP_TOOLSET_ID}/kill_app`]: 'allow', // high-risk cannot be downgraded to allow
+    [`${DESKTOP_TOOLSET_ID}/drag`]: 'deny',
+  });
+  const byKey = new Map(rules.map(rule => [`${rule.server}/${rule.tool}`, rule]));
+  expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_snapshot`)).toMatchObject({ access: 'read', decision: 'allow' });
+  expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_open`)).toMatchObject({ access: 'write', decision: 'allow' });
+  expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_click`)).toMatchObject({ access: 'write', decision: 'ask' });
+  expect(byKey.get(`${DESKTOP_TOOLSET_ID}/list_windows`)).toMatchObject({ access: 'read', decision: 'allow' });
+  expect(byKey.get(`${DESKTOP_TOOLSET_ID}/click`)).toMatchObject({ access: 'write', decision: 'allow' });
+  expect(byKey.get(`${DESKTOP_TOOLSET_ID}/drag`)).toMatchObject({ access: 'write', decision: 'deny' });
+  expect(byKey.get(`${DESKTOP_TOOLSET_ID}/kill_app`)).toMatchObject({ access: 'high-risk', decision: 'ask' });
+  // AGPL perception tool and excluded browser tools are never exposed.
+  expect(byKey.has(`${DESKTOP_TOOLSET_ID}/parse_visual_regions`)).toBe(false);
+  expect(byKey.has(`${BROWSER_TOOLSET_ID}/agent_browser_eval`)).toBe(false);
+  expect(byKey.has(`${BROWSER_TOOLSET_ID}/agent_browser_close`)).toBe(false);
 });
 
-it('runs a card from fresh, settles a model result with untrusted observations, and carries its observation into the next choices', async () => {
-  const f = await open();
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft('fresh', [{ op: 'open', url: 'https://example.com/' }, { op: 'observe' }]));
-  const result = resultOf(await settled(f, 'c1'));
-  expect(result).toMatchObject({
-    action: BROWSER_RUN, outcome: 'completed', latestObservation: 'obs-0000000000000002',
-    nextBasedOn: ['obs-0000000000000002', 'fresh'],
-    observations: { untrusted: true, notice: UNTRUSTED_NOTICE, items: [{ step: 0, truncated: false }, { step: 1, truncated: false }] },
-  });
-  expect(result).not.toHaveProperty('failedStep');
-  expect(JSON.stringify(result)).not.toMatch(/iVBOR/);
-  const shotId = result.steps[1]!.shot as string;
-  expect(f.service.shot(shotId)).toMatchObject({ width: 2, height: 1, png: expect.stringMatching(/^iVBORw0KGgo/) });
-  expect(f.store.shot(shotId)).toMatchObject({ botId: 'writer', turnId: 'turn-c1', cardId: 'c1', step: 1 });
+it('refuses main (memory-writer) offers, bad tokens, and replays on the loopback bridge while admitting reader offers with frozen botId', async () => {
+  const f = await open(['shot']);
+  f.tasks.set('task-main', { botId: 'writer', profileRevision: 'rev-1', homeAccess: 'memory-writer', status: 'running' });
+  f.tasks.set('task-reader', { botId: 'writer', profileRevision: 'rev-1', homeAccess: 'memory-reader', status: 'running' });
+  const post = (route: string, body: unknown, token = f.service.bridgeToken) =>
+    new Request(`${SERVER_URL}${route}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
 
-  expect(f.service.offer.choices('writer')[BROWSER_RUN]).toEqual({ basedOn: ['obs-0000000000000002', 'fresh'] });
-  expect(f.service.offer.choices('critic')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] });
-  expect(f.service.offer.choices('writer')[DESKTOP_RUN]).toEqual({ basedOn: ['fresh'] });
-  // The session was opened with a configuration derived only from the Bot id and the Host layout.
+  expect(f.service.matchesRoute(post(EFFECTS_BROWSER_ROUTE, {}))).toBe(true);
+  expect(f.service.matchesRoute(post(EFFECTS_DESKTOP_ROUTE, {}))).toBe(true);
+  expect(f.service.matchesRoute(new Request(`${SERVER_URL}/other`, { method: 'POST' }))).toBe(false);
+
+  // Wrong bridge token -> 401.
+  const badToken = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
+    assertion: makeAssertion({ taskId: 'task-reader' }),
+    tool: 'agent_browser_get_url',
+    arguments: {},
+  }, 'wrong-token'));
+  expect(badToken.status).toBe(401);
+
+  // `main` (`memory-writer`) offers are refused for BOTH browser and desktop servers.
+  const mainBrowser = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
+    assertion: makeAssertion({ taskId: 'task-main', toolsetId: BROWSER_TOOLSET_ID }),
+    tool: 'agent_browser_get_url',
+    arguments: {},
+  }));
+  expect(mainBrowser.status).toBe(403);
+  expect(await mainBrowser.json()).toEqual({ error: 'effects_require_reader_offer' });
+
+  const mainDesktop = await f.service.handleRoute(post(EFFECTS_DESKTOP_ROUTE, {
+    assertion: makeAssertion({ taskId: 'task-main', toolsetId: DESKTOP_TOOLSET_ID }),
+    tool: 'list_apps',
+    arguments: {},
+  }));
+  expect(mainDesktop.status).toBe(403);
+  expect(await mainDesktop.json()).toEqual({ error: 'effects_require_reader_offer' });
+
+  // Reader offer succeeds; replaying the exact assertion JTI fails closed with 401.
+  const assertion = makeAssertion({ taskId: 'task-reader', agentId: 'writer', toolsetId: BROWSER_TOOLSET_ID });
+  const okResponse = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
+    assertion,
+    tool: 'agent_browser_open',
+    arguments: { url: 'https://example.com/' },
+  }));
+  expect(okResponse.status).toBe(200);
+  const okPayload = await okResponse.json() as { ok: boolean; text: string; structuredContent: Record<string, unknown> };
+  expect(okPayload.ok).toBe(true);
+  expect(okPayload.text).toContain(UNTRUSTED_NOTICE);
+  expect(JSON.stringify(okPayload)).not.toMatch(/iVBOR/);
+
+  const replayResponse = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
+    assertion,
+    tool: 'agent_browser_get_url',
+    arguments: {},
+  }));
+  expect(replayResponse.status).toBe(401);
+  expect(await replayResponse.json()).toEqual({ error: 'assertion_replayed' });
+
+  // Forbidden profile/session override arguments and AGPL parse_visual_regions are rejected before spawning.
+  const overrideRes = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
+    assertion: makeAssertion({ taskId: 'task-reader', agentId: 'writer', toolsetId: BROWSER_TOOLSET_ID }),
+    tool: 'agent_browser_open',
+    arguments: { url: 'https://example.com/', session: 'other-bot', profile: '/tmp/stolen' },
+  }));
+  expect(overrideRes.status).toBe(200);
+  expect(await overrideRes.json()).toMatchObject({ ok: false, code: 'invalid_arguments' });
+
+  const agplRes = await f.service.handleRoute(post(EFFECTS_DESKTOP_ROUTE, {
+    assertion: makeAssertion({ taskId: 'task-reader', agentId: 'writer', toolsetId: DESKTOP_TOOLSET_ID }),
+    tool: 'parse_visual_regions',
+    arguments: {},
+  }));
+  expect(agplRes.status).toBe(200);
+  expect(await agplRes.json()).toMatchObject({ ok: false, code: 'invalid_arguments' });
+
+  // Direct verifier unit check: wrong toolset or cancelled task rejected.
+  f.tasks.set('task-cancelled', { botId: 'writer', profileRevision: 'rev-1', homeAccess: 'memory-reader', status: 'running', cancelled: true });
+  const cancelledCheck = await verifyEffectsBridgeRequest({
+    request: post(EFFECTS_BROWSER_ROUTE, {
+      assertion: makeAssertion({ taskId: 'task-cancelled', toolsetId: BROWSER_TOOLSET_ID }),
+      tool: 'agent_browser_get_url',
+      arguments: {},
+    }),
+    kind: 'browser',
+    bridgeToken: f.service.bridgeToken,
+    server: fakeServer(f.tasks),
+    expectedIssuer: new URL(SERVER_URL).origin,
+    expectedProductId: PRODUCT_ID,
+    expectedDeviceId: DEVICE_ID,
+    replay: new Map(),
+  });
+  expect(cancelledCheck).toEqual({ ok: false, status: 401, error: 'task_inactive' });
+});
+
+it('binds browser session and profile from botId, marks external data untrusted, records Preview shots, and handles store errors gracefully', async () => {
+  const f = await open(['shot']);
+  const first = await callBrowser(f, 'writer', 'agent_browser_open', { url: 'https://example.com/' }, { turnId: 't1', threadId: 'th-1' });
+  expect(first).toMatchObject({
+    ok: true,
+    structuredContent: {
+      untrusted: true,
+      notice: UNTRUSTED_NOTICE,
+      target: 'https://example.com',
+      shotId: expect.any(String),
+    },
+  });
+  expect(JSON.stringify(first)).not.toMatch(/iVBOR/);
+  const shotId = first.structuredContent.shotId as string;
+  expect(f.service.shot(shotId)).toMatchObject({ width: 2, height: 1, png: expect.stringMatching(/^iVBORw0KGgo/) });
+  expect(f.service.threadPreviews('th-1')).toMatchObject([{
+    kind: 'browser', botId: 'writer', threadId: 'th-1', turnId: 't1', tool: 'agent_browser_open',
+    target: 'https://example.com', ok: true, shot: shotId,
+  }]);
+  expect(f.service.view().threadPreviews['th-1']).toHaveLength(1);
+
   const layout = effectsLayout(f.root, f.root);
   expect((await events(f)).find(event => event.event === 'open')!.config).toEqual({
-    backend: 'agent-browser', executable: SETTINGS.browser!.agentBrowser, chromeExecutable: SETTINGS.browser!.chrome,
-    session: browserSessionName('writer'), profileDir: layout.profileDir('writer'), stateDir: layout.browserStateDir('writer'),
+    backend: 'agent-browser',
+    executable: SETTINGS.browser!.agentBrowser,
+    chromeExecutable: SETTINGS.browser!.chrome,
+    session: browserSessionName('writer'),
+    profileDir: layout.profileDir('writer'),
+    stateDir: layout.browserStateDir('writer'),
     runtimeDir: layout.browserRuntimeDir('writer'),
   });
   expect(browserSessionName('writer')).toMatch(/^b[0-9a-f]{16}$/);
   expect((await stat(layout.profileDir('writer'))).isDirectory()).toBe(true);
 
-  // The second card continues on the same session from the first card's observation.
-  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft('obs-0000000000000002', [{ op: 'click', ref: 'e1' }]));
-  expect(resultOf(await settled(f, 'c2'))).toMatchObject({ outcome: 'completed', latestObservation: 'obs-0000000000000003' });
-  expect(new Set((await events(f)).filter(event => event.event === 'run').map(event => event.pid)).size).toBe(1);
-
-  // An observation that is no longer the latest fails the whole card before any step.
-  await start(f, 'c3', 'writer', BROWSER_RUN, browserDraft('obs-0000000000000002', [{ op: 'click', ref: 'e1' }]));
-  expect(await settled(f, 'c3')).toEqual({ error: expect.stringMatching(/^Nothing ran: stale_observation\. basedOn may now be one of "obs-0000000000000003", "fresh"/) });
-});
-
-it('settles a run that stopped on a failing step as a result with the failing step and the log', async () => {
-  const f = await open();
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft('fresh', [{ op: 'open', url: 'https://example.com/' }, { op: 'click', ref: 'missing' }]));
-  expect(resultOf(await settled(f, 'c1'))).toMatchObject({
-    outcome: 'ref_unknown', failedStep: { index: 1, op: 'click', code: 'ref_unknown' },
-    steps: [{ index: 0, op: 'open', ok: true }, { index: 1, op: 'click', ok: false, code: 'ref_unknown' }],
+  // Screenshot store failure still returns the call result with previewUnavailable: true and no shotId.
+  const recordShots = vi.spyOn(f.store, 'recordShots').mockImplementation(() => { throw new Error('disk full'); });
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const second = await callBrowser(f, 'writer', 'agent_browser_snapshot', {}, { turnId: 't2', threadId: 'th-1' });
+  expect(recordShots).toHaveBeenCalledTimes(1);
+  expect(second).toMatchObject({
+    ok: true,
+    structuredContent: { untrusted: true, previewUnavailable: true },
   });
+  expect(second.structuredContent.shotId).toBeUndefined();
+  expect(logged).toHaveBeenCalledWith(expect.stringContaining('could not be stored'), expect.any(Error));
 });
 
-it('runs one card at a time per Bot session, Bots in parallel, and desktop cards one at a time for the whole Host', async () => {
-  const f = await open(['delay=300']);
-  await start(f, 'a1', 'writer', BROWSER_RUN, browserDraft());
-  await start(f, 'a2', 'writer', BROWSER_RUN, browserDraft());
-  await start(f, 'b1', 'critic', BROWSER_RUN, browserDraft());
-  await start(f, 'd1', 'writer', DESKTOP_RUN, desktopDraft());
-  await start(f, 'd2', 'critic', DESKTOP_RUN, desktopDraft());
-  for (const id of ['a1', 'a2', 'b1', 'd1', 'd2']) await settled(f, id);
+it('asks once for a per-Bot browser site grant, persists it to effects.json, asks every time for high-risk actions, and blocks backend on deny', async () => {
+  const f = await open(['ask-site']);
+  // 1) First write on https://example.com asks once and persists grant for `writer`.
+  const openRes = await callBrowser(f, 'writer', 'agent_browser_open', { url: 'https://example.com/cart' }, { taskId: 'task-w1' });
+  expect(openRes.ok).toBe(true);
+  expect(f.authRequests).toHaveLength(1);
+  expect(f.authRequests[0]).toMatchObject({ taskId: 'task-w1', summary: expect.stringContaining('https://example.com') });
+  expect(f.service.grantsForBot('writer')).toEqual({ sites: ['https://example.com'], apps: [] });
+  expect(await effectsSettingsStore(effectsSettingsFile(f.root)).read()).toMatchObject({
+    grants: { writer: { sites: ['https://example.com'] } },
+  });
+
+  // 2) Second routine write on the same origin passes without asking again.
+  const clickRes = await callBrowser(f, 'writer', 'agent_browser_click', { selector: '@e1' }, { taskId: 'task-w2' });
+  expect(clickRes.ok).toBe(true);
+  expect(f.authRequests).toHaveLength(1);
+
+  // 3) Another Bot (`critic`) on the same origin still asks once (grants are per-Bot).
+  const criticRes = await callBrowser(f, 'critic', 'agent_browser_open', { url: 'https://example.com/' }, { taskId: 'task-c1' });
+  expect(criticRes.ok).toBe(true);
+  expect(f.authRequests).toHaveLength(2);
+  expect(f.authRequests[1]!.taskId).toBe('task-c1');
+
+  // 4) High-risk action asks every time; when denied, backend is never called.
+  const payOk = await callBrowser(f, 'writer', 'agent_browser_click', { selector: '@pay' }, { taskId: 'task-w3' });
+  expect(payOk.ok).toBe(true);
+  expect(f.authRequests).toHaveLength(3);
+
+  f.authHandler = async () => ({ approved: false, reason: 'Owner declined payment' });
+  const payDenied = await callBrowser(f, 'writer', 'agent_browser_click', { selector: '@pay' }, { taskId: 'task-w4' });
+  expect(payDenied).toMatchObject({ ok: false, code: 'tool_authorization_denied' });
+  expect(payDenied.text).toContain('Owner declined payment');
+  expect(f.authRequests).toHaveLength(4);
+
   const log = await events(f);
-  const span = (runId: string) => {
-    const begin = log.find(event => event.event === 'run-start' && event.runId === runId)!;
-    const end = log.find(event => event.event === 'run-end' && event.runId === runId)!;
-    return { pid: begin.pid, from: begin.at, to: end.at };
-  };
-  const [a1, a2, b1, d1, d2] = ['a1', 'a2', 'b1', 'd1', 'd2'].map(span) as [ReturnType<typeof span>, ...ReturnType<typeof span>[]];
-  expect(a2!.pid).toBe(a1.pid);
-  expect(a2!.from).toBeGreaterThanOrEqual(a1.to);
-  expect(b1!.pid).not.toBe(a1.pid);
-  expect(b1!.from).toBeLessThan(a1.to);
-  expect(d2!.pid).toBe(d1!.pid);
-  expect(d2!.from).toBeGreaterThanOrEqual(d1!.to);
-  expect(Object.keys(f.service.view().browserSessions).sort()).toEqual(['critic', 'writer']);
-  expect(f.service.view().desktopSession).toMatchObject({ state: 'ready', running: null, queued: [] });
+  const backendCalls = log.filter(event => event.event === 'backend-call');
+  // 3 approved browser calls ran on the backend (`writer` open, `writer` click, `critic` open, `writer` @pay approved = 4),
+  // and the denied `@pay` NEVER reached `backend-call`.
+  expect(backendCalls).toHaveLength(4);
+  expect(backendCalls.filter(event => (event.arguments as Record<string, unknown>)?.selector === '@pay')).toHaveLength(1);
 });
 
-it('ends an idle session, so the choices go back to fresh and the next card opens a new runner', async () => {
+it('asks once for a desktop app grant naming "will act as you in <app>", asks every time for kill_app, and fails closed when auth rejects', async () => {
+  const f = await open(['ask-app']);
+  const first = await callDesktop(f, 'writer', 'launch_app', { name: 'TextEdit' }, { taskId: 'task-d1' });
+  expect(first.ok).toBe(true);
+  expect(f.authRequests).toHaveLength(1);
+  expect(f.authRequests[0]!.summary).toContain('will act as you in TextEdit');
+  expect(f.service.grantsForBot('writer')).toEqual({ sites: [], apps: ['TextEdit'] });
+
+  // Routine desktop action in already-granted app passes without asking again.
+  const second = await callDesktop(f, 'writer', 'click', { x: 10, y: 20 }, { taskId: 'task-d2' });
+  expect(second.ok).toBe(true);
+  expect(f.authRequests).toHaveLength(1);
+
+  // High-risk `kill_app` asks every time even after app grant, and denial performs nothing.
+  f.authHandler = async () => ({ approved: false, reason: 'Do not kill app' });
+  const deniedKill = await callDesktop(f, 'writer', 'kill_app', { pid: 42 }, { taskId: 'task-d3' });
+  expect(deniedKill).toMatchObject({ ok: false, code: 'tool_authorization_denied' });
+  expect(f.authRequests).toHaveLength(2);
+  expect(f.authRequests[1]!.summary).toContain('will act as you in TextEdit');
+
+  // Authorization transport error fails closed without invoking backend.
+  f.authHandler = async () => { throw new Error('approval channel closed'); };
+  const unavailable = await callDesktop(f, 'critic', 'launch_app', { name: 'Notes' }, { taskId: 'task-d4' });
+  expect(unavailable).toMatchObject({ ok: false, code: 'tool_authorization_denied' });
+  expect(unavailable.text).toContain('Tool authorization is unavailable');
+
+  const backendTools = (await events(f)).filter(event => event.event === 'backend-call').map(event => event.tool);
+  expect(backendTools).toEqual(['launch_app', 'click']);
+});
+
+it('serializes browser calls per Bot, runs Bots in parallel, and serializes desktop calls Host-wide with a visible queue reason', async () => {
+  const f = await open(['delay=250']);
+  const a1p = callBrowser(f, 'writer', 'agent_browser_get_url', {}, { taskId: 'a1', threadId: 'th-a1' });
+  const a2p = callBrowser(f, 'writer', 'agent_browser_get_url', {}, { taskId: 'a2', threadId: 'th-a2' });
+  const b1p = callBrowser(f, 'critic', 'agent_browser_get_url', {}, { taskId: 'b1', threadId: 'th-b1' });
+  const d1p = callDesktop(f, 'writer', 'list_apps', {}, { taskId: 'd1', threadId: 'th-d1' });
+  const d2p = callDesktop(f, 'critic', 'list_windows', {}, { taskId: 'd2', threadId: 'th-d2' });
+
+  // While d1 is executing and d2 is queued, the desktop queue reason is visible to waiting threads and Preview.
+  await vi.waitFor(() => {
+    expect(f.service.desktopQueueReason({ taskId: 'd2' })).toBe(DESKTOP_QUEUE_REASON);
+    expect(f.service.desktopQueueReason({ threadId: 'th-d2' })).toBe(DESKTOP_QUEUE_REASON);
+    expect(f.service.desktopQueueReason({ taskId: 'd1' })).toBeUndefined();
+    expect(f.service.view().desktopSession?.queueReason).toBe(DESKTOP_QUEUE_REASON);
+  }, { timeout: 5_000 });
+
+  const results = await Promise.all([a1p, a2p, b1p, d1p, d2p]);
+  expect(results.every(r => r.ok)).toBe(true);
+  expect(f.service.desktopQueueReason()).toBeUndefined();
+
+  const log = await events(f);
+  const starts = log.filter(event => event.event === 'call-start');
+  const ends = log.filter(event => event.event === 'call-end');
+  const byCallId = (callId: string) => ({
+    pid: starts.find(e => e.callId === callId)!.pid,
+    from: starts.find(e => e.callId === callId)!.at,
+    to: ends.find(e => e.callId === callId)!.at,
+  });
+  const browserWriter = starts.filter(e => e.tool === 'agent_browser_get_url');
+  const [writerPid, criticPid] = [...new Set(browserWriter.map(e => e.pid))];
+  expect(writerPid).toBeDefined();
+  expect(criticPid).toBeDefined();
+  const writerCalls = browserWriter.filter(e => e.pid === writerPid).map(e => byCallId(e.callId as string));
+  const criticCalls = browserWriter.filter(e => e.pid === criticPid).map(e => byCallId(e.callId as string));
+  const [firstW, secondW] = writerCalls.length === 2 ? writerCalls : criticCalls;
+  const [onlyOther] = writerCalls.length === 2 ? criticCalls : writerCalls;
+  expect(secondW!.from).toBeGreaterThanOrEqual(firstW!.to);
+  expect(onlyOther!.from).toBeLessThan(firstW!.to);
+
+  const d1Span = byCallId(starts.find(e => e.tool === 'list_apps')!.callId as string);
+  const d2Span = byCallId(starts.find(e => e.tool === 'list_windows')!.callId as string);
+  expect(d2Span.pid).toBe(d1Span.pid);
+  expect(d2Span.from).toBeGreaterThanOrEqual(d1Span.to);
+  expect(Object.keys(f.service.view().browserSessions).sort()).toEqual(['critic', 'writer']);
+  expect(f.service.view().desktopSession).toMatchObject({ state: 'ready', running: null, queued: [], queueReason: null });
+});
+
+it('ends an idle session and opens a fresh runner on the next call', async () => {
   const f = await open([], { sessions: { idleMs: 150, closeGraceMs: 1_000 } });
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  await settled(f, 'c1');
-  expect(f.service.offer.choices('writer')[BROWSER_RUN]!.basedOn).toHaveLength(2);
-  await vi.waitFor(() => expect(f.service.offer.choices('writer')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] }), { timeout: 5_000 });
+  expect((await callBrowser(f, 'writer', 'agent_browser_get_url')).ok).toBe(true);
   const first = (await events(f)).find(event => event.event === 'open')!.pid;
+  await vi.waitFor(() => expect(f.service.view().browserSessions).toEqual({}), { timeout: 5_000 });
   await vi.waitFor(() => expect(alive(first)).toBe(false));
   expect((await events(f)).some(event => event.event === 'close' && event.pid === first)).toBe(true);
-  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft());
-  await settled(f, 'c2');
+
+  expect((await callBrowser(f, 'writer', 'agent_browser_get_url')).ok).toBe(true);
   const opens = (await events(f)).filter(event => event.event === 'open').map(event => event.pid);
   expect(opens).toHaveLength(2);
   expect(opens[1]).not.toBe(first);
 });
 
-it('owner close and Bot archive end the session; archive deletes the Bot browser directory and screenshots', async () => {
-  const f = await open();
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  const shot = resultOf(await settled(f, 'c1')).steps[0]!.shot as string;
-  await start(f, 'd1', 'critic', DESKTOP_RUN, desktopDraft());
-  await settled(f, 'd1');
-  expect(f.service.offer.choices('critic')[DESKTOP_RUN]!.basedOn).toHaveLength(2);
+it('owner close ends a session; Bot archive deletes profile, screenshots, thread previews, and persisted grants', async () => {
+  const f = await open(['shot', 'ask-site']);
+  const res = await callBrowser(f, 'writer', 'agent_browser_open', { url: 'https://example.com/' }, { threadId: 'th-w' });
+  expect(res.ok).toBe(true);
+  const shot = res.structuredContent.shotId as string;
+  expect((await callDesktop(f, 'critic', 'list_apps')).ok).toBe(true);
+
   await f.service.closeSession({ desktop: true });
-  expect(f.service.offer.choices('critic')[DESKTOP_RUN]).toEqual({ basedOn: ['fresh'] });
   expect(f.service.view().desktopSession).toBeNull();
 
   const botDir = effectsLayout(f.root).botDir('writer');
   expect((await stat(botDir)).isDirectory()).toBe(true);
+  expect(f.service.grantsForBot('writer').sites).toEqual(['https://example.com']);
+
   await f.service.botArchived('writer');
-  expect(f.service.offer.choices('writer')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] });
   await expect(stat(botDir)).rejects.toThrow(/ENOENT/);
   expect(f.service.shot(shot)).toBeNull();
+  expect(f.service.threadPreviews('th-w')).toEqual([]);
+  expect(f.service.grantsForBot('writer')).toEqual({ sites: [], apps: [] });
+  expect((await effectsSettingsStore(effectsSettingsFile(f.root)).read()).grants).toBeUndefined();
   for (const pid of new Set((await events(f)).map(event => event.pid))) expect(alive(pid)).toBe(false);
 });
 
 it.skipIf(process.platform === 'win32')('kills the whole process group when a session ends, a backend daemon included', async () => {
   const f = await open(['daemon']);
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  await settled(f, 'c1');
+  expect((await callBrowser(f, 'writer', 'agent_browser_get_url')).ok).toBe(true);
   const daemon = (await events(f)).find(event => event.event === 'daemon')!.daemonPid as number;
   expect(alive(daemon)).toBe(true);
   await f.service.closeSession({ botId: 'writer' });
   await vi.waitFor(() => expect(alive(daemon)).toBe(false));
 });
 
-it('settles a run whose runner crashed as an error that says steps may have taken effect', async () => {
-  const f = await open(['crash']);
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  expect(await settled(f, 'c1')).toEqual({ error: expect.stringMatching(/^The run stopped without a report \(The runner exited with code 3\)\. Some steps may have taken effect/) });
-  expect(f.service.view().browserSessions).toEqual({});
+it('reports runner crash, tools_mismatch refusal, and malformed wire lines as closed failures', async () => {
+  const crashed = await open(['crash']);
+  const crashRes = await callBrowser(crashed, 'writer', 'agent_browser_get_url');
+  expect(crashRes).toMatchObject({ ok: false, code: 'backend_failed' });
+  expect(crashRes.text).toContain('exited with code 3');
+  expect(crashed.service.view().browserSessions).toEqual({});
+
+  const refused = await open(['refuse']);
+  const refuseRes = await callBrowser(refused, 'writer', 'agent_browser_get_url');
+  expect(refuseRes).toMatchObject({ ok: false, code: 'tools_mismatch' });
+  expect(refuseRes.text).toContain('agent-browser lacks required tools');
+
+  for (const [modes, reason] of [
+    [['garbage'], 'not JSON'],
+    [['oversized'], 'over the byte limit'],
+    [['wrong-call'], 'unexpected result'],
+    [['bad-shot'], 'not a canonical PNG'],
+    [['big-text'], 'over 16384 bytes'],
+  ] as const) {
+    const f = await open([...modes], { sessions: { lineMaxBytes: 32 * 1024, closeGraceMs: 1_000 } });
+    const res = await callBrowser(f, 'writer', 'agent_browser_get_url');
+    expect(res).toMatchObject({ ok: false, code: 'backend_failed' });
+    expect(res.text).toContain(reason);
+    const pid = (await events(f)).find(event => event.event === 'open')!.pid;
+    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+  }
 });
 
-it('settles a refused session as nothing ran', async () => {
-  const f = await open(['refuse']);
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: The runner refused the session (tools_mismatch): agent-browser lacks the snapshot tool' });
-});
-
-it.each([
-  ['a line that is not JSON', ['garbage'], 'not JSON'],
-  ['a line over the byte limit', ['oversized'], 'over the byte limit'],
-  ['a report of another run', ['wrong-run'], 'unexpected report'],
-  ['a screenshot that is not a PNG', ['bad-shot'], 'not a canonical PNG'],
-  ['an observation over its bound', ['big-text'], 'over 4096 bytes'],
-])('ends the session on %s and settles the run as lost', async (_label, modes, reason) => {
-  const f = await open(modes, { sessions: { lineMaxBytes: 16 * 1024, closeGraceMs: 1_000 } });
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  const outcome = await settled(f, 'c1');
-  expect('error' in outcome && outcome.error).toContain(reason);
-  const pid = (await events(f)).find(event => event.event === 'open')!.pid;
-  await vi.waitFor(() => expect(alive(pid)).toBe(false));
-  expect(f.service.offer.choices('writer')[BROWSER_RUN]).toEqual({ basedOn: ['fresh'] });
-});
-
-it('aborts a running card on its signal, drops a waiting one, and ends a session whose runner ignores the abort', async () => {
+it('aborts a running call, drops a queued call, ends a hung runner, and keeps an opening session alive on early cancel', async () => {
   const f = await open(['delay=5000']);
   const running = new AbortController(), waiting = new AbortController();
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft(), running.signal);
-  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft(), waiting.signal);
-  await vi.waitFor(async () => expect((await events(f)).some(event => event.event === 'run-start')).toBe(true));
+  const c1 = callBrowser(f, 'writer', 'agent_browser_get_url', {}, { signal: running.signal });
+  const c2 = callBrowser(f, 'writer', 'agent_browser_get_url', {}, { signal: waiting.signal });
+  await vi.waitFor(async () => expect((await events(f)).some(event => event.event === 'call-start')).toBe(true));
   waiting.abort();
-  expect(await settled(f, 'c2')).toEqual({ error: 'Nothing ran: The card was cancelled before it ran' });
+  expect(await c2).toMatchObject({ ok: false, code: 'aborted' });
   running.abort();
-  expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: aborted. basedOn may now be one of "fresh".' });
-  expect((await events(f)).filter(event => event.event === 'abort').map(event => event.runId)).toEqual(['c1']);
-  expect((await events(f)).filter(event => event.event === 'run-start').map(event => event.runId)).toEqual(['c1']);
+  expect(await c1).toMatchObject({ ok: false, code: 'aborted' });
+  expect((await events(f)).filter(event => event.event === 'call-start')).toHaveLength(1);
 
   const hung = await open(['hang']);
-  const signal = new AbortController();
-  await start(hung, 'h1', 'writer', BROWSER_RUN, browserDraft(), signal.signal);
-  await vi.waitFor(async () => expect((await events(hung)).some(event => event.event === 'run-start')).toBe(true));
-  signal.abort();
-  expect(await settled(hung, 'h1')).toEqual({ error: expect.stringContaining('The run did not stop after it was cancelled') });
+  const hangSignal = new AbortController();
+  const h1 = callBrowser(hung, 'writer', 'agent_browser_get_url', {}, { signal: hangSignal.signal });
+  await vi.waitFor(async () => expect((await events(hung)).some(event => event.event === 'call-start')).toBe(true));
+  hangSignal.abort();
+  const h1Res = await h1;
+  expect(h1Res).toMatchObject({ ok: false, code: 'backend_failed' });
+  expect(h1Res.text).toContain('did not stop after it was cancelled');
+
+  const slowOpen = await open(['ready-delay=300']);
+  const early = new AbortController();
+  const e1 = callBrowser(slowOpen, 'writer', 'agent_browser_get_url', {}, { signal: early.signal });
+  await vi.waitFor(async () => expect((await events(slowOpen)).some(event => event.event === 'open')).toBe(true));
+  early.abort();
+  expect(await e1).toMatchObject({ ok: false, code: 'aborted' });
+  await vi.waitFor(() => expect(slowOpen.service.view().browserSessions.writer?.state).toBe('ready'));
+  expect((await callBrowser(slowOpen, 'writer', 'agent_browser_get_url')).ok).toBe(true);
 });
 
-it('keeps the session when the owner cancels its only card while the runner opens', async () => {
-  const f = await open(['ready-delay=300']);
-  const signal = new AbortController();
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft(), signal.signal);
-  await vi.waitFor(async () => expect((await events(f)).some(event => event.event === 'open')).toBe(true));
-  signal.abort();
-  expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: The card was cancelled before it ran' });
-  await vi.waitFor(() => expect(f.service.view().browserSessions.writer?.state).toBe('ready'));
-  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft());
-  expect(resultOf(await settled(f, 'c2')).outcome).toBe('completed');
-  expect((await events(f)).filter(event => event.event === 'run-start').map(event => event.runId)).toEqual(['c2']);
-});
+it('refuses unconfigured backends and ends every runner on Host close', async () => {
+  const unconfigured = await open([], { settings: { browser: SETTINGS.browser! } });
+  expect(await callDesktop(unconfigured, 'writer', 'list_apps')).toMatchObject({
+    ok: false,
+    code: 'effects_not_configured',
+  });
 
-it('refuses at start a card it cannot run: another action, an unknown card, a backend that is not set up', async () => {
-  const f = await open([], { settings: { browser: SETTINGS.browser! } });
-  await expect(start(f, 's1', 'writer', 'send_message', { text: 'hi' })).rejects.toThrow('no connector for send_message');
-  await expect(start(f, 'x1', 'writer', DESKTOP_RUN, desktopDraft())).rejects.toThrow('Desktop operations are not set up');
-  await expect(f.connector.start({ id: 'ghost', action: BROWSER_RUN, draft: browserDraft() as CardStart['draft'], deadlineAt: 0 }, new AbortController().signal))
-    .rejects.toThrow('belongs to no active Bot');
-  expect(f.settles).toEqual([]);
-});
-
-it('settles nothing after the Host closes, and every runner has exited by then', async () => {
-  const f = await open(['delay=5000']);
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  await vi.waitFor(async () => expect((await events(f)).some(event => event.event === 'run-start')).toBe(true));
-  await f.service.close();
-  for (const pid of new Set((await events(f)).map(event => event.pid))) expect(alive(pid)).toBe(false);
-  await new Promise(resolve => setTimeout(resolve, 50));
-  expect(f.settles).toEqual([]);
+  const closing = await open(['delay=5000']);
+  const inFlight = callBrowser(closing, 'writer', 'agent_browser_get_url');
+  await vi.waitFor(async () => expect((await events(closing)).some(event => event.event === 'call-start')).toBe(true));
+  await closing.service.close();
+  expect((await inFlight).ok).toBe(false);
+  for (const pid of new Set((await events(closing)).map(event => event.pid))) expect(alive(pid)).toBe(false);
+  expect(await callBrowser(closing, 'writer', 'agent_browser_get_url')).toMatchObject({ ok: false, code: 'aborted' });
 });
 
 it('gives a runner only allowlisted environment variables', () => {
@@ -478,7 +794,6 @@ it('derives every session directory under the Host storage root', () => {
     path.join('/data/host-root', 'host', 'effects', 'browser', 'bot-writer', 'run'),
     path.join('/data/host-root', 'host', 'effects', 'desktop', 'run'),
   ]);
-  // The browser's sockets sit in a short private directory, so the daemon socket path fits macOS's 104-byte limit.
   const runtime = layout.browserRuntimeDir('writer');
   if (process.platform !== 'win32') {
     expect(runtime).toMatch(/^\/tmp\/byok-\d+-[0-9a-f]{8}\/b[0-9a-f]{16}$/);
@@ -491,7 +806,7 @@ it('serves the effects bridge methods and refuses malformed params', async () =>
   const f = await open([], { settings: {} });
   const { handlers } = await createEffectsDomain({ effects: f.service } as unknown as HostContext);
   const call = (method: keyof typeof handlers, params: unknown) => Promise.resolve().then(() => handlers[method](params));
-  expect(await call('effects.settings', undefined)).toEqual({ settings: {}, browserSessions: {}, desktopSession: null });
+  expect(await call('effects.settings', undefined)).toEqual({ settings: {}, browserSessions: {}, desktopSession: null, threadPreviews: {} });
   await expect(call('effects.saveSettings', { browser: { agentBrowser: '/x' } })).rejects.toMatchObject({ code: 'invalid_params' });
   await expect(call('effects.saveSettings', { cua: {} })).rejects.toThrow('Unknown external operations backend "cua"');
   expect(await call('effects.saveSettings', { desktop: SETTINGS.desktop })).toMatchObject({ ok: true, view: { settings: { desktop: SETTINGS.desktop } } });
@@ -526,24 +841,21 @@ it('on Windows, assigns the runner to a kill-on-close Job Object before sending 
       },
     },
   });
-  await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
+  const call = callBrowser(f, 'writer', 'agent_browser_get_url');
   await vi.waitFor(() => expect(assigned).toHaveLength(1));
-  // Runner must not receive `open` until the Job Object owns it.
   await new Promise(resolve => setTimeout(resolve, 60));
   expect((await events(f)).filter(event => event.event === 'open')).toEqual([]);
   releaseGate();
-  expect(resultOf(await settled(f, 'c1')).outcome).toBe('completed');
+  expect((await call).ok).toBe(true);
 
   const runnerPid = assigned[0]!;
-  // The job handle stays open while the session lives.
   expect(released).toEqual([]);
-
   await f.service.closeSession({ botId: 'writer' });
   expect(released).toEqual([runnerPid]);
   await vi.waitFor(() => expect(alive(runnerPid)).toBe(false));
 });
 
-it('on Windows, releases the Job Object even after the runner already crashed, and fails closed when assignment fails', async () => {
+it('on Windows, releases the Job Object after crash, fails closed on assignment failure, and drains early close', async () => {
   const released: number[] = [];
   const crashed = await open(['crash'], {
     sessions: {
@@ -555,11 +867,9 @@ it('on Windows, releases the Job Object even after the runner already crashed, a
       },
     },
   });
-  await start(crashed, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  expect(await settled(crashed, 'c1')).toEqual({ error: expect.stringContaining('exited with code 3') });
+  expect(await callBrowser(crashed, 'writer', 'agent_browser_get_url')).toMatchObject({ ok: false, code: 'backend_failed' });
   await vi.waitFor(() => expect(released).toHaveLength(1));
 
-  // Assignment failure: fail closed before `open` is ever sent and kill the runner.
   const failedPids: number[] = [];
   const failing = await open([], {
     sessions: {
@@ -567,18 +877,18 @@ it('on Windows, releases the Job Object even after the runner already crashed, a
       jobObject: {
         async assign(pid) {
           failedPids.push(pid);
-          throw new Win32JobObjectFailure({ step: 'AssignProcessToJobObject', reason: 'job assignment denied', win32Code: 5 });
+          throw new Error('job assignment denied');
         },
       },
     },
   });
-  await start(failing, 'f1', 'writer', BROWSER_RUN, browserDraft());
-  expect(await settled(failing, 'f1')).toEqual({ error: 'Nothing ran: job assignment denied' });
+  const failRes = await callBrowser(failing, 'writer', 'agent_browser_get_url');
+  expect(failRes).toMatchObject({ ok: false, code: 'backend_failed' });
+  expect(failRes.text).toContain('job assignment denied');
   expect(failedPids).toHaveLength(1);
   await vi.waitFor(() => expect(alive(failedPids[0]!)).toBe(false));
   expect((await events(failing)).filter(event => event.event === 'open')).toEqual([]);
 
-  // Session closes while assignment is still pending: once assignment resolves, its job is released immediately.
   let finishAssign!: () => void;
   const assignPending = new Promise<void>(resolve => { finishAssign = resolve; });
   const inFlightPids: number[] = [];
@@ -595,11 +905,12 @@ it('on Windows, releases the Job Object even after the runner already crashed, a
       },
     },
   });
-  await start(closingEarly, 'r1', 'writer', BROWSER_RUN, browserDraft());
+  const pendingCall = callBrowser(closingEarly, 'writer', 'agent_browser_get_url');
   await vi.waitFor(() => expect(inFlightPids).toHaveLength(1));
   const closing = closingEarly.service.close();
   finishAssign();
   await closing;
+  await pendingCall;
   expect(inFlightReleased).toEqual(inFlightPids);
   await vi.waitFor(() => expect(alive(inFlightPids[0]!)).toBe(false));
   expect((await events(closingEarly)).filter(event => event.event === 'open')).toEqual([]);
@@ -610,10 +921,9 @@ it('on Windows, passes nativeAssetRoot into assignOwnedProcessToJob and fails cl
     nativeAssetRoot: path.join(os.tmpdir(), 'byok-nonexistent-native-assets'),
     sessions: { platform: 'win32' },
   });
-  await start(missingAssets, 'm1', 'writer', BROWSER_RUN, browserDraft());
-  expect(await settled(missingAssets, 'm1')).toEqual({
-    error: expect.stringContaining('Nothing ran: win32 runtime process ownership requires valid SDK native assets'),
-  });
+  const res = await callBrowser(missingAssets, 'writer', 'agent_browser_get_url');
+  expect(res).toMatchObject({ ok: false, code: 'backend_failed' });
+  expect(res.text).toContain('win32 runtime process ownership requires valid SDK native assets');
   expect((await events(missingAssets)).filter(event => event.event === 'open')).toEqual([]);
 
   if (process.platform !== 'win32') {
@@ -622,8 +932,7 @@ it('on Windows, passes nativeAssetRoot into assignOwnedProcessToJob and fails cl
         jobObject: { assign: async () => { throw new Error('POSIX must not call jobObject'); } },
       },
     });
-    await start(posix, 'p1', 'writer', BROWSER_RUN, browserDraft());
-    expect(resultOf(await settled(posix, 'p1')).outcome).toBe('completed');
+    expect((await callBrowser(posix, 'writer', 'agent_browser_get_url')).ok).toBe(true);
   }
 });
 
@@ -745,10 +1054,8 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
     browser: { agentBrowser: cli.executable, chrome: SETTINGS.browser!.chrome },
   };
   const killed = await spawnKilledHostLeftover('writer', 'setsid-daemon', cli.executable);
-  // Use `/tmp` so the real Unix socket path fits macOS's 104-byte sun_path limit.
   const host2 = await open(['setsid-daemon'], { runtimeBase: '/tmp', settings });
-  await start(host2, 'c2', 'writer', BROWSER_RUN, browserDraft());
-  expect(resultOf(await settled(host2, 'c2')).outcome).toBe('completed');
+  expect((await callBrowser(host2, 'writer', 'agent_browser_get_url')).ok).toBe(true);
 
   const log2 = await events(host2);
   const d2 = log2.find(event => event.event === 'setsid-daemon')!;
@@ -762,7 +1069,6 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
   const writerPaths = browserRuntimePaths(killed.sessionDir, killed.session);
   const writerDirReal = realpathSync(killed.sessionDir);
 
-  // Next Host start for killed Host's storage root closes its leftover session through agent-browser CLI, never calling process.kill.
   const killSpy = vi.spyOn(process, 'kill');
   const nextStore = HostStore.open(':memory:');
   const nextService = new EffectsService({
@@ -775,7 +1081,7 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
     },
   });
   try {
-    await nextService.bind({ store: nextStore, offerChanged: async () => {} }, []);
+    await nextService.bind(fakeBinding(nextStore, new Map(), async () => ({ approved: true })), []);
     expect(killSpy).not.toHaveBeenCalled();
     killSpy.mockRestore();
     expect(await cli.invocations()).toEqual([{
@@ -793,7 +1099,6 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
     const killedLog = (await readFile(killed.log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
     expect(killedLog.some(event => event.event === 'daemon-socket-close' && event.daemonPid === killed.daemonPid)).toBe(true);
     await expect(stat(killed.runtimeRoot)).rejects.toThrow(/ENOENT/);
-    // Host 2's same-bot session stays untouched.
     expect(alive(daemon2)).toBe(true);
     expect(alive(chrome2)).toBe(true);
   } finally {
@@ -815,7 +1120,6 @@ it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive
   expect(await cli.invocations()).toEqual([]);
 
   const socketPath = browserRuntimePaths(hung.sessionDir, hung.session).socketPath;
-
   const killSpy = vi.spyOn(process, 'kill');
   const nextStore = HostStore.open(':memory:');
   const nextService = new EffectsService({
@@ -825,16 +1129,14 @@ it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive
     sessions: { cleanupGraceMs: 1_500 },
   });
   try {
-    await nextService.bind({ store: nextStore, offerChanged: async () => {} }, []);
+    await nextService.bind(fakeBinding(nextStore, new Map(), async () => ({ approved: true })), []);
     expect(killSpy).not.toHaveBeenCalled();
     expect(await cli.invocations()).toHaveLength(1);
     expect((await cli.invocations())[0]!.argv).toEqual(['--session', hung.session, '--namespace', hung.session, 'close']);
-    // Daemon did not answer: left to its idleTimeout, and its session dir stays intact while the socket remains.
     expect((await stat(socketPath)).isSocket()).toBe(true);
     expect((await stat(hung.sessionDir)).isDirectory()).toBe(true);
   } finally {
     await nextService.close();
-    // Host close must also preserve a session dir whose unanswered daemon still holds its socket.
     expect((await stat(hung.sessionDir)).isDirectory()).toBe(true);
     killSpy.mockRestore();
     expect(alive(hung.daemonPid)).toBe(true);
@@ -851,11 +1153,9 @@ it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to
   };
   const writerSession = browserSessionName('writer');
 
-  // 1) Runner crashes mid-run after opening a setsid daemon: session finish sends CLI close and removes runtimeDir.
   const killSpyCrash = vi.spyOn(process, 'kill');
   const crashed = await open(['setsid-daemon', 'crash'], { runtimeBase: '/tmp', settings });
-  await start(crashed, 'c1', 'writer', BROWSER_RUN, browserDraft());
-  expect(await settled(crashed, 'c1')).toEqual({ error: expect.stringContaining('exited with code 3') });
+  expect(await callBrowser(crashed, 'writer', 'agent_browser_get_url')).toMatchObject({ ok: false, code: 'backend_failed' });
   const crashedLog = await events(crashed);
   const crashedRunner = crashedLog.find(event => event.event === 'open')!.pid;
   const entry = crashedLog.find(event => event.event === 'setsid-daemon')!;
@@ -864,7 +1164,6 @@ it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to
   await vi.waitFor(async () => {
     await expect(stat(path.join(crashed.runtimeRoot!, writerSession))).rejects.toThrow(/ENOENT/);
   }, { timeout: 5_000 });
-  // Host only ever signalled the runner's own process group, never the daemon or Chrome.
   expect(killSpyCrash.mock.calls.every(([pid]) => pid === -crashedRunner)).toBe(true);
   killSpyCrash.mockRestore();
   await vi.waitFor(() => expect(alive(daemon1)).toBe(false));
@@ -873,7 +1172,6 @@ it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to
     ['--session', writerSession, '--namespace', writerSession, 'close'],
   ]);
 
-  // 2) Pre-existing leftover daemon before EffectSessions.#open(): closes it via CLI without signalling any process.
   const left = await spawnKilledHostLeftover('writer', 'setsid-daemon', cli.executable);
   expect(alive(left.daemonPid)).toBe(true);
   expect(alive(left.chromePid)).toBe(true);
@@ -891,10 +1189,11 @@ it.skipIf(process.platform === 'win32')('session lease asks agent-browser CLI to
   });
   const killSpyOpen = vi.spyOn(process, 'kill');
   try {
-    const outcome = await freshSessions.run({ kind: 'browser', botId: 'writer' }, {
-      runId: 'l2', signal: new AbortController().signal, action: BROWSER_RUN, draft: browserDraft() as never,
+    const outcome = await freshSessions.call({ kind: 'browser', botId: 'writer' }, {
+      callId: 'l2', taskId: 't2', botId: 'writer', tool: 'agent_browser_get_url', arguments: {},
+      grants: () => [], signal: new AbortController().signal, authorize: async () => ({ approved: true }),
     });
-    expect(outcome.kind).toBe('report');
+    expect(outcome.kind).toBe('result');
     expect(killSpyOpen).not.toHaveBeenCalled();
     killSpyOpen.mockRestore();
     await vi.waitFor(() => expect(alive(left.daemonPid)).toBe(false));
@@ -914,7 +1213,6 @@ it.skipIf(process.platform === 'win32')('leftover cleanup sends close only for v
   const base = await mkdtemp(path.join('/tmp', 'fx-safe-'));
   extraDirs.push(base);
 
-  // 1) Symlinked runtimeRoot and open-permission (0755) runtimeRoot are both refused without running close.
   const target = path.join(base, 'target');
   const link = path.join(base, 'link');
   await mkdir(target, { mode: 0o700 });
@@ -928,8 +1226,6 @@ it.skipIf(process.platform === 'win32')('leftover cleanup sends close only for v
   await mkdir(path.join(openRoot, openRootSession), { mode: 0o700 });
   await writeFile(path.join(openRoot, openRootSession, 'keep'), 'safe');
 
-  // 2) Inside a verified 0700 runtimeRoot: foreign-named dir, symlinked session dir, and open-mode (0755) session dir
-  // with a real Unix socket all stay untouched; only a verified 0700 owned session gets `close` and removal.
   const rtRoot = path.join(base, 'rt');
   await mkdir(rtRoot, { mode: 0o700 });
   await chmod(rtRoot, 0o700);
@@ -1006,8 +1302,6 @@ it.skipIf(process.platform === 'win32')('drains in-flight pre-open browser clean
   ensurePrivateDir(runtimeDir, { parentToo: true });
   await mkdir(paths.runDir, { recursive: true, mode: 0o700 });
 
-  // Fake leftover daemon socket: unlinks its socket on CLI `close`, then holds the CLI open until released so
-  // session 1 stays inside pre-open `cleanupBrowserSession` while session 1 is closed and a replacement opens.
   let notifyCloseReceived!: () => void;
   const closeReceived = new Promise<void>(resolve => { notifyCloseReceived = resolve; });
   let releaseClose!: () => void;
@@ -1041,28 +1335,29 @@ it.skipIf(process.platform === 'win32')('drains in-flight pre-open browser clean
   });
 
   try {
-    const run1 = sessions.run({ kind: 'browser', botId: 'writer' }, {
-      runId: 'r1', signal: new AbortController().signal, action: BROWSER_RUN, draft: browserDraft() as never,
+    const call1 = sessions.call({ kind: 'browser', botId: 'writer' }, {
+      callId: 'r1', taskId: 't1', botId: 'writer', tool: 'agent_browser_get_url', arguments: {},
+      grants: () => [], signal: new AbortController().signal, authorize: async () => ({ approved: true }),
     });
     await closeReceived;
 
     let closeDone = false;
     const closing = sessions.end({ kind: 'browser', botId: 'writer' }, 'The owner closed the session')
       .then(() => { closeDone = true; });
-    const run2 = sessions.run({ kind: 'browser', botId: 'writer' }, {
-      runId: 'r2', signal: new AbortController().signal, action: BROWSER_RUN, draft: browserDraft() as never,
+    const call2 = sessions.call({ kind: 'browser', botId: 'writer' }, {
+      callId: 'r2', taskId: 't2', botId: 'writer', tool: 'agent_browser_get_url', arguments: {},
+      grants: () => [], signal: new AbortController().signal, authorize: async () => ({ approved: true }),
     });
 
-    await Promise.race([run2, new Promise(resolve => setTimeout(resolve, 250))]);
+    await Promise.race([call2, new Promise(resolve => setTimeout(resolve, 250))]);
     const closeResolvedBeforeDrain = closeDone;
     const openedBeforeDrain = (await readFile(log, 'utf8')).trim().length > 0;
 
     releaseClose();
     await cliClosed;
     await closing;
-    expect(await run1).toEqual({ kind: 'not_run', message: 'The owner closed the session' });
-    expect((await run2).kind).toBe('report');
-    // Allow any stray background cleanup from session 1 to finish if it was not drained before session 2 opened.
+    expect(await call1).toEqual({ kind: 'not_run', code: 'aborted', message: 'The owner closed the session' });
+    expect((await call2).kind).toBe('result');
     await new Promise(resolve => setTimeout(resolve, 100));
 
     const openEvents = (await readFile(log, 'utf8')).split('\n').filter(Boolean)
@@ -1084,7 +1379,6 @@ it.skipIf(process.platform === 'win32')('on POSIX, kill treats EPERM as quiesced
   const eperm = () => Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
   const noop = () => {};
 
-  // 1. EPERM with no live non-zombie member remaining (macOS zombie-group race): resolves cleanly after exit.
   const gone = new RunnerProcess({ command: process.execPath, args: ['-e', 'process.exit(0)'] }, {
     onMessage: noop, onMalformed: noop, onExit: noop,
     posixKill: () => { throw eperm(); },
@@ -1093,7 +1387,6 @@ it.skipIf(process.platform === 'win32')('on POSIX, kill treats EPERM as quiesced
   await gone.exited;
   await expect(gone.kill()).resolves.toBeUndefined();
 
-  // 2. EPERM while a live member still holds the group: fails closed with EPERM.
   const stillLive = new RunnerProcess({ command: process.execPath, args: ['-e', 'process.exit(0)'] }, {
     onMessage: noop, onMalformed: noop, onExit: noop,
     posixKill: () => { throw eperm(); },
@@ -1102,7 +1395,6 @@ it.skipIf(process.platform === 'win32')('on POSIX, kill treats EPERM as quiesced
   await stillLive.exited;
   await expect(stillLive.kill()).rejects.toMatchObject({ code: 'EPERM' });
 
-  // 3. EPERM when the process-group snapshot fails: fails closed with EPERM.
   const snapshotFailed = new RunnerProcess({ command: process.execPath, args: ['-e', 'process.exit(0)'] }, {
     onMessage: noop, onMalformed: noop, onExit: noop,
     posixKill: () => { throw eperm(); },

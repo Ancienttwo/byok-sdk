@@ -10,6 +10,8 @@ import { createBotPersonaProjection } from '@byok-sdk/bot-collaboration';
 import { createByokServer, listenLoopback, type LoopbackPortStore } from '@byok-sdk/server';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
+import { EFFECTS_READER_TOOLSET_IDS, EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
+import { createEffectsBridgeToken, effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endpoint.ts';
 import type { RunnerCommand } from './effects/runner-process.ts';
 import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
@@ -30,7 +32,9 @@ import { WATCH_CATALOG } from '../watch/sources.ts';
 import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from './watch/binding.ts';
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
 import { WatchService } from './watch/service.ts';
-import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
+import {
+  READ_REPORT_TOOL, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand,
+} from './widgets/protocol.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
 export interface HostCompositionOptions {
@@ -218,7 +222,7 @@ const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
 function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
   hosting: SdkHosting | undefined, serverUrl: string,
-  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'skills'>): DaemonConfig {
+  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'readerToolsetDefaults' | 'resolveOfferOptions' | 'skills'>): DaemonConfig {
   return {
     productId: options.productId,
     productName: options.productName,
@@ -238,7 +242,7 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     // Bots run `all` unless they have resources (#2713): then their file scope runs them `auto`, where every MCP call
     // asks first. The Host's own widget toolset is trusted, so it never asks.
     toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [{ id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }] } },
-    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE] },
+    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
     ...launcherOf(hosting, options.hostStorageRoot),
@@ -283,11 +287,13 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
-  if (options.widgetServer) {
-    const conflict = reservedToolsetConflict(toolsets, [WIDGET_TOOLSET_ID]);
-    if (conflict !== undefined) {
-      throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
-    }
+  const reservedToolsetIds = [
+    ...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []),
+    ...EFFECTS_READER_TOOLSET_IDS,
+  ];
+  const conflict = reservedToolsetConflict(toolsets, reservedToolsetIds);
+  if (conflict !== undefined) {
+    throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
   }
   // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
   const externalEffect = await externalEffectRefusal(toolsets.toolsets);
@@ -307,6 +313,25 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
   const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, options.onChanged);
 
+  const shutdown = new AbortController();
+  const forwardShutdown = () => shutdown.abort();
+  if (options.shutdownSignal?.aborted) {
+    shutdown.abort();
+  } else {
+    options.shutdownSignal?.addEventListener('abort', forwardShutdown, { once: true });
+  }
+  const effectsBridgeToken = createEffectsBridgeToken();
+  const effects = new EffectsService({
+    hostStorageRoot: options.hostStorageRoot,
+    runner: options.effectsRunner,
+    store: effectsStore,
+    settings: effectsSettings,
+    bridgeToken: effectsBridgeToken,
+    changed: options.onChanged,
+    ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
+    shutdownSignal: shutdown.signal,
+  });
+
   const widgets = options.widgetServer && lateWidgetRoute();
   const late = lateServerConsumers();
   const server = createByokServer({
@@ -316,26 +341,23 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   });
   const listener = await listenLoopback({
     portStore: filePortStore(path.join(hostDir, 'loopback-port')),
-    createHandler: () => request => widgets?.matches(request) ? widgets.handle(request) : server.hono.fetch(request),
+    createHandler: () => request =>
+      widgets?.matches(request) ? widgets.handle(request)
+        : effects.matchesRoute(request) ? effects.handleRoute(request)
+          : server.hono.fetch(request),
   }).catch(async (error: unknown) => {
     await server.close();
     throw error;
   });
   let daemon: Daemon | undefined;
   let domains: ComposedDomains | undefined;
-  const shutdown = new AbortController();
-  const forwardShutdown = () => shutdown.abort();
-  if (options.shutdownSignal?.aborted) {
-    shutdown.abort();
-  } else {
-    options.shutdownSignal?.addEventListener('abort', forwardShutdown, { once: true });
-  }
   const close = async () => {
     shutdown.abort();
     options.shutdownSignal?.removeEventListener('abort', forwardShutdown);
     late.refuse(new Error('The Host closed before the conversation opened'));
     try {
-      await domains?.close();
+      if (domains) await domains.close();
+      else await effects.close();
     } finally {
       await stopDaemon();
     }
@@ -360,10 +382,24 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         agy: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
+    const widgetRules = options.widgetServer
+      ? Object.keys(WIDGET_TOOL_ROUTES).map(tool => ({
+          server: WIDGET_TOOLSET_ID,
+          tool,
+          access: tool === READ_REPORT_TOOL ? 'read' as const : 'write' as const,
+          decision: 'allow' as const,
+        }))
+      : [];
+    const offerMcpToolRules = Object.freeze([...widgetRules, ...effectsMcpToolRules()]);
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
       skills: library.verified,
-      ...(options.widgetServer ? { hostReservedToolsets: { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } } : {}),
+      hostReservedToolsets: {
+        ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
+        ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl, effectsBridgeToken),
+      },
+      readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS],
+      resolveOfferOptions: () => ({ mcpToolRules: offerMcpToolRules }),
     });
     try {
       daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
@@ -401,11 +437,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
-      effects: new EffectsService({
-        hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,
-        changed: options.onChanged,
-        ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
-      }),
+      effects,
       ...(watches ? { watches } : {}),
       changed: options.onChanged,
     });
