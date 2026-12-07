@@ -10,7 +10,7 @@ appliesTo:
 # ADR-059：监察触发（watch）
 
 > **来源与追踪**：[#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707) 阶段 5。
-> **承接**：[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`、D8 的 routine 时间点模型不变）；[ADR-058](./ADR-058-external-effect-tools.md)（#2709，外部操作工具）定 Cloudflare 接入与凭据边界（预装 `cf` CLI，经 `cf auth login` / `--no-browser` 登录、无用户 API token，`Settings › Connectors › Cloudflare` 显示 `cf auth whoami`；数据源 API 密钥与 Worker admin key 经 custody 进程通过 `cf` 写成 Worker secret，不进 Host 内存与模型；写操作默认 `ask` 走现有确认卡；K8 connector 为 `start` + `settleCard` 两段）。本 ADR 引用它，不重复。
+> **承接**：[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`、D8 的 routine 时间点模型不变）；[ADR-058](./ADR-058-external-effect-tools.md)（#2709，外部操作工具）定 Cloudflare 接入与凭据边界（预装 `cf` CLI，默认经 `cf auth login --no-browser` 的 device-code 流程登录、无用户 API token，`Settings › Connectors › Cloudflare` 显示 `cf auth whoami`；数据源 API 密钥与 Worker admin key 经 custody 进程通过 `cf` 写成 Worker secret，不进 Host 内存与模型；写操作默认 `ask` 走现有确认卡；K8 connector 为 `start` + `settleCard` 两段）。本 ADR 引用它，不重复。
 > **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2c 及 Owner 2026-12-07 决定）支持命中 Turn 执行 `open_thread`，并将 Cloudflare 登录与写操作权限对齐 [ADR-058](./ADR-058-external-effect-tools.md) 的 `cf` CLI 与单层权限模型；不设本地轮询。
 > **状态说明**：`accepted`。
 
@@ -120,12 +120,12 @@ appliesTo:
 - **先提交，再 ack。** Host 在一个 K8 写事务里插入 `WatchHit` 并安排 Turn（D7），提交之后才 ack。ack 丢了会重发，按主键 `(bindingId, generation, seq)` 去重，结果是 no-op。
 - **离线补送。** 设备关机或睡眠时，Worker 照常检查，命中留在收件箱。每个 Watch 最多 `WATCH_INBOX_PER_WATCH = 16` 条未 ack 命中。到上限时该 Watch 暂停检查，状态报 `inbox_full`，ack 之后自动恢复。
 - **凭据（遵循 ADR-058 D5）。**
-  - Cloudflare 账号登录由预装的 `cf` CLI 管理（有浏览器用 `cf auth login`，无浏览器设备或云端 Host 用 `cf auth login --no-browser`，仅无人值守 CI 使用 `CLOUDFLARE_API_TOKEN`），用户不创建任何 Cloudflare API token。`cf` 自己保存凭据，模型永远看不到。
+  - Cloudflare 账号登录由预装的 `cf` CLI 管理（按 ADR-058 D5 的原生 CLI 登录原则，默认运行 `cf auth login --no-browser`，应用内显示链接、一次性码和二维码，用户在手机或另一台电脑上批准；桌面、无界面和云端 Host 走同一条路径，本机浏览器批准只是有条件时的便利选项；仅无人值守 CI 使用 `CLOUDFLARE_API_TOKEN`），用户不创建任何 Cloudflare API token。`cf` 自己保存凭据，模型永远看不到。
   - Host 持有的唯一 Worker 凭据是每个绑定一把的 `inbox key`（256 位随机数），只能调用上面五个接口（读、ack、状态、试跑、门铃），改不了配置，也碰不到数据源密钥。Host 生成并保存它，仅把其 SHA-256 哈希经 `cf` 写成 Worker secret。
   - 写配置与暂停/恢复/移除（`PUT /v1/watches/:id` 等）以及封存/解封代（`/v1/generation/seal`、`/v1/generation/resume`）使用 `admin key`。`admin key` 和数据源 API 密钥保存在 OS 凭据库中，由 custody 进程经 `cf` 写成 Worker secret，值不进 Host 内存，也不进模型上下文。
   - 轮换 `inbox key` 时，Host 生成新 key 并把新哈希经 `cf` 写入 Worker secret，旧 key 立即失效，Host 用新 key 重连；断开后 Host 删除 `inbox key` 并停止读取。
 - **不用 webhook。** 命中变成的 Turn 在设备的 daemon 上执行，设备不在线时云端没有执行消费者；桌面 Host 的 loopback 也不是认证入口。AiphaBee 的 Local Agent 与桌面 Host 一样出站读收件箱。
-- **Topology H。** v1 不支持在 Topology H 上运行 K8 监察，H 的 Host 连接时以 `watch_topology_unsupported` 拒绝。将来在 H 上支持时复用同一套收件箱接口（并在登录环节使用 `cf auth login --no-browser`）。
+- **Topology H。** v1 不支持在 Topology H 上运行 K8 监察，H 的 Host 连接时以 `watch_topology_unsupported` 拒绝。将来在 H 上支持时复用同一套收件箱接口。
 
 **D7. 命中 Turn：可回复、提问与 `open_thread`。**
 
@@ -166,7 +166,7 @@ appliesTo:
   - 密钥就绪后再提交 `watch_create`。密钥值不经过 Host 内存或模型。
 - **批准之后。** 确认卡获批后，connector 通过两段契约（ADR-058 D2）调用 custody 进程用 `admin key` 写入配置，结算成功后 Host 在同一写事务中写入 `Watch` 新版本；新建时同步建立 `watch` 线程（建线程本身不起 Turn，首个 Turn 留给第一次命中），并在发起线程的卡片结果中附新线程链接。
 - **owner 直接操作。** `Settings › Connectors › Cloudflare` 中的「事件与监察」列表可直接暂停、恢复、移除 Watch，按钮复用同一个 connector，owner 点击即确认。
-- **没连 Cloudflare 时。** ContextPack 的连接状态为 `none`。Bot 用一句话说明连接 Cloudflare 的好处（设备关机也能检查，检查本身不花模型 token），并引导用户在设置里完成注册和登录（`cf auth login`，无浏览器设备或云端 Host 用 `cf auth login --no-browser`，通过 `cf auth whoami` 确认，不要求用户创建或粘贴 API token）。用户不连接 Cloudflare 时，Bot 提议使用普通定时 routine，并说明每次运行会消耗模型 token。
+- **没连 Cloudflare 时。** ContextPack 的连接状态为 `none`。Bot 用一句话说明连接 Cloudflare 的好处（设备关机也能检查，检查本身不花模型 token），并引导用户在设置里完成注册和登录（`cf auth login --no-browser` 的 device-code 流程，通过 `cf auth whoami` 确认，不要求用户创建或粘贴 API token）。用户不连接 Cloudflare 时，Bot 提议使用普通定时 routine，并说明每次运行会消耗模型 token。
 - **不另设冗余读工具。** 连接状态、源目录和现有 Watch 直接放进 `ContextPack.watches`，试跑在建卡前由 Host 完成，使用说明写在确认卡分支提示与各 runtime 原生技能说明中。
 
 **D10. 用量声明。**
@@ -183,7 +183,7 @@ appliesTo:
 
 - 监察只在用户自己的 Cloudflare Worker 上运行。SDK 不包含在本地设备上定时检查监察条件的代码路径，界面也不提供「运行位置：本机」选项。
 - **保护的不变量**：监察的检查调度、条件状态机和执行位置只有一个权威（用户 Worker 里的 `WatchHub`），不维护本地与云端两套轮询状态，保证设备关机或睡眠期间检查连续不断。
-- **下游如何在此限制内完成同样的事**：引导用户通过应用预装的 `cf` CLI 完成 `cf auth login`（无浏览器设备或云端用 `cf auth login --no-browser`）即可零 token 配置连接 Cloudflare 免费档；确实不使用 Cloudflare 且只要求设备在线时检查的场景，使用普通定时 routine。
+- **下游如何在此限制内完成同样的事**：引导用户通过应用预装的 `cf` CLI 以 device-code 流程完成 `cf auth login --no-browser` 即可零 token 配置连接 Cloudflare 免费档；确实不使用 Cloudflare 且只要求设备在线时检查的场景，使用普通定时 routine。
 
 **D12. 版本、spec 与发布。**
 
@@ -195,7 +195,7 @@ appliesTo:
 | 限制 | 保护的不变量 | 下游如何在此限制内完成同样的事 |
 | --- | --- | --- |
 | 命中只经 `recordWatchHits` 从 Host 绑定的 Worker 收件箱出站拉取进入 K8，不设入站 webhook | 一个绑定的命中只有一个账本、一个去重键 `(bindingId, generation, seq)` 与单一状态权威，且桌面端零入站端口 | 设备侧 Host（含 AiphaBee Local Agent）复用 `createWatchInboxReader` 出站拉取；如需接入供应商数值推送，走用户 Worker 入站端点（[ADR-063](./ADR-063-watch-source-channel-decoupling.md)）再经同一收件箱出站拉取 |
-| 监察只在用户 Cloudflare Worker 运行，不设本地轮询 | 检查调度与状态机只有一个权威，设备离线不中断检查 | 引导用户经 `cf auth login` / `--no-browser` 连接 Cloudflare 免费档；不连 Cloudflare 时使用普通定时 routine |
+| 监察只在用户 Cloudflare Worker 运行，不设本地轮询 | 检查调度与状态机只有一个权威，设备离线不中断检查 | 引导用户经 `cf auth login --no-browser`（device-code）连接 Cloudflare 免费档；不连 Cloudflare 时使用普通定时 routine |
 | Cloudflare 账号经 `cf` CLI 登录（无用户 token），数据源密钥与 Worker admin key 仅经 custody 进程调用 `cf` 写入 Worker secret，不进 Host 内存与模型 | Host 或模型受损时无法窃取 Cloudflare 账号凭据、数据源密钥或 Worker admin key | 通过 `cf auth whoami` 展示登录状态，通过 custody 表单录入数据源密钥并经 `cf` 写入；Host 只保存自己生成的 `inbox key` 并仅将哈希写入 Worker |
 | 创建/修改/删除 Watch 走 `ask` 确认卡；`watch` 命中 Turn 保持 `authority: 'bot'`，允许回复、`ask_user`、`open_thread` 与 `status_note`，不含管理动作，且任何外部写操作受 ADR-058 工具权限与确认卡约束 | 外部数据不能未经 owner 确认直接驱动外部写操作或团队管理动作 | 命中后需要自动展开调查与分析时，在命中 Turn 调用 `open_thread`；需要执行外部写操作时，在线程中通过确认卡或 `ask_user` 请 owner 批准 |
 
@@ -240,7 +240,7 @@ appliesTo:
   - 模板升级会重置连续命中计数和冷却状态。
   - v1 不支持 Topology H，也不支持自由文本事件触发。
 - **验收要点。**
-  - `Settings › Connectors › Cloudflare` 显示 `cf auth whoami` 状态，无 token 输入；`cf auth login` / `--no-browser` 登录流畅；Host 进程、日志、账本与模型上下文中无 Cloudflare 凭据、admin key 与数据源密钥；`inbox key` 调 admin 接口被拒。
+  - `Settings › Connectors › Cloudflare` 显示 `cf auth whoami` 状态，无 token 输入；`cf auth login --no-browser` 的 device-code 登录（链接、一次性码、二维码）流畅；Host 进程、日志、账本与模型上下文中无 Cloudflare 凭据、admin key 与数据源密钥；`inbox key` 调 admin 接口被拒。
   - 创建/修改/暂停/恢复/移除 watch 均走 `ask` 确认卡；试跑失败不建卡并回报原因；第 9 个 Watch 被拒；密钥缺失时不试跑并报 `watch_secret_missing`。
   - `watch` 命中 Turn 的 outcome schema 允许 `ask_user`、`open_thread`、回复和 `status_note`，不含 `delegate`、`confirmable_action`、routine 动作和 `forward_to_thread`；命中 Turn 经 `open_thread` 开启的线程继承 `authority: 'bot'`，任何外部写操作均触发 ADR-058 确认卡。
   - ack 丢失重读无重复 `WatchHit` 和 Turn；离线命中上线后完整补送，达 16 条报 `inbox_full` 并暂停检查，ack 后恢复。
