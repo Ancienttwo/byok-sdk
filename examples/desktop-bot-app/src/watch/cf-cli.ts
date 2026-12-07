@@ -115,9 +115,11 @@ export async function ensureCloudflareCli(
   options: {
     readonly platform?: NodeJS.Platform;
     readonly env?: NodeJS.ProcessEnv;
-    readonly run?: (command: string, args: readonly string[], opts: { env: NodeJS.ProcessEnv; timeout: number }) => Promise<unknown>;
+    readonly signal?: AbortSignal;
+    readonly run?: (command: string, args: readonly string[], opts: { env: NodeJS.ProcessEnv; timeout: number; signal?: AbortSignal }) => Promise<unknown>;
   } = {},
 ): Promise<{ readonly binDir: string; readonly executable: string; readonly skillId: string; readonly skillDir: string }> {
+  options.signal?.throwIfAborted();
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const layout = cfInstallLayout(hostStorageRoot, platform);
@@ -128,29 +130,70 @@ export async function ensureCloudflareCli(
     await mkdir(layout.prefix, { recursive: true, mode: 0o700 });
     const npm = npmNodeInvocation(env, platform);
     const runner = options.run ?? ((cmd, args, opts) => runFile(cmd, [...args], { ...opts, windowsHide: true }));
+    options.signal?.throwIfAborted();
     await runner(
       npm.command,
       [...npm.args, 'install', '--global', '--prefix', layout.prefix, '--no-audit', '--no-fund', '--no-progress', 'cf'],
-      { env, timeout: 180_000 },
+      { env, timeout: 180_000, ...(options.signal === undefined ? {} : { signal: options.signal }) },
     );
     await access(layout.executable, mode);
   }
   return { binDir: layout.binDir, executable: layout.executable, skillId: CLOUDFLARE_CLI_SKILL_ID, skillDir: layout.skillDir };
 }
 
+export type CloudflareCliInstallation = Awaited<ReturnType<typeof ensureCloudflareCli>>;
+
+type CloudflareCliState =
+  | { readonly status: 'installing' | 'unavailable' }
+  | { readonly status: 'ready'; readonly installation: CloudflareCliInstallation };
+
+/** One installation attempt for this Host, published only after the binary and skill are both ready. */
+export function cloudflareCliProvisioning(install: (signal: AbortSignal) => Promise<CloudflareCliInstallation>) {
+  let state: CloudflareCliState = { status: 'installing' };
+  let started = false;
+  const { promise: settled, resolve } = Promise.withResolvers<void>();
+  return {
+    get state(): CloudflareCliState { return state; },
+    settled,
+    start(signal: AbortSignal): void {
+      if (started || signal.aborted) return;
+      started = true;
+      void Promise.resolve().then(() => install(signal)).then(installation => {
+        state = { status: 'ready', installation };
+      }, () => {
+        state = { status: 'unavailable' };
+        if (!signal.aborted) console.error('Cloudflare CLI preinstall failed. It will be retried on the next Host start.');
+      }).then(() => resolve());
+    },
+  };
+}
+
+export type CloudflareCliProvisioning = ReturnType<typeof cloudflareCliProvisioning>;
+
+export class CloudflareCliNotReadyError extends CloudflareCustodyError {
+  constructor(status: 'installing' | 'unavailable') {
+    super(`cloudflare_cli_${status}`, status === 'installing'
+      ? 'Cloudflare CLI (cf) is still installing. Try again when it is ready.'
+      : 'Cloudflare CLI (cf) is unavailable. Restart the Host to retry installation.');
+  }
+}
+
+export function requireCloudflareCli(provisioning: CloudflareCliProvisioning | undefined): CloudflareCliInstallation {
+  const state = provisioning?.state;
+  if (state?.status === 'ready') return state.installation;
+  throw new CloudflareCliNotReadyError(state?.status ?? 'unavailable');
+}
+
 /**
- * Resolves the direct invocation for `cf` from a Host-installed `binDir` (or `PATH` when omitted).
+ * Resolves the direct invocation for `cf` from a Host-installed `binDir`.
  * On Windows, invokes Node with the package's JS entry directly rather than spawning a `.cmd` shim (ADR-058 D7).
  */
 export function cfCommandOf(
-  binDir?: string,
+  binDir: string,
   options: { readonly platform?: NodeJS.Platform; readonly env?: NodeJS.ProcessEnv } = {},
 ): CfCommand {
   const platform = options.platform ?? process.platform;
   const env = options.env;
-  if (binDir === undefined) {
-    return { command: 'cf', args: [], ...(env ? { env } : {}) };
-  }
   if (platform === 'win32') {
     const pkgPath = path.join(binDir, 'node_modules', 'cf', 'package.json');
     if (existsSync(pkgPath)) {
@@ -166,16 +209,6 @@ export function cfCommandOf(
     return { command: path.join(binDir, 'cf.cmd'), args: [], ...(env ? { env } : {}) };
   }
   return { command: path.join(binDir, 'cf'), args: [], ...(env ? { env } : {}) };
-}
-
-/** Returns `env` with `binDir` prepended to `PATH` (preserving Windows case-insensitive `PATH` key). */
-export function envWithBinDir(binDir: string, base: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
-  const pathKey = platform === 'win32'
-    ? Object.keys(base).find(key => key.toUpperCase() === 'PATH') ?? 'PATH'
-    : 'PATH';
-  const current = base[pathKey];
-  const delimiter = platform === 'win32' ? ';' : ':';
-  return { ...base, [pathKey]: current ? `${binDir}${delimiter}${current}` : binDir };
 }
 
 const ANSI_ESCAPE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;

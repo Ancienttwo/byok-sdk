@@ -34,7 +34,7 @@ import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsSt
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
 import type { WatchTemplate } from '@byok-sdk/watch-worker/custody';
-import { cfCommandOf, cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, ensureCloudflareSkill, envWithBinDir } from '../watch/cf-cli.ts';
+import { cfCommandOf, CLOUDFLARE_CLI_SKILL_ID, requireCloudflareCli, type CloudflareCliProvisioning } from '../watch/cf-cli.ts';
 import { WATCH_CATALOG } from '../watch/sources.ts';
 import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from './watch/binding.ts';
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
@@ -75,11 +75,8 @@ export interface HostCompositionOptions {
    * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
    */
   readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
-  /**
-   * Host-installed Cloudflare `cf` CLI binary directory and optional usage skill overrides (ADR-058 D1, D5).
-   * When present, the daemon prepends `binDir` on `PATH` and stages `skillId` on ordinary reader Turns.
-   */
-  readonly cloudflareCli?: { readonly binDir: string; readonly skillId?: string; readonly skillDir?: string };
+  /** Readiness of the Host-installed Cloudflare CLI and its usage skill (ADR-058 D1, D5). */
+  readonly cloudflareCli?: CloudflareCliProvisioning;
   /**
    * The four report extension points (ADR-056 D12): block registry, number evidence, forbidden terms and storage
    * outlet. Omitted, the public app's defaults (`reports/defaults.ts`). A custom build replaces them here and changes no
@@ -140,7 +137,7 @@ async function watchService(
   watches: NonNullable<HostCompositionOptions['watches']>,
   hostStorageRoot: string,
   changed: () => void,
-  options: { readonly cfBinDir?: string; readonly onEvent?: (event: HostBridgeEvent) => void },
+  options: Pick<HostCompositionOptions, 'cloudflareCli' | 'onEvent'>,
 ): Promise<WatchService> {
   const store = watchBindingStore(watchBindingFile(hostStorageRoot));
   let binding = null;
@@ -151,11 +148,11 @@ async function watchService(
     if (!(error instanceof WatchBindingDamagedError)) throw error;
     damaged = error;
   }
-  const custodyEnv = options.cfBinDir === undefined ? undefined : envWithBinDir(options.cfBinDir);
   return WatchService.create({
     store, binding, template: watches.template, catalog: WATCH_CATALOG,
-    custody: custodyProcess(watches.custody, custodyEnv === undefined ? {} : { env: custodyEnv }),
-    cf: cfCommandOf(options.cfBinDir),
+    custody: custodyProcess(watches.custody),
+    cf: () => cfCommandOf(requireCloudflareCli(options.cloudflareCli).binDir),
+    ...(options.cloudflareCli ? { cfProvisioned: options.cloudflareCli.settled } : {}),
     onAuthEvent: auth => options.onEvent?.({ event: 'watch.auth', auth }),
     changed,
     ...(damaged ? { damaged: damaged.message } : {}),
@@ -299,7 +296,7 @@ const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
 function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
   hosting: SdkHosting | undefined, serverUrl: string,
-  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'readerToolsetDefaults' | 'resolveOfferOptions' | 'skills' | 'cloudflareCli'>): DaemonConfig {
+  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'readerToolsetDefaults' | 'resolveOfferOptions' | 'skills'>): DaemonConfig {
   return {
     productId: options.productId,
     productName: options.productName,
@@ -379,11 +376,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   if (externalEffect) {
     throw new HostStoppedError(`${externalEffect.message} Remove the toolset from ${toolsetStore.file} to start the Host.`, { cause: externalEffect });
   }
-  const cfSkillId = options.cloudflareCli ? (options.cloudflareCli.skillId ?? CLOUDFLARE_CLI_SKILL_ID) : undefined;
-  const cfSkillDir = options.cloudflareCli
-    ? (options.cloudflareCli.skillDir ?? cfInstallLayout(options.hostStorageRoot).skillDir)
-    : undefined;
-  const reservedSkillIds = cfSkillId === undefined ? [] : [cfSkillId];
+  const reservedSkillIds = options.cloudflareCli ? [CLOUDFLARE_CLI_SKILL_ID] : [];
   const skillStore = skillsStore(skillsFile(options.hostStorageRoot));
   const library = await readSkillsLibrary(skillStore, reservedSkillIds).catch((error: unknown) => {
     if (error instanceof SkillsDamagedError) throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: error });
@@ -395,15 +388,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     throw error;
   });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
-  const reservedSkills: NonNullable<DaemonConfig['skills']> = {};
-  if (options.cloudflareCli && cfSkillId !== undefined && cfSkillDir !== undefined) {
-    await ensureCloudflareSkill(cfSkillDir);
-    reservedSkills[cfSkillId] = { path: cfSkillDir };
-  }
-  const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, options.onChanged, {
-    ...(options.cloudflareCli ? { cfBinDir: options.cloudflareCli.binDir } : {}),
-    ...(options.onEvent ? { onEvent: options.onEvent } : {}),
-  });
+  const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, options.onChanged, options);
 
   const shutdown = new AbortController();
   const forwardShutdown = () => shutdown.abort();
@@ -486,17 +471,20 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     });
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
-      skills: { ...reservedSkills, ...library.verified },
-      ...(options.cloudflareCli && cfSkillId !== undefined
-        ? { cloudflareCli: { binDir: options.cloudflareCli.binDir, skillId: cfSkillId } }
-        : {}),
+      skills: library.verified,
       hostReservedToolsets: {
         ...productToolsets.configs,
         ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
         ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl),
       },
       readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS],
-      resolveOfferOptions: offerOptions.resolve,
+      resolveOfferOptions: offer => {
+        const resolved = offerOptions.resolve(offer);
+        const cf = options.cloudflareCli?.state;
+        if (cf?.status !== 'ready') return resolved;
+        const { binDir, skillId, skillDir } = cf.installation;
+        return { ...resolved, cloudflareCli: { binDir, skillId, skillDir } };
+      },
     });
     try {
       daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
@@ -519,7 +507,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
       [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...EFFECTS_READER_TOOLSET_IDS, ...productToolsets.requiredIds],
       productToolsets.selectableIds, productToolsets.names);
-    const skills = new SkillsController(started, skillStore, library, options.onChanged, reservedSkills);
+    const skills = new SkillsController(started, skillStore, library, options.onChanged);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);
     await started.start();

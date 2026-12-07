@@ -9,8 +9,8 @@ import { checkWatchCatalog, type WatchConfig, type WatchInboxHit, type WatchSour
 import { watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { runCustody } from '../../custody/child.ts';
 import {
-  cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, createCloudflareCliRunner, ensureCloudflareCli,
-  parseCloudflareWhoami, parseDeviceCodePrompt, type CfCommand, type CloudflareCliRunner,
+  cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, cloudflareCliProvisioning, createCloudflareCliRunner, ensureCloudflareCli,
+  parseCloudflareWhoami, parseDeviceCodePrompt, requireCloudflareCli, type CfCommand, type CloudflareCliRunner,
 } from '../../watch/cf-cli.ts';
 import {
   ADMIN_KEY_ENTRY, CloudflareCustodyError, credentialEntry, WATCH_CREDENTIAL_NAMESPACE,
@@ -20,6 +20,7 @@ import { parseCloudflareCustodyRequest, runCloudflareCustody, runCloudflareCusto
 import { WATCH_CATALOG } from '../../watch/sources.ts';
 import { watchBindingFile, watchBindingStore, type ConnectedBinding } from './binding.ts';
 import type { AskCustody } from './custody-process.ts';
+import { createWatchDomain } from './domain.ts';
 import { CLOUDFLARE_PUT_SECRET, WatchService, type WatchK8Port } from './service.ts';
 import type { CloudflareLoginEvent } from './types.ts';
 
@@ -240,7 +241,7 @@ function fakeK8(rows: Watch[] = []) {
 async function service(k8 = fakeK8(), extra: { cf?: CfCommand; onAuthEvent?: (event: CloudflareLoginEvent) => void } = {}) {
   const store = watchBindingStore(watchBindingFile(root));
   const watches = await WatchService.create({
-    store, binding: await store.read(), template: TEMPLATE, catalog: CATALOG, custody, cf: extra.cf ?? fakeCf,
+    store, binding: await store.read(), template: TEMPLATE, catalog: CATALOG, custody, cf: () => extra.cf ?? fakeCf,
     ...(extra.onAuthEvent ? { onAuthEvent: extra.onAuthEvent } : {}),
     changed: () => {}, fetch: world.fetch,
     // The doorbell never rings here: the reader drains when it starts and on `drain()`.
@@ -266,6 +267,44 @@ describe('catalog', () => {
 });
 
 describe('Cloudflare cf CLI native login, whoami, secret stdin, and preinstall (ADR-058 D5)', () => {
+  it('reports provisioning refusals through watch.login without starting a login flow', async () => {
+    const { promise: pending, reject: failInstall } = Promise.withResolvers<never>();
+    const install = vi.fn(() => pending);
+    const provisioning = cloudflareCliProvisioning(install);
+    const signal = new AbortController().signal;
+    const onAuthEvent = vi.fn();
+    const store = watchBindingStore(watchBindingFile(root));
+    const watches = await WatchService.create({
+      store, binding: null, template: TEMPLATE, catalog: CATALOG, custody,
+      cf: () => { requireCloudflareCli(provisioning); return fakeCf; },
+      cfProvisioned: provisioning.settled, changed: () => {}, onAuthEvent,
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await watches.bind(fakeK8());
+      provisioning.start(signal);
+      const { handlers } = await createWatchDomain({ watches } as Parameters<typeof createWatchDomain>[0]);
+      await expect(handlers['watch.login'](undefined)).rejects.toMatchObject({
+        code: 'invalid_params', message: expect.stringMatching(/^cloudflare_cli_installing:/),
+      });
+      expect(watches.view().login).toEqual({ status: 'idle' });
+      const sentinel = 'provisioning subprocess output';
+      failInstall(new Error(sentinel));
+      await provisioning.settled;
+      provisioning.start(signal);
+      await expect(handlers['watch.login'](undefined)).rejects.toMatchObject({
+        code: 'invalid_params', message: expect.stringMatching(/^cloudflare_cli_unavailable:/),
+      });
+      expect(install).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledOnce();
+      expect(String(log.mock.calls[0]?.[0])).not.toContain(sentinel);
+      expect(onAuthEvent).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      await watches.close();
+    }
+  });
+
   it('parses device-code verification URL + one-time code and whoami JSON/text outputs', () => {
     expect(parseDeviceCodePrompt('Visit https://dash.cloudflare.com/oauth2/device\nEnter code: WXYZ-9876')).toEqual({
       verificationUrl: 'https://dash.cloudflare.com/oauth2/device',
@@ -743,7 +782,7 @@ describe('WatchService', () => {
       template: TEMPLATE,
       catalog: CATALOG,
       custody,
-      cf: fakeCf,
+      cf: () => fakeCf,
       changed: () => {},
       fetch: world.fetch,
       openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),

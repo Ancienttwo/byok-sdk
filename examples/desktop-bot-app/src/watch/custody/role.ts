@@ -15,7 +15,7 @@ import {
   removeWatch, resumeWatchGeneration, sealWatchGeneration, WatchCustodyError, watchScriptName, watchTemplateDigest,
   writeWatch, type WatchTemplate, type WatchWorkerAdmin,
 } from '@byok-sdk/watch-worker/custody';
-import { cfCommandOf, createCloudflareCliRunner, type CloudflareCliRunner } from '../cf-cli.ts';
+import type { CloudflareCliRunner } from '../cf-cli.ts';
 import {
   ACCOUNT_ID, ADMIN_KEY_ENTRY, CloudflareCustodyError, credentialEntry,
   type CloudflareCustodyReceipt, type CloudflareCustodyRequest, type CloudflareCustodyResults,
@@ -54,8 +54,8 @@ export interface CloudflareCustodyDeps {
   readonly template: WatchTemplate | undefined;
   /** The catalog's data-source secret names: `put_secret` writes no other. */
   readonly sourceSecrets: readonly string[];
-  /** `cf` CLI runner for Worker deploy and secret writes; defaults to invoking `cf` on PATH. */
-  readonly cf?: CloudflareCliRunner;
+  /** Runner for Worker deploy and secret writes, using the Host-owned Cloudflare CLI. */
+  readonly cf: CloudflareCliRunner;
   /** Injected by the tests for the deployed Worker's admin HTTP routes. */
   readonly fetch?: typeof fetch;
 }
@@ -71,8 +71,6 @@ async function required(secrets: SecretStore<string>, entry: string, code: strin
 
 const adminKey = (deps: CloudflareCustodyDeps) => required(deps.secrets, ADMIN_KEY_ENTRY, 'watch_admin_key_missing',
   'This device holds no admin key for the Worker; disconnect Cloudflare and connect again');
-
-const cfRunner = (deps: CloudflareCustodyDeps): CloudflareCliRunner => deps.cf ?? createCloudflareCliRunner(cfCommandOf());
 
 /** The deployed Worker's admin routes, with the admin key only this role reads. */
 async function worker(deps: CloudflareCustodyDeps, url: string): Promise<WatchWorkerAdmin> {
@@ -130,7 +128,7 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       const templateDigest = await watchTemplateDigest(deps.template.bytes);
       const key = randomAdminKey();
       const adminKeyHash = sha256Hex(key);
-      const { url } = await cfRunner(deps).deployWorker({
+      const { url } = await deps.cf.deployWorker({
         accountId: request.accountId,
         scriptName,
         bindingId: request.bindingId,
@@ -152,12 +150,12 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       if (!deps.sourceSecrets.includes(request.name)) throw new CloudflareCustodyError('custody_request_invalid', `${request.name} is not a data-source secret of this app`);
       const value = await required(secrets, credentialEntry(`source:${request.name}`), 'watch_secret_missing', `Add ${request.name} in Settings first`);
       const scriptName = watchScriptName(request.bindingId);
-      await cfRunner(deps).putSecret({ accountId: request.accountId, scriptName, name: request.name, value });
+      await deps.cf.putSecret({ accountId: request.accountId, scriptName, name: request.name, value });
       return { scriptName, name: request.name, writtenAt: new Date().toISOString() };
     }
     case 'rotate_inbox_key': {
       const scriptName = watchScriptName(request.bindingId);
-      await cfRunner(deps).putSecret({ accountId: request.accountId, scriptName, name: WATCH_INBOX_KEY_HASH_SECRET, value: request.inboxKeyHash });
+      await deps.cf.putSecret({ accountId: request.accountId, scriptName, name: WATCH_INBOX_KEY_HASH_SECRET, value: request.inboxKeyHash });
       return { scriptName, rotatedAt: new Date().toISOString() };
     }
     case 'write_watch':
@@ -181,7 +179,7 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       }
       const scriptName = watchScriptName(request.bindingId);
       const templateDigest = await watchTemplateDigest(deps.template.bytes);
-      await cfRunner(deps).deployWorker({
+      await deps.cf.deployWorker({
         accountId: request.accountId,
         scriptName,
         bindingId: request.bindingId,
