@@ -3407,7 +3407,7 @@
   "@byok-sdk/watch-worker/custody": {
     "kind": "exports",
     "policy": {
-      "purpose": "Cloudflare API deploy operations for the custody role process",
+      "purpose": "Watch Worker admin-route operations for the custody role process",
       "budgetBytes": 56113,
       "zod": false,
       "codegen": false,
