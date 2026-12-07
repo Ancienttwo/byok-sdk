@@ -102,8 +102,9 @@ export type CheckSession = Assert<Equal<Bridge.RawCodexSession, BridgeSession>>;
 // 'compact' (OAR 0.86 manual compaction) is omitted on purpose: exposing it is a separate product decision.
 // 'nativeSessionFile' and 'lastModelRequest' (OAR 0.128 optional members) are omitted: the fork wires neither and the SDK exposes neither.
 // 'answerQuestion' (OAR 0.136 host user questions) is omitted: native questions stay on the caller-owned request hooks.
+// 'realtime' (OAR 0.146 experimental realtime voice, #1350) is omitted: the fork carries it as upstream does, and exposing voice is a separate product decision.
 export type CheckSessionMembers = Assert<Equal<
-  Exclude<keyof CodexAdapterSession, 'goal' | 'withdraw' | 'rawEvents' | 'graph' | 'resources' | 'contextBreakdown' | 'compact' | 'stopTask' | 'nativeSessionFile' | 'lastModelRequest' | 'answerQuestion'>,
+  Exclude<keyof CodexAdapterSession, 'goal' | 'withdraw' | 'rawEvents' | 'graph' | 'resources' | 'contextBreakdown' | 'compact' | 'stopTask' | 'nativeSessionFile' | 'lastModelRequest' | 'answerQuestion' | 'realtime'>,
   keyof Bridge.RawCodexSession
 >>;
 export type CheckReturn = Assert<Equal<ReturnType<typeof Bridge.codexSession>, Promise<Bridge.RawCodexSession>>>;

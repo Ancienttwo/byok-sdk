@@ -8,7 +8,7 @@
   "fork": {
     "repository": "https://github.com/Ancienttwo/oar",
     "branch": "byok/0.146.0",
-    "commit": "e35f13166fe2ae6c815add17ac13ccc2a0258486"
+    "commit": "7a26cacb0ad5d227b99b2452e2951797a19a475b"
   },
   "release": {
     "ecosystem": "npm",
@@ -542,6 +542,18 @@
       "vendoredSha256": "d766b8541f29a6471b18affda2f32cab41156a00feb0d94c1e8b06e4b06e5715"
     },
     {
+      "path": "runtimes/codex/realtime-types.ts",
+      "sourcePath": "packages/oar/src/runtimes/codex/realtime-types.ts",
+      "upstreamSha256": "5393d06ef593396c24e0d48a112ffaefdfce74b723d1b09c81e775b03fe87ad8",
+      "vendoredSha256": "5393d06ef593396c24e0d48a112ffaefdfce74b723d1b09c81e775b03fe87ad8"
+    },
+    {
+      "path": "runtimes/codex/realtime.ts",
+      "sourcePath": "packages/oar/src/runtimes/codex/realtime.ts",
+      "upstreamSha256": "1f14e74660c34ac9b6bd9be4c9d69d3b42aa09ae7b2123f97a0411c8f31ebbd4",
+      "vendoredSha256": "1f14e74660c34ac9b6bd9be4c9d69d3b42aa09ae7b2123f97a0411c8f31ebbd4"
+    },
+    {
       "path": "runtimes/codex/reasoning.ts",
       "sourcePath": "packages/oar/src/runtimes/codex/reasoning.ts",
       "upstreamSha256": "d00f408f6b4627e2620d37f56a1e943631fd5911b536df4080e6f45ebd36b23e",
@@ -571,7 +583,7 @@
       "path": "runtimes/codex/session.ts",
       "sourcePath": "packages/oar/src/runtimes/codex/session.ts",
       "upstreamSha256": "5d9ed2fed5dfbd8c87c57c56bd4a3e64f2fcdc36df2a65a743ca24b4e07e53e7",
-      "vendoredSha256": "11dd725b529c6cafc36f0960253ac45ea29ab7384ff19e98f9665d0b9e7cb713",
+      "vendoredSha256": "1fb440fceed168e951aa14f3d2a457dd742877d6ccf7ab1b02969d5bdcedd3cc",
       "delta": "Raw adapter for the SDK: injected spawn and a required explicit filtered env; caller-selected sandboxMode (danger-full-access default, inherit passes no override) instead of ambient OAR_CODEX_SANDBOX; native goals are not exposed (options.goals is omitted and no goal control is returned). Returns AdapterSession without sealSession/withSessionCredentials/observe, building one sessionCredentialRedactor per open as the kernel redact hook and for errors from the open path and every control. The upstream kernel is created with that redactor, and the onRecord hook is registered as a kernel observer before any record is appended. Native-first recording: each notification is retained as a body.origin=\"byok-native\" frame before the fold; a fold failure kills the process visibly. Server requests: caller-owned bounded native interaction lifecycle when configured, else synchronous decline/-32601 rejection under a 1000ms dispatch deadline; on-request approval policy is verified in the open reply. Owned process lifetime: spawn/adoption settles before the first write; every open failure kills and awaits the process, including failures now owned by the session rather than openThread. Caller-owned open steps: optional beforeOpen and afterOpen hooks run on the same client before the thread open request (returning its params) and after its read-back, before onReady; a throw kills the process. Without them the open is unchanged. Codex steer is a required member. OAR 0.99: upstream refusal.ts is kept unchanged on this open path (codexVersion from initialize, typed runtime_outdated/runtime_config_invalid open refusals, codexControlRefusal for start/steer/queue rejections). endTurnProcessesOnAbort uses the caller-owned isolated POSIX process reader and stays a no-op on Windows (#2381); the caller's retainedBytes goes to the upstream kernel's record retention. Propagate the typed resume effort refusal. Upstream: planned contribution (#2378). Share Runtime.sessionCapabilities with the narrow BYOK bridge. OAR 0.136 host user questions (codex/user-questions.ts, runtime-requests.ts) are not adopted: server requests stay with the caller's onServerRequest hook. Scrub matching raw user-input output before records and projection, keeping question classifications across reused item IDs and withholding output with unknown IDs. Register secret free-text answers with the session redactor."
     },
     {
