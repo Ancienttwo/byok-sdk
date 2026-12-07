@@ -150,6 +150,7 @@
 //   DaemonMemoryHelperResolution -> dist/daemon/config-schema/effective.d.ts
 //   DaemonNotOpenError -> dist/daemon/daemon-lifecycle.d.ts
 //   DaemonObserver -> dist/daemon/observer.d.ts
+//   DaemonOfferOptions -> dist/daemon/create-daemon.d.ts
 //   DaemonOverrides -> dist/daemon/create-daemon.d.ts
 //   DaemonRecord -> dist/daemon/daemon-record.d.ts
 //   DaemonRecordKind -> dist/daemon/daemon-record.d.ts
@@ -212,10 +213,10 @@
 //   ExitCode -> dist/lifecycle/exit-codes.d.ts
 //   ExpiringClassId -> dist/daemon/retention/registry.d.ts
 //   ExportDeviceSupportBundleInput -> dist/diagnostics/operator-actions.d.ts
-//   FileScopePolicyError -> dist/tool-authorization.d.ts
 //   GrokAdapter -> dist/adapters/grok/grok-adapter.d.ts
 //   GrokAdapterOptions -> dist/adapters/grok/grok-adapter.d.ts
 //   HostDeviceProofSigner -> dist/daemon/device-proof-signer.d.ts
+//   HostMcpToolRule -> dist/tool-authorization.d.ts
 //   HostReservedToolsetConfig -> dist/types.d.ts
 //   HostReservedToolsetConfigInput -> dist/daemon/toolset-registry.d.ts
 //   HostReservedToolsetServerConfig -> dist/types.d.ts
@@ -555,9 +556,6 @@
 //   ToolAuthorizationTask -> dist/tool-authorization.d.ts
 //   ToolAuthorizationVerdict -> dist/tool-authorization.d.ts
 //   ToolCall -> dist/tool-authorization.d.ts
-//   ToolFileAccess -> dist/tool-authorization.d.ts
-//   ToolFileScope -> dist/tool-authorization.d.ts
-//   ToolFileScopeRoot -> dist/tool-authorization.d.ts
 //   ToolReminder -> dist/tool-authorization.d.ts
 //   ToolRisk -> dist/tool-authorization.d.ts
 //   ToolRiskReason -> dist/tool-authorization.d.ts
@@ -849,6 +847,7 @@
 //   fakeRuntimeAdapter -> dist/testing/index.d.ts
 //   setLoginShellSnapshotSource -> dist/login-shell-environment.d.ts
 //   setWindowsLogonRegistrySource -> dist/login-shell-environment.d.ts
+//   stubRuntimeDescriptor -> dist/testing/stub-runtime-descriptor.d.ts
 // ==== @byok-sdk/client dist/adapters/antigravity/agy-adapter.d.ts ====
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
 import type { spawn as nodeSpawn } from 'node:child_process';
@@ -2072,14 +2071,20 @@ export declare class AgentSessionHandoffMismatchError extends AgentSessionHandof
 }
 export declare class AgentSessionHandoffStore {
     private readonly queues;
+    private readonly readerPins;
+    private readonly releasedReaderPins;
+    pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void;
+    hasReleasedReaderPins(agentId: string): boolean;
+    private isPinnedReader;
+    isPinnedReaderLedger(agentId: string, filePath: string): Promise<boolean>;
     get(expected: AgentSessionHandoffMatch): Promise<AgentSessionHandoff | undefined>;
     history(expected: AgentSessionHandoffMatch): Promise<readonly AgentSessionHandoff[]>;
     requireMatch(expected: AgentSessionHandoffMatch): Promise<AgentSessionHandoff>;
     readerSessionCwd(expected: Omit<AgentSessionHandoffMatch, 'home' | 'cwd' | 'homeAccess'> & {
         readonly home: string;
-    }): Promise<string>;
+    }, runtimeIds?: readonly string[]): Promise<string>;
     readerRunReferences(home: string): Promise<ReadonlyMap<string, number>>;
-    readerRunReferences(home: string, canContinue: () => boolean): Promise<ReadonlyMap<string, number> | undefined>;
+    readerRunReferences(home: string, canContinue: () => boolean, releasedRuns?: Map<string, () => void>): Promise<ReadonlyMap<string, number> | undefined>;
     record(input: Omit<AgentSessionHandoff, 'updatedAt' | 'terminalCause' | 'terminalReason'> & {
         readonly home?: string;
     }): Promise<AgentSessionHandoff>;
@@ -2272,7 +2277,7 @@ export declare function checkDaemonConfig(input: unknown, options: DaemonConfigC
 // ==== @byok-sdk/client dist/daemon/config-schema/effective.d.ts ====
 import type { ContentHash } from '@byok-sdk/core';
 import type { SkillId } from '@byok-sdk/protocol';
-import { type ToolAuthorizationMode, type ToolFileScope } from '../../tool-authorization.js';
+import { type ToolAuthorizationMode } from '../../tool-authorization.js';
 import type { RuntimeVersionPolicy } from '../../types.js';
 import type { DaemonStatus } from '../create-daemon.js';
 import type { RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
@@ -2343,7 +2348,6 @@ export type DaemonEffectiveToolAuthorization = ({
     readonly byRuntime: Readonly<Record<string, ToolAuthorizationMode>>;
 }) & {
     readonly localToolApproval: 'host-only' | 'allow';
-    readonly fileScope?: ToolFileScope;
 };
 // ==== @byok-sdk/client dist/daemon/config-schema/index.d.ts ====
 export { DAEMON_CONFIG_SCHEMA_VERSION } from './schema.generated.js';
@@ -2357,7 +2361,7 @@ export type { DaemonEffectiveConfig, DaemonEffectiveMcpServer, DaemonEffectiveRu
 export declare const DAEMON_CONFIG_SCHEMA_VERSION = 1;
 // ==== @byok-sdk/client dist/daemon/config-schema/validate.d.ts ====
 export type DaemonConfigSource = 'cli' | 'embedded';
-export type DaemonConfigIssueCode = 'not_an_object' | 'missing_required' | 'invalid_type' | 'invalid_value' | 'invalid_version_policy' | 'invalid_file_scope' | 'unknown_field' | 'embedded_only' | 'distribution_owned';
+export type DaemonConfigIssueCode = 'not_an_object' | 'missing_required' | 'invalid_type' | 'invalid_value' | 'invalid_version_policy' | 'unknown_field' | 'embedded_only' | 'distribution_owned';
 export interface DaemonConfigIssue {
     readonly code: DaemonConfigIssueCode;
     readonly path: string;
@@ -2467,7 +2471,7 @@ import type { OutboundStatus } from './outbound-settlement.js';
 import { type DaemonTaskSettlement } from './task-settlement.js';
 import { type RuntimeObservation } from '../runtime-detection.js';
 import { type ServiceEnvironmentStatus } from '../login-shell-environment.js';
-import type { AgentEgressPolicy, RuntimeId } from '@byok-sdk/protocol';
+import type { AgentEgressPolicy, RequestOrigin, RuntimeId } from '@byok-sdk/protocol';
 import type { RuntimeAdapter, HostReservedToolsetConfig, McpToolsetConfig, McpToolsetObservation, McpToolsetRegistryStatus, McpToolsetReloadReceipt, SkillSource, SkillRegistryStatus, SkillReloadReceipt } from '../types.js';
 import { type AgentHomeExecutionStatus, type AgentHomeProjection } from '../agent-home.js';
 import type { AgentRef } from '../agent-home.js';
@@ -2493,7 +2497,7 @@ import { type SdkHelperHostConfig } from '../sdk-reserved-helper-host.js';
 import { type DaemonRuntimesConfig } from '../adapters/runtime-adapters.js';
 import { type AgentMemoryHostedProjection } from './agent-memory.js';
 import { type AgentContentReadRoot } from './agent-content-read.js';
-import { type ToolAuthorizationPolicy, type ToolFileScope } from '../tool-authorization.js';
+import type { ToolAuthorizationPolicy } from '../tool-authorization.js';
 import { type DaemonEffectiveConfig } from './config-schema/effective.js';
 import type { AgentMemoryExport, AgentMemoryIntentTransport } from '@byok-sdk/protocol/agent-memory';
 export interface DaemonBranding {
@@ -2501,7 +2505,22 @@ export interface DaemonBranding {
     supportUrl?: string;
     accent?: string;
 }
+export interface DaemonOfferOptions {
+    readonly disableNativeWriteTools?: boolean;
+    readonly resourceFolders?: readonly string[];
+    readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
+    readonly cloudflareCli?: {
+        readonly binDir: string;
+        readonly skillId: string;
+        readonly skillDir: string;
+    };
+}
 export interface DaemonConfig {
+    resolveOfferOptions?: (offer: {
+        readonly taskId: string;
+        readonly agentRef: AgentRef;
+        readonly origin?: RequestOrigin;
+    }) => DaemonOfferOptions | undefined;
     nativeSessions?: boolean;
     nativeAssetRoot?: string;
     toolAuthorization?: ToolAuthorizationPolicy;
@@ -2542,6 +2561,7 @@ export interface DaemonConfig {
     codexSandbox?: CodexSandboxSetting;
     mcpToolsets?: Record<string, McpToolsetConfig>;
     hostReservedToolsets?: Record<string, HostReservedToolsetConfig>;
+    readerToolsetDefaults?: readonly string[];
     skills?: Record<string, SkillSource>;
     dangerouslyAllowInsecureRemote?: boolean;
     maxTaskOutputBytes?: number;
@@ -2658,13 +2678,17 @@ export interface Daemon {
     reloadMcpToolsets(mcpToolsets: Record<string, McpToolsetConfig> | undefined, expectedRevision: string): McpToolsetReloadReceipt;
     reportMcpToolsetObservation(toolsetId: string, expectedDefinitionRevision: string, observation: McpToolsetObservation): void;
     reloadSkills(skills: Record<string, SkillSource> | undefined, expectedRevision: string): SkillReloadReceipt;
-    setAgentFileScope(agentId: string, fileScope: ToolFileScope | undefined): void;
+    pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void;
     subscribe(listener: DaemonEventListener): Unsubscribe;
     tasks(): DaemonTaskInfo[];
     unpair(): Promise<void>;
     approve(taskId: string, opts: {
         approvalId: string;
     }): Promise<void>;
+    requestToolAuthorization(taskId: string, summary: string, signal?: AbortSignal): Promise<{
+        approved: boolean;
+        reason?: string;
+    }>;
     reject(taskId: string, opts: {
         approvalId: string;
         reason?: string;
@@ -4600,7 +4624,7 @@ export type { ApprovalKind, LocalToolApprovalPolicy } from './daemon/approvals.j
 export { RESULT_NOT_SUBMITTED_REASON_PREFIX, RESULT_UNREADABLE_REASON_PREFIX } from './daemon/task-runner/result-reason-prefixes.js';
 export { LocalTeamWorkspace, LocalTeamWorkspaceService, TeamWorkspaceError, TeamWorkspaceValidationError, TeamWorkspaceNotFoundError, TeamWorkspaceConflictError, TeamWorkspaceQuotaError, TeamWorkspaceLeaseError, TeamWorkspaceReceiptError, TeamWorkspaceCorruptError, encodeTeamMemberContext, decodeTeamMemberContext, type TeamWorkspaceDefinition, type TeamWorkspaceLimits, type TeamMessage, type TeamMemberLease, type TeamWorkspaceMemberReceipt, } from './daemon/team-workspace.js';
 export { openTeamTmuxView, TeamTmuxViewError, type OpenTeamTmuxViewInput } from './util/team-tmux-view.js';
-export type { Daemon, EmbeddedPairingServer, DaemonConfig, DaemonStatus, DaemonOverrides, DaemonBranding, DeviceAssertionConfig, InputPreparationDaemonConfig, AgentEgressConfig, AgentContentReadConfig, AgentContentReadSurfaceConfig, AgentReliableEgressInput, } from './daemon/create-daemon.js';
+export type { Daemon, EmbeddedPairingServer, DaemonConfig, DaemonOfferOptions, DaemonStatus, DaemonOverrides, DaemonBranding, DeviceAssertionConfig, InputPreparationDaemonConfig, AgentEgressConfig, AgentContentReadConfig, AgentContentReadSurfaceConfig, AgentReliableEgressInput, } from './daemon/create-daemon.js';
 export { ProviderProvisioningNoticeError, PROVIDER_PROVISIONING_NOTICE_FAILURE_REASONS, } from './daemon/provider-provisioning.js';
 export type { ProviderProvisioningHandler, ProviderProvisioningNotice, ProviderProvisioningNoticeFailureReason, } from './daemon/provider-provisioning.js';
 export { AgentMemoryIntentNoticeError, AGENT_MEMORY_INTENT_NOTICE_FAILURE_REASONS, } from './daemon/agent-memory-intent.js';
@@ -4722,9 +4746,9 @@ export { isReservedMcpServerName } from './sdk-reserved-mcp.js';
 export { copySdkNativeAssets, sdkNativeAssetTargets, sdkDistributionManifest, sdkPackagingAssetLayout, sdkPackagingFormats, type CopySdkNativeAssetsOptions, type SdkDistributionBin, type SdkDistributionBinRole, type SdkPackagingFormat } from './sdk-native-assets.js';
 export { resolveSdkHosting, SdkHostingAssetsMissingError, type SdkHosting, type SdkHostingOptions } from './sdk-hosting.js';
 export type { AgentMemoryExportOptions } from './daemon/agent-memory-export.js';
-export { classifyToolCall, createAutoToolAuthorizationGate, FileScopePolicyError, parseToolAuthorizationMode, parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS, } from './tool-authorization.js';
+export { classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode, parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS, } from './tool-authorization.js';
 export type { RequestOrigin } from '@byok-sdk/protocol';
-export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolFileAccess, ToolFileScope, ToolFileScopeRoot, ToolReminder, ToolRisk, ToolRiskReason, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
+export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolReminder, ToolRisk, ToolRiskReason, HostMcpToolRule, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
 // ==== @byok-sdk/client dist/input-preparation.d.ts ====
@@ -5672,6 +5696,7 @@ export interface McpLoopbackFrontHost {
 }
 export declare function startMcpLoopbackFrontHost(options?: McpLoopbackFrontHostOptions): Promise<McpLoopbackFrontHost>;
 // ==== @byok-sdk/client dist/mcp/loopback-gateway.d.ts ====
+import { type ToolAuthorizationVerdict } from '../tool-authorization.js';
 import { type McpServerToolDefinition, type McpServerToolHandler } from '../mcp-server/index.js';
 import type { McpHttpServerConfig } from '../types.js';
 import { type McpServerSpec } from './client.js';
@@ -5681,8 +5706,10 @@ export type McpLoopbackGatewayUpstream = {
     readonly kind?: 'spec';
     readonly spec: McpServerSpec;
     readonly cwd?: string;
-    readonly allowedTools?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
     readonly callTimeoutMs?: number;
+    readonly exposeTool?: (name: string) => boolean;
+    readonly authorize?: (call: Parameters<McpServerToolHandler>[0]) => Promise<ToolAuthorizationVerdict>;
 } | {
     readonly kind: 'custom';
     readonly serverInfo: {
@@ -5691,7 +5718,6 @@ export type McpLoopbackGatewayUpstream = {
     };
     readonly tools: readonly McpServerToolDefinition[];
     readonly callTool: McpServerToolHandler;
-    readonly allowedTools?: readonly string[];
 };
 export interface McpLoopbackGatewayOptions {
     readonly servers: Readonly<Record<string, McpLoopbackGatewayUpstream>>;
@@ -6334,22 +6360,18 @@ export interface FakeRuntimeAdapterBehavior {
 }
 export declare function fakeRuntimeAdapter(id: FakeRuntimeAdapterId, behavior?: FakeRuntimeAdapterBehavior): RuntimeAdapter;
 export { InMemoryDeviceCredentialBackend } from './device-credentials.js';
+export { stubRuntimeDescriptor } from './stub-runtime-descriptor.js';
 export { setLoginShellSnapshotSource, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment.js';
 export type { WindowsLogonRegistry } from '../windows-logon-registry.js';
+// ==== @byok-sdk/client dist/testing/stub-runtime-descriptor.d.ts ====
+import type { RuntimeAdapterDescriptor } from '../types.js';
+export declare const stubRuntimeDescriptor: RuntimeAdapterDescriptor;
 // ==== @byok-sdk/client dist/tool-authorization.d.ts ====
 import type { RequestOrigin } from '@byok-sdk/protocol';
 import type { AgentRef } from './agent-home.js';
 export type ToolAuthorizationMode = 'auto' | 'all';
+// support
 export type ToolFileAccess = 'read' | 'write';
-export interface ToolFileScopeRoot {
-    readonly id: string;
-    readonly path: string;
-    readonly access: ToolFileAccess;
-}
-export interface ToolFileScope {
-    readonly mode: 'home' | 'workspaces';
-    readonly roots?: readonly ToolFileScopeRoot[];
-}
 export type ToolAuthorizationLane = 'rpc' | 'prepared' | 'durable';
 export type ToolAuthorizationHomeAccess = 'writer' | 'memory-reader';
 export interface ToolAuthorizationTask {
@@ -6380,13 +6402,8 @@ export interface ToolAuthorizationPolicy {
     readonly byRuntime?: Readonly<Record<string, ToolAuthorizationMode>>;
     readonly onAsk?: 'prompt' | 'refuse';
     readonly rules?: ToolAuthorizationRules;
-    readonly fileScope?: ToolFileScope;
 }
 export declare function parseToolAuthorizationMode(value: unknown): ToolAuthorizationMode;
-export declare class FileScopePolicyError extends TypeError {
-    readonly code: 'invalid_file_scope';
-    constructor(message: string);
-}
 export declare function parseToolAuthorizationPolicy(value: unknown): ToolAuthorizationPolicy;
 export interface ToolCall {
     readonly toolCallId: string;
@@ -6418,6 +6435,12 @@ export declare const SENSITIVE_HOME_PATHS: readonly string[];
 export declare function classifyToolCall(call: Pick<ToolCall, 'toolName' | 'input' | 'cwd' | 'mcp'>, workspace: string, home?: string, rules?: ToolAuthorizationRules, context?: {
     readonly platform?: NodeJS.Platform;
 }): ToolRisk;
+export interface HostMcpToolRule {
+    readonly server: string;
+    readonly tool: string;
+    readonly access?: 'read' | 'write' | 'high-risk';
+    readonly decision?: 'allow' | 'ask' | 'deny';
+}
 export type ToolAuthorizationDenialCode = 'tool_authorization_denied' | 'tool_authorization_unavailable';
 export type ToolAuthorizationVerdict = {
     readonly decision: 'allow';
@@ -6457,6 +6480,7 @@ export declare function createAutoToolAuthorizationGate(input: {
         readonly server: string;
         readonly tool: string;
     }>;
+    readonly mediatedMcpServers?: ReadonlySet<string>;
     readonly onDecision?: (decision: {
         readonly call: ToolCall;
         readonly risk?: ToolRisk;
@@ -6482,7 +6506,7 @@ import type { RuntimeEnvironment } from './runtime/environment.js';
 import type { RuntimeAccountUsage, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
 import type { ExecutionScratch } from './daemon/retention/scratch.js';
 import type { NativeInteractionCapabilities, NativeInteractionChannel } from './native-interactions.js';
-import type { ToolAuthorizationGate, ToolAuthorizationLane } from './tool-authorization.js';
+import type { ToolAuthorizationGate } from './tool-authorization.js';
 import type { PreparedAgentMemoryMode } from '@byok-sdk/protocol';
 import type { PreparedAgentMemoryState } from './agent-memory/prepared-agent-memory.js';
 import type { ContentHash } from '@byok-sdk/core';
@@ -6735,13 +6759,12 @@ export interface RuntimeAdapterDescriptor {
     readonly supportsServiceTierFallback?: boolean;
     readonly requiresMcpToolsetToolObservation?: boolean;
     readonly mcpToolApprovals?: boolean;
+    readonly coordinator?: 'tools-off' | 'prompt-only';
+    readonly readerResourceFolders?: boolean;
     readonly mcpLoopbackGateway?: boolean;
     readonly progressMessageBoundary?: 'event' | 'session';
     readonly trajectoryEvidence?: 'event-stream';
     readonly platforms?: readonly NodeJS.Platform[];
-    readonly fileScope?: {
-        readonly lanes: readonly ToolAuthorizationLane[];
-    };
     readonly providerProfileBinding?: boolean;
 }
 export interface RuntimeAdapterPrepareInput {
@@ -6845,12 +6868,15 @@ interface RuntimeOperationStartBase {
     };
     readonly runtimeLaunch?: RuntimeLaunchResources;
     readonly mcpEnv?: Readonly<Record<string, string>>;
+    readonly resourceFolders?: readonly string[];
+    readonly disableNativeWriteTools?: boolean;
     readonly signal?: AbortSignal;
     readonly manifest: RuntimeOperationManifest;
     readonly env: NodeJS.ProcessEnv;
     readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
     readonly skills?: readonly ProjectedSkill[];
     readonly mcpToolApprovals?: Readonly<Record<string, readonly string[]>>;
+    readonly mediatedMcpServers?: ReadonlySet<string>;
     readonly mcpToolsetTools?: McpToolsetToolObservation;
     readonly approvalChannel?: ApprovalChannel;
     readonly toolAuthorization?: ToolAuthorizationGate;
@@ -6879,6 +6905,7 @@ export interface PreparedRuntimeOperation {
         env: Readonly<Record<string, string | undefined>>;
         scratch: ExecutionScratch;
         signal?: AbortSignal;
+        disableNativeWriteTools?: boolean;
         agentHome?: {
             readonly canonicalHome: string;
             readonly access: 'writer' | 'memory-reader';

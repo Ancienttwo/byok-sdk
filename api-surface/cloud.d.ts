@@ -679,6 +679,12 @@ export declare const AgentExecutionInputSchema: z.ZodObject<{
             agentId: z.ZodString;
             profileRevision: z.ZodString;
         }, z.core.$strict>;
+        session: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            mode: z.ZodLiteral<"resume">;
+            sessionRef: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            mode: z.ZodLiteral<"fresh">;
+        }, z.core.$strict>], "mode">;
         images: z.ZodOptional<z.ZodArray<z.ZodObject<{
             blob: z.ZodObject<{
                 blobId: z.ZodString;
@@ -799,9 +805,6 @@ export declare const AgentExecutionInputSchema: z.ZodObject<{
             toMs: z.ZodNumber;
             ifAdvertised: z.ZodOptional<z.ZodLiteral<true>>;
         }, z.core.$strict>>;
-        session: z.ZodObject<{
-            mode: z.ZodLiteral<"fresh">;
-        }, z.core.$strict>;
         preparation: z.ZodOptional<z.ZodNever>;
     }, z.core.$strict>;
     agentMessageContext: z.ZodOptional<z.ZodObject<{
@@ -818,6 +821,12 @@ export declare const SealedAgentExecutionInputSchema: z.ZodObject<{
             agentId: z.ZodString;
             profileRevision: z.ZodString;
         }, z.core.$strict>;
+        session: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            mode: z.ZodLiteral<"resume">;
+            sessionRef: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            mode: z.ZodLiteral<"fresh">;
+        }, z.core.$strict>], "mode">;
         images: z.ZodOptional<z.ZodArray<z.ZodObject<{
             blob: z.ZodObject<{
                 blobId: z.ZodString;
@@ -978,9 +987,6 @@ export declare const SealedAgentExecutionInputSchema: z.ZodObject<{
             toMs: z.ZodNumber;
             ifAdvertised: z.ZodOptional<z.ZodLiteral<true>>;
         }, z.core.$strict>>;
-        session: z.ZodObject<{
-            mode: z.ZodLiteral<"fresh">;
-        }, z.core.$strict>;
         preparation: z.ZodOptional<z.ZodNever>;
     }, z.core.$strict>;
     agentMessageContext: z.ZodOptional<z.ZodObject<{
