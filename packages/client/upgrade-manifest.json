@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "371ab7f1c9b57266b01cc1826fa54a2d767f753f7445f16ded5e925707b1cfe3"
+    "snapshotSha256": "2596581b8f08d94cf5237346b256f0528cac8aef7e275c5eb3fc4d05fa8ef529"
   },
   "configFields": {
     "status": "tracked",
@@ -158,12 +158,12 @@
       ]
     },
     {
-      "id": "desktop-bridge-v24",
+      "id": "desktop-bridge-v26",
       "impact": "breaking",
-      "summary": "The desktop example Host and shell require BRIDGE_VERSION 24. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-24-2856",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 26. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-26-2856",
       "items": [
-        "behavior:desktop-bridge-v24"
+        "behavior:desktop-bridge-v26"
       ]
     },
     {
@@ -562,6 +562,19 @@
       "items": [
         "export:@byok-sdk/client/testing#stubRuntimeDescriptor"
       ]
+    },
+    {
+      "id": "watch-push-cards-and-admission",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration/host-kit splits WatchCard.preview into WatchPullPreview | WatchPushPreview (WatchCardPreview) so signed_vendor_push proposals skip dryRun and carry { pushPath, vendor, usage }, and adds watch_push_fanout_limit to WatchErrorCode for the 32-watch per-(sourceId, params) fan-out cap (#2721, ADR-063).",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-and-push-watch-cards-2721",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchCardPreview",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchPullPreview",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchPushPreview"
+      ]
     }
   ],
   "changes": [
@@ -738,6 +751,31 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
       "change": "changed",
       "entry": "bot-collaboration-v3-roles-and-actions"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
+      "change": "changed",
+      "entry": "watch-push-cards-and-admission"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchCardPreview",
+      "change": "added",
+      "entry": "watch-push-cards-and-admission"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
+      "change": "changed",
+      "entry": "watch-push-cards-and-admission"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchPullPreview",
+      "change": "added",
+      "entry": "watch-push-cards-and-admission"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchPushPreview",
+      "change": "added",
+      "entry": "watch-push-cards-and-admission"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#applyManagement",
