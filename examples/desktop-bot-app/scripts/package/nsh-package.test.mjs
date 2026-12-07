@@ -3,8 +3,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sdkNativeAssetTargets, sdkPackagingAssetLayout } from '@byok-sdk/client';
 import { appImageRuntimeLayout, verifyAppImagePrefix } from './appimage-runtime.mjs';
+import { appImageRuntimeNotice } from './license-gate.mjs';
 import { deriveDeterministicMachoUuid, readMachoLcUuids, rewriteMachoLcUuid, rewriteMachoLcUuidFile } from './macho-uuid.mjs';
 import { auditAppImageRuntime, auditLinuxLinks, buildAppImage, buildDeb, stageLinuxInstall, verifyLinuxMetadata } from './nsh-linux.mjs';
 import { packageLayout, runDesktopPackage } from './nsh-package.mjs';
@@ -234,10 +236,10 @@ it('checks Linux desktop/icon metadata and projects reviewed system dependencies
   } });
 });
 
-function runtimeFixture({ digest = false } = {}) {
+function runtimeFixture({ digest = false, pie = false } = {}) {
   const bytes = Buffer.alloc(66_048);
   Buffer.from([127, 69, 76, 70, 2, 1, 1, 0, 65, 73, 2]).copy(bytes);
-  bytes.writeUInt16LE(2, 16); // ET_EXEC
+  bytes.writeUInt16LE(pie ? 3 : 2, 16); // ET_DYN for static PIE, otherwise ET_EXEC.
   bytes.writeUInt16LE(62, 18); // EM_X86_64
   bytes.writeBigUInt64LE(64n, 32);
   bytes.writeUInt16LE(64, 52);
@@ -246,14 +248,11 @@ function runtimeFixture({ digest = false } = {}) {
   bytes.writeUInt32LE(1, 64); // Executable PT_LOAD, file range [0, 336).
   bytes.writeUInt32LE(5, 68); // PF_R | PF_X
   bytes.writeBigUInt64LE(336n, 96);
-  const interpreter = '/lib64/ld-linux-x86-64.so.2\0';
-  bytes.writeUInt32LE(3, 120); // PT_INTERP
-  bytes.writeBigUInt64LE(300n, 128);
-  bytes.writeBigUInt64LE(BigInt(interpreter.length), 152);
-  bytes.write(interpreter, 300);
-  bytes.writeUInt32LE(2, 176); // PT_DYNAMIC, inside the writable load segment.
-  bytes.writeBigUInt64LE(384n, 184);
-  bytes.writeBigUInt64LE(32n, 208);
+  if (pie) {
+    bytes.writeUInt32LE(2, 176); // PT_DYNAMIC, inside the writable load segment.
+    bytes.writeBigUInt64LE(384n, 184);
+    bytes.writeBigUInt64LE(32n, 208);
+  }
   bytes.writeUInt32LE(1, 232); // Writable PT_LOAD containing .digest_md5.
   bytes.writeUInt32LE(6, 236); // PF_R | PF_W
   bytes.writeBigUInt64LE(384n, 240);
@@ -281,7 +280,7 @@ function runtimeFixture({ digest = false } = {}) {
   return bytes;
 }
 
-it('refuses missing, statically linked, relocated, and unreviewed AppImage runtimes', () => {
+it('requires both AppImage runtime inputs before running tools', () => {
   const run = () => { throw new Error('missing runtime must stop before running tools'); };
   assert.throws(() => buildAppImage({ run }), /requires an explicit --runtime-file/);
   const dir = scratch();
@@ -290,40 +289,39 @@ it('refuses missing, statically linked, relocated, and unreviewed AppImage runti
   const emptyNotice = path.join(dir, 'empty-notice');
   writeFileSync(emptyNotice, ' \n');
   assert.throws(() => buildAppImage({ runtime, runtimeNotice: emptyNotice, run }), /runtime notice is empty/);
-  writeFileSync(runtime, runtimeFixture());
-  const audit = (sonames, extra = '') => auditAppImageRuntime(runtime, () => `${neededEntries(sonames)}\n${extra}`).libraries;
-  const linked = ['libc.so.6', 'libfuse3.so.3'];
-  assert.deepEqual(audit(linked), linked);
-  assert.deepEqual(audit(['libc.so.6', 'libfuse.so.2']), ['libc.so.6', 'libfuse.so.2']);
-  assert.throws(() => audit([]), /expected a dynamically linked ELF/);
-  assert.throws(() => audit(['libc.so.6']), /must dynamically link system libfuse/);
-  assert.throws(() => audit(linked, ' (RUNPATH) Library runpath: [/opt/foreign]'), /redirects system library lookups/);
-  assert.throws(() => audit([...linked, 'libforeign.so.1']), /unreviewed system libraries: libforeign/);
+});
+
+it('admits static AppImage runtimes and rejects DT_NEEDED or redirected library lookups', () => {
+  const runtime = path.join(scratch(), 'runtime');
+  const bytes = runtimeFixture();
+  writeFileSync(runtime, bytes);
+  const audit = dynamic => auditAppImageRuntime(runtime, () => dynamic);
+  assert.deepEqual(audit('There is no dynamic section in this file.'), { bytes, digestRange: undefined });
+  assert.throws(() => audit(neededEntries(['libfuse3.so.3'])), /must have no DT_NEEDED/);
+  assert.throws(() => audit(' (RUNPATH) Library runpath: [/opt/foreign]'), /must not redirect system library lookups/);
 });
 
 it('checks the AppImage runtime executable type, x86-64 architecture, interpreter, and Type 2 marker', () => {
   const runtime = path.join(scratch(), 'runtime');
-  const links = neededEntries(['libc.so.6', 'libfuse3.so.3']);
   for (const [offset, value, reason] of [
-    [18, 183, /must target x86-64/], [120, 0, /exactly one PT_INTERP/], [176, 0, /exactly one PT_DYNAMIC/],
+    [18, 183, /must target x86-64/], [120, 3, /must have no PT_INTERP/],
     [8, 0, /Type 2 marker/], [16, 1, /must be an ELF executable/],
   ]) {
     const bytes = runtimeFixture();
     bytes.writeUInt16LE(value, offset);
     writeFileSync(runtime, bytes);
-    assert.throws(() => auditAppImageRuntime(runtime, () => links), reason);
+    assert.throws(() => auditAppImageRuntime(runtime, () => ''), reason);
   }
-  const pie = runtimeFixture();
-  pie.writeUInt16LE(3, 16); // ET_DYN can be a shared object or a PIE executable.
+  const pie = runtimeFixture({ pie: true });
   writeFileSync(runtime, pie);
-  assert.throws(() => auditAppImageRuntime(runtime, () => links), /not a shared object/);
-  assert.deepEqual(auditAppImageRuntime(runtime, () => `${links}\n (FLAGS_1) Flags: NOW PIE`).libraries, ['libc.so.6', 'libfuse3.so.3']);
+  assert.throws(() => auditAppImageRuntime(runtime, () => ''), /not a shared object/);
+  assert.deepEqual(auditAppImageRuntime(runtime, () => ' (FLAGS_1) Flags: NOW PIE').bytes, pie);
 });
 
 it('permits the writable non-executable AppImage digest stamp and rejects every other prefix mutation', () => {
   const image = path.join(scratch(), 'out.AppImage');
   const payload = Buffer.from('SquashFS fixture payload');
-  const bytes = runtimeFixture({ digest: true });
+  const bytes = runtimeFixture({ digest: true, pie: true });
   const { digestRange } = appImageRuntimeLayout(bytes);
   assert.deepEqual(digestRange, [65_600, 65_616]);
   const stamped = Buffer.concat([bytes, payload]);
@@ -356,7 +354,7 @@ it('refuses an AppImage digest section that is executable, incorrectly sized, or
     [24, 65_632n, /another metadata section/], [24, 65_664n, /another metadata section/],
     [24, 66_042n, /\.digest_md5 is out of bounds/],
   ]) {
-    const bytes = runtimeFixture({ digest: true });
+    const bytes = runtimeFixture({ digest: true, pie: true });
     bytes.writeBigUInt64LE(value, digestHeader + offset);
     assert.throws(() => appImageRuntimeLayout(bytes), reason);
   }
@@ -384,18 +382,17 @@ posixTest('retains the Linux Host and desktop integration when assembling an App
   const appDir = path.join(root, 'BYOK.AppDir');
   const output = path.join(root, 'BYOK.AppImage');
   const runtime = path.join(root, 'provided-runtime');
-  const runtimeNotice = path.join(root, 'runtime-notice.txt');
+  const runtimeNotice = fileURLToPath(appImageRuntimeNotice);
   const stagedRuntime = path.join(root, 'appimage-runtime', 'runtime-x86_64');
   const runtimeBytes = runtimeFixture();
   writeFileSync(runtime, runtimeBytes);
-  writeFileSync(runtimeNotice, 'Runtime copyright and license from the build input');
   const systemLibraries = [{ name: 'libgtk-4-1 (>= 4.14)' }];
   const run = (tool, args) => {
     if (tool === 'desktop-file-validate') return;
     if (tool === 'readelf') {
       assert.deepEqual(args, ['--wide', '--dynamic', stagedRuntime]);
       writeFileSync(runtime, 'runtime replaced at the input pathname');
-      return neededEntries(['libc.so.6', 'libfuse3.so.3']);
+      return 'There is no dynamic section in this file.';
     }
     assert.deepEqual([tool, ...args], ['appimagetool', '--no-appstream', '--runtime-file', stagedRuntime, appDir, output]);
     assert.deepEqual(readFileSync(stagedRuntime), runtimeBytes);
@@ -406,12 +403,14 @@ posixTest('retains the Linux Host and desktop integration when assembling an App
     assert.equal(readlinkSync(path.join(appDir, '.DirIcon')), `${id}.png`);
     const requirements = readFileSync(path.join(appDir, 'SYSTEM-REQUIREMENTS.txt'), 'utf8');
     assert.match(requirements, /libgtk-4-1 \(>= 4\.14\)/);
-    assert.match(requirements, /dynamic system libraries, including libfuse.*libfuse3\.so\.3/);
+    assert.match(requirements, /The static Type 2 runtime bundles libfuse3, Squashfuse, zstd and zlib/);
   };
   stageLinuxInstall({ app, stage, id, executable: stem, run });
   const inventory = buildAppImage({ stage, appDir, output, runtime, runtimeNotice, app: appConfig, executable: stem, systemLibraries, run });
   assert.equal(inventory.sha256, createHash('sha256').update(runtimeBytes).digest('hex'));
-  assert.match(readFileSync(path.join(appDir, inventory.notice), 'utf8'), /Runtime copyright and license from the build input/);
+  assert.deepEqual(inventory.libraries, []);
+  assert.equal(readFileSync(path.join(appDir, inventory.notice), 'utf8'),
+    `AppImage runtime SHA-256: ${inventory.sha256}\n\n${readFileSync(appImageRuntimeNotice, 'utf8')}`);
 });
 
 function thinMacho64Fixture({ cpuType = 0x0100000c, cpuSubtype = 0, uuid = Buffer.alloc(16, 0xaa), includeUuid = true } = {}) {
