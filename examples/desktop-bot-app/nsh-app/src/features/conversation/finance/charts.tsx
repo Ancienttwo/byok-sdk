@@ -21,8 +21,8 @@ type ChartProps<K extends keyof FinanceSnapshotMap> = {
 };
 
 const tick = (...extra: string[]): string => cn("text-xs", "tabular-nums text-muted-foreground", ...extra);
-/** One color per series, in order: the five chart tokens, then the foreground. A chart has at most six series (D6). */
-const SERIES = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "foreground"] as const;
+/** One color per series, in order: the five chart tokens, then the foreground. A chart has at most six series (D6); the report print draws with the same list. */
+export const SERIES = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "foreground"] as const;
 const stroke = (index: number) => `stroke-${SERIES[index % SERIES.length]}`;
 const swatch = (index: number) => `bg-${SERIES[index % SERIES.length]}`;
 const fill = (index: number) => `fill-${SERIES[index % SERIES.length]}`;

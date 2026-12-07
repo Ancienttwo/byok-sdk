@@ -301,7 +301,8 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 
 - **为什么交给浏览器**：NSH 0.8.1 没有打印 API，也不能把视图截成图片，所以公版把研报写成一份自带样式的 HTML 打印文档，由默认浏览器打开并弹出打印对话框；用户在那里选打印机或「存为 PDF」。
 - **内容就是 Report 标签页**：标题、副标题与研报级 Data as of；节点映射与屏幕相同，只有两处因纸张而变：`tabs` 的每个面板都按顺序印出，各自以标签为小标题（纸上不能切换）；`grid` 印成一栏（与检查器相同）。筛选按读者当前的取值印出（`visibleReportElements`，与屏幕同一条规则），文档开头写明各筛选的取值。`narrative` 与 `callout` 保持「AI 解读」标签、左侧细线与所引块的标题（D8 不变量 1）；页脚说明 AI 解读由模型撰写、数据块来自数据工具。
-- **数据块印它的 Data 表**：每块是标题、`blockTables` 生成的表（与 Data 标签页、CSV 同源，不另建导出模型）与来源及该块自己的 Data as of；失败、不可用、需要升级的块印出与 Data 标签页相同的说明。图表不另画：图表块印它的数据表（Owner 2026-12-06 选定），SVG 图表留作后续 issue。
+- **数据块印图表与 Data 表**：每块是标题、图表、`blockTables` 生成的表（与 Data 标签页、CSV 同源，不另建导出模型）与来源及该块自己的 Data as of；失败、不可用、需要升级的块印出与 Data 标签页相同的说明。
+- **图表**（[#2819](https://github.com/Ancienttwo/byok-sdk/issues/2819)，2026-12-07）：六种图表块（`price_chart`、`price_trend`、`relative_trend`、`financial_trend`、`statement_chart`、`peer_comparison`）在表格上方印一张内联静态 SVG（`reports/print-charts.ts`）。NSH 不能截取视图，所以这是同一张图的第二份绘制：数值与文字取自屏幕图表所用的 `finance/data.ts` 函数（`rebased`、`relativeChange`、`metricFigure` 等），只有几何是新写的，形状随屏幕：价格与相对走势是折线，缺值处断开；财务走势、报表与同业是柱。系列颜色取纸张的浅色 `chart-1..5` token，图例写出系列名，基准与屏幕一样画虚线，涨跌色按读者的涨跌色设置。`price_trend` 只印 K 线与成交量：Bot 选的均线与指标由 nsh-kline 在 Rust 中计算，TS 侧拿不到这些值，打印不在 TS 中另写一份指标算法。
 - **安全**：模型与数据工具写的文字全部转义；Markdown 与屏幕上的 `MarkdownView` 同样不带 HTML、图片与链接（ADR-053 D8）。文档的 Content-Security-Policy 为 `default-src 'none'`，只允许内联样式与按哈希放行的唯一一段脚本（加载后调用 `print()`，屏幕上的 Print 按钮再次调用）；页面不加载任何外部资源。纸张总是浅色：打印样式取 `nsh.json` 浅色 token 的值。
 - **壳层**：bridge 增加 `shell.print({ name, html })`（bridge 22）：壳层把文档写进应用数据目录下的 `print/`（先删去上一次打印留下的 `.html`，文件夹里只有最近一份），用 NSH 的 `open_path` 以默认应用打开，返回 `{ path }`。`name` 与 `shell.saveFile` 同一套校验，只是以 `.html` 结尾；文档至多 8 MiB。渲染层不能指定目录；`openUrl` 能力仍只允许 https。
 
@@ -320,7 +321,6 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 ## 4. 不在本 ADR 内
 
 - `patch_report` 与通用 RFC 6902 补丁（AiphaBee Phase 2，见 ADR-062）。（`kpi_strip`、`valuation_sensitivity` 已由 D15 交付，`filter_bar`、`visibleWhen` 由 D16，CSV 由 D17，打印导出由 D18。）
-- 打印文档中的图表绘制（D18 中图表块只印数据表）。
 - 流式输出；筛选改变块内数据的联动（D16 的筛选只决定元素显示与否）。
 - AiphaBee 定制版的扩展点实现、其 `LOCAL_BOT_MIN_AGENT_BUILD`、其 spec §9.15 #4 修订。
 - 研报的跨 Turn 引用与跨 Bot 引用。

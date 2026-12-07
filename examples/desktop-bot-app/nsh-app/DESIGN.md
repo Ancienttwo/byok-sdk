@@ -710,8 +710,14 @@ tokens, and reduced motion.
   follows as `muted-foreground` `text-xs` beside the button. The document is the Report tab on paper: always light
   (the light token values), the filters at the values the view shows and named at the top, every `tabs` panel under
   its label, grids in one column, `AiNarrative` as a tinted block with its left rule and "AI interpretation" label,
-  and each data block as its Data tables with its source and Data as of. Charts print as their tables. Model text is
-  escaped, Markdown keeps no HTML, images or links, and the page loads nothing and runs only its print script.
+  and each data block as its chart, its Data tables, its source and Data as of. A chart block (#2819) prints its chart
+  above its tables as inline SVG (`reports/print-charts.ts`) in the shape it has on screen: lines with a gap at each
+  missing value for `price_chart` and `relative_trend`, bars for `financial_trend`, `statement_chart` and
+  `peer_comparison`, candles and volume for `price_trend` (its moving averages and indicators are computed in Rust
+  only, so paper omits them). The values come from the same `finance/data.ts` helpers as on screen; series take the
+  light `chart-1..5` tokens, each named in a legend, the benchmark dashed, and up and down follow the reader's price
+  colors. Model text is escaped, Markdown keeps no HTML, images or links, and the page loads nothing and runs only its
+  print script.
 
 ## 23. Workspace IA & Motion Inventory — All, threads, right panel tabs, thread cards (#2711, ADR-057 phase 1)
 
