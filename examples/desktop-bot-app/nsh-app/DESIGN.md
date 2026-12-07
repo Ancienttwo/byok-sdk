@@ -595,6 +595,30 @@ the app's name comes from `brand.productName` (`%{product}`).
   switch (so a new Bot exists first), from the Bot's next Turn. A connector that is not connected shows "Not connected"
   and "Connect in Settings" (leaves the sheet) instead of a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
+- **Connect apps** (ADR-065 D2, #2692): listed only when the build has a product account or inbound MCP
+  (`connect.view` is read while Settings shows, and on each Host state hint). The account card follows the adapter's
+  state: Sign in; while authorizing, the code (large, selectable, Copy), the https link the Host checked (selectable,
+  Copy, Open in browser) and the same link as a `QrCode` (kit, black on white in both themes) for a phone, with when the
+  code expires and Cancel (owner 2026-12-07: device approval, never a stored token); connected shows the account, the
+  relay `Badge`, Check again and Sign out (asks first); "sign in again" for `reauth_required`. Apps on this computer
+  (MCP): the enable `Switch`, the HTTP address and the stdio command (selectable, Copy; the key goes in the env var named
+  there, never in the command) and Test. Keys: one row per key with its scopes, created and last used, Revoke (asks
+  first; revoked keys stay listed, muted). New key is a `Dialog` (name, scope checkboxes with the provider's defaults
+  ticked); the key shows once in it, selectable with Copy, until Done. Recent calls: metadata only (tool or method, key,
+  HTTP or command, time, duration, outcome `Badge`), 20 a page with Show older.
+- **Usage** (ADR-065 D3): the product's plan first when the build has a meter (rows as `Progress` with "used of limit",
+  pending and reset; uncapped rows as a value), Manage plan opens the https billing page in the browser. Agent
+  subscriptions: one row per agent with its plan or "Limit reached" badge and one `Progress` per window (model windows
+  name the model), "Sign in" for a signed-out agent opens Settings › Agents on it (its own CLI login), and an agent that
+  reports no quota says why (own API keys, needs an update). Refresh in the intro calls `usage.refresh`; nothing else
+  rereads (the Host caches 60 s).
+- **Permissions** (ADR-065 D4): Built-in tools (the product's toolsets, each with a lock `Badge`, which Bots get it,
+  where requests may use it, its preapproved tools), On this computer (read-only summary: requests made in the app
+  follow each Bot's settings), and, only when the build has a product account, From the web: the user's MCP toolsets as
+  checkboxes (only toolsets a Bot uses can be ticked), Files read only or no access, and the locked rows (external
+  operations, confirmation cards, routine changes, memory) with a lock badge and no control. Each change sends
+  `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
+  page as its own section; there is no second permissions page.
 - **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
   snapshot note under it.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
