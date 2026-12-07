@@ -600,7 +600,7 @@ describe("upgrade_required (ADR-056 D10)", () => {
     const calls: Call[] = [];
     const app = await launch({ calls });
     await show(app, "newer schema");
-    expect(app.texts().some((text) => /^This report needs a newer version of .+\.$/.test(text))).toBe(true);
+    expect(app.texts().some((text) => /^Update .+ to see this report\.$/.test(text))).toBe(true);
     expect(shown(app, "report-r7-notice")).toBe("Update the app to see this report.");
     expect(app.shows("id:report-r7-counts")).toBe(false);
     await openReport(app, "r7");
@@ -627,7 +627,7 @@ describe("upgrade_required (ADR-056 D10)", () => {
     await show(app, "newer kind");
     await openReport(app, "r6");
     expect(app.shows("id:report-block-b_flow-upgrade")).toBe(true);
-    expect(app.texts().some((text) => /^This block needs a newer version of .+\.$/.test(text))).toBe(true);
+    expect(app.texts().some((text) => /^Update .+ to see this part\.$/.test(text))).toBe(true);
     expect(app.shows("id:report-block-b_flow >> role:header[Data block]")).toBe(true);
     expect(app.shows("id:report-block-b_compare-source")).toBe(true);
     expect(app.shows("id:report-block-b_statement-source")).toBe(true);

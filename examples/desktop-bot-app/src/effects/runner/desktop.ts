@@ -71,12 +71,16 @@ function errorCodeOf(result: McpToolResult): string | undefined {
 }
 
 /**
- * Throws `device_denied` when the device's own policy refused a call (`POLICY_DENIED`): every call a step makes goes
- * through this, the focus lookup and the snapshot too, so a refusal never reads as a missing element or a tool failure.
+ * Throws `needs_permission` when the operating system has not given this app the access computer use needs
+ * (`PERM_DENIED`: macOS Accessibility or Screen Recording), and `device_denied` when the device's own policy refused a call
+ * (`POLICY_DENIED`). Every call a step makes goes through this, the focus lookup and the snapshot too, so a refusal never
+ * reads as a missing element or a tool failure.
  */
 function throwIfDenied(result: McpToolResult, what: string, stateKnown = true): void {
   if (!result.isError && envelopeOf(result).ok === true) return;
-  if (errorCodeOf(result) === 'POLICY_DENIED') throw new StepFailure('device_denied', `the device refused ${what} in the app`, stateKnown);
+  const code = errorCodeOf(result);
+  if (code === 'PERM_DENIED') throw new StepFailure('needs_permission', `this app is not allowed to control the computer yet (${what})`, stateKnown);
+  if (code === 'POLICY_DENIED') throw new StepFailure('device_denied', `the device refused ${what} in the app`, stateKnown);
 }
 
 /** A single-line, quoted rendering of an app-provided label. */

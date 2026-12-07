@@ -83,6 +83,10 @@ function withSid(node, sid) {
 function desktopCall(name, args) {
   // The device's own policy refuses these tools, and the physical-input ones unless the server runs headed, with
   // backend text that must never reach the report.
+  // macOS has not given the app Accessibility: every call is refused before it reads the tree (#2845 TCC run).
+  if (scenario.noPermission) {
+    return desktopResult({ ok: false, command: name, error: { code: 'PERM_DENIED', message: 'Accessibility permission not granted' }, version: '2.7' });
+  }
   if (scenario.denied?.includes(name) || (scenario.headedTools?.includes(name) && !argv.includes('--headed'))) {
     return desktopResult({ ok: false, command: name, error: { code: 'POLICY_DENIED', message: 'raw backend text: blocked by policy' }, version: '2.7' });
   }
