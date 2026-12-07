@@ -379,15 +379,29 @@ second registry.
   adapters (`pi`, `claude`, `codex`, `agy`, `cursor`, `grok`, `opencode`, and
   `dsh`) declare `mcpLoopbackGateway: true`. For ordinary tasks, the daemon
   wraps `McpHttpServerConfig` servers, `HostReservedToolsetConfig` stdio
-  servers with `env`, and servers carrying `approveTools` on runtimes without
-  native `mcpToolApprovals: true` behind a per-task `McpLoopbackGateway`
+  servers with `env`, servers carrying non-empty `approveTools` on runtimes
+  without native `mcpToolApprovals: true`, and servers under per-offer Host MCP
+  permission mediation (`readerAttempt`, `disableNativeWriteTools`, or
+  `DaemonOfferOptions.mcpToolRules` resolved per trusted `origin` via
+  `DaemonConfig.resolveOfferOptions`) behind a per-task `McpLoopbackGateway`
   (`127.0.0.1:0`, `/mcp/<256-bit-token>`). The CLI receives only zero-secret
   `{ type: 'http', url }` capability URLs. The gateway injects upstream `env`
-  and `headers` in-process, enforces `approveTools` on both `tools/list` and
-  `tools/call` (`-32602` on unapproved calls), applies bounded `<= 16 MiB`
-  Gemini JSON Schema normalization on `agy`, and aborts in-flight calls with
-  `CREDENTIAL_ENDED` on revocation or teardown. Custom adapters lacking
-  `mcpLoopbackGateway: true` decline HTTP MCP offers before claim.
+  and `headers` in-process, has no `allowedTools` filter (it does not hide tools
+  outside `approveTools` nor reject them with `-32602`), and instead mediates
+  tools through the single per-tool Host permission layer (`HostMcpToolRule`;
+  ADR-058 D1, ADR-065 D4a–D4b): on gateway-mediated direct servers every tool is
+  listed on local non-coordinator offers (while `disableNativeWriteTools`
+  exposes only `access: 'read'` tools, and cloud offers expose `access: 'read'`
+  tools plus unclassified tools on servers declaring `approveTools`),
+  `approveTools` entries become Host rules (`decision: 'allow'`) that run
+  without asking when per-offer `mcpToolRules` are not supplied, and an
+  unclassified call asks locally or is refused through `onAsk: 'refuse'` on a
+  cloud offer. On Codex, gateway-mediated
+  servers (`mediatedMcpServers`) skip native `mcpToolApprovals` grants so the
+  gateway lists and authorizes their tools. The gateway also applies bounded
+  `<= 16 MiB` Gemini JSON Schema normalization on `agy`, and aborts in-flight
+  calls with `CREDENTIAL_ENDED` on revocation or teardown. Custom adapters
+  lacking `mcpLoopbackGateway: true` decline HTTP MCP offers before claim.
 - Shared `AcpDialect`: `AcpProjection`, `AcpBaseSession`,
   `verifyAdapterDetection`, and `startSessionWithCleanup`
   (`packages/client/src/adapters/acp-dialect.ts`) unify ACP and OAR projection,
