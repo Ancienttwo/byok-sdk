@@ -118,6 +118,7 @@ test('release graph rejects dev-only declaration dependencies and off-train keys
     copy('scripts/architecture/dependency-graph.mjs');
     copy('scripts/api-surface/module-scan.mjs');
     for (const name of ['official-pi-installation.mjs', 'official-pi-closure.json']) copy(`packages/client/src/adapters/pi/${name}`);
+    copy('packages/client/src/lifecycle/upgrade-from.ts');
     if (mutatePiRecord) {
       const recordPath = path.join(root, 'packages/client/src/adapters/pi/official-pi-closure.json');
       const record = JSON.parse(readFileSync(recordPath, 'utf8'));
