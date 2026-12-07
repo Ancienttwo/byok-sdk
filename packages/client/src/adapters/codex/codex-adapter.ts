@@ -202,7 +202,7 @@ export class CodexAdapter implements RuntimeAdapter {
     platforms: ['darwin', 'linux', 'win32'],
     mcpToolApprovals: true,
     mcpLoopbackGateway: true,
-    nativeWriteToolsOff: true,
+    coordinator: 'tools-off',
     readerResourceFolders: true,
     capabilities: {
       ...CODEX_RUNTIME_CAPABILITIES,

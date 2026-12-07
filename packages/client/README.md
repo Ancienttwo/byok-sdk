@@ -561,11 +561,16 @@ with the Agent's full set of open reader sessions to keep their run directories
 and handoffs during cleanup.
 
 Use the embedded `resolveOfferOptions({ taskId, agentRef })` callback for Host-local
-offer policy. Set `disableNativeWriteTools` for a coordinator writer. The selected
-runtime must declare `nativeWriteToolsOff`. Claude Code and ordinary Pi disable
-native write and shell tools. Codex uses its read-only sandbox. For readers, set `resourceFolders`
-to absolute paths on a runtime that declares `readerResourceFolders`. Git
-checkouts get a linked worktree in the reader's run directory. Resume reuses that
+offer policy. A runtime is eligible for the coordinator role when its descriptor
+declares `coordinator`. For `coordinator: 'tools-off'`, set
+`disableNativeWriteTools` on the writer offer. Claude Code and ordinary Pi disable
+native write and shell tools, and Codex uses its read-only sandbox. The daemon
+declines a tool-off request before claim unless the runtime declares `'tools-off'`.
+agy declares `'prompt-only'`. Omit `disableNativeWriteTools` and use the
+coordinator prompt, skill, and post-run memory audit for its read-only rule.
+For readers, set `resourceFolders` to absolute paths on a runtime that declares
+`readerResourceFolders`. Git checkouts get a linked worktree in the reader's run
+directory. Resume reuses that
 worktree, and removing the session from the pin set schedules cleanup after
 the home is idle. agy uses the first Host-provided resource worktree as its cwd
 and requires all supplied resource folders to be Git checkouts. The other
@@ -582,7 +587,8 @@ task's existing confirmation and cancellation path. Use the same offer
 callback to declare `mcpToolRules` by exact MCP server and tool name. A
 Host-classified read defaults to allow and an unclassified call defaults to
 ask. Deny blocks dispatch and high-risk calls require approval. Coordinator
-offers expose only declared read tools from Host MCP toolsets.
+offers with `disableNativeWriteTools` expose only declared read tools from Host
+MCP toolsets.
 
 ## Daemon task memory admission
 
