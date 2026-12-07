@@ -79,6 +79,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 
 - **原生 CLI 登录优先（长期原则）。** 每个工具或连接器只要有自己的原生 CLI 登录（`<tool> auth login`，支持设备码或浏览器批准），就用它完成认证；应用和 SDK 不为它保存 token，账号凭据由该 CLI 自行保存与管理。只有工具本身没有原生登录时，才允许经凭据托管保存 token。Cloudflare 经 `cf auth login` 是第一个例子。
 - **device-code 流程优先。** 很多 CLI 支持从另一台设备完成授权（device-code 流程）。只要 CLI 提供这个流程，Host 就优先走它：以 device-code 模式运行 CLI 的登录（例如 `cf auth login --no-browser`），在应用里显示授权链接、一次性码和二维码，用户在手机或另一台电脑上批准。桌面、无界面和云端 Host 走同一条路径；本机浏览器批准只是有条件时的便利选项。
+- **这两条保护的不变量。** 账号的密码、2FA 和长期 token 只在服务方自己的登录页与 CLI 里出现，应用、SDK、Host 进程、账本和模型都拿不到，因此本系统泄露也不会暴露这些凭据。批准发生在用户自己的设备上，服务方原有的 2FA 照常生效。下游需要接一个新工具时，先查它有没有原生登录和 device-code 流程，有就用；没有时才走凭据托管，并在接入说明里写明原因。
 - **Cloudflare 接入：引导注册登录与预装。** 应用引导用户注册和登录 Cloudflare，并在安装时预装 `cf` CLI（`npm install --global cf`）。`cf` 需要 Node 运行时（`cloudflare.config.ts` 不支持 Bun）。
 - **Cloudflare 登录流程（默认 device-code，免用户 API token）。**
   - 默认走 `cf auth login --no-browser` 的 device-code 流程：Host 启动该命令并在应用里显示授权链接、一次性码和二维码，用户在手机或另一台电脑上批准；桌面、无界面和云端 Host 走同一条路径。
