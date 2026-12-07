@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 27,
+  "bridgeVersion": 28,
   "coreMethods": [
     "hello",
     "status",
@@ -101,6 +101,9 @@
     "agents.signInStart",
     "agents.signInCancel",
     "agents.signInSubmitCode",
+    "agents.rename",
+    "agents.setPaused",
+    "agents.remove",
     "settings.loginItem",
     "settings.setLoginItem",
     "keys.submit",
@@ -226,6 +229,9 @@
     "agents.signInStart",
     "agents.signInCancel",
     "agents.signInSubmitCode",
+    "agents.rename",
+    "agents.setPaused",
+    "agents.remove",
     "bot.memoryFile",
     "keys.profilesChanged"
   ],

@@ -91,11 +91,13 @@ function settingsShell(
 }
 
 /** `agents.view` as the Host answers it: each AI it can sign in to, with its own account and that account's sign-in. */
-function agentsView(signIns: Record<string, any> = {}) {
+function agentsView(signIns: Record<string, any> = {}, others: Record<string, { accounts?: any[]; adding?: any }> = {}) {
   return {
     runtimes: ["claude", "codex", "agy"].map((runtime) => ({
       runtime,
-      accounts: [{ accountId: null, signIn: signIns[runtime] ?? null }],
+      multiple: others[runtime] !== undefined,
+      accounts: [{ accountId: null, label: "", paused: false, signIn: signIns[runtime] ?? null }, ...(others[runtime]?.accounts ?? [])],
+      adding: others[runtime]?.adding ?? null,
     })),
   };
 }
@@ -1072,6 +1074,77 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitUntil(() => !app.shows("id:settings-agent-codex-signin"));
     expect(calls.find((call) => call.method === "agents.signInCancel")?.params).toEqual({ sessionId: "s2" });
     expect(app.shows("id:settings-agent-codex-sign-in")).toBe(true);
+  });
+
+  test("other accounts of an AI: add one with the same sign-in panel, rename, pause and remove (#2885)", async () => {
+    const calls: Call[] = [];
+    const work = "00000000-0000-4000-8000-000000000001";
+    let accounts: any[] = [];
+    let adding: any = null;
+    const url = "https://claude.ai/oauth/authorize?code=true&client_id=x";
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: {
+        ...settingsShell(calls, {
+          device: () => ({
+            ...DEVICE,
+            runtimes: [{ id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true }],
+          }),
+          agents: (method, params) => {
+            if (method === "agents.view") return agentsView({}, { claude: { accounts, adding } });
+            if (method === "agents.signInStart") {
+              adding = { sessionId: "a1", runtime: "claude", phase: "waiting", url, expiresAt: "2026-12-07T12:00:00.000Z" };
+              return { ok: true, ...adding };
+            }
+            if (method === "agents.rename") {
+              accounts = accounts.map((row) => ({ ...row, label: params.label }));
+              return { ok: true };
+            }
+            if (method === "agents.setPaused") {
+              accounts = accounts.map((row) => ({ ...row, paused: params.paused }));
+              return { ok: true };
+            }
+            if (method === "agents.remove") {
+              accounts = [];
+              return { ok: true };
+            }
+            return null;
+          },
+        }),
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.press("id:settings-agent-claude-add");
+    await app.waitFor("id:settings-agent-claude-add-signin");
+    expect(calls.find((call) => call.method === "agents.signInStart")?.params).toEqual({ runtime: "claude", add: true });
+    expect(app.shows("text:Adding an account: sign in with the other account in the browser that just opened")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-add-signin-qr")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-add")).toBe(false);
+
+    // Signed in: the account shows under the AI with its email, and the add button comes back.
+    adding = { ...adding, phase: "signedIn", accountId: work };
+    accounts = [{ accountId: work, label: "", email: "work@example.com", paused: false, signIn: null }];
+    await app.waitFor("id:settings-agent-claude-account-2-name");
+    expect(app.shows("id:settings-agent-claude-account-2-name >> text:Account 2")).toBe(true);
+    expect(app.shows("text:work@example.com · Signed in and ready")).toBe(true);
+    expect(app.shows("text:When one account runs out of quota, work moves to another account of the same AI by itself.")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-add")).toBe(true);
+
+    await app.press("id:settings-agent-claude-account-2-more");
+    await app.press("id:settings-agent-claude-account-2-rename");
+    await app.type("id:settings-agent-claude-account-2-name-input", "Work");
+    await app.press("id:settings-agent-claude-account-2-name-save");
+    await app.waitFor("id:settings-agent-claude-account-2-name >> text:Work");
+    expect(calls.find((call) => call.method === "agents.rename")?.params).toEqual({ runtime: "claude", accountId: work, label: "Work" });
+
+    await app.press("id:settings-agent-claude-account-2-more");
+    await app.press("id:settings-agent-claude-account-2-pause");
+    await app.waitFor("id:settings-agent-claude-account-2-paused");
+    expect(app.shows("text:work@example.com · Paused: takes no new work")).toBe(true);
+    expect(calls.find((call) => call.method === "agents.setPaused")?.params).toEqual({ runtime: "claude", accountId: work, paused: true });
   });
 
   test("Device lists what needs attention first, and its Open Agents shows that agent", async () => {

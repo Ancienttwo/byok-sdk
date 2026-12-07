@@ -136,7 +136,7 @@ Manifest entry `desktop-host-store-v14` covers the desktop store change in
   refuses older stores. Use **Start fresh** to move the previous SDK store,
   Host stores and Agent homes aside, then create a new desktop store and
   a format 9 K8 ledger.
-- Ship the Host and shell together on [bridge version 27](#desktop-bridge-version-27-2856-2890). Custom Host entrypoints can pass their `connect`, `usage`, and `productToolsets` extensions to `runDesktopHost` from `src/host/launch.ts`. Route Start fresh through the same entrypoint so the account adapter clears its OS custody. Snapshots include the inbound MCP key digests, call metadata, and `permissions.json`.
+- Ship the Host and shell together on [bridge version 28](#desktop-bridge-version-28-2856-2890-2885). Custom Host entrypoints can pass their `connect`, `usage`, and `productToolsets` extensions to `runDesktopHost` from `src/host/launch.ts`. Route Start fresh through the same entrypoint so the account adapter clears its OS custody. Snapshots include the inbound MCP key digests, call metadata, and `permissions.json`.
 - After Start fresh, reconnect the product account and issue new inbound MCP keys where those providers are configured. Configure the stdio client with the command and arguments from `connect.view` and provide the one-time key through `BYOK_INBOUND_MCP_KEY`.
 - Re-add custom MCP toolsets after Start fresh. If the Host opens an earlier
   MCP toolsets file during startup, the app retires that file and shows a
@@ -176,12 +176,12 @@ Manifest entry `hosted-bot-collaboration-store-v8` covers the hosted example.
 - Point the hosted API and Worker at the new schema together. Verify that
   both can open version 8 scopes before routing work there.
 
-## Desktop bridge version 27 (#2856, #2890)
+## Desktop bridge version 28 (#2856, #2890, #2885)
 
-Manifest entry `desktop-bridge-v27` covers the desktop Host and shell protocol.
+Manifest entry `desktop-bridge-v28` covers the desktop Host and shell protocol.
 
 - Package the Host and shell together. Their bridge handshake requires
-  version 27 and refuses 26. Update custom shells for provider settings, thread
+  version 28 and refuses 27. Update custom shells for provider settings, thread
   rename and provider selection, MCP settings, `watch.deleteSecret`, the
   `watch.auth` push event, and the external-operations switches and macOS
   permission checks.
@@ -189,6 +189,11 @@ Manifest entry `desktop-bridge-v27` covers the desktop Host and shell protocol.
   `agents.signInCancel` and `agents.signInSubmitCode`. A renderer that showed
   "run this in Terminal" sign-in steps calls `agents.signInStart` instead and
   shows the returned link, code and QR code.
+- Several accounts per AI (#2885): `agents.view` lists, per AI, `multiple`, the
+  default sign-in and then each other account (`accountId`, `label`, `email`,
+  `paused`, `signIn`) and the `adding` sign-in. `agents.signInStart` takes
+  `accountId` to sign one in again or `add: true` for another account;
+  `agents.rename`, `agents.setPaused` and `agents.remove` change one.
 - Use the typed Connect, Usage and Permissions methods. Open device
   authorization and billing through `openAllowedExternalUrl`. Deduplicate
   Turn usage reports by task ID.

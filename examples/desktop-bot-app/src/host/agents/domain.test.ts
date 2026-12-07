@@ -1,4 +1,4 @@
-import { SIGN_IN_ARGS, SIGN_IN_ORIGINS, type Daemon, type RuntimeAccounts, type RuntimeAccountsView } from '@byok-sdk/client';
+import { RuntimeAccountStoreError, SIGN_IN_ARGS, SIGN_IN_ORIGINS, type Daemon, type RuntimeAccounts, type RuntimeAccountsView } from '@byok-sdk/client';
 import { describe, expect, it } from 'vitest';
 import { AGENT_SIGN_IN_ORIGINS } from '../../bridge/domains/agents.ts';
 import { agentsDomain } from './domain.ts';
@@ -21,6 +21,9 @@ function fakeAccounts() {
     signIn: async (...args: unknown[]) => { calls.push(['signIn', ...args]); return { ok: true, ...signIn }; },
     cancelSignIn: (...args: unknown[]) => { calls.push(['cancel', ...args]); return { ok: true, ...signIn, phase: 'cancelled' }; },
     submitSignInCode: (...args: unknown[]) => { calls.push(['code', ...args]); return { ok: true, ...signIn, phase: 'verifying' }; },
+    rename: async (...args: unknown[]) => { calls.push(['rename', ...args]); },
+    setPaused: async (...args: unknown[]) => { calls.push(['paused', ...args]); },
+    remove: async (...args: unknown[]) => { throw new RuntimeAccountStoreError('account_not_found', `gone ${String(args[1])}`); },
   } as unknown as RuntimeAccounts;
   return { accounts, calls, listeners };
 }
@@ -37,16 +40,29 @@ describe('agents domain', () => {
     const domain = agentsDomain({ daemon: { accounts } as unknown as Daemon, changed: () => { changed += 1; } });
 
     const view = await domain.handlers['agents.view'](undefined);
-    expect(view.runtimes.map(entry => [entry.runtime, entry.accounts.map(account => account.accountId)])).toEqual([
-      ['claude', [null, '00000000-0000-4000-8000-000000000001']],
-      ['agy', [null]],
+    expect(view.runtimes.map(entry => [entry.runtime, entry.multiple, entry.accounts.map(account => account.accountId)])).toEqual([
+      ['claude', true, [null, '00000000-0000-4000-8000-000000000001']],
+      ['agy', false, [null]],
     ]);
+    expect(view.runtimes[0]!.accounts[1]).toEqual({ accountId: '00000000-0000-4000-8000-000000000001', label: 'Work', email: 'w@example.com', paused: false, signIn: null });
     expect(view.runtimes[0]!.accounts[0]!.signIn).toMatchObject({ phase: 'starting' });
 
     expect(await domain.handlers['agents.signInStart']({ runtime: 'claude' })).toMatchObject({ ok: true });
     expect(await domain.handlers['agents.signInSubmitCode']({ sessionId: 's1', code: '  abc#def ' })).toMatchObject({ phase: 'verifying' });
     expect(await domain.handlers['agents.signInCancel']({ sessionId: 's1' })).toMatchObject({ phase: 'cancelled' });
-    expect(calls).toEqual([['signIn', 'claude', { kind: 'default' }], ['code', 's1', 'abc#def'], ['cancel', 's1']]);
+    const id = '00000000-0000-4000-8000-000000000001';
+    await domain.handlers['agents.signInStart']({ runtime: 'claude', accountId: id });
+    await domain.handlers['agents.signInStart']({ runtime: 'claude', add: true });
+    expect(await domain.handlers['agents.rename']({ runtime: 'claude', accountId: id, label: 'Home' })).toEqual({ ok: true });
+    expect(await domain.handlers['agents.setPaused']({ runtime: 'claude', accountId: id, paused: true })).toEqual({ ok: true });
+    expect(await domain.handlers['agents.remove']({ runtime: 'claude', accountId: id })).toMatchObject({ ok: false, code: 'account_not_found' });
+    expect(calls).toEqual([
+      ['signIn', 'claude', { kind: 'default' }], ['code', 's1', 'abc#def'], ['cancel', 's1'],
+      ['signIn', 'claude', { kind: 'account', id }], ['signIn', 'claude', { kind: 'new' }],
+      ['rename', 'claude', id, 'Home'], ['paused', 'claude', id, true],
+    ]);
+    expect(() => domain.handlers['agents.signInStart']({ runtime: 'claude', accountId: id, add: true })).toThrow('Invalid sign-in parameters');
+    expect(() => domain.handlers['agents.remove']({ runtime: 'claude', accountId: 'not-a-uuid' })).toThrow('Invalid sign-in parameters');
     expect(() => domain.handlers['agents.signInSubmitCode']({ sessionId: 'x', code: 'two words' })).toThrow('Invalid sign-in parameters');
     expect(() => domain.handlers['agents.signInStart']({ runtime: 'claude', extra: 1 })).toThrow('Invalid sign-in parameters');
 
