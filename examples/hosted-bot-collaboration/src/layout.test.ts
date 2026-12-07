@@ -34,7 +34,7 @@ function rich(): CollaborationState {
   state.providers = {
     configuration: { coordinator: 'default', overlays: { default: { priority: 1, note: 'Primary' } }, bots: { main: { coordinator: 'default' } } },
     usage: { u1: { kind: 'available', readAt: 500, rateLimited: false, windows: [{ usedRatio: 0.25 }] } },
-    exhausted: { e1: { deviceId: 'device', provider: 'default', until: 900, turnId: 't1', scope: 'model' } },
+    exhausted: { e1: { deviceId: 'device', provider: 'default', account: null, until: 900, turnId: 't1', scope: 'model' } },
   };
   return state;
 }

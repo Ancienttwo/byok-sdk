@@ -142,6 +142,44 @@ describe('RuntimeAccounts sign-in', () => {
     await expect(fs.stat(configDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('signs an account out when signing it in again lands on another account it already has', async () => {
+    let next = 'first@example.com';
+    const { accounts, logins, removedKeychain } = harness({ identity: dir => dir === undefined ? { email: 'default@example.com' } : { email: next } });
+    await accounts.load();
+    await accounts.signIn('claude', { kind: 'new' });
+    logins[0]!.exit(0);
+    await tick(); await tick();
+    const [first] = accounts.list('claude');
+    const configDir = accounts.configDir('claude', first!.id)!;
+    // Signing it in again with the default account's login replaces the folder's sign-in: it must not keep running as "first".
+    next = 'default@example.com';
+    await accounts.signIn('claude', { kind: 'account', id: first!.id });
+    logins[1]!.exit(0);
+    await tick(); await tick();
+    expect(accounts.list('claude')).toEqual([]);
+    expect(accounts.configDir('claude', first!.id)).toBeUndefined();
+    expect(accounts.view()[0]!.accounts).toEqual([]);
+    expect(removedKeychain).toEqual([configDir]);
+  });
+
+  it("reads the default sign-in's identity where the runtime's own environment keeps it", async () => {
+    const reads: (string | undefined)[][] = [];
+    const custom = { ...adapter('claude', true), runtimeEnvironment: async () => ({ env: { PATH: '/bin', HOME: '/home/me', CLAUDE_CONFIG_DIR: '/home/me/claude-work' }, report: { names: [], removed: [] } }) } as unknown as RuntimeAdapter;
+    const logins: FakeLogin[] = [];
+    const accounts = new RuntimeAccounts({
+      root, adapters: [custom], executable: () => '/bin/claude',
+      spawn: (_c, _a, env) => { const login = new FakeLogin(env); logins.push(login); return login; },
+      identityReaders: { claude: async (dir, home) => { reads.push([dir, home]); return { email: dir === '/home/me/claude-work' ? 'default@example.com' : 'new@example.com' }; } },
+      removeKeychainItems: async () => {},
+    });
+    await accounts.load();
+    await accounts.signIn('claude', { kind: 'new' });
+    logins[0]!.exit(0);
+    await tick(); await tick();
+    expect(reads).toContainEqual(['/home/me/claude-work', '/home/me']);
+    expect(accounts.list('claude')).toHaveLength(1);
+  });
+
   it('cleans up a cancelled new account and never registers it', async () => {
     const { accounts, logins } = harness({ identity: () => ({ email: 'x@example.com' }) });
     await accounts.load();

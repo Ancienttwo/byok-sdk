@@ -146,6 +146,10 @@ export class RuntimeAccounts {
     const raced = this.#sessions.running(slot);
     if (raced !== undefined) return { ok: true, ...raced };
     const readIdentity = (this.#options.identityReaders ?? ACCOUNT_IDENTITY_READERS)[runtime];
+    // The default sign-in lives where the runtime's own environment points it (its config variable, else its HOME).
+    const configDirEnv = adapter.descriptor.accounts?.configDirEnv;
+    const defaultDir = configDirEnv === undefined || !env[configDirEnv] ? undefined : env[configDirEnv];
+    const defaultIdentity = () => readIdentity?.(defaultDir, env.HOME || undefined);
     if (target.kind === 'default') {
       return this.#sessions.start({
         runtime, slot, accountId: null, executable, env,
@@ -159,10 +163,14 @@ export class RuntimeAccounts {
         runtime, slot, accountId: target.id, executable, env: accountEnvironment(adapter, env, configDir),
         completed: async () => {
           const identity = await readIdentity?.(configDir);
-          if (identity === undefined) return { error: 'no_identity' };
           const others = this.#store.list(runtime).filter(account => account.id !== target.id);
-          if (others.some(account => sameAccount(account.identity, identity)) || sameAccount(await readIdentity?.(undefined), identity)) {
-            return { error: 'duplicate' };
+          const duplicate = identity !== undefined && (others.some(account => sameAccount(account.identity, identity))
+            || sameAccount(await defaultIdentity(), identity));
+          if (identity === undefined || duplicate) {
+            // The login program already replaced this folder's sign-in: an account that is not the one recorded (or
+            // that cannot be told apart) must never run work under the old name, so the account is signed out.
+            await this.#discard(runtime, target.id);
+            return { error: identity === undefined ? 'no_identity' : 'duplicate' };
           }
           await this.#store.update(runtime, target.id, { identity });
           return { accountId: target.id };
@@ -177,7 +185,7 @@ export class RuntimeAccounts {
         const identity = await readIdentity?.(configDir);
         if (identity === undefined) return { error: 'no_identity' };
         if (this.#store.list(runtime).some(account => sameAccount(account.identity, identity))
-          || sameAccount(await readIdentity?.(undefined), identity)) {
+          || sameAccount(await defaultIdentity(), identity)) {
           return { error: 'duplicate' };
         }
         await this.#store.add({ id, runtime, identity });
@@ -222,6 +230,10 @@ export class RuntimeAccounts {
     if (this.#store.get(runtime, id) === undefined) throw new RuntimeAccountStoreError('account_not_found', 'no such account');
     const running = this.#sessions.running(`${runtime}:${id}`);
     if (running !== undefined) this.#sessions.cancel(running.sessionId);
+    await this.#discard(runtime, id);
+  }
+
+  async #discard(runtime: string, id: string): Promise<void> {
     const configDir = this.#store.configDir(runtime, id);
     await (this.#options.removeKeychainItems ?? removeKeychainItems)(runtime, configDir);
     await this.#store.remove(runtime, id);
