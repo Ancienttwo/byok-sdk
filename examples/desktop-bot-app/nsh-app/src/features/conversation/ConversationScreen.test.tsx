@@ -1014,10 +1014,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.type("id:conv-composer-input", "你好，机器人");
     expect(app.value("id:conv-composer-input")).toBe("你好，机器人");
   });
-  test("Tools: offers admitted toolsets, flags collisions, and saves the selection with its registry revision", async () => {
+  test("Tools: offers every toolset, flags collisions, and saves the selection with its registry revision", async () => {
     const calls: Call[] = [];
     const toolsets: ToolsetView[] = ["docs", "copy", "private"].map((id) => ({
-      id, botAdmitted: id !== "private", lifecycle: "unobserved", exposure: "direct",
+      id, botAdmitted: false, lifecycle: "unobserved", exposure: "direct",
       definitionRevision: id, observedTools: null, usedByBots: id === "docs" ? [{ id: "a", name: "Bot a" }] : [],
       servers: [{ name: "shared", command: "/opt/mcp", args: [], approveTools: [] }],
     }));
@@ -1037,7 +1037,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-profile-tab-tools");
     await app.waitFor("id:conv-toolset-docs");
     expect(app.accessibility("id:conv-toolset-docs")?.checked).toBe("true");
-    expect(app.accessibility("id:conv-toolset-private")?.disabled).toBe(true);
+    expect(app.accessibility("id:conv-toolset-private")?.disabled).toBe(false);
     await app.press("id:conv-toolset-copy");
     await app.waitFor("id:conv-tools-collision");
     expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(true);

@@ -97,6 +97,8 @@ export interface ToolsetRegistryView {
   /** Host revision covering SDK definitions and explicit Bot admission. */
   readonly revision: string;
   readonly toolsets: readonly ToolsetView[];
+  /** Set after the Host retired an old registry file, until a toolset is saved again (#2856 M3). */
+  readonly notice?: 'custom_tools_readd';
 }
 
 /** Refused before the SDK sees the config: a server that reports itself as an external-effect server (ADR-058 D6). */

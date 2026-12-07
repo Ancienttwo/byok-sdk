@@ -64,12 +64,10 @@ export function BotToolsPanel(props: {
               <Each of={props.registry?.toolsets ?? []} key={(toolset) => toolset.id}>
                 {(toolset) => {
                   const attention = () => ATTENTION[toolset().lifecycle];
-                  const detail = () => toolset().botAdmitted
-                    ? t("profile.toolsetDetail", {
-                        exposure: t(`mcp.exposure.${toolset().exposure}`),
-                        count: formatNumber(toolset().servers.length),
-                      })
-                    : t("mcp.notAdmitted");
+                  const detail = () => t("profile.toolsetDetail", {
+                    exposure: t(`mcp.exposure.${toolset().exposure}`),
+                    count: formatNumber(toolset().servers.length),
+                  });
                   return (
                     <View class="min-h-11 px-3 py-1.5 flex-row items-center gap-3">
                       <View class="flex-1 min-w-0 gap-0.5">
@@ -77,7 +75,7 @@ export function BotToolsPanel(props: {
                           testID={`conv-toolset-${toolset().id}`}
                           label={toolset().id}
                           checked={props.selected.includes(toolset().id)}
-                          disabled={!toolset().botAdmitted || props.disabled || props.loading}
+                          disabled={props.disabled || props.loading}
                           onChange={(checked) => props.onToggle(toolset().id, checked)}
                         />
                         <Text class="text-xs pl-6 text-muted-foreground">{detail()}</Text>

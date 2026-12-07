@@ -170,9 +170,9 @@ function CloudSection(props: { view: PermissionRulesView; product: string }) {
             {(toolset) => (
               <Checkbox
                 testID={`permissions-cloud-toolset-${toolset().id}`}
-                label={toolset().botAdmitted ? toolset().id : t("permissions.cloud.notAdmitted", { name: toolset().id })}
+                label={toolset().id}
                 checked={cloud().userToolsets.includes(toolset().id)}
-                disabled={busy() || !toolset().botAdmitted}
+                disabled={busy()}
                 onChange={(on) => toggleToolset(toolset().id, on)}
               />
             )}

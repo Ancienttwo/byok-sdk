@@ -63,7 +63,7 @@ function permissions(overrides: Partial<PermissionRulesView> = {}): PermissionRu
   return {
     revision: 0,
     productToolsets: [],
-    userToolsets: [{ id: "notes", botAdmitted: true }, { id: "scratch", botAdmitted: false }],
+    userToolsets: [{ id: "notes", botAdmitted: false }, { id: "scratch", botAdmitted: false }],
     effects: { browser: false, desktop: false, cloudflare: false, watch: false },
     tools: [
       { server: "agent-browser", tool: "agent_browser_open", family: "browser", toolsetId: "agent-browser", access: "write", defaultDecision: "allow", decision: "allow" },
@@ -318,7 +318,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:usage-billing")).toBe(true);
   });
 
-  test("web rules: locked rows have no control, a tool is opted in by revision, and a non-admitted tool cannot be", async () => {
+  test("web rules: locked rows have no control, a tool is opted in by revision", async () => {
     const calls: Call[] = [];
     let current = permissions({
       productToolsets: [{
@@ -343,7 +343,6 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitFor("id:permissions-cloud");
     expect(app.shows("id:permissions-product-acme-market >> text:Locked")).toBe(true);
     expect(app.shows("id:permissions-cloud-effects >> text:Locked")).toBe(true);
-    expect(app.accessibility("id:permissions-cloud-toolset-scratch")?.disabled).toBe(true);
     await app.press("id:permissions-cloud-toolset-notes");
     await app.waitUntil(() => app.accessibility("id:permissions-cloud-toolset-notes")?.checked === "true");
     expect(sent(calls, "permissions.")).toEqual([

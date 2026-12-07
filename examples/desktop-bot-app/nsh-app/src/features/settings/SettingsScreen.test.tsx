@@ -277,13 +277,12 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
     await app.press("id:mcp-pick-executable-0");
     await app.waitUntil(() => app.value("id:mcp-server-command-0") === "/opt/mcp/new docs");
-    await app.press("id:mcp-bot-admitted");
     await app.press("id:mcp-save");
     await app.waitFor("id:mcp-error");
     expect(app.texts().join(" ")).toContain("The registry changed.");
     expect(app.texts().join(" ")).not.toContain("SDK detail");
     expect(calls.find((call) => call.method === "settings.saveToolset")?.params).toEqual({
-      id: "docs", botAdmitted: true, expectedRevision: "revision-1",
+      id: "docs", expectedRevision: "revision-1",
       config: { exposure: "direct", mcpServers: { "docs-server": { command: "/opt/mcp/new docs", args: ["a b"], approveTools: ["read"] } } },
     });
 
@@ -298,6 +297,26 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     const savedParams = calls.filter((call) => call.method === "settings.saveToolset").at(-1)?.params;
     expect(savedParams?.expectedRevision).toBe("revision-2");
     expect(Object.hasOwn(savedParams, "botAdmitted")).toBe(false);
+  });
+
+  test("says once that custom tools need to be added again after the Host retired an old registry (#2856 M3)", async () => {
+    const base = settingsShell([])["byok-nsh-adapter"];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 900, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...base,
+          "ByokShell.call": (method: string, params: any) =>
+            method === "settings.toolsets"
+              ? { revision: "revision-1", toolsets: [], notice: "custom_tools_readd" }
+              : base["ByokShell.call"](method, params),
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-mcp");
+    await app.waitFor("id:mcp-readd-notice");
+    expect(app.shows("text:Your custom tools need to be added again")).toBe(true);
   });
 
   test("lists each toolset's tools by server once a task has probed them", async () => {
