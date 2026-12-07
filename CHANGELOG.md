@@ -4,7 +4,7 @@
 
 - **Breaking (bot-collaboration, #2847).** K8 ledger format 9 stores absolute per-thread Turn ordinals. Earlier ledgers are refused unchanged, and owner switches require export version 4. [Host steps](docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847)
 - **Added (desktop Host, #2847).** Activity cards carry the ledger's `turnOrdinal`, and approval and confirmation cards carry the Host's `undoability`. [Host steps](docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847)
-
+- **Fixed (client, #2850).** `CursorAdapter` rejects ACP plan requests and skips question requests using Cursor's expected outcomes, avoiding the CLI's local plan-file and permission fallbacks.
 - **Breaking (client, #2853).** The client vendors OAR 0.146.0 (fork `byok/0.146.0`). The default minimum versions move to agy 1.5.25 and Grok 1.0.104, the versions OAR 0.146.0 accepts; an older CLI is refused at detection with `version_unsupported` and the upgrade command. Upstream Codex model listing now reports the `defaultEffort` from Codex's own `model_reasoning_effort` configuration (OAR #1248), and Grok projects its background shell and monitor tasks (OAR #1319). The vendored session options gain `maxTokens`, which the SDK does not pass. The vendored Codex session follows upstream's experimental realtime voice controller (OAR #1350); the SDK does not expose it. [Host steps](docs/releases/host-upgrade-next-minor.md#oar-01460-2853)
 
 ## 0.49.0 — 2026-12-07 (published)
