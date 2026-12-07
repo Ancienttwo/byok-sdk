@@ -1,7 +1,7 @@
 import { Text } from "nsh";
 import { TextView } from "nsh/base";
 import { openAllowedExternalUrl } from "../links.ts";
-import { cn, textFont } from "../ui/index.ts";
+import { cn, SERIF_READING, textFont } from "../ui/index.ts";
 import { AiNarrative } from "../components/index.ts";
 
 export interface MarkdownViewProps {
@@ -18,6 +18,11 @@ export interface MarkdownViewProps {
   onLinkPress?: (url: string) => void;
   /** Text classes for every part, such as the narrative color of `AiNarrative`. */
   class?: string;
+  /**
+   * Sets the text in the serif reading face (DESIGN.md § Type): the Bot's own replies. The serif family carries its own
+   * CJK face, so it replaces `textFont()` on Windows too.
+   */
+  serif?: boolean;
 }
 
 /**
@@ -43,7 +48,7 @@ export function MarkdownView(props: MarkdownViewProps) {
           void openAllowedExternalUrl(event.url);
         }
       }}
-      class={cn(textFont(), props.class)}
+      class={cn(props.serif ? SERIF_READING : textFont(), props.class)}
     />
   );
 }

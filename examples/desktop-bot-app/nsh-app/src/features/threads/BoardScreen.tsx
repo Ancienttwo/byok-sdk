@@ -5,7 +5,7 @@ import { boardView, hostReady, reloadBoardView } from "../../store.ts";
 import { ThreadList } from "./ThreadList.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
-import { Badge, Button, Spinner } from "../../ui/index.ts";
+import { Badge, Button, Spinner, SERIF } from "../../ui/index.ts";
 
 /**
  * All (DESIGN.md §23): every listed Bot's threads that are not idle, in the Host's status groups. A row opens its
@@ -21,7 +21,7 @@ export function BoardScreen() {
     <View testID="board-section" class="flex-1">
       <ColumnHeader testID="board-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5" frameClass="border-b border-border">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
-          <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
+          <Text role="header" accessibilityLevel={1} class={`${SERIF} text-base font-semibold text-foreground`}>
             {t("shell.all")}
           </Text>
           <If when={needsYou() > 0}>

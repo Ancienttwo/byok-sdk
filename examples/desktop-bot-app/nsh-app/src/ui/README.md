@@ -2,7 +2,8 @@
 
 `src/ui` is the one UI standard of the desktop app (owner 2026-12-05): the components of
 [shadcn/ui](https://ui.shadcn.com) (new-york v4, on Radix / Base UI) rebuilt on NSH's unstyled `nsh/base` primitives,
-with shadcn/ui's names, props, variants and class recipes, its **zinc** tokens and **Lucide** icons. A person who knows
+with shadcn/ui's names, props, variants and class recipes, shadcn/ui's token names over the app's own **warm white +
+clay** palette (Radix Colors Sand), bundled fonts and **Lucide** icons. A person who knows
 shadcn/ui reads a screen here without a glossary; a screen that needs a control asks the kit for it and styles nothing
 of its own.
 
@@ -11,7 +12,7 @@ of its own.
 | Layer | Where | What it may import | Rule |
 | --- | --- | --- | --- |
 | Behavior | `nsh/base` (NSH) | — | Focus, keyboard, accessibility, overlays, anchoring. Unstyled. |
-| Kit | `src/ui/` | `nsh`, `nsh/base`, its own files, `assets/icons` | Every color, radius, size and motion class. No app import, no i18n, no `store`. |
+| Kit | `src/ui/` | `nsh`, `nsh/base`, its own files, `assets/icons`, `assets/fonts` | Every color, radius, size and motion class. No app import, no i18n, no `store`. |
 | App components | `src/components/` | the kit, `nsh`, the app | App-only pieces composed from the kit: `Bubble`, `MarkdownView`, `AiNarrative`, `CopyButton`, `HostStatus`, `WindowTitleBar`, price formatting. |
 | Screens | `src/features/`, `App.tsx` | the kit, app components, `nsh` layout (`View`, `Text`, `Scroll`, `List`) | Layout classes only (`flex-*`, `gap-*`, `p-*`, `w-*`) and the semantic text colors. No `nsh/base` control, no hex or palette class, no arbitrary radius or font size (`scripts/nsh.test.mjs` guards the literals). |
 
@@ -21,24 +22,44 @@ recipes on macOS, Windows and Linux.
 
 ## Tokens
 
-`nsh.json` `theme.cssVars` holds the shadcn/ui v4 **zinc** theme verbatim (oklch), light and dark: `background`,
-`foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent`, `destructive`, `border`, `input`, `ring`,
-`chart-1`..`chart-5`, `sidebar*`, each with its `-foreground` where shadcn/ui has one. `radius` is `0.625rem`, and
-`tailwind.radius` gives `rounded-sm` / `md` / `lg` / `xl` the shadcn/ui steps `6` / `8` / `10` / `14` pt.
+`nsh.json` `theme.cssVars` holds palette A, "warm white + clay" (owner 2026-12-07), under shadcn/ui's token names,
+light and dark: `background`, `foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent`,
+`destructive`, `border`, `input`, `ring`, `chart-1`..`chart-5`, `sidebar*`, each `-foreground` an alias of
+`foreground` except the filled `primary` / `destructive` labels. Grays are Radix Colors **Sand** steps (light
+`background` sand-1 warmed to `#faf9f5`, dark sand-1 `#191918`); `primary` and `ring` are the clay accent (light
+`#b5532f` with white labels, dark `#d97757` with dark labels); status colors are Radix grass / amber / red steps chosen
+to clear the gates below. `radius` is `0.625rem`, and `tailwind.radius` gives `rounded-sm` / `md` / `lg` / `xl` the
+shadcn/ui steps `6` / `8` / `10` / `14` pt. `resolved-tokens.fixture.ts` lists every resolved value.
 
 The app adds only what shadcn/ui has no token for:
 
 | Token | Light | Dark | Used by |
 | --- | --- | --- | --- |
-| `success` | `oklch(0.448 0.119 151.328)` (green-800) | `oklch(0.792 0.209 151.711)` (green-400) | `Badge` / `Alert` `success`, runtime and Host "running" |
-| `warning` | `oklch(0.473 0.137 46.201)` (amber-800) | `oklch(0.828 0.189 84.429)` (amber-400) | `Badge` / `Alert` `warning`, "needs you" |
-| `status-review` | green-700 | `var(--success)` | thread done / ready for review (`circle-dot`, `circle-check`) |
-| `status-attention` | amber-700 | `var(--warning)` | thread needs you (`circle-alert`) |
+| `success` | `#22712f` | `#71d083` | `Badge` / `Alert` `success`, runtime and Host "running" |
+| `warning` | `#975700` | `#ffca16` | `Badge` / `Alert` `warning`, "needs you" |
+| `status-review` | `#2a7e3b` | `var(--success)` | thread done / ready for review (`circle-dot`, `circle-check`) |
+| `status-attention` | `#ab6400` | `var(--warning)` | thread needs you (`circle-alert`) |
 | `status-working` / `status-idle` | `var(--muted-foreground)` | same | working spinner; waiting and idle (`circle-pause`, `circle-dashed`) |
-| `status-unread` | blue-600 | blue-400 | the dot on a result not seen yet |
+| `status-unread` | `var(--primary)` | same | the dot on a result not seen yet |
 | `bubble-user` / `-foreground` | `var(--secondary)` / `var(--secondary-foreground)` | same | the user's own message bubble |
-| `ai-narrative` / `-foreground` / `-rule` | indigo-50 / `foreground` / indigo-600 | indigo-950 / `foreground` / indigo-400 | model-written report text (ADR-056 D9, `AiNarrative` only) |
+| `ai-narrative` / `-foreground` / `-rule` | `#f6eee6` / `foreground` / `var(--primary)` | `#2b221c` / `foreground` / `var(--primary)` | model-written report text (ADR-056 D9, `AiNarrative` only) |
 | `price-up` / `price-down` | `#008932` / `#d70015` | `#30db5b` / `#ff6961` | price colors (convention-aware) |
+
+### Fonts
+
+The app bundles its fonts (`assets/fonts`, SIL OFL 1.1, licenses beside them); `fonts.ts` imports them, which
+registers them before the first frame. Static instances only (NSH draws a variable font at its default weight); the
+Chinese serif is subset to the 10,000 most used characters.
+
+| Where | Families | Weights | Used by |
+| --- | --- | --- | --- |
+| `theme.cssVars.theme["font-sans"]` | Geist | 400, 500, 600 | all UI text (NSH's default font) |
+| `tailwind.fontFamily.serif` (`font-serif`) | Source Serif 4, Noto Serif SC (思源宋体) | 500, 600 | `SERIF`: page, section, dialog and sheet titles; `SERIF_READING` (`MarkdownView serif`): the Bot's replies |
+
+NSH keeps only the first family of a theme font token, so `font-sans` names Geist alone and Chinese UI text takes the
+system's sans (PingFang SC, Microsoft YaHei, Noto Sans CJK). A `tailwind.fontFamily` class keeps its whole list, which
+is why the serif lives there: a character Source Serif 4 lacks comes from Noto Serif SC, then from the system.
+Editable text on Windows keeps `textFont()` (`font-cjk`, ADR-052 D4).
 
 A document the app writes for a browser (a report's print document, ADR-056 D18) reads the same light values as CSS
 custom properties through `paperTokensCss()` (`paper.ts`), never literals.
