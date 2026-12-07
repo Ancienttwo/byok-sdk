@@ -2,12 +2,11 @@ import { formatDate, formatNumber, t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import type { BrowserStep, DesktopStep, RunFailureCode } from "../../../../src/effects/protocol.ts";
 import type { CardItem, CardPhase, CardSubject, StepTarget, StepTargets, WatchSubject } from "../../../../src/host/conversation/view.ts";
-import type { EffectsPathRefusal } from "../../../../src/host/effects/types.ts";
 import type { ThreadReason } from "../../../../src/host/threads/project.ts";
 
 /**
  * The words of external operations (ADR-058, DESIGN.md §26): a card's title and phase, each step of a draft, a run's
- * stop reason, and the refusals of the card and settings commands. The Host gives the subject parsed; this file only
+ * stop reason, and the refusals of the card commands. The Host gives the subject parsed; this file only
  * words it.
  */
 
@@ -52,6 +51,13 @@ const stoppedOnStep = (card: Pick<CardItem, "phase" | "run">): boolean =>
 /** A run the device itself refused after the owner confirmed: a retry fails the same way, so the card says so. */
 export const deviceDenied = (card: Pick<CardItem, "phase" | "run">): boolean =>
   stoppedOnStep(card) && card.run?.outcome === "device_denied";
+
+/**
+ * A run macOS stopped because this app may not control the computer yet (ADR-058 D7): the card offers to open the
+ * Accessibility pane, where the app is already listed.
+ */
+export const needsPermission = (card: Pick<CardItem, "phase" | "run">): boolean =>
+  stoppedOnStep(card) && card.run?.outcome === "needs_permission";
 
 /** The card's glyph; a run that stopped on a step takes the failure glyph, never the done one. */
 export const phaseGlyph = (card: Pick<CardItem, "phase" | "run">): string =>
@@ -219,9 +225,5 @@ export function cardErrorText(error: { readonly code: string; readonly message: 
   const code = error.code === "invalid_params" ? /^([a-z_]+): /.exec(error.message)?.[1] : undefined;
   return code !== undefined && (CARD_REFUSALS as readonly string[]).includes(code) ? t(`effects.refusal.${code}`) : errorText(error.code);
 }
-
-/** A refused settings path, naming its field. */
-export const pathRefusalText = (refusal: EffectsPathRefusal): string =>
-  t(`effects.settings.refusal.${refusal.code}`, { field: t(`effects.settings.field.${refusal.field}`) });
 
 export const expiresText = (at: number): string => t("effects.card.expires", { at: formatDate(at) });

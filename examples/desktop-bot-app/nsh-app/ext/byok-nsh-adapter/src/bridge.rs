@@ -602,6 +602,12 @@ pub(crate) async fn dispatch_call(
         "shell.pickFolder" => return handle_pick_folder(&params).await,
         "shell.saveFile" => return handle_save_file(&params).await,
         "shell.print" => return handle_print(&params, data_dir).await,
+        "shell.computerAccess" => return crate::computer_access::handle_status(&params),
+        "shell.requestComputerAccess" => {
+            return blocking(move || crate::computer_access::handle_request(&params))
+                .await
+                .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?;
+        }
         _ => {}
     }
 

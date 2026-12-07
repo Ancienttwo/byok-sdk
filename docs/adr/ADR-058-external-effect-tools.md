@@ -31,7 +31,7 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
   - **浏览器**：`agent-browser`（配合 Chrome for Testing），作为 MCP server 注入每个 runtime（Claude Code、Codex、agy、Pi）的任务 MCP 配置。
   - **桌面控制**：Cua Driver（通过 `cua-driver mcp` 走 stdio，覆盖 macOS、Windows、Linux），作为 MCP server 注入每个 runtime 的任务 MCP 配置。
   - **Cloudflare**：`cf` CLI 预装在 `PATH` 上，并附一份简短的技能/工具说明（写入各 runtime 原生技能目录或任务提示），让每个 runtime 知道何时与如何使用。
-- **默认配置就绪。** `cf` CLI、`agent-browser` 和 Cua Driver 在 Claude Code、Codex、agy、Pi 上默认配置好，用户无需手动开启或逐个登记。
+- **默认配置就绪。** `cf` CLI、`agent-browser` 和 Cua Driver 在 Claude Code、Codex、agy、Pi 上默认配置好，用户无需手动开启或逐个登记；浏览器与电脑操作各有一个默认打开的开关，程序由 Host 自己安装（D7）。
 - **用户启用的 MCP 工具集直接可用。** 用户为 Bot 启用的 MCP 连接器工具集均可由线程 Turn 使用，统一走下文的按工具权限；`Settings › MCP` 允许配置浏览器、桌面及其他 MCP server。
 - **角色边界。** 按 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) R1，`main` 协调者只保留只读能力与调度动作；浏览器、桌面、Cloudflare 写操作及写类连接器工具挂给执行者线程 Turn。
 - **每个工具一层权限：`allow` / `ask` / `deny`。**
@@ -107,6 +107,11 @@ Bot 的执行线程需要操作浏览器、操作桌面应用、管理用户 Clo
 **D7. 分发与许可。**
 
 - 应用安装时预装 `cf` CLI（`npm install --global cf`，需 Node），并将 `agent-browser`（+ Chrome for Testing）与 `cua-driver` 默认注册进各 runtime 的任务 MCP 配置；Windows 上使用原生可执行文件路径，不使用 `.cmd` 垫片。
+- **浏览器与电脑操作的程序由 Host 自己安装，用户不登记任何路径（owner 2026-12-07 决定，[#2882](https://github.com/Ancienttwo/byok-sdk/issues/2882)）。** 对应开关打开时，Host 在后台下载浏览器与桌面后端的原生程序，放在 `<hostStorageRoot>/tools/<kind>`（不在 `host/` 下，存储快照与恢复不复制它们）；浏览器另运行一次 `agent-browser install` 把 Chrome for Testing 下载到同一目录。版本取发布方的最新版，低于 runner 适配的最低版本即拒绝，新版照用，由 D3 的 `tools/list` 核对兜底。安装在临时目录完成、最后写入 `installed.json` 再改名就位，半成品永不被使用；同一类程序同时只有一次安装，首张卡片会等安装结束，安装失败则该卡片失败，下一张卡片或设置页的「重试」会重新安装。
+  - **保护的不变量**：Host 只运行与发布方摘要一致的程序（npm registry 的 `sha512` integrity，或发布方给出的 SHA-256），下载中被替换或截断的文件不会被执行。
+  - **下游如何在此限制内完成同样的事**：新接入的后端只要有带摘要的发布渠道，就按同样方式由 Host 下载、校验、就位；没有可校验摘要的渠道不接入。
+- **设置只有两个开关。** `Settings` 里只提供「让 Bot 使用浏览器」与「让 Bot 操作电脑」两个开关，默认打开；不想要就关掉。关闭后不再向 Turn 提供该能力，并结束对应会话。每个开关下显示程序状态：准备中、可以使用、失败（可重试）或本平台不支持。界面不出现程序名、文件路径或命令。
+- **macOS 授权引导。** 电脑操作在 macOS 上需要「辅助功能」（读取并操作其他应用）与「屏幕录制」（Preview 截图），两项都记在本应用名下，因此由 app 进程自己检查和申请：申请时先把本应用列入对应面板再直接打开该面板，用户只需打开开关；设置页实时显示两项是否已允许。没有授权时，桌面卡片以 `needs_permission` 结束，并提供打开系统设置的按钮，而不是笼统的「在某一步停止」。
 - 许可：`agent-browser` 为 Apache-2.0；Cua Driver 核心为 MIT。`cua-perception` 扩展为 AGPL，**不打包、不调用、不作为依赖**。
 - 发布检查保留许可扫描：构建产物中出现任何 AGPL 组件即失败。
 

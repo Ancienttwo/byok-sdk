@@ -4,6 +4,7 @@ import { formatNumber, t } from "../../i18n.ts";
 import { Badge, Button, Card, cn, Icon, Tabs, TabsList, TabsTrigger, type BadgeVariant } from "../../ui/index.ts";
 import { deviceDenied, failureCodeText } from "./copy.ts";
 import { EffectShot } from "./EffectShot.tsx";
+import { computerAccess, requestComputerAccess } from "../../store.ts";
 import {
   buildWalkthrough,
   canStepNext,
@@ -99,6 +100,8 @@ export function StepWalkthrough(props: { card: EffectCard }) {
   const trail = computed(() => walkthroughTrail(model().steps, activeIndex()));
   const active = () => model().steps[activeIndex()]!;
   const testID = () => `effects-preview-${props.card.id}`;
+  /** A computer run on macOS without Screen Recording keeps no screenshots: the Preview says why and offers the pane. */
+  const noScreenRecording = () => props.card.subject.kind === "desktop" && computerAccess()?.screenRecording === false;
 
   const selectStep = (next: number) => {
     selection.set({ cardId: props.card.id, index: clampWalkthroughIndex(next, model().steps.length) });
@@ -271,8 +274,18 @@ export function StepWalkthrough(props: { card: EffectCard }) {
                 )}
               </If>
               <If when={step().status !== "unrun" && step().shot === undefined}>
-                <View testID={`${testID()}-no-shot`} class="rounded-md border border-border bg-muted/30 px-3 py-2">
-                  <Text class="text-xs text-muted-foreground">{t("effects.preview.noShot")}</Text>
+                <View testID={`${testID()}-no-shot`} class="flex-row flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+                  <If when={noScreenRecording()} else={<Text class="text-xs text-muted-foreground">{t("effects.preview.noShot")}</Text>}>
+                    <Text class="text-xs flex-1 min-w-40 text-muted-foreground">{t("effects.preview.noShotScreenRecording")}</Text>
+                    <Button
+                      testID={`${testID()}-allow-screen`}
+                      variant="outline"
+                      size="sm"
+                      onPress={() => void requestComputerAccess("screenRecording").catch(() => {})}
+                    >
+                      {t("effects.settings.access.open")}
+                    </Button>
+                  </If>
                 </View>
               </If>
               <If when={step().status === "unrun"}>
