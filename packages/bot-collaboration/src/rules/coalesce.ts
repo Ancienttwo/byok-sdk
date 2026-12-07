@@ -37,11 +37,14 @@ export function validateInputImages<T extends Pick<InputFields, 'images'>>(input
 /** The input rows that the rules read and change. Both maps appear at the first coalesced input. */
 export interface CoalesceState { inputs?: Record<string, UserInput>; inputBatches?: Record<string, InputBatch> }
 /**
- * Facts of one Bot. `busy`: the Bot has a Turn that is neither concluded nor blocked.
+ * Facts of one (Bot, thread) for input coalescing (ADR-057 D3, D7).
+ * `busy`: this thread has a Turn that is neither concluded nor blocked.
  * `configKey`: the values that identify the Bot configuration; inputs merge only while they stay the same.
  * A Bot without facts counts as archived.
  */
 export interface BotFacts { busy: boolean; configKey: readonly string[]; archived: boolean }
+/** Per-(Bot, thread) coalescing facts lookup supplied by the Host. */
+export type ThreadCoalesceFacts = (botId: string, threadId: string) => BotFacts | undefined;
 /** A sealed batch becomes one user Turn with these fields. Neither changes after this. */
 export interface BatchTurn {
   id: string; botId: string; threadId: string; request: string; images?: readonly InputImageBlobRef[]; authority: Authority; inputIds: string[];
@@ -91,11 +94,13 @@ function sealInputBatch(state: CoalesceState, batch: InputBatch, reason: SealRea
     ...(images === undefined ? {} : { images }) };
 }
 /**
- * Boundary rule: before any other new Turn of a Bot, seal each of its open batches in the order they opened, so the Bot's
- * one writer queue keeps arrival order across its threads.
+ * Boundary rule (ADR-057 D3, D7): before any other new Turn of a thread, seal that thread's open input batch so the
+ * thread keeps arrival order without disturbing other threads of the same Bot. When `threadId` is omitted (a Bot-wide
+ * `room_slot` Turn), seal every open batch of `botId` in the order they opened.
  */
-export function sealAtBoundary(state: CoalesceState, botId: string): BatchTurn[] {
-  return Object.values(state.inputBatches ?? {}).filter(batch => batch.botId === botId && batch.state === 'open')
+export function sealAtBoundary(state: CoalesceState, botId: string, threadId?: string): BatchTurn[] {
+  return Object.values(state.inputBatches ?? {})
+    .filter(batch => batch.botId === botId && (threadId === undefined || batch.threadId === threadId) && batch.state === 'open')
     .sort((a, b) => a.openedAt - b.openedAt).map(batch => sealInputBatch(state, batch, 'boundary'));
 }
 function sealIfDue(state: CoalesceState, batch: InputBatch, bot: BotFacts | undefined, policy: CoalescePolicy | undefined, now: number): BatchTurn | undefined {
@@ -105,13 +110,20 @@ function sealIfDue(state: CoalesceState, batch: InputBatch, bot: BotFacts | unde
     : now >= batch.sealAt ? 'window' : !bot.busy ? 'idle' : undefined;
   return reason && sealInputBatch(state, batch, reason);
 }
-/** Runs first in each Host sync. The window counts from the first input; later inputs never extend it. */
-export function sealDueBatches(state: CoalesceState, bots: Readonly<Record<string, BotFacts>>, policy: CoalescePolicy | undefined, now: number): BatchTurn[] {
-  const facts: Record<string, BotFacts | undefined> = { ...bots }, sealed: BatchTurn[] = [];
+/**
+ * Runs first in each Host sync. The window counts from the first input; later inputs never extend it.
+ * `busy` is evaluated per `(botId, threadId)` (ADR-057 D3, D7).
+ */
+export function sealDueBatches(state: CoalesceState, factsOf: ThreadCoalesceFacts, policy: CoalescePolicy | undefined, now: number): BatchTurn[] {
+  const facts = new Map<string, BotFacts | undefined>();
+  const sealed: BatchTurn[] = [];
   for (const batch of Object.values(state.inputBatches ?? {})) {
     if (batch.state !== 'open') continue;
-    const turn = sealIfDue(state, batch, facts[batch.botId], policy, now);
-    if (turn) { sealed.push(turn); facts[batch.botId] = busyAfterSeal(facts[batch.botId]); }
+    const key = `${batch.botId}\0${batch.threadId}`;
+    const current = facts.has(key) ? facts.get(key) : factsOf(batch.botId, batch.threadId);
+    const turn = sealIfDue(state, batch, current, policy, now);
+    if (turn) { sealed.push(turn); facts.set(key, busyAfterSeal(current)); }
+    else facts.set(key, current);
   }
   return sealed;
 }

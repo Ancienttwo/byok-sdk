@@ -21,7 +21,7 @@ it('A delegates to B on the same device: queued -> running -> answered, one repl
   const d = t.delegationOf(rootTask);
   expect(d).toMatchObject({ fromBotId: a, toBotId: b, hop: 1, status: 'queued', root, batch: rootTask, chainTurnIds: [d.id] });
   expect(t.host().snapshot().turns[d.id]).toMatchObject({ botId: b, source: 'bot_request', authority: 'bot', hop: 1, root, delegationId: d.id });
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 0, reserved: 2 });
+  expect(t.host().snapshot().budgets[root]).toMatchObject({ continuation: 0, thread: 0, threadMessage: 0 });
 
   await t.running(d.id);
   const input = fixture.ledger.snapshot().executions[t.taskOf(d.id)]!.input;
@@ -46,10 +46,10 @@ it('A delegates to B on the same device: queued -> running -> answered, one repl
   expect(t.instruction(replyId)).toContain('--- reply 1 (2 bytes) ---');
   await t.finish(replyId);
   expect(Object.values(t.host().snapshot().turns).filter(turn => turn.source === 'bot_reply')).toHaveLength(1);
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 2, reserved: 0 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
 });
 
-it('fan-out of 2: both targets run, one batch reply Turn carries both verdicts, and the join releases one A slot', async () => {
+it('fan-out of 2: both targets run, and one batch reply Turn carries both verdicts', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
   const root = await t.host().input('fan-out', 'Ask two Bots', { threadId: t.host().mainThreadId(a) });
@@ -57,8 +57,6 @@ it('fan-out of 2: both targets run, one batch reply Turn carries both verdicts, 
   const task = t.taskOf(root);
   const first = t.delegationOf(task, 0), second = t.delegationOf(task, 1);
   expect([first, second].map(d => [d.toBotId, d.status, d.batch])).toEqual([[b, 'queued', task], ['main', 'queued', task]]);
-  expect(t.host().snapshot().batches[task]!.slots).toEqual([hash([task, 'A', 0]), hash([task, 'A', 1])]);
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 0, reserved: 4 });
   await t.finish(first.id);
   // The first verdict waits for its sibling: no reply Turn yet.
   expect(t.delegation(first.id)).toMatchObject({ verdict: 'answered' });
@@ -67,11 +65,10 @@ it('fan-out of 2: both targets run, one batch reply Turn carries both verdicts, 
   await t.finish(second.id);
   const batchId = hash(['bot_reply', task]);
   const reply = t.host().snapshot().turns[batchId]!;
-  expect(reply).toMatchObject({ botId: a, source: 'bot_reply', authority: 'owner', hop: 0, root, unit: hash([task, 'A', 0]) });
+  expect(reply).toMatchObject({ botId: a, source: 'bot_reply', authority: 'owner', hop: 0, root });
   expect(reply.refusalReport).toBeUndefined();
   expect(reply.replies!.map(r => [r.delegationId, r.from, r.verdict])).toEqual([[first.id, b, 'answered'], [second.id, 'main', 'answered']]);
   expect([t.delegation(first.id).replyTurnId, t.delegation(second.id).replyTurnId]).toEqual([batchId, batchId]);
-  expect(t.host().snapshot().units[hash([task, 'A', 1])]!.state).toBe('released');
   expect(t.events(first.id).map(e => [e.status, e.replyTurnId])).toEqual([
     ['queued', undefined], ['running', undefined], ['resolved', undefined], ['resolved', batchId]]);
   await t.running(batchId);
@@ -80,7 +77,7 @@ it('fan-out of 2: both targets run, one batch reply Turn carries both verdicts, 
   await t.finish(batchId);
   // One A execution for the whole fan-out.
   expect(Object.values(t.host().snapshot().turns).filter(turn => turn.source === 'bot_reply')).toHaveLength(1);
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 3, reserved: 0 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
 });
 
 it('delivers all refused items of one outcome in one refusal report Turn whose schema has no delegate', async () => {
@@ -102,7 +99,7 @@ it('delivers all refused items of one outcome in one refusal report Turn whose s
   expect(t.host().snapshot().schemas[reportId]!.properties).not.toHaveProperty('delegate');
   await t.finish(reportId);
   expect(Object.values(t.host().snapshot().turns).filter(turn => turn.source === 'bot_reply')).toEqual([expect.objectContaining({ id: reportId })]);
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 1, reserved: 0 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
   // A newer schema drops the archived Bot from the enum.
   const next = await t.host().input('after-archive', 'Ask again', { threadId: t.host().mainThreadId(a) });
   expect(t.host().snapshot().schemas[next]!.properties!.delegate!.items!.properties!.to!.enum).toEqual(['main']);

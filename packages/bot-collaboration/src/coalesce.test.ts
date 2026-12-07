@@ -89,7 +89,7 @@ it('without a policy keeps the K8a state change byte for byte (S1)', () => {
     // The K8a input transaction, verbatim.
     const id = idOf(key), old = legacy.turns[id];
     if (old && old.request !== request) throw new Error('Input identity conflict');
-    legacy.budgets[id] ??= { continuation: 0, delegation: 0, thread: 0 };
+    legacy.budgets[id] ??= { continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 };
     addTurn(legacy, { id, root: id, source: 'user', request, botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
   }
   expect(JSON.stringify(state)).toBe(JSON.stringify(legacy));

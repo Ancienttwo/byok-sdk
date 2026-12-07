@@ -9,6 +9,7 @@ import { RUN_DEADLINE_MAX_MS, RUN_DEADLINE_MIN_MS } from './cards.js';
 import { forwardRefs, isMainThread, NEW_THREADS, reactRefs, threadOverview, type Thread, type ThreadOverviewMeta, type ThreadsState } from './threads.js';
 import { botWatchContext, isWatchAction, WATCH_RUN_DEADLINE_MS, watchBranches, type WatchConnection, type WatchContext, type WatchesState } from './watches.js';
 import type { ContextBotWorkspace } from './context-scope.js';
+import type { MailboxState } from './mailbox.js';
 
 /**
  * The frozen Bot Turn prompts and result schema as pure rules (#739 D1). The functions read only the
@@ -42,10 +43,12 @@ export interface ProviderSummary {
  */
 export interface ContextState extends DelegationView {
   readonly threads: Readonly<Record<string, Thread>>;
+  /** ADR-057 D6: per-root executor-to-`main` mailbox reports. */
+  readonly mailbox?: MailboxState;
   /** ADR-059: the watch rows. A Bot's live watches are the `watch_*` enums and the ContextPack `watches` list. */
   readonly watches?: WatchesState;
   readonly turns: Readonly<Record<string, Pick<Turn, 'botId' | 'threadId'>
-    & Partial<Pick<Turn, 'id' | 'source' | 'authority' | 'forwardedFrom' | 'inputIds' | 'status' | 'conclusion' | 'blockedReason' | 'request'>>>>;
+    & Partial<Pick<Turn, 'id' | 'source' | 'authority' | 'forwardedFrom' | 'inputIds' | 'status' | 'conclusion' | 'cancelReason' | 'blockedReason' | 'request' | 'endSeq' | 'failure'>>>>;
   team: Pick<RoomsState, 'rooms' | 'rounds' | 'seats'> & {
     bots: Readonly<Record<string, ContextBot>>; notes: Array<{ id: string; text: string }>;
     homeOperations: ReadonlyArray<{ readonly botId: string; readonly status: string }>;

@@ -1,0 +1,312 @@
+import { hash } from '@byok-sdk/server/execution-core/canonical';
+import type { Authority } from './coalesce.js';
+import { frame } from './frame.js';
+import { isMainThread, lowerAuthority, mainThreadId, type Thread, type ThreadMemoryWarning, type ThreadStatus, type ThreadStatusReason,
+  type ThreadStatusValue, type ThreadsState } from './threads.js';
+import { addTurn, stampTurnEnded, type Turn, type TurnsState } from './turn.js';
+
+/**
+ * Per-root executor-to-`main` mailbox as pure rules (ADR-057 D1, D6).
+ *
+ * When an executor thread Turn ends with status `ready_for_review` or `needs_you` (including failure and
+ * `provider_exhausted`), or carries a `memory_warning` side fact, an immutable report snapshot is appended to `main`'s
+ * inbox carrying its source `root`, `authority` and `hop`.
+ *
+ * Debouncing and coalescing are strictly per `(botId, root)`:
+ * - Within 3 s, reports of the same `(botId, root)` merge into at most one undispatched `thread_report` Turn on `main`,
+ *   which runs under that `root` with the lowest `authority` (ADR-041 §6.1) and maximum `hop` (ADR-041 §6.2).
+ * - Reports of different roots never merge: each gets its own `thread_report` Turn charged to its own root.
+ * - An owner input Turn on `main` consumes pending reports of its own root only; pending reports of other roots stay
+ *   unconsumed (visible read-only in `main`'s `threads` overview) and still get their own `thread_report` Turns.
+ * - `status_note` alone never enqueues a report.
+ */
+export const THREAD_REPORT_DEBOUNCE_MS = 3_000;
+export const THREAD_REPORT_SUMMARY_MAX_LENGTH = 300;
+
+/** Immutable report snapshot placed in `main`'s inbox. Independent of Turn retention. */
+export interface ThreadReport {
+  readonly id: string;
+  readonly botId: string;
+  readonly threadId: string;
+  readonly status: ThreadStatusValue;
+  readonly reason?: ThreadStatusReason;
+  /** Trimmed snapshot capped at `THREAD_REPORT_SUMMARY_MAX_LENGTH` (300) code points. */
+  readonly summary: string;
+  readonly turnId: string;
+  /** Source root inherited from `turnId` (ADR-057 D1, D6). */
+  readonly root: string;
+  /** Source authority inherited from `turnId` (`bot` < `owner`, ADR-041 §6.1). */
+  readonly authority: Authority;
+  /** Source hop inherited from `turnId` (ADR-041 §6.2). */
+  readonly hop: number;
+  readonly createdAt: number;
+  readonly memoryWarning?: ThreadMemoryWarning;
+  /** `main` Turn id (`thread_report` or same-root owner `user` Turn) that consumed this report. */
+  consumedBy?: string;
+}
+
+export interface MailboxState {
+  /** Immutable reports keyed by `id = hash(['thread-report', turnId])`, in insertion order. */
+  reports: Record<string, ThreadReport>;
+}
+
+export interface MailboxTurnState extends TurnsState {
+  mailbox?: MailboxState;
+  sequence: number;
+}
+
+/** Trims and bounds a report summary snapshot to at most 300 code points. */
+export function reportSummarySnapshot(text: string): string {
+  return [...text.trim()].slice(0, THREAD_REPORT_SUMMARY_MAX_LENGTH).join('');
+}
+
+/** Default report summary when no closing reply text exists (e.g. failure, quota, memory warning). */
+export function defaultReportSummary(status: ThreadStatus): string {
+  if (status.reason) {
+    switch (status.reason.kind) {
+      case 'failed':
+        return status.reason.reason ?? status.reason.failureClass ?? `Turn ${status.reason.conclusion}`;
+      case 'provider_exhausted':
+        return status.reason.provider ? `Provider ${status.reason.provider} exhausted` : 'Provider exhausted';
+      case 'blocked':
+        return status.reason.reason;
+      case 'question':
+        return `Needs answer (${status.reason.questionId})`;
+      case 'card':
+        return `Needs confirmation (${status.reason.cardId})`;
+      case 'reply':
+        return 'Completed and ready for review';
+      default:
+        break;
+    }
+  }
+  if (status.memoryWarning) {
+    return `Reader memory warning: ${status.memoryWarning.paths.join(', ')}`;
+  }
+  return status.status;
+}
+
+/** Whether an executor thread Turn ending with `status` enqueues a mailbox report for `main` (ADR-057 D6). */
+export function shouldReportThreadTurn(thread: Pick<Thread, 'origin'>, status: ThreadStatus): boolean {
+  if (thread.origin === 'main') return false;
+  return status.status === 'ready_for_review' || status.status === 'needs_you' || status.memoryWarning !== undefined;
+}
+
+/** Length-framed Request text for a `thread_report` Turn carrying one or more reports of the same root. */
+export function threadReportRequest(state: Pick<ThreadsState, 'threads'>, reports: readonly ThreadReport[]): string {
+  return reports.map((report, index) => {
+    const title = state.threads[report.threadId]?.title ?? report.threadId;
+    return frame(`thread report ${index + 1}`, {
+      threadId: report.threadId,
+      title,
+      status: report.status,
+      ...(report.reason === undefined ? {} : { reason: report.reason.kind }),
+      turnId: report.turnId,
+      ...(report.memoryWarning === undefined ? {} : { memoryWarning: [...report.memoryWarning.paths] }),
+    }, report.summary);
+  }).join('\n');
+}
+
+function findUndispatchedReportTurn(
+  state: Pick<TurnsState, 'turns'>,
+  botId: string,
+  root: string,
+  hasIntent: (turnId: string) => boolean,
+): Turn | undefined {
+  const mainId = mainThreadId(botId);
+  return Object.values(state.turns).find(
+    turn => turn.botId === botId
+      && turn.threadId === mainId
+      && turn.source === 'thread_report'
+      && turn.root === root
+      && !turn.conclusion
+      && !hasIntent(turn.id),
+  );
+}
+
+function mergeReportsIntoTurn(
+  state: MailboxTurnState,
+  turn: Turn,
+  added: readonly ThreadReport[],
+): void {
+  for (const report of added) {
+    report.consumedBy = turn.id;
+    turn.authority = lowerAuthority(turn.authority ?? 'bot', report.authority);
+    turn.hop = Math.max(turn.hop, report.hop);
+  }
+  const all = Object.values(state.mailbox?.reports ?? {}).filter(report => report.consumedBy === turn.id);
+  turn.request = threadReportRequest(state, all);
+}
+
+/**
+ * Enqueues an immutable report in `main`'s inbox when an executor thread Turn ends with `ready_for_review`,
+ * `needs_you`, or a `memory_warning` side fact. Idempotent by `turn.id`. If an undispatched `thread_report` Turn
+ * for the same `(botId, root)` already exists, merges immediately into it.
+ */
+export function recordThreadTurnReport(
+  state: MailboxTurnState,
+  turn: Turn,
+  status: ThreadStatus,
+  summary: string,
+  now: number,
+  hasIntent: (turnId: string) => boolean,
+): ThreadReport | undefined {
+  if (turn.threadId === undefined || turn.conclusion === undefined) return undefined;
+  const thread = state.threads[turn.threadId];
+  if (!thread || !shouldReportThreadTurn(thread, status)) return undefined;
+  const id = hash(['thread-report', turn.id]);
+  if (state.mailbox && Object.hasOwn(state.mailbox.reports, id)) return undefined;
+  const snapshot = reportSummarySnapshot(summary.trim() ? summary : defaultReportSummary(status));
+  const report: ThreadReport = {
+    id,
+    botId: turn.botId,
+    threadId: turn.threadId,
+    status: status.status,
+    ...(status.reason === undefined ? {} : { reason: status.reason }),
+    summary: snapshot,
+    turnId: turn.id,
+    root: turn.root,
+    authority: turn.authority ?? 'bot',
+    hop: turn.hop,
+    createdAt: now,
+    ...(status.memoryWarning === undefined ? {} : { memoryWarning: status.memoryWarning }),
+  };
+  (state.mailbox ??= { reports: {} }).reports[id] = report;
+  const existing = findUndispatchedReportTurn(state, turn.botId, turn.root, hasIntent);
+  if (existing) mergeReportsIntoTurn(state, existing, [report]);
+  return report;
+}
+
+/**
+ * ADR-057 D6 per-root rule: an undispatched owner `user` Turn on `main` consumes pending reports of its own
+ * `(botId, root)` only. Pending reports of other roots are untouched and still receive their own `thread_report` Turns.
+ */
+export function consumeRootReports(
+  state: MailboxTurnState,
+  mainTurn: Turn,
+  hasIntent: (turnId: string) => boolean,
+  now: number,
+): ThreadReport[] {
+  if (!isMainThread(state, mainTurn.botId, mainTurn.threadId)
+    || mainTurn.source !== 'user'
+    || mainTurn.conclusion !== undefined
+    || hasIntent(mainTurn.id)) {
+    return [];
+  }
+  const mailbox = state.mailbox;
+  if (!mailbox) return [];
+  const existingReportTurn = findUndispatchedReportTurn(state, mainTurn.botId, mainTurn.root, hasIntent);
+  const consumed: ThreadReport[] = [];
+  for (const report of Object.values(mailbox.reports)) {
+    if (report.botId !== mainTurn.botId || report.root !== mainTurn.root) continue;
+    if (report.consumedBy === undefined || (existingReportTurn && report.consumedBy === existingReportTurn.id)) {
+      report.consumedBy = mainTurn.id;
+      consumed.push(report);
+    }
+  }
+  if (existingReportTurn) {
+    existingReportTurn.status = 'delivered';
+    existingReportTurn.conclusion = 'delivered';
+    stampTurnEnded(state, existingReportTurn, now);
+  }
+  return consumed;
+}
+
+/**
+ * Per-root 3 s debounce flush: merges pending same-root reports into any existing undispatched `thread_report` Turn
+ * of that `(botId, root)`, or materializes one `thread_report` Turn per `(botId, root)` whose oldest pending report
+ * reached `createdAt + THREAD_REPORT_DEBOUNCE_MS <= now`. Returns the newly created Turn ids.
+ */
+export function flushThreadReports(
+  state: MailboxTurnState,
+  hasIntent: (turnId: string) => boolean,
+  now: number,
+  canDispatch?: (botId: string) => boolean,
+): string[] {
+  const mailbox = state.mailbox;
+  if (!mailbox) return [];
+  const groups = new Map<string, ThreadReport[]>();
+  for (const report of Object.values(mailbox.reports)) {
+    if (report.consumedBy !== undefined) continue;
+    const key = `${report.botId}\0${report.root}`;
+    const list = groups.get(key);
+    if (list) list.push(report);
+    else groups.set(key, [report]);
+  }
+  const created: string[] = [];
+  for (const group of groups.values()) {
+    const first = group[0]!;
+    const mainId = mainThreadId(first.botId);
+    if (state.threads[mainId]?.state !== 'open') continue;
+    if (canDispatch && !canDispatch(first.botId)) continue;
+    const existing = findUndispatchedReportTurn(state, first.botId, first.root, hasIntent);
+    if (existing) {
+      mergeReportsIntoTurn(state, existing, group);
+      continue;
+    }
+    if (first.createdAt + THREAD_REPORT_DEBOUNCE_MS > now) continue;
+    const id = hash(['thread_report', first.botId, first.root, first.id]);
+    const authority = group.reduce<Authority>((acc, report) => lowerAuthority(acc, report.authority), 'owner');
+    const hop = group.reduce((acc, report) => Math.max(acc, report.hop), 0);
+    const request = threadReportRequest(state, group);
+    addTurn(state, {
+      id,
+      root: first.root,
+      source: 'thread_report',
+      request,
+      botId: first.botId,
+      threadId: mainId,
+      hop,
+      authority,
+    });
+    for (const report of group) report.consumedBy = id;
+    created.push(id);
+  }
+  return created;
+}
+
+/** Pending unconsumed reports, optionally filtered by `botId` and/or `root`. */
+export function pendingThreadReports(
+  state: { readonly mailbox?: MailboxState },
+  botId?: string,
+  root?: string,
+): ThreadReport[] {
+  return Object.values(state.mailbox?.reports ?? {}).filter(
+    report => report.consumedBy === undefined
+      && (botId === undefined || report.botId === botId)
+      && (root === undefined || report.root === root),
+  );
+}
+
+/** Reports consumed by `turnId`, in insertion order. */
+export function consumedThreadReports(
+  state: { readonly mailbox?: MailboxState },
+  turnId: string,
+): ThreadReport[] {
+  return Object.values(state.mailbox?.reports ?? {}).filter(report => report.consumedBy === turnId);
+}
+
+/** Most recent immutable report snapshot for `threadId` (pending or consumed), for `main`'s `threads` overview. */
+export function latestThreadReport(
+  state: { readonly mailbox?: MailboxState },
+  threadId: string,
+): ThreadReport | undefined {
+  let latest: ThreadReport | undefined;
+  for (const report of Object.values(state.mailbox?.reports ?? {})) {
+    if (report.threadId === threadId) latest = report;
+  }
+  return latest;
+}
+
+/** Earliest debounce flush time per `(botId, root)` with pending unconsumed reports. */
+export function mailboxDue(state: { readonly mailbox?: MailboxState }, canDispatch?: (botId: string) => boolean): number[] {
+  const earliest = new Map<string, number>();
+  for (const report of Object.values(state.mailbox?.reports ?? {})) {
+    if (report.consumedBy !== undefined) continue;
+    if (canDispatch && !canDispatch(report.botId)) continue;
+    const key = `${report.botId}\0${report.root}`;
+    const prev = earliest.get(key);
+    if (prev === undefined || report.createdAt < prev) earliest.set(key, report.createdAt);
+  }
+  return [...earliest.values()].map(createdAt => createdAt + THREAD_REPORT_DEBOUNCE_MS);
+}

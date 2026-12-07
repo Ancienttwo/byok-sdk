@@ -26,8 +26,8 @@ it('merges the inputs to a busy Bot into one open batch and seals it when the Bo
   const state = opened('a', 'b');
   expect(state.inputBatches!.a).toMatchObject({ state: 'open', inputIds: ['a', 'b'] });
   expect([state.inputs!.a!.batchId, state.inputs!.b!.batchId]).toEqual(['a', 'a']);
-  expect(sealDueBatches(state, { main: BUSY }, POLICY, 3000)).toEqual([]);
-  const [turn] = sealDueBatches(state, { main: IDLE }, POLICY, 3000);
+  expect(sealDueBatches(state, botId => (botId === 'main' ? BUSY : undefined), POLICY, 3000)).toEqual([]);
+  const [turn] = sealDueBatches(state, botId => (botId === 'main' ? IDLE : undefined), POLICY, 3000);
   expect(turn).toMatchObject({ id: 'a', botId: 'main', authority: 'owner', inputIds: ['a', 'b'] });
   expect(turn!.request).toContain('The owner sent 2 messages while you were busy.');
   expect(state.inputBatches!.a).toMatchObject({ state: 'sealed', sealReason: 'idle' });
@@ -41,11 +41,16 @@ it('counts a batch that the same call seals as queued work, so the new batch sta
   expect(state.inputBatches!.b).toMatchObject({ state: 'open', inputIds: ['b'] });
 });
 
-it('seals the open batch of a Bot at the boundary of its next Turn and leaves other Bots alone', () => {
+it('seals the open batch of one thread at its boundary, leaves sibling threads open, and seals all batches for a room seat', () => {
   const state = opened('a');
-  admitUserInput(state, input('x', 'x', { botId: 'other', threadId: 'other-thread' }), { bot: BUSY }, POLICY, 1001);
-  expect(sealAtBoundary(state, 'main')).toEqual([{ id: 'a', botId: 'main', threadId: 'main-thread', request: 'a', authority: 'owner', inputIds: ['a'] }]);
+  admitUserInput(state, input('s', 's', { threadId: 'side-thread' }), { bot: BUSY }, POLICY, 1001);
+  admitUserInput(state, input('x', 'x', { botId: 'other', threadId: 'other-thread' }), { bot: BUSY }, POLICY, 1002);
+  expect(sealAtBoundary(state, 'main', 'main-thread')).toEqual([{ id: 'a', botId: 'main', threadId: 'main-thread', request: 'a', authority: 'owner', inputIds: ['a'] }]);
   expect(state.inputBatches!.a).toMatchObject({ state: 'sealed', sealReason: 'boundary' });
+  expect(state.inputBatches!.s!.state).toBe('open');
+  expect(state.inputBatches!.x!.state).toBe('open');
+  // Bot-wide boundary (room_slot has no threadId) seals remaining open batches of `main` only.
+  expect(sealAtBoundary(state, 'main')).toEqual([{ id: 's', botId: 'main', threadId: 'side-thread', request: 's', authority: 'owner', inputIds: ['s'] }]);
   expect(state.inputBatches!.x!.state).toBe('open');
   expect(sealAtBoundary(state, 'main')).toEqual([]);
 });
@@ -57,11 +62,11 @@ it('seals a due batch at the window, a configuration change, an archived or abse
   ];
   for (const [bots, policy, now, reason] of cases) {
     const state = opened('a');
-    expect(sealDueBatches(state, bots, policy, now).map(turn => turn.id)).toEqual(['a']);
+    expect(sealDueBatches(state, botId => bots[botId], policy, now).map(turn => turn.id)).toEqual(['a']);
     expect(state.inputBatches!.a).toMatchObject({ state: 'sealed', sealReason: reason });
   }
   const state = opened('a');
-  expect(sealDueBatches(state, { main: BUSY }, POLICY, 10_999)).toEqual([]);
+  expect(sealDueBatches(state, botId => (botId === 'main' ? BUSY : undefined), POLICY, 10_999)).toEqual([]);
   expect(state.inputBatches!.a!.state).toBe('open');
 });
 

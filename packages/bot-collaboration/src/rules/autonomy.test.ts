@@ -15,7 +15,7 @@ function setup(autonomy?: Autonomy, taskId = 'task', options: { thread?: 'main' 
   const helper = { ...main, id: 'helper', name: 'Helper', mainBot: false };
   const state: OutcomeState & ContextState & AutonomyState = {
     team: { bots: { main, helper }, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
-    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, reactions: {}, sequence: 0,
+    turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, reactions: {}, sequence: 0,
   };
   addMainThread(state, 'main', 0); addMainThread(state, 'helper', 0);
   const threadId = options.thread === 'owner'
@@ -57,7 +57,10 @@ it('records a cross-Bot delegation on main in observe, while an executor thread 
 
   const exec = setup('observe', 'task-exec', { thread: 'owner' });
   applyTurnOutcome(exec.state, 't1', 'task-exec', { delegate: [{ to: 'main', title: 'Task', request: 'Draft it' }] }, exec.ports);
-  expect(exec.state.budgets.t1).toEqual({ continuation: 1, delegation: 0, thread: 0 });
+  expect(exec.state.budgets.t1).toEqual({
+    continuation: 1, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0,
+    threadContinuations: { [exec.turn.threadId!]: 1 },
+  });
   expect(Object.values(exec.state.turns).filter(row => row.source === 'continuation')).toHaveLength(1);
   expect(wouldDoRows(exec.state)).toEqual([]);
 });

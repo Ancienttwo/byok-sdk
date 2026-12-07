@@ -6,6 +6,7 @@ import { crossBotRequest, delegationBlock, instructionOverhead, isCrossBot, open
 import { ownerMainTurn, ROOM_SYSTEM_PROMPT, systemPrompt, turnRole, type ContextRoutine, type ContextState, type ProviderSummary } from './schema.js';
 import { autonomyOf } from './autonomy.js';
 import { forwardRefs, isMainThread, reactionMessageKey, THREAD_BACKGROUND_TURNS, threadOverview, type ThreadOverviewEntry, type ThreadOverviewMeta, type ThreadsState } from './threads.js';
+import { consumedThreadReports, latestThreadReport } from './mailbox.js';
 import { watchContextPack, type WatchContext } from './watches.js';
 import { assertCrossBotResourcePolicy, DEFAULT_CROSS_BOT_RESOURCE_POLICY, projectRosterEntry, type CrossBotResourcePolicy } from './context-scope.js';
 
@@ -177,8 +178,29 @@ function threadContext(state: ContextState, turn: Turn, coordinator?: Coordinato
   if (!thread) return { fields: {}, overview: [] };
   const refs = forwardRefs(turn);
   const main = isMainThread(state, turn.botId, turn.threadId);
-  const overview = main ? threadOverview(state, turn.botId, coordinator?.threadMeta).map(entry => ({ ...entry })) : [];
+  let mergedMeta = coordinator?.threadMeta;
+  if (main && state.mailbox) {
+    const augmented: Record<string, ThreadOverviewMeta> = { ...coordinator?.threadMeta };
+    for (const row of Object.values(state.threads)) {
+      if (row.botId !== turn.botId || row.state !== 'open' || row.origin === 'main') continue;
+      if (augmented[row.id]?.latestReportSummary !== undefined) continue;
+      const latest = latestThreadReport(state, row.id);
+      if (latest) augmented[row.id] = { ...augmented[row.id], latestReportSummary: latest.summary };
+    }
+    mergedMeta = augmented;
+  }
+  const overview = main ? threadOverview(state, turn.botId, mergedMeta).map(entry => ({ ...entry })) : [];
   const providers = main && coordinator?.providers?.length ? coordinator.providers.map(entry => ({ ...entry })) : [];
+  const consumed = main && turn.source !== 'thread_report' ? consumedThreadReports(state, turn.id) : [];
+  const reports = consumed.map(report => ({
+    threadId: report.threadId,
+    title: state.threads[report.threadId]?.title ?? report.threadId,
+    status: report.status,
+    ...(report.reason === undefined ? {} : { reason: report.reason }),
+    turnId: report.turnId,
+    summary: report.summary,
+    ...(report.memoryWarning === undefined ? {} : { memoryWarning: report.memoryWarning }),
+  }));
   return {
     overview,
     fields: {
@@ -186,6 +208,7 @@ function threadContext(state: ContextState, turn: Turn, coordinator?: Coordinato
       ...(refs.length ? { messageRefs: refs } : {}),
       ...(overview.length ? { threads: overview } : {}),
       ...(providers.length ? { providers } : {}),
+      ...(reports.length ? { reports } : {}),
     },
   };
 }

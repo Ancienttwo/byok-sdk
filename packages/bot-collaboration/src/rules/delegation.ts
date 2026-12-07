@@ -1,13 +1,13 @@
 import type { BotTurnOutcome } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { addTurn, json, newBudget, type Json, type Rejection, type ReplyEntry, type Turn, type TurnsState, type Verdict } from './turn.js';
+import { addTurn, json, newBudget, stampTurnEnded, type Json, type Rejection, type ReplyEntry, type Turn, type TurnsState, type Verdict } from './turn.js';
 import { frame, REPLY_META_MAX_BYTES } from './frame.js';
 import { observes, type AutonomyGate } from './autonomy.js';
 import { inactive } from './team.js';
 import { addThread, delegationThreadId, isMainThread, ThreadError } from './threads.js';
 
 /**
- * Cross-Bot delegation as pure rules (#739 D1): budget units, the batch join, verdicts, cancel arbitration and
+ * Cross-Bot delegation as pure rules (#739 D1): per-root duration/cost budget, the batch join, verdicts, cancel arbitration and
  * the Cross-Bot Request. Each function changes only the slice that the caller gives, does no I/O and takes `now`
  * from the caller. The Host gives the K4 intent facts of each Turn, stores the slice and sends each emitted row.
  */
@@ -38,12 +38,9 @@ export interface Delegation {
   undelivered?: 'initiator_archived' | 'initiator_suspended' | 'thread_closed';
 }
 /**
- * One A outcome. `slots` are the prepaid A reply units of this batch.
- * `released` is set at the first report, or when every accepted delegation is uncertain (§3.5).
+ * One A outcome. `released` is set at the first report, or when every accepted delegation is uncertain (§3.5).
  */
-export interface Batch { id: string; delegationIds: string[]; slots: string[]; released?: true }
-/** `turnId` is the Turn that holds the unit. A free A slot has none. */
-export interface Unit { id: string; root: string; state: 'reserved' | 'spent' | 'released'; turnId?: string }
+export interface Batch { id: string; delegationIds: string[]; released?: true }
 /**
  * The receipt of one accepted Agent message, written while the Turn still runs. A Host shows a reply only when the intent of
  * `turnId` concluded `succeeded` with this task id (#1762): any other reply was accepted, but its Turn outcome was not applied.
@@ -62,8 +59,9 @@ export interface DelegationBot {
 /** The collaboration rows that delegation reads and changes. */
 export interface DelegationState extends TurnsState {
   team: { bots: Readonly<Record<string, DelegationBot>> };
-  delegations: Record<string, Delegation>; batches: Record<string, Batch>; units: Record<string, Unit>;
+  delegations: Record<string, Delegation>; batches: Record<string, Batch>;
   replies: Record<string, AcceptedReply>; rejected: Rejection[]; audit: string[];
+  sequence: number;
 }
 /** The rows that the Cross-Bot Request and the ContextPack delegation views read. */
 export interface DelegationView {
@@ -91,7 +89,29 @@ export interface IntentFacts {
 export const BOT_REPLY_MAX_BYTES = 8192;
 /** Header, end line and line breaks of one framed block. */
 export const FRAME_MAX_BYTES = 96;
-export const ROOT_BOT_BUDGET = 12;
+/** ADR-057 D5 / ADR-041 §6.2: self-continuation cap per thread and total per root. */
+export const THREAD_CONTINUATION_LIMIT = 4;
+export const ROOT_CONTINUATION_LIMIT = 16;
+/** ADR-041 §6.2: default per-root execution duration cap (2 hours); `maxCost` is unset (unlimited) by default. */
+export const DEFAULT_ROOT_MAX_DURATION_MS = 2 * 60 * 60 * 1000;
+/** User-adjustable per-root duration and cost caps (ADR-041 §6.2). Absent `maxCost` means no cost cap. */
+export interface RootBudgetPolicy {
+  readonly maxDurationMs?: number;
+  readonly maxCost?: number;
+}
+export const DEFAULT_ROOT_BUDGET: RootBudgetPolicy = { maxDurationMs: DEFAULT_ROOT_MAX_DURATION_MS };
+/** Validates and normalizes `BotOptions.rootBudget` (ADR-041 §6.2). */
+export function rootBudgetPolicy(options?: RootBudgetPolicy): RootBudgetPolicy {
+  if (!options) return DEFAULT_ROOT_BUDGET;
+  const maxDurationMs = options.maxDurationMs === undefined ? DEFAULT_ROOT_MAX_DURATION_MS : options.maxDurationMs;
+  if (!Number.isFinite(maxDurationMs) || maxDurationMs <= 0) {
+    throw new Error('rootBudget.maxDurationMs must be a positive finite number');
+  }
+  if (options.maxCost !== undefined && (!Number.isFinite(options.maxCost) || options.maxCost <= 0)) {
+    throw new Error('rootBudget.maxCost must be a positive finite number');
+  }
+  return options.maxCost === undefined ? { maxDurationMs } : { maxDurationMs, maxCost: options.maxCost };
+}
 export const HOP_LIMIT = 4;
 export const DEFAULT_INSTRUCTION_MAX_BYTES = 65_536;
 /** Roster entry: 64-byte id, name <= 40 and role <= 80 code points at 6 bytes each, keys. */
@@ -129,31 +149,69 @@ export function minimumInstructionBytes(prompt: string): number {
 export type Publish = (id: string, value: Json) => void;
 const cut = (text: string, codePoints: number) => [...text].slice(0, codePoints).join('');
 
-// Unit ledger (§6.2). Each unit moves once: reserved -> spent, or reserved -> released.
-function budget(state: DelegationState, root: string) {
+// Per-root duration and cost budget ledger (ADR-041 §6.2). Each execution moves active -> settled or active -> released.
+function budget(state: Pick<TurnsState, 'budgets'>, root: string) {
   return state.budgets[root] ??= newBudget();
 }
-function freeUnits(state: DelegationState, root: string): number {
+/** Reserves an active execution run against `root` so in-flight elapsed duration/cost counts immediately. Idempotent by `executionId`. */
+export function reserveRootBudget(state: Pick<TurnsState, 'budgets'>, root: string, executionId: string, startedAt: number, estimatedCost?: number): void {
   const row = budget(state, root);
-  return ROOT_BOT_BUDGET - row.delegation - (row.reserved ?? 0);
+  if (row.settled?.[executionId] || row.active?.[executionId]) return;
+  (row.active ??= {})[executionId] = { startedAt, ...(estimatedCost === undefined ? {} : { estimatedCost }) };
 }
-function reserve(state: DelegationState, root: string, id: string): void {
-  if (state.units[id]) return;
+/** Releases an active reservation that never ran (e.g., cancelled before claim or declined without execution). */
+export function releaseRootBudget(state: Pick<TurnsState, 'budgets'>, root: string, executionId: string): void {
+  const row = state.budgets[root];
+  if (!row?.active || !Object.hasOwn(row.active, executionId)) return;
+  delete row.active[executionId];
+  if (!Object.keys(row.active).length) delete row.active;
+}
+/** Settles observed duration and cost of one execution into `budgets[root]`. Idempotent by `executionId`. */
+export function settleRootBudget(
+  state: Pick<TurnsState, 'budgets'>,
+  root: string,
+  executionId: string,
+  usage: { readonly durationMs?: number; readonly cost?: number; readonly endedAt?: number },
+): void {
   const row = budget(state, root);
-  if (freeUnits(state, root) < 1) throw new Error('Root Bot budget invariant: spent + reserved <= 12');
-  row.reserved = (row.reserved ?? 0) + 1;
-  state.units[id] = { id, root, state: 'reserved' };
+  if (row.settled?.[executionId]) return;
+  const active = row.active && Object.hasOwn(row.active, executionId) ? row.active[executionId] : undefined;
+  if (active) {
+    delete row.active![executionId];
+    if (!Object.keys(row.active!).length) delete row.active;
+  }
+  const durationMs = usage.durationMs !== undefined && Number.isFinite(usage.durationMs) && usage.durationMs >= 0
+    ? usage.durationMs
+    : active && usage.endedAt !== undefined ? Math.max(0, usage.endedAt - active.startedAt) : 0;
+  const cost = usage.cost !== undefined && Number.isFinite(usage.cost) && usage.cost >= 0 ? usage.cost : 0;
+  row.spentDurationMs += durationMs;
+  row.spentCost += cost;
+  (row.settled ??= {})[executionId] = true;
 }
-export function claimUnit(state: DelegationState, id: string | undefined): void {
-  const unit = id === undefined ? undefined : state.units[id];
-  if (unit?.state !== 'reserved') return;
-  const row = budget(state, unit.root);
-  unit.state = 'spent'; row.reserved! -= 1; row.delegation += 1;
+/** Cumulative spent + live active duration and cost for `root` at `now` (ADR-041 §6.2). */
+export function rootBudgetSpent(state: Pick<TurnsState, 'budgets'>, root: string, now: number): {
+  durationMs: number; cost: number; settledDurationMs: number; settledCost: number;
+} {
+  const row = state.budgets[root];
+  if (!row) return { durationMs: 0, cost: 0, settledDurationMs: 0, settledCost: 0 };
+  let activeDurationMs = 0;
+  let activeCost = 0;
+  for (const run of Object.values(row.active ?? {})) {
+    activeDurationMs += Math.max(0, now - run.startedAt);
+    if (run.estimatedCost !== undefined && Number.isFinite(run.estimatedCost) && run.estimatedCost > 0) activeCost += run.estimatedCost;
+  }
+  return {
+    durationMs: row.spentDurationMs + activeDurationMs,
+    cost: row.spentCost + activeCost,
+    settledDurationMs: row.spentDurationMs,
+    settledCost: row.spentCost,
+  };
 }
-export function releaseUnit(state: DelegationState, id: string | undefined): void {
-  const unit = id === undefined ? undefined : state.units[id];
-  if (unit?.state !== 'reserved') return;
-  unit.state = 'released'; budget(state, unit.root).reserved! -= 1;
+/** Whether `root` has reached its configured `maxDurationMs` or `maxCost` limit at `now` (ADR-041 §6.2). */
+export function rootBudgetExhausted(state: Pick<TurnsState, 'budgets'>, root: string, policy: RootBudgetPolicy = DEFAULT_ROOT_BUDGET, now = 0): boolean {
+  const spent = rootBudgetSpent(state, root, now);
+  return (policy.maxDurationMs !== undefined && spent.durationMs >= policy.maxDurationMs)
+    || (policy.maxCost !== undefined && spent.cost >= policy.maxCost);
 }
 
 function publish(d: Delegation, emit: Publish): void {
@@ -172,8 +230,12 @@ function entry(d: Delegation): ReplyEntry {
     ...(d.reason ? { reason: d.reason } : {}), ...(d.reply ? { reply: d.reply } : {}),
     ...(d.continuationRefused ? { continuationRefused: true as const } : {}), ...(d.partial ? { partial: true as const } : {}) };
 }
-/** Delivery (§8.2): one reply Turn per report. It runs only when a prepaid A slot is free. */
-function report(state: DelegationState, batch: Batch, rows: Delegation[], id: string, refusalReport: boolean): void {
+/**
+ * Delivery (§8.2, §6.2): one reply Turn per report. Accepted delegations always deliver a runnable reply Turn (I8).
+ * A refusal-only report runs A's model when the root budget is not exhausted; when exhausted it records `delivery only`.
+ */
+function report(state: DelegationState, _batch: Batch, rows: Delegation[], id: string, refusalReport: boolean, now: number,
+  rootBudget: RootBudgetPolicy): void {
   const origin = state.turns[rows[0]!.fromTurnId]!;
   const initiator = inactive(state.team.bots[origin.botId]);
   if (initiator) {
@@ -183,22 +245,18 @@ function report(state: DelegationState, batch: Batch, rows: Delegation[], id: st
     // ADR-057 D4a: a reply to a closed thread is recorded, and starts no Turn.
     for (const row of rows) row.undelivered = 'thread_closed';
   } else {
-    const slot = batch.slots.find(unit => state.units[unit]!.state === 'reserved' && !state.units[unit]!.turnId);
+    const deliveryOnly = refusalReport && rootBudgetExhausted(state, origin.root, rootBudget, now);
     const replies = rows.map(entry);
     const turn = addTurn(state, { id, root: origin.root, source: 'bot_reply', botId: origin.botId, threadId: origin.threadId!, hop: origin.hop,
-      authority: origin.authority ?? 'bot', replies, ...(refusalReport ? { refusalReport } : {}), ...(slot ? { unit: slot } : {}),
+      authority: origin.authority ?? 'bot', replies, ...(refusalReport ? { refusalReport } : {}),
       request: `Delegation replies: ${replies.map(r => `${r.from} ${r.verdict}${r.reason ? ` (${r.reason})` : ''}`).join('; ')}` });
-    if (slot) state.units[slot]!.turnId = id;
-    else { turn.status = 'delivered'; turn.conclusion = 'delivered'; }
+    if (deliveryOnly) {
+      turn.status = 'delivered';
+      turn.conclusion = 'delivered';
+      stampTurnEnded(state, turn, now);
+    }
     for (const row of rows) row.replyTurnId = id;
   }
-  // The batch keeps one free slot for each accepted delegation that is not reported yet (§6.2).
-  const open = initiator === 'archived' || rows[0]!.undelivered === 'thread_closed' ? 0 : batch.delegationIds.filter(key => {
-    const row = state.delegations[key]!;
-    return row.requestTurnId && !row.replyTurnId && !row.undelivered;
-  }).length;
-  batch.slots.filter(unit => state.units[unit]!.state === 'reserved' && !state.units[unit]!.turnId).slice(open)
-    .forEach(unit => releaseUnit(state, unit));
 }
 /**
  * Fan-in join (§3.5). The first report waits until every accepted delegation of
@@ -207,7 +265,7 @@ function report(state: DelegationState, batch: Batch, rows: Delegation[], id: st
  * is no batch Turn. After the release, each verdict reports in its own Turn.
  * `d` is the delegation that just got its verdict. Returns the reported rows.
  */
-function deliver(state: DelegationState, batch: Batch, d?: Delegation): Delegation[] {
+function deliver(state: DelegationState, batch: Batch, now: number, d?: Delegation, rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): Delegation[] {
   const rows = batch.delegationIds.map(id => state.delegations[id]!);
   const accepted = rows.filter(row => row.requestTurnId);
   const unreported = rows.filter(row => row.verdict && !row.replyTurnId && !row.undelivered);
@@ -216,34 +274,31 @@ function deliver(state: DelegationState, batch: Batch, d?: Delegation): Delegati
     batch.released = true;
     if (accepted.length && !accepted.some(row => row.verdict)) return [];
     // A batch of one keeps the single key `H('bot_reply', delegationId)`.
-    report(state, batch, unreported, hash(['bot_reply', accepted.length === 1 ? accepted[0]!.id : batch.id]), !accepted.length);
+    report(state, batch, unreported, hash(['bot_reply', accepted.length === 1 ? accepted[0]!.id : batch.id]), !accepted.length, now, rootBudget);
     return unreported;
   }
   if (!d || d.replyTurnId) return [];
   const late = [d, ...unreported.filter(row => row !== d && !row.requestTurnId)];
-  report(state, batch, late, hash(['bot_reply', d.id]), false);
+  report(state, batch, late, hash(['bot_reply', d.id]), false, now, rootBudget);
   return late;
 }
 /** Set the verdict once, then deliver it through the batch join. */
 export function resolveDelegation(state: DelegationState, d: Delegation, verdict: Verdict, now: number, emit: Publish,
-  reason?: string, reply?: string): boolean {
+  reason?: string, reply?: string, rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): boolean {
   if (d.verdict) return false;
   close(d, verdict, now, reason, reply);
-  // A B unit whose Turn never started is no longer needed.
-  releaseUnit(state, hash([d.id, 'B']));
-  for (const row of new Set([d, ...deliver(state, state.batches[d.batch]!, d)])) publish(row, emit);
+  for (const row of new Set([d, ...deliver(state, state.batches[d.batch]!, now, d, rootBudget)])) publish(row, emit);
   return true;
 }
 
-/** Units that a batch with `n` accepted cross-Bot items prepays: n B units and max(n, 1) A reply slots (Q10). */
-export function reserveUnits(n: number): number { return n + Math.max(n, 1); }
 /**
- * Apply every delegate item of one outcome (§3.1). Self items keep the K8a
- * continuation path. The accepted cross-Bot items form one batch (§3.5).
- * #1229: an observing Bot records a cross-Bot item as would-do: no delegation row, no bot_request Turn, no budget unit.
+ * Apply every delegate item of one outcome (§3.1). Self items keep the continuation path (<= 4 per thread, <= 16 per root).
+ * The accepted cross-Bot items form one batch (§3.5) subject to `rootBudget` (ADR-041 §6.2) and `HOP_LIMIT` (4).
+ * #1229: an observing Bot records a cross-Bot item as would-do: no delegation row, no bot_request Turn.
  */
 export function applyDelegate(state: DelegationState, turn: Turn, taskId: string, outcome: BotTurnOutcome, seat: boolean,
-  now: number, emit: Publish, accept: (action: string, work: () => void) => void, gate: AutonomyGate): { successor: boolean } {
+  now: number, emit: Publish, accept: (action: string, work: () => void) => void, gate: AutonomyGate,
+  rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): { successor: boolean } {
   let successor = false;
   const rows: Delegation[] = [];
   const accepted: Delegation[] = [];
@@ -263,10 +318,14 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
         }
         if (state.turns[id]) { successor = true; return; }
         const limits = budget(state, turn.root);
-        if (limits.continuation >= 4) throw new Error('Continuation budget is 4');
+        const threadId = turn.threadId!;
+        const threadCont = limits.threadContinuations?.[threadId] ?? 0;
+        if (threadCont >= THREAD_CONTINUATION_LIMIT) throw new Error(`Continuation budget is ${THREAD_CONTINUATION_LIMIT}`);
+        if (limits.continuation >= ROOT_CONTINUATION_LIMIT) throw new Error(`Root continuation budget is ${ROOT_CONTINUATION_LIMIT}`);
         limits.continuation++;
+        (limits.threadContinuations ??= {})[threadId] = threadCont + 1;
         // A continuation keeps the thread, hop, authority and the open delegation of its parent.
-        addTurn(state, { id, root: turn.root, source: 'continuation', request: action.request, botId: turn.botId, threadId: turn.threadId!, hop: turn.hop,
+        addTurn(state, { id, root: turn.root, source: 'continuation', request: action.request, botId: turn.botId, threadId, hop: turn.hop,
           authority: turn.authority ?? 'bot', ...(turn.delegationId ? { delegationId: turn.delegationId } : {}) });
         if (turn.delegationId) state.delegations[turn.delegationId]!.chainTurnIds.push(id);
         successor = true;
@@ -287,39 +346,31 @@ export function applyDelegate(state: DelegationState, turn: Turn, taskId: string
     else accepted.push(row);
   });
   if (!rows.length) return { successor };
-  // Root admission over every open reservation: spent + reserved + reserve(n) <= 12. Refuse from the last index.
-  budget(state, turn.root).reserved ??= 0;
-  while (accepted.length && freeUnits(state, turn.root) < reserveUnits(accepted.length)) close(accepted.pop()!, 'refused', now, 'budget_exhausted');
-  const batch: Batch = state.batches[taskId] = { id: taskId, delegationIds: rows.map(row => row.id), slots: [] };
-  // With no accepted item, the refusal report takes a slot only when one is free (§8.2).
-  const slots = accepted.length || Math.min(1, freeUnits(state, turn.root));
-  for (let k = 0; k < slots; k++) {
-    const slot = hash([taskId, 'A', k]);
-    reserve(state, turn.root, slot);
-    batch.slots.push(slot);
+  // Root duration/cost admission (ADR-041 §6.2): refuse from the last index when exhausted.
+  while (accepted.length && rootBudgetExhausted(state, turn.root, rootBudget, now)) {
+    close(accepted.pop()!, 'refused', now, 'budget_exhausted');
   }
+  const batch: Batch = state.batches[taskId] = { id: taskId, delegationIds: rows.map(row => row.id) };
   for (const row of rows) {
     if (row.verdict) state.rejected.push({ botId: turn.botId, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }), taskId, action: 'delegate', reason: row.reason! });
   }
   for (const row of accepted) {
-    const target = state.team.bots[row.toBotId]!, unit = hash([row.id, 'B']);
-    reserve(state, turn.root, unit);
+    const target = state.team.bots[row.toBotId]!;
     Object.assign(row, { toAgentRef: { ...target.execution.payload.agentRef },
       toDeviceId: target.execution.deviceId, requestTurnId: row.id, chainTurnIds: [row.id] });
-    // ADR-057 D5: on B, the delegation is a thread named by the delegate title. A's side opens no thread.
+    // ADR-057 D8: on B, the delegation is a thread named by the delegate title. A's side opens no thread.
     const thread = addThread(state, { id: delegationThreadId(row.id), botId: target.id, title: titles.get(row.id)!, origin: 'delegation', createdAt: now });
     addTurn(state, { id: row.id, root: turn.root, source: 'bot_request', request: row.request, botId: target.id, threadId: thread.id,
-      hop: row.hop, authority: 'bot', delegationId: row.id, unit });
-    state.units[unit]!.turnId = row.id;
+      hop: row.hop, authority: 'bot', delegationId: row.id });
   }
-  deliver(state, batch);
+  deliver(state, batch, now, undefined, rootBudget);
   for (const row of rows) publish(row, emit);
   return { successor };
 }
 
-/** Claim (first observed start spends the unit), the claim time of a chain Turn, and queued -> running. */
-export function observeStart(state: DelegationState, turn: Turn, now: number, emit: Publish): void {
-  claimUnit(state, turn.unit);
+/** Claim (reserves live execution against root budget), the claim time of a chain Turn, and queued -> running. */
+export function observeStart(state: DelegationState, turn: Turn, now: number, emit: Publish, taskId?: string): void {
+  reserveRootBudget(state, turn.root, taskId ?? turn.id, now);
   const d = turn.delegationId ? state.delegations[turn.delegationId] : undefined;
   if (!d || d.verdict) return;
   const fresh = d.claimed?.turnId !== turn.id;
@@ -342,24 +393,25 @@ export function observeDevices(state: DelegationState, facts: IntentFacts, devic
   }
 }
 /** Display only (§8.3). An uncertain delegation no longer holds back its batch. */
-function uncertain(state: DelegationState, d: Delegation, now: number, emit: Publish): void {
+function uncertain(state: DelegationState, d: Delegation, now: number, emit: Publish, rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): void {
   d.status = 'uncertain'; d.uncertainSince = now; publish(d, emit);
-  for (const row of deliver(state, state.batches[d.batch]!)) publish(row, emit);
+  for (const row of deliver(state, state.batches[d.batch]!, now, undefined, rootBudget)) publish(row, emit);
 }
 /**
  * Cancel verdict. A reply accepted before the cancel rides along as partial (§8.8).
  * An archived or suspended target gives `refused`, and its accepted reply is audit only (§8.4).
  */
-function resolveCancel(state: DelegationState, d: Delegation, taskId: string | undefined, now: number, emit: Publish): void {
+function resolveCancel(state: DelegationState, d: Delegation, taskId: string | undefined, now: number, emit: Publish,
+  rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): void {
   const reply = taskId !== undefined && state.replies[taskId]?.body !== undefined ? taskId : undefined;
   const reason = d.cancel!.reason;
   if (reason === 'target_archived' || reason === 'target_suspended') {
     if (reply) state.audit.push(`Delegation reply after ${reason === 'target_archived' ? 'archive' : 'suspension'}: ${d.id} ${reply}`);
-    resolveDelegation(state, d, 'refused', now, emit, reason);
+    resolveDelegation(state, d, 'refused', now, emit, reason, undefined, rootBudget);
     return;
   }
   if (reply) d.partial = true;
-  resolveDelegation(state, d, 'cancelled', now, emit, d.cancel!.reason ?? 'user_cancelled', reply);
+  resolveDelegation(state, d, 'cancelled', now, emit, d.cancel!.reason ?? 'user_cancelled', reply, rootBudget);
 }
 const CANCELLABLE = new Set<Delegation['status']>(['queued', 'waiting_device', 'running', 'reply_pending']);
 /**
@@ -473,26 +525,30 @@ export function openDelegationsContext(
  * cancelled in every open state (§8.4).
  */
 export function arbitrateCancel(state: DelegationState, facts: Pick<IntentFacts, 'intent'>, d: Delegation, now: number, emit: Publish,
-  reason?: DelegationCancel['reason']): boolean {
+  reason?: DelegationCancel['reason'], rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): boolean {
   if (d.verdict) throw new Error('Delegation already resolved');
   if (d.cancel) return !d.cancel.delivered;
   if (reason !== 'target_archived' && reason !== 'target_suspended' && !CANCELLABLE.has(d.status)) throw new Error('Delegation cannot be cancelled in this state; use abandonDelegation');
   const target = state.turns[d.chainTurnIds.at(-1)!]!, intent = facts.intent(target.id);
   d.cancel = { requestedAt: now, targetTurnId: target.id, delivered: !intent || !!intent.conclusion, ...(reason ? { reason } : {}) };
   if (!intent) {
-    target.status = 'failed'; target.conclusion = 'cancelled'; delete target.blockedReason;
+    target.status = 'failed'; target.conclusion = 'cancelled'; target.cancelReason = 'cancelled';
+    stampTurnEnded(state, target, now);
+    releaseRootBudget(state, target.root, target.id);
+    delete target.blockedReason;
     emit(`bot-turn:${target.id}`, json({ owner: target.botId, ...target }));
     target.reported = true;
-    resolveCancel(state, d, undefined, now, emit);
-  } else if (intent.conclusion) resolveCancel(state, d, intent.taskId, now, emit);
+    resolveCancel(state, d, undefined, now, emit, rootBudget);
+  } else if (intent.conclusion) resolveCancel(state, d, intent.taskId, now, emit, rootBudget);
   return !d.cancel.delivered;
 }
 
 /** B chain end after a success terminal: the Host acceptance record is the body authority (§3.3). */
-export function endChain(state: DelegationState, turn: Turn, taskId: string, proposedSelf: boolean, now: number, emit: Publish): void {
+export function endChain(state: DelegationState, turn: Turn, taskId: string, proposedSelf: boolean, now: number, emit: Publish,
+  rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): void {
   const d = state.delegations[turn.delegationId!]!;
   if (proposedSelf) d.continuationRefused = true;
-  if (state.replies[taskId]?.body !== undefined) { resolveDelegation(state, d, 'answered', now, emit, undefined, taskId); return; }
+  if (state.replies[taskId]?.body !== undefined) { resolveDelegation(state, d, 'answered', now, emit, undefined, taskId, rootBudget); return; }
   Object.assign(d, { status: 'reply_pending', pendingSince: now, nextCheckAt: now, checks: 0 });
   publish(d, emit);
 }
@@ -512,15 +568,11 @@ function failure(facts: IntentFacts, key: string, intent: IntentFact | undefined
   return { verdict: 'failed' };
 }
 /**
- * Units, claims, cancels, uncertain states, and verdicts of chain ends that did not succeed. Runs inside sync.
- * A later generation reuses the spent unit; a decline terminal is not a run.
+ * Claims, cancels, uncertain states, and verdicts of chain ends that did not succeed. Runs inside sync.
+ * A decline terminal is not a run.
  */
-export function settleDelegations(state: DelegationState, facts: IntentFacts, now: number, emit: Publish, timers: DelegationTimers = DEFAULT_TIMERS): void {
-  for (const turn of Object.values(state.turns)) {
-    if (!turn.unit || state.units[turn.unit]?.state !== 'reserved') continue;
-    if (facts.started(turn.id)) observeStart(state, turn, now, emit);
-    else if (facts.intent(turn.id)?.conclusion || turn.conclusion && !facts.intent(turn.id)) releaseUnit(state, turn.unit);
-  }
+export function settleDelegations(state: DelegationState, facts: IntentFacts, now: number, emit: Publish,
+  timers: DelegationTimers = DEFAULT_TIMERS, rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): void {
   for (const d of Object.values(state.delegations)) {
     if (d.lateTurnId && facts.intent(d.lateTurnId)?.conclusion) {
       // A terminal after the verdict is audit only. It never reaches the initiator (§4.3).
@@ -529,41 +581,42 @@ export function settleDelegations(state: DelegationState, facts: IntentFacts, no
     }
     if (d.verdict || !d.chainTurnIds.length) continue;
     const last = state.turns[d.chainTurnIds.at(-1)!]!, intent = facts.intent(last.id);
-    if (facts.started(last.id)) observeStart(state, last, now, emit);
+    if (facts.started(last.id)) observeStart(state, last, now, emit, intent?.taskId);
     // §8.4: archiving or suspending the target is a Host cancel of its current chain Turn. deliverCancels sends it.
     const target = inactive(state.team.bots[d.toBotId]);
-    if (!d.cancel && target) arbitrateCancel(state, facts, d, now, emit, `target_${target}`);
+    if (!d.cancel && target) arbitrateCancel(state, facts, d, now, emit, `target_${target}`, rootBudget);
     if (d.verdict) continue;
     if (d.cancel) {
       const target = state.turns[d.cancel.targetTurnId]!, cancelled = facts.intent(target.id);
-      if (cancelled?.conclusion || !cancelled && target.conclusion) resolveCancel(state, d, cancelled?.taskId, now, emit);
-      else if (d.status !== 'uncertain' && now - d.cancel.requestedAt >= timers.cancelGraceMs) uncertain(state, d, now, emit);
+      if (cancelled?.conclusion || !cancelled && target.conclusion) resolveCancel(state, d, cancelled?.taskId, now, emit, rootBudget);
+      else if (d.status !== 'uncertain' && now - d.cancel.requestedAt >= timers.cancelGraceMs) uncertain(state, d, now, emit, rootBudget);
       continue;
     }
     if (d.nextCheckAt !== undefined) {
-      if (intent && state.replies[intent.taskId]?.body !== undefined) resolveDelegation(state, d, 'answered', now, emit, undefined, intent.taskId);
+      if (intent && state.replies[intent.taskId]?.body !== undefined) resolveDelegation(state, d, 'answered', now, emit, undefined, intent.taskId, rootBudget);
       continue;
     }
     const conclusion = intent?.conclusion ?? (last.conclusion as Conclusion | undefined);
     if (!conclusion) {
       // Display only: no resubmit and no new generation (§8.3).
-      if (d.status !== 'uncertain' && d.claimed?.turnId === last.id && now - d.claimed.at >= timers.uncertainAfterMs) uncertain(state, d, now, emit);
+      if (d.status !== 'uncertain' && d.claimed?.turnId === last.id && now - d.claimed.at >= timers.uncertainAfterMs) uncertain(state, d, now, emit, rootBudget);
       continue;
     }
     if (conclusion === 'succeeded') continue;
     const mapped = failure(facts, last.id, intent, conclusion);
-    resolveDelegation(state, d, mapped.verdict, now, emit, mapped.reason);
+    resolveDelegation(state, d, mapped.verdict, now, emit, mapped.reason, undefined, rootBudget);
   }
 }
 /** "End" (§8.3). An attempt that can still run gets a K4 cancel. Its later terminal goes to audit only. */
-export function abandonDelegation(state: DelegationState, facts: Pick<IntentFacts, 'intent'>, d: Delegation, now: number, emit: Publish): boolean {
+export function abandonDelegation(state: DelegationState, facts: Pick<IntentFacts, 'intent'>, d: Delegation, now: number, emit: Publish,
+  rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): boolean {
   if (d.status !== 'reply_held' && d.status !== 'uncertain') throw new Error('Delegation cannot be ended in this state');
   const last = d.chainTurnIds.at(-1)!, intent = facts.intent(last);
   if (intent && !intent.conclusion) {
     d.cancel ??= { requestedAt: now, targetTurnId: last, delivered: false };
     d.lateTurnId = last;
   }
-  resolveDelegation(state, d, 'abandoned', now, emit, d.status === 'reply_held' ? 'reply_held' : undefined);
+  resolveDelegation(state, d, 'abandoned', now, emit, d.status === 'reply_held' ? 'reply_held' : undefined, undefined, rootBudget);
   return !!d.cancel && !d.cancel.delivered;
 }
 /** Next time a delegation timer can change state without other events. */
@@ -577,20 +630,21 @@ export function delegationDue(state: Pick<DelegationState, 'delegations'>, timer
 
 /** SDK readback for a reply_pending delegation without a Host record (§3.3). */
 export function reconcileReply(state: DelegationState, d: Delegation, readback: { disposition?: { outcome: string } } | undefined,
-  now: number, emit: Publish, uncertainAfterMs = REPLY_UNCERTAIN_AFTER_MS): void {
+  now: number, emit: Publish, uncertainAfterMs = REPLY_UNCERTAIN_AFTER_MS, rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): void {
   if (d.verdict || d.nextCheckAt === undefined) return;
-  if (!readback || readback.disposition?.outcome === 'refused') { resolveDelegation(state, d, 'failed', now, emit, 'no_reply'); return; }
+  if (!readback || readback.disposition?.outcome === 'refused') { resolveDelegation(state, d, 'failed', now, emit, 'no_reply', undefined, rootBudget); return; }
   if (readback.disposition?.outcome === 'held') {
     d.status = 'reply_held'; delete d.nextCheckAt; publish(d, emit); return;
   }
   // Pending, or accepted without a Host record: the Host alone authors the reply body.
-  retryReply(state, d, now, emit, uncertainAfterMs);
+  retryReply(state, d, now, emit, uncertainAfterMs, rootBudget);
 }
-export function retryReply(state: DelegationState, d: Delegation, now: number, emit: Publish, uncertainAfterMs = REPLY_UNCERTAIN_AFTER_MS): void {
+export function retryReply(state: DelegationState, d: Delegation, now: number, emit: Publish,
+  uncertainAfterMs = REPLY_UNCERTAIN_AFTER_MS, rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): void {
   if (d.verdict) return;
   d.checks = (d.checks ?? 0) + 1;
   d.nextCheckAt = now + Math.min(REPLY_RETRY_MAX_MS, 1000 * 2 ** (d.checks - 1));
-  if (d.status !== 'uncertain' && now - (d.pendingSince ?? now) >= uncertainAfterMs) uncertain(state, d, now, emit);
+  if (d.status !== 'uncertain' && now - (d.pendingSince ?? now) >= uncertainAfterMs) uncertain(state, d, now, emit, rootBudget);
 }
 
 /** The SDK reply readback that `reconcileReply` reads (`tasks.agentMessage`). */
@@ -609,10 +663,11 @@ export function replyCheckDue(d: Delegation, now: number): boolean {
  * otherwise the readback decides.
  */
 export function checkReply(state: DelegationState, d: Delegation, check: ReplyCheck, now: number, emit: Publish,
-  uncertainAfterMs = REPLY_UNCERTAIN_AFTER_MS): void {
-  if (check.taskId !== undefined && state.replies[check.taskId]?.body !== undefined) resolveDelegation(state, d, 'answered', now, emit, undefined, check.taskId);
-  else if (check.failed) retryReply(state, d, now, emit, uncertainAfterMs);
-  else reconcileReply(state, d, check.readback, now, emit, uncertainAfterMs);
+  uncertainAfterMs = REPLY_UNCERTAIN_AFTER_MS, rootBudget: RootBudgetPolicy = DEFAULT_ROOT_BUDGET): void {
+  if (check.taskId !== undefined && state.replies[check.taskId]?.body !== undefined) {
+    resolveDelegation(state, d, 'answered', now, emit, undefined, check.taskId, rootBudget);
+  } else if (check.failed) retryReply(state, d, now, emit, uncertainAfterMs, rootBudget);
+  else reconcileReply(state, d, check.readback, now, emit, uncertainAfterMs, rootBudget);
 }
 
 function sender(state: Pick<DelegationView, 'team'>, botId: string) {

@@ -7,14 +7,17 @@ import { enqueue, HostExecutionCore, WakeDispatchError, settle, type ExecutionSe
 import type { HostJobHandler, Routine } from '@byok-sdk/server/execution-core';
 import { HostLedger, type Conclusion } from '@byok-sdk/server/execution-core';
 import { canonical, hash, isOccurrenceIntentKey, project, setLifecycle, time, type ApplicationRows, type ExecutionTemplate, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf, type CollaborationState, type MessageRef, type Thread, type Turn } from './model.js';
-import { isMainThread, mainThreadId, ownerThreadId, routineThreadId, threadOf, threadStatus, type ThreadOverviewMeta, type ThreadStatus } from './rules/threads.js';
+import { stateOf, type CollaborationState, type MessageRef, type Thread, type ThreadCleanupIntent, type Turn } from './model.js';
+import { isMainThread, mainThreadId, ownerThreadId, routineThreadId, threadOf, threadStatus, type ThreadOverviewMeta, type ThreadRuntimeFacts, type ThreadStatus } from './rules/threads.js';
+import { autoCloseIdleThreads, completeThreadCleanup, readyThreadCleanups, settleThreadCleanups } from './rules/thread-actions.js';
+import { consumeRootReports, defaultReportSummary, flushThreadReports, latestThreadReport, recordThreadTurnReport } from './rules/mailbox.js';
 import { threadFacts } from './thread-status.js';
 import { checkLedgerWouldDo } from './ledger-compatibility.js';
 import { backgroundThread, contextTurns, DEFAULT_HANDOFF_BUDGETS, outcomeOffer, outcomeSchema, SYSTEM_PROMPT, type CheckedOffer, type ContextTurn,
   type DraftChoices, type OutcomeOffer } from './schema.js';
 import { DEFAULT_CANCEL_GRACE_MS, DEFAULT_INSTRUCTION_MAX_BYTES,
-  intentRows, minimumInstructionBytes, observeDevices, REPLY_UNCERTAIN_AFTER_MS, settleDelegations, type DelegationTimers } from './delegation.js';
+  intentRows, minimumInstructionBytes, observeDevices, REPLY_UNCERTAIN_AFTER_MS, rootBudgetPolicy, settleDelegations, type DelegationTimers,
+  type RootBudgetPolicy } from './delegation.js';
 import { delegationCancelAnswer, hostIntentCancelAnswer, HostIntentError, turnCancelAnswer, type DelegationCancelResult, type IntentCancelResult,
   type TurnCancelResult } from './rules/delegation.js';
 import { cardRunning, checkReply, collaborationDue, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, replyCheckDue, reportCardDecisions, settleCardCall, settleCardRun,
@@ -49,8 +52,8 @@ import { admitUserInput, coalescePolicy, type CoalescePolicy, type InputFields }
 import { classifyInbound, inboundKey, isOwner, verified, type ChannelOptions, type Conversation, type InboundClass, type InboundMessage, type Principal, type PrincipalArg } from './channel.js';
 import { acceptDeliveryEcho, readbackDelivery, recoverDelivery, settleDelivery, startDelivery, unknownDelivery } from './delivery.js';
 import { supersededDeliveryIds } from './delivery-superseded.js';
-import { cleanReplyTokens, deliveryRoute, echoCandidates, enablePush, promoteStaged, queueDelivery, refuseRoute, rememberFilteredInbound, rememberInbound,
-  resendUnknown, revokePush } from './delivery-routing.js';
+import { cleanReplyTokens, deliveryRoute, echoCandidates, enablePush, promoteStaged, queueDelivery, queueNeedsYouNotice, refuseRoute,
+  rememberFilteredInbound, rememberInbound, resendUnknown, revokePush } from './delivery-routing.js';
 import { inboundDispositionsOf } from './inbound.js';
 import { settleWatchCardInLedger, watchContext, watchOptions, type WatchOptions } from './watches.js';
 import { liveWatches, materializeWatchTurns, recordWatchHits, settleWatchCheck, type Watch, type WatchContext, type WatchesState } from './rules/watches.js';
@@ -196,6 +199,11 @@ export interface BotOptions {
    * The Host leaves one slot free for user-source work; submitted work is never cancelled to make room.
    */
   deviceConcurrency?: number;
+  /**
+   * User-adjustable per-root execution duration and cost budget (ADR-041 §6.2).
+   * Defaults to `maxDurationMs = 2 * 60 * 60 * 1000` (2 hours) and no `maxCost` cap.
+   */
+  rootBudget?: RootBudgetPolicy;
 }
 /** Synchronous. A throw or a thenable leaves the intent open, and `drain()` rejects. */
 export type HostIntentHandler = (document: unknown, transaction: OutcomeTransaction) => void;
@@ -267,6 +275,30 @@ function watchBudgetState(botId: string): CollaborationState {
   }
   return { ...stateOf({}), watches: { rows, hits: {}, checks: {}, cursors: {} } };
 }
+/** Picks the immutable mailbox report summary text for a concluded executor Turn (ADR-057 D6). */
+function executorReportSummary(s: LedgerState, state: CollaborationState, turn: Turn, status: ThreadStatus): string {
+  const intent = s.intents[hash(turn.id)];
+  const envelope = intent ? s.executions[intent.taskId]?.terminal?.envelope : undefined;
+  if (envelope?.type === 'task.complete') {
+    const finalMessage = 'finalMessage' in envelope.payload && typeof envelope.payload.finalMessage === 'string' ? envelope.payload.finalMessage : undefined;
+    const summary = 'summary' in envelope.payload && typeof envelope.payload.summary === 'string' ? envelope.payload.summary : undefined;
+    const text = finalMessage ?? summary;
+    if (text && text.trim()) return text;
+  } else if (envelope?.type === 'task.fail' && 'reason' in envelope.payload && typeof envelope.payload.reason === 'string' && envelope.payload.reason.trim()) {
+    return envelope.payload.reason;
+  }
+  const reply = intent ? state.replies[intent.taskId]?.body : undefined;
+  if (reply && reply.trim()) return reply;
+  if (status.reason?.kind === 'question') {
+    const q = state.questions[status.reason.questionId];
+    if (q?.value.question.trim()) return q.value.question;
+  }
+  if (status.reason?.kind === 'card') {
+    const c = state.cards[status.reason.cardId];
+    if (c?.action.summary.trim()) return c.action.summary;
+  }
+  return defaultReportSummary(status);
+}
 /** A synthetic executor Turn for checking `confirmable_action` and `watch_*` schemas at construction and `setOffer`. */
 function executorBudgetTurn(botId: string): Turn {
   return { id: 'check', root: 'check', botId, threadId: ownerThreadId(botId, 'check'), source: 'user', request: 'check', hop: 0, status: 'queued', authority: 'owner' };
@@ -291,6 +323,8 @@ export class BotCollaboration {
   private readonly instructionMaxBytes: number;
   private readonly deviceConcurrency: number;
   private readonly timers: DelegationTimers;
+  /** User-adjustable per-root duration/cost budget (ADR-041 §6.2). */
+  private rootBudget: RootBudgetPolicy;
   private readonly coalesce?: CoalescePolicy;
   /** The current outcome offer. Turns frozen before keep their schema; card claims read the current one. */
   private offer: CheckedOffer;
@@ -376,6 +410,7 @@ export class BotCollaboration {
     if (this.dreaming) checkDreamInstruction(this.instructionMaxBytes);
     this.timers = { cancelGraceMs: time(options.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS), uncertainAfterMs: time(options.uncertainAfterMs ?? REPLY_UNCERTAIN_AFTER_MS) };
     if (this.timers.cancelGraceMs < 1 || this.timers.uncertainAfterMs < 1) throw new Error('Invalid delegation timers');
+    this.rootBudget = rootBudgetPolicy(options.rootBudget);
     this.deviceConcurrency = time(options.deviceConcurrency ?? DEVICE_CONCURRENCY);
     if (this.deviceConcurrency < 1) throw new Error('Invalid device concurrency');
     this.core = new HostExecutionCore(server, ledger, { now: this.now, reconcileMs: options.reconcileMs ?? 100, nextOccurrence: routineCalendar,
@@ -461,6 +496,13 @@ export class BotCollaboration {
   setOffer(offer: OutcomeOffer): Promise<void> {
     return this.exclusive(async () => {
       this.offer = this.checkedOffer(offer);
+      await this.process();
+    });
+  }
+  /** ADR-041 §6.2: replaces the user-adjustable per-root duration/cost budget policy at run time. */
+  setRootBudget(policy: RootBudgetPolicy): Promise<void> {
+    return this.exclusive(async () => {
+      this.rootBudget = rootBudgetPolicy(policy);
       await this.process();
     });
   }
@@ -551,6 +593,21 @@ export class BotCollaboration {
       this.commitKeyless({ kind: 'reopen_thread', threadId });
     });
   }
+  /** ADR-057 D9 / D11: owner command renaming any non-`main` thread. */
+  renameThread(threadId: string, title: string, ...by: PrincipalArg): Promise<void> {
+    return this.exclusive(async () => {
+      this.ownerOnly(by, 'renameThread', threadId);
+      this.commitKeyless({ kind: 'rename_thread', threadId, title });
+    });
+  }
+  /** ADR-057 D7: durable post-close cleanup intents ready for the daemon layer to unpin sessions and clean worktrees. */
+  readyThreadCleanups(): ThreadCleanupIntent[] {
+    return readyThreadCleanups(this.snapshot());
+  }
+  /** ADR-057 D7: removes a completed post-close cleanup intent after session unpin and worktree cleanup finish. */
+  completeThreadCleanup(cleanupId: string): Promise<boolean> {
+    return this.exclusive(async () => this.write(s => completeThreadCleanup(stateOf(s.application), cleanupId)));
+  }
   /** ADR-057 D6: records the caller's last viewed position of a thread. Returns it, a `sequence` value. */
   markThreadViewed(threadId: string, ...by: PrincipalArg): Promise<number> {
     return this.exclusive(async () => {
@@ -572,13 +629,13 @@ export class BotCollaboration {
     });
   }
   /**
-   * ADR-057 D6: the status of one thread, computed from the ledger each time. Nothing stores it. A watch thread with nothing
-   * else to show reads the Host's last status (ADR-059 D7).
+   * ADR-057 D9: the status of one thread, computed from the ledger each time. Nothing stores it. A watch thread with nothing
+   * else to show reads the Host's last status (ADR-059 D7). Optional `runtime` supplies scheduler/runtime facts.
    */
-  threadStatus(threadId: string, viewer = this.owner.id): ThreadStatus {
+  threadStatus(threadId: string, viewer = this.owner.id, runtime?: ThreadRuntimeFacts): ThreadStatus {
     const ledger = this.ledger.snapshot();
     return threadStatus(threadOf(stateOf(ledger.application), threadId), threadFacts(ledger, threadId, viewer, botRoutines(Object.values(ledger.routines)),
-      this.watch?.facts()));
+      this.watch?.facts(), runtime));
   }
   /**
    * ADR-059 D6, D13: commits one `watch-inbox.v1` page of this Host's binding, before the Host acks it. This is the only way a
@@ -761,6 +818,7 @@ export class BotCollaboration {
           providerAvailable: (_botId, providerKey) => Object.hasOwn(this.models(), providerKey),
           submitted: turnId => { const intent = committed.intents[hash(turnId)]; return !!intent && !(intent.phase === 'queued' && intent.attempts === 0); },
           onCloseCancel: turnIds => { for (const turnId of turnIds) this.pendingTurnCancels.add(turnId); },
+          rootBudget: this.rootBudget,
         }),
         validateDraft: (action, draft) => this.options.connector.validateDraft?.(action, draft),
         ...(this.watch ? { watch: this.watchContext() } : {}),
@@ -913,6 +971,7 @@ export class BotCollaboration {
     return commitInLedger(this.ledger, { scope: this.ledger.tenant, commandId, command }, s => {
       const state = stateOf(s.application);
       return { now: this.now, admit: next => admitCommand(state, next), publish: (key, value) => project(s, key, value), intents: intentRows(s),
+        rootBudget: this.rootBudget,
         admitInput: fields => admitUserInput(state, fields, this.coalesce, this.now()),
         contentDigest: text => `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`,
         updatePersona: (botId, persona) => updateBot(state, { botId, persona }, this.models()),
@@ -1374,41 +1433,87 @@ export class BotCollaboration {
       delete state.hostIntents![key];
       for (const [taskId, reply] of Object.entries(state.replies)) if (reply.turnId === key) delete state.replies[taskId];
     }
-    syncHead(state, this.coalesce, this.now());
-    reconcileDreamRoutines(s, this.dreaming, this.models(), this.now());
+    const now = this.now();
+    const emit = (key: string, value: Json) => project(s, key, value);
+    syncHead(state, this.coalesce, now);
+    reconcileDreamRoutines(s, this.dreaming, this.models(), now);
     const routines = botRoutines(Object.values(s.routines));
     const watch = this.watchContext();
+    const hasIntent = (turnId: string) => !!s.intents[hash(turnId)];
+    const canDispatch = (botId: string) => { const bot = state.team.bots[botId]; return !!bot && !inactive(bot) && botDeviceRefusal(state, botId) === undefined; };
     // ADR-059 D7: hits that waited for their watch's open Turn to end join a new one, before the Turn steps freeze it.
-    if (watch) materializeWatchTurns(state, { hasIntent: turnId => !!s.intents[hash(turnId)], catalog: watch.catalog }, (key, value) => project(s, key, value));
+    if (watch) materializeWatchTurns(state, { hasIntent, catalog: watch.catalog }, emit);
+    // ADR-057 D6: same-root owner input Turns on `main` consume their own root's pending reports; due per-root reports flush.
+    for (const turn of Object.values(state.turns)) {
+      if (!turn.conclusion && !hasIntent(turn.id) && turn.source === 'user' && isMainThread(state, turn.botId, turn.threadId)) {
+        consumeRootReports(state, turn, hasIntent, now);
+      }
+    }
+    const flushedBefore = flushThreadReports(state, hasIntent, now, canDispatch);
+    const openBefore = new Set(Object.values(state.turns).filter(turn => !turn.conclusion).map(turn => turn.id));
+    const blockedBefore = new Set(Object.values(state.turns).filter(turn => turn.status === 'blocked').map(turn => turn.id));
     const limits = { turnLimit: this.contextTurnLimit, contextMaxBytes: this.contextMaxBytes, instructionMaxBytes: this.instructionMaxBytes, handoff: this.handoff };
     const modelKeys = Object.keys(this.models());
     const providers = modelKeys.slice(0, PROVIDER_ENUM_MAX);
     const providerSummaries = providers.map((key, index) => ({ key, priority: index + 1 }));
     let cachedWatchFacts: ReturnType<NonNullable<BotOptions['watches']>['facts']> | undefined;
     let watchFactsRead = false;
-    const overviewMeta = (botId: string): Record<string, ThreadOverviewMeta> => {
+    const statusOfThread = (thread: Thread): ThreadStatus => {
       if (!watchFactsRead) { watchFactsRead = true; cachedWatchFacts = this.watch?.facts(); }
+      return threadStatus(thread, threadFacts(s, thread.id, this.owner.id, routines, cachedWatchFacts));
+    };
+    const overviewMeta = (botId: string): Record<string, ThreadOverviewMeta> => {
       const meta: Record<string, ThreadOverviewMeta> = {};
       for (const thread of Object.values(state.threads)) {
         if (thread.botId !== botId || thread.state !== 'open' || thread.origin === 'main') continue;
-        const status = threadStatus(thread, threadFacts(s, thread.id, this.owner.id, routines, cachedWatchFacts));
-        meta[thread.id] = { status: status.status, ...(status.reason === undefined ? {} : { reason: status.reason }) };
+        const status = statusOfThread(thread);
+        const latestReport = latestThreadReport(state, thread.id);
+        meta[thread.id] = {
+          status: status.status,
+          ...(status.reason === undefined ? {} : { reason: status.reason }),
+          ...(latestReport === undefined ? {} : { latestReportSummary: latestReport.summary }),
+        };
       }
       return meta;
     };
-    const materialized = advanceRoomsAndTurns(s, state, this.now(), turn => syncTurnInLedger(this.ledger, s, rows, turn, { now: this.now(),
+    const materialized = advanceRoomsAndTurns(s, state, now, turn => syncTurnInLedger(this.ledger, s, rows, turn, { now,
       models: modelKeys, providers, providerSummaries,
       ...(isMainThread(state, turn.botId, turn.threadId) ? { threadOverviewMeta: overviewMeta(turn.botId) } : {}),
       limits, historyMode: !!this.options.history,
       history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
-      offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}) }), (key, value) => project(s, key, value));
+      offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}) }), emit);
     // After the Turns of this pass, so a dream queues behind them.
     const dreamed = syncDreams(s, { tenant: this.ledger.tenant, policy: this.dreaming, models: this.models(), instructionMaxBytes: this.instructionMaxBytes,
-      now: this.now(), refused: botId => botDeviceRefusal(state, botId) !== undefined, history: injected?.dreams, historyMode: !!this.options.history });
-    settleDelegations(s, state, this.now(), (key, value) => project(s, key, value), this.timers);
-    reportCardDecisions(state, (key, value) => project(s, key, value));
-    syncTail(state, s, this.now(), (key, value) => project(s, key, value));
-    return materialized || dreamed;
+      now, refused: botId => botDeviceRefusal(state, botId) !== undefined, history: injected?.dreams, historyMode: !!this.options.history });
+    settleDelegations(s, state, now, emit, this.timers, this.rootBudget);
+    reportCardDecisions(state, emit);
+    // ADR-057 D6 & D10 R9: record immutable executor reports for newly concluded executor Turns, and emit IM needs_you notices.
+    for (const turn of Object.values(state.turns)) {
+      if (turn.threadId === undefined || isMainThread(state, turn.botId, turn.threadId)) continue;
+      const thread = state.threads[turn.threadId];
+      if (!thread) continue;
+      if (openBefore.has(turn.id) && turn.conclusion !== undefined) {
+        const status = statusOfThread(thread);
+        recordThreadTurnReport(state, turn, status, executorReportSummary(s, state, turn, status), now, hasIntent);
+        if (this.options.channel && status.status === 'needs_you' && status.reason
+          && (status.reason.kind === 'failed' || status.reason.kind === 'provider_exhausted')) {
+          queueNeedsYouNotice(s, state, turn, s.intents[hash(turn.id)]?.taskId ?? turn.id, status.reason.kind, now, this.options.channel.threadLink);
+        }
+      } else if (!blockedBefore.has(turn.id) && turn.status === 'blocked' && !turn.conclusion) {
+        if (this.options.channel) {
+          queueNeedsYouNotice(s, state, turn, s.intents[hash(turn.id)]?.taskId ?? turn.id, 'blocked', now, this.options.channel.threadLink);
+        }
+      }
+    }
+    const flushedAfter = flushThreadReports(state, hasIntent, now, canDispatch);
+    settleThreadCleanups(state, now, emit);
+    const autoClosed = autoCloseIdleThreads(state, {
+      intent: id => intentRows(s).intent(id),
+      submitted: turnId => { const intent = s.intents[hash(turnId)]; return !!intent && !(intent.phase === 'queued' && intent.attempts === 0); },
+    }, now, emit, statusOfThread);
+    for (const turnId of autoClosed.cancel) this.pendingTurnCancels.add(turnId);
+    syncTail(state, s, now, emit);
+    return materialized || dreamed || flushedBefore.length > 0 || flushedAfter.length > 0 || autoClosed.cancel.length > 0 || autoClosed.deliver;
   }
   /** Example reconcile loop (§3.10). K4 arms no scan after a settled intent, so the Host checks replies itself. */
   private async flushReplies(): Promise<void> {
@@ -1424,7 +1529,7 @@ export class BotCollaboration {
       } catch { check = { taskId: intent.taskId, failed: true }; }
       this.write(s => {
         const state = stateOf(s.application);
-        checkReply(state, state.delegations[d.id]!, check, this.now(), (key: string, value: Json) => project(s, key, value), this.timers.uncertainAfterMs);
+        checkReply(state, state.delegations[d.id]!, check, this.now(), (key: string, value: Json) => project(s, key, value), this.timers.uncertainAfterMs, this.rootBudget);
       });
     }
   }
@@ -1656,10 +1761,13 @@ export class BotCollaboration {
     if (!this.closed && !this.snapshot().switchExport) {
       // Durable state is authority. The timer only retries outbox work, expires cards and seals input batches at their window end.
       const ledger = this.ledger.snapshot(), state = stateOf(ledger.application);
+      const routines = botRoutines(Object.values(ledger.routines)), watchFacts = this.watch?.facts();
+      const statusOfThread = (thread: Thread) => threadStatus(thread, threadFacts(ledger, thread.id, this.owner.id, routines, watchFacts));
+      const canDispatch = (botId: string) => !inactive(state.team.bots[botId]) && botDeviceRefusal(state, botId) === undefined;
       // K4 retries a failed wake call from its own timer.
       const due = [...(this.options.channel ? Object.values(state.channel?.deliveries ?? {}).filter(row => row.state === 'pending').map(row => row.nextAttemptAt ?? this.now()) : []),
         ...Object.values(state.channel?.inbounds ?? {}).filter(row => row.reply?.token).map(row => row.reply!.expiresAt),
-        ...collaborationDue(state, this.timers),
+        ...collaborationDue(state, this.timers, statusOfThread, canDispatch),
         // #957: a refused device waits only for the readback of a sent write; it never gets a new one.
         ...state.team.homeOperations.filter(op => op.status === 'pending' && (homeSent(op) || !deviceRefusal(state, op.request.deviceId)))
           .map(op => Math.max(this.now() + 1000, op.retryAt ?? 0)),

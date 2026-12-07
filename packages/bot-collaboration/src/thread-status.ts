@@ -2,15 +2,17 @@ import { hash, occurrenceIntentKey, type LedgerState } from '@byok-sdk/server/ex
 import { stateOf } from './model.js';
 import { cardCallDue, cardRunning } from './rules/cards.js';
 import type { BotRoutine } from './routines.js';
-import { routineThreadId, type QueueItem, type ThreadFacts } from './rules/threads.js';
+import { routineThreadId, type QueueItem, type ThreadFacts, type ThreadRuntimeFacts } from './rules/threads.js';
 import { watchThreadFact, type WatchFacts } from './rules/watches.js';
 
 /**
- * The facts of `threadStatus` (ADR-057 D6) from one ledger snapshot: the K8 rows of the thread and the K4 intents of its
- * Bot's writer queue. A Host builds them here and never stores the status. `watches` are the Host's watch facts: a watch
+ * The facts of `threadStatus` (ADR-057 D9) from one ledger snapshot: the K8 rows of the thread, the K4 intents of its
+ * Bot's writer queue, and optional runtime/scheduler facts (`concurrencyFull`, `providerExhausted`, `memoryWarning`,
+ * `sessionReset`). A Host builds them here and never stores the status. `watches` are the Host's watch facts: a watch
  * thread's idle reason reads its last status read (ADR-059 D7).
  */
-export function threadFacts(ledger: LedgerState, threadId: string, viewer: string, routines: readonly BotRoutine[], watches?: WatchFacts): ThreadFacts {
+export function threadFacts(ledger: LedgerState, threadId: string, viewer: string, routines: readonly BotRoutine[], watches?: WatchFacts,
+  runtime?: ThreadRuntimeFacts): ThreadFacts {
   const state = stateOf(ledger.application), thread = state.threads[threadId]!;
   const turns = Object.values(state.turns).filter(turn => turn.threadId === threadId);
   const inThread = (turnId: string) => Object.hasOwn(state.turns, turnId) && state.turns[turnId]!.threadId === threadId;
@@ -42,9 +44,18 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
   const viewed = state.threadViews[threadId]?.[viewer];
   const watch = thread.origin === 'watch' ? watchThreadFact(state, threadId, watches) : undefined;
   return {
-    turns: turns.map(turn => ({ id: turn.id, status: turn.status, ...(turn.conclusion === undefined ? {} : { conclusion: turn.conclusion }),
-      ...(turn.blockedReason === undefined ? {} : { blockedReason: turn.blockedReason }), ...(turn.endSeq === undefined ? {} : { endSeq: turn.endSeq }),
-      ...(statusNote(turn.outcome) === undefined ? {} : { statusNote: statusNote(turn.outcome)! }) })),
+    turns: turns.map(turn => ({
+      id: turn.id, status: turn.status,
+      ...(turn.conclusion === undefined ? {} : { conclusion: turn.conclusion }),
+      ...(turn.cancelReason === undefined ? {} : { cancelReason: turn.cancelReason }),
+      ...(turn.blockedReason === undefined ? {} : { blockedReason: turn.blockedReason }),
+      ...(turn.endSeq === undefined ? {} : { endSeq: turn.endSeq }),
+      ...(turn.endedAt === undefined ? {} : { endedAt: turn.endedAt }),
+      ...(statusNote(turn.outcome) === undefined ? {} : { statusNote: statusNote(turn.outcome)! }),
+      ...(turn.failure === undefined ? {} : { failure: turn.failure }),
+      ...(turn.memoryWarning === undefined ? {} : { memoryWarning: turn.memoryWarning }),
+      ...(turn.sessionReset === undefined ? {} : { sessionReset: turn.sessionReset }),
+    })),
     questions: Object.values(state.questions).filter(q => q.answer === undefined && !q.closed && inThread(q.turnId)).map(q => q.id),
     cards: Object.values(state.cards).filter(card => card.state === 'pending' && inThread(card.turnId)).map(card => card.id),
     actions: Object.values(state.cards).filter(card => (cardCallDue(card) || cardRunning(card)) && inThread(card.turnId)).map(card => card.id),
@@ -55,6 +66,10 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
     ...(typeof nextRunAt === 'number' ? { nextRunAt } : {}),
     ...(watch ? { watch } : {}),
     ...(viewed === undefined ? {} : { lastViewedSeq: viewed }),
+    ...(runtime?.concurrencyFull === undefined ? {} : { concurrencyFull: runtime.concurrencyFull }),
+    ...(runtime?.providerExhausted === undefined ? {} : { providerExhausted: runtime.providerExhausted }),
+    ...(runtime?.memoryWarning === undefined ? {} : { memoryWarning: runtime.memoryWarning }),
+    ...(runtime?.sessionReset === undefined ? {} : { sessionReset: runtime.sessionReset }),
   };
 }
 function statusNote(outcome: unknown): string | undefined {

@@ -1,11 +1,12 @@
-import { enqueue, hash, project, promoteOccurrence, type ApplicationRows, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf, type CollaborationState, type Turn } from './model.js';
+import { readTaskFailure } from '@byok-sdk/protocol';
+import { enqueue, hash, project, promoteOccurrence, taskId as taskIdOf, type ApplicationRows, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
+import { stateOf, type CollaborationState, type Turn, type TurnFailure } from './model.js';
 import { admitLedgerWouldDo } from './ledger-compatibility.js';
 import { intentFacts } from './delegation.js';
 import { turnIntentRetired } from './compaction.js';
 import { concludeRoutineTurn, routineOccurrence, type BotRoutine } from './routines.js';
 import { dreamHolds, dreamIntentIds } from './dream.js';
-import { syncTurn, type SyncFacts, type SyncOptions } from './rules/sync.js';
+import { syncTurn, type ExecutionUsageFact, type SyncFacts, type SyncOptions } from './rules/sync.js';
 import { autonomousIntentIds, userFirst } from './rules/priority.js';
 import { cardCallDue, cardRunning, commitCommand, endCardRun, refuseRetired, retiredIdentity, settleCardCall, startCardRun, type AdmittedIds, type Command,
   type CommandPorts } from './rules/commands.js';
@@ -75,6 +76,59 @@ function prioritiseUser(s: LedgerState, state: ReturnType<typeof stateOf>, user:
   for (const { id, sequence } of plan.assignments) s.intents[id]!.sequence = sequence;
   s.sequence = plan.sequence;
 }
+function parseIsoMs(value: string | undefined): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+function terminalFailure(s: LedgerState, turnId: string): TurnFailure | undefined {
+  const row = s.intents[hash(turnId)], envelope = row && s.executions[row.taskId]?.terminal?.envelope;
+  if (envelope?.type !== 'task.fail') return undefined;
+  const reason = 'reason' in envelope.payload && typeof envelope.payload.reason === 'string' && envelope.payload.reason ? envelope.payload.reason : undefined;
+  if (envelope.payload.failure) {
+    const reading = readTaskFailure(envelope.payload.failure);
+    return {
+      class: reading.class,
+      ...(reason ? { reason } : {}),
+      ...(reading.class === 'quota' ? {
+        ...(reading.resetsAt === undefined ? {} : { resetsAt: reading.resetsAt }),
+        ...(reading.scope === undefined ? {} : { scope: reading.scope }),
+      } : {}),
+    };
+  }
+  return reason ? { class: 'unknown', reason } : undefined;
+}
+function terminalMemoryWarning(s: LedgerState, turnId: string): readonly string[] | undefined {
+  const row = s.intents[hash(turnId)], envelope = row && s.executions[row.taskId]?.terminal?.envelope;
+  if (!envelope || (envelope.type !== 'task.complete' && envelope.type !== 'task.fail' && envelope.type !== 'task.cancelled')) return undefined;
+  const change = envelope.payload.agentHomeMemoryChange;
+  return change?.outcome === 'reader-attributed' ? change.paths : undefined;
+}
+function executionUsages(s: LedgerState, turnId: string): ExecutionUsageFact[] {
+  const row = s.intents[hash(turnId)];
+  if (!row) return [];
+  const usages: ExecutionUsageFact[] = [];
+  for (let generation = 0; generation <= row.generation; generation++) {
+    const id = taskIdOf(turnId, generation);
+    const execution = s.executions[id];
+    if (!execution) continue;
+    const envelope = execution.terminal?.envelope;
+    if (!execution.started && (!envelope || envelope.type === 'task.decline')) continue;
+    const payload = envelope && (envelope.type === 'task.complete' || envelope.type === 'task.fail' || envelope.type === 'task.cancelled')
+      ? envelope.payload : undefined;
+    const startedAt = parseIsoMs(execution.attempt?.claimedAt);
+    const endedAt = parseIsoMs(execution.attempt?.terminalAt);
+    const durationMs = payload?.usage?.durationMs
+      ?? (startedAt !== undefined && endedAt !== undefined ? Math.max(0, endedAt - startedAt) : undefined);
+    usages.push({
+      taskId: id,
+      ...(durationMs === undefined ? {} : { durationMs }),
+      ...(startedAt === undefined ? {} : { startedAt }),
+      ...(endedAt === undefined ? {} : { endedAt }),
+    });
+  }
+  return usages;
+}
 /**
  * One sync step of one Turn in the L ledger, inside the caller's transaction. The Host sync loop calls it for each Turn.
  * The K4 writes stay here: `enqueue`, `promoteOccurrence`, the intent cancel and the occurrence conclusion.
@@ -84,6 +138,10 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
   const facts: SyncFacts = {
     intent: intentFacts(s).intent,
     executionStarted: id => { const row = s.intents[hash(id)]; return !!row && !!s.executions[row.taskId]?.started; },
+    executionStartedAt: id => { const row = s.intents[hash(id)]; return row ? parseIsoMs(s.executions[row.taskId]?.attempt?.claimedAt) : undefined; },
+    executionUsages: id => executionUsages(s, id),
+    failure: id => terminalFailure(s, id),
+    memoryWarning: id => terminalMemoryWarning(s, id),
     preparationError: id => s.intents[hash(id)]?.preparationError,
     retired: id => turnIntentRetired(ledger, s, turn, options.now) ? 'result_retired' : retiredIdentity('turn', id, (namespace, row) => rows.isRetired(namespace, row)) ? 'turn_retired' : undefined,
     // #957: a Turn whose Bot's device is frozen for a switch, or owned by H, is held and never frozen into an intent.

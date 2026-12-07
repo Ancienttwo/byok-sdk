@@ -38,6 +38,8 @@ function rootOpen(ledger: IntentConclusions, state: CollaborationState, root: st
     && !turn.conclusion && !ledger.intents[hash(turn.id)]?.conclusion && !['failed', 'delivered'].includes(turn.status)
     && (turn.status !== 'blocked' || !state.team.seats[turn.id]))
     || Object.values(state.inputBatches ?? {}).some(batch => batch.id === root && batch.state === 'open')
+    || Object.values(state.mailbox?.reports ?? {}).some(report => report.root === root && report.consumedBy === undefined
+      && sameConversation({ kind: 'direct', id: report.botId }, conversation))
     || Object.values(state.team.seats).some(seat => state.team.rounds[seat.roundId]?.root === root && !seat.released);
 }
 /** Save with input admission, replacing a filtered row. Redelivery of an admitted input never refreshes its token. */
