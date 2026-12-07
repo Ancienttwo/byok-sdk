@@ -464,4 +464,55 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     await app.waitUntil(() => sent(calls, "shell.requestComputerAccess").length === 2);
     expect(sent(calls, "shell.requestComputerAccess").at(-1)).toEqual({ kind: "screenRecording" });
   });
+
+  test("a webhook push watch card shows its endpoint and push disclaimer without window or a fabricated reading (ADR-063 O3)", async () => {
+    const calls: Call[] = [];
+    const pushCard = card({
+      id: "cw1",
+      key: "kcw1",
+      summary: "Alert when a payout exceeds 1,000 USD",
+      subject: {
+        kind: "watch",
+        action: "watch_create",
+        watchId: "w-push",
+        source: { label: "Stripe payout", unit: "USD" },
+        config: {
+          title: "Payout above 1000",
+          source: { id: "stripe-hook", params: { account: "acct_1" } },
+          condition: { op: "gt", value: 1000 },
+          sustain: 1,
+          cooldown: "1h",
+        },
+        preview: {
+          pushPath: "/v1/push/stripe-hook",
+          vendor: "stripe",
+          usage: {
+            checksPerDay: 0,
+            hitsPerDayMax: 0,
+            alarmsPerDay: 0,
+            rowWritesPerDay: 0,
+            durableObjectRequestsPerDay: 0,
+            pushWatchCount: 1,
+            share: { durableObjectRowWrites: 0, durableObjectRequests: 0 },
+            warn: false,
+          },
+        },
+      },
+    });
+    const host: Host = {
+      items: [reply, pushCard],
+      effects: EMPTY_EFFECTS,
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+    };
+    const app = await openBot(calls, host);
+    await app.waitFor("id:conv-card-cw1-watch");
+    expect(app.shows("text:Create a watch")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Payout above 1000")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Stripe payout (account acct_1)")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Above 1,000 USD")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:On each push from the source")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Webhook push from stripe to /v1/push/stripe-hook")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:1 webhook watch active (event-driven; excluded from the pull estimate).")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:When")).toBe(false);
+  });
 });

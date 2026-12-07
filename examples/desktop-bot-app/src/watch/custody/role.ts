@@ -7,7 +7,7 @@ import type { Readable } from 'node:stream';
 import { z } from 'zod';
 import type { SecretStore } from '@byok-sdk/keys';
 import {
-  connectWatchWorker, putWatchSecret, removeWatch, resumeWatchGeneration, rotateWatchInboxKey, sealWatchGeneration, upgradeWatchTemplate,
+  connectWatchWorker, deleteWatchSecret, putWatchSecret, removeWatch, resumeWatchGeneration, rotateWatchInboxKey, sealWatchGeneration, upgradeWatchTemplate,
   verifyWatchEditorToken, WatchCustodyError, writeWatch, type CloudflareAccess, type WatchTemplate, type WatchWorkerAdmin,
 } from '@byok-sdk/watch-worker/custody';
 import {
@@ -23,6 +23,7 @@ const requestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('connect'), ...binding, inboxKeyHash: HASH }),
   z.strictObject({ op: z.literal('verify_editor'), ...binding }),
   z.strictObject({ op: z.literal('put_secret'), ...binding, name: z.string().max(64) }),
+  z.strictObject({ op: z.literal('delete_secret'), ...binding, name: z.string().max(64) }),
   z.strictObject({ op: z.literal('rotate_inbox_key'), ...binding, inboxKeyHash: HASH }),
   z.strictObject({ op: z.literal('write_watch'), url: z.string().max(256), watchId: z.string().max(128),
     put: z.strictObject({ version: z.number().int().min(1), config: z.record(z.string(), z.unknown()), state: z.enum(['active', 'paused']) }) }),
@@ -107,6 +108,12 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       if (!deps.sourceSecrets.includes(request.name)) throw new CloudflareCustodyError('custody_request_invalid', `${request.name} is not a data-source secret of this app`);
       const value = await required(secrets, credentialEntry(`source:${request.name}`), 'watch_secret_missing', `Add ${request.name} in Settings first`);
       return putWatchSecret(access(deps, request, await editorToken(deps)), { bindingId: request.bindingId, name: request.name, value });
+    }
+    case 'delete_secret': {
+      if (!deps.sourceSecrets.includes(request.name)) throw new CloudflareCustodyError('custody_request_invalid', `${request.name} is not a data-source secret of this app`);
+      const receipt = await deleteWatchSecret(access(deps, request, await editorToken(deps)), { bindingId: request.bindingId, name: request.name });
+      await secrets.delete(credentialEntry(`source:${request.name}`));
+      return receipt;
     }
     case 'rotate_inbox_key':
       return rotateWatchInboxKey(access(deps, request, await editorToken(deps)), { bindingId: request.bindingId, inboxKeyHash: request.inboxKeyHash });

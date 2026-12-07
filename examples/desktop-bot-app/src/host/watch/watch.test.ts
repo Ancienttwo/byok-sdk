@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InMemorySecretStore } from '@byok-sdk/keys';
 import type { CardStart, Watch, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
-import { checkWatchCatalog, type WatchConfig, type WatchInboxHit, type WatchSourceDescriptor } from '@byok-sdk/protocol/watch';
+import { checkWatchCatalog, watchManagedSecrets, type WatchConfig, type WatchInboxHit, type WatchSourceDescriptor } from '@byok-sdk/protocol/watch';
 import { watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { runCustody } from '../../custody/child.ts';
 import { credentialEntry, ADMIN_KEY_ENTRY, WATCH_CREDENTIAL_NAMESPACE, type CloudflareCustodyRequest } from '../../watch/custody/protocol.ts';
@@ -22,10 +22,25 @@ const EDITOR_TOKEN = 'cf-editor-token-value-0123456789';
 const DATA_KEY = 'data-key-value-0123456789';
 /** A keyed source beside the shipped keyless one: the data-key flow a fork's own sources use. */
 const DATA_SECRET = 'DATA_API_KEY';
+const PUSH_SECRET = 'PUSH_HMAC_KEY';
+const PUSH_SECRET_OLD = 'PUSH_HMAC_KEY_OLD';
 const KEYED: WatchSourceDescriptor = {
   id: 'keyed', label: 'Keyed quote', unit: 'USD', params: { symbol: { type: 'string', maxLength: 12, description: 'Symbol' } },
   tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }], holidays: { through: 2027, dates: [] } } },
   secrets: [DATA_SECRET],
+};
+const PUSH_SOURCE: WatchSourceDescriptor = {
+  id: 'vendor-hook', label: 'Vendor hook', unit: 'USD', tz: 'UTC',
+  params: { account: { type: 'string', maxLength: 24, description: 'Account' } },
+  channel: {
+    mode: 'signed_vendor_push',
+    vendor: 'acme',
+    auth: { scheme: 'hmac-sha256', currentSecret: PUSH_SECRET, previousSecret: PUSH_SECRET_OLD },
+    replayWindowSec: 300,
+    maxClockSkewSec: 60,
+    eventIdStrategy: 'vendor_event_id',
+  },
+  secrets: [PUSH_SECRET],
 };
 const CATALOG = [...WATCH_CATALOG, KEYED];
 const TEMPLATE: WatchTemplate = { bytes: new TextEncoder().encode('export default {};'), compatibilityDate: '2026-11-25' };
@@ -91,6 +106,11 @@ class World {
         if (body.name === 'BYOK_WATCH_INBOX_KEY_SHA256') this.inboxKeyHash = body.text;
         else this.workerSecrets.set(body.name, body.text);
         return envelope({ name: body.name });
+      }
+      if (method === 'DELETE' && /\/secrets\/[^/]+$/.test(route)) {
+        const name = decodeURIComponent(route.split('/').pop()!);
+        this.workerSecrets.delete(name);
+        return envelope({});
       }
       if (method === 'POST' && route.endsWith('/subdomain')) return envelope({ enabled: true });
       if (method === 'GET' && route === '/workers/subdomain') return envelope({ subdomain: 'acme' });
@@ -674,6 +694,61 @@ describe('WatchService', () => {
         },
       ],
     });
+    await watches.close();
+  });
+
+  it('exposes signed_vendor_push endpoint URLs, optional rotation secrets, and deleteSecret through custody (ADR-063 D2.3)', async () => {
+    const pushCatalog = [...CATALOG, PUSH_SOURCE];
+    const managedSecrets = [...new Set(pushCatalog.flatMap(watchManagedSecrets))];
+    const pushCustody: AskCustody = async request => {
+      const checked = parseCloudflareCustodyRequest(JSON.parse(JSON.stringify(request)));
+      requests.push(checked);
+      return runCloudflareCustody(checked, {
+        secrets: secrets.scope(WATCH_CREDENTIAL_NAMESPACE), template: TEMPLATE, sourceSecrets: managedSecrets, fetch: world.fetch,
+      }) as never;
+    };
+    const pushConfig: WatchConfig = {
+      title: 'Vendor payout above 500',
+      source: { id: 'vendor-hook', params: { account: 'acct_1' } },
+      condition: { op: 'gt', value: 500 },
+      sustain: 1,
+      cooldown: '1h',
+    };
+    const k8 = fakeK8([{ id: WATCH_ID, botId: 'b', threadId: 'th', version: 1, config: pushConfig, state: 'active', createdAt: 1 }]);
+    const store = watchBindingStore(watchBindingFile(root));
+    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
+    const watches = await WatchService.create({
+      store, binding: await store.read(), template: TEMPLATE, catalog: pushCatalog, custody: pushCustody,
+      changed: () => {}, fetch: world.fetch, openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),
+    });
+    await watches.bind(k8);
+    expect(watches.view().pushEndpoints).toEqual([]);
+    expect(watches.view().usage.projected.pushWatchCount).toBe(1);
+
+    await watches.connect(ACCOUNT);
+    expect(watches.view().pushEndpoints).toEqual([{
+      sourceId: 'vendor-hook',
+      label: 'Vendor hook',
+      vendor: 'acme',
+      url: `https://byok-watch-${world.bindingId}.acme.workers.dev/v1/push/vendor-hook`,
+    }]);
+    expect(watches.view().secrets).toEqual([
+      { name: DATA_SECRET, state: 'missing' },
+      { name: PUSH_SECRET, state: 'missing' },
+      { name: PUSH_SECRET_OLD, state: 'missing', optional: true },
+    ]);
+
+    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
+    await scoped().set(credentialEntry(`source:${PUSH_SECRET_OLD}`), 'retired-secret-value');
+    await watches.credentialsChanged();
+    await watches.putSecret(PUSH_SECRET_OLD);
+    expect(world.workerSecrets.get(PUSH_SECRET_OLD)).toBe('retired-secret-value');
+    expect(watches.facts().secrets[PUSH_SECRET_OLD]).toBe('in_worker');
+
+    await watches.deleteSecret(PUSH_SECRET_OLD);
+    expect(world.workerSecrets.has(PUSH_SECRET_OLD)).toBe(false);
+    expect(await scoped().has(credentialEntry(`source:${PUSH_SECRET_OLD}`))).toBe(false);
+    expect(watches.facts().secrets[PUSH_SECRET_OLD]).toBe('missing');
     await watches.close();
   });
 });
