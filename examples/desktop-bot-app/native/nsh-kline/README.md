@@ -38,7 +38,7 @@ Each row of `data` is one trading session, oldest first: `{ date: "2026-12-04", 
 | `volume` | show the volume pane with VOL MA 5/10 | `true` |
 | `*Class` | Tailwind classes; the chart takes fill and stroke colors from them, so it follows your theme | none |
 
-Indicator values match [KLineChart](https://github.com/klinecharts/KLineChart) 10.1.1 (golden fixtures in `tests/`).
+Indicator values match [KLineChart](https://github.com/klinecharts/KLineChart) 10.1.1. The golden fixtures live in the [source repository](https://github.com/Ancienttwo/byok-sdk/tree/main/examples/desktop-bot-app/native/nsh-kline/tests) and are not part of the published crate.
 
 ## Interaction
 
