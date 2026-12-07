@@ -17,7 +17,7 @@ import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
 import { createUsageDomain } from './usage/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
-import { createPermissionsDomain, type PermissionsFile } from './permissions/domain.ts';
+import { createPermissionsDomain, type PermissionsStore } from './permissions/domain.ts';
 import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
 import type { ToolDecisionStore } from './permissions/tool-rules.ts';
 import { HostStore } from './store/store.ts';
@@ -70,7 +70,7 @@ export interface HostContext {
   readonly connect?: ConnectOptions;
   readonly usage?: UsageOptions;
   readonly productToolsets: ProductToolsetPolicy;
-  readonly permissions: PermissionsFile;
+  readonly permissions: PermissionsStore;
   /** The owner's per-tool decisions every offer reads; `permissions.setToolDecision` replaces them. */
   readonly toolDecisions: ToolDecisionStore;
   readonly sdkHelperHost?: SdkHelperHostConfig;

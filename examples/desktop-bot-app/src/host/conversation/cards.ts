@@ -11,6 +11,7 @@ import type { JsonValue as Json } from '@byok-sdk/core';
 import { WATCH_CATALOG } from '../../watch/sources.ts';
 import { CLOUDFLARE_PUT_SECRET } from '../watch/service.ts';
 import type { CardActivity, CardItem, CardPhase, CardSubject } from './card-types.ts';
+import type { Undoability } from '../task-links.ts';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -44,10 +45,23 @@ export function cardPhase(card: Card): CardPhase {
   return 'running';
 }
 
+function undoability(subject: CardSubject): Undoability {
+  if (subject.kind === 'secret') return 'not-undoable';
+  if (subject.kind === 'watch') {
+    switch (subject.action) {
+      case 'watch_pause':
+      case 'watch_resume': return 'undoable';
+      case 'watch_remove': return 'not-undoable';
+    }
+  }
+  return 'unknown';
+}
+
 /** One card as its thread shows it, without its placement (the view folds it with its Turn). */
 export function cardItem(card: Card): Omit<CardItem, 'folded'> {
+  const subject = cardSubject(card);
   return {
-    kind: 'card', key: `k${card.id}`, id: card.id, subject: cardSubject(card), summary: card.action.summary,
+    kind: 'card', key: `k${card.id}`, id: card.id, subject, undoability: undoability(subject), summary: card.action.summary,
     phase: cardPhase(card), expiresAt: card.expiresAt,
     ...(card.run ? { deadlineAt: card.run.deadlineAt } : {}),
     ...(card.error === undefined ? {} : { error: card.error }),

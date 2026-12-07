@@ -1,4 +1,4 @@
-import type { AskUserAction, ConfirmableAction, InputImageBlobRef } from '@byok-sdk/protocol';
+import type { AskUserAction, ConfirmableAction, InputImageBlobRef, RequestOrigin } from '@byok-sdk/protocol';
 import { sealAtBoundary, validateInputImages, type Authority, type BatchTurn, type CoalesceState } from './coalesce.js';
 import { ThreadError, type SessionResetReason, type ThreadsState } from './threads.js';
 import type { WatchCard } from './watches.js';
@@ -37,7 +37,23 @@ export interface ActiveBudgetRun {
 }
 /** The message a forward Turn quotes (D4b): an owner input (`inputId`) or the Bot reply of Turn `turnId`. Never a copy of it. */
 export interface MessageRef { turnId: string; inputId?: string }
+export interface PermissionRefusal {
+  readonly code: PermissionRefusalCode;
+  readonly origin: 'cloud';
+  readonly capability?: 'browser' | 'desktop' | 'cloudflare' | 'watch' | 'tool_authorization' | 'resource_folders';
+  readonly action?: string;
+  readonly message: string;
+}
+export type PermissionRefusalCode = 'cloud_effect_tools_disabled' | 'cloud_confirmation_unavailable' | 'cloud_write_denied' | 'cloud_runtime_enforcement_unsupported';
+
+/** Cloud is sticky when an undispatched Turn takes another parent. */
+export function inheritOrigin(...origins: readonly RequestOrigin[]): RequestOrigin {
+  return origins.includes('cloud') ? 'cloud' : 'local';
+}
 export interface Turn {
+  /** Trusted ingress origin, inherited by derived work. */
+  origin: RequestOrigin;
+  refusal?: PermissionRefusal;
   /** The provider template bound to the frozen execution. Retargeting the thread cannot change it. */
   provider?: string;
   id: string; root: string; botId: string;
@@ -46,6 +62,8 @@ export interface Turn {
    * not in a thread.
    */
   threadId?: string;
+  /** Absolute 1-based position in the thread, assigned at insert. Room seats have no thread ordinal. */
+  readonly ordinal?: number;
   source: TurnSource;
   request: string; images?: readonly InputImageBlobRef[]; hop: number; status: 'queued' | 'processing' | 'succeeded' | 'failed' | 'blocked' | 'delivered';
   /** Set at insert and never changed. Absent counts as `bot`: only `owner` turns can manage the team. */
@@ -158,7 +176,7 @@ export function newBudget(): Budget { return { continuation: 0, thread: 0, threa
 /** The rows that adding a Turn changes. */
 export interface TurnsState extends CoalesceState, Pick<ThreadsState, 'threads'> { turns: Record<string, Turn>; budgets: Record<string, Budget> }
 export interface TurnFields {
-  id: string; root: string; source: Turn['source']; request: string; images?: readonly InputImageBlobRef[]; botId: string; hop: number; authority: Authority;
+  id: string; root: string; source: Turn['source']; origin: RequestOrigin; request: string; images?: readonly InputImageBlobRef[]; botId: string; hop: number; authority: Authority;
   /** Required on every Turn but a room seat (D1). */
   threadId?: string;
   delegationId?: string; replies?: ReplyEntry[]; refusalReport?: boolean; inputIds?: string[]; sealedRoutine?: SealedRoutineRef;
@@ -183,7 +201,7 @@ export function addTurn(state: TurnsState, fields: TurnFields): Turn {
 }
 /** One user Turn per sealed input batch, in order. A batch Turn id is new and its batch is sealed, so no boundary seal applies. */
 export function addBatchTurns(state: TurnsState, sealed: readonly BatchTurn[]): void {
-  for (const batch of sealed) insertTurn(state, { id: batch.id, root: batch.id, source: 'user', request: batch.request, botId: batch.botId, hop: 0,
+  for (const batch of sealed) insertTurn(state, { id: batch.id, root: batch.id, source: 'user', origin: batch.origin, request: batch.request, botId: batch.botId, hop: 0,
     authority: batch.authority, threadId: batch.threadId, inputIds: batch.inputIds, ...(batch.images === undefined ? {} : { images: batch.images }) });
 }
 function insertTurn(state: TurnsState, fields: TurnFields): Turn {
@@ -195,7 +213,7 @@ function insertTurn(state: TurnsState, fields: TurnFields): Turn {
   if (fields.threadId !== undefined && thread?.botId !== fields.botId) throw new Error('A Turn belongs to a thread of its own Bot');
   // D4a: a closed thread takes no new Turn.
   if (thread?.state === 'closed') throw new ThreadError('thread_closed', 'The thread is closed');
-  state.turns[fields.id] = { ...fields, status: 'queued' };
+  state.turns[fields.id] = { ...fields, status: 'queued', ...(thread && { ordinal: ++thread.lastTurnOrdinal }) };
   state.budgets[fields.root] ??= newBudget();
   return state.turns[fields.id]!;
 }

@@ -20,14 +20,14 @@ it('keeps both schema and outcome bounds at the eight-routine limit on main and 
   const routines = routineViews('main', 8, 'report');
   const state = stateOf({});
   addMainThread(state, 'main', 0);
-  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1 };
+  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1, lastTurnOrdinal: 0 };
   const mainSchema = outcomeSchema('main', state, undefined, ['default'], routines);
   expect(Buffer.byteLength(JSON.stringify(mainSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(mainSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
   expect(mainSchema.properties!.delegate).toBeUndefined();
   expect(mainSchema.properties!.update_routine!.items!.properties!.routineId!.enum).toEqual(routines.map(routine => routine.id));
 
-  const exec = addTurn(state, { id: 'e1', root: 'e1', botId: 'main', threadId: 'work', source: 'user', request: 'Run', hop: 0, authority: 'owner' });
+  const exec = addTurn(state, { id: 'e1', root: 'e1', botId: 'main', threadId: 'work', source: 'user', origin: 'local' as const, request: 'Run', hop: 0, authority: 'owner' });
   const execSchema = outcomeSchema('main', state, exec, ['default'], routines);
   expect(Buffer.byteLength(JSON.stringify(execSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(execSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);

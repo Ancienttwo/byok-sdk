@@ -18,7 +18,7 @@ import type { WatchesState } from './rules/watches.js';
 
 export type { Authority, InputBatch, SealReason, UserInput } from './rules/coalesce.js';
 export { addBatchTurns, addTurn, json } from './rules/turn.js';
-export type { ActiveBudgetRun, Budget, Card, MessageRef, Question, Rejection, ReplyEntry, Turn, TurnFailure, TurnFields, TurnSource, Verdict } from './rules/turn.js';
+export type { ActiveBudgetRun, Budget, Card, MessageRef, Question, PermissionRefusal, PermissionRefusalCode, Rejection, ReplyEntry, Turn, TurnFailure, TurnFields, TurnSource, Verdict } from './rules/turn.js';
 export type { Thread, ThreadCleanupIntent, ThreadOrigin } from './rules/threads.js';
 
 /** Read the live K4 intent for a K8 Turn, or the original key for a Host intent. */

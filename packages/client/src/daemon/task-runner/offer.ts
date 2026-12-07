@@ -266,7 +266,7 @@ export async function handleOffer(
     const offerLimits = this['admitOfferLimits'](phase, payload, agentRef, origin);
     if (offerLimits === undefined) return;
     stageSucceeded('limits');
-    const { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions } = offerLimits;
+    const { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions, origin: admittedOrigin } = offerLimits;
 
     stage('runtime');
     const runtime = await this['prepareOfferRuntime'](phase, {
@@ -276,7 +276,7 @@ export async function handleOffer(
         return scratch;
       },
       payload, agentRef, preparation, preparedMemorySelected, ordinaryMemoryMode, ordinaryMemoryMcp, messageRequirement, terminalProjection,
-      readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, localOptions, blobAbort, origin,
+      readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, localOptions, blobAbort, origin: admittedOrigin,
     });
     if (runtime === undefined) return;
     stageSucceeded('runtime');
@@ -296,7 +296,7 @@ export async function handleOffer(
       agentBinding, agentRef, agentMemory, preparation, preparedMemorySelected, readerAttempt, sessionRef, env, mcpEnv,
       mcpToolsetTools, offered, pick, prepared, scratch, requiredToolsets, resolvedMcp, requiredSkills, projectedSkills, projectedSkillsRoot, workspaceDir, blobAbort,
       preparationLane, terminalProjection, searchServers, innerNonces, disableNativeWriteTools: runtime.disableNativeWriteTools,
-      origin, nativeSessions: payload.nativeSessions !== undefined,
+      origin: admittedOrigin, nativeSessions: payload.nativeSessions !== undefined,
     });
     if (sealed === undefined) return;
     stageSucceeded('manifest');
@@ -318,7 +318,7 @@ export async function handleOffer(
 
     stage('start');
     await startOfferRuntime.call(this, phase, held, {
-      origin,
+      origin: admittedOrigin,
       agentBinding, sessionLease, ordinaryMemoryMode, ordinaryMemoryMcp, readerAttempt, sessionRef, env, mcpEnv, mcpToolsetTools, mcpToolApprovals, pick, prepared, scratch, manifest,
       preparedLaunch, runtimeLaunch, resolvedInstruction, images, taskMcpServers, blobAbort, startupDeadline, toolAuthorization,
       disableNativeWriteTools: runtime.disableNativeWriteTools, mediatedMcpServers: runtime.mediatedMcpServers,

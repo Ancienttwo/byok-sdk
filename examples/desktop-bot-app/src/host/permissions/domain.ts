@@ -32,6 +32,15 @@ const local = {
 
 export type PermissionsFile = z.infer<typeof disk>;
 
+export function permissionsStore(initial: PermissionsFile) {
+  let current = initial;
+  return {
+    current: () => current,
+    replace: (next: PermissionsFile) => { current = next; },
+  };
+}
+export type PermissionsStore = ReturnType<typeof permissionsStore>;
+
 export const permissionsFile = (root: string): string => path.join(root, 'host', 'permissions.json');
 
 export class PermissionsDamagedError extends Error {}
@@ -56,11 +65,12 @@ function params<T>(schema: z.ZodType<T>, raw: unknown): T {
 }
 
 export async function createPermissionsDomain(context: HostContext): Promise<HostDomain<PermissionsMethods>> {
-  let current = context.permissions;
+  const permissions = context.permissions;
   let pending = Promise.resolve();
   const view = async (): Promise<PermissionRulesView> => {
     const registry = await context.mcpToolsets.toolsets();
     const settings = context.effects.view().settings;
+    const current = permissions.current();
     const cloud: CloudPermissions = { ...current.cloud, ...locks };
     return {
       revision: current.revision, productToolsets: context.productToolsets.rows,
@@ -76,6 +86,7 @@ export async function createPermissionsDomain(context: HostContext): Promise<Hos
   });
   const mutate = (input: UpdateOriginPermissionsParams, resetCloud = false): Promise<PermissionMutationResult> => {
     const work = pending.then(async (): Promise<PermissionMutationResult> => {
+      const current = permissions.current();
       if (input.expectedRevision !== current.revision) {
         return { ok: false, code: 'permission_revision_conflict', message: 'Permission rules changed. Reload them and try again.' };
       }
@@ -94,7 +105,7 @@ export async function createPermissionsDomain(context: HostContext): Promise<Hos
       const next: PermissionsFile = { ...current, schemaVersion: 1, revision: current.revision + 1, cloud };
       try { await writeJsonAtomically(permissionsFile(context.hostStorageRoot), next); }
       catch { return { ok: false, code: 'permission_store_failed', message: 'Permission rules could not be saved' }; }
-      current = next;
+      permissions.replace(next);
       context.changed();
       return { ok: true, view: await view() };
     });
@@ -103,6 +114,7 @@ export async function createPermissionsDomain(context: HostContext): Promise<Hos
   };
   const setToolDecision = (input: SetToolDecisionParams): Promise<PermissionMutationResult> => {
     const work = pending.then(async (): Promise<PermissionMutationResult> => {
+      const current = permissions.current();
       if (input.expectedRevision !== current.revision) {
         return { ok: false, code: 'permission_revision_conflict', message: 'Permission rules changed. Reload them and try again.' };
       }
@@ -116,7 +128,7 @@ export async function createPermissionsDomain(context: HostContext): Promise<Hos
         ? { ...base, revision: current.revision + 1 } : { ...base, revision: current.revision + 1, tools: nextTools };
       try { await writeJsonAtomically(permissionsFile(context.hostStorageRoot), next); }
       catch { return { ok: false, code: 'permission_store_failed', message: 'Permission rules could not be saved' }; }
-      current = next;
+      permissions.replace(next);
       context.toolDecisions.replace(next.tools ?? {});
       context.changed();
       return { ok: true, view: await view() };
