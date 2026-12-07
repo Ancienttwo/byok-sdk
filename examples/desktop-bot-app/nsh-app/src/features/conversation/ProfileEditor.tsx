@@ -10,7 +10,7 @@ import {
   openSettings, setBotAutonomy, setBotConnector,
 } from "../../store.ts";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
-import { runtimeSignInGuidance } from "../settings/runtimeStatus.ts";
+import { runtimeSignInNote } from "../settings/runtimeStatus.ts";
 import { choiceAvailability } from "./availability.ts";
 import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
@@ -216,10 +216,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
     const { status, selectable } = availability(model);
     return status === null || selectable ? undefined : { model, status };
   };
-  const signInNote = (runtime: string) => {
-    const guidance = runtimeSignInGuidance(runtime);
-    return guidance.kind === "command" ? t("common.fact", { label: guidance.command, value: guidance.note }) : guidance.note;
-  };
+  const signInNote = (runtime: string) => runtimeSignInNote(runtime);
   const complete = () => {
     const current = profile();
     // The persona is optional (#2704): an empty one gives the Bot no extra instructions.
