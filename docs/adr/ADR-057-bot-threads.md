@@ -75,6 +75,7 @@ appliesTo:
 - **K8 可见断点**：`retarget_thread` 更换了 provider、当前模板的 runtime 改变，或 Bot 的 `profileRevision` 改变时，K8 直接发送 `fresh`，不先请求设备续接。Turn 分别记录 `sessionReset: 'retarget'`、`'runtime_changed'` 或 `'profile_changed'`。
 - **设备侧断点**：reader run 目录已被清理（`AgentHomeReaderRunMissingError`）或 handoff 不匹配时，daemon 用不可重试的 `reader_session_unavailable` 拒绝续接。K8 在同一 Turn 下用带固定后缀的派生 K4 intent key 重提一次 `fresh`，记录 `sessionReset: 'resume_failed'`。同步、取消与状态均追踪新的 intent；只有新 intent 失败时才按 Turn 失败处理。home 忙仍使用原有的可重试 decline。
 - **ContextPack**：续接时仅发送上一 Turn 之后的增量事件，例如 `main` 发来的消息、owner 输入与相关回报。已有线程新开会话时，K8 提供线程摘要，包含最近若干 Turn 的结论与未完成事项。线程读取 home 中的实时记忆文件。
+- **Routine 会话**：routine 模板按版本冻结，因此每个 routine occurrence Turn 都新开会话（`fresh`），已有会话记录时随附线程摘要，不记录 `session_reset`。
 - **固定保留（Pinning）**：新增 client API `Daemon.pinReaderSessions(agentRef, sessionRefs)`。K8 在线程开启、关闭、重开或切换会话时向 daemon 声明该 Bot 活线程的固定会话集合（上限 `BOT_ACTIVE_THREADS_MAX = 16`，包含全部未结工作线程及按最近活动补足的打开线程；`16 < 32`，不会挤爆每 home 32 个 / 7 天的 reader 清理窗口）。清理器跳过固定集合内的 run 目录，其余按既有策略清理。线程关闭或自动关闭后取消固定；重开线程从新会话开始。
 - **上下文压缩与 runtime 准入**：会话上下文变长交给各 runtime 原生压缩，Host 不另设轮数上限。不支持 reader 与续接的 runtime（durable Pi、Cursor、OpenCode v2）不进入执行者白名单；白名单内 runtime（非 durable Pi、Claude Code、Codex、agy）均须通过跨 Turn 续接与四类降级实测。
 

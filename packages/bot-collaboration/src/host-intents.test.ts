@@ -12,6 +12,7 @@ import type { MessageDisposition } from './host-kit';
 import { sealLedger } from './switch';
 import { addTurn, stateOf } from './model';
 import { addBot, updateBot } from './team';
+import { deliverRoutine, routineOf, seedRoutine } from './routines.test-support';
 import type { HomeServer } from './home-projections';
 import type { BotExecutionTemplate } from './providers';
 import type { ExecutionTarget } from '@byok-sdk/protocol';
@@ -652,6 +653,31 @@ it('resumes an unchanged reader with only incremental thread history', async () 
   expect(context.history).toEqual({ omittedTurns: 0, earlier: [], recent: [] });
   expect(context).not.toHaveProperty('threadDigest');
   expect(bot.snapshot().turns[next]?.sessionReset).toBeUndefined();
+});
+
+it('starts the second routine occurrence fresh with the thread digest and no session reset', async () => {
+  let now = Date.now();
+  bot = openBot({}, { now: () => now, dreaming: false });
+  const routineId = await seedRoutine(bot, 'schedule-report', 'Prepare the daily report');
+  const { threadId } = bot.routines()[0]!;
+  now = routineOf(bot, routineId).next!.availableAt;
+  await deliverRoutine(bot, routineId, now);
+  const firstId = Object.values(bot.snapshot().turns).find(turn => turn.source === 'routine')!.id;
+  const taskId = bot.core.intent(firstId)!.taskId;
+  botDocument = id => id === taskId ? { ask_user: { question: 'Which date?', answerKind: 'text' } } : undefined;
+  await bot.drain();
+  expect(bot.snapshot().threads[threadId]?.session?.sessionRef).toBe(`session-${taskId}`);
+
+  now = routineOf(bot, routineId).next!.availableAt;
+  await deliverRoutine(bot, routineId, now);
+  const second = Object.values(bot.snapshot().turns).find(turn => turn.threadId === threadId && turn.source === 'routine' && turn.id !== firstId)!;
+  const { payload } = bot.core.intent(second.id)!.execution;
+  expect(payload.session).toEqual({ mode: 'fresh' });
+  expect(offerContext(payload.instruction).threadDigest).toMatchObject({
+    conclusions: [{ turnId: firstId, conclusion: 'succeeded' }], openItems: [{ kind: 'question', summary: 'Which date?' }],
+  });
+  expect(second.sessionReset).toBeUndefined();
+  expect(bot.threadStatus(threadId)).not.toHaveProperty('sessionReset');
 });
 
 it.each(['retarget', 'runtime_changed', 'profile_changed'] as const)('opens a fresh reader directly for %s', async reason => {

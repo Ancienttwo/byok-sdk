@@ -322,6 +322,9 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   }
   const executionBot = selected ? { ...bot, execution: selected.execution } : bot;
   if (turn.sealedRoutine) return freezeSealed(state, turn, turn.sealedRoutine, executionBot, options, publish);
+  // ADR-057 D4: an occurrence settles with its K4 intent, whose routine template is frozen per version.
+  const routineThread = turn.source === 'routine' || (turn.threadId !== undefined && state.threads[turn.threadId]?.origin === 'routine');
+  const session = routineThread ? { mode: 'fresh' as const } : selected?.session;
   // Phase 2 of a history-mode sync: a Bot Turn freezes only with the history read before this transaction.
   const history = options.historyMode && turn.source !== 'room_slot' ? options.history : undefined;
   if (options.historyMode && turn.source !== 'room_slot' && !history) return undefined;
@@ -336,7 +339,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   try {
     schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds, providers, options.threadOverviewMeta);
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
-      history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator, selected?.session?.mode);
+      history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator, session?.mode);
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
@@ -346,7 +349,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   }
   state.schemas[turn.id] = schema;
   if (selected?.provider !== undefined) turn.provider = selected.provider;
-  if (selected?.sessionReset !== undefined) turn.sessionReset = selected.sessionReset;
+  if (!routineThread && selected?.sessionReset !== undefined) turn.sessionReset = selected.sessionReset;
   const base = executionBot.execution;
   const { messageEgress: egress, ...roomPayload } = base.payload;
   // A delegated reply is capped at BOT_REPLY_MAX_BYTES, and its cursor is B's Turn.
@@ -358,7 +361,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     payload: { ...roomPayload, agentMemory: ROOM_AGENT_MEMORY[roomPayload.agentMemory ?? 'read-if-admitted'] } } : { ...base, ...chain };
   // SAFETY: The offer preserves the full template E and adds only protocol payload fields for this Turn.
   const offer = { ...execution, payload: { ...execution.payload, instruction: frozen.instruction,
-    ...(selected?.session === undefined ? {} : { session: selected.session }),
+    ...(session === undefined ? {} : { session }),
     ...(turn.source === 'user' && turn.images !== undefined ? { images: turn.images } : {}),
     terminalProjection: { mode: 'result-document' as const, contract: BOT_TURN_OUTCOME_CONTRACT, schema } } } as unknown as E;
   for (const rejection of frozen.context.rejectedActions) rejection.consumedBy = turn.id;
@@ -404,7 +407,7 @@ function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state
   }
   state.schemas[turn.id] = schema;
   const { instruction: _, ...payload } = bot.execution.payload as FreezeExecution['payload'] & { instruction?: unknown };
-  const offer = { ...bot.execution, payload: { ...payload, sealing: template.sealing, sealed: template.template,
+  const offer = { ...bot.execution, payload: { ...payload, session: { mode: 'fresh' }, sealing: template.sealing, sealed: template.template,
     routineRef: { ...routine, notAfter: template.notAfter },
     terminalProjection: { mode: 'result-document' as const, contract: BOT_TURN_OUTCOME_CONTRACT, schema } } } as unknown as E;
   delete turn.blockedReason;
