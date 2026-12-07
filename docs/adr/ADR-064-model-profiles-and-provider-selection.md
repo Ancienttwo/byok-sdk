@@ -114,8 +114,8 @@ appliesTo:
 - **运行期额度失败**：
   - K8 `SyncFacts` 新增 `failure` 读口，传入 `TaskFailure` 的结构化字段 `{ class, resetsAt?, scope? }`。
   - 线程 Turn 因 `failure.class === 'quota'` 失败时：
-    - Host 立即将该线程使用的 `provider` 标为 `exhausted`；当 `failure.scope === 'account'` 且该模板关联了非 `api_key` 的 `quotaAccount` 时，同 `quotaAccount` 下的模板一并标为 `exhausted`；当 `failure.scope === 'model'` 或未报告 `scope` 时，仅标该 `provider` 模板为 `exhausted`。
-    - `exhausted` 状态持续至 `failure.resetsAt`（若存在且在未来），否则持续至下一次每小时 `accountUsage()` 读取刷新。
+    - Host 立即将该线程使用的 `provider` 标为 `exhausted`；当 `failure.scope === 'account'` 且该模板关联了非 `api_key` 的 `quotaAccount` 时，只把同一设备上、同一 runtime 登录账号下（`quotaAccount` 相同且设备相同）的模板一并标为 `exhausted`；`quotaAccount` 只是类别，不同设备上的同类订阅可能是不同账号，互不连带；当 `failure.scope === 'model'` 或未报告 `scope` 时，仅标该 `provider` 模板为 `exhausted`。
+    - `exhausted` 状态持续至 `failure.resetsAt`（若存在且在未来）；否则持续到下一个每小时刷新时刻。该时刻对所有被标记的 provider 生效，包括不轮询 `accountUsage()` 的 `unsupported` / `api_key` 模板：到点即恢复为可用，再次失败再重新标记。用户也可以在设置里随时手动恢复。
     - 该线程进入 `needs_you`（原因 `provider_exhausted`）并向 `main` 投递回报（[ADR-057](./ADR-057-bot-threads.md) D6、D9）。
     - `main` 通过 `retarget_thread` 为该线程更换其他可用 `provider` 后，下一个 Turn 按 [ADR-057](./ADR-057-bot-threads.md) D4 自动以新会话加线程摘要继续运行。
 

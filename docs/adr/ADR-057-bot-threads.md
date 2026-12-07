@@ -151,7 +151,7 @@ appliesTo:
   | 本线程发起、未结的委派 | 按 `cancel_delegation` 取消；后续到达的回复按 `delegation_cancelled` 拒绝 |
   | open `InputBatch` | 丢弃，输入记为被拒并显示原因 |
   | `action_result` | 记账，不再起 Turn |
-  | 会话固定与工作区 | 取消 `Daemon.pinReaderSessions` 固定，清理线程的 git worktree（若有） |
+  | 会话固定与工作区 | 等正在执行的 Turn 结束并释放工作区后，再取消 `Daemon.pinReaderSessions` 固定并清理线程的 git worktree（若有）；没有执行中的 Turn 时立即清理 |
 
   `reopenThread` 只把线程恢复为 `open`，不恢复上述任何一项，重开后的新 Turn 从新会话开始（D4）。
 
