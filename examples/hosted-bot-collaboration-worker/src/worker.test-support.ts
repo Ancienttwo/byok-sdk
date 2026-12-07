@@ -356,7 +356,7 @@ export async function openHome(options: Omit<WorkerOptions, 'persist'> = {}, dre
   const persist = mkdtempSync(path.join(tmpdir(), 'hw-persist-'));
   let worker: WorkerInstance | undefined, device: DeviceProcess | undefined;
   try {
-    await substrate.provision(home, OWNER, { models: { default: template('pending', 'main') }, readOnlyToolsets: [], dreaming });
+    await substrate.provision(home, OWNER, { models: { default: template('pending', 'main') }, dreaming });
     worker = await startWorker(substrate, { ...options, persist });
     const { code } = await worker.admin<{ code: string }>('/host/pairing-code', { scope: home });
     device = await startDevice(worker.base, code);
@@ -380,7 +380,7 @@ export async function openHome(options: Omit<WorkerOptions, 'persist'> = {}, dre
      */
     async bot() {
       const agentId = 'main', execution = template(device!.deviceId, agentId);
-      const token = await substrate.provision(home, OWNER, { models: { default: execution }, readOnlyToolsets: [], dreaming });
+      const token = await substrate.provision(home, OWNER, { models: { default: execution }, dreaming });
       await substrate.store.seed(home, state => {
         seedCollaboration(state);
         Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
