@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 23,
+  "bridgeVersion": 24,
   "coreMethods": [
     "hello",
     "status",
@@ -88,6 +88,10 @@
     "permissions.view",
     "permissions.updateOrigin",
     "permissions.resetOrigin",
+    "agents.view",
+    "agents.signInStart",
+    "agents.signInCancel",
+    "agents.signInSubmitCode",
     "settings.loginItem",
     "settings.setLoginItem",
     "keys.submit",
@@ -196,6 +200,10 @@
     "permissions.view",
     "permissions.updateOrigin",
     "permissions.resetOrigin",
+    "agents.view",
+    "agents.signInStart",
+    "agents.signInCancel",
+    "agents.signInSubmitCode",
     "bot.memoryFile",
     "keys.profilesChanged"
   ],

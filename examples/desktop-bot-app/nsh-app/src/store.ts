@@ -19,6 +19,7 @@ import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { WatchView } from "../../src/bridge/domains/watch.ts";
+import type { AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
@@ -113,6 +114,7 @@ const activityReloadSignal = signal(0);
 const watchReloadSignal = signal(0);
 const effectsReloadSignal = signal(0);
 const connectReloadSignal = signal(0);
+const agentsReloadSignal = signal(0);
 const usageReloadSignal = signal(0);
 const permissionsReloadSignal = signal(0);
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
@@ -148,6 +150,7 @@ export interface ApprovalDecision {
 /** How soon `board.view` is read again while some Bot is busy: a runtime or profile catching up reaches no Host hint. */
 export const BUSY_REREAD_MS = 1500;
 let busyRereadTimer: ReturnType<typeof setTimeout> | undefined;
+let signInRereadTimer: ReturnType<typeof setTimeout> | undefined;
 
 let mainWindowRef: WindowRef | null = null;
 
@@ -358,6 +361,48 @@ export const connectView = resource(
   () => (hostReady() && routeSignal().mode === "settings" ? { tick: stateHintCount() + connectReloadSignal() } : false),
   async (): Promise<ConnectView> => await bridge.call("connect.view", undefined),
 );
+
+/**
+ * Settings › AI accounts' one-button sign-ins (`agents.view`): read while the page shows and again on each Host state
+ * hint, so the link, the code and each phase of a sign-in the Host runs show as they come. A test shell without the
+ * domain answers null: the page then offers no sign-in button.
+ */
+export const agentsView = resource(
+  () => {
+    const route = routeSignal();
+    return hostReady() && route.mode === "settings" && route.page === "agents"
+      ? { tick: stateHintCount() + agentsReloadSignal() }
+      : false;
+  },
+  async (_source, info): Promise<AgentsView | null> => {
+    clearTimeout(signInRereadTimer);
+    const view = await bridge.call("agents.view", undefined);
+    // While a sign-in runs, read again on a timer too: the login program ends on its own time, and a missed hint
+    // must not leave the panel open.
+    const running = view?.runtimes.some((entry) =>
+      entry.accounts.some((account) => account.signIn !== null && SIGN_IN_RUNNING.has(account.signIn.phase)),
+    );
+    if (!info.signal.aborted && running === true) {
+      signInRereadTimer = setTimeout(() => agentsReloadSignal.update((n) => n + 1), BUSY_REREAD_MS);
+    }
+    return view;
+  },
+);
+
+const SIGN_IN_RUNNING: ReadonlySet<string> = new Set(["starting", "waiting", "verifying"]);
+
+/** Starts, cancels or finishes a sign-in, then reads the view again (the Host's hint also does). */
+export async function signInAgent(
+  action: { start: string } | { cancel: string } | { sessionId: string; code: string },
+): Promise<SignInChange> {
+  try {
+    if ("start" in action) return await bridge.call("agents.signInStart", { runtime: action.start });
+    if ("cancel" in action) return await bridge.call("agents.signInCancel", { sessionId: action.cancel });
+    return await bridge.call("agents.signInSubmitCode", action);
+  } finally {
+    agentsReloadSignal.update((n) => n + 1);
+  }
+}
 
 /**
  * Whether Settings lists Connect apps: this build has something under it (ADR-065 D2: both slots are optional), or the

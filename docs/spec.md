@@ -5875,6 +5875,28 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     without entering Host memory or model context; the Host-generated
     `inbox key` writes only its SHA-256 hash as a Worker secret via `cf`.
 
+## Desktop one-button AI sign-in
+
+Desktop Host bridge version 24 adds `agents.*`. The person signs in to an AI
+with one button; the app never asks them to run a command.
+
+- `agents.signInStart({ runtime })` runs that AI's own login program from the
+  path the daemon's runtime read found (Claude Code `auth login --claudeai`,
+  Codex `login`, agy `acp --login`), at most one per AI at a time. The Host
+  reads only the program's output: the first sign-in link on the AI's origin
+  list (`AGENT_SIGN_IN_ORIGINS`), a one-time code, and whether it asks for a
+  pasted code. It never reads or stores the sign-in itself.
+- Phases are `starting`, `waiting`, `verifying`, `signedIn`, `failed` and
+  `cancelled`. `agents.signInSubmitCode` writes a code the browser showed to
+  the program. `agents.signInCancel` stops it. A sign-in fails after 10
+  minutes.
+- `agents.view` lists each AI with its accounts. Account `null` is the
+  account the AI's own app is signed in to; managed accounts (#2885) join
+  behind the same calls.
+- The renderer shows the link, the code and the link as a QR code, opens the
+  link only when it is on the same origin list, and reads the runtimes again
+  with `checkAuth` once a sign-in ends.
+
 ## Desktop Host connection, usage, and permissions bridge (ADR-065)
 
 Desktop Host bridge version 23 adds `connect.*`, `usage.*`, and `permissions.*`.

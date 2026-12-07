@@ -1423,7 +1423,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(calls.find((call) => call.method === "bot.save")?.params).toMatchObject({ model: "pi" });
     });
 
-    test("a saved Bot whose agent is signed out keeps it, shows the sign-in guidance, and saves", async () => {
+    test("a saved Bot whose agent is signed out keeps it, points to the one-button sign-in, and saves", async () => {
       const calls: Call[] = [];
       const app = await openConversation(
         conversationShell(
@@ -1440,7 +1440,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.waitFor("id:conv-profile-model-signin");
       expect(app.shows("text:Claude Code · ▲ signed out")).toBe(true);
       expect(app.accessibility("id:conv-profile-model-status-badge")?.label).toBe("signed out");
-      expect(app.shows("text:claude auth login: Run this command in a terminal, then press Check again.")).toBe(true);
+      expect(app.shows("text:Sign in with one button under Settings › AI accounts.")).toBe(true);
       await app.press("id:conv-profile-save");
       await app.waitFor("id:conv-profile", { state: "gone" });
       expect(calls.find((call) => call.method === "bot.save")?.params).toMatchObject({ model: "claude" });
