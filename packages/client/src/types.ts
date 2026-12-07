@@ -3,7 +3,7 @@ import type { RuntimeEnvironment } from './runtime/environment.js';
 import type { RuntimeAccountUsage, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
 import type { ExecutionScratch } from './daemon/retention/scratch.js';
 import type { NativeInteractionCapabilities, NativeInteractionChannel } from './native-interactions.js';
-import type { ToolAuthorizationGate, ToolAuthorizationLane } from './tool-authorization.js';
+import type { ToolAuthorizationGate } from './tool-authorization.js';
 import type { PreparedAgentMemoryMode } from '@byok-sdk/protocol';
 import type { PreparedAgentMemoryState } from './agent-memory/prepared-agent-memory.js';
 import type { ContentHash } from '@byok-sdk/core';
@@ -553,13 +553,6 @@ export interface RuntimeAdapterDescriptor {
    */
   readonly platforms?: readonly NodeJS.Platform[];
   /**
-   * The execution lanes on which this adapter can enforce an explicit
-   * `ToolAuthorizationPolicy.fileScope` (#1061). Local admission only: it is
-   * never projected to the wire, so the Host cannot see it before dispatch.
-   * Absent: no lane can, and a scoped offer is declined before claim.
-   */
-  readonly fileScope?: { readonly lanes: readonly ToolAuthorizationLane[] };
-  /**
    * Consumes an exact `byok-profile` dispatch selection, i.e. a local
    * provider profile binding. The daemon advertises `provider-profile-binding`
    * only when such an adapter is configured. Absent: unsupported.
@@ -918,7 +911,6 @@ export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescrip
     ...(descriptor.progressMessageBoundary === undefined ? {} : { progressMessageBoundary: progressMessageBoundaryOf(descriptor.progressMessageBoundary) }),
     ...(descriptor.trajectoryEvidence === 'event-stream' ? { trajectoryEvidence: 'event-stream' as const } : {}),
     ...(descriptor.platforms === undefined ? {} : { platforms: Object.freeze([...descriptor.platforms]) }),
-    ...(descriptor.fileScope === undefined ? {} : { fileScope: Object.freeze({ lanes: Object.freeze([...descriptor.fileScope.lanes]) }) }),
     ...(descriptor.providerProfileBinding === true ? { providerProfileBinding: true } : {}),
     ...(descriptor.versionPolicy === undefined ? {} : { versionPolicy: freezeRuntimeVersionPolicy(descriptor.versionPolicy) }),
     capabilities: Object.freeze({

@@ -17,7 +17,7 @@ import { validateProgressBatcherOptions } from '../progress-batcher.js';
 import type { DaemonConfig, DaemonStatus } from '../create-daemon.js';
 import type { DaemonInputs } from './scope.js';
 import {
-  FileScopePolicyError, parseToolAuthorizationPolicy, toolAuthorizationResolver as deriveToolAuthorizationResolver,
+  parseToolAuthorizationPolicy, toolAuthorizationResolver as deriveToolAuthorizationResolver,
   type ToolAuthorizationPolicy, type ToolAuthorizationResolver,
 } from '../../tool-authorization.js';
 
@@ -26,10 +26,9 @@ function admitToolAuthorizationPolicy(value: unknown): ToolAuthorizationPolicy {
     return parseToolAuthorizationPolicy(value);
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
-    const fileScope = error instanceof FileScopePolicyError;
     throw new DaemonConfigInvalidError([{
-      code: fileScope ? error.code : 'invalid_value',
-      path: fileScope ? 'toolAuthorization.fileScope' : 'toolAuthorization', message: error.message,
+      code: 'invalid_value',
+      path: 'toolAuthorization', message: error.message,
     }]);
   }
 }
@@ -127,6 +126,18 @@ export function resolveDaemonConfig(input: Pick<DaemonInputs, 'overrides' | 'con
   const suppliedJournal = overrides.journal;
   if (suppliedJournal !== undefined && (typeof suppliedJournal.listPrunableConfirmedTasks !== 'function' || typeof suppliedJournal.pruneConfirmedJournalTask !== 'function')) throw new LocalStorageConfigError('config', 'requires the journal confirmed-retention ports');
   const toolsetRegistry = new McpToolsetRegistry(config.mcpToolsets, config.hostReservedToolsets);
+  if (config.readerToolsetDefaults !== undefined
+    && (!Array.isArray(config.readerToolsetDefaults) || config.readerToolsetDefaults.some(id => typeof id !== 'string'))) {
+    throw new TypeError('DaemonConfig.readerToolsetDefaults must be a string array');
+  }
+  const readerToolsetDefaults = config.readerToolsetDefaults === undefined
+    ? undefined : Object.freeze([...new Set(config.readerToolsetDefaults)]);
+  for (const id of readerToolsetDefaults ?? []) {
+    const reserved = config.hostReservedToolsets;
+    if (reserved === undefined || !Object.hasOwn(reserved, id) || reserved[id]!.exposure === 'search') {
+      throw new TypeError(`DaemonConfig.readerToolsetDefaults requires a directly exposed Host-reserved toolset: ${JSON.stringify(id)}`);
+    }
+  }
   const piByokLauncher = resolvePiByokLauncher(config);
   if (config.runtimes?.pi?.durableLane === true && (!config.agentHome || !config.piByokLauncher)) throw new Error('runtimes.pi.durableLane requires Agent home and Pi custody launcher');
   if (config.runtimes?.pi?.durableLane === true && process.platform === 'win32') throw new Error('runtimes.pi.durableLane is unavailable on Windows until parent-death Job Object recovery is validated');
@@ -197,7 +208,7 @@ export function resolveDaemonConfig(input: Pick<DaemonInputs, 'overrides' | 'con
   }
   return {
     agentMemoryMcpEnabled, resolveAgentMemoryFilesystemHelperBin, agentMemoryMcpBin,
-    agentMemoryDescribeBin, agentMemoryMcpAdmission, localAgentRelease, toolsetRegistry, piByokLauncher,
+    agentMemoryDescribeBin, agentMemoryMcpAdmission, localAgentRelease, toolsetRegistry, piByokLauncher, readerToolsetDefaults,
     memoryHelper, toolAuthorizationResolver,
   };
 }

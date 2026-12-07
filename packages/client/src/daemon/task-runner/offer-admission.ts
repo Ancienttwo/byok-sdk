@@ -181,8 +181,13 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
     }
   }
   const requiredToolsets = payload.requiredToolsets;
-  const snapshot = requiredToolsets === undefined ? undefined : this['deps'].getMcpToolsetSnapshot?.();
-  const resolvedMcp = requiredToolsets ? this['resolveMcpServers'](requiredToolsets, snapshot) : undefined;
+  const defaults = payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined
+    ? this['deps'].readerToolsetDefaults : undefined;
+  // The defaults join the local projection, while requiredToolsets still
+  // records the exact task selection supplied by the Host on the wire.
+  const localToolsets = defaults?.length ? [...new Set([...(requiredToolsets ?? []), ...defaults])] : requiredToolsets;
+  const snapshot = localToolsets === undefined ? undefined : this['deps'].getMcpToolsetSnapshot?.();
+  const resolvedMcp = localToolsets === undefined ? undefined : this['resolveMcpServers'](localToolsets, snapshot);
   if (resolvedMcp && !resolvedMcp.ok) {
     decline({ reason: resolvedMcp.reason, retryable: true });
     return undefined;

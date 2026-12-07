@@ -48,8 +48,9 @@ function runnerFor(adapters: RuntimeAdapter[], registry: SkillRegistry, extra: P
   });
   const claims = () => sent.filter(e => e.type === 'task.claim');
   const decline = () => sent.find(e => e.type === 'task.decline')?.payload;
-  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[]) => runner.handleEnvelope(createEnvelope('task.offer', {
+  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[], reader = false) => runner.handleEnvelope(createEnvelope('task.offer', {
     target, ...FRESH_OFFER, agentRef: freshTestAgentRef(), instruction: 'Review.', requiredSkills: [SKILL_ID],
+    ...(reader ? { homeAccess: 'memory-reader' as const } : {}),
     ...(requiredToolsets === undefined ? {} : { requiredToolsets }),
   }, { taskId: TASK_ID, seq: 1 }));
   const cancel = () => runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId: TASK_ID, seq: 2 }));
@@ -187,10 +188,9 @@ describe('TaskRunner task-scoped skills', () => {
     const unsupported = new StubRuntimeAdapter('claude');
     const fixture = runnerFor([unsupported, pi], registry, {
       runtimePreference: ['claude', 'pi'],
-      toolAuthorization: () => ({ default: 'auto', fileScope: { mode: 'home' } }),
     });
     const scratch = vi.spyOn(fixture.scratchRoot, 'create');
-    const active = fixture.offer();
+    const active = fixture.offer(undefined, undefined, true);
     try {
       try {
         await vi.waitFor(() => expect(scratch).toHaveBeenCalledTimes(1));

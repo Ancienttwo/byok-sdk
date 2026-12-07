@@ -198,14 +198,12 @@ const DEFAULT_STUB_CAPABILITIES: RuntimeCapabilities = {
 
 /** Adapter-declared facts a stub may carry; see the `declarations` constructor param. */
 export interface StubAdapterDeclarations {
-  readonly fileScope?: RuntimeAdapterDescriptor['fileScope'];
   readonly providerProfileBinding?: boolean;
   readonly projectMcpEnvironment?: RuntimeAdapter['projectMcpEnvironment'];
 }
 
 /** What the bundled Pi adapter declares, for a stub that stands in for it. */
 export const PI_STUB_DECLARATIONS: StubAdapterDeclarations = Object.freeze({
-  fileScope: Object.freeze({ lanes: Object.freeze(['rpc' as const, 'prepared' as const]) }),
   providerProfileBinding: true,
   projectMcpEnvironment: projectPiMcpEnvironment,
 });
@@ -286,7 +284,6 @@ export class StubRuntimeAdapter implements RuntimeAdapter {
       requiresMcpToolsetToolObservation,
       trajectoryEvidence,
       capabilities,
-      ...(declarations.fileScope === undefined ? {} : { fileScope: declarations.fileScope }),
       ...(declarations.providerProfileBinding === true ? { providerProfileBinding: true, defaultModelModes: ['byok-profile'] } : {}),
     });
     if (declarations.projectMcpEnvironment !== undefined) this.projectMcpEnvironment = declarations.projectMcpEnvironment;

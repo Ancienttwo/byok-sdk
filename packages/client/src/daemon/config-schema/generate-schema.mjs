@@ -24,7 +24,7 @@
 //   that requires such a member, is not JSON-expressible: the property is
 //   `x-byok-surface: "embedded-only"` with `not: {}`, so a config file that
 //   sets it fails any JSON Schema validator.
-// - `hostReservedToolsets` is also embedded-only because the Host owns it.
+// - Host-reserved toolsets and their reader defaults are embedded-only.
 // - A union of a function and one JSON-expressible object type is the
 //   object's schema plus `x-byok-embeddedAlternative: "function"`: a config
 //   file sets the object form, and an embedded Host may pass the function
@@ -45,6 +45,7 @@ import { API, SymbolFlags, TypeFlags } from 'typescript/unstable/sync';
 /** Bump when the shape of the generated schema (not of DaemonConfig) changes. */
 export const DAEMON_CONFIG_SCHEMA_VERSION = 1;
 const DISTRIBUTION_OWNED = new Set(['localAgentRelease']);
+const HOST_OWNED = new Set(['hostReservedToolsets', 'readerToolsetDefaults']);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(here, '../../..');
@@ -179,7 +180,7 @@ class SchemaBuilder {
       if (root && DISTRIBUTION_OWNED.has(symbol.name)) {
         property = { 'x-byok-surface': 'distribution-owned', not: {} };
       } else {
-        const result = (root && symbol.name === 'hostReservedToolsets') || (symbol.flags & SymbolFlags.Method)
+        const result = (root && HOST_OWNED.has(symbol.name)) || (symbol.flags & SymbolFlags.Method)
           ? embeddedOnly()
           : this.typeSchema(checker.getTypeOfSymbol(symbol));
         if (result.embeddedOnly) {

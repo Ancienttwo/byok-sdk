@@ -406,7 +406,12 @@ export function createRetentionRegistry(options: ProducerOptions): RetentionRegi
             match: id === 'session-ledger' ? isAgentSessionLedgerName : isAgentTaskTerminalName,
             nowMs: budget.now.getTime(),
             maxAgeMs: name => agentSessionFileTtlMs(name, config.ttlMs['session-ledger'], config.ttlMs['terminal-evidence']),
-            remove: async file => { if (!homeBudget.available()) return false; await remove(home, file, budget); return true; },
+            remove: async file => {
+              if (!homeBudget.available()) return false;
+              if (id === 'session-ledger' && await options.handoffs?.isPinnedReaderLedger(entry.name, file)) return true;
+              await remove(home, file, budget);
+              return true;
+            },
           });
         } else {
           async function visit(directory: string, internal: boolean): Promise<void> {

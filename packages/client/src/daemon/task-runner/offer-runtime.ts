@@ -46,7 +46,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     pick = await this['pickAdapter'](
       target,
       {
-        mcpToolsets: requiredToolsets !== undefined
+        mcpToolsets: resolvedMcp?.ok === true
           || (preparation === undefined && (messageRequirement !== undefined || terminalProjection?.mode === 'result-document'))
           || requiresAgentMemoryMcp || preparedMemorySelected,
         skills: resolvedSkills !== undefined,

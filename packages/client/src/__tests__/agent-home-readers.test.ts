@@ -75,7 +75,11 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     home(agentId: string): Promise<string>;
   }
 
-  async function start(overrides: Partial<DaemonConfig> = {}, options?: Parameters<typeof createDaemonWithAdapters>[2]): Promise<Harness> {
+  async function start(
+    overrides: Partial<DaemonConfig> = {},
+    options?: Parameters<typeof createDaemonWithAdapters>[2],
+    extraAdapters: StubRuntimeAdapter[] = [],
+  ): Promise<Harness> {
     const storeDir = await temp('byok-readers-store-');
     const hostStorageRoot = await temp('byok-readers-home-');
     const pi = new StubRuntimeAdapter('pi');
@@ -88,7 +92,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
       agentHome: { hostStorageRoot },
       agentEgress: { policy: DEFAULT_AGENT_EGRESS_POLICY },
       ...overrides,
-    }, [pi], options);
+    }, [pi, ...extraAdapters], options);
     daemon = started;
     await started.pair('pairing-code');
     await started.start();
@@ -101,11 +105,17 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     };
   }
 
-  function offer(taskId: string, agentId: string, options: { reader?: boolean; sessionRef?: string; agentMemory?: 'none' } = {}): void {
+  function offer(taskId: string, agentId: string, options: {
+    reader?: boolean;
+    sessionRef?: string;
+    agentMemory?: 'none';
+    profileRevision?: string;
+    runtime?: 'pi' | 'claude' | 'codex' | 'agy';
+  } = {}): void {
     server.send(createEnvelope('task.offer', {
       instruction: `work for ${agentId}`,
-      agentRef: { agentId, profileRevision: 'r1' },
-      target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
+      agentRef: { agentId, profileRevision: options.profileRevision ?? 'r1' },
+      target: { lane: 'harness', harnessId: options.runtime ?? 'pi', selection: { mode: 'device-default' } },
       ...(options.reader === true ? { homeAccess: 'memory-reader' as const } : {}),
       ...(options.agentMemory === undefined ? {} : { agentMemory: options.agentMemory }),
       ...(options.sessionRef === undefined ? FRESH_OFFER : { session: { mode: 'resume' as const, sessionRef: options.sessionRef } }),
@@ -195,34 +205,32 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
 
     offer('writer-1', 'shared');
     await claimed('writer-1');
-    for (const taskId of ['reader-1', 'reader-2', 'reader-3', 'reader-4']) {
+    const readers = Array.from({ length: 8 }, (_, index) => `reader-${index + 1}`);
+    for (const taskId of readers) {
       offer(taskId, 'shared', { reader: true });
       await claimed(taskId);
     }
 
-    offer('reader-5', 'shared', { reader: true });
-    expect(await declined('reader-5')).toEqual({ reason: 'agent home busy: 4 active reader attempt(s)', retryable: true, code: 'agent_home_reader_busy' });
+    offer('reader-9', 'shared', { reader: true });
+    expect(await declined('reader-9')).toEqual({ reason: 'agent home busy: 8 active reader attempt(s)', retryable: true, code: 'agent_home_reader_busy' });
     offer('writer-2', 'shared');
     expect(await declined('writer-2')).toEqual({ reason: 'agent home busy: 1 active attempt(s)', retryable: true, code: 'agent_home_writer_busy' });
 
     const cwds = harness.pi.startCalls.map((call) => call.ctx.workspaceDir);
     expect(cwds).toEqual([
       home,
-      path.join(home, '.byok', 'runs', 'reader-1'),
-      path.join(home, '.byok', 'runs', 'reader-2'),
-      path.join(home, '.byok', 'runs', 'reader-3'),
-      path.join(home, '.byok', 'runs', 'reader-4'),
+      ...readers.map(taskId => path.join(home, '.byok', 'runs', taskId)),
     ]);
-    expect(new Set(cwds).size).toBe(5);
+    expect(new Set(cwds).size).toBe(9);
     for (const cwd of cwds.slice(1)) {
       expect((await fs.lstat(cwd)).isDirectory()).toBe(true);
       expect(path.relative(home, cwd).split(path.sep)).toHaveLength(3);
     }
     expect(harness.daemon.status().agentHomeExecution).toEqual({
-      maxConcurrentReaderAttemptsPerAgentHome: 4,
+      maxConcurrentReaderAttemptsPerAgentHome: 8,
       activeHomes: 1,
-      activeAttempts: 5,
-      activeReaderAttempts: 4,
+      activeAttempts: 9,
+      activeReaderAttempts: 8,
     });
 
     // The reader prompt points at the home's memory, not at its own cwd.
@@ -241,6 +249,39 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     offer('limit-writer', 'limited');
     await claimed('limit-writer');
     expect(harness.daemon.status().agentHomeExecution.maxConcurrentReaderAttemptsPerAgentHome).toBe(2);
+  });
+
+  it('projects the Host effects runner defaults only into the reader offer', async () => {
+    const runner = path.join(import.meta.dirname, 'fixtures', 'toolset-echo-mcp.mjs');
+    const root = testScratchRoot();
+    const browser = { command: process.execPath, args: [runner, path.join(root, 'browser.jsonl')] };
+    const desktop = { command: process.execPath, args: [runner, path.join(root, 'desktop.jsonl')] };
+    const harness = await start({
+      hostReservedToolsets: {
+        'agent-browser': { mcpServers: { 'agent-browser': browser } },
+        'cua-driver': { mcpServers: { 'cua-driver': desktop } },
+      },
+      readerToolsetDefaults: ['agent-browser', 'cua-driver'],
+    });
+    offer('effects-reader', 'effects', { reader: true });
+    const admission = await server.waitFor(entry => ['task.claim', 'task.decline'].includes(entry.type) && entry.task_id === 'effects-reader');
+    expect(admission.type, JSON.stringify(admission.payload)).toBe('task.claim');
+    await claimed('effects-reader');
+    expect(harness.pi.startCalls[0]!.ctx.mcpServers).toEqual({ 'agent-browser': browser, 'cua-driver': desktop });
+    offer('effects-writer', 'effects');
+    await claimed('effects-writer');
+    expect(harness.pi.startCalls[1]!.ctx.mcpServers).toBeUndefined();
+  });
+
+  it('routes an embedded effects approval through the active reader task', async () => {
+    const { daemon } = await start();
+    offer('effects-approval', 'effects', { reader: true });
+    await claimed('effects-approval');
+    const request = daemon.requestToolAuthorization('effects-approval', 'Approve the first visit.');
+    const pending = await server.waitFor(entry => entry.type === 'task.await_approval' && entry.task_id === 'effects-approval');
+    expect(payloadOf(pending).summary).toBe('Approve the first visit.');
+    await daemon.approve('effects-approval', { approvalId: payloadOf(pending).approvalId as string });
+    await expect(request).resolves.toEqual({ approved: true });
   });
 
   it('declines a fresh reader whose taskId cannot name a run directory before any side effect', async () => {
@@ -551,6 +592,58 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     expect(harness.pi.startCalls).toHaveLength(1);
   });
 
+  it('distinguishes a revised Agent profile from other reader handoff mismatches', async () => {
+    const harness = await start();
+    offer('revision-first', 'revision', { reader: true });
+    await claimed('revision-first');
+    const sessionRef = harness.pi.sessions[0]!.sessionRef;
+    await complete(harness, 0, 'revision-first');
+    await waitUntil(() => harness.daemon.status().agentHomeExecution.activeAttempts === 0, 'the reader to release');
+
+    offer('revision-second', 'revision', { reader: true, profileRevision: 'r2', sessionRef });
+    expect(await declined('revision-second')).toEqual({
+      reason: `Agent session handoff mismatch: Agent session handoff ${sessionRef} has a different profileRevision`,
+      retryable: false,
+    });
+    expect(harness.pi.startCalls).toHaveLength(1);
+  });
+
+  it.each(['claude', 'codex', 'agy'] as const)('passes the prior reader session and its cwd to %s', async runtime => {
+    const adapter = new StubRuntimeAdapter(runtime);
+    const harness = await start({}, undefined, [adapter]);
+    const home = await harness.home('native-handoff');
+    offer('native-first', 'native-handoff', { reader: true, runtime });
+    await claimed('native-first');
+    const sessionRef = adapter.sessions[0]!.sessionRef;
+    adapter.sessions[0]!.emit({ type: 'turn_end' });
+    await server.waitFor(entry => entry.type === 'task.complete' && entry.task_id === 'native-first');
+    await waitUntil(() => harness.daemon.status().agentHomeExecution.activeAttempts === 0, 'the reader to release');
+
+    offer('native-resume', 'native-handoff', { reader: true, runtime, sessionRef });
+    await claimed('native-resume');
+    expect(adapter.startCalls[1]).toMatchObject({
+      task: { sessionRef },
+      ctx: { workspaceDir: path.join(home, '.byok', 'runs', 'native-first') },
+    });
+  });
+
+  it('declines reuse on a different runtime before starting it', async () => {
+    const codex = new StubRuntimeAdapter('codex');
+    const harness = await start({}, undefined, [codex]);
+    offer('runtime-first', 'retarget', { reader: true });
+    await claimed('runtime-first');
+    const sessionRef = harness.pi.sessions[0]!.sessionRef;
+    await complete(harness, 0, 'runtime-first');
+    await waitUntil(() => harness.daemon.status().agentHomeExecution.activeAttempts === 0, 'the reader to release');
+
+    offer('runtime-second', 'retarget', { reader: true, runtime: 'codex', sessionRef });
+    expect(await declined('runtime-second')).toEqual({
+      reason: `Agent session handoff mismatch: Agent session handoff ${sessionRef} belongs to a different runtime`,
+      retryable: false,
+    });
+    expect(codex.startCalls).toHaveLength(0);
+  });
+
   // A pass that runs out of its per-home deletion window leaves a directory cursor that the next pass resumes past
   // entries it already read. Each test waits for the home lease to release before starting maintenance.
   async function sweepUntil(harness: Harness, sweep: () => (() => void) | undefined, removed: () => Promise<boolean>,
@@ -583,6 +676,39 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     let handler: (() => void) | undefined;
     return { options: { retention: { timers: { setTimeout: (next) => { handler = next; return 'timer'; }, clearTimeout: () => {} } } }, sweep: () => handler };
   };
+
+  it('retains a pinned reader run and its handoff past the limits, then reclaims it after unpinning', async () => {
+    const retention = manualRetention();
+    let now = Date.now();
+    const harness = await start({}, { retention: { ...retention.options?.retention, clock: () => new Date(now) } });
+    const agentRef = { agentId: 'pin-reader', profileRevision: 'r1' };
+    offer('pinned-run', agentRef.agentId, { reader: true });
+    await claimed('pinned-run');
+    const sessionRef = harness.pi.sessions[0]!.sessionRef;
+    await complete(harness, 0, 'pinned-run');
+    await waitUntil(() => harness.daemon.status().agentHomeExecution.activeHomes === 0, 'the reader home lease to release');
+
+    const home = await harness.home(agentRef.agentId);
+    const runs = path.join(home, '.byok', 'runs');
+    const pinned = path.join(runs, 'pinned-run');
+    const ledgers = path.join(home, '.byok', 'runtime-sessions');
+    const ledger = path.join(ledgers, `pi-${createHash('sha256').update(sessionRef, 'utf8').digest('hex')}.jsonl`);
+    harness.daemon.pinReaderSessions(agentRef, [sessionRef]);
+    now += 31 * DAY_MS;
+    for (let index = 0; index < 32; index++) {
+      const directory = path.join(runs, `overflow-${index}`);
+      await fs.mkdir(directory);
+      const recent = new Date(now - DAY_MS);
+      await fs.utimes(directory, recent, recent);
+    }
+    await sweepUntil(harness, retention.sweep, async () => (await fs.readdir(runs)).length === 32);
+    expect(await fs.readdir(runs)).toContain('pinned-run');
+    await expect(fs.stat(ledger)).resolves.toBeDefined();
+
+    harness.daemon.pinReaderSessions(agentRef, []);
+    await sweepUntil(harness, retention.sweep, async () => !(await fs.readdir(runs)).includes('pinned-run'));
+    await expect(fs.stat(pinned)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 
   it('declines a writer resume after retention removed its expired session ledger, without retry', async () => {
     const retention = manualRetention();

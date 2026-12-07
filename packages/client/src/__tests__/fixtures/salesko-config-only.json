@@ -10,10 +10,6 @@
     "claude": { "agentUserContext": "excluded", "agentSessionPersistence": "disabled" }
   },
   "toolAuthorization": {
-    "default": "auto",
-    "fileScope": {
-      "mode": "workspaces",
-      "roots": [{ "id": "workspace", "path": "/Users/x/Projects/salesko", "access": "read" }]
-    }
+    "default": "auto"
   }
 }

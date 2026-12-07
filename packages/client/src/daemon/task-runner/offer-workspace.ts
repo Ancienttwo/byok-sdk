@@ -33,7 +33,7 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
         sessionRef,
         runtimeId: pick.descriptor.id,
         home: resolution.canonicalHome,
-      });
+      }, this['deps'].adapters.map(adapter => adapter.descriptor.id));
     } catch (error) {
       decline({
         reason: `Agent session handoff mismatch: ${outboundErrorMessage(error)}`,

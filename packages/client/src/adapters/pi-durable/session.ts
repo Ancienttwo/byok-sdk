@@ -7,7 +7,6 @@ import { piLaunchCommand, type PiRuntimeLaunchResources } from '../pi/runtime-la
 import type { PiByokLauncherConfig } from '../pi/pi-adapter.js';
 import { serializePiHostConfig } from '../pi/runtime-host-binding.js';
 import { startToolAuthorizationIpc } from '../../tool-authorization-ipc.js';
-import { serializeFileScopeGrant } from '../../file-scope-serialization.js';
 import { PiRpcClient, type SpawnFn } from '../pi/rpc-client.js';
 import { untilStartAborted } from '../pi/start-signal.js';
 import { RuntimeExecutionFailure } from '../../runtime-failure.js';
@@ -48,20 +47,16 @@ export async function startDurablePi(options: DurableStart): Promise<Session> {
   let serialized: ReturnType<typeof serializePiHostConfig>;
   let file: Awaited<ReturnType<typeof admitReplica>>;
   // One gate serves every worker of this execution, so a respawn asks the same
-  // task's approvals. The worker re-resolves the scope on each spawn.
+  // task's approvals.
   let gate: Awaited<ReturnType<typeof startToolAuthorizationIpc>> | undefined;
   try {
     gate = input.toolAuthorization === undefined ? undefined : await startToolAuthorizationIpc(input.toolAuthorization);
-    if (gate?.fileScope !== undefined && gate.fileScope.home.path !== binding.canonicalHome) {
-      throw startFailure('durable file scope home does not match the manifest lease');
-    }
-    serialized = serializePiHostConfig({ format: 'byok.pi.durable-launch', version: 5,
+    serialized = serializePiHostConfig({ format: 'byok.pi.durable-launch', version: 6,
       replica: binding, replicaRoot: options.replicaRoot,
       profileRef, model: selection.modelId ?? null, instruction: input.instruction,
       mcp: { mcpEnv: input.mcpEnv, mcpServers: input.mcpServers ?? {}, observation: input.mcpToolsetTools ?? {},
         launchCwd: binding.canonicalHome },
       toolAuthorization: gate?.config ?? null,
-      fileScope: gate?.fileScope === undefined ? null : serializeFileScopeGrant(gate.fileScope),
     });
     file = await admitReplica(options.replicaRoot, binding);
   } catch (error) {

@@ -20,7 +20,7 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
     observer, approvalRegistry, storeDir,
     localAgentRelease, overrides, terminalCommits, agentMemoryMcpBin, agentMemoryDescribeBin,
     resolveAgentMemoryFilesystemHelperBin, taskContextCapabilityAvailable, waitForHostTaskContext,
-    toolAuthorizationResolver, taskSettlement,
+    toolAuthorizationResolver, readerToolsetDefaults, taskSettlement,
   } = daemonScope;
   const {
     record, sendEnvelope, awaitClaimSettlement, withReplyTransition, activeJournal, journalIdentity, recordReplyState,
@@ -44,6 +44,7 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
     ...(agentSessionHandoffs === undefined ? {} : { agentSessionHandoffs }),
     deviceId: record.deviceId,
     getMcpToolsetSnapshot: () => toolsetRegistry.snapshot(),
+    ...(readerToolsetDefaults === undefined ? {} : { readerToolsetDefaults }),
     recordMcpToolsetObservedTools: (...args) => toolsetRegistry.recordObservedTools(...args),
     getSkillSnapshot: () => skillRegistry.snapshot(),
     // The prepared-Execution lane, present only on a daemon whose input
