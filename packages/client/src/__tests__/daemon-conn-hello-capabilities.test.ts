@@ -154,7 +154,7 @@ describe('conn.hello harnesses', () => {
 
     // codex: persistent app-server steering with YOLO-only auto permission mode.
     expect(byId.get('codex')).toMatchObject({
-      skills: false,
+      skills: true,
       selectionModes: ['device-default', 'subscription'],
       images: true,
       steer: true,
@@ -237,7 +237,6 @@ describe('conn.hello.capabilities', () => {
 
   it.each([
     ['durable Pi', () => [new PiAdapter({ durableLane: true })]],
-    ['Codex', () => [new CodexAdapter()]],
   ] as const)('withholds skill-selection with %s only', async (_label, makeAdapters) => {
     const adapters = makeAdapters();
     for (const adapter of adapters) vi.spyOn(adapter as RuntimeAdapter, 'detect').mockResolvedValue({ kind: 'available' });

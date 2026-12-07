@@ -142,7 +142,7 @@ describe('Codex persistent app-server adapter', () => {
       resume: true,
       approvalInteractive: false,
       mcpToolsets: true,
-      skills: false,
+      skills: true,
       messageDraft: true,
       preparedLane: false,
       isolation: { userInstructions: false, userOutputStyle: false, userMemory: false, userSkills: false, userHookContext: false, userMcpServers: false, sessionPersistence: false },

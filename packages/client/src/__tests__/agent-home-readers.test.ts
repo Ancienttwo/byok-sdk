@@ -1,4 +1,4 @@
-import { testScratchRoot, testScratchOwner } from "./fixtures/execution-scratch";
+import { reservedMcpContext, testScratchRoot, testScratchOwner } from "./fixtures/execution-scratch";
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promises as fs, readFileSync, statSync } from 'node:fs';
@@ -271,17 +271,23 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
       },
       readerToolsetDefaults: ['agent-browser', 'cua-driver'],
     });
+    const memoryAdmitted = harness.daemon.status().agentMemoryMcp === 'admitted';
     offer('effects-reader', 'effects', { reader: true });
     const admission = await server.waitFor(entry => ['task.claim', 'task.decline'].includes(entry.type) && entry.task_id === 'effects-reader');
     expect(admission.type, JSON.stringify(admission.payload)).toBe('task.claim');
     await claimed('effects-reader');
-    expect(harness.pi.startCalls[0]!.ctx.mcpServers).toEqual({
+    const readerServers = harness.pi.startCalls[0]!.ctx.mcpServers;
+    expect(readerServers).toEqual({
       'agent-browser': { type: 'http', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/u) },
       'cua-driver': { type: 'http', url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:/u) },
+      ...(memoryAdmitted ? { byokagentmemory: expect.any(Object) } : {}),
     });
+    if (memoryAdmitted) {
+      expect(reservedMcpContext(readerServers?.byokagentmemory)).toMatchObject({ mode: 'read', toolList: 'granted' });
+    }
     offer('effects-writer', 'effects');
     await claimed('effects-writer');
-    expect(harness.pi.startCalls[1]!.ctx.mcpServers).toBeUndefined();
+    expect(harness.pi.startCalls[1]!.ctx.mcpServers).toEqual(memoryAdmitted ? { byokagentmemory: expect.any(Object) } : undefined);
   });
 
   it.each([
@@ -338,7 +344,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     }
   });
 
-  it('disables native writes and gives the coordinator only Host-declared read MCP tools', async () => {
+  it('disables native writes and gives the coordinator only read tools from Host connectors', async () => {
     const runner = path.join(import.meta.dirname, 'fixtures', 'toolset-echo-mcp.mjs');
     const serverFor = (name: string) => ({ command: process.execPath, args: [runner, path.join(testScratchRoot(), name)] });
     const harness = await start({
@@ -352,7 +358,11 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     await claimed('main-writer');
     const { disableNativeWriteTools, mcpServers, mcpToolsetTools } = harness.pi.startCalls[0]!.ctx;
     expect(disableNativeWriteTools).toBe(true);
-    expect(Object.keys(mcpServers ?? {})).toEqual(['reader']);
+    const memoryAdmitted = harness.daemon.status().agentMemoryMcp === 'admitted';
+    expect(Object.keys(mcpServers ?? {}).sort()).toEqual(memoryAdmitted ? ['byokagentmemory', 'reader'] : ['reader']);
+    if (memoryAdmitted) {
+      expect(reservedMcpContext(mcpServers?.byokagentmemory)).toMatchObject({ mode: 'read-write', toolList: 'granted' });
+    }
     expect(mcpToolsetTools?.reader?.tools.map(tool => tool.name)).toEqual(['echo']);
   });
 

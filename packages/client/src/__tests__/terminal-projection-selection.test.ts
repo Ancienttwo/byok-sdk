@@ -166,8 +166,8 @@ describe('submit_result: admission (R6, R8)', () => {
   });
 });
 
-describe('submit_result: unknown SDK outcome contract (ADR-057 D3)', () => {
-  it.each(['bot-turn-outcome.v1', 'bot-turn-outcome.v3'])('declines %s before claim, with no runtime start', async (contract) => {
+describe('submit_result: unknown SDK outcome contract (ADR-057 D5)', () => {
+  it.each(['bot-turn-outcome.v2', 'bot-turn-outcome.v4'])('declines %s before claim, with no runtime start', async (contract) => {
     const { adapter, runner, sent } = await harness();
     const schema = composeBotTurnOutcomeSchema({ ask_user: botTurnOutcomeFragments.askUser() });
     await offerResult(runner, 'unknown-contract-task', { mode: 'result-document', contract, schema });
@@ -246,12 +246,12 @@ describe('submit_result: stage, ack and turn_end', () => {
     expect((await waitForTerminal(sent, 'invalid-task')).payload).toMatchObject({ document: { verdict: 'fail', score: 0 } });
   });
 
-  it('rejects a bot-turn-outcome.v2 duplicate option id with contract-mismatch and stages the corrected resubmit', async () => {
+  it('rejects a bot-turn-outcome.v3 duplicate option id with contract-mismatch and stages the corrected resubmit', async () => {
     const { adapter, runner, hostStorageRoot } = await harness();
     const schema = composeBotTurnOutcomeSchema({ ask_user: botTurnOutcomeFragments.askUser() });
     await offerResult(runner, 'contract-task', { mode: 'result-document', contract: BOT_TURN_OUTCOME_CONTRACT, schema });
     const contextToken = resultToken(adapter);
-    const ask = (second: string) => ({ ask_user: { question: 'which', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: second, label: 'B' }] } });
+    const ask = (second: string) => ({ ask_user: { question: 'which', answerKind: 'single_choice', recommended: 'a', options: [{ id: 'a', label: 'A' }, { id: second, label: 'B' }] } });
     expect(await runner.submitAgentResult({ contextToken, outcome: ask('a') })).toMatchObject({ state: 'rejected', reason: 'contract-mismatch',
       issues: [{ pointer: '/ask_user/options/1/id', keyword: 'duplicate-option-id', message: 'Duplicate option id' }] });
     expect(await stagedOnDisk(hostStorageRoot, 'contract-task')).toBeUndefined();
