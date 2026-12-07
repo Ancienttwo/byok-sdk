@@ -1164,13 +1164,14 @@ source channels from ADR-063.
   counts Durable Object alarms only.
 
 `@byok-sdk/watch-worker` is the Worker template. `createWatchWorker({ sources })`
-returns the Worker handler and the `WatchHub` Durable Object class (SQLite
-backend; tables `watches`, `inbox`, `meta`; no KV). `jsonNumberSource` is the
-reference source: an HTTPS GET of a URL fixed by the template builder, a JSON
-Pointer to one finite number, and optionally one named data secret sent as a
-header; configuration params only fill URL placeholders. Downstream templates
-add their own sources. One Worker and one `WatchHub` instance serve one Host
-binding; the instance is named by the binding id and its `generation`.
+returns the Worker handler and the `WatchHub` Durable Object class. A
+`WatchSourceBinding` pairs a descriptor with its configured channel.
+`jsonNumberPullChannel(spec)` performs an HTTPS GET of a URL fixed by the
+template builder, reads one finite number at a JSON Pointer, and can send a
+named data secret in a header. Watch params only fill URL placeholders.
+`WatchPushChannel` adapts a vendor's signature format and extracts numeric
+events. One Worker and one SQLite `WatchHub` instance serve one Host binding.
+The instance is named by the binding ID and its `generation`.
 
 - **Scheduling.** The hub keeps one Durable Object alarm at the earliest next
   check of its active watches and deletes it when none is due, so an idle
@@ -1184,6 +1185,17 @@ binding; the instance is named by the binding id and its `generation`.
   count it stops checking with `inbox_full` and resumes after an ack. A hit is
   identified by `(bindingId, generation, seq)`; `seq` is monotonic within a
   generation even after the inbox empties.
+- **Signed vendor ingress.** `POST /v1/push/<sourceId>` accepts signed JSON
+  from a registered push source. The Worker caps the raw body and verifies
+  the signature and timestamp before contacting the Hub. Global Ed25519 and
+  ECDSA P-256 public keys are pinned in the template by key ID and require a
+  signed recipient that matches the Worker URL or a custody-provisioned
+  recipient ID. The Hub deduplicates events in `push_dedupe` before evaluating
+  matching active watches and refuses a sealed generation with
+  `503 generation_sealed`. Push watches have no alarm and resume evaluation
+  when an inbox acknowledgement clears `inbox_full`. The Hub stores only
+  numeric readings and event hashes from the push. Public requests count
+  toward the Worker's quota, including requests rejected before the Hub.
 - **`watch-inbox.v1`.** `GET /v1/inbox?after=<seq>` (≤ 64 hits, ascending,
   each with its `generation`), `POST /v1/inbox/ack { through }` and
   `GET /v1/status` (`inboxProtocol: 1`, `templateDigest`, daily counters and
@@ -1222,9 +1234,7 @@ A lost ack makes a re-read that deduplicates on the hit identity. A page from
 another binding or generation is refused whole. When `/v1/status` reports a
 template digest other than the one the Host ships, the connection is
 `upgrade_needed`: the Host reads and acknowledges the inbox and reads status,
-and refuses dry runs and watch changes. ADR-063 reserves `POST /v1/push/<sourceId>`
-on the Worker. Inbound verification and delivery are later slices. Topology H
-is outside the Watch contract.
+and refuses dry runs and watch changes. Topology H is outside the Watch contract.
 
 The custody and deployment operations (`@byok-sdk/watch-worker/custody`) run
 under `byok-cloudflare-custody` (ADR-058 D5). `connectWatchWorker`,

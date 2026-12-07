@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "13544ba1b3ab3540053cf73f010224b2719729ea4906a0f4061a89108e5b81c0"
+    "snapshotSha256": "55752b31831d8cb330de599df0fda93c6437c1f2b9738d42b25f2e0833d4398f"
   },
   "configFields": {
     "status": "tracked",
@@ -90,6 +90,33 @@
         "export:@byok-sdk/protocol/watch#satisfiedOnce",
         "export:@byok-sdk/protocol/watch#stepCondition",
         "export:@byok-sdk/protocol/watch#watchManagedSecrets"
+      ]
+    },
+    {
+      "id": "signed-watch-worker-ingress",
+      "impact": "breaking",
+      "summary": "Worker templates pass WatchSourceBinding values to createWatchWorker. Replace jsonNumberSource with a descriptor and jsonNumberPullChannel, or register a signed vendor push adapter. Rebuild and switch templates by sealing and draining the prior generation. The Host inbox stays on watch-inbox.v1.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
+      "items": [
+        "export:@byok-sdk/watch-worker#JsonNumberPullChannelSpec",
+        "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",
+        "export:@byok-sdk/watch-worker#WatchPullChannel",
+        "export:@byok-sdk/watch-worker#WatchPushChannel",
+        "export:@byok-sdk/watch-worker#WatchPushSignature",
+        "export:@byok-sdk/watch-worker#WatchSource",
+        "export:@byok-sdk/watch-worker#WatchSourceBinding",
+        "export:@byok-sdk/watch-worker#createWatchWorker",
+        "export:@byok-sdk/watch-worker#jsonNumberPullChannel",
+        "export:@byok-sdk/watch-worker#jsonNumberSource"
+      ]
+    },
+    {
+      "id": "watch-worker-delete-secret",
+      "impact": "additive",
+      "summary": "Custody callers can use deleteWatchSecret from @byok-sdk/watch-worker/custody to remove a retired source secret with the Worker Editor token after the vendor finishes rotating its signing key.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
+      "items": [
+        "export:@byok-sdk/watch-worker/custody#deleteWatchSecret"
       ]
     }
   ],
@@ -320,6 +347,61 @@
       "item": "export:@byok-sdk/protocol/watch#watchManagedSecrets",
       "change": "added",
       "entry": "watch-source-channels"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#JsonNumberPullChannelSpec",
+      "change": "added",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",
+      "change": "removed",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#WatchPullChannel",
+      "change": "added",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#WatchPushChannel",
+      "change": "added",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#WatchPushSignature",
+      "change": "added",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#WatchSource",
+      "change": "removed",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#WatchSourceBinding",
+      "change": "added",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#createWatchWorker",
+      "change": "changed",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#jsonNumberPullChannel",
+      "change": "added",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker#jsonNumberSource",
+      "change": "removed",
+      "entry": "signed-watch-worker-ingress"
+    },
+    {
+      "item": "export:@byok-sdk/watch-worker/custody#deleteWatchSecret",
+      "change": "added",
+      "entry": "watch-worker-delete-secret"
     }
   ]
 }

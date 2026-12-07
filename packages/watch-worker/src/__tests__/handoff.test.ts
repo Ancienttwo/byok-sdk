@@ -11,9 +11,9 @@ import { resumeWatchGeneration, sealWatchGeneration, upgradeWatchTemplate, write
 import { createWatchInboxReader, generateWatchInboxKey, watchInboxKeyHash, type WatchInboxReader } from '../inbox.js';
 import { WATCH_SECRETS, WATCH_VARS } from '../env.js';
 import { BINDING_ID, TEMPLATE_DIGEST, TICKER, harness } from '../worker/fake-do.test-support.js';
-import { jsonNumberSource } from '../worker/source.js';
+import { jsonNumberPullChannel } from '../worker/source.js';
 
-const ticker = jsonNumberSource(TICKER, { url: 'https://ticker.example/{pair}', pointer: '/price' });
+const ticker = { descriptor: TICKER, pull: jsonNumberPullChannel({ url: 'https://ticker.example/{pair}', pointer: '/price' }) };
 const ORIGIN = `https://byok-watch-${BINDING_ID}.acct.workers.dev`;
 const ACCOUNT = '0123456789abcdef0123456789abcdef';
 const TEMPLATE = { bytes: new TextEncoder().encode('export default {};'), compatibilityDate: '2026-11-01' };

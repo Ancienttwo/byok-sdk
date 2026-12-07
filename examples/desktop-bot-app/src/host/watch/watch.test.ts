@@ -5,12 +5,11 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InMemorySecretStore } from '@byok-sdk/keys';
 import type { CardStart, Watch, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
-import { checkWatchCatalog, type WatchConfig, type WatchInboxHit } from '@byok-sdk/protocol/watch';
+import { checkWatchCatalog, type WatchConfig, type WatchInboxHit, type WatchSourceDescriptor } from '@byok-sdk/protocol/watch';
 import { watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { runCustody } from '../../custody/child.ts';
 import { credentialEntry, ADMIN_KEY_ENTRY, WATCH_CREDENTIAL_NAMESPACE, type CloudflareCustodyRequest } from '../../watch/custody/protocol.ts';
 import { parseCloudflareCustodyRequest, runCloudflareCustody, runCloudflareCustodyCommand } from '../../watch/custody/role.ts';
-import { jsonNumberSource } from '@byok-sdk/watch-worker';
 import { WATCH_CATALOG } from '../../watch/sources.ts';
 import { hostOffer, type ConversationWatches } from '../k8/conversation.ts';
 import { watchBindingFile, watchBindingStore, type ConnectedBinding } from './binding.ts';
@@ -23,13 +22,12 @@ const EDITOR_TOKEN = 'cf-editor-token-value-0123456789';
 const DATA_KEY = 'data-key-value-0123456789';
 /** A keyed source beside the shipped keyless one: the data-key flow a fork's own sources use. */
 const DATA_SECRET = 'DATA_API_KEY';
-const KEYED = jsonNumberSource(
-  { id: 'keyed', label: 'Keyed quote', unit: 'USD', params: { symbol: { type: 'string', maxLength: 12, description: 'Symbol' } },
-    tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }], holidays: { through: 2027, dates: [] } } },
-    secrets: [DATA_SECRET] },
-  { url: 'https://data.example.com/quote?symbol={symbol}', pointer: '/c', secretHeader: { header: 'X-Key', secret: DATA_SECRET } },
-);
-const CATALOG = [...WATCH_CATALOG, KEYED.descriptor];
+const KEYED: WatchSourceDescriptor = {
+  id: 'keyed', label: 'Keyed quote', unit: 'USD', params: { symbol: { type: 'string', maxLength: 12, description: 'Symbol' } },
+  tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }], holidays: { through: 2027, dates: [] } } },
+  secrets: [DATA_SECRET],
+};
+const CATALOG = [...WATCH_CATALOG, KEYED];
 const TEMPLATE: WatchTemplate = { bytes: new TextEncoder().encode('export default {};'), compatibilityDate: '2026-11-25' };
 const CONFIG: WatchConfig = {
   title: 'EUR/USD above 1.2', source: { id: 'fx-rate', params: { base: 'EUR', quote: 'USD' } }, condition: { op: 'gt', value: 1.2 },
