@@ -912,7 +912,7 @@
   "resources.confirmRemove": "Remove this file?",
   "resources.confirmRemoveDetail": "The Bot's copy of {name} is deleted. Your original stays.",
   "resources.confirmUnlink": "Unlink this folder?",
-  "resources.confirmUnlinkDetail": "{name} stays on your computer. The Bot can’t open it any more.",
+  "resources.confirmUnlinkDetail": "{name} stays on your computer. From its next reply, the Bot can’t open it any more; a reply already running keeps it until it ends.",
   "resources.file": "File",
   "resources.folder": "Folder",
   "resources.hint": "The Bot can open only these and its own files. While it has any, it asks you before it runs a command or another tool.",
