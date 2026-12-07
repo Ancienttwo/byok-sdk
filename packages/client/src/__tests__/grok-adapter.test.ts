@@ -1222,14 +1222,14 @@ describe('AgyAdapter', () => {
     const tree = git('write-tree');
     const head = git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit-tree', tree, '-m', 'fixture');
     git('update-ref', 'HEAD', head);
-    const resourceFolders = await projectReaderResourceFolders(run, home, [repo], true);
+    const resourceFolders = await projectReaderResourceFolders(run, home, [{ path: repo, access: 'write' }], true);
     try {
-      const worktree = resourceFolders[0]!;
+      const worktree = resourceFolders[0]!.path;
       expect(path.relative(run, worktree).split(path.sep)[0]).toBe('.byok-resource-worktrees');
       expect(git('worktree', 'list', '--porcelain')).toContain(worktree);
       const resources = await agyCtx();
       const session = await open(agy(sdkHome), { target: AGY_TARGET, instruction: 'hello' }, {
-        ...resources, workspaceDir: run, reader: { canonicalHome: home }, resourceFolders,
+        ...resources, workspaceDir: run, reader: { canonicalHome: home }, resourceFolders: [worktree],
       });
       await turn(session);
       const frames = facts(resources.log);

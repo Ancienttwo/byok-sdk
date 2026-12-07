@@ -108,7 +108,8 @@ export interface DaemonBranding {
 
 /** Local offer settings frozen before the runtime starts. No field is accepted from the wire. */
 export interface DaemonOfferOptions {
-  readonly resourceFolders?: readonly string[];
+  /** Absolute paths outside the Agent home with the Host's per-folder access grant. */
+  readonly resourceFolders?: readonly { readonly path: string; readonly access: 'read' | 'write' }[];
   readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
   /** Host-installed cf binary and usage skill directories for ordinary local reader offers. */
   readonly cloudflareCli?: { readonly binDir: string; readonly skillId: string; readonly skillDir: string };

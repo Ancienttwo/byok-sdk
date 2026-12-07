@@ -72,7 +72,7 @@ export interface ConversationOptions {
   /** Device runtime capabilities, K8 Turn admission, quota reads and reader session pinning (ADR-064 D5/D6, ADR-057 D4). */
   readonly runtime?: BotRuntimeAccess;
   /** Local resource folders granted to a Bot's executor reader Turns (ADR-043 revised). */
-  readonly resourceFolders?: (botId: string) => readonly string[];
+  readonly resourceFolders?: NonNullable<BotOptions['resourceFolders']>;
   /** Invoked synchronously after K8 is constructed, before `recover()`, so `DaemonConfig.resolveOfferOptions` can bind immediately. */
   readonly onBotCreated?: (bot: BotCollaboration) => void;
   /** K8's `dreaming` from the user's settings (`dreamingOption`): `false` turns dreaming off and ends open dream routines. */
