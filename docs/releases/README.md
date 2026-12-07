@@ -13,29 +13,35 @@ publication authorization. Follow the
 
 ## Desktop update feed (#2844)
 
-Exact-SHA release validation configures the desktop updater and publishes the
-macOS and Linux update archives after `CI required` passes. The publish job
-uses the `release` GitHub environment and writes to the public R2 bucket
-`byok-desktop-updates` under `desktop/`. Windows packaging currently produces
-an installer and supplies no update archive.
+The feed lives in the public R2 bucket `byok-desktop-updates` under
+`desktop/`. Publishing it is a publication step, like npm: it runs only after
+the owner authorizes the release.
 
-- Set the `release` environment variable `BYOK_UPDATE_FEED_URL` to
-  `https://pub-f8a58d1c12b248108b861d0359e1132c.r2.dev/desktop` and
-  `BYOK_UPDATE_PUBLIC_KEY` to the contents of the NSH `.pub` file.
-- Set `BYOK_UPDATE_SIGNING_KEY` to the matching NSH `.secret` file contents.
-  Set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for object writes to
-  the bucket. Keep all three in the `release` environment secrets.
-- Bump the desktop version in `examples/desktop-bot-app/nsh-app/nsh.json`
-  for each new desktop release. Archive names include that version. The job
-  uploads the archives before writing `latest.json` and `latest.json.sig`.
-  Check that both manifest objects are present after the publish job succeeds.
-  If publication stops between those writes, clients reject the unmatched
-  signature until the same release is republished.
+- **Validation.** Exact-SHA release validation (`ci.yml` `workflow_dispatch`
+  with `release_sha`) packages the desktop app with the updater configured from
+  the repository variables `BYOK_UPDATE_FEED_URL`
+  (`https://pub-f8a58d1c12b248108b861d0359e1132c.r2.dev/desktop`) and
+  `BYOK_UPDATE_PUBLIC_KEY` (the NSH `.pub` contents). Both are public values. It
+  retains the Linux update archive as the `desktop-update-Linux` artifact.
+- **Publication.** After the npm packages are published, dispatch
+  `.github/workflows/desktop-update-publish.yml` with the accepted
+  `release_sha` and the validation `run_id`. In the `release` environment it
+  verifies that run, signs `latest.json` with `BYOK_UPDATE_SIGNING_KEY`, uploads
+  the archive first and writes `latest.json` and `latest.json.sig` last. It
+  needs the `release` secrets `CLOUDFLARE_API_TOKEN` (R2 object write on the
+  bucket) and `CLOUDFLARE_ACCOUNT_ID`. If it stops between the two manifest
+  writes, clients reject the unmatched signature until the same release is
+  published again.
+- **Platforms.** Only Linux joins the feed. Windows produces an installer, and
+  the CI macOS package is ad-hoc signed, so its archive must not replace a
+  Developer ID-signed app on users' Macs. macOS joins once release validation
+  signs and notarizes with Developer ID.
+- Bump the desktop version in `examples/desktop-bot-app/nsh-app/nsh.json` for
+  each desktop release; archive names include it.
 
 The `r2.dev` endpoint is rate-limited. Before real users rely on updates, put a
-custom domain on the bucket and use its `/desktop` URL for release packaging.
-The current macOS package lane uses ad-hoc signing. User distribution also
-requires the OS signing and notarization described in the forking guide.
+custom domain on the bucket and point `BYOK_UPDATE_FEED_URL` at its `/desktop`
+URL.
 [Cloudflare R2 limits](https://developers.cloudflare.com/r2/platform/limits/#rate-limiting-on-managed-public-buckets-through-r2dev)
 · [Desktop shipping guide](../../examples/desktop-bot-app/FORKING.md#5-shipping-updates)
 

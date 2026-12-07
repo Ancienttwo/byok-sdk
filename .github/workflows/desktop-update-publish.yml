@@ -1,0 +1,158 @@
+name: Desktop update publish
+
+# #2844: publishes the desktop update feed for a release the owner has already
+# authorized. Release validation (ci.yml workflow_dispatch with release_sha)
+# builds and retains the Linux update archive; this workflow verifies that run,
+# signs latest.json with the release key and writes the archive first, then
+# latest.json and latest.json.sig, to the R2 bucket byok-desktop-updates under
+# desktop/. Dispatch it at publication time, after the npm packages are out.
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact 40-character main or release/* SHA that release validation accepted
+        required: true
+        type: string
+      run_id:
+        description: ID of that successful ci.yml release validation run
+        required: true
+        type: string
+
+concurrency:
+  group: byok-desktop-updates
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    name: Publish the desktop update feed
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    steps:
+      - name: Verify the accepted release validation run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ && "$RUN_ID" =~ ^[0-9]+$ ]]
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
+          jq -e --arg sha "$RELEASE_SHA" '.path == ".github/workflows/ci.yml" and .event == "workflow_dispatch"
+            and .status == "completed" and .conclusion == "success" and .head_sha == $sha
+            and (.head_branch == "main" or (.head_branch | startswith("release/")))' <<< "$run" > /dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Verify pinned Bun archive
+        shell: node {0}
+        run: |
+          const { createHash } = require('node:crypto');
+          const { readFileSync, writeFileSync, mkdirSync, mkdtempSync, copyFileSync, chmodSync, rmSync } = require('node:fs');
+          const { homedir } = require('node:os');
+          const { join } = require('node:path');
+          const { execFileSync } = require('node:child_process');
+          (async () => {
+            // setup-bun executes existing/cached binaries without checking their digest.
+            // Seed its pinned install path only from a verified release archive.
+            const version = '1.4.4';
+            if (JSON.parse(readFileSync('package.json', 'utf8')).packageManager !== `bun@${version}`) {
+              throw new Error('Update the pinned Bun archive checksums with packageManager');
+            }
+            const platform = { linux: 'linux', darwin: 'darwin', win32: 'windows' }[process.platform];
+            const arch = { x64: 'x64', arm64: 'aarch64' }[process.arch];
+            const baseline = platform === 'linux' && arch === 'x64' && !readFileSync('/proc/cpuinfo', 'utf8').includes('avx2');
+            const asset = `bun-${platform}-${arch}${baseline ? '-baseline' : ''}`;
+            // oven-sh/bun bun-v1.4.4 release asset SHA256 values.
+            const checksums = {
+              'bun-linux-x64': 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c',
+              'bun-linux-x64-baseline': 'e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76',
+              'bun-darwin-aarch64': 'c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510',
+              'bun-darwin-x64': '50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e',
+              'bun-windows-x64': 'cd2c0fccc78f3ede1f50ca827a15f063eda13d4d150a3d0674f4f6e323d864a5',
+            };
+            if (!checksums[asset]) throw new Error(`No pinned Bun checksum for ${asset}`);
+            const url = `https://github.com/oven-sh/bun/releases/download/bun-v${version}/${asset}.zip`;
+            // GitHub release downloads intermittently return 5xx/429; retry only those and network errors.
+            let bytes;
+            for (let attempt = 1; ; attempt++) {
+              try {
+                const response = await fetch(url);
+                if (!response.ok) {
+                  const failure = new Error(`Bun download failed: ${response.status}`);
+                  failure.permanent = response.status < 500 && response.status !== 429;
+                  throw failure;
+                }
+                bytes = Buffer.from(await response.arrayBuffer());
+                break;
+              } catch (error) {
+                if (error.permanent || attempt === 4) throw error;
+                await new Promise(resolve => setTimeout(resolve, 5000 * 3 ** (attempt - 1)));
+              }
+            }
+            if (createHash('sha256').update(bytes).digest('hex') !== checksums[asset]) {
+              throw new Error(`Bun SHA256 mismatch: ${asset}`);
+            }
+            const temp = mkdtempSync(join(process.env.RUNNER_TEMP, 'verified-bun-'));
+            try {
+              const archive = join(temp, 'bun.zip');
+              writeFileSync(archive, bytes);
+              if (process.platform === 'win32') execFileSync('tar', ['-xf', archive, '-C', temp]);
+              else execFileSync('unzip', ['-q', archive, '-d', temp]);
+              const bin = join(homedir(), '.bun', 'bin');
+              const exe = process.platform === 'win32' ? 'bun.exe' : 'bun';
+              mkdirSync(bin, { recursive: true });
+              copyFileSync(join(temp, asset, exe), join(bin, exe));
+              chmodSync(join(bin, exe), 0o755);
+            } finally {
+              rmSync(temp, { recursive: true, force: true });
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun ci
+      - name: Ensure pinned NSH CLI
+        run: node examples/desktop-bot-app/scripts/nsh.mjs ensure
+      - name: Download the accepted desktop update archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-update-Linux
+          path: ${{ runner.temp }}/desktop-update
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Sign the desktop update manifest
+        shell: bash
+        env:
+          BYOK_UPDATE_FEED_URL: ${{ vars.BYOK_UPDATE_FEED_URL }}
+          BYOK_UPDATE_PUBLIC_KEY: ${{ vars.BYOK_UPDATE_PUBLIC_KEY }}
+          BYOK_UPDATE_SIGNING_KEY: ${{ secrets.BYOK_UPDATE_SIGNING_KEY }}
+        run: |
+          cd "$RUNNER_TEMP/desktop-update"
+          shopt -s nullglob
+          archives=(*.tar.gz)
+          if (( ${#archives[@]} != 1 )); then
+            echo 'Expected exactly one accepted Linux update archive' >&2
+            exit 1
+          fi
+          node "$GITHUB_WORKSPACE/examples/desktop-bot-app/scripts/nsh.mjs" update-manifest "$PWD" "${archives[@]}"
+      - name: Upload the archive, then publish the signed manifest
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the release environment}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID in the release environment}"
+          cd "$RUNNER_TEMP/desktop-update"
+          prefix=byok-desktop-updates/desktop
+          for archive in *.tar.gz; do
+            bunx wrangler@4.158.0 r2 object put "$prefix/$archive" --remote --file "$archive"
+          done
+          bunx wrangler@4.158.0 r2 object put "$prefix/latest.json" --remote --file latest.json --content-type application/json --cache-control no-store
+          bunx wrangler@4.158.0 r2 object put "$prefix/latest.json.sig" --remote --file latest.json.sig --cache-control no-store
