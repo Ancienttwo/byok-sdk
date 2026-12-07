@@ -436,9 +436,12 @@ export const usageView = resource(
   },
   async (_source, info): Promise<UsageView | null> => {
     clearTimeout(usageRereadTimer);
-    const view = await bridge.call("usage.view", undefined);
-    if (!info.signal.aborted) usageRereadTimer = setTimeout(reloadUsageView, USAGE_REREAD_MS);
-    return view;
+    try {
+      return await bridge.call("usage.view", undefined);
+    } finally {
+      // A failed read tries again on the same hour, so one bridge error does not stop the line updating.
+      if (!info.signal.aborted) usageRereadTimer = setTimeout(reloadUsageView, USAGE_REREAD_MS);
+    }
   },
 );
 
