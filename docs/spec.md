@@ -5842,6 +5842,29 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     without entering Host memory or model context; the Host-generated
     `inbox key` writes only its SHA-256 hash as a Worker secret via `cf`.
 
+## Desktop Host connection, usage, and permissions bridge (ADR-065)
+
+Desktop Host bridge version 23 adds `connect.*`, `usage.*`, and `permissions.*`.
+The public desktop Host has no product account adapter, inbound MCP catalog, or
+product meter. Downstream Hosts supply those extensions through
+`HostCompositionOptions`.
+
+- Product account adapters own device authorization, relay protocol, and OS
+  credential custody. Verification and billing links must use HTTPS and match
+  an exact origin in the app's external-origin allowlist.
+- Inbound MCP uses a dedicated loopback listener and per-key MCP sessions.
+  The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.
+  The Host returns a key once and stores a salted digest. Revocation closes
+  the key's sessions. The newest 500 calls retain only the defined metadata
+  columns. Host store schema 13 owns both tables.
+- Usage reads quota through the runtime adapter and passes validated product
+  meter rows to the renderer. The Turn sink reads SDK device terminal evidence
+  during K8 projection delivery. Sinks deduplicate retries by task ID.
+- Reserved product toolsets are read-only bridge rows. `permissions.json`
+  stores mutable cloud-origin rule overrides. Cloud effects and confirmation
+  stay locked off. Relay ingress requires the K8 origin rules and the daemon's
+  non-interactive tool authorization.
+
 ## K8 model profiles and provider selection (ADR-064)
 
 [ADR-064](adr/ADR-064-model-profiles-and-provider-selection.md) defines model
@@ -6209,13 +6232,25 @@ New elements and blocks are appended. The root, element ids and types, the
 contents of existing block declarations and Host-owned attempt records are
 immutable. A removed block id cannot be reused in the same patch.
 
+Issue #2846 adds `/elements/<i>/visibleWhen` for the whole top-level
+`{ filter, in }` condition. Use `add` to set or overwrite it, `replace` to
+update an existing condition and `remove` to clear it. `replace` and
+`remove` require the field to exist. Subpaths are forbidden. Put condition
+edits before any `remove /elements/<j>` because element removal shifts
+higher indices. Remove elements from highest index to lowest. A patch still
+has at most 16 operations.
+
 A Host calls `parseReportPatch` before looking up the report. In the write
 transaction it checks visibility and any quotas, then calls
 `checkReportPatchRevision(baseRev, currentRev)` before applying the ops.
 `applyReportSpecPatch` copies the spec and applies ops in order, returning
 an unvalidated candidate. Pass it through `validateReportLayout` with
 evidence for retained and new blocks. The validator checks all text, including
-unchanged text that may have lost its evidence. Call
+unchanged text that may have lost its evidence. It checks filter ids and
+option values and requires every visible container to have a visible content
+child under every filter selection. When clearing conditions over several
+patches, clear descendants before their container so each revision meets
+that rule. Call
 `patchReportPayload(basePayload, currentRev, baseRev, validatedSpec, newFirstAttempts)`
 to check the revision and materialize the result with retained attempt history
 and at least one ready block. Check `reportEnvelopeFits` before committing.

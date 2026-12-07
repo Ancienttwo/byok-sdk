@@ -73,15 +73,15 @@ function newDaemon(fx: Pick<Fixture, 'root' | 'listener' | 'adapter' | 'deviceCr
 }
 type Effects = Parameters<typeof Conversation.open>[0]['effects'];
 const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution'>, dreaming: { models: string[] } | false = false,
-  readOnlyToolsets: readonly string[] = [], effects: Effects = noEffects) =>
+  readOnlyToolsets: readonly string[] = [], effects: Effects = noEffects, turnUsageSink?: Parameters<typeof Conversation.open>[0]['turnUsageSink']) =>
   Conversation.open({ server: fx.server, productId, ledgerFile: path.join(fx.root, 'host', 'k8.sqlite'), store: fx.store, execution: fx.execution,
-    models: { default: fx.execution }, dreaming, readOnlyToolsets, effects, timeZones: ['UTC'] });
+    models: { default: fx.execution }, dreaming, readOnlyToolsets, effects, turnUsageSink, timeZones: ['UTC'] });
 const openDreams = (fx: Fixture) => Object.values(fx.conversation.bot.ledger.snapshot().routines)
   .filter(row => row.definition.id.startsWith('dream:') && row.lifecycle !== 'completed');
 
 /** K8's synthetic adapter on a real embedded server, loopback listener and daemon; the store and K8 ledger are files. */
 async function open(dreaming: { models: string[] } | false = false, readOnlyToolsets: readonly string[] = [],
-  effects?: (store: HostStore, root: string) => Promise<Effects>): Promise<Fixture> {
+  effects?: (store: HostStore, root: string) => Promise<Effects>, turnUsageSink?: Parameters<typeof Conversation.open>[0]['turnUsageSink']): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-k8-'));
   await mkdir(path.join(root, 'host'));
   let conversation: Conversation | undefined;
@@ -101,7 +101,7 @@ async function open(dreaming: { models: string[] } | false = false, readOnlyTool
     terminalProjection: { mode: 'result-document', contract: 'desktop-test-v1', schema: { type: 'object' } },
   } };
   const store = HostStore.open(path.join(root, 'host', 'store.sqlite'));
-  conversation = await openConversation({ root, server, store, execution }, dreaming, readOnlyToolsets, effects ? await effects(store, root) : noEffects);
+  conversation = await openConversation({ root, server, store, execution }, dreaming, readOnlyToolsets, effects ? await effects(store, root) : noEffects, turnUsageSink);
   f = { root, server, listener, daemon, adapter, store, conversation, execution, deviceCredentials };
   return f;
 }
@@ -129,6 +129,30 @@ function historyOf(fx: Fixture, turnId: string): Array<{ lines: Array<{ speaker:
   const instruction = String(fx.conversation.bot.core.intent(turnId)!.execution.payload.instruction);
   return JSON.parse(instruction.split('\nContextPack:\n')[1]!).history.recent;
 }
+
+it('delivers committed terminal usage through the retried Turn projection', async () => {
+  const recordTurnUsage = vi.fn()
+    .mockRejectedValueOnce(new Error('Meter unavailable'))
+    .mockResolvedValue(undefined);
+  const fx = await open(false, [], undefined, { recordTurnUsage });
+  const threadId = mainThreadId(WRITER.id);
+  await fx.conversation.saveBot(WRITER);
+  const turnId = await fx.conversation.send('usage-retry', WRITER.id, threadId, 'Count this turn');
+  const session = await running(fx, turnId);
+  const taskId = fx.conversation.bot.core.intent(turnId)?.taskId;
+  session.emit({ type: 'usage', inputTokens: 12, outputTokens: 7 });
+  await session.finish({}, true, 'Answer');
+  await vi.waitFor(() => expect(recordTurnUsage).toHaveBeenCalledOnce(), { timeout: 10_000 });
+  expect(Object.values(fx.conversation.bot.ledger.snapshot().outbox))
+    .toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'projection', id: expect.stringMatching(/^bot-turn:/) })]));
+  await fx.conversation.close();
+  fx.conversation = await openConversation(fx, false, [], noEffects, { recordTurnUsage });
+  await ended(fx, turnId);
+  expect(recordTurnUsage.mock.calls.length).toBeGreaterThanOrEqual(2);
+  const report = { botId: WRITER.id, threadId, turnId, taskId, origin: 'local', terminalState: 'complete',
+    usage: expect.objectContaining({ promptTokens: 12, completionTokens: 7 }) };
+  for (const invocation of recordTurnUsage.mock.calls) expect(invocation).toEqual([expect.objectContaining(report)]);
+}, 30_000);
 
 it('writes the reply after the outcome, carries it into the next history, and clears the epoch', async () => {
   const fx = await open();
@@ -852,7 +876,7 @@ it.each([
     const file = path.join(root, 'store.sqlite');
     await write(file);
     const before = await readFile(file);
-    expect(() => HostStore.open(file)).toThrow(/reads only schema 12\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/reads only schema 13\. Start fresh/);
     expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -868,15 +892,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 13 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 14 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(12);
+    expect(readSqliteFileUnchanged(file, version)).toBe(13);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 13/);
+    expect(() => HostStore.open(file)).toThrow(/schema 14/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -894,7 +918,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 13 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 14 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).

@@ -57,9 +57,9 @@ ADR-056 交付了多块动态研报 v1（`dynamic_report.v1`），在 `main` 上
 
 | RFC 6902 操作 | 是否允许 | 理由 |
 |---|---|---|
-| `add` | **允许** | 追加新元素（`/elements/-`）、追加新块声明（`/blocks/-`）、向 `children`/`citations` 插入或追加 id、补设可选属性 `subtitle`/`description` |
-| `remove` | **允许** | 删除非根元素（`/elements/<idx>`）、删除块声明（`/blocks/<idx>`）、移除 `children`/`citations` 某项、清除可选属性 `subtitle`/`description` |
-| `replace` | **允许** | 更新已有元素的 `props`（整体或单字段）与容器的 `children`（整体或单项），包括重排与跨容器换父节点 |
+| `add` | **允许** | 追加新元素（`/elements/-`）、追加新块声明（`/blocks/-`）、向 `children`/`citations` 插入或追加 id、补设可选属性 `subtitle`/`description`，设置 `visibleWhen` |
+| `remove` | **允许** | 删除非根元素（`/elements/<idx>`）、删除块声明（`/blocks/<idx>`）、移除 `children`/`citations` 某项、清除可选属性 `subtitle`/`description` 与 `visibleWhen` |
+| `replace` | **允许** | 更新已有元素的 `props`（整体或单字段）与容器的 `children`（整体或单项），包括重排与跨容器换父节点，也可更新已有的 `visibleWhen` |
 | `move` | **排除** | `dynamic_report.v1` 的展示顺序由父容器 `children[]` 决定，不由扁平数组 `elements[]` 的下标决定（`packages/protocol/src/report-layout.ts:89,119`）。对 `elements[]`/`blocks[]` 做 `move` 对布局毫无语义且会令后续下标错位；对 `children[]` 重排或跨容器移动已可用 `replace`（或 `remove` + `add`）明确表达，引入 `from` 指针与 RFC 6902 §4.4 前缀环校验零增益 |
 | `copy` | **排除** | 复制元素会必然触发 `duplicate_id` 与 `orphan`（`packages/protocol/src/report-layout.ts:256,279`）；复制块会触发 `duplicate_block_id`（`packages/protocol/src/report-layout.ts:306`）与 `block_ref_duplicate`（`examples/desktop-bot-app/src/host/reports/service.ts:110`）；复制长 `markdown` 或数组会在进入后置体积检查前制造 JSON 膨胀放大风险（小型补丁放大出超大候选对象） |
 | `test` | **排除** | 文档级并发控制已由必填 `baseRev` 在 SQLite 事务内原子强制（D4），不需要第二套字段级前置条件机制；`test` 需要 RFC 6902 §4.6 的通用 JSON 深度相等实现，增大 L1 包体积（当前预算 `23334` 字节，`api-surface/entries.json:2874`），且模型对长 `markdown` 写 `test` 极易因空格/标点引发无意义冲突并挤占补丁字节配额 |
@@ -80,6 +80,7 @@ ADR-056 交付了多块动态研报 v1（`dynamic_report.v1`），在 `main` 上
 | 元素属性整体（元素字段级） | `/elements/<idx>/props` | `replace` | 整体替换已有元素的 `props`（例如同时更新 `narrative` 的 `markdown` 与 `citations`），元素 `id` 与 `type` 不可变 |
 | 元素必填/可编辑属性（字段级） | `/elements/<idx>/props/<field>` | `replace` | `<field>` 取自 `dynamic_report.v1` 全部元素属性名的语法闭集（`title`/`subtitle`/`layout`/`heading`/`description`/`columns`/`defaultTabId`/`label`/`markdown`/`citations`/`tone`/`body`/`blockId`/`emphasis`）；按 RFC 6902 §4.3，目标键必须已存在 |
 | 元素可选属性（字段级） | `/elements/<idx>/props/subtitle`、`/elements/<idx>/props/description` | `add`, `remove` | 分别对应 `report_root.props.subtitle` 与 `section.props.description`；`add` 按 RFC 6902 §4.1 设置或覆盖，`remove` 要求目标键已存在；若误加到其他元素类型上，由步骤 5 的 `validateReportLayout`（单一 zod schema）报 `schema` `unknown`，不在路径解析器内复制第二份元素类型→属性映射表 |
+| 元素可见条件（元素字段级） | `/elements/<idx>/visibleWhen` | `add`, `replace`, `remove` | 整体设置、替换或清除现有元素的顶层 `{ filter, in }`。 `add` 创建或覆盖，`replace` 与 `remove` 要求该键已存在。对 `report_root`、`tab_panel` 或 `filter_bar` 设置此键时，由 `validateReportLayout` 报 `schema` 的 `unknown` 问题。 |
 | 引用列表单项（字段级） | `/elements/<idx>/props/citations/<arrIdx>` | `add` | 向 `narrative`/`callout` 的 `citations` 插入或追加一个 `reportBlockId` |
 | 引用列表单项（字段级） | `/elements/<idx>/props/citations/<idx>` | `remove`, `replace` | 删除或替换 `citations` 中已有的一项 |
 | 块声明增删（块级） | `/blocks/-` | `add` | 仅允许末尾追加一条新 `ReportBlockSpec`（`{ blockId, kind, binding }`），且 `blockId` 不得与 `baseSpec.blocks` 中任何已有（含同补丁刚删除的）`blockId` 重复（`rule: "block_id_reused"`） |
@@ -91,11 +92,12 @@ ADR-056 交付了多块动态研报 v1（`dynamic_report.v1`），在 `main` 上
 - `/schemaVersion`、`/root`：版本与根节点标识不可变。
 - `/elements/<idx>` 的 `add`/`replace`，以及 `/elements/<idx>/id`、`/elements/<idx>/type`：禁止中间插入导致下标漂移；禁止在同一个 `element.id` 下偷换组件类型（换类型须显式 `add /elements/-` + 改父 `children` + `remove` 旧元素）。
 - `/blocks/<idx>` 的 `add`/`replace`，以及 `/blocks/<idx>/blockId`、`/blocks/<idx>/kind`、`/blocks/<idx>/binding`（含 `binding` 内部任意子路径）：**块声明一经创建不可原地修改**，保护 ADR-056 D4 不变量——每个 `blockId` 始终只对应一条原始 `kind` + `binding` 及其 `attempts[]` 历史；替换数据源必须用新 `blockId` 做 `add /blocks/-` + 改 `data_block.props.blockId` + `remove` 旧块。
+- `/elements/<idx>/visibleWhen` 的任意子路径（例如 `/visibleWhen/in/0`）：筛选 id 与选项值作为一个对象更新。
 - 原型链敏感段（`__proto__`、`constructor`、`prototype`）与畸形 RFC 6901 转义（`~` 后不是 `0` 或 `1`）：封闭文法直接拒绝。
 
 **为什么一次补丁必须允许多条原子操作（而非单条 op）**：`validateReportLayout` 强制树无孤儿（`orphan`，`packages/protocol/src/report-layout.ts:279`）且所有块均已挂载（`block_not_mounted`，`packages/protocol/src/report-layout.ts:319`）。新增一个数据块至少需要 3 条原子操作（`add /blocks/-` + `add /elements/-` + `add /elements/<p>/children/-`），删除一个数据块至少需要 3 条原子操作（摘除父 `children` + 删 `data_block` + 删 `blocks/<idx>`）。任何单条 op 都会停在非法中间态，因此「单份研报、1..N 条 op、整批原子提交或回滚」是最小可行单位。
 
-**下标顺序说明**：`ops[]` 严格遵守 RFC 6902 §3 顺序执行。`add` 仅允许末尾追加 `/-` 不会改变既有下标；同一补丁包含多条 `remove` 时，调用方（及 `patch_report` 工具描述）应将 `replace`/`add` 排在 `remove` 之前，并按从大到小的下标删除，避免误伤后续 op 下标。
+**下标顺序说明**：`ops[]` 严格遵守 RFC 6902 §3 顺序执行。`add` 仅允许末尾追加 `/-` 不会改变既有下标；同一补丁包含多条 `remove` 时，调用方（及 `patch_report` 工具描述）应将 `replace`/`add` 排在 `remove` 之前，并按从大到小的下标删除，避免误伤后续 op 下标。 `/elements/<idx>/visibleWhen` 的三种操作只修改对象键，应在删除任何 `/elements/<j>` 数组项之前执行，因为删除数组项会前移其后的下标。
 
 #### 4. L1 新增错误码与规则闭集
 
@@ -134,7 +136,7 @@ ADR-056 交付了多块动态研报 v1（`dynamic_report.v1`），在 `main` 上
    - 中间步骤允许临时孤儿或未挂载块，也不在应用器内重复校验 `value` 的元素/块 schema；仅检查结构应用错误（`root_remove_forbidden`、`path_not_found`、`index_out_of_bounds`、`block_id_reused`），非法 `value` 形状统一留给步骤 5 的 `validateReportLayout` 输出完整字段级 `issues`。任一步失败即中止整批补丁（RFC 6902 §5），事务不写任何字节。
 5. **全量布局、块引用与数字白名单校验（复用 `validateReportLayout`）**：
    - 直接对候选 `candidateSpec` 调用现有的 `validateReportLayout(candidateSpec, hooks)`，沿用 `composeReport`（`examples/desktop-bot-app/src/host/reports/service.ts:144-166`）的同一挂钩与报错优先级：
-     1. L1 依次检查 `spec_bytes`、`schema`（列出全部拒绝字段）、树结构、嵌套、块引用闭合、`raw_html`、`forbidden_term`（复用 `ReportForbiddenTerms` 扩展点）。任一失败报 `REPORT_SPEC_INVALID`。
+     1. L1 依次检查 `spec_bytes`、`schema`（列出全部拒绝字段）、树结构、嵌套、筛选与可见容器非空、块引用闭合、`raw_html`、`forbidden_term`（复用 `ReportForbiddenTerms` 扩展点）。任一失败报 `REPORT_SPEC_INVALID`。
      2. 在进入数字步骤前解析 `candidateSpec.blocks`（保留块与新增块分流处理，但共用同一 `sources` 去重集合）：
         - **保留块**（`blockId` 原本就在 `record.payload.spec.blocks` 中）：**不重新调用 `registry.resolve`**（保护跨 Turn 固定快照不变量，即使原 `render_widget` 已在后续 Turn 被 `replaces`，保留块仍绑定原 `(widgetId, rev)` 快照与 `digest`）。从 `record.payload.blocks` 取其最新尝试 `currentReadyAttempt`（`packages/protocol/src/report-layout.ts:386-389`），就绪时从 `record.items` 按 `snapshot.ref` 取已固定副本组装 `ResolvedReportBlock`；未就绪时 `copy` 为 `undefined`，`evidence` 返回 `null`（与 `compose_report` 一致）。同时将其 `source`（见 D6 `sourceOf`）加入 `sources` 集合。
         - **新增块**（`blockId` 经本补丁 `add /blocks/-` 加入）：对当前补丁 Turn 的 `scope = { botId, turnId: turn.id }` 走与 `compose_report` 完全相同的 `registry.kindClass` 与 `registry.resolve`（`examples/desktop-bot-app/src/host/reports/service.ts:102-115`），依次检查全部 8 条 `BLOCK_REF_RULES`（`block_ref_unknown_kind` 至 `block_ref_duplicate`，其中 `block_ref_duplicate` 跨越保留块与新增块一并查重，防止同一 Turn 内既 `compose_report` 引用 `w1` 又通过 `patch_report` 追加绑定同一 `w1` 的第二个块）。
@@ -247,6 +249,7 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 |---|---|---|
 | 补丁 schema、封闭路径文法与纯应用器只在 `@byok-sdk/protocol/report-layout` 中有一份，且不允许任何宿主放宽 `op` 闭集或开放对 `ReportPayload` / `attempts[]` 的路径 | 所有宿主对同一补丁的接受/拒绝结果一致；模型无法伪造 `attempts[]`、`snapshot.digest` 或跳过证据守门 | 需要支持新的节点属性或补丁规则时向上游提 PR，随 L1 发布；产品专属校验放在 `ReportBlockRegistry`、`ReportEvidenceSource`、`ReportForbiddenTerms` 三个扩展点 |
 | 任何补丁后的候选 `spec` 必须完整经过 `validateReportLayout`（含数字白名单）与 `reportEnvelopeFits`，禁止增量/局部跳过校验 | 补丁产出的研报与 `compose_report` 满足完全相同的结构、安全与数字证据不变量；`buildReportEnvelope` 读时不因超 2 KiB 失败 | 定制版通过 `ReportEvidenceSource` 提供保留块与新增块的证据，对删块后不再支持的数字由模型在同一次原子补丁内同步修改对应文字与 `citations` |
+| `visibleWhen` 必须在 `/elements/<idx>/visibleWhen` 整体修改，并通过 `validateReportLayout` 的筛选引用与非空容器检查 | 所有读者筛选组合均无悬空引用，且可见容器至少有一个可见的非筛选条子节点 | 在同一补丁中同步修改筛选选项与受影响的条件。跨补丁清除条件时先清后代，再清祖先容器。 |
 | `spec.blocks` 中既有块的 `blockId`、`kind`、`binding` 不可通过补丁原地改写；同一补丁内禁止删除并复用同一 `blockId` | 每个 `blockId` 在其生命周期内对应唯一的原始绑定与 `attempts[]` 溯源记录（ADR-056 D4），单块重试不会把旧绑定结果写入新块 | 需要更换块的数据源或绑定参数时，在同一补丁内 `add /blocks/-`（使用新 `blockId`）、将 `data_block.props.blockId` 改指新块、更新相关 `citations` 并 `remove` 旧块 |
 | 所有宿主必须强制 `baseRev === currentRev` 失败关闭，且 `patch_report` 与 D4 单块重试共享同一单调 `rev` | 模型不会在单块重试或前序更新之后静默覆盖基于过期状态生成的布局与解读 | 收到 `REPORT_REV_CONFLICT` 后，宿主返回最新 `currentRev`，由模型读取当前研报状态后再基于最新 `rev` 发起新补丁 |
 | 跨 Turn 补丁新增块若在定制注册表支持 D4 单块重试，其 `block.binding` 必须自包含，不依赖 `reports.turn_id` | `reports.turn_id` 与 `reports.anchor` 固定于首次组成，保证 `reportsPerTurn` 计数与对话阅读位置不漂移（ADR-053 D2、ADR-056 D5） | 定制注册表把配方名、参数与标的等重跑所需的全部信息编码在 `block.binding` 内；默认注册表继续对 `rerun` 返回 `null`（`binding_unavailable`） |
@@ -267,7 +270,7 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 
 ## 5. 不在本 ADR 内
 
-- `#2798` 中的其余推迟项：`filter_bar`、`visibleWhen`、`kpi_strip`、`valuation_sensitivity`、CSV 与打印导出、摘要卡上分开计数 `failed` 与 `unavailable` 块、`compose_report` 工具描述对模型自算比例的引导语，以及 codex D13 重跑。
+- `#2798` 中的其余推迟项：`kpi_strip`、`valuation_sensitivity`、CSV 与打印导出、摘要卡上分开计数 `failed` 与 `unavailable` 块、`compose_report` 工具描述对模型自算比例的引导语，以及 codex D13 重跑。
 - 跨线程或跨 Bot 的研报补丁，以及单次调用修改多份研报的批量补丁。
 - UI 侧的研报历史版本对比、撤销/重做（undo）界面或新增 bridge 方法。
 - AiphaBee 云端 `/ask` 侧自身的工具编排与 `BotConversationDO.turns.template` 服务端实现。
