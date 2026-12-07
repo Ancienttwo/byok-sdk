@@ -3,8 +3,9 @@
 //! under, so the check and the request run here, in the app process itself.
 //!
 //! A request puts the app in the pane's list (switched off) and opens that pane, so the person only flips the switch:
-//! `AXIsProcessTrusted` adds the app to the Accessibility list on its first failed check, and
-//! `CGRequestScreenCaptureAccess` adds it to the Screen Recording list. Other platforms need neither: `shell.computerAccess`
+//! `AXIsProcessTrustedWithOptions` with the prompt option registers the app in the Accessibility list (the plain
+//! `AXIsProcessTrusted` the status check uses only queries), and `CGRequestScreenCaptureAccess` adds it to the Screen
+//! Recording list. macOS shows its own prompt for each at most once. Other platforms need neither: `shell.computerAccess`
 //! answers null there and a request is refused.
 
 use nsh_core::JsonValue;
@@ -72,9 +73,10 @@ fn status() -> JsonValue {
 #[cfg(target_os = "macos")]
 fn request(permission: Permission) -> Result<(), JsError> {
     match permission {
-        // A failed check is what lists the app (switched off) without the system's own prompt on top of the pane.
         Permission::Accessibility => {
-            mac::accessibility();
+            if !mac::accessibility() {
+                mac::request_accessibility();
+            }
         }
         Permission::ScreenRecording => {
             if !mac::screen_recording() {
@@ -102,9 +104,28 @@ fn request(_permission: Permission) -> Result<(), JsError> {
 
 #[cfg(target_os = "macos")]
 mod mac {
+    use std::ffi::c_void;
+
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         fn AXIsProcessTrusted() -> bool;
+        fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
+        static kAXTrustedCheckOptionPrompt: *const c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFBooleanTrue: *const c_void;
+        static kCFTypeDictionaryKeyCallBacks: u8;
+        static kCFTypeDictionaryValueCallBacks: u8;
+        fn CFDictionaryCreate(
+            allocator: *const c_void,
+            keys: *const *const c_void,
+            values: *const *const c_void,
+            count: isize,
+            key_callbacks: *const u8,
+            value_callbacks: *const u8,
+        ) -> *const c_void;
+        fn CFRelease(object: *const c_void);
     }
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
@@ -112,10 +133,34 @@ mod mac {
         fn CGRequestScreenCaptureAccess() -> bool;
     }
 
-    /// Whether this app may use the accessibility API. A false answer also lists the app in the pane, switched off.
+    /// Whether this app may use the accessibility API. Only a query: it neither prompts nor lists the app.
     pub(super) fn accessibility() -> bool {
         // SAFETY: a plain query of this process's trust; it takes no arguments and holds no pointers.
         unsafe { AXIsProcessTrusted() }
+    }
+
+    /// Lists the app in the Accessibility pane, switched off, through the documented request: the trust check with
+    /// `kAXTrustedCheckOptionPrompt` set. macOS shows its own prompt the first time only.
+    pub(super) fn request_accessibility() {
+        // SAFETY: the keys and values are CoreFoundation constants that live for the process; the dictionary is created
+        // with the CFType callbacks, so it retains them, and it is released once the check has read it.
+        unsafe {
+            let keys = [kAXTrustedCheckOptionPrompt];
+            let values = [kCFBooleanTrue];
+            let options = CFDictionaryCreate(
+                std::ptr::null(),
+                keys.as_ptr(),
+                values.as_ptr(),
+                1,
+                &raw const kCFTypeDictionaryKeyCallBacks,
+                &raw const kCFTypeDictionaryValueCallBacks,
+            );
+            if options.is_null() {
+                return;
+            }
+            AXIsProcessTrustedWithOptions(options);
+            CFRelease(options);
+        }
     }
 
     /// Whether this app may capture the screen. macOS may keep answering false until the app restarts after a grant.
