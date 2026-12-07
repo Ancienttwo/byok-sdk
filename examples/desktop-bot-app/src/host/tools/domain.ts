@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { ToolsMethods } from '../../bridge/domains/tools.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostContext, HostDomain } from '../domains.ts';
-import { scanAgentTools, type SavedTools, type ScanPlaces } from './scan.ts';
+import { candidateIds, scanAgentTools, type SavedTools, type ScanPlaces } from './scan.ts';
 import type { FoundTool, ImportOutcome, ToolsImportResult } from './types.ts';
 
 const importParams = z.strictObject({ keys: z.array(z.string().min(1).max(300)).min(1).max(128) });
@@ -27,9 +27,7 @@ async function savedTools(context: ToolsContext): Promise<SavedTools> {
 
 /** The saved id for a found tool: its own, or `<id>-<source>` when another skill or toolset already has that id. */
 function freeId(tool: FoundTool, taken: ReadonlySet<string>): string | undefined {
-  if (tool.id === undefined) return undefined;
-  for (const candidate of [tool.id, `${tool.id}-${tool.source}`]) if (!taken.has(candidate)) return candidate;
-  return undefined;
+  return candidateIds(tool.id, tool.source).find(candidate => !taken.has(candidate));
 }
 
 async function importOne(context: ToolsContext, tool: FoundTool): Promise<ImportOutcome> {

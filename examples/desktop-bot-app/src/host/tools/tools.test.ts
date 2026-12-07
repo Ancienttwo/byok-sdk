@@ -74,7 +74,7 @@ describe('Settings › Tools: import from my AIs (#2896)', () => {
   it('imports through the Settings controllers, takes a free id, and marks what is already added', async () => {
     const dir = home();
     const skills: { id: string; source: { path: string } }[] = [{ id: 'pdf', source: { path: '/elsewhere/pdf' } }];
-    const toolsets: { id: string; servers: { command: string; args: string[] }[] }[] = [];
+    const toolsets: { id: string; servers: { command: string; args: string[] }[] }[] = [{ id: 'fetch', servers: [{ command: 'node', args: ['other-fetch.js'] }] }];
     let changed = 0;
     const context = {
       changed: () => { changed += 1; },
@@ -103,14 +103,17 @@ describe('Settings › Tools: import from my AIs (#2896)', () => {
     expect(result.results).toEqual([
       { key: 'claude:skill:Make Slides', ok: true, id: 'make-slides' },
       { key: 'codex:skill:pdf', ok: true, id: 'pdf-codex' },
-      { key: 'claude:mcp:fetch', ok: true, id: 'fetch' },
+      { key: 'claude:mcp:fetch', ok: true, id: 'fetch-claude' },
       { key: 'claude:mcp:notion', ok: false, code: 'tool_not_importable', message: 'This tool cannot be imported now.' },
       { key: 'nope', ok: false, code: 'tool_not_importable', message: 'This tool cannot be imported now.' },
     ]);
-    expect(toolsets).toEqual([{ id: 'fetch', servers: [{ command: 'uvx', args: ['mcp-server-fetch'] }] }]);
+    expect(toolsets[1]).toEqual({ id: 'fetch-claude', servers: [{ command: 'uvx', args: ['mcp-server-fetch'] }] });
     expect(changed).toBe(1);
     const status = Object.fromEntries(result.found.map(tool => [tool.key, tool.status]));
     expect(status).toMatchObject({ 'claude:skill:Make Slides': 'added', 'codex:skill:pdf': 'added', 'claude:mcp:fetch': 'added', 'codex:mcp:time': 'importable' });
+    // The Claude fetch went in under its fallback id, so a fresh scan counts it as added, not importable.
+    const rescan = await domain.handlers['tools.scan'](undefined);
+    expect(rescan.found.find(tool => tool.key === 'claude:mcp:fetch')?.status).toBe('added');
     await expect(domain.handlers['tools.import']({ keys: [] })).rejects.toThrow('Invalid import parameters');
   });
 });

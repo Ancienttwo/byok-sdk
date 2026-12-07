@@ -37,6 +37,14 @@ export function logicalId(name: string): string | undefined {
   return SkillIdSchema.safeParse(id).success && ToolsetIdSchema.safeParse(id).success ? id : undefined;
 }
 
+/**
+ * The ids a found tool may be saved under, in order: its own, then `<id>-<source>` when another tool has its own. Import
+ * takes the first free one; a scan counts the tool as added when any of them holds the same program.
+ */
+export function candidateIds(id: string | undefined, source: FoundToolSource): readonly string[] {
+  return id === undefined ? [] : [id, `${id}-${source}`];
+}
+
 async function readSmall(file: string): Promise<string | undefined> {
   try {
     const info = await stat(file);
@@ -102,8 +110,11 @@ function serverEntries(source: FoundToolSource, servers: unknown, saved: SavedTo
     }
     if (isRecord(server.env) && Object.keys(server.env).length > 0) return { ...base, status: 'needs_key' };
     if (server.enabled === false) return { ...base, status: 'unsupported' };
-    const mine = id === undefined ? undefined : saved.toolsets.get(id);
-    const same = mine !== undefined && mine.command === command && mine.args.join('\0') === (args as string[]).join('\0');
+    const same = candidateIds(id, source).some(candidate => {
+      const mine = saved.toolsets.get(candidate);
+      return mine !== undefined && mine.command === command && mine.args.length === args.length
+        && mine.args.every((arg, index) => arg === args[index]);
+    });
     return {
       ...base,
       status: same ? 'added' : id === undefined ? 'unsupported' : 'importable',
