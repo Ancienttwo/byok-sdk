@@ -3,12 +3,18 @@ import {
   WATCH_INBOX_PAGE_MAX,
   WATCH_INBOX_PER_WATCH,
   WATCH_INBOX_PROTOCOL,
+  WATCH_PUSH_FANOUT_MAX,
   checkWatchConfig,
+  checkWatchPushFanout,
+  initialConditionState,
+  needsLocalDate,
   nextWatchCheck,
+  stepCondition,
   watchLocalDate,
   type WatchCatalog,
   type WatchCheckError,
   type WatchConfig,
+  type WatchConditionState,
   type WatchDoorbell,
   type WatchGenerationState,
   type WatchHealth,
@@ -21,7 +27,6 @@ import {
 } from '@byok-sdk/protocol/watch';
 import type { DurableObjectState, HubSocket, SqlStorage, SqlValue, UpgradeResponseInit, WatchWorkerEnv } from './cf-types.js';
 import { configurePingPongAutoResponse, webSocketPair } from './cf-types.js';
-import { initialConditionState, needsLocalDate, stepCondition, type WatchConditionState } from './condition.js';
 import { decimalSeq, exactRecord, json, readDeployment, readJsonBody, routeError, type WatchDeployment } from './http.js';
 import { matchWatchRoute } from './routes.js';
 import { readWatchSource, type WatchReadOutcome, type WatchSource } from './source.js';
@@ -336,6 +341,11 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
       if (!existing && this.#sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM watches`).toArray()[0]!.n >= WATCH_HUB_ROWS_MAX) {
         return routeError(409, 'watch_limit', `a hub holds at most ${WATCH_HUB_ROWS_MAX} watches`);
       }
+      if (checked.source.channel.mode === 'signed_vendor_push') {
+        const peers = this.#sql.exec<Pick<WatchRow, 'config'>>(`SELECT config FROM watches WHERE id != ?`, watchId).toArray();
+        const error = checkWatchPushFanout(config, peers.map(row => JSON.parse(row.config) as WatchConfig));
+        if (error) return routeError(409, error, `at most ${WATCH_PUSH_FANOUT_MAX} watches may subscribe to one push source and parameter set`);
+      }
       const pending = this.#pendingByWatch().get(watchId) ?? 0;
       const fresh = !existing || version > existing.version;
       const base: WatchRun = fresh
@@ -520,6 +530,7 @@ function schedule(config: WatchConfig, source: WatchSource | undefined, health: 
   if (pending >= WATCH_INBOX_PER_WATCH) return { next: null, health: 'inbox_full' };
   // A stored source missing from the catalog cannot occur within one generation; it stops rather than guesses.
   if (!source) return { next: null, health: 'source_error' };
+  if (source.descriptor.channel.mode === 'signed_vendor_push') return { next: null, health: 'ok' };
   const next = nextWatchCheck(config, source.descriptor, now);
   if (!('at' in next)) return { next: null, health: 'calendar_expired' };
   return { next: next.at, health: health === 'inbox_full' || health === 'calendar_expired' ? 'ok' : health };

@@ -85,7 +85,6 @@ export function hkt(date: string, time: string): number {
 }
 
 const HK_CALENDAR = {
-  tz: 'Asia/Hong_Kong',
   days: ['mon', 'tue', 'wed', 'thu', 'fri'],
   sessions: [{ from: '09:30', to: '12:00' }, { from: '13:00', to: '16:00' }],
   holidays: { through: 2026, dates: ['2026-12-25'] },
@@ -95,20 +94,20 @@ const HK_CALENDAR = {
 export const QUOTE: WatchSourceDescriptor = {
   id: 'hk-quote', label: 'HK quote', unit: 'HKD',
   params: { symbol: { type: 'string', maxLength: 8 } },
-  cadence: '1m', calendar: HK_CALENDAR, secrets: [],
+  tz: 'Asia/Hong_Kong', channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: HK_CALENDAR }, secrets: [],
 };
 /** A daily source on the same calendar, released at 18:00. */
 export const CLOSE: WatchSourceDescriptor = {
   id: 'hk-close', label: 'HK close', unit: 'HKD',
   params: { symbol: { type: 'string', maxLength: 8 } },
-  cadence: 'daily', release: '18:00', calendar: HK_CALENDAR, secrets: [],
+  tz: 'Asia/Hong_Kong', channel: { mode: 'do_alarm_pull', cadence: 'daily', release: '18:00', calendar: HK_CALENDAR }, secrets: [],
 };
 /** A 24/7 source with no holidays. */
 export const TICKER: WatchSourceDescriptor = {
   id: 'ticker', label: 'Ticker', unit: 'USD',
   params: { pair: { type: 'string', maxLength: 16 } },
-  cadence: '1m',
-  calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] },
+  tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m',
+    calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } },
   secrets: [],
 };
 /** A keyed source: the data secret goes in a header. */

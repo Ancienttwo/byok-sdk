@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking (protocol, #2721).** Watch sources declare top-level `tz` and a pull or signed push `channel`. Only pull configs carry `every` and `window`. The protocol shares numeric condition evaluation and exposes managed secret names and push subscription counts. [Host steps](docs/releases/host-upgrade-next-minor.md#watch-source-channels-2721)
 - **Added (protocol, client, #2692).** Terminal usage carries up to 256 ordered root and subagent observations with runtime granularity and a truncation marker. Pi and Claude expose their native cache-write token counts separately. The `auto` tool gate can return an audited refusal without asking, and trusted cloud-origin offers require read-only enforcement before claim. [Host steps](docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692)
 - **Added (protocol, desktop, #2846).** `patch_report` can add, replace or remove a whole `visibleWhen` condition on an existing report element. [Host steps](docs/releases/host-upgrade-next-minor.md#report-visibility-patches-2846)
 - **Fixed (client, #2850).** `CursorAdapter` rejects ACP plan requests and skips question requests using Cursor's expected outcomes, avoiding the CLI's local plan-file and permission fallbacks.

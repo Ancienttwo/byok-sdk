@@ -400,6 +400,7 @@
   "effects.watch.condition.pctMove.check": "比上次檢查變動 %{pct}%",
   "effects.watch.condition.pctMove.day": "當日變動 %{pct}%",
   "effects.watch.every": "每 %{interval}",
+  "effects.watch.everyPush": "資料來源每次推送時",
   "effects.watch.everyRelease": "資料來源發布時",
   "effects.watch.holdsNow": "現在已滿足條件。",
   "effects.watch.label.checks": "檢查頻率",

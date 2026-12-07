@@ -25,7 +25,7 @@ const DATA_KEY = 'data-key-value-0123456789';
 const DATA_SECRET = 'DATA_API_KEY';
 const KEYED = jsonNumberSource(
   { id: 'keyed', label: 'Keyed quote', unit: 'USD', params: { symbol: { type: 'string', maxLength: 12, description: 'Symbol' } },
-    cadence: '1m', calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }], holidays: { through: 2027, dates: [] } },
+    tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }], holidays: { through: 2027, dates: [] } } },
     secrets: [DATA_SECRET] },
   { url: 'https://data.example.com/quote?symbol={symbol}', pointer: '/c', secretHeader: { header: 'X-Key', secret: DATA_SECRET } },
 );

@@ -400,6 +400,7 @@
   "effects.watch.condition.pctMove.check": "Moves %{pct}% since the last check",
   "effects.watch.condition.pctMove.day": "Moves %{pct}% in the day",
   "effects.watch.every": "Every %{interval}",
+  "effects.watch.everyPush": "On each push from the source",
   "effects.watch.everyRelease": "Once the source publishes",
   "effects.watch.holdsNow": "The condition holds now.",
   "effects.watch.label.checks": "Checks",

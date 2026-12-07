@@ -1115,12 +1115,14 @@ to the user's own Cloudflare account; there is no local polling path and no
 "run on this device" option. A user who does not connect Cloudflare uses an
 ordinary scheduled routine instead.
 
-`@byok-sdk/protocol/watch` is the single source of the contract:
+`@byok-sdk/protocol/watch` owns the numeric Watch contract, including the
+source channels from ADR-063.
 
-- `WatchConfig`: `title` (≤ 80 code points; the standing thread's title),
-  `source { id, params }`, `condition`, `every`, `window`, `sustain` (1–10)
-  and `cooldown` (15m–7d). There is no `kind` and no text condition. Conditions
-  are `lt`/`lte`/`gt`/`gte` (edge-triggered, re-armed after `sustain`
+- `WatchConfig` has `title` (≤ 80 code points, used by the standing thread),
+  `source { id, params }`, `condition`, `sustain` (1–10), and `cooldown`
+  (15m–7d). Pull configs require `every` and `window`. Push configs forbid
+  both fields. The shared `stepCondition` evaluates `lt`/`lte`/`gt`/`gte`
+  (edge-triggered, re-armed after `sustain`
   unsatisfied checks), `crosses` (`direction` up/down; starts disarmed, so a
   value already past the threshold at creation does not fire), `changes`
   (`minDelta > 0` against the previous check) and `pctMove` (`pct > 0`, against
@@ -1128,25 +1130,38 @@ ordinary scheduled routine instead.
   `every` and `cooldown` are closed vocabularies (`WATCH_INTERVALS`,
   `WATCH_COOLDOWNS`); `every` is never below the source's `cadence`, and a
   `daily` source takes only `"release"`.
-- The data-source catalog (`WatchSourceDescriptor`) declares each source's
-  closed `params`, `cadence`, calendar (IANA zone, trading weekdays, up to four
-  local sessions, a holiday table with its last covered year), `release` for
-  daily sources, the Worker secret names it reads and its response byte cap.
-  Zones, trading days and holidays come only from the catalog.
+- `WatchSourceDescriptor` declares a top-level IANA `tz`, closed `params`,
+  required Worker secret names, a byte cap and a `channel`. The `do_alarm_pull`
+  channel declares `cadence`, a calendar (weekdays, up to four local sessions,
+  and an optional holiday table) and `release` for daily sources. The
+  `signed_vendor_push` channel declares a vendor ID, signature scheme, event
+  ID strategy, replay window (60–3,600 seconds, default 300) and clock skew
+  (5–300 seconds, default 60). Templates supply both window values. Global
+  Ed25519 or ECDSA P-256 keys require a signed recipient binding. HMAC-SHA256
+  and per-endpoint public keys declare `currentSecret` in `descriptor.secrets`
+  and may declare a separate `channel.auth.previousSecret` for rotation.
+  `watchManagedSecrets` returns the names custody can manage, including that
+  optional slot.
 - `checkWatchConfig(config, catalog)` is the only config validator: the Host
   calls it when it builds a card and when it applies an outcome, and the
   Worker calls it on every admin write. `watchDraftSchemas` derives the
   `watch_create` / `watch_update` / `watch_pause` / `watch_resume` /
   `watch_remove` draft schemas from the same catalog.
-- `nextWatchCheck` is the only rule for when a watch checks: on trading days
+- `nextWatchCheck` schedules pull watches on trading days
   only, inside the sessions (narrowed by a configured window), at points
   aligned every `every` from the first session start, once after `release` for
   a daily source. After the holiday table's last year it answers `expired`:
-  the watch stops with `calendar_expired` and nothing guesses holidays.
+  the watch stops with `calendar_expired`. Push watches have no scheduled
+  check. `analyzeWatchUpgradeImpact` skips their calendar evaluation, checks
+  required secret readiness, and reports changing an existing source's
+  channel as breaking when the stored config no longer validates.
 - `projectWatchUsage` is the deterministic usage estimate for one full trading
-  day: checks, hit bound, alarms, Durable Object row writes and requests, and
+  day of pull watches: checks, hit bound, alarms, Durable Object row writes and requests, and
   their share of Cloudflare's published free tier (`CLOUDFLARE_FREE_TIER`),
-  warning at 80 %. It is a declaration, not a measurement.
+  warning at 80 %. `pushWatchCount` reports configured push watches. Their
+  traffic depends on the vendor. Accepted push evaluations count in observed
+  `usage.checks`, with their writes in `usage.rowWrites`. `usage.alarms`
+  counts Durable Object alarms only.
 
 `@byok-sdk/watch-worker` is the Worker template. `createWatchWorker({ sources })`
 returns the Worker handler and the `WatchHub` Durable Object class (SQLite
@@ -1177,7 +1192,10 @@ binding; the instance is named by the binding id and its `generation`.
   `POST /v1/generation/seal` and `POST /v1/generation/resume`
   (`{ generation }` in, `{ generation, sealed, latestSeq, pending }` out);
   changing them is a new contract version and a new ADR.
-  `POST /v1/dry-run { config }` fetches and evaluates once and stores nothing.
+  `POST /v1/dry-run { config }` fetches and evaluates a pull config once and
+  stores nothing. It refuses a push config with `400 watch_dry_run_unsupported`.
+  Admin writes cap signed push subscriptions at 32 per `(sourceId, params)`,
+  including paused watches. An excess write returns `409 watch_push_fanout_limit`.
   `GET /v1/doorbell` is a hibernating WebSocket that only carries
   `{ latestSeq }`; hits move only through the inbox read.
 - **Credentials.** Cloudflare account authentication follows the native CLI
@@ -1204,8 +1222,9 @@ A lost ack makes a re-read that deduplicates on the hit identity. A page from
 another binding or generation is refused whole. When `/v1/status` reports a
 template digest other than the one the Host ships, the connection is
 `upgrade_needed`: the Host reads and acknowledges the inbox and reads status,
-and refuses dry runs and watch changes. There is no webhook in any topology,
-and Topology H is not supported in v1.
+and refuses dry runs and watch changes. ADR-063 reserves `POST /v1/push/<sourceId>`
+on the Worker. Inbound verification and delivery are later slices. Topology H
+is outside the Watch contract.
 
 The custody and deployment operations (`@byok-sdk/watch-worker/custody`) run
 under `byok-cloudflare-custody` (ADR-058 D5). `connectWatchWorker`,

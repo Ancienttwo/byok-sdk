@@ -3,6 +3,26 @@
 This checklist starts after 0.49.0. Hosts on an earlier release first follow the
 [0.49.0 checklist](host-upgrade-0.49.0.md) and its predecessors.
 
+## Watch source channels (#2721)
+
+Manifest entry `watch-source-channels` covers ADR-063 Slice 1.
+
+- **Before upgrading**, move the IANA zone from `calendar.tz` to the source's
+  top-level `tz`. Move `cadence`, `calendar` and any daily `release` into
+  `channel: { mode: 'do_alarm_pull', ... }`. Keep `every` and `window` in
+  pull watch configs. Read `pushWatchCount` separately from the pull usage
+  estimate.
+- **During upgrading**, run `analyzeWatchUpgradeImpact` against the candidate
+  catalog. Resolve any breaking configs or missing required secrets before
+  switching. Use the existing seal, drain, switch and restore sequence when
+  the template digest changes. The inbox wire version is 1 throughout.
+- **After upgrading**, verify that each restored pull watch has its expected
+  next check and that the Host still commits inbox hits before acknowledging
+  them. Signed push ingress requires the Worker and Host slices of #2721.
+- **Release gate.** The next MINOR makes one K8 ledger format switch, from 8
+  to 9. Use the format 9 release precheck before opening the ledger. Slice 1
+  leaves the current format at 8.
+
 ## Terminal usage and tool authorization (#2692)
 
 - Read the ordered observations from terminal `usage.steps`. Use
