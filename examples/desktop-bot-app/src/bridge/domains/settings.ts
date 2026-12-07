@@ -10,11 +10,11 @@ import type {
 } from '../../host/settings/types.ts';
 
 export type {
-  ClearProviderExhaustionParams, DesktopMcpToolsetRefusalCode, DeviceParams, EffectiveModelProfile,
+  BotProviderSettings, ClearProviderExhaustionParams, DesktopMcpToolsetRefusalCode, DeviceParams, EffectiveModelProfile,
   ModelClassification, ModelProfileOverlay, ProviderConfiguration, ProviderExhaustionView, ProviderModelView,
   ProviderQuotaSummary, ProviderSettings, ProvidersView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams,
   SetProvidersParams, SkillFolderParams, SkillsLibraryView, SkillsMutationResult,
-  ToolsetMutationRefusal, ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
+  ThreadModelPick, ToolsetMutationRefusal, ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
 } from '../../host/settings/types.ts';
 
 /** Whether the app opens at login, as the OS reports it. Linux has no login item: `supported` is false there. */

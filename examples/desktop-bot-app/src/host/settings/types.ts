@@ -1,4 +1,4 @@
-import type { ProviderConfiguration, ProviderSettings } from '@byok-sdk/bot-collaboration';
+import type { BotProviderSettings, ProviderConfiguration, ProviderSettings, ThreadModelPick } from '@byok-sdk/bot-collaboration';
 import type {
   DaemonLifecycle, DiagnosticCheck, DiagnosticStatus, DiagnosticsSnapshot,
   McpToolsetConfig, McpToolsetLifecycleState, McpToolsetObservedTools, McpToolsetRefusalCode, RuntimeAdapterDescriptor,
@@ -6,7 +6,7 @@ import type {
 } from '@byok-sdk/client';
 import type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay } from '@byok-sdk/protocol';
 
-export type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay, ProviderConfiguration, ProviderSettings };
+export type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay, BotProviderSettings, ProviderConfiguration, ProviderSettings, ThreadModelPick };
 
 /** Optional params for `settings.device`; `checkAuth: true` runs one fresh detection with the login probe. */
 export interface DeviceParams {
@@ -201,6 +201,8 @@ export interface ProviderModelView {
   readonly coordinator?: RuntimeAdapterDescriptor['coordinator'];
   /** Whether this model's runtime supports executor reader threads (`readerResourceFolders`, `resume`, non-durable). */
   readonly executor: boolean;
+  /** Whether this model's runtime takes a per-task reasoning effort (the composer pick's `effort`, ADR-064 D6). */
+  readonly effort: boolean;
   readonly keyProfile: boolean;
   /** App-level merged effective profile (`mergeModelProfile(logicalModelId, configuration.overlays?.[id])`). */
   readonly effective: EffectiveModelProfile;

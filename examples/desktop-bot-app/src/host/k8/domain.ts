@@ -168,6 +168,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         ...(template?.logicalModelId === undefined ? {} : { logicalModelId: template.logicalModelId }),
         ...(descriptor?.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
         executor,
+        effort: descriptor?.supportsEffort === true,
         keyProfile: choice.keyProfile,
         effective,
         ...(quota === undefined ? {} : { quota }),
@@ -184,6 +185,9 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       } catch (error) {
         if (error instanceof Error && error.message.startsWith('Invalid coordinator model:')) {
           throw new BridgeError('invalid_params', `invalid_coordinator_model: ${error.message}`);
+        }
+        if (error instanceof Error && error.message.startsWith('Invalid thread model')) {
+          throw new BridgeError('invalid_params', `invalid_thread_model: ${error.message}`);
         }
         throw error;
       }

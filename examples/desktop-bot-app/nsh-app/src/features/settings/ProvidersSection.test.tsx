@@ -22,6 +22,7 @@ function model(id: string, label: string, overrides: Partial<ProviderModelView> 
     label,
     runtime: id.split(":")[0]!,
     executor: true,
+    effort: false,
     keyProfile: false,
     effective: {
       status: "classified",

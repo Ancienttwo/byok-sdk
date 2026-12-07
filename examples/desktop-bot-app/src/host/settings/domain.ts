@@ -14,7 +14,7 @@ import { collidingMcpToolsetServerName } from '@byok-sdk/protocol/constants';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { BotToolsetRefusal } from '../../bridge/domains/bot.ts';
 import {
-  type ClearProviderExhaustionParams, type DeviceParams, type ProviderConfiguration, type ProviderSettings,
+  type ClearProviderExhaustionParams, type DeviceParams, type ProviderConfiguration, type BotProviderSettings, type ThreadModelPick,
   type RemoveSkillParams, type RemoveToolsetParams, type SaveToolsetParams, type SetProvidersParams,
   type SettingsMethods, type SkillFolderParams, type ToolsetMutationResult, type ToolsetRegistryView,
 } from '../../bridge/domains/settings.ts';
@@ -155,9 +155,20 @@ function parseOverlay(value: unknown, label: string): ModelProfileOverlay {
   };
 }
 
-function parseProviderSettings(value: unknown, label: string, allowBots: boolean): ProviderConfiguration | ProviderSettings {
+function parseThreadModel(value: unknown, label: string): ThreadModelPick {
   if (!isRecord(value)) throw new BridgeError('invalid_params', `${label} must be an object`);
-  checkKeys(value, allowBots ? ['coordinator', 'overlays', 'bots'] : ['coordinator', 'overlays'], label);
+  checkKeys(value, ['model', 'effort'], label);
+  if (typeof value.model !== 'string' || value.model === '') throw new BridgeError('invalid_params', `${label}.model must be a non-empty string`);
+  if (value.effort !== undefined && (typeof value.effort !== 'string' || value.effort === '')) {
+    throw new BridgeError('invalid_params', `${label}.effort must be a non-empty string`);
+  }
+  return { model: value.model, ...(value.effort === undefined ? {} : { effort: value.effort }) };
+}
+
+/** App defaults (`bots` allowed) or one Bot's override (`threadModel` allowed: the composer pick is per conversation). */
+function parseProviderSettings(value: unknown, label: string, allowBots: boolean): ProviderConfiguration | BotProviderSettings {
+  if (!isRecord(value)) throw new BridgeError('invalid_params', `${label} must be an object`);
+  checkKeys(value, allowBots ? ['coordinator', 'overlays', 'bots'] : ['coordinator', 'overlays', 'threadModel'], label);
   if (value.coordinator !== undefined && (typeof value.coordinator !== 'string' || value.coordinator === '')) {
     throw new BridgeError('invalid_params', `${label}.coordinator must be a non-empty string`);
   }
@@ -170,7 +181,8 @@ function parseProviderSettings(value: unknown, label: string, allowBots: boolean
       overlays[key] = parseOverlay(entry, `${label}.overlays[${JSON.stringify(key)}]`);
     }
   }
-  let bots: Record<string, ProviderSettings> | undefined;
+  const threadModel = allowBots || value.threadModel === undefined ? undefined : parseThreadModel(value.threadModel, `${label}.threadModel`);
+  let bots: Record<string, BotProviderSettings> | undefined;
   if (allowBots && value.bots !== undefined) {
     if (!isRecord(value.bots)) throw new BridgeError('invalid_params', `${label}.bots must be an object`);
     bots = {};
@@ -183,6 +195,7 @@ function parseProviderSettings(value: unknown, label: string, allowBots: boolean
     ...(value.coordinator === undefined ? {} : { coordinator: value.coordinator }),
     ...(overlays === undefined ? {} : { overlays }),
     ...(bots === undefined ? {} : { bots }),
+    ...(threadModel === undefined ? {} : { threadModel }),
   };
 }
 

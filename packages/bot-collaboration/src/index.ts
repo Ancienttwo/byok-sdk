@@ -8,4 +8,4 @@ export type { WatchOptions } from './watches.js';
 export type { BotRoutine, RoutineSummary } from './routines.js';
 export { TEAM_ROOM_LIMIT, TeamModeError, teamSnapshot, type TeamModeCode, type TeamSnapshot, type TeamSnapshotBot, type TeamSnapshotRoom } from './rules/team.js';
 export { createBotPersonaProjection, type BotPersonaProjectionContext, type BotPersonaProjectionOptions } from './persona.js';
-export type { BotExecutionTemplate, BotRuntimeAccess, ProviderConfiguration, ProviderSettings } from './providers.js';
+export type { BotExecutionTemplate, BotProviderSettings, BotRuntimeAccess, ProviderConfiguration, ProviderSettings, ThreadModelPick } from './providers.js';

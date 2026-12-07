@@ -447,6 +447,24 @@ export async function saveProviders(configuration: ProviderConfiguration): Promi
   providersView.mutate(await bridge.call("settings.setProviders", { configuration }));
 }
 
+/**
+ * The composer's model pick for `botId`'s new threads (ADR-064 D6): a model inside the harness of the Bot's coordinator,
+ * with an optional effort, or null for "auto". The Host refuses a model in another harness, so main's own session and
+ * cache never move.
+ */
+export async function setThreadModel(botId: string, pick: { model: string; effort?: string } | null): Promise<void> {
+  const view = providersView();
+  if (!view) throw new Error("The AI list is not loaded yet");
+  const { threadModel: _old, ...rest } = view.configuration.bots?.[botId] ?? {};
+  const bot = pick === null ? rest : { ...rest, threadModel: pick };
+  await saveProviders({ ...view.configuration, bots: { ...view.configuration.bots, [botId]: bot } });
+}
+
+/** The composer's current pick for `botId`'s new threads; undefined means "auto". */
+export function threadModel(botId: string): { model: string; effort?: string } | undefined {
+  return providersView()?.configuration.bots?.[botId]?.threadModel;
+}
+
 /** Lets an AI that ran out of quota take tasks again before its reset (`settings.clearProviderExhaustion`). */
 export async function clearProviderExhaustion(deviceId: string, provider: string): Promise<void> {
   providersView.mutate(await bridge.call("settings.clearProviderExhaustion", { deviceId, provider }));

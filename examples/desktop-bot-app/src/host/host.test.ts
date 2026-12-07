@@ -690,6 +690,13 @@ describe('desktop Host composition', () => {
           coordinator: 'pi',
           overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
         });
+        // ADR-064 D6: the composer pick stays inside the coordinator's harness.
+        await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'pi', bots: { b: { threadModel: { model: 'codex' } } } } }))
+          .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_thread_model:/) });
+        await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'pi', threadModel: { model: 'pi' } } }))
+          .rejects.toMatchObject({ code: 'invalid_params' });
+        const picked = await handlers['settings.setProviders']({ configuration: { ...saved.configuration, bots: { b: { threadModel: { model: 'pi' } } } } });
+        expect(picked.configuration.bots).toEqual({ b: { threadModel: { model: 'pi' } } });
         await expect(handlers['settings.clearProviderExhaustion']({ deviceId: saved.deviceId, provider: 'pi' }))
           .resolves.toMatchObject({ exhausted: [] });
       } finally {
@@ -700,6 +707,7 @@ describe('desktop Host composition', () => {
         expect((await reopened.domains.handlers['settings.providers'](undefined)).configuration).toEqual({
           coordinator: 'pi',
           overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+          bots: { b: { threadModel: { model: 'pi' } } },
         });
       } finally {
         await reopened.close();
