@@ -226,17 +226,17 @@ const PROMPT_LINES: ReadonlyArray<ReadonlyArray<readonly [readonly string[] | nu
 const WATCH_PROMPT: Readonly<Record<'any' | 'connected' | 'other', readonly string[]>> = {
   any: [
     'Watches: when the owner wants to hear when a number reaches a condition, prefer a watch to a scheduled routine.',
-    "A watch checks on the owner's own Cloudflare Worker, also while this computer is off, and costs no model tokens until it hits.",
-    'ContextPack.watches lists the connection, the data sources with their cadence, sessions and secrets, and your watches.',
+    "A watch runs on the owner's own Cloudflare Worker, also while this computer is off, and costs no model tokens until it hits.",
+    'ContextPack.watches lists the connection, the data sources with their channel, tz and secrets, and your watches.',
     'Never ask for, accept or repeat a Cloudflare token or an API key. If one is pasted, do not use it and point to Settings.',
   ],
   connected: [
     'Propose watch_create, watch_update, watch_pause, watch_resume or watch_remove. Use only the listed sources and their params.',
-    'Set every from how often the source really changes and what the owner needs, never below the source cadence; a daily source uses release.',
-    'Prefer the source sessions as window. Use sustain 2 or more for prices, and always a cooldown.',
+    'Pull sources (do_alarm_pull) take every (never below cadence; daily uses release) and window; push sources (signed_vendor_push) omit both.',
+    'Use sustain 2 or more for noisy pull prices (1 when one reading or push alert suffices), and always a cooldown.',
     'Ask one question when the level, the instrument or the scope is unclear. Never guess a level.',
     'A source secret that is not in_worker blocks the watch: ask the owner to add it in Settings when missing, or propose cloudflare_put_secret when in_custody.',
-    'The Host dry-runs each create and update before the owner sees a card. A failed dry run comes back as a rejected action with its code.',
+    'The Host dry-runs pull creates and updates before the card (failed dry runs record a rejected action); push sources open the card directly.',
     "Usage figures are estimates from Cloudflare's published free tier, not measurements. Do not suggest a paid plan unless the owner asks.",
   ],
   other: [

@@ -41,20 +41,30 @@ export interface WatchRowView {
   readonly unit: string;
 }
 
+export interface WatchPushEndpointView {
+  readonly sourceId: string;
+  readonly label: string;
+  readonly vendor: string;
+  readonly url: string;
+}
+
 export interface WatchView {
   readonly connection: WatchConnectionView;
   /** Which Cloudflare tokens custody holds, by presence only. */
   readonly credentials: { readonly adminToken: boolean; readonly editorToken: boolean };
-  readonly secrets: readonly { readonly name: string; readonly state: WatchSecretState }[];
+  readonly secrets: readonly { readonly name: string; readonly state: WatchSecretState; readonly optional?: boolean }[];
+  /** Public Worker inbound URLs for `signed_vendor_push` sources while connected (ADR-063 D2.3). */
+  readonly pushEndpoints: readonly WatchPushEndpointView[];
   readonly watches: readonly WatchRowView[];
-  /** D10: the estimate is not a measurement; `today` is the Worker's own count. */
+  /** D10, ADR-063 D4.3: deterministic pull estimate + unpredictable push watch count; `today` is the Worker's own count. */
   readonly usage: {
     readonly projected: {
       readonly checksPerDay: number; readonly rowWritesPerDay: number; readonly requestsPerDay: number;
+      readonly pushWatchCount: number;
       readonly rowWritesShare: number; readonly requestsShare: number; readonly warn: boolean;
     };
     readonly today: { readonly day: string; readonly checks: number; readonly rowWrites: number; readonly alarms: number } | null;
-    readonly freeTier: { readonly requestsPerDay: number; readonly rowWritesPerDay: number };
+    readonly freeTier: { readonly requestsPerDay: number; readonly rowWritesPerDay: number; readonly workerRequestsPerDay: number };
   };
   readonly statusReadAt: number | null;
   readonly lastError: { readonly code: string; readonly message: string; readonly at: number } | null;

@@ -47,6 +47,8 @@ export type CloudflareCustodyRequest =
   | ({ readonly op: 'verify_editor' } & BindingRef)
   /** `cloudflare_put_secret`: a data secret from the store straight into the Worker. */
   | ({ readonly op: 'put_secret'; readonly name: string } & BindingRef)
+  /** `cloudflare_delete_secret`: removes a retired data or push-rotation secret from the Worker and local store (ADR-063 D2.3). */
+  | ({ readonly op: 'delete_secret'; readonly name: string } & BindingRef)
   /** `cloudflare_rotate_inbox_key`: the new inbox key's hash replaces the old one. */
   | ({ readonly op: 'rotate_inbox_key'; readonly inboxKeyHash: string } & BindingRef)
   /** A watch card: the Worker copy of the ledger's `(watchId, version)` (ADR-059 D1). */
@@ -77,6 +79,7 @@ export interface CloudflareCustodyResults {
   connect: { scriptName: string; url: string; templateDigest: string; generation: number; deployedAt: string };
   verify_editor: { scriptName: string; ok: true };
   put_secret: { scriptName: string; name: string; writtenAt: string };
+  delete_secret: { scriptName: string; name: string; deletedAt: string };
   rotate_inbox_key: { scriptName: string; rotatedAt: string };
   write_watch: { watchId: string; version: number; state: string };
   remove_watch: { watchId: string; removed: true };

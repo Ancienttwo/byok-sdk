@@ -19,6 +19,7 @@ export interface WatchMethods {
   'watch.connect': { params: { accountId: string }; result: WatchView };
   'watch.verifyEditor': { params: undefined; result: WatchView };
   'watch.putSecret': { params: { name: string }; result: WatchView };
+  'watch.deleteSecret': { params: { name: string }; result: WatchView };
   'watch.rotateInboxKey': { params: undefined; result: WatchView };
   /** `cloudflare_upgrade_template` (ADR-059 D5): seal, drain, deploy this app's template as the next generation, rewrite the watches. */
   'watch.upgradeTemplate': { params: undefined; result: WatchView };
@@ -30,7 +31,7 @@ export interface WatchMethods {
 }
 
 export const WATCH_DOMAIN = {
-  renderer: ['watch.view', 'watch.refresh', 'watch.connect', 'watch.verifyEditor', 'watch.putSecret', 'watch.rotateInboxKey', 'watch.upgradeTemplate', 'watch.restoreWatches', 'watch.disconnect', 'watch.setState'],
+  renderer: ['watch.view', 'watch.refresh', 'watch.connect', 'watch.verifyEditor', 'watch.putSecret', 'watch.deleteSecret', 'watch.rotateInboxKey', 'watch.upgradeTemplate', 'watch.restoreWatches', 'watch.disconnect', 'watch.setState'],
   main: [],
   shellToHost: [],
 } as const satisfies BridgeDomain<WatchMethods>;

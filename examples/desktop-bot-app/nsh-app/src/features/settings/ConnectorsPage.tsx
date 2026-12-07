@@ -154,6 +154,7 @@ function WatchesBody(props: { view: WatchView }) {
         <ConnectCard view={props.view} />
       </If>
       <If when={connection().state === "connected" || connection().state === "upgrade_needed"}>
+        <PushEndpointsCard view={props.view} />
         <SecretsCard view={props.view} />
         <UsageCard view={props.view} />
         <WatchList view={props.view} />
@@ -380,26 +381,66 @@ function ConnectedCard(props: { view: WatchView }) {
   );
 }
 
-/** Data-source keys (ADR-059 D9): missing → saved to custody → written into the Worker. A value never comes back. */
+/** Inbound webhook URLs for `signed_vendor_push` sources while connected (ADR-063 D2.3, O7). */
+function PushEndpointsCard(props: { view: WatchView }) {
+  return (
+    <If when={props.view.pushEndpoints.length > 0}>
+      <Card size="xs" testID="watches-push-endpoints" class="gap-2">
+        <Text class="text-sm font-medium text-foreground">{t("watch.push.title")}</Text>
+        <Each of={props.view.pushEndpoints} key={(endpoint) => endpoint.sourceId}>
+          {(endpoint) => (
+            <View testID={`watches-push-endpoint-${endpoint().sourceId}`} class="gap-0.5">
+              <View class="flex-row items-center gap-2">
+                <Text class="text-xs font-medium text-foreground flex-1">{endpoint().label}</Text>
+                <Badge variant="outline">{endpoint().vendor}</Badge>
+              </View>
+              <View class="flex-row items-center gap-2">
+                <View class="flex-1" selectable>
+                  <Text testID={`watches-push-url-${endpoint().sourceId}`} class="text-xs font-mono text-muted-foreground">
+                    {endpoint().url}
+                  </Text>
+                </View>
+                <CopyButton text={endpoint().url} accessibilityLabel={t("watch.copyLink")} />
+              </View>
+            </View>
+          )}
+        </Each>
+        <Text testID="watches-push-disclaimer" class="text-xs text-muted-foreground">{t("watch.pushDisclaimer")}</Text>
+      </Card>
+    </If>
+  );
+}
+
+/** Data-source keys (ADR-059 D9, ADR-063 D2.3): missing → saved to custody → written into the Worker, or deleted after rotation. A value never comes back. */
 function SecretsCard(props: { view: WatchView }) {
   return (
     <If when={props.view.secrets.length > 0}>
       <Card size="xs" testID="watches-secrets" class="gap-2">
         <Text class="text-sm font-medium text-foreground">{t("watch.secrets.title")}</Text>
         <Each of={props.view.secrets} key={(secret) => secret.name}>
-          {(secret) => <SecretRow name={secret().name} state={secret().state} editorVerified={(props.view.connection as { editorVerified?: boolean }).editorVerified === true} />}
+          {(secret) => (
+            <SecretRow
+              name={secret().name}
+              state={secret().state}
+              optional={secret().optional === true}
+              editorVerified={(props.view.connection as { editorVerified?: boolean }).editorVerified === true}
+            />
+          )}
         </Each>
       </Card>
     </If>
   );
 }
 
-function SecretRow(props: { name: string; state: "in_worker" | "in_custody" | "missing"; editorVerified: boolean }) {
+function SecretRow(props: { name: string; state: "in_worker" | "in_custody" | "missing"; optional: boolean; editorVerified: boolean }) {
   const typed = signal("");
   return (
     <View testID={`watches-secret-${props.name}`} class="gap-1">
       <View class="flex-row items-center gap-2">
         <Text class="text-xs font-medium text-foreground flex-1">{props.name}</Text>
+        <If when={props.optional}>
+          <Badge variant="outline">{t("watch.secret.optional")}</Badge>
+        </If>
         <Badge variant={props.state === "in_worker" ? "success" : props.state === "in_custody" ? "secondary" : "outline"}>{t(`watch.secret.${props.state}`)}</Badge>
       </View>
       <If when={props.state === "missing"}>
@@ -440,13 +481,27 @@ function SecretRow(props: { name: string; state: "in_worker" | "in_custody" | "m
           {t("watch.secret.put")}
         </Button>
       </If>
+      <If when={props.state === "in_worker"}>
+        <View class="flex-row">
+          <Button
+            testID={`watches-secret-delete-${props.name}`}
+            variant="ghost"
+            size="sm"
+            loading={busy()}
+            disabled={!props.editorVerified}
+            onPress={() => void run(() => bridge.call("watch.deleteSecret", { name: props.name }))}
+          >
+            {t("watch.secret.delete")}
+          </Button>
+        </View>
+      </If>
     </View>
   );
 }
 
 const percent = (share: number) => formatNumber(share, { style: "percent", maximumFractionDigits: 1 });
 
-/** D10: the estimate from the configs and calendars, and the Worker's own count for today; neither is a measurement of cost. */
+/** D10, ADR-063 D4.3: the estimate from the pull configs and calendars, active push watch count, and the Worker's own count for today. */
 function UsageCard(props: { view: WatchView }) {
   const usage = () => props.view.usage;
   return (
@@ -458,6 +513,11 @@ function UsageCard(props: { view: WatchView }) {
           share: percent(Math.max(usage().projected.rowWritesShare, usage().projected.requestsShare)),
         })}
       </Text>
+      <If when={usage().projected.pushWatchCount > 0}>
+        <Text testID="watches-usage-push" class="text-xs text-muted-foreground">
+          {tCount("watch.usage.pushWatches", usage().projected.pushWatchCount)}
+        </Text>
+      </If>
       <If when={usage().today}>
         {(today) => (
           <Text testID="watches-usage-today" class="text-xs text-muted-foreground">
