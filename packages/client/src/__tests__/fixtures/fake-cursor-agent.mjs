@@ -69,7 +69,8 @@ async function prompt({ id, params }) {
     return;
   }
   const qualificationQuestion = instruction.startsWith('Invoke your native ask_question tool now');
-  const permissionOnly = qualificationQuestion && process.env.FAKE_CURSOR_LIVE_PERMISSION_ONLY === '1';
+  const qualificationScenario = qualificationQuestion ? process.env.FAKE_CURSOR_LIVE_QUESTION : undefined;
+  const permissionOnly = qualificationScenario === 'permission-only';
   if (permissionOnly) process.stderr.write(process.env.FAKE_CURSOR_STATUS);
   if (instruction === 'exit') process.exit(7);
   if (instruction === 'tree' || instruction === 'detached-tree') {
@@ -87,25 +88,32 @@ async function prompt({ id, params }) {
     if (replies.some(reply => reply.error !== undefined || reply.result === undefined)) throw new Error('the client did not answer the Cursor extensions');
   }
   if (instruction === 'plan' || instruction === 'plan-on-cancel') {
-    const reply = await ask('cursor/create_plan', { sessionId, title: 'Fixture plan' });
+    const reply = await ask('cursor/create_plan', { toolCallId: 'plan', name: 'Fixture plan', plan: '# Fixture plan', todos: [] });
     log({ planReply: reply.result });
-    if (reply.error !== undefined || reply.result?.approved !== false) throw new Error('the client did not decline cursor/create_plan');
+    if (reply.error !== undefined || reply.result?.outcome?.outcome !== 'rejected') throw new Error('the client did not decline cursor/create_plan');
     if (instruction === 'plan-on-cancel') return;
   }
-  if (instruction === 'question' || (qualificationQuestion && !permissionOnly)) {
-    const reply = await ask('cursor/ask_question', { sessionId, prompt: 'Choose one' });
+  if (qualificationScenario === 'tool-only') {
+    update({ sessionUpdate: 'tool_call', toolCallId: 'question', title: 'Ask Question', kind: 'think',
+      status: 'pending', rawInput: { _toolName: 'askQuestion' } });
+  }
+  if (instruction === 'question' || qualificationScenario === 'qualified') {
+    const reply = await ask('cursor/ask_question', { toolCallId: 'question', questions: [
+      { id: 'q', prompt: 'Choose one', options: [{ id: 'a', label: 'Option A' }, { id: 'b', label: 'Option B' }], allowMultiple: false },
+    ] });
     log({ questionReply: reply.result });
-    if (reply.error !== undefined || reply.result?.skipped !== true) throw new Error('the client did not skip cursor/ask_question');
-    if (process.env.FAKE_CURSOR_QUESTION_PERMISSION_FALLBACK) {
-      const options = process.env.FAKE_CURSOR_QUESTION_SKIP_OPTION
-        ? [{ optionId: 'option-1', name: 'Option 1', kind: 'allow_once' }, { optionId: '__ask_question_skip__', name: 'Skip', kind: 'reject_once' }]
-        : [{ optionId: 'option-1', name: 'Option 1', kind: 'allow_once' }];
-      const fallback = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'question', kind: 'other' }, options });
-      log({ permission: fallback.result });
-      result(id, { stopReason: 'cancelled' });
-      active = undefined;
-      return;
+    if (reply.error !== undefined || reply.result?.outcome?.outcome !== 'skipped') throw new Error('the client did not skip cursor/ask_question');
+  }
+  if (instruction === 'question-permission-fallback') {
+    const options = [{ optionId: 'option-1', name: 'Option 1', kind: 'allow_once' }];
+    if (process.env.FAKE_CURSOR_QUESTION_SKIP_OPTION) {
+      options.push({ optionId: '__ask_question_skip__', name: 'Skip', kind: 'reject_once' });
     }
+    const fallback = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'question', kind: 'other' }, options });
+    log({ permission: fallback.result });
+    result(id, { stopReason: 'cancelled' });
+    active = undefined;
+    return;
   }
   if (instruction === 'terminal') {
     const terminal = await ask('terminal/create', { sessionId, command: process.execPath, args: ['-e', ''] });

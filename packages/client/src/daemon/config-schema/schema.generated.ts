@@ -35,6 +35,12 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
             ]
           }
         },
+        "onAsk": {
+          "enum": [
+            "prompt",
+            "refuse"
+          ]
+        },
         "rules": {
           "type": "object",
           "properties": {

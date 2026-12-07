@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EnvelopeValidationError, PROTOCOL_VERSION, parseMessage } from '../index';
+import { EnvelopeValidationError, PROTOCOL_VERSION, TERMINAL_INFERENCE_USAGE_MAX_STEPS, parseMessage } from '../index';
 
 const HEADER = {
   v: PROTOCOL_VERSION,
@@ -14,6 +14,11 @@ const usage = {
   model: 'gpt-5',
   promptTokens: 120,
   completionTokens: 45,
+  cachedInputTokens: 100,
+  reasoningTokens: 5,
+  stepGranularity: 'turn_aggregate',
+  steps: [{ scope: 'root', inputTokens: 120, cachedInputTokens: 100, cacheWriteInputTokens: 0, outputTokens: 45, reasoningTokens: 5, totalTokens: 165 }],
+  stepsTruncated: true,
   durationMs: 2_500,
   clientVersion: '0.6.0',
   reportedAt: '2026-08-21T10:00:02.500Z',
@@ -52,6 +57,11 @@ describe('TerminalInferenceUsage terminal payload contract', () => {
     ['fractional token count', { ...usage, completionTokens: 1.5 }],
     ['unsafe token count', { ...usage, promptTokens: Number.MAX_SAFE_INTEGER }],
     ['oversized token count', { ...usage, promptTokens: 1_000_000_001 }],
+    ['unknown step granularity', { ...usage, stepGranularity: 'estimate' }],
+    ['unknown step scope', { ...usage, steps: [{ scope: 'child' }] }],
+    ['invalid step cache-write count', { ...usage, steps: [{ scope: 'root', cacheWriteInputTokens: -1 }] }],
+    ['too many steps', { ...usage, steps: Array.from({ length: TERMINAL_INFERENCE_USAGE_MAX_STEPS + 1 }, () => usage.steps[0]) }],
+    ['false truncation marker', { ...usage, stepsTruncated: false }],
     ['oversized duration', { ...usage, durationMs: 604_800_001 }],
     ['oversized provider', { ...usage, provider: 'p'.repeat(161) }],
     ['oversized model', { ...usage, model: 'm'.repeat(161) }],

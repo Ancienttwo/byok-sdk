@@ -373,7 +373,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
       // Pre-freeze protocol addition: the result frame's usage now maps to
       // a usage AgentEvent (emitted before turn_end — see events.ts's
       // mapResult doc comment on why the ordering matters).
-      { type: 'usage', inputTokens: 15, cachedInputTokens: 0, outputTokens: 20 },
+      { type: 'usage', inputTokens: 15, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 20 },
       { type: 'turn_end' },
     ]);
   });
@@ -391,7 +391,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
     openSessions.push(session);
 
     const usage = (await takeTurn(session)).filter((event) => event.type === 'usage');
-    expect(usage).toEqual([{ type: 'usage', inputTokens: 15, cachedInputTokens: 0, outputTokens: 20, ...(model === undefined ? {} : { model }) }]);
+    expect(usage).toEqual([{ type: 'usage', inputTokens: 15, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 20, ...(model === undefined ? {} : { model }) }]);
   });
 
   it('passes the subscription selection model to Claude without provider credentials', async () => {
@@ -944,7 +944,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
     expect(events[0]).toEqual({ type: 'tool_use', tool: 'Bash', input: { command: 'echo hi' }, toolCallId: 'toolu_fake_1' });
     expect(events[1]).toMatchObject({ type: 'tool_result', tool: 'Bash', toolCallId: 'toolu_fake_1', isError: true });
     expect(events[2]).toEqual({ type: 'progress', text: 'reply-1:say hi' });
-    expect(events[3]).toEqual({ type: 'usage', inputTokens: 15, cachedInputTokens: 0, outputTokens: 20 });
+    expect(events[3]).toEqual({ type: 'usage', inputTokens: 15, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 20 });
     expect(events[4]).toEqual({ type: 'turn_end' });
   });
 
@@ -988,7 +988,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
 
     const firstTurn = await takeEvents(session, 5);
     expect(firstTurn[2]).toEqual({ type: 'progress', text: 'reply-1:say hi' });
-    expect(firstTurn[3]).toEqual({ type: 'usage', inputTokens: 15, cachedInputTokens: 0, outputTokens: 20 });
+    expect(firstTurn[3]).toEqual({ type: 'usage', inputTokens: 15, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 20 });
     expect(firstTurn[4]).toEqual({ type: 'turn_end' });
 
     await session.followUp({ target: CLAUDE_TARGET, instruction: 'say bye' });
@@ -998,7 +998,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
       { type: 'tool_use', tool: 'Bash', input: { command: 'echo hi' }, toolCallId: 'toolu_fake_2' },
       { type: 'tool_result', tool: 'Bash', output: { content: 'hi\n' }, toolCallId: 'toolu_fake_2', isError: false },
       { type: 'progress', text: 'reply-2:say bye' },
-      { type: 'usage', inputTokens: 15, cachedInputTokens: 0, outputTokens: 20 },
+      { type: 'usage', inputTokens: 15, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 20 },
       { type: 'turn_end' },
     ]);
 
@@ -1237,7 +1237,7 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
       },
       { type: 'artifact', name: 'out.txt', contentType: 'text/plain' },
       { type: 'progress', text: 'reply-1:say hi' },
-      { type: 'usage', inputTokens: 15, cachedInputTokens: 0, outputTokens: 20 },
+      { type: 'usage', inputTokens: 15, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 20 },
       { type: 'turn_end' },
     ]);
 

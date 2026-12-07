@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: Desktop Host Bridge Domains for Connect Apps, Usage, and Origin-Scoped Permission Rules
-status: proposed
+status: accepted
 appliesTo:
   - sdk-root
 ---
@@ -10,7 +10,7 @@ appliesTo:
 
 > **Origin & Tracking**: [#2692](https://github.com/Ancienttwo/byok-sdk/issues/2692) (deferred bridge domains from [#2551](https://github.com/Ancienttwo/byok-sdk/issues/2551), including the 2026-12-07 AiphaBee requirements comment); follows [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707).
 > **Builds on**: [ADR-040](./ADR-040-byok-mcp-server-external-bot-beta.md) (Streamable HTTP MCP server & external caller keys), [ADR-043](./ADR-043-explicit-file-scope.md) (per-Bot file scopes), [ADR-045](./ADR-045-hosted-wire-e2ee.md) (hosted wire E2EE), [ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md) (NSH Mixed, S2 `bridge-contract.json`, `capabilities`, Scheme A credential lifecycle, https `openUrl`), [ADR-055](./ADR-055-nsh-badge-and-clipboard-capabilities.md) (`clipboard` & `notifications` capabilities), [ADR-056](./ADR-056-desktop-dynamic-reports.md) (Host extension points & public-app neutrality), [ADR-057](./ADR-057-bot-threads.md) (K8 threads & zero-migrator rule), [ADR-058](./ADR-058-external-effect-tools.md) (external-effect tools, `confirmable_action`, custody argv roles), [ADR-059](./ADR-059-watch-triggers.md) (optional Host capabilities & `watch.view`), and [ADR-060](./ADR-060-runtime-minimum-versions.md) (runtime minimum versions).
-> **Status**: `Proposed`. Pending Owner sign-off on §7 (O1–O6) before runtime, protocol, bridge, or `docs/spec.md` changes begin. All current-state citations reference `origin/main` (`a610506d3`, SDK train `0.49.0`).
+> **Status**: `Accepted` (owner, 2026-12-07): O1–O6 in §7 are decided as recommended. Implementation follows the slices in §6. All current-state citations reference `origin/main` (`a610506d3`, SDK train `0.49.0`).
 > **Out of Scope (Voice)**: Voice interaction controls are out of scope for this ADR (no current downstream requirement in #2692).
 
 ## 1. Context
@@ -400,7 +400,7 @@ UI implementation is the desktop app's job (`examples/desktop-bot-app/nsh-app`) 
 | **Slice 4 — Desktop Native UI** | `examples/desktop-bot-app/nsh-app` *(app UI job)* | Build Settings › Connect apps (product account slot + inbound MCP keys/scopes/test/call-log views), Settings › Usage (runtime quota windows + "Sign in again" + generic product meter rows + `openAllowedExternalUrl` billing link), and Settings › Permissions (locked product toolsets + Local vs Paired Cloud origin rules) consuming only the typed `connect.*`, `usage.*`, `permissions.*` bridge methods; zero changes to `capabilities.expected.json`. |
 | **Slice 5 — Downstream product integration** | Downstream repo (e.g. AiphaBee `brand.config.ts` + `src/host/aiphabee/`) | Plug in product `externalOrigins`, `ProductAccountAdapter` (device-auth + relay), `InboundMcpProvider` (e.g. `market.read`, `analytics.run` tools), `ProductMeterProvider` (platform credit rows + billing URL), `TurnUsageSink` (versioned price table), and `productToolsets` (`hostReservedToolsets`), verified by the downstream CI upstream-diff guard. |
 
-## 7. Open Questions for Owner Sign-Off (O1–O6)
+## 7. Owner Decisions (O1–O6, accepted as recommended on 2026-12-07)
 
 No runtime, protocol, bridge, or `docs/spec.md` edits begin until O1–O6 are decided:
 
