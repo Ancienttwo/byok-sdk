@@ -74,6 +74,22 @@ describe('one-button AI sign-in', () => {
     expect(sessions.latest('codex')).toMatchObject({ phase: 'waiting', url: 'https://auth.openai.com/codex/device', userCode: 'WDJB-MJHT' });
   });
 
+  it('waits for the whole link when the program prints it in pieces', async () => {
+    const { sessions, spawned } = harness();
+    sessions.start('claude');
+    const child = spawned[0]!.child;
+    child.print('visit: https://claude.ai/oauth/authorize?client_id=abc');
+    await tick();
+    expect(sessions.latest('claude')).toMatchObject({ phase: 'starting' });
+    expect(sessions.latest('claude')?.url).toBeUndefined();
+    child.print('&state=xyz&code_challenge=required\n');
+    await tick();
+    expect(sessions.latest('claude')).toMatchObject({
+      phase: 'waiting',
+      url: 'https://claude.ai/oauth/authorize?client_id=abc&state=xyz&code_challenge=required',
+    });
+  });
+
   it('keeps one sign-in per AI, and cancel stops the program', () => {
     const { sessions, spawned } = harness();
     const first = sessions.start('claude');

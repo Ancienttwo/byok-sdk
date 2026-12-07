@@ -5877,7 +5877,7 @@ every supported runtime (Claude Code, Codex, agy and Pi).
 
 ## Desktop one-button AI sign-in
 
-Desktop Host bridge version 24 adds `agents.*`. The person signs in to an AI
+Desktop Host bridge version 25 adds `agents.*`. The person signs in to an AI
 with one button; the app never asks them to run a command.
 
 - `agents.signInStart({ runtime })` runs that AI's own login program from the

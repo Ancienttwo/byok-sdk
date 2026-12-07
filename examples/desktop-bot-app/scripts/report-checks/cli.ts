@@ -21,6 +21,7 @@ import {
   type EngineId, type Locale, type RunRecord,
 } from './harness.ts';
 import { measureToolsList } from './tools-list.ts';
+import { offlineFetch } from '../../src/host/effects/fake-tools.ts';
 
 const USAGE = `Usage: node scripts/report-checks/run.mjs --engine <claude|codex|pi> [options]
 
@@ -107,7 +108,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       deviceCredentials: new InMemoryDeviceCredentialBackend(),
       widgetServer: widgetServerCommand(),
       // No external operations are registered here, so the runner never starts.
-      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
+      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     });
     await host.daemon.whenOpen({ signal: AbortSignal.timeout(60_000) });
     const { handlers } = host.domains;

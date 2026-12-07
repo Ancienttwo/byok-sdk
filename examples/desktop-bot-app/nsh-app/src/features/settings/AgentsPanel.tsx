@@ -105,7 +105,7 @@ function SignInPanel(props: { signIn: SignInView }) {
       </If>
       <View class="flex-1 min-w-56 gap-2.5">
         <If when={props.signIn.url} else={<Text class="text-sm text-muted-foreground">{t("agents.signInPanel.starting")}</Text>}>
-          {(url) => (
+          {() => (
             <View class="gap-2.5">
               <Text class="text-sm text-foreground">{t(props.signIn.userCode === undefined ? "agents.signInPanel.hintNoCode" : "agents.signInPanel.hint")}</Text>
               <If when={props.signIn.userCode}>
@@ -118,23 +118,27 @@ function SignInPanel(props: { signIn: SignInView }) {
               <If when={opened() === false}>
                 <Text role="alert" class="text-xs text-destructive">{t("connect.auth.openFailed")}</Text>
               </If>
-              <View class="flex-row flex-wrap gap-2">
-                <Button testID={`settings-agent-${id()}-signin-open`} size="sm" onPress={() => void open(url())}>
-                  <Icon name="external-link" />
-                  {t("connect.auth.open")}
-                </Button>
-                <Button
-                  testID={`settings-agent-${id()}-signin-cancel`}
-                  variant="ghost"
-                  size="sm"
-                  onPress={() => void signInAgent({ cancel: props.signIn.sessionId })}
-                >
-                  {t("common.cancel")}
-                </Button>
-              </View>
             </View>
           )}
         </If>
+        <View class="flex-row flex-wrap gap-2">
+          <If when={props.signIn.url}>
+            {(url) => (
+              <Button testID={`settings-agent-${id()}-signin-open`} size="sm" onPress={() => void open(url())}>
+                <Icon name="external-link" />
+                {t("connect.auth.open")}
+              </Button>
+            )}
+          </If>
+          <Button
+            testID={`settings-agent-${id()}-signin-cancel`}
+            variant="ghost"
+            size="sm"
+            onPress={() => void signInAgent({ cancel: props.signIn.sessionId })}
+          >
+            {t("common.cancel")}
+          </Button>
+        </View>
         <If when={props.signIn.needsCode === true && props.signIn.phase === "waiting"}>
           <View class="gap-1.5">
             <Text class="text-xs text-muted-foreground">{t("agents.signInPanel.pasteHint")}</Text>

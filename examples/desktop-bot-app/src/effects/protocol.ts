@@ -195,7 +195,7 @@ export type HostToRunner =
   | { readonly type: 'close' };
 
 export const RUN_FAILURE_CODES = ['stale_observation', 'invalid_draft', 'origin_not_allowed', 'ref_unknown', 'tool_failed',
-  'aborted', 'run_budget', 'device_denied'] as const;
+  'aborted', 'run_budget', 'device_denied', 'needs_permission'] as const;
 export type RunFailureCode = typeof RUN_FAILURE_CODES[number];
 
 export interface StepLog {

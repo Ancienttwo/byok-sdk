@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 24,
+  "bridgeVersion": 25,
   "coreMethods": [
     "hello",
     "status",
@@ -60,7 +60,8 @@
     "settings.removeSkill",
     "settings.reloadSkills",
     "effects.settings",
-    "effects.saveSettings",
+    "effects.setEnabled",
+    "effects.retryInstall",
     "effects.closeSession",
     "effects.shot",
     "watch.view",
@@ -103,7 +104,9 @@
     "shell.pickFolder",
     "shell.openMemory",
     "shell.saveFile",
-    "shell.print"
+    "shell.print",
+    "shell.computerAccess",
+    "shell.requestComputerAccess"
   ],
   "mainMethods": [
     "settings.loginItem",
@@ -117,7 +120,9 @@
     "shell.pickFolder",
     "shell.openMemory",
     "shell.saveFile",
-    "shell.print"
+    "shell.print",
+    "shell.computerAccess",
+    "shell.requestComputerAccess"
   ],
   "hostMethods": [
     "board.view",
@@ -172,7 +177,8 @@
     "settings.removeSkill",
     "settings.reloadSkills",
     "effects.settings",
-    "effects.saveSettings",
+    "effects.setEnabled",
+    "effects.retryInstall",
     "effects.closeSession",
     "effects.shot",
     "watch.view",

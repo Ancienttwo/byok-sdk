@@ -23,7 +23,8 @@ export const SIGN_IN_TIMEOUT_MS = 10 * 60_000;
 /** Enough for a login program's banner, link and prompts; later output is not read. */
 const OUTPUT_MAX = 64 * 1024;
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
-const URL_PATTERN = /https:\/\/[^\s"'<>`]+/g;
+// Only a link the program has finished printing (whitespace or a quote after it): output arrives in chunks.
+const URL_PATTERN = /https:\/\/[^\s"'<>`]+(?=[\s"'<>`])/g;
 const USER_CODE = /\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b/;
 const ASKS_FOR_CODE = /paste\s+(?:the\s+)?(?:auth(?:orization)?\s+)?code|enter\s+(?:the\s+)?(?:auth(?:orization)?\s+)?code/i;
 

@@ -947,7 +947,7 @@ through the thread shown (often `main`, the coordinator).
 | Back to Main, Previous / Next Thread, Show All | The centre swaps at once when the next `board.view` read lands (§23) | Identical |
 | Drag / swipe / throw | None | N/A |
 
-## 26. External operations — confirmation cards, Preview and Settings › External operations (#2714, ADR-058)
+## 26. External operations — confirmation cards, Preview and Settings › Browser and computer (#2714, #2882, ADR-058)
 
 Written before the page code (`ConfirmCard.tsx`, `EffectPreview.tsx`, `EffectShot.tsx`, `ExternalOperationsPage.tsx`,
 `copy.ts`, `store.ts`). A Bot never holds a browser, desktop or Cloudflare tool: it proposes a confirmation card (K8's
@@ -1000,13 +1000,23 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
   runner encoded, never a model, page or Markdown image. It loads on mount, keeps the image's aspect ratio in the
   panel's width (`w-full`, height from the PNG's size), and has the accessible label "Screenshot after step n". Loading
   shows a `Spinner`; a missing shot (dropped by the runner, or `previewUnavailable`) shows "No screenshot".
-- **Settings › External operations** (§21's page frame, a `SETTINGS_PAGES` entry after MCP): the intro line; a
-  **Browser** section (agent-browser and Chrome for Testing, each a read-only path field with Choose…, `shell.pickFile`)
-  and a **Desktop** section (agent-desktop), each with Save and Remove; the help lines say the app ships none of these
-  programs (D9), that on Windows the path is the native `.exe`, that each Bot has its own blank browser profile whose
-  sign-ins its threads share (D6), and that desktop operations act as you on your screen. A refusal names its field in
-  words (`effects_path_*`). Below, **Open sessions**: each Bot's browser session and the desktop session, with its state,
-  what it runs and how many wait, and Close. Settings › MCP's refusal of these servers points here (D6).
+- **Needs permission** (#2882, ADR-058 D7): a computer run macOS stopped because the app may not control the computer
+  yet (`needs_permission`) says so on the card in `text-warning` words, with **Open System Settings** (`outline`), which
+  lists the app in the Accessibility pane and opens it (`shell.requestComputerAccess`). In Preview, a computer step
+  without a screenshot while Screen Recording is off says why, with **Open Settings** for that pane.
+- **Settings › Browser and computer** (§21's page frame, the `effects` page; design canvas board P-Effects, page
+  普通人版 · 12-07): written for ordinary people, so no program names, paths or commands. The intro line, then one rows
+  section with two rows, each a bold title, one plain line and a trailing `Switch` (both on by default):
+  **Let Bots use a browser** (each Bot's own blank browser, never the owner's) and **Let Bots use apps on this
+  computer** (acts as you, asks before every action). Under a switched-on row its programs' state: Ready (`text-success`
+  check), Getting ready (`Spinner`, the first time downloads), Couldn't get ready with **Try again**
+  (`effects.retryInstall`), or not available on this computer. On macOS the computer row adds a small bordered list:
+  Accessibility (required) and Screen Recording (optional, Preview's screenshots), each Allowed (`success` badge) or
+  **Open Settings** (`default` for the required one, `outline` for the optional one) with Needs your OK (`warning`
+  badge) beside the required one, then one hint line that System Settings opens with the app already listed and this
+  page changes by itself; the list re-reads `shell.computerAccess` every 2 s while it shows. Turning computer use on
+  opens the Accessibility pane when it is still missing. Below, **In use now** (only while something is open): each
+  Bot's browser and the computer, with its state, what it runs and how many wait, and Close.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -1014,7 +1024,7 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
 | Confirm / Decline / Stop running | Both buttons disabled, the pressed one `Button loading`; a refusal shows `role="alert"` text; the card swaps when the view reloads | Spinner static under `motion-reduce:`; states explicit in text |
 | Show in Preview | The right panel opens on Preview at once (§23) | Identical |
 | A screenshot loads | `Spinner` until `effects.shot` answers, then the `Image` with `fadeDuration={0}` | Identical |
-| Settings path chosen, saved or refused | Instant field update; Save `loading`; a refusal is `role="alert"` text under the section | Identical |
+| A switch flips, Try again, or a permission changes | The switch is disabled while `effects.setEnabled` runs; the state line is a polite live region and swaps in place; a permission badge swaps on the next 2 s read; a failure is `role="alert"` text under the row | Spinner static under `motion-reduce:`; states explicit in text |
 | A session opens, runs or closes | Rows swap at once on the next read | Identical |
 | Drag / swipe / throw | None | N/A |
 
