@@ -57,6 +57,8 @@ export interface HostCompositionOptions {
    * widget route does not exist.
    */
   readonly widgetServer?: WidgetServerCommand;
+  /** Rules for MCP tools supplied by an embedding Host, alongside the app's built-in tool rules. */
+  readonly mcpToolRules?: OfferMcpToolRules;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
   readonly effectsRunner: RunnerCommand;
   /**
@@ -503,7 +505,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
           decision: 'allow' as const,
         }))
       : [];
-    const offerMcpToolRules = Object.freeze([...widgetRules, ...effectsMcpToolRules()]);
+    const offerMcpToolRules = Object.freeze([...widgetRules, ...effectsMcpToolRules(), ...(options.mcpToolRules ?? [])]);
     const offerOptions = lateOfferOptions(offerMcpToolRules);
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
