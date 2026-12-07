@@ -21,11 +21,11 @@ export async function pump(this: TaskRunner, active: ActiveTask): Promise<void> 
   try {
     for await (let event of active.session.events) {
       if (this['tasks'].get(active.taskId) !== active || taskFinalizing(this, active.taskId)) return;
+      if (event.type === 'usage') observeTerminalUsage(active, event);
       if (taskTearingDown(this, active.taskId)) {
         // Cancellation owns the result, but the native interrupt may still
         // deliver metering after a tool result/diagnostic. Consume only that
         // observation, never progress, artifacts, approvals or a new terminal.
-        if (event.type === 'usage') observeTerminalUsage(active, event);
         if (event.type === 'turn_end') return;
         continue;
       }
@@ -107,12 +107,6 @@ export async function pump(this: TaskRunner, active: ActiveTask): Promise<void> 
       }
 
       if (event.type === 'usage' && event.agentPath === undefined) {
-        // Terminal usage is last-observed, not an accumulator. The bundled
-        // Codex/Claude adapters emit their runtime terminal observation
-        // before turn_end/error; a custom adapter that emits several keeps
-        // only the latest actual observation rather than inventing a sum.
-        // Keep terminal provider cost observation when a separate context snapshot arrives.
-        observeTerminalUsage(active, event);
         if (active.prepared !== undefined) {
           const verdict = observePreparedCall(active.prepared, event);
           if (verdict !== undefined) {

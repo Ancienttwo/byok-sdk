@@ -483,6 +483,32 @@ describe('fileScope root validation at task start (#1061 slice 2)', () => {
 });
 
 describe('fileScope for memory-reader attempts (#1422)', () => {
+  it('admits a read-only cloud scope, refuses native shell and keeps the trusted MCP allow rule', async () => {
+    const adapter = new GateCapturingAdapter(AUTO_CAPABLE);
+    const sent: Envelope[] = [];
+    const runner = makeRunner(adapter, sent, () => ({
+      default: 'auto', onAsk: 'prompt', fileScope: { mode: 'home' },
+      rules: { allowWithoutAsking: [
+        { id: 'local-shell', match: { toolName: 'bash' } },
+        { id: 'read-feed', match: { mcpServer: 'feed', mcpTool: 'read' } },
+      ] },
+    }));
+    await runner.handleEnvelope(createEnvelope('task.offer', {
+      target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER,
+      instruction: 'read memory', homeAccess: 'memory-reader',
+    }, { taskId: 'cloud-reader', seq: 1 }), 'cloud');
+
+    const started = adapter.inputs[0]!;
+    const gate = started.toolAuthorization!;
+    const cwd = started.manifest.workspace.workspaceDir;
+    expect(fileScopeGateBinding(gate)?.grant.home.access).toBe('read');
+    await expect(gate.authorize({ toolCallId: 'shell', toolName: 'bash', input: { command: 'pwd' }, cwd }))
+      .resolves.toMatchObject({ decision: 'deny', code: 'tool_authorization_denied' });
+    await expect(gate.authorize({ toolCallId: 'mcp', toolName: 'mcp__feed__read', input: {}, cwd }, async () => ({ server: 'feed', tool: 'read' })))
+      .resolves.toMatchObject({ decision: 'allow', authorization: { source: 'rule', ruleIds: ['read-feed'] } });
+    expect(sent.some(event => event.type === 'task.await_approval')).toBe(false);
+  });
+
   it('binds a read-only home and the lease run directory, which is the handoff run directory on resume', async () => {
     const adapter = new GateCapturingAdapter(AUTO_CAPABLE);
     const sent: Envelope[] = [];

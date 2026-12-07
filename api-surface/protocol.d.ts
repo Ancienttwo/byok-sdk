@@ -359,6 +359,7 @@
 //   ReactAction -> dist/bot-turn-outcome.d.ts
 //   ReasoningEffort -> dist/messages.d.ts
 //   ReasoningEffortSchema -> dist/messages.d.ts
+//   RequestOrigin -> dist/messages.d.ts
 //   RequiredSkillsSchema -> dist/messages.d.ts
 //   RequiredToolsetsSchema -> dist/messages.d.ts
 //   ResultIssue -> dist/result-schema.d.ts
@@ -412,6 +413,7 @@
 //   TASK_STEER_TEXT_MAX_BYTES -> dist/messages.d.ts
 //   TASK_TRANSITIONS -> dist/task-state.d.ts
 //   TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS -> dist/messages.d.ts
+//   TERMINAL_INFERENCE_USAGE_MAX_STEPS -> dist/messages.d.ts
 //   TERMINAL_INFERENCE_USAGE_MAX_TOKENS -> dist/messages.d.ts
 //   TERMINAL_INFERENCE_USAGE_MODEL_MAX_LENGTH -> dist/constants.d.ts
 //   TaskApprovalResolvedPayload -> dist/messages.d.ts
@@ -450,6 +452,7 @@
 //   TerminalAgentHomeProjection -> dist/messages.d.ts
 //   TerminalAgentHomeProjectionSchema -> dist/messages.d.ts
 //   TerminalInferenceUsage -> dist/messages.d.ts
+//   TerminalInferenceUsageStep -> dist/messages.d.ts
 //   TerminalPreparedObservation -> dist/messages.d.ts
 //   TerminalProjectionSelection -> dist/terminal-projection.d.ts
 //   TerminalProjectionSelectionSchema -> dist/terminal-projection.d.ts
@@ -991,6 +994,7 @@ export declare const AgentEventSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     agentPath: z.ZodOptional<z.ZodArray<z.ZodString>>;
     inputTokens: z.ZodOptional<z.ZodNumber>;
     cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+    cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
     outputTokens: z.ZodOptional<z.ZodNumber>;
     reasoningTokens: z.ZodOptional<z.ZodNumber>;
     totalTokens: z.ZodOptional<z.ZodNumber>;
@@ -1092,6 +1096,7 @@ export declare const AgentEventOrUnknownSchema: z.ZodUnion<readonly [z.ZodDiscri
     agentPath: z.ZodOptional<z.ZodArray<z.ZodString>>;
     inputTokens: z.ZodOptional<z.ZodNumber>;
     cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+    cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
     outputTokens: z.ZodOptional<z.ZodNumber>;
     reasoningTokens: z.ZodOptional<z.ZodNumber>;
     totalTokens: z.ZodOptional<z.ZodNumber>;
@@ -3808,10 +3813,10 @@ export { RESULT_SCHEMA_MAX_BYTES, RESULT_OUTCOME_MAX_BYTES, RESULT_ISSUES_MAX_CO
 export type { ResultSchema, ResultIssue, } from './result-schema.js';
 export { TASK_STATES, TASK_TRANSITIONS, } from './task-state.js';
 export type { TaskState } from './task-state.js';
-export { MESSAGE_TYPES, MESSAGE_PAYLOAD_SCHEMAS, SERVER_TO_DAEMON_TYPES, DAEMON_TO_SERVER_TYPES, RuntimeIdSchema, ProtocolVersionNumberSchema, HarnessIdSchema, HarnessInventorySchema, HarnessSelectionSchema, SelectionModeSchema, harnessSupportsTarget, harnessSelectionNeedsModel, type DefaultModelSelectionMode, RuntimeCapabilitiesSchema, RuntimeVersionPolicyProjectionSchema, AgentRefSchema, AgentHomeProjectionAgentRefSchema, AGENT_REF_MAX_BYTES, ExecutionTargetSchema, ReasoningEffortSchema, INPUT_IMAGE_MAX_BYTES, InputImageBlobRefSchema, InputImagesSchema, ClaimedExecutorSchema, ToolsetIdSchema, ConfiguredToolsetsSchema, RequiredToolsetsSchema, CONFIGURED_TOOLSETS_MAX_ITEMS, SkillIdSchema, RequiredSkillsSchema, CONFIGURED_SKILLS_MAX_ITEMS, CONN_HELLO_CAPABILITIES_MAX_ITEMS, AgentMemoryCommitSchema, SessionSelectionSchema, TaskOfferPayloadSchema, TaskOfferPlainPayloadSchema, TaskOfferSealedPayloadSchema, AgentEgressReliablePayloadSchema, AgentEgressAckPayloadSchema, AgentMessagePublishPayloadSchema, AgentMessageDraftPayloadSchema, AgentMessageDispositionPayloadSchema, AgentContentReadPayloadSchema, AgentContentReceiptPayloadSchema, AgentHomeProjectionPayloadSchema, AgentMemoryIntentAvailablePayloadSchema, AgentInputPreparationPayloadSchema, TaskApprovePayloadSchema, TaskSteerSealedPayloadSchema, TASK_STEER_TEXT_MAX_BYTES, TaskSteerRefusedPayloadSchema, STEER_REFUSAL_REASONS, readSteerRefusalReason, TaskClaimPayloadSchema, OFFER_ADMISSION_MAX_DURATION_MS, TaskProgressPayloadSchema, TaskArtifactPayloadSchema, TaskAwaitApprovalPayloadSchema, TaskCompletePayloadSchema, TaskFailPayloadSchema, TaskFailureSchema, readTaskFailure, readDeclineCode, DECLINE_CODES, TaskApprovalResolvedPayloadSchema, RESULT_DOCUMENT_MAX_BYTES, checkResultDocument, targetsPi, TerminalAgentHomeProjectionSchema, TerminalAgentHomeMemoryChangeSchema, TerminalResidentMemoryOverLimitSchema, AGENT_HOME_MEMORY_DIGEST_MAX_FILES, AGENT_HOME_MEMORY_DIGEST_MAX_BYTES, AGENT_HOME_MEMORY_PATH_MAX_LENGTH, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS, offerSelectionViolation, } from './messages.js';
+export { MESSAGE_TYPES, MESSAGE_PAYLOAD_SCHEMAS, SERVER_TO_DAEMON_TYPES, DAEMON_TO_SERVER_TYPES, RuntimeIdSchema, ProtocolVersionNumberSchema, HarnessIdSchema, HarnessInventorySchema, HarnessSelectionSchema, SelectionModeSchema, harnessSupportsTarget, harnessSelectionNeedsModel, type DefaultModelSelectionMode, RuntimeCapabilitiesSchema, RuntimeVersionPolicyProjectionSchema, AgentRefSchema, AgentHomeProjectionAgentRefSchema, AGENT_REF_MAX_BYTES, ExecutionTargetSchema, ReasoningEffortSchema, INPUT_IMAGE_MAX_BYTES, InputImageBlobRefSchema, InputImagesSchema, ClaimedExecutorSchema, ToolsetIdSchema, ConfiguredToolsetsSchema, RequiredToolsetsSchema, CONFIGURED_TOOLSETS_MAX_ITEMS, SkillIdSchema, RequiredSkillsSchema, CONFIGURED_SKILLS_MAX_ITEMS, CONN_HELLO_CAPABILITIES_MAX_ITEMS, AgentMemoryCommitSchema, SessionSelectionSchema, TaskOfferPayloadSchema, TaskOfferPlainPayloadSchema, TaskOfferSealedPayloadSchema, AgentEgressReliablePayloadSchema, AgentEgressAckPayloadSchema, AgentMessagePublishPayloadSchema, AgentMessageDraftPayloadSchema, AgentMessageDispositionPayloadSchema, AgentContentReadPayloadSchema, AgentContentReceiptPayloadSchema, AgentHomeProjectionPayloadSchema, AgentMemoryIntentAvailablePayloadSchema, AgentInputPreparationPayloadSchema, TaskApprovePayloadSchema, TaskSteerSealedPayloadSchema, TASK_STEER_TEXT_MAX_BYTES, TaskSteerRefusedPayloadSchema, STEER_REFUSAL_REASONS, readSteerRefusalReason, TaskClaimPayloadSchema, OFFER_ADMISSION_MAX_DURATION_MS, TaskProgressPayloadSchema, TaskArtifactPayloadSchema, TaskAwaitApprovalPayloadSchema, TaskCompletePayloadSchema, TaskFailPayloadSchema, TaskFailureSchema, readTaskFailure, readDeclineCode, DECLINE_CODES, TaskApprovalResolvedPayloadSchema, RESULT_DOCUMENT_MAX_BYTES, checkResultDocument, targetsPi, TerminalAgentHomeProjectionSchema, TerminalAgentHomeMemoryChangeSchema, TerminalResidentMemoryOverLimitSchema, AGENT_HOME_MEMORY_DIGEST_MAX_FILES, AGENT_HOME_MEMORY_DIGEST_MAX_BYTES, AGENT_HOME_MEMORY_PATH_MAX_LENGTH, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, TERMINAL_INFERENCE_USAGE_MAX_STEPS, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS, offerSelectionViolation, } from './messages.js';
 export { steerRefusalEnvelopeId, uuidFromSha256 } from './steer-refusal.js';
 export { PAIR_DEVICE_DIGEST_NAMESPACE, PairDeviceDigestSchema, pairDeviceDigest, type PairDeviceDigestInput, } from './pair-device-digest.js';
-export type { MessageType, RuntimeId, HarnessSelection, SelectionMode, RuntimeCapabilities, RuntimeVersionPolicyProjection, RuntimeUnavailableEntry, AgentRef, ExecutionTarget, ReasoningEffort, InputImageBlobRef, ClaimedExecutor, ToolsetId, SkillId, ConnHelloPayload, SessionSelection, TaskOfferPayload, TaskOfferPlainPayload, TaskOfferSealedPayload, TaskSteerSealedPayload, AgentEgressReliablePayload, AgentEgressAckPayload, AgentMessagePublishPayload, AgentMessagePublishPlainPayload, AgentMessagePublishSealedPayload, AgentMessageDispositionPayload, AgentContentReadPayload, AgentContentReceiptPayload, AgentHomeProjectionPayload, AgentMemoryIntentAvailablePayload, AgentInputPreparationPayload, TaskSteerRefusedPayload, SteerRefusalReason, SteerRefusalReasonReading, TaskClaimPayload, OfferAdmissionTimings, TaskDeclinePayload, TaskDeclineCode, TaskDeclineCodeReading, TaskArtifactPayload, TaskFailPayload, RuntimeFailureClass, RuntimeQuotaScope, TaskFailure, TaskFailureReading, TaskApprovalResolvedPayload, TerminalInferenceUsage, TerminalPreparedObservation, TerminalAgentHomeProjection, TerminalAgentHomeMemoryChange, TerminalResidentMemoryOverLimit, AgentHomeAccess, AgentMemorySelection, AgentMemoryCommit, } from './messages.js';
+export type { MessageType, RuntimeId, RequestOrigin, HarnessSelection, SelectionMode, RuntimeCapabilities, RuntimeVersionPolicyProjection, RuntimeUnavailableEntry, AgentRef, ExecutionTarget, ReasoningEffort, InputImageBlobRef, ClaimedExecutor, ToolsetId, SkillId, ConnHelloPayload, SessionSelection, TaskOfferPayload, TaskOfferPlainPayload, TaskOfferSealedPayload, TaskSteerSealedPayload, AgentEgressReliablePayload, AgentEgressAckPayload, AgentMessagePublishPayload, AgentMessagePublishPlainPayload, AgentMessagePublishSealedPayload, AgentMessageDispositionPayload, AgentContentReadPayload, AgentContentReceiptPayload, AgentHomeProjectionPayload, AgentMemoryIntentAvailablePayload, AgentInputPreparationPayload, TaskSteerRefusedPayload, SteerRefusalReason, SteerRefusalReasonReading, TaskClaimPayload, OfferAdmissionTimings, TaskDeclinePayload, TaskDeclineCode, TaskDeclineCodeReading, TaskArtifactPayload, TaskFailPayload, RuntimeFailureClass, RuntimeQuotaScope, TaskFailure, TaskFailureReading, TaskApprovalResolvedPayload, TerminalInferenceUsage, TerminalInferenceUsageStep, TerminalPreparedObservation, TerminalAgentHomeProjection, TerminalAgentHomeMemoryChange, TerminalResidentMemoryOverLimit, AgentHomeAccess, AgentMemorySelection, AgentMemoryCommit, } from './messages.js';
 export { EnvelopeSchema, isServerToDaemonType } from './envelope.js';
 export type { Envelope } from './envelope.js';
 export { ProtocolError, EnvelopeParseError, UnknownMessageTypeError, EnvelopeValidationError, ProtocolNegotiationError, } from './errors.js';
@@ -4316,6 +4321,7 @@ export declare const RuntimeIdSchema: z.ZodEnum<{
     pi: "pi";
 }>;
 export type RuntimeId = z.infer<typeof RuntimeIdSchema>;
+export type RequestOrigin = 'local' | 'cloud';
 export declare const ProtocolVersionNumberSchema: z.ZodNumber;
 export declare const RuntimeCapabilitiesSchema: z.ZodObject<{
     steer: z.ZodOptional<z.ZodBoolean>;
@@ -5915,7 +5921,7 @@ export declare const TaskClaimPayloadSchema: z.ZodObject<{
 export type TaskClaimPayload = z.infer<typeof TaskClaimPayloadSchema>;
 // support
 export declare const TaskStartedPayloadSchema: z.ZodObject<{}, z.core.$strip>;
-export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[]];
+export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "cloud_runtime_enforcement_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[]];
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 export type TaskDeclineCodeReading = {
     readonly code: TaskDeclineCode;
@@ -5929,7 +5935,23 @@ export declare const RESULT_DOCUMENT_MAX_BYTES = 1048576;
 export type ResultDocumentCheck = PlainJsonCheck;
 export declare function checkResultDocument(document: unknown): ResultDocumentCheck;
 export declare const TERMINAL_INFERENCE_USAGE_MAX_TOKENS = 1000000000;
+export declare const TERMINAL_INFERENCE_USAGE_MAX_STEPS = 256;
 export declare const TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS = 604800000;
+// support
+export declare const TerminalInferenceUsageStepSchema: z.ZodObject<{
+    scope: z.ZodEnum<{
+        root: "root";
+        subagent: "subagent";
+    }>;
+    model: z.ZodOptional<z.ZodString>;
+    inputTokens: z.ZodOptional<z.ZodNumber>;
+    cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+    cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+    outputTokens: z.ZodOptional<z.ZodNumber>;
+    reasoningTokens: z.ZodOptional<z.ZodNumber>;
+    totalTokens: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>;
+export type TerminalInferenceUsageStep = z.infer<typeof TerminalInferenceUsageStepSchema>;
 // support
 export declare const TerminalInferenceUsageSchema: z.ZodObject<{
     runtime: z.ZodEnum<{
@@ -5942,6 +5964,26 @@ export declare const TerminalInferenceUsageSchema: z.ZodObject<{
     model: z.ZodOptional<z.ZodString>;
     promptTokens: z.ZodOptional<z.ZodNumber>;
     completionTokens: z.ZodOptional<z.ZodNumber>;
+    cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+    reasoningTokens: z.ZodOptional<z.ZodNumber>;
+    stepGranularity: z.ZodOptional<z.ZodEnum<{
+        step: "step";
+        turn_aggregate: "turn_aggregate";
+    }>>;
+    steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+        scope: z.ZodEnum<{
+            root: "root";
+            subagent: "subagent";
+        }>;
+        model: z.ZodOptional<z.ZodString>;
+        inputTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+        outputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        totalTokens: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>>>>;
+    stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
     durationMs: z.ZodOptional<z.ZodNumber>;
     clientVersion: z.ZodString;
     reportedAt: z.ZodISODateTime;
@@ -6179,6 +6221,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         authority_unavailable: "authority_unavailable";
         bad_request: "bad_request";
         cancelled: "cancelled";
+        cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
         counter_interrupted: "counter_interrupted";
@@ -6298,6 +6341,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         authority_unavailable: "authority_unavailable";
         bad_request: "bad_request";
         cancelled: "cancelled";
+        cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
         counter_interrupted: "counter_interrupted";
@@ -6458,6 +6502,7 @@ export declare const TaskProgressPayloadSchema: z.ZodUnion<readonly [z.ZodObject
         agentPath: z.ZodOptional<z.ZodArray<z.ZodString>>;
         inputTokens: z.ZodOptional<z.ZodNumber>;
         cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
         outputTokens: z.ZodOptional<z.ZodNumber>;
         reasoningTokens: z.ZodOptional<z.ZodNumber>;
         totalTokens: z.ZodOptional<z.ZodNumber>;
@@ -6610,6 +6655,26 @@ export declare const TaskCompletePayloadSchema: z.ZodUnion<readonly [z.ZodObject
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -6658,6 +6723,26 @@ export declare const TaskCompletePayloadSchema: z.ZodUnion<readonly [z.ZodObject
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -6769,6 +6854,26 @@ export declare const TaskFailPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -6856,6 +6961,26 @@ export declare const TaskFailPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -6929,6 +7054,26 @@ export declare const TaskCancelledPayloadSchema: z.ZodUnion<readonly [z.ZodObjec
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -6971,6 +7116,26 @@ export declare const TaskCancelledPayloadSchema: z.ZodUnion<readonly [z.ZodObjec
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;

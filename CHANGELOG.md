@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Added (protocol, client, #2692).** Terminal usage carries up to 256 ordered root and subagent observations with runtime granularity and a truncation marker. Pi and Claude expose their native cache-write token counts separately. The `auto` tool gate can return an audited refusal without asking, and trusted cloud-origin offers require read-only enforcement before claim. [Host steps](docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692)
 - **Breaking (bot-collaboration, #2847).** K8 ledger format 9 stores absolute per-thread Turn ordinals. Earlier ledgers are refused unchanged, and owner switches require export version 4. [Host steps](docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847)
 - **Added (desktop Host, #2847).** Activity cards carry the ledger's `turnOrdinal`, and approval and confirmation cards carry the Host's `undoability`. [Host steps](docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847)
 - **Fixed (client, #2850).** `CursorAdapter` rejects ACP plan requests and skips question requests using Cursor's expected outcomes, avoiding the CLI's local plan-file and permission fallbacks.

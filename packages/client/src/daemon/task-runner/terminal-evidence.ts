@@ -5,7 +5,7 @@ import type { ResultReplyFailure } from '../result-reply-failure.js';
 import { claimedExecutorFor } from '../terminal-identity.js';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { validateResultOutcome, RESIDENT_MEMORY_MAX_BYTES, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, type TerminalInferenceUsage, type TerminalPreparedObservation, type TerminalAgentHomeProjection, type TerminalAgentHomeMemoryChange, type TerminalResidentMemoryOverLimit, type ClaimedExecutor } from '@byok-sdk/protocol';
+import { validateResultOutcome, RESIDENT_MEMORY_MAX_BYTES, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS, type TerminalInferenceUsage, type TerminalPreparedObservation, type TerminalAgentHomeProjection, type TerminalAgentHomeMemoryChange, type TerminalResidentMemoryOverLimit, type ClaimedExecutor } from '@byok-sdk/protocol';
 import type { AgentRef } from '../../agent-home.js';
 import { compareAgentHomeMemory, digestAgentHomeMemory } from '../../agent-home-readers.js';
 import type { AgentTerminalCause } from '../agent-session-handoff-store.js';
@@ -21,14 +21,12 @@ export function terminalInferenceUsagePayload(this: TaskRunner, active: ActiveTa
   const release = this['deps'].localAgentRelease;
   const runtimeId = active.adapter.descriptor.id;
   if (!isKnownRuntimeId(runtimeId)) return {};
-  if (release === undefined || active.lastUsage === undefined) return {};
-  const { model } = active.lastUsage;
-  if (active.lastUsage.inputTokens === undefined && active.lastUsage.outputTokens === undefined && model === undefined) return {};
+  const { usageSteps: steps, stepsTruncated } = active;
+  if (release === undefined || steps === undefined) return {};
+  const { model, inputTokens: promptTokens, outputTokens: completionTokens, cachedInputTokens, reasoningTokens } = active.lastUsage ?? {};
 
   const nowMs = Date.now();
   const durationMs = terminalUsageNumber(nowMs - active.startedAtMs, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS);
-  const promptTokens = terminalUsageNumber(active.lastUsage?.inputTokens, TERMINAL_INFERENCE_USAGE_MAX_TOKENS);
-  const completionTokens = terminalUsageNumber(active.lastUsage?.outputTokens, TERMINAL_INFERENCE_USAGE_MAX_TOKENS);
 
   return {
     usage: {
@@ -37,8 +35,13 @@ export function terminalInferenceUsagePayload(this: TaskRunner, active: ActiveTa
       reportedAt: new Date(nowMs).toISOString(),
       ...(promptTokens === undefined ? {} : { promptTokens }),
       ...(completionTokens === undefined ? {} : { completionTokens }),
+      ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
+      ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
       ...(model === undefined ? {} : { model }),
       ...(durationMs === undefined ? {} : { durationMs }),
+      stepGranularity: runtimeId === 'pi' ? 'step' : 'turn_aggregate',
+      steps,
+      ...(stepsTruncated === undefined ? {} : { stepsTruncated }),
     },
   };
 }

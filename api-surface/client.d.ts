@@ -391,6 +391,7 @@
 //   RequestDeviceAssertionErrorCode -> dist/daemon/assertion-client.d.ts
 //   RequestDeviceAssertionOptions -> dist/daemon/assertion-client.d.ts
 //   RequestDeviceAssertionResult -> dist/daemon/assertion-client.d.ts
+//   RequestOrigin -> @byok-sdk/protocol#RequestOrigin
 //   RequestTaskAssertionErrorCode -> dist/daemon/assertion-client.d.ts
 //   RequestTaskAssertionOptions -> dist/daemon/assertion-client.d.ts
 //   RequestTaskAssertionResult -> dist/daemon/assertion-client.d.ts
@@ -4722,6 +4723,7 @@ export { copySdkNativeAssets, sdkNativeAssetTargets, sdkDistributionManifest, sd
 export { resolveSdkHosting, SdkHostingAssetsMissingError, type SdkHosting, type SdkHostingOptions } from './sdk-hosting.js';
 export type { AgentMemoryExportOptions } from './daemon/agent-memory-export.js';
 export { classifyToolCall, createAutoToolAuthorizationGate, FileScopePolicyError, parseToolAuthorizationMode, parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS, } from './tool-authorization.js';
+export type { RequestOrigin } from '@byok-sdk/protocol';
 export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolFileAccess, ToolFileScope, ToolFileScopeRoot, ToolReminder, ToolRisk, ToolRiskReason, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
@@ -6335,6 +6337,7 @@ export { InMemoryDeviceCredentialBackend } from './device-credentials.js';
 export { setLoginShellSnapshotSource, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment.js';
 export type { WindowsLogonRegistry } from '../windows-logon-registry.js';
 // ==== @byok-sdk/client dist/tool-authorization.d.ts ====
+import type { RequestOrigin } from '@byok-sdk/protocol';
 import type { AgentRef } from './agent-home.js';
 export type ToolAuthorizationMode = 'auto' | 'all';
 export type ToolFileAccess = 'read' | 'write';
@@ -6355,6 +6358,7 @@ export interface ToolAuthorizationTask {
     readonly agentRef?: AgentRef;
     readonly lane?: ToolAuthorizationLane;
     readonly homeAccess?: ToolAuthorizationHomeAccess;
+    readonly origin?: RequestOrigin;
 }
 export interface ToolRule {
     readonly id: string;
@@ -6374,6 +6378,7 @@ export interface ToolAuthorizationRules {
 export interface ToolAuthorizationPolicy {
     readonly default: ToolAuthorizationMode;
     readonly byRuntime?: Readonly<Record<string, ToolAuthorizationMode>>;
+    readonly onAsk?: 'prompt' | 'refuse';
     readonly rules?: ToolAuthorizationRules;
     readonly fileScope?: ToolFileScope;
 }
@@ -6445,6 +6450,8 @@ export declare function createAutoToolAuthorizationGate(input: {
     readonly home?: string;
     readonly platform?: NodeJS.Platform;
     readonly timeoutMs: number;
+    readonly onAsk?: ToolAuthorizationPolicy['onAsk'];
+    readonly origin?: RequestOrigin;
     readonly rules?: ToolAuthorizationRules;
     readonly mcpIdentities?: ReadonlyMap<string, {
         readonly server: string;

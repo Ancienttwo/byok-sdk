@@ -34,7 +34,7 @@ describe('real Pi 1.0 durable engine', () => {
     const engine = await openDurableEngine({ ...input, resume: false, beforeTool: async () => {}, events: async batch => { events.push(...batch.flatMap(projectDurableEvent)); }, completed: async () => { completed += 1; } });
     try { await engine.run(); } finally { await engine.close(); }
     expect(input.calls()).toBe(1); expect(completed).toBe(1);
-    expect(events.filter((event: any) => event.type === 'usage')).toEqual([{ type: 'usage', inputTokens: 3, cachedInputTokens: 2, outputTokens: 1, totalTokens: 4 }]);
+    expect(events.filter((event: any) => event.type === 'usage')).toEqual([{ type: 'usage', inputTokens: 3, cachedInputTokens: 2, cacheWriteInputTokens: 0, outputTokens: 1, totalTokens: 4 }]);
   });
   it('projects the model pi-ai recorded as served, not the requested id (#1014)', async () => {
     const input = await fixture();
