@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 24,
+  "bridgeVersion": 25,
   "coreMethods": [
     "hello",
     "status",
@@ -69,6 +69,7 @@
     "watch.connect",
     "watch.verifyEditor",
     "watch.putSecret",
+    "watch.deleteSecret",
     "watch.rotateInboxKey",
     "watch.upgradeTemplate",
     "watch.restoreWatches",
@@ -182,6 +183,7 @@
     "watch.connect",
     "watch.verifyEditor",
     "watch.putSecret",
+    "watch.deleteSecret",
     "watch.rotateInboxKey",
     "watch.upgradeTemplate",
     "watch.restoreWatches",

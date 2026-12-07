@@ -20,8 +20,8 @@ Manifest entry `watch-source-channels` covers ADR-063 Slice 1.
   next check and that the Host still commits inbox hits before acknowledging
   them.
 - **Release gate.** The next MINOR makes one K8 ledger format switch, from 8
-  to 9. Use the format 9 release precheck before opening the ledger. Slice 1
-  leaves the current format at 8.
+  to 9. Follow [K8 ledger format 9 and push watch cards](#k8-ledger-format-9-and-push-watch-cards-2721)
+  before opening the ledger.
 
 ## Signed Watch Worker ingress (#2721)
 
@@ -49,12 +49,40 @@ requirement in #2881.
   scheduled check. After a vendor finishes rotating its signing key, a custody
   caller can use `deleteWatchSecret` from `@byok-sdk/watch-worker/custody` to
   remove the previous slot with the same Worker Editor token as `putWatchSecret`.
-  Host confirmation cards and desktop custody UI for push sources are tracked
-  in Slice 3 of #2721.
+  See [K8 ledger format 9 and push watch cards](#k8-ledger-format-9-and-push-watch-cards-2721)
+  for Host confirmation cards, fan-out admission and desktop custody UI.
 - **Known limit.** Use push for discrete alerts. Every incoming request
   counts toward the Worker quota. If traffic to a leaked URL exhausts the
   quota, disconnect and reconnect to allocate a new binding URL, update the
   vendor callback, and remove the old Worker in the Cloudflare dashboard.
+
+## K8 ledger format 9 and push watch cards (#2721)
+
+Manifest entries `bot-collaboration-ledger-k8-format-9` and
+`watch-push-cards-and-admission` cover ADR-063 Slice 3.
+
+- **K8 ledger format 9 (`@byok-sdk/bot-collaboration`).** `Watch.config` is now
+  the channel-discriminated `WatchPullConfig | WatchPushConfig` union (`every`
+  and `window` are omitted on push watches), and `WatchCard.preview` is
+  `WatchPullPreview | WatchPushPreview`. A ledger of an earlier format (0.49.0
+  writes format 8) is refused at open with `HostStoreFormatError`
+  (`host_store_format_unsupported`) and left unchanged; there is no migrator.
+  Finish or abandon in-flight Bot collaboration work, run `inspectLedger`
+  before opening, then open a new ledger file at a new path.
+- **Push card previews and fan-out admission (`@byok-sdk/bot-collaboration/host-kit`).**
+  Narrow `WatchCard.preview` between pull dry-run readings (`'value' in preview`)
+  and push endpoint previews (`'pushPath' in preview`, carrying `{ pushPath, vendor, usage }`).
+  `signed_vendor_push` proposals skip `dryRun` and open their confirmation card
+  immediately once required `source.secrets` are `in_worker` (optional
+  `channel.auth.previousSecret` is not required). `WatchErrorCode` adds
+  `'watch_push_fanout_limit'`, enforced at proposal and confirmation across
+  live watches, pending checks and active cards (`WATCH_PUSH_FANOUT_MAX = 32`
+  per `(sourceId, params)`).
+- **Desktop secret cleanup and push endpoints (`examples/desktop-bot-app`).**
+  Settings › Connectors › Cloudflare lists inbound `/v1/push/<sourceId>` URLs
+  with the Worker quota disclaimer, marks optional rotation keys, and exposes
+  `watch.deleteSecret` (`delete_secret` in `byok-cloudflare-custody`) to remove
+  a retired secret from both the Worker and OS custody.
 
 ## Terminal usage and tool authorization (#2692)
 
@@ -99,7 +127,7 @@ requirement in #2881.
 ## Desktop Host bridge and storage (#2692)
 
 - Before upgrading, drain desktop work and take a snapshot with the previous app version if you need rollback. The schema-13 Host refuses desktop stores written by schema 12. Use the app's **Start fresh** flow to set up a new store. The prior store moves aside.
-- Ship the Host and shell together on bridge version 23. Custom Host entrypoints can pass their `connect`, `usage`, and `productToolsets` extensions to `runDesktopHost` from `src/host/launch.ts`. Route Start fresh through the same entrypoint so the account adapter clears its OS custody. Snapshots include the inbound MCP key digests, call metadata, and `permissions.json`.
+- Ship the Host and shell together on bridge version 25. Custom Host entrypoints can pass their `connect`, `usage`, and `productToolsets` extensions to `runDesktopHost` from `src/host/launch.ts`. Route Start fresh through the same entrypoint so the account adapter clears its OS custody. Snapshots include the inbound MCP key digests, call metadata, and `permissions.json`.
 - After Start fresh, reconnect the product account and issue new inbound MCP keys where those providers are configured. Configure the stdio client with the command and arguments from `connect.view` and provide the one-time key through `BYOK_INBOUND_MCP_KEY`.
 - In the renderer, use the new typed bridge methods for Connect, Usage, and Permissions. Open device authorization and billing through `openAllowedExternalUrl`. Deduplicate Turn usage reports by task ID.
 - Keep product relay ingress closed until K8 origin propagation and the daemon's non-interactive authorization gate are connected to the Host origin rules. This Host bridge currently reports usage for local Turns.

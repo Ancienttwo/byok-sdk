@@ -418,11 +418,11 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "main": {
-      "source": "workspace at f1df0bfdcd3e9c851c1cecab680b004be9f3c1f1",
+      "source": "workspace at a23908089da70db9a9d2e7a4f7a7841cf0115a98",
       "piDurable": "1.8.0",
       "ledgerTenant": "store-fixture",
       "stores": {

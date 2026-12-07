@@ -8,8 +8,8 @@ import type { WatchOptions } from '@byok-sdk/bot-collaboration';
 import type { CardConnector, CardStart, ConfirmableSpec, Watch, WatchFacts, WatchSecretState, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
 import type { Json } from '@byok-sdk/server/execution-core';
 import {
-  analyzeWatchUpgradeImpact, checkWatchConfig, CLOUDFLARE_FREE_TIER, projectWatchUsage, WATCH_ACTIONS,
-  type WatchCatalog, type WatchInboxHit, type WatchStatus,
+  analyzeWatchUpgradeImpact, checkWatchConfig, CLOUDFLARE_FREE_TIER, projectWatchUsage, WATCH_ACTIONS, WATCH_ROUTES,
+  watchManagedSecrets, type WatchCatalog, type WatchInboxHit, type WatchStatus,
 } from '@byok-sdk/protocol/watch';
 import { CLOUDFLARE_DISCONNECT_LINKS, watchScriptName, watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { createWatchInboxReader, generateWatchInboxKey, watchInboxKeyHash, type WatchConnection as ReaderConnection, type WatchInboxReader,
@@ -77,6 +77,7 @@ export class WatchService {
   readonly #options: WatchServiceOptions;
   readonly #digest: string;
   readonly #sourceSecrets: readonly string[];
+  readonly #optionalSecrets: ReadonlySet<string>;
   #binding: WatchBinding | null;
   #presence: CredentialPresence | undefined;
   #status: { readonly status: WatchStatus; readonly connection: ReaderConnection; readonly readAt: number } | undefined;
@@ -96,7 +97,9 @@ export class WatchService {
     this.#options = options;
     this.#digest = digest;
     this.#binding = options.binding;
-    this.#sourceSecrets = [...new Set(options.catalog.flatMap(source => source.secrets))];
+    this.#sourceSecrets = [...new Set(options.catalog.flatMap(watchManagedSecrets))];
+    const required = new Set(options.catalog.flatMap(source => source.secrets));
+    this.#optionalSecrets = new Set(this.#sourceSecrets.filter(name => !required.has(name)));
     if (options.damaged !== undefined) this.#lastError = { code: 'watch_binding_damaged', message: options.damaged, at: Date.now() };
   }
 
@@ -221,18 +224,38 @@ export class WatchService {
         { secrets: facts.secrets, now: this.#now() },
       )
       : null;
+    const pushEndpoints = binding?.state === 'connected'
+      ? this.#options.catalog.flatMap(source => source.channel.mode === 'signed_vendor_push'
+        ? [{
+            sourceId: source.id,
+            label: source.label,
+            vendor: source.channel.vendor,
+            url: `${binding.url.replace(/\/+$/, '')}${WATCH_ROUTES.push}/${source.id}`,
+          }]
+        : [])
+      : [];
     return {
       connection,
       credentials: { adminToken: this.#presence?.adminToken ?? false, editorToken: this.#presence?.editorToken ?? false },
-      secrets: this.#sourceSecrets.map(name => ({ name, state: facts.secrets[name]! })),
+      secrets: this.#sourceSecrets.map(name => ({
+        name,
+        state: facts.secrets[name]!,
+        ...(this.#optionalSecrets.has(name) ? { optional: true } : {}),
+      })),
+      pushEndpoints,
       watches,
       usage: {
         projected: {
           checksPerDay: projected.checksPerDay, rowWritesPerDay: projected.rowWritesPerDay, requestsPerDay: projected.durableObjectRequestsPerDay,
+          pushWatchCount: projected.pushWatchCount,
           rowWritesShare: projected.share.durableObjectRowWrites, requestsShare: projected.share.durableObjectRequests, warn: projected.warn,
         },
         today: this.#status ? { day: this.#status.status.day, ...this.#status.status.usage } : null,
-        freeTier: { requestsPerDay: CLOUDFLARE_FREE_TIER.durableObjectRequestsPerDay, rowWritesPerDay: CLOUDFLARE_FREE_TIER.durableObjectRowWritesPerDay },
+        freeTier: {
+          requestsPerDay: CLOUDFLARE_FREE_TIER.durableObjectRequestsPerDay,
+          rowWritesPerDay: CLOUDFLARE_FREE_TIER.durableObjectRowWritesPerDay,
+          workerRequestsPerDay: CLOUDFLARE_FREE_TIER.workerRequestsPerDay,
+        },
       },
       statusReadAt: this.#status?.readAt ?? null,
       lastError: this.#lastError ?? null,
@@ -423,6 +446,23 @@ export class WatchService {
   /** The owner's press writes a data secret from custody into the Worker; the same write as the Bot's card. */
   putSecret(name: string): Promise<void> {
     return this.#serial(() => this.#putSecret(name).then(() => undefined));
+  }
+
+  /** Removes a retired data or push-rotation secret from the Worker and local custody (ADR-063 D2.3, O2). */
+  deleteSecret(name: string): Promise<void> {
+    return this.#serial(async () => {
+      const binding = this.#connected();
+      if (!this.#sourceSecrets.includes(name)) {
+        throw new CloudflareCustodyError('custody_request_invalid', `${name} is not a data-source secret of this app`);
+      }
+      await this.#options.custody({ op: 'delete_secret', accountId: binding.accountId, bindingId: binding.bindingId, name });
+      const current = this.#connected();
+      if (current.secretsInWorker.includes(name)) {
+        await this.#write({ ...current, secretsInWorker: current.secretsInWorker.filter(item => item !== name) });
+      }
+      await this.#refreshPresence();
+      await this.#port?.offerChanged();
+    });
   }
 
   /**
