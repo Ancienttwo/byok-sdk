@@ -82,6 +82,7 @@ Names follow shadcn/ui. Files are kebab-case as in a shadcn/ui project (`button.
 | Empty | `Empty`, `EmptyHeader`, `EmptyMedia`, `EmptyTitle`, `EmptyDescription`, `EmptyContent` | `View` | |
 | Collapsible | `Collapsible`, `CollapsibleTrigger` | `nsh/base` `Collapsible` | |
 | Progress, Spinner, Skeleton | `Progress`, `Spinner`, `Skeleton` | `nsh/base` `Progress` | + `label` on `Progress` and `Spinner` (kit extension) |
+| (none) | `QrCode` (`qr.ts` encodes) | `View` | kit extension: black on white with the quiet zone in both themes; byte mode, level M, up to 213 bytes (a sign-in link) |
 | Avatar, Kbd, Separator | `Avatar`, `Kbd`, `Separator` | `nsh/base` `Avatar` | `Avatar` takes `name` for its initials |
 | Resizable, Scroll Area | `ResizablePanelGroup`, `ResizablePanel`, `ScrollArea`, `scrollbarTheme` | `nsh/base` | |
 | (lucide-react) | `Icon` | `Image` template | `name` is the Lucide name; color follows the control's text (`Foreground` context) unless a `text-*` class is given |
@@ -106,7 +107,7 @@ NSH has no DOM, no `asChild` and no CSS cascade, so a few shapes differ. Each ke
   `DialogTitle`, `CardTitle`): an NSH `Text` clips its glyphs to its line box, so a 1.0 line height cuts the
   descenders (`g`, `y`) at 100 % scale on Windows. Kit text never uses `leading-none`.
 - **Kit extensions** (marked above): `Badge` / `Alert` `success` and `warning`, `Card` `size` / `variant`, `TabsList`
-  `chips`, `Progress` / `Spinner` `label`.
+  `chips`, `Progress` / `Spinner` `label`, `QrCode`.
 
 ## The kit's own words
 

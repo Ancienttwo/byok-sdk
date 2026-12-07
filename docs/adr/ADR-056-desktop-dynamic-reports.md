@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: BYOK Bots 桌面多块动态研报：上游布局层 L1、compose_report 只带布局、块身份与单块重试、四个扩展点
-status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -10,9 +9,10 @@ appliesTo:
 # ADR-056：桌面多块动态研报
 
 > **来源与追踪**：[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 的 D13（多块研报，RFC v3），总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。AiphaBee 答复的摘要见 [#2704 评论](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399539745)；AiphaBee 的执行版是 Ancienttwo/aiphabee#2448（`docs/plans/dynamic-report-genui.md`，`main @ 2075fd1`）。证据整理在 [研报调研记录](../researches/2026-12-04-d13-dynamic-reports-aiphabee.md)（下称「调研」）。
-> **承接**：[ADR-053](./ADR-053-chat-dynamic-widgets.md)（widget 契约：`render_widget` host toolset、`snapshotRef`、`w<id>` 加 `rev`、固定高度、D6 上限、D8 安全、`upgrade_required`），[ADR-054](./ADR-054-nsh-platform-semantic-tokens.md)（语义 token，只有 `src/ui/tokens.ts` 按平台分支），[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md) D2（能力集）与 D6（UI 层规范）。
+> **承接**：[ADR-053](./ADR-053-chat-dynamic-widgets.md)（widget 契约：`render_widget` host toolset、`snapshotRef`、`w<id>` 加 `rev`、固定高度、D6 上限、D8 安全、`upgrade_required`），[`nsh-app/src/ui/README.md`](../../examples/desktop-bot-app/nsh-app/src/ui/README.md)（shadcn/ui 单一组件与语义 token 规范，#2782 取代原 ADR-054），[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md) D2（能力集）与 D6（UI 层规范）。
+> **部分修订**：D4「`rev` 自然有界、不另设 `rev` 上限」与 §3「需要更新数据时开新 Turn 重新组成新研报」已被 [ADR-062](./ADR-062-report-patches.md)（跨 Turn `patch_report` 与 `WIDGET_LIMITS.revsPerReport = 100`）修订。
 > **Owner 决定**：2026-12-04 Owner 同意 AiphaBee 的更正（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)），并裁定 L1 放在 `@byok-sdk/protocol` 的 `./report-layout` 子路径，要求「使用最干净最统一的方式，不要硬兼容」「文档可以修正」。据此本 ADR 同时就地修正了 ADR-053 D3 与 ADR-052 §4（见两文末的 2026-12-04 修订）。同日 Owner 接受 §5 O2–O11 的全部建议（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7400089625)），据此 ADR-053 的 D6 失败码与 D7.2–D7.4 缺失值一并就地修正（见 ADR-053 文末的第二条 2026-12-04 修订）。
-> **状态说明**：`accepted`（2026-12-04）。L1、Host 与 nsh-app 由切片 1–3 交付，切片 4 的真实模型检查已完成（D14），§5 已全部裁定。codex 与真实 Anthropic 模型的运行按 Owner 决定延后到 [#2722](https://github.com/Ancienttwo/byok-sdk/issues/2722)。L1 的 schema、上限、规则与错误码以 `@byok-sdk/protocol/report-layout` 为准，本 ADR 引用它们的名字与当前值，不另立权威。
+> **交付与权威边界**：L1、Host 与 nsh-app 由切片 1–3 交付，切片 4 的真实模型检查已完成（D14），§5 已全部裁定。codex 与真实 Anthropic 模型的运行按 Owner 决定延后到 [#2722](https://github.com/Ancienttwo/byok-sdk/issues/2722)。L1 的 schema、上限、规则与错误码以 `@byok-sdk/protocol/report-layout` 为准，本 ADR 引用它们的名字与当前值，不另立权威。
 
 ## 1. 背景
 
@@ -112,7 +112,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
   1. 读已存研报，调 `canRetryReportBlock`。`block_ready` 返回当前 `rev`；其他拒绝按 D7 映射，不重跑。
   2. 调注册表的 `rerun(block, "a<n+1>", { botId, turnId })`，这一步可以等待。
   3. 在 store 事务内，对当时最新的已存研报调 `retryReportBlock(payload, blockId, attempt 或 null)`。接受后再用 L1 的 `reportEnvelopeFits` 按该研报的 `subjects` 检查新载荷的信封，放不下时按载荷超限拒绝（D7 的 `method_failed`）。都通过时写入新载荷，追加 `ready` 尝试的条目副本，`rev` 加 1。拒绝时什么都不写，研报保持原来的 `rev` 与载荷。
-- **研报 `rev`**：接受时为 1，每次被接受的重试加 1。每块至多 4 次尝试、至多 8 块（D6），所以 `rev` 有界，不另设 rev 上限。
+- **研报 `rev`**：接受时为 1，每次被接受的重试加 1。单块重试下每块至多 4 次尝试、至多 8 块（D6），`rev` 自然有界；引入跨 Turn `patch_report` 后由 [ADR-062](./ADR-062-report-patches.md) 统一增设 `WIDGET_LIMITS.revsPerReport = 100` 上限。
 - **配额**：重试是 Host 的动作，不是模型的工具调用，不经模型，不经 K8，不产生输入条目，不计入 ADR-053 的 `widgetsPerTurn`。被重试的块原先没有证据，叙述的白名单不可能依赖它，所以重试后不重做白名单检查。
 - **并发**：同一块同时只有一次重试在跑；第二次请求等同一结果。L1 报 `block_ready`（块已有成功尝试）时 Host 返回当前 `rev`，所以重复点击是幂等的。不同块的重试各自在事务内基于最新研报追加，互不覆盖。
 - **验收**：L1 黄金夹具的 `RETRY_SCENARIO`（一块成功、一块第一次失败 → 仍成报 → 只重试失败块 → 成功块与布局不变）是公版单块重试的验收用例。Host 切片（`src/host/reports/reports.test.ts`）用一个绑定会先失败后成功的测试注册表经 `compose_report` 与重试路径跑这组夹具，断言成功块的尝试与快照摘要、布局、叙述字节不变，失败块追加一次尝试，`digest` 重算，研报 `rev` 加 1，`rejected` 各项按 D7 映射；并用默认注册表断言 `binding_unavailable`。
@@ -197,7 +197,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 
 ### D9. 语义 token：AI 解读外观
 
-在 ADR-054 的三层结构里加一组语义 token（ADR-054 D2 当时写明「不加 `ai-surface`（#2694 D13）」，本 ADR 即 D13 的答案）。名字是公版与 AiphaBee 共用的契约（AiphaBee D5 采用这组名字）；色值各自定，下游覆盖时须过同样的对比度门槛：
+在桌面 UI 语义 token 层（现行规范见 [`nsh-app/src/ui/README.md`](../../examples/desktop-bot-app/nsh-app/src/ui/README.md)）加一组语义 token（对应 #2694 D13）。名字是公版与 AiphaBee 共用的契约（AiphaBee D5 采用这组名字）；色值各自定，下游覆盖时须过同样的对比度门槛：
 
 | Token | 用途 | Light | Dark | `theme.test.tsx` 门槛 |
 |---|---|---|---|---|
@@ -206,7 +206,7 @@ L1 照 AiphaBee 执行版 §3.5（更正的补充节）定义块与重试，原�
 | `ai-narrative-rule` | 左侧竖线与标签符号（非文字） | `#5856d6`（`systemIndigo`） | `#7d7aff` | 对 `ai-narrative` 与 `card` ≥ 3:1（约 5.1 / 3.5，对 `card` 约 5.7 / 4.1） |
 
 - `muted-foreground` 在 `ai-narrative` 上（引用块标题）也纳入 4.5:1 门槛（约 4.7 / 4.8）。
-- 两种外观都给值，写进 `nsh.json` `"theme"` 与 `DESIGN.md` §3；不分平台，不进 `tokens.ts` 的平台表。只有 `src/ui/AiNarrative.tsx` 用这组 token，类名是 `bg-ai-narrative`、`text-ai-narrative-foreground`、`border-ai-narrative-rule` 与标签符号的 `text-ai-narrative-rule`（表中「标签符号」一栏；`scripts/nsh.test.mjs` 检查别处不引用）。定制版按 ADR-054 §3 只覆盖这三个 token 换主题。
+- 两种外观都给值，写进 `nsh.json` `"theme"`（详见 [`nsh-app/src/ui/README.md`](../../examples/desktop-bot-app/nsh-app/src/ui/README.md)），不分平台。只有 `src/components/ai-narrative.tsx`（原 `src/ui/AiNarrative.tsx`）用这组 token，类名是 `bg-ai-narrative`、`text-ai-narrative-foreground`、`border-ai-narrative-rule` 与标签符号的 `text-ai-narrative-rule`（表中「标签符号」一栏；`scripts/nsh.test.mjs` 检查别处不引用）。定制版在 `nsh.json` `"theme"` 只覆盖这三个 token 换主题。
 
 ### D10. 兼容
 
@@ -316,7 +316,7 @@ AiphaBee D8（L1 由 byok-sdk 发布）已按 D2 落地；`REPORT_LIMITS` 已随
 | 禁词表只决定词表，不改变命中后的处理（`REPORT_SPEC_INVALID`，`rule: "forbidden_term"`）；默认表中的凭据形状规则保留 | 模型不能借研报正文回显凭据（ADR-053 I1）；命中的处理在所有构建中一致 | 定制版替换为自己的业务词表（例如投资建议措辞），并在其中保留凭据形状规则 |
 | 存储出口在 D3 的事务里写入；Host store 仍是桌面 transcript、`k8.report` 与重试读取的唯一来源；发布到别处的副本不读回 | 桌面上每份研报只有一个权威；重试与投影不依赖外部服务是否可用 | 定制版的出口先写默认的 Host store，再在提交后以研报 id 为幂等键发布到自己的后端（例如设备回复接口），重试后以同一 id 再发布 |
 | 研报只引用已提交的 widget 条目副本，不在 `render_widget` 上加新的拒绝 | ADR-053 v1 的契约不变；研报内容与叙述在接受后不随 `replaces` 漂移 | 需要更新数据时开新 Turn，重新渲染块并组成新研报 |
-| 「AI 解读」外观只经 `ai-narrative*` 语义 token | 换主题不需要改组件；定制版的外观与公版的隔离规则一致 | 定制版按 ADR-054 §3 覆盖这三个 token |
+| 「AI 解读」外观只经 `ai-narrative*` 语义 token | 换主题不需要改组件；定制版的外观与公版的隔离规则一致 | 定制版按 [`nsh-app/src/ui/README.md`](../../examples/desktop-bot-app/nsh-app/src/ui/README.md) 在 `nsh.json` `"theme"` 覆盖这三个 token |
 
 ## 4. 不在本 ADR 内
 

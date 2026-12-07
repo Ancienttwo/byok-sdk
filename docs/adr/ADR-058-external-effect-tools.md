@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 外部操作工具：agent-browser、Cua Driver 与 cf 默认接入各运行时，统一按工具权限与确认卡治理，保留 Bot 浏览器 profile 与执行进程隔离
-status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -12,7 +11,7 @@ appliesTo:
 > **来源与追踪**：[#2709](https://github.com/Ancienttwo/byok-sdk/issues/2709)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)。Worker 模板、触发配置和命中送达由 [#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710) 的 [ADR-059](./ADR-059-watch-triggers.md) 决定，本 ADR 规定浏览器、桌面、Cloudflare 及其他外部操作工具的接入方式、权限模型、进程隔离与凭据边界。
 > **承接**：[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md)（禁止 WebView；Host 与 custody 是独立 OS 进程；凭据方案 A）、[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`）。[ADR-053](./ADR-053-chat-dynamic-widgets.md) D8 和 [ADR-056](./ADR-056-desktop-dynamic-reports.md) 的 `images: false` 不变。
 > **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R1、R2c 及 Owner 2026-12-07 决定）更新外部工具接入方式、单层按工具权限模型、Cua Driver 唯一桌面后端、原生 CLI 登录与 device-code 优先原则，以及 Cloudflare `cf` CLI 登录流程。
-> **状态说明**：`accepted`。D6 对 ADR-052 D2 的截图解码修订保持生效（已记入 ADR-052 修订一节）。
+> **补充说明**：D6 对 ADR-052 D2 的截图解码修订保持生效（已记入 ADR-052 修订一节）。
 
 ## 1. 背景
 

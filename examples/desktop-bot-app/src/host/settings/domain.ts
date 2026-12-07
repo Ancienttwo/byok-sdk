@@ -247,6 +247,8 @@ export class McpToolsetsController {
     private readonly changed: () => void,
     /** The ids of `DaemonConfig.hostReservedToolsets`, which every model template requires. They are never in the file. */
     readonly reservedIds: readonly string[],
+    private readonly selectableProductIds: readonly string[] = [],
+    private readonly lockedNames: readonly string[] = reservedIds,
   ) {
     this.committedStatus = daemon.status().toolsets;
   }
@@ -286,7 +288,7 @@ export class McpToolsetsController {
     const conflict = this.revisionConflict(expectedRevision, this.daemon.status().toolsets.revision);
     if (conflict) return conflict;
     for (const id of ids) {
-      if (!this.current.toolsets[id]?.botAdmitted) throw new Error(`MCP toolset ${id} is not admitted for Bots`);
+      if (!this.selectableProductIds.includes(id) && !this.current.toolsets[id]?.botAdmitted) throw new Error(`MCP toolset ${id} is not admitted for Bots`);
     }
     const collision = registryCollision(this.current, ids);
     if (collision !== undefined) {
@@ -364,6 +366,9 @@ export class McpToolsetsController {
 
   removeToolset({ id, expectedRevision }: RemoveToolsetParams): Promise<ToolsetMutationResult> {
     return this.exclusive(() => {
+      if (this.lockedNames.includes(id)) {
+        return { ok: false, code: 'mcp_toolset_reserved_server', message: 'This app reserves that MCP toolset id or server name' };
+      }
       const toolsets = { ...this.current.toolsets };
       delete toolsets[id];
       return this.commit({ schemaVersion: 1, toolsets }, expectedRevision);
@@ -389,7 +394,7 @@ export class McpToolsetsController {
   }
 
   private async install(next: McpToolsetsFile, sdkRevision: string, persist: boolean): Promise<ToolsetRegistryView> {
-    const conflict = reservedToolsetConflict(next, this.reservedIds);
+    const conflict = reservedToolsetConflict(next, this.lockedNames);
     if (conflict !== undefined) {
       throw new McpToolsetValidationError('mcp_toolset_reserved_server', `MCP toolset ${JSON.stringify(conflict)} uses an id or a server name that this app reserves`);
     }

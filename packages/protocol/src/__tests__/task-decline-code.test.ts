@@ -53,9 +53,11 @@ describe('wire v7 decline vocabulary', () => {
     expect(() => decodeEnvelope(wire({ ...payload, retryable: true }))).toThrow();
   });
 
-  it('reads a prepared-offer refusal as a typed code', () => {
-    expect(readDeclineCode('preparation_not_found')).toEqual({ code: 'preparation_not_found' });
-  });
+  it.each(['preparation_not_found', 'cloud_runtime_enforcement_unsupported'])(
+    'reads %s as a typed offer refusal', (code) => {
+      expect(readDeclineCode(code)).toEqual({ code });
+    },
+  );
 
   it('bounds the display reason like task.fail: an over-long reason is truncated, never refused', () => {
     const decoded = decodeEnvelope(wire({ reason: 'x'.repeat(TASK_FAIL_REASON_MAX_BYTES + 1), code: 'offer_capability_missing' }));

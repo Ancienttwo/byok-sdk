@@ -1,7 +1,7 @@
 import { type ResultReplyFailure } from './result-reply-failure.js';
 import type { SkillRegistrySnapshot } from './skill-registry.js';
 import type { RuntimeTaskInput } from '../types.js';
-import type { ActivityIngress, InputImageBlobRef } from '@byok-sdk/protocol';
+import type { ActivityIngress, InputImageBlobRef, RequestOrigin } from '@byok-sdk/protocol';
 import type { ExecutionScratch, ScratchRoot } from './retention/scratch.js';
 import type { TaskRuntimeOwnership } from './task-settlement.js';
 import { StartupOwnership } from './startup-ownership.js';
@@ -974,7 +974,8 @@ export class TaskRunner {
     return armMaxDurationTimer.call(this, active, maxDurationMs);
   }
 
-  async handleEnvelope(envelope: Envelope): Promise<void> {
+  /** The origin parameter is local Host metadata and is never taken from the envelope. */
+  async handleEnvelope(envelope: Envelope, origin?: RequestOrigin): Promise<void> {
     switch (envelope.type) {
       case 'task.offer': {
         const admission = new OfferAdmissionTiming();
@@ -983,8 +984,8 @@ export class TaskRunner {
         // is declined, not dropped, so the task does not wait for a timeout.
         if (this.declineOfferMissingCapabilities(envelope, admission)) return;
         await trackOffer(this, envelope.payload.sealing === undefined
-          ? this.handleOffer(envelope.task_id, envelope.payload, admission)
-          : this.handleSealedOffer(envelope, admission));
+          ? this.handleOffer(envelope.task_id, envelope.payload, admission, origin)
+          : this.handleSealedOffer(envelope, admission, origin));
         return;
       }
       case 'task.cancel':
@@ -1031,8 +1032,8 @@ export class TaskRunner {
     }
   }
 
-  private handleOffer(taskId: string, payload: AcceptedOfferPayload, admission: OfferAdmissionTiming): Promise<void> {
-    const outcome = handleOffer.call(this, taskId, payload, admission);
+  private handleOffer(taskId: string, payload: AcceptedOfferPayload, admission: OfferAdmissionTiming, origin?: RequestOrigin): Promise<void> {
+    const outcome = handleOffer.call(this, taskId, payload, admission, origin);
     // S3 consumes the reducer host only once the offer settles. A claimed
     // task that became active keeps its state for the S4 claim/start/cancel
     // slice; everything else (decline, throw, a claimed start that never
@@ -1455,8 +1456,8 @@ export class TaskRunner {
    * {@link handleOffer}. A server without `sealed-payload-v1` gets a plaintext
    * decline before the open: the task's output could not be sent to it.
    */
-  private handleSealedOffer(envelope: Envelope, admission: OfferAdmissionTiming): Promise<void> {
-    return handleSealedOffer.call(this, envelope, admission);
+  private handleSealedOffer(envelope: Envelope, admission: OfferAdmissionTiming, origin?: RequestOrigin): Promise<void> {
+    return handleSealedOffer.call(this, envelope, admission, origin);
   }
 
   private declineOfferMissingCapabilities(envelope: Extract<Envelope, { type: 'task.offer' }>, admission: OfferAdmissionTiming): boolean {

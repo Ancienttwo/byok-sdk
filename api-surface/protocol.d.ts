@@ -384,6 +384,7 @@
 //   ReactAction -> dist/bot-turn-outcome.d.ts
 //   ReasoningEffort -> dist/messages.d.ts
 //   ReasoningEffortSchema -> dist/messages.d.ts
+//   RequestOrigin -> dist/messages.d.ts
 //   RequiredSkillsSchema -> dist/messages.d.ts
 //   RequiredToolsetsSchema -> dist/messages.d.ts
 //   ResolveThreadAction -> dist/bot-turn-outcome.d.ts
@@ -441,6 +442,7 @@
 //   TASK_STEER_TEXT_MAX_BYTES -> dist/messages.d.ts
 //   TASK_TRANSITIONS -> dist/task-state.d.ts
 //   TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS -> dist/messages.d.ts
+//   TERMINAL_INFERENCE_USAGE_MAX_STEPS -> dist/messages.d.ts
 //   TERMINAL_INFERENCE_USAGE_MAX_TOKENS -> dist/messages.d.ts
 //   TERMINAL_INFERENCE_USAGE_MODEL_MAX_LENGTH -> dist/constants.d.ts
 //   TaskApprovalResolvedPayload -> dist/messages.d.ts
@@ -479,6 +481,7 @@
 //   TerminalAgentHomeProjection -> dist/messages.d.ts
 //   TerminalAgentHomeProjectionSchema -> dist/messages.d.ts
 //   TerminalInferenceUsage -> dist/messages.d.ts
+//   TerminalInferenceUsageStep -> dist/messages.d.ts
 //   TerminalPreparedObservation -> dist/messages.d.ts
 //   TerminalProjectionSelection -> dist/terminal-projection.d.ts
 //   TerminalProjectionSelectionSchema -> dist/terminal-projection.d.ts
@@ -721,6 +724,11 @@
 //   WATCH_INBOX_PROTOCOL -> dist/watch.d.ts
 //   WATCH_INTERVALS -> dist/watch.d.ts
 //   WATCH_PARAM_STRING_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_DEDUPE_CLEANUP_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_DEDUPE_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_FANOUT_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT -> dist/watch.d.ts
+//   WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT -> dist/watch.d.ts
 //   WATCH_RESERVED_SECRET_PREFIX -> dist/watch.d.ts
 //   WATCH_ROUTES -> dist/watch.d.ts
 //   WATCH_SOURCE_MAX_BYTES_DEFAULT -> dist/watch.d.ts
@@ -736,9 +744,12 @@
 //   WatchCatalog -> dist/watch.d.ts
 //   WatchCatalogError -> dist/watch.d.ts
 //   WatchCatalogIssueCode -> dist/watch.d.ts
+//   WatchChannelDescriptor -> dist/watch.d.ts
 //   WatchCheckError -> dist/watch.d.ts
 //   WatchCondition -> dist/watch.d.ts
 //   WatchConditionOp -> dist/watch.d.ts
+//   WatchConditionState -> dist/watch.d.ts
+//   WatchConditionStep -> dist/watch.d.ts
 //   WatchConfig -> dist/watch.d.ts
 //   WatchConfigCheck -> dist/watch.d.ts
 //   WatchConfigIssueCode -> dist/watch.d.ts
@@ -759,6 +770,11 @@
 //   WatchLocalWindow -> dist/watch.d.ts
 //   WatchNextCheck -> dist/watch.d.ts
 //   WatchParamSpec -> dist/watch.d.ts
+//   WatchPullChannelDescriptor -> dist/watch.d.ts
+//   WatchPullConfig -> dist/watch.d.ts
+//   WatchPushAuthDescriptor -> dist/watch.d.ts
+//   WatchPushChannelDescriptor -> dist/watch.d.ts
+//   WatchPushConfig -> dist/watch.d.ts
 //   WatchRouteError -> dist/watch.d.ts
 //   WatchRouteErrorCode -> dist/watch.d.ts
 //   WatchRunState -> dist/watch.d.ts
@@ -778,8 +794,11 @@
 //   analyzeWatchUpgradeImpact -> dist/watch.d.ts
 //   checkWatchCatalog -> dist/watch.d.ts
 //   checkWatchConfig -> dist/watch.d.ts
+//   checkWatchPushFanout -> dist/watch.d.ts
+//   initialConditionState -> dist/watch.d.ts
 //   isWatchId -> dist/watch.d.ts
 //   isWatchSecretName -> dist/watch.d.ts
+//   needsLocalDate -> dist/watch.d.ts
 //   nextWatchCheck -> dist/watch.d.ts
 //   parseWatchDoorbell -> dist/watch.d.ts
 //   parseWatchDryRunResult -> dist/watch.d.ts
@@ -788,11 +807,14 @@
 //   parseWatchInboxPage -> dist/watch.d.ts
 //   parseWatchStatus -> dist/watch.d.ts
 //   projectWatchUsage -> dist/watch.d.ts
+//   satisfiedOnce -> dist/watch.d.ts
+//   stepCondition -> dist/watch.d.ts
 //   watchCheckMinutes -> dist/watch.d.ts
 //   watchConfigSchema -> dist/watch.d.ts
 //   watchDraftSchemas -> dist/watch.d.ts
 //   watchDurationMinutes -> dist/watch.d.ts
 //   watchLocalDate -> dist/watch.d.ts
+//   watchManagedSecrets -> dist/watch.d.ts
 // ==== @byok-sdk/protocol dist/agent-egress.d.ts ====
 import { z } from 'zod';
 export declare const AGENT_MESSAGE_DRAFT_FRAME_MAX_BYTES: number;
@@ -1023,6 +1045,7 @@ export declare const AgentEventSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     agentPath: z.ZodOptional<z.ZodArray<z.ZodString>>;
     inputTokens: z.ZodOptional<z.ZodNumber>;
     cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+    cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
     outputTokens: z.ZodOptional<z.ZodNumber>;
     reasoningTokens: z.ZodOptional<z.ZodNumber>;
     totalTokens: z.ZodOptional<z.ZodNumber>;
@@ -1124,6 +1147,7 @@ export declare const AgentEventOrUnknownSchema: z.ZodUnion<readonly [z.ZodDiscri
     agentPath: z.ZodOptional<z.ZodArray<z.ZodString>>;
     inputTokens: z.ZodOptional<z.ZodNumber>;
     cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+    cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
     outputTokens: z.ZodOptional<z.ZodNumber>;
     reasoningTokens: z.ZodOptional<z.ZodNumber>;
     totalTokens: z.ZodOptional<z.ZodNumber>;
@@ -3888,10 +3912,10 @@ export { RESULT_SCHEMA_MAX_BYTES, RESULT_OUTCOME_MAX_BYTES, RESULT_ISSUES_MAX_CO
 export type { ResultSchema, ResultIssue, } from './result-schema.js';
 export { TASK_STATES, TASK_TRANSITIONS, } from './task-state.js';
 export type { TaskState } from './task-state.js';
-export { MESSAGE_TYPES, MESSAGE_PAYLOAD_SCHEMAS, SERVER_TO_DAEMON_TYPES, DAEMON_TO_SERVER_TYPES, RuntimeIdSchema, ProtocolVersionNumberSchema, HarnessIdSchema, HarnessInventorySchema, HarnessSelectionSchema, SelectionModeSchema, harnessSupportsTarget, harnessSelectionNeedsModel, type DefaultModelSelectionMode, RuntimeCapabilitiesSchema, RuntimeVersionPolicyProjectionSchema, AgentRefSchema, AgentHomeProjectionAgentRefSchema, AGENT_REF_MAX_BYTES, ExecutionTargetSchema, ReasoningEffortSchema, INPUT_IMAGE_MAX_BYTES, InputImageBlobRefSchema, InputImagesSchema, ClaimedExecutorSchema, ToolsetIdSchema, ConfiguredToolsetsSchema, RequiredToolsetsSchema, CONFIGURED_TOOLSETS_MAX_ITEMS, SkillIdSchema, RequiredSkillsSchema, CONFIGURED_SKILLS_MAX_ITEMS, CONN_HELLO_CAPABILITIES_MAX_ITEMS, AgentMemoryCommitSchema, SessionSelectionSchema, TaskOfferPayloadSchema, TaskOfferPlainPayloadSchema, TaskOfferSealedPayloadSchema, AgentEgressReliablePayloadSchema, AgentEgressAckPayloadSchema, AgentMessagePublishPayloadSchema, AgentMessageDraftPayloadSchema, AgentMessageDispositionPayloadSchema, AgentContentReadPayloadSchema, AgentContentReceiptPayloadSchema, AgentHomeProjectionPayloadSchema, AgentMemoryIntentAvailablePayloadSchema, AgentInputPreparationPayloadSchema, TaskApprovePayloadSchema, TaskSteerSealedPayloadSchema, TASK_STEER_TEXT_MAX_BYTES, TaskSteerRefusedPayloadSchema, STEER_REFUSAL_REASONS, readSteerRefusalReason, TaskClaimPayloadSchema, OFFER_ADMISSION_MAX_DURATION_MS, TaskProgressPayloadSchema, TaskArtifactPayloadSchema, TaskAwaitApprovalPayloadSchema, TaskCompletePayloadSchema, TaskFailPayloadSchema, TaskFailureSchema, readTaskFailure, readDeclineCode, DECLINE_CODES, TaskApprovalResolvedPayloadSchema, RESULT_DOCUMENT_MAX_BYTES, checkResultDocument, targetsPi, TerminalAgentHomeProjectionSchema, TerminalAgentHomeMemoryChangeSchema, TerminalResidentMemoryOverLimitSchema, AGENT_HOME_MEMORY_DIGEST_MAX_FILES, AGENT_HOME_MEMORY_DIGEST_MAX_BYTES, AGENT_HOME_MEMORY_PATH_MAX_LENGTH, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS, offerSelectionViolation, } from './messages.js';
+export { MESSAGE_TYPES, MESSAGE_PAYLOAD_SCHEMAS, SERVER_TO_DAEMON_TYPES, DAEMON_TO_SERVER_TYPES, RuntimeIdSchema, ProtocolVersionNumberSchema, HarnessIdSchema, HarnessInventorySchema, HarnessSelectionSchema, SelectionModeSchema, harnessSupportsTarget, harnessSelectionNeedsModel, type DefaultModelSelectionMode, RuntimeCapabilitiesSchema, RuntimeVersionPolicyProjectionSchema, AgentRefSchema, AgentHomeProjectionAgentRefSchema, AGENT_REF_MAX_BYTES, ExecutionTargetSchema, ReasoningEffortSchema, INPUT_IMAGE_MAX_BYTES, InputImageBlobRefSchema, InputImagesSchema, ClaimedExecutorSchema, ToolsetIdSchema, ConfiguredToolsetsSchema, RequiredToolsetsSchema, CONFIGURED_TOOLSETS_MAX_ITEMS, SkillIdSchema, RequiredSkillsSchema, CONFIGURED_SKILLS_MAX_ITEMS, CONN_HELLO_CAPABILITIES_MAX_ITEMS, AgentMemoryCommitSchema, SessionSelectionSchema, TaskOfferPayloadSchema, TaskOfferPlainPayloadSchema, TaskOfferSealedPayloadSchema, AgentEgressReliablePayloadSchema, AgentEgressAckPayloadSchema, AgentMessagePublishPayloadSchema, AgentMessageDraftPayloadSchema, AgentMessageDispositionPayloadSchema, AgentContentReadPayloadSchema, AgentContentReceiptPayloadSchema, AgentHomeProjectionPayloadSchema, AgentMemoryIntentAvailablePayloadSchema, AgentInputPreparationPayloadSchema, TaskApprovePayloadSchema, TaskSteerSealedPayloadSchema, TASK_STEER_TEXT_MAX_BYTES, TaskSteerRefusedPayloadSchema, STEER_REFUSAL_REASONS, readSteerRefusalReason, TaskClaimPayloadSchema, OFFER_ADMISSION_MAX_DURATION_MS, TaskProgressPayloadSchema, TaskArtifactPayloadSchema, TaskAwaitApprovalPayloadSchema, TaskCompletePayloadSchema, TaskFailPayloadSchema, TaskFailureSchema, readTaskFailure, readDeclineCode, DECLINE_CODES, TaskApprovalResolvedPayloadSchema, RESULT_DOCUMENT_MAX_BYTES, checkResultDocument, targetsPi, TerminalAgentHomeProjectionSchema, TerminalAgentHomeMemoryChangeSchema, TerminalResidentMemoryOverLimitSchema, AGENT_HOME_MEMORY_DIGEST_MAX_FILES, AGENT_HOME_MEMORY_DIGEST_MAX_BYTES, AGENT_HOME_MEMORY_PATH_MAX_LENGTH, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, TERMINAL_INFERENCE_USAGE_MAX_STEPS, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS, offerSelectionViolation, } from './messages.js';
 export { steerRefusalEnvelopeId, uuidFromSha256 } from './steer-refusal.js';
 export { PAIR_DEVICE_DIGEST_NAMESPACE, PairDeviceDigestSchema, pairDeviceDigest, type PairDeviceDigestInput, } from './pair-device-digest.js';
-export type { MessageType, RuntimeId, HarnessSelection, SelectionMode, RuntimeCapabilities, RuntimeVersionPolicyProjection, RuntimeUnavailableEntry, AgentRef, ExecutionTarget, ReasoningEffort, InputImageBlobRef, ClaimedExecutor, ToolsetId, SkillId, ConnHelloPayload, SessionSelection, TaskOfferPayload, TaskOfferPlainPayload, TaskOfferSealedPayload, TaskSteerSealedPayload, AgentEgressReliablePayload, AgentEgressAckPayload, AgentMessagePublishPayload, AgentMessagePublishPlainPayload, AgentMessagePublishSealedPayload, AgentMessageDispositionPayload, AgentContentReadPayload, AgentContentReceiptPayload, AgentHomeProjectionPayload, AgentMemoryIntentAvailablePayload, AgentInputPreparationPayload, TaskSteerRefusedPayload, SteerRefusalReason, SteerRefusalReasonReading, TaskClaimPayload, OfferAdmissionTimings, TaskDeclinePayload, TaskDeclineCode, TaskDeclineCodeReading, TaskArtifactPayload, TaskFailPayload, RuntimeFailureClass, RuntimeQuotaScope, TaskFailure, TaskFailureReading, TaskApprovalResolvedPayload, TerminalInferenceUsage, TerminalPreparedObservation, TerminalAgentHomeProjection, TerminalAgentHomeMemoryChange, TerminalResidentMemoryOverLimit, AgentHomeAccess, AgentMemorySelection, AgentMemoryCommit, } from './messages.js';
+export type { MessageType, RuntimeId, RequestOrigin, HarnessSelection, SelectionMode, RuntimeCapabilities, RuntimeVersionPolicyProjection, RuntimeUnavailableEntry, AgentRef, ExecutionTarget, ReasoningEffort, InputImageBlobRef, ClaimedExecutor, ToolsetId, SkillId, ConnHelloPayload, SessionSelection, TaskOfferPayload, TaskOfferPlainPayload, TaskOfferSealedPayload, TaskSteerSealedPayload, AgentEgressReliablePayload, AgentEgressAckPayload, AgentMessagePublishPayload, AgentMessagePublishPlainPayload, AgentMessagePublishSealedPayload, AgentMessageDispositionPayload, AgentContentReadPayload, AgentContentReceiptPayload, AgentHomeProjectionPayload, AgentMemoryIntentAvailablePayload, AgentInputPreparationPayload, TaskSteerRefusedPayload, SteerRefusalReason, SteerRefusalReasonReading, TaskClaimPayload, OfferAdmissionTimings, TaskDeclinePayload, TaskDeclineCode, TaskDeclineCodeReading, TaskArtifactPayload, TaskFailPayload, RuntimeFailureClass, RuntimeQuotaScope, TaskFailure, TaskFailureReading, TaskApprovalResolvedPayload, TerminalInferenceUsage, TerminalInferenceUsageStep, TerminalPreparedObservation, TerminalAgentHomeProjection, TerminalAgentHomeMemoryChange, TerminalResidentMemoryOverLimit, AgentHomeAccess, AgentMemorySelection, AgentMemoryCommit, } from './messages.js';
 export { EnvelopeSchema, isServerToDaemonType } from './envelope.js';
 export type { Envelope } from './envelope.js';
 export { ProtocolError, EnvelopeParseError, UnknownMessageTypeError, EnvelopeValidationError, ProtocolNegotiationError, } from './errors.js';
@@ -4398,6 +4422,7 @@ export declare const RuntimeIdSchema: z.ZodEnum<{
     pi: "pi";
 }>;
 export type RuntimeId = z.infer<typeof RuntimeIdSchema>;
+export type RequestOrigin = 'local' | 'cloud';
 export declare const ProtocolVersionNumberSchema: z.ZodNumber;
 export declare const RuntimeCapabilitiesSchema: z.ZodObject<{
     steer: z.ZodOptional<z.ZodBoolean>;
@@ -5997,7 +6022,7 @@ export declare const TaskClaimPayloadSchema: z.ZodObject<{
 export type TaskClaimPayload = z.infer<typeof TaskClaimPayloadSchema>;
 // support
 export declare const TaskStartedPayloadSchema: z.ZodObject<{}, z.core.$strip>;
-export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[]];
+export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "cloud_runtime_enforcement_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[]];
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 export type TaskDeclineCodeReading = {
     readonly code: TaskDeclineCode;
@@ -6011,7 +6036,23 @@ export declare const RESULT_DOCUMENT_MAX_BYTES = 1048576;
 export type ResultDocumentCheck = PlainJsonCheck;
 export declare function checkResultDocument(document: unknown): ResultDocumentCheck;
 export declare const TERMINAL_INFERENCE_USAGE_MAX_TOKENS = 1000000000;
+export declare const TERMINAL_INFERENCE_USAGE_MAX_STEPS = 256;
 export declare const TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS = 604800000;
+// support
+export declare const TerminalInferenceUsageStepSchema: z.ZodObject<{
+    scope: z.ZodEnum<{
+        root: "root";
+        subagent: "subagent";
+    }>;
+    model: z.ZodOptional<z.ZodString>;
+    inputTokens: z.ZodOptional<z.ZodNumber>;
+    cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+    cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+    outputTokens: z.ZodOptional<z.ZodNumber>;
+    reasoningTokens: z.ZodOptional<z.ZodNumber>;
+    totalTokens: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>;
+export type TerminalInferenceUsageStep = z.infer<typeof TerminalInferenceUsageStepSchema>;
 // support
 export declare const TerminalInferenceUsageSchema: z.ZodObject<{
     runtime: z.ZodEnum<{
@@ -6024,6 +6065,26 @@ export declare const TerminalInferenceUsageSchema: z.ZodObject<{
     model: z.ZodOptional<z.ZodString>;
     promptTokens: z.ZodOptional<z.ZodNumber>;
     completionTokens: z.ZodOptional<z.ZodNumber>;
+    cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+    reasoningTokens: z.ZodOptional<z.ZodNumber>;
+    stepGranularity: z.ZodOptional<z.ZodEnum<{
+        step: "step";
+        turn_aggregate: "turn_aggregate";
+    }>>;
+    steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+        scope: z.ZodEnum<{
+            root: "root";
+            subagent: "subagent";
+        }>;
+        model: z.ZodOptional<z.ZodString>;
+        inputTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+        outputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        totalTokens: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>>>>;
+    stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
     durationMs: z.ZodOptional<z.ZodNumber>;
     clientVersion: z.ZodString;
     reportedAt: z.ZodISODateTime;
@@ -6261,6 +6322,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         authority_unavailable: "authority_unavailable";
         bad_request: "bad_request";
         cancelled: "cancelled";
+        cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
         counter_interrupted: "counter_interrupted";
@@ -6380,6 +6442,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         authority_unavailable: "authority_unavailable";
         bad_request: "bad_request";
         cancelled: "cancelled";
+        cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
         counter_interrupted: "counter_interrupted";
@@ -6540,6 +6603,7 @@ export declare const TaskProgressPayloadSchema: z.ZodUnion<readonly [z.ZodObject
         agentPath: z.ZodOptional<z.ZodArray<z.ZodString>>;
         inputTokens: z.ZodOptional<z.ZodNumber>;
         cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
         outputTokens: z.ZodOptional<z.ZodNumber>;
         reasoningTokens: z.ZodOptional<z.ZodNumber>;
         totalTokens: z.ZodOptional<z.ZodNumber>;
@@ -6692,6 +6756,26 @@ export declare const TaskCompletePayloadSchema: z.ZodUnion<readonly [z.ZodObject
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -6740,6 +6824,26 @@ export declare const TaskCompletePayloadSchema: z.ZodUnion<readonly [z.ZodObject
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -6851,6 +6955,26 @@ export declare const TaskFailPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -6938,6 +7062,26 @@ export declare const TaskFailPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -7011,6 +7155,26 @@ export declare const TaskCancelledPayloadSchema: z.ZodUnion<readonly [z.ZodObjec
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -7053,6 +7217,26 @@ export declare const TaskCancelledPayloadSchema: z.ZodUnion<readonly [z.ZodObjec
         model: z.ZodOptional<z.ZodString>;
         promptTokens: z.ZodOptional<z.ZodNumber>;
         completionTokens: z.ZodOptional<z.ZodNumber>;
+        cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+        reasoningTokens: z.ZodOptional<z.ZodNumber>;
+        stepGranularity: z.ZodOptional<z.ZodEnum<{
+            step: "step";
+            turn_aggregate: "turn_aggregate";
+        }>>;
+        steps: z.ZodOptional<z.ZodReadonly<z.ZodArray<z.ZodObject<{
+            scope: z.ZodEnum<{
+                root: "root";
+                subagent: "subagent";
+            }>;
+            model: z.ZodOptional<z.ZodString>;
+            inputTokens: z.ZodOptional<z.ZodNumber>;
+            cachedInputTokens: z.ZodOptional<z.ZodNumber>;
+            cacheWriteInputTokens: z.ZodOptional<z.ZodNumber>;
+            outputTokens: z.ZodOptional<z.ZodNumber>;
+            reasoningTokens: z.ZodOptional<z.ZodNumber>;
+            totalTokens: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>>>;
+        stepsTruncated: z.ZodOptional<z.ZodLiteral<true>>;
         durationMs: z.ZodOptional<z.ZodNumber>;
         clientVersion: z.ZodString;
         reportedAt: z.ZodISODateTime;
@@ -8620,6 +8804,11 @@ export declare const WATCH_SOURCE_MAX_BYTES_DEFAULT = 65536;
 export declare const WATCH_SOURCE_MAX_BYTES_LIMIT = 262144;
 export declare const WATCH_PARAM_STRING_MAX = 128;
 export declare const WATCH_SOURCE_PARAMS_MAX = 8;
+export declare const WATCH_PUSH_FANOUT_MAX = 32;
+export declare const WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT = 300;
+export declare const WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT = 60;
+export declare const WATCH_PUSH_DEDUPE_MAX = 2048;
+export declare const WATCH_PUSH_DEDUPE_CLEANUP_MAX = 64;
 export declare const WATCH_RESERVED_SECRET_PREFIX = "BYOK_WATCH_";
 export declare function isWatchSecretName(name: unknown): name is string;
 export declare const WATCH_USAGE_WARN_SHARE = 0.8;
@@ -8661,7 +8850,8 @@ export interface WatchLocalWindow {
     readonly from: string;
     readonly to: string;
 }
-export interface WatchConfig {
+// support
+interface WatchConfigFields {
     readonly title: string;
     readonly source: {
         readonly id: string;
@@ -8670,11 +8860,18 @@ export interface WatchConfig {
         };
     };
     readonly condition: WatchCondition;
-    readonly every: WatchEvery;
-    readonly window: 'source' | WatchLocalWindow;
     readonly sustain: number;
     readonly cooldown: WatchCooldown;
 }
+export interface WatchPullConfig extends WatchConfigFields {
+    readonly every: WatchEvery;
+    readonly window: 'source' | WatchLocalWindow;
+}
+export interface WatchPushConfig extends WatchConfigFields {
+    readonly every?: never;
+    readonly window?: never;
+}
+export type WatchConfig = WatchPullConfig | WatchPushConfig;
 export type WatchParamSpec = {
     readonly type: 'string';
     readonly maxLength: number;
@@ -8687,7 +8884,6 @@ export type WatchParamSpec = {
     readonly description?: string;
 };
 export interface WatchSourceCalendar {
-    readonly tz: string;
     readonly days: readonly RoutineDayOfWeek[];
     readonly sessions: readonly WatchLocalWindow[];
     readonly holidays?: {
@@ -8695,20 +8891,51 @@ export interface WatchSourceCalendar {
         readonly dates: readonly string[];
     };
 }
+export type WatchPushAuthDescriptor = {
+    readonly scheme: 'hmac-sha256';
+    readonly currentSecret: string;
+    readonly previousSecret?: string;
+} | {
+    readonly scheme: 'ed25519' | 'ecdsa-p256';
+    readonly keyScope: 'per_endpoint';
+    readonly currentSecret: string;
+    readonly previousSecret?: string;
+} | {
+    readonly scheme: 'ed25519' | 'ecdsa-p256';
+    readonly keyScope: 'global';
+    readonly recipientBinding: 'signed_binding_url' | {
+        readonly secret: string;
+    };
+};
+export interface WatchPullChannelDescriptor {
+    readonly mode: 'do_alarm_pull';
+    readonly cadence: WatchCadence;
+    readonly calendar: WatchSourceCalendar;
+    readonly release?: string;
+}
+export interface WatchPushChannelDescriptor {
+    readonly mode: 'signed_vendor_push';
+    readonly vendor: string;
+    readonly auth: WatchPushAuthDescriptor;
+    readonly eventIdStrategy: 'vendor_event_id' | 'canonical_payload_hash';
+    readonly replayWindowSec: number;
+    readonly maxClockSkewSec: number;
+}
+export type WatchChannelDescriptor = WatchPullChannelDescriptor | WatchPushChannelDescriptor;
 export interface WatchSourceDescriptor {
     readonly id: string;
     readonly label: string;
     readonly unit: string;
+    readonly tz: string;
     readonly params: {
         readonly [name: string]: WatchParamSpec;
     };
-    readonly cadence: WatchCadence;
-    readonly calendar: WatchSourceCalendar;
-    readonly release?: string;
+    readonly channel: WatchChannelDescriptor;
     readonly secrets: readonly string[];
     readonly maxBytes?: number;
 }
 export type WatchCatalog = readonly WatchSourceDescriptor[];
+export declare function watchManagedSecrets(source: WatchSourceDescriptor): readonly string[];
 export type WatchCatalogIssueCode = 'watch_catalog_invalid';
 export declare class WatchCatalogError extends ProtocolError {
     readonly code: WatchCatalogIssueCode;
@@ -8726,6 +8953,27 @@ export type WatchConfigCheck = {
     readonly message: string;
 };
 export declare function checkWatchConfig(config: unknown, catalog: WatchCatalog): WatchConfigCheck;
+export declare function checkWatchPushFanout(config: Pick<WatchPushConfig, 'source'>, peers: Iterable<Pick<WatchConfig, 'source'>>): 'watch_push_fanout_limit' | null;
+export interface WatchConditionState {
+    readonly armed: boolean;
+    readonly streak: number;
+    readonly rearmStreak: number;
+    readonly cooldownUntil: number;
+    readonly last: number | null;
+    readonly dayKey: string | null;
+    readonly dayBase: number | null;
+}
+export declare function initialConditionState(condition: WatchCondition): WatchConditionState;
+export declare function needsLocalDate(condition: WatchCondition): boolean;
+export interface WatchConditionStep {
+    readonly state: WatchConditionState;
+    readonly hit: {
+        readonly value: number;
+        readonly previous: number | null;
+    } | null;
+}
+export declare function stepCondition(config: Pick<WatchConfig, 'condition' | 'sustain' | 'cooldown'>, state: WatchConditionState, value: number, now: number, localDate: string | null): WatchConditionStep;
+export declare function satisfiedOnce(condition: WatchCondition, value: number): boolean;
 export declare function watchCheckMinutes(config: WatchConfig, source: WatchSourceDescriptor): readonly number[];
 export type WatchNextCheck = {
     readonly at: number;
@@ -8740,6 +8988,7 @@ export declare function nextWatchCheck(config: WatchConfig, source: WatchSourceD
 export declare function watchLocalDate(source: WatchSourceDescriptor, instant: number): string;
 export interface WatchUsageProjection {
     readonly checksPerDay: number;
+    readonly pushWatchCount: number;
     readonly hitsPerDayMax: number;
     readonly alarmsPerDay: number;
     readonly rowWritesPerDay: number;
@@ -8797,6 +9046,7 @@ export declare const WATCH_ROUTES: Readonly<{
     status: "/v1/status";
     dryRun: "/v1/dry-run";
     doorbell: "/v1/doorbell";
+    push: "/v1/push";
     watches: "/v1/watches";
     seal: "/v1/generation/seal";
     resume: "/v1/generation/resume";
@@ -8893,7 +9143,7 @@ export interface WatchRouteError {
     readonly error: WatchRouteErrorCode;
     readonly message: string;
 }
-export type WatchRouteErrorCode = 'unauthorized' | 'not_found' | 'method_not_allowed' | 'bad_request' | 'version_stale' | 'watch_limit' | 'not_configured' | WatchConfigIssueCode;
+export type WatchRouteErrorCode = 'unauthorized' | 'not_found' | 'method_not_allowed' | 'bad_request' | 'version_stale' | 'watch_limit' | 'not_configured' | 'watch_push_fanout_limit' | 'watch_dry_run_unsupported' | 'generation_sealed' | 'push_dedupe_full' | 'payload_too_large' | 'timestamp_out_of_window' | 'invalid_signature' | 'recipient_mismatch' | 'secret_missing' | 'source_not_json' | 'source_not_number' | WatchConfigIssueCode;
 export declare class WatchWireError extends ProtocolError {
     readonly code = "watch_wire_invalid";
     constructor(message: string);

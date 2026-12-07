@@ -185,15 +185,19 @@ export function conditionText(subject: WatchSubject): string {
   }
 }
 
-/** How often a watch checks: an interval, or once the source publishes. */
-export const everyText = (subject: WatchSubject): string =>
-  subject.config.every === "release" ? t("effects.watch.everyRelease") : t("effects.watch.every", { interval: subject.config.every });
+/** How often a watch checks: an interval, once the source publishes, or on each push (ADR-063 push sources). */
+export function everyText(subject: WatchSubject): string {
+  const every = subject.config.every;
+  if (every === undefined) return t("effects.watch.everyPush");
+  return every === "release" ? t("effects.watch.everyRelease") : t("effects.watch.every", { interval: every });
+}
 
-/** When a watch checks: the source's sessions, or a local window inside them. */
-export const windowText = (subject: WatchSubject): string =>
-  subject.config.window === "source"
-    ? t("effects.watch.windowSource")
-    : t("effects.watch.window", { from: subject.config.window.from, to: subject.config.window.to });
+/** When a watch checks: the source's sessions, or a local window inside them. A push watch has no window. */
+export function windowText(subject: WatchSubject): string | undefined {
+  const window = subject.config.window;
+  if (window === undefined) return undefined;
+  return window === "source" ? t("effects.watch.windowSource") : t("effects.watch.window", { from: window.from, to: window.to });
+}
 
 /** The source and its parameters, `fx-rate (base EUR, quote USD)`. */
 export function sourceText(subject: WatchSubject): string {

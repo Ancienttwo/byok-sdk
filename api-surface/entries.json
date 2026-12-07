@@ -2958,8 +2958,8 @@
   "@byok-sdk/protocol/watch": {
     "kind": "exports",
     "policy": {
-      "purpose": "Watch config, catalog, check calendar, usage projection and watch-inbox.v1 contract; schema-free",
-      "budgetBytes": 30088,
+      "purpose": "Watch catalog and ingress channels, numeric conditions, schedule, usage and watch-inbox.v1 contract",
+      "budgetBytes": 39724,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
@@ -3372,8 +3372,8 @@
   "@byok-sdk/watch-worker": {
     "kind": "exports",
     "policy": {
-      "purpose": "Watch Worker template for workerd: createWatchWorker, WatchHub Durable Object, json-number source",
-      "budgetBytes": 64919,
+      "purpose": "Watch Worker template for workerd: createWatchWorker, WatchHub, pull channels and signed vendor ingress",
+      "budgetBytes": 81311,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
@@ -3408,7 +3408,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Cloudflare API deploy operations for the custody role process",
-      "budgetBytes": 49390,
+      "budgetBytes": 56113,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
@@ -3443,7 +3443,7 @@
     "kind": "exports",
     "policy": {
       "purpose": "Host outbound watch-inbox.v1 reader",
-      "budgetBytes": 38593,
+      "budgetBytes": 48714,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {

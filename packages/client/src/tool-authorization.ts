@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
+import type { RequestOrigin } from '@byok-sdk/protocol';
 import type { AgentRef } from './agent-home.js';
 import type { McpHubGateAuthority } from './mcp/hub-authorization.js';
 
@@ -8,8 +9,7 @@ import type { McpHubGateAuthority } from './mcp/hub-authorization.js';
  * The only product tool-authorization modes, chosen by the local Host per task
  * and shared by every runtime:
  * - `all`: every tool runs; high-risk calls produce a reminder, never a denial.
- * - `auto`: every tool runs except high-risk calls, which wait for user
- *   authorization before execution.
+ * - `auto`: calls that need authorization prompt or are refused per policy.
  * Neither mode is an OS sandbox or a file-scope boundary.
  */
 export type ToolAuthorizationMode = 'auto' | 'all';
@@ -65,6 +65,8 @@ export interface ToolAuthorizationTask {
   readonly lane?: ToolAuthorizationLane;
   /** Additive: the resolved home access of this offer. */
   readonly homeAccess?: ToolAuthorizationHomeAccess;
+  /** Trusted origin of the Host request, when supplied by local ingress. */
+  readonly origin?: RequestOrigin;
 }
 export interface ToolRule {
   readonly id: string;
@@ -95,6 +97,11 @@ export interface ToolAuthorizationPolicy {
   readonly default: ToolAuthorizationMode;
   /** Per-runtime override, keyed by runtime id. */
   readonly byRuntime?: Readonly<Record<string, ToolAuthorizationMode>>;
+  /**
+   * How a call that requires approval is handled: by the auto gate, a Host MCP rule that asks, or
+   * `Daemon.requestToolAuthorization`. Defaults to prompt; a cloud-origin task always refuses.
+   */
+  readonly onAsk?: 'prompt' | 'refuse';
   /** User-defined rules that move single calls across the ask boundary. */
   readonly rules?: ToolAuthorizationRules;
 }
@@ -119,10 +126,12 @@ export function toolAuthorizationResolver(policy: ToolAuthorizationPolicy): Tool
   const snapshot: ToolAuthorizationPolicy = Object.freeze({
     default: policy.default,
     ...(policy.byRuntime === undefined ? {} : { byRuntime: Object.freeze({ ...policy.byRuntime }) }),
+    ...(policy.onAsk === undefined ? {} : { onAsk: policy.onAsk }),
     ...(policy.rules === undefined ? {} : { rules: policy.rules }),
   });
   return (task) => Object.freeze({
     default: toolAuthorizationMode(snapshot, task.runtimeId),
+    ...(snapshot.onAsk === undefined ? {} : { onAsk: snapshot.onAsk }),
     ...(snapshot.rules === undefined ? {} : { rules: snapshot.rules }),
   });
 }
@@ -265,12 +274,18 @@ export function win32FileScopePath(value: string, cwd?: string): string | undefi
 
 /** The admission boundary: one copied, frozen policy for every source. */
 export function parseToolAuthorizationPolicy(value: unknown): ToolAuthorizationPolicy {
-  const raw = policyRecord(value, ['default', 'byRuntime', 'rules'], 'policy');
+  const raw = policyRecord(value, ['default', 'byRuntime', 'onAsk', 'rules'], 'policy');
   const defaultMode = parseToolAuthorizationMode(raw.default);
   const byRuntime = Object.hasOwn(raw, 'byRuntime') ? parseByRuntime(raw.byRuntime) : undefined;
+  let onAsk: ToolAuthorizationPolicy['onAsk'];
+  if (Object.hasOwn(raw, 'onAsk')) {
+    if (raw.onAsk !== 'prompt' && raw.onAsk !== 'refuse') throw new TypeError('tool authorization onAsk must be prompt or refuse');
+    onAsk = raw.onAsk;
+  }
   const base = {
     default: defaultMode,
     ...(byRuntime === undefined ? {} : { byRuntime }),
+    ...(onAsk === undefined ? {} : { onAsk }),
   };
   if (!Object.hasOwn(raw, 'rules')) return Object.freeze(base);
   const rawRules = policyRecord(raw.rules, ['alwaysAsk', 'allowWithoutAsking'], 'rules');
@@ -565,6 +580,9 @@ function classifySingleToolCall(
     : { level: 'high', reasons: Object.freeze([...reasons]), authorization: BUILT_IN_AUTHORIZATION };
 }
 
+/** ADR-065 D4c: the refusal a call that needs approval gets when its task cannot prompt (`onAsk: 'refuse'`). */
+export const NON_INTERACTIVE_REFUSAL = 'cloud_confirmation_unavailable: this tool call requires interactive approval';
+
 /** Exact Host-owned MCP identity and effect classification. Unclassified calls default to writes. */
 export interface HostMcpToolRule {
   readonly server: string;
@@ -698,6 +716,8 @@ export function createAutoToolAuthorizationGate(input: {
   readonly home?: string;
   readonly platform?: NodeJS.Platform;
   readonly timeoutMs: number;
+  readonly onAsk?: ToolAuthorizationPolicy['onAsk'];
+  readonly origin?: RequestOrigin;
   readonly rules?: ToolAuthorizationRules;
   readonly mcpIdentities?: ReadonlyMap<string, { readonly server: string; readonly tool: string }>;
   readonly mediatedMcpServers?: ReadonlySet<string>;
@@ -706,9 +726,14 @@ export function createAutoToolAuthorizationGate(input: {
   /** Aborting `signal` must withdraw the request so a later decision cannot revive it. */
   readonly requestAuthorization: (summary: string, signal: AbortSignal) => Promise<{ approved: boolean; reason?: string }>;
 }): ToolAuthorizationGate {
-  const rules = parseToolAuthorizationPolicy({ default: 'auto', ...(input.rules === undefined ? {} : { rules: input.rules }) }).rules;
+  const { rules, onAsk } = parseToolAuthorizationPolicy({
+    default: 'auto',
+    ...(input.onAsk === undefined ? {} : { onAsk: input.onAsk }),
+    ...(input.rules === undefined ? {} : { rules: input.rules }),
+  });
   const needsMcpIdentity = (input.mediatedMcpServers?.size ?? 0) > 0 || [...(rules?.alwaysAsk ?? []), ...(rules?.allowWithoutAsking ?? [])]
     .some(rule => rule.match.mcpServer !== undefined || rule.match.mcpTool !== undefined);
+  const cloud = input.origin === 'cloud';
   // The reference is only used inside `authorize`, after the daemon has bound
   // (or not bound) this attempt's file-scope grant; it is never called before
   // the object exists.
@@ -743,7 +768,7 @@ export function createAutoToolAuthorizationGate(input: {
         const hub = boundHub?.outerToolName === nativeCall.toolName ? boundHub : undefined;
         let mcp: ToolCall['mcp'] | 'expired';
         if (resolveMcpIdentity === undefined) mcp = input.mcpIdentities?.get(nativeCall.toolName);
-        else if (needsMcpIdentity || hub !== undefined) mcp = await Promise.race([resolveMcpIdentity(), expired]);
+        else if (needsMcpIdentity || cloud || hub !== undefined) mcp = await Promise.race([resolveMcpIdentity(), expired]);
         const identityUnavailable = (): ToolAuthorizationVerdict => finish({
           decision: 'deny', code: 'tool_authorization_unavailable', reason: 'trusted MCP tool identity is unavailable',
         });
@@ -774,15 +799,19 @@ export function createAutoToolAuthorizationGate(input: {
         // #1061: in a file-scoped session every tool outside the SDK file
         // boundary asks on every call. Risk heuristics cannot auto-allow it;
         // only an explicit allowWithoutAsking rule can, because that is the
-        // Host deliberately naming the tool/command it trusts. The six SDK
-        // file tools are inside the boundary and are guarded by the scoped
-        // tool itself.
+        // Host deliberately naming the tool/command it trusts. Cloud turns
+        // can only use that exemption for known MCP tools the Host admitted.
+        // The six SDK file tools enforce the grant themselves.
         const scopedTools = scopedFileToolNames(gate);
-        if (scopedTools !== undefined && risk.level === 'normal'
-          && risk.authorization.source !== 'rule' && !scopedTools.includes(call.toolName)) {
+        if ((cloud || scopedTools !== undefined) && risk.level === 'normal'
+          && !scopedTools?.includes(call.toolName)
+          && (risk.authorization.source !== 'rule' || (cloud && call.mcp === undefined))) {
           risk = { level: 'high', reasons: Object.freeze(['outside-file-scope']), authorization: FLOOR_AUTHORIZATION };
         }
         if (risk.level === 'normal') return allow();
+        if (onAsk === 'refuse' || cloud) return finish({
+          decision: 'deny', code: 'tool_authorization_denied', reason: NON_INTERACTIVE_REFUSAL,
+        });
         if (hub?.dispatch?.canRequestApproval() === false) return finish({
           decision: 'deny', code: 'tool_authorization_unavailable', reason: 'tool approval is unavailable during runtime startup',
         });

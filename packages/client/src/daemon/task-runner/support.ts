@@ -9,6 +9,7 @@
 // like the dot form, and calls other members through the runner so that a
 // stub, a test spy or a fixture override still sees every call.
 import type { ToolAuthorizationPolicy } from '../../tool-authorization.js';
+import { servedModelName } from '../../adapters/served-model.js';
 import type { McpHubCatalogBinding } from '../../mcp/hub/catalog.js';
 import type { RuntimeTaskInput } from '../../types.js';
 import type { SearchRuntimeEvidence } from '../search-runtime-qualification.js';
@@ -20,7 +21,7 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs, constants as fsConstants } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
-import { createEnvelope, RuntimeIdSchema, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, type AgentEvent, type AgentMessageEgressRequirement, type AgentEgressPolicy, type Envelope, type PreparedAgentMemoryMode, type RuntimeId, type TerminalAgentHomeProjection, type TerminalAgentHomeMemoryChange, type TerminalResidentMemoryOverLimit, type TerminalProjectionSelection, type TaskDeclineCode, type TaskDeclinePayload, type InputPreparationOfferBinding } from '@byok-sdk/protocol';
+import { createEnvelope, RuntimeIdSchema, TERMINAL_INFERENCE_USAGE_MAX_STEPS, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, type AgentEvent, type AgentMessageEgressRequirement, type AgentEgressPolicy, type Envelope, type PreparedAgentMemoryMode, type RuntimeId, type TerminalAgentHomeProjection, type TerminalAgentHomeMemoryChange, type TerminalInferenceUsageStep, type TerminalResidentMemoryOverLimit, type TerminalProjectionSelection, type TaskDeclineCode, type TaskDeclinePayload, type InputPreparationOfferBinding, type RequestOrigin } from '@byok-sdk/protocol';
 import type { RuntimeAdapter, RuntimeAdapterDescriptor, RuntimeDetectResult, RuntimeOperationStartInput, Session } from '../../types.js';
 import type { RuntimeUnavailableAdmission } from '../../runtime-unavailable.js';
 import { type AgentHomeExecutionBinding, type AgentRef, validateAgentRef } from '../../agent-home.js';
@@ -239,13 +240,10 @@ export interface ActiveTask {
   /** Fed by `pump` until the terminal decision; published once by `finishOnce`. */
   executionRecord: ExecutionRecordAccumulator;
   executionRecordPublished?: boolean;
-  /**
-   * Last runtime usage observation received before this task's terminal
-   * signal. This is intentionally NOT accumulated: Codex and Claude expose a
-   * terminal turn-level usage object, and adding observations would invent a
-   * cross-runtime accounting meaning this client does not own.
-   */
-  lastUsage?: Extract<AgentEvent, { type: 'usage' }>;
+  /** The summary follows the last root observation even after the step list fills. */
+  lastUsage?: TerminalInferenceUsageStep;
+  usageSteps?: TerminalInferenceUsageStep[];
+  stepsTruncated?: true;
   /**
    * Present exactly on a prepared Execution. Unlike `lastUsage` it IS advanced
    * per event, because on the prepared lane each `usage` event is one provider
@@ -343,6 +341,7 @@ export interface OfferRuntimeInput {
   readonly resolvedMcp: ReturnType<TaskRunner['resolveMcpServers']> | undefined;
   readonly resolvedSkills: NonNullable<ReturnType<TaskRunner['admitOfferLimits']>>['resolvedSkills'];
   readonly blobAbort: AbortController;
+  readonly origin: RequestOrigin | undefined;
 }
 
 /**
@@ -763,10 +762,19 @@ export function taskMessageSendAttempted(runner: TaskRunner, taskId: string): bo
 }
 
 export function observeTerminalUsage(active: ActiveTask, event: Extract<AgentEvent, { type: 'usage' }>): void {
-  if (event.agentPath !== undefined) return;
-  if (event.contextSource === undefined || event.inputTokens !== undefined ||
-      event.cachedInputTokens !== undefined || event.outputTokens !== undefined ||
-      event.reasoningTokens !== undefined || event.totalTokens !== undefined || event.model !== undefined) {
-    active.lastUsage = event;
+  const scope = event.agentPath === undefined ? 'root' : 'subagent';
+  const step: TerminalInferenceUsageStep = { scope };
+  const model = servedModelName(event.model);
+  if (model !== undefined) step.model = model;
+  for (const key of ['inputTokens', 'cachedInputTokens', 'cacheWriteInputTokens', 'outputTokens', 'reasoningTokens', 'totalTokens'] as const) {
+    const value = terminalUsageNumber(event[key], TERMINAL_INFERENCE_USAGE_MAX_TOKENS);
+    if (value !== undefined) step[key] = value;
   }
+  if (Object.keys(step).length === 1 &&
+      (event.contextSource !== undefined || event.contextTokens !== undefined || event.contextWindow !== undefined)) return;
+
+  if (scope === 'root') active.lastUsage = step;
+  const steps = active.usageSteps ??= [];
+  if (steps.length < TERMINAL_INFERENCE_USAGE_MAX_STEPS) steps.push(step);
+  else active.stepsTruncated = true;
 }

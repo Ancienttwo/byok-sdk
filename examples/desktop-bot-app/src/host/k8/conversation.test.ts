@@ -80,10 +80,11 @@ function newDaemon(fx: Pick<Fixture, 'root' | 'listener' | 'adapter' | 'deviceCr
   }, [fx.adapter], { deviceCredentials: fx.deviceCredentials });
 }
 const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution' | 'runtime'>, dreaming: { models: string[] } | false = false,
-  extra?: Partial<Pick<Parameters<typeof Conversation.open>[0], 'models' | 'providers' | 'runtime' | 'resourceFolders'>>) =>
+  extra?: Partial<Pick<Parameters<typeof Conversation.open>[0], 'models' | 'providers' | 'runtime' | 'resourceFolders' | 'turnUsageSink'>>) =>
   Conversation.open({ server: fx.server, productId, ledgerFile: path.join(fx.root, 'host', 'k8.sqlite'), store: fx.store, execution: fx.execution,
     models: extra?.models ?? { default: fx.execution }, providers: extra?.providers ?? DEFAULT_PROVIDERS, runtime: extra?.runtime ?? fx.runtime,
-    ...(extra?.resourceFolders ? { resourceFolders: extra.resourceFolders } : {}), dreaming, timeZones: ['UTC'] });
+    ...(extra?.resourceFolders ? { resourceFolders: extra.resourceFolders } : {}),
+    ...(extra?.turnUsageSink ? { turnUsageSink: extra.turnUsageSink } : {}), dreaming, timeZones: ['UTC'] });
 const openDreams = (fx: Fixture) => Object.values(fx.conversation.bot.ledger.snapshot().routines)
   .filter(row => row.definition.id.startsWith('dream:') && row.lifecycle !== 'completed');
 
@@ -93,6 +94,7 @@ async function open(dreaming: { models: string[] } | false = false,
     models?: (execution: ExecutionTemplate) => Record<string, ExecutionTemplate>;
     onPin?: (agentRef: Parameters<Daemon['pinReaderSessions']>[0], refs: readonly string[]) => void;
     resourceFolders?: (botId: string) => readonly string[];
+    turnUsageSink?: Parameters<typeof Conversation.open>[0]['turnUsageSink'];
   }): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-k8-'));
   await mkdir(path.join(root, 'host'));
@@ -117,6 +119,7 @@ async function open(dreaming: { models: string[] } | false = false,
   conversation = await openConversation({ root, server, store, execution, runtime }, dreaming, {
     ...(extra?.models ? { models: extra.models(execution) } : {}),
     ...(extra?.resourceFolders ? { resourceFolders: extra.resourceFolders } : {}),
+    ...(extra?.turnUsageSink ? { turnUsageSink: extra.turnUsageSink } : {}),
   });
   f = { root, server, listener, daemon, adapter, store, conversation, execution, deviceCredentials, runtime };
   return f;
@@ -145,6 +148,30 @@ function historyOf(fx: Fixture, turnId: string): Array<{ lines: Array<{ speaker:
   const instruction = String(fx.conversation.bot.core.intent(turnId)!.execution.payload.instruction);
   return JSON.parse(instruction.split('\nContextPack:\n')[1]!).history.recent;
 }
+
+it('delivers committed terminal usage through the retried Turn projection', async () => {
+  const recordTurnUsage = vi.fn()
+    .mockRejectedValueOnce(new Error('Meter unavailable'))
+    .mockResolvedValue(undefined);
+  const fx = await open(false, { turnUsageSink: { recordTurnUsage } });
+  const threadId = mainThreadId(WRITER.id);
+  await fx.conversation.saveBot(WRITER);
+  const turnId = await fx.conversation.send('usage-retry', WRITER.id, threadId, 'Count this turn');
+  const session = await running(fx, turnId);
+  const taskId = fx.conversation.bot.core.intent(turnId)?.taskId;
+  session.emit({ type: 'usage', inputTokens: 12, outputTokens: 7 });
+  await session.finish({}, true, 'Answer');
+  await vi.waitFor(() => expect(recordTurnUsage).toHaveBeenCalledOnce(), { timeout: 10_000 });
+  expect(Object.values(fx.conversation.bot.ledger.snapshot().outbox))
+    .toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'projection', id: expect.stringMatching(/^bot-turn:/) })]));
+  await fx.conversation.close();
+  fx.conversation = await openConversation(fx, false, { turnUsageSink: { recordTurnUsage } });
+  await ended(fx, turnId);
+  expect(recordTurnUsage.mock.calls.length).toBeGreaterThanOrEqual(2);
+  const report = { botId: WRITER.id, threadId, turnId, taskId, origin: 'local', terminalState: 'complete',
+    usage: expect.objectContaining({ promptTokens: 12, completionTokens: 7 }) };
+  for (const invocation of recordTurnUsage.mock.calls) expect(invocation).toEqual([expect.objectContaining(report)]);
+}, 30_000);
 
 it('writes the reply after the outcome, carries it into the next history, and clears the epoch', async () => {
   const fx = await open();
@@ -834,10 +861,16 @@ it.each([
     old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE bot_connectors; UPDATE meta SET value = 10 WHERE key = 'schema';`);
     old.close();
   }],
-  ['a v12 store, the previous desktop store schema', async (file: string) => {
+  ['a v12 store, the last one without thread and provider tables', async (file: string) => {
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 12 WHERE key = 'schema';`);
+    old.close();
+  }],
+  ['a v13 store, the previous desktop store schema', async (file: string) => {
+    HostStore.open(file).close();
+    const old = new DatabaseSync(file);
+    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 13 WHERE key = 'schema';`);
     old.close();
   }],
 ])('refuses %s with a start-fresh reason and leaves it unchanged', async (_label, write) => {
@@ -846,7 +879,7 @@ it.each([
     const file = path.join(root, 'store.sqlite');
     await write(file);
     const before = await readFile(file);
-    expect(() => HostStore.open(file)).toThrow(/reads only schema 13\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/reads only schema 14\. Start fresh/);
     expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -862,15 +895,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 14 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 15 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(13);
+    expect(readSqliteFileUnchanged(file, version)).toBe(14);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 14/);
+    expect(() => HostStore.open(file)).toThrow(/schema 15/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -888,7 +921,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 14 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 15 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
@@ -1019,8 +1052,8 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } };
     const conversation = await Conversation.open({ server, productId, ledgerFile: path.join(root, 'k8.sqlite'), store, execution,
       models: { default: execution }, providers: DEFAULT_PROVIDERS, runtime: testRuntime('watch-view-device'), dreaming: false, timeZones: ['UTC'], watches: {
-        options: { catalog: [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
-          calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }],
+        options: { catalog: [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, tz: 'UTC', secrets: [],
+          channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } } }],
           facts: watchFacts, hostBranches: [], dryRun: async () => { throw new Error('No watch proposal'); } },
         connected: () => true, confirmable: () => [], connector: () => () => false,
       } });

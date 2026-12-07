@@ -98,7 +98,7 @@ describe.skipIf(process.platform === 'win32')('durable ordinary worker through c
     const events:Array<AgentEvent | MessageDraftDelta> = []; for await (const event of f.session.events) events.push(event);
     expect(events.some(event => event.type === 'error')).toBe(false);
     expect(events.at(-1)).toEqual({ type: 'turn_end' });
-    expect(events.filter(event => event.type === 'usage')).toEqual([{ type: 'usage', inputTokens: 3, cachedInputTokens: 0, outputTokens: 2, totalTokens: 5 }]);
+    expect(events.filter(event => event.type === 'usage')).toEqual([{ type: 'usage', inputTokens: 3, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 2, totalTokens: 5 }]);
     // Wire v3: no in-replica result document; a result-document outcome goes through submit_result.
     expect(f.session).not.toHaveProperty('resultDocument'); expect(events.some(event => event.type === 'artifact')).toBe(false);
     expect(JSON.parse(f.bodies[0]!).model).toBe('test');

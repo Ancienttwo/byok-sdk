@@ -5,8 +5,6 @@
 > **修订**：修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）：明确一个 Bot 仍对应一个 Agent home、一份 persona、一份记忆和一个 writer；该 Bot 的执行者线程以 `memory-reader` 身份运行，可按线程选择不同的 runtime 和模型。
 > **关联**：[ADR-038](../architecture/adr-2026-10-13-bot-platform.md)（Bot 平台与协作）、[ADR-039](ADR-039-bot-mode-product-prd.md)（Bot 模式产品方案）、[ADR-041](ADR-041-k8b-cross-bot.md)（K8b 跨 Bot）、[ADR-057](ADR-057-bot-threads.md)（K8 Bot 线程）、[ADR-064](ADR-064-model-profiles-and-provider-selection.md)（模型档案与 provider 选择）。
 
-状态：已决定（owner 2026-11-03 签核；2026-12-07 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 修订）。
-
 ## 1. 背景
 
 市场上的 Bot 产品有两种常见形态：一种是多 profile 的独立 Bot，一种是单 Bot 带 Channel/Group 模式。本文只按形态边界讨论核心包与协作包的职责划分。

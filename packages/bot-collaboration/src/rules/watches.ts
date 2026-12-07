@@ -290,7 +290,7 @@ export function watchTime(instant: number, tz: string): string {
  * external text reaches it. Every hit carries its data time.
  */
 export function watchRequest(watch: Watch, source: WatchSourceDescriptor | undefined, hits: readonly WatchHit[]): string {
-  const tz = source?.calendar.tz ?? 'UTC', unit = source?.unit ?? '';
+  const tz = source?.tz ?? 'UTC', unit = source?.unit ?? '';
   const params = Object.entries(watch.config.source.params).map(([key, value]) => `${key}=${value}`).join(', ');
   const lines = hits.map(hit => `- ${hit.value}${unit ? ` ${unit}` : ''}${hit.previous === undefined ? '' : ` (previous check ${hit.previous})`}, data as of ${watchTime(hit.asOf, tz)}, checked ${watchTime(hit.checkedAt, tz)}`);
   const last = hits.at(-1)!;
@@ -394,10 +394,15 @@ export function watchContextPack(state: { watches?: WatchesState }, botId: strin
   const status = new Map((context.status?.watches ?? []).map(row => [row.watchId, row]));
   return {
     connection: context.connection,
-    sources: context.catalog.map(source => ({ id: source.id, label: source.label, unit: source.unit, cadence: source.cadence,
-      ...(source.release === undefined ? {} : { release: source.release }),
-      calendar: { tz: source.calendar.tz, days: source.calendar.days, sessions: source.calendar.sessions }, params: source.params,
-      secrets: source.secrets.map(name => ({ name, state: context.secrets[name] ?? 'missing' })) })),
+    sources: context.catalog.map(({ id, label, unit, tz, channel, params, secrets }) => ({
+      id, label, unit,
+      ...(channel.mode === 'do_alarm_pull' ? {
+        cadence: channel.cadence,
+        ...(channel.release === undefined ? {} : { release: channel.release }),
+        calendar: { tz, days: channel.calendar.days, sessions: channel.calendar.sessions },
+      } : {}),
+      params, secrets: secrets.map(name => ({ name, state: context.secrets[name] ?? 'missing' })),
+    })),
     watches: liveWatches(state, botId).map(row => {
       const run = status.get(row.id);
       return { id: row.id, threadId: row.threadId, title: row.config.title, version: row.version, state: row.state, source: row.config.source,

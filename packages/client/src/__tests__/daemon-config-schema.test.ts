@@ -118,7 +118,7 @@ describe('validateDaemonConfig', () => {
     // One shape: the policy document. A config file carries exactly what an
     // embedded Host passes, so the earlier "function is embedded-only" rule is
     // gone with the function form itself.
-    const accepted = validateDaemonConfig({ ...base, toolAuthorization: { default: 'auto', byRuntime: { pi: 'all' } } }, { source: 'cli' });
+    const accepted = validateDaemonConfig({ ...base, toolAuthorization: { default: 'auto', onAsk: 'refuse', byRuntime: { pi: 'all' } } }, { source: 'cli' });
     expect(accepted).toEqual({ ok: true, issues: [] });
     const functionIssues = validateDaemonConfig({ ...base, toolAuthorization: () => 'auto', localAgentRelease: { version: '1' } }, { source: 'cli' }).issues;
     expect(functionIssues.map((issue) => issue.code)).toEqual(['invalid_type', 'distribution_owned']);
@@ -183,6 +183,7 @@ describe('static toolAuthorization and runtimes (#1094)', () => {
 
   it.each<[string, Record<string, unknown>, string, string]>([
     ['a bad default mode', { toolAuthorization: { default: 'ask' } }, 'invalid_value', 'toolAuthorization.default'],
+    ['a bad onAsk disposition', { toolAuthorization: { default: 'auto', onAsk: 'ignore' } }, 'invalid_value', 'toolAuthorization.onAsk'],
     ['a missing default mode', { toolAuthorization: { byRuntime: { claude: 'all' } } }, 'missing_required', 'toolAuthorization.default'],
     ['a bad byRuntime mode', { toolAuthorization: { default: 'all', byRuntime: { claude: 'never' } } }, 'invalid_value', 'toolAuthorization.byRuntime.claude'],
     ['a bad isolation value', { runtimes: { claude: { agentUserContext: 'none' } } }, 'invalid_value', 'runtimes.claude.agentUserContext'],

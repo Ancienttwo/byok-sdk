@@ -23,6 +23,7 @@ export * from "./paper.ts";
 export * from "./popover.tsx";
 export * from "./popup.ts";
 export * from "./progress.tsx";
+export * from "./qr-code.tsx";
 export * from "./radio-group.tsx";
 export * from "./resizable.tsx";
 export * from "./scroll-area.tsx";

@@ -234,7 +234,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.shows("id:onboarding-cli-pi")).toBe(false);
 
     expect(app.enabled("id:onboarding-cli-codex")).toBe(false);
-    expect(app.accessibility("id:onboarding-cli-codex-status")?.label).toBe("version blocked");
+    expect(app.accessibility("id:onboarding-cli-codex-status")?.label).toBe("version can’t be used");
     expect(app.enabled("id:onboarding-cli-opencode")).toBe(false);
     expect(app.accessibility("id:onboarding-cli-opencode-status")?.label).toBe("check timed out");
 
@@ -242,7 +242,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.shows("id:onboarding-pi-key")).toBe(true);
     expect(app.enabled("id:onboarding-pi-key")).toBe(true);
     // The not-installed agent is left out of the list and only named in the footer.
-    expect(app.shows("text:Not installed: Claude Code.")).toBe(true);
+    expect(app.shows("text:Not on this computer: Claude Code.")).toBe(true);
   });
 
   test("zero selectable CLIs disables Continue; choosing Pi with your own key names it and continues to Keys", async () => {

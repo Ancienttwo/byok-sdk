@@ -47,6 +47,13 @@
           },
           "description": "Per-runtime override, keyed by runtime id."
         },
+        "onAsk": {
+          "enum": [
+            "prompt",
+            "refuse"
+          ],
+          "description": "How an auto gate handles calls that require approval. Defaults to prompt."
+        },
         "rules": {
           "type": "object",
           "properties": {

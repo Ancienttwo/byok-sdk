@@ -1,6 +1,6 @@
 // `TaskRunner` members for offer admission before any runtime work, and for
 // sealed offers (see ./support.ts for how a member module runs).
-import { offerSelectionViolation, requiredReceiverCapabilities, type Envelope, type SealedDeclineCode, type TaskDeclineCode } from '@byok-sdk/protocol';
+import { offerSelectionViolation, requiredReceiverCapabilities, type Envelope, type RequestOrigin, type SealedDeclineCode, type TaskDeclineCode } from '@byok-sdk/protocol';
 import { AgentHomeBusyError, AgentHomeResolutionError, type AgentRef } from '../../agent-home.js';
 import { isReaderRunName, type AgentHomeAccessMode } from '../../agent-home-readers.js';
 import type { ResolvedSkillSnapshot } from '../skill-registry.js';
@@ -250,7 +250,7 @@ export function declineOfferMissingCapabilities(this: TaskRunner, envelope: Extr
   return true;
 }
 
-export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, admission: OfferAdmissionTiming): Promise<void> {
+export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, admission: OfferAdmissionTiming, origin?: RequestOrigin): Promise<void> {
   const taskId = envelope.task_id!;
   if (offerAlreadyHandled.call(this, taskId) || this['sealedOpening'].has(taskId)) return;
   const agentRef = (envelope.payload as { agentRef?: AgentRef }).agentRef;
@@ -271,7 +271,7 @@ export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, ad
       declineStrict.call(this, taskId, admission, agentRef, { reason: 'this daemon does not advertise input-images', code: 'offer_capability_missing' }, true);
       return;
     }
-    await this['handleOffer'](taskId, payload, admission);
+    await this['handleOffer'](taskId, payload, admission, origin);
   } finally {
     this['sealedOpening'].delete(taskId);
   }

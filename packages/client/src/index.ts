@@ -698,6 +698,7 @@ export {
   classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode,
   parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS,
 } from './tool-authorization.js';
+export type { RequestOrigin } from '@byok-sdk/protocol';
 export type {
   ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane,
   ToolAuthorizationMode, ToolAuthorizationTask,

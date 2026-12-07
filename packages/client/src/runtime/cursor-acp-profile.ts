@@ -1,10 +1,10 @@
 import { RequestError } from '@agentclientprotocol/sdk';
 import { ModelConfirmationError, acpReportedModel, acpSession, asRecord, type AcpSessionProfile, type StartAcpSession } from './acp-vendor.js';
 
-/** Structured replies for Cursor's 5 sessionless reverse RPC requests (avoids -32601 ~/.cursor/plans fallback). */
+/** Cursor reads the nested outcome for blocking requests. A malformed plan reply triggers a local file write. */
 export const CURSOR_SESSIONLESS_REPLIES = Object.freeze({
-  'cursor/create_plan': Object.freeze({ approved: false }),
-  'cursor/ask_question': Object.freeze({ answers: Object.freeze({}), skipped: true }),
+  'cursor/create_plan': Object.freeze({ outcome: Object.freeze({ outcome: 'rejected' }) }),
+  'cursor/ask_question': Object.freeze({ outcome: Object.freeze({ outcome: 'skipped' }) }),
   'cursor/update_todos': Object.freeze({}),
   'cursor/task': Object.freeze({}),
   'cursor/generate_image': Object.freeze({}),

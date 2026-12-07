@@ -98,11 +98,85 @@ describe("report patches", () => {
     expect(VALID_SPEC).toEqual(original);
   });
 
+  it("adds a filter bar and a condition on an existing element atomically", () => {
+    const candidate = apply(VALID_SPEC, [
+      { op: "add", path: "/elements/-", value: FILTERED_SPEC.elements[6] },
+      { op: "add", path: "/elements/0/children/0", value: "filters" },
+      { op: "add", path: "/elements/4/visibleWhen", value: { filter: "period", in: ["fy"] } },
+    ]);
+    expect(validateReportLayout(candidate, hooks())).toEqual({ ok: true, value: FILTERED_SPEC });
+  });
+
+  const replaceFilters = {
+    op: "replace", path: "/elements/6/props/filters",
+    value: [{ id: "period", label: "期间", options: [{ value: "h1", label: "上半年" }, { value: "h2", label: "下半年" }], defaultValue: "h1" }],
+  } as const;
+
   it("revalidates the filter rules on a patched filter bar", () => {
-    const bar = FILTERED_SPEC.elements.findIndex((element) => element.type === "filter_bar");
-    const filters = [{ id: "period", label: "期间", options: [{ value: "h1", label: "上半年" }, { value: "h2", label: "下半年" }], defaultValue: "h1" }];
-    const patched = apply(FILTERED_SPEC, [{ op: "replace", path: `/elements/${bar}/props/filters`, value: filters }]);
-    expect(validateReportLayout(patched, hooks())).toMatchObject({ ok: false, error: { rule: "visible_when_unknown_value" } });
+    const patched = apply(FILTERED_SPEC, [replaceFilters]);
+    expect(validateReportLayout(patched, hooks())).toEqual({
+      ok: false, error: { code: "REPORT_SPEC_INVALID", rule: "visible_when_unknown_value", field: "elements[4].visibleWhen.in[0]" },
+    });
+  });
+
+  it("replaces an existing condition in the same patch as its filter options", () => {
+    const condition = { filter: "period", in: ["h2"] };
+    const candidate = apply(FILTERED_SPEC, [replaceFilters, { op: "replace", path: "/elements/4/visibleWhen", value: condition }]);
+    expect(accepted(validateReportLayout(candidate, hooks())).elements[4]).toMatchObject({ id: "margin", visibleWhen: condition });
+  });
+
+  it("clears a condition before removing a lower-index filter bar and refuses the shifted target in reverse order", () => {
+    const elements = [...FILTERED_SPEC.elements];
+    elements.splice(4, 0, elements.pop()!);
+    const spec = { ...FILTERED_SPEC, elements };
+    const clearCondition = { op: "remove", path: "/elements/5/visibleWhen" } as const;
+    const removeBar = [{ op: "remove", path: "/elements/0/children/0" }, { op: "remove", path: "/elements/4" }] as const;
+
+    expect(validateReportLayout(apply(spec, [clearCondition, ...removeBar]), hooks())).toEqual({ ok: true, value: VALID_SPEC });
+    const reversed = accepted(parseReportPatch(input([...removeBar, clearCondition])));
+    expect(applyReportSpecPatch(spec, reversed.ops)).toEqual({
+      ok: false, error: { code: "REPORT_PATCH_INVALID", rule: "path_not_found", opIndex: 2 },
+    });
+  });
+
+  it.each([
+    { op: "replace", path: "/elements/3/visibleWhen", value: { filter: "period", in: ["fy"] } },
+    { op: "remove", path: "/elements/3/visibleWhen" },
+  ])("refuses $op when the element has no condition", op => {
+    const parsed = accepted(parseReportPatch(input([op])));
+    expect(applyReportSpecPatch(FILTERED_SPEC, parsed.ops)).toEqual({
+      ok: false, error: { code: "REPORT_PATCH_INVALID", rule: "path_not_found", opIndex: 0 },
+    });
+  });
+
+  it.each([
+    { condition: { filter: "market", in: ["fy"] }, rule: "visible_when_unknown_filter", field: "elements[4].visibleWhen.filter" },
+    { condition: { filter: "period", in: ["q1"] }, rule: "visible_when_unknown_value", field: "elements[4].visibleWhen.in[0]" },
+  ])("refuses a patched condition with $rule", ({ condition, rule, field }) => {
+    const candidate = apply(FILTERED_SPEC, [{ op: "replace", path: "/elements/4/visibleWhen", value: condition }]);
+    expect(validateReportLayout(candidate, hooks())).toEqual({ ok: false, error: { code: "REPORT_SPEC_INVALID", rule, field } });
+  });
+
+  it("lets the shared schema refuse a condition on the root", () => {
+    const candidate = apply(FILTERED_SPEC, [{ op: "add", path: "/elements/0/visibleWhen", value: { filter: "period", in: ["fy"] } }]);
+    expect(validateReportLayout(candidate, hooks())).toEqual({
+      ok: false, error: { code: "REPORT_SPEC_INVALID", rule: "schema", issues: [{ pointer: "/elements/0/visibleWhen", problem: "unknown" }] },
+    });
+  });
+
+  it("validates each patch when clearing conditions across a subtree", () => {
+    const condition = { filter: "period", in: ["fy"] };
+    const spec = accepted(validateReportLayout(apply(FILTERED_SPEC, [
+      { op: "add", path: "/elements/2/visibleWhen", value: condition },
+      { op: "add", path: "/elements/3/visibleWhen", value: condition },
+    ]), hooks()));
+    const clearGrid = { op: "remove", path: "/elements/2/visibleWhen" } as const;
+
+    expect(validateReportLayout(apply(spec, [clearGrid]), hooks())).toEqual({
+      ok: false, error: { code: "REPORT_SPEC_INVALID", rule: "filter_empty_container", field: "elements[2]" },
+    });
+    const afterChild = accepted(validateReportLayout(apply(spec, [{ op: "remove", path: "/elements/3/visibleWhen" }]), hooks()));
+    expect(validateReportLayout(apply(afterChild, [clearGrid]), hooks())).toEqual({ ok: true, value: FILTERED_SPEC });
   });
 
   it("has a golden fixture for every patch rule", () => {
@@ -120,7 +194,7 @@ describe("report patches", () => {
     "/elements/0", "/elements/0/id", "/elements/0/type", "/elements/0/props/constructor",
     "/elements/0/props/__proto__", "/elements/0/props/prototype", "/elements/0/props/~2",
     "/elements/0/props/title~1", "/elements/01/props/title", "/elements/-1/props/title",
-    "/elements/0/children/-", "/elements/5/props/citations/-", "/blocks/0", "/blocks/0/binding/widgetId",
+    "/elements/0/children/-", "/elements/5/props/citations/-", "/elements/4/visibleWhen/in/0", "/blocks/0", "/blocks/0/binding/widgetId",
     "/payload/blocks/0/attempts/0/snapshot", "/rev",
   ])("refuses a replacement at %j in preflight", path => {
     expect(parseReportPatch(input([{ op: "replace", path, value: {} }]))).toMatchObject({

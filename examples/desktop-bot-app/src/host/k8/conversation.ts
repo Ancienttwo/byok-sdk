@@ -7,9 +7,10 @@ import {
 import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
   type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
 import { BOT_ACTIVE_THREADS_MAX } from '@byok-sdk/bot-collaboration/rules';
-import type { DueWake } from '@byok-sdk/server';
+import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
 import type { HostStore } from '../store/store.ts';
+import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
 import type { BotProfile, InputEntry, RoomMentions, RoomProfile, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
@@ -21,7 +22,9 @@ export interface CardPort {
   settle(cardId: string, outcome: { result: Json } | { error: string }): Promise<unknown>;
 }
 
-type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer;
+type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer & {
+  readonly tasks: MessageServer['tasks'] & Partial<Pick<ByokServer['tasks'], 'deviceTerminal'>>;
+};
 
 /** The principal of every owner command of this Host: the one person at this device. Its last viewed positions decide `ready_for_review`. */
 export const OWNER_PRINCIPAL = 'owner';
@@ -55,6 +58,7 @@ const RETENTION_MS = 7 * 86_400_000;
 export interface ConversationOptions {
   /** The embedded server. Its `wake.consume` and `agentMessage.consume` must call this conversation's `consume` and `consumeMessage`. */
   readonly server: BotServer;
+  readonly turnUsageSink?: TurnUsageSink;
   readonly productId: string;
   /** The K8 ledger file, beside the Host store under `<hostStorageRoot>/host/`. The conversation opens and closes it. */
   readonly ledgerFile: string;
@@ -533,7 +537,20 @@ export class Conversation {
     }
     if (!id.startsWith('bot-turn:')) return;
     const turn = value as unknown as TurnProjection;
-    const intent = turn.conclusion === 'succeeded' ? this.bot.core.intent(turn.id) : undefined;
+    const conclusion = turn.conclusion;
+    const terminalState = conclusion === 'succeeded' ? 'complete' : conclusion === 'failed' || conclusion === 'cancelled' ? conclusion : undefined;
+    const intent = terminalState === undefined ? undefined : this.bot.core.intent(turn.id);
+    if (intent && terminalState && this.options.turnUsageSink) {
+      const read = this.options.server.tasks.deviceTerminal;
+      if (!read) throw new Error('Turn usage requires the server device terminal reader');
+      const terminal = (await read.call(this.options.server.tasks, intent.taskId))?.envelope;
+      const usage = terminal && 'usage' in terminal.payload ? terminal.payload.usage ?? null : null;
+      // This Host has only local K8 ingress until Slice 2 supplies the persisted origin.
+      await this.options.turnUsageSink.recordTurnUsage({
+        botId: turn.botId, threadId: turn.threadId ?? null, turnId: turn.id, taskId: intent.taskId,
+        origin: 'local', terminalState, usage,
+      });
+    }
     const accepted = intent?.conclusion === 'succeeded' ? this.bot.snapshot().replies[intent.taskId] : undefined;
     if (!intent || !accepted || accepted.turnId !== turn.id) {
       this.options.store.recordTurn(turn);

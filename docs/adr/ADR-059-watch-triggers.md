@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 监察触发：数值型 watch 只在用户 Cloudflare 的 Worker 里检查，Host 出站读收件箱，命中 Turn 可回复、提问与 open_thread
-status: accepted
 decidedAt: 2026-12-04
 appliesTo:
   - sdk-root
@@ -12,7 +11,6 @@ appliesTo:
 > **来源与追踪**：[#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707) 阶段 5。
 > **承接**：[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`、D8 的 routine 时间点模型不变）；[ADR-058](./ADR-058-external-effect-tools.md)（#2709，外部操作工具）定 Cloudflare 接入与凭据边界（预装 `cf` CLI，默认经 `cf auth login --no-browser` 的 device-code 流程登录、无用户 API token，`Settings › Connectors › Cloudflare` 显示 `cf auth whoami`；数据源 API 密钥与 Worker admin key 经 custody 进程通过 `cf` 写成 Worker secret，不进 Host 内存与模型；写操作默认 `ask` 走现有确认卡；K8 connector 为 `start` + `settleCard` 两段）。本 ADR 引用它，不重复。
 > **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2c 及 Owner 2026-12-07 决定）支持命中 Turn 执行 `open_thread`，并将 Cloudflare 登录与写操作权限对齐 [ADR-058](./ADR-058-external-effect-tools.md) 的 `cf` CLI 与单层权限模型；不设本地轮询。
-> **状态说明**：`accepted`。
 
 ## 1. 背景
 

@@ -1120,12 +1120,14 @@ to the user's own Cloudflare account; there is no local polling path and no
 "run on this device" option. A user who does not connect Cloudflare uses an
 ordinary scheduled routine instead.
 
-`@byok-sdk/protocol/watch` is the single source of the contract:
+`@byok-sdk/protocol/watch` owns the numeric Watch contract, including the
+source channels from ADR-063.
 
-- `WatchConfig`: `title` (≤ 80 code points; the standing thread's title),
-  `source { id, params }`, `condition`, `every`, `window`, `sustain` (1–10)
-  and `cooldown` (15m–7d). There is no `kind` and no text condition. Conditions
-  are `lt`/`lte`/`gt`/`gte` (edge-triggered, re-armed after `sustain`
+- `WatchConfig` has `title` (≤ 80 code points, used by the standing thread),
+  `source { id, params }`, `condition`, `sustain` (1–10), and `cooldown`
+  (15m–7d). Pull configs require `every` and `window`. Push configs forbid
+  both fields. The shared `stepCondition` evaluates `lt`/`lte`/`gt`/`gte`
+  (edge-triggered, re-armed after `sustain`
   unsatisfied checks), `crosses` (`direction` up/down; starts disarmed, so a
   value already past the threshold at creation does not fire), `changes`
   (`minDelta > 0` against the previous check) and `pctMove` (`pct > 0`, against
@@ -1133,34 +1135,48 @@ ordinary scheduled routine instead.
   `every` and `cooldown` are closed vocabularies (`WATCH_INTERVALS`,
   `WATCH_COOLDOWNS`); `every` is never below the source's `cadence`, and a
   `daily` source takes only `"release"`.
-- The data-source catalog (`WatchSourceDescriptor`) declares each source's
-  closed `params`, `cadence`, calendar (IANA zone, trading weekdays, up to four
-  local sessions, a holiday table with its last covered year), `release` for
-  daily sources, the Worker secret names it reads and its response byte cap.
-  Zones, trading days and holidays come only from the catalog.
+- `WatchSourceDescriptor` declares a top-level IANA `tz`, closed `params`,
+  required Worker secret names, a byte cap and a `channel`. The `do_alarm_pull`
+  channel declares `cadence`, a calendar (weekdays, up to four local sessions,
+  and an optional holiday table) and `release` for daily sources. The
+  `signed_vendor_push` channel declares a vendor ID, signature scheme, event
+  ID strategy, replay window (60–3,600 seconds, default 300) and clock skew
+  (5–300 seconds, default 60). Templates supply both window values. Global
+  Ed25519 or ECDSA P-256 keys require a signed recipient binding. HMAC-SHA256
+  and per-endpoint public keys declare `currentSecret` in `descriptor.secrets`
+  and may declare a separate `channel.auth.previousSecret` for rotation.
+  `watchManagedSecrets` returns the names custody can manage, including that
+  optional slot.
 - `checkWatchConfig(config, catalog)` is the only config validator: the Host
   calls it when it builds a card and when it applies an outcome, and the
   Worker calls it on every admin write. `watchDraftSchemas` derives the
   `watch_create` / `watch_update` / `watch_pause` / `watch_resume` /
   `watch_remove` draft schemas from the same catalog.
-- `nextWatchCheck` is the only rule for when a watch checks: on trading days
+- `nextWatchCheck` schedules pull watches on trading days
   only, inside the sessions (narrowed by a configured window), at points
   aligned every `every` from the first session start, once after `release` for
   a daily source. After the holiday table's last year it answers `expired`:
-  the watch stops with `calendar_expired` and nothing guesses holidays.
+  the watch stops with `calendar_expired`. Push watches have no scheduled
+  check. `analyzeWatchUpgradeImpact` skips their calendar evaluation, checks
+  required secret readiness, and reports changing an existing source's
+  channel as breaking when the stored config no longer validates.
 - `projectWatchUsage` is the deterministic usage estimate for one full trading
-  day: checks, hit bound, alarms, Durable Object row writes and requests, and
+  day of pull watches: checks, hit bound, alarms, Durable Object row writes and requests, and
   their share of Cloudflare's published free tier (`CLOUDFLARE_FREE_TIER`),
-  warning at 80 %. It is a declaration, not a measurement.
+  warning at 80 %. `pushWatchCount` reports configured push watches. Their
+  traffic depends on the vendor. Accepted push evaluations count in observed
+  `usage.checks`, with their writes in `usage.rowWrites`. `usage.alarms`
+  counts Durable Object alarms only.
 
 `@byok-sdk/watch-worker` is the Worker template. `createWatchWorker({ sources })`
-returns the Worker handler and the `WatchHub` Durable Object class (SQLite
-backend; tables `watches`, `inbox`, `meta`; no KV). `jsonNumberSource` is the
-reference source: an HTTPS GET of a URL fixed by the template builder, a JSON
-Pointer to one finite number, and optionally one named data secret sent as a
-header; configuration params only fill URL placeholders. Downstream templates
-add their own sources. One Worker and one `WatchHub` instance serve one Host
-binding; the instance is named by the binding id and its `generation`.
+returns the Worker handler and the `WatchHub` Durable Object class. A
+`WatchSourceBinding` pairs a descriptor with its configured channel.
+`jsonNumberPullChannel(spec)` performs an HTTPS GET of a URL fixed by the
+template builder, reads one finite number at a JSON Pointer, and can send a
+named data secret in a header. Watch params only fill URL placeholders.
+`WatchPushChannel` adapts a vendor's signature format and extracts numeric
+events. One Worker and one SQLite `WatchHub` instance serve one Host binding.
+The instance is named by the binding ID and its `generation`.
 
 - **Scheduling.** The hub keeps one Durable Object alarm at the earliest next
   check of its active watches and deletes it when none is due, so an idle
@@ -1174,6 +1190,18 @@ binding; the instance is named by the binding id and its `generation`.
   count it stops checking with `inbox_full` and resumes after an ack. A hit is
   identified by `(bindingId, generation, seq)`; `seq` is monotonic within a
   generation even after the inbox empties.
+- **Signed vendor ingress.** `POST /v1/push/<sourceId>` accepts signed JSON
+  from a registered push source. The Worker caps the raw body and verifies
+  the signature and timestamp before contacting the Hub. Global Ed25519 and
+  ECDSA P-256 public keys are pinned in the template by key ID and require a
+  signed recipient that matches the Worker URL or a custody-provisioned
+  recipient ID. The Hub deduplicates events in `push_dedupe` before evaluating
+  matching active watches. A sealed generation, including a new generation
+  awaiting restoration, returns `503 generation_sealed` with `Retry-After: 5`
+  before writing dedupe or inbox rows. Push watches have no alarm and resume
+  evaluation when an inbox acknowledgement clears `inbox_full`. The Hub stores only
+  numeric readings and event hashes from the push. Public requests count
+  toward the Worker's quota, including requests rejected before the Hub.
 - **`watch-inbox.v1`.** `GET /v1/inbox?after=<seq>` (≤ 64 hits, ascending,
   each with its `generation`), `POST /v1/inbox/ack { through }` and
   `GET /v1/status` (`inboxProtocol: 1`, `templateDigest`, daily counters and
@@ -1182,7 +1210,10 @@ binding; the instance is named by the binding id and its `generation`.
   `POST /v1/generation/seal` and `POST /v1/generation/resume`
   (`{ generation }` in, `{ generation, sealed, latestSeq, pending }` out);
   changing them is a new contract version and a new ADR.
-  `POST /v1/dry-run { config }` fetches and evaluates once and stores nothing.
+  `POST /v1/dry-run { config }` fetches and evaluates a pull config once and
+  stores nothing. It refuses a push config with `400 watch_dry_run_unsupported`.
+  Admin writes cap signed push subscriptions at 32 per `(sourceId, params)`,
+  including paused watches. An excess write returns `409 watch_push_fanout_limit`.
   `GET /v1/doorbell` is a hibernating WebSocket that only carries
   `{ latestSeq }`; hits move only through the inbox read.
 - **Credentials.** Cloudflare account authentication follows the native CLI
@@ -1209,8 +1240,7 @@ A lost ack makes a re-read that deduplicates on the hit identity. A page from
 another binding or generation is refused whole. When `/v1/status` reports a
 template digest other than the one the Host ships, the connection is
 `upgrade_needed`: the Host reads and acknowledges the inbox and reads status,
-and refuses dry runs and watch changes. There is no webhook in any topology,
-and Topology H is not supported in v1.
+and refuses dry runs and watch changes. Topology H is outside the Watch contract.
 
 The custody and deployment operations run under `byok-cloudflare-custody`
 (ADR-058 D5). Worker deployment, template upgrades, inbox-key rotation and
@@ -1239,12 +1269,15 @@ order, and Durable Object state is never migrated:
    `generation` (a new, empty hub) only when the old one is sealed with no
    unacknowledged hit; otherwise it refuses with `generation_not_drained`. The
    Host writes the new generation into its binding record on the receipt.
-4. **Restore.** The role rewrites every non-removed watch from the Host's
-   ledger, and the Host starts a reader for the new generation at cursor 0.
-   The binding record names each watch still to write together with the new
-   generation, so a failed write is retried (on refresh and on restart) and
-   never switches again. A new connection after a disconnect starts the same
-   way: its empty hub is filled from the ledger's non-removed watches.
+4. **Restore and resume.** The new hub starts sealed, accepts watch writes,
+   and keeps pull alarms and signed push evaluation stopped. The role
+   rewrites every non-removed watch from the Host's ledger. The Host then
+   calls `resumeWatchGeneration` for the new generation, including when the
+   ledger has no watches, and reads its inbox from cursor 0. The binding record
+   retains the watches left to write and keeps an empty restore list until
+   resume succeeds. Refresh or restart retries the pending work on the same
+   generation. A new connection starts at generation 1 and can evaluate
+   watches as soon as they are written.
 
 After the switch the old hub never checks again; it deletes its watch rows
 only when it is sealed with an empty inbox, and otherwise deletes nothing, so
@@ -1792,11 +1825,11 @@ qualification. `cursor-acp-profile.ts`
 implements three Cursor dialect contracts:
 
 - `CURSOR_SESSIONLESS_REPLIES` intercepts all five ID-bearing sessionless
-  reverse RPC requests and replies structurally instead of returning `-32601`:
-  `cursor/create_plan` returns `{ approved: false }`, `cursor/ask_question`
-  returns `{ answers: {}, skipped: true }`, and `cursor/update_todos`,
-  `cursor/task`, and `cursor/generate_image` return `{}`. This avoids Cursor's
-  `-32601` fallback that attempted to write under `~/.cursor/plans`.
+  reverse RPC requests. `cursor/create_plan` returns
+  `{ outcome: { outcome: 'rejected' } }` to avoid Cursor's fallback write
+  under `~/.cursor/plans`. `cursor/ask_question` returns
+  `{ outcome: { outcome: 'skipped' } }` to skip the question directly.
+  `cursor/update_todos`, `cursor/task`, and `cursor/generate_image` return `{}`.
   `CursorSession` still fails the turn closed if `end_turn` follows
   `cursor/create_plan`, `cursor/ask_question`, or `session/request_permission`.
 - When a `session/request_permission` fallback offers option
@@ -2524,25 +2557,35 @@ read from the typed decline envelope.
 The three terminal messages may carry one bounded `TerminalInferenceUsage`
 observation. It is a device/runtime telemetry projection, never storage usage,
 billing, quota, entitlement, retry policy, or task-state authority. The client
-uses the adapter that actually started the task for `runtime`, copies only the
-last normalized terminal usage observation rather than summing events, and
-omits values the adapter did not expose. Requested `dispatchSelection`
-provider/model values are not telemetry and are never echoed as a substitute.
+uses the adapter that actually started the task for `runtime`. It copies
+`promptTokens`, `completionTokens`, `cachedInputTokens`, `reasoningTokens`
+and the served `model` from the last root observation. Requested
+`dispatchSelection` provider and model values do not supply these fields.
+
+`steps` lists the first 256 non-context-only usage observations in arrival
+order. Each identifies its `scope` as `root` or `subagent` and carries the
+served model and token counters the runtime supplied. `stepsTruncated: true`
+means more observations arrived. The summary still follows the last root
+observation. A call without readable counters can leave a scope-only step.
+The SDK keeps the runtime's reporting granularity and never splits a turn
+aggregate into calls or sums steps into an invoice total.
 
 `clientVersion` comes only from U4a's process-immutable
 `localAgentRelease.version`; no runtime/package/lockfile/path/network fallback
-exists. A direct legacy/internal runner without that composed identity omits
-the optional usage block. Token metrics are direct Codex/Claude terminal
-observations when present. Pi now reports one native usage observation per
-provider call — each assistant `message_end`, projected onto the `usage` event
-with `inputTokens = input + cacheRead + cacheWrite`, because Pi's own `input`
-already excludes both cache figures — so Pi's block carries the last call's
-figures, as telemetry like the others. A Pi run that reported no usage still
-omits the block rather than fabricating one from device facts.
-The block's `model` is the last observation's served model (`usage.model`:
-Pi's `responseModel`, Claude's single root-agent `message.model` for the turn;
-Codex reports none). A last observation with a model and no token counts still
-yields the block.
+exists. A runner without that identity or a runtime without a qualifying
+observation omits the optional block. Terminal usage is defined for the wire
+runtime IDs below. Their `inputTokens` retain the adapter's native semantics.
+
+| Runtime | `stepGranularity` | Native `inputTokens` and cache counters |
+| --- | --- | --- |
+| Pi | `step` | Whole prompt per assistant call, `input + cacheRead + cacheWrite`. Pi's raw `input` excludes both cache counters. `cacheRead` supplies `cachedInputTokens` and `cacheWrite` supplies `cacheWriteInputTokens`. |
+| Claude | `turn_aggregate` | `result.usage.input_tokens` is uncached input. `cache_read_input_tokens` and `cache_creation_input_tokens` separately supply `cachedInputTokens` and `cacheWriteInputTokens`. |
+| Codex | `turn_aggregate` | Turn delta of the app-server's cumulative `inputTokens`, including cached input. `cachedInputTokens` is the separate turn delta of cache reads. |
+| Agy | `turn_aggregate` when reported | The ACP prompt reply supplies a whole-prompt count through OAR's `totalTokens - outputTokens` projection of valid native usage. Context-only updates do not yield terminal usage. |
+
+Pi supplies its served `responseModel`. Claude supplies the single root-agent
+`message.model` for the turn when available. Codex and Agy do not populate the
+served model in their usage events.
 The protocol enforces safe non-negative bounded numbers and a canonical UTC
 device timestamp. Cloud records first-terminal-wins as usual and projects the
 same typed object from the winning receipt without parsing raw receipt bytes
@@ -5966,6 +6009,29 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     without entering Host memory or model context; the Host-generated
     `inbox key` writes only its SHA-256 hash as a Worker secret via `cf`.
 
+## Desktop Host connection, usage, and permissions bridge (ADR-065)
+
+Desktop Host bridge version 23 adds `connect.*`, `usage.*`, and `permissions.*`.
+The public desktop Host has no product account adapter, inbound MCP catalog, or
+product meter. Downstream Hosts supply those extensions through
+`HostCompositionOptions`.
+
+- Product account adapters own device authorization, relay protocol, and OS
+  credential custody. Verification and billing links must use HTTPS and match
+  an exact origin in the app's external-origin allowlist.
+- Inbound MCP uses a dedicated loopback listener and per-key MCP sessions.
+  The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.
+  The Host returns a key once and stores a salted digest. Revocation closes
+  the key's sessions. The newest 500 calls retain only the defined metadata
+  columns. Host store schema 13 owns both tables.
+- Usage reads quota through the runtime adapter and passes validated product
+  meter rows to the renderer. The Turn sink reads SDK device terminal evidence
+  during K8 projection delivery. Sinks deduplicate retries by task ID.
+- Reserved product toolsets are read-only bridge rows. `permissions.json`
+  stores mutable cloud-origin rule overrides. Cloud effects and confirmation
+  stay locked off. Relay ingress requires the K8 origin rules and the daemon's
+  non-interactive tool authorization.
+
 ## K8 model profiles and provider selection (ADR-064)
 
 [ADR-064](adr/ADR-064-model-profiles-and-provider-selection.md) defines model
@@ -6343,13 +6409,25 @@ New elements and blocks are appended. The root, element ids and types, the
 contents of existing block declarations and Host-owned attempt records are
 immutable. A removed block id cannot be reused in the same patch.
 
+Issue #2846 adds `/elements/<i>/visibleWhen` for the whole top-level
+`{ filter, in }` condition. Use `add` to set or overwrite it, `replace` to
+update an existing condition and `remove` to clear it. `replace` and
+`remove` require the field to exist. Subpaths are forbidden. Put condition
+edits before any `remove /elements/<j>` because element removal shifts
+higher indices. Remove elements from highest index to lowest. A patch still
+has at most 16 operations.
+
 A Host calls `parseReportPatch` before looking up the report. In the write
 transaction it checks visibility and any quotas, then calls
 `checkReportPatchRevision(baseRev, currentRev)` before applying the ops.
 `applyReportSpecPatch` copies the spec and applies ops in order, returning
 an unvalidated candidate. Pass it through `validateReportLayout` with
 evidence for retained and new blocks. The validator checks all text, including
-unchanged text that may have lost its evidence. Call
+unchanged text that may have lost its evidence. It checks filter ids and
+option values and requires every visible container to have a visible content
+child under every filter selection. When clearing conditions over several
+patches, clear descendants before their container so each revision meets
+that rule. Call
 `patchReportPayload(basePayload, currentRev, baseRev, validatedSpec, newFirstAttempts)`
 to check the revision and materialize the result with retained attempt history
 and at least one ready block. Check `reportEnvelopeFits` before committing.
@@ -6506,6 +6584,7 @@ through one policy document, `DaemonConfig.toolAuthorization`:
 interface ToolAuthorizationPolicy {
   default: 'auto' | 'all';
   byRuntime?: Record<string, 'auto' | 'all'>;
+  onAsk?: 'prompt' | 'refuse';
   rules?: { alwaysAsk?: ToolRule[]; allowWithoutAsking?: ToolRule[] };
 }
 ```
@@ -6543,7 +6622,11 @@ reached through the existing gate.
   local environment, private resources, continuous tasks). Before each native
   tool call executes, the adapter asks the daemon gate. Ordinary calls run
   without asking. Rules can upgrade an ordinary call or allow an otherwise
-  high-risk call. A remaining high-risk call requests user authorization through the
+  high-risk call. With `onAsk: 'refuse'`, a call that still requires approval
+  returns `tool_authorization_denied` with reason prefix
+  `cloud_confirmation_unavailable` and emits the regular decision audit.
+  This disposition creates zero approval waits. The default `onAsk: 'prompt'`
+  requests user authorization through the
   task's single approval path (`task.await_approval`, answered by the wire
   `task.approve`/`task.reject` or the in-process `Daemon.approve`/`reject`), and
   the call runs only after approval. Only the Host approves such a call: the
@@ -6572,6 +6655,15 @@ it never runs ungated, and no third mode exists. Current coverage:
 | Grok | Declined before claim | Only client-hosted terminal commands pass through the SDK; Grok's own file tools do not |
 | dsh | Declined before claim | No pre-execution hook; the native bridge has no approval channel, so dsh refuses every approval request and returns it to the model as a tool error |
 | agy | Declined before claim | No pre-execution hook; a permission request covers only files outside the workspace |
+
+The local ingress can attach `RequestOrigin` (`local` or `cloud`) to the task
+facts seen by the daemon's policy resolver. Cloud-origin offers require an
+enforceable `auto` file scope with read-only workspace roots and memory-reader
+home access. Offers without that enforcement decline before claim with
+`cloud_runtime_enforcement_unsupported`. Cloud gates refuse calls that need
+approval and allow only explicitly trusted MCP rules to admit tools outside
+the scoped file-tool boundary. The Host owns the selection of read-only MCP
+tools and supplies the trusted origin independently of the task payload.
 
 Classification is one function (`classifyToolCall`) used by both modes. The
 precedence is **Always Ask > sensitive-path floor > Allow without Asking >

@@ -1,4 +1,4 @@
-import { mkdir, open, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
   createDaemonWithAdapters, DaemonConfigInvalidError, DaemonHaltError, EmbeddedPairingError, McpToolsetValidationError,
@@ -9,9 +9,14 @@ import {
 import { createRuntimeAdapters } from '@byok-sdk/client/adapters';
 import { createBotPersonaProjection, type BotRuntimeAccess } from '@byok-sdk/bot-collaboration';
 import { harnessSupportsTarget } from '@byok-sdk/protocol';
-import { createByokServer, listenLoopback, type LoopbackPortStore } from '@byok-sdk/server';
+import { createByokServer, listenLoopback } from '@byok-sdk/server';
 import type { HostBridgeEvent } from '../bridge/protocol.ts';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
+import type { UsageOptions } from './usage/types.ts';
+import { permissionsFile, PermissionsDamagedError, readPermissions } from './permissions/domain.ts';
+import { productToolsetPolicy } from './permissions/product-toolsets.ts';
+import type { ProductReservedToolsetSpec } from './permissions/types.ts';
+import type { ConnectOptions } from './connect/domain.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { EFFECTS_READER_TOOLSET_IDS, EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
 import { effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endpoint.ts';
@@ -37,11 +42,15 @@ import { WatchService } from './watch/service.ts';
 import {
   READ_REPORT_TOOL, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand,
 } from './widgets/protocol.ts';
+import { filePortStore } from './loopback-port.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
 export interface HostCompositionOptions {
   readonly productId: string;
   readonly productName: string;
+  readonly connect?: ConnectOptions;
+  readonly usage?: UsageOptions;
+  readonly productToolsets?: readonly ProductReservedToolsetSpec[];
   /** The app's release version, reported as the daemon's Local Agent release. */
   readonly releaseVersion: string;
   /** `resolveHostLayout` output: the SDK's `storeDir` and the Host's `hostStorageRoot`. */
@@ -123,43 +132,6 @@ export class HostEnrollmentRefusedError extends HostStoppedError {
  * the SDK sets that from `runtimes.pi.packageDir` (the asset root's) alone.
  */
 const LOGIN_SHELL: RuntimeEnvironmentPolicy = { base: 'login-shell' };
-
-/** The loopback port, claimed once and kept beside the Host stores; a damaged file stops the Host. */
-function filePortStore(file: string): LoopbackPortStore {
-  const read = async (): Promise<number | null> => {
-    let text: string;
-    try {
-      text = await readFile(file, 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }
-    const port = Number(text);
-    if (!Number.isInteger(port) || port <= 0 || port > 65_535) throw new HostStoppedError(`Loopback port file ${file} is damaged`);
-    return port;
-  };
-  return {
-    read,
-    claim: async candidate => {
-      let handle;
-      try {
-        handle = await open(file, 'wx', 0o600);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        const port = await read();
-        if (port === null) throw new HostStoppedError(`Loopback port file ${file} vanished during claim`);
-        return port;
-      }
-      try {
-        await handle.writeFile(String(candidate));
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      return candidate;
-    },
-  };
-}
 
 type ServerOptions = Parameters<typeof createByokServer>[0];
 
@@ -362,7 +334,7 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
  */
 export async function stoppedDaemonConfig(options: Omit<HostCompositionOptions, 'onChanged'>): Promise<DaemonConfig> {
   const file = path.join(options.hostStorageRoot, 'host', 'loopback-port');
-  const port = await filePortStore(file).read();
+  const port = await filePortStore(file, message => new HostStoppedError(message)).read();
   if (port === null) throw new Error(`No loopback port at ${file}: this Host never ran, so there is no device to diagnose`);
   return hostDaemonConfig(options, hostingOf(options.sdkHosting), `http://127.0.0.1:${port}`);
 }
@@ -391,14 +363,16 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
-  const reservedToolsetIds = [
-    ...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []),
-    ...EFFECTS_READER_TOOLSET_IDS,
-  ];
-  const conflict = reservedToolsetConflict(toolsets, reservedToolsetIds);
+  // Product toolsets may not take the id or server name of the Host's own widget and external-operations toolsets.
+  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], [WIDGET_TOOLSET_ID, ...EFFECTS_READER_TOOLSET_IDS]);
+  const conflict = reservedToolsetConflict(toolsets, productToolsets.names);
   if (conflict !== undefined) {
     throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
   }
+  const permissions = await readPermissions(permissionsFile(options.hostStorageRoot)).catch((error: unknown) => {
+    if (error instanceof PermissionsDamagedError) throw new HostStoppedError(error.message, { cause: error });
+    throw error;
+  });
   // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
   const externalEffect = await externalEffectRefusal(toolsets.toolsets);
   if (externalEffect) {
@@ -455,7 +429,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     hostMcpTaskContext: { enabled: true },
   });
   const listener = await listenLoopback({
-    portStore: filePortStore(path.join(hostDir, 'loopback-port')),
+    portStore: filePortStore(path.join(hostDir, 'loopback-port'), message => new HostStoppedError(message)),
     createHandler: () => request =>
       widgets?.matches(request) ? widgets.handle(request)
         : effects.matchesRoute(request) ? effects.handleRoute(request)
@@ -505,7 +479,9 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
           decision: 'allow' as const,
         }))
       : [];
-    const offerMcpToolRules = Object.freeze([...widgetRules, ...effectsMcpToolRules(), ...(options.mcpToolRules ?? [])]);
+    const offerMcpToolRules = Object.freeze([
+      ...widgetRules, ...effectsMcpToolRules(), ...productToolsets.mcpToolRules, ...(options.mcpToolRules ?? []),
+    ]);
     const offerOptions = lateOfferOptions(offerMcpToolRules);
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
@@ -514,6 +490,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         ? { cloudflareCli: { binDir: options.cloudflareCli.binDir, skillId: cfSkillId } }
         : {}),
       hostReservedToolsets: {
+        ...productToolsets.configs,
         ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
         ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl),
       },
@@ -539,7 +516,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
-      Object.keys(daemonConfig.hostReservedToolsets ?? {}));
+      [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...EFFECTS_READER_TOOLSET_IDS, ...productToolsets.requiredIds],
+      productToolsets.selectableIds, productToolsets.names);
     const skills = new SkillsController(started, skillStore, library, options.onChanged, reservedSkills);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);
@@ -548,6 +526,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
       shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
+      connect: options.connect, usage: options.usage, productToolsets, permissions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,

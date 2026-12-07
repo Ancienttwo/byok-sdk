@@ -32,8 +32,8 @@ export interface ConnectedBinding {
   /** Data-source secrets the role wrote into this Worker. A new binding starts with none. */
   readonly secretsInWorker: readonly string[];
   /**
-   * Ledger watches this generation's hub does not hold yet: a template switch starts an empty hub and the Host writes
-   * them back one by one (ADR-059 D5 step 4). Absent when none is left; a retry writes only these, never switches again.
+   * Ledger watches still to write to this hub (ADR-059 D5 step 4). After a template switch, an empty list means
+   * the Host still needs to confirm resume. The field is absent after restoration finishes.
    */
   readonly restoring?: readonly string[];
 }
@@ -65,7 +65,7 @@ function shape(value: unknown): WatchBinding {
   if (!Number.isSafeInteger(generation) || (generation as number) < 1) throw new Error('generation');
   if (typeof inboxKey !== 'string' || !KEY.test(inboxKey)) throw new Error('inboxKey');
   if (!Array.isArray(secretsInWorker) || !secretsInWorker.every(name => typeof name === 'string' && SECRET.test(name))) throw new Error('secretsInWorker');
-  if (restoring !== undefined && (!Array.isArray(restoring) || restoring.length === 0 || !restoring.every(id => typeof id === 'string' && isWatchId(id)))) throw new Error('restoring');
+  if (restoring !== undefined && (!Array.isArray(restoring) || !restoring.every(id => typeof id === 'string' && isWatchId(id)))) throw new Error('restoring');
   return {
     state: 'connected', accountId, bindingId, url, scriptName, generation: generation as number, inboxKey,
     secretsInWorker: [...secretsInWorker as string[]],

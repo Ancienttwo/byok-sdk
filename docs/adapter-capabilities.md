@@ -170,14 +170,15 @@ events project `{ server, tool }`, structured `input`, and canonical
 `mcpEventIdentities(..., 'cursor')`. MCP search remains unavailable.
 
 `CURSOR_SESSIONLESS_REPLIES` in `cursor-acp-profile.ts` intercepts all five
-ID-bearing sessionless reverse RPC requests and returns structured replies
-instead of `-32601`: `cursor/create_plan` receives `{ approved: false }`,
-`cursor/ask_question` receives `{ answers: {}, skipped: true }`, and
-`cursor/update_todos`, `cursor/task`, and `cursor/generate_image` receive `{}`.
-This avoids Cursor's `-32601` fallback that attempted to write plan files under
-`~/.cursor/plans`. Blocking `cursor/create_plan` and `cursor/ask_question`
-requests (and unexpected `session/request_permission` requests) still fail the
-turn closed if it ends cleanly, even during an interrupt. When a
+ID-bearing sessionless reverse RPC requests. `cursor/create_plan` receives
+`{ outcome: { outcome: 'rejected' } }` to avoid Cursor's fallback write under
+`~/.cursor/plans`. `cursor/ask_question` receives
+`{ outcome: { outcome: 'skipped' } }` to skip the question directly.
+`cursor/update_todos`, `cursor/task`, and `cursor/generate_image` receive `{}`
+because Cursor ignores their response bodies. Blocking `cursor/create_plan`
+and `cursor/ask_question` requests (and unexpected
+`session/request_permission` requests) still fail the turn closed if it ends
+cleanly, even during an interrupt. When a
 `session/request_permission` fallback offers option
 `CURSOR_ASK_QUESTION_SKIP_OPTION_ID` (`__ask_question_skip__`), `cursorSession`
 selects that skip option; all other permission requests receive `cancelled`.
@@ -211,9 +212,14 @@ checks that admission and startup refuse raw credentialed stdio and HTTP task
 MCP configs before launch.
 
 The JSON report includes the platform, architecture, parsed CLI version, and
-check statuses. Any failed or unrun check returns exit code 1, including when
-the model answers in text without invoking `cursor/ask_question`. Record the
-report alongside the checkout revision for each tested host.
+check statuses. Cursor's ACP handshake exposes no model tool catalog. If the
+question probe reaches ACP `end_turn` and the SDK emits `turn_end` without an
+ask-question tool update, an ask-question request, or a permission request,
+the report records `not offered by backend (Cursor CLI <version>)` for that
+probe. This status leaves live question handling unverified. An observed
+question requires the matching skip reply and a refused SDK turn. Any failed
+or unrun check returns exit code 1. Record the report alongside the checkout
+revision for each tested host.
 
 ## OpenCode implementation and qualification (#1538)
 

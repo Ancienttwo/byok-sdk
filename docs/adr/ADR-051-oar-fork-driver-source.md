@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: runtime 协议驱动来自 OAR fork，BYOK 改动是 fork 分支上的 commit 序列
-status: accepted
 decidedAt: 2026-11-11
 appliesTo:
   - sdk-root
@@ -13,7 +12,7 @@ appliesTo:
 > **例外的依据**：Pi 见 [#1855 的 decision 评论](https://github.com/Ancienttwo/byok-sdk/issues/1855#issuecomment-6799690796)；Hermes 见 [#1854](https://github.com/Ancienttwo/byok-sdk/issues/1854) 的第一条评论和 body。
 > **关联**：`packages/client/vendor/oar/3a62375/PROVENANCE.md`（改动清单、bump 流程）、`scripts/ci/oar-sync.mjs`。
 
-状态：已决定。本 ADR 随 #1852 合入；Claude 驱动的迁移（#1853）和 Hermes adapter 的封存（#1854）各自落地。
+本 ADR 随 #1852 合入；Claude 驱动的迁移（#1853）和 Hermes adapter 的封存（#1854）各自落地。
 
 ## 1. 背景
 

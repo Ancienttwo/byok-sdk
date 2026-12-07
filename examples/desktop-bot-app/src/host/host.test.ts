@@ -31,7 +31,7 @@ import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
-import { superviseHost } from './supervise.ts';
+import { superviseHost } from './launch.ts';
 import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
@@ -40,6 +40,11 @@ import { EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
 import { effectsMcpToolRules } from './effects/mcp-endpoint.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+
+import { inboundMcpPost } from './connect/endpoint.ts';
+import { runInboundMcpStdio } from './connect/stdio.ts';
+import { INBOUND_MCP_KEY_ENV, type InboundMcpProvider } from './connect/types.ts';
+import type { ProductMeterView } from './usage/types.ts';
 
 let root: string;
 const options = (): HostCompositionOptions => ({
@@ -742,7 +747,7 @@ describe('desktop Host composition', () => {
       adapters.mockRestore();
       input.mockRestore();
     }
-    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(13);
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(14);
   });
 
   it('reopens a retained transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
@@ -775,7 +780,7 @@ describe('desktop Host composition', () => {
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 13, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 14, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
       const toolset = { mcpServers: { docs: exitingServer } };
       const empty = await first['settings.toolsets'](undefined);
@@ -892,7 +897,7 @@ describe('desktop Host composition', () => {
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.thread!.items;
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the seeded transcript.' }, { kind: 'reply', text: 'An answer from the seeded transcript.' }]);
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(13);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(14);
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);
@@ -1167,16 +1172,16 @@ describe('desktop Host composition', () => {
     const olderBefore = await hostFiles(dir);
     expect(inspectHostStore(file)).toMatchObject({
       store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 6; this Host reads only schema 13\. Start fresh/),
+      reason: expect.stringMatching(/schema 6; this Host reads only schema 14\. Start fresh/),
     });
     expect(await hostFiles(dir)).toEqual(olderBefore);
 
-    const v12 = new DatabaseSync(file);
-    v12.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 12 WHERE key = 'schema';`);
-    v12.close();
+    const v13 = new DatabaseSync(file);
+    v13.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 13 WHERE key = 'schema';`);
+    v13.close();
     expect(inspectHostStore(file)).toMatchObject({
       store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 12; this Host reads only schema 13\. Start fresh/),
+      reason: expect.stringMatching(/schema 13; this Host reads only schema 14\. Start fresh/),
     });
 
     const walDir = path.join(root, 'inspect-wal');
@@ -1186,14 +1191,14 @@ describe('desktop Host composition', () => {
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 14 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 15 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, walFile]);
-    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(13);
+    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(14);
     const walBefore = await hostFiles(walDir);
     expect(inspectHostStore(walFile)).toMatchObject({
       store: 'host-store', verdict: 'rejected', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 14; this Host reads only schema 13/),
+      reason: expect.stringMatching(/schema 15; this Host reads only schema 14/),
     });
     expect(await hostFiles(walDir)).toEqual(walBefore);
 
@@ -1227,7 +1232,7 @@ describe('desktop Host composition', () => {
     const stopped = await stoppedState(options());
     expect(stopped).toMatchObject({
       state: 'stopped', pid: process.pid, storeRefused: true,
-      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 13\. Start fresh/),
+      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 14\. Start fresh/),
     });
     expect(await hostFiles(hostDir)).toEqual(before);
     await expect(stat(path.join(root, 'store'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -1474,7 +1479,7 @@ describe('desktop Host composition', () => {
 
       const assetRoot = path.join(tmpRoot, 'host-assets-without-pi');
       await mkdir(path.join(assetRoot, 'native'), { recursive: true });
-      const { keysNativeAssetRoot } = await import('./supervise.ts');
+      const { keysNativeAssetRoot } = await import('./launch.ts');
       expect(keysNativeAssetRoot(assetRoot, 'darwin')).toBeUndefined();
       expect(keysNativeAssetRoot(assetRoot, 'linux')).toBeUndefined();
       const explicitRoot = keysNativeAssetRoot(assetRoot, 'win32')!;
@@ -1524,5 +1529,227 @@ describe('desktop Host composition', () => {
       vi.unstubAllGlobals();
       await rm(tmpRoot, { recursive: true, force: true });
     }
+  });
+});
+
+
+const inboundProvider: InboundMcpProvider = {
+  serverInfo: { name: 'Read Tools', version: '1' },
+  scopes: [{ id: 'read', label: 'Read', description: 'Read a fixture' }, { id: 'other', label: 'Other', description: 'Other fixture' }],
+  tools: [
+    { scope: 'read', definition: { name: 'read_fixture', inputSchema: { type: 'object' } },
+      call: async () => ({ content: [{ type: 'text', text: 'fixture-response' }] }) },
+    { scope: 'other', definition: { name: 'other_fixture', inputSchema: { type: 'object' } },
+      call: async () => ({ content: [] }) },
+  ],
+};
+
+describe('ADR-065 Host bridge', () => {
+  it('reports no inbound MCP listener in the public Host', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const host = await composeHost(options());
+    try {
+      expect(await host.domains.handlers['connect.view'](undefined)).toEqual({ account: null, inboundMcp: null });
+      expect(await readdir(path.join(root, 'home', 'host'))).not.toContain('inbound-mcp-port');
+    } finally { await host.close(); }
+  });
+
+  it('returns a named key once and persists only its salted digest', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = { ...options(), connect: { inboundMcp: inboundProvider } };
+    const host = await composeHost(config);
+    let keyId: string, secretOnce: string;
+    try {
+      ({ key: { keyId }, secretOnce } = await host.domains.handlers['connect.mcpCreateKey']({ name: 'Reader', scopes: ['read'] }));
+      const view = await host.domains.handlers['connect.view'](undefined);
+      expect(view.inboundMcp?.keys).toMatchObject([{ keyId, name: 'Reader', scopes: ['read'] }]);
+      expect(JSON.stringify(view).includes(secretOnce)).toBe(false);
+      expect(Object.keys(view.inboundMcp!.keys[0]!)).toEqual(['keyId', 'name', 'createdAt', 'lastUsedAt', 'revokedAt', 'scopes']);
+    } finally { await host.close(); }
+    const db = new DatabaseSync(path.join(root, 'home', 'host', 'store.sqlite'), { readOnly: true });
+    try {
+      const row = db.prepare('SELECT * FROM inbound_mcp_keys WHERE key_id = ?').get(keyId);
+      expect(row).toBeDefined();
+      const digest = createHash('sha256').update(JSON.stringify(['byok-inbound-mcp-key-v1', config.productId,
+        keyId, row!.salt, secretOnce.split('.')[1]])).digest('hex');
+      expect(row!.digest === digest).toBe(true);
+      expect(JSON.stringify(row).includes(secretOnce.split('.')[1]!)).toBe(false);
+    } finally { db.close(); }
+  });
+
+  it('authenticates HTTP and stdio through one listener, scopes tools, logs metadata and aborts a revoked call', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    let started!: () => void, aborted!: () => void;
+    const active = new Promise<void>(resolve => { started = resolve; });
+    const cancelled = new Promise<void>(resolve => { aborted = resolve; });
+    const hold: InboundMcpProvider['tools'][number] = {
+      scope: 'read', definition: { name: 'hold_fixture', inputSchema: { type: 'object' } },
+      call: async (_ctx, _args, signal) => {
+        started();
+        await new Promise<void>(resolve => signal.addEventListener('abort', () => { aborted(); resolve(); }, { once: true }));
+        return { content: [] };
+      },
+    };
+    const config = { ...options(), connect: { inboundMcp: { ...inboundProvider, tools: [...inboundProvider.tools, hold] } } };
+    const host = await composeHost(config);
+    const handlers = host.domains.handlers;
+    const input = new PassThrough(), output = new PassThrough();
+    const reader = createInterface({ input: output })[Symbol.asyncIterator]();
+    let stdio: Promise<number> | undefined;
+    try {
+      const { key, secretOnce } = await handlers['connect.mcpCreateKey']({ name: 'Reader', scopes: ['read'] });
+      const view = await handlers['connect.mcpSetEnabled']({ enabled: true });
+      if ('ok' in view || !view.endpointUrl) throw new Error('Inbound MCP fixture did not bind');
+      const endpoint = view.endpointUrl;
+      expect(await handlers['connect.mcpTest'](undefined)).toMatchObject({ ok: true, endpointUrl: endpoint, toolCount: 3 });
+      expect(await handlers['connect.mcpCallLog'](undefined)).toEqual([]);
+      const send = (method: string, id: number, params?: object, session?: string, bearer = secretOnce) =>
+        fetch(endpoint, inboundMcpPost(bearer, JSON.stringify({ jsonrpc: '2.0', id, method, params }), AbortSignal.timeout(4000), session));
+      const init = await send('initialize', 1, { protocolVersion: '2025-11-25' });
+      expect(init.status).toBe(200);
+      await init.json();
+      const session = init.headers.get('mcp-session-id') ?? undefined;
+      const list = await send('tools/list', 2, undefined, session);
+      expect(await list.json()).toMatchObject({ result: { tools: [
+        { name: 'read_fixture' }, { name: 'hold_fixture' },
+      ] } });
+      const denied = await send('tools/call', 3, { name: 'other_fixture' }, session);
+      expect(await denied.json()).toMatchObject({ result: { isError: true } });
+      const call = await send('tools/call', 4, { name: 'read_fixture', arguments: { private: 'fixture-request' } }, session);
+      expect(await call.json()).toMatchObject({ result: { content: [{ text: 'fixture-response' }] } });
+
+      vi.stubEnv(INBOUND_MCP_KEY_ENV, secretOnce);
+      try { stdio = runInboundMcpStdio(config.hostStorageRoot, [], { input, output }); }
+      finally { vi.unstubAllEnvs(); }
+      input.write(JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'initialize', params: { protocolVersion: '2025-11-25' } }) + '\n');
+      expect(JSON.parse(String((await reader.next()).value)).result.serverInfo.name).toBe('Read Tools');
+      input.write(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'tools/list' }) + '\n');
+      expect(JSON.parse(String((await reader.next()).value)).result.tools).toHaveLength(2);
+
+      const awaiting = send('tools/call', 5, { name: 'hold_fixture' }, session);
+      await Promise.race([active, awaiting.then(() => { throw new Error('Expected an active inbound tool call'); })]);
+      await handlers['connect.mcpRevokeKey']({ keyId: key.keyId });
+      await cancelled;
+      expect((await awaiting).status).toBe(503);
+      const rejected = await send('tools/list', 6, undefined, session);
+      expect(rejected.status).toBe(401);
+      expect(rejected.headers.get('www-authenticate')).toBe('Bearer realm="byok-inbound-mcp"');
+      input.write(JSON.stringify({ jsonrpc: '2.0', id: 12, method: 'tools/list' }) + '\n');
+      expect(JSON.parse(String((await reader.next()).value)).error.code).toBe(-32000);
+
+      const log = await handlers['connect.mcpCallLog']({ limit: 100 });
+      expect(log).toEqual(expect.arrayContaining([
+        expect.objectContaining({ keyId: key.keyId, method: 'tools/call', toolName: 'read_fixture', outcome: 'ok' }),
+        expect.objectContaining({ keyId: key.keyId, method: 'tools/call', toolName: 'other_fixture', outcome: 'forbidden' }),
+        expect.objectContaining({ keyId: key.keyId, method: 'tools/list', transport: 'stdio', outcome: 'ok' }),
+        expect.objectContaining({ keyId: null, keyName: null, method: 'other', outcome: 'unauthorized' }),
+      ]));
+      expect(Object.keys(log[0]!).sort()).toEqual(['at', 'durationMs', 'httpStatus', 'id', 'keyId', 'keyName', 'method',
+        'outcome', 'scope', 'toolName', 'transport']);
+      const audit = JSON.stringify(log);
+      expect(['fixture-request', 'fixture-response', secretOnce, 'Authorization'].some(value => audit.includes(value))).toBe(false);
+    } finally {
+      input.end();
+      await stdio;
+      await reader.return?.();
+      await host.close();
+    }
+    const db = new DatabaseSync(path.join(root, 'home', 'host', 'store.sqlite'), { readOnly: true });
+    try {
+      expect(db.prepare("SELECT name FROM pragma_table_info('inbound_mcp_calls') ORDER BY name").all().map(row => row.name))
+        .toEqual(['at', 'duration_ms', 'http_status', 'id', 'key_id', 'key_name', 'method', 'outcome', 'scope', 'tool_name', 'transport']);
+    } finally { db.close(); }
+  });
+
+  it('keeps product MCP toolsets out of the user registry and refuses writes to locked rows', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const id = 'product-read';
+    const host = await composeHost({
+      ...options(),
+      productToolsets: [{ id, label: 'Product data', attachment: 'selectable', allowWithoutAsking: true, config: {
+        mcpServers: {
+          'product-data': { ...exitingServer, env: { PRODUCT_FIXTURE: 'configuration-fixture' }, approveTools: ['read_fixture'] },
+        },
+      } }],
+    });
+    try {
+      const handlers = host.domains.handlers;
+      const registry = await handlers['settings.toolsets'](undefined);
+      expect(registry.toolsets).toEqual([]);
+      const rules = await handlers['permissions.view'](undefined);
+      expect(rules.productToolsets).toEqual([{
+        id, label: 'Product data', source: 'product', attachment: 'selectable', locked: true, readOnly: true,
+        servers: [{ name: 'product-data', transport: 'stdio', approveTools: ['read_fixture'] }], allowedOrigins: ['local', 'cloud'],
+      }]);
+      await expect(handlers['settings.saveToolset']({
+        id, config: { mcpServers: { 'user-tool': exitingServer } }, expectedRevision: registry.revision,
+      })).resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
+      await expect(handlers['settings.removeToolset']({ id, expectedRevision: registry.revision }))
+        .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
+      await expect(handlers['permissions.updateOrigin']({ origin: 'cloud', expectedRevision: rules.revision, userToolsets: [id] }))
+        .resolves.toMatchObject({ ok: false, code: 'permission_toolset_locked' });
+      await expect(handlers['bot.save']({ id: 'reader', name: 'Reader', role: 'Reads', persona: 'Read data', model: 'pi',
+        toolsets: [id], toolsetsRevision: registry.revision })).resolves.toBeNull();
+    } finally { await host.close(); }
+  });
+
+  it('hard-locks cloud effects and confirmations across updates, reset and restart', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = options();
+    const host = await composeHost(config);
+    try {
+      const handlers = host.domains.handlers;
+      const expectedRevision = (await handlers['permissions.view'](null)).revision;
+      const input = { origin: 'cloud', expectedRevision };
+      for (const patch of [{ effectTools: 'allow' }, { confirmationMode: 'prompt' }]) {
+        await expect(handlers['permissions.updateOrigin']({ ...input, ...patch }))
+          .resolves.toMatchObject({ ok: false, code: 'permission_origin_invariant' });
+      }
+      await expect(handlers['permissions.updateOrigin']({ ...input, workspaceAccess: 'disabled' }))
+        .resolves.toMatchObject({ ok: true, view: { rules: { cloud: { workspaceAccess: 'disabled' } } } });
+      await expect(handlers['permissions.resetOrigin'](input))
+        .resolves.toMatchObject({ ok: false, code: 'permission_revision_conflict' });
+    } finally { await host.close(); }
+    const reopened = await composeHost(config);
+    try {
+      const handlers = reopened.domains.handlers;
+      const view = await handlers['permissions.view'](undefined);
+      expect(view.rules.cloud).toMatchObject({ workspaceAccess: 'disabled', effectTools: 'refuse', confirmationMode: 'refuse_typed' });
+      await expect(handlers['permissions.resetOrigin']({ origin: 'cloud', expectedRevision: view.revision })).resolves.toMatchObject({
+        ok: true, view: { rules: { cloud: { workspaceAccess: 'read_only', effectTools: 'refuse', confirmationMode: 'refuse_typed' } } },
+      });
+    } finally { await reopened.close(); }
+  });
+
+  it('passes product meter rows through and deduplicates concurrent reads', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const meter: ProductMeterView = { status: 'available', title: 'Product usage', fetchedAt: '2026-12-01T12:00:00.000Z',
+      rows: [{ label: 'Work', used: 1.5, pending: 0.25, limit: 10, unit: 'units', reset: null }] };
+    const read = vi.fn(async () => meter);
+    const host = await composeHost({ ...options(), usage: { productMeter: { read } } });
+    try {
+      const view = host.domains.handlers['usage.view'];
+      const views = await Promise.all([view(null), view({ refresh: true })]);
+      expect(views.map(result => result.productMeter)).toEqual([meter, meter]);
+      await view(null);
+      expect(read).toHaveBeenCalledTimes(1);
+      await host.domains.handlers['usage.refresh']({ target: 'productMeter' });
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally { await host.close(); }
+  });
+
+  it.each(['http://localhost/billing', 'https://unlisted.example/billing'])('refuses billing link %s', async managePlanUrl => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const host = await composeHost({ ...options(), usage: { productMeter: { managePlanUrl, read: async () => ({ status: 'disconnected' }) } } });
+    try {
+      expect(await host.domains.handlers['usage.view'](null)).toMatchObject({ billingUrl: null });
+    } finally { await host.close(); }
   });
 });

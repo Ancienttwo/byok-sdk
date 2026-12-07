@@ -95,7 +95,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(3);
-    expect(contract.bridgeVersion).toBe(23);
+    expect(contract.bridgeVersion).toBe(24);
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([
       'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
       'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout',

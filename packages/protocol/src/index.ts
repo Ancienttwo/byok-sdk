@@ -293,6 +293,7 @@ export {
   AGENT_HOME_MEMORY_DIGEST_MAX_BYTES,
   AGENT_HOME_MEMORY_PATH_MAX_LENGTH,
   TERMINAL_INFERENCE_USAGE_MAX_TOKENS,
+  TERMINAL_INFERENCE_USAGE_MAX_STEPS,
   TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS,
   offerSelectionViolation,
 } from './messages.js';
@@ -306,6 +307,7 @@ export {
 export type {
   MessageType,
   RuntimeId,
+  RequestOrigin,
   HarnessSelection,
   SelectionMode,
   RuntimeCapabilities,
@@ -351,6 +353,7 @@ export type {
   TaskFailureReading,
   TaskApprovalResolvedPayload,
   TerminalInferenceUsage,
+  TerminalInferenceUsageStep,
   TerminalPreparedObservation,
   TerminalAgentHomeProjection,
   TerminalAgentHomeMemoryChange,

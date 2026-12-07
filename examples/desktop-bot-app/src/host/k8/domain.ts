@@ -28,22 +28,22 @@ import { checkConnectorSwitch, connectorsParams, connectorsView, setConnectorPar
 import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
-import { HostStore, StoreConflictError } from '../store/store.ts';
+import { StoreConflictError } from '../store/store.ts';
 import { REPORT_PATCH_ROUTE, REPORT_READ_ROUTE, REPORT_ROUTE, WIDGET_ROUTE } from '../widgets/protocol.ts';
 import { WidgetService } from '../widgets/service.ts';
 import { Conversation, routineTimeZones } from './conversation.ts';
 
 /**
- * Opens the Host store and the K8 conversation on this device's catalog, then binds the server's consumers to it. The
+ * Opens the K8 conversation on this device's catalog, then binds the server's consumers to it. The
  * catalog takes the Host's composed runtime adapters and the keys profiles read at Host start, and is rebuilt on every
  * custody receipt (`ProviderProfiles`).
- * Closing first drains the widget calls, then ends the external-operation sessions, then closes the conversation (and its K8 ledger) before the store; the daemon stops after every domain closed.
+ * Closing first drains the widget calls, then ends the external-operation sessions, then closes the conversation (and its K8 ledger) before domain composition closes the store; the daemon stops after every domain closed.
  */
 export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods & RoutineMethods & RoomMethods>> {
   const { deviceId } = context.daemon.status();
   if (deviceId === undefined) throw new Error('The daemon has no device id after start');
   const hostDir = path.join(context.hostStorageRoot, 'host');
-  const store = HostStore.open(path.join(hostDir, 'store.sqlite'));
+  const store = context.store;
   const catalogOf = (profiles: Parameters<typeof executionCatalog>[3]) =>
     executionCatalog(
       brand, deviceId, context.adapters, profiles,
@@ -69,7 +69,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     // The dreaming setting applies from this start on; a damaged settings file stops the Host here.
     const settings = await settingsStore(settingsFile(context.hostStorageRoot)).read();
     conversation = opened = await Conversation.open({
-      server: context.server, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
+      server: context.server, turnUsageSink: context.usage?.turnUsageSink, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
       runtime: context.runtime,
       resourceFolders: botId => resources.folders(botId),
@@ -103,7 +103,6 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     await watches?.close();
     await effects.close();
     await opened?.close();
-    store.close();
     throw error;
   }
   const toolsets = context.mcpToolsets;
@@ -340,15 +339,11 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       unsubscribe();
       service.close();
       await widgets.close();
-      try {
-        // Every runner ends before K8 closes; a card cut by it ends unknown at the next start (ADR-058 D4). The inbox reader
-        // stops first: an unacked page is read again at the next start and deduped (ADR-059 D6).
-        await watches?.close();
-        await effects.close();
-        await conversation.close();
-      } finally {
-        store.close();
-      }
+      // Every runner ends before K8 closes; a card cut by it ends unknown at the next start (ADR-058 D4). The inbox reader
+      // stops first: an unacked page is read again at the next start and deduped (ADR-059 D6).
+      await watches?.close();
+      await effects.close();
+      await conversation.close();
     },
   };
 }
