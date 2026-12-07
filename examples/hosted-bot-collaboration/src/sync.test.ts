@@ -152,7 +152,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
       state.threads[threadId] = { id: threadId, botId: 'main', title: 'Research', origin: 'owner', state: 'open',
         provider: 'default', createdAt: SYNC_OPTIONS.now, lastTurnOrdinal: 0 };
       for (const id of ['first', 'second']) {
-        state.turns[id] = { id, root: id, botId: 'main', threadId, ordinal: ++state.threads[threadId]!.lastTurnOrdinal, source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
+        state.turns[id] = { id, root: id, botId: 'main', threadId, ordinal: ++state.threads[threadId]!.lastTurnOrdinal, source: 'user', origin: 'local', request: id, hop: 0, status: 'queued', authority: 'owner' };
       }
     });
 

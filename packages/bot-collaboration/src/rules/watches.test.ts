@@ -194,7 +194,7 @@ it('an executor signed-push create opens a card immediately and refuses fanout a
 it('an executor pull create waits for its dry run before opening a card', () => {
   const state = rows();
   const thread = addThread(state, { id: ownerThreadId('b', 'pull'), botId: 'b', title: 'Watch setup', origin: 'owner', createdAt: 0 });
-  const turn: Turn = { id: 't1', root: 't1', source: 'user', request: 'watch', botId: 'b', threadId: thread.id, hop: 0, status: 'processing', authority: 'owner' };
+  const turn: Turn = { id: 't1', root: 't1', source: 'user', origin: 'local' as const, request: 'watch', botId: 'b', threadId: thread.id, hop: 0, status: 'processing', authority: 'owner' };
   state.turns[turn.id] = turn;
   const ctx: WatchContext = { connection: 'connected', bots: ['b'], catalog: CATALOG, secrets: {}, hostBranches: [] };
 
