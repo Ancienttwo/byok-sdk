@@ -29,7 +29,8 @@ async function startWithSpentDuration(key: string, from: string, spentDurationMs
 
 it('fan-out 2 with an uncertain sibling releases the batch, and its late verdict still delivers even if duration budget is exhausted', async () => {
   let clock = Date.now();
-  fixture = await openTeam({ routeMessages: true, now: () => clock, bot: { rootBudget: { maxDurationMs: 10_000 } } });
+  const maxDurationMs = 10_000;
+  fixture = await openTeam({ routeMessages: true, now: () => clock, bot: { rootBudget: { maxDurationMs } } });
   const [a, b, c] = await t.createBots(3) as [string, string, string];
   const root = await startWithSpentDuration('uncertain-late', a, 1_000);
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'fast' }, { to: c, title: 'Task', request: 'slow' }] });
@@ -47,11 +48,14 @@ it('fan-out 2 with an uncertain sibling releases the batch, and its late verdict
   expect(t.delegation(slow.id).replyTurnId).toBeUndefined();
   await t.finish(batchId);
 
-  // Even though elapsed duration is now well past maxDurationMs, the already-accepted in-flight delegation delivers (I8).
-  slowSession.finish({});
+  // Keep the root exhausted when the slow execution settles and its live reservation is replaced by actual usage.
+  fixture.ledger.transaction(s => { stateOf(s.application).budgets[root]!.spentDurationMs = maxDurationMs; });
+  await slowSession.finish({});
   expect(await verdict(slow.id)).toMatchObject({ verdict: 'answered', replyTurnId: hash(['bot_reply', slow.id]) });
-  const late = t.host().snapshot().turns[hash(['bot_reply', slow.id])]!;
-  expect(late).toMatchObject({ status: 'queued', replies: [expect.objectContaining({ delegationId: slow.id, verdict: 'answered' })] });
+  const lateId = hash(['bot_reply', slow.id]);
+  await t.running(lateId);
+  const late = t.host().snapshot().turns[lateId]!;
+  expect(late).toMatchObject({ status: 'processing', replies: [expect.objectContaining({ delegationId: slow.id, verdict: 'answered' })] });
   await t.finish(late.id);
   expect(replyTurns().map(turn => turn.id)).toEqual([batchId, late.id]);
 });

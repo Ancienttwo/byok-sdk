@@ -114,7 +114,7 @@ it.each(['failure', 'outcome outside the schema'] as const)('B %s -> failed, one
   expect(t.host().snapshot().budgets[root]!.settled?.[t.taskOf(d.id)]).toBe(true);
 });
 
-it('B runs in its own conversation: the bot_request waits in B\'s FIFO', async () => {
+it('B runs bot_request in its delegation thread while its main Turn is running', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
   const own = await t.host().input('b-own', 'Own work', { threadId: t.host().mainThreadId(b) });
@@ -123,11 +123,12 @@ it('B runs in its own conversation: the bot_request waits in B\'s FIFO', async (
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'After your own work' }] });
   const d = t.delegationOf(t.taskOf(root));
   await t.host().drain();
-  expect(t.host().core.intent(d.id)?.phase).toBe('queued');
-  expect(await fixture.server.tasks.offer(t.taskOf(d.id))).toBeUndefined();
-  expect(t.delegation(d.id).status).toBe('queued');
-  await t.finish(own);
+  await t.running(d.id);
+  expect(t.host().core.intent(d.id)?.execution.payload.homeAccess).toBe('memory-reader');
+  expect(await fixture.server.tasks.offer(t.taskOf(d.id))).toBeDefined();
+  expect(t.host().core.intent(own)?.conclusion).toBeUndefined();
   await t.finish(d.id);
+  await t.finish(own);
   expect(t.delegation(d.id).verdict).toBe('answered');
 });
 
@@ -153,8 +154,9 @@ it('Main Bot changes B\'s profile during a delegation: the running execution kee
 });
 
 it('under budget: refusal report runs A; exhausted duration/cost budget: refusal report is delivery only and enters next ContextPack', async () => {
-  fixture = await openTeam({ routeMessages: true, bot: { rootBudget: { maxDurationMs: 10_000 } } });
-  const [a, b] = await t.createBots(2) as [string, string];
+  const clock = Date.now();
+  fixture = await openTeam({ routeMessages: true, now: () => clock, bot: { rootBudget: { maxDurationMs: 10_000 } } });
+  const [a, b, c] = await t.createBots(3) as [string, string, string];
   // Refusal under budget (e.g. target_archived) runs A's model once.
   const under = await t.host().input('under-budget', 'Ask archived Bot', { threadId: t.host().mainThreadId(a) });
   await t.running(under);
@@ -163,9 +165,9 @@ it('under budget: refusal report runs A; exhausted duration/cost budget: refusal
   expect(t.delegationOf(t.taskOf(under))).toMatchObject({ verdict: 'refused', reason: 'target_archived' });
   const report = hash(['bot_reply', t.taskOf(under)]);
   await t.finish(report);
+  expect(t.host().snapshot().turns[report]).toMatchObject({ conclusion: 'succeeded', refusalReport: true });
 
   // Exhausted rootBudget: refusal report is delivery-only (no K4 intent) and enters the next ContextPack.
-  const [c] = await t.createBots(1) as [string];
   const full = await t.host().input('budget-full', 'Ask Bot c', { threadId: t.host().mainThreadId(a) });
   await t.running(full);
   fixture.ledger.transaction(s => { stateOf(s.application).budgets[full]!.spentDurationMs = 10_000; });
