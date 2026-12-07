@@ -284,7 +284,7 @@ describe('PiAdapter against the fake-pi fixture', () => {
       { type: 'progress', text: 'Hello ' },
       { type: 'progress', text: 'world' },
       // The assistant message_end's native usage: prompt = input + cacheRead + cacheWrite.
-      { type: 'usage', inputTokens: 120, cachedInputTokens: 30, outputTokens: 12, totalTokens: 132 },
+      { type: 'usage', inputTokens: 120, cachedInputTokens: 30, cacheWriteInputTokens: 0, outputTokens: 12, totalTokens: 132 },
       { type: 'usage', contextTokens: 0, contextWindow: 1000000, contextSource: 'estimate' },
       { type: 'turn_end' },
     ]);
@@ -748,7 +748,7 @@ const __executionScratch = await testExecutionScratch();
     const session = await startAdapter(fakePiAdapter(), baseTask, await makeCtx({ ...process.env, FAKE_PI_OVERFLOW_RECOVERY: '1' }));
     openSessions.push(session);
     const events = await takeEvents(session, 4);
-    expect(events).toContainEqual({ type: 'usage', inputTokens: 1, cachedInputTokens: 0, outputTokens: 2, totalTokens: 3 });
+    expect(events).toContainEqual({ type: 'usage', inputTokens: 1, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 2, totalTokens: 3 });
     expect(events.at(-1)).toEqual({ type: 'turn_end' });
   });
 
@@ -757,7 +757,7 @@ const __executionScratch = await testExecutionScratch();
     openSessions.push(session);
     const events: Array<AgentEvent | MessageDraftDelta> = [];
     const failure = await (async () => { for await (const event of session.events) { events.push(event); if (event.type === 'turn_end') break; } })().then(() => undefined, (error: unknown) => error);
-    expect(events).toContainEqual({ type: 'usage', inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, totalTokens: 0 });
+    expect(events).toContainEqual({ type: 'usage', inputTokens: 0, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, totalTokens: 0 });
     expect(events).not.toContainEqual({ type: 'turn_end' });
     expect(failure).toMatchObject({ phase: 'run', failure: { class: 'unknown' }, message: '401 authentication_error: Authorization: [redacted]' });
   });

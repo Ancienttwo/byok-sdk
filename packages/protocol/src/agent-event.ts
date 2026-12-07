@@ -118,16 +118,15 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('subagent_start'), agentPath: AgentPathSchema }),
   z.object({ type: z.literal('subagent_end'), agentPath: AgentPathSchema }),
   /**
-   * Token usage reported by a runtime turn — maps from codex
-   * `turn.completed.usage` and claude `result` usage (adapters wired up in a
-   * later wave; this is just the variant + schema). All fields optional
-   * because runtimes report different subsets.
+   * Token usage reported by a runtime for a provider call or a turn.
+   * Counters are optional because runtimes report different subsets.
    */
   z.object({
     type: z.literal('usage'),
     agentPath,
     inputTokens: z.number().int().nonnegative().optional(),
     cachedInputTokens: z.number().int().nonnegative().optional(),
+    cacheWriteInputTokens: z.number().int().nonnegative().optional(),
     outputTokens: z.number().int().nonnegative().optional(),
     reasoningTokens: z.number().int().nonnegative().optional(),
     totalTokens: z.number().int().nonnegative().optional(),
