@@ -2,8 +2,7 @@
 
 > **来源**：PR [#1203](https://github.com/Ancienttwo/byok-sdk/pull/1203)；issue [#1103](https://github.com/Ancienttwo/byok-sdk/issues/1103)。决定是 D1–D11 和 O1–O11（owner 2026-10-31）。
 > **移入**：#1291 把本文从已退役的 plans 目录（`2026-10-31-1103-version-policy-and-unavailable.md`）移到这里。正文未改；只把指向已移走或已删除文件的链接改为新位置或合入它的 PR。
-
-状态：design-only，decision-complete。**D1–D11 已由 owner 于 2026-10-31 全部批准；O3 改为只支持 `exact`/`prefix`，O5 要求单一 precedence 函数。** 本文件只记录决定与接口，不含实现代码；不改产品代码、协议、api-surface、spec 或测试，实现由后续 PR 按批准结果拆分。
+> **部分取代**：本文 §2.2、§2.3 与 D3（固定 `qualifiedVersion`、`allow[]`/`warn[]`/`unqualified` 及 `warn` 判定）以及发现投影中的 `warn`/`qualifiedVersion` 已被 [ADR-060](ADR-060-runtime-minimum-versions.md)（`>= minimumVersion` 最低版本下限与 wire v9 投影）取代；D1、D4、D5、D6/D7 继续有效。
 
 批准记录：2026-10-31 owner 批准 D1–D11，以及 O1、O2、O4、O6–O11 的推荐；O3/O5 按本文件 §2/§7 的修订执行。spec 修订已批准（§3.7 列出精确改动），block 必须由 Host 配置，缺省行为逐字不变。
 

@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: main 的合并方式：直接进 main 的 PR 用 squash，train 用 merge commit
-status: accepted
 decidedAt: 2026-11-03
 appliesTo:
   - sdk-root
@@ -11,8 +10,6 @@ appliesTo:
 
 > **来源**：owner 2026-11-03 决定，issue [#1377](https://github.com/Ancienttwo/byok-sdk/issues/1377)。仓库设置由协调方按该 issue 修改：[integration status](https://github.com/Ancienttwo/byok-sdk/issues/1377#issuecomment-6594491315)。
 > **范围**：只定合并方式。哪些改动直进 main、哪些走 MINOR train 由发版节奏决定，不在本文范围。
-
-状态：已决定（owner 2026-11-03）。
 
 ## 1. 背景
 

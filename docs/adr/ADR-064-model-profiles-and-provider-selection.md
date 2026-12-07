@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 模型档案与 provider 选择：SDK 内置逻辑模型档案、Host 模板白名单与差异偏好、每小时额度读取、协调者动态选型与复核
-status: proposed
+decidedAt: 2026-12-07
 appliesTo:
   - sdk-root
 ---
@@ -10,7 +10,7 @@ appliesTo:
 
 > **来源与追踪**：[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（Bot 线程重构方案 v2.1 R3，Owner 2026-12-07 决定）。
 > **承接与关联**：[ADR-046](./ADR-046-bot-shape-agent-unit.md)（同一 Bot 的执行者线程可按线程选 runtime 与模型）、[ADR-057](./ADR-057-bot-threads.md)（协调者 `main`、并行执行者线程、`open_thread`、`retarget_thread`、会话降级与不设账号级并发上限）。
-> **状态说明**：`Proposed`。本 ADR 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 的 P0 文档 PR 提交，待 Owner 签核后进入 P2 与桌面端 P3 实现，并同步更新 `docs/spec.md`。
+> **推进范围**：本 ADR 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 的 P0 文档 PR（#2858）合入，进入 P2 与桌面端 P3 实现并同步更新 `docs/spec.md`。
 
 ## 1. 背景
 

@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 动态研报增量补丁（patch_report）：受限 RFC 6902 子集、复用 L1 单一校验器、统一 rev 乐观并发与物化存储
-status: accepted
 decidedAt: 2026-12-06
 appliesTo:
   - sdk-root
@@ -11,7 +10,7 @@ appliesTo:
 
 > **来源与追踪**：[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)（「Deferred by ADR-056 §4」第一项：`patch_report` 与通用 RFC 6902 补丁，对应 AiphaBee Phase 2），承接 [#2722](https://github.com/Ancienttwo/byok-sdk/issues/2722)、[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 与总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。背景证据见 [D13 调研记录](../researches/2026-12-04-d13-dynamic-reports-aiphabee.md) 与 [D13 真实模型检查](../researches/2026-12-04-d13-real-model-checks.md)（§12–§13 的 `dashboard-extension` 两轮扩展场景）。
 > **承接**：[ADR-056](./ADR-056-desktop-dynamic-reports.md)（L1 归属 `@byok-sdk/protocol/report-layout`、D3 `compose_report` 校验顺序、D4 块身份与单块重试、D5 存储与信封、D6 上限、D12 四个扩展点）、[ADR-053](./ADR-053-chat-dynamic-widgets.md)（widget `replaces` 与 `rev`、D6 拒绝正文与 `WIDGET_LIMITS`、D8 安全边界）、[ADR-057](./ADR-057-bot-threads.md)（线程归属与 D9 无迁移器原则），以及 [`docs/spec.md`](../spec.md#dynamic-report-layout-2704)「Dynamic report layout (#2704)」。
-> **状态说明**：`Accepted`（2026-12-06）。Owner 于 2026-12-06 批准 §6 全部建议（O1–O7 均按「建议」列裁定），按 D8 分片实施。本 ADR 中所有关于当前实现的陈述均以 `origin/main` 为基线并标出 `file:line`。
+> **签核记录**：Owner 于 2026-12-06 批准 §6 全部建议（O1–O7 均按「建议」列裁定），按 D8 分片实施。本 ADR 中所有关于当前实现的陈述均以 `origin/main` 为基线并标出 `file:line`。
 
 ## 1. 背景与现状
 
@@ -291,9 +290,9 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 
 **O1 补充（2026-12-07）。** 桌面 Host 支持省略 `reportId`，按需发现调用 Turn 所在线程中可见的研报。列表统一返回 `{ reports, truncated }`，按锚点和数字 id 由新到旧列出最多 20 条摘要。读取单份研报、列表与补丁共用可见性边界。决策依据见 [Cross-Turn Report ID Discovery §4–5](../researches/2026-12-07-report-id-discovery.md#4-recommendation)。
 
-## 修订（2026-12-07，[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 路径文法增补 `/elements/<idx>/visibleWhen` — Accepted）
+## 修订（2026-12-07，[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 路径文法增补 `/elements/<idx>/visibleWhen`）
 
-> **修订状态**：`Accepted`（Owner 2026-12-07 按建议批准：`add`、`replace`、`remove` 三种 op 都放开，`maxOpsPerPatch` 保持 16）。实现时同步更新 D2.3 路径表、§3、§5、`docs/spec.md` 与 `packages/protocol/src/report-layout.ts`。
+> **修订记录**：Owner 于 2026-12-07 按建议批准（`add`、`replace`、`remove` 三种 op 都放开，`maxOpsPerPatch` 保持 16）。实现时同步更新 D2.3 路径表、§3、§5、`docs/spec.md` 与 `packages/protocol/src/report-layout.ts`。
 > **来源与依据**：[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 第二项；基于 `origin/main`（`a610506d3`）已交付的 `patch_report` 实现（#2806、#2809、#2825）与 `filter_bar` / `visibleWhen` 语义（#2813，[ADR-056](./ADR-056-desktop-dynamic-reports.md) D16）。下文沿用 D2.3 记号 `<idx>` 表示规范非负整数下标 `/^(?:0|[1-9][0-9]*)$/`，对应 #2846 中的 `/elements/<i>/visibleWhen`。
 
 ### 1. 背景与数据模型缺口
