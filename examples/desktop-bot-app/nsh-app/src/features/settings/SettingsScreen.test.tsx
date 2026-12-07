@@ -984,6 +984,37 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:settings-agent-claude-sign-in >> text:Switch account")).toBe(true);
   });
 
+  test("a sign-in that has not printed its link yet can still be cancelled", async () => {
+    const calls: Call[] = [];
+    let signIn: any = { sessionId: "s3", runtime: "claude", phase: "starting", expiresAt: "2026-12-07T12:00:00.000Z" };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: settingsShell(calls, {
+        device: () => ({
+          ...DEVICE,
+          runtimes: [{ id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false }],
+        }),
+        agents: (method) => {
+          if (method === "agents.view") return agentsView({ claude: signIn });
+          if (method === "agents.signInCancel") {
+            signIn = { ...signIn, phase: "cancelled" };
+            return { ok: true, ...signIn };
+          }
+          return null;
+        },
+      }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.waitFor("id:settings-agent-claude-signin >> text:Opening the sign-in page…");
+    expect(app.shows("id:settings-agent-claude-signin-open")).toBe(false);
+    await app.press("id:settings-agent-claude-signin-cancel");
+    await app.waitFor("id:settings-agent-claude-sign-in");
+    expect(calls.find((call) => call.method === "agents.signInCancel")?.params).toEqual({ sessionId: "s3" });
+  });
+
   test("a sign-in that shows a one-time code shows it, and Cancel stops it", async () => {
     const calls: Call[] = [];
     let signIn: any = null;
