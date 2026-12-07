@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "55752b31831d8cb330de599df0fda93c6437c1f2b9738d42b25f2e0833d4398f"
+    "snapshotSha256": "98c5af247b8446d76ffc0d0f90df6657a96b6828f60dfb3c50c231915218a527"
   },
   "configFields": {
     "status": "tracked",
@@ -131,10 +131,22 @@
   ],
   "changes": [
     {
+      "item": "config:readerToolsetDefaults",
+      "change": "added",
+      "after": "optional embedded-only schema-sha256=421bda8258876a6f",
+      "entry": null
+    },
+    {
+      "item": "config:resolveOfferOptions",
+      "change": "added",
+      "after": "optional embedded-only schema-sha256=421bda8258876a6f",
+      "entry": null
+    },
+    {
       "item": "config:toolAuthorization",
       "change": "changed",
       "before": "optional schema-sha256=58f8a89f7ff38710",
-      "after": "optional schema-sha256=3b3f35571b88f0ac",
+      "after": "optional schema-sha256=99cade23347a1dcd",
       "entry": "non-interactive-tool-authorization"
     },
     {
@@ -183,9 +195,59 @@
       "entry": "terminal-usage-steps"
     },
     {
+      "item": "export:@byok-sdk/protocol#AskUserAction",
+      "change": "changed",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AskUserOption",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
+      "change": "changed",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_LIMITS",
+      "change": "changed",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#BotTurnOutcome",
+      "change": "changed",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#BotTurnOutcomeFragments",
+      "change": "changed",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ClassifiedModelProfile",
+      "change": "added",
+      "entry": null
+    },
+    {
       "item": "export:@byok-sdk/protocol#DECLINE_CODES",
       "change": "changed",
       "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#EffectiveModelProfile",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#LogicalModelId",
+      "change": "added",
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
@@ -193,9 +255,134 @@
       "entry": "terminal-usage-steps"
     },
     {
+      "item": "export:@byok-sdk/protocol#MODEL_CAPABILITIES",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MODEL_FAMILIES",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MODEL_PROFILES",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MODEL_RELATIVE_COSTS",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MODEL_RELATIVE_SPEEDS",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MODEL_TIERS",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MessageThreadAction",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelCapability",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelClassification",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelFamily",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelProfile",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelProfileOverlay",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelRelativeCost",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelRelativeSpeed",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelRoute",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ModelTier",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#OpenThreadAction",
+      "change": "changed",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#PROVIDER_ENUM_MAX",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ProfileFieldSource",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#QUOTA_ACCOUNTS",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#QuotaAccount",
+      "change": "added",
+      "entry": null
+    },
+    {
       "item": "export:@byok-sdk/protocol#RequestOrigin",
       "change": "added",
       "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ResolveThreadAction",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RetargetThreadAction",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RetitleThreadAction",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#SourcedValue",
+      "change": "added",
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol#TERMINAL_INFERENCE_USAGE_MAX_STEPS",
@@ -231,6 +418,31 @@
       "item": "export:@byok-sdk/protocol#TerminalInferenceUsageStep",
       "change": "added",
       "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#UnclassifiedModelProfile",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#botTurnOutcomeFragments",
+      "change": "changed",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#composeBotTurnOutcomeSchema",
+      "change": "changed",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#isLogicalModelId",
+      "change": "added",
+      "entry": null
+    },
+    {
+      "item": "export:@byok-sdk/protocol#mergeModelProfile",
+      "change": "added",
+      "entry": null
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",
@@ -411,6 +623,13 @@
       "item": "export:@byok-sdk/watch-worker/custody#deleteWatchSecret",
       "change": "added",
       "entry": "watch-worker-delete-secret"
+    },
+    {
+      "item": "store:bot-collaboration-ledger",
+      "change": "changed",
+      "before": "k4=1 k8=8 ddl-sha256=10c5abc21474e995",
+      "after": "k4=1 k8=9 ddl-sha256=10c5abc21474e995",
+      "entry": null
     }
   ]
 }
