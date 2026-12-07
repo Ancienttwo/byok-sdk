@@ -1180,6 +1180,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `toolAuthorization` | advanced | object |
 | `toolAuthorization.default` | required when parent is set | "all" / "auto" |
 | `toolAuthorization.byRuntime` | advanced | object |
+| `toolAuthorization.onAsk` | advanced | "prompt" / "refuse" |
 | `toolAuthorization.rules` | advanced | object |
 | `toolAuthorization.rules.alwaysAsk` | advanced | array |
 | `toolAuthorization.rules.allowWithoutAsking` | advanced | array |
@@ -1466,6 +1467,7 @@ Manifest transition: **0.49.0 → 0.49.0**. Versions and entries below come from
 
 | Entry | Impact | Change and migration |
 |-------|--------|----------------------|
+| non-interactive-tool-authorization | additive | The auto tool gate supports onAsk: refuse. Trusted cloud-origin tasks refuse interactive asks and decline before claim when read-only local-tool enforcement is unavailable. [Migration](../docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692) |
 <!-- generated:migrations:end -->
 
 ## Maintaining this guide
