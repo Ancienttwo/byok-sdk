@@ -19,7 +19,7 @@ import {
 import { choiceAvailability } from "../conversation/availability.ts";
 import { createCommand } from "../conversation/command.ts";
 import { runtimeDisplayName, runtimeOutcomeText, runtimeStatus, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
-import { Badge, Button, RadioGroup, RadioGroupItem, Spinner } from "../../ui/index.ts";
+import { Badge, Button, RadioGroup, RadioGroupItem, Spinner, SERIF } from "../../ui/index.ts";
 
 export interface OnboardingCliEntry {
   readonly choice: ModelChoice;
@@ -217,7 +217,7 @@ export function OnboardingScreen() {
   return (
     <View testID="onboarding-screen" class="w-full max-w-lg gap-5">
       <View class="items-center gap-1.5">
-        <Text role="header" accessibilityLevel={1} class="text-xl font-semibold text-foreground text-center">
+        <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
           {t("onboarding.title")}
         </Text>
         <Text class="text-sm text-muted-foreground text-center text-pretty">{t("onboarding.description")}</Text>
