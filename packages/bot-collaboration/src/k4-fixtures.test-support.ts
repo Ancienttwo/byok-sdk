@@ -1,7 +1,7 @@
 import type { BotOptions } from './host.js';
 import type { AgentEgressPolicy } from '@byok-sdk/client';
+import { stubRuntimeDescriptor } from '@byok-sdk/client/testing';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
-import { botStubDescriptor } from '../../../examples/basic/bot-stub-descriptor.test-support.js';
 
 /**
  * #1845 S1: the K4 data used by K8's vectors. The values match `examples/host-execution-core/src/test-support.ts`
@@ -30,8 +30,8 @@ export function testProviderOptions(coordinator = 'default', keys = [coordinator
       overlays: Object.fromEntries(keys.map(key => [key, { classification: { tier: 'fast', capabilities: ['coding'] } }])),
     },
     runtime: {
-      turnAdmitted: ({ payload: { target } }) => target.lane === 'harness' && target.harnessId === botStubDescriptor.id,
-      describe: (_device, runtimeId) => runtimeId === botStubDescriptor.id ? botStubDescriptor : undefined,
+      turnAdmitted: ({ payload: { target } }) => target.lane === 'harness' && target.harnessId === stubRuntimeDescriptor.id,
+      describe: (_device, runtimeId) => runtimeId === stubRuntimeDescriptor.id ? stubRuntimeDescriptor : undefined,
     },
   };
 }
