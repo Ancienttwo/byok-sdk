@@ -308,6 +308,20 @@ for (const [directory] of privatePackages) {
   if (!existsSync(path.join(repoRoot, directory, 'package.json'))) errors.push(`${directory}/package.json: missing`);
 }
 
+// `byok-agent upgrade check --from` resolves the train from a Host install and
+// cannot read this script, so it keeps its own list of the published set.
+const upgradeFromPath = 'packages/client/src/lifecycle/upgrade-from.ts';
+const upgradeTrainList = /const UPGRADE_TRAIN_PACKAGES = \[([^\]]*)\]/.exec(readFileSync(path.join(repoRoot, upgradeFromPath), 'utf8'))?.[1];
+if (upgradeTrainList === undefined) {
+  errors.push(`${upgradeFromPath}: UPGRADE_TRAIN_PACKAGES not found`);
+} else {
+  const upgradeTrain = [...upgradeTrainList.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  const publishedNames = publicPackages.map(([, name]) => name).sort();
+  if (upgradeTrain[0] !== '@byok-sdk/client' || JSON.stringify([...upgradeTrain].sort()) !== JSON.stringify(publishedNames)) {
+    errors.push(`${upgradeFromPath}: UPGRADE_TRAIN_PACKAGES must list exactly the published set (${publishedNames.join(', ')}), @byok-sdk/client first`);
+  }
+}
+
 const runtimeFields = ['dependencies', 'optionalDependencies', 'peerDependencies'];
 function runtimeEdges(manifest) {
   return runtimeFields.flatMap((field) => Object.keys(manifest[field] ?? {}));
