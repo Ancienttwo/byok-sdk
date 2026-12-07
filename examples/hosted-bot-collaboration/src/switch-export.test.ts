@@ -8,7 +8,7 @@ import { hash, MIN_TOMBSTONE_RETENTION_MS, occurrenceIntentKey, taskId, type Fro
 import { template } from '@byok-sdk/example-host-execution-core/test-support';
 import { type InboundMessage, type IntentRecord, routineCalendar, sealSwitchExport, type SwitchContent,
   type SwitchExport, verifySwitchExport } from '@byok-sdk/bot-collaboration/host-kit';
-import { DEVICE_SWITCHING } from '@byok-sdk/bot-collaboration/rules';
+import { addTurn, DEVICE_SWITCHING } from '@byok-sdk/bot-collaboration/rules';
 import { seedCollaboration, SYNC_OPTIONS, VECTOR_NOW } from '@byok-sdk/bot-collaboration/testing';
 import { HostedDueScheduler } from './due';
 import { HostedCommandEntry, type EntryCaller } from './entry';
@@ -95,8 +95,8 @@ async function populated(): Promise<{ scope: string; routineId: string }> {
   // retention moves t1.
   await store().seed(scope, state => {
     delete state.questions.q1; delete state.cards.c1;
-    state.turns.later = { id: 'later', root: 'later', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Later', hop: 0,
-      status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'owner' };
+    const turn = addTurn(state, { id: 'later', root: 'later', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Later', hop: 0, authority: 'owner' });
+    Object.assign(turn, { status: 'succeeded', conclusion: 'succeeded', reported: true });
   });
   expect(await store().retain(scope, { acknowledgedRoots: ['t1'], now: slot, retentionMs: MIN_TOMBSTONE_RETENTION_MS }, { contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } }))
     .toMatchObject({ archivedRoots: 1 });
@@ -292,7 +292,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
   it('refuses an export while the drain finds open work on the device', async () => {
     const scope = await plain();
     await store().seed(scope, state => {
-      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'q1', hop: 0, status: 'queued', authority: 'owner' };
+      addTurn(state, { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'q1', hop: 0, authority: 'owner' });
     });
     await store().beginSwitch(scope, 'device', 'L', 1);
     await expect(store().exportScope(scope, [{ deviceId: 'device', expectedRevision: 2 }], clock))
@@ -350,8 +350,8 @@ describe.skipIf(POSTGRES_URL === undefined)('H switch export on real Postgres (#
     it('leaves an exported scope out of every scan: due, routine, submit, reconciliation and outbox', async () => {
       const { scope } = await populated();
       await store().seed(scope, state => {
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'q1', hop: 0, status: 'succeeded', conclusion: 'succeeded',
-          reported: true, authority: 'owner' };
+        const turn = addTurn(state, { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'q1', hop: 0, authority: 'owner' });
+        Object.assign(turn, { status: 'succeeded', conclusion: 'succeeded', reported: true });
       });
       await exported(scope);
       // Make each kind of row due, as a scope with work would have it.

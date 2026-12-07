@@ -561,7 +561,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
     const intent = fx.conversation.bot.core.intent(turnId)!;
     // D3: the Turn id and the task id are different ids; the activity methods take the task id.
     expect(intent.taskId).not.toBe(turnId);
-    expect(fx.conversation.taskOwners().get(intent.taskId)).toEqual({ botId: WRITER.id, turnId });
+    expect(fx.conversation.taskOwners().get(intent.taskId)).toEqual({ botId: WRITER.id, turnId, turnOrdinal: 1 });
     approvals = { byBot: new Map([[WRITER.id, 2]]), byTask: new Map([[intent.taskId, [{ approvalId: 'ap-1', summary: 'Merge #7?' }]]]) };
 
     const view = await service.view({ botId: WRITER.id, threadId: null });
@@ -1064,7 +1064,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       config: { title: 'Peg', source: { id: 'fx', params: {} }, condition: { op: 'gt', value: 7.85 }, every: '1m', window: 'source', sustain: 1, cooldown: '15m' } };
     fx.conversation.bot.ledger.transaction(ledger => {
       const state = stateOf(ledger.application);
-      state.threads[threadId] = { id: threadId, botId: WRITER.id, title: watch.config.title, origin: 'watch', state: 'open', createdAt: 0 };
+      state.threads[threadId] = { id: threadId, botId: WRITER.id, title: watch.config.title, origin: 'watch', state: 'open', createdAt: 0, lastTurnOrdinal: 0 };
       state.watches = { rows: { [watchId]: watch }, hits: {}, checks: {}, cursors: {} };
     });
     const service = serviceOf(fx, watchFacts);

@@ -5,7 +5,8 @@
 // them for the first time: the embedded server SQLite store, a daemon store
 // directory (journal `daemon.db` plus one pi-durable replica under
 // `durable-replicas/`) and the provider profile store. From 0.42.0 it also
-// includes an exported bot-collaboration Host ledger. A released build is
+// includes an exported bot-collaboration Host ledger. The workspace ledger
+// also holds a settled threaded Turn. A released build is
 // installed from npm into a temporary directory; `main` is this workspace
 // (run `bun run build` first). Each store is then copied, switched to a
 // rollback journal and vacuumed with 512-byte pages, which keeps the files
@@ -72,7 +73,7 @@ function packageEntry(packageDir, subpath = '.') {
 }
 
 /** Open every store once with the build whose packages live in `dirs`, writing into `out`. */
-async function writeStores(dirs, out) {
+async function writeStores(dirs, out, seedMainTurn = false) {
   const server = await import(packageEntry(dirs.server).url);
   const client = await import(packageEntry(dirs.client).url);
   const keys = await import(packageEntry(dirs.keys).url);
@@ -105,6 +106,18 @@ async function writeStores(dirs, out) {
             terminalProjection: { mode: 'result-document', contract: 'store-fixture-v1', schema: { type: 'object' } },
           } },
         });
+        if (seedMainTurn) {
+          const { stateOf } = await import(packageEntry(dirs.botCollaboration, './host-kit').url);
+          const { addTurn, stampTurnEnded } = await import(packageEntry(dirs.botCollaboration, './rules').url);
+          const threadId = bot.mainThreadId();
+          ledger.transaction(({ application }) => {
+            const state = stateOf(application);
+            const turn = addTurn(state, { id: 'fixture-turn', root: 'fixture-turn', botId: 'main', threadId,
+              source: 'user', request: 'Fixture request.', hop: 0, authority: 'owner' });
+            Object.assign(turn, { status: 'succeeded', conclusion: 'succeeded', reported: true });
+            stampTurnEnded(state, turn, 1_000_000);
+          });
+        }
         await bot.freezeForSwitch('fixture-device', 0);
         await bot.core.flushProjections(async () => {});
         await bot.exportForSwitch([{ deviceId: 'fixture-device', expectedRevision: 1 }]);
@@ -187,7 +200,7 @@ async function generateMain() {
       botCollaboration: path.join(repoRoot, 'packages/bot-collaboration'),
       piDurable: realpathSync(path.join(clientModules, '@earendil-works/pi-durable')),
       chord: realpathSync(path.join(clientModules, '@earendil-works/chord')),
-    }, scratch);
+    }, scratch, true);
     const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
     return finish('main', scratch, { source: `workspace at ${commit}`, ...versions });
   } finally {

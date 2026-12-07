@@ -46,6 +46,8 @@ export interface Turn {
    * not in a thread.
    */
   threadId?: string;
+  /** Absolute 1-based position in the thread, assigned at insert. Room seats have no thread ordinal. */
+  readonly ordinal?: number;
   source: TurnSource;
   request: string; images?: readonly InputImageBlobRef[]; hop: number; status: 'queued' | 'processing' | 'succeeded' | 'failed' | 'blocked' | 'delivered';
   /** Set at insert and never changed. Absent counts as `bot`: only `owner` turns can manage the team. */
@@ -195,7 +197,7 @@ function insertTurn(state: TurnsState, fields: TurnFields): Turn {
   if (fields.threadId !== undefined && thread?.botId !== fields.botId) throw new Error('A Turn belongs to a thread of its own Bot');
   // D4a: a closed thread takes no new Turn.
   if (thread?.state === 'closed') throw new ThreadError('thread_closed', 'The thread is closed');
-  state.turns[fields.id] = { ...fields, status: 'queued' };
+  state.turns[fields.id] = { ...fields, status: 'queued', ...(thread && { ordinal: ++thread.lastTurnOrdinal }) };
   state.budgets[fields.root] ??= newBudget();
   return state.turns[fields.id]!;
 }

@@ -95,6 +95,25 @@ requirement in #2881.
 - Update agy to 1.5.25 or later (`agy update`) and Grok to 1.0.104 or later on every device. Older CLIs are refused at detection with `version_unsupported`, and `Daemon.status()` names the upgrade command.
 - Codex model listings may now report a different `defaultEffort` for a model when the device's Codex configuration sets `model_reasoning_effort`. A Host that shows the default effort shows the device's configured value.
 
+## K8 Turn ordinals and approval cards (#2847)
+
+> **Release gate.** 0.50.0 ships #2856 and #2847 together in one format switch
+> to K8 ledger format 9, hosted store version 8 and switch export version 4.
+> On the release candidate SHA, verify that the previous ledger and hosted
+> scope are refused without writes, a fresh ledger and scope open, and a
+> version-4 export carrying both changes round-trips through import.
+
+Follow the [K8 ledger precheck](#k8-ledger-format-9-2856),
+[hosted store setup](#hosted-collaboration-store-version-8-2856) and
+[switch bundle steps](#k8-switch-export-version-4-2856).
+
+- In Inspector › Activity, read `turnOrdinal` from `activity.card` or
+  `activity.cards` and render “Turn N” when present. Room seats and tasks
+  without a threaded K8 Turn have no ordinal.
+- Read `undoability` on the `board.view` working row's inline approvals and
+  confirmation cards. Keep the current interim copy for `unknown`. Use the
+  Host's `undoable` or `not-undoable` value when present.
+
 ## Desktop Host bridge and storage (#2692)
 
 Manifest entry `desktop-host-store-v14` covers the desktop store change in
@@ -118,8 +137,8 @@ Manifest entry `k8-format-9` covers the ledger change in ADR-057 D11.
 
 - Drain active Turns and retain the old ledger for rollback. Call
   `inspectLedger` from `@byok-sdk/bot-collaboration` in the store precheck.
-  The new format stores root budgets, thread reports, cleanup intents and
-  provider state.
+  The new format stores root budgets, thread reports, cleanup intents,
+  provider state and absolute per-thread Turn ordinals.
 - Format 9 refuses format 8 at open and leaves it intact. Point the upgraded
   Host at a fresh ledger path. There is no in-place migrator.
 
@@ -131,8 +150,8 @@ Manifest entry `k8-switch-export-v4` covers switch bundles in ADR-057 D11.
   Produce a version 4 bundle from the upgraded source. The importer requires
   version 4.
 - Custom switch tooling should drop the old unit records and carry the
-  collaboration state with its mailbox and cleanup intents through the SDK's
-  export and verification helpers.
+  collaboration state, including its mailbox, cleanup intents and Turn
+  ordinal counters, through the SDK's export and verification helpers.
 
 ## Hosted collaboration store version 8 (#2856)
 

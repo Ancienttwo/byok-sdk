@@ -66,8 +66,8 @@ const noIntents: CloseFacts = { intent: () => undefined, submitted: () => false 
 export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, name = 'pure rules'): void {
   describe(`thread lifecycle & mailbox contract: ${name}`, () => {
     describe('ADR-057 D9: threadStatus reasons, side facts, main unread, and terminal stamps', () => {
-      const EXEC_THREAD: Thread = { id: 'exec', botId: 'main', title: 'Work', origin: 'owner', provider: 'fast', state: 'open', createdAt: 0 };
-      const MAIN_THREAD: Thread = { id: mainThreadId('main'), botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 };
+      const EXEC_THREAD: Thread = { id: 'exec', botId: 'main', title: 'Work', origin: 'owner', provider: 'fast', state: 'open', createdAt: 0, lastTurnOrdinal: 0 };
+      const MAIN_THREAD: Thread = { id: mainThreadId('main'), botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 };
 
       const vectors: Array<[string, Thread, ThreadFacts, Omit<ThreadStatus, 'threadId'>]> = [
         [

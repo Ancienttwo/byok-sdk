@@ -41,7 +41,8 @@ const intents = async (scope: string) => (await opened!.pool.query<{ key: string
 const dueAt = async (scope: string) => (await opened!.pool.query<{ due_at: string | null }>(`SELECT due_at::text FROM ${table('scope')} WHERE scope = $1`,
   [storedKey(scope)])).rows[0]!.due_at;
 const queued = (state: CollaborationState, id: string) => {
-  state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
+  const thread = state.threads[mainThreadId('main')]!;
+  state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
 };
 /** The seeded Main Bot runs on `device`, bound to H. `turns` are its queued Turns. */
 async function bound(...turns: string[]): Promise<string> {

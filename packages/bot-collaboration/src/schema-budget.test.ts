@@ -20,7 +20,7 @@ it('keeps both schema and outcome bounds at the eight-routine limit on main and 
   const routines = routineViews('main', 8, 'report');
   const state = stateOf({});
   addMainThread(state, 'main', 0);
-  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1 };
+  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1, lastTurnOrdinal: 0 };
   const mainSchema = outcomeSchema('main', state, undefined, ['default'], routines);
   expect(Buffer.byteLength(JSON.stringify(mainSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(mainSchema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);

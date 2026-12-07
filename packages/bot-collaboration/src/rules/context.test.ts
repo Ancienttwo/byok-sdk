@@ -14,7 +14,7 @@ function authority(): ContextState {
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Team owner', mainBot: true, archived: false, readyRevision: '1' } },
       rooms: {}, rounds: {}, seats: {}, notes: [{ id: 'n1', text: 'Note' }], homeOperations: [] },
     delegations: {}, replies: {}, turns: {},
-    threads: { thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 } },
+    threads: { thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } },
   };
   return new Proxy(state, { get(target, key, receiver) {
     if (STORED_HISTORY.includes(String(key))) throw new Error(`Read stored ${String(key)}`);
@@ -67,16 +67,16 @@ it('ADR-057 D2 / D7: adds threads overview and provider summaries to main Contex
       rooms: {}, rounds: {}, seats: {}, notes: [], homeOperations: [] },
     delegations: {}, replies: {},
     threads: {
-      mainT: { id: 'mainT', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 },
-      urgent: { id: 'urgent', botId: 'main', title: 'Urgent', origin: 'bot', state: 'open', provider: 'deep', createdAt: 1 },
-      recent: { id: 'recent', botId: 'main', title: 'Recent', origin: 'bot', state: 'open', provider: 'fast', createdAt: 2 },
+      mainT: { id: 'mainT', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 1 },
+      urgent: { id: 'urgent', botId: 'main', title: 'Urgent', origin: 'bot', state: 'open', provider: 'deep', createdAt: 1, lastTurnOrdinal: 1 },
+      recent: { id: 'recent', botId: 'main', title: 'Recent', origin: 'bot', state: 'open', provider: 'fast', createdAt: 2, lastTurnOrdinal: 2 },
     },
     turns: {
       u1: { id: 'u1', botId: 'main', threadId: 'urgent', request: 'Urgent opening ' + 'U'.repeat(250) },
       r1: { id: 'r1', botId: 'main', threadId: 'recent', request: 'Recent opening ' + 'R'.repeat(250) },
     },
   };
-  const mainTurn: Turn = { id: 'm1', root: 'm1', botId: 'main', threadId: 'mainT', source: 'user', request: 'Status?', hop: 0, status: 'queued', authority: 'owner' };
+  const mainTurn: Turn = { id: 'm1', root: 'm1', botId: 'main', threadId: 'mainT', ordinal: 1, source: 'user', request: 'Status?', hop: 0, status: 'queued', authority: 'owner' };
   const history: ContextHistory = { turns: [mainTurn], cards: [], questions: [], rejected: [] };
   const coordinator = {
     providers: [{ key: 'fast', tier: 'fast', bestFor: 'quick tasks' }, { key: 'deep', tier: 'deep', bestFor: 'complex work' }],
@@ -96,7 +96,7 @@ it('ADR-057 D2 / D7: adds threads overview and provider summaries to main Contex
   ]);
 
   // Executor Turn uses executor prompt and does not receive coordinator threads overview or providers
-  const execTurn: Turn = { id: 'e1', root: 'e1', botId: 'main', threadId: 'recent', source: 'user', request: 'Continue', hop: 0, status: 'queued', authority: 'owner' };
+  const execTurn: Turn = { id: 'e1', root: 'e1', botId: 'main', threadId: 'recent', ordinal: 2, source: 'user', request: 'Continue', hop: 0, status: 'queued', authority: 'owner' };
   const exec = turnInstruction(state, { turns: [execTurn], cards: [], questions: [], rejected: [] }, execTurn, limits, [], undefined, undefined, undefined, coordinator);
   expect(exec.instruction).toContain('You are an executor thread working on one task');
   expect(exec.context).not.toHaveProperty('threads');
@@ -160,11 +160,11 @@ it('#1318: builds a history row from a bot-turn projection and its reply, which 
 });
 
 it('#2751: shows the Bot\'s own past reactions briefly on the history message line and current messageRefs, with no owner reactions section', () => {
-  const other = { id: 'other', botId: 'main', title: 'Other', origin: 'owner' as const, state: 'open' as const, createdAt: 0 };
-  const t1: Turn = { ...turn('t1', 'First message'), endSeq: 5 };
-  const t2: Turn = { ...turn('t2', 'Second message'), endSeq: 10 };
-  const tOther: Turn = { ...turn('to', 'Other thread message'), threadId: 'other', endSeq: 1 };
-  const current = turn('t3', 'Next question', 'queued');
+  const other = { id: 'other', botId: 'main', title: 'Other', origin: 'owner' as const, state: 'open' as const, createdAt: 0, lastTurnOrdinal: 1 };
+  const t1: Turn = { ...turn('t1', 'First message'), ordinal: 1, endSeq: 5 };
+  const t2: Turn = { ...turn('t2', 'Second message'), ordinal: 2, endSeq: 10 };
+  const tOther: Turn = { ...turn('to', 'Other thread message'), threadId: 'other', ordinal: 1, endSeq: 1 };
+  const current = { ...turn('t3', 'Next question', 'queued'), ordinal: 3 };
   const reactions: NonNullable<BotHistoryState['reactions']> = {
     [reactionMessageKey({ turnId: 't1', inputId: 't1' })]: ['👍', '🎉'],
     // Another thread's reaction must not leak.
@@ -172,7 +172,7 @@ it('#2751: shows the Bot\'s own past reactions briefly on the history message li
   };
   const state: ContextState & BotHistoryState = {
     team: authority().team, delegations: {}, replies: {},
-    threads: { ...authority().threads, other },
+    threads: { thread: { ...authority().threads.thread!, lastTurnOrdinal: 3 }, other },
     turns: { t1, t2, to: tOther, t3: current },
     cards: {}, questions: {}, rejected: [], reactions,
   };
@@ -232,8 +232,8 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
     },
     replies: {},
     threads: {
-      thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 },
-      'del:del1': { id: 'del:del1', botId: 'peer', title: 'Check filings', origin: 'delegation', state: 'open', createdAt: 0 },
+      thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 },
+      'del:del1': { id: 'del:del1', botId: 'peer', title: 'Check filings', origin: 'delegation', state: 'open', createdAt: 0, lastTurnOrdinal: 0 },
     },
     turns: {},
     cards: {},

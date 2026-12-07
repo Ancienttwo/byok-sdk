@@ -221,7 +221,7 @@ it('ADR-057 D10 R9: suppresses per-Turn non-main replies and emits only structur
   db.transaction(s => {
     const state = stateOf(s.application);
     enablePush(state, conversation, 'fake', 'target', 'owner', 100);
-    state.threads.work = { id: 'work', botId: 'main', title: 'Build release', origin: 'owner', state: 'open', createdAt: 1 };
+    state.threads.work = { id: 'work', botId: 'main', title: 'Build release', origin: 'owner', state: 'open', createdAt: 1, lastTurnOrdinal: 0 };
     const exec = addTurn(state, { id: 'exec', root: 'exec', botId: 'main', threadId: 'work', source: 'user', request: 'Ship it', hop: 0, authority: 'owner' });
     const link = (threadId: string) => `app://thread/${threadId}`;
 

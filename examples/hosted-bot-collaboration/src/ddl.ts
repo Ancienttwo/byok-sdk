@@ -9,7 +9,8 @@ import { LISTS, MAPS, ROOM_MESSAGE } from './layout';
  * scope written by version 4 is refused the same way. Version 6 (#2751): collaboration state held owner `reactions` rows.
  * Version 7 (#2751): `reactions` rows hold each human input message's Bot emoji list (`string[]`).
  * Version 8 (ADR-057, ADR-064, ADR-041 §6.2): removes `units`, persists `mailbox` reports, `threadCleanups`, `Thread.session`,
- * `providers` state and duration/cost root budgets; scopes written by older versions fail closed.
+ * `providers` state and duration/cost root budgets. Each thread also keeps its Turn counter and each threaded Turn has an
+ * ordinal (#2847). Scopes written by older versions fail closed.
  */
 export const STORE_VERSION = 8;
 

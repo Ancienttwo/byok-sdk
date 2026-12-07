@@ -422,7 +422,7 @@
       }
     },
     "main": {
-      "source": "workspace at 472e238d9a0ad15be4ab1146b3a97d478dc8d914",
+      "source": "workspace merging 87221506686f41c712e912ed928c5941d5a8fb62 into 9b1f6d3cd2d1f4d10807006af44bf54f1c83a88b",
       "piDurable": "1.8.0",
       "ledgerTenant": "store-fixture",
       "stores": {

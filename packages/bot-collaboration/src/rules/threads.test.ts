@@ -38,6 +38,19 @@ const allowDefault = (_botId: string, providerKey: string) => providerKey === 'd
 /** The Host's `contentDigest`. The rules import no Node module, so the test uses Web Crypto. */
 const digest = async (text: string) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex')}`;
 
+it('assigns each Turn once and counts independently within a thread', () => {
+  const { state, owner } = setup();
+  const other = openOwnerThread(state, 'main', { requestId: 'other', title: 'Other' }, 1);
+  const input = (id: string, threadId: string) => ({ id, root: id, source: 'user' as const, request: id,
+    botId: 'main', threadId, hop: 0, authority: 'owner' as const });
+  const next = input('next', MAIN);
+  expect(owner.ordinal).toBe(1);
+  expect(addTurn(state, input('other-first', other)).ordinal).toBe(1);
+  expect(addTurn(state, next).ordinal).toBe(2);
+  expect(addTurn(state, next).ordinal).toBe(2);
+  expect(addTurn(state, input('last', MAIN)).ordinal).toBe(3);
+});
+
 it('D3 / D5: a root opens at most four threads, stores provider and reason, and refuses unavailable provider without substituting or spending budget', () => {
   const { state, owner, refused, accept } = setup();
   applyOpenThread(state, owner, 'task-bad', { open_thread: [{ localId: 'new_thread_1', title: 'Bad', request: 'Run', provider: 'missing', reason: 'try' }] }, 0, accept, auto, allowDefault);
@@ -337,7 +350,7 @@ it('D7: openThread only creates the thread, idempotently by requestId; the first
   const turns = Object.keys(state.turns).length;
   const id = openOwnerThread(state, 'main', { requestId: 'r1', title: 'Trip' }, 1);
   expect(openOwnerThread(state, 'main', { requestId: 'r1', title: 'Trip' }, 2)).toBe(id);
-  expect(state.threads[id]).toEqual({ id, botId: 'main', title: 'Trip', origin: 'owner', state: 'open', createdAt: 1 });
+  expect(state.threads[id]).toEqual({ id, botId: 'main', title: 'Trip', origin: 'owner', state: 'open', createdAt: 1, lastTurnOrdinal: 0 });
   expect(Object.keys(state.turns)).toHaveLength(turns);
   expect(() => openOwnerThread(state, 'main', { requestId: 'r2', title: ' ' }, 1)).toThrow(expect.objectContaining({ code: 'invalid_title' }));
   expect(() => openOwnerThread(state, 'main', { requestId: 'r3', title: 'x'.repeat(81) }, 1)).toThrow(expect.objectContaining({ code: 'invalid_title' }));
@@ -346,7 +359,7 @@ it('D7: openThread only creates the thread, idempotently by requestId; the first
   expect(state.threadViews[id]).toEqual({ owner: 7 });
 });
 
-const OPEN = { id: 't', botId: 'main', title: 'T', origin: 'owner', state: 'open', createdAt: 0 } as const;
+const OPEN = { id: 't', botId: 'main', title: 'T', origin: 'owner', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } as const;
 const facts = (fields: Partial<ThreadFacts> = {}): ThreadFacts => ({ turns: [], questions: [], cards: [], actions: [], delegations: [], ahead: [], ...fields });
 const queuedTurn = { id: 'q', status: 'queued' }, endedTurn = { id: 'e', status: 'succeeded', conclusion: 'succeeded', endSeq: 4, statusNote: 'Waiting on quotes' };
 /** D6 vectors: one row per status and reason, and the priority between them. */

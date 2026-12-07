@@ -24,7 +24,7 @@ function rich(): CollaborationState {
     i2: { evidence: 'sha256:y', result: { revision: 2, disposition: { outcome: 'accepted' }, outbox: [] }, root: 'turn:t1' } as CommandRecord };
   state.inputs = {};
   state.threads.exec1 = { id: 'exec1', botId: 'main', title: 'Research', origin: 'owner', state: 'open', provider: 'default', reason: 'Fast',
-    session: { provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: 'sess-1' }, createdAt: 100 };
+    session: { provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: 'sess-1' }, createdAt: 100, lastTurnOrdinal: 0 };
   state.budgets.t1 = { continuation: 1, thread: 1, threadMessage: 2, spentDurationMs: 450, spentCost: 0.02,
     threadContinuations: { exec1: 1 }, active: { 'task-active': { startedAt: 200 } }, settled: { 'task-done': true } };
   state.mailbox = { reports: { rep1: { id: 'rep1', botId: 'main', threadId: 'exec1', status: 'ready_for_review',

@@ -29,7 +29,7 @@ function ownerState(withPeer = false): { state: CollaborationState; turn: Return
     state.team.bots.helper = { id: 'helper', name: 'Helper', role: 'Worker', persona: '', model: 'default', mainBot: false, archived: false,
       revision: '1', readyRevision: '1', execution: template('device', 'helper') }; addMainThread(state, 'helper', 0);
   }
-  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1 };
+  state.threads.work = { id: 'work', botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 1, lastTurnOrdinal: 0 };
   const turn = addTurn(state, { id: 't1', root: 't1', source: 'user', request: 'Work', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
   const exec = addTurn(state, { id: 'exec', root: 'exec', source: 'user', request: 'Run', botId: 'main', threadId: 'work', hop: 0, authority: 'owner' });
   return { state, turn, exec };
@@ -144,7 +144,7 @@ it('keeps both bounds with the most confirmable actions on executor and worst-ca
   expect(execSchema.properties!.confirmable_action!.items!.oneOf).toHaveLength(CONFIRMABLE_MAX);
 
   // Coordinator `main` at 16 overview threads, 16 providers, 8 long time zones and 8 routines fits both bounds.
-  for (let i = 0; i < 16; i++) state.threads[`t-${i}`] = { id: `t-${i}`, botId: 'main', title: `Thread ${i}`, origin: 'owner', state: 'open', createdAt: i + 10 };
+  for (let i = 0; i < 16; i++) state.threads[`t-${i}`] = { id: `t-${i}`, botId: 'main', title: `Thread ${i}`, origin: 'owner', state: 'open', createdAt: i + 10, lastTurnOrdinal: 0 };
   const providers = Array.from({ length: protocol.PROVIDER_ENUM_MAX }, (_, i) => `provider_${i}`);
   const mainSchema = outcomeSchema('main', state, turn, ['default'], routineViews('main', 8, 'report'), outcomeOffer({ timeZones: LONG_ZONES }), undefined, undefined, undefined, providers);
   expect(Buffer.byteLength(JSON.stringify(mainSchema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);

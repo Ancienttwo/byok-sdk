@@ -140,7 +140,7 @@ it('windows excess room history with a notice and keeps other Bots private turns
   roomInput(state, 'context', 'r', 'Discuss', ['b1'], noPublish); advance();
   const turn = Object.values(state.turns)[0]!;
   state.team.notes.push({ id: 'note', text: 'Shared rule' });
-  state.turns.secret = { ...turn, id: 'secret', source: 'user', botId: 'b0', threadId: mainThreadId('b0'), request: 'private owner message' };
+  state.turns.secret = { ...turn, id: 'secret', source: 'user', botId: 'b0', threadId: mainThreadId('b0'), ordinal: ++state.threads[mainThreadId('b0')]!.lastTurnOrdinal, request: 'private owner message' };
   expect(JSON.stringify(turnContext(state, turn))).not.toContain('private owner message');
   expect(JSON.stringify(turnContext(state, { ...turn, source: 'user' }))).not.toContain('private owner message');
   expect(turnContext(state, turn)).toHaveProperty('teamNotes', [{ id: 'note', text: 'Shared rule' }]);

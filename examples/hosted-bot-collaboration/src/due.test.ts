@@ -267,7 +267,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H scope due time and due scheduler 
       const scope = `tenant:${randomUUID()}`;
       await coalescing.seed(scope, state => {
         team(state);
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
       });
       await coalescing.bindDevice(scope, 'device');
       await coalescing.sync(scope, { ...SYNC_OPTIONS, history: undefined });

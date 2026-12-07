@@ -130,7 +130,7 @@ it('ADR-058 D2: an executor Turn schema takes the choices in the confirmable_act
   const work = ownerThreadId('main', 'work');
   const state = { team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived: false, readyRevision: '1' } }, notes: [],
     homeOperations: [], rounds: {}, seats: {}, rooms: {} }, delegations: {}, replies: {}, turns: {},
-    threads: { [work]: { id: work, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0 } } } as unknown as ContextState;
+    threads: { [work]: { id: work, botId: 'main', title: 'Work', origin: 'owner', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } } } as unknown as ContextState;
   const turn: Turn = { id: 't1', root: 't1', botId: 'main', threadId: work, source: 'user', request: 'Open', hop: 0, status: 'queued', authority: 'owner' };
   const basedOn = (choices?: DraftChoices) => outcomeSchema('main', state, turn, ['default'], [], BROWSER_OFFER, undefined, choices)
     .properties!.confirmable_action!.items!.oneOf![0]!.properties!.draft!.properties!.basedOn!.enum;

@@ -3206,6 +3206,7 @@ export interface Thread {
     title: string;
     origin: ThreadOrigin;
     state: 'open' | 'closed';
+    lastTurnOrdinal: number;
     provider?: string;
     reason?: string;
     session?: ThreadSession;
@@ -3474,6 +3475,7 @@ export interface Turn {
     root: string;
     botId: string;
     threadId?: string;
+    readonly ordinal?: number;
     source: TurnSource;
     request: string;
     images?: readonly InputImageBlobRef[];
