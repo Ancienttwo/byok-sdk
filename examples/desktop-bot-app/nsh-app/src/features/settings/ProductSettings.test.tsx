@@ -292,6 +292,90 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitFor("id:settings-page-agents");
   });
 
+  test("the sidebar's usage line names the fullest AIs and opens a compact list that leads to Usage and AI accounts", async () => {
+    const calls: Call[] = [];
+    const fresh = usage({
+      runtimes: [
+        ...usage().runtimes,
+        {
+          runtimeId: "codex-2",
+          label: "ChatGPT",
+          fetchedAt: NOW,
+          usage: { kind: "available", plan: "Pro", rateLimited: false, windows: [{ id: "week", label: "Week", usedRatio: 0.82 }] },
+        },
+      ],
+    });
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: shell(calls, {
+        connect: () => PUBLIC_CONNECT,
+        usage: () => fresh,
+        answer: (method) => (method === "usage.refresh" ? fresh : null),
+      }),
+    });
+    await app.waitFor("id:usage-chip");
+    // The fullest first; the one near its limit is said in words too, never by colour alone.
+    expect(app.shows("id:usage-chip-codex-2 >> text:ChatGPT 82%")).toBe(true);
+    expect(app.shows("id:usage-chip-claude >> text:Claude Code 42%")).toBe(true);
+    expect(app.layout("id:usage-chip-codex-2")!.x < app.layout("id:usage-chip-claude")!.x).toBe(true);
+    expect(calls.filter((call) => call.method === "usage.view")).toHaveLength(1);
+
+    await app.press("id:usage-chip");
+    await app.waitFor("id:usage-popover-claude");
+    expect(app.accessibility("id:usage-popover-claude")?.label).toMatch(/^Claude Code, 42%, resets in 1h 5\dm$/);
+    expect(app.shows("id:usage-popover-claude >> text:· Max")).toBe(true);
+    expect(app.shows("id:usage-popover-codex-signed-out")).toBe(true);
+    expect(app.accessibility("id:usage-popover-pi")?.label).toBe("Pi, —");
+    // Compact only: no account to add, no detail pane.
+    expect(app.shows("text:/Add another account/")).toBe(false);
+
+    await app.press("id:usage-popover-refresh");
+    await app.waitUntil(() => calls.some((call) => call.method === "usage.refresh"));
+    expect(calls.find((call) => call.method === "usage.refresh")?.params).toEqual({ target: "all" });
+
+    // A signed-out AI leads to its sign-in; the list's foot leads to Usage.
+    await app.press("id:usage-popover-codex");
+    await app.waitFor("id:settings-page-agents");
+    await app.press("id:settings-back");
+    await app.press("id:usage-chip");
+    await app.press("id:usage-popover-details");
+    await app.waitFor("id:usage-page");
+  });
+
+  test("moving between other pages reads no quota; entering Usage reads it once", async () => {
+    const calls: Call[] = [];
+    const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
+    await app.waitUntil(() => calls.some((call) => call.method === "usage.view"));
+    const reads = () => calls.filter((call) => call.method === "usage.view").length;
+    const before = reads();
+    for (const page of ["connectors", "permissions", "agents", "general"]) {
+      await app.press(`id:settings-nav-${page}`);
+      await app.waitFor(`id:settings-nav-${page}`);
+    }
+    await app.wait(50);
+    expect(reads()).toBe(before);
+    await app.press("id:settings-nav-usage");
+    await app.waitUntil(() => reads() === before + 1);
+    await app.press("id:settings-nav-general");
+    await app.wait(50);
+    expect(reads()).toBe(before + 1);
+  });
+
+  test("without any AI to report, the sidebar shows no usage line", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: shell(calls, { connect: () => PUBLIC_CONNECT, usage: () => usage({ runtimes: [] }) }),
+    });
+    await app.waitFor(`id:conv-bot-${BOT.id}`);
+    await app.waitUntil(() => calls.some((call) => call.method === "usage.view"));
+    expect(app.shows("id:usage-chip")).toBe(false);
+  });
+
   test("a product meter shows its rows and the billing link", async () => {
     const calls: Call[] = [];
     const app = await openSettingsPage(

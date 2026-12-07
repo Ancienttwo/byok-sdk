@@ -1500,5 +1500,12 @@
   "agents.signInPanel.submit": "Continue",
   "agents.keysRow": "I have an API key",
   "agents.keysOpen": "Add keys",
-  "runtime.signInApp": "Sign in with one button under Settings › AI accounts."
+  "runtime.signInApp": "Sign in with one button under Settings › AI accounts.",
+  "usage.popover.title": "Usage",
+  "usage.popover.details": "Usage details",
+  "usage.popover.accounts": "Manage accounts…",
+  "usage.chip.share": "%{agent} %{share}",
+  "usage.short.days": "%{days}d %{hours}h",
+  "usage.short.hours": "%{hours}h %{minutes}m",
+  "usage.short.minutes": "%{minutes}m"
 }
