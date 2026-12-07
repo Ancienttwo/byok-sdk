@@ -128,6 +128,25 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:permissions-product")).toBe(false);
   });
 
+  test("a failed Connect read keeps the page listed with its Retry", async () => {
+    const calls: Call[] = [];
+    let fail = true;
+    const app = await openSettingsPage(
+      shell(calls, {
+        connect: () => {
+          if (fail) throw Object.assign(new Error("Host busy"), { code: "method_failed" });
+          return { account: null, inboundMcp: mcp() };
+        },
+      }),
+    );
+    await app.waitFor("id:settings-nav-connect");
+    await app.press("id:settings-nav-connect");
+    await app.waitFor("id:connect-retry");
+    fail = false;
+    await app.press("id:connect-retry");
+    await app.waitFor("id:connect-mcp");
+  });
+
   test("sign-in shows the code, the checked link and its QR code, and Cancel names the session", async () => {
     const calls: Call[] = [];
     let current: ConnectView = { account: { label: "Acme", status: { state: "disconnected" } }, inboundMcp: null };

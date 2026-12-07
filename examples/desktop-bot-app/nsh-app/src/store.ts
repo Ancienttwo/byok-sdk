@@ -350,8 +350,13 @@ export const connectView = resource(
   async (): Promise<ConnectView> => await bridge.call("connect.view", undefined),
 );
 
-/** Whether this build has anything under Settings › Connect apps (ADR-065 D2: both slots are optional). */
+/**
+ * Whether Settings lists Connect apps: this build has something under it (ADR-065 D2: both slots are optional), or the
+ * read failed.
+ */
 export const connectAppsAvailable = () => {
+  // A failed read keeps the page listed, so its error and Retry stay reachable.
+  if (connectView.error() !== undefined) return true;
   const view = connectView();
   return Boolean(view?.account ?? view?.inboundMcp);
 };

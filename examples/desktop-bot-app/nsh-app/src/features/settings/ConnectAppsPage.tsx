@@ -617,26 +617,38 @@ const LOG_PAGE = 20;
  * call bumps `recentCallsCount`). More loads the next page before the oldest row shown.
  */
 function CallLog(props: { mcp: InboundMcpView }) {
-  const older = signal<readonly InboundMcpCallLogEntry[]>([]);
+  // Every row loaded so far, newest first. A refresh puts the newest page on top and keeps the older pages when the two
+  // meet (ids are sequential); after a gap it starts again from the newest page.
+  const loaded = signal<readonly InboundMcpCallLogEntry[]>([]);
   const exhausted = signal(false);
   const loadingMore = signal(false);
   const latest = resource(
     () => (hostReady() ? { tick: stateHintCount(), count: props.mcp.recentCallsCount } : false),
     async () => {
-      older.set([]);
-      const rows = await bridge.call("connect.mcpCallLog", { limit: LOG_PAGE });
-      exhausted.set(rows.length < LOG_PAGE);
-      return rows;
+      const page = await bridge.call("connect.mcpCallLog", { limit: LOG_PAGE });
+      const previous = loaded();
+      const oldestNew = page.at(-1);
+      const meets = previous.length > 0 && (oldestNew === undefined || oldestNew.id <= previous[0]!.id + 1);
+      if (meets) {
+        const newestOld = previous[0]!.id;
+        loaded.set([...page.filter((row) => row.id > newestOld), ...previous]);
+      } else {
+        loaded.set(page);
+        exhausted.set(page.length < LOG_PAGE);
+      }
+      return page;
     },
   );
-  const rows = () => [...(latest() ?? []), ...older()];
+  const rows = () => loaded();
   const more = async () => {
     const last = rows().at(-1);
     if (last === undefined || loadingMore()) return;
     loadingMore.set(true);
     try {
       const page = await bridge.call("connect.mcpCallLog", { limit: LOG_PAGE, beforeId: last.id });
-      older.set([...older(), ...page]);
+      // A refresh that restarted the list meanwhile makes this page stale.
+      if (loaded().at(-1)?.id !== last.id) return;
+      loaded.set([...loaded(), ...page]);
       exhausted.set(page.length < LOG_PAGE);
     } finally {
       loadingMore.set(false);
