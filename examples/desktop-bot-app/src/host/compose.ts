@@ -42,7 +42,7 @@ import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from '.
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
 import { WatchService } from './watch/service.ts';
 import {
-  READ_REPORT_TOOL, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand,
+  READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand,
 } from './widgets/protocol.ts';
 import { filePortStore } from './loopback-port.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
@@ -466,11 +466,13 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         agy: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
-    const widgetRules = options.widgetServer
+    // ADR-057 D2: a local `main` answers with widgets, so render_widget counts as a read there (it only shows the
+    // reply in this conversation). Reports stay writes; cloud-origin offers keep render_widget a write (ADR-065 D4b).
+    const widgetRules = (origin: RequestOrigin) => options.widgetServer
       ? Object.keys(WIDGET_TOOL_ROUTES).map(tool => ({
           server: WIDGET_TOOLSET_ID,
           tool,
-          access: tool === READ_REPORT_TOOL ? 'read' as const : 'write' as const,
+          access: tool === READ_REPORT_TOOL || (tool === RENDER_WIDGET_TOOL && origin === 'local') ? 'read' as const : 'write' as const,
           decision: 'allow' as const,
         }))
       : [];
@@ -478,7 +480,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const offerMcpToolRules = (origin: RequestOrigin) => {
       const overrides = toolDecisions.current();
       return Object.freeze([
-        ...widgetRules, ...(origin === 'local' ? effectsMcpToolRules(overrides) : []),
+        ...widgetRules(origin), ...(origin === 'local' ? effectsMcpToolRules(overrides) : []),
         ...productToolRules(productToolsets.mcpToolRules[origin], overrides), ...(options.mcpToolRules ?? []),
       ]);
     };

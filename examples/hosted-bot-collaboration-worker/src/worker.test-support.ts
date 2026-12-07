@@ -380,7 +380,8 @@ export async function openHome(options: Omit<WorkerOptions, 'persist'> = {}, dre
      */
     async bot() {
       const agentId = 'main', execution = template(device!.deviceId, agentId);
-      const token = await substrate.provision(home, OWNER, { models: { default: execution }, dreaming });
+      // A classified model profile (ADR-064 D4), so routine and other executor threads have a provider.
+      const token = await substrate.provision(home, OWNER, { models: { default: { ...execution, logicalModelId: 'glm-5.4' } }, dreaming });
       await substrate.store.seed(home, state => {
         seedCollaboration(state);
         Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
