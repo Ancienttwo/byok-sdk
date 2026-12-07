@@ -335,6 +335,16 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desk
     expect(surfaced).not.toContain('POLICY_DENIED');
   });
 
+  it('ends a run the operating system has not allowed as needs_permission, at the first observe, without backend text', async () => {
+    const { runner: started, backend } = await openDesktop(desktopScenario({ noPermission: true }));
+    const report = await started.run('desktop_run', { basedOn: 'fresh', app: 'Calculator', steps: [{ op: 'observe' }, { op: 'focus' }] });
+    expect(report.outcome).toBe('needs_permission');
+    expect(report.steps[0]).toMatchObject({ index: 0, op: 'observe', ok: false, code: 'needs_permission' });
+    expect(callNames(backend)).not.toContain('desktop_focus_window');
+    expect(await started.close()).toBe(0);
+    expect(JSON.stringify([report, started.stderr])).not.toContain('Accessibility permission not granted');
+  });
+
   it('acts on refs from the accessibility tree, types at the focused element and maps chords per platform', async () => {
     const { runner: started, backend } = await openDesktop();
     const first = await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]));

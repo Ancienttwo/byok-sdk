@@ -21,6 +21,7 @@ import { executionCatalog } from '../conversation/catalog.ts';
 import { effectsOffer } from '../effects/offer.ts';
 import { EffectsService } from '../effects/service.ts';
 import { effectsSettingsFile, effectsSettingsStore } from '../effects/settings.ts';
+import { installTools } from '../effects/fake-tools.ts';
 import { ConversationService } from '../conversation/service.ts';
 import { botViews, conversationItems, turnEnd } from '../conversation/view.ts';
 import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError } from '../store/store.ts';
@@ -46,7 +47,7 @@ const noApprovals = async (): Promise<PendingApprovals> => ({ byBot: new Map(), 
 const noArchive = async () => {};
 /** No external operation is registered, so no Turn is offered `confirmable_action` and no card reaches the connector. */
 const noEffects = {
-  offer: effectsOffer({ settings: () => ({}), latestObservation: () => null }),
+  offer: effectsOffer({ settings: () => ({ browser: false, desktop: false }), latestObservation: () => null }),
   connector: () => ({ start: () => { throw new Error('No external operation is registered'); } }),
 };
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'default' };
@@ -180,11 +181,11 @@ it('runs a confirmed browser_run card on the runner and commits its result as th
   await writeFile(runnerLog, '');
   let effects: EffectsService | undefined;
   const fx = await open(false, [], async (store, root) => {
+    await installTools(root);
     effects = new EffectsService({
       hostStorageRoot: root, runner: { command: process.execPath, args: [fileURLToPath(new URL('../effects/fake-runner.mjs', import.meta.url)), runnerLog, 'delay=400'] },
       store: effectsSettingsStore(effectsSettingsFile(root)), changed: () => {}, runtimeBase: root,
-      settings: { browser: { agentBrowser: '/opt/agent-browser', chrome: '/opt/chrome' } },
-      probe: { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} },
+      settings: { browser: true, desktop: false },
     });
     const connector = await effects.bind({ store, offerChanged: () => f!.conversation.offerChanged() }, []);
     return { offer: effects.offer, connector };
@@ -245,8 +246,8 @@ it('runs a confirmed browser_run card on the runner and commits its result as th
   const schemaOf = (turnId: string) => (fx.conversation.bot.core.intent(turnId)!.execution.payload.terminalProjection as { schema: { properties: Record<string, unknown> } }).schema;
   expect(JSON.stringify(schemaOf(result.id).properties.confirmable_action)).toContain('{"enum":["obs-0000000000000001","fresh"]}');
 
-  // Unregistering the browser takes browser_run out of the offer for Turns frozen after it.
-  expect(await effects!.saveSettings({})).toMatchObject({ ok: true });
+  // Turning browser use off takes browser_run out of the offer for Turns frozen after it.
+  expect(await effects!.setEnabled({ backend: 'browser', enabled: false })).toMatchObject({ settings: { browser: false } });
   await (await running(fx, result.id)).finish({}, true, 'Opened.');
   const later = await fx.conversation.send('a2', WRITER.id, mainThreadId(WRITER.id), 'Anything else?');
   await running(fx, later);

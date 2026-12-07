@@ -1,6 +1,6 @@
 /**
- * The external operations K8 offers a Bot Turn (ADR-058 D1, D2): `browser_run` when the browser backend is registered,
- * `desktop_run` when the desktop backend is. The Conversation adds `confirmable_action` to the Turn's actions only when
+ * The external operations K8 offers a Bot Turn (ADR-058 D1, D2): `browser_run` while browser use is on, `desktop_run`
+ * while computer use is on. The Conversation adds `confirmable_action` to the Turn's actions only when
  * one of them is. The closed drafts come from `src/effects/protocol.ts`; per Bot, the Host narrows each draft's `basedOn`
  * to its session's latest observation and `fresh` when the Turn freezes.
  */
@@ -12,7 +12,7 @@ import type { SessionKey } from './sessions.ts';
 import type { EffectsSettings } from './types.ts';
 
 export interface EffectsOffer {
-  /** The registered external operations, for Turns frozen from now on. */
+  /** The switched-on external operations, for Turns frozen from now on. */
   confirmable(): ConfirmableSpec[];
   /** The `basedOn` values of one Bot's Turn, for each offered branch (K8 `draftChoices`). */
   choices(botId: string): DraftChoices;
@@ -27,7 +27,7 @@ export function effectsOffer(source: {
 }): EffectsOffer {
   const offered = () => {
     const settings = source.settings();
-    return { browser: settings.browser !== undefined, desktop: settings.desktop !== undefined };
+    return { browser: settings.browser, desktop: settings.desktop };
   };
   return {
     confirmable() {
