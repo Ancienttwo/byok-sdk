@@ -14,7 +14,7 @@ import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import * as client from '@byok-sdk/client';
-import { SkillRegistry, type DaemonConfig, type DeviceCredentialBackend } from '@byok-sdk/client';
+import { SkillRegistry, type DeviceCredentialBackend } from '@byok-sdk/client';
 import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
@@ -558,7 +558,7 @@ describe('desktop Host composition', () => {
     const host = superviseHost({ ...options(), widgetServer: widgetTestServer() }, { input, output });
     try {
       await call('hello', { bridgeVersion: BRIDGE_VERSION });
-      await running;
+      await Promise.race([running, host.then(() => { throw new Error('Host stopped before reaching running state'); })]);
       await daemon.mock.results[0]!.value.whenOpen({ signal: AbortSignal.timeout(5000) });
       expect(await call('settings.setProviders', PI_PROVIDER_CONFIG)).toMatchObject({ result: PI_PROVIDER_CONFIG });
       expect(await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' })).toMatchObject({ result: null });
@@ -620,12 +620,7 @@ describe('desktop Host composition', () => {
     } finally { seeded.close(); }
     const runtime = new DesktopResultRuntime();
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
-    let resolveOfferOptions: DaemonConfig['resolveOfferOptions'];
-    const create = client.createDaemonWithAdapters;
-    const daemons = vi.spyOn(client, 'createDaemonWithAdapters').mockImplementation((daemonConfig, ...rest) => {
-      resolveOfferOptions = daemonConfig.resolveOfferOptions;
-      return create(daemonConfig, ...rest);
-    });
+    const daemons = vi.spyOn(client, 'createDaemonWithAdapters');
     const input = vi.spyOn(BotCollaboration.prototype, 'input');
     try {
       const host = await composeHost(config);
@@ -642,6 +637,7 @@ describe('desktop Host composition', () => {
           if (!found) throw new Error('Reader Turn has not frozen yet');
           return found;
         }, { timeout: 10_000 });
+        const resolveOfferOptions = daemons.mock.calls[0]?.[0].resolveOfferOptions;
         expect(resolveOfferOptions).toBeDefined();
         expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({
           resourceFolders: [notes],
@@ -756,11 +752,7 @@ describe('desktop Host composition', () => {
     const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
     await mkdir(path.dirname(file), { recursive: true });
     seedStore(file);
-    const runtime = new ResultStubAdapter(), withoutMcp = new ResultStubAdapter();
-    Object.defineProperty(runtime, 'descriptor', { value: {
-      ...runtime.descriptor, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
-      capabilities: { ...runtime.descriptor.capabilities, resume: true },
-    } });
+    const runtime = new DesktopResultRuntime(), withoutMcp = new ResultStubAdapter();
     Object.defineProperty(withoutMcp, 'descriptor', { value: {
       ...withoutMcp.descriptor, id: 'codex', requiresMcpToolsetToolObservation: false,
       capabilities: { ...withoutMcp.descriptor.capabilities, mcpToolsets: false },
@@ -845,7 +837,9 @@ describe('desktop Host composition', () => {
       await cancel(firstTurn);
 
       const nextTurn = await send('writer-next');
-      expect((await intent(nextTurn)).execution.payload.requiredToolsets).toEqual(selection);
+      const next = await intent(nextTurn);
+      expect(next.execution.payload.requiredToolsets).toEqual(selection);
+      await vi.waitFor(() => expect(runtime.sessions.get(next.taskId)?.closed).toBe(false), { timeout: 10_000 });
       expect((await intent(await send('reader-next', 'reader'))).execution.payload.requiredToolsets).toBeUndefined();
       await handlers['bot.save']({ ...edited, toolsets: [], toolsetsRevision });
       expect((await handlers['settings.toolsets'](undefined)).toolsets.find(({ id }) => id === 'docs')?.usedByBots).toEqual([]);
