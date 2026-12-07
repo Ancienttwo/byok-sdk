@@ -2506,7 +2506,10 @@ export interface DaemonBranding {
     accent?: string;
 }
 export interface DaemonOfferOptions {
-    readonly resourceFolders?: readonly string[];
+    readonly resourceFolders?: readonly {
+        readonly path: string;
+        readonly access: 'read' | 'write';
+    }[];
     readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
     readonly cloudflareCli?: {
         readonly binDir: string;
