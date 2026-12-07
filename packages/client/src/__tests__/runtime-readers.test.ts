@@ -324,7 +324,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
 it('lists agy models and reads account usage on native default state without an owned home or proxy', async () => {
   const script = String.raw`
 const [command, query] = process.argv.slice(1);
-if (command === '--version') { console.log('1.5.22'); process.exit(0); }
+if (command === '--version') { console.log('1.5.25'); process.exit(0); }
 if (command === 'models') { console.log('gemini-4-neon  Gemini 4 Neon'); process.exit(0); }
 if (command === '-p' && query === '/usage') {
   console.log(JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups: [{ name: 'Gemini Models', buckets: [{ name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.75 }] }] } } }));
@@ -509,10 +509,10 @@ it.skipIf(process.platform === 'win32')('keeps native version floor evidence loc
   const adapter = new AgyAdapter({ home: path.join(dir, 'owned'), resolveKey: async () => 'fixture-key', resolveBin: () => ({ command: executable, source: 'env' }),
     runtimeEnvironment: { base: 'allowlist' } });
   const { observations, ...hello } = await detectRuntimes([adapter]);
-  const versions = { installedVersion: '1.4.9', requiredVersion: '1.5.22' };
+  const versions = { installedVersion: '1.4.9', requiredVersion: '1.5.25' };
   expect(parseControlStatusRuntimes({ runtimes: observations })?.[0]).toMatchObject({
     unsupportedVersion: versions,
-    upgrade: { state: 'required', installedVersion: '1.4.9', minimumVersion: '1.5.22', command: 'agy update' },
+    upgrade: { state: 'required', installedVersion: '1.4.9', minimumVersion: '1.5.25', command: 'agy update' },
   });
   const lines = formatLiveStatusLines({
     pid: 1, uptimeMs: 1, paired: true, lifecycle: { phase: 'running', connection: 'open' }, runtimes: observations,
@@ -521,7 +521,7 @@ it.skipIf(process.platform === 'win32')('keeps native version floor evidence loc
     operationalHealth: { availability: 'available', state: 'healthy', failureCount: 0, failureThreshold: 1, windowMs: 1000, crashCount: 0 },
     activeTasks: [], approvals: [], approvalsPending: 0, queueWatermarks: [], storage: unmeasuredRetentionSnapshot(),
   });
-  expect(lines).toContain('live-runtimes: agy=refused:version_unsupported(installedVersion=1.4.9 requiredVersion=1.5.22)');
+  expect(lines).toContain('live-runtimes: agy=refused:version_unsupported(installedVersion=1.4.9 requiredVersion=1.5.25)');
   const audit = createDaemonRecordProjector().project({ kind: 'runtimes-detected', ts: new Date().toISOString(), runtimes: observations });
   for (const projection of [hello, audit]) {
     expect(JSON.stringify(projection)).not.toMatch(/installedVersion|requiredVersion|1\.4\.9|1\.5\.22/);
