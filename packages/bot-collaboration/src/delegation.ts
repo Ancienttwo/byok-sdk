@@ -1,5 +1,5 @@
-import { hash, taskId as taskIdOf, type LedgerState } from '@byok-sdk/server/execution-core';
-import type { CollaborationState, Delegation, DelegationCancel } from './model.js';
+import { taskId as taskIdOf, type LedgerState } from '@byok-sdk/server/execution-core';
+import { intentFor, type CollaborationState, type Delegation, type DelegationCancel } from './model.js';
 import * as rules from './rules/delegation.js';
 
 // K8 adapter for the pure delegation rules in `rules/delegation.ts`. It reads the K4 intent facts of each Turn from the ledger.
@@ -12,8 +12,8 @@ export { BOT_REPLY_MAX_BYTES, BOT_REQUEST_MAX_BYTES, CONTEXT_FIXED_MAX_BYTES, DE
   type DelegationTimers, type RootBudgetPolicy } from './rules/delegation.js';
 
 /** The K4 facts of each Turn, read by Turn id when a rule asks for them. */
-export function intentFacts(s: Pick<LedgerState, 'intents' | 'executions'>): rules.IntentFacts {
-  const intent = (key: string) => s.intents[hash(key)];
+export function intentFacts(s: Pick<LedgerState, 'application' | 'intents' | 'executions'>): rules.IntentFacts {
+  const intent = (key: string) => intentFor(s, key);
   return {
     intent: key => {
       const row = intent(key);
@@ -21,7 +21,7 @@ export function intentFacts(s: Pick<LedgerState, 'intents' | 'executions'>): rul
     },
     started: key => {
       const row = intent(key);
-      return !!row && Array.from({ length: row.generation + 1 }, (_, g) => s.executions[taskIdOf(key, g)]).some(execution =>
+      return !!row && Array.from({ length: row.generation + 1 }, (_, g) => s.executions[taskIdOf(row.key, g)]).some(execution =>
         execution?.started || execution?.terminal !== undefined && execution.terminal.envelope.type !== 'task.decline');
     },
     declineCode: key => {
@@ -36,13 +36,13 @@ export function intentFacts(s: Pick<LedgerState, 'intents' | 'executions'>): rul
   };
 }
 /** Only the intent rows: cancel arbitration reads no execution. */
-export function intentRows(s: Pick<LedgerState, 'intents'>): Pick<rules.IntentFacts, 'intent'> {
-  return { intent: key => intentFacts({ intents: s.intents, executions: {} }).intent(key) };
+export function intentRows(s: Pick<LedgerState, 'application' | 'intents'>): Pick<rules.IntentFacts, 'intent'> {
+  return { intent: intentFacts({ ...s, executions: {} }).intent };
 }
 export function observeDevices(s: LedgerState, state: CollaborationState, devices: ReadonlyMap<string, boolean>, emit: rules.Publish): void {
   rules.observeDevices(state, intentFacts(s), devices, emit);
 }
-export function arbitrateCancel(s: Pick<LedgerState, 'intents'>, state: CollaborationState, d: Delegation, now: number, emit: rules.Publish,
+export function arbitrateCancel(s: Pick<LedgerState, 'application' | 'intents'>, state: CollaborationState, d: Delegation, now: number, emit: rules.Publish,
   reason?: DelegationCancel['reason'], rootBudget?: rules.RootBudgetPolicy): boolean {
   return rules.arbitrateCancel(state, intentRows(s), d, now, emit, reason, rootBudget);
 }

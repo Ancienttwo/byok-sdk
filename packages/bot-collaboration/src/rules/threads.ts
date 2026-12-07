@@ -10,10 +10,11 @@ import type { Card, MessageRef, Question, Turn, TurnFailure } from './turn.js';
  * holds no status: `threadStatus` derives it each time (D6).
  */
 export type ThreadOrigin = 'main' | 'owner' | 'bot' | 'delegation' | 'routine' | 'watch';
-/** ADR-057 D4: cross-Turn runtime session bound to an executor thread. Cleared on retarget/reopen so the next Turn starts fresh. */
+/** ADR-057 D4: cross-Turn runtime session bound to an executor thread. */
 export interface ThreadSession {
   readonly provider: string;
   readonly runtimeId: string;
+  readonly profileRevision: string;
   readonly sessionRef: string;
 }
 export interface Thread {
@@ -26,14 +27,14 @@ export interface Thread {
   provider?: string;
   /** ADR-057 D5: short selection rationale from `open_thread` or `retarget_thread`. */
   reason?: string;
-  /** ADR-057 D4: active runtime session; cleared on `retarget_thread` or `reopenThread`. */
+  /** ADR-057 D4: the last session, compared with the next offer's provider, runtime and profile. */
   session?: ThreadSession;
   /** A `bot` thread: the thread of the Turn whose `open_thread` opened it. Its first Turn reads that thread as background (D4). */
   parentThreadId?: string;
   createdAt: number; closedAt?: number;
 }
 /** ADR-057 D4 / D9: why a thread's runtime session started fresh instead of resuming. */
-export type SessionResetReason = 'retarget' | 'reopen' | 'resume_failed' | 'runtime_changed';
+export type SessionResetReason = 'retarget' | 'reopen' | 'resume_failed' | 'runtime_changed' | 'profile_changed';
 /**
  * ADR-057 D7: durable post-close cleanup intent for a closed non-`main` thread (unpin reader session
  * and clean its git worktree if any). `waiting_turn` waits until all already-submitted running Turns conclude,

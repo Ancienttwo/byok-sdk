@@ -361,7 +361,7 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
       it('D7 close disposition: running Turn finishes first, then emits ready cleanup intent and clears session', () => {
         const state = makeState();
         const tid = openOwnerThread(state, 'main', { requestId: 'run', title: 'Work' }, 0);
-        state.threads[tid]!.session = { provider: 'default', runtimeId: 'claude', sessionRef: 'sess-1' };
+        state.threads[tid]!.session = { provider: 'default', runtimeId: 'claude', profileRevision: '1', sessionRef: 'sess-1' };
         const runningTurn = addTurn(state, { id: 'rt1', root: 'rt1', source: 'user', request: 'run', botId: 'main', threadId: tid, hop: 0, authority: 'owner' });
         const published: string[] = [];
         const closeFacts: CloseFacts = {
@@ -374,7 +374,7 @@ export function threadLifecycleVectors({ describe, it, expect }: VectorTestApi, 
         expect(readyThreadCleanups(state)).toEqual([]);
         expect(published).toEqual([]);
         expect(Object.values(state.threadCleanups ?? {})).toEqual([expect.objectContaining({
-          threadId: tid, status: 'waiting_turn', waitingTurnIds: ['rt1'], session: { provider: 'default', runtimeId: 'claude', sessionRef: 'sess-1' },
+          threadId: tid, status: 'waiting_turn', waitingTurnIds: ['rt1'], session: { provider: 'default', runtimeId: 'claude', profileRevision: '1', sessionRef: 'sess-1' },
         })]);
         // Before Turn concludes, settleThreadCleanups changes nothing.
         expect(settleThreadCleanups(state, 1_500, id => { published.push(id); })).toEqual([]);

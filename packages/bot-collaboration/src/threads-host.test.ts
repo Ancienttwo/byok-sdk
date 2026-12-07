@@ -26,7 +26,7 @@ it('ADR-057 on the Host: two reader threads run in parallel, keep their own hist
   await t.finish(first, { status_note: 'Flights held until Friday' });
   // Each thread's ContextPack holds only its own history.
   expect(JSON.stringify(t.context(second).history)).not.toContain('Book the flights');
-  expect(t.context(second).thread).toEqual({ id: b, title: 'Taxes', origin: 'owner' });
+  expect(t.context(second).thread).toEqual({ id: b, title: 'Taxes', origin: 'owner', provider: 'default' });
   expect(host.threadStatus(a)).toMatchObject({ status: 'ready_for_review', reason: { kind: 'reply', turnId: first } });
   await host.markThreadViewed(a);
   expect(host.threadStatus(a)).toEqual({ threadId: a, status: 'idle', note: 'Flights held until Friday' });

@@ -1238,6 +1238,7 @@ export const DECLINE_CODES = [
   ...OFFER_ADMISSION_DECLINE_CODES,
   ...PREPARED_OFFER_DECLINE_CODES,
   ...InputPreparationRejectionReasonSchema.options,
+  'reader_session_unavailable',
 ] as const;
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 /**
@@ -1265,6 +1266,10 @@ const DeclineFields = z.object({
   admission: OfferAdmissionTimingsSchema.optional(),
 });
 
+function readerDeclineIsPermanent(payload: { code?: string; retryable?: boolean }): boolean {
+  return payload.code !== 'reader_session_unavailable' || payload.retryable !== true;
+}
+
 /** A decline code as this version understands it: one it does not know reads as `unknown`, its raw token kept. */
 export type TaskDeclineCodeReading =
   | { readonly code: TaskDeclineCode }
@@ -1283,7 +1288,7 @@ export function readDeclineCode(code: string): TaskDeclineCodeReading {
 const TaskDeclinePlainPayloadSchema = DeclineFields.refine(
   (p) => !(SEALED_DECLINE_CODES as readonly unknown[]).includes(p.code) || (p.reason === p.code && p.retryable !== true),
   { message: 'a sealed code needs reason === code, not retryable' },
-);
+).refine(readerDeclineIsPermanent, { message: 'reader_session_unavailable is non-retryable' });
 
 /**
  * daemon -> server: batch of normalized agent events.
@@ -1851,7 +1856,8 @@ export const TaskDeclineSealedPayloadSchema = DeclineFields.omit({ reason: true 
     code: z.union([z.enum(SEALED_BRANCH_DECLINE_CODES), unrecognizedToken(DECLINE_CODES)]).optional(),
     sealed: SealedTaskOutputSchema,
   })
-  .strict();
+  .strict()
+  .refine(readerDeclineIsPermanent, { message: 'reader_session_unavailable is non-retryable' });
 
 /** daemon -> server: `task.cancelled` of a sealed task. `reason` is sealed. */
 export const TaskCancelledSealedPayloadSchema = TaskCancelledPlainPayloadSchema.omit({ reason: true })

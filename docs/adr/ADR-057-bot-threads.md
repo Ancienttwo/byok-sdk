@@ -30,7 +30,7 @@ appliesTo:
 
 **D1. 线程是 K8 的记录，每个非 Room 席位的 Turn 属于一个线程。**
 
-- `Thread` 字段：`id`、`botId`、`title`（非空白，≤ 80 码位）、`origin`（`main` | `owner` | `bot` | `delegation` | `routine` | `watch`）、`state`（`open` | `closed`）、`provider?`（非 `main` 线程绑定的 Host `models` 模板键，见 [ADR-064](./ADR-064-model-profiles-and-provider-selection.md)）、`session?`（`{ provider, runtimeId, sessionRef }`，见 D4）、`parentThreadId?`（`bot` 线程的发起线程）、`createdAt`、`closedAt?`。
+- `Thread` 字段：`id`、`botId`、`title`（非空白，≤ 80 码位）、`origin`（`main` | `owner` | `bot` | `delegation` | `routine` | `watch`）、`state`（`open` | `closed`）、`provider?`（非 `main` 线程绑定的 Host `models` 模板键，见 [ADR-064](./ADR-064-model-profiles-and-provider-selection.md)）、`session?`（`{ provider, runtimeId, profileRevision, sessionRef }`，见 D4）、`parentThreadId?`（`bot` 线程的发起线程）、`createdAt`、`closedAt?`。
 - `Turn` 字段：每个非 Room 席位的 Turn 在插入时设定不可变 `threadId`；所有终止路径均写入账本提交序号 `endSeq` 与 Host 时钟时间戳 `endedAt`（终态 sync 时写入）。
 - **`root` 继承规则**：一次用户输入、回答或外部触发派生出的全部工作同属一个 root。
   - 新 root：`user`、`answer`、`routine`、`watch`、`bot_request`、owner 转发产生的 Turn。
@@ -71,14 +71,11 @@ appliesTo:
 
 **D4. 线程跨 Turn 续接会话（R2a）。**
 
-- **会话记录与目录复用**：`Thread.session = { provider, runtimeId, sessionRef }` 在 Turn 终态 sync 时写入；首个 Turn 新开会话。后续 Turn 由 K8 把上一 Turn 返回的 `sessionRef` 带进 offer，daemon 复用现有 reader handoff 机制回到该会话记录的 run 目录（`packages/client/src/daemon/task-runner/offer-workspace.ts`），保持 `runs/<taskId>` 目录命名不变。
-- **增量 ContextPack**：每个 Turn 仍发送 ContextPack；续接时仅发送上一 Turn 之后的增量事件（`main` 发来的消息、owner 输入、相关回报）与当前记忆版本。线程读取的记忆文件始终是 home 里的实时文件。
-- **四类断点自动降级为新会话**：遇到以下任一不可续接断点时，自动降级为新会话，不算失败：
-  1. `retarget_thread` 更换了 provider 或 runtime（handoff 按 runtime 精确匹配，跨 runtime 不可续接）；
-  2. Bot 的 `profileRevision` 变更（persona、工具或模型模板变动，`sameAgentRef` 拒绝旧会话——设定变更后应开新会话）；
-  3. run 目录已被清理（`AgentHomeReaderRunMissingError`，不可重试的 decline）；
-  4. 其他 handoff 不匹配。
-  K8 收到上述 decline 后，立即以新会话重提同一个 Turn 一次，不进入 `needs_you`；仅当新会话重提仍失败时才按失败处理。降级时记录 `session_reset` 事实并在线程卡显示「新会话」及原因，同时向新会话提供一份线程摘要（最近若干 Turn 的结论、未完成事项、run 目录中留下的文件清单）。
+- **会话记录与目录复用**：K8 在 Turn 终态 sync 时写入 `Thread.session = { provider, runtimeId, profileRevision, sessionRef }`。首个 Turn 新开会话。仅当线程当前的 provider、runtime 与 Bot 的 `profileRevision` 均与记录一致时，K8 才发送 `session: { mode: 'resume', sessionRef }`。daemon 通过 reader handoff 复用该会话的 `runs/<taskId>` 目录。
+- **K8 可见断点**：`retarget_thread` 更换了 provider、当前模板的 runtime 改变，或 Bot 的 `profileRevision` 改变时，K8 直接发送 `fresh`，不先请求设备续接。Turn 分别记录 `sessionReset: 'retarget'`、`'runtime_changed'` 或 `'profile_changed'`。
+- **设备侧断点**：reader run 目录已被清理（`AgentHomeReaderRunMissingError`）或 handoff 不匹配时，daemon 用不可重试的 `reader_session_unavailable` 拒绝续接。K8 在同一 Turn 下用带固定后缀的派生 K4 intent key 重提一次 `fresh`，记录 `sessionReset: 'resume_failed'`。同步、取消与状态均追踪新的 intent；只有新 intent 失败时才按 Turn 失败处理。home 忙仍使用原有的可重试 decline。
+- **ContextPack**：续接时仅发送上一 Turn 之后的增量事件，例如 `main` 发来的消息、owner 输入与相关回报。已有线程新开会话时，K8 提供线程摘要，包含最近若干 Turn 的结论与未完成事项。线程读取 home 中的实时记忆文件。
+- **Routine 会话**：routine 模板按版本冻结，因此每个 routine occurrence Turn 都新开会话（`fresh`），已有会话记录时随附线程摘要，不记录 `session_reset`。
 - **固定保留（Pinning）**：新增 client API `Daemon.pinReaderSessions(agentRef, sessionRefs)`。K8 在线程开启、关闭、重开或切换会话时向 daemon 声明该 Bot 活线程的固定会话集合（上限 `BOT_ACTIVE_THREADS_MAX = 16`，包含全部未结工作线程及按最近活动补足的打开线程；`16 < 32`，不会挤爆每 home 32 个 / 7 天的 reader 清理窗口）。清理器跳过固定集合内的 run 目录，其余按既有策略清理。线程关闭或自动关闭后取消固定；重开线程从新会话开始。
 - **上下文压缩与 runtime 准入**：会话上下文变长交给各 runtime 原生压缩，Host 不另设轮数上限。不支持 reader 与续接的 runtime（durable Pi、Cursor、OpenCode v2）不进入执行者白名单；白名单内 runtime（非 durable Pi、Claude Code、Codex、agy）均须通过跨 Turn 续接与四类降级实测。
 

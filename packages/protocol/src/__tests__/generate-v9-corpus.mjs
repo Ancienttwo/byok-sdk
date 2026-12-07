@@ -93,7 +93,14 @@ const agyEnvelopes = [
   payload,
 }));
 
-writeLines('v9.envelopes.ndjson', [...v8Envelopes.map(envelope), ...agyEnvelopes]);
+const sealedDecline = v8Envelopes.find(row => row.type === 'task.decline' && row.payload.sealed && row.payload.code === 'agent_home_reader_busy');
+const readerDeclines = [
+  { reason: 'Reader handoff is unavailable', retryable: false, code: 'reader_session_unavailable' },
+  { ...sealedDecline.payload, retryable: false, code: 'reader_session_unavailable' },
+].map((payload, index) => ({
+  ...envelope(sealedDecline), id: `00000000-0000-4000-8000-00000000421${2 + index}`, payload,
+}));
+writeLines('v9.envelopes.ndjson', [...v8Envelopes.map(envelope), ...agyEnvelopes, ...readerDeclines]);
 writeLines('v9.http.ndjson', readLines('v8.http.ndjson').map(line => ({
   ...line,
   body: JSON.stringify(httpValue(line.surface, JSON.parse(line.body))),

@@ -91,6 +91,19 @@ export interface Turn {
   blockedReason?: string; profileFailure?: { sequence: number; revision: string; reason: string }; outcome?: Json; conclusion?: string; reported?: boolean;
 }
 export interface SealedRoutineRef { routineId: string; definitionVersion: number }
+const FRESH_RETRY_SUFFIX = ':fresh';
+/** The live K4 key of a Turn. The declined resume keeps its original key for K4 readback. */
+export function turnIntentKey(turn: Pick<Turn, 'id' | 'sessionReset'>): string {
+  return turn.sessionReset === 'resume_failed' ? turn.id + FRESH_RETRY_SUFFIX : turn.id;
+}
+/** Resolve a K4 callback to its K8 Turn, including the Turn's fresh replacement. */
+export function turnForIntent<T extends Pick<Turn, 'id' | 'sessionReset'>>(turns: Readonly<Record<string, T>>, key: string): T | undefined {
+  const direct = Object.hasOwn(turns, key) ? turns[key] : undefined;
+  if (direct || !key.endsWith(FRESH_RETRY_SUFFIX)) return direct;
+  const id = key.slice(0, -FRESH_RETRY_SUFFIX.length);
+  const turn = Object.hasOwn(turns, id) ? turns[id] : undefined;
+  return turn && turnIntentKey(turn) === key ? turn : undefined;
+}
 export type Verdict = 'answered' | 'failed' | 'cancelled' | 'refused' | 'expired' | 'abandoned';
 export interface ReplyEntry {
   delegationId: string; from: string; request: string; verdict: Verdict; reason?: string;

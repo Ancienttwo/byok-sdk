@@ -2756,6 +2756,7 @@ other known code.
 | **Agent home** | |
 | `agent_home_writer_busy` | The Agent home already has a writer Attempt, or its lease or initialization conflicts |
 | `agent_home_reader_busy` | The Agent home cannot admit another memory-reader Attempt |
+| `reader_session_unavailable` | A memory-reader resume cannot use its recorded handoff or run directory. The decline is non-retryable. |
 | **Sealed task input** (§2.5; plaintext branch only, `reason` is the code) | |
 | `sealed_key_unavailable` | The device holds no usable scope key, or cannot seal its output |
 | `sealed_open_failed` | The sealed offer or steer did not open |

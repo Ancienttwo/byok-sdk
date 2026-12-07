@@ -16,6 +16,15 @@ import { enrollSecondDevice } from './second-device.test-support.js';
 import { botLedgerOptions } from '../compaction.js';
 import { settlingConnector } from '../card-connector.test-support.js';
 
+export class ReaderStubAdapter extends BotStubAdapter {
+  override readonly descriptor = freezeRuntimeAdapterDescriptor({
+    ...superDescriptor, coordinator: 'prompt-only', readerResourceFolders: true,
+    capabilities: { ...superDescriptor.capabilities, resume: true },
+  });
+}
+
+const superDescriptor = new BotStubAdapter().descriptor;
+
 /**
  * Real embedded server, HTTP, daemon, persona writes, and submit_result helper.
  * `routeMessages` installs `host.consumeMessage` as the server consumer.
@@ -61,13 +70,7 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
   let http: Awaited<ReturnType<typeof listen>> | undefined = await listen(0);
   const address = http.address();
   if (!address || typeof address === 'string') throw new Error('Missing HTTP address');
-  const { descriptor } = new BotStubAdapter();
-  const adapter: BotStubAdapter = new class extends BotStubAdapter {
-    override readonly descriptor = freezeRuntimeAdapterDescriptor({
-      ...descriptor, coordinator: 'prompt-only', readerResourceFolders: true,
-      capabilities: { ...descriptor.capabilities, resume: true },
-    });
-  }();
+  const adapter: BotStubAdapter = new ReaderStubAdapter();
   const projection = createBotPersonaProjection();
   const daemon = createDaemonWithAdapters({ productId, productName: 'K8b', localAgentRelease: { version: '0.0.0-test' },
     serverUrl: `http://127.0.0.1:${address.port}`, storeDir: join(root, 'sdk'),

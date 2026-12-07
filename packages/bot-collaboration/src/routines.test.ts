@@ -10,7 +10,7 @@ import { BotCollaboration, type BotOptions } from './host';
 import { json, stateOf } from './model';
 import { botRoutines, createDefinition, endable, owned, ownerRoutineUpdate, routineOccurrence, updateDefinition } from './routines';
 import { DAILY, deliverRoutine, routineOf, routineRow, seedRoutine } from './routines.test-support';
-import { settleOutsideK8 } from './__tests__/team.test-support';
+import { ReaderStubAdapter, settleOutsideK8 } from './__tests__/team.test-support';
 import { outcomeSchema } from './schema';
 import { botLedgerOptions } from './compaction';
 import { routineThreadId } from './rules/threads';
@@ -28,7 +28,8 @@ afterEach(async () => { await bot?.close(); await fixture?.close(); bot = undefi
 const schedule: RoutineScheduleFields = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24, tz: 'UTC' };
 async function setup(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> {
   clock = Date.now();
-  fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot!.consume(wake, signal) });
+  fixture = await openHost({ adapter: new ReaderStubAdapter(), externalCore: true, ledgerOptions: botLedgerOptions,
+    consume: (wake, signal) => bot!.consume(wake, signal) });
   bot = new BotCollaboration(fixture.server, fixture.ledger, { ...testProviderOptions(), botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
     now: () => clock, dreaming: false, ...rest });
   return bot;
@@ -150,7 +151,11 @@ it('keeps a running routine Turn and only the latest queued one when slots overl
   await due(id);
   expect(occurrences(id).map(row => row.conclusion)).toEqual([undefined, 'superseded', undefined]);
   expect(turns().map(turn => turn.conclusion)).toEqual([undefined, 'superseded', undefined]);
-  expect(turns().map(turn => turn.status)).toEqual(['processing', 'failed', 'processing']);
+  expect(turns().map(turn => turn.status)).toEqual(['processing', 'failed', 'queued']);
+  expect(bot!.core.intent(turns()[1]!.id)).toBeUndefined();
+  expect(bot!.core.intent(turns()[2]!.id)).toBeUndefined();
+  await finish(turns()[0]!.id);
+  await running(turns()[2]!.id);
 });
 
 it('holds a due undelivered slot on update, runs it with the old version, and switches when its Turn settles', async () => {

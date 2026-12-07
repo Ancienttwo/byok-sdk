@@ -110,8 +110,8 @@ export function applyRetitleThread(state: Pick<ThreadActionState, 'threads'>, tu
 }
 /**
  * D5: coordinator `retarget_thread` switches an open non-`main` thread to another available provider after rechecking
- * `providerAvailable` (refuses with `provider_unavailable` without substitution) and clears `Thread.session` so the next Turn
- * starts a fresh session (D4).
+ * `providerAvailable` (refuses with `provider_unavailable` without substitution). The next offer compares the old session
+ * with the selected provider (D4).
  */
 export function applyRetargetThread(state: Pick<ThreadActionState, 'threads'>, turn: Turn, outcome: BotTurnOutcome, accept: ThreadAccept,
   providerAvailable?: ProviderAvailable): void {
@@ -126,7 +126,6 @@ export function applyRetargetThread(state: Pick<ThreadActionState, 'threads'>, t
     }
     target.provider = action.provider;
     target.reason = reason;
-    delete target.session;
   }));
 }
 /**

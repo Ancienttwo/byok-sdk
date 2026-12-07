@@ -1,9 +1,9 @@
 import type { ResultSchema } from '@byok-sdk/protocol';
 import { emptyTeam, type TeamState } from './team-model.js';
-import type { Json } from '@byok-sdk/server/execution-core';
+import { hash, type LedgerState, type Json } from '@byok-sdk/server/execution-core';
 import type { ChannelState } from './delivery-routing.js';
 import type { InputBatch, UserInput } from './rules/coalesce.js';
-import { json, type ActiveBudgetRun, type Budget, type Card, type Question, type Rejection, type Turn, type TurnFailure } from './rules/turn.js';
+import { json, turnIntentKey, type ActiveBudgetRun, type Budget, type Card, type Question, type Rejection, type Turn, type TurnFailure } from './rules/turn.js';
 import type { AcceptedReply, Batch, Delegation, RootBudgetPolicy } from './rules/delegation.js';
 import type { CommandRecord } from './rules/commit.js';
 import type { DeviceTopology } from './topology.js';
@@ -20,6 +20,17 @@ export type { Authority, InputBatch, SealReason, UserInput } from './rules/coale
 export { addBatchTurns, addTurn, json } from './rules/turn.js';
 export type { ActiveBudgetRun, Budget, Card, MessageRef, Question, Rejection, ReplyEntry, Turn, TurnFailure, TurnFields, TurnSource, Verdict } from './rules/turn.js';
 export type { Thread, ThreadCleanupIntent, ThreadOrigin } from './rules/threads.js';
+
+/** Read the live K4 intent for a K8 Turn, or the original key for a Host intent. */
+export function intentKeyFor(s: Pick<LedgerState, 'application'>, id: string): string {
+  const turns = (s.application.collaboration as unknown as CollaborationState | undefined)?.turns;
+  const turn = turns && Object.hasOwn(turns, id) ? turns[id] : undefined;
+  return turn ? turnIntentKey(turn) : id;
+}
+
+export function intentFor(s: Pick<LedgerState, 'application' | 'intents'>, id: string) {
+  return s.intents[hash(intentKeyFor(s, id))];
+}
 export type { AcceptedReply, Batch, Delegation, DelegationCancel, RootBudgetPolicy } from './rules/delegation.js';
 export type { MailboxState, ThreadReport } from './rules/mailbox.js';
 

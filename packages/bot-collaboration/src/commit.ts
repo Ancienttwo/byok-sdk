@@ -1,6 +1,6 @@
-import { readTaskFailure } from '@byok-sdk/protocol';
-import { enqueue, hash, project, promoteOccurrence, taskId as taskIdOf, type ApplicationRows, type ExecutionTemplate, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf, type CollaborationState, type Turn, type TurnFailure } from './model.js';
+import { readTaskFailure, type SessionSelection } from '@byok-sdk/protocol';
+import { concludeOccurrence, enqueue, project, promoteOccurrence, taskId as taskIdOf, type ApplicationRows, type ExecutionTemplate, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
+import { intentFor, stateOf, type CollaborationState, type Turn, type TurnFailure } from './model.js';
 import { admitLedgerWouldDo } from './ledger-compatibility.js';
 import { intentFacts } from './delegation.js';
 import { turnIntentRetired } from './compaction.js';
@@ -15,6 +15,8 @@ import type { CommandRecord, CommitRequest, CommitResult } from './rules/commit.
 import { botDeviceRefusal } from './topology.js';
 import { retainRoots, type RetentionInput, type RetentionLimits, type RetentionResult } from './retention.js';
 import { refuseExported, refuseImported } from './switch.js';
+import { inactive } from './rules/team.js';
+import { json, stampTurnEnded } from './rules/turn.js';
 
 // The L store of the commit contract (#739 D1): one K4 ledger transaction holds the state change,
 // the command record and the outbox rows. K4 deduplicates terminals and messages, so L records no callback.
@@ -60,7 +62,7 @@ export function commitInRows(state: CollaborationState, scope: string, request: 
 /** One retention call in one ledger transaction. K4 facts come from the same state. */
 export function retainInLedger(ledger: HostLedger, input: RetentionInput, limits: RetentionLimits): RetentionResult {
   return writeLedger(ledger, (s, rows) => retainRoots(stateOf(s.application), input, limits, {
-    hasIntent: turnId => !!s.intents[hash(turnId)],
+    hasIntent: turnId => !!intentFor(s, turnId),
     occurrenceOpen: turnId => { const occurrence = s.occurrences[routineOccurrence({ id: turnId })]; return !!occurrence && !occurrence.conclusion; },
   }, rows));
 }
@@ -69,7 +71,7 @@ export function retainInLedger(ledger: HostLedger, input: RetentionInput, limits
  * request, and a dream (#1475). A self continuation, an answer result or a Bot reply keeps its FIFO position.
  */
 function prioritiseUser(s: LedgerState, state: ReturnType<typeof stateOf>, user: Intent): void {
-  // K4 keys an intent by `hash(turn.id)`, so the priority rule compares intent ids, not Turn ids.
+  // K4 keys an intent by the hash of its key, so the priority rule compares intent ids.
   const autonomous = autonomousIntentIds(Object.values(state.turns), dreamIntentIds(state));
   const plan = userFirst(Object.values(s.intents), user.id, autonomous, s.sequence);
   if (!plan) return;
@@ -82,7 +84,7 @@ function parseIsoMs(value: string | undefined): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 export function terminalFailure(s: LedgerState, turnId: string): TurnFailure | undefined {
-  const row = s.intents[hash(turnId)], envelope = row && s.executions[row.taskId]?.terminal?.envelope;
+  const row = intentFor(s, turnId), envelope = row && s.executions[row.taskId]?.terminal?.envelope;
   if (envelope?.type !== 'task.fail') return undefined;
   const reason = 'reason' in envelope.payload && typeof envelope.payload.reason === 'string' && envelope.payload.reason ? envelope.payload.reason : undefined;
   if (envelope.payload.failure) {
@@ -99,17 +101,17 @@ export function terminalFailure(s: LedgerState, turnId: string): TurnFailure | u
   return reason ? { class: 'unknown', reason } : undefined;
 }
 function terminalMemoryWarning(s: LedgerState, turnId: string): readonly string[] | undefined {
-  const row = s.intents[hash(turnId)], envelope = row && s.executions[row.taskId]?.terminal?.envelope;
+  const row = intentFor(s, turnId), envelope = row && s.executions[row.taskId]?.terminal?.envelope;
   if (!envelope || (envelope.type !== 'task.complete' && envelope.type !== 'task.fail' && envelope.type !== 'task.cancelled')) return undefined;
   const change = envelope.payload.agentHomeMemoryChange;
   return change?.outcome === 'reader-attributed' ? change.paths : undefined;
 }
 function executionUsages(s: LedgerState, turnId: string): ExecutionUsageFact[] {
-  const row = s.intents[hash(turnId)];
+  const row = intentFor(s, turnId);
   if (!row) return [];
   const usages: ExecutionUsageFact[] = [];
   for (let generation = 0; generation <= row.generation; generation++) {
-    const id = taskIdOf(turnId, generation);
+    const id = taskIdOf(row.key, generation);
     const execution = s.executions[id];
     if (!execution) continue;
     const envelope = execution.terminal?.envelope;
@@ -136,24 +138,43 @@ function executionUsages(s: LedgerState, turnId: string): ExecutionUsageFact[] {
  */
 export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: ApplicationRows, turn: Turn, options: SyncOptions<BotRoutine>,
   resolveExecution?: ResolveTurnExecution<ExecutionTemplate>): boolean {
+  const state = stateOf(s.application);
+  refuseImported(state);
+  const prior = intentFor(s, turn.id);
+  const terminal = prior && s.executions[prior.taskId]?.terminal?.envelope;
+  const bot = state.team.bots[turn.botId];
+  const thread = turn.threadId === undefined ? undefined : state.threads[turn.threadId];
+  const delegation = turn.delegationId === undefined ? undefined : state.delegations[turn.delegationId];
+  if (!turn.conclusion && turn.source !== 'routine' && bot && !inactive(bot) && thread?.state === 'open'
+    && !delegation?.cancel && prior?.conclusion === 'declined' && (prior.execution.payload.session as SessionSelection).mode === 'resume'
+    && terminal?.type === 'task.decline' && terminal.payload.code === 'reader_session_unavailable') {
+    // The declined offer never ran. Its inputs and rejected actions belong to the fresh attempt.
+    for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
+    turn.sessionReset = 'resume_failed';
+    turn.status = 'queued';
+    delete thread.session;
+    refuseExported(state);
+    return true;
+  }
   const facts: SyncFacts = {
     intent: intentFacts(s).intent,
-    executionStarted: id => { const row = s.intents[hash(id)]; return !!row && !!s.executions[row.taskId]?.started; },
-    executionStartedAt: id => { const row = s.intents[hash(id)]; return row ? parseIsoMs(s.executions[row.taskId]?.attempt?.claimedAt) : undefined; },
+    executionStarted: id => { const row = intentFor(s, id); return !!row && !!s.executions[row.taskId]?.started; },
+    executionStartedAt: id => { const row = intentFor(s, id); return row ? parseIsoMs(s.executions[row.taskId]?.attempt?.claimedAt) : undefined; },
     executionUsages: id => executionUsages(s, id),
     failure: id => terminalFailure(s, id),
     memoryWarning: id => terminalMemoryWarning(s, id),
-    preparationError: id => s.intents[hash(id)]?.preparationError,
+    preparationError: id => intentFor(s, id)?.preparationError,
     retired: id => turnIntentRetired(ledger, s, turn, options.now) ? 'result_retired' : retiredIdentity('turn', id, (namespace, row) => rows.isRetired(namespace, row)) ? 'turn_retired' : undefined,
     // #957: a Turn whose Bot's device is frozen for a switch, or owned by H, is held and never frozen into an intent.
-    deviceRefusal: botId => botDeviceRefusal(stateOf(s.application), botId),
+    deviceRefusal: botId => botDeviceRefusal(state, botId),
     dreamHold: botId => dreamHolds(s).get(botId),
   };
-  refuseImported(stateOf(s.application));
-  const step = syncTurn(stateOf(s.application), turn, facts, options, (key, value) => project(s, key, value), resolveExecution);
+  const step = syncTurn(state, turn, facts, options, (key, value) => project(s, key, value), resolveExecution);
   const more = applyStep();
+  const offer = step?.kind === 'freeze' ? step.input.execution : step?.kind === 'routine' ? step.execution : undefined;
+  if (offer?.payload.homeAccess === 'memory-reader' && offer.payload.session.mode === 'fresh' && thread) delete thread.session;
   // The caller's transaction rolls the step back on an uncommitted import or an exported domain (#975).
-  refuseExported(stateOf(s.application));
+  refuseExported(state);
   return more;
   function applyStep(): boolean {
     switch (step?.kind) {
@@ -169,12 +190,26 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
         return true;
       }
       case 'routine': promoteOccurrence(s, ledger.tenant, routineOccurrence(turn), step.execution); return true;
-      case 'cancel': s.intents[hash(turn.id)]!.cancelReason = 'cancelled'; return false;
+      case 'cancel': intentFor(s, turn.id)!.cancelReason = 'cancelled'; return false;
       // A concluded occurrence can make a staged version due, so the next pass drains K4 again.
       case 'ended': return turn.source === 'routine' && concludeRoutineTurn(s, turn);
       default: return false;
     }
   }
+}
+
+/** K4 marks an older unpromoted slot at wake admission. K8 settles it without waiting for the running Turn. */
+export function supersedeWaitingRoutine(s: LedgerState, turn: Turn, now: number): boolean {
+  if (turn.source !== 'routine' || turn.conclusion) return false;
+  const occurrence = s.occurrences[routineOccurrence(turn)];
+  if (!occurrence?.hook?.executionSuperseded || occurrence.intentId || occurrence.conclusion) return false;
+  concludeOccurrence(s, occurrence.key, 'superseded');
+  turn.status = 'failed'; turn.conclusion = 'superseded';
+  stampTurnEnded(stateOf(s.application), turn, now);
+  delete turn.blockedReason;
+  project(s, `bot-turn:${turn.id}`, json({ owner: turn.botId, ...turn }));
+  turn.reported = true;
+  return true;
 }
 /** What a connector's `start` receives (ADR-058 D4): the card id, the confirmed branch and draft, and the run deadline. */
 export interface CardStart { readonly id: string; readonly action: string; readonly draft: Json; readonly deadlineAt: number }

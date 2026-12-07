@@ -1,5 +1,6 @@
 import { hash, type Conclusion } from '@byok-sdk/server/execution-core';
 import type { CollaborationState, Turn } from './model.js';
+import { turnIntentKey } from './rules/turn.js';
 import { inboundKey, type Conversation, type Delivery, type InboundMessage, type PushRoute, type ReplyRoute, type ThreadNeedsYouNotice } from './channel.js';
 import { deliveryId } from './delivery.js';
 import { supersededDeliveryIds } from './delivery-superseded.js';
@@ -35,7 +36,7 @@ function turnRoot(state: CollaborationState, turn: Turn): string {
 }
 function rootOpen(ledger: IntentConclusions, state: CollaborationState, root: string, conversation: Conversation): boolean {
   return Object.values(state.turns).some(turn => turnRoot(state, turn) === root && sameConversation(turnConversation(state, turn), conversation)
-    && !turn.conclusion && !ledger.intents[hash(turn.id)]?.conclusion && !['failed', 'delivered'].includes(turn.status)
+    && !turn.conclusion && !ledger.intents[hash(turnIntentKey(turn))]?.conclusion && !['failed', 'delivered'].includes(turn.status)
     && (turn.status !== 'blocked' || !state.team.seats[turn.id]))
     || Object.values(state.inputBatches ?? {}).some(batch => batch.id === root && batch.state === 'open')
     || Object.values(state.mailbox?.reports ?? {}).some(report => report.root === root && report.consumedBy === undefined
@@ -154,7 +155,8 @@ export function promoteStaged(state: CollaborationState, taskId: string): string
  */
 export function withholdStaged(ledger: IntentConclusions, state: CollaborationState): void {
   for (const row of Object.values(state.channel?.deliveries ?? {})) {
-    if (row.state !== 'staged' || !ledger.intents[hash(row.turnId)]?.conclusion) continue;
+    const turn = state.turns[row.turnId];
+    if (row.state !== 'staged' || !ledger.intents[hash(turn ? turnIntentKey(turn) : row.turnId)]?.conclusion) continue;
     row.state = 'rejected'; row.code = 'outcome_not_applied';
     state.audit.push(`Delivery outcome_not_applied: ${row.taskId} ${row.messageId}`);
   }

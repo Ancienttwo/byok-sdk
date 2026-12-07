@@ -33,6 +33,10 @@ export interface ContextHistory {
    * Appended to the message line in `handoffTurn` so the Bot sees what it already reacted to without a separate section.
    */
   readonly turnReactions?: Readonly<Record<string, string>>;
+  readonly threadDigest?: {
+    readonly conclusions: { turnId: string; conclusion: string; summary?: string }[];
+    readonly openItems: { kind: 'question' | 'card'; id: string; summary: string }[];
+  };
 }
 /**
  * One history row of a ContextPack. An external history authority gives its rows in this shape (#739 Q4a).
@@ -161,9 +165,12 @@ export function turnContext<R extends ContextRoutine>(state: ContextState, histo
     }
   }
   const background = history.background ? [...history.background] : undefined;
-  return contextPack(history, turnLimit, turn.id, maxBytes, true, background ? { ...shared, threadBackground: background } : shared,
+  const digest = history.threadDigest;
+  const leading = [...(background ? [background] : []), ...(digest ? [digest.conclusions, digest.openItems] : [])];
+  return contextPack(history, turnLimit, turn.id, maxBytes, true, { ...shared,
+    ...(background ? { threadBackground: background } : {}), ...(digest ? { threadDigest: digest } : {}) },
     { ...(crossRequest === undefined ? {} : { request: crossRequest, background: [shared.rooms, shared.teamNotes] }),
-      ...(background ? { leading: [background] } : {}), ...(trimFirst.length ? { trimFirst } : {}) },
+      leading, ...(trimFirst.length ? { trimFirst } : {}) },
     routines.filter(row => row.owner === turn.botId), handoff);
 }
 /**
@@ -295,8 +302,38 @@ export function botHistory(state: BotHistoryState, turn: Turn, injected?: readon
 export function botTurnInstruction<R extends ContextRoutine>(state: ContextState & BotHistoryState, turn: Turn, limits: InstructionLimits,
   routines: readonly R[] = [], injected?: readonly ContextTurn[], room?: readonly RoomMessage[], actions?: readonly string[],
   injectedBackground?: readonly ContextTurn[], watch?: WatchContext,
-  crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY, coordinator?: CoordinatorContext) {
-  return turnInstruction(state, botHistory(state, turn, injected, room, injectedBackground), turn, limits, routines, actions, watch, crossBotResourcePolicy, coordinator);
+  crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY, coordinator?: CoordinatorContext,
+  sessionMode?: 'fresh' | 'resume') {
+  let history = botHistory(state, turn, injected, room, injectedBackground);
+  if (sessionMode && turn.threadId !== undefined) {
+    const previous = Object.values(state.turns).filter(row => row.id !== turn.id && row.threadId === turn.threadId && row.endSeq !== undefined)
+      .sort((a, b) => a.endSeq! - b.endSeq!);
+    const last = previous.at(-1);
+    if (sessionMode === 'resume') {
+      const checkpoint = history.turns.findIndex(row => row.id === last?.id);
+      const delta = checkpoint < 0 ? [] : history.turns.slice(checkpoint + 1).filter(row => row.id !== turn.id);
+      const recent = new Set(delta.map(row => row.id));
+      if (last) recent.add(last.id);
+      history = { ...history, turns: [...delta, turn],
+        cards: history.cards.filter(row => recent.has(row.turnId)), questions: history.questions.filter(row => recent.has(row.turnId)) };
+    } else if (last || injected?.some(row => row.id !== turn.id) || state.threads[turn.threadId]?.session || turn.sessionReset === 'resume_failed') {
+      const reports = new Map(Object.values(state.mailbox?.reports ?? {}).map(report => [report.turnId, report.summary]));
+      const completed = (injected ?? previous).filter(row => row.id !== turn.id && row.conclusion !== undefined);
+      const conclusions = completed.slice(-limits.turnLimit).map(row => {
+        const summary = ('reply' in row ? row.reply : undefined) ?? reports.get(row.id);
+        return { turnId: row.id, conclusion: row.conclusion!, ...(summary ? { summary } : {}) };
+      });
+      const openItems: NonNullable<ContextHistory['threadDigest']>['openItems'] = [];
+      for (const row of history.questions) if (row.answer === undefined && !row.closed) {
+        openItems.push({ kind: 'question', id: row.id, summary: row.value.question });
+      }
+      for (const row of history.cards) if (row.state === 'pending' || row.state === 'confirmed' && row.conclusion === undefined) {
+        openItems.push({ kind: 'card', id: row.id, summary: row.action.summary });
+      }
+      history = { ...history, turns: [turn], cards: [], questions: [], threadDigest: { conclusions, openItems } };
+    }
+  }
+  return turnInstruction(state, history, turn, limits, routines, actions, watch, crossBotResourcePolicy, coordinator);
 }
 export const DEFAULT_CONTEXT_MAX_BYTES = HISTORY_MAX_BYTES;
 export const DEFAULT_CONTEXT_TURN_LIMIT = 12;

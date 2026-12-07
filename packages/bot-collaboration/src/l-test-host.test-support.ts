@@ -130,7 +130,7 @@ export class ResultStubAdapter implements RuntimeAdapter {
   readonly descriptor = freezeRuntimeAdapterDescriptor({
     id: 'pi', selectionModes: ['device-default'], requiresMcpToolsetToolObservation: true,
     // Linux hosts require the Agent-memory MCP projection for Agent-bound offers.
-    capabilities: { steer: false, resume: false, mcpToolsets: true, approvalInteractive: false },
+    capabilities: { steer: false, resume: true, mcpToolsets: true, approvalInteractive: false },
   });
   readonly sessions = new Map<string, ResultStubSession>();
   readonly starts: RuntimeOperationStartInput[] = [];
