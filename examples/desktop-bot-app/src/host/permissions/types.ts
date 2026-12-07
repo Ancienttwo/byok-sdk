@@ -1,7 +1,7 @@
 import type { HostReservedToolsetConfig } from '@byok-sdk/client';
 
-/** Slice 2 owns the shared origin carried by a frozen K8 Turn. */
-export type RequestOrigin = 'local' | 'cloud';
+export type { RequestOrigin } from '@byok-sdk/protocol';
+import type { RequestOrigin } from '@byok-sdk/protocol';
 
 export interface ProductReservedToolsetSpec {
   readonly id: string;

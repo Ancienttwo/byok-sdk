@@ -1,5 +1,5 @@
 import type { RuntimeAdapter } from '@byok-sdk/client';
-import type { TerminalInferenceUsage } from '@byok-sdk/protocol';
+import type { RequestOrigin, TerminalInferenceUsage } from '@byok-sdk/protocol';
 
 type RuntimeAccountUsage = Awaited<ReturnType<NonNullable<RuntimeAdapter['accountUsage']>>>;
 
@@ -30,32 +30,14 @@ export interface ProductMeterProvider {
   read(signal: AbortSignal): Promise<ProductMeterView>;
 }
 
-// Slice 1 owns these additions to the SDK's TerminalInferenceUsage schema.
-type HostTerminalInferenceUsage = TerminalInferenceUsage & {
-  readonly cachedPromptTokens?: number;
-  readonly reasoningTokens?: number;
-  readonly stepGranularity?: 'step' | 'turn_aggregate';
-  readonly steps?: readonly {
-    readonly scope: 'root' | 'subagent';
-    readonly model?: string;
-    readonly inputTokens?: number;
-    readonly cachedInputTokens?: number;
-    readonly cacheWriteInputTokens?: number;
-    readonly outputTokens?: number;
-    readonly reasoningTokens?: number;
-    readonly totalTokens?: number;
-  }[];
-  readonly stepsTruncated?: true;
-};
-
 export interface TurnUsageReport {
   readonly botId: string;
   readonly threadId: string | null;
   readonly turnId: string;
   readonly taskId: string;
-  readonly origin: 'local' | 'cloud';
+  readonly origin: RequestOrigin;
   readonly terminalState: 'complete' | 'failed' | 'cancelled';
-  readonly usage: HostTerminalInferenceUsage | null;
+  readonly usage: TerminalInferenceUsage | null;
 }
 
 export interface TurnUsageSink {
