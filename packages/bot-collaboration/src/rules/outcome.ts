@@ -1,7 +1,7 @@
 import { BOT_TURN_OUTCOME_CONTRACT, validateResultOutcome, type AskUserAction, type BotTurnOutcome, type ResultSchema } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { json, type Card, type Json, type Question, type Turn } from './turn.js';
-import { applyDelegate, arbitrateCancel, endChain, observeStart, type DelegationBot, type DelegationState, type IntentFacts, type Publish } from './delegation.js';
+import { applyDelegate, arbitrateCancel, endChain, observeStart, type DelegationBot, type DelegationState, type IntentFacts, type Publish, type RootBudgetPolicy } from './delegation.js';
 import { applySpeech, memberPresent, roomMessageProjection, type RoomsState } from './rooms.js';
 import { inactive, requireMain } from './team.js';
 import { autonomyGate, observes, type Autonomy, type AutonomyState } from './autonomy.js';
@@ -57,6 +57,8 @@ export interface OutcomePorts {
   submitted?(turnId: string): boolean;
   /** Queued unsubmitted Turn intents that `resolve_thread` asks the Host to cancel in K4. */
   onCloseCancel?(turnIds: readonly string[]): void;
+  /** User-adjustable per-root duration/cost budget policy (ADR-041 §6.2). Absent uses `DEFAULT_ROOT_BUDGET`. */
+  rootBudget?: RootBudgetPolicy;
 }
 /** Formats an `ask_user` prompt for delivery, preserving `recommended` and per-option `consequence` on `single_choice` (ADR-057 D5, D10). */
 function formatAskUser(question: AskUserAction): string {
@@ -127,13 +129,13 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
         throw new Error('Delegation belongs to another thread');
       }
       if (d.verdict) throw new Error('already_resolved');
-      arbitrateCancel(state, ports.committed, d, ports.now(), ports.publish, 'initiator_cancelled');
+      arbitrateCancel(state, ports.committed, d, ports.now(), ports.publish, 'initiator_cancelled', ports.rootBudget);
     } else {
       if (turn.authority !== 'owner') throw new Error('Management needs owner authority');
       if (!main) throw new Error('Main Bot team cancel requires the main thread');
       requireMain(state.team, turn.botId);
       if (d.verdict) throw new Error('already_resolved');
-      arbitrateCancel(state, ports.committed, d, ports.now(), ports.publish, 'main_bot_cancelled');
+      arbitrateCancel(state, ports.committed, d, ports.now(), ports.publish, 'main_bot_cancelled', ports.rootBudget);
     }
   }));
   // K4 routine commands refuse before any write, so a rejected action changes no routine. Coordinator (`main`) only (ADR-057 D2).
@@ -207,10 +209,10 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   const resolved = applyResolveThread(state, turn, outcome, ports.now(),
     { intent: id => ports.committed.intent(id), submitted: id => ports.submitted?.(id) ?? false }, ports.publish, accept);
   if (resolved.cancel.length) ports.onCloseCancel?.(resolved.cancel);
-  const { successor } = applyDelegate(state, turn, taskId, outcome, !!seat, ports.now(), ports.publish, accept, gate);
+  const { successor } = applyDelegate(state, turn, taskId, outcome, !!seat, ports.now(), ports.publish, accept, gate, ports.rootBudget);
   if (turn.delegationId) {
     // A device terminal proves that this chain Turn ran.
-    observeStart(state, turn, ports.now(), ports.publish);
-    if (!successor) endChain(state, turn, taskId, !!outcome.delegate?.some(action => action.to === turn.botId), ports.now(), ports.publish);
+    observeStart(state, turn, ports.now(), ports.publish, taskId);
+    if (!successor) endChain(state, turn, taskId, !!outcome.delegate?.some(action => action.to === turn.botId), ports.now(), ports.publish, ports.rootBudget);
   }
 }

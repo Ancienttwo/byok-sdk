@@ -130,13 +130,15 @@ it('seals the open batch before answer, action_result, routine and continuation 
   await finish(first, { delegate: [{ to: 'main', title: 'Task', request: 'Continue the long task' }] });
   const turns = Object.values(bot.snapshot().turns);
   const of = (source: string) => turns.find(turn => turn.source === source)!.id;
-  // The boundary seal keeps every non-autonomous Turn in arrival order. #1229 item 1 then puts the user input u4,
-  // frozen after the queued, never-submitted routine Turn, ahead of it. The continuation arrives later, so it stays
-  // after both. The routine Turn's own arrival order is unchanged; only a user intent moves ahead of it.
-  const order = [first, u1, of('answer'), u2, of('action_result'), u3, u4, of('routine'), of('continuation')];
+  // ADR-057 D3/D7: boundary sealing is per `(botId, threadId)`. `answer`, `action_result` and `continuation` live in
+  // `work` and seal `work`'s open batch (`u1`, `u2`, and merged `u3`+`u4`), while `routine` lives in its own routine
+  // thread so it does not prematurely seal `u3` in `work`.
+  expect(bot.snapshot().inputBatches![u1]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u1] });
+  expect(bot.snapshot().inputBatches![u2]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u2] });
+  expect(bot.snapshot().inputBatches![u3]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u3, u4] });
+  const order = [first, u1, of('answer'), u2, of('action_result'), u3, of('routine'), of('continuation')];
   expect(order.map(sequence)).toEqual([...order.map(sequence)].sort((x, y) => x - y));
-  expect(sequence(u4)).toBeLessThan(sequence(of('routine')));
-  for (const id of [u1, u2, u3, u4]) expect(bot.snapshot().inputBatches![id]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [id] });
+  expect(sequence(u3)).toBeLessThan(sequence(of('routine')));
 });
 
 it('cancels a whole batch through a member id, before and after the batch reaches K4', async () => {

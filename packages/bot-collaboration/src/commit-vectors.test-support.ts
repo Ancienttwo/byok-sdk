@@ -46,7 +46,7 @@ export function seedCollaboration(state: CollaborationState, team: SeedTeam = 'l
     // ADR-057 §2a: DEFAULT_AUTONOMY is `auto`; seeded explicitly so vector state is self-documenting.
     autonomy: 'auto' }; addMainThread(state, 'main', 0);
   state.turns.t1 = { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner' };
-  state.budgets.t1 = { continuation: 0, delegation: 0, thread: 0 };
+  state.budgets.t1 = { continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 };
   state.schemas.t1 = outcomeSchema('main', state, state.turns.t1, ['default'], [], undefined, undefined, undefined, undefined, ['default']);
   state.questions.q1 = { id: 'q1', turnId: 't1', value: { question: 'Go?', answerKind: 'text' } };
   state.cards.c1 = { id: 'c1', turnId: 't1', action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } }, state: 'pending', expiresAt: 0 };
@@ -444,42 +444,47 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
   describe(`settlement contract: ${name}`, () => {
     const TIMERS: DelegationTimers = { cancelGraceMs: 1_000, uncertainAfterMs: 5_000 };
     const { settled, commit, owner, delegated } = settlementSteps(expect, open);
-    const unit = (state: CollaborationState, id: string) => state.units[hash([id, 'B'])]!.state;
+    const hasActive = (state: CollaborationState, root: string, turnId: string) =>
+      !!state.budgets[root]?.active?.[hash(['task', turnId, 0])] || Object.keys(state.budgets[root]?.active ?? {}).length > 0;
+    const settledRun = (state: CollaborationState, root: string, turnId: string) => {
+      const settled = state.budgets[root]?.settled;
+      return !!settled && Object.keys(settled).some(key => key === hash([turnId, 0]) || key === turnId);
+    };
 
-    const ends: Array<[string, (subject: SettlementSubject, id: string) => Promise<void>, { verdict: string; reason?: string }, 'spent' | 'released']> = [
-      ['a failed terminal', async (subject, id) => { await subject.terminal(id, 'task.fail', {}); await subject.conclude(id, 'failed'); }, { verdict: 'failed' }, 'spent'],
+    const ends: Array<[string, (subject: SettlementSubject, id: string) => Promise<void>, { verdict: string; reason?: string }, boolean]> = [
+      ['a failed terminal', async (subject, id) => { await subject.terminal(id, 'task.fail', {}); await subject.conclude(id, 'failed'); }, { verdict: 'failed' }, true],
       ['a busy decline', async (subject, id) => { await subject.terminal(id, 'task.decline', { code: 'agent_home_writer_busy' }); await subject.conclude(id, 'declined'); },
-        { verdict: 'failed', reason: 'busy' }, 'released'],
+        { verdict: 'failed', reason: 'busy' }, false],
       ['a decline with no code', async (subject, id) => { await subject.terminal(id, 'task.decline', {}); await subject.conclude(id, 'declined'); },
-        { verdict: 'failed', reason: 'busy' }, 'released'],
+        { verdict: 'failed', reason: 'busy' }, false],
       ['another decline', async (subject, id) => { await subject.terminal(id, 'task.decline', { code: 'model_unavailable' }); await subject.conclude(id, 'declined'); },
-        { verdict: 'failed', reason: 'model_unavailable' }, 'released'],
-      ['an expiry', async (subject, id) => { await subject.conclude(id, 'expired'); }, { verdict: 'expired' }, 'released'],
+        { verdict: 'failed', reason: 'model_unavailable' }, false],
+      ['an expiry', async (subject, id) => { await subject.conclude(id, 'expired'); }, { verdict: 'expired' }, false],
       ['a cancel that raced the wait deadline', async (subject, id) => { await subject.conclude(id, 'cancelled', 'expired'); },
-        { verdict: 'expired', reason: 'claim_raced_deadline' }, 'released'],
-      ['a cancel', async (subject, id) => { await subject.conclude(id, 'cancelled', 'cancelled'); }, { verdict: 'cancelled', reason: 'user_cancelled' }, 'released'],
+        { verdict: 'expired', reason: 'claim_raced_deadline' }, false],
+      ['a cancel', async (subject, id) => { await subject.conclude(id, 'cancelled', 'cancelled'); }, { verdict: 'cancelled', reason: 'user_cancelled' }, false],
     ];
-    for (const [end, conclude, verdict, units] of ends) {
-      it(`gives ${end} of the chain end its verdict, and spends or releases the unit`, async () => {
+    for (const [end, conclude, verdict, ran] of ends) {
+      it(`gives ${end} of the chain end its verdict, and tracks root budget start evidence`, async () => {
         const { subject, id, delegation } = await delegated();
         await conclude(subject, id);
         await settled(subject);
         const state = await subject.state(), d = await delegation();
         expect(d).toMatchObject({ ...verdict, status: 'resolved', replyTurnId: hash(['bot_reply', id]) });
         if (!verdict.reason) expect(d.reason).toBeUndefined();
-        expect(unit(state, id)).toBe(units);
+        expect(hasActive(state, d.root, id)).toBe(false);
+        expect(settledRun(state, d.root, id)).toBe(ran);
         expect(state.turns[d.replyTurnId!]).toMatchObject({ source: 'bot_reply', botId: 'main', replies: [expect.objectContaining(verdict)] });
       });
     }
 
-    it('spends the unit at the first claim, and the delegation runs', async () => {
+    it('reserves root budget at the first claim, and the delegation runs', async () => {
       const { subject, id, delegation, root: chain } = await delegated();
-      const root = (await delegation()).root, before = (await subject.state()).budgets[root]!;
+      const root = (await delegation()).root;
       await subject.claim(id);
       await settled(subject);
       const state = await subject.state();
-      expect(unit(state, id)).toBe('spent');
-      expect(state.budgets[root]).toMatchObject({ reserved: before.reserved! - 1, delegation: before.delegation + 1 });
+      expect(hasActive(state, root, id)).toBe(true);
       expect(await delegation()).toMatchObject({ status: 'running', claimed: { turnId: id, at: VECTOR_NOW } });
       expect(await subject.projection(`delegation:${id}:2`)).toEqual([expect.objectContaining({ root: chain, status: 'running' })]);
     });
@@ -488,12 +493,12 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       const declined = await delegated();
       await declined.subject.terminal(declined.id, 'task.decline', { code: 'model_unavailable' });
       await settled(declined.subject);
-      expect(unit(await declined.subject.state(), declined.id)).toBe('reserved');
+      expect(hasActive(await declined.subject.state(), (await declined.delegation()).root, declined.id)).toBe(false);
       expect((await declined.delegation()).status).not.toBe('running');
       const failed = await delegated();
       await failed.subject.terminal(failed.id, 'task.fail', {});
       await settled(failed.subject);
-      expect(unit(await failed.subject.state(), failed.id)).toBe('spent');
+      expect(hasActive(await failed.subject.state(), (await failed.delegation()).root, failed.id)).toBe(true);
       expect(await failed.delegation()).toMatchObject({ status: 'running' });
     });
 

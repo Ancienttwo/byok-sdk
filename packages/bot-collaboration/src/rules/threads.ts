@@ -1,7 +1,8 @@
 import { BOT_TURN_OUTCOME_LIMITS, isReactionEmoji, REACTION_EMOJI_MAX_BYTES } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import type { WatchHealth } from '@byok-sdk/protocol/watch';
-import type { MessageRef, Turn } from './turn.js';
+import type { InputBatch } from './coalesce.js';
+import type { Card, MessageRef, Question, Turn, TurnFailure } from './turn.js';
 
 /**
  * Bot threads as pure rules (ADR-057). A thread splits one Bot's conversation; it never splits its Agent, home, memory or
@@ -31,15 +32,32 @@ export interface Thread {
   parentThreadId?: string;
   createdAt: number; closedAt?: number;
 }
+/** ADR-057 D4 / D9: why a thread's runtime session started fresh instead of resuming. */
+export type SessionResetReason = 'retarget' | 'reopen' | 'resume_failed' | 'runtime_changed';
 /**
- * The thread rows. Each Bot has its `main` thread from creation, each Bot routine its `routine` thread (D9), and each watch
+ * ADR-057 D7: durable post-close cleanup intent for a closed non-`main` thread (unpin reader session
+ * and clean its git worktree if any). `waiting_turn` waits until all already-submitted running Turns conclude,
+ * then transitions to `ready` so the Host/daemon layer executes the unpin and worktree cleanup.
+ */
+export interface ThreadCleanupIntent {
+  readonly id: string;
+  readonly botId: string;
+  readonly threadId: string;
+  readonly closedAt: number;
+  session?: ThreadSession;
+  readonly waitingTurnIds: readonly string[];
+  status: 'waiting_turn' | 'ready';
+  readyAt?: number;
+}
+/**
+ * The thread rows. Each Bot has its `main` thread from creation, each Bot routine its `routine` thread (D8), and each watch
  * its `watch` thread (ADR-059 D1).
  */
 export interface ThreadsState {
   threads: Record<string, Thread>;
   /**
-   * D6: the owner's last viewed position of each thread, by thread id and then owner principal id. A position is a value
-   * of the K8 `sequence` counter, never a time: Turns have no time field.
+   * D9: the owner's last viewed position of each thread, by thread id and then owner principal id. A position is a value
+   * of the K8 `sequence` counter.
    */
   threadViews: Record<string, Record<string, number>>;
   /**
@@ -47,19 +65,25 @@ export interface ThreadsState {
    * insertion order. Empty entries are never stored.
    */
   reactions: Record<string, string[]>;
+  /** ADR-057 D7: durable session-unpin and worktree-cleanup intents emitted by `closeThread`. */
+  threadCleanups?: Record<string, ThreadCleanupIntent>;
 }
 
-/** D3: `open_thread` items of one root. A `thread_open` Turn inherits its root, so a child thread spends the same budget. */
+/** D5: `open_thread` items of one root. A `thread_open` Turn inherits its root, so a child thread spends the same budget. */
 export const THREAD_OPEN_LIMIT = 4;
-/** D3: open `bot` threads of one Bot. Routine occurrences are new roots, so only this cap bounds their threads. */
-export const BOT_THREAD_OPEN_MAX = 8;
+/** D5: `message_thread` items of one root. */
+export const THREAD_MESSAGE_LIMIT = 8;
+/** D9: max open non-`main` threads of one Bot that have open work (`working`, `waiting`, `needs_you`). */
+export const BOT_ACTIVE_THREADS_MAX = 16;
+/** D9: `idle` `owner`/`bot`/`delegation` threads auto-close once their last Turn's `endedAt` is older than 7 days. */
+export const THREAD_AUTO_CLOSE_MS = 7 * 24 * 60 * 60 * 1000;
 /** D4: the Turns of the opening thread that a `bot` thread's first Turn gets as background. */
 export const THREAD_BACKGROUND_TURNS = 8;
 export const THREAD_TITLE_MAX_LENGTH = BOT_TURN_OUTCOME_LIMITS.threadTitleMaxLength;
 export const THREAD_REASON_MAX_LENGTH = BOT_TURN_OUTCOME_LIMITS.threadReasonMaxLength;
 export const THREAD_MESSAGE_MAX_LENGTH = BOT_TURN_OUTCOME_LIMITS.messageThreadTextMaxLength;
-/** D5 / D7 R5: shared thread-overview cap for `main` ContextPack and all thread-target action enums. */
-export const THREAD_OVERVIEW_MAX = BOT_TURN_OUTCOME_LIMITS.threadTargetsMaxItems;
+/** D5 / D7 R5 / D9: shared thread-overview cap for `main` ContextPack and all thread-target action enums. */
+export const THREAD_OVERVIEW_MAX = BOT_ACTIVE_THREADS_MAX;
 const THREAD_OVERVIEW_SUMMARY_MAX_LENGTH = 300;
 /** Host slots of `open_thread.localId`. */
 export const NEW_THREADS = ['new_thread_1', 'new_thread_2', 'new_thread_3', 'new_thread_4'] as const;
@@ -72,7 +96,7 @@ export const REACTION_MAX_PER_MESSAGE = 8;
 export type ThreadErrorCode = 'thread_not_found' | 'thread_closed' | 'thread_open' | 'main_thread' | 'routine_open' | 'invalid_title'
   | 'invalid_reason' | 'invalid_text' | 'provider_unavailable' | 'not_main_thread' | 'not_own_thread'
   | 'thread_bot_mismatch' | 'message_not_found' | 'content_mismatch' | 'not_forwardable' | 'not_reactable' | 'thread_budget_exhausted'
-  | 'bot_thread_limit' | 'watch_open' | 'invalid_emoji' | 'reaction_limit';
+  | 'thread_message_budget_exhausted' | 'bot_active_thread_limit' | 'forward_limit' | 'watch_open' | 'invalid_emoji' | 'reaction_limit';
 /**
  * A refused thread command or action. `code` is stable; the message names no model text. A refused outcome action records
  * `code` as its rejection reason.
@@ -151,10 +175,6 @@ export function openThreadOf(state: Pick<ThreadsState, 'threads'>, threadId: str
   if (thread.state !== 'open') throw new ThreadError('thread_closed', 'The thread is closed');
   return thread;
 }
-/** The open `bot` threads of a Bot: the D3 cap counts these. */
-export function openBotThreads(state: Pick<ThreadsState, 'threads'>, botId: string): number {
-  return Object.values(state.threads).filter(thread => thread.botId === botId && thread.origin === 'bot' && thread.state === 'open').length;
-}
 
 function isHumanInputTurn(turn: Partial<Pick<Turn, 'source' | 'authority' | 'forwardedFrom'>>): boolean {
   return turn.source === 'user' && turn.authority === 'owner' && !turn.forwardedFrom;
@@ -192,13 +212,13 @@ export interface ThreadOverviewEntry {
   latestReportSummary?: string;
 }
 type OverviewTurnRow = Pick<Turn, 'botId' | 'threadId'>
-  & Partial<Pick<Turn, 'id' | 'status' | 'conclusion' | 'blockedReason' | 'request'>>;
+  & Partial<Pick<Turn, 'id' | 'status' | 'conclusion' | 'cancelReason' | 'blockedReason' | 'request' | 'endSeq' | 'failure'>>;
 const cutCodePoints = (text: string, max: number): string => [...text].slice(0, max).join('');
 /**
- * ADR-057 D5 / D7 R5: the single source of truth for `main`'s `threads` overview and every thread-target enum
+ * ADR-057 D5 / D7 R5 / D9: the single source of truth for `main`'s `threads` overview and every thread-target enum
  * (`forward_to_thread`, `message_thread`, `resolve_thread`, `retitle_thread`, `retarget_thread`).
  * Lists all `needs_you` open non-`main` threads of `botId` first, then the most recently active remaining open non-`main`
- * threads, capped at `THREAD_OVERVIEW_MAX` (16).
+ * threads, capped at `THREAD_OVERVIEW_MAX` (16, shared with `BOT_ACTIVE_THREADS_MAX`).
  */
 export function threadOverview(
   state: Pick<ThreadsState, 'threads'> & { readonly turns: Readonly<Record<string, OverviewTurnRow>> },
@@ -208,6 +228,7 @@ export function threadOverview(
   const last = new Map<string, number>();
   const firstRequest = new Map<string, string>();
   const fallback = new Map<string, { status: ThreadStatusValue; reason?: ThreadStatusReason }>();
+  const endedByThread = new Map<string, OverviewTurnRow & { id: string }>();
   Object.entries(state.turns).forEach(([turnId, row], index) => {
     if (row.botId !== botId || row.threadId === undefined) return;
     last.set(row.threadId, index);
@@ -227,6 +248,13 @@ export function threadOverview(
       } else if (!current) {
         fallback.set(row.threadId, { status: 'waiting' });
       }
+    } else {
+      const prev = endedByThread.get(row.threadId);
+      const id = row.id ?? turnId;
+      if (!prev || (row.endSeq !== undefined && (prev.endSeq === undefined || row.endSeq > prev.endSeq))
+        || (row.endSeq === undefined && prev.endSeq === undefined)) {
+        endedByThread.set(row.threadId, { ...row, id });
+      }
     }
   });
   return Object.values(state.threads)
@@ -234,7 +262,13 @@ export function threadOverview(
       thread.botId === botId && thread.state === 'open' && thread.origin !== 'main')
     .map((thread, order) => {
       const info = meta && Object.hasOwn(meta, thread.id) ? meta[thread.id] : undefined;
-      const derived = fallback.get(thread.id);
+      let derived = fallback.get(thread.id);
+      if (!derived) {
+        const ended = endedByThread.get(thread.id);
+        if (ended && isFailedTurnConclusion(ended)) {
+          derived = { status: 'needs_you', reason: failedTurnReason(thread, ended) };
+        }
+      }
       const status: ThreadStatusValue = info?.status ?? derived?.status ?? 'idle';
       const reason = info?.status !== undefined ? info.reason : derived?.reason;
       const rawOpening = info?.openingRequest ?? firstRequest.get(thread.id);
@@ -332,17 +366,22 @@ export function reactionEmoji(emoji: unknown): string {
 /** The lower of two authorities: `bot` is below `owner` (D4b). */
 export function lowerAuthority(a: 'owner' | 'bot', b: 'owner' | 'bot'): 'owner' | 'bot' { return a === 'owner' && b === 'owner' ? 'owner' : 'bot'; }
 
-/** D6 status values, in priority order. */
+/** D9 status values, in priority order. */
 export const THREAD_STATUSES = ['resolved', 'needs_you', 'working', 'waiting', 'ready_for_review', 'idle'] as const;
 export type ThreadStatusValue = typeof THREAD_STATUSES[number];
+/** D9: statuses that represent open work counted toward `BOT_ACTIVE_THREADS_MAX`. */
+export const ACTIVE_THREAD_STATUSES: ReadonlySet<ThreadStatusValue> = new Set(['working', 'waiting', 'needs_you']);
 /** The structural reason of a status. The Host shows it; a downstream maps it to its own UI and never computes another. */
 export type ThreadStatusReason =
   | { kind: 'closed'; closedAt: number }
   | { kind: 'question'; questionId: string }
   | { kind: 'card'; cardId: string }
   | { kind: 'blocked'; turnId: string; reason: string }
+  | { kind: 'failed'; turnId: string; conclusion: string; failureClass?: string; reason?: string }
+  | { kind: 'provider_exhausted'; turnId?: string; provider?: string; resetsAt?: string; scope?: 'account' | 'model' | 'unknown' }
   | { kind: 'running'; turnId: string }
   | { kind: 'action'; cardId: string }
+  | { kind: 'concurrency_full'; turnId: string; scope?: 'bot' | 'device' }
   | { kind: 'queued'; turnId: string; behind: QueueItem | null; ahead: number }
   | { kind: 'batch'; batchId: string; sealAt: number }
   | { kind: 'delegation'; delegationIds: string[] }
@@ -355,13 +394,47 @@ export type ThreadStatusReason =
   | { kind: 'watch'; state: 'active' | 'paused'; health?: WatchHealth; lastCheckedAt?: number; nextCheckAt?: number };
 /** One item of the Bot's writer queue ahead of a thread's work: another thread's Turn, an open batch, or a dream. */
 export interface QueueItem { kind: 'turn' | 'batch' | 'dream'; id: string; threadId?: string }
+/** ADR-057 D9: reader-attributed memory write detected on an executor Turn, surfaced next to status. */
+export interface ThreadMemoryWarning {
+  readonly turnId: string;
+  readonly paths: readonly string[];
+}
+/** ADR-057 D4 / D9: session reset fact surfaced next to status when a thread started a fresh session. */
+export interface ThreadSessionReset {
+  readonly turnId?: string;
+  readonly reason: SessionResetReason;
+}
+/** One Turn row as read by `threadStatus` (ADR-057 D9). */
+export interface ThreadTurnFact {
+  readonly id: string;
+  readonly status: string;
+  readonly conclusion?: string;
+  readonly cancelReason?: 'expired' | 'cancelled';
+  readonly blockedReason?: string;
+  readonly endSeq?: number;
+  readonly endedAt?: number;
+  readonly statusNote?: string;
+  readonly failure?: TurnFailure;
+  readonly memoryWarning?: readonly string[];
+  readonly sessionReset?: SessionResetReason;
+}
+/** Runtime/scheduler facts supplied beside the ledger rows for `threadStatus` (ADR-057 D3, D9). */
+export interface ThreadRuntimeFacts {
+  /** Queued Turn held because Bot or device concurrency slots are full. */
+  readonly concurrencyFull?: { readonly turnId: string; readonly scope?: 'bot' | 'device' };
+  /** Bound provider hit quota and is awaiting retarget or reset. */
+  readonly providerExhausted?: { readonly turnId?: string; readonly provider?: string; readonly resetsAt?: string; readonly scope?: 'account' | 'model' | 'unknown' };
+  /** Explicit side-fact override for reader-attributed memory writes. */
+  readonly memoryWarning?: ThreadMemoryWarning;
+  /** Explicit side-fact override for runtime session reset. */
+  readonly sessionReset?: ThreadSessionReset;
+}
 /**
- * Everything `threadStatus` reads (D6). The Host builds it from the ledger and K4; `turns` are this thread's Turns in
- * ledger order.
+ * Everything `threadStatus` reads (ADR-057 D9). The Host builds it from the ledger, K4 and runtime scheduler;
+ * `turns` are this thread's Turns in ledger order.
  */
-export interface ThreadFacts {
-  turns: ReadonlyArray<{ readonly id: string; readonly status: string; readonly conclusion?: string; readonly blockedReason?: string;
-    readonly endSeq?: number; readonly statusNote?: string }>;
+export interface ThreadFacts extends ThreadRuntimeFacts {
+  turns: readonly ThreadTurnFact[];
   /** Unanswered ask_user questions of this thread, oldest first. */
   questions: readonly string[];
   /** Pending confirmation cards of this thread, oldest first. */
@@ -370,11 +443,11 @@ export interface ThreadFacts {
   delegations: readonly string[];
   /** This thread's open input batch. */
   batch?: { readonly id: string; readonly sealAt: number };
-  /** The Turn of this thread that the Bot's writer is running now. */
+  /** The Turn of this thread that is running now. */
   running?: string;
   /** ADR-058 D4: confirmed cards of this thread whose external action has not ended, oldest first. */
   actions: readonly string[];
-  /** The items of the Bot's writer queue ahead of this thread's first queued Turn, nearest first. */
+  /** The items ahead of this thread's first queued Turn, nearest first. */
   ahead: readonly QueueItem[];
   /** A routine thread: its next run time. */
   nextRunAt?: number;
@@ -387,31 +460,186 @@ export interface ThreadStatus {
   threadId: string; status: ThreadStatusValue; reason?: ThreadStatusReason;
   /** The model's `status_note` of the thread's last ended Turn, only when no structural reason applies. */
   note?: string;
+  /** ADR-057 D9: `main` never enters `ready_for_review`; set when `main` has an unviewed completed Turn. */
+  unread?: true;
+  /** ADR-057 D9: side fact exposed alongside status when a reader-attributed memory write occurred. */
+  memoryWarning?: ThreadMemoryWarning;
+  /** ADR-057 D9: side fact exposed alongside status when the thread's session started fresh. */
+  sessionReset?: ThreadSessionReset;
+}
+function isOwnerCancelledTurn(turn: Pick<ThreadTurnFact, 'conclusion' | 'cancelReason'>): boolean {
+  return turn.conclusion === 'cancelled' && turn.cancelReason !== 'expired';
+}
+function isFailedTurnConclusion(turn: Pick<ThreadTurnFact, 'conclusion' | 'cancelReason'>): boolean {
+  return turn.conclusion !== undefined && turn.conclusion !== 'succeeded' && turn.conclusion !== 'delivered' && !isOwnerCancelledTurn(turn);
+}
+function isSucceededTurnConclusion(turn: Pick<ThreadTurnFact, 'conclusion'>): boolean {
+  return turn.conclusion === 'succeeded' || turn.conclusion === 'delivered';
+}
+function failedTurnReason(thread: Pick<Thread, 'provider'>, turn: Pick<ThreadTurnFact, 'id' | 'conclusion' | 'failure'>): ThreadStatusReason {
+  if (turn.failure?.class === 'quota') {
+    return {
+      kind: 'provider_exhausted',
+      turnId: turn.id,
+      ...(thread.provider === undefined ? {} : { provider: thread.provider }),
+      ...(turn.failure.resetsAt === undefined ? {} : { resetsAt: turn.failure.resetsAt }),
+      ...(turn.failure.scope === undefined ? {} : { scope: turn.failure.scope }),
+    };
+  }
+  return {
+    kind: 'failed',
+    turnId: turn.id,
+    conclusion: turn.conclusion!,
+    ...(turn.failure === undefined ? {} : { failureClass: turn.failure.class, ...(turn.failure.reason === undefined ? {} : { reason: turn.failure.reason }) }),
+  };
+}
+/** Latest concluded Turn by ledger `endSeq` (Turns can end out of insertion order); falls back to last concluded Turn when `endSeq` is absent. */
+export function latestEndedTurn(turns: readonly ThreadTurnFact[]): ThreadTurnFact | undefined {
+  let latestBySeq: ThreadTurnFact | undefined;
+  let latestFallback: ThreadTurnFact | undefined;
+  for (const turn of turns) {
+    if (turn.endSeq !== undefined) {
+      if (latestBySeq === undefined || turn.endSeq > latestBySeq.endSeq!) latestBySeq = turn;
+    } else if (turn.conclusion !== undefined) {
+      latestFallback = turn;
+    }
+  }
+  return latestBySeq ?? latestFallback;
 }
 /**
- * D6: the status of one thread, a pure function of its record and facts. Several can hold; the first in
- * `resolved > needs_you > working > waiting > ready_for_review > idle` wins. Nothing stores the result.
+ * ADR-057 D9: the status of one thread, a pure function of its record and facts. Several can hold; the first in
+ * `resolved > needs_you > working > waiting > ready_for_review > idle` wins. `main` never enters `ready_for_review`
+ * and carries `unread: true` instead. Side facts (`memoryWarning`, `sessionReset`) ride next to the status.
+ * Nothing stores or caches the result.
  */
 export function threadStatus(thread: Thread, facts: ThreadFacts): ThreadStatus {
-  const of = (status: ThreadStatusValue, reason?: ThreadStatusReason): ThreadStatus =>
-    ({ threadId: thread.id, status, ...(reason ? { reason } : {}) });
-  if (thread.state === 'closed') return of('resolved', { kind: 'closed', closedAt: thread.closedAt! });
+  if (thread.state === 'closed') return { threadId: thread.id, status: 'resolved', reason: { kind: 'closed', closedAt: thread.closedAt! } };
+  const ended = latestEndedTurn(facts.turns);
+  const runningTurn = facts.running === undefined ? undefined : facts.turns.find(turn => turn.id === facts.running);
+  const unread = thread.origin === 'main' && ended !== undefined && isSucceededTurnConclusion(ended)
+    && ended.endSeq !== undefined && ended.endSeq > (facts.lastViewedSeq ?? -1) ? true as const : undefined;
+  const memoryWarning: ThreadMemoryWarning | undefined = facts.memoryWarning !== undefined
+    ? (facts.memoryWarning.paths.length ? facts.memoryWarning : undefined)
+    : ended?.memoryWarning?.length ? { turnId: ended.id, paths: ended.memoryWarning } : undefined;
+  const sessionReset: ThreadSessionReset | undefined = facts.sessionReset !== undefined
+    ? facts.sessionReset
+    : runningTurn?.sessionReset !== undefined ? { turnId: runningTurn.id, reason: runningTurn.sessionReset }
+    : ended?.sessionReset !== undefined ? { turnId: ended.id, reason: ended.sessionReset } : undefined;
+  const of = (status: ThreadStatusValue, reason?: ThreadStatusReason): ThreadStatus => ({
+    threadId: thread.id,
+    status,
+    ...(reason ? { reason } : {}),
+    ...(unread ? { unread } : {}),
+    ...(memoryWarning ? { memoryWarning } : {}),
+    ...(sessionReset ? { sessionReset } : {}),
+  });
   if (facts.questions.length) return of('needs_you', { kind: 'question', questionId: facts.questions[0]! });
   if (facts.cards.length) return of('needs_you', { kind: 'card', cardId: facts.cards[0]! });
   const blocked = facts.turns.find(turn => turn.status === 'blocked' && !turn.conclusion);
   if (blocked) return of('needs_you', { kind: 'blocked', turnId: blocked.id, reason: blocked.blockedReason ?? 'blocked' });
+  if (facts.providerExhausted) {
+    return of('needs_you', {
+      kind: 'provider_exhausted',
+      ...(facts.providerExhausted.turnId === undefined ? {} : { turnId: facts.providerExhausted.turnId }),
+      ...(facts.providerExhausted.provider !== undefined ? { provider: facts.providerExhausted.provider }
+        : thread.provider !== undefined ? { provider: thread.provider } : {}),
+      ...(facts.providerExhausted.resetsAt === undefined ? {} : { resetsAt: facts.providerExhausted.resetsAt }),
+      ...(facts.providerExhausted.scope === undefined ? {} : { scope: facts.providerExhausted.scope }),
+    });
+  }
   if (facts.running !== undefined) return of('working', { kind: 'running', turnId: facts.running });
   if (facts.actions.length) return of('working', { kind: 'action', cardId: facts.actions[0]! });
+  if (facts.concurrencyFull) {
+    return of('waiting', {
+      kind: 'concurrency_full',
+      turnId: facts.concurrencyFull.turnId,
+      ...(facts.concurrencyFull.scope === undefined ? {} : { scope: facts.concurrencyFull.scope }),
+    });
+  }
   const queued = facts.turns.find(turn => !turn.conclusion && turn.status !== 'blocked');
   if (queued) return of('waiting', { kind: 'queued', turnId: queued.id, behind: facts.ahead[0] ?? null, ahead: facts.ahead.length });
   if (facts.batch) return of('waiting', { kind: 'batch', batchId: facts.batch.id, sealAt: facts.batch.sealAt });
+  if (ended && isFailedTurnConclusion(ended)) return of('needs_you', failedTurnReason(thread, ended));
   if (facts.delegations.length) return of('waiting', { kind: 'delegation', delegationIds: [...facts.delegations] });
-  // The latest completion by ledger sequence: Turns can end out of insertion order (owner input overtakes queued background work).
-  const ended = facts.turns.reduce<ThreadFacts['turns'][number] | undefined>(
-    (latest, turn) => turn.endSeq !== undefined && (latest === undefined || turn.endSeq > latest.endSeq!) ? turn : latest, undefined);
-  if (ended && ended.endSeq! > (facts.lastViewedSeq ?? -1)) return of('ready_for_review', { kind: 'reply', turnId: ended.id, seq: ended.endSeq! });
+  if (thread.origin !== 'main' && ended && isSucceededTurnConclusion(ended) && ended.endSeq !== undefined && ended.endSeq > (facts.lastViewedSeq ?? -1)) {
+    return of('ready_for_review', { kind: 'reply', turnId: ended.id, seq: ended.endSeq });
+  }
   if (facts.nextRunAt !== undefined) return of('idle', { kind: 'scheduled', nextRunAt: facts.nextRunAt });
   if (facts.watch !== undefined) return of('idle', { kind: 'watch', ...facts.watch });
   const note = ended?.statusNote;
   return { ...of('idle'), ...(note ? { note } : {}) };
+}
+
+/** Pure K8 state slice used to derive `ThreadFacts` and count active threads without I/O. */
+export interface StateThreadFactsSlice extends Pick<ThreadsState, 'threads' | 'threadViews'> {
+  readonly turns: Readonly<Record<string, Turn>>;
+  readonly questions?: Readonly<Record<string, Question>>;
+  readonly cards?: Readonly<Record<string, Card>>;
+  readonly delegations?: Readonly<Record<string, { readonly id: string; readonly fromTurnId: string; readonly verdict?: string }>>;
+  readonly inputBatches?: Readonly<Record<string, InputBatch>>;
+}
+function outcomeStatusNote(outcome: unknown): string | undefined {
+  const note = outcome && typeof outcome === 'object' && !Array.isArray(outcome) ? (outcome as { status_note?: unknown }).status_note : undefined;
+  return typeof note === 'string' ? note : undefined;
+}
+/** Derives `ThreadFacts` purely from K8 state rows plus optional runtime/viewer facts (ADR-057 D9). */
+export function stateThreadFacts(
+  state: StateThreadFactsSlice,
+  threadId: string,
+  options?: ThreadRuntimeFacts & { readonly viewer?: string; readonly running?: string; readonly nextRunAt?: number; readonly watch?: ThreadFacts['watch'] },
+): ThreadFacts {
+  const turns = Object.values(state.turns).filter(turn => turn.threadId === threadId);
+  const inThread = (turnId: string) => Object.hasOwn(state.turns, turnId) && state.turns[turnId]!.threadId === threadId;
+  const running = options?.running ?? turns.find(turn => !turn.conclusion && turn.status === 'processing')?.id;
+  const batch = Object.values(state.inputBatches ?? {}).find(row => row.threadId === threadId && row.state === 'open');
+  const views = state.threadViews[threadId];
+  const lastViewedSeq = options?.viewer !== undefined
+    ? views?.[options.viewer]
+    : views && Object.keys(views).length ? Math.max(...Object.values(views)) : undefined;
+  return {
+    turns: turns.map(turn => {
+      const note = outcomeStatusNote(turn.outcome);
+      return {
+        id: turn.id,
+        status: turn.status,
+        ...(turn.conclusion === undefined ? {} : { conclusion: turn.conclusion }),
+        ...(turn.cancelReason === undefined ? {} : { cancelReason: turn.cancelReason }),
+        ...(turn.blockedReason === undefined ? {} : { blockedReason: turn.blockedReason }),
+        ...(turn.endSeq === undefined ? {} : { endSeq: turn.endSeq }),
+        ...(turn.endedAt === undefined ? {} : { endedAt: turn.endedAt }),
+        ...(note === undefined ? {} : { statusNote: note }),
+        ...(turn.failure === undefined ? {} : { failure: turn.failure }),
+        ...(turn.memoryWarning === undefined ? {} : { memoryWarning: turn.memoryWarning }),
+        ...(turn.sessionReset === undefined ? {} : { sessionReset: turn.sessionReset }),
+      };
+    }),
+    questions: Object.values(state.questions ?? {}).filter(q => q.answer === undefined && !q.closed && inThread(q.turnId)).map(q => q.id),
+    cards: Object.values(state.cards ?? {}).filter(c => c.state === 'pending' && inThread(c.turnId)).map(c => c.id),
+    actions: Object.values(state.cards ?? {}).filter(c => c.state === 'confirmed' && c.result === undefined && c.error === undefined && inThread(c.turnId)).map(c => c.id),
+    delegations: Object.values(state.delegations ?? {}).filter(d => !d.verdict && inThread(d.fromTurnId)).map(d => d.id),
+    ...(batch ? { batch: { id: batch.id, sealAt: batch.sealAt } } : {}),
+    ...(running === undefined ? {} : { running }),
+    ahead: [],
+    ...(options?.nextRunAt === undefined ? {} : { nextRunAt: options.nextRunAt }),
+    ...(options?.watch === undefined ? {} : { watch: options.watch }),
+    ...(lastViewedSeq === undefined ? {} : { lastViewedSeq }),
+    ...(options?.concurrencyFull === undefined ? {} : { concurrencyFull: options.concurrencyFull }),
+    ...(options?.providerExhausted === undefined ? {} : { providerExhausted: options.providerExhausted }),
+    ...(options?.memoryWarning === undefined ? {} : { memoryWarning: options.memoryWarning }),
+    ...(options?.sessionReset === undefined ? {} : { sessionReset: options.sessionReset }),
+  };
+}
+/**
+ * ADR-057 D9: open non-`main` threads of `botId` that currently have open work (`working`, `waiting`, `needs_you`),
+ * derived through `threadStatus` as the single source of truth for `BOT_ACTIVE_THREADS_MAX`.
+ */
+export function activeThreads(
+  state: StateThreadFactsSlice,
+  botId: string,
+  runtimeOf?: (threadId: string) => ThreadRuntimeFacts | undefined,
+): Thread[] {
+  return Object.values(state.threads).filter(thread => {
+    if (thread.botId !== botId || thread.state !== 'open' || thread.origin === 'main') return false;
+    return ACTIVE_THREAD_STATUSES.has(threadStatus(thread, stateThreadFacts(state, thread.id, runtimeOf?.(thread.id))).status);
+  });
 }

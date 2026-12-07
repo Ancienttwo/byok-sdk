@@ -7,7 +7,7 @@ import type { AutonomyGate } from './autonomy';
 import { outcomeSchema, type ContextState } from './schema';
 import { applyBotForward, applyBotReact, applyMessageThread, applyOpenThread, applyResolveThread, applyRetargetThread, applyRetitleThread,
   closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread, type ThreadActionState } from './thread-actions';
-import { addMainThread, addThread, BOT_THREAD_OPEN_MAX, cutTitle, forwardRefs, mainThreadId, REACT_TARGETS_MAX, REACTION_MAX_PER_MESSAGE, reactRefs,
+import { addMainThread, addThread, BOT_ACTIVE_THREADS_MAX, cutTitle, forwardRefs, mainThreadId, REACT_TARGETS_MAX, REACTION_MAX_PER_MESSAGE, reactRefs,
   reactionMessageKey, routineThreadId, THREAD_OPEN_LIMIT, THREAD_OVERVIEW_MAX, ThreadError, threadMessageTurnId, threadOverview, threadStatus,
   type ThreadFacts, type ThreadStatus } from './threads';
 import { watchThreadId } from './watches';
@@ -22,7 +22,7 @@ function setup() {
     execution: { deviceId: 'device', payload: { agentRef: { agentId: id, profileRevision: '1' } } } });
   const state = {
     team: { bots: { main: bot('main'), helper: bot('helper') }, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
-    threads: {}, threadViews: {}, reactions: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [],
+    threads: {}, threadViews: {}, reactions: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, rejected: [], audit: [],
     cards: {}, questions: {}, sequence: 0, inputs: {}, inputBatches: {},
   } as unknown as ThreadActionState & ContextState;
   addMainThread(state, 'main', 0); addMainThread(state, 'helper', 0);
@@ -64,16 +64,27 @@ it('D3 / D5: a root opens at most four threads, stores provider and reason, and 
   expect(state.budgets[owner.root]!.thread).toBe(THREAD_OPEN_LIMIT);
 });
 
-it('D3: a Bot has at most eight open bot threads; the ninth is refused with bot_thread_limit and spends no budget', () => {
+it('D9: a Bot has at most 16 active threads with open work; idle threads do not count, and the 17th active is refused with bot_active_thread_limit', () => {
   const { state, owner, refused, accept } = setup();
-  for (let n = 0; n < BOT_THREAD_OPEN_MAX; n++) addThread(state, { id: `bot-${n}`, botId: 'main', title: `T${n}`, origin: 'bot', createdAt: 0 });
-  // Another Bot's bot threads do not count.
+  // Open idle threads (no open work) do not count toward BOT_ACTIVE_THREADS_MAX.
+  for (let n = 0; n < 5; n++) addThread(state, { id: `idle-${n}`, botId: 'main', title: `Idle ${n}`, origin: 'bot', createdAt: 0 });
+  // 16 open non-main threads with open work (queued Turn -> waiting) fill the cap.
+  for (let n = 0; n < BOT_ACTIVE_THREADS_MAX; n++) {
+    const id = `active-${n}`;
+    addThread(state, { id, botId: 'main', title: `T${n}`, origin: 'bot', createdAt: 0 });
+    addTurn(state, { id: `turn-${n}`, root: `turn-${n}`, source: 'thread_open', request: 'run', botId: 'main', threadId: id, hop: 0, authority: 'owner' });
+  }
+  // Another Bot's active threads do not count.
   addThread(state, { id: 'helper-bot', botId: 'helper', title: 'H', origin: 'bot', createdAt: 0 });
+  addTurn(state, { id: 'helper-turn', root: 'helper-turn', source: 'thread_open', request: 'run', botId: 'helper', threadId: 'helper-bot', hop: 0, authority: 'owner' });
   applyOpenThread(state, owner, 'task', opens('new_thread_1'), 1, accept, auto, allowDefault);
-  expect(refused).toEqual([['open_thread', 'bot_thread_limit']]);
+  expect(refused).toEqual([['open_thread', 'bot_active_thread_limit']]);
   expect(state.budgets[owner.root]!.thread).toBe(0);
-  // A closed bot thread frees a slot.
-  state.threads['bot-0']!.state = 'closed';
+  // Concluding one active thread so it leaves open work frees a slot.
+  state.turns['turn-0']!.status = 'succeeded';
+  state.turns['turn-0']!.conclusion = 'succeeded';
+  state.turns['turn-0']!.endSeq = ++state.sequence;
+  state.turns['turn-0']!.endedAt = 1;
   applyOpenThread(state, owner, 'task', opens('new_thread_1'), 2, accept, auto, allowDefault);
   expect(refused).toHaveLength(1);
 });
@@ -248,18 +259,18 @@ it('D4b: a repeat forward of the same message to the same thread is the same Tur
   const target = openOwnerThread(state, 'main', { requestId: 'r1', title: 'Errands' }, 1);
   const first = ownerForward(state, { turnId: owner.id, inputId: owner.id }, { botId: 'main', threadId: target });
   expect(ownerForward(state, { turnId: owner.id, inputId: owner.id }, { botId: 'main', threadId: target })).toBe(first);
-  // A Bot forward of its own owner input spends the root's thread budget once, and a repeat spends nothing.
+  // ADR-057 D5: a Bot forward is capped only by its per-outcome limit and does not spend `open_thread` budget.
   const forward = { forward_to_thread: [{ messageRef: owner.id, threadId: target }] } as unknown as BotTurnOutcome;
   const other = openOwnerThread(state, 'main', { requestId: 'r2', title: 'Other' }, 1);
   const toOther = { forward_to_thread: [{ messageRef: owner.id, threadId: other, note: 'For you' }] } as unknown as BotTurnOutcome;
   applyBotForward(state, owner, toOther, accept);
   applyBotForward(state, owner, toOther, accept);
-  expect(state.budgets[owner.root]!.thread).toBe(1);
+  expect(state.budgets[owner.root]!.thread).toBe(0);
   const botForward = Object.values(state.turns).find(turn => turn.source === 'forward')!;
   expect(botForward).toMatchObject({ root: owner.root, threadId: other, authority: 'owner' });
   // The owner already forwarded it to `target`: the Bot's forward there is that same Turn.
   applyBotForward(state, owner, forward, accept);
-  expect(state.budgets[owner.root]!.thread).toBe(1);
+  expect(state.budgets[owner.root]!.thread).toBe(0);
   expect(refused).toEqual([]);
   // A forward Turn (on an executor thread) cannot forward again.
   applyBotForward(state, botForward, forward, accept);
@@ -279,11 +290,15 @@ it('D1, D4: inputs that alternate between two threads of a busy Bot coalesce per
   order.forEach(([key, thread], n) => admitUserInput(state, input(key, thread), { bot: busy }, COALESCE_DEFAULTS, 1000 + n));
   const batches = Object.values(state.inputBatches!);
   expect(batches.map(batch => [batch.threadId, batch.inputIds.length, batch.state])).toEqual([[a, 2, 'open'], [b, 2, 'open']]);
-  // The next Turn of the Bot seals both, in the order they opened, each in its own thread.
-  const next = addTurn(state, { id: 'answer', root: 'owner', source: 'answer', request: 'x', botId: 'main', threadId: MAIN, hop: 0, authority: 'owner' });
+  // ADR-057 D3/D7: a new Turn on `main` does not disturb open batches on executor threads `a` and `b`.
+  addTurn(state, { id: 'answer-main', root: 'owner', source: 'answer', request: 'x', botId: 'main', threadId: MAIN, hop: 0, authority: 'owner' });
+  expect(batches.map(batch => batch.state)).toEqual(['open', 'open']);
+  // A new Turn on thread `a` seals only `a`'s batch; `b` stays open until its own boundary or room seat.
+  const nextA = addTurn(state, { id: 'answer-a', root: 'owner', source: 'answer', request: 'x', botId: 'main', threadId: a, hop: 0, authority: 'owner' });
   const sealed = Object.values(state.turns).filter(turn => turn.inputIds);
-  expect(sealed.map(turn => turn.threadId)).toEqual([a, b]);
-  expect(Object.keys(state.turns).indexOf(next.id)).toBeGreaterThan(Object.keys(state.turns).indexOf(sealed[1]!.id));
+  expect(sealed.map(turn => turn.threadId)).toEqual([a]);
+  expect(batches[1]!.state).toBe('open');
+  expect(Object.keys(state.turns).indexOf(nextA.id)).toBeGreaterThan(Object.keys(state.turns).indexOf(sealed[0]!.id));
 });
 
 it('D4a: closing a thread disposes of its open work, refuses new Turns there, and reopening revives nothing', () => {

@@ -31,7 +31,7 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
   holdMessage?: (input: AgentMessageInput, stage: 'before' | 'after') => Promise<void>;
   /** Initial autonomy of the Main Bot. Default: `'auto'` (product default). */
   mainAutonomy?: Autonomy;
-  bot?: Pick<BotOptions, 'team' | 'rooms' | 'history' | 'coalesce' | 'deviceConcurrency'> & Partial<Pick<BotOptions, 'connector' | 'outcome'>> } = {}) {
+  bot?: Pick<BotOptions, 'team' | 'rooms' | 'history' | 'coalesce' | 'deviceConcurrency' | 'rootBudget'> & Partial<Pick<BotOptions, 'connector' | 'outcome'>> } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'k8b-'));
   const productId = 'k8b-test';
   let ledger = new HostLedger(join(root, 'host.sqlite'), `product:${productId}`, botLedgerOptions);

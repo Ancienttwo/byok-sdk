@@ -39,11 +39,16 @@ it('keeps an expired card in the next ContextPack without creating a model turn'
   const root = await bot!.input('ignored-card', 'Prepare a draft', { threadId });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
+  // Let the initial needs_you report for the pending card flush and complete before testing 24h expiry.
+  now += 3_000;
+  await bot!.drain();
+  const reportTurn = Object.values(bot!.snapshot().turns).find(t => t.source === 'thread_report')!;
+  await finish(reportTurn.id);
   const starts = fixture!.adapter.starts.length;
-  now += 86_400_001;
+  now += 86_400_001 - 3_000;
   await bot!.drain();
   expect(bot!.snapshot().cards[card.id]!.state).toBe('expired');
-  expect(Object.values(bot!.snapshot().turns)).toHaveLength(1);
+  expect(Object.values(bot!.snapshot().turns).filter(t => t.threadId === threadId)).toHaveLength(1);
   expect(fixture!.adapter.starts).toHaveLength(starts);
   await expect(bot!.decide(card.id, 'confirmed')).rejects.toThrow('Card expired');
   expect(run).not.toHaveBeenCalled();
@@ -184,7 +189,11 @@ it('applies routine policy on main and publishes cards before questions on execu
   await finish(mainTurn, { create_routine: [{ localId: 'new_routine_1', schedule: { minute: 0, hour: 9, tz: 'UTC' }, prompt: 'over the limit' }] });
   const threadId = await workThread();
   const root = await bot!.input('ordered-actions', 'Prepare actions', { threadId });
-  fixture!.ledger.transaction(s => { stateOf(s.application).budgets[root]!.continuation = 4; });
+  fixture!.ledger.transaction(s => {
+    const budget = stateOf(s.application).budgets[root]!;
+    budget.continuation = 4;
+    budget.threadContinuations = { [threadId]: 4 };
+  });
   await finish(root, {
     confirmable_action: [action],
     ask_user: { question: 'Choose', answerKind: 'single_choice', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommended: 'a' },
@@ -206,12 +215,16 @@ it('refreshes expiry before freezing the next input without an intervening drain
   const root = await bot!.input('expiry-race', 'Prepare a draft', { threadId });
   await finish(root, { confirmable_action: [action] });
   const card = Object.values(bot!.snapshot().cards)[0]!;
-  now += 86_400_001;
+  now += 3_000;
+  await bot!.drain();
+  const reportTurn = Object.values(bot!.snapshot().turns).find(t => t.source === 'thread_report')!;
+  await finish(reportTurn.id);
+  now += 86_400_001 - 3_000;
   const next = await bot!.input('expiry-direct-input', 'What changed?', { threadId });
   const offer = await fixture!.server.tasks.offer(bot!.core.intent(next)!.taskId);
   if (!offer || !('instruction' in offer.payload)) throw new Error('Expected an instruction offer');
   const context = JSON.parse(String(offer.payload.instruction).split('\n\nContextPack:\n')[1]!);
   expect(context.cards).toContainEqual(expect.objectContaining({ id: card.id, state: 'expired' }));
-  expect(Object.values(bot!.snapshot().turns)).toHaveLength(2);
+  expect(Object.values(bot!.snapshot().turns).filter(t => t.threadId === threadId)).toHaveLength(2);
   await finish(next);
 });

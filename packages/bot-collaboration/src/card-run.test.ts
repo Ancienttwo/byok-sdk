@@ -36,6 +36,9 @@ it('a 3-minute card runs while another Bot\'s input becomes a Turn and its messa
   expect(fixture.received.some(message => message.taskId === t.taskOf(turn))).toBe(true);
   expect(t.host().snapshot().cards[card.id]).toMatchObject({ state: 'confirmed', run: { deadlineAt: expect.any(Number) } });
   expect(t.host().snapshot().cards[card.id]!.result).toBeUndefined();
+  // Drain the debounced needs_you report that flushed onto `main` while the card ran.
+  const reportTurn = Object.values(t.host().snapshot().turns).find(row => row.source === 'thread_report');
+  if (reportTurn && !reportTurn.conclusion) await t.finish(reportTurn.id);
 
   // Three minutes after the start, the connector settles; the result becomes the action_result Turn of the card's thread.
   now += 120_000;

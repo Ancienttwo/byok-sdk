@@ -15,7 +15,7 @@ function setup(authority: 'owner' | 'bot', channel = true, thread: 'main' | 'own
   const state: OutcomeState & ContextState = {
     team: { bots: { main: makeBot('main', true), peer: makeBot('peer', false), third: makeBot('third', false) },
       rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
-    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, reactions: {}, sequence: 0,
+    turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, rejected: [], audit: [], schemas: {}, cards: {}, questions: {}, threads: {}, threadViews: {}, reactions: {}, sequence: 0,
   };
   for (const id of ['main', 'peer', 'third']) addMainThread(state, id, 0);
   const threadId = thread === 'owner'
@@ -147,7 +147,7 @@ it('ADR-041 §8.8 / ADR-057 D10: originator cancels own thread delegation (initi
     addTurn(state, { id, root: fromTurn.root, source: 'bot_request', request: 'Work', botId: toBotId, threadId: targetThread, hop: 1, authority: 'bot', delegationId: id });
     state.delegations[id] = { id, root: fromTurn.root, fromBotId: fromTurn.botId, fromTurnId: fromTurn.id, fromTaskId: `task-${id}`, index: 0,
       toBotId, request: 'Work', hop: 1, requestTurnId: id, chainTurnIds: [id], batch: `task-${id}`, status: 'queued', revision: 1 };
-    state.batches[`task-${id}`] = { id: `task-${id}`, delegationIds: [id], slots: [] };
+    state.batches[`task-${id}`] = { id: `task-${id}`, delegationIds: [id] };
   };
   seedDelegation('d-peer', peerOrigin, 'third');
   seedDelegation('d-main', mainOrigin, 'third');

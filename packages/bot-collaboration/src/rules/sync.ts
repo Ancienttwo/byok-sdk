@@ -1,8 +1,8 @@
 import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemorySelection, type AgentRef, type ResultSchema,
   type TaskOfferSealedPayload, type TaskSealing } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { json, type SealedRoutineRef, type Turn } from './turn.js';
-import { BOT_REPLY_MAX_BYTES, type IntentFacts, type Publish } from './delegation.js';
+import { json, stampTurnEnded, type Budget, type SealedRoutineRef, type Turn, type TurnFailure } from './turn.js';
+import { BOT_REPLY_MAX_BYTES, releaseRootBudget, reserveRootBudget, settleRootBudget, type IntentFacts, type Publish } from './delegation.js';
 import { CurrentRequestTooLargeError } from './history.js';
 import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices, type ProviderSummary } from './schema.js';
 import { botTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
@@ -59,8 +59,18 @@ export interface SyncState<E extends FreezeExecution> extends ContextState, BotH
       readonly request: { readonly payload: { readonly agentRef: { readonly profileRevision: string } } } }>;
   };
   schemas: Record<string, ResultSchema>; audit: string[];
-  /** The K8 `sequence` counter. A concluded intent stamps its Turn's `endSeq` from it (ADR-057 D6). */
+  /** Per-root budgets (ADR-041 §6.2), updated on execution reserve/settle when present. */
+  budgets?: Record<string, Budget>;
+  /** The K8 `sequence` counter. Every terminal path stamps `endSeq` from it (ADR-057 D9). */
   sequence: number;
+}
+/** Observed execution timing/cost of one generation of a Turn's K4 intent (ADR-041 §6.2). */
+export interface ExecutionUsageFact {
+  readonly taskId: string;
+  readonly durationMs?: number;
+  readonly cost?: number;
+  readonly startedAt?: number;
+  readonly endedAt?: number;
 }
 /** Store facts by Turn id. */
 /**
@@ -101,6 +111,14 @@ export interface SyncFacts extends Pick<IntentFacts, 'intent'> {
    * Absent: no Bot has a submitted dream.
    */
   dreamHold?(botId: string): number | undefined;
+  /** Host clock timestamp when the current execution generation started, for live root-budget duration reserve. */
+  executionStartedAt?(turnId: string): number | undefined;
+  /** Observed duration/cost across all started execution generations of this Turn's intent (ADR-041 §6.2). */
+  executionUsages?(turnId: string): readonly ExecutionUsageFact[];
+  /** Structured failure fact from a terminal `task.fail` envelope (ADR-057 D9). */
+  failure?(turnId: string): TurnFailure | undefined;
+  /** Reader-attributed agent home memory paths from the terminal envelope (ADR-057 D9). */
+  memoryWarning?(turnId: string): readonly string[] | undefined;
 }
 export interface SyncOptions<R extends ContextRoutine> {
   now: number;
@@ -184,14 +202,46 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   // A missing Bot is not archived here: its Turn stays unadmitted, as before #1319.
   const stopped = bot && inactive(bot);
   if (intent) {
-    if (!intent.conclusion) return (stopped || turn.conclusion === 'cancelled') && !facts.executionStarted(turn.id) ? { kind: 'cancel' } : undefined;
+    if (!intent.conclusion) {
+      if (state.budgets && facts.executionStarted(turn.id)) {
+        reserveRootBudget(state as { budgets: Record<string, Budget> }, turn.root, intent.taskId, facts.executionStartedAt?.(turn.id) ?? options.now);
+      }
+      return (stopped || turn.conclusion === 'cancelled') && !facts.executionStarted(turn.id) ? { kind: 'cancel' } : undefined;
+    }
     // Work that never started did not consume its rejected actions.
     if (intent.conclusion !== 'succeeded' && !facts.executionStarted(turn.id)) {
       for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
     }
     turn.status = intent.conclusion === 'succeeded' ? 'succeeded' : 'failed';
-    if (turn.conclusion === undefined) turn.endSeq = ++state.sequence;
+    const newlyConcluded = turn.conclusion === undefined;
+    if (newlyConcluded) {
+      stampTurnEnded(state, turn, options.now);
+      if (intent.conclusion === 'cancelled' && intent.cancelReason !== undefined) turn.cancelReason = intent.cancelReason;
+      if (intent.conclusion === 'failed') {
+        const failure = facts.failure?.(turn.id);
+        if (failure) turn.failure = failure;
+      }
+      const warning = facts.memoryWarning?.(turn.id);
+      if (warning?.length) turn.memoryWarning = [...warning];
+    }
     turn.conclusion = intent.conclusion;
+    if (state.budgets) {
+      const budgetState = state as { budgets: Record<string, Budget> };
+      const usages = facts.executionUsages?.(turn.id);
+      if (usages?.length) {
+        for (const usage of usages) {
+          settleRootBudget(budgetState, turn.root, usage.taskId, {
+            ...(usage.durationMs === undefined ? {} : { durationMs: usage.durationMs }),
+            ...(usage.cost === undefined ? {} : { cost: usage.cost }),
+            endedAt: usage.endedAt ?? turn.endedAt ?? options.now,
+          });
+        }
+      } else if (facts.executionStarted(turn.id)) {
+        settleRootBudget(budgetState, turn.root, intent.taskId, { endedAt: turn.endedAt ?? options.now });
+      } else {
+        releaseRootBudget(budgetState, turn.root, intent.taskId);
+      }
+    }
     const preparationError = facts.preparationError?.(turn.id);
     if (intent.conclusion === 'failed' && preparationError === 'coordination_input_invalid') turn.settleCode = preparationError;
     if (!turn.reported) {
@@ -206,6 +256,8 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   const retired = turn.conclusion ? undefined : facts.retired(turn.id);
   if (retired) {
     turn.status = 'failed'; turn.conclusion = 'failed';
+    stampTurnEnded(state, turn, options.now);
+    if (state.budgets) releaseRootBudget(state as { budgets: Record<string, Budget> }, turn.root, turn.id);
     // The seat facts no longer see the intent, so end the seat here, as for a failed conclusion. Its round moves on.
     // A late seat is released but not terminal, so it ends here too.
     const seat = state.team.seats[turn.id];
@@ -219,7 +271,11 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   // An archived or suspended Bot never starts this Turn. A concluded Turn keeps its conclusion.
-  if (!turn.conclusion && stopped) { turn.status = 'failed'; turn.conclusion = 'cancelled'; }
+  if (!turn.conclusion && stopped) {
+    turn.status = 'failed'; turn.conclusion = 'cancelled'; turn.cancelReason = 'cancelled';
+    stampTurnEnded(state, turn, options.now);
+    if (state.budgets) releaseRootBudget(state as { budgets: Record<string, Budget> }, turn.root, turn.id);
+  }
   if (turn.conclusion) return { kind: 'ended' };
   if (turn.source === 'room_slot' && state.team.seats[turn.id]?.status === 'blocked') return undefined;
   // #956: a Turn whose Bot's device is refused waits, before the profile check, since a refused device may never apply a
@@ -317,6 +373,7 @@ function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state
   const template = options.sealedTemplate?.(routine), current = bot.execution.payload.agentRef;
   const fail = (reason: string): SyncStep<E> => {
     turn.status = 'failed'; turn.conclusion = 'failed';
+    stampTurnEnded(state, turn, options.now);
     state.audit.push(`Sealed routine Turn failed ${reason}: ${turn.id}`);
     publish(`sealed-routine-failed:${turn.id}`, json({ owner: turn.botId, turnId: turn.id, ...routine, reason,
       ...(template ? { sealedAgentRef: template.agentRef } : {}), ...(current ? { agentRef: { agentId: current.agentId, profileRevision: current.profileRevision } } : {}) }));

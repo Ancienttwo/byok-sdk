@@ -2,8 +2,9 @@ import { expect, it } from 'vitest';
 import { enqueue, hash, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
 import { addTurn, stateOf } from './model';
-import { abandonDelegation, applyDelegate, arbitrateCancel, claimUnit, delegationDue, releaseUnit, REPLY_UNCERTAIN_AFTER_MS, resolveDelegation, retryReply, ROOT_BOT_BUDGET,
-  settleDelegations, DEFAULT_CANCEL_GRACE_MS } from './delegation';
+import { abandonDelegation, applyDelegate, arbitrateCancel, DEFAULT_CANCEL_GRACE_MS, DEFAULT_ROOT_BUDGET, delegationDue, releaseRootBudget,
+  REPLY_UNCERTAIN_AFTER_MS, reserveRootBudget, resolveDelegation, retryReply, rootBudgetExhausted, rootBudgetSpent, settleDelegations,
+  settleRootBudget } from './delegation';
 import type { AutonomyGate } from './rules/autonomy';
 import { addMainThread } from './rules/threads';
 import { mainThreadId } from './rules/threads';
@@ -22,7 +23,7 @@ function setup() {
   return { state, events, emit, apply };
 }
 
-it('changes no unit twice on a replayed apply, claim, release or verdict, and keeps spent + reserved <= 12', () => {
+it('keeps replay idempotent and tracks reserve -> settle / release against root duration/cost budget', () => {
   const { state, events, emit, apply } = setup();
   expect(apply()).toEqual({ successor: false });
   const saved = structuredClone(state);
@@ -30,32 +31,38 @@ it('changes no unit twice on a replayed apply, claim, release or verdict, and ke
   expect(apply()).toEqual({ successor: false });
   expect(state).toEqual(saved);
   expect(events).toEqual(published);
-  const id = hash(['task', 'delegate', 0]), bUnit = hash([id, 'B']), slot = hash(['task', 'A', 0]);
-  expect(state.budgets.root).toEqual({ continuation: 0, delegation: 0, thread: 0, reserved: 2 });
-  expect(Object.values(state.units).map(unit => [unit.id, unit.state, unit.turnId])).toEqual([[slot, 'reserved', undefined], [bUnit, 'reserved', id]]);
+  const id = hash(['task', 'delegate', 0]);
+  expect(state.budgets.root).toEqual({ continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 });
 
-  claimUnit(state, bUnit); claimUnit(state, bUnit);
-  releaseUnit(state, bUnit);
-  expect(state.units[bUnit]!.state).toBe('spent');
-  expect(state.budgets.root).toMatchObject({ delegation: 1, reserved: 1 });
+  reserveRootBudget(state, 'root', 'b-task', 100);
+  reserveRootBudget(state, 'root', 'b-task', 200); // idempotent
+  expect(rootBudgetSpent(state, 'root', 600)).toEqual({ durationMs: 500, cost: 0, settledDurationMs: 0, settledCost: 0 });
+  settleRootBudget(state, 'root', 'b-task', { durationMs: 450, cost: 0.25 });
+  settleRootBudget(state, 'root', 'b-task', { durationMs: 999, cost: 9 }); // idempotent once settled
+  releaseRootBudget(state, 'root', 'b-task'); // no-op once settled
+  expect(state.budgets.root).toMatchObject({ spentDurationMs: 450, spentCost: 0.25 });
+  expect(state.budgets.root!.active).toBeUndefined();
+  expect(rootBudgetExhausted(state, 'root', DEFAULT_ROOT_BUDGET, 600)).toBe(false);
+  expect(rootBudgetExhausted(state, 'root', { maxDurationMs: 450 }, 600)).toBe(true);
+  expect(rootBudgetExhausted(state, 'root', { maxCost: 0.25 }, 600)).toBe(true);
+
   const d = state.delegations[id]!;
   expect(resolveDelegation(state, d, 'answered', 1, emit, undefined, 'b-task')).toBe(true);
   const resolved = structuredClone(state);
   expect(resolveDelegation(state, d, 'failed', 2, emit, 'no_reply')).toBe(false);
   expect(state).toEqual(resolved);
-  expect(state.units[slot]).toMatchObject({ state: 'reserved', turnId: hash(['bot_reply', id]) });
-  claimUnit(state, slot); claimUnit(state, slot);
-  expect(state.budgets.root).toMatchObject({ delegation: 2, reserved: 0 });
-  expect(state.budgets.root!.delegation + state.budgets.root!.reserved!).toBeLessThanOrEqual(ROOT_BOT_BUDGET);
+  expect(state.turns[hash(['bot_reply', id])]).toMatchObject({ source: 'bot_reply', botId: 'a', status: 'queued' });
 });
 
-it('releases the B unit when the delegation resolves before its Turn starts', () => {
+it('releases an unstarted reservation without spending duration or cost', () => {
   const { state, emit, apply } = setup();
   apply();
   const id = hash(['task', 'delegate', 0]);
+  reserveRootBudget(state, 'root', id, 100);
+  releaseRootBudget(state, 'root', id);
   resolveDelegation(state, state.delegations[id]!, 'expired', 1, emit);
-  expect(state.units[hash([id, 'B'])]!.state).toBe('released');
-  expect(state.budgets.root).toMatchObject({ delegation: 0, reserved: 1 });
+  expect(state.budgets.root).toMatchObject({ spentDurationMs: 0, spentCost: 0 });
+  expect(state.budgets.root!.active).toBeUndefined();
 });
 
 it('backs off reply checks from 1 s to 60 s and shows uncertain after 30 minutes without a verdict', () => {

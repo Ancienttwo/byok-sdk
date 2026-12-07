@@ -283,7 +283,7 @@ it('rejects invalid, non-array, duplicate, and >16 skill ids at teamSnapshot bef
 });
 
 it('replays existing persisted Bot rows without skills cleanly at the same K8_FORMAT and preserves persisted skills across restart', async () => {
-  expect(K8_FORMAT).toBe(8);
+  expect(K8_FORMAT).toBe(9);
   openHost({ default: withTemplateSkills(['base']) });
   await host!.applyTeam({
     revision: 1,

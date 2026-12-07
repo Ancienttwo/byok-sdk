@@ -43,7 +43,7 @@ import { DEVICE_SWITCHING } from './rules/sync.js';
  * does not record whether a pending projection was sent (H does: it raises `tries` before the send), so the source
  * flushes its projections before the export.
  */
-export const SWITCH_EXPORT_VERSION = 3;
+export const SWITCH_EXPORT_VERSION = 4;
 export const SWITCH_SECTIONS = ['collaboration', 'archived', 'intents', 'routines', 'occurrences', 'outbox', 'tombstones'] as const;
 export type SwitchSection = typeof SWITCH_SECTIONS[number];
 
@@ -426,9 +426,9 @@ function checkReferences(content: SwitchContent): void {
  * The K8 state keys (`model.ts`). The source's owner records (`topology`, `hostIntents`) and L's switch records
  * (`switchExport`, `switchImport`) are refused as `owner_record`.
  */
-const COLLABORATION_KEYS = ['team', 'threads', 'threadViews', 'reactions', 'turns', 'budgets', 'delegations', 'batches', 'units', 'replies', 'schemas', 'questions', 'cards',
+const COLLABORATION_KEYS = ['team', 'threads', 'threadViews', 'reactions', 'turns', 'budgets', 'delegations', 'batches', 'replies', 'schemas', 'questions', 'cards',
   'rejected', 'audit', 'sequence'];
-const COLLABORATION_OPTIONAL = ['inputs', 'inputBatches', 'channel', 'revision', 'commands', 'wouldDo', 'dreams', 'watches'];
+const COLLABORATION_OPTIONAL = ['inputs', 'inputBatches', 'mailbox', 'threadCleanups', 'channel', 'revision', 'commands', 'wouldDo', 'dreams', 'watches'];
 
 /**
  * The live state of a drained domain: no owner record of the source, each routine Turn keyed by its occurrence's intent
@@ -451,7 +451,9 @@ function checkCollaboration(content: SwitchContent): void {
   }
   ensure(keys(state, COLLABORATION_KEYS, COLLABORATION_OPTIONAL) && object(state.team) && object(state.team.bots)
     && Array.isArray(state.team.homeOperations) && object(state.turns) && optional(state.inputBatches, object) && object(state.cards)
-    && optional(state.wouldDo, object),
+    && optional(state.wouldDo, object)
+    && optional(state.mailbox, value => object(value) && object(value.reports))
+    && optional(state.threadCleanups, object),
   'collaboration state');
   for (const bot of Object.values(state.team.bots)) ensure(object(bot) && object(bot.execution) && text(bot.execution.deviceId), 'bot');
   // ADR-057 D1, D9, §7: every Bot has its main thread, every Turn but a room seat names a thread of its own Bot, and each reaction row is a non-empty emoji list.

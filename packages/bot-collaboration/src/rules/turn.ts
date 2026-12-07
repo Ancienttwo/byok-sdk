@@ -1,6 +1,6 @@
 import type { AskUserAction, ConfirmableAction, InputImageBlobRef } from '@byok-sdk/protocol';
 import { sealAtBoundary, validateInputImages, type Authority, type BatchTurn, type CoalesceState } from './coalesce.js';
-import { ThreadError, type ThreadsState } from './threads.js';
+import { ThreadError, type SessionResetReason, type ThreadsState } from './threads.js';
 import type { WatchCard } from './watches.js';
 
 /**
@@ -23,6 +23,18 @@ export type TurnSource = 'user' | 'continuation' | 'answer' | 'action_result' | 
   | 'thread_open' | 'thread_message' | 'thread_report' | 'forward' | 'watch';
 export const TURN_SOURCES: readonly TurnSource[] = ['user', 'continuation', 'answer', 'action_result', 'routine', 'room_slot', 'bot_request',
   'bot_reply', 'thread_open', 'thread_message', 'thread_report', 'forward', 'watch'];
+/** Structured failure fact captured from a terminal `task.fail` envelope (ADR-057 D9 / ADR-064). */
+export interface TurnFailure {
+  readonly class: string;
+  readonly reason?: string;
+  readonly resetsAt?: string;
+  readonly scope?: 'account' | 'model' | 'unknown';
+}
+/** An active execution generation reserved against a root's duration/cost budget (ADR-041 §6.2). */
+export interface ActiveBudgetRun {
+  readonly startedAt: number;
+  readonly estimatedCost?: number;
+}
 /** The message a forward Turn quotes (D4b): an owner input (`inputId`) or the Bot reply of Turn `turnId`. Never a copy of it. */
 export interface MessageRef { turnId: string; inputId?: string }
 export interface Turn {
@@ -42,17 +54,25 @@ export interface Turn {
   replies?: ReplyEntry[];
   /** A refusal report gets no delegate fragment, so it cannot report again. */
   refusalReport?: boolean;
-  /** Budget unit that this Turn's execution spends when it is claimed. */
-  unit?: string;
   /** Input batch Turns: the user inputs that this one reply answers, in arrival order. */
   inputIds?: string[];
   /** A forward Turn (D4b): the message it quotes. The author, thread and authority come from that record. */
   forwardedFrom?: MessageRef;
   /**
-   * The `sequence` value at which this Turn's intent concluded. `threadStatus` compares it with the owner's last viewed
-   * position (D6), since a Turn has no time.
+   * The `sequence` value at which this Turn concluded. `threadStatus` compares it with the owner's last viewed
+   * position (ADR-057 D9). Written on every terminal path alongside `endedAt`.
    */
   endSeq?: number;
+  /** Host clock timestamp (`now`) when this Turn concluded, used for 7-day auto-close (ADR-057 D9). */
+  endedAt?: number;
+  /** K4 cancel reason when `conclusion === 'cancelled'`: `'expired'` means claim raced deadline (failed); `'cancelled'` or absent means owner-cancelled (idle). */
+  cancelReason?: 'expired' | 'cancelled';
+  /** Structured failure fact from the terminal `task.fail` envelope (ADR-057 D9). */
+  failure?: TurnFailure;
+  /** ADR-057 D9: workspace-relative paths when an executor Turn wrote under agent home memory (`reader-attributed`). */
+  memoryWarning?: readonly string[];
+  /** ADR-057 D4 / D9: set when this Turn started a fresh session instead of resuming an earlier thread session. */
+  sessionReset?: SessionResetReason;
   /** History mode: the hash of the injected history that this Turn's offer froze (#739 Q4b), or of a seat's injected room messages (#883). */
   historyDigest?: string;
   /**
@@ -103,27 +123,47 @@ export interface Question { id: string; turnId: string; value: AskUserAction; an
  */
 export interface Rejection { botId: string; threadId?: string; taskId: string; action: string; reason: string; consumedBy?: string }
 /**
- * Per root. `delegation` counts spent Bot units; `reserved` counts open units and appears at the first Cross-Bot admission.
- * `thread` counts accepted `open_thread` items (D3).
+ * Per root (ADR-057 D5, ADR-041 §6.2).
+ * - `continuation`: root total self-continuations (<= 16); `threadContinuations`: per-thread self-continuations (<= 4).
+ * - `thread`: accepted `open_thread` items (<= 4).
+ * - `threadMessage`: accepted `message_thread` items (<= 8).
+ * - `spentDurationMs` / `spentCost`: settled execution duration and cost; `active` holds in-flight runs; `settled` deduplicates settlement.
  */
-export interface Budget { continuation: number; delegation: number; thread: number; reserved?: number }
-export function newBudget(): Budget { return { continuation: 0, delegation: 0, thread: 0 }; }
+export interface Budget {
+  continuation: number;
+  thread: number;
+  threadMessage: number;
+  spentDurationMs: number;
+  spentCost: number;
+  threadContinuations?: Record<string, number>;
+  active?: Record<string, ActiveBudgetRun>;
+  settled?: Record<string, true>;
+}
+export function newBudget(): Budget { return { continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 }; }
 /** The rows that adding a Turn changes. */
 export interface TurnsState extends CoalesceState, Pick<ThreadsState, 'threads'> { turns: Record<string, Turn>; budgets: Record<string, Budget> }
 export interface TurnFields {
   id: string; root: string; source: Turn['source']; request: string; images?: readonly InputImageBlobRef[]; botId: string; hop: number; authority: Authority;
   /** Required on every Turn but a room seat (D1). */
   threadId?: string;
-  delegationId?: string; replies?: ReplyEntry[]; refusalReport?: boolean; unit?: string; inputIds?: string[]; sealedRoutine?: SealedRoutineRef;
+  delegationId?: string; replies?: ReplyEntry[]; refusalReport?: boolean; inputIds?: string[]; sealedRoutine?: SealedRoutineRef;
   forwardedFrom?: MessageRef;
 }
 /**
+ * ADR-057 D9: every terminal path of a Turn stamps both `endSeq` (monotonic ledger sequence for review/unread ordering)
+ * and `endedAt` (Host clock, for 7-day auto-close). Idempotent once stamped.
+ */
+export function stampTurnEnded(state: { sequence: number }, turn: Turn, now: number): void {
+  if (turn.endSeq === undefined) turn.endSeq = ++state.sequence;
+  if (turn.endedAt === undefined) turn.endedAt = now;
+}
+/**
  * Idempotent by id. Hop, authority and thread come from the caller; nothing resets them.
- * A new Turn first seals its Bot's open input batches, so the Bot's writer queue keeps arrival order.
+ * A new Turn first seals its thread's open input batch (or all open batches of its Bot for a room seat), keeping arrival order.
  */
 export function addTurn(state: TurnsState, fields: TurnFields): Turn {
   const turn = validateInputImages(fields);
-  if (!state.turns[turn.id]) addBatchTurns(state, sealAtBoundary(state, turn.botId));
+  if (!state.turns[turn.id]) addBatchTurns(state, sealAtBoundary(state, turn.botId, turn.threadId));
   return insertTurn(state, turn);
 }
 /** One user Turn per sealed input batch, in order. A batch Turn id is new and its batch is sealed, so no boundary seal applies. */

@@ -55,7 +55,7 @@ it('§8.4 queued, no K4 intent (target waits for persona readback) -> refused, B
   release(); hold = undefined;
   await refusedOnce(d.id, a);
   expect(t.host().core.intent(d.id)).toBeUndefined();
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ reserved: 0 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
 });
 
 it('§8.4 queued K4 intent behind B\'s own Turn -> cancelReason cancelled, refused, B\'s own Turn continues', async () => {
@@ -256,7 +256,5 @@ it('§8.5 initiator archived -> B continues, the verdict is written, no reply Tu
   expect(t.host().snapshot().turns[hash(['bot_reply', d.id])]).toBeUndefined();
   expect(replyTurns()).toEqual([]);
   expect(t.events(d.id).at(-1)).toMatchObject({ status: 'resolved', verdict: 'answered', undelivered: 'initiator_archived' });
-  // The prepaid A slot is released; the B unit is spent.
-  expect(t.host().snapshot().units[hash([t.taskOf(root), 'A', 0])]!.state).toBe('released');
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ reserved: 0 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
 });

@@ -110,7 +110,7 @@ it('runs submit_result -> self delegation -> confirmation -> connector -> action
   const root = await bot.input('long-task', 'Prepare a message', { threadId });
   await finish(root, { delegate: [{ to: 'main', title: 'Task', request: 'Prepare the final draft' }] });
   const child = Object.values(bot.snapshot().turns).find(t => t.source === 'continuation')!;
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 1, delegation: 0, thread: 0 });
+  expect(bot.snapshot().budgets[root]).toMatchObject({ continuation: 1, thread: 0, threadMessage: 0, threadContinuations: { [threadId]: 1 } });
   expect(child.hop).toBe(0);
   await finish(child.id, { confirmable_action: [{ action: 'send_message', summary: 'Send draft', draft: { text: 'Hello' } }] });
   const card = Object.values(bot.snapshot().cards)[0]!;
@@ -170,7 +170,7 @@ it('caps self continuations at four and includes policy rejection in the next fr
     await finish(id, { delegate: [{ to: 'main', title: 'Task', request: `step ${i}` }] });
     if (i < 4) id = Object.values(bot.snapshot().turns).filter(t => t.source === 'continuation').at(-1)!.id;
   }
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 4, delegation: 0, thread: 0 });
+  expect(bot.snapshot().budgets[root]).toMatchObject({ continuation: 4, thread: 0, threadMessage: 0, threadContinuations: { [threadId]: 4 } });
   expect(Object.values(bot.snapshot().turns)).toHaveLength(5);
   expect(contextPack(bot.snapshot()).rejectedActions).toContainEqual(expect.objectContaining({ action: 'delegate', reason: 'Continuation budget is 4' }));
   const next = await bot.input('next', 'What happened?', { threadId });
@@ -389,7 +389,7 @@ it('drains immediate real SDK terminals to a fixed point without stranding a con
   const root = await bot.input('immediate-chain', 'Work through this chain', { threadId });
   expect(Object.values(bot.snapshot().turns)).toHaveLength(5);
   expect(Object.values(bot.snapshot().turns).every(turn => turn.status === 'succeeded')).toBe(true);
-  expect(bot.snapshot().budgets[root]).toEqual({ continuation: 4, delegation: 0, thread: 0 });
+  expect(bot.snapshot().budgets[root]).toMatchObject({ continuation: 4, thread: 0, threadMessage: 0, threadContinuations: { [threadId]: 4 } });
   expect(fixture.adapter.starts).toHaveLength(5);
   expect(bot.snapshot().rejected).toContainEqual(expect.objectContaining({ action: 'delegate', reason: 'Continuation budget is 4' }));
 });
@@ -400,7 +400,11 @@ it('gives a user answer a new stable continuation budget', async () => {
   const threadId = await workThread();
   const root = await bot.input('answer-budget', 'Ask a question', { threadId });
   await finish(root, { ask_user: { question: 'Continue?', answerKind: 'text' } });
-  fixture.ledger.transaction(s => { stateOf(s.application).budgets[root]!.continuation = 4; });
+  fixture.ledger.transaction(s => {
+    const budget = stateOf(s.application).budgets[root]!;
+    budget.continuation = 4;
+    budget.threadContinuations = { [threadId]: 4 };
+  });
   const question = Object.values(bot.snapshot().questions)[0]!;
   await bot.answer(question.id, 'Yes');
   await bot.answer(question.id, 'Yes');

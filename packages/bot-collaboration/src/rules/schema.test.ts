@@ -15,7 +15,7 @@ function roomIds(external: boolean) {
     team: { bots: { main: bot('main', true), helper: bot('helper', false) }, notes: [], homeOperations: [], rounds: {}, seats: {},
       rooms: { r1: { id: 'r1', name: 'Room', members: ['main', 'helper'], mode: 'mention', announcement: '', messages: [] } },
       ...(external ? { external: { revision: 1 } } : {}) },
-    turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, threads: {},
+    turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, threads: {},
   };
   addMainThread(state, 'main', 0);
   const turn = addTurn(state as never, { id: 't1', root: 't1', source: 'user', request: 'Make a room', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });

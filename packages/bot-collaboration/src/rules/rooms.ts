@@ -325,7 +325,7 @@ export function seatTurn(id: string, botId: string, request: string): TurnFields
  * projections of the seats that became terminal (#1393). Returns the seats whose admitted work the Host must cancel, as K4
  * `cancel` of their intents.
  */
-export function advanceRoomSeats(state: { team: RoomsState } & Pick<TurnsState, 'turns'>, facts: Readonly<Record<string, SeatFacts>>,
+export function advanceRoomSeats(state: { team: RoomsState; sequence?: number } & Pick<TurnsState, 'turns'>, facts: Readonly<Record<string, SeatFacts>>,
   now: number, add: (id: string, botId: string, request: string) => void, publish: Publish): string[] {
   const { cancel, turns, settled } = advanceRooms(state.team, facts, now);
   publishSettled(state.team, settled, publish);
@@ -334,7 +334,12 @@ export function advanceRoomSeats(state: { team: RoomsState } & Pick<TurnsState, 
     const turn = state.turns[seatId];
     if (facts[seatId]?.admitted) admitted.push(seatId);
     // A Turn that a command already concluded keeps that conclusion, which it may have reported (#2247).
-    else if (turn && !turn.conclusion) { turn.status = 'failed'; turn.conclusion = conclusion; }
+    else if (turn && !turn.conclusion) {
+      turn.status = 'failed'; turn.conclusion = conclusion;
+      if (conclusion === 'cancelled') turn.cancelReason = 'cancelled';
+      if (turn.endSeq === undefined) turn.endSeq = (state.sequence = (state.sequence ?? 0) + 1);
+      if (turn.endedAt === undefined) turn.endedAt = now;
+    }
   }
   for (const turn of turns) add(turn.id, turn.botId, turn.request);
   return admitted;

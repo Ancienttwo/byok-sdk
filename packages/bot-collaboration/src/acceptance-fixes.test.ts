@@ -47,7 +47,11 @@ it('keeps real outcome refusals private to their originating Bot in ordinary and
   await finish(refusal, { team_note: { text: 'One more' } });
   const memberThread = await host().openThread(bots[0]!.id, { requestId: 'work', title: 'Work' });
   const memberRefusal = await host().input('private-member', 'Ask once', { threadId: memberThread });
-  fixture.ledger.transaction(s => { stateOf(s.application).budgets[memberRefusal]!.continuation = 4; });
+  fixture.ledger.transaction(s => {
+    const budget = stateOf(s.application).budgets[memberRefusal]!;
+    budget.continuation = 4;
+    budget.threadContinuations = { [memberThread]: 4 };
+  });
   await finish(memberRefusal, { delegate: [{ to: bots[0]!.id, title: 'Task', request: 'continue' }] });
   expect(host().snapshot().rejected).toEqual(expect.arrayContaining([
     expect.objectContaining({ botId: 'main', reason: 'Team note limit is 20' }),
