@@ -9,10 +9,15 @@ import path from 'node:path';
  * them as they are and never derives entries from anything else.
  */
 
-/** The nine public packages released together as one train; client stays first. */
+/**
+ * The public packages released together as one train; client stays first.
+ * The client cannot read the repository's release scripts, so
+ * scripts/release/check-package-graph.mjs fails when this list differs from
+ * the published set.
+ */
 const UPGRADE_TRAIN_PACKAGES = [
   '@byok-sdk/client', '@byok-sdk/bot-collaboration', '@byok-sdk/cloud', '@byok-sdk/cloud-dataplane', '@byok-sdk/core',
-  '@byok-sdk/keys', '@byok-sdk/protocol', '@byok-sdk/server', '@byok-sdk/ui-runtime',
+  '@byok-sdk/keys', '@byok-sdk/protocol', '@byok-sdk/server', '@byok-sdk/ui-runtime', '@byok-sdk/watch-worker',
 ] as const;
 
 /** The first release whose manifest is in the history. An older `from` has no manifest to read. */

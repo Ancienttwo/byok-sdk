@@ -1,3 +1,15 @@
 {
-  "releases": []
+  "releases": [
+    {
+      "version": "0.49.0",
+      "envelopes": {
+        "lines": 538,
+        "sha256": "83a329213c31351532e26e6863239db2a854dbf832db1ae257c0da60b697135e"
+      },
+      "http": {
+        "lines": 44,
+        "sha256": "8a7234d32cac8a7df0ea9984933329ded6e1168a4ca73d0fc682769932fffe2d"
+      }
+    }
+  ]
 }

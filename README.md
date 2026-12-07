@@ -7,6 +7,14 @@ composition over Postgres and R2.
 
 ## Release status
 
+**0.49.0 is in preparation** (2026-12-07, UTC). The candidate moves the wire
+to v9, so Hosts drain v8 work, upgrade the Host, server and daemons together
+and start on fresh wire stores. K8 ledgers and durable Pi replicas written by
+0.48.x are rebuilt, not migrated. The upgrade manifest has 19 breaking and 26
+additive entries, and `@byok-sdk/watch-worker` joins the train.
+[0.49.0 candidate notes](docs/releases/v0.49.0.md) ·
+[Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)
+
 **0.48.0 is published** on npm `latest` on 2026-11-29 (UTC) for all nine public
 packages. It keeps wire v8.
 The upgrade manifest has three breaking and seven additive entries. Upgrade
@@ -164,8 +172,9 @@ Another earlier stable release is **0.30.2** for all nine packages. See the
 notes do not say that 0.30.2, or a Host on it, is ready for production; the
 product loop gate (#977) moves to 0.34.0 with the Host upgrade checklist.
 
-A registry read on 2026-11-29 (UTC) shows `latest` **0.48.0** for all nine
-packages in the release train. The registry lists 0.42.0 (2026-11-13, UTC), the first
+A registry read on 2026-12-07 (UTC) shows `latest` **0.48.0** for the nine
+published packages in the release train; `@byok-sdk/watch-worker` is not
+published yet. The registry lists 0.42.0 (2026-11-13, UTC), the first
 publication of `@byok-sdk/bot-collaboration`, and 0.41.0 (2026-11-09, UTC), 0.40.0 (2026-11-08, UTC), 0.39.0 (2026-11-06, UTC), 0.38.0 and 0.37.0 (2026-11-04, UTC), 0.36.0 (2026-11-03, UTC), 0.35.0 and 0.34.0 (2026-11-02, UTC), 0.33.0 and 0.32.0 (2026-11-01, UTC), 0.31.0 (2026-10-29,
 UTC), 0.30.2 (2026-10-26, UTC), 0.30.1 and 0.30.0 (2026-10-24, UTC), 0.29.0
 (2026-10-23, UTC), 0.28.3 and 0.28.2 (2026-10-22, UTC), 0.28.1 / keys 0.13.1
@@ -185,7 +194,8 @@ changes server, cloud, client and keys APIs.
 [Release notes](docs/releases/v0.27.0.md) describe the changes since 0.26.1
 and the Host upgrade and migration steps.
 
-Versioned install examples below name the stable npm release, 0.48.0.
+Versioned install examples below name the 0.49.0 candidate. Use accepted
+candidate tarballs for validation. The stable npm release is 0.48.0.
 The historical `rc` publication is **0.27.0-rc.2** / keys **0.12.0-rc.2**; see its
 [publication record](docs/releases/v0.27.0-rc.2-publication.md).
 
@@ -262,7 +272,7 @@ and the keys SQLite profile schema; then **0.17.0** with keys **0.4.3**
 
 The published 0.23.0 train, like 0.22.0, uses unmodified official
 `@earendil-works/pi-coding-agent@0.87.1` and its attested sibling closure;
-stable 0.48.0 pins 1.7.0. Stable 0.46.0, 0.46.1, 0.47.0 and 0.47.1 pin 1.6.0; stable 0.42.0 through 0.45.1 pin 1.5.2; stable 0.37.0, 0.38.0 and 0.39.0 pin 1.5.0; 1.4.0 ships in stable 0.30.1 through 0.36.0; 1.3.0 ships in stable 0.28.x, 0.29.0 and 0.30.0; 1.2.0 ships in stable 0.27.0 and its published RCs; 1.1.0 ships in stable 0.25.0, 0.26.x and their published RCs.
+the 0.49.0 candidate pins 1.8.0. Stable 0.48.0 pins 1.7.0. Stable 0.46.0, 0.46.1, 0.47.0 and 0.47.1 pin 1.6.0; stable 0.42.0 through 0.45.1 pin 1.5.2; stable 0.37.0, 0.38.0 and 0.39.0 pin 1.5.0; 1.4.0 ships in stable 0.30.1 through 0.36.0; 1.3.0 ships in stable 0.28.x, 0.29.0 and 0.30.0; 1.2.0 ships in stable 0.27.0 and its published RCs; 1.1.0 ships in stable 0.25.0, 0.26.x and their published RCs.
 The maintained fork is retired from this train; 0.21.0 remains the historical
 fork-based release. Release SemVer is observability only;
 protocol intersection and advertised capabilities remain the execution gates.
@@ -299,7 +309,7 @@ Hono/HTTP façade over the shared `cloud` kernel, `client` is the local
 daemon, and `keys` keeps provider credentials on the device.
 
 ```sh
-npm install @byok-sdk/client@0.48.0 @byok-sdk/server@0.48.0 @byok-sdk/keys@0.48.0
+npm install @byok-sdk/client@0.49.0 @byok-sdk/server@0.49.0 @byok-sdk/keys@0.49.0
 ```
 
 Also installed: `@byok-sdk/cloud`, `@byok-sdk/core`, `@byok-sdk/protocol`.
@@ -315,7 +325,7 @@ for the Postgres + R2 data plane (`@byok-sdk/cloud-dataplane/runtime` on
 Workers through Hyperdrive), and `ui-runtime` for the Live Activity Timeline.
 
 ```sh
-npm install @byok-sdk/cloud@0.48.0 @byok-sdk/cloud-dataplane@0.48.0 @byok-sdk/ui-runtime@0.48.0
+npm install @byok-sdk/cloud@0.49.0 @byok-sdk/cloud-dataplane@0.49.0 @byok-sdk/ui-runtime@0.49.0
 ```
 
 Also installed: `@byok-sdk/core`, `@byok-sdk/protocol`.
@@ -485,7 +495,7 @@ It is intentionally outside the dispatch packages and their entire dependency
 graph. Install it explicitly when that security model is required:
 
 ```sh
-npm install @byok-sdk/keys@0.48.0
+npm install @byok-sdk/keys@0.49.0
 ```
 
 ## Host connector composition
@@ -501,7 +511,7 @@ included.
 
 ## Runtime and license
 
-The dispatch SDK and the independently installable `@byok-sdk/keys@0.48.0`
+The dispatch SDK and the independently installable `@byok-sdk/keys@0.49.0`
 require Node.js 24.22.3 or newer. MIT licensed.
 
 ## Entry dependencies
