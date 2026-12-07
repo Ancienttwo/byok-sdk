@@ -315,9 +315,12 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
   a document tab of the inspector (§12, #2702 D11, §23), and a report's Open report its full view the same way (§22);
   `inspector()` then reads `document`. The All entry, threads, the activity pill and thread cards are §23.
-- **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
-  Skills · MCP · Updates · Recovery, and the Host status); each page follows its Settings board (§21). Agents links to
-  `agents/pi` (the Pi API keys screen).
+- **Settings mode** (plain-app redesign, owner 2026-12-07, after the Claude app's settings): the sidebar becomes the
+  settings navigation: Back to Bots, a search field that filters the pages by name, then icon rows in groups split by
+  a hairline (`SETTINGS_NAV`): General · AI accounts · Usage | Skills · Connections · Browser and computer ·
+  Permissions | Updates | **Advanced**: Device status · Custom tools · Restore data, and the Host status. Connections
+  holds Connectors and Connect apps on one page. Each page follows its Settings board (§21). AI accounts links to
+  `agents/pi` (the API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
   app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, New
   Thread… `mod+t` (§25), Find Bot `mod+f`, Close Window; Bot Edit Bot… `mod+e`, Clear Context `mod+shift+k`, Stop Turn
@@ -541,9 +544,9 @@ Written before the P5 settings pages (`src/features/settings/*`, `src/features/k
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
 command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
 updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: a page intro line with
-the page's actions (the window header above it shows the title), sections in the platform's settings look (§20:
-settings group (`settingsLook.group`) and `settingsLook.row`, one inset grouped card of divided rows on macOS and Linux, a card per row on
-Windows; a `Item` list or a form sits on one card), help text under the section, `Alert` for every callout and
+the page's actions (the window header above it shows the title), sections in the settings look (`settingsLook`,
+owner 2026-12-07: no boxes; a section is its title, then rows divided by hairlines with a hairline under the last,
+each row a title, one plain line and its control on the trailing side), help text under the section, `Alert` for every callout and
 "needs attention" item, and a `Technical details` `Collapsible` that holds every fact a person does not act on (ids,
 paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
 the app's name comes from `brand.productName` (`%{product}`).

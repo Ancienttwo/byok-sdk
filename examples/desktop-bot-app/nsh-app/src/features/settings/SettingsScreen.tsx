@@ -9,6 +9,7 @@ import {
   hostReady,
   isQuitting,
   boardView,
+  connectAppsAvailable,
   openSettings,
   readDevice,
   readHostSettings,
@@ -305,12 +306,12 @@ export function SettingsScreen(props: SettingsScreenProps) {
       <If when={props.page === "connectors"}>
         <View testID="settings-page-connectors" class="gap-6">
           <ConnectorsPage />
-        </View>
-      </If>
-
-      <If when={props.page === "connect"}>
-        <View testID="settings-page-connect" class="gap-6">
-          <ConnectAppsPage />
+          {/* Connect apps (ADR-065 D2) shares the Connections page, shown when this build has anything under it. */}
+          <If when={connectAppsAvailable()}>
+            <View testID="settings-page-connect" class="gap-6">
+              <ConnectAppsPage />
+            </View>
+          </If>
         </View>
       </If>
 

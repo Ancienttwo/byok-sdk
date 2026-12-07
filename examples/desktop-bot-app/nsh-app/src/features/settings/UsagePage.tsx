@@ -204,7 +204,7 @@ function ProductMeterSection(props: { meter: ProductMeterView; billingUrl: strin
     >
       <If when={props.meter.status === "disconnected"}>
         <Row label={t("usage.meter.disconnected")} description={t("usage.meter.disconnectedDetail")}>
-          <Button testID="usage-product-connect" variant="outline" size="sm" onPress={() => openSettings("connect")}>
+          <Button testID="usage-product-connect" variant="outline" size="sm" onPress={() => openSettings("connectors")}>
             {t("usage.meter.connect")}
           </Button>
         </Row>
