@@ -34,7 +34,7 @@ import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsSt
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
 import type { WatchTemplate } from '@byok-sdk/watch-worker/custody';
-import { cfCommandOf, CLOUDFLARE_CLI_SKILL_ID, requireCloudflareCli, type CloudflareCliProvisioning } from '../watch/cf-cli.ts';
+import { cfCommandOf, requireCloudflareCli, type CloudflareCliProvisioning } from '../watch/cf-cli.ts';
 import { WATCH_CATALOG } from '../watch/sources.ts';
 import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from './watch/binding.ts';
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
@@ -376,9 +376,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   if (externalEffect) {
     throw new HostStoppedError(`${externalEffect.message} Remove the toolset from ${toolsetStore.file} to start the Host.`, { cause: externalEffect });
   }
-  const reservedSkillIds = options.cloudflareCli ? [CLOUDFLARE_CLI_SKILL_ID] : [];
   const skillStore = skillsStore(skillsFile(options.hostStorageRoot));
-  const library = await readSkillsLibrary(skillStore, reservedSkillIds).catch((error: unknown) => {
+  const library = await readSkillsLibrary(skillStore).catch((error: unknown) => {
     if (error instanceof SkillsDamagedError) throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: error });
     throw error;
   });

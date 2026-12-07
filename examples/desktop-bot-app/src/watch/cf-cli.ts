@@ -19,7 +19,7 @@ import { ACCOUNT_ID, CloudflareCustodyError } from './custody/protocol.ts';
 
 const runFile = promisify(execFile);
 
-/** Reserved skill id staged automatically on every reader Turn when `DaemonConfig.cloudflareCli` is set (ADR-058 D1). */
+/** Reserved skill id for the Host's per-offer Cloudflare CLI binding (ADR-058 D1). */
 export const CLOUDFLARE_CLI_SKILL_ID = 'cloudflare-cli';
 
 /** Dashboard link for removing the Worker manually after disconnect (ADR-058 D5). */

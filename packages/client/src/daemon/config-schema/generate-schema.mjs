@@ -45,7 +45,7 @@ import { API, SymbolFlags, TypeFlags } from 'typescript/unstable/sync';
 /** Bump when the shape of the generated schema (not of DaemonConfig) changes. */
 export const DAEMON_CONFIG_SCHEMA_VERSION = 1;
 const DISTRIBUTION_OWNED = new Set(['localAgentRelease']);
-const HOST_OWNED = new Set(['hostReservedToolsets', 'readerToolsetDefaults', 'resolveOfferOptions', 'cloudflareCli']);
+const HOST_OWNED = new Set(['hostReservedToolsets', 'readerToolsetDefaults', 'resolveOfferOptions']);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const clientRoot = path.resolve(here, '../../..');

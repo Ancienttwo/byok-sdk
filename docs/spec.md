@@ -3267,9 +3267,11 @@ location (`additionalSkillPaths` for Pi, an isolated `--plugin-dir` inside
 execution scratch for Claude Code, and `<workspace>/.agents/skills/` via
 `workspaceTaskSkills` for Codex and agy, cleaned up on scratch release; ADR-057
 D2), while keeping runtime-contract verification that selected skills reach the
-model. When `DaemonConfig.cloudflareCli` (`{ binDir, skillId }`) is configured,
-the daemon prepends `binDir` to task `PATH` and attaches `skillId` to ordinary
-`memory-reader` offers (ADR-058 D1).
+model. When a Host's `resolveOfferOptions` returns `cloudflareCli`
+(`{ binDir, skillId, skillDir }`) for an offer, the daemon validates it once,
+prepends `binDir` to task `PATH` and stages the `skillDir` skill as `skillId`
+on ordinary local `memory-reader` offers; cloud-origin offers get neither
+(ADR-058 D1, ADR-065 O2).
 
 There is no compatibility path for the older skill seams:
 `runtimes.pi.agentSkillPaths` and `PiAdapterOptions.agentSkillPaths` are
@@ -6018,10 +6020,12 @@ every supported runtime (Claude Code, Codex, agy and Pi).
   - `cf` CLI is provisioned by the desktop Host (`ensureCloudflareCli`) into
     `<hostStorageRoot>/host/tools/cf` via Node `npm install --global --prefix`
     (requiring Node because `cloudflare.config.ts` does not support Bun) and
-    wired through `DaemonConfig.cloudflareCli` (`{ binDir, skillId }`) so
-    ordinary `memory-reader` offers get `binDir` prepended to `PATH` and
-    `skillId` (`cloudflare-cli`) staged into each runtime's native skill
-    directory.
+    in the background after the Host has opened its stores, so start never
+    waits on it. Once it is ready, `resolveOfferOptions` returns
+    `cloudflareCli` (`{ binDir, skillId, skillDir }`) and ordinary local
+    `memory-reader` offers get `binDir` prepended to `PATH` and `skillId`
+    (`cloudflare-cli`) staged into each runtime's native skill directory;
+    offers made before that, and cloud-origin offers, get neither.
   - Built-in MCP tools remain governed by the Host per-tool `allow` / `ask` /
     `deny` policy, and `cf` writes follow Host `ask` on custody/card paths and
     Claude Code/Pi native shells (or runtime sandbox/mode on Codex/agy).
@@ -6884,7 +6888,7 @@ upgrade manifest track the public contract. A CLI config file and an embedded
 Host supply the same static `toolAuthorization` policy and the same
 bundled-runtime isolation options; `createDaemonWithAdapters` configures
 injected adapters directly. Host-only options (`hostReservedToolsets`,
-`readerToolsetDefaults`, `resolveOfferOptions`, `cloudflareCli`) are accepted
+`readerToolsetDefaults`, `resolveOfferOptions`) are accepted
 only in embedded Hosts and refused in CLI config files: `readerToolsetDefaults`
 attaches only to local ordinary `memory-reader` offers (cloud-origin offers
 never attach them and decline explicit requests with

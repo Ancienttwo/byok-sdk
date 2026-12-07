@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import {
   SkillRegistry, SkillRegistryError, SkillRevisionConflictError,
-  type Daemon, type SkillEntryStatus, type SkillRegistryErrorCode, type SkillRegistryStatus, type SkillSource,
+  type Daemon, type SkillEntryStatus, type SkillRegistryErrorCode, type SkillRegistryStatus,
 } from '@byok-sdk/client';
 import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
+import { CLOUDFLARE_CLI_SKILL_ID } from '../../watch/cf-cli.ts';
 import { isRecord } from './mcp-store.ts';
 import { SkillsDamagedError, type SkillsFile, type skillsStore } from './skills-store.ts';
 import type { SkillFolderParams, BrokenSkill, RemoveSkillParams, SkillBot,
@@ -68,7 +69,6 @@ function probeLibrary(
   file: string,
   saved: SkillsFile,
   changedId?: string,
-  reservedIds: ReadonlySet<string> = new Set(),
 ): SkillsLibrary {
   const ids = Object.keys(saved.skills);
   if (ids.length > CONFIGURED_SKILLS_MAX_ITEMS) {
@@ -79,7 +79,7 @@ function probeLibrary(
   const verified: [string, SkillEntryStatus['source']][] = [];
   const broken: BrokenSkill[] = [];
   for (const id of ids.sort()) {
-    if (reservedIds.has(id)) {
+    if (id === CLOUDFLARE_CLI_SKILL_ID) {
       const detail = `Skill ${JSON.stringify(id)} uses an id that this app reserves`;
       if (id === changedId) throw new SkillChangeError('invalid_skill_id', detail);
       throw new SkillsDamagedError(file, detail);
@@ -109,8 +109,8 @@ function probeLibrary(
   return { saved, verified: Object.fromEntries(verified), broken };
 }
 
-export async function readSkillsLibrary(store: SkillsStore, reservedIds: readonly string[] = []): Promise<SkillsLibrary> {
-  return probeLibrary(store.file, await store.read(), undefined, new Set(reservedIds));
+export async function readSkillsLibrary(store: SkillsStore): Promise<SkillsLibrary> {
+  return probeLibrary(store.file, await store.read());
 }
 
 const errorMessage = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -121,24 +121,13 @@ export class SkillsController {
   private committedStatus: SkillRegistryStatus;
   private policy?: SkillsUsePolicy;
 
-  private readonly reservedSkills: Readonly<Record<string, SkillSource>>;
-  private readonly reservedIds: ReadonlySet<string>;
-
   constructor(
     private readonly daemon: SkillsDaemon,
     private readonly store: SkillsStore,
     private current: SkillsLibrary,
     private readonly changed: () => void,
-    /** Host-owned built-in skills (e.g. `cloudflare-cli`) kept in the daemon registry and hidden from `skills.json`. */
-    reservedSkills: Readonly<Record<string, SkillSource>> = {},
   ) {
     this.committedStatus = daemon.status().skills;
-    this.reservedSkills = { ...reservedSkills };
-    this.reservedIds = new Set(Object.keys(reservedSkills));
-  }
-
-  private daemonSkills(verified: SkillsFile['skills']): Record<string, SkillSource> {
-    return { ...this.reservedSkills, ...verified };
   }
 
   bindPolicy(policy: SkillsUsePolicy): void {
@@ -263,7 +252,7 @@ export class SkillsController {
   private async install(next: SkillsFile, sdkRevision: string, operation: InstallOperation): Promise<SkillsMutationResult> {
     let candidate: SkillsLibrary;
     try {
-      candidate = probeLibrary(this.store.file, next, 'id' in operation ? operation.id : undefined, this.reservedIds);
+      candidate = probeLibrary(this.store.file, next, 'id' in operation ? operation.id : undefined);
     } catch (error) {
       if (error instanceof SkillChangeError) return { ok: false, code: error.code, message: error.message };
       throw error;
@@ -276,7 +265,7 @@ export class SkillsController {
 
     let receipt: ReturnType<SkillsDaemon['reloadSkills']>;
     try {
-      receipt = this.daemon.reloadSkills(this.daemonSkills(candidate.verified), sdkRevision);
+      receipt = this.daemon.reloadSkills(candidate.verified, sdkRevision);
     } catch (error) {
       if (error instanceof SkillRevisionConflictError) return revisionConflict;
       if ('id' in operation && error instanceof SkillRegistryError && error.skillId === operation.id) {
@@ -289,7 +278,7 @@ export class SkillsController {
         await this.store.write(next);
       } catch (writeError) {
         try {
-          this.daemon.reloadSkills(this.daemonSkills(this.current.verified), receipt.revision);
+          this.daemon.reloadSkills(this.current.verified, receipt.revision);
         } catch (rollbackError) {
           throw new AggregateError([writeError, rollbackError],
             `Skills library write failed: ${errorMessage(writeError)}. Rollback failed: ${errorMessage(rollbackError)}`);

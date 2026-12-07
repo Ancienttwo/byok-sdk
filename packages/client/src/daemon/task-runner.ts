@@ -326,7 +326,6 @@ export interface TaskRunnerDeps {
   /** `DaemonConfig.toolAuthorization`; absent means every task runs in `all`. */
   toolAuthorization?: ToolAuthorizationResolver;
   resolveOfferOptions?: import('./create-daemon.js').DaemonConfig['resolveOfferOptions'];
-  cloudflareCli?: import('./create-daemon.js').DaemonConfig['cloudflareCli'];
   /** Host-reserved effects runner toolsets mounted on ordinary reader offers. */
   readerToolsetDefaults?: readonly string[];
   /** One high-risk tool call observed in an `all` task; local observability only. */
@@ -1064,8 +1063,8 @@ export class TaskRunner {
     return reserveOfferHome.call(this, phase, agentRef, readerAttempt, sessionRef, homeAccess);
   }
 
-  private admitOfferLimits(phase: OfferPhaseContext, payload: AcceptedOfferPayload, origin?: RequestOrigin) {
-    return admitOfferLimits.call(this, phase, payload, origin);
+  private admitOfferLimits(phase: OfferPhaseContext, payload: AcceptedOfferPayload, agentRef: AgentRef, origin?: RequestOrigin) {
+    return admitOfferLimits.call(this, phase, payload, agentRef, origin);
   }
 
   private prepareOfferRuntime(phase: OfferPhaseContext, input: OfferRuntimeInput) {

@@ -15,10 +15,6 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
       "x-byok-surface": "embedded-only",
       "not": {}
     },
-    "cloudflareCli": {
-      "x-byok-surface": "embedded-only",
-      "not": {}
-    },
     "nativeSessions": {
       "type": "boolean"
     },

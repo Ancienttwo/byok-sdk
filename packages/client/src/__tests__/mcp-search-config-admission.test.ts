@@ -88,7 +88,7 @@ it('declines native-sessions in search admission before runtime selection', () =
   }, {
     ...payload, target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
     agentMemory: 'none', nativeSessions: { fromMs: 1, toMs: 2 },
-  });
+  }, payload.agentRef!);
   expect(result).toBeUndefined();
   expect(decline).toHaveBeenCalledExactlyOnceWith({
     reason: 'native-sessions require direct exposure for MCP toolset "host"',

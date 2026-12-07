@@ -576,8 +576,9 @@ the home is idle. agy uses the first Host-provided resource worktree as its cwd
 and requires all supplied resource folders to be Git checkouts. The other
 runtimes also accept ordinary directories.
 
-Set `cloudflareCli: { binDir, skillId }` to put the Host-installed `cf` on the
-task PATH and mount its registered usage skill on ordinary reader offers.
+Return `cloudflareCli: { binDir, skillId, skillDir }` from `resolveOfferOptions`
+once the Host-installed `cf` is ready. Ordinary local reader offers get
+`binDir` prepended to `PATH` and stage the usage skill from `skillDir`.
 
 An embedded Host can attach its browser and desktop effects runner endpoints
 to ordinary reader offers by listing their `hostReservedToolsets` IDs in

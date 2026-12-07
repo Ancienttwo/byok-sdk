@@ -263,10 +263,10 @@ export async function handleOffer(
     stageSucceeded('home');
 
     stage('limits');
-    const offerLimits = this['admitOfferLimits'](phase, payload, origin);
+    const offerLimits = this['admitOfferLimits'](phase, payload, agentRef, origin);
     if (offerLimits === undefined) return;
     stageSucceeded('limits');
-    const { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills } = offerLimits;
+    const { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions } = offerLimits;
 
     stage('runtime');
     const runtime = await this['prepareOfferRuntime'](phase, {
@@ -276,7 +276,7 @@ export async function handleOffer(
         return scratch;
       },
       payload, agentRef, preparation, preparedMemorySelected, ordinaryMemoryMode, ordinaryMemoryMcp, messageRequirement, terminalProjection,
-      readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, blobAbort, origin,
+      readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, localOptions, blobAbort, origin,
     });
     if (runtime === undefined) return;
     stageSucceeded('runtime');

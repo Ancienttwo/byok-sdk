@@ -14,11 +14,6 @@
       "not": {},
       "description": "Resolve local settings using the exact task and Agent identities."
     },
-    "cloudflareCli": {
-      "x-byok-surface": "embedded-only",
-      "not": {},
-      "description": "Host-installed cf executable directory and its usage note in the local skills registry."
-    },
     "nativeSessions": {
       "type": "boolean",
       "description": "Opt in to sanitized Pi session input sent to the device BYOK model. Default false. macOS/Linux only."

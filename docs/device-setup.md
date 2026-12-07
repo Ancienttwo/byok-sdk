@@ -1142,7 +1142,6 @@ linked JSON schema for full array/union shapes and descriptions.
 |-------|------|-------|
 | `$schema` | advanced | string |
 | `resolveOfferOptions` | embedded-only | embedded-only |
-| `cloudflareCli` | embedded-only | embedded-only |
 | `nativeSessions` | advanced | boolean |
 | `nativeAssetRoot` | advanced | string |
 | `toolAuthorization` | advanced | object |

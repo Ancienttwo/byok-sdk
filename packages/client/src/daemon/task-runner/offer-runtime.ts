@@ -34,7 +34,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   const { taskId, decline, admissionWithdrawn } = phase;
   const {
     payload, agentRef, preparation, preparedMemorySelected, ordinaryMemoryMode, ordinaryMemoryMcp, messageRequirement, terminalProjection,
-    readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, blobAbort, origin,
+    readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, localOptions, blobAbort, origin,
   } = input;
   const offered = runtimeTaskInput(payload);
   // `auto` leaves the pick to device preference. A native-sessions offer
@@ -76,27 +76,8 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     });
     return undefined;
   }
-  let localOptions;
-  try {
-    localOptions = this['deps'].resolveOfferOptions?.(Object.freeze({
-      taskId, agentRef, ...(origin === undefined ? {} : { origin }),
-    }));
-    if (localOptions !== undefined && (!localOptions || typeof localOptions !== 'object' || Array.isArray(localOptions))) {
-      throw new TypeError('invalid Host offer options');
-    }
-    if (localOptions?.disableNativeWriteTools !== undefined && typeof localOptions.disableNativeWriteTools !== 'boolean') {
-      throw new TypeError('invalid disableNativeWriteTools');
-    }
-    if (localOptions?.resourceFolders !== undefined && (!Array.isArray(localOptions.resourceFolders)
-      || localOptions.resourceFolders.length > 32 || !Array.from(localOptions.resourceFolders).every(folder => typeof folder === 'string' && path.isAbsolute(folder)))) {
-      throw new TypeError('invalid resource folders');
-    }
-  } catch {
-    decline({ reason: 'Host offer options are invalid or unavailable', retryable: false, code: 'invalid_request' });
-    return undefined;
-  }
-  const disableNativeWriteTools = localOptions?.disableNativeWriteTools === true;
-  const resourceFolders: readonly string[] = Object.freeze([...(localOptions?.resourceFolders ?? [])]);
+  const disableNativeWriteTools = localOptions.disableNativeWriteTools === true;
+  const { resourceFolders } = localOptions;
   if (disableNativeWriteTools && (readerAttempt || preparation !== undefined || payload.nativeSessions !== undefined
     || pick.descriptor.coordinator !== 'tools-off')) {
     decline({ reason: `runtime ${pick.descriptor.id} cannot apply coordinator native-tool restrictions for this offer`,
@@ -110,7 +91,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   }
   let hostMcpPermissions: ReturnType<typeof createHostMcpPermissions> | undefined;
   let authorizeActiveMcpCall: ((server: string, call: McpServerToolCall) => Promise<ToolAuthorizationVerdict>) | undefined;
-  const mediateMcp = resolvedMcp?.ok === true && (readerAttempt || disableNativeWriteTools || localOptions?.mcpToolRules !== undefined);
+  const mediateMcp = resolvedMcp?.ok === true && (readerAttempt || disableNativeWriteTools || localOptions.mcpToolRules !== undefined);
   if (mediateMcp && (preparation !== undefined || payload.nativeSessions !== undefined || pick.descriptor.mcpLoopbackGateway !== true)) {
     decline({ reason: `runtime ${pick.descriptor.id} cannot enforce Host MCP permissions for this offer`,
       retryable: false, code: 'tool_authorization_unsupported' });
@@ -128,7 +109,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
           }
         }
       }
-      const rules = localOptions?.mcpToolRules ?? Object.entries(gatewayApprovals ?? {}).flatMap(([server, tools]) =>
+      const rules = localOptions.mcpToolRules ?? Object.entries(gatewayApprovals ?? {}).flatMap(([server, tools]) =>
         tools.map(tool => ({ server, tool, decision: 'allow' as const })));
       // ADR-065 D4b: only Host-classified read tools can dispatch on cloud offers.
       hostMcpPermissions = createHostMcpPermissions(rules, disableNativeWriteTools || origin === 'cloud',
@@ -225,7 +206,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     if (admissionWithdrawn()) return undefined;
   }
   const env: Record<string, string> = { ...runtimeEnv, ...scratch.env };
-  const cfDir = this['deps'].cloudflareCli?.binDir;
+  const cfDir = localOptions.cloudflareCli?.binDir;
   if (cfDir !== undefined) {
     const pathKey = process.platform === 'win32'
       ? Object.keys(env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH' : 'PATH';

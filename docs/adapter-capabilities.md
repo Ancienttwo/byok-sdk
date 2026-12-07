@@ -1979,8 +1979,8 @@ built-in runtime name does not inherit them.
 
 Register local `SKILL.md` files or directories and installed pack names in
 `DaemonConfig.skills`. Select them for each Agent offer with `requiredSkills`
-(or locally for ordinary `memory-reader` offers via
-`DaemonConfig.cloudflareCli.skillId`). The daemon resolves the requested IDs
+(or locally for ordinary local `memory-reader` offers via the
+`cloudflareCli.skillId` a Host returns from `resolveOfferOptions`). The daemon resolves the requested IDs
 from one snapshot and copies the verified files into the task's scratch
 directory before claim:
 

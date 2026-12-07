@@ -111,6 +111,8 @@ export interface DaemonOfferOptions {
   readonly disableNativeWriteTools?: boolean;
   readonly resourceFolders?: readonly string[];
   readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
+  /** Host-installed cf binary and usage skill directories for ordinary local reader offers. */
+  readonly cloudflareCli?: { readonly binDir: string; readonly skillId: string; readonly skillDir: string };
 }
 
 export interface DaemonConfig {
@@ -121,8 +123,6 @@ export interface DaemonConfig {
     /** Origin supplied by trusted Host ingress. */
     readonly origin?: RequestOrigin;
   }) => DaemonOfferOptions | undefined;
-  /** Host-installed cf executable directory and its usage note in the local skills registry. */
-  cloudflareCli?: { readonly binDir: string; readonly skillId: string };
   /** Opt in to sanitized Pi session input sent to the device BYOK model. Default false. macOS/Linux only. */
   nativeSessions?: boolean;
   /** Absolute native asset root for SDK-created runtime adapters. Custom adapters own their option. */

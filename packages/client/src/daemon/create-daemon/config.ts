@@ -1,4 +1,3 @@
-import path from 'node:path';
 import { assertDaemonConfigValid } from '../config-schema/errors.js';
 import { DaemonConfigInvalidError } from '../../daemon-config-invalid-error.js';
 import type { DaemonMemoryHelperResolution } from '../config-schema/effective.js';
@@ -48,11 +47,6 @@ export function resolveDaemonConfig(input: Pick<DaemonInputs, 'overrides' | 'con
   assertDaemonConfigValid(config);
   if (config.resolveOfferOptions !== undefined && typeof config.resolveOfferOptions !== 'function') {
     throw new TypeError('DaemonConfig.resolveOfferOptions must be a function');
-  }
-  if (config.cloudflareCli !== undefined && (!config.cloudflareCli || typeof config.cloudflareCli.binDir !== 'string'
-    || !path.isAbsolute(config.cloudflareCli.binDir) || config.cloudflareCli.binDir.includes(path.delimiter)
-    || typeof config.cloudflareCli.skillId !== 'string' || config.cloudflareCli.skillId.length === 0)) {
-    throw new TypeError('DaemonConfig.cloudflareCli requires one absolute binary directory and a skill id');
   }
   for (const key of ['hostedJournal', 'gitWorkspace']) {
     if (Object.hasOwn(overrides, key)) throw new TypeError(`overrides.${key} is not a DaemonOverrides field`);
