@@ -1,4 +1,4 @@
-This Host reads store schema 12, which adds the per-Turn report patch counter (ADR-062 D6). It refuses older stores unchanged, including the `store-v2.sqlite` fixture.
+This Host reads store schema 13, which adds inbound MCP keys and call metadata (ADR-065 O6). It refuses older stores unchanged, including the `store-v2.sqlite` fixture.
 
 `store-v2.sqlite` was created by `HostStore` at `fa287bc6d` with Node 24.22.1 and the script below. It seeds two Bots, one with toolsets and one archived. The transcript has a retained Turn, a clear, a failed Turn and an unbound input. `close()` left no `-wal` or `-shm` file. SHA-256: `bd1945aa9da1a4b4b6eb1b12009e280ed8b5259adeb4040811e2281c3e0e400f`.
 

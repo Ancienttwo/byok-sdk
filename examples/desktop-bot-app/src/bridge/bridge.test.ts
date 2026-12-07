@@ -84,7 +84,7 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(3);
-    expect(contract.bridgeVersion).toBe(22);
+    expect(contract.bridgeVersion).toBe(23);
     expect(contract.rendererMethods).toContain('bot.library');
     expect(contract.hostMethods).toContain('bot.library');
     expect(contract.mainMethods).not.toContain('bot.library');
