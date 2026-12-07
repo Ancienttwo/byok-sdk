@@ -23,6 +23,7 @@ import {
   selectedBotId,
   setBotQuery,
   SETTINGS_PAGES,
+  connectAppsAvailable,
   type SettingsPage,
 } from "../../store.ts";
 import { RoomList } from "../rooms/RoomList.tsx";
@@ -302,6 +303,9 @@ const PAGE_TEST_IDS: Readonly<Record<SettingsPage, string>> = {
   skills: "settings-nav-skills",
   mcp: "settings-nav-mcp",
   connectors: "settings-nav-connectors",
+  connect: "settings-nav-connect",
+  usage: "settings-nav-usage",
+  permissions: "settings-nav-permissions",
   effects: "settings-nav-effects",
   updates: "settings-nav-updates",
   recovery: "settings-nav-recovery",
@@ -329,7 +333,7 @@ function SettingsNav() {
         </Item>
       </ColumnHeader>
       <View class="flex-1 px-2 gap-0.5">
-        <Each of={SETTINGS_PAGES} key={(page) => page}>
+        <Each of={SETTINGS_PAGES.filter((page) => page !== "connect" || connectAppsAvailable())} key={(page) => page}>
           {(page) => (
             <Item
               size="sm"

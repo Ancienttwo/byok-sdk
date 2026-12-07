@@ -30,6 +30,7 @@ import keyRoundSvg from "../../assets/icons/key-round.svg";
 import layoutDashboardSvg from "../../assets/icons/layout-dashboard.svg";
 import layoutGridSvg from "../../assets/icons/layout-grid.svg";
 import libraryBigSvg from "../../assets/icons/library-big.svg";
+import lockSvg from "../../assets/icons/lock.svg";
 import listChecksSvg from "../../assets/icons/list-checks.svg";
 import loaderCircleSvg from "../../assets/icons/loader-circle.svg";
 import maximize2Svg from "../../assets/icons/maximize-2.svg";
@@ -92,6 +93,7 @@ export type IconName =
   | "layout-grid"
   | "library-big"
   | "list-checks"
+  | "lock"
   | "loader-circle"
   | "maximize-2"
   | "menu"
@@ -149,6 +151,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "layout-grid": layoutGridSvg,
   "library-big": libraryBigSvg,
   "list-checks": listChecksSvg,
+  "lock": lockSvg,
   "loader-circle": loaderCircleSvg,
   "maximize-2": maximize2Svg,
   "menu": menuSvg,

@@ -19,6 +19,9 @@ import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { WatchView } from "../../src/bridge/domains/watch.ts";
+import type { ConnectView } from "../../src/bridge/domains/connect.ts";
+import type { UsageView } from "../../src/bridge/domains/usage.ts";
+import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
 import type { CloseSessionParams, EffectShotView, EffectsSaveResult, EffectsSettings, EffectsView } from "../../src/host/effects/types.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
 import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
@@ -32,7 +35,9 @@ export type InspectorTab = "threads" | "library" | "preview";
  * detail panel in its own closable tab.
  */
 export type InspectorPane = InspectorTab | "document";
-export type SettingsPage = "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "connectors" | "effects" | "updates" | "recovery";
+export type SettingsPage =
+  | "general" | "device" | "agents" | "agents/pi" | "skills" | "mcp" | "connectors" | "connect" | "usage" | "permissions"
+  | "effects" | "updates" | "recovery";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
   | { readonly mode: "bots" }
@@ -40,7 +45,9 @@ export type Route =
   | { readonly mode: "gallery" };
 
 /** The settings pages in navigation order (`agents/pi` is reached from Agents). */
-export const SETTINGS_PAGES: readonly SettingsPage[] = ["general", "device", "agents", "skills", "mcp", "connectors", "effects", "updates", "recovery"];
+export const SETTINGS_PAGES: readonly SettingsPage[] = [
+  "general", "device", "agents", "skills", "mcp", "connectors", "connect", "usage", "permissions", "effects", "updates", "recovery",
+];
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
 export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "library", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
@@ -96,6 +103,9 @@ const unfoldedBotsSignal = signal<ReadonlySet<string>>(new Set());
 const activityReloadSignal = signal(0);
 const watchReloadSignal = signal(0);
 const effectsReloadSignal = signal(0);
+const connectReloadSignal = signal(0);
+const usageReloadSignal = signal(0);
+const permissionsReloadSignal = signal(0);
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
 const dreamingSavingSignal = signal(false);
 const routinesReloadSignal = signal(0);
@@ -329,6 +339,68 @@ export const watchView = resource(
   },
   async (): Promise<WatchView | null> => await bridge.call("watch.view", undefined),
 );
+
+/**
+ * Settings › Connect apps (ADR-065 D2): the one `connect.view` load while any Settings page shows (the navigation lists
+ * Connect apps only when this build has a product account or inbound MCP), and again on each Host state hint, so a
+ * device approval, a relay change or a new inbound call shows without a reload.
+ */
+export const connectView = resource(
+  () => (hostReady() && routeSignal().mode === "settings" ? { tick: stateHintCount() + connectReloadSignal() } : false),
+  async (): Promise<ConnectView> => await bridge.call("connect.view", undefined),
+);
+
+/** Whether this build has anything under Settings › Connect apps (ADR-065 D2: both slots are optional). */
+export const connectAppsAvailable = () => {
+  const view = connectView();
+  return view !== undefined && (view.account !== null || view.inboundMcp !== null);
+};
+
+/** Reads `connect.view` again (Retry, and after a Connect mutation). */
+export function reloadConnectView(): void {
+  connectReloadSignal.update((n) => n + 1);
+}
+
+/**
+ * Settings › Usage (ADR-065 D3): `usage.view` while the page shows. The Host keeps a 60 s cache, so a state hint does
+ * not reread it; Refresh calls `usage.refresh` and puts its answer here.
+ */
+export const usageView = resource(
+  () => {
+    const route = routeSignal();
+    return hostReady() && route.mode === "settings" && route.page === "usage" ? { tick: usageReloadSignal() } : false;
+  },
+  async (): Promise<UsageView> => await bridge.call("usage.view", undefined),
+);
+
+/** Refresh on Settings › Usage: bypasses the Host's cache and shows the fresh read. */
+export async function refreshUsage(): Promise<void> {
+  usageView.mutate(await bridge.call("usage.refresh", { target: "all" }));
+}
+
+/** Reads `usage.view` again (Retry). */
+export function reloadUsageView(): void {
+  usageReloadSignal.update((n) => n + 1);
+}
+
+/**
+ * Settings › Permissions (ADR-065 D4): `permissions.view` while the page shows, and again on each Host state hint, so a
+ * toolset or effects change made elsewhere shows here.
+ */
+export const permissionsView = resource(
+  () => {
+    const route = routeSignal();
+    return hostReady() && route.mode === "settings" && route.page === "permissions"
+      ? { tick: stateHintCount() + permissionsReloadSignal() }
+      : false;
+  },
+  async (): Promise<PermissionRulesView> => await bridge.call("permissions.view", undefined),
+);
+
+/** Reads `permissions.view` again (Retry, and after a revision conflict). */
+export function reloadPermissionsView(): void {
+  permissionsReloadSignal.update((n) => n + 1);
+}
 
 /**
  * External operations (ADR-058, DESIGN.md §26): the one `effects.settings` load, while the right panel shows Preview or
