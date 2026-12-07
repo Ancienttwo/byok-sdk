@@ -1,5 +1,4 @@
 /** The Host side of the settings bridge domain (`src/bridge/domains/settings.ts`). Owned by A5 #1809. */
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   McpToolsetDefinitionRevisionConflictError, McpToolsetRevisionConflictError, McpToolsetValidationError,
@@ -21,7 +20,7 @@ import {
 import type { HostDomain, HostContext } from '../domains.ts';
 import { deviceSettings, exportDiagnostics } from './device.ts';
 import { changedToolsets, externalEffectRefusal, McpToolsetExternalEffectError } from './mcp-identify.ts';
-import { daemonToolsets, isRecord, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
+import { daemonToolsets, isRecord, MCP_TOOLSETS_SCHEMA_VERSION, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
 import type { McpToolsetsFile, ToolsetBot, ToolsetReferenceRefusal } from './types.ts';
 import { DAMAGED_SKILLS_MESSAGE } from './skills-controller.ts';
 import { SkillsDamagedError } from './skills-store.ts';
@@ -61,12 +60,13 @@ function removeToolsetParams(params: unknown): RemoveToolsetParams {
 
 function saveToolsetParams(params: unknown): SaveToolsetParams {
   const envelope = removeToolsetParams(params);
-  const { config, botAdmitted } = params as Record<string, unknown>;
-  if (!isRecord(config) || (botAdmitted !== undefined && typeof botAdmitted !== 'boolean')) {
-    throw new BridgeError('invalid_params', 'settings.saveToolset needs an object config and optional boolean botAdmitted');
+  const value = params as Record<string, unknown>;
+  checkKeys(value, ['id', 'expectedRevision', 'config'], 'settings.saveToolset');
+  if (!isRecord(value.config)) {
+    throw new BridgeError('invalid_params', 'settings.saveToolset needs an object config');
   }
   // SAFETY: The bridge owns the envelope. The daemon validates the config before it can be persisted or used.
-  return { ...envelope, config: config as unknown as SaveToolsetParams['config'], ...(botAdmitted === undefined ? {} : { botAdmitted }) };
+  return { ...envelope, config: value.config as unknown as SaveToolsetParams['config'] };
 }
 
 function noParams(params: unknown, method: string): void {
@@ -270,16 +270,9 @@ export class McpToolsetsController {
     return result;
   }
 
-  private registryRevision(): string {
-    const { toolsets } = this.current;
-    const admission = Object.keys(toolsets).sort().map(id => [id, toolsets[id]!.botAdmitted]);
-    const snapshot = JSON.stringify([this.committedStatus.revision, admission]);
-    return `sha256:${createHash('sha256').update(snapshot).digest('hex')}`;
-  }
-
   private revisionConflict(expectedRevision: string | undefined, sdkRevision: string):
     (BotToolsetRefusal & { readonly code: 'mcp_toolset_revision_conflict' }) | undefined {
-    if ((expectedRevision === undefined || expectedRevision === this.registryRevision()) && sdkRevision === this.committedStatus.revision) return undefined;
+    if ((expectedRevision === undefined || expectedRevision === this.committedStatus.revision) && sdkRevision === this.committedStatus.revision) return undefined;
     return { ok: false, code: 'mcp_toolset_revision_conflict', message: 'The MCP toolset registry changed. Reload it and try again.' };
   }
 
@@ -288,7 +281,7 @@ export class McpToolsetsController {
     const conflict = this.revisionConflict(expectedRevision, this.daemon.status().toolsets.revision);
     if (conflict) return conflict;
     for (const id of ids) {
-      if (!this.selectableProductIds.includes(id) && !this.current.toolsets[id]?.botAdmitted) throw new Error(`MCP toolset ${id} is not admitted for Bots`);
+      if (!this.selectableProductIds.includes(id) && !Object.hasOwn(this.current.toolsets, id)) throw new Error(`MCP toolset ${id} is not available for Bots`);
     }
     const collision = registryCollision(this.current, ids);
     if (collision !== undefined) {
@@ -298,9 +291,7 @@ export class McpToolsetsController {
   }
 
   private assertUnused(next: McpToolsetsFile, bots: readonly PolicyBot[]): void {
-    const withdrawn = new Set(Object.entries(this.current.toolsets)
-      .filter(([id, entry]) => !Object.hasOwn(next.toolsets, id) || (entry.botAdmitted && !next.toolsets[id]!.botAdmitted))
-      .map(([id]) => id));
+    const withdrawn = new Set(Object.keys(this.current.toolsets).filter(id => !Object.hasOwn(next.toolsets, id)));
     if (withdrawn.size === 0) return;
     const usesWithdrawn = (ids: readonly string[]) => ids.some(id => withdrawn.has(id));
     const users = new Set(bots.filter(bot => !bot.archived && usesWithdrawn(bot.toolsets ?? [])).map(bot => bot.id));
@@ -328,12 +319,12 @@ export class McpToolsetsController {
     // Mirror live observations only while the daemon is on the committed definitions.
     if (live.revision === this.committedStatus.revision) this.committedStatus = live;
     return {
-      revision: this.registryRevision(),
+      revision: this.committedStatus.revision,
       toolsets: this.committedStatus.toolsets.map(({ id, definitionRevision, observation, observedTools }) => {
-        const { config, botAdmitted } = this.current.toolsets[id]!;
+        const { config } = this.current.toolsets[id]!;
         const { state, ...details } = observation ?? { state: 'unobserved' as const };
         return {
-          id, definitionRevision, lifecycle: state, ...details, botAdmitted,
+          id, definitionRevision, lifecycle: state, ...details,
           exposure: config.exposure ?? 'direct',
           servers: Object.entries(config.mcpServers).map(([name, { command, args = [], approveTools = [] }]) => ({ name, command, args, approveTools })),
           observedTools: observedTools ?? null,
@@ -356,11 +347,10 @@ export class McpToolsetsController {
     return this.exclusive(() => this.view());
   }
 
-  saveToolset({ id, config, botAdmitted, expectedRevision }: SaveToolsetParams): Promise<ToolsetMutationResult> {
+  saveToolset({ id, config, expectedRevision }: SaveToolsetParams): Promise<ToolsetMutationResult> {
     return this.exclusive(() => {
-      const admitted = botAdmitted ?? (Object.hasOwn(this.current.toolsets, id) && this.current.toolsets[id]!.botAdmitted);
-      const toolsets = { ...this.current.toolsets, [id]: { config, botAdmitted: admitted } };
-      return this.commit({ schemaVersion: 1, toolsets }, expectedRevision);
+      const toolsets = { ...this.current.toolsets, [id]: { config } };
+      return this.commit({ schemaVersion: MCP_TOOLSETS_SCHEMA_VERSION, toolsets }, expectedRevision);
     });
   }
 
@@ -371,7 +361,7 @@ export class McpToolsetsController {
       }
       const toolsets = { ...this.current.toolsets };
       delete toolsets[id];
-      return this.commit({ schemaVersion: 1, toolsets }, expectedRevision);
+      return this.commit({ schemaVersion: MCP_TOOLSETS_SCHEMA_VERSION, toolsets }, expectedRevision);
     });
   }
 

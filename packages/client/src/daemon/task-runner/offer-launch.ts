@@ -765,6 +765,7 @@ async function startAndActivateRuntime(
     env,
     ...(taskMcpServers === undefined ? {} : { mcpServers: taskMcpServers }),
     ...(mcpToolApprovals === undefined ? {} : { mcpToolApprovals }),
+    ...(input.mediatedMcpServers.size === 0 ? {} : { mediatedMcpServers: input.mediatedMcpServers }),
     ...(mcpToolsetTools === undefined ? {} : { mcpToolsetTools }),
     ...(pick.descriptor.capabilities.approvalInteractive ? { approvalChannel: { request: requestApproval } } : {}),
     // User authorization reuses the task's one approval path: the wire

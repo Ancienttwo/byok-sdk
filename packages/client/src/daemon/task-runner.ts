@@ -1064,8 +1064,8 @@ export class TaskRunner {
     return reserveOfferHome.call(this, phase, agentRef, readerAttempt, sessionRef, homeAccess);
   }
 
-  private admitOfferLimits(phase: OfferPhaseContext, payload: AcceptedOfferPayload) {
-    return admitOfferLimits.call(this, phase, payload);
+  private admitOfferLimits(phase: OfferPhaseContext, payload: AcceptedOfferPayload, origin?: RequestOrigin) {
+    return admitOfferLimits.call(this, phase, payload, origin);
   }
 
   private prepareOfferRuntime(phase: OfferPhaseContext, input: OfferRuntimeInput) {

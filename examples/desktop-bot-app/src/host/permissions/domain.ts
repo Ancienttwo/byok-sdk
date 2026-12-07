@@ -59,7 +59,7 @@ export async function createPermissionsDomain(context: HostContext): Promise<Hos
     const cloud: CloudPermissions = { ...current.cloud, ...locks };
     return {
       revision: current.revision, productToolsets: context.productToolsets.rows,
-      userToolsets: registry.toolsets.map(({ id, botAdmitted }) => ({ id, botAdmitted })),
+      userToolsets: registry.toolsets.map(({ id }) => ({ id })),
       effects: { browser: settings.browser !== undefined, desktop: settings.desktop !== undefined,
         cloudflare: context.watches?.connected() === true, watch: context.watches?.connected() === true },
       rules: { local, cloud },
@@ -85,13 +85,6 @@ export async function createPermissionsDomain(context: HostContext): Promise<Hos
         userToolsets: [...new Set(input.userToolsets ?? current.cloud.userToolsets)].sort(),
         workspaceAccess: input.workspaceAccess ?? current.cloud.workspaceAccess,
       };
-      if (input.userToolsets) {
-        const registry = await context.mcpToolsets.toolsets();
-        const admitted = new Set(registry.toolsets.filter(row => row.botAdmitted).map(row => row.id));
-        if (cloud.userToolsets.some(id => !admitted.has(id))) {
-          return { ok: false, code: 'permission_toolset_not_admitted', message: 'Only Bot-admitted user toolsets may be selected' };
-        }
-      }
       const next: PermissionsFile = { schemaVersion: 1, revision: current.revision + 1, cloud };
       try { await writeJsonAtomically(permissionsFile(context.hostStorageRoot), next); }
       catch { return { ok: false, code: 'permission_store_failed', message: 'Permission rules could not be saved' }; }

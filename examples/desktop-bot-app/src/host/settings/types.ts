@@ -5,6 +5,7 @@ import type {
   RuntimeObservation, SkillEntryStatus, SkillRegistryErrorCode,
 } from '@byok-sdk/client';
 import type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay } from '@byok-sdk/protocol';
+import type { MCP_TOOLSETS_SCHEMA_VERSION } from './mcp-store.ts';
 
 export type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay, ProviderConfiguration, ProviderSettings };
 
@@ -59,22 +60,16 @@ export interface HostSettings { readonly dreaming: DreamingSetting }
 
 export interface DesktopMcpToolsetEntry {
   readonly config: McpToolsetConfig;
-  /**
-   * Explicit Host admission for Bots: the user's declaration that the toolset is read-only, which the Host cannot verify.
-   * Presence alone grants nothing.
-   */
-  readonly botAdmitted: boolean;
 }
 
 export interface McpToolsetsFile {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: typeof MCP_TOOLSETS_SCHEMA_VERSION;
   readonly toolsets: Readonly<Record<string, DesktopMcpToolsetEntry>>;
 }
 
 export interface ToolsetView {
   readonly id: string;
   readonly exposure: NonNullable<McpToolsetConfig['exposure']>;
-  readonly botAdmitted: boolean;
   readonly servers: readonly {
     readonly name: string;
     readonly command: string;
@@ -94,7 +89,7 @@ export interface ToolsetView {
 export interface ToolsetBot { readonly id: string; readonly name: string }
 
 export interface ToolsetRegistryView {
-  /** Host revision covering SDK definitions and explicit Bot admission. */
+  /** SDK toolset definitions committed to the Host registry. */
   readonly revision: string;
   readonly toolsets: readonly ToolsetView[];
 }
@@ -126,7 +121,6 @@ export interface RemoveToolsetParams {
 
 export interface SaveToolsetParams extends RemoveToolsetParams {
   readonly config: McpToolsetConfig;
-  readonly botAdmitted?: boolean;
 }
 
 export interface RemoveSkillParams {

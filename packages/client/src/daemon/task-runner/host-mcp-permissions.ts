@@ -8,6 +8,7 @@ export function createHostMcpPermissions(
   readOnly: boolean,
   request: (summary: string, signal: AbortSignal) => Promise<{ approved: boolean; reason?: string }>,
   readerDefaultContextServers: ReadonlySet<string>,
+  cloudDirectApprovals: Readonly<Record<string, readonly string[]>> | undefined,
 ) {
   const byServer = new Map<string, Map<string, HostMcpToolRule>>();
   if (!Array.isArray(rules)) throw new TypeError('MCP tool rules must be an array');
@@ -23,10 +24,14 @@ export function createHostMcpPermissions(
     tools.set(rule.tool, Object.freeze({ ...rule }));
   }
   const lookup = (server: string, tool: string) => byServer.get(server)?.get(tool);
+  // These unclassified tools are discoverable, but cloud's onAsk refuses them before dispatch.
+  const exposesUnclassified = (server: string, rule: HostMcpToolRule | undefined): boolean =>
+    rule === undefined && cloudDirectApprovals !== undefined && Object.hasOwn(cloudDirectApprovals, server);
   const deny = (reason: string) => ({ decision: 'deny', code: 'tool_authorization_denied', reason }) as const;
   return {
     expose(server: string, tool: string): boolean {
-      return !readOnly || lookup(server, tool)?.access === 'read';
+      const rule = lookup(server, tool);
+      return !readOnly || rule?.access === 'read' || exposesUnclassified(server, rule);
     },
     async authorize(
       server: string, tool: string, args: Record<string, unknown>, cwd: string, signal: AbortSignal,
@@ -42,7 +47,9 @@ export function createHostMcpPermissions(
       }
       const call = { toolName: qualifiedMcpToolName(server, tool), input: args, cwd, mcp: { server, tool } };
       const risk = classifyToolCall(call, cwd);
-      if (readOnly && (rule?.access !== 'read' || risk.level === 'high')) return deny('This offer permits read-only MCP calls');
+      if (readOnly && !exposesUnclassified(server, rule) && (rule?.access !== 'read' || risk.level === 'high')) {
+        return deny('This offer permits read-only MCP calls');
+      }
       if (risk.level === 'normal' && rule?.access !== 'high-risk'
         && (rule?.decision === 'allow' || (rule?.decision !== 'ask' && rule?.access === 'read'))) {
         return { decision: 'allow' };

@@ -78,7 +78,9 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   }
   let localOptions;
   try {
-    localOptions = this['deps'].resolveOfferOptions?.(Object.freeze({ taskId, agentRef }));
+    localOptions = this['deps'].resolveOfferOptions?.(Object.freeze({
+      taskId, agentRef, ...(origin === undefined ? {} : { origin }),
+    }));
     if (localOptions !== undefined && (!localOptions || typeof localOptions !== 'object' || Array.isArray(localOptions))) {
       throw new TypeError('invalid Host offer options');
     }
@@ -114,7 +116,9 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       retryable: false, code: 'tool_authorization_unsupported' });
     return undefined;
   }
-  if (mediateMcp) {
+  const gatewayApprovals = !mediateMcp && preparation === undefined && pick.descriptor.mcpLoopbackGateway === true
+    && pick.descriptor.mcpToolApprovals !== true ? mcpToolApprovals : undefined;
+  if (mediateMcp || gatewayApprovals !== undefined) {
     try {
       const readerDefaultContextServers = new Set<string>();
       if (readerAttempt && resolvedMcp?.ok) {
@@ -124,9 +128,12 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
           }
         }
       }
-      // ADR-065 D4b: a cloud request reaches only Host-classified read tools, like a coordinator.
-      hostMcpPermissions = createHostMcpPermissions(localOptions?.mcpToolRules ?? [], disableNativeWriteTools || origin === 'cloud',
-        (summary, signal) => this.requestApproval(taskId, summary, signal, 'tool-authorization'), readerDefaultContextServers);
+      const rules = localOptions?.mcpToolRules ?? Object.entries(gatewayApprovals ?? {}).flatMap(([server, tools]) =>
+        tools.map(tool => ({ server, tool, decision: 'allow' as const })));
+      // ADR-065 D4b: only Host-classified read tools can dispatch on cloud offers.
+      hostMcpPermissions = createHostMcpPermissions(rules, disableNativeWriteTools || origin === 'cloud',
+        (summary, signal) => this.requestApproval(taskId, summary, signal, 'tool-authorization'), readerDefaultContextServers,
+        origin === 'cloud' ? mcpToolApprovals : undefined);
     } catch {
       decline({ reason: 'Host MCP tool rules are invalid', retryable: false, code: 'invalid_request' });
       return undefined;
@@ -298,23 +305,20 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     }
   }
   const gatewayWrapped = new Set<string>();
-  const privateSearchEnv = searchExposure && hostMcpPermissions !== undefined
+  const privateSearchEnv = searchExposure && mediateMcp
     ? projectSearchMcpEnvironment(this['deps'].mcpSearch?.projectEnvironment?.(pick.descriptor.id, mcpEnv) ?? mcpEnv) : undefined;
   const mediatedMcpServers = new Set<string>();
   if (preparation === undefined && resolvedMcp?.ok === true && pick.descriptor.mcpLoopbackGateway === true && taskMcpServers !== undefined) {
     const upstreams: Record<string, McpLoopbackGatewayUpstream> = {};
-    const gatewayServers = hostMcpPermissions === undefined ? taskMcpServers : { ...taskMcpServers, ...searchServers };
-    const gatewayNames = hostMcpPermissions === undefined ? Object.keys(resolvedMcp.servers) : resolvedMcp.toolsetIdByServer.keys();
+    const gatewayServers = mediateMcp ? { ...taskMcpServers, ...searchServers } : taskMcpServers;
+    const gatewayNames = mediateMcp ? resolvedMcp.toolsetIdByServer.keys() : Object.keys(resolvedMcp.servers);
     for (const serverName of gatewayNames) {
       const server = gatewayServers[serverName];
       if (server === undefined) continue;
-      const allowedTools = hostMcpPermissions !== undefined || pick.descriptor.mcpToolApprovals !== true
-        ? mcpToolApprovals?.[serverName] : undefined;
-      const needsGateway = hostMcpPermissions !== undefined || isMcpHttpServerConfig(server)
-        || (server.env !== undefined && Object.keys(server.env).length > 0)
-        || (allowedTools !== undefined && allowedTools.length > 0);
+      const permissions = mediateMcp || gatewayApprovals?.[serverName] !== undefined ? hostMcpPermissions : undefined;
+      const needsGateway = permissions !== undefined || isMcpHttpServerConfig(server)
+        || (server.env !== undefined && Object.keys(server.env).length > 0);
       if (!needsGateway) continue;
-      const permissions = hostMcpPermissions;
       upstreams[serverName] = {
         spec: server,
         ...(privateSearchEnv !== undefined && searchNames.includes(serverName) ? { env: privateSearchEnv } : {}),
@@ -324,10 +328,9 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
             decision: 'deny', code: 'tool_authorization_unavailable', reason: 'Task is not active',
           },
         }),
-        ...(allowedTools !== undefined && allowedTools.length > 0 ? { allowedTools } : {}),
       };
       gatewayWrapped.add(serverName);
-      if (hostMcpPermissions !== undefined) mediatedMcpServers.add(serverName);
+      if (permissions !== undefined) mediatedMcpServers.add(serverName);
     }
     if (gatewayWrapped.size > 0) {
       let gateway;
@@ -352,7 +355,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       taskMcpServers = Object.freeze({ ...taskMcpServers, ...Object.fromEntries(
         Object.entries(gateway.servers).filter(([name]) => !searchNames.includes(name)),
       ) });
-      if (searchServers !== undefined && hostMcpPermissions !== undefined) {
+      if (searchServers !== undefined && mediateMcp) {
         searchServers = Object.freeze(Object.fromEntries(searchNames.map(name => [name, gateway.servers[name]!])));
       }
     }

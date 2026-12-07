@@ -204,7 +204,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     const empty = await handlers['settings.toolsets'](undefined);
     expect(empty.toolsets).toEqual([]);
     const saved = await handlers['settings.saveToolset']({
-      id: 'docs', config: { mcpServers: { docs: { command: process.execPath } } }, botAdmitted: true, expectedRevision: empty.revision,
+      id: 'docs', config: { mcpServers: { docs: { command: process.execPath } } }, expectedRevision: empty.revision,
     });
     if (!saved.ok) throw new Error(saved.message);
     expect(saved.registry.toolsets.map(({ id }) => id)).toEqual(['docs']);
@@ -273,7 +273,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     const { revision } = await handlers['settings.toolsets'](undefined);
     const ownServer = widgetTestServer('own');
     const own = { mcpServers: { own: { ...ownServer, args: [...ownServer.args, 'http://127.0.0.1:9'], taskContext: true as const } } };
-    const saved = await handlers['settings.saveToolset']({ id: 'own', config: own, botAdmitted: true, expectedRevision: revision });
+    const saved = await handlers['settings.saveToolset']({ id: 'own', config: own, expectedRevision: revision });
     if (!saved.ok) throw new Error(saved.message);
     const late = await first.mint();
     await first.session.finish({}, true, 'Done');

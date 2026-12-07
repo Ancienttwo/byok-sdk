@@ -8,7 +8,7 @@ import {
 } from '@byok-sdk/client';
 import { createRuntimeAdapters } from '@byok-sdk/client/adapters';
 import { createBotPersonaProjection, type BotRuntimeAccess } from '@byok-sdk/bot-collaboration';
-import { harnessSupportsTarget } from '@byok-sdk/protocol';
+import { harnessSupportsTarget, type RequestOrigin } from '@byok-sdk/protocol';
 import { createByokServer, listenLoopback } from '@byok-sdk/server';
 import type { HostBridgeEvent } from '../bridge/protocol.ts';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
@@ -169,7 +169,7 @@ type OfferMcpToolRules = NonNullable<NonNullable<ReturnType<OfferOptionsResolver
  * Single `DaemonConfig.resolveOfferOptions` hook merging K8's per-Turn options (`resourceFolders`,
  * `disableNativeWriteTools`) with the Host's widget and effects `mcpToolRules` (ADR-043 revised, ADR-058 D1).
  */
-export function lateOfferOptions(mcpToolRules: OfferMcpToolRules): {
+export function lateOfferOptions(rulesByOrigin: Readonly<Record<RequestOrigin, OfferMcpToolRules>>): {
   readonly resolve: OfferOptionsResolver;
   bind(resolver: OfferOptionsResolver): void;
 } {
@@ -177,6 +177,7 @@ export function lateOfferOptions(mcpToolRules: OfferMcpToolRules): {
   return {
     resolve: offer => {
       if (k8Resolver === undefined) throw new Error('Offer options resolver is not bound yet');
+      const mcpToolRules = rulesByOrigin[offer.origin ?? 'local'];
       const k8 = k8Resolver(offer);
       return k8 === undefined ? { mcpToolRules } : { ...k8, mcpToolRules };
     },
@@ -479,10 +480,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
           decision: 'allow' as const,
         }))
       : [];
-    const offerMcpToolRules = Object.freeze([
-      ...widgetRules, ...effectsMcpToolRules(), ...productToolsets.mcpToolRules, ...(options.mcpToolRules ?? []),
-    ]);
-    const offerOptions = lateOfferOptions(offerMcpToolRules);
+    const offerOptions = lateOfferOptions({
+      local: Object.freeze([...widgetRules, ...effectsMcpToolRules(), ...productToolsets.mcpToolRules.local, ...(options.mcpToolRules ?? [])]),
+      cloud: Object.freeze([...widgetRules, ...productToolsets.mcpToolRules.cloud, ...(options.mcpToolRules ?? [])]),
+    });
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
       skills: { ...reservedSkills, ...library.verified },

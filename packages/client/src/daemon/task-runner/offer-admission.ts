@@ -137,7 +137,7 @@ export async function reserveOfferHome(
   return true;
 }
 
-export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, payload: AcceptedOfferPayload) {
+export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, payload: AcceptedOfferPayload, origin?: RequestOrigin) {
   const { taskId, decline } = phase;
   // S3b (L-002): the pre-claim admission veto stays after the strict
   // receive/dedup/cancel precedence above and before every runtime or
@@ -184,8 +184,13 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
     }
   }
   const requiredToolsets = payload.requiredToolsets;
-  const defaults = payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined
-    ? this['deps'].readerToolsetDefaults : undefined;
+  const readerDefaults = this['deps'].readerToolsetDefaults;
+  if (origin === 'cloud' && requiredToolsets?.some(id => readerDefaults?.includes(id))) {
+    decline({ reason: 'Cloud offers cannot use Host reader-default toolsets', retryable: false, code: 'tool_authorization_unsupported' });
+    return undefined;
+  }
+  const defaults = origin !== 'cloud' && payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined
+    ? readerDefaults : undefined;
   // The defaults join the local projection, while requiredToolsets still
   // records the exact task selection supplied by the Host on the wire.
   const localToolsets = defaults?.length ? [...new Set([...(requiredToolsets ?? []), ...defaults])] : requiredToolsets;

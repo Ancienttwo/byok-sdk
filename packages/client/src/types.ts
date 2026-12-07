@@ -783,6 +783,8 @@ interface RuntimeOperationStartBase {
   readonly skills?: readonly ProjectedSkill[];
   /** Local registry approvals copied and frozen with this attempt's servers, present only when the descriptor declares `mcpToolApprovals`; never sourced from wire or transcript. */
   readonly mcpToolApprovals?: Readonly<Record<string, readonly string[]>>;
+  /** Servers whose tool authorization is enforced by the daemon's MCP gateway. */
+  readonly mediatedMcpServers?: ReadonlySet<string>;
   /** {@link McpToolsetToolObservation} for exactly the projected toolset servers in `mcpServers`. */
   readonly mcpToolsetTools?: McpToolsetToolObservation;
   /**

@@ -37,7 +37,7 @@ export interface CloudPermissions {
 export interface PermissionRulesView {
   readonly revision: number;
   readonly productToolsets: readonly LockedToolsetView[];
-  readonly userToolsets: readonly { id: string; botAdmitted: boolean }[];
+  readonly userToolsets: readonly { id: string }[];
   readonly effects: { browser: boolean; desktop: boolean; cloudflare: boolean; watch: boolean };
   readonly rules: {
     readonly local: {
@@ -64,4 +64,4 @@ export interface UpdateOriginPermissionsParams {
 export type PermissionMutationResult =
   | { readonly ok: true; readonly view: PermissionRulesView }
   | { readonly ok: false; readonly code: 'permission_toolset_locked' | 'permission_origin_invariant'
-    | 'permission_revision_conflict' | 'permission_toolset_not_admitted' | 'permission_store_failed'; readonly message: string };
+    | 'permission_revision_conflict' | 'permission_store_failed'; readonly message: string };

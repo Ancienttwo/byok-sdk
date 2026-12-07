@@ -263,7 +263,7 @@ export async function handleOffer(
     stageSucceeded('home');
 
     stage('limits');
-    const offerLimits = this['admitOfferLimits'](phase, payload);
+    const offerLimits = this['admitOfferLimits'](phase, payload, origin);
     if (offerLimits === undefined) return;
     stageSucceeded('limits');
     const { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills } = offerLimits;

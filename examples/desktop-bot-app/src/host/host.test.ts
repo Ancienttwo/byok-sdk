@@ -90,8 +90,8 @@ function seedStore(file: string, writerToolsets?: readonly string[]): void {
     store.markRetained('seeded-turn');
   } finally { store.close(); }
 }
-const toolsetsFile = (toolsets: Record<string, string>) => JSON.stringify({ schemaVersion: 1, toolsets: Object.fromEntries(
-  Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: exitingServer } }, botAdmitted: true }])) });
+const toolsetsFile = (toolsets: Record<string, string>) => JSON.stringify({ schemaVersion: 2, toolsets: Object.fromEntries(
+  Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: exitingServer } } }])) });
 const toolsetIds = (count: number) => Array.from({ length: count }, (_, index) => `t${String(index + 1).padStart(2, '0')}`);
 
 async function reviewSkillFolder(): Promise<string> {
@@ -248,18 +248,20 @@ describe('desktop Host composition', () => {
       expect(empty.toolsets).toEqual([]);
       await expect(handlers['settings.saveToolset']({ id: 'first', config: toolset } as never))
         .rejects.toMatchObject({ code: 'invalid_params' });
+      await expect(handlers['settings.saveToolset']({ id: 'first', config: toolset, expectedRevision: empty.revision, botAdmitted: true } as never))
+        .rejects.toMatchObject({ code: 'invalid_params' });
       const saved = await handlers['settings.saveToolset']({ id: 'first', config: toolset, expectedRevision: empty.revision });
       if (!saved.ok) throw new Error(saved.message);
       const { revision, toolsets: [row] } = saved.registry;
       const sdkRevision = host.daemon.status().toolsets.revision;
       expect(revision).not.toBe(empty.revision);
       expect(row).toMatchObject({
-        id: 'first', exposure: 'search', botAdmitted: false, lifecycle: 'unobserved',
+        id: 'first', exposure: 'search', lifecycle: 'unobserved',
         definitionRevision: expect.any(String), observedTools: null, usedByBots: [],
         servers: [{ name: 'local', command, args: ['a b'], approveTools: ['read'] }],
       });
       const bytes = await readFile(file, 'utf8');
-      expect(JSON.parse(bytes)).toEqual({ schemaVersion: 1, toolsets: { first: { config: toolset, botAdmitted: false } } });
+      expect(JSON.parse(bytes)).toEqual({ schemaVersion: 2, toolsets: { first: { config: toolset } } });
       if (process.platform !== 'win32') {
         expect((await stat(file)).mode & 0o777).toBe(0o600);
         expect((await stat(path.dirname(file))).mode & 0o777).toBe(0o700);
@@ -291,7 +293,7 @@ describe('desktop Host composition', () => {
       expect(onChanged).toHaveBeenCalledTimes(1);
 
       const [edited, stale] = await Promise.all([
-        handlers['settings.saveToolset']({ id: 'first', config: { ...toolset, exposure: 'direct' }, botAdmitted: true, expectedRevision: revision }),
+        handlers['settings.saveToolset']({ id: 'first', config: { ...toolset, exposure: 'direct' }, expectedRevision: revision }),
         handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }),
       ]);
       if (!edited.ok) throw new Error(edited.message);
@@ -319,16 +321,16 @@ describe('desktop Host composition', () => {
     const reopened = await composeHost(config);
     try {
       const { revision, toolsets } = await reopened.domains.handlers['settings.toolsets'](undefined);
-      expect(toolsets).toMatchObject([{ id: 'first', botAdmitted: true, exposure: 'direct' }]);
+      expect(toolsets).toMatchObject([{ id: 'first', exposure: 'direct' }]);
       await expect(reopened.domains.handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }))
         .resolves.toMatchObject({ ok: true, registry: { toolsets: [] } });
-      expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ schemaVersion: 1, toolsets: {} });
+      expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ schemaVersion: 2, toolsets: {} });
     } finally {
       await reopened.close();
     }
   });
 
-  it('refuses a stale config edit that would restore revoked Bot admission', { timeout: 120_000 }, async () => {
+  it('refuses a stale config edit that would restore a removed toolset', { timeout: 120_000 }, async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
     const optionsForHost = options();
@@ -337,24 +339,23 @@ describe('desktop Host composition', () => {
       const { handlers } = host.domains;
       const config = { mcpServers: { docs: { command: path.join(root, 'docs-server') } } };
       const empty = await handlers['settings.toolsets'](undefined);
-      const admitted = await handlers['settings.saveToolset']({ id: 'docs', config, botAdmitted: true, expectedRevision: empty.revision });
-      if (!admitted.ok) throw new Error(admitted.message);
-      const expectedRevision = admitted.registry.revision;
-      const sdkRevision = host.daemon.status().toolsets.revision;
-      const [revoked, stale] = await Promise.all([
-        handlers['settings.saveToolset']({ id: 'docs', config, botAdmitted: false, expectedRevision }),
+      const saved = await handlers['settings.saveToolset']({ id: 'docs', config, expectedRevision: empty.revision });
+      if (!saved.ok) throw new Error(saved.message);
+      const expectedRevision = saved.registry.revision;
+      const [removed, stale] = await Promise.all([
+        handlers['settings.removeToolset']({ id: 'docs', expectedRevision }),
         handlers['settings.saveToolset']({
           id: 'docs', config: { mcpServers: { docs: { command: path.join(root, 'other-server') } } },
-          botAdmitted: true, expectedRevision,
+          expectedRevision,
         }),
       ]);
       expect(stale).toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
-      if (!revoked.ok) throw new Error(revoked.message);
-      expect(revoked.registry.revision).not.toBe(expectedRevision);
-      expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
+      if (!removed.ok) throw new Error(removed.message);
+      expect(removed.registry.revision).not.toBe(expectedRevision);
+      expect(host.daemon.status().toolsets.revision).toBe(empty.revision);
       expect(JSON.parse(await readFile(mcpToolsetsFile(optionsForHost.hostStorageRoot), 'utf8'))).toEqual({
-        schemaVersion: 1,
-        toolsets: { docs: { config, botAdmitted: false } },
+        schemaVersion: 2,
+        toolsets: {},
       });
     } finally {
       await host.close();
@@ -363,8 +364,8 @@ describe('desktop Host composition', () => {
 
   it.each([
     ['malformed JSON', '{'],
-    ['invalid Host schema', JSON.stringify({ schemaVersion: 2, toolsets: {} })],
-    ['invalid SDK config', JSON.stringify({ schemaVersion: 1, toolsets: { bad: { config: {}, botAdmitted: false } } })],
+    ['legacy Host schema', JSON.stringify({ schemaVersion: 1, toolsets: { old: { config: { mcpServers: { old: exitingServer } }, botAdmitted: true } } })],
+    ['invalid SDK config', JSON.stringify({ schemaVersion: 2, toolsets: { bad: { config: {} } } })],
   ])('stops instead of starting with %s in the MCP registry', async (_case, text) => {
     await makeRoot();
     const config = options();
@@ -400,7 +401,7 @@ describe('desktop Host composition', () => {
       const server = (name: string) => ({ mcpServers: { [name]: exitingServer } });
       const refused = { ok: false, code: 'mcp_toolset_reserved_server' };
       for (const [id, name] of [[WIDGET_TOOLSET_ID, 'free'], ['free', WIDGET_TOOLSET_ID]] as const) {
-        await expect(handlers['settings.saveToolset']({ id, config: server(name), botAdmitted: true, expectedRevision: before.revision })).resolves.toMatchObject(refused);
+        await expect(handlers['settings.saveToolset']({ id, config: server(name), expectedRevision: before.revision })).resolves.toMatchObject(refused);
         await writeFile(file, toolsetsFile({ [id]: name }));
         await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({
           code: 'method_failed', message: `MCP toolset ${JSON.stringify(id)} uses an id or a server name that this app reserves`,
@@ -448,9 +449,9 @@ describe('desktop Host composition', () => {
     const file = mcpToolsetsFile(config.hostStorageRoot);
     const fake = fileURLToPath(new URL('./settings/fixtures/fake-mcp-server.mjs', import.meta.url));
     await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify({ schemaVersion: 1, toolsets: {
-      docs: { config: { mcpServers: { docs: { command: process.execPath, args: [fake, 'docs'] } } }, botAdmitted: true },
-      web: { config: { mcpServers: { web: { command: process.execPath, args: [fake, 'agent-browser'] } } }, botAdmitted: false },
+    await writeFile(file, JSON.stringify({ schemaVersion: 2, toolsets: {
+      docs: { config: { mcpServers: { docs: { command: process.execPath, args: [fake, 'docs'] } } } },
+      web: { config: { mcpServers: { web: { command: process.execPath, args: [fake, 'agent-browser'] } } } },
     } }));
     const before = await hostFiles(path.dirname(file));
     expect(await stoppedState(config)).toMatchObject({
@@ -462,19 +463,14 @@ describe('desktop Host composition', () => {
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('starts with 64 saved toolsets beside the reserved one, admits them all, refuses one more, and reports a file over the limit apart from a damaged one', { timeout: 60_000 }, async () => {
+  it('starts with 64 saved toolsets beside the reserved one, refuses one more, and distinguishes an oversized file from a damaged one', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
     await mkdir(path.dirname(file), { recursive: true });
-    const registry = (count: number, t01Admitted: boolean) => {
-      const saved = JSON.parse(toolsetsFile(Object.fromEntries(toolsetIds(count).map(id => [id, id])))) as { toolsets: Record<string, { botAdmitted: boolean }> };
-      saved.toolsets.t01!.botAdmitted = t01Admitted;
-      return JSON.stringify(saved);
-    };
-    const counts = (toolsets: readonly { botAdmitted: boolean }[]) => ({ saved: toolsets.length, admitted: toolsets.filter(({ botAdmitted }) => botAdmitted).length });
+    const registry = (count: number) => toolsetsFile(Object.fromEntries(toolsetIds(count).map(id => [id, id])));
     const server = (id: string) => ({ mcpServers: { [id]: exitingServer } });
-    const bytes = registry(64, true);
+    const bytes = registry(64);
     await writeFile(file, bytes);
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
     try {
@@ -483,7 +479,6 @@ describe('desktop Host composition', () => {
         const { handlers } = host.domains;
         const { toolsets, revision } = await handlers['settings.toolsets'](undefined);
         expect(toolsets).toHaveLength(64);
-        expect(counts(toolsets)).toEqual({ saved: 64, admitted: 64 });
         const startRevision = host.daemon.status().toolsets.revision;
         const refused = await handlers['settings.saveToolset']({ id: 't65', config: server('t65'), expectedRevision: revision });
         if (refused.ok) throw new Error('The 65th toolset was saved');
@@ -491,31 +486,15 @@ describe('desktop Host composition', () => {
         expect(host.daemon.status().toolsets.revision).toBe(startRevision);
         expect(await readFile(file, 'utf8')).toBe(bytes);
 
-        // A toolset that Bots cannot use takes a place too.
-        const withdrawn = await handlers['settings.saveToolset']({ id: 't01', config: server('t01'), botAdmitted: false, expectedRevision: revision });
-        if (!withdrawn.ok) throw new Error(withdrawn.message);
-        expect(counts(withdrawn.registry.toolsets)).toEqual({ saved: 64, admitted: 63 });
-        expect(await handlers['settings.saveToolset']({ id: 't65', config: server('t65'), expectedRevision: withdrawn.registry.revision }))
-          .toMatchObject({ ok: false, code: 'mcp_toolset_limit_exceeded' });
-        const admitted = await handlers['settings.saveToolset']({ id: 't01', config: server('t01'), botAdmitted: true, expectedRevision: withdrawn.registry.revision });
-        if (!admitted.ok) throw new Error(admitted.message);
-        expect(counts(admitted.registry.toolsets)).toEqual({ saved: 64, admitted: 64 });
-
-        await writeFile(file, registry(64, false));
-        expect(counts((await handlers['settings.reloadToolsets'](undefined)).toolsets)).toEqual({ saved: 64, admitted: 63 });
-        await writeFile(file, registry(64, true));
-        expect(counts((await handlers['settings.reloadToolsets'](undefined)).toolsets)).toEqual({ saved: 64, admitted: 64 });
-
-        const sdkRevision = host.daemon.status().toolsets.revision;
-        await writeFile(file, registry(65, false));
+        await writeFile(file, registry(65));
         await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({ code: 'method_failed', message: refused.message });
         const damaged = `MCP toolsets file ${file} is damaged: `;
-        for (const text of ['{', JSON.stringify({ schemaVersion: 1, toolsets: { bad: { config: {}, botAdmitted: false } } })]) {
+        for (const text of ['{', JSON.stringify({ schemaVersion: 2, toolsets: { bad: { config: {} } } })]) {
           await writeFile(file, text);
           await expect(handlers['settings.reloadToolsets'](undefined)).rejects
             .toMatchObject({ code: 'method_failed', message: expect.stringContaining(damaged) });
         }
-        expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
+        expect(host.daemon.status().toolsets.revision).toBe(startRevision);
       } finally {
         await host.close();
       }
@@ -776,9 +755,9 @@ describe('desktop Host composition', () => {
 
       const toolset = { mcpServers: { docs: exitingServer } };
       const empty = await first['settings.toolsets'](undefined);
-      const saved = await first['settings.saveToolset']({ id: 'docs', config: toolset, botAdmitted: true, expectedRevision: empty.revision });
+      const saved = await first['settings.saveToolset']({ id: 'docs', config: toolset, expectedRevision: empty.revision });
       if (!saved.ok) throw new Error(saved.message);
-      const duplicate = await first['settings.saveToolset']({ id: 'copy', config: toolset, botAdmitted: true, expectedRevision: saved.registry.revision });
+      const duplicate = await first['settings.saveToolset']({ id: 'copy', config: toolset, expectedRevision: saved.registry.revision });
       if (!duplicate.ok) throw new Error(duplicate.message);
       await expect(first['bot.save']({ ...writer, toolsets: ['docs'], toolsetsRevision: saved.registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
@@ -788,7 +767,7 @@ describe('desktop Host composition', () => {
       const separated = await first['settings.saveToolset']({ id: 'copy', config: copy, expectedRevision: duplicate.registry.revision });
       if (!separated.ok) throw new Error(separated.message);
       const toolsetsRevision = separated.registry.revision;
-      await expect(first['bot.save']({ ...writer, toolsets: ['absent'], toolsetsRevision })).rejects.toThrow('is not admitted for Bots');
+      await expect(first['bot.save']({ ...writer, toolsets: ['absent'], toolsetsRevision })).rejects.toThrow('is not available for Bots');
       const selection = ['copy', 'docs'];
       const unsupported = { ok: false, code: 'mcp_toolset_model_unsupported' };
       await expect(first['bot.save']({ ...writer, model: 'codex', toolsets: selection, toolsetsRevision })).resolves.toMatchObject(unsupported);
@@ -843,7 +822,7 @@ describe('desktop Host composition', () => {
       expect((await intent(await send('reader-next', 'reader'))).execution.payload.requiredToolsets).toBeUndefined();
       await handlers['bot.save']({ ...edited, toolsets: [], toolsetsRevision });
       expect((await handlers['settings.toolsets'](undefined)).toolsets.find(({ id }) => id === 'docs')?.usedByBots).toEqual([]);
-      await expect(handlers['settings.saveToolset']({ id: 'docs', config: toolset, botAdmitted: false, expectedRevision: toolsetsRevision }))
+      await expect(handlers['settings.removeToolset']({ id: 'docs', expectedRevision: toolsetsRevision }))
         .resolves.toMatchObject(toolsetInUse);
       await cancel(nextTurn);
       expect((await intent(await send('without-tools'))).execution.payload.requiredToolsets).toBeUndefined();
@@ -1117,7 +1096,7 @@ describe('desktop Host composition', () => {
 
   it('merges K8 offer options with effectsMcpToolRules in lateOfferOptions and refuses calls before binding', () => {
     const rules = Object.freeze([...effectsMcpToolRules()]);
-    const offerOptions = lateOfferOptions(rules);
+    const offerOptions = lateOfferOptions({ local: rules, cloud: [] });
     expect(() => offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } }))
       .toThrow('Offer options resolver is not bound yet');
     offerOptions.bind(({ agentRef }) => agentRef.agentId === 'writer' ? { resourceFolders: ['/tmp/notes'] } : undefined);
@@ -1661,24 +1640,35 @@ describe('ADR-065 Host bridge', () => {
   it('keeps product MCP toolsets out of the user registry and refuses writes to locked rows', async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
+    const daemons = vi.spyOn(client, 'createDaemonWithAdapters');
     const id = 'product-read';
     const host = await composeHost({
       ...options(),
-      productToolsets: [{ id, label: 'Product data', attachment: 'selectable', allowWithoutAsking: true, config: {
-        mcpServers: {
+      productToolsets: [
+        { id, label: 'Product data', attachment: 'selectable', allowWithoutAsking: true, config: { mcpServers: {
           'product-data': { ...exitingServer, env: { PRODUCT_FIXTURE: 'configuration-fixture' }, approveTools: ['read_fixture'] },
-        },
-      } }],
+        } } },
+        { id: 'local-read', label: 'Local data', attachment: 'selectable', allowedOrigins: ['local'], config: { mcpServers: {
+          'local-data': { ...exitingServer, approveTools: ['read_local'] },
+        } } },
+      ],
     });
     try {
       const handlers = host.domains.handlers;
       const registry = await handlers['settings.toolsets'](undefined);
       expect(registry.toolsets).toEqual([]);
       const rules = await handlers['permissions.view'](undefined);
-      expect(rules.productToolsets).toEqual([{
+      expect(rules.productToolsets[0]).toEqual({
         id, label: 'Product data', source: 'product', attachment: 'selectable', locked: true, readOnly: true,
         servers: [{ name: 'product-data', transport: 'stdio', approveTools: ['read_fixture'] }], allowedOrigins: ['local', 'cloud'],
-      }]);
+      });
+      const resolve = daemons.mock.lastCall![0].resolveOfferOptions!;
+      const offer = { taskId: 'origin-rules', agentRef: { agentId: 'reader', profileRevision: '1' } };
+      const productRead = { server: 'product-data', tool: 'read_fixture', access: 'read', decision: 'allow' };
+      expect(resolve({ ...offer, origin: 'local' })?.mcpToolRules).toEqual([
+        ...effectsMcpToolRules(), productRead, { server: 'local-data', tool: 'read_local', access: 'read', decision: 'ask' },
+      ]);
+      expect(resolve({ ...offer, origin: 'cloud' })?.mcpToolRules).toEqual([productRead]);
       await expect(handlers['settings.saveToolset']({
         id, config: { mcpServers: { 'user-tool': exitingServer } }, expectedRevision: registry.revision,
       })).resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
@@ -1686,9 +1676,18 @@ describe('ADR-065 Host bridge', () => {
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
       await expect(handlers['permissions.updateOrigin']({ origin: 'cloud', expectedRevision: rules.revision, userToolsets: [id] }))
         .resolves.toMatchObject({ ok: false, code: 'permission_toolset_locked' });
+      await expect(handlers['settings.saveToolset']({
+        id: 'user-read', config: { mcpServers: { 'user-tool': exitingServer } }, expectedRevision: registry.revision,
+      })).resolves.toMatchObject({ ok: true });
+      expect((await handlers['permissions.view'](undefined)).rules.cloud.userToolsets).toEqual([]);
+      await expect(handlers['permissions.updateOrigin']({ origin: 'cloud', expectedRevision: rules.revision, userToolsets: ['user-read'] }))
+        .resolves.toMatchObject({ ok: true, view: { userToolsets: [{ id: 'user-read' }], rules: { cloud: { userToolsets: ['user-read'] } } } });
       await expect(handlers['bot.save']({ id: 'reader', name: 'Reader', role: 'Reads', persona: 'Read data', model: 'pi',
-        toolsets: [id], toolsetsRevision: registry.revision })).resolves.toBeNull();
-    } finally { await host.close(); }
+        toolsets: [id], toolsetsRevision: (await handlers['settings.toolsets'](undefined)).revision })).resolves.toBeNull();
+    } finally {
+      daemons.mockRestore();
+      await host.close();
+    }
   });
 
   it('hard-locks cloud effects and confirmations across updates, reset and restart', async () => {

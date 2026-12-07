@@ -25,7 +25,6 @@ export type McpLoopbackGatewayUpstream =
     readonly spec: McpServerSpec;
     readonly cwd?: string;
     readonly env?: Readonly<Record<string, string>>;
-    readonly allowedTools?: readonly string[];
     readonly callTimeoutMs?: number;
     readonly exposeTool?: (name: string) => boolean;
     readonly authorize?: (call: Parameters<McpServerToolHandler>[0]) => Promise<ToolAuthorizationVerdict>;
@@ -35,7 +34,6 @@ export type McpLoopbackGatewayUpstream =
     readonly serverInfo: { readonly name: string; readonly version: string };
     readonly tools: readonly McpServerToolDefinition[];
     readonly callTool: McpServerToolHandler;
-    readonly allowedTools?: readonly string[];
   };
 
 export interface McpLoopbackGatewayOptions {
@@ -69,7 +67,6 @@ interface RouteState {
   readonly origin: string;
   readonly stateless: boolean;
   readonly upstream: McpLoopbackGatewayUpstream;
-  readonly allowedTools?: ReadonlySet<string>;
   readonly activeCalls: Set<AbortController>;
   revoked: boolean;
   frontLease?: McpLoopbackFrontLease;
@@ -227,8 +224,7 @@ export async function startMcpLoopbackGateway(
     }
 
     const tools = rawTools
-      .filter((tool) => (route.allowedTools === undefined || route.allowedTools.has(tool.name))
-        && (route.upstream.kind === 'custom' || route.upstream.exposeTool?.(tool.name) !== false))
+      .filter((tool) => route.upstream.kind === 'custom' || route.upstream.exposeTool?.(tool.name) !== false)
       .map((tool) => normalizeToolDefinition(tool, dialect));
 
     const httpServer = createMcpHttpServer({
@@ -241,9 +237,6 @@ export async function startMcpLoopbackGateway(
       callTool: async (call) => {
         if (route.revoked || closed) {
           throw new McpServerToolError(-32000, 'CREDENTIAL_ENDED');
-        }
-        if (route.allowedTools !== undefined && !route.allowedTools.has(call.name)) {
-          throw new McpServerToolError(-32602, `Tool ${JSON.stringify(call.name)} is not approved`);
         }
         const callAbort = new AbortController();
         route.activeCalls.add(callAbort);
@@ -399,9 +392,6 @@ export async function startMcpLoopbackGateway(
   try {
     for (const [name, upstream] of serverEntries) {
       const front = options.fronts?.[name];
-      const allowedTools = upstream.allowedTools !== undefined && upstream.allowedTools.length > 0
-        ? new Set(upstream.allowedTools)
-        : undefined;
       const token = front === undefined ? randomBytes(32).toString('base64url') : '';
       const state: RouteState = {
         name,
@@ -409,7 +399,6 @@ export async function startMcpLoopbackGateway(
         origin: front === undefined ? origin : front.host.origin,
         stateless: front !== undefined,
         upstream,
-        ...(allowedTools === undefined ? {} : { allowedTools }),
         activeCalls: new Set(),
         revoked: false,
       };

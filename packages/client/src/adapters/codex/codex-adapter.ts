@@ -565,6 +565,7 @@ export class CodexAdapter implements RuntimeAdapter {
               excludeUserMcp ? withCodexUserMcpServersExcluded(scoped, userServerNames) : scoped,
               taskServers,
               input.mcpToolApprovals,
+              input.mediatedMcpServers,
             );
           },
           ...(excludeUserMcp ? {

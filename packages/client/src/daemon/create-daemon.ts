@@ -7,6 +7,7 @@ import { serviceEnvironmentStatus, type ServiceEnvironmentStatus } from '../logi
 import type {
   AgentEgressPolicy,
   Envelope,
+  RequestOrigin,
   RuntimeId,
 } from '@byok-sdk/protocol';
 import type {
@@ -114,7 +115,12 @@ export interface DaemonOfferOptions {
 
 export interface DaemonConfig {
   /** Resolve local settings using the exact task and Agent identities. */
-  resolveOfferOptions?: (offer: { readonly taskId: string; readonly agentRef: AgentRef }) => DaemonOfferOptions | undefined;
+  resolveOfferOptions?: (offer: {
+    readonly taskId: string;
+    readonly agentRef: AgentRef;
+    /** Origin supplied by trusted Host ingress. */
+    readonly origin?: RequestOrigin;
+  }) => DaemonOfferOptions | undefined;
   /** Host-installed cf executable directory and its usage note in the local skills registry. */
   cloudflareCli?: { readonly binDir: string; readonly skillId: string };
   /** Opt in to sanitized Pi session input sent to the device BYOK model. Default false. macOS/Linux only. */

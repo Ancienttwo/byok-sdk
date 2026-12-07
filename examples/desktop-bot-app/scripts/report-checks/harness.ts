@@ -122,7 +122,7 @@ export async function preflight(handlers: Handlers, engine: EngineId): Promise<P
 /** Saves the fixture toolset, admitted for Bots; answers the registry revision that a Bot selection names. */
 export async function attachFixtureToolset(handlers: Handlers): Promise<string> {
   const { revision } = await handlers['settings.toolsets'](undefined);
-  const saved = await handlers['settings.saveToolset']({ id: FIXTURE_TOOLSET_ID, config: fixtureToolset(), botAdmitted: true, expectedRevision: revision });
+  const saved = await handlers['settings.saveToolset']({ id: FIXTURE_TOOLSET_ID, config: fixtureToolset(), expectedRevision: revision });
   if (!saved.ok) throw new Error(`The fixture toolset was refused: ${saved.code}`);
   return saved.registry.revision;
 }

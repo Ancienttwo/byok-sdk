@@ -4,6 +4,7 @@ import type { McpToolsetConfig } from '@byok-sdk/client';
 import { writeJsonAtomically } from './atomic-json.ts';
 import type { McpToolsetsFile } from './types.ts';
 
+export const MCP_TOOLSETS_SCHEMA_VERSION = 2;
 export const mcpToolsetsFile = (hostStorageRoot: string): string => path.join(hostStorageRoot, 'host', 'mcp-toolsets.json');
 
 export class McpToolsetsDamagedError extends Error {
@@ -24,12 +25,12 @@ function parse(file: string, text: string): McpToolsetsFile {
   } catch (error) {
     throw new McpToolsetsDamagedError(file, 'not JSON', error);
   }
-  if (!isRecord(value) || value.schemaVersion !== 1 || !isRecord(value.toolsets) || Object.keys(value).length !== 2) {
-    throw new McpToolsetsDamagedError(file, 'expected { schemaVersion: 1, toolsets: object }');
+  if (!isRecord(value) || value.schemaVersion !== MCP_TOOLSETS_SCHEMA_VERSION || !isRecord(value.toolsets) || Object.keys(value).length !== 2) {
+    throw new McpToolsetsDamagedError(file, `expected { schemaVersion: ${MCP_TOOLSETS_SCHEMA_VERSION}, toolsets: object }`);
   }
   for (const [id, entry] of Object.entries(value.toolsets)) {
-    if (!isRecord(entry) || !Object.hasOwn(entry, 'config') || typeof entry.botAdmitted !== 'boolean' || Object.keys(entry).length !== 2) {
-      throw new McpToolsetsDamagedError(file, `toolset ${JSON.stringify(id)} must have config and boolean botAdmitted`);
+    if (!isRecord(entry) || !Object.hasOwn(entry, 'config') || Object.keys(entry).length !== 1) {
+      throw new McpToolsetsDamagedError(file, `toolset ${JSON.stringify(id)} must have only config`);
     }
   }
   // SAFETY: The envelope was checked above. The SDK validates each config before the Host uses it.
@@ -48,7 +49,7 @@ export function mcpToolsetsStore(file: string) {
       try {
         text = await readFile(file, 'utf8');
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { schemaVersion: 1, toolsets: {} };
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { schemaVersion: MCP_TOOLSETS_SCHEMA_VERSION, toolsets: {} };
         throw error;
       }
       return parse(file, text);
