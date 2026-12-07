@@ -892,7 +892,7 @@
   "resources.confirmRemove": "移除这个文件？",
   "resources.confirmRemoveDetail": "Bot 持有的 {name} 副本会被删除，你的原文件不受影响。",
   "resources.confirmUnlink": "取消关联这个文件夹？",
-  "resources.confirmUnlinkDetail": "{name} 仍留在你的电脑上，Bot 以后就打不开它了。",
+  "resources.confirmUnlinkDetail": "{name} 仍留在你的电脑上。Bot 从下一次回复起就打不开它了；正在进行的回复会用到它结束为止。",
   "resources.file": "文件",
   "resources.folder": "文件夹",
   "resources.hint": "Bot 只能打开这些和它自己的文件。只要这里有内容，Bot 运行命令或其他工具前都会先问你。",
