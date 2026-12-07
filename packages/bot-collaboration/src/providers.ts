@@ -2,7 +2,7 @@ import type { Daemon, RuntimeAdapter, RuntimeAdapterDescriptor } from '@byok-sdk
 import { mergeModelProfile, PROVIDER_ENUM_MAX, type ClassifiedModelProfile, type ModelProfileOverlay } from '@byok-sdk/protocol';
 import type { ExecutionTemplate, LedgerState } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import type { CollaborationState } from './model.js';
+import { intentFor, type CollaborationState } from './model.js';
 import type { ProviderSummary } from './rules/schema.js';
 import type { TurnFailure } from './rules/turn.js';
 
@@ -140,8 +140,8 @@ export function availableProviders(ledger: LedgerState, state: CollaborationStat
     const read = usesSubscription(provider) ? state.providers?.usage?.[usageKey(deviceId, runtimeId)] : undefined;
     const windows = read?.kind === 'available' ? matchingWindows(provider, read) : undefined;
     const activeThreads = Object.values(state.turns).filter(turn => turn.provider === key && !turn.conclusion
-      && ledger.intents[hash(turn.id)]?.execution.deviceId === deviceId
-      && ledger.intents[hash(turn.id)]?.phase === 'inflight').length;
+      && intentFor(ledger, turn.id)?.execution.deviceId === deviceId
+      && intentFor(ledger, turn.id)?.phase === 'inflight').length;
     const summary: ProviderSummary = {
       key, priority: index + 1, activeThreads, tier: sourced(profile.tier), capabilities: profile.capabilities.map(sourced),
       ...(profile.logicalModelId === undefined ? {} : { logicalModelId: profile.logicalModelId }),

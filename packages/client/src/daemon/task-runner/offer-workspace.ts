@@ -11,6 +11,7 @@ import type { OfferHeld, OfferRequest, OfferRuntime } from './offer.js';
 import type { RuntimeSessionLease } from '../../types.js';
 import { AgyResourceFolderRequiresGitError, projectReaderResourceFolders, reclaimReleasedReaderWorktrees } from './resource-worktrees.js';
 import { PathMutationGateBusyError } from '../../util/path-mutation-gate.js';
+import { AgentSessionHandoffMismatchError } from '../agent-session-handoff-store.js';
 
 export interface OfferWorkspaceInput extends Pick<OfferRequest, 'agentRef' | 'readerAttempt' | 'sessionRef' | 'homeAccess' | 'homeBusyCode'> {
   readonly pick: OfferRuntime['pick'];
@@ -40,7 +41,8 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
       decline({
         reason: `Agent session handoff mismatch: ${outboundErrorMessage(error)}`,
         retryable: error instanceof AgentHomeBusyError,
-        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode } : {}),
+        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode }
+          : error instanceof AgentSessionHandoffMismatchError ? { code: 'reader_session_unavailable' } : {}),
       });
       return;
     }
@@ -99,7 +101,12 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
     } catch (error) {
       await agentBinding.lease.release().catch(() => {});
       held.agentBinding = undefined;
-      decline({ reason: `Agent session handoff mismatch: ${outboundErrorMessage(error)}`, retryable: error instanceof PathMutationGateBusyError });
+      decline({
+        reason: `Agent session handoff mismatch: ${outboundErrorMessage(error)}`,
+        retryable: error instanceof PathMutationGateBusyError || error instanceof AgentHomeBusyError,
+        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode }
+          : readerAttempt && error instanceof AgentSessionHandoffMismatchError ? { code: 'reader_session_unavailable' } : {}),
+      });
       return;
     }
   }
@@ -117,7 +124,8 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
           ? `Agent session ${sessionRef} cannot resume: its reader run directory no longer exists`
           : `Agent reader run directory preparation failed: ${outboundErrorMessage(error)}`,
         retryable: error instanceof AgentHomeBusyError,
-        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode } : {}),
+        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode }
+          : error instanceof AgentHomeReaderRunMissingError ? { code: 'reader_session_unavailable' } : {}),
       });
       return;
     }

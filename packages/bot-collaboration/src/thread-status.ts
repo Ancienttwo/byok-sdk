@@ -1,8 +1,9 @@
-import { hash, occurrenceIntentKey, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf } from './model.js';
+import { occurrenceIntentKey, type LedgerState } from '@byok-sdk/server/execution-core';
+import { intentFor, stateOf } from './model.js';
 import { cardCallDue, cardRunning } from './rules/cards.js';
 import type { BotRoutine } from './routines.js';
 import { routineThreadId, type QueueItem, type ThreadFacts, type ThreadRuntimeFacts } from './rules/threads.js';
+import { turnForIntent } from './rules/turn.js';
 import { watchThreadFact, type WatchFacts } from './rules/watches.js';
 
 /**
@@ -16,7 +17,7 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
   const state = stateOf(ledger.application), thread = state.threads[threadId]!;
   const turns = Object.values(state.turns).filter(turn => turn.threadId === threadId);
   const inThread = (turnId: string) => Object.hasOwn(state.turns, turnId) && state.turns[turnId]!.threadId === threadId;
-  const intentOf = (key: string) => ledger.intents[hash(key)];
+  const intentOf = (key: string) => intentFor(ledger, key);
   const running = turns.find(turn => !turn.conclusion && intentOf(turn.id)?.phase === 'inflight');
   const queued = turns.find(turn => !turn.conclusion && turn.status !== 'blocked' && turn !== running);
   // Reader Turns share only their own thread queue. Main waits on the Agent's writer queue.
@@ -24,10 +25,10 @@ export function threadFacts(ledger: LedgerState, threadId: string, viewer: strin
   const agent = Object.values(state.turns).map(turn => turn.botId === thread.botId ? intentOf(turn.id)?.agent : undefined).find(id => id !== undefined);
   const dreams = new Set(Object.keys(state.dreams?.open ?? {}).map(key => occurrenceIntentKey(key)));
   const ahead: QueueItem[] = queued === undefined || agent === undefined ? [] : Object.values(ledger.intents)
-    .filter(intent => intent.agent === agent && !intent.conclusion && intent.key !== queued.id && (!mine || intent.sequence < mine.sequence))
+    .filter(intent => intent.agent === agent && !intent.conclusion && intent.id !== mine?.id && (!mine || intent.sequence < mine.sequence))
     .sort((a, b) => b.sequence - a.sequence)
     .flatMap((intent): QueueItem[] => {
-      const turn = Object.hasOwn(state.turns, intent.key) ? state.turns[intent.key]! : undefined;
+      const turn = turnForIntent(state.turns, intent.key);
       if (turn && (turn.threadId === threadId || thread.origin === 'main' && intent.execution.payload.homeAccess !== 'memory-reader')) {
         return [{ kind: 'turn', id: turn.id, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }) }];
       }

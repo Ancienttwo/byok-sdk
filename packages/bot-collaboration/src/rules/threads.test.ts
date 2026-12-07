@@ -139,11 +139,11 @@ it('D5: message_thread creates non-forwardable thread_message Turn inheriting ro
   expect(isAutonomous({ source: 'thread_report' })).toBe(false);
 });
 
-it('D5: retitle_thread and retarget_thread accept on main, clear Thread.session on retarget, and refuse unavailable provider or invalid targets', () => {
+it('D5: retitle_thread and retarget_thread accept on main, keep the previous session for the next offer, and refuse unavailable provider or invalid targets', () => {
   const { state, owner, refused, accept } = setup();
   const target = openOwnerThread(state, 'main', { requestId: 'r1', title: 'Initial' }, 1);
   state.threads[target]!.provider = 'fast';
-  state.threads[target]!.session = { provider: 'fast', runtimeId: 'claude', sessionRef: 'sess-1' };
+  state.threads[target]!.session = { provider: 'fast', runtimeId: 'claude', profileRevision: '1', sessionRef: 'sess-1' };
   const execTurn = addTurn(state, { id: 'e1', root: 'e1', source: 'user', request: 'Work', botId: 'main', threadId: target, hop: 0, authority: 'owner' });
 
   // Retitle accepts on main, refuses on executor / main target / blank / closed
@@ -156,11 +156,11 @@ it('D5: retitle_thread and retarget_thread accept on main, clear Thread.session 
   // Retarget refuses unavailable provider without mutating provider or session
   const available = (_b: string, key: string) => key === 'deep';
   applyRetargetThread(state, owner, { retarget_thread: [{ threadId: target, provider: 'offline', reason: 'switch' }] }, accept, available);
-  expect(state.threads[target]).toMatchObject({ provider: 'fast', session: { provider: 'fast', runtimeId: 'claude', sessionRef: 'sess-1' } });
-  // Retarget accepts available provider, updates provider + reason, and clears Thread.session
+  expect(state.threads[target]).toMatchObject({ provider: 'fast', session: { provider: 'fast', runtimeId: 'claude', profileRevision: '1', sessionRef: 'sess-1' } });
+  // Retarget accepts available provider, updates provider + reason and retains the identity of the previous session
   applyRetargetThread(state, owner, { retarget_thread: [{ threadId: target, provider: 'deep', reason: 'needs deep reasoning' }] }, accept, available);
   expect(state.threads[target]).toMatchObject({ provider: 'deep', reason: 'needs deep reasoning' });
-  expect(state.threads[target]).not.toHaveProperty('session');
+  expect(state.threads[target]!.session?.provider).toBe('fast');
   // Executor cannot retarget, main thread cannot be retargeted
   applyRetargetThread(state, execTurn, { retarget_thread: [{ threadId: target, provider: 'deep', reason: 'nope' }] }, accept, available);
   applyRetargetThread(state, owner, { retarget_thread: [{ threadId: MAIN, provider: 'deep', reason: 'nope' }] }, accept, available);
@@ -193,7 +193,7 @@ it('D5 / D7: resolve_thread closes eligible threads from main or self on executo
   expect(state.threads[tA]).toMatchObject({ state: 'closed', closedAt: 10 });
   expect(turnA.conclusion).toBeUndefined();
   // Reopen clears any session
-  state.threads[tA]!.session = { provider: 'fast', runtimeId: 'claude', sessionRef: 's1' };
+  state.threads[tA]!.session = { provider: 'fast', runtimeId: 'claude', profileRevision: '1', sessionRef: 's1' };
   reopenThread(state, tA);
   expect(state.threads[tA]).not.toHaveProperty('session');
 

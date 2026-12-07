@@ -1,6 +1,7 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
+import { ReaderStubAdapter } from './__tests__/team.test-support';
 import { template, testProviderOptions } from './k4-fixtures.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { deliverRoutine, seedRoutine } from './routines.test-support';
@@ -14,7 +15,8 @@ let bot: BotCollaboration;
 afterEach(async () => { await bot?.close(); await fixture?.close(); });
 /** Real embedded server, HTTP, daemon and submit_result helper, with input coalescing on by default. */
 async function setup(rest: Partial<BotOptions> = {}) {
-  const host = fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot.consume(wake, signal), agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
+  const host = fixture = await openHost({ adapter: new ReaderStubAdapter(), externalCore: true, ledgerOptions: botLedgerOptions,
+    consume: (wake, signal) => bot.consume(wake, signal), agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
   const base = template(host.deviceId);
   bot = new BotCollaboration(host.server, host.ledger, { ...testProviderOptions(), botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'coalesce' }, payload: { ...base.payload,
@@ -107,7 +109,7 @@ it('counts the window from the first input, puts later inputs in a new batch, an
   expect(host.adapter.starts).toHaveLength(3);
 });
 
-it('seals the open batch before answer, action_result, routine and continuation Turns, in arrival order (S5)', async () => {
+it('seals before answer, action_result and continuation in their own thread while a routine runs separately (S5)', async () => {
   await setup();
   const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
   const idInWork = (key: string) => hash(['user', work, key]);
@@ -136,9 +138,11 @@ it('seals the open batch before answer, action_result, routine and continuation 
   expect(bot.snapshot().inputBatches![u1]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u1] });
   expect(bot.snapshot().inputBatches![u2]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u2] });
   expect(bot.snapshot().inputBatches![u3]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u3, u4] });
-  const order = [first, u1, of('answer'), u2, of('action_result'), u3, of('routine'), of('continuation')];
-  expect(order.map(sequence)).toEqual([...order.map(sequence)].sort((x, y) => x - y));
-  expect(sequence(u3)).toBeLessThan(sequence(of('routine')));
+  const order = [first, u1, of('answer'), u2, of('action_result'), u3, of('continuation')];
+  expect(turns.filter(turn => turn.threadId === work && turn.id !== setupTurn).map(turn => turn.id)).toEqual(order);
+  expect(bot.core.intent(u1)?.phase).toBe('inflight');
+  for (const id of order.slice(2)) expect(bot.core.intent(id)).toBeUndefined();
+  expect(bot.core.intent(of('routine'))?.phase).toBe('inflight');
 });
 
 it('cancels a whole batch through a member id, before and after the batch reaches K4', async () => {

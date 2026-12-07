@@ -611,7 +611,7 @@ it('pins successful reader sessions, keeps a closed running reader pinned until 
   const first = bot.core.intent(turnId)!.taskId;
   botDocument = id => id === first ? {} : undefined;
   await bot.drain();
-  expect(bot.snapshot().threads[threadId]?.session).toEqual({ provider: 'default', runtimeId: 'pi', sessionRef: `session-${first}` });
+  expect(bot.snapshot().threads[threadId]?.session).toEqual({ provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: `session-${first}` });
   const refs = [`session-${first}`];
   expect(pinReaderSessions).toHaveBeenLastCalledWith('device', expect.objectContaining({ agentId: 'main' }), refs);
   const next = await bot.input('unfinished', 'unfinished', { threadId });
@@ -625,6 +625,104 @@ it('pins successful reader sessions, keeps a closed running reader pinned until 
   expect(bot.readyThreadCleanups()).toEqual([expect.objectContaining({ threadId, status: 'ready' })]);
   await bot.reopenThread(threadId);
   expect(bot.snapshot().threads[threadId]?.session).toBeUndefined();
+});
+
+async function completeReader(host: BotCollaboration) {
+  const { threadId, turnId } = await threadInput(host, 'main', 'first-reader');
+  const taskId = host.core.intent(turnId)!.taskId;
+  botDocument = id => id === taskId ? { ask_user: { question: 'Which date?', answerKind: 'text' } } : undefined;
+  await host.drain();
+  expect(host.snapshot().turns[turnId]?.conclusion).toBe('succeeded');
+  return { threadId, turnId, sessionRef: `session-${taskId}` };
+}
+
+function offerContext(instruction: unknown) {
+  expect(typeof instruction).toBe('string');
+  return JSON.parse(String(instruction).split('\n\nContextPack:\n')[1]!);
+}
+
+it('resumes an unchanged reader with only incremental thread history', async () => {
+  bot = openBot({});
+  const { threadId, sessionRef } = await completeReader(bot);
+  const next = await bot.input('next-reader', 'New information', { threadId });
+  const { payload } = bot.core.intent(next)!.execution;
+  expect(payload.session).toEqual({ mode: 'resume', sessionRef });
+  expect(payload.instruction).toContain('New information');
+  const context = offerContext(payload.instruction!);
+  expect(context.history).toEqual({ omittedTurns: 0, earlier: [], recent: [] });
+  expect(context).not.toHaveProperty('threadDigest');
+  expect(bot.snapshot().turns[next]?.sessionReset).toBeUndefined();
+});
+
+it.each(['retarget', 'runtime_changed', 'profile_changed'] as const)('opens a fresh reader directly for %s', async reason => {
+  const options = testProviderOptions('default', ['default', 'spare']);
+  const models = { default: template('device'), spare: template('device') };
+  const descriptor = options.runtime!.describe('device', 'pi')!;
+  bot = openBot({}, { ...options, models, runtime: { ...options.runtime!, describe: (_device, id) => ({ ...descriptor, id }), turnAdmitted: () => true } });
+  const { threadId, turnId } = await completeReader(bot);
+  if (reason === 'retarget') {
+    const retarget = await bot.input('retarget', 'Switch providers', { threadId: bot.mainThreadId() });
+    const taskId = bot.core.intent(retarget)!.taskId;
+    botDocument = id => id === taskId ? { retarget_thread: [{ threadId, provider: 'spare', reason: 'Change provider' }] } : undefined;
+    await bot.drain();
+  } else if (reason === 'runtime_changed') {
+    const base = models.default;
+    await bot.setModels({ ...models, default: { ...base, payload: { ...base.payload,
+      target: { lane: 'harness', harnessId: 'codex', selection: { mode: 'device-default' } } } } });
+  } else {
+    ledger!.transaction(s => {
+      const bot = stateOf(s.application).team.bots.main!;
+      bot.revision = bot.readyRevision = '2';
+    });
+  }
+  const next = await bot.input('next-reader', 'Continue', { threadId });
+  const { payload } = bot.core.intent(next)!.execution;
+  expect(payload.session).toEqual({ mode: 'fresh' });
+  expect(bot.snapshot().turns[next]?.sessionReset).toBe(reason);
+  expect(offerContext(payload.instruction!).threadDigest).toMatchObject({ conclusions: [{ turnId, conclusion: 'succeeded' }],
+    openItems: [{ kind: 'question', summary: 'Which date?' }] });
+  expect(bot.core.intent(`${next}:fresh`)).toBeUndefined();
+});
+
+it.each(['succeeded', 'failed'] as const)('settles the same Turn once when the fresh replacement %s', async conclusion => {
+  const now = Date.now();
+  bot = openBot({}, { now: () => now });
+  const { threadId, turnId } = await completeReader(bot);
+  // Close the open question so thread status can show the live execution.
+  ledger!.transaction(s => { Object.values(stateOf(s.application).questions)[0]!.closed = true; });
+  const next = await bot.input('next-reader', 'Continue', { threadId });
+  const resume = bot.core.intent(next)!;
+  botTerminals.set(resume.taskId, { type: 'task.decline', payload: { code: 'reader_session_unavailable', retryable: false } });
+  await bot.drain();
+  const fresh = bot.core.intent(`${next}:fresh`)!;
+  expect(fresh.taskId).not.toBe(resume.taskId);
+  expect(fresh.execution.payload.session).toEqual({ mode: 'fresh' });
+  expect(offerContext(fresh.execution.payload.instruction!).threadDigest).toMatchObject({ conclusions: [{ turnId, conclusion: 'succeeded' }] });
+  expect(bot.snapshot().turns[next]).toMatchObject({ status: 'processing', sessionReset: 'resume_failed' });
+  expect(bot.snapshot().turns[next]?.conclusion).toBeUndefined();
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'working', reason: { kind: 'running', turnId: next },
+    sessionReset: { turnId: next, reason: 'resume_failed' } });
+  if (conclusion === 'succeeded') botDocument = id => id === fresh.taskId ? { status_note: 'Recovered' } : undefined;
+  else botTerminals.set(fresh.taskId, { type: 'task.fail', payload: { reason: 'Fresh run failed', retryable: false } });
+  await bot.drain();
+  expect(bot.snapshot().turns[next]).toMatchObject({ status: conclusion, conclusion, sessionReset: 'resume_failed' });
+  expect(bot.core.intent(resume.key)).toMatchObject({ conclusion: 'declined', generation: 0 });
+  expect(bot.core.intent(fresh.key)).toMatchObject({ conclusion, generation: 0 });
+  expect([...submitted.values()].filter(row => row.payload.terminalProjection.contract === 'bot-turn-outcome.v3')).toHaveLength(3);
+});
+
+it('cancels the fresh replacement through the original Turn id', async () => {
+  bot = openBot({});
+  const { threadId } = await completeReader(bot);
+  const id = await bot.input('to-cancel', 'Continue', { threadId });
+  const initial = bot.core.intent(id)!;
+  botTerminals.set(initial.taskId, { type: 'task.decline', payload: { code: 'reader_session_unavailable', retryable: false } });
+  await bot.drain();
+  const fresh = bot.core.intent(`${id}:fresh`)!;
+  expect(await bot.cancelTurn(id)).toEqual({ turnId: id, result: 'cancelled' });
+  expect(cancels).toContain(fresh.taskId);
+  expect(cancels).not.toContain(initial.taskId);
+  expect(bot.snapshot().turns[id]).toMatchObject({ conclusion: 'cancelled', sessionReset: 'resume_failed' });
 });
 
 it('rejects an unqualified coordinator write and blocks an offer when runtime qualification is lost', async () => {

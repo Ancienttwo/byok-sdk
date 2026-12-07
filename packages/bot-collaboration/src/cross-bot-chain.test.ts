@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openTeam, type TestTeam } from './__tests__/team.test-support';
-import { crossBot } from './__tests__/cross-bot.test-support';
+import { crossBot, openTeamWithQueuedDelegation } from './__tests__/cross-bot.test-support';
 import { stateOf } from './model';
 import { outcomeSchema } from './schema';
 
@@ -42,11 +42,11 @@ it('delegation thread continues itself keeping hop, never cross-delegates, and a
 });
 
 it('normal A -> Main Bot B -> B continues itself: no management fragments, and apply refuses management from an older offer', async () => {
-  fixture = await openTeam({ routeMessages: true });
+  const queued = await openTeamWithQueuedDelegation();
+  fixture = queued.fixture;
   const [a] = await t.createBots(1) as [string];
-  const busy = await t.host().input('main-busy', 'Keep the Main Bot busy', { threadId: t.host().mainThreadId() });
-  await t.running(busy);
   const ask = await t.host().input('ask-main', 'Ask the Main Bot', { threadId: t.host().mainThreadId(a) });
+  const busy = queued.queueOwnTurnAfter(t.taskOf(ask), 'main');
   await t.finish(ask, { delegate: [{ to: 'main', title: 'Task', request: 'Create a Bot and write a note' }] });
   const d = t.delegationOf(t.taskOf(ask));
   const request = t.host().snapshot().turns[d.id]!;
@@ -64,6 +64,7 @@ it('normal A -> Main Bot B -> B continues itself: no management fragments, and a
       execution.payload.terminalProjection = { ...execution.payload.terminalProjection!, schema: older } as typeof execution.payload.terminalProjection;
     }
   });
+  expect(await fixture.server.tasks.attempt(t.taskOf(d.id))).toBeUndefined();
   await t.finish(busy);
   await t.finish(d.id, { team_note: { text: 'From another Bot' }, delegate: [{ to: 'main', title: 'Task', request: 'continue' }] });
   expect(t.host().snapshot().team.notes).toEqual([]);

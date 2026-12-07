@@ -1,7 +1,7 @@
-import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemorySelection, type AgentRef, type ResultSchema,
+import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemorySelection, type AgentRef, type ResultSchema, type SessionSelection,
   type TaskOfferSealedPayload, type TaskSealing } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { json, stampTurnEnded, type Budget, type SealedRoutineRef, type Turn, type TurnFailure } from './turn.js';
+import { json, stampTurnEnded, turnIntentKey, type Budget, type SealedRoutineRef, type Turn, type TurnFailure } from './turn.js';
 import { BOT_REPLY_MAX_BYTES, releaseRootBudget, reserveRootBudget, settleRootBudget, type IntentFacts, type Publish } from './delegation.js';
 import { CurrentRequestTooLargeError } from './history.js';
 import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices, type ProviderSummary } from './schema.js';
@@ -10,7 +10,7 @@ import { inactive } from './team.js';
 import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
 import { isAutonomous } from './priority.js';
 import { botWatchContext, type WatchContext } from './watches.js';
-import type { ThreadOverviewMeta } from './threads.js';
+import type { SessionResetReason, ThreadOverviewMeta } from './threads.js';
 
 /**
  * The per-Turn step of a Host sync as a pure rule (#793 D2b Q2). L and H run the same step, so a frozen offer is the same in both.
@@ -196,7 +196,9 @@ function blockTurn(state: Pick<SyncState<FreezeExecution>, 'team'>, turn: Turn, 
 }
 
 /** Host-resolved execution after provider and coordinator admission. */
-export type ResolveTurnExecution<E extends FreezeExecution> = (turn: Turn) => { execution: E; provider?: string } | { reason: string };
+export type ResolveTurnExecution<E extends FreezeExecution> = (turn: Turn) => {
+  execution: E; provider?: string; session?: SessionSelection; sessionReset?: SessionResetReason;
+} | { reason: string };
 
 /** Syncs one Turn with its intent: freezes the offer of a Turn without an intent, or settles the Turn of a concluded intent. */
 export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(state: SyncState<E>, turn: Turn, facts: SyncFacts,
@@ -334,7 +336,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   try {
     schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds, providers, options.threadOverviewMeta);
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
-      history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator);
+      history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator, selected?.session?.mode);
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
@@ -344,6 +346,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   }
   state.schemas[turn.id] = schema;
   if (selected?.provider !== undefined) turn.provider = selected.provider;
+  if (selected?.sessionReset !== undefined) turn.sessionReset = selected.sessionReset;
   const base = executionBot.execution;
   const { messageEgress: egress, ...roomPayload } = base.payload;
   // A delegated reply is capped at BOT_REPLY_MAX_BYTES, and its cursor is B's Turn.
@@ -355,6 +358,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     payload: { ...roomPayload, agentMemory: ROOM_AGENT_MEMORY[roomPayload.agentMemory ?? 'read-if-admitted'] } } : { ...base, ...chain };
   // SAFETY: The offer preserves the full template E and adds only protocol payload fields for this Turn.
   const offer = { ...execution, payload: { ...execution.payload, instruction: frozen.instruction,
+    ...(selected?.session === undefined ? {} : { session: selected.session }),
     ...(turn.source === 'user' && turn.images !== undefined ? { images: turn.images } : {}),
     terminalProjection: { mode: 'result-document' as const, contract: BOT_TURN_OUTCOME_CONTRACT, schema } } } as unknown as E;
   for (const rejection of frozen.context.rejectedActions) rejection.consumedBy = turn.id;
@@ -365,7 +369,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   if (turn.source === 'routine') return { kind: 'routine', execution: offer };
   // The wait is frozen with the intent, so the hold counts only for a dream submitted when the Turn freezes.
   const hold = isAutonomous(turn) ? 0 : facts.dreamHold?.(turn.botId) ?? 0;
-  return { kind: 'freeze', input: { key: turn.id, source: turn.source === 'user' || turn.source === 'answer' ? 'user' : 'bot',
+  return { kind: 'freeze', input: { key: turnIntentKey(turn), source: turn.source === 'user' || turn.source === 'answer' ? 'user' : 'bot',
     waitUntil: options.now + hold + OFFER_WAIT_MS, execution: offer } };
 }
 

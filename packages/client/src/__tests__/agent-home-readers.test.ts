@@ -730,6 +730,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const decline = await declined('mode-as-reader');
     expect(decline.retryable).toBe(false);
     expect(decline.reason).toMatch(/^Agent session handoff mismatch: .*not a memory-reader session/);
+    expect(decline.code).toBe('reader_session_unavailable');
     expect(harness.pi.startCalls).toHaveLength(1);
   });
 
@@ -744,6 +745,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     offer('revision-second', 'revision', { reader: true, profileRevision: 'r2', sessionRef });
     expect(await declined('revision-second')).toEqual({
       reason: `Agent session handoff mismatch: Agent session handoff ${sessionRef} has a different profileRevision`,
+      code: 'reader_session_unavailable',
       retryable: false,
     });
     expect(harness.pi.startCalls).toHaveLength(1);
@@ -780,6 +782,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     offer('runtime-second', 'retarget', { reader: true, runtime: 'codex', sessionRef });
     expect(await declined('runtime-second')).toEqual({
       reason: `Agent session handoff mismatch: Agent session handoff ${sessionRef} belongs to a different runtime`,
+      code: 'reader_session_unavailable',
       retryable: false,
     });
     expect(codex.startCalls).toHaveLength(0);
@@ -883,6 +886,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const decline = await declined('expired-reader-resume');
     expect(decline.retryable).toBe(false);
     expect(decline.reason).toMatch(/^Agent session handoff mismatch: Agent session handoff .+ does not exist on this device/);
+    expect(decline.code).toBe('reader_session_unavailable');
     expect(harness.pi.startCalls).toHaveLength(1);
   });
 
@@ -947,6 +951,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const decline = await declined('missing-resume');
     expect(decline).toEqual({
       reason: `Agent session ${sessionRef} cannot resume: its reader run directory no longer exists`,
+      code: 'reader_session_unavailable',
       retryable: false,
     });
     expect(harness.pi.startCalls).toHaveLength(1);
