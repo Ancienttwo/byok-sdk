@@ -17,24 +17,35 @@ packages move to 0.50.0 together.
 
 ## Upgrade order
 
-1. Settle or abandon in-flight K8 collaboration work with the 0.49.0 build,
-   and export the history you need. Keep the old ledger for rollback.
-2. Run the read-only store prechecks before opening any store, including
-   `inspectLedger` for the K8 ledger beside `inspectDaemonStores`,
-   `inspectSqliteStore` and `inspectProviderProfileStore`. Stop cleanly on any
-   verdict other than `accepted` or `absent`; never restart-loop.
-   [Store compatibility precheck](../upgrade-manifest.md#store-compatibility-precheck)
+1. With the 0.49.0 build, settle or abandon in-flight K8 collaboration work,
+   export the history you need, and stop the Host. Keep the 0.49.x K8 ledger
+   and, for hosted Bots, the 0.49.x hosted schema unchanged as the rollback
+   path.
+2. Expected refusal, checked separately. Against a copy of the old ledger
+   and hosted scope, the 0.50.0 `inspectLedger` and the hosted startup check
+   report the old format as refused and write nothing. This is the expected
+   result for 0.49.x data, not an upgrade fault; do not try to open the old
+   paths with 0.50.0.
 3. Upgrade every `@byok-sdk/*` package to 0.50.0 together, on the Host, the
    server and every daemon. Apply the code changes below in the same release,
    and package the desktop Host and shell together (bridge 27).
-4. Open a fresh K8 ledger path ([K8 ledger format 9](#k8-ledger-format-9-2856))
-   and, for hosted Bots, a fresh hosted schema
+4. Point the Host at a fresh K8 ledger path
+   ([K8 ledger format 9](#k8-ledger-format-9-2856)) and, for hosted Bots, a
+   fresh hosted schema
    ([Hosted collaboration store version 8](#hosted-collaboration-store-version-8-2856)).
-   Restore watches and call `resumeWatchGeneration` before resuming traffic
-   ([Signed Watch Worker ingress](#signed-watch-worker-ingress-2721)).
-5. Run `byok-agent upgrade check --from 0.49.0`. Verify pairing, harness
+5. Startup check on the new targets. With 0.50.0, run the read-only store
+   prechecks against the paths and schema you will actually open:
+   `inspectLedger` on the new ledger path beside `inspectDaemonStores`,
+   `inspectSqliteStore` and `inspectProviderProfileStore`. Continue only when
+   every verdict is `accepted` or `absent`; on anything else stop cleanly and
+   never restart-loop.
+   [Store compatibility precheck](../upgrade-manifest.md#store-compatibility-precheck)
+6. Start the Host, restore watches and call `resumeWatchGeneration`
+   ([Signed Watch Worker ingress](#signed-watch-worker-ingress-2721)). Run
+   `byok-agent upgrade check --from 0.49.0`, then verify pairing, harness
    discovery, a coordinator Turn on `main`, one executor thread and terminal
-   delivery before resuming traffic.
+   delivery. Resume traffic only after these pass; otherwise roll back to the
+   0.49.0 build on the retained 0.49.x paths.
 
 ## Watch source channels (#2721)
 
