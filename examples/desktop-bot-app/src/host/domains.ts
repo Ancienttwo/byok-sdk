@@ -12,6 +12,7 @@ import { joinHandlers, type MethodHandlers, type MethodTable } from '../bridge/d
 import { MAIN_METHODS, type HostMethods, type MainMethod } from '../bridge/protocol.ts';
 import { createActivityDomain } from './activity/domain.ts';
 import { createAgentsDomain } from './agents/domain.ts';
+import { createToolsDomain } from './tools/domain.ts';
 import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
 import { createUsageDomain } from './usage/domain.ts';
@@ -166,6 +167,7 @@ export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks
       await open(createUsageDomain),
       await open(createPermissionsDomain),
       await open(createAgentsDomain),
+      await open(createToolsDomain),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

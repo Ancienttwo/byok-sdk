@@ -1,0 +1,141 @@
+import { cleanup, resource, signal, Text, View } from "nsh";
+import type { FoundTool, ToolsScanView } from "../../../../src/bridge/domains/tools.ts";
+import { formatNumber, t } from "../../i18n.ts";
+import { bridgeErrorText } from "../../statusCopy.ts";
+import { importAgentTools, scanAgentTools } from "../../store.ts";
+import { Button, Icon, Spinner } from "../../ui/index.ts";
+import { Row, SettingsGroup } from "./SettingsLayout.tsx";
+
+/** The `.one` or `.other` form of a message that also takes other values. */
+const plural = (key: string, count: number): string => `${key}.${count === 1 ? "one" : "other"}`;
+
+const SOURCE_NAME: Readonly<Record<FoundTool["source"], string>> = { claude: "Claude", codex: "Codex" };
+
+/** The plain line under a found tool: where it is from, and why it cannot come in when it cannot. */
+function foundLine(tool: FoundTool): string {
+  const from = t("tools.import.from", { agent: SOURCE_NAME[tool.source] });
+  if (tool.status === "importable" || tool.status === "added") return tool.description ? `${from} · ${tool.description}` : from;
+  return `${from} · ${t(`tools.import.reason.${tool.status}`)}`;
+}
+
+/** "Claude 和 Codex", "Claude": the AIs the importable tools came from, in a fixed order. */
+function agentsLabel(tools: readonly FoundTool[]): string {
+  const names = (["claude", "codex"] as const).filter((source) => tools.some((tool) => tool.source === source)).map((source) => SOURCE_NAME[source]);
+  return names.length > 1 ? t("tools.import.and", { first: names[0]!, second: names[1]! }) : (names[0] ?? "");
+}
+
+/**
+ * Settings › Tools: the banner that offers what the person's own Claude and Codex already have (#2896, board P-Tools).
+ * It reads once when the page opens; View lists each one with the reason it can or cannot come in, Import all brings in
+ * every one that can. A tool that needs a key or an online sign-in is listed, never imported half-way.
+ */
+export function ImportFromAgents(props: { onImported?: () => void }) {
+  const scan = resource(() => scanAgentTools());
+  const open = signal(false);
+  const busy = signal<string | null>(null);
+  const outcome = signal<{ readonly imported: number; readonly failed: readonly string[] } | null>(null);
+  const thrown = signal<{ readonly error: unknown } | null>(null);
+  let mounted = true;
+  cleanup(() => {
+    mounted = false;
+  });
+
+  const found = (): readonly FoundTool[] => (scan() as ToolsScanView | null | undefined)?.found ?? [];
+  const importable = () => found().filter((tool) => tool.status === "importable");
+  const listed = () => found().filter((tool) => tool.status !== "added");
+
+  const run = async (label: string, keys: readonly string[]) => {
+    if (busy() !== null || keys.length === 0) return;
+    busy.set(label);
+    thrown.set(null);
+    outcome.set(null);
+    try {
+      const result = await importAgentTools(keys);
+      if (!mounted) return;
+      scan.mutate({ found: result.found });
+      const failed = result.results.flatMap((entry) => (entry.ok ? [] : [entry.message]));
+      outcome.set({ imported: result.results.length - failed.length, failed });
+      props.onImported?.();
+    } catch (error) {
+      if (mounted) thrown.set({ error });
+    } finally {
+      if (mounted) busy.set(null);
+    }
+  };
+
+  const names = () => {
+    const shown = importable().slice(0, 3).map((tool) => tool.name);
+    return t(importable().length > shown.length ? "tools.import.namesMore" : "tools.import.names", { names: shown.join(t("tools.import.separator")) });
+  };
+
+  return (
+    <View testID="settings-tools-import" class="gap-2">
+      <If when={importable().length > 0}>
+        <View class="flex-row flex-wrap items-center gap-3 py-2">
+          <Icon name="arrow-down" class="size-5 text-muted-foreground" />
+          <View class="flex-1 min-w-48 gap-0.5">
+            <Text class="text-sm font-medium text-foreground">
+              {t(plural("tools.import.title", importable().length), { agents: agentsLabel(importable()), count: formatNumber(importable().length) })}
+            </Text>
+            <Text class="text-xs text-muted-foreground">{names()}</Text>
+          </View>
+          <View class="flex-row items-center gap-2">
+            <Button testID="settings-tools-import-view" variant="outline" size="sm" onPress={() => open.update((value) => !value)}>
+              {open() ? t("tools.import.hide") : t("tools.import.view")}
+            </Button>
+            <Button testID="settings-tools-import-all" size="sm" disabled={busy() !== null} onPress={() => void run("all", importable().map((tool) => tool.key))}>
+              <If when={busy() === "all"}>
+                <Spinner />
+              </If>
+              {t("tools.import.all")}
+            </Button>
+          </View>
+        </View>
+      </If>
+      <If when={open() && listed().length > 0}>
+        <SettingsGroup testID="settings-tools-import-list">
+          <Each of={listed()} key={(tool) => tool.key}>
+            {(tool) => (
+              <Row testID={`settings-tools-found-${tool().key}`}>
+                <View class="flex-1 min-w-48 gap-0.5">
+                  <Text class="text-sm text-foreground">{tool().name}</Text>
+                  <View testID={`settings-tools-found-${tool().key}-line`}>
+                    <Text class="text-xs text-muted-foreground">{foundLine(tool())}</Text>
+                  </View>
+                </View>
+                <If when={tool().status === "importable"}>
+                  <Button
+                    testID={`settings-tools-found-${tool().key}-import`}
+                    variant="outline"
+                    size="sm"
+                    disabled={busy() !== null}
+                    onPress={() => void run(tool().key, [tool().key])}
+                  >
+                    <If when={busy() === tool().key}>
+                      <Spinner />
+                    </If>
+                    {t("tools.import.button")}
+                  </Button>
+                </If>
+              </Row>
+            )}
+          </Each>
+        </SettingsGroup>
+      </If>
+      <If when={outcome() !== null}>
+        <View testID="settings-tools-import-outcome">
+          <Text class="text-xs text-muted-foreground">
+            {outcome()!.failed.length === 0
+              ? t(plural("tools.import.done", outcome()!.imported), { count: formatNumber(outcome()!.imported) })
+              : t("tools.import.partly", { count: formatNumber(outcome()!.imported), failed: outcome()!.failed.join(" ") })}
+          </Text>
+        </View>
+      </If>
+      <If when={thrown() !== null || scan.error() !== undefined}>
+        <Text testID="settings-tools-import-error" class="text-xs text-destructive">
+          {bridgeErrorText(thrown()?.error ?? scan.error())}
+        </Text>
+      </If>
+    </View>
+  );
+}

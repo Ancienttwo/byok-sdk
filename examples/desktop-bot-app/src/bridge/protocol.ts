@@ -17,6 +17,7 @@ import { ACTIVITY_DOMAIN, type ActivityMethods } from './domains/activity.ts';
 import { BOARD_DOMAIN, type BoardMethods } from './domains/board.ts';
 import { BOT_DOMAIN, type BotMethods } from './domains/bot.ts';
 import { AGENTS_DOMAIN, type AgentsMethods } from './domains/agents.ts';
+import { TOOLS_DOMAIN, type ToolsMethods } from './domains/tools.ts';
 import { CONNECT_DOMAIN, type ConnectMethods } from './domains/connect.ts';
 import { EFFECTS_DOMAIN, type EffectsMethods } from './domains/effects.ts';
 import { USAGE_DOMAIN, type UsageMethods } from './domains/usage.ts';
@@ -29,7 +30,7 @@ import { SETTINGS_DOMAIN, type SettingsMethods } from './domains/settings.ts';
 import { SHELL_DOMAIN, type ShellMethods } from './domains/shell.ts';
 import { THREAD_DOMAIN, type ThreadMethods } from './domains/thread.ts';
 
-export const BRIDGE_VERSION = 27;
+export const BRIDGE_VERSION = 28;
 
 /**
  * What the Host is doing. `stopped` is final for this Host process: a store
@@ -76,10 +77,10 @@ export interface BridgeMethods extends CoreMethods, Prefixed<BoardMethods, 'boar
   Prefixed<ThreadMethods, 'thread'>, Prefixed<RoutineMethods, 'routine'>, Prefixed<RoomMethods, 'room'>, Prefixed<ActivityMethods, 'activity'>,
   Prefixed<SettingsMethods, 'settings'>, Prefixed<KeysMethods, 'keys'>, Prefixed<ShellMethods, 'shell'>,
   Prefixed<EffectsMethods, 'effects'>,
-  Prefixed<WatchMethods, 'watch'>, Prefixed<ConnectMethods, 'connect'>, Prefixed<UsageMethods, 'usage'>, Prefixed<PermissionsMethods, 'permissions'>, Prefixed<AgentsMethods, 'agents'> {}
+  Prefixed<WatchMethods, 'watch'>, Prefixed<ConnectMethods, 'connect'>, Prefixed<UsageMethods, 'usage'>, Prefixed<PermissionsMethods, 'permissions'>, Prefixed<AgentsMethods, 'agents'>, Prefixed<ToolsMethods, 'tools'> {}
 export type BridgeMethod = keyof BridgeMethods;
 
-const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, ROOM_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN] as const;
+const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, ROOM_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN] as const;
 
 /** The methods the UI (renderer) may call. The shell answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
 export const RENDERER_METHODS = ['status', ...DOMAINS.flatMap(domain => domain.renderer), ...DOMAINS.flatMap(domain => domain.main)] as const satisfies readonly BridgeMethod[];

@@ -1,0 +1,149 @@
+import { readdir, readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { SkillIdSchema, ToolsetIdSchema } from '@byok-sdk/protocol';
+import { parse as parseToml } from 'smol-toml';
+import { isRecord } from '../settings/mcp-store.ts';
+import type { FoundTool, FoundToolSource } from './types.ts';
+
+/**
+ * Reads, read-only, the skills and MCP servers a person already set up in their own AIs (#2896), so Settings › Tools
+ * can import them with one button. Only the user-wide places count: a project's own servers stay with that project.
+ *
+ * - Claude: skill folders in `<config>/skills/*` (`CLAUDE_CONFIG_DIR`, else `~/.claude`), servers in
+ *   `~/.claude.json` `mcpServers` (or `<CLAUDE_CONFIG_DIR>/.claude.json`).
+ * - Codex: skill folders in `<CODEX_HOME>/skills/*` (else `~/.codex`), servers in `config.toml` `[mcp_servers.*]`.
+ *
+ * A server the desktop can run now is a local program with no keys: the Host refuses `env` on a user toolset, and has
+ * no remote (HTTP) user toolset. Those are listed with the reason, never imported half-way.
+ */
+export interface ScanPlaces {
+  readonly home: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+/** Skill folders and MCP servers already saved in this app, to mark what a scan found as added. */
+export interface SavedTools {
+  readonly skillPaths: ReadonlySet<string>;
+  readonly toolsets: ReadonlyMap<string, { readonly command: string; readonly args: readonly string[] }>;
+}
+
+const MAX_SKILLS_PER_SOURCE = 64;
+const MAX_SERVERS_PER_SOURCE = 64;
+const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
+
+/** A logical id from a folder or server name: lowercase letters and digits joined by single `-`. */
+export function logicalId(name: string): string | undefined {
+  const id = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 128);
+  return SkillIdSchema.safeParse(id).success && ToolsetIdSchema.safeParse(id).success ? id : undefined;
+}
+
+async function readSmall(file: string): Promise<string | undefined> {
+  try {
+    const info = await stat(file);
+    if (!info.isFile() || info.size > MAX_CONFIG_BYTES) return undefined;
+    return await readFile(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/** The `description:` line of a SKILL.md front matter, for the import list; the registry verifies the folder on add. */
+function skillDescription(text: string): string | undefined {
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1];
+  const line = front?.split(/\r?\n/).find(entry => /^description\s*:/.test(entry));
+  const value = line?.replace(/^description\s*:\s*/, '').trim().replace(/^(["'])(.*)\1$/, '$2');
+  return value === undefined || value === '' ? undefined : value.slice(0, 300);
+}
+
+async function skillFolders(source: FoundToolSource, root: string, saved: SavedTools): Promise<FoundTool[]> {
+  let names: string[];
+  try {
+    names = (await readdir(root, { withFileTypes: true }))
+      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+      .map(entry => entry.name)
+      .sort()
+      .slice(0, MAX_SKILLS_PER_SOURCE);
+  } catch {
+    return [];
+  }
+  const found: FoundTool[] = [];
+  for (const name of names) {
+    const folder = path.join(root, name);
+    const text = await readSmall(path.join(folder, 'SKILL.md'));
+    if (text === undefined) continue;
+    const id = logicalId(name);
+    const description = skillDescription(text);
+    found.push({
+      key: `${source}:skill:${name}`,
+      kind: 'skill',
+      source,
+      name,
+      ...(description === undefined ? {} : { description }),
+      ...(id === undefined ? {} : { id }),
+      status: saved.skillPaths.has(folder) ? 'added' : id === undefined ? 'unsupported' : 'importable',
+      path: folder,
+    });
+  }
+  return found;
+}
+
+function serverEntries(source: FoundToolSource, servers: unknown, saved: SavedTools): FoundTool[] {
+  if (!isRecord(servers)) return [];
+  return Object.keys(servers).sort().slice(0, MAX_SERVERS_PER_SOURCE).map((name): FoundTool => {
+    const server = servers[name];
+    const id = logicalId(name);
+    const base = { key: `${source}:mcp:${name}`, kind: 'mcp' as const, source, name, ...(id === undefined ? {} : { id }) };
+    if (!isRecord(server)) return { ...base, status: 'unsupported' };
+    if (typeof server.url === 'string' || server.type === 'http' || server.type === 'sse') return { ...base, status: 'remote' };
+    const command = server.command;
+    const args = server.args ?? [];
+    if (typeof command !== 'string' || command === '' || !Array.isArray(args) || !args.every(arg => typeof arg === 'string')) {
+      return { ...base, status: 'unsupported' };
+    }
+    if (isRecord(server.env) && Object.keys(server.env).length > 0) return { ...base, status: 'needs_key' };
+    if (server.enabled === false) return { ...base, status: 'unsupported' };
+    const mine = id === undefined ? undefined : saved.toolsets.get(id);
+    const same = mine !== undefined && mine.command === command && mine.args.join('\0') === (args as string[]).join('\0');
+    return {
+      ...base,
+      status: same ? 'added' : id === undefined ? 'unsupported' : 'importable',
+      server: { command, args: args as string[] },
+    };
+  });
+}
+
+async function claudeServers(places: ScanPlaces, saved: SavedTools): Promise<FoundTool[]> {
+  const configDir = places.env.CLAUDE_CONFIG_DIR;
+  const file = configDir ? path.join(configDir, '.claude.json') : path.join(places.home, '.claude.json');
+  const text = await readSmall(file);
+  if (text === undefined) return [];
+  try {
+    const value: unknown = JSON.parse(text);
+    return isRecord(value) ? serverEntries('claude', value.mcpServers, saved) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function codexServers(codexHome: string, saved: SavedTools): Promise<FoundTool[]> {
+  const text = await readSmall(path.join(codexHome, 'config.toml'));
+  if (text === undefined) return [];
+  try {
+    const value: unknown = parseToml(text);
+    return isRecord(value) ? serverEntries('codex', value.mcp_servers, saved) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function scanAgentTools(places: ScanPlaces, saved: SavedTools): Promise<readonly FoundTool[]> {
+  const claudeDir = places.env.CLAUDE_CONFIG_DIR || path.join(places.home, '.claude');
+  const codexHome = places.env.CODEX_HOME || path.join(places.home, '.codex');
+  const groups = await Promise.all([
+    skillFolders('claude', path.join(claudeDir, 'skills'), saved),
+    claudeServers(places, saved),
+    skillFolders('codex', path.join(codexHome, 'skills'), saved),
+    codexServers(codexHome, saved),
+  ]);
+  return groups.flat();
+}
