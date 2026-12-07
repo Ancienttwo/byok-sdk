@@ -5,7 +5,7 @@
  * domain gives another meets here, so no domain imports another.
  */
 import type { Daemon, DaemonConfig, RuntimeAdapter } from '@byok-sdk/client';
-import type { AgentMessageInput, BotCollaboration } from '@byok-sdk/bot-collaboration';
+import type { AgentMessageInput, BotCollaboration, BotRuntimeAccess, ProviderConfiguration } from '@byok-sdk/bot-collaboration';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { joinHandlers, type MethodHandlers, type MethodTable } from '../bridge/domain.ts';
 import { MAIN_METHODS, type HostMethods, type MainMethod } from '../bridge/protocol.ts';
@@ -20,6 +20,7 @@ import { createKeysDomain } from './keys/domain.ts';
 import { keysDbPath } from './keys/launcher.ts';
 import { createSettingsDomain, type McpToolsetsController } from './settings/domain.ts';
 import type { SkillsController } from './settings/skills-controller.ts';
+import type { ProvidersView } from './settings/types.ts';
 import { TaskLinks } from './task-links.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import type { WidgetToolsetHandlers } from './widgets/service.ts';
@@ -30,12 +31,38 @@ export interface ServerConsumers {
   consumeMessage(input: AgentMessageInput): ReturnType<BotCollaboration['consumeMessage']>;
 }
 
+/** Provider settings operations owned by the k8 domain and exposed by the settings bridge domain (ADR-064 D3/D5). */
+export interface ProvidersPort {
+  view(): ProvidersView;
+  setConfiguration(configuration: ProviderConfiguration): Promise<ProvidersView>;
+  clearExhaustion(deviceId: string, provider: string): Promise<ProvidersView>;
+}
+
+export class LateProviders implements ProvidersPort {
+  #port: ProvidersPort | undefined;
+  bind(port: ProvidersPort): void {
+    if (this.#port !== undefined) throw new Error('Providers port is already bound');
+    this.#port = port;
+  }
+  #bound(): ProvidersPort {
+    if (this.#port === undefined) throw new Error('Providers port is not bound yet');
+    return this.#port;
+  }
+  view(): ProvidersView { return this.#bound().view(); }
+  setConfiguration(configuration: ProviderConfiguration): Promise<ProvidersView> { return this.#bound().setConfiguration(configuration); }
+  clearExhaustion(deviceId: string, provider: string): Promise<ProvidersView> { return this.#bound().clearExhaustion(deviceId, provider); }
+}
+
 /** What a domain composes from: the running Host and the layout and daemon configuration it runs with. */
 export interface HostContext {
   readonly daemon: Daemon;
   readonly daemonConfig: DaemonConfig;
   /** The runtime adapters `composeHost` built for `createDaemonWithAdapters`, reused by on-demand auth probes. */
   readonly adapters: readonly RuntimeAdapter[];
+  /** Device runtime capabilities, Turn admission, quota reads and reader session pinning for K8 (ADR-064, ADR-057). */
+  readonly runtime: BotRuntimeAccess;
+  /** Single `DaemonConfig.resolveOfferOptions` hook, bound once K8 opens so resource folders and coordinator restrictions apply. */
+  readonly offerOptions: { bind(resolver: NonNullable<DaemonConfig['resolveOfferOptions']>): void };
   /** Aborted when Host shutdown starts, before in-flight RPCs are drained, so long probes cancel promptly. */
   readonly shutdownSignal?: AbortSignal;
   readonly server: ByokServer;
@@ -59,6 +86,8 @@ export interface HostContext {
   readonly watches?: WatchService;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
+  /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
+  readonly providers: LateProviders;
 }
 
 /** One domain on the Host: a handler for each of its methods that main does not answer, and what it closes before the daemon stops. */
@@ -93,8 +122,13 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * before it, then the failure propagates. A method two domains answer, or a
  * Host handler for a method main answers, refuses the composition.
  */
-export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks'>): Promise<ComposedDomains> {
-  const context: HostContext = { ...host, profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)), tasks: new TaskLinks() };
+export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks' | 'providers'>): Promise<ComposedDomains> {
+  const context: HostContext = {
+    ...host,
+    profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
+    tasks: new TaskLinks(),
+    providers: new LateProviders(),
+  };
   const opened: { close?(): Promise<void> }[] = [];
   const open = async <M extends MethodTable<M>>(create: (context: HostContext) => Promise<HostDomain<M>>) => {
     const domain = await create(context);

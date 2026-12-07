@@ -1,5 +1,15 @@
-import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
+import type { BotExecutionTemplate } from '@byok-sdk/bot-collaboration';
 import { exactProviderProfileBinding, inspectProviderProfileStore, SqliteProviderProfileStore, type ModelProviderProfile } from '@byok-sdk/keys';
+import { isLogicalModelId, MODEL_PROFILES } from '@byok-sdk/protocol';
+
+/** Matches a Pi provider profile's configured model to a built-in SDK logical model id, when one exists (ADR-064 D2). */
+function piLogicalModelId(model: string): string | undefined {
+  if (isLogicalModelId(model)) return model;
+  for (const profile of Object.values(MODEL_PROFILES)) {
+    if (profile.routes.some(route => route.runtimeId === 'pi' && route.model === model)) return profile.id;
+  }
+  return undefined;
+}
 
 /**
  * Pins a Pi catalog entry to one provider profile (R6): lane `byok-profile`
@@ -8,17 +18,22 @@ import { exactProviderProfileBinding, inspectProviderProfileStore, SqliteProvide
  * the launcher refuses the stale binding until the catalog is rebuilt. A
  * profile Pi cannot launch (no `pi_model`) yields no entry.
  */
-export function catalogEntryFor(profile: ModelProviderProfile, base: ExecutionTemplate): ExecutionTemplate | undefined {
+export function catalogEntryFor(profile: ModelProviderProfile, base: BotExecutionTemplate): BotExecutionTemplate | undefined {
   const { target } = base.payload;
   if (target.lane !== 'harness' || target.harnessId !== 'pi') throw new Error('A provider profile pins only Pi entries');
   if (profile.pi_model === undefined) return undefined;
   const binding = exactProviderProfileBinding(profile);
-  return { ...base, payload: { ...base.payload, target: {
-    lane: 'harness', harnessId: 'pi', selection: {
-      mode: 'byok-profile',
-      providerProfile: { ...binding, requiredCapabilities: [...binding.requiredCapabilities] },
-    },
-  } } };
+  const logicalModelId = piLogicalModelId(profile.model);
+  return {
+    ...base,
+    ...(logicalModelId === undefined ? {} : { logicalModelId }),
+    payload: { ...base.payload, target: {
+      lane: 'harness', harnessId: 'pi', selection: {
+        mode: 'byok-profile',
+        providerProfile: { ...binding, requiredCapabilities: [...binding.requiredCapabilities] },
+      },
+    } },
+  };
 }
 
 /**

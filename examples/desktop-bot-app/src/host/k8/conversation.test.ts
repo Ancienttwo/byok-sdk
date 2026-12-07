@@ -4,13 +4,12 @@ import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createDaemonWithAdapters, type AgentEgressPolicy, type Daemon, type RuntimeAdapter } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { createByokServer, listenLoopback, type ByokServer, type LoopbackListener } from '@byok-sdk/server';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
-import { createBotPersonaProjection, type AgentMessageInput } from '@byok-sdk/bot-collaboration';
+import { createBotPersonaProjection, type AgentMessageInput, type BotRuntimeAccess, type ProviderConfiguration } from '@byok-sdk/bot-collaboration';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
 import { RESIDENT_MEMORY_MAX_BYTES } from '@byok-sdk/protocol/constants';
@@ -18,9 +17,6 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
 import type { BasePropsMap, WidgetItemId } from '../../widgets/spec.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
-import { effectsOffer } from '../effects/offer.ts';
-import { EffectsService } from '../effects/service.ts';
-import { effectsSettingsFile, effectsSettingsStore } from '../effects/settings.ts';
 import { ConversationService } from '../conversation/service.ts';
 import { botViews, conversationItems, turnEnd } from '../conversation/view.ts';
 import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError } from '../store/store.ts';
@@ -31,7 +27,7 @@ import { roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { autonomyOf, stateOf, watchThreadId, wouldDoRows, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
-import { Conversation } from './conversation.ts';
+import { Conversation, hostOffer, type ConversationWatches } from './conversation.ts';
 import { waitForTurnEnd } from '../../../../../scripts/testing/host-turn.ts';
 
 const productId = 'desktop-k8-test';
@@ -44,16 +40,31 @@ const checkToolsets = () => { throw new Error('Unexpected toolset selection'); }
 const checkSkills = () => { throw new Error('Unexpected skill selection'); };
 const noApprovals = async (): Promise<PendingApprovals> => ({ byBot: new Map(), byTask: new Map() });
 const noArchive = async () => {};
-/** No external operation is registered, so no Turn is offered `confirmable_action` and no card reaches the connector. */
-const noEffects = {
-  offer: effectsOffer({ settings: () => ({}), latestObservation: () => null }),
-  connector: () => ({ start: () => { throw new Error('No external operation is registered'); } }),
-};
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'default' };
+const DEFAULT_PROVIDERS: ProviderConfiguration = {
+  coordinator: 'default',
+  overlays: { default: { classification: { tier: 'fast', capabilities: ['coding'] } } },
+};
+
+function testRuntime(deviceId: string, daemon?: Pick<Daemon, 'pinReaderSessions'>,
+  onPin?: (agentRef: Parameters<Daemon['pinReaderSessions']>[0], refs: readonly string[]) => void): BotRuntimeAccess {
+  return {
+    describe: (id, runtimeId) => id === deviceId && runtimeId === 'pi' ? {
+      id: 'pi', selectionModes: ['device-default'], coordinator: 'prompt-only', readerResourceFolders: true,
+      capabilities: { steer: false, resume: true, mcpToolsets: true, skills: true, approvalInteractive: false },
+    } : undefined,
+    turnAdmitted: template => template.deviceId === deviceId && template.payload.target.lane === 'harness' && template.payload.target.harnessId === 'pi',
+    pinReaderSessions: (id, agentRef, refs) => {
+      if (id !== deviceId) return;
+      onPin?.(agentRef, refs);
+      daemon?.pinReaderSessions(agentRef, refs);
+    },
+  };
+}
 
 interface Fixture {
   root: string; server: ByokServer; listener: LoopbackListener; daemon: Daemon; adapter: ResultStubAdapter; store: HostStore;
-  conversation: Conversation; execution: ExecutionTemplate; deviceCredentials: InMemoryDeviceCredentialBackend;
+  conversation: Conversation; execution: ExecutionTemplate; deviceCredentials: InMemoryDeviceCredentialBackend; runtime: BotRuntimeAccess;
 }
 let f: Fixture | undefined;
 afterEach(async () => {
@@ -71,17 +82,21 @@ function newDaemon(fx: Pick<Fixture, 'root' | 'listener' | 'adapter' | 'deviceCr
     agentHome: { hostStorageRoot: fx.root, projection: createBotPersonaProjection() }, agentEgress: { policy },
   }, [fx.adapter], { deviceCredentials: fx.deviceCredentials });
 }
-type Effects = Parameters<typeof Conversation.open>[0]['effects'];
-const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution'>, dreaming: { models: string[] } | false = false,
-  readOnlyToolsets: readonly string[] = [], effects: Effects = noEffects) =>
+const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution' | 'runtime'>, dreaming: { models: string[] } | false = false,
+  extra?: Partial<Pick<Parameters<typeof Conversation.open>[0], 'models' | 'providers' | 'runtime' | 'resourceFolders'>>) =>
   Conversation.open({ server: fx.server, productId, ledgerFile: path.join(fx.root, 'host', 'k8.sqlite'), store: fx.store, execution: fx.execution,
-    models: { default: fx.execution }, dreaming, readOnlyToolsets, effects, timeZones: ['UTC'] });
+    models: extra?.models ?? { default: fx.execution }, providers: extra?.providers ?? DEFAULT_PROVIDERS, runtime: extra?.runtime ?? fx.runtime,
+    ...(extra?.resourceFolders ? { resourceFolders: extra.resourceFolders } : {}), dreaming, timeZones: ['UTC'] });
 const openDreams = (fx: Fixture) => Object.values(fx.conversation.bot.ledger.snapshot().routines)
   .filter(row => row.definition.id.startsWith('dream:') && row.lifecycle !== 'completed');
 
 /** K8's synthetic adapter on a real embedded server, loopback listener and daemon; the store and K8 ledger are files. */
-async function open(dreaming: { models: string[] } | false = false, readOnlyToolsets: readonly string[] = [],
-  effects?: (store: HostStore, root: string) => Promise<Effects>): Promise<Fixture> {
+async function open(dreaming: { models: string[] } | false = false,
+  extra?: {
+    models?: (execution: ExecutionTemplate) => Record<string, ExecutionTemplate>;
+    onPin?: (agentRef: Parameters<Daemon['pinReaderSessions']>[0], refs: readonly string[]) => void;
+    resourceFolders?: (botId: string) => readonly string[];
+  }): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-k8-'));
   await mkdir(path.join(root, 'host'));
   let conversation: Conversation | undefined;
@@ -92,6 +107,10 @@ async function open(dreaming: { models: string[] } | false = false, readOnlyTool
   const listener = await listenLoopback({ portStore: { read: async () => port, claim: async candidate => (port = candidate) },
     createHandler: () => request => server.hono.fetch(request) });
   const adapter = new ResultStubAdapter(), deviceCredentials = new InMemoryDeviceCredentialBackend();
+  Object.defineProperty(adapter, 'descriptor', { value: {
+    ...adapter.descriptor, coordinator: 'prompt-only', readerResourceFolders: true,
+    capabilities: { ...adapter.descriptor.capabilities, resume: true, mcpToolsets: true, skills: true },
+  } });
   const daemon = newDaemon({ root, listener, adapter, deviceCredentials });
   const { deviceId } = await daemon.pair((await server.pairing.createPairingCode({ productId })).code);
   await daemon.start(); await ready(daemon);
@@ -100,9 +119,13 @@ async function open(dreaming: { models: string[] } | false = false, readOnlyTool
     messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
     terminalProjection: { mode: 'result-document', contract: 'desktop-test-v1', schema: { type: 'object' } },
   } };
+  const runtime = testRuntime(deviceId, daemon, extra?.onPin);
   const store = HostStore.open(path.join(root, 'host', 'store.sqlite'));
-  conversation = await openConversation({ root, server, store, execution }, dreaming, readOnlyToolsets, effects ? await effects(store, root) : noEffects);
-  f = { root, server, listener, daemon, adapter, store, conversation, execution, deviceCredentials };
+  conversation = await openConversation({ root, server, store, execution, runtime }, dreaming, {
+    ...(extra?.models ? { models: extra.models(execution) } : {}),
+    ...(extra?.resourceFolders ? { resourceFolders: extra.resourceFolders } : {}),
+  });
+  f = { root, server, listener, daemon, adapter, store, conversation, execution, deviceCredentials, runtime };
   return f;
 }
 async function reopen(fx: Fixture, dreaming?: false): Promise<void> {
@@ -151,82 +174,50 @@ it('writes the reply after the outcome, carries it into the next history, and cl
   expect(historyOf(fx, third)).toEqual([]);
 }, 30_000);
 
-it('runs a confirmed browser_run card on the runner and commits its result as the action_result Turn (ADR-058 D4)', async () => {
-  const runnerLog = path.join(os.tmpdir(), `desktop-k8-runner-${randomUUID()}.log`);
-  await writeFile(runnerLog, '');
-  let effects: EffectsService | undefined;
-  const fx = await open(false, [], async (store, root) => {
-    effects = new EffectsService({
-      hostStorageRoot: root, runner: { command: process.execPath, args: [fileURLToPath(new URL('../effects/fake-runner.mjs', import.meta.url)), runnerLog, 'delay=400'] },
-      store: effectsSettingsStore(effectsSettingsFile(root)), changed: () => {}, runtimeBase: root,
-      settings: { browser: { agentBrowser: '/opt/agent-browser', chrome: '/opt/chrome' } },
-      probe: { platform: 'linux', stat: async () => ({ isFile: () => true }), executable: async () => {} },
-    });
-    const connector = await effects.bind({ store, offerChanged: () => f!.conversation.offerChanged() }, []);
-    return { offer: effects.offer, connector };
+it('persists provider configuration in K8, refuses an unqualified coordinator, and clears exhaustion (ADR-064 D3/D5/D6)', async () => {
+  const fx = await open(false, {
+    models: base => ({
+      default: base,
+      plain: { ...base, payload: { ...base.payload, target: { lane: 'harness', harnessId: 'plain', selection: { mode: 'device-default' } } } },
+    }),
   });
-  onTestFinished(async () => { await effects!.close(); await rm(runnerLog, { force: true }); });
+  await expect(fx.conversation.setProviderConfiguration({ coordinator: 'plain' })).rejects.toThrow(/Invalid coordinator model: plain/);
+  const saved: ProviderConfiguration = {
+    coordinator: 'default',
+    overlays: { default: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+  };
+  await fx.conversation.setProviderConfiguration(saved);
+  expect(fx.conversation.bot.snapshot().providers?.configuration).toEqual(saved);
+  await reopen(fx);
+  expect(fx.conversation.bot.snapshot().providers?.configuration).toEqual(saved);
+  await fx.conversation.clearProviderExhaustion(fx.execution.deviceId, 'default');
+  expect(fx.conversation.bot.snapshot().providers?.exhausted ?? {}).toEqual({});
+}, 30_000);
+
+it('surfaces desktopQueueReason, thread.rename, optional provider on thread.open, and completes thread cleanups after unpin', async () => {
+  const pins: Array<readonly string[]> = [];
+  const fx = await open(false, { onPin: (_agentRef, refs) => pins.push([...refs]) });
   await fx.conversation.saveBot(WRITER);
-  const turn = await fx.conversation.send('a1', WRITER.id, mainThreadId(WRITER.id), 'Open the example page');
-  const draft = { basedOn: 'fresh', origins: ['https://example.com'], steps: [{ op: 'open', url: 'https://example.com/' }] };
-  await (await running(fx, turn)).finish({ confirmable_action: [{ action: 'browser_run', summary: 'Open example.com', draft }] }, true, 'Shall I open it?');
-  const card = await vi.waitFor(() => {
-    const found = Object.values(fx.conversation.bot.snapshot().cards)[0];
-    if (!found) throw new Error('No card yet');
-    return found;
-  }, { timeout: 10_000 });
-  expect(card).toMatchObject({ state: 'pending', action: { action: 'browser_run', draft } });
-
-  // The owner sees the card after the reply of its Turn, parsed, and its thread needs the owner (DESIGN.md §26).
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive,
-    queuedCards: () => effects!.queuedCards(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
-    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
-  onTestFinished(() => service.close());
-  const shown = async () => (await service.view({ botId: WRITER.id, threadId: null })).thread!;
-  const cardOf = async () => (await shown()).items.find(item => item.kind === 'card');
-  expect((await shown()).items.map(item => item.kind)).toEqual(['input', 'reply', 'card']);
-  expect(await cardOf()).toMatchObject({
-    key: `k${card.id}`, id: card.id, phase: 'pending', summary: 'Open example.com', subject: { kind: 'browser', draft, targets: {} }, folded: false,
+  let queuedReason: string | undefined;
+  const service = new ConversationService({
+    deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive,
+    desktopQueueReason: () => queuedReason, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn(),
   });
-  expect((await shown()).thread).toMatchObject({ status: 'needs_you', reason: { kind: 'card' } });
-  await expect(service.decideCard({ cardId: 'nope', decision: 'confirmed' })).rejects.toThrow(/^card_not_found: /);
-  await expect(service.decideCard({ cardId: card.id, decision: 'maybe' })).rejects.toBeInstanceOf(BridgeError);
+  onTestFinished(() => service.close());
 
-  await service.decideCard({ cardId: card.id, decision: 'confirmed' });
-  await expect(service.decideCard({ cardId: card.id, decision: 'rejected' })).rejects.toThrow(/^card_decided: /);
-  // While it runs, the thread's status says what runs and where (ADR-058 D3).
-  await vi.waitFor(async () => expect((await shown()).thread).toMatchObject({
-    status: 'working', reason: { kind: 'action', subject: 'browser', target: 'example.com', queued: false },
-  }), { timeout: 10_000 });
-  expect(await cardOf()).toMatchObject({ phase: 'running', deadlineAt: expect.any(Number) });
-  const result = await vi.waitFor(() => {
-    const found = Object.values(fx.conversation.bot.snapshot().turns).find(row => row.source === 'action_result');
-    if (!found) throw new Error('No action_result Turn yet');
-    return found;
-  }, { timeout: 10_000 });
-  expect(result).toMatchObject({ botId: WRITER.id, root: turn });
-  const request = JSON.parse(result.request);
-  expect(request).toMatchObject({ cardId: card.id, state: 'confirmed', conclusion: 'succeeded', result: {
-    action: 'browser_run', outcome: 'completed', latestObservation: 'obs-0000000000000001', nextBasedOn: ['obs-0000000000000001', 'fresh'],
-    observations: { untrusted: true, items: [{ step: 0 }] },
-  } });
-  expect(effects!.shot(request.result.steps[0].shot)).toMatchObject({ width: 2, height: 1 });
-  expect(await cardOf()).toMatchObject({ phase: 'succeeded', run: {
-    outcome: 'completed', previewUnavailable: false, steps: [{ index: 0, op: 'open', ok: true, shot: request.result.steps[0].shot }],
-  } });
-  await expect(service.cancelCard({ cardId: card.id })).rejects.toThrow(/^card_not_running: /);
+  const { threadId } = await service.openThread({ requestId: 'open-1', botId: WRITER.id, title: 'Initial', provider: 'default' });
+  await service.renameThread({ threadId, title: 'Renamed' });
+  queuedReason = 'Waiting behind another desktop operation';
+  const view = (await service.view({ botId: WRITER.id, threadId })).thread!.thread;
+  expect(view).toMatchObject({ title: 'Renamed', provider: 'default', desktopQueueReason: queuedReason });
 
-  // The action_result Turn froze with the Bot's draft choices: its session's latest observation, then fresh.
-  await running(fx, result.id);
-  const schemaOf = (turnId: string) => (fx.conversation.bot.core.intent(turnId)!.execution.payload.terminalProjection as { schema: { properties: Record<string, unknown> } }).schema;
-  expect(JSON.stringify(schemaOf(result.id).properties.confirmable_action)).toContain('{"enum":["obs-0000000000000001","fresh"]}');
-
-  // Unregistering the browser takes browser_run out of the offer for Turns frozen after it.
-  expect(await effects!.saveSettings({})).toMatchObject({ ok: true });
-  await (await running(fx, result.id)).finish({}, true, 'Opened.');
-  const later = await fx.conversation.send('a2', WRITER.id, mainThreadId(WRITER.id), 'Anything else?');
-  await running(fx, later);
-  expect(schemaOf(later).properties).not.toHaveProperty('confirmable_action');
+  const turn = (await service.send({ actionId: 'p1', botId: WRITER.id, threadId, text: 'Pin session' })).turnId;
+  await (await running(fx, turn)).finish({}, true, 'Done');
+  await ended(fx, turn);
+  await service.closeThread({ threadId });
+  expect(pins.at(-1)).toEqual([]);
+  expect(fx.conversation.bot.readyThreadCleanups()).toEqual([]);
 }, 30_000);
 
 it('finishes sends at reopen: inputRoot for one K8 committed, input for one it never saw', async () => {
@@ -265,7 +256,7 @@ function choiceSubmission(store: HostStore, actionKey: string) {
 
 it('routes item actions to the question answer or widget submit path', async () => {
   const fx = await open();
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const answer = vi.spyOn(fx.conversation.bot, 'answer').mockResolvedValueOnce(undefined);
   const submit = vi.spyOn(fx.conversation, 'submitWidgetAction').mockResolvedValueOnce('widget-turn');
@@ -282,7 +273,7 @@ it('routes item actions to the question answer or widget submit path', async () 
 
 it('refuses an unknown item kind or widget with invalid_params', async () => {
   const fx = await open();
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const action = { botId: WRITER.id, action: 'choose', actionKey: 'choice-1', values: { choice: 'a' } };
   try {
@@ -451,7 +442,7 @@ it('keeps a reply out of the transcript when the daemon stops between its accept
 
 it('saves a Bot without a persona, which then runs its Turns, and refuses a persona that is not a string (#2704)', async () => {
   const fx = await open();
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
     await expect(service.saveBot({ ...WRITER, persona: 5 }, checkSkills)).rejects.toMatchObject({ code: 'invalid_params' });
@@ -466,7 +457,7 @@ it('saves a Bot without a persona, which then runs its Turns, and refuses a pers
 it('shows a failed Turn with the server\'s task reason, and marks a Pi background refusal (R2)', async () => {
   const fx = await open();
   const changed = vi.fn();
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed });
   await service.saveBot(WRITER, checkSkills);
   // A command the view reads signals the Host's view change.
@@ -481,14 +472,14 @@ it('shows a failed Turn with the server\'s task reason, and marks a Pi backgroun
   const view = await service.view({ botId: WRITER.id, threadId: null });
   expect(view.bots).toMatchObject([{ id: WRITER.id, state: 'idle' }]);
   expect(view.deviceName).toBe('test-mac');
-  // The ended Turn is newer than the owner's last view (ADR-057 D6).
-  expect(view.thread).toEqual({ botId: WRITER.id, threadId: mainThreadId(WRITER.id), thread: expect.objectContaining({ origin: 'main', status: 'ready_for_review' }),
+  // A failed Turn puts the thread in `needs_you` with its structural `failed` reason (ADR-057 D9).
+  expect(view.thread).toEqual({ botId: WRITER.id, threadId: mainThreadId(WRITER.id), thread: expect.objectContaining({
+    origin: 'main', status: 'needs_you', reason: expect.objectContaining({ kind: 'failed', turnId, conclusion: 'failed' }),
+  }),
     artifacts: [], cancellable: [], forwardTargets: [], items: [
       expect.objectContaining({ kind: 'input', text: 'Run it in the background' }),
       expect.objectContaining({ kind: 'ended', end: { turnId, conclusion: 'failed', reason: result!.reason } }),
     ] });
-  await service.markViewed({ threadId: mainThreadId(WRITER.id) });
-  expect((await service.view({ botId: WRITER.id, threadId: null })).thread!.thread.status).toBe('idle');
   const refusal = 'pi_background_unavailable: Node SEA cannot run background Pi subagents or workflows.';
   expect(turnEnd(record, refusal)).toEqual({ turnId, conclusion: 'failed', reason: refusal, backgroundUnavailable: true });
   service.close();
@@ -504,7 +495,7 @@ it.each([
   const result = { turnId: 'cancelled-turn', result: 'cancelled' as const, conclusion: 'cancelled', wakePending: true as const, drainError };
   const cancel = vi.spyOn(fx.conversation.bot, 'cancelTurn').mockResolvedValueOnce(result);
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed });
   try {
     const reply = await service.cancel({ turnId: result.turnId });
@@ -523,7 +514,7 @@ it('returns the cancellation outcome without a warning when the drain succeeds',
   const result = { turnId: 'cancelled-turn', result: 'cancelled' as const };
   const cancel = vi.spyOn(fx.conversation.bot, 'cancelTurn').mockResolvedValueOnce(result);
   const report = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed });
   try {
     expect(await service.cancel({ turnId: result.turnId })).toEqual(result);
@@ -536,7 +527,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
   const fx = await open();
   const other = { ...WRITER, id: 'other', name: 'Other' };
   let approvals: PendingApprovals = { byBot: new Map(), byTask: new Map() };
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: async () => approvals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: async () => approvals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store,
     server: fx.server, brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), changed: vi.fn(),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }] });
   try {
@@ -594,7 +585,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
 
 it('reads a Bot\'s memory files, last dream and next dream slot, and marks a MEMORY.md over the SDK limit', async () => {
   const fx = await open({ models: [] }), homes = path.join(fx.root, 'homes'), home = path.join(homes, WRITER.id);
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: homes, models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   await service.saveBot(WRITER, checkSkills);
   await mkdir(path.join(home, 'notes', 'people'), { recursive: true });
@@ -622,7 +613,7 @@ it('reads a Bot\'s memory files, last dream and next dream slot, and marks a MEM
 
 it('saves a Bot\'s dreaming opt-out, keeps it when a save omits it, and clears it (#2549)', async () => {
   const fx = await open({ models: [] });
-  const serviceOf = () => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const serviceOf = () => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   let service = serviceOf();
   try {
@@ -652,7 +643,7 @@ it('saves a Bot\'s dreaming opt-out, keeps it when a save omits it, and clears i
 
 it('answers a Bot without a home, a dream or a dream slot as unavailable, and refuses an unknown Bot', async () => {
   const fx = await open();
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: path.join(fx.root, 'homes'), models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
     await service.saveBot(WRITER, checkSkills);
@@ -781,17 +772,21 @@ it('refuses a created or re-pointed Bot whose model is not in the catalog before
 });
 
 /** A composed adapter with the descriptor fields that the catalog reads. */
-const composed = (id: string, selectionModes: string[], mcpToolsets?: boolean, skills?: boolean) =>
-  ({ descriptor: { id, selectionModes, capabilities: { mcpToolsets, skills } } }) as unknown as Pick<RuntimeAdapter, 'descriptor'>;
+const composed = (id: string, selectionModes: string[], mcpToolsets?: boolean, skills?: boolean,
+  extra?: { readerResourceFolders?: boolean; coordinator?: 'prompt-only' | 'tools-off' }) =>
+  ({ descriptor: { id, selectionModes, ...extra, capabilities: { mcpToolsets, skills } } }) as unknown as Pick<RuntimeAdapter, 'descriptor'>;
 const BRAND = { instruction: 'reply', models: { pi: { label: 'Pi' }, claude: { label: 'Claude Code' }, codex: { label: 'Codex' } } };
 
 // Detection is no input: a composed runtime that is missing, signed out or version-blocked keeps its template (#2546).
 it.each([
   ['orders branded runtimes first, then unbranded ones in composition order, and leaves out one without device-default', BRAND,
     [composed('grok', ['device-default']), composed('codex', ['device-default'], false), composed('agy', ['byok'], true),
-      composed('claude', ['device-default'], true), composed('pi', ['device-default'], true, true)],
-    [{ id: 'pi', label: 'Pi', runtime: 'pi', mcpToolsets: true, skills: true, resources: false, keyProfile: false }, { id: 'claude', label: 'Claude Code', runtime: 'claude', mcpToolsets: true, skills: false, resources: false, keyProfile: false },
-      { id: 'codex', label: 'Codex', runtime: 'codex', mcpToolsets: false, skills: false, resources: false, keyProfile: false }, { id: 'grok', label: 'grok', runtime: 'grok', mcpToolsets: false, skills: false, resources: false, keyProfile: false }]],
+      composed('claude', ['device-default'], true, false, { readerResourceFolders: true, coordinator: 'tools-off' }),
+      composed('pi', ['device-default'], true, true, { readerResourceFolders: true, coordinator: 'prompt-only' })],
+    [{ id: 'pi', label: 'Pi', runtime: 'pi', mcpToolsets: true, skills: true, resources: true, coordinator: 'prompt-only', keyProfile: false },
+      { id: 'claude', label: 'Claude Code', runtime: 'claude', mcpToolsets: true, skills: false, resources: true, coordinator: 'tools-off', keyProfile: false },
+      { id: 'codex', label: 'Codex', runtime: 'codex', mcpToolsets: false, skills: false, resources: false, keyProfile: false },
+      { id: 'grok', label: 'grok', runtime: 'grok', mcpToolsets: false, skills: false, resources: false, keyProfile: false }]],
   ['defaults to the first composed runtime in brand order, skipping a branded one the Host did not compose',
     { instruction: 'reply', models: { codex: { label: 'Codex' }, claude: { label: 'Claude Code' } } },
     [composed('pi', ['device-default']), composed('claude', ['device-default'])],
@@ -846,13 +841,19 @@ it.each([
     old.exec(`PRAGMA journal_mode = DELETE; DROP TABLE bot_connectors; UPDATE meta SET value = 10 WHERE key = 'schema';`);
     old.close();
   }],
+  ['a v12 store, the previous desktop store schema', async (file: string) => {
+    HostStore.open(file).close();
+    const old = new DatabaseSync(file);
+    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 12 WHERE key = 'schema';`);
+    old.close();
+  }],
 ])('refuses %s with a start-fresh reason and leaves it unchanged', async (_label, write) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-old-'));
   try {
     const file = path.join(root, 'store.sqlite');
     await write(file);
     const before = await readFile(file);
-    expect(() => HostStore.open(file)).toThrow(/reads only schema 12\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/reads only schema 13\. Start fresh/);
     expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -868,15 +869,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 13 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 14 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(12);
+    expect(readSqliteFileUnchanged(file, version)).toBe(13);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 13/);
+    expect(() => HostStore.open(file)).toThrow(/schema 14/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -894,7 +895,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 13 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 14 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
@@ -920,10 +921,9 @@ it.each([
 
 /** The user's selection of one Bot's MCP toolsets is limited to 16, whatever the Host reserves for itself. */
 it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
-  // All 17 candidates are read-only for this Host, so K8 admits either selection and only the desktop limit can refuse 17.
   const candidates = Array.from({ length: 17 }, (_, index) => `toolset-${index}`);
-  const fx = await open(false, candidates);
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const fx = await open();
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets: () => undefined, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: true, skills: false, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
@@ -938,7 +938,7 @@ it('accepts 16 user toolsets for a Bot and refuses 17', async () => {
 
 it('rejects malformed skills and a missing revision on an explicit clear before checking the library', async () => {
   const fx = await open();
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: true, resources: false, keyProfile: false }], changed: vi.fn() });
   try {
@@ -957,7 +957,7 @@ it('keeps a Bot with resources on a model that can take them (#2713)', async () 
     { id: 'codex', label: 'Codex', runtime: 'codex', mcpToolsets: false, skills: false, resources: false, keyProfile: false },
   ];
   let has = false;
-  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => has, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+  const service = new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => has, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
     brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models, changed: vi.fn() });
   try {
     expect(await service.saveBot(WRITER, checkSkills)).toBeNull();
@@ -1000,7 +1000,7 @@ it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
 });
 
 describe('Bot threads on the desktop (ADR-057, #2712)', () => {
-  const serviceOf = (fx: Pick<Fixture, 'root' | 'conversation' | 'store' | 'server'>, watchFacts?: () => WatchFacts) => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, queuedCards: () => new Set(), checkToolsets, conversation: fx.conversation, store: fx.store, watchFacts,
+  const serviceOf = (fx: Pick<Fixture, 'root' | 'conversation' | 'store' | 'server'>, watchFacts?: () => WatchFacts) => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, watchFacts,
     server: fx.server, brand: { roles: [] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }), models: () => [], changed: vi.fn() });
   const main = mainThreadId(WRITER.id);
   const texts = (fx: Fixture, threadId: string) => fx.store.transcript(threadId).map(entry => 'text' in entry ? entry.text : entry.kind);
@@ -1025,7 +1025,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       terminalProjection: { mode: 'result-document', contract: 'desktop-test-v1', schema: { type: 'object' } },
     } };
     const conversation = await Conversation.open({ server, productId, ledgerFile: path.join(root, 'k8.sqlite'), store, execution,
-      models: { default: execution }, dreaming: false, readOnlyToolsets: [], effects: noEffects, timeZones: ['UTC'], watches: {
+      models: { default: execution }, providers: DEFAULT_PROVIDERS, runtime: testRuntime('watch-view-device'), dreaming: false, timeZones: ['UTC'], watches: {
         options: { catalog: [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
           calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }],
           facts: watchFacts, hostBranches: [], dryRun: async () => { throw new Error('No watch proposal'); } },
@@ -1101,26 +1101,33 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     } finally { service.close(); }
   }, 60_000);
 
-  it('shows which thread a queued thread waits behind, and how many are ahead (D2, D4a)', async () => {
+  it('runs main and executor threads in parallel and surfaces concurrency_full beyond the Bot cap (ADR-057 D1/D9)', async () => {
     const fx = await open(), service = serviceOf(fx);
     try {
-      const topic = await topicOf(fx, service);
-      const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Long job' })).turnId;
-      const session = await running(fx, a);
-      await service.send({ actionId: 'b1', botId: WRITER.id, threadId: topic, text: 'Quick question' });
-      const view = await service.view({ botId: WRITER.id, threadId: topic });
-      expect(view.thread!.thread).toMatchObject({ status: 'waiting', reason: { kind: 'queued', after: { kind: 'thread', threadId: main, title: null }, ahead: 1 } });
-      expect(view.bot!.groups.find(group => group.status === 'working')!.threads.map(thread => thread.id)).toEqual([main]);
+      await fx.conversation.saveBot(WRITER);
+      const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Coordinator job' })).turnId;
+      const mainSession = await running(fx, a);
+      const sessions = [mainSession];
+      for (let i = 0; i < 8; i++) {
+        const id = (await service.openThread({ requestId: `slot-${i}`, botId: WRITER.id, title: `Worker ${i}` })).threadId;
+        const turnId = (await service.send({ actionId: `w-${i}`, botId: WRITER.id, threadId: id, text: `Job ${i}` })).turnId;
+        sessions.push(await running(fx, turnId));
+      }
+      const ninth = (await service.openThread({ requestId: 'slot-8', botId: WRITER.id, title: 'Worker 8' })).threadId;
+      await service.send({ actionId: 'w-8', botId: WRITER.id, threadId: ninth, text: 'Job 8' });
+      const view = await service.view({ botId: WRITER.id, threadId: ninth });
+      expect(view.thread!.thread).toMatchObject({ status: 'waiting', reason: { kind: 'concurrency_full', scope: 'bot' } });
+      expect(view.bot!.groups.find(group => group.status === 'working')!.threads.map(thread => thread.id)).toContain(main);
       expect(view.bots[0]!.activity).toEqual({ status: 'working', threadId: main, title: null });
-      await session.finish({}, true, 'Done');
+      for (const session of sessions) await session.finish({}, true, 'Done');
     } finally { service.close(); }
-  }, 30_000);
+  }, 60_000);
 
   it('closes a thread with its queued work, refuses input to it, and reopens it (D4a)', async () => {
     const fx = await open(), service = serviceOf(fx);
     try {
       const topic = await topicOf(fx, service);
-      const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Long job' })).turnId;
+      const a = (await service.send({ actionId: 'b0', botId: WRITER.id, threadId: topic, text: 'Long job' })).turnId;
       const session = await running(fx, a);
       const queued = (await service.send({ actionId: 'b1', botId: WRITER.id, threadId: topic, text: 'Queued' })).turnId;
       await service.closeThread({ threadId: topic });
@@ -1243,16 +1250,14 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     const fx = await open(), service = serviceOf(fx);
     try {
       await fx.conversation.saveBot(WRITER);
-      // A Bot in K8's default observe mode only records an open_thread as would-do.
-      await fx.conversation.bot.setBotAutonomy(WRITER.id, 'auto');
       const a = (await service.send({ actionId: 'a1', botId: WRITER.id, threadId: main, text: 'Big job' })).turnId;
-      await (await running(fx, a)).finish({ open_thread: [{ localId: 'new_thread_1', title: 'Part one', request: 'Do part one' }] }, true, 'Split it');
+      await (await running(fx, a)).finish({ open_thread: [{ localId: 'new_thread_1', title: 'Part one', request: 'Do part one', provider: 'default', reason: 'Split task' }] }, true, 'Split it');
       await ended(fx, a);
       const child = fx.conversation.bot.threads(WRITER.id).find(thread => thread.origin === 'bot')!;
-      expect(child).toMatchObject({ title: 'Part one', parentThreadId: main });
+      expect(child).toMatchObject({ title: 'Part one', parentThreadId: main, provider: 'default', reason: 'Split task' });
       const parent = (await service.view({ botId: WRITER.id, threadId: null })).thread!;
       expect(parent.items.filter(item => item.kind === 'thread')).toEqual([
-        { kind: 'thread', key: `n${child.id}`, folded: false, thread: expect.objectContaining({ id: child.id, origin: 'bot', title: 'Part one' }) },
+        { kind: 'thread', key: `n${child.id}`, folded: false, thread: expect.objectContaining({ id: child.id, origin: 'bot', title: 'Part one', provider: 'default', providerReason: 'Split task' }) },
       ]);
       const opened = (await service.view({ botId: WRITER.id, threadId: child.id })).thread!;
       expect(opened.thread.parent).toEqual({ threadId: main, title: null });
@@ -1308,16 +1313,15 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
         expect(view.thread!.thread.progress).toEqual({ done: 2, total: 3 });
       }, { timeout: 10_000 });
 
-      // Ended Turn keeps its retained progress and stays in ready_for_review (then idle after markViewed).
+      // Ended Turn on `main` keeps its retained progress with `unread: true` (ADR-057 D9: `main` never enters `ready_for_review`).
       await firstSession.finish({}, true, 'Finished first pass');
       await ended(fx, first);
       const afterEnd = await service.view({ botId: WRITER.id, threadId: null });
-      expect(afterEnd.thread!.thread).toMatchObject({ status: 'ready_for_review', progress: { done: 2, total: 3 } });
-      expect(afterEnd.groups.find(group => group.status === 'ready_for_review')!.threads.map(thread => [thread.id, thread.progress]))
-        .toEqual([[main, { done: 2, total: 3 }]]);
+      expect(afterEnd.thread!.thread).toMatchObject({ status: 'idle', unread: true, progress: { done: 2, total: 3 } });
       await service.markViewed({ threadId: main });
       const idleView = await service.view({ botId: WRITER.id, threadId: null });
       expect(idleView.thread!.thread).toMatchObject({ status: 'idle', progress: { done: 2, total: 3 } });
+      expect(idleView.thread!.thread.unread).toBeUndefined();
       // Idle threads stay omitted from the board groups even when they carry retained progress.
       expect(idleView.groups).toEqual([]);
 
@@ -1356,8 +1360,6 @@ const ROUTINE_SCHEDULE = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24
 it('lets a Bot schedule a routine in its own thread, and the owner pause and end it (#2713)', async () => {
   const fx = await open();
   await fx.conversation.saveBot(WRITER);
-  // A Bot starts in observe (#1229): its create_routine is only a would-do until the owner lets it act.
-  await fx.conversation.bot.setBotAutonomy(WRITER.id, 'auto');
   const turnId = await fx.conversation.send('r1', WRITER.id, mainThreadId(WRITER.id), 'Every day, summarise the news');
   await (await running(fx, turnId)).finish({ create_routine: [{ localId: 'new_routine_1', schedule: ROUTINE_SCHEDULE, prompt: 'Summarise the news\nKeep it short' }] },
     true, 'Scheduled');
@@ -1387,6 +1389,9 @@ it('shows an observing Bot\'s routine as a suggestion until the owner turns on a
     const state = fx.conversation.bot.snapshot();
     return autonomyView(autonomyOf(state.team.bots[WRITER.id]!), wouldDoRows(state, WRITER.id));
   };
+  // ADR-057 D10: Bots default to `auto`; switching to `observe` records autonomous actions as would-do rows.
+  expect(view()).toEqual({ autonomy: 'auto', suggested: [] });
+  await fx.conversation.bot.setBotAutonomy(WRITER.id, 'observe');
   expect(view()).toEqual({ autonomy: 'observe', suggested: [] });
   const turnId = await fx.conversation.send('o1', WRITER.id, mainThreadId(WRITER.id), 'Every day, summarise the news');
   await (await running(fx, turnId)).finish({ create_routine: [{ localId: 'new_routine_1', schedule: ROUTINE_SCHEDULE, prompt: 'Summarise the news' }] },
@@ -1460,3 +1465,21 @@ it('keeps rooms and their messages in the store, and seats read the posts their 
   expect(roomSummaries(fx.store.rooms(), fx.store.roomTimes())).toEqual([]);
   await expect(fx.conversation.postToRoom('p3', 'desk', 'Hello?', 'all')).rejects.toBeInstanceOf(StoreConflictError);
 }, 60_000);
+
+describe('hostOffer', () => {
+  const watches = (connectedNow: boolean): ConversationWatches => ({
+    options: undefined as never, connected: () => connectedNow, confirmable: () => [], connector: () => () => false,
+  });
+  it('offers all v3 Turn actions and adds confirmable_action only while watches are connected', () => {
+    const offer = (connectedNow: boolean | undefined) => hostOffer({ timeZones: ['UTC'], ...(connectedNow === undefined ? {} : { watches: watches(connectedNow) }) });
+    for (const off of [offer(undefined), offer(false)]) {
+      expect(off.actions?.turn).not.toContain('confirmable_action');
+      expect(off.actions?.turn).toEqual(expect.arrayContaining(['message_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread']));
+      expect(off.confirmable).toBeUndefined();
+    }
+    const on = offer(true);
+    expect(on.actions?.turn).toContain('confirmable_action');
+    expect(on.confirmable).toEqual([]);
+    expect(on.timeZones).toEqual(['UTC']);
+  });
+});

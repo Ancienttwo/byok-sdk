@@ -4,13 +4,16 @@
  */
 import type { BridgeDomain } from '../domain.ts';
 import type {
-  SkillFolderParams, DeviceParams, DeviceView, DreamingSetting, HostSettings, RemoveSkillParams, RemoveToolsetParams,
-  SaveToolsetParams, SkillsLibraryView, SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
+  ClearProviderExhaustionParams, DeviceParams, DeviceView, DreamingSetting, HostSettings, ProvidersView,
+  RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SetProvidersParams, SkillFolderParams,
+  SkillsLibraryView, SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from '../../host/settings/types.ts';
 
 export type {
-  SkillFolderParams, DesktopMcpToolsetRefusalCode, DeviceParams, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams,
-  SkillsLibraryView, SkillsMutationResult,
+  ClearProviderExhaustionParams, DesktopMcpToolsetRefusalCode, DeviceParams, EffectiveModelProfile,
+  ModelClassification, ModelProfileOverlay, ProviderConfiguration, ProviderExhaustionView, ProviderModelView,
+  ProviderQuotaSummary, ProviderSettings, ProvidersView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams,
+  SetProvidersParams, SkillFolderParams, SkillsLibraryView, SkillsMutationResult,
   ToolsetMutationRefusal, ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
 } from '../../host/settings/types.ts';
 
@@ -40,6 +43,12 @@ export interface SettingsMethods {
   'settings.locateSkill': { params: SkillFolderParams; result: SkillsMutationResult };
   'settings.removeSkill': { params: RemoveSkillParams; result: SkillsMutationResult };
   'settings.reloadSkills': { params: undefined; result: SkillsMutationResult };
+  /** Reads App-level and Bot-level provider settings, effective profiles, quota summaries and exhaustion marks (ADR-064 D3–D6). */
+  'settings.providers': { params: undefined; result: ProvidersView };
+  /** Replaces App-level and Bot-level provider settings in K8's ledger. Refuses non-coordinator models with `invalid_coordinator_model`. */
+  'settings.setProviders': { params: SetProvidersParams; result: ProvidersView };
+  /** Clears a provider's runtime quota-exhaustion mark on the named device (ADR-064 D5). */
+  'settings.clearProviderExhaustion': { params: ClearProviderExhaustionParams; result: ProvidersView };
   /** Main only: the OS's login item setting is the authority, read on every call. */
   'settings.loginItem': { params: undefined; result: LoginItemView };
   /** Main only: applies the switch through the OS and returns what the OS then reports; refused on Linux. */
@@ -51,6 +60,7 @@ export const SETTINGS_DOMAIN = {
     'settings.device', 'settings.get', 'settings.setDreaming', 'settings.exportDiagnostics',
     'settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets',
     'settings.skills', 'settings.addSkillFolder', 'settings.locateSkill', 'settings.removeSkill', 'settings.reloadSkills',
+    'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
   ],
   main: ['settings.loginItem', 'settings.setLoginItem'],
   shellToHost: [],

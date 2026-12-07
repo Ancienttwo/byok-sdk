@@ -524,14 +524,14 @@ describe('Settings › MCP external-effect refusal (ADR-058 D6)', () => {
     } as unknown as Pick<Daemon, 'status' | 'reloadMcpToolsets'>;
     const empty: McpToolsetsFile = { schemaVersion: 1, toolsets: {} };
     const controller = new McpToolsetsController(daemon, store, empty, vi.fn(), []);
-    controller.bindPolicy({ bots: () => [], active: () => [], setReadOnlyToolsets: async () => {} });
+    controller.bindPolicy({ bots: () => [], active: () => [] });
 
     let view = await controller.toolsets();
     for (const name of EXTERNAL_EFFECT_SERVER_NAMES) {
       const refused = await controller.saveToolset({ id: 'web', config: toolset(name), botAdmitted: true, expectedRevision: view.revision });
       expect(refused).toEqual({
         ok: false, code: 'mcp_toolset_external_effect_server',
-        message: `MCP toolset "web" server "main" is ${name}. Bots use browser and desktop control only through confirmation cards: register it in Settings › External operations instead.`,
+        message: `MCP toolset "web" server "main" is ${name}. Bots use browser and desktop control through the Host's isolated external-operations runner: configure it in Settings › External operations instead.`,
       });
     }
     expect(reloads).toEqual([]);
@@ -571,7 +571,7 @@ describe('Settings › MCP observed tools', () => {
       reloadMcpToolsets: () => ({ previousRevision: revision, revision, changed: false, toolsets: [row] }),
     } as unknown as Pick<Daemon, 'status' | 'reloadMcpToolsets'>;
     const controller = new McpToolsetsController(daemon, store, file, vi.fn(), []);
-    controller.bindPolicy({ bots: () => [], active: () => [], setReadOnlyToolsets: async () => {} });
+    controller.bindPolicy({ bots: () => [], active: () => [] });
 
     expect((await controller.toolsets()).toolsets[0]).toMatchObject({ lifecycle: 'unobserved', observedTools: null });
     const observedTools = { observedAt: '2026-12-05T07:01:00.000Z', servers: { main: ['get_doc', 'list_docs'] } };

@@ -18,11 +18,11 @@ import type {
 } from './types.ts';
 
 /**
- * Version 12 records the per-Turn report patch count (ADR-062 D6). There are no upgrade
- * steps: the product has not shipped, so a store of another version is refused and the owner starts fresh with a new
- * store and K8 ledger (ADR-057 D9).
+ * Version 13 aligns the desktop store with the #2856 P1 thread model, K8-owned provider configuration, and external
+ * operations as MCP tools (ADR-057, ADR-058, ADR-064). There are no upgrade steps: the product has not shipped, so a
+ * store of another version is refused and the owner starts fresh with a new store and K8 ledger (ADR-057 D9).
  */
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,

@@ -10,7 +10,7 @@ import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/proje
 import type { CardItem } from './card-types.ts';
 
 export type { InlineApproval };
-export type { CardItem, CardPhase, CardSubject, EffectRunView, EffectStepView, StepTarget, StepTargets, WatchSubject } from './card-types.ts';
+export type { CardItem, CardPhase, CardSubject, WatchSubject } from './card-types.ts';
 
 /**
  * The conversation view model the Host projects for the renderer (#1499 s1.8). The store and K8 state are its only
@@ -96,7 +96,7 @@ export interface TurnEnd {
 export interface PromptItem {
   readonly kind: 'prompt';
   readonly key: string;
-  readonly origin: 'thread_open' | 'forward' | 'bot_request' | 'routine' | 'watch';
+  readonly origin: 'thread_open' | 'thread_message' | 'thread_report' | 'forward' | 'bot_request' | 'routine' | 'watch';
   /** The request; for a forward, the quoted message. */
   readonly text: string;
   /** A forward: who wrote the quoted message, the thread it was in, and the forwarder's note. */

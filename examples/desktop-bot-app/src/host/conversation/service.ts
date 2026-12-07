@@ -18,7 +18,7 @@ import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { memoryFilePath, readMemoryFiles } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
-import { cardActivity, cardItem, observationTexts } from './cards.ts';
+import { cardActivity, cardItem } from './cards.ts';
 import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
@@ -94,7 +94,7 @@ export class ConversationService {
   readonly #checkToolsets: CheckToolsets;
   readonly #archived: (botId: string) => Promise<void>;
   readonly #deviceName: string;
-  readonly #queuedCards: () => ReadonlySet<string>;
+  readonly #desktopQueueReason?: (threadId: string) => string | undefined;
   readonly #watchFacts?: () => WatchFacts;
 
   constructor(options: {
@@ -112,13 +112,13 @@ export class ConversationService {
     archived: (botId: string) => Promise<void>;
     /** The computer's name, which {@link BoardView} carries. */
     deviceName: string;
-    /** The confirmed browser and desktop cards that wait behind another card of their session (ADR-058 D6). */
-    queuedCards: () => ReadonlySet<string>;
+    /** Queue reason when a thread waits behind another Host-wide desktop operation (ADR-058 D4). */
+    desktopQueueReason?: (threadId: string) => string | undefined;
     /** The same Host watch facts K8 reads (ADR-059 D7). */
     watchFacts?: () => WatchFacts;
   }) {
     this.#watchFacts = options.watchFacts;
-    this.#queuedCards = options.queuedCards;
+    this.#desktopQueueReason = options.desktopQueueReason;
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
     this.#deviceName = options.deviceName;
@@ -153,10 +153,11 @@ export class ConversationService {
     if ((botId !== null && typeof botId !== 'string') || (threadId !== null && typeof threadId !== 'string') || (botId === null && threadId !== null)) {
       throw new BridgeError('invalid_params', 'board.view needs { botId: string | null, threadId: string | null }, threadId null without a Bot');
     }
+    const approvals = await this.#pendingApprovals();
     const ledger = this.#conversation.bot.ledger.snapshot();
     const state = stateOf(ledger.application);
+    const statuses = new Map(Object.keys(state.threads).map(id => [id, this.#conversation.bot.threadStatus(id, OWNER_PRINCIPAL)] as const));
     const asked = new Set(Object.values(state.questions).map(question => question.turnId));
-    const approvals = await this.#pendingApprovals();
     const owners = this.#conversation.taskOwners();
     const approvalsByTurn = new Map<string, number>();
     for (const [taskId, list] of approvals.byTask) {
@@ -166,11 +167,12 @@ export class ConversationService {
     const rows = this.#store.bots();
     const progressByTurn = await this.#progressByTurn(ledger, state, rows.map(row => row.id));
     const records = new Map(rows.map(row => [row.id, this.#store.turns(row.id)] as const));
-    const queuedCards = this.#queuedCards();
     const index = new ThreadIndex({
       bots: rows, ledger, state, viewer: OWNER_PRINCIPAL, records, times: this.#store.threadTimes(),
       approvals: approvalsByTurn, progress: progressByTurn, watches: this.#watchFacts?.(),
-      cardActivity: cardId => Object.hasOwn(state.cards, cardId) ? cardActivity(state.cards[cardId]!, queuedCards) : undefined,
+      cardActivity: cardId => Object.hasOwn(state.cards, cardId) ? cardActivity(state.cards[cardId]!) : undefined,
+      statusOf: id => statuses.get(id),
+      ...(this.#desktopQueueReason === undefined ? {} : { desktopQueueReason: this.#desktopQueueReason }),
     });
     const activities = new Map(rows.flatMap(row => {
       const activity = index.activity(row.id);
@@ -198,8 +200,6 @@ export class ConversationService {
     }));
     let view: ThreadView | undefined;
     if (selected && thread) {
-      // A card's steps name elements from the observation it is based on, which any earlier card may hold (#2838).
-      const observations = observationTexts(Object.values(state.cards));
       const mine = (turnId: string) => index.threadOf(turnId) === thread.id;
       const ended = (records.get(selected.id) ?? []).filter(turn => turn.threadId === thread.id);
       const taskReasons = new Map<string, string>();
@@ -226,7 +226,7 @@ export class ConversationService {
         questions: Object.values(state.questions).filter(question => mine(question.turnId)),
         drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(thread.id),
         confirmations: Object.values(state.cards).filter(card => mine(card.turnId))
-          .map(card => ({ turnId: card.turnId, item: cardItem(card, queuedCards, observations) })),
+          .map(card => ({ turnId: card.turnId, item: cardItem(card) })),
         prompts: prompts([...ended.map(record => record.projection), ...open], index),
         forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
         liveTurns: new Set(Object.keys(state.turns)),
@@ -317,13 +317,23 @@ export class ConversationService {
     return null;
   }
 
-  /** Opens an owner thread under the renderer's request id (reused on retry). It starts no Turn. */
+  /** Opens an owner thread under the renderer's request id (reused on retry), optionally pinning a provider. It starts no Turn. */
   async openThread(params: unknown): Promise<{ threadId: string }> {
     const value = record(params, 'thread.open');
     const [requestId, botId, title] = [text(value.requestId, 'requestId'), text(value.botId, 'botId'), text(value.title, 'title')];
-    const threadId = await threadCommand(() => this.#conversation.openThread(botId, requestId, title));
+    const provider = value.provider === undefined ? undefined : text(value.provider, 'provider');
+    const threadId = await threadCommand(() => this.#conversation.openThread(botId, requestId, title, provider));
     this.changed();
     return { threadId };
+  }
+
+  /** Renames any non-`main` thread (ADR-057 D9). */
+  async renameThread(params: unknown): Promise<null> {
+    const value = record(params, 'thread.rename');
+    const [threadId, title] = [text(value.threadId, 'threadId'), text(value.title, 'title')];
+    await threadCommand(() => this.#conversation.renameThread(threadId, title));
+    this.changed();
+    return null;
   }
 
   async closeThread(params: unknown): Promise<null> {
@@ -626,7 +636,8 @@ function prompts(turns: readonly Turn[], index: ThreadIndex): Map<string, Omit<P
           ...(parts?.note === undefined ? {} : { note: parts.note }),
         },
       });
-    } else if (turn.source === 'thread_open' || turn.source === 'bot_request' || turn.source === 'routine' || turn.source === 'watch') {
+    } else if (turn.source === 'thread_open' || turn.source === 'thread_message' || turn.source === 'thread_report'
+      || turn.source === 'bot_request' || turn.source === 'routine' || turn.source === 'watch') {
       result.set(turn.id, { kind: 'prompt', origin: turn.source, text: turn.request });
     }
   }
