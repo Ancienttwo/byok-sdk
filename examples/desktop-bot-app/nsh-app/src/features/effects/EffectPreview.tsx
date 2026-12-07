@@ -1,7 +1,7 @@
 import { Scroll, Text, View } from "nsh";
 import { formatDate, t } from "../../i18n.ts";
 import type { EffectPreviewRecord, EffectsSessionView } from "../../../../src/host/effects/types.ts";
-import { closeEffectsSession, effectsView, hostReady, selectedThread } from "../../store.ts";
+import { closeEffectsSession, computerAccess, effectsView, hostReady, requestComputerAccess, selectedThread } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
 import { Button } from "../../ui/index.ts";
 import { EffectShot } from "./EffectShot.tsx";
@@ -77,6 +77,19 @@ function PreviewRecord(props: { record: EffectPreviewRecord }) {
       </If>
       <If when={props.record.shot}>
         {(shot) => <EffectShot id={shot()} label={t("effects.preview.shotOf", { what: title() })} testID={`${testID()}-shot`} />}
+      </If>
+      <If when={props.record.shot === undefined && props.record.kind === "desktop" && computerAccess()?.screenRecording === false}>
+        <View testID={`${testID()}-no-shot`} class="flex-row flex-wrap items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
+          <Text class="text-xs flex-1 min-w-40 text-muted-foreground">{t("effects.preview.noShotScreenRecording")}</Text>
+          <Button
+            testID={`${testID()}-allow-screen`}
+            variant="outline"
+            size="sm"
+            onPress={() => void requestComputerAccess("screenRecording").catch(() => {})}
+          >
+            {t("effects.settings.access.open")}
+          </Button>
+        </View>
       </If>
     </View>
   );

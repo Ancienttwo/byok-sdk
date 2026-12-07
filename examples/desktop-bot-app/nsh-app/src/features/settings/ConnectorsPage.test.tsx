@@ -44,11 +44,12 @@ function view(overrides: Partial<WatchView> = {}): WatchView {
     auth: { status: "signed_out", checkedAt: 1 },
     login: { status: "idle" },
     secrets: [],
+    pushEndpoints: [],
     watches: [],
     usage: {
-      projected: { checksPerDay: 0, rowWritesPerDay: 0, requestsPerDay: 0, rowWritesShare: 0, requestsShare: 0, warn: false },
+      projected: { checksPerDay: 0, rowWritesPerDay: 0, requestsPerDay: 0, pushWatchCount: 0, rowWritesShare: 0, requestsShare: 0, warn: false },
       today: null,
-      freeTier: { requestsPerDay: 100_000, rowWritesPerDay: 100_000 },
+      freeTier: { requestsPerDay: 100_000, rowWritesPerDay: 100_000, workerRequestsPerDay: 100_000 },
     },
     statusReadAt: null,
     lastError: null,
@@ -184,9 +185,9 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
       secrets: [{ name: "DATA_API_KEY", state: "missing" }],
       watches: [watchRow()],
       usage: {
-        projected: { checksPerDay: 79, rowWritesPerDay: 158, requestsPerDay: 79, rowWritesShare: 0.00158, requestsShare: 0.00079, warn: false },
+        projected: { checksPerDay: 79, rowWritesPerDay: 158, requestsPerDay: 79, pushWatchCount: 0, rowWritesShare: 0.00158, requestsShare: 0.00079, warn: false },
         today: { day: "2026-12-04", checks: 1200, rowWrites: 2400, alarms: 12 },
-        freeTier: { requestsPerDay: 100_000, rowWritesPerDay: 100_000 },
+        freeTier: { requestsPerDay: 100_000, rowWritesPerDay: 100_000, workerRequestsPerDay: 100_000 },
       },
     });
     const app = await openConnectors(
@@ -388,6 +389,43 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     await app.press("id:watch-w-1-pause");
     await app.waitFor("id:watches-error");
     expect(app.shows("text:upgrade_needed: update the Worker first")).toBe(true);
+  });
+
+  test("push endpoints show their webhook URL and disclaimer, rotation keys show their badge, and Delete removes an in-Worker key (ADR-063 D2.3)", async () => {
+    const calls: Call[] = [];
+    let current = view({
+      connection: CONNECTED,
+      pushEndpoints: [
+        { sourceId: "stripe-hook", label: "Stripe payout", vendor: "stripe", url: "https://byok-watch-abc.example.workers.dev/v1/push/stripe-hook" },
+      ],
+      secrets: [
+        { name: "STRIPE_SECRET", state: "in_worker" },
+        { name: "STRIPE_SECRET_OLD", state: "in_worker", optional: true },
+      ],
+      usage: {
+        projected: { checksPerDay: 0, rowWritesPerDay: 0, requestsPerDay: 0, pushWatchCount: 2, rowWritesShare: 0, requestsShare: 0, warn: false },
+        today: null,
+        freeTier: { requestsPerDay: 100_000, rowWritesPerDay: 100_000, workerRequestsPerDay: 100_000 },
+      },
+    });
+    const app = await openConnectors(
+      watchShell(calls, () => current, (method, params) => {
+        if (method === "watch.deleteSecret") {
+          current = { ...current, secrets: current.secrets.map((secret) => (secret.name === params.name ? { ...secret, state: "missing" } : secret)) };
+        }
+        return null;
+      }),
+    );
+    await app.waitFor("id:watches-push-endpoints");
+    expect(app.shows("id:watches-push-endpoint-stripe-hook >> text:https://byok-watch-abc.example.workers.dev/v1/push/stripe-hook")).toBe(true);
+    expect(app.shows("id:watches-push-disclaimer")).toBe(true);
+    expect(app.texts().some((text) => text.includes("2 webhook watches active (event-driven; excluded from the pull estimate)."))).toBe(true);
+    expect(app.shows("id:watches-secret-STRIPE_SECRET_OLD >> text:Rotation")).toBe(true);
+
+    calls.length = 0;
+    await app.press("id:watches-secret-delete-STRIPE_SECRET_OLD");
+    await app.waitFor("id:watches-secret-delete-STRIPE_SECRET_OLD", { state: "gone" });
+    expect(sent(calls, "watch.")).toEqual([{ method: "watch.deleteSecret", params: { name: "STRIPE_SECRET_OLD" } }]);
   });
 });
 
