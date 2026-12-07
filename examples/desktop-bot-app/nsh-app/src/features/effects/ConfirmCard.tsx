@@ -220,7 +220,7 @@ function Steps(props: { lines: readonly string[]; testID: string }) {
 
 /** A watch change (ADR-059 D9): its configuration, and for a create or update the dry run, the usage and D10's words. */
 function WatchFacts(props: { subject: WatchSubject; testID: string }) {
-  const facts = () => [
+  const facts = () => ([
     [t("effects.watch.label.title"), props.subject.config.title],
     [t("effects.watch.label.source"), sourceText(props.subject)],
     [t("effects.watch.label.condition"), conditionText(props.subject)],
@@ -228,7 +228,7 @@ function WatchFacts(props: { subject: WatchSubject; testID: string }) {
     [t("effects.watch.label.when"), windowText(props.subject)],
     [t("effects.watch.label.sustain"), formatNumber(props.subject.config.sustain)],
     [t("effects.watch.label.cooldown"), props.subject.config.cooldown],
-  ] as const;
+  ] as const).filter((fact): fact is readonly [string, string] => fact[1] !== undefined);
   const percent = (share: number) => formatNumber(share, { style: "percent", maximumFractionDigits: 1 });
   return (
     <View testID={`${props.testID}-watch`} class="gap-2">
