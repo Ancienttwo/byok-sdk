@@ -12,17 +12,17 @@ import { acceptDeliveryEcho, admitUserInput, applyHomeTerminal, applyManagement,
   resendUnknown, type RetentionInput, type RetentionLimits, type RetentionResult, revisionOf, revokePush, routineTurn, sealedDefinition,
   type SealedRoutineAction, sealedTemplate, sealSwitchExport, settleDelivery, startDelivery, stateOf, type SwitchExport, SwitchExportedError,
   SwitchExportError, type SwitchExportMark, SwitchImportedError, type SwitchReceipt, supersededDeliveryIds, syncHead, syncTail, type Turn, type TurnCancelResult,
-  unknownDelivery, updateBot, updateDefinition, verified, verifySwitchExport, writeSnapshotBot, runDeadlineOf, type CardStart, type CheckedOffer } from '@byok-sdk/bot-collaboration/host-kit';
+  unknownDelivery, updateBot, updateDefinition, verified, verifySwitchExport, writeSnapshotBot, runDeadlineOf, runtimeIdOf, supersedeWaitingRoutine, threadHead, turnForIntent, type CardStart, type CheckedOffer } from '@byok-sdk/bot-collaboration/host-kit';
 import { addRoutineThread, addTurn, advanceRoomSeats, autoCloseIdleThreads, BOT_ACTIVE_THREADS_MAX, cardCallDue, cardRunning, type CardSettle, type CardSettleResult, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots, completeThreadCleanup, consumeRootReports,
   defaultReportSummary, delegationCancelAnswer, endCardRun, type DelegationTimers, flushThreadReports, hostIntentCancelAnswer, inactive, type InputFields,
   type IntentCancelResult, isMainThread, observeDevices, readyThreadCleanups, recordThreadTurnReport, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, rootBudgetPolicy, type RootBudgetPolicy, routineThreadId, seatTurn, settleCardCall, settleCardRun,
-  settleDelegations, settleThreadCleanups, startCardRun, stateThreadFacts, type SyncOptions, type SyncStep, syncTurn, type ThreadCleanupIntent, type ThreadStatus, threadStatus, turnCancelAnswer } from '@byok-sdk/bot-collaboration/rules';
+  settleDelegations, settleThreadCleanups, startCardRun, stateThreadFacts, type SessionResetReason, type SyncOptions, type SyncStep, syncTurn, type ThreadCleanupIntent, type ThreadStatus, threadStatus, turnCancelAnswer } from '@byok-sdk/bot-collaboration/rules';
 /** A K8 `update_routine` action. */
 type UpdateRoutineAction = Parameters<typeof updateDefinition>[2];
 import { activeBinding, beginSwitch, refusesHomeWrites, requireBound, switchRefusal, bindDevice, deviceRefusals, endSwitch, openSwitch, revokeDevice, DeviceSwitchRefusedError, type DeviceBinding } from './binding';
 import { acknowledgedTurnIds, decideCompaction, type IntentCompaction, type IntentCompactionInput } from './compaction';
 import { DDL, STORE_VERSION } from './ddl';
-import { cancelIntent, commandIntentFacts, currentIntent, deliverCancels, freezeIntent, frozenIntent, intentConclusions, intentTerminals, seatFacts, settleFacts, submittedIntents, syncFacts, writeSyncStep } from './intents';
+import { cancelIntent, commandIntentFacts, currentIntent, deliverCancels, freezeIntent, intentConclusions, liveIntentKey, seatFacts, settleFacts, submittedIntents, syncFacts, writeSyncStep } from './intents';
 import { syncDreamSlice } from './dreams';
 import { HostedStoreVersionError, inSchema, lockScope, refuseOldWouldDo, SCHEMA } from './transaction';
 import { decideMessage, messageCommandId, type AgentMessageInput, type HostedIntentMessageHandler, type MessageDecision } from './messages';
@@ -332,7 +332,7 @@ export class HostedCollaborationStore {
     let answer: Omit<TurnCancelResult, 'turnId'> | undefined;
     const committed = await this.commitWith(scope, { scope, commandId: randomUUID(), command: { kind: 'cancel_turn', turnId } }, clock, undefined, 'binding', undefined,
       async (state, client) => {
-        answer = turnCancelAnswer(state, await commandIntentFacts(client, scope, Object.keys(state.turns)), turnId);
+        answer = turnCancelAnswer(state, await commandIntentFacts(client, scope, state.turns), turnId);
         return answer !== undefined;
       });
     return { turnId, ...(committed ? { result: 'cancelled' } : answer!) };
@@ -434,7 +434,7 @@ export class HostedCollaborationStore {
       const { manage, providerAvailable, ...own } = this.ports(config, state, publish, clock), head = revisionOf(state);
       const slice = request.command.kind === 'end_routine' || request.command.kind === 'close_thread' ? await loadSlice(client, key) : undefined;
       const commands = slice && hostedRoutineCommands(slice, own.now());
-      const submitted = request.command.kind === 'close_thread' ? await submittedIntents(client, scope, Object.keys(state.turns)) : undefined;
+      const submitted = request.command.kind === 'close_thread' ? await submittedIntents(client, scope, state.turns, Object.keys(state.turns)) : undefined;
       // Read before the commit, thrown by `admit` after its replay lookup.
       const refusal = entry && await switchRefusal(client, key, commandDevices(state, request.command));
       const base = { ...own, ...extra?.(state, { ...own, manage, ...(providerAvailable ? { providerAvailable } : {}) }),
@@ -453,11 +453,11 @@ export class HostedCollaborationStore {
         ? result.disposition.value as { target?: string; admitted?: boolean; deliver?: boolean; cancel?: string[] } | undefined : undefined;
       if (request.command.kind === 'cancel_turn' && value?.admitted && value.target !== undefined) {
         const now = base.now();
-        await cancelIntent(client, scope, value.target, now);
+        await cancelIntent(client, scope, liveIntentKey(state.turns, value.target), now);
         await switchDueVersions(client, key, now);
       } else if (request.command.kind === 'close_thread' && value) {
         const now = base.now();
-        for (const id of value.cancel ?? []) await cancelIntent(client, scope, id, now);
+        for (const id of value.cancel ?? []) await cancelIntent(client, scope, liveIntentKey(state.turns, id), now);
         if (value.deliver) await deliverCancels(client, scope, state, now);
         if (value.cancel?.length || value.deliver) await switchDueVersions(client, key, now);
       } else if (value?.deliver) await deliverCancels(client, scope, state, base.now());
@@ -580,7 +580,8 @@ export class HostedCollaborationStore {
         if (!reader) {
           return Object.hasOwn(config.models, bot.model) ? { execution: bot.execution } : { reason: `Unavailable model: ${bot.model}` };
         }
-        const provider = state.threads[turn.threadId!]?.provider;
+        const thread = state.threads[turn.threadId!];
+        const provider = thread?.provider;
         const selectedKey = provider ?? bot.model;
         if (!Object.hasOwn(config.models, selectedKey)) {
           return { reason: provider !== undefined ? 'Provider unavailable' : `Unavailable model: ${bot.model}` };
@@ -593,7 +594,13 @@ export class HostedCollaborationStore {
           execution.payload.agentMemory = 'read-if-admitted';
         }
         delete execution.payload.agentMemoryCommit;
-        return { execution, ...(provider === undefined ? {} : { provider }) };
+        const prior = thread?.session;
+        const sessionReset: SessionResetReason | undefined = turn.sessionReset === 'resume_failed' ? 'resume_failed'
+          : !prior ? undefined : prior.provider !== selectedKey ? 'retarget'
+          : prior.runtimeId !== runtimeIdOf(execution) ? 'runtime_changed'
+          : prior.profileRevision !== execution.payload.agentRef.profileRevision ? 'profile_changed' : undefined;
+        const session = prior && !sessionReset ? { mode: 'resume' as const, sessionRef: prior.sessionRef } : { mode: 'fresh' as const };
+        return { execution, provider, session, sessionReset };
       };
       let more = true;
       while (more) {
@@ -605,7 +612,7 @@ export class HostedCollaborationStore {
           await cancelIntent(client, scope, seatId, options.now);
         }
         const released = releasedSeats(state);
-        let facts = await syncFacts(client, scope, Object.keys(state.turns), state.team.bots, dreamHolds(slice.state));
+        let facts = await syncFacts(client, scope, state, dreamHolds(slice.state));
         const hasIntent = (turnId: string) => facts.intent(turnId) !== undefined;
         const canDispatch = (botId: string) => {
           const bot = state.team.bots[botId];
@@ -620,16 +627,22 @@ export class HostedCollaborationStore {
           }
         }
         const flushedBefore = flushThreadReports(state, hasIntent, options.now, canDispatch);
-        if (flushedBefore.length) facts = await syncFacts(client, scope, Object.keys(state.turns), state.team.bots, dreamHolds(slice.state));
+        if (flushedBefore.length) facts = await syncFacts(client, scope, state, dreamHolds(slice.state));
         const openBefore = new Set(Object.values(state.turns).filter(turn => !turn.conclusion).map(turn => turn.id));
         const blockedBefore = new Set(Object.values(state.turns).filter(turn => turn.status === 'blocked').map(turn => turn.id));
         const steps: Array<[Turn, SyncStep<ExecutionTemplate>]> = [];
+        more = false;
         for (const turn of Object.values(state.turns)) {
+          if (supersedeWaitingRoutine(slice.state, turn, options.now, emit) || facts.retryResume(turn)) {
+            more = true;
+            continue;
+          }
+          if (turn.source === 'routine' && turn.threadId !== undefined && !turn.conclusion && !hasIntent(turn.id)
+            && threadHead(slice.state, state, turn.threadId)?.id !== turn.id) continue;
           const step = syncTurn(state, turn, facts, { ...options, models, routines, history: options.history?.get(turn.id),
             sealedTemplate: ref => sealedTemplate(Object.values(slice.state.routines), ref) }, emit, resolveExecution);
           if (step) steps.push([turn, step]);
         }
-        more = false;
         const froze = new Set<string>();
         for (const [turn, step] of steps) {
           more = await writeSyncStep(client, scope, state, turn, step, slice, options.now) || more;
@@ -640,7 +653,7 @@ export class HostedCollaborationStore {
           instructionMaxBytes: options.limits.instructionMaxBytes, now: options.now, refused: botId => facts.deviceRefusal!(botId) !== undefined,
           historyMode: options.historyMode, history: options.dreamHistory }) || more;
         const turns = Object.keys(state.turns).length;
-        settleDelegations(state, await settleFacts(client, scope, Object.keys(state.turns)), options.now, emit, this.timers, this.rootBudget);
+        settleDelegations(state, await settleFacts(client, scope, state.turns, Object.keys(state.turns)), options.now, emit, this.timers, this.rootBudget);
         reportCardDecisions(state, emit);
         // ADR-057 D6 & D10 R9: record immutable executor reports for newly concluded executor Turns, and emit IM needs_you notices.
         const newlyConcludedExec = Object.values(state.turns).filter(turn =>
@@ -649,13 +662,12 @@ export class HostedCollaborationStore {
         const newlyBlockedExec = Object.values(state.turns).filter(turn =>
           turn.threadId !== undefined && !isMainThread(state, turn.botId, turn.threadId)
           && !blockedBefore.has(turn.id) && turn.status === 'blocked' && !turn.conclusion && state.threads[turn.threadId] !== undefined);
-        const terminals = newlyConcludedExec.length ? await intentTerminals(client, scope, newlyConcludedExec.map(turn => turn.id)) : undefined;
         const conclusions = this.channel && (newlyConcludedExec.length || newlyBlockedExec.length) ? await intentConclusions(client, scope) : undefined;
         for (const turn of newlyConcludedExec) {
           const thread = state.threads[turn.threadId!]!;
           const status = threadStatus(thread, stateThreadFacts(state, thread.id));
           const intentFact = facts.intent(turn.id);
-          const summary = executorReportSummary(terminals?.get(turn.id), intentFact?.taskId, state, status);
+          const summary = executorReportSummary(facts.terminal(turn.id), intentFact?.taskId, state, status);
           recordThreadTurnReport(state, turn, status, summary, options.now, hasIntentAfter);
           if (conclusions && status.status === 'needs_you' && status.reason
             && (status.reason.kind === 'failed' || status.reason.kind === 'provider_exhausted')) {
@@ -674,10 +686,10 @@ export class HostedCollaborationStore {
         let autoClosed: { closed: string[]; cancel: string[]; deliver: boolean } = { closed: [], cancel: [], deliver: false };
         if (hasAutoCloseCandidate) {
           const turnIds = Object.keys(state.turns);
-          const closeIntents = await commandIntentFacts(client, scope, turnIds);
-          const submitted = await submittedIntents(client, scope, turnIds);
+          const closeIntents = await commandIntentFacts(client, scope, state.turns);
+          const submitted = await submittedIntents(client, scope, state.turns, turnIds);
           autoClosed = autoCloseIdleThreads(state, { intent: closeIntents.intent, submitted: id => submitted.has(id) }, options.now, emit);
-          for (const turnId of autoClosed.cancel) await cancelIntent(client, scope, turnId, options.now);
+          for (const turnId of autoClosed.cancel) await cancelIntent(client, scope, liveIntentKey(state.turns, turnId), options.now);
         }
         // A Turn step can release a seat (a blocked seat Turn): the room step then runs again, so the next seat gets its Turn.
         more = await deliverCancels(client, scope, state, options.now) || Object.keys(state.turns).length > turns || releasedSeats(state) > released
@@ -965,11 +977,11 @@ export class HostedCollaborationStore {
    */
   replyChecks(scope: string, now: number): Promise<DueReplyCheck[]> {
     return this.transaction(async client => {
-      const checks: DueReplyCheck[] = [];
-      for (const d of Object.values((await this.snapshot(client, storedKey(scope))).delegations)) {
+      const checks: DueReplyCheck[] = [], state = await this.snapshot(client, storedKey(scope));
+      for (const d of Object.values(state.delegations)) {
         if (!replyCheckDue(d, now)) continue;
         // The chain end's current task: an imported intent may be of a later generation (#975).
-        const frozen = await currentIntent(client, scope, d.chainTurnIds.at(-1)!);
+        const frozen = await currentIntent(client, scope, liveIntentKey(state.turns, d.chainTurnIds.at(-1)!));
         checks.push({ delegationId: d.id, fence: { ...(d.checks === undefined ? {} : { checks: d.checks }), nextCheckAt: d.nextCheckAt! },
           ...(frozen ? { task: { taskId: frozen.input.taskId, deviceId: frozen.input.deviceId, agentRef: frozen.input.payload.agentRef } } : {}) });
       }
@@ -1013,7 +1025,7 @@ export class HostedCollaborationStore {
     return this.transaction(client => this.decideIn(client, storedKey(scope), undefined, async (state, publish) => {
       const ends = Object.values(state.delegations).flatMap(d => d.chainTurnIds.length ? [d.chainTurnIds.at(-1)!] : []);
       const published = new Set<string>();
-      observeDevices(state, await settleFacts(client, scope, ends), devices, (id, body) => { publish(id, body); published.add(id); });
+      observeDevices(state, await settleFacts(client, scope, state.turns, ends), devices, (id, body) => { publish(id, body); published.add(id); });
       return { value: published.size, outbox: [...published].map(id => ({ kind: 'projection' as const, id })), now: clock() };
     }), false);
   }
@@ -1313,7 +1325,7 @@ export class HostedCollaborationStore {
       await each(id, () => this.commitWith(scope, { scope, commandId: randomUUID(), command: { kind: 'cancel_turn', turnId: id } }, clock,
         undefined, undefined, owned));
     }
-    for (const id of work.intents.filter(id => !Object.hasOwn(state.turns, id))) {
+    for (const id of work.intents.filter(id => !turnForIntent(state.turns, id))) {
       await each(id, () => this.change(scope, undefined, async (_state, _publish, client) => {
         await owned(client);
         return { value: await cancelIntent(client, scope, id, clock()), outbox: [] };
@@ -1893,7 +1905,7 @@ export class HostedCollaborationStore {
       const read = async () => (await client.query<{ handler: string | null; conclusion: Conclusion | null }>(
         'SELECT handler, conclusion FROM intent WHERE scope = $1 AND key = $2', [scopeKey, stored])).rows[0];
       const row = await read(), now = clock();
-      const settled = hostIntentCancelAnswer(key, Object.hasOwn(state.turns, key),
+      const settled = hostIntentCancelAnswer(key, turnForIntent(state.turns, key) !== undefined,
         row && row.handler !== null ? (row.conclusion ? { conclusion: row.conclusion } : {}) : undefined);
       if (settled) return { value: { key, ...settled }, outbox: [], now };
       if (!await cancelIntent(client, scope, key, now)) return { value: { key, result: 'cancel_pending' }, outbox: [], now };
