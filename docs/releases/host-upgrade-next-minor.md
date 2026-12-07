@@ -14,7 +14,7 @@ Manifest entry `watch-source-channels` covers ADR-063 Slice 1.
   estimate.
 - **During upgrading**, run `analyzeWatchUpgradeImpact` against the candidate
   catalog. Resolve any breaking configs or missing required secrets before
-  switching. Use the existing seal, drain, switch and restore sequence when
+  switching. Use the seal, drain, switch, restore and resume sequence when
   the template digest changes. The inbox wire version is 1 throughout.
 - **After upgrading**, verify that each restored pull watch has its expected
   next check and that the Host still commits inbox hits before acknowledging
@@ -25,14 +25,21 @@ Manifest entry `watch-source-channels` covers ADR-063 Slice 1.
 
 ## Signed Watch Worker ingress (#2721)
 
+Manifest entry `watch-generation-restore-gate` covers the restore and resume
+requirement in #2881.
+
 - **Before upgrading**, replace `jsonNumberSource(descriptor, spec)` with
   `{ descriptor, pull: jsonNumberPullChannel(spec) }` in the Worker template.
   For a signed push source, register `{ descriptor, push }` with a
   `WatchPushChannel` adapter. Its signature input must cover the raw body,
   timestamp and any recipient header. Supply per-endpoint public keys as
   JWK JSON Worker secrets or pin global public JWKs by key ID in the template.
-- **During upgrading**, rebuild the template and use the seal, drain, switch
-  and restore sequence. For push sources, provision the required Worker
+- **During upgrading**, rebuild the template, then seal, drain and switch.
+  Restore every non-removed watch before calling `resumeWatchGeneration`
+  for the new generation, even when there are zero watches. Until resume,
+  pull alarms wait and signed pushes get `503 generation_sealed` with
+  `Retry-After: 5`. If a write or resume fails, retry restoration on the same
+  generation. For push sources, provision the required Worker
   secrets through custody and configure the vendor to send to
   `https://<worker-host>/v1/push/<sourceId>`. A configured global key requires
   the signed Worker callback URL or the signed ID provisioned through custody.

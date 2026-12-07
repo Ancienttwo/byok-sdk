@@ -111,6 +111,15 @@
       ]
     },
     {
+      "id": "watch-generation-restore-gate",
+      "impact": "breaking",
+      "summary": "Workers built with @byok-sdk/watch-worker start each upgraded generation sealed. After restoring all watches, Hosts must call resumeWatchGeneration from @byok-sdk/watch-worker/custody for the new generation to start pull alarms and accept signed pushes.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
+      "items": [
+        "behavior:watch-generation-restore-gate"
+      ]
+    },
+    {
       "id": "watch-worker-delete-secret",
       "impact": "additive",
       "summary": "Custody callers can use deleteWatchSecret from @byok-sdk/watch-worker/custody to remove a retired source secret with the Worker Editor token after the vendor finishes rotating its signing key.",

@@ -13,7 +13,7 @@ import {
   type WatchPullConfig,
 } from '@byok-sdk/protocol/watch';
 import { WATCH_SECRETS, WATCH_VARS } from '../env';
-import { ADMIN_KEY, CLOSE, INBOX_KEY, KEYED, PUSH_DESCRIPTOR, PUSH_PATH, PUSH_SECRET, QUOTE, TEST_PUSH_CHANNEL, TICKER, fakeSocket, harness, hkt, pushOptions } from './fake-do.test-support';
+import { ADMIN_KEY, BINDING_ID, CLOSE, INBOX_KEY, KEYED, PUSH_DESCRIPTOR, PUSH_PATH, PUSH_SECRET, QUOTE, TEST_PUSH_CHANNEL, TICKER, fakeSocket, harness, hkt, pushOptions } from './fake-do.test-support';
 import { WATCH_HUB_ROWS_MAX } from './hub';
 import { jsonNumberPullChannel } from './source';
 
@@ -109,7 +109,7 @@ describe('WatchHub signed push (ADR-063)', () => {
     expect(h.dump()).toBe(before);
   });
 
-  it('refuses while sealed and accepts a retry in the next generation', async () => {
+  it('refuses while sealed or restoring and delivers the retry to every restored watch', async () => {
     const h = start();
     await h.put('w', put(1, config));
     const sealed = await h.seal(1);
@@ -122,9 +122,22 @@ describe('WatchHub signed push (ADR-063)', () => {
     expect(await refused.json()).toMatchObject({ error: 'generation_sealed' });
     expect(h.dump()).toBe(before);
     h.env[WATCH_VARS.generation] = '2';
-    await h.put('w', put(1, config));
-    expect((await h.call('POST', PUSH_PATH, signed)).body).toEqual({ accepted: true, matched: 1 });
-    expect((await h.inbox()).body.hits).toMatchObject([{ generation: 2, seq: 1 }]);
+    expect(await h.call('POST', PUSH_PATH, signed)).toMatchObject({ status: 503, body: { error: 'generation_sealed' } });
+    expect((await h.put('w', put(1, config))).status).toBe(200);
+    const restoring = await h.request('POST', PUSH_PATH, signed);
+    expect(restoring.status).toBe(503);
+    expect(restoring.headers.get('retry-after')).toBe('5');
+    expect(await restoring.json()).toMatchObject({ error: 'generation_sealed' });
+    expect(h.state(`${BINDING_ID}:2`).db.prepare('SELECT * FROM push_dedupe').all()).toEqual([]);
+    expect((await h.inbox()).body.hits).toEqual([]);
+
+    expect((await h.put('w2', put(1, config))).status).toBe(200);
+    expect((await h.resume(2)).body).toMatchObject({ sealed: false, latestSeq: 0 });
+    expect((await h.call('POST', PUSH_PATH, signed)).body).toEqual({ accepted: true, matched: 2 });
+    expect((await h.inbox()).body.hits).toMatchObject([
+      { generation: 2, seq: 1, watchId: 'w' },
+      { generation: 2, seq: 2, watchId: 'w2' },
+    ]);
   });
 
   it('refuses a full live dedupe table and cleans at most one batch of expired rows', async () => {

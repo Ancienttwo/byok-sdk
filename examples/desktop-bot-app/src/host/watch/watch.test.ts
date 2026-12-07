@@ -78,7 +78,7 @@ class World {
           if (binding.name === 'BYOK_WATCH_GENERATION' && Number(binding.text) !== this.generation) {
             // A template switch: the next generation is a new, empty hub (ADR-059 D5).
             this.generation = Number(binding.text);
-            this.sealed = false;
+            this.sealed = this.generation > 1;
             this.watches.clear();
             this.inbox = [];
           }
@@ -338,9 +338,10 @@ describe('WatchService', () => {
     await watches.close();
   });
 
-  it('updates the template in D5 order: seal, final drain with commit before ack, deploy the next generation, rewrite the watches', async () => {
+  it('resumes the new generation after sealing, draining, switching, and restoring every ledger watch', async () => {
     const row: Watch = { id: WATCH_ID, botId: 'b', threadId: 'th', version: 3, config: CONFIG, state: 'paused', createdAt: 1 };
-    const k8 = fakeK8([row]);
+    const second = { ...row, id: 'b'.repeat(64), threadId: 'th2', state: 'active' } as const;
+    const k8 = fakeK8([row, second]);
     const { watches, store } = await connected(k8);
     await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
     await watches.verifyEditor();
@@ -353,7 +354,10 @@ describe('WatchService', () => {
 
     await watches.upgradeTemplate();
     // The deploy seals again and switches only from a sealed, drained generation; the watches follow on the new hub.
-    expect(world.events).toEqual(['seal 1', 'commit 7', 'ack 7', 'seal 1', `PUT /workers/scripts/byok-watch-${world.bindingId}`, `PUT watch ${WATCH_ID}`]);
+    expect(world.events).toEqual([
+      'seal 1', 'commit 7', 'ack 7', 'seal 1', `PUT /workers/scripts/byok-watch-${world.bindingId}`,
+      `PUT watch ${WATCH_ID}`, `PUT watch ${second.id}`, 'resume 2',
+    ]);
     expect(world.generation).toBe(2);
     expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 3, state: 'paused' });
     expect(((await store.read()) as ConnectedBinding).generation).toBe(2);
@@ -387,6 +391,8 @@ describe('WatchService', () => {
     }) as typeof fetch;
     await expect(watches.upgradeTemplate()).rejects.toMatchObject({ code: 'watch_restore_failed' });
     expect(world.generation).toBe(2);
+    expect(world.events).not.toContain('resume 2');
+    expect(world.sealed).toBe(true);
     expect(world.watches.has('b'.repeat(64))).toBe(true);
     expect(world.watches.has(WATCH_ID)).toBe(false);
     expect(((await store.read()) as ConnectedBinding)).toMatchObject({ generation: 2, restoring: [WATCH_ID] });
@@ -400,10 +406,39 @@ describe('WatchService', () => {
     const restarted = await service(k8);
     await vi.waitFor(async () => expect(((await store.read()) as ConnectedBinding).restoring).toBeUndefined());
     expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 1, state: 'active' });
-    expect(world.events.filter(event => !event.startsWith('commit') && !event.startsWith('ack'))).toEqual([`PUT watch ${WATCH_ID}`]);
+    expect(world.events.filter(event => !event.startsWith('commit') && !event.startsWith('ack'))).toEqual([`PUT watch ${WATCH_ID}`, 'resume 2']);
     expect(world.generation).toBe(2);
     // The store write resolves before the service adopts the binding, so the view can trail the store by a tick.
     await vi.waitFor(() => expect(restarted.watches.view().watches.every(watch => !watch.restoring)).toBe(true));
+    await restarted.watches.close();
+  });
+
+  it('retries an unconfirmed resume after restart without rewriting the restored watches', async () => {
+    const row: Watch = { id: WATCH_ID, botId: 'b', threadId: 'th', version: 1, config: CONFIG, state: 'active', createdAt: 1 };
+    const k8 = fakeK8([row]);
+    const { watches, store } = await connected(k8);
+    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
+    await watches.verifyEditor();
+    world.digest = 'e'.repeat(64);
+    await watches.refresh();
+    const realFetch = world.fetch;
+    let loseResumeReceipt = true;
+    (world as { fetch: typeof fetch }).fetch = (async (input, init) => {
+      const response = await realFetch(input, init);
+      if (loseResumeReceipt && String(input).endsWith('/v1/generation/resume')) throw new TypeError('socket hang up');
+      return response;
+    }) as typeof fetch;
+
+    await expect(watches.upgradeTemplate()).rejects.toMatchObject({ code: 'watch_restore_failed' });
+    expect(world.sealed).toBe(false);
+    expect(await store.read()).toMatchObject({ generation: 2, restoring: [] });
+    await watches.close();
+
+    loseResumeReceipt = false;
+    world.events.length = 0;
+    const restarted = await service(k8);
+    await vi.waitFor(async () => expect(((await store.read()) as ConnectedBinding).restoring).toBeUndefined());
+    expect(world.events).toEqual(['resume 2']);
     await restarted.watches.close();
   });
 
@@ -427,13 +462,15 @@ describe('WatchService', () => {
     world.cloudflare = (method, route) => {
       if (lost && method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)) {
         lost = false;
-        world.generation = 2; world.sealed = false; world.watches.clear(); world.inbox = [];
+        world.generation = 2; world.sealed = true; world.watches.clear(); world.inbox = [];
         throw new TypeError('socket hang up');
       }
       return undefined;
     };
     await watches.upgradeTemplate();
     expect(world.generation).toBe(2);
+    expect(world.events).toContain('resume 2');
+    expect(world.sealed).toBe(false);
     expect(((await store.read()) as ConnectedBinding).generation).toBe(2);
     await watches.refresh();
     expect(watches.view().connection).toMatchObject({ state: 'connected', generation: 2 });

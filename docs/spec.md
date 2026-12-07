@@ -1191,9 +1191,10 @@ The instance is named by the binding ID and its `generation`.
   ECDSA P-256 public keys are pinned in the template by key ID and require a
   signed recipient that matches the Worker URL or a custody-provisioned
   recipient ID. The Hub deduplicates events in `push_dedupe` before evaluating
-  matching active watches and refuses a sealed generation with
-  `503 generation_sealed`. Push watches have no alarm and resume evaluation
-  when an inbox acknowledgement clears `inbox_full`. The Hub stores only
+  matching active watches. A sealed generation, including a new generation
+  awaiting restoration, returns `503 generation_sealed` with `Retry-After: 5`
+  before writing dedupe or inbox rows. Push watches have no alarm and resume
+  evaluation when an inbox acknowledgement clears `inbox_full`. The Hub stores only
   numeric readings and event hashes from the push. Public requests count
   toward the Worker's quota, including requests rejected before the Hub.
 - **`watch-inbox.v1`.** `GET /v1/inbox?after=<seq>` (≤ 64 hits, ascending,
@@ -1261,12 +1262,15 @@ order, and Durable Object state is never migrated:
    `generation` (a new, empty hub) only when the old one is sealed with no
    unacknowledged hit; otherwise it refuses with `generation_not_drained`. The
    Host writes the new generation into its binding record on the receipt.
-4. **Restore.** The role rewrites every non-removed watch from the Host's
-   ledger, and the Host starts a reader for the new generation at cursor 0.
-   The binding record names each watch still to write together with the new
-   generation, so a failed write is retried (on refresh and on restart) and
-   never switches again. A new connection after a disconnect starts the same
-   way: its empty hub is filled from the ledger's non-removed watches.
+4. **Restore and resume.** The new hub starts sealed, accepts watch writes,
+   and keeps pull alarms and signed push evaluation stopped. The role
+   rewrites every non-removed watch from the Host's ledger. The Host then
+   calls `resumeWatchGeneration` for the new generation, including when the
+   ledger has no watches, and reads its inbox from cursor 0. The binding record
+   retains the watches left to write and keeps an empty restore list until
+   resume succeeds. Refresh or restart retries the pending work on the same
+   generation. A new connection starts at generation 1 and can evaluate
+   watches as soon as they are written.
 
 After the switch the old hub never checks again; it deletes its watch rows
 only when it is sealed with an empty inbox, and otherwise deletes nothing, so

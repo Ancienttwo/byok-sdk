@@ -216,7 +216,8 @@ async function accountSubdomain(call: CloudflareCall): Promise<string> {
  *    route is a script setting the upload does not touch;
  * 4. on its receipt the Host writes `generation` into its binding record, the
  *    role rewrites every non-removed watch from the K8 ledger with
- *    {@link writeWatch}, and the Host starts a new inbox reader whose cursor is 0.
+ *    {@link writeWatch}, and the role calls {@link resumeWatchGeneration} to
+ *    enable evaluations. The Host reads the new generation from cursor 0.
  *
  * Retry and recovery. When the Worker already serves `generation`, an earlier
  * attempt's upload landed although its answer was lost: the upload is sent
@@ -261,8 +262,9 @@ export async function sealWatchGeneration(worker: WatchWorkerAdmin, input: { gen
 }
 
 /**
- * `POST /v1/generation/resume`: undoes a seal when the switch is abandoned
- * (ADR-059 D5); the generation checks again from its watches' due times.
+ * `POST /v1/generation/resume`: enables evaluations after all watches are
+ * restored into a new generation, or undoes the seal on an abandoned switch.
+ * Pull checks run from the watches' due times.
  * Idempotent. `generation_mismatch` when the Worker serves another generation:
  * an upload the caller thought failed has landed, and the upgrade is finished
  * with {@link upgradeWatchTemplate} instead.

@@ -77,7 +77,7 @@ interface InboxRow { readonly seq: number; readonly watch_id: string; readonly v
  * - `inbox`: unacknowledged hits by `seq`.
  * - `push_dedupe`: signed event identities until their replay windows close.
  * - `meta`: one row; the binding generation this instance serves, whether it
- *   is sealed for the handoff to the next generation, the UTC day's counters
+ *   is sealed during restoration or handoff, the UTC day's counters
  *   and `last_seq`, the issuer of `seq`, so seqs stay monotonic within a
  *   generation even after an ack drained the inbox.
  */
@@ -90,6 +90,9 @@ const SCHEMA = [
 ];
 
 const utcDay = (instant: number): string => new Date(instant).toISOString().slice(0, 10);
+
+/** A new upgrade target starts sealed, including before its first admin or inbox request. */
+const isSealed = (meta: MetaRow, generation: number): boolean => meta.generation === 0 ? generation > 1 : meta.sealed === 1;
 
 /** The `WatchHub` instance surface workerd calls. */
 export interface WatchHubInstance {
@@ -134,7 +137,7 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSourceBind
       const url = new URL(request.url);
       if (request.method === 'POST' && url.pathname === INGEST_PUSH_PATH) {
         if (!(await this.#current(deployment.generation, false))) return routeError(404, 'not_found', 'this hub belongs to a retired generation');
-        return this.#ingestPush(await request.json() as VerifiedWatchPush);
+        return this.#ingestPush(await request.json() as VerifiedWatchPush, deployment.generation);
       }
       const match = matchWatchRoute(request.method, url.pathname);
       if ('miss' in match) return match.miss === 404 ? routeError(404, 'not_found', 'no such route') : routeError(405, 'method_not_allowed', 'method not allowed');
@@ -213,12 +216,12 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSourceBind
       if (latestSeq !== null) this.#ring({ latestSeq });
     }
 
-    #ingestPush(event: VerifiedWatchPush): Response {
+    #ingestPush(event: VerifiedWatchPush, generation: number): Response {
       const { receivedAt, dedupeKey, sourceId } = event;
       const source = sources.get(sourceId);
       if (!source?.push) return routeError(404, 'not_found', 'no such push source');
       const meta = this.#meta();
-      if (meta.sealed === 1) {
+      if (isSealed(meta, generation)) {
         const response = routeError(503, 'generation_sealed', 'the WatchHub generation is sealed');
         response.headers.set('retry-after', '5');
         return response;
@@ -473,15 +476,18 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSourceBind
     /**
      * `POST /v1/generation/resume { generation }`: a sealed hub checks again,
      * from the due times its watches kept; a past due time fires at once. The
-     * recovery of a handoff whose deploy did not land. Idempotent; another
+     * Host calls this after restoring all watches into a new generation or
+     * to recover a handoff whose deploy did not land. Idempotent; another
      * generation changes nothing, as for a seal.
      */
     async #resume(request: Request, deployment: WatchDeployment): Promise<Response> {
       const generation = await readGeneration(request);
       if (generation === undefined) return routeError(400, 'bad_request', 'body must be { generation: positive integer }');
-      if (generation === deployment.generation && this.#meta().sealed === 1) {
-        const now = deps.now();
-        this.#ctx.storage.transactionSync(() => this.#writeMeta({ rowsWritten: 0 }, now, { sealed: false }));
+      if (generation === deployment.generation) {
+        if (this.#meta().sealed === 1) {
+          const now = deps.now();
+          this.#ctx.storage.transactionSync(() => this.#writeMeta({ rowsWritten: 0 }, now, { sealed: false }));
+        }
         await this.#reschedule(false);
       }
       return json(this.#generationState(deployment));
@@ -497,8 +503,8 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSourceBind
     /**
      * Whether this instance serves the deployed generation (D5). The first
      * inbox or admin request claims the generation named by the Worker. A
-     * vendor event can't match a watch before that claim, so it leaves an
-     * unclaimed Hub untouched. After the switch the vars carry another generation
+     * vendor event leaves the unclaimed hub untouched, even if the upgrade
+     * gate rejects it. After the switch the vars carry another generation
      * and the Worker routes to another hub; this one never checks again: its
      * next alarm deletes the alarm and closes the doorbells. It deletes its
      * watches only when it was sealed and its inbox is empty, which is the
@@ -509,7 +515,7 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSourceBind
       const meta = this.#meta();
       if (meta.generation === generation) return true;
       if (meta.generation === 0) {
-        if (claim) this.#sql.exec(`UPDATE meta SET generation = ? WHERE id = 1`, generation).toArray();
+        if (claim) this.#sql.exec(`UPDATE meta SET generation = ?, sealed = ? WHERE id = 1`, generation, Number(isSealed(meta, generation))).toArray();
         return true;
       }
       if (meta.sealed === 1 && this.#pendingCount() === 0) {
