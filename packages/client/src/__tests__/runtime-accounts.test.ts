@@ -42,6 +42,13 @@ function adapter(id: string, accounts: boolean, usage = vi.fn(async (_options?: 
 }
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+const RUNNING = new Set(['starting', 'waiting', 'verifying']);
+/** Waits until every sign-in ended and its account was recorded (file writes take more than a tick under load). */
+const settled = (accounts: RuntimeAccounts) => vi.waitFor(() => {
+  const open = accounts.view().flatMap(entry => [entry.default.signIn, entry.adding, ...entry.accounts.map(account => account.signIn)])
+    .filter(signIn => signIn !== null && RUNNING.has(signIn.phase));
+  if (open.length) throw new Error('a sign-in is still running');
+});
 
 function harness(options: { identity?: (configDir: string | undefined) => { email: string; organization?: string } | undefined; usage?: ReturnType<typeof vi.fn> } = {}) {
   const logins: FakeLogin[] = [];
@@ -121,7 +128,7 @@ describe('RuntimeAccounts sign-in', () => {
     await tick();
     expect(accounts.view()[0]!.adding).toMatchObject({ phase: 'waiting', url: 'https://claude.ai/oauth/authorize?code=1', needsCode: true });
     login.exit(0);
-    await tick(); await tick();
+    await settled(accounts);
     const [added] = accounts.list('claude');
     expect(added).toMatchObject({ runtime: 'claude', identity: { email: 'second@example.com' }, paused: false });
     expect(accounts.configDir('claude', added!.id)).toBe(configDir);
@@ -134,12 +141,11 @@ describe('RuntimeAccounts sign-in', () => {
     await accounts.signIn('claude', { kind: 'new' });
     const configDir = logins[0]!.env.CLAUDE_CONFIG_DIR!;
     logins[0]!.exit(0);
-    await tick(); await tick();
+    await settled(accounts);
     expect(accounts.list()).toEqual([]);
     expect(accounts.view()[0]!.adding).toMatchObject({ phase: 'failed', error: 'duplicate' });
-    await tick();
-    expect(removedKeychain).toEqual([configDir]);
-    await expect(fs.stat(configDir)).rejects.toMatchObject({ code: 'ENOENT' });
+    await vi.waitFor(() => expect(removedKeychain).toEqual([configDir]));
+    await vi.waitFor(() => expect(fs.stat(configDir)).rejects.toMatchObject({ code: 'ENOENT' }));
   });
 
   it('signs an account out when signing it in again lands on another account it already has', async () => {
@@ -148,14 +154,14 @@ describe('RuntimeAccounts sign-in', () => {
     await accounts.load();
     await accounts.signIn('claude', { kind: 'new' });
     logins[0]!.exit(0);
-    await tick(); await tick();
+    await settled(accounts);
     const [first] = accounts.list('claude');
     const configDir = accounts.configDir('claude', first!.id)!;
     // Signing it in again with the default account's login replaces the folder's sign-in: it must not keep running as "first".
     next = 'default@example.com';
     await accounts.signIn('claude', { kind: 'account', id: first!.id });
     logins[1]!.exit(0);
-    await tick(); await tick();
+    await settled(accounts);
     expect(accounts.list('claude')).toEqual([]);
     expect(accounts.configDir('claude', first!.id)).toBeUndefined();
     expect(accounts.view()[0]!.accounts).toEqual([]);
@@ -175,7 +181,7 @@ describe('RuntimeAccounts sign-in', () => {
     await accounts.load();
     await accounts.signIn('claude', { kind: 'new' });
     logins[0]!.exit(0);
-    await tick(); await tick();
+    await settled(accounts);
     expect(reads).toContainEqual(['/home/me/claude-work', '/home/me']);
     expect(accounts.list('claude')).toHaveLength(1);
   });
@@ -188,9 +194,9 @@ describe('RuntimeAccounts sign-in', () => {
     const configDir = logins[0]!.env.CLAUDE_CONFIG_DIR!;
     expect(accounts.cancelSignIn(started.sessionId)).toMatchObject({ ok: true, phase: 'cancelled' });
     expect(logins[0]!.killed).toBe(true);
-    await tick(); await tick();
+    await settled(accounts);
     expect(accounts.list()).toEqual([]);
-    await expect(fs.stat(configDir)).rejects.toMatchObject({ code: 'ENOENT' });
+    await vi.waitFor(() => expect(fs.stat(configDir)).rejects.toMatchObject({ code: 'ENOENT' }));
   });
 
   it('signs the default account in without moving its directory, and refuses accounts on a single-account runtime', async () => {
@@ -210,7 +216,7 @@ describe('RuntimeAccounts sign-in', () => {
     await accounts.load();
     await accounts.signIn('claude', { kind: 'new' });
     logins[0]!.exit(0);
-    await tick(); await tick();
+    await settled(accounts);
     const [account] = accounts.list('claude');
     const configDir = accounts.configDir('claude', account!.id)!;
     await accounts.usage('claude', account!.id);
