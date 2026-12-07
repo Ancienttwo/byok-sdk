@@ -814,7 +814,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       ["codex", "↑", "needs update"],
       ["opencode", "?", "not checked"],
       ["grok", "◐", "check timed out"],
-      ["dsh", "⊘", "version blocked"],
+      ["dsh", "⊘", "version can’t be used"],
       ["agy", "■", "not installed"],
       ["pi", "✕", "can't run"],
     ] as const;
@@ -847,9 +847,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:settings-agent-codex-signin-cmd")).toBe(false);
     expect(app.shows("id:settings-agent-codex-notice")).toBe(true);
     expect(app.shows("id:settings-agent-codex-upgrade >> text:Update to 0.174.0 or newer")).toBe(true);
-    expect(app.shows("text:Minimum version")).toBe(false);
+    expect(app.shows("text:Oldest version that works")).toBe(false);
     await app.press("id:settings-agent-codex-details");
-    expect(app.shows("text:Minimum version")).toBe(true);
+    expect(app.shows("text:Oldest version that works")).toBe(true);
 
     // A CLI without a known login command shows no command, only its note and Check again.
     for (const id of ["opencode", "grok", "dsh", "agy"]) {
@@ -861,7 +861,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     }
     expect(app.shows("id:settings-agent-agy-signin-note >> text:Install Antigravity, then choose Check again.")).toBe(true);
     await app.press("id:settings-agent-opencode");
-    expect(app.shows("id:settings-agent-opencode-signin-note >> text:Sign in with OpenCode itself, then choose Check again.")).toBe(true);
+    expect(app.shows("id:settings-agent-opencode-signin-note >> text:Sign in inside OpenCode, then choose Check again.")).toBe(true);
     expect(app.shows("id:settings-agent-opencode-notice")).toBe(false);
 
     // Initial load sends default (no checkAuth: true).
@@ -1242,10 +1242,10 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
       [{ outcome: "available", verdict: "allow", authPresent: undefined }, undefined, "not-checked", "not checked"],
       [{ outcome: "timeout" }, undefined, "check-timed-out", "check timed out"],
       [{ outcome: "refused", reason: "version_unsupported" }, undefined, "needs-update", "needs update"],
-      [{ outcome: "available", verdict: "block", authPresent: true }, undefined, "version-blocked", "version blocked"],
+      [{ outcome: "available", verdict: "block", authPresent: true }, undefined, "version-blocked", "version can’t be used"],
       [{ outcome: "not-found" }, undefined, "not-installed", "not installed"],
       [{ outcome: "refused" }, undefined, "cant-run", "can't run"],
-      [{ outcome: "available", verdict: "allow", authPresent: true }, { rejectedDuringTurn: true }, "rejected-during-turn", "rejected during a turn"],
+      [{ outcome: "available", verdict: "allow", authPresent: true }, { rejectedDuringTurn: true }, "rejected-during-turn", "turned down while working"],
     ];
     for (const [input, options, expectedKey, expectedLabel] of cases) {
       const meta = runtimeStatus(input, options);
@@ -1265,7 +1265,7 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
     expect(runtimeSignInGuidance("agy")).toMatchObject({ kind: "command", command: "agy acp --login" });
     expect(runtimeSignInGuidance("pi")).toMatchObject({ kind: "byok" });
     for (const id of ["grok", "opencode", "dsh"]) {
-      expect(runtimeSignInGuidance(id)).toEqual({ kind: "cli-unknown", note: "Sign in with the CLI's own command" });
+      expect(runtimeSignInGuidance(id)).toEqual({ kind: "cli-unknown", note: "Sign in inside the AI app itself" });
     }
   });
 });
