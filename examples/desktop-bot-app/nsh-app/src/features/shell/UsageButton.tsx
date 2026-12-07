@@ -105,7 +105,7 @@ export function UsageButton() {
           onOpenChange={(next) => open.set(next)}
           placement="top"
           align="start"
-          class="w-80 gap-1 p-2"
+          class="w-96 gap-1 p-2"
           trigger={
             <Button
               testID="usage-chip"
@@ -190,10 +190,10 @@ function UsageRow(props: { summary: UsageSummary; onPress: () => void }) {
       onPress={props.onPress}
     >
       <Avatar name={props.summary.label} class="size-7" />
-      <View class="flex-1 min-w-0 flex-row items-baseline gap-1">
-        <Text class="min-w-0 shrink text-sm text-foreground line-clamp-1">{props.summary.label}</Text>
+      <View class="flex-1 min-w-0 flex-row items-baseline gap-1 overflow-hidden">
+        <Text class="shrink-0 text-sm text-foreground">{props.summary.label}</Text>
         <If when={props.summary.plan}>
-          {(plan) => <Text class="shrink-0 text-xs text-muted-foreground">· {plan()}</Text>}
+          {(plan) => <Text class="min-w-0 shrink text-xs text-muted-foreground line-clamp-1">· {plan()}</Text>}
         </If>
       </View>
       <If when={props.summary.state === "signedOut"}>
