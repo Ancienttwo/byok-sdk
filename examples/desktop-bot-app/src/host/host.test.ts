@@ -40,6 +40,7 @@ import { EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
 import { effectsMcpToolRules } from './effects/mcp-endpoint.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+import { cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, type CloudflareCliInstallation } from '../watch/cf-cli.ts';
 
 import { inboundMcpPost } from './connect/endpoint.ts';
 import { runInboundMcpStdio } from './connect/stdio.ts';
@@ -150,7 +151,7 @@ const hostFiles = async (dir: string) => Promise.all((await readdir(dir)).sort()
 }));
 
 /** Starts a supervised Host and returns the first `stopped` state, after its shutdown. */
-async function stoppedState(config: HostCompositionOptions): Promise<HostState> {
+async function stoppedState(config: Parameters<typeof superviseHost>[0]): Promise<HostState> {
   const input = new PassThrough(), output = new PassThrough();
   const stopped = new Promise<HostState>(resolve => createInterface({ input: output }).on('line', line => {
     const message = JSON.parse(line) as { event?: string; state: HostState };
@@ -188,6 +189,39 @@ async function createKeysStore041(file: string): Promise<void> {
 }
 
 describe('desktop Host composition', () => {
+  it('answers hello and runs the Host while cf is still installing', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = options();
+    const daemon = vi.spyOn(client, 'createDaemonWithAdapters');
+    onTestFinished(() => daemon.mockRestore());
+    const { promise: pending, resolve: finishInstall } = Promise.withResolvers<CloudflareCliInstallation>();
+    const installCloudflareCli = vi.fn(() => pending);
+    const input = new PassThrough(), output = new PassThrough();
+    const lines = createInterface({ input: output });
+    const hello = once(lines, 'line');
+    const host = superviseHost({ ...config, installCloudflareCli }, { input, output });
+    void host.catch(() => {}); // The finally block awaits the Host even if it stops before the install starts.
+    const installed = { ...cfInstallLayout(config.hostStorageRoot), skillId: CLOUDFLARE_CLI_SKILL_ID };
+    try {
+      input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
+      expect(JSON.parse((await hello)[0])).toEqual({ id: 1, result: { bridgeVersion: BRIDGE_VERSION } });
+      await vi.waitFor(() => expect(installCloudflareCli).toHaveBeenCalledOnce());
+      const resolveOfferOptions = daemon.mock.calls[0]![0].resolveOfferOptions!;
+      const offer = { taskId: 'test-offer', agentRef: { agentId: 'test-agent', profileRevision: '1' } };
+      expect(resolveOfferOptions(offer)).not.toHaveProperty('cloudflareCli');
+      finishInstall(installed);
+      await vi.waitFor(() => expect(resolveOfferOptions(offer)).toHaveProperty('cloudflareCli', {
+        binDir: installed.binDir, skillId: installed.skillId, skillDir: installed.skillDir,
+      }));
+    } finally {
+      finishInstall(installed);
+      input.end();
+      await host;
+      lines.close();
+    }
+  });
+
   it('pairs in process on the first start only', { timeout: 120_000 }, async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
@@ -1252,7 +1286,9 @@ describe('desktop Host composition', () => {
     new HostLedger(k8LedgerDb, k8LedgerTenant(config.productId), { ...botLedgerOptions, expectedFormats: { k8: 6 } }).close();
     const before = await hostFiles(hostDir);
 
-    const stopped = await stoppedState(config);
+    const installCloudflareCli = vi.fn();
+    const stopped = await stoppedState({ ...config, installCloudflareCli });
+    expect(installCloudflareCli).not.toHaveBeenCalled();
     expect(stopped).toMatchObject({
       state: 'stopped', pid: process.pid, storeRefused: true,
       reason: expect.stringMatching(/^Store bot-collaboration-ledger at .* is rejected \(host_store_format_unsupported\): This Host ledger holds k8 format 6; this build reads \d+/),
