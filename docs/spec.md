@@ -1239,7 +1239,8 @@ and refuses dry runs and watch changes. Topology H is outside the Watch contract
 
 The custody and deployment operations (`@byok-sdk/watch-worker/custody`) run
 under `byok-cloudflare-custody` (ADR-058 D5). `connectWatchWorker`,
-`upgradeWatchTemplate`, `putWatchSecret` and `rotateWatchInboxKey` invoke the
+`upgradeWatchTemplate`, `putWatchSecret`, `deleteWatchSecret` and
+`rotateWatchInboxKey` invoke the
 pre-installed `cf` CLI (requiring Node, as `cloudflare.config.ts` does not
 support Bun) using the user's `cf` login to deploy the Worker and write Worker
 secrets, while Watch admin writes (`PUT` / `DELETE /v1/watches/<id>`,
@@ -1291,7 +1292,7 @@ tier Cloudflare stops the service until the daily reset at 00:00 UTC, and hits
 already in the inbox are kept; whether to subscribe to a paid plan is the
 user's decision. The Bot never suggests subscribing.
 
-### K8 watches (ADR-059)
+### K8 watches (ADR-059, ADR-063)
 
 In `@byok-sdk/bot-collaboration` a watch is a K8 record, not a K4 routine. A
 Topology L Host passes `BotOptions.watches` (`WatchOptions`): its template's
@@ -1322,20 +1323,29 @@ connection `unsupported` is refused with `watch_topology_unsupported`.
   offer that names one is refused at construction. They are offered only while
   the connection is `connected`, never on a watch or room Turn, and their draft
   schemas come from `watchDraftSchemas`. When a Turn proposes one, K8 runs
-  `checkWatchConfig`, refuses `watch_secret_missing:<name>` for a source secret
-  that is not `in_worker`, and refuses `watch_not_found` for a watch the Bot
-  does not own. A create or an update is then dry-run once on the Worker
-  outside the transaction; the card carries the config, the preview (value,
-  data time, whether the condition holds, next check) and the
-  `projectWatchUsage` estimate. A failed dry run records
+  `checkWatchConfig`, refuses `watch_secret_missing:<name>` for a required
+  `source.secrets` entry that is not `in_worker` (optional rotation
+  `previousSecret` is not required), refuses `watch_push_fanout_limit` when
+  more than `WATCH_PUSH_FANOUT_MAX` (32) non-removed push watches would share
+  one `(sourceId, params)`, and refuses `watch_not_found` for a watch the Bot
+  does not own. For a `do_alarm_pull` source, a create or update is dry-run once
+  on the Worker outside the transaction; the card carries the config, the pull
+  preview (value, data time, whether the condition holds, next check) and the
+  `projectWatchUsage` estimate, while a failed dry run records
   `watch_dry_run_failed:<code>` (`watch_dry_run_timeout`, `watch_unreachable`
-  without a code) as a rejected action. A pause, a resume or a remove gets its
+  without a code) as a rejected action. For a `signed_vendor_push` source, K8
+  skips `/v1/dry-run` without fabricating a reading and builds the card directly
+  with the push endpoint path, verified secret readiness and the usage estimate
+  (`pushWatchCount`). A pause, a resume or a remove gets its
   card at once. A confirmed card writes the watch row in its settle
   transaction; the Worker admin write runs through the custody role.
   `Settings › Connectors › Cloudflare` shows the sign-in state from
   `cf auth whoami` with login (defaulting to `cf auth login --no-browser`
-  device-code flow), re-login and sign-out controls, data-source secret custody
-  forms, usage disclaimer and the device-wide watch list (no token input);
+  device-code flow), re-login and sign-out controls, data-source and push
+  verification secret custody forms (including optional `previousSecret`
+  deletion after rotation), push webhook URLs, usage disclaimer (including the
+  100,000 daily Worker request allowance and disconnect/reconnect recovery if a
+  push URL leaks) and the device-wide watch list (no token input);
   each Bot has its own connector toggle in Bot settings (ADR-059 D14).
 - **Owner changes.** `watchRows(botId?)` and `liveWatches(botId)` read the
   rows. `setWatchState(watchId, state, ...by)` pauses, resumes or removes a
@@ -1362,8 +1372,9 @@ connection `unsupported` is refused with `watch_topology_unsupported`.
   and `forward_to_thread`. Any external write action in the spawned thread is
   still gated by the per-tool `ask` confirmation card (ADR-058 D1, ADR-059 D7).
 - **ContextPack.** A Turn other than a room seat gets a `watches` section:
-  the connection, the catalog sources (label, unit, params, cadence, sessions,
-  release and secret states) and the Bot's watches with their config and,
+  the connection, the catalog sources (label, unit, tz, channel, params and
+  secret states) and the Bot's watches with their config (pull watches include
+  `every` and `window`; push watches omit both) and,
   when the status reports the same version, their run status. The system
   prompt adds the watch guidance for the connection; a hit Turn gets none.
 - **Status.** An idle watch thread's reason is
@@ -5877,7 +5888,7 @@ every supported runtime (Claude Code, Codex, agy and Pi).
 
 ## Desktop one-button AI sign-in
 
-Desktop Host bridge version 25 adds `agents.*`. The person signs in to an AI
+Desktop Host bridge version 26 adds `agents.*`. The person signs in to an AI
 with one button; the app never asks them to run a command.
 
 - `agents.signInStart({ runtime })` runs that AI's own login program from the

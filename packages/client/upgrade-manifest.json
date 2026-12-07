@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "55752b31831d8cb330de599df0fda93c6437c1f2b9738d42b25f2e0833d4398f"
+    "snapshotSha256": "5acf22249fcc49f01463657a6dea6ee44e96f22c1d2f8a58b664bfcfe2eabf14"
   },
   "configFields": {
     "status": "tracked",
@@ -127,6 +127,29 @@
       "items": [
         "export:@byok-sdk/watch-worker/custody#deleteWatchSecret"
       ]
+    },
+    {
+      "id": "bot-collaboration-ledger-k8-format-9",
+      "impact": "breaking",
+      "acceptance": "reject",
+      "summary": "@byok-sdk/bot-collaboration records K8 ledger format 9 (#2721, ADR-063): Watch.config is the channel-discriminated WatchPullConfig | WatchPushConfig union (WatchPushConfig omits every and window) and WatchCard.preview is WatchPullPreview | WatchPushPreview. A format-8 or earlier ledger is refused at open with HostStoreFormatError and left unchanged; open a new ledger file at a new path.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-and-push-watch-cards-2721",
+      "items": [
+        "store:bot-collaboration-ledger"
+      ]
+    },
+    {
+      "id": "watch-push-cards-and-admission",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration/host-kit splits WatchCard.preview into WatchPullPreview | WatchPushPreview (WatchCardPreview) so signed_vendor_push proposals skip dryRun and carry { pushPath, vendor, usage }, and adds watch_push_fanout_limit to WatchErrorCode for the 32-watch per-(sourceId, params) fan-out cap (#2721, ADR-063).",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-and-push-watch-cards-2721",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchCardPreview",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchPullPreview",
+        "export:@byok-sdk/bot-collaboration/host-kit#WatchPushPreview"
+      ]
     }
   ],
   "changes": [
@@ -136,6 +159,31 @@
       "before": "optional schema-sha256=58f8a89f7ff38710",
       "after": "optional schema-sha256=3b3f35571b88f0ac",
       "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
+      "change": "changed",
+      "entry": "watch-push-cards-and-admission"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchCardPreview",
+      "change": "added",
+      "entry": "watch-push-cards-and-admission"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchErrorCode",
+      "change": "changed",
+      "entry": "watch-push-cards-and-admission"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchPullPreview",
+      "change": "added",
+      "entry": "watch-push-cards-and-admission"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#WatchPushPreview",
+      "change": "added",
+      "entry": "watch-push-cards-and-admission"
     },
     {
       "item": "export:@byok-sdk/client#RequestOrigin",
@@ -411,6 +459,13 @@
       "item": "export:@byok-sdk/watch-worker/custody#deleteWatchSecret",
       "change": "added",
       "entry": "watch-worker-delete-secret"
+    },
+    {
+      "item": "store:bot-collaboration-ledger",
+      "change": "changed",
+      "before": "k4=1 k8=8 ddl-sha256=10c5abc21474e995",
+      "after": "k4=1 k8=9 ddl-sha256=10c5abc21474e995",
+      "entry": "bot-collaboration-ledger-k8-format-9"
     }
   ]
 }

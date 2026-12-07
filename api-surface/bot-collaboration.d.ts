@@ -161,6 +161,7 @@
 //   WATCH_TOPOLOGY_UNSUPPORTED -> dist/rules/watches.d.ts
 //   Watch -> dist/rules/watches.d.ts
 //   WatchCard -> dist/rules/watches.d.ts
+//   WatchCardPreview -> dist/rules/watches.d.ts
 //   WatchCheck -> dist/rules/watches.d.ts
 //   WatchConnection -> dist/rules/watches.d.ts
 //   WatchContext -> dist/rules/watches.d.ts
@@ -169,6 +170,8 @@
 //   WatchFacts -> dist/rules/watches.d.ts
 //   WatchHit -> dist/rules/watches.d.ts
 //   WatchHitDisposition -> dist/rules/watches.d.ts
+//   WatchPullPreview -> dist/rules/watches.d.ts
+//   WatchPushPreview -> dist/rules/watches.d.ts
 //   WatchSecretState -> dist/rules/watches.d.ts
 //   WatchState -> dist/rules/watches.d.ts
 //   WatchThreadFact -> dist/rules/watches.d.ts
@@ -835,7 +838,7 @@ export { SYSTEM_PROMPT, applyDraftChoices, contextPack, outcomeOffer, outcomeSch
 export type { CheckedOffer, ConfirmableSpec, DraftChoices, MainAction, OutcomeOffer, TurnAction } from './schema.js';
 export type { Card, CollaborationState, Delegation, InputBatch, MessageRef, ReplyEntry, SealReason, Thread, ThreadOrigin, Turn, TurnSource, UserInput } from './model.js';
 export { threadFacts } from './thread-status.js';
-export { WATCH_RUN_DEADLINE_MS, WATCH_TOPOLOGY_UNSUPPORTED, WatchError, watchHitId, watchRequest, watchThreadId, type Watch, type WatchCard, type WatchCheck, type WatchConnection, type WatchContext, type WatchErrorCode, type WatchFacts, type WatchHit, type WatchHitDisposition, type WatchSecretState, type WatchState, type WatchesState, type WatchThreadFact } from './rules/watches.js';
+export { WATCH_RUN_DEADLINE_MS, WATCH_TOPOLOGY_UNSUPPORTED, WatchError, watchHitId, watchRequest, watchThreadId, type Watch, type WatchCard, type WatchCardPreview, type WatchCheck, type WatchConnection, type WatchContext, type WatchErrorCode, type WatchFacts, type WatchHit, type WatchHitDisposition, type WatchPullPreview, type WatchPushPreview, type WatchSecretState, type WatchState, type WatchesState, type WatchThreadFact } from './rules/watches.js';
 export { BOT_DREAM, BOT_ROUTINE, botRoutines } from './routines.js';
 export { DEFAULT_DREAM_MAX_DURATION_MS, DREAM_WAIT_MS, type DreamBot, type DreamingOptions, type DreamRecord, type DreamSkip, type DreamState, type OpenDream } from './dream.js';
 export { CommitConflict, commitInLedger, retainInLedger, revisionOf, type CardConnector, type CardStart } from './commit.js';
@@ -3055,20 +3058,27 @@ export interface WatchCheck {
     version: number;
     config: WatchConfig;
 }
+export interface WatchPullPreview {
+    value: number;
+    asOf: number;
+    checkedAt: number;
+    satisfied: boolean;
+    nextCheckAt: number | null;
+    usage: WatchUsageProjection;
+}
+export interface WatchPushPreview {
+    pushPath: string;
+    vendor: string;
+    usage: WatchUsageProjection;
+}
+export type WatchCardPreview = WatchPullPreview | WatchPushPreview;
 export interface WatchCard {
     watchId: string;
     version: number;
     config: WatchConfig;
     state: WatchState;
     threadId: string;
-    preview?: {
-        value: number;
-        asOf: number;
-        checkedAt: number;
-        satisfied: boolean;
-        nextCheckAt: number | null;
-        usage: WatchUsageProjection;
-    };
+    preview?: WatchCardPreview;
 }
 export interface WatchesState {
     rows: Record<string, Watch>;
@@ -3094,7 +3104,7 @@ export declare class WatchError extends Error {
     readonly reason: string;
     constructor(code: WatchErrorCode, reason?: string);
 }
-export type WatchErrorCode = 'watch_not_connected' | 'watch_not_enabled' | 'watch_upgrade_needed' | 'watch_topology_unsupported' | 'watch_not_found' | 'watch_limit' | 'watch_state' | 'watch_secret_missing' | 'watch_dry_run_failed' | 'watch_open' | 'watch_config_invalid' | 'watch_source_unknown' | 'watch_params_invalid' | 'watch_every_invalid' | 'watch_window_invalid';
+export type WatchErrorCode = 'watch_not_connected' | 'watch_not_enabled' | 'watch_upgrade_needed' | 'watch_topology_unsupported' | 'watch_not_found' | 'watch_limit' | 'watch_push_fanout_limit' | 'watch_state' | 'watch_secret_missing' | 'watch_dry_run_failed' | 'watch_open' | 'watch_config_invalid' | 'watch_source_unknown' | 'watch_params_invalid' | 'watch_every_invalid' | 'watch_window_invalid';
 export declare const WATCH_TOPOLOGY_UNSUPPORTED = "watch_topology_unsupported";
 export declare function watchThreadId(botId: string, watchId: string): string;
 export declare function watchHitId(bindingId: string, generation: number, seq: number): string;
