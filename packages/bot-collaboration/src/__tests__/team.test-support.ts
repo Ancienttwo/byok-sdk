@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { createByokServer, type ByokServer } from '@byok-sdk/server';
-import { createDaemonWithAdapters, freezeRuntimeAdapterDescriptor } from '@byok-sdk/client';
+import { createDaemonWithAdapters } from '@byok-sdk/client';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { BotStubAdapter, TEST_LOOPBACK_LONG_POLL, waitForReady } from '../../../../examples/basic/goal-btw.test-support.js';
 import { HostLedger } from '@byok-sdk/server/execution-core';
@@ -15,15 +15,6 @@ import { createBotPersonaProjection } from '../persona.js';
 import { enrollSecondDevice } from './second-device.test-support.js';
 import { botLedgerOptions } from '../compaction.js';
 import { settlingConnector } from '../card-connector.test-support.js';
-
-export class ReaderStubAdapter extends BotStubAdapter {
-  override readonly descriptor = freezeRuntimeAdapterDescriptor({
-    ...superDescriptor, coordinator: 'prompt-only', readerResourceFolders: true,
-    capabilities: { ...superDescriptor.capabilities, resume: true },
-  });
-}
-
-const superDescriptor = new BotStubAdapter().descriptor;
 
 /**
  * Real embedded server, HTTP, daemon, persona writes, and submit_result helper.
@@ -70,7 +61,7 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
   let http: Awaited<ReturnType<typeof listen>> | undefined = await listen(0);
   const address = http.address();
   if (!address || typeof address === 'string') throw new Error('Missing HTTP address');
-  const adapter: BotStubAdapter = new ReaderStubAdapter();
+  const adapter = new BotStubAdapter();
   const projection = createBotPersonaProjection();
   const daemon = createDaemonWithAdapters({ productId, productName: 'K8b', localAgentRelease: { version: '0.0.0-test' },
     serverUrl: `http://127.0.0.1:${address.port}`, storeDir: join(root, 'sdk'),

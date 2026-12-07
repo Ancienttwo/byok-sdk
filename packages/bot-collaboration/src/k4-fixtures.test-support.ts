@@ -1,12 +1,11 @@
 import type { BotOptions } from './host.js';
 import type { AgentEgressPolicy } from '@byok-sdk/client';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
+import { botStubDescriptor } from '../../../examples/basic/bot-stub-descriptor.test-support.js';
 
 /**
- * #1845 S1: the K4 test data that K8 reads, owned here so K8 needs no private example to typecheck or to run its
- * vectors. The values are the ones `examples/host-execution-core/src/test-support.ts` uses, so the daemon admits the
- * same egress policy revision and the routine and delivery vectors see the same template.
- * Only types come from the packages, so this module loads wherever the vectors do.
+ * #1845 S1: the K4 data used by K8's vectors. The values match `examples/host-execution-core/src/test-support.ts`
+ * so the daemon admits the same egress policy revision and the vectors see the same template.
  */
 export const policy: AgentEgressPolicy = {
   policyRevision: 'k4-v1', activity: { delivery: 'latest-value', maxCoalesceMs: 250, maxEventBytes: 262144 },
@@ -31,11 +30,8 @@ export function testProviderOptions(coordinator = 'default', keys = [coordinator
       overlays: Object.fromEntries(keys.map(key => [key, { classification: { tier: 'fast', capabilities: ['coding'] } }])),
     },
     runtime: {
-      turnAdmitted: ({ payload: { target } }) => target.lane === 'harness' && target.harnessId === 'pi',
-      describe: (_device, runtimeId) => runtimeId === 'pi' ? {
-        id: 'pi', selectionModes: ['device-default'], coordinator: 'prompt-only', readerResourceFolders: true,
-        capabilities: { steer: false, resume: true, mcpToolsets: true, approvalInteractive: false },
-      } : undefined,
+      turnAdmitted: ({ payload: { target } }) => target.lane === 'harness' && target.harnessId === botStubDescriptor.id,
+      describe: (_device, runtimeId) => runtimeId === botStubDescriptor.id ? botStubDescriptor : undefined,
     },
   };
 }
