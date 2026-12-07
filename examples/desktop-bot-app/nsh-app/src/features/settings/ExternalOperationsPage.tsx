@@ -12,7 +12,7 @@ type Backend = "browser" | "desktop";
 
 /**
  * Settings › External operations (DESIGN.md §26, ADR-058 D6, D9): the registered paths of agent-browser, Chrome for
- * Testing and agent-desktop, and the open sessions. The app ships none of these programs; Settings › MCP refuses them
+ * Testing and Cua Driver, and the open sessions. The app ships none of these programs; Settings › MCP refuses them
  * and points here. A save replaces the whole document, so each section saves the other one as it is, and one save
  * runs at a time: a second section's save built beside the first's would drop it.
  */
@@ -51,14 +51,14 @@ export function ExternalOperationsPage() {
 
 const FIELDS: Readonly<Record<Backend, readonly EffectsSettingsField[]>> = {
   browser: ["browser.agentBrowser", "browser.chrome"],
-  desktop: ["desktop.agentDesktop"],
+  desktop: ["desktop.cuaDriver"],
 };
 
 function savedPaths(settings: EffectsSettings, backend: Backend): Record<string, string> {
   if (backend === "browser") {
     return settings.browser ? { "browser.agentBrowser": settings.browser.agentBrowser, "browser.chrome": settings.browser.chrome } : {};
   }
-  return settings.desktop ? { "desktop.agentDesktop": settings.desktop.agentDesktop } : {};
+  return settings.desktop ? { "desktop.cuaDriver": settings.desktop.cuaDriver } : {};
 }
 
 /** The document a section's save sends: its own paths, or none, beside the other section as saved. */
@@ -68,7 +68,7 @@ function nextSettings(saved: EffectsSettings, backend: Backend, paths: Record<st
     const next = paths === null ? undefined : { agentBrowser: paths["browser.agentBrowser"]!, chrome: paths["browser.chrome"]! };
     return { ...(next ? { browser: next } : {}), ...(desktop ? { desktop } : {}) };
   }
-  const next = paths === null ? undefined : { agentDesktop: paths["desktop.agentDesktop"]! };
+  const next = paths === null ? undefined : { cuaDriver: paths["desktop.cuaDriver"]! };
   return { ...(browser ? { browser } : {}), ...(next ? { desktop: next } : {}) };
 }
 
