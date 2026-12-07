@@ -75,6 +75,20 @@ function configured(models: Record<string, ExecutionTemplate>) {
 }
 const frozenExecution = async (scope: string, turnId: string) => JSON.parse((await intentRow(scope, turnId))!.input) as ExecutionTemplate;
 
+it('freezes a hosted main Turn using the Bot model without provider settings or runtime descriptors', () => {
+  const state = stateOf({});
+  seedCollaboration(state);
+  const turn = state.turns.t1!;
+  turn.status = 'queued';
+  state.team.bots.main!.model = 'bot-model';
+  const { models: { default: template } } = testHostConfig();
+  const models = { default: template!, 'bot-model': template! };
+  const step = syncTurn(state, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined },
+    { ...SYNC_OPTIONS, providers: undefined }, () => {}, candidate => resolveTurnExecution(state, candidate, models, undefined, () => []));
+  expect(step).toMatchObject({ kind: 'freeze', input: { execution: { payload: { coordinator: true } } } });
+  expect(turn).toMatchObject({ provider: 'bot-model', status: 'processing' });
+});
+
 describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 D2b-2)', () => {
   beforeAll(async () => { opened = await openStore(); });
   afterAll(async () => { await opened?.close(); });
@@ -376,7 +390,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     const preferred = { ...NEW, deviceId: 'device' };
     const { config, store: hosts } = configured({ default: OLD, offline: OLD, preferred });
     const classification = { tier: 'fast' as const, capabilities: ['coding' as const] };
-    config.providers = { coordinator: 'default', overlays: {
+    config.providers = { overlays: {
       default: { classification, priority: 3 },
       offline: { classification, priority: 1, unavailable: true },
       preferred: { classification, priority: 2 },

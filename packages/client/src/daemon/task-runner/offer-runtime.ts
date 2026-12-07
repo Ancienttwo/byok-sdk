@@ -76,14 +76,14 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     });
     return undefined;
   }
-  const disableNativeWriteTools = localOptions.disableNativeWriteTools === true;
-  const { resourceFolders } = localOptions;
-  if (disableNativeWriteTools && (readerAttempt || preparation !== undefined || payload.nativeSessions !== undefined
-    || pick.descriptor.coordinator !== 'tools-off')) {
-    decline({ reason: `runtime ${pick.descriptor.id} cannot apply coordinator native-tool restrictions for this offer`,
-      retryable: false, code: 'tool_authorization_unsupported' });
+  const coordinator = payload.coordinator ? pick.descriptor.coordinator : undefined;
+  if (payload.coordinator && coordinator === undefined) {
+    decline({ reason: `runtime ${pick.descriptor.id} does not support coordinator offers`,
+      retryable: false, code: 'coordinator_unsupported' });
     return undefined;
   }
+  const disableNativeWriteTools = coordinator === 'tools-off';
+  const { resourceFolders } = localOptions;
   if (resourceFolders.length > 0 && (!readerAttempt || preparation !== undefined || pick.descriptor.readerResourceFolders !== true)) {
     decline({ reason: `runtime ${pick.descriptor.id} cannot run this offer with reader resource folders`,
       retryable: false, code: 'unsupported_input' });

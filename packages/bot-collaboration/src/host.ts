@@ -62,7 +62,7 @@ import { liveWatches, materializeWatchTurns, recordWatchHits, settleWatchCheck, 
 import { SYSTEM_PROMPT_MAX } from './rules/schema.js';
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
 import type { DaemonConfig } from '@byok-sdk/client';
-import { assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, coordinatorMode, dueQuotaReads, markQuotaFailure,
+import { assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, dueQuotaReads, markQuotaFailure,
   providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecution, threadChoices, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
   type ProviderConfiguration } from './providers.js';
 import type { InboundDisposition } from './rules/inbound.js';
@@ -524,15 +524,9 @@ export class BotCollaboration {
     const ledger = this.ledger.snapshot(), state = stateOf(ledger.application);
     const intent = Object.values(ledger.intents).find(row => row.taskId === taskId);
     const turn = intent && turnForIntent(state.turns, intent.key);
-    if (!intent || !turn || canonical(intent.execution.payload.agentRef) !== canonical(agentRef)) return undefined;
-    if (executorTurn(turn)) {
-      const resourceFolders = this.options.resourceFolders?.(turn.botId);
-      return resourceFolders?.length ? { resourceFolders } : undefined;
-    }
-    if (!isMainThread(state, turn.botId, turn.threadId) || 'sealed' in intent.execution.payload) return undefined;
-    const mode = coordinatorMode(this.options.runtime, intent.execution as ExecutionTemplate);
-    if (!mode) throw new Error('Coordinator runtime unavailable');
-    return mode === 'tools-off' ? { disableNativeWriteTools: true } : undefined;
+    if (!intent || !turn || !executorTurn(turn) || canonical(intent.execution.payload.agentRef) !== canonical(agentRef)) return undefined;
+    const resourceFolders = this.options.resourceFolders?.(turn.botId);
+    return resourceFolders?.length ? { resourceFolders } : undefined;
   };
 
   private providersFor(ledger: LedgerState, state: CollaborationState, botId: string, now = this.now(), limit = PROVIDER_ENUM_MAX) {

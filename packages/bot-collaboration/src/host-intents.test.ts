@@ -530,9 +530,11 @@ it('serializes Turns within one thread through terminal sync while readers in ot
   const other = await threadInput(bot, 'main', 'other');
   const main = await bot.input('main', 'main', { threadId: bot.mainThreadId() });
   expect(bot.core.intent(first.turnId)?.execution.payload.homeAccess).toBe('memory-reader');
+  expect(bot.core.intent(first.turnId)?.execution.payload).not.toHaveProperty('coordinator');
   expect(bot.core.intent(other.turnId)?.phase).toBe('inflight');
   expect(bot.core.intent(main)).toMatchObject({ phase: 'inflight' });
   expect(bot.core.intent(main)?.execution.payload.homeAccess).toBeUndefined();
+  expect(bot.core.intent(main)?.execution.payload).toHaveProperty('coordinator', true);
   expect(bot.core.intent(next)).toBeUndefined();
 
   const taskId = bot.core.intent(first.turnId)!.taskId;
@@ -755,12 +757,13 @@ it('cancels the fresh replacement through the original Turn id', async () => {
 it('rejects an unqualified coordinator write and blocks an offer when runtime qualification is lost', async () => {
   const runtime = testProviderOptions().runtime!;
   let qualified = true;
-  bot = openBot({}, { runtime: { ...runtime, describe: (device, id) => qualified ? {
+  bot = openBot({}, { providers: undefined, runtime: { ...runtime, describe: (device, id) => qualified ? {
     ...runtime.describe(device, id)!, coordinator: 'tools-off',
   } : undefined } });
   const first = await bot.input('qualified', 'qualified', { threadId: bot.mainThreadId() });
   const intent = bot.core.intent(first)!;
-  expect(bot.resolveOfferOptions({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({ disableNativeWriteTools: true });
+  expect(intent.execution.payload).toHaveProperty('coordinator', true);
+  expect(bot.resolveOfferOptions({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toBeUndefined();
   botDocument = id => id === intent.taskId ? {} : undefined;
   await bot.drain();
   qualified = false;
@@ -769,6 +772,16 @@ it('rejects an unqualified coordinator write and blocks an offer when runtime qu
   const blocked = await bot.input('unqualified', 'unqualified', { threadId: bot.mainThreadId() });
   expect(bot.core.intent(blocked)).toBeUndefined();
   expect(bot.snapshot().turns[blocked]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator runtime' });
+});
+
+it('records a device coordinator decline as a blocked Turn and settles the intent', async () => {
+  bot = openBot({});
+  const id = await bot.input('unsupported', 'First message', { threadId: bot.mainThreadId() });
+  const intent = bot.core.intent(id)!;
+  botTerminals.set(intent.taskId, { type: 'task.decline', payload: { code: 'coordinator_unsupported', retryable: false } });
+  await bot.drain();
+  expect(bot.snapshot().turns[id]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator runtime', conclusion: 'declined' });
+  expect(bot.core.intent(id)).toMatchObject({ conclusion: 'declined', generation: 0 });
 });
 
 it('rechecks a frozen provider choice and refuses an unavailable provider without substituting another', async () => {

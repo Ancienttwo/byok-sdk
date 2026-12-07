@@ -164,8 +164,8 @@ type OfferOptionsResolver = NonNullable<DaemonConfig['resolveOfferOptions']>;
 type OfferMcpToolRules = NonNullable<NonNullable<ReturnType<OfferOptionsResolver>>['mcpToolRules']>;
 
 /**
- * Single `DaemonConfig.resolveOfferOptions` hook merging K8's per-Turn options (`resourceFolders`,
- * `disableNativeWriteTools`) with the Host's widget and effects `mcpToolRules` (ADR-043 revised, ADR-058 D1).
+ * Single `DaemonConfig.resolveOfferOptions` hook merging K8's reader resource folders with the Host's
+ * widget and effects `mcpToolRules` (ADR-057 D2, ADR-058 D1).
  */
 export function lateOfferOptions(mcpToolRules: (origin: RequestOrigin) => OfferMcpToolRules): {
   readonly resolve: OfferOptionsResolver;

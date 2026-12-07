@@ -113,6 +113,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
 
   function offer(taskId: string, agentId: string, options: {
     reader?: boolean;
+    coordinator?: true;
     sessionRef?: string;
     agentMemory?: 'none';
     profileRevision?: string;
@@ -124,6 +125,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
       agentRef: { agentId, profileRevision: options.profileRevision ?? 'r1' },
       target: { lane: 'harness', harnessId: options.runtime ?? 'pi', selection: { mode: 'device-default' } },
       ...(options.reader === true ? { homeAccess: 'memory-reader' as const } : {}),
+      ...(options.coordinator ? { coordinator: options.coordinator } : {}),
       ...(options.requiredToolsets === undefined ? {} : { requiredToolsets: options.requiredToolsets }),
       ...(options.agentMemory === undefined ? {} : { agentMemory: options.agentMemory }),
       ...(options.sessionRef === undefined ? FRESH_OFFER : { session: { mode: 'resume' as const, sessionRef: options.sessionRef } }),
@@ -355,11 +357,10 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const harness = await start({
       hostReservedToolsets: { connectors: { mcpServers: { reader: serverFor('reader'), writer: serverFor('writer') } } },
       resolveOfferOptions: () => ({
-        disableNativeWriteTools: true,
         mcpToolRules: [{ server: 'reader', tool: 'echo', access: 'read' }],
       }),
     });
-    offer('main-writer', 'coordinator', { requiredToolsets: ['connectors'] });
+    offer('main-writer', 'coordinator', { coordinator: true, requiredToolsets: ['connectors'] });
     await claimed('main-writer');
     const { disableNativeWriteTools, mcpServers, mcpToolsetTools } = harness.pi.startCalls[0]!.ctx;
     expect(disableNativeWriteTools).toBe(true);
@@ -371,13 +372,21 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     expect(mcpToolsetTools?.reader?.tools.map(tool => tool.name)).toEqual(['echo']);
   });
 
-  it('declines tool-off on a prompt-only coordinator writer before claim', async () => {
+  it('runs a prompt-only coordinator offer without disabling native writes', async () => {
     const agy = new StubRuntimeAdapter('agy');
     Object.defineProperty(agy, 'descriptor', { value: new AgyAdapter().descriptor });
-    await start({ resolveOfferOptions: () => ({ disableNativeWriteTools: true }) }, undefined, [agy]);
-    offer('agy-tool-off', 'coordinator', { runtime: 'agy' });
-    expect(await declined('agy-tool-off')).toMatchObject({ retryable: false, code: 'tool_authorization_unsupported' });
-    expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'agy-tool-off')).toBe(false);
+    await start({}, undefined, [agy]);
+    offer('agy-prompt-only', 'coordinator', { runtime: 'agy', coordinator: true });
+    await claimed('agy-prompt-only');
+    expect(agy.startCalls[0]!.ctx.disableNativeWriteTools).toBeUndefined();
+  });
+
+  it('declines a coordinator offer before claim if the picked runtime has no mode', async () => {
+    const runtime = new StubRuntimeAdapter('codex');
+    await start({}, undefined, [runtime]);
+    offer('unsupported-coordinator', 'coordinator', { runtime: 'codex', coordinator: true });
+    expect(await declined('unsupported-coordinator')).toMatchObject({ retryable: false, code: 'coordinator_unsupported' });
+    expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'unsupported-coordinator')).toBe(false);
   });
 
   it('reuses a git resource worktree on resume and removes it after the active turn releases', async () => {

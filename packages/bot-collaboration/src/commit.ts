@@ -111,6 +111,7 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
   }
   const facts: SyncFacts = {
     intent: intentFacts(s).intent,
+    declineCode: () => terminal?.type === 'task.decline' ? terminal.payload.code : undefined,
     executionStarted: id => { const row = intentFor(s, id); return !!row && !!s.executions[row.taskId]?.started; },
     executionStartedAt: id => { const row = intentFor(s, id); return row ? executionStartedAt(s.executions[row.taskId]?.attempt) : undefined; },
     executionUsages: id => executionUsages(s, id),
