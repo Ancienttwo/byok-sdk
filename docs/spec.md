@@ -3618,12 +3618,15 @@ toolset status and reload results cover only `mcpToolsets`. CLI config files
 refuse `hostReservedToolsets` and `readerToolsetDefaults`. An embedded Host
 that owns the server names reserved ids explicitly in `requiredToolsets`, or
 lists them in `DaemonConfig.readerToolsetDefaults` (each id must exist in
-`hostReservedToolsets`) to attach them locally to ordinary `memory-reader`
-offers without adding them to wire `requiredToolsets`. Admission resolves both
-from the same registry snapshot as user toolsets, wraps HTTP, `env`-bearing,
-gateway-filtered, and per-offer permission-mediated servers behind the per-task
-`McpLoopbackGateway`, and records their selected servers in the live task's MCP
-observation index.
+`hostReservedToolsets`) to attach them to local ordinary `memory-reader`
+offers without adding them to wire `requiredToolsets`. Cloud-origin offers get
+no `readerToolsetDefaults` (no `agent-browser`, no `cua-driver`, read tools
+included) and decline an explicit `requiredToolsets` request for any
+`readerToolsetDefaults` id before claim with `tool_authorization_unsupported`
+(ADR-065 O2). Admission resolves both from the same registry snapshot as user
+toolsets, wraps HTTP, `env`-bearing, `approveTools`-mediated, and per-offer
+permission-mediated servers behind the per-task `McpLoopbackGateway`, and
+records their selected servers in the live task's MCP observation index.
 
 ### Toolset definitions
 
@@ -3720,11 +3723,21 @@ read the new definition. `approveTools` takes no part in admission or runtime
 selection and adds no declaration or capability to the wire:
 
 - Runtimes declaring native `mcpToolApprovals: true` (Codex) receive
-  `mcpToolApprovals` directly.
+  `mcpToolApprovals` directly for unmediated servers. When the per-task
+  `McpLoopbackGateway` mediates a server (listed in `mediatedMcpServers`),
+  Codex skips writing native approval grants for that server so the gateway
+  lists and authorizes its tools (ADR-058 D1).
 - Runtimes declaring `mcpLoopbackGateway: true` without `mcpToolApprovals: true`
   (the other seven bundled adapters: `pi`, `claude`, `agy`, `cursor`, `grok`,
-  `opencode`, and `dsh`) enforce non-empty `approveTools` at the per-task
-  `McpLoopbackGateway`.
+  `opencode`, and `dsh`) mediate direct servers carrying non-empty
+  `approveTools` through the per-task `McpLoopbackGateway`: when per-offer Host
+  MCP permission mediation is not active, `approveTools` entries become
+  `HostMcpToolRule` allows (`decision: 'allow'`) that run without asking (and
+  when per-offer mediation is active, the Host supplies `HostMcpToolRule`
+  entries per trusted `origin` via `DaemonConfig.resolveOfferOptions`); every
+  tool remains listed (apart from tools classified non-read on read-only
+  offers), and an unclassified tool asks locally or is refused through
+  `onAsk: 'refuse'` on a cloud offer (ADR-058 D1, ADR-065 D4a–D4b).
 - Any custom adapter declaring neither ignores `approveTools`.
 
 ### Per-task loopback MCP gateway
@@ -3755,27 +3768,44 @@ toolset observation and `adapter.prepare()`.
   refuses `Cookie`, HTTP `upgrade`, and `connect` with `403`, caps request
   bodies at `maxBodyBytes` (`413` on overflow), and returns `404` for unknown
   tokens.
-- **Gateway `approveTools` and per-offer `HostMcpToolRule` mediation.** When a
-  wrapped server has `allowedTools`, the gateway filters `tools/list` to that
-  allowlist and rejects unapproved `tools/call` invocations with JSON-RPC
-  `-32602` (`McpServerToolError`). When per-offer Host MCP permission mediation
-  is active (`HostMcpToolRule { server, tool, access?, decision? }` from
-  `DaemonOfferOptions.mcpToolRules`, or read-only mode from
-  `disableNativeWriteTools: true`):
-  - Under `disableNativeWriteTools: true`, `tools/list` exposes only tools
-    declared `access: 'read'` and `tools/call` denies non-read or high-risk
-    calls before dispatch.
-  - Under ordinary worker offers, `decision: 'deny'` denies before dispatch;
-    for controlled `readerToolsetDefaults` servers declaring `taskContext: true`
-    that have rules registered on that server, undeclared tools deny fail-closed
-    while explicit `decision: 'allow'` non-`high-risk` calls pass directly to
-    the server so the server (such as `byok-effects-runner`) can enforce its own
+- **Gateway `approveTools` and per-offer `HostMcpToolRule` mediation (ADR-058
+  D1, ADR-065 D4a–D4b).** `McpLoopbackGateway` has no `allowedTools` filter: it
+  never hides tools outside `approveTools` nor rejects them with JSON-RPC
+  `-32602`. Instead, every gateway-mediated server runs through the single
+  per-tool Host permission layer (`HostMcpToolRule { server, tool, access?,
+  decision? }`), using `DaemonOfferOptions.mcpToolRules` returned per trusted
+  `origin` by `DaemonConfig.resolveOfferOptions` when per-offer mediation is
+  active, or turning non-empty `approveTools` entries into `decision: 'allow'`
+  Host rules when mediating a direct server without per-offer mediation:
+  - On gateway-mediated direct servers under local offers without
+    `disableNativeWriteTools: true`, `tools/list` lists every upstream tool.
+    `decision: 'deny'` denies before dispatch. For local controlled
+    `readerToolsetDefaults` servers declaring `taskContext: true` that have
+    rules registered on that server, undeclared tools deny fail-closed while
+    explicit `decision: 'allow'` non-`high-risk` calls pass directly to the
+    server so the server (such as `byok-effects-runner`) can enforce its own
     per-Bot site/app grants and request approval through
     `Daemon.requestToolAuthorization(taskId, summary, signal)` without double
     prompting. All other gated MCP calls run `classifyToolCall`: normal-risk
-    non-`high-risk` calls with `decision: 'allow'` or `access: 'read'` (unless
-    `decision: 'ask'`) run directly, and remaining calls wait on
-    `task.await_approval` with kind `tool-authorization`.
+    non-`high-risk` calls with `decision: 'allow'` (including rules derived from
+    `approveTools`) or `access: 'read'` (unless `decision: 'ask'`) run without
+    asking, and remaining calls — including unclassified tools — ask through
+    `task.await_approval` with kind `tool-authorization` (or refuse immediately
+    when `onAsk: 'refuse'`).
+  - Under `disableNativeWriteTools: true` (local coordinator offers),
+    `tools/list` exposes only tools declared `access: 'read'` and `tools/call`
+    denies non-read or high-risk calls before dispatch.
+  - Under cloud-origin offers (`origin: 'cloud'`, read-only mode with
+    `onAsk: 'refuse'`), `tools/list` exposes tools declared `access: 'read'` and
+    leaves unclassified tools on gateway-mediated direct servers declaring
+    `approveTools` listed (hiding non-read tools and unclassified tools on
+    servers without `approveTools`).
+    Normal-risk `access: 'read'` tools (not set to `decision: 'ask'`) run
+    without asking; classified non-read or high-risk calls are denied before
+    dispatch; and any unclassified call or `decision: 'ask'` call enters the
+    `ask` path and is immediately refused through `onAsk: 'refuse'`
+    (`tool_authorization_denied`, `cloud_confirmation_unavailable`, zero
+    approval waits).
 - **Bounded Gemini schema normalization.** For `agy`, `TaskRunner` selects
   `schemaDialect: 'gemini'`, running `normalizeMcpToolSchemaForGemini`
   (`packages/client/src/mcp/schema-normalizer.ts`) on `inputSchema` and
@@ -3793,13 +3823,18 @@ toolset observation and `adapter.prepare()`.
   `mcpLoopbackGateway: true`, the daemon declines the offer before claim
   (`retryable: false`).
 
-On Codex, `approveTools` is the visible allowlist for each injected Host
-server. For both thread start and resume, the SDK writes those exact names to
-`enabled_tools` and preapproves them via `tools.<exact-name>.approval_mode`.
-SDK helper servers use their own fixed tool lists. An omitted or empty grant
-exposes zero tools on that server. A misspelled name never exposes the intended
-tool. Tool annotations such as `readOnlyHint` do not expand the list. Unlisted
-tools cannot be invoked or opened through an ad hoc approval. The SDK keeps
+On Codex, when the per-task `McpLoopbackGateway` mediates an injected Host
+server carrying `approveTools` (listed in `mediatedMcpServers`), the SDK writes
+no `enabled_tools` or `tools.<exact-name>.approval_mode` grants for that server;
+the gateway lists and authorizes both approved and unclassified tools instead
+(ADR-058 D1). Otherwise, `approveTools` is the visible allowlist for each
+injected Host server: for both thread start and resume, the SDK writes those
+exact names to `enabled_tools` and preapproves them via
+`tools.<exact-name>.approval_mode`. SDK helper servers use their own fixed tool
+lists. On non-gateway-granted servers, an omitted or empty grant exposes zero
+tools on that server, a misspelled name never exposes the intended tool, tool
+annotations such as `readOnlyHint` do not expand the list, and unlisted tools
+cannot be invoked or opened through an ad hoc approval. The SDK keeps
 `approvalPolicy` at `never`, including when native interactions are enabled.
 
 A Codex offer with required toolsets needs CLI 0.48.0 or later. The adapter
@@ -4066,12 +4101,19 @@ For K8 Bots, tool execution permissions are governed by the single per-tool
 [K8 per-tool permissions, default external tools, and native CLI authentication](#k8-per-tool-permissions-default-external-tools-and-native-cli-authentication-adr-058)),
 while `main` coordinator Turns expose read-only tools only.
 
-A Host can share one toolset declaration across runtimes. Codex enforces
-`approveTools` natively (`mcpToolApprovals: true`), controlling which tools are
-exposed from each injected server. The other seven bundled adapters enforce
-non-empty `approveTools` through the per-task `McpLoopbackGateway`
-(`mcpLoopbackGateway: true`). Codex checks the CLI version during admission for
-an offer carrying toolsets.
+A Host can share one toolset declaration across runtimes. On Codex
+(`mcpToolApprovals: true`), unmediated injected servers apply `approveTools`
+natively to control which tools are exposed, while servers mediated by the
+per-task `McpLoopbackGateway` (`mediatedMcpServers`) skip native approval grants
+so the gateway lists and authorizes their tools (ADR-058 D1). On the other seven
+bundled adapters (`mcpLoopbackGateway: true`), `McpLoopbackGateway` mediates
+direct servers carrying non-empty `approveTools` without an `allowedTools`
+filter or `-32602` rejections: every tool is listed (apart from tools classified
+non-read on read-only offers), `approveTools` entries become Host rules
+(`decision: 'allow'`) that run without asking when per-offer `mcpToolRules` are
+not supplied, and unclassified tools ask locally or refuse through
+`onAsk: 'refuse'` on cloud offers (ADR-058 D1, ADR-065 D4a–D4b). Codex
+checks the CLI version during admission for an offer carrying toolsets.
 
 **A CLI tool is an MCP stdio toolset.** The wire carries a logical id and
 nothing else, and the daemon starts a toolset server as one stdio child with
@@ -5952,9 +5994,12 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     CLI are configured by default on Claude Code, Codex, agy and Pi, ready for
     worker-thread Turns without manual setup.
   - `agent-browser` and Cua Driver are registered in
-    `DaemonConfig.hostReservedToolsets` and attached locally to ordinary
-    `memory-reader` offers via `DaemonConfig.readerToolsetDefaults` behind the
-    isolated `byok-effects-runner` process (separate process group on POSIX,
+    `DaemonConfig.hostReservedToolsets` and attached to local ordinary
+    `memory-reader` offers via `DaemonConfig.readerToolsetDefaults` (cloud-origin
+    offers receive no `readerToolsetDefaults`, read tools included, and decline
+    explicit requests for them with `tool_authorization_unsupported`; ADR-065
+    O2) behind the isolated `byok-effects-runner` process (separate process group
+    on POSIX,
     kill-on-close Job Object on Windows, filtered environment, no secrets). The
     runner verifies required tool names via `tools/list`, enforces per-tool
     permissions and per-Bot grants, binds each Bot's isolated browser profile
@@ -6030,8 +6075,11 @@ product meter. Downstream Hosts supply those extensions through
   during K8 projection delivery. Sinks deduplicate retries by task ID.
 - Reserved product toolsets are read-only bridge rows. `permissions.json`
   stores mutable cloud-origin rule overrides. Cloud effects and confirmation
-  stay locked off. Relay ingress requires the K8 origin rules and the daemon's
-  non-interactive tool authorization.
+  stay locked off (ADR-065 O2), and `DaemonConfig.resolveOfferOptions` receives
+  the trusted `origin` so the Host returns MCP tool rules per origin (product
+  toolsets contribute rules only to their allowed origins, while external-effect
+  rules stay local; ADR-065 D4a–D4b). Relay ingress requires the K8 origin rules
+  and the daemon's non-interactive tool authorization.
 
 ## K8 model profiles and provider selection (ADR-064)
 
@@ -6660,16 +6708,29 @@ it never runs ungated, and no third mode exists. Current coverage:
 | agy | Declined before claim | No pre-execution hook; a permission request covers only files outside the workspace |
 
 The local ingress can attach `RequestOrigin` (`local` or `cloud`) to the task
-facts seen by the daemon's policy resolver. A cloud-origin offer always runs
-with `onAsk: 'refuse'` and only under the daemon's internal reader guard: an
-ordinary Pi `memory-reader` attempt on the RPC lane, where the Agent home and
-every Host resource folder are read-only and writes stay in the attempt's run
-directory. Any other offer declines before claim with
-`cloud_runtime_enforcement_unsupported`. Cloud gates refuse calls that need
-approval and allow only explicitly trusted MCP rules to admit tools outside
-the scoped file-tool boundary, and Host-mediated MCP servers expose only the
-tools a `HostMcpToolRule` classifies as `read`. The Host supplies the trusted
-origin independently of the task payload.
+facts seen by the daemon's policy resolver and passes that trusted `origin` to
+`DaemonConfig.resolveOfferOptions` so the Host can return per-origin
+`DaemonOfferOptions` such as MCP tool rules (for example, scoping product
+toolset rules to allowed origins and keeping external-effect rules local;
+ADR-065 D4a–D4b). A cloud-origin offer always runs with `onAsk: 'refuse'` and
+only under the daemon's internal reader guard: an ordinary Pi `memory-reader`
+attempt on the RPC lane, where the Agent home and every Host resource folder are
+read-only and writes stay in the attempt's run directory. Any other offer
+declines before claim with `cloud_runtime_enforcement_unsupported`. Cloud-origin
+offers receive no `DaemonConfig.readerToolsetDefaults` (no `agent-browser`, no
+`cua-driver`, read tools included) and decline an explicit `requiredToolsets`
+request for a `readerToolsetDefaults` id before claim with
+`tool_authorization_unsupported` (ADR-065 O2). Cloud gates refuse calls that
+need approval and allow only explicitly trusted MCP rules to admit tools outside
+the scoped file-tool boundary: on Host-mediated MCP servers, tools a
+`HostMcpToolRule` classifies as `read` run without asking (unless marked
+`decision: 'ask'` or high-risk), tools classified non-read stay hidden and
+denied, and on gateway-mediated direct servers declaring `approveTools`,
+unclassified tools remain listed rather than hidden or rejected with `-32602`
+and are refused through `onAsk: 'refuse'` (`tool_authorization_denied`,
+`cloud_confirmation_unavailable`, zero approval waits; ADR-058 D1, ADR-065
+D4a–D4b). The Host supplies the trusted origin independently of the task
+payload.
 
 Classification is one function (`classifyToolCall`) used by both modes. The
 precedence is **Always Ask > sensitive-path floor > Allow without Asking >
@@ -6824,7 +6885,12 @@ Host supply the same static `toolAuthorization` policy and the same
 bundled-runtime isolation options; `createDaemonWithAdapters` configures
 injected adapters directly. Host-only options (`hostReservedToolsets`,
 `readerToolsetDefaults`, `resolveOfferOptions`, `cloudflareCli`) are accepted
-only in embedded Hosts and refused in CLI config files. Default concurrency
+only in embedded Hosts and refused in CLI config files: `readerToolsetDefaults`
+attaches only to local ordinary `memory-reader` offers (cloud-origin offers
+never attach them and decline explicit requests with
+`tool_authorization_unsupported`; ADR-065 O2), and `resolveOfferOptions`
+receives the trusted `origin` alongside `taskId` and `agentRef` so the Host can
+return MCP tool rules per origin (ADR-065 D4a–D4b). Default concurrency
 limits are `DEFAULT_MAX_CONCURRENT_TASKS = 16` (`DEVICE_CONCURRENCY = 16`) per
 daemon and `DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8` per Agent
 home (matching `BOT_THREAD_CONCURRENCY = 8`; ADR-057 D3). An embedded Host pins
