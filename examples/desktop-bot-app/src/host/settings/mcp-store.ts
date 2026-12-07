@@ -25,6 +25,11 @@ function parse(file: string, text: string): McpToolsetsFile {
   } catch (error) {
     throw new McpToolsetsDamagedError(file, 'not JSON', error);
   }
+  if (isRecord(value) && typeof value.schemaVersion === 'number' && value.schemaVersion < MCP_TOOLSETS_SCHEMA_VERSION) {
+    // No migrator (#2856): the user re-adds their tools after deleting the old file.
+    throw new McpToolsetsDamagedError(file,
+      `it was written by an earlier version (schema ${value.schemaVersion}); delete it and add your MCP tools again in Settings`);
+  }
   if (!isRecord(value) || value.schemaVersion !== MCP_TOOLSETS_SCHEMA_VERSION || !isRecord(value.toolsets) || Object.keys(value).length !== 2) {
     throw new McpToolsetsDamagedError(file, `expected { schemaVersion: ${MCP_TOOLSETS_SCHEMA_VERSION}, toolsets: object }`);
   }

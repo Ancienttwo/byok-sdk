@@ -366,13 +366,15 @@ describe('desktop Host composition', () => {
     ['malformed JSON', '{'],
     ['legacy Host schema', JSON.stringify({ schemaVersion: 1, toolsets: { old: { config: { mcpServers: { old: exitingServer } }, botAdmitted: true } } })],
     ['invalid SDK config', JSON.stringify({ schemaVersion: 2, toolsets: { bad: { config: {} } } })],
-  ])('stops instead of starting with %s in the MCP registry', async (_case, text) => {
+  ])('stops instead of starting with %s in the MCP registry', async (kind, text) => {
     await makeRoot();
     const config = options();
     const file = mcpToolsetsFile(config.hostStorageRoot);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, text);
-    await expect(composeHost(config)).rejects.toMatchObject({ name: 'HostStoppedError', cause: { name: 'McpToolsetsDamagedError' } });
+    const refused = expect(composeHost(config)).rejects;
+    await refused.toMatchObject({ name: 'HostStoppedError', cause: { name: 'McpToolsetsDamagedError' } });
+    if (kind === 'legacy Host schema') await refused.toThrow('delete it and add your MCP tools again in Settings');
     expect(await readFile(file, 'utf8')).toBe(text);
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
