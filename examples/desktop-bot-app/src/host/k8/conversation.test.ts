@@ -26,7 +26,7 @@ import { mainThreadId, reactionMessageKey } from '@byok-sdk/bot-collaboration/ru
 import { roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
-import { autonomyOf, stateOf, watchThreadId, wouldDoRows, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { autonomyOf, retainInLedger, stateOf, watchThreadId, wouldDoRows, type Watch, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { Conversation, hostOffer, type ConversationWatches } from './conversation.ts';
 import { waitForTurnEnd } from '../../../../../scripts/testing/host-turn.ts';
 
@@ -1161,7 +1161,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       const session = await running(fx, a);
       const queued = (await service.send({ actionId: 'b1', botId: WRITER.id, threadId: topic, text: 'Queued' })).turnId;
       await service.closeThread({ threadId: topic });
-      await vi.waitFor(() => expect(fx.conversation.bot.snapshot().turns[queued]?.conclusion).toBe('cancelled'));
+      expect((await ended(fx, queued)).projection.conclusion).toBe('cancelled');
       expect((await service.view({ botId: WRITER.id, threadId: topic })).thread!.thread).toMatchObject({ state: 'closed', status: 'resolved' });
       const before = fx.store.transcript(topic);
       await expect(service.send({ actionId: 'b2', botId: WRITER.id, threadId: topic, text: 'Too late' }))
@@ -1220,6 +1220,16 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
 
   it('offers react on human inputs, projects Bot reactions only on inputs, and keeps resumed context incremental (#2751)', async () => {
     const fx = await open(), service = serviceOf(fx);
+    const settleReport = async (root: string) => {
+      const reportTurn = await vi.waitFor(async () => {
+        await fx.conversation.bot.drain();
+        const turn = Object.values(fx.conversation.bot.snapshot().turns).find(turn => turn.source === 'thread_report' && turn.root === root);
+        if (!turn) throw new Error(`The coordinator has no report Turn for ${root}`);
+        return turn.id;
+      }, { timeout: 10_000 });
+      await (await running(fx, reportTurn)).finish({}, true, 'Report received.');
+      await ended(fx, reportTurn);
+    };
     try {
       const topic = await topicOf(fx, service);
       const first = (await service.send({ actionId: 'r1', botId: WRITER.id, threadId: topic, text: 'Draft the release note' })).turnId;
@@ -1237,6 +1247,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       expect(reply).toMatchObject({ kind: 'reply', forwardable: true });
       expect(reply).not.toHaveProperty('reactable');
       expect(reply).not.toHaveProperty('reactions');
+      await settleReport(first);
 
       // A resumed Turn can react to either human input and omits the exchange already in its session.
       const second = (await service.send({ actionId: 'r2', botId: WRITER.id, threadId: topic, text: 'Publish it' })).turnId;
@@ -1259,6 +1270,7 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
       const afterSecond = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
       const inputs = afterSecond.filter(item => item.kind === 'input');
       expect(inputs.map(item => item.reactions)).toEqual([['👍', '🎉'], ['❤️']]);
+      await settleReport(second);
 
       // After clear, earlier human inputs above the clear are not offered in react.
       fx.conversation.clear('clear-topic', WRITER.id, topic);
@@ -1270,7 +1282,11 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
 
       // Retention on the closed thread drops the Turn and its reactions; reopening shows empty reactions on the retained row.
       await service.closeThread({ threadId: topic });
-      await fx.conversation.bot.retain({ acknowledgedRoots: [first], now: Date.now(), retentionMs: 7 * 86_400_000 });
+      // Use a compact history window to exercise an aged-out root with only two coordinator Turns.
+      expect(retainInLedger(fx.conversation.bot.ledger,
+        { acknowledgedRoots: [first], now: Date.now(), retentionMs: 7 * 86_400_000 },
+        { contextTurnLimit: 1, handoff: { recentBytes: 0, earlyBytes: 0, totalBytes: 1024 } },
+      )).toMatchObject({ archivedRoots: 1 });
       await service.reopenThread({ threadId: topic });
       const afterRetain = (await service.view({ botId: WRITER.id, threadId: topic })).thread!.items;
       expect(afterRetain.find(item => item.key === input.key)).toMatchObject({ kind: 'input', forwardable: false, reactions: [] });

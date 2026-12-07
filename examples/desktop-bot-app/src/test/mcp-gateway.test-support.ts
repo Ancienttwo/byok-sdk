@@ -9,15 +9,15 @@ export async function connectTestMcp(start: RuntimeOperationStartInput, server: 
   const send = (message: object) => fetch(endpoint.url, {
     method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', ...message }), signal: AbortSignal.timeout(15_000),
   });
-  const protocolVersion = '2025-03-26';
   const initialized = await send({ id: ++id, method: 'initialize', params: {
-    protocolVersion, capabilities: {}, clientInfo: { name: 'desktop-test', version: '1' },
+    protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'desktop-test', version: '1' },
   } });
   const sessionId = initialized.headers.get('mcp-session-id');
-  await initialized.json();
+  const { result } = await initialized.json() as { result?: { protocolVersion?: unknown } };
   if (!initialized.ok || sessionId === null) throw new Error(`MCP gateway initialization failed for ${server}: ${initialized.status}`);
+  if (typeof result?.protocolVersion !== 'string') throw new Error(`MCP gateway omitted the protocol version for ${server}`);
   headers.set('mcp-session-id', sessionId);
-  headers.set('mcp-protocol-version', protocolVersion);
+  headers.set('mcp-protocol-version', result.protocolVersion);
   const ready = await send({ method: 'notifications/initialized' });
   if (!ready.ok) throw new Error(`MCP gateway did not accept initialization for ${server}: ${ready.status}`);
   return async <T>(method: 'tools/list' | 'tools/call', params: object = {}): Promise<T> => {
