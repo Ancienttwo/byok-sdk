@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { getEventListeners } from 'node:events';
 import { readFileSync, realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import net from 'node:net';
@@ -16,7 +17,7 @@ import { BROWSER_RUN, DESKTOP_RUN, EFFECT_RUN_DEADLINE_MS } from '../../effects/
 import { browserRuntimePaths, browserSessionName, ensurePrivateDir } from '../../effects/private-dir.ts';
 import { EFFECT_SHOTS_PER_BOT, HostStore } from '../store/store.ts';
 import { cleanupLeftoverBrowserSessions } from './browser-cleanup.ts';
-import type { CardPort } from './connector.ts';
+import { untilTurnedOff, type CardPort } from './connector.ts';
 import type { HostContext } from '../domains.ts';
 import { createEffectsDomain } from './domain.ts';
 import { UNTRUSTED_NOTICE } from './report.ts';
@@ -24,8 +25,8 @@ import { RunnerProcess, runnerEnvironment } from './runner-process.ts';
 import { EffectsService, effectsLayout, type EffectsServiceOptions } from './service.ts';
 import { EffectSessions } from './sessions.ts';
 import { DEFAULT_EFFECTS_SETTINGS, effectsSettingsFile, effectsSettingsStore, EffectsSettingsDamagedError } from './settings.ts';
-import { EffectsTools, type InstalledTools } from './tools.ts';
-import { installTools } from './fake-tools.ts';
+import { EffectsTools, type BrowserTools, type DesktopTools, type InstalledTools } from './tools.ts';
+import { installTools, offlineFetch } from './fake-tools.ts';
 import type { EffectsSettings } from './types.ts';
 
 const FAKE_RUNNER = fileURLToPath(new URL('./fake-runner.mjs', import.meta.url));
@@ -212,11 +213,31 @@ it('turns each kind on and off: saves the switch atomically, ends its sessions a
   await expect(effectsSettingsStore(effectsSettingsFile(f.root)).read()).rejects.toBeInstanceOf(EffectsSettingsDamagedError);
 });
 
-it('turning a kind off settles the cards still waiting for its install as not run, and turning it on again revives none', async () => {
+/** Tools whose browser install finishes only when the test says so, from a complete install under `root`. */
+class ManualTools extends EffectsTools {
+  #open = false;
+  #release = () => {};
+  readonly #gate = new Promise<void>(resolve => { this.#release = resolve; });
+  finish(): void {
+    this.#open = true;
+    this.#release();
+  }
+  override state(kind: 'browser' | 'desktop') {
+    return kind === 'browser' && !this.#open ? 'installing' as const : super.state(kind);
+  }
+  override ensure(kind: 'browser'): Promise<BrowserTools>;
+  override ensure(kind: 'desktop'): Promise<DesktopTools>;
+  override async ensure(kind: 'browser' | 'desktop'): Promise<BrowserTools | DesktopTools> {
+    if (kind === 'browser') await this.#gate;
+    return super.ensure(kind as 'browser');
+  }
+}
+
+it('turning a kind off settles the cards still waiting for its install as not run, and a later install starts none of them', async () => {
   const toolsRoot = await mkdtemp(path.join(os.tmpdir(), 'effects-pending-'));
   extraDirs.push(toolsRoot);
-  // The registry never answers: the install stays pending, as a slow download would.
-  const tools = new EffectsTools({ root: toolsRoot, changed: () => {}, fetch: () => new Promise<Response>(() => {}) });
+  await installTools(toolsRoot);
+  const tools = new ManualTools({ root: path.join(toolsRoot, 'tools'), changed: () => {}, fetch: offlineFetch });
   const f = await open([], { tools });
   await start(f, 'c1', 'writer', BROWSER_RUN, browserDraft());
   expect(f.service.view().tools.browser).toBe('installing');
@@ -225,10 +246,30 @@ it('turning a kind off settles the cards still waiting for its install as not ru
   await f.service.setEnabled({ backend: 'browser', enabled: false });
   expect(await settled(f, 'c1')).toEqual({ error: 'Nothing ran: Browser use was turned off' });
   await f.service.setEnabled({ backend: 'browser', enabled: true });
+  // The install the card waited for now succeeds; the card stays settled once and the runner never starts for it.
+  tools.finish();
+  await vi.waitFor(() => expect(f.service.view().tools.browser).toBe('ready'));
   await new Promise(resolve => setTimeout(resolve, 50));
   expect(f.settles.filter(row => row.cardId === 'c1')).toHaveLength(1);
-  // The runner never started for it.
   expect((await events(f)).filter(event => event.event === 'open')).toEqual([]);
+
+  // A card confirmed after turning it on again runs.
+  await start(f, 'c2', 'writer', BROWSER_RUN, browserDraft());
+  expect(resultOf(await settled(f, 'c2')).outcome).toBe('completed');
+});
+
+it('leaves no listener on the turned-off signal once a wait ends, however it ends', async () => {
+  const off = new AbortController();
+  for (let index = 0; index < 3; index += 1) expect(await untilTurnedOff(Promise.resolve('installed'), off.signal)).toBe('installed');
+  await expect(untilTurnedOff(Promise.reject(new Error('no registry')), off.signal)).rejects.toThrow('no registry');
+  expect(getEventListeners(off.signal, 'abort')).toHaveLength(0);
+
+  const waiting = untilTurnedOff(new Promise<never>(() => {}), off.signal);
+  expect(getEventListeners(off.signal, 'abort')).toHaveLength(1);
+  off.abort();
+  expect(await waiting).toBe('off');
+  expect(getEventListeners(off.signal, 'abort')).toHaveLength(0);
+  expect(await untilTurnedOff(Promise.resolve('installed'), off.signal)).toBe('off');
 });
 
 it('offers browser_run and desktop_run only while their switch is on', async () => {

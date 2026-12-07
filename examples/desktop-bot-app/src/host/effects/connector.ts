@@ -49,6 +49,19 @@ function job(card: CardStart, signal: AbortSignal): RunJob {
     : { runId: card.id, signal, action: DESKTOP_RUN, draft: card.draft as unknown as DesktopRunDraft };
 }
 
+/**
+ * `work`, or `'off'` once `off` aborts first. The listener on `off` goes away as soon as either side ends: `off` lives
+ * as long as the kind stays on, so a listener left behind by each finished card would pile up.
+ */
+export function untilTurnedOff<T>(work: Promise<T>, off: AbortSignal): Promise<T | 'off'> {
+  if (off.aborted) return Promise.resolve('off');
+  return new Promise<T | 'off'>((resolve, reject) => {
+    const onOff = () => resolve('off');
+    off.addEventListener('abort', onOff, { once: true });
+    work.then(resolve, reject).finally(() => off.removeEventListener('abort', onOff));
+  });
+}
+
 export function effectsConnector(deps: ConnectorDependencies, port: CardPort): BotOptions['connector'] {
   return {
     validateDraft(action, draft) {
@@ -69,11 +82,7 @@ export function effectsConnector(deps: ConnectorDependencies, port: CardPort): B
       // The first card after a fresh install waits for the programs here. A failed install settles the card as failed;
       // the kind turned off while it waits settles it as not run, and nothing starts.
       const off = deps.turnedOff(kind);
-      const turnedOff = new Promise<'off'>(resolve => {
-        if (off.aborted) resolve('off');
-        else off.addEventListener('abort', () => resolve('off'), { once: true });
-      });
-      const ready = Promise.race([deps.ensure(kind).then(() => 'installed' as const), turnedOff]).then(async state => {
+      const ready = untilTurnedOff(deps.ensure(kind).then(() => 'installed' as const), off).then(async state => {
         if (deps.closed()) return false;
         if (state === 'off' || off.aborted || !deps.enabled(kind)) {
           await port.settle(card.id, { error: `Nothing ran: ${kind === 'browser' ? 'Browser' : 'Computer'} use was turned off` });
