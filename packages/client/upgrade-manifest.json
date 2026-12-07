@@ -562,6 +562,46 @@
       "items": [
         "export:@byok-sdk/client/testing#stubRuntimeDescriptor"
       ]
+    },
+    {
+      "id": "reader-resource-folder-access",
+      "impact": "breaking",
+      "summary": "@byok-sdk/client DaemonOfferOptions.resourceFolders and @byok-sdk/bot-collaboration BotOptions.resourceFolders take { path, access } entries instead of paths. The daemon grants write only to 'write' folders and forces read for cloud-origin offers. Return each folder's access from resolveOfferOptions and resourceFolders.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#reader-resource-folders-and-file-scope-2856",
+      "items": [
+        "behavior:reader-resource-folder-access"
+      ]
+    },
+    {
+      "id": "host-kit-provider-choices",
+      "impact": "additive",
+      "summary": "@byok-sdk/bot-collaboration/host-kit exports availableProviders, threadChoices and BotProviderRuntimeAccess so a custom Host can offer the same provider choices and summaries to the coordinator as the built-in Hosts.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#BotProviderRuntimeAccess",
+        "export:@byok-sdk/bot-collaboration/host-kit#availableProviders",
+        "export:@byok-sdk/bot-collaboration/host-kit#threadChoices"
+      ]
+    },
+    {
+      "id": "runtime-presence-reader-resource-folders",
+      "impact": "additive",
+      "summary": "Hello and presence harness entries may carry readerResourceFolders, and @byok-sdk/core presence keeps runtimeUnavailable (PresenceRuntimeUnavailableFact, freezePresenceRuntimeUnavailable), so a hosted Host can choose executor providers from the bound device's last presence.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#hosted-executor-providers-from-device-presence-2856",
+      "items": [
+        "export:@byok-sdk/core#PresenceRuntimeUnavailableFact",
+        "export:@byok-sdk/core#freezePresenceRuntimeUnavailable"
+      ]
+    },
+    {
+      "id": "cloud-dataplane-presence-runtime-unavailable",
+      "impact": "breaking",
+      "acceptance": "migrate",
+      "summary": "@byok-sdk/cloud-dataplane stores a device's runtimeUnavailable presence facts. Apply deploy/sql/0043_device_presence_runtime_unavailable.sql before starting the new release; existing rows keep unknown availability until the next heartbeat.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#hosted-executor-providers-from-device-presence-2856",
+      "items": [
+        "store:cloud-dataplane-postgres"
+      ]
     }
   ],
   "changes": [
