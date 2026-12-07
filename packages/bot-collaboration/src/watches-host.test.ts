@@ -150,7 +150,7 @@ it('D9: a connected Bot sees its watches and the watch branches, and a dry-run c
     status: expect.objectContaining({ lastValue: 391, readAt: 1_796_002_000_000 }) })]);
 });
 
-it('D7: hits become one ask-only watch Turn per watch, a resend is a no-op, and hits after the freeze wait for the next Turn', async () => {
+it('D7: hits become one watch Turn per watch (ask_user, open_thread, status_note), a resend is a no-op, and hits after the freeze wait for the next Turn', async () => {
   await setup();
   const { watchId, threadId } = await createWatch();
   expect(await bot.recordWatchHits('bind1', [hit(1, watchId), hit(2, watchId)])).toBe(2);
@@ -166,7 +166,7 @@ it('D7: hits become one ask-only watch Turn per watch, a resend is a no-op, and 
   expect(first!.request.match(/^- /gm)).toHaveLength(2);
   await running(first!.id);
   // Replies, questions, or opening an analysis thread (ADR-059 D7 / ADR-057 D2): no confirmable effect can follow from the hit's data.
-  expect(Object.keys(schemaOf(first!.id).properties!).sort()).toEqual(['ask_user', 'status_note']);
+  expect(Object.keys(schemaOf(first!.id).properties!).sort()).toEqual(['ask_user', 'open_thread', 'status_note']);
   expect(instruction(first!.id)).not.toContain('confirmable_action');
   expect(instruction(first!.id)).not.toContain('prefer a watch');
   // A hit while the Turn runs waits; it does not change the frozen request.
@@ -369,6 +369,6 @@ it('a signed_vendor_push watch opens its confirmation card immediately without a
   await vi.waitFor(() => expect(Object.values(bot.snapshot().turns).filter(t => t.threadId === watch!.threadId)).toHaveLength(1));
   const [hitTurn] = Object.values(bot.snapshot().turns).filter(t => t.threadId === watch!.threadId);
   await running(hitTurn!.id);
-  expect(Object.keys(schemaOf(hitTurn!.id).properties!).sort()).toEqual(['ask_user', 'status_note']);
+  expect(Object.keys(schemaOf(hitTurn!.id).properties!).sort()).toEqual(['ask_user', 'open_thread', 'status_note']);
   expect(hitTurn!.request).toContain('Asia/Hong_Kong');
 });
