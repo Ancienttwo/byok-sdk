@@ -91,6 +91,7 @@ export async function startPreparedOperation(
   try {
     const runtimeLaunch = await prepared.operation.resolveRuntimeLaunch?.({
       kind: 'instruction', cwd: resources.workspaceDir, env: resources.env, scratch, signal: resources.signal,
+      ...(resources.disableNativeWriteTools === undefined ? {} : { disableNativeWriteTools: resources.disableNativeWriteTools }),
       ...(manifest.lease === undefined ? {} : { agentHome: { canonicalHome: manifest.lease.canonicalHome,
         access: manifest.homeAccess ?? 'writer' } }),
     });

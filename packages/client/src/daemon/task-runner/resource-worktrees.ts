@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 const RESOURCE_WORKTREES = '.byok-resource-worktrees';
 
+export class AgyResourceFolderRequiresGitError extends Error {}
+
 function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
@@ -44,17 +46,21 @@ async function registeredWorktree(source: string, target: string): Promise<boole
 
 /** Runs under the reader lease, including on resume, so a session uses one worktree per source. */
 export async function projectReaderResourceFolders(
-  runDir: string, home: string, folders: readonly string[],
+  runDir: string, home: string, folders: readonly string[], requireGit: boolean,
 ): Promise<readonly string[]> {
-  const projected = new Set<string>();
-  let root: string | undefined;
-  for (const folder of folders) {
+  const sources = await Promise.all(folders.map(async folder => {
     const source = await fs.realpath(folder);
     if (!(await fs.stat(source)).isDirectory() || within(source, home) || within(home, source)) {
       throw new Error('reader resource folders must be directories outside the Agent home');
     }
     const gitEntry = await fs.lstat(path.join(source, '.git')).catch(error => { if (!missing(error)) throw error; });
-    if (gitEntry === undefined) {
+    if (gitEntry === undefined && requireGit) throw new AgyResourceFolderRequiresGitError();
+    return { source, isGit: gitEntry !== undefined };
+  }));
+  const projected = new Set<string>();
+  let root: string | undefined;
+  for (const { source, isGit } of sources) {
+    if (!isGit) {
       projected.add(source);
       continue;
     }

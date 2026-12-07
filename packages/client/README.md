@@ -562,11 +562,14 @@ and handoffs during cleanup.
 
 Use the embedded `resolveOfferOptions({ taskId, agentRef })` callback for Host-local
 offer policy. Set `disableNativeWriteTools` for a coordinator writer. The selected
-runtime must declare `nativeWriteToolsOff`. For readers, set `resourceFolders`
+runtime must declare `nativeWriteToolsOff`. Claude Code and ordinary Pi disable
+native write and shell tools. Codex uses its read-only sandbox. For readers, set `resourceFolders`
 to absolute paths on a runtime that declares `readerResourceFolders`. Git
 checkouts get a linked worktree in the reader's run directory. Resume reuses that
 worktree, and removing the session from the pin set schedules cleanup after
-the home is idle. Other folders are passed through as directories.
+the home is idle. agy uses the first Host-provided resource worktree as its cwd
+and requires all supplied resource folders to be Git checkouts. The other
+runtimes also accept ordinary directories.
 
 Set `cloudflareCli: { binDir, skillId }` to put the Host-installed `cf` on the
 task PATH and mount its registered usage skill on ordinary reader offers.

@@ -1,7 +1,8 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 模型档案与 provider 选择：SDK 内置逻辑模型档案、Host 模板白名单与差异偏好、每小时额度读取、协调者动态选型与复核
-status: proposed
+status: accepted
+decidedAt: 2026-12-07
 appliesTo:
   - sdk-root
 ---
@@ -10,7 +11,7 @@ appliesTo:
 
 > **来源与追踪**：[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（Bot 线程重构方案 v2.1 R3，Owner 2026-12-07 决定）。
 > **承接与关联**：[ADR-046](./ADR-046-bot-shape-agent-unit.md)（同一 Bot 的执行者线程可按线程选 runtime 与模型）、[ADR-057](./ADR-057-bot-threads.md)（协调者 `main`、并行执行者线程、`open_thread`、`retarget_thread`、会话降级与不设账号级并发上限）。
-> **状态说明**：`Proposed`。本 ADR 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 的 P0 文档 PR 提交，待 Owner 签核后进入 P2 与桌面端 P3 实现，并同步更新 `docs/spec.md`。
+> **状态说明**：`accepted`。本 ADR 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 的 P0 文档 PR 提交，在同一 train 的 P1 实现与发布。
 
 ## 1. 背景
 
@@ -122,7 +123,7 @@ appliesTo:
 **D6. 协调者（`main`）的模型单独设置。**
 
 - 协调者模型与执行者白名单分开配置：App 级在 Settings 设一个默认协调者模板，每个 Bot 在 Edit Bot 可单独覆盖（缺省继承 App 默认）。两者均引用 Host `models` 模板表的键，不写死任何 provider。
-- 协调者模型的硬门禁：所选模板对应的 runtime 必须支持在 offer 的工具授权中关闭原生写文件和 shell 工具（[ADR-057](./ADR-057-bot-threads.md) D2）。不满足该条件的模板不能被选作协调者模型，配置写入与 Turn freeze 两处均 fail-closed 拒绝。
+- 协调者模型的硬门禁：Claude Code 与普通 Pi 在 `main` offer 关闭原生写文件和 shell 工具，Codex 对该 offer 启用只读沙盒。agy 暂不作为协调者候选。配置写入与 Turn freeze 均拒绝不满足门禁的模板（[ADR-057](./ADR-057-bot-threads.md) D2）。
 
 **D7. 对下游的限制、保护的不变量与合规做法。**
 
@@ -167,14 +168,14 @@ appliesTo:
 - **好处。** `main` 能按任务复杂度与实时额度在多厂商之间灵活分工；用户只存极小一份差异即可定制偏好和接入新模型；额度读取复用 SDK 现有能力、频次低且不泄露隐私；运行中撞限流时能立刻隔离耗尽的 provider 并让 `main` 无缝换路。
 - **代价（新模型冷启动）。** 刚发布、尚未进入 SDK 内置目录的新模型需要用户打一次 `fast`/`deep` 与标签后才能进入自动调度。这是保护「不盲选」的明确代价，界面可在用户添加未知模型模板时直接引导完成分类。
 - **代价（额度窗口的滞后）。** 订阅额度每小时读一次，期间同一账号在外部应用中的消耗不会实时反映到枚举里；真正撞限流时依靠运行期 `TaskFailure(quota)` 立即标为 `exhausted` 补齐。
-- **代价（schema 空间）。** 最多 16 个可用 provider 枚举加上 16 个线程总览同时进入 `main` 的 outcome schema；实现阶段（P2）必须以 16 线程 + 16 provider 的边界用例验证 schema 大小在 `RESULT_SCHEMA_MAX_BYTES = 32 KiB` 以内。
+- **代价（schema 空间）。** 最多 16 个可用 provider 枚举加上 16 个线程总览同时进入 `main` 的 outcome schema，P1 以该边界用例验证 schema 大小在 `RESULT_SCHEMA_MAX_BYTES = 32 KiB` 以内。
 
-## 4. 验收要点（P2 / P3）
+## 4. 验收要点（#2856 P1）
 
 1. **内置档案与合并**：`@byok-sdk/protocol` 导出全部逻辑模型档案与纯合并函数；用户差异覆写 `tier`、增删能力标签、加备注后，合并结果准确标明出处；档案外未分类模板被排除，补齐分类后立即进入枚举。
 2. **枚举与复核**：登录失效、`exhausted`、用户标不可用、未过门禁及不支持 reader 的 runtime（durable Pi、Cursor、OpenCode v2）均不进入枚举；`applyOutcome` 在模板失效时拒绝 `open_thread` / `retarget_thread`（`provider_unavailable`），不静默回退。
 3. **额度追踪与耗尽切换**：每小时调用一次 `accountUsage()`，ContextPack 中不含 `email`/`displayName`；线程收到 `failure.class === 'quota'` 后立即标为 `exhausted` 直到 `resetsAt`（无则至下次整点读取），线程进入 `needs_you (provider_exhausted)` 并回报 `main`；`main` 调用 `retarget_thread` 更换 provider 后，下一 Turn 以新会话加摘要恢复执行。
-4. **协调者模型门禁**：不能按 offer 关闭写文件和 shell 的 runtime 被拒绝配置为协调者模型；全路径无写死 provider。
+4. **协调者模型门禁**：按 D6 验证 Claude Code、普通 Pi 的工具关闭与 Codex 的只读沙盒，agy 配置为协调者时被拒绝。全路径无写死 provider。
 5. **schema 预算**：16 个打开线程 + 16 个可用 provider 同时进入 `main` 的 offer 时，`composeBotTurnOutcomeSchema` 稳定通过 32 KiB 预算检查。
 
 ## 5. 不采用的方案

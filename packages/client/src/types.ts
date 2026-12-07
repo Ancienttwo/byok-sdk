@@ -523,7 +523,7 @@ export interface RuntimeAdapterDescriptor {
   readonly requiresMcpToolsetToolObservation?: boolean;
   /** Receives the local Host's exact per-tool MCP approvals; projects grants; absent = the runtime receives none; never an admission requirement. */
   readonly mcpToolApprovals?: boolean;
-  /** Can disable the runtime’s native file-write and shell tools for one ordinary writer offer. */
+  /** Supports a coordinator writer offer via native tool denial or a read-only sandbox. */
   readonly nativeWriteToolsOff?: boolean;
   /** Supports Host-local resource folders on ordinary reader offers. */
   readonly readerResourceFolders?: boolean;
@@ -771,7 +771,7 @@ interface RuntimeOperationStartBase {
   readonly mcpEnv?: Readonly<Record<string, string>>;
   /** Host-local directories, projected into the runtime’s reader workspace. */
   readonly resourceFolders?: readonly string[];
-  /** Close the ordinary writer’s native shell and file-write tool surface. */
+  /** Apply the runtime's coordinator restriction for this ordinary writer. */
   readonly disableNativeWriteTools?: boolean;
   /** Startup cancellation only; rejection must preserve unresolved process ownership. */
   readonly signal?: AbortSignal;
@@ -851,6 +851,8 @@ export interface PreparedRuntimeOperation {
     kind: 'instruction' | 'prepared'; cwd: string; env: Readonly<Record<string, string | undefined>>;
     scratch: ExecutionScratch;
     signal?: AbortSignal;
+    /** Apply the coordinator restriction to any pre-claim runtime process. */
+    disableNativeWriteTools?: boolean;
     /** The locally leased Agent home, when this is an Agent task. */
     agentHome?: { readonly canonicalHome: string; readonly access: 'writer' | 'memory-reader' };
   }): Promise<RuntimeLaunchResources>;

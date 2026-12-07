@@ -5,15 +5,15 @@ import { ensureDirectoryNoSymlink } from '../agent-home.js';
 import type { RuntimeOperationStartInput } from '../types.js';
 
 /** Stage the verified offer projection for runtimes that discover workspace skills. */
-export function workspaceTaskSkills(input: RuntimeOperationStartInput) {
-  const { scratch, skills, manifest } = input;
+export function workspaceTaskSkills(input: RuntimeOperationStartInput, workspace = input.manifest.workspace.workspaceDir) {
+  const { scratch, skills } = input;
   const staged: string[] = [];
   let root: string | undefined;
   return {
     async stage() {
       if (!skills?.length) return;
       const sdkDir = await fs.realpath(scratch.sdkDir);
-      const cwd = await fs.realpath(manifest.workspace.workspaceDir);
+      const cwd = await fs.realpath(workspace);
       root = await ensureDirectoryNoSymlink(cwd, path.join(cwd, '.agents', 'skills'));
       const projectionId = randomUUID();
       for (const skill of skills) {

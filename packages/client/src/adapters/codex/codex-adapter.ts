@@ -202,7 +202,7 @@ export class CodexAdapter implements RuntimeAdapter {
     platforms: ['darwin', 'linux', 'win32'],
     mcpToolApprovals: true,
     mcpLoopbackGateway: true,
-    nativeWriteToolsOff: false,
+    nativeWriteToolsOff: true,
     readerResourceFolders: true,
     capabilities: {
       ...CODEX_RUNTIME_CAPABILITIES,
@@ -388,11 +388,12 @@ export class CodexAdapter implements RuntimeAdapter {
 
   async #appServerLaunch(resources: CodexLaunchInput): Promise<CodexAppServerLaunch> {
     const { cwd, agentHome, scratch } = resources;
-    const excludeUserMcp = this.options.agentUserMcpServers === 'excluded' && agentHome !== undefined;
+    const coordinator = resources.disableNativeWriteTools === true;
+    const excludeUserMcp = coordinator || (this.options.agentUserMcpServers === 'excluded' && agentHome !== undefined);
     const excludeUserContext = this.options.agentUserContext === 'excluded' && agentHome !== undefined;
     const env = withoutProviderCredentials({ ...resources.env, ...scratch.env });
     if (excludeUserContext) env.CODEX_HOME = await createCodexAgentHome(resources.env, scratch.sdkDir, agentHome.canonicalHome);
-    const sandbox = this.options.sandbox ?? 'danger-full-access';
+    const sandbox = coordinator ? 'read-only' : this.options.sandbox ?? 'danger-full-access';
     const launchArgs = [
       ...(agentHome?.access === 'memory-reader' ? READER_PROJECT_ROOT_ARGS : []),
       // Plugin sync and memory processing can start before the first thread opens.
@@ -475,7 +476,6 @@ export class CodexAdapter implements RuntimeAdapter {
     const mcpServers = toOarMcpServers(input.mcpServers);
     const taskServers = mcpServers.map(server => server.name);
     if (taskServers.length > 0 && !mcpAllowlistSupported) throw authority(CODEX_MCP_TOOL_ALLOWLIST_REFUSAL);
-    const excludeUserMcp = this.options.agentUserMcpServers === 'excluded' && input.manifest.agentRef !== undefined;
     const skills = workspaceTaskSkills(input);
     const session = new CodexSession(
       skills.scratch,
@@ -492,10 +492,13 @@ export class CodexAdapter implements RuntimeAdapter {
     const cleanupOnAbort = process.platform !== 'win32';
     try {
       await skills.stage();
-      const launch = admittedLaunch ?? await this.#appServerLaunch({ kind: input.kind, cwd, env: input.env, scratch: input.scratch, agentHome });
+      const launch = admittedLaunch ?? await this.#appServerLaunch({
+        kind: input.kind, cwd, env: input.env, scratch: input.scratch, agentHome, disableNativeWriteTools: input.disableNativeWriteTools,
+      });
       const { excludeUserMcp, excludeUserContext } = launch;
       const resourceFolders = input.resourceFolders ?? [];
-      const sandbox = resourceFolders.length > 0 ? 'workspace-write' : launch.sandbox;
+      const scopedSandbox = input.disableNativeWriteTools ? 'read-only' : resourceFolders.length > 0 ? 'workspace-write' : undefined;
+      const sandbox = scopedSandbox ?? launch.sandbox;
       const launchArgs = [
         ...(sandbox === 'inherit' ? [] : ['-c', `sandbox_mode=${JSON.stringify(sandbox)}`]),
         ...(resourceFolders.length === 0 ? [] : [
@@ -531,7 +534,7 @@ export class CodexAdapter implements RuntimeAdapter {
           ...(effort === undefined ? {} : { effort }),
           ...(serviceTier === undefined ? {} : { serviceTier }),
           ...(serviceTierFallback === undefined ? {} : { serviceTierFallback }),
-          // A resource offer overrides config and persisted rollout sandbox settings.
+          // Keep the process sandbox from launchArgs. Scoped threads also override saved permissions in beforeOpen.
           sandboxMode: 'inherit',
           ...(input.resourceFolders === undefined ? {} : { additionalDirectories: input.resourceFolders }),
           ...(mcpServers.length === 0 ? {} : { mcpServers }),
@@ -557,7 +560,7 @@ export class CodexAdapter implements RuntimeAdapter {
             if (excludeUserContext) assertCodexFileCredentials(effective!);
             const userServerNames = inspectUserMcp ? codexUserMcpServerNames(effective!, taskServers) : [];
             // The session may resume a rollout with different persisted permissions.
-            const scoped = resourceFolders.length > 0 ? { ...params, sandbox: 'workspace-write' } : params;
+            const scoped = scopedSandbox === undefined ? params : { ...params, sandbox: scopedSandbox };
             return withCodexMcpToolGrants(
               excludeUserMcp ? withCodexUserMcpServersExcluded(scoped, userServerNames) : scoped,
               taskServers,

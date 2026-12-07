@@ -51,7 +51,7 @@ import { hostFor } from './host.js';
 
 export interface OfferManifestInput
   extends Pick<OfferRequest, 'agentRef' | 'agentMemory' | 'preparation' | 'preparedMemorySelected' | 'readerAttempt' | 'sessionRef'>,
-    Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'offered' | 'pick' | 'prepared' | 'scratch' | 'searchServers' | 'innerNonces' | 'projectedSkills' | 'projectedSkillsRoot'>,
+    Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'offered' | 'pick' | 'prepared' | 'scratch' | 'searchServers' | 'innerNonces' | 'projectedSkills' | 'projectedSkillsRoot' | 'disableNativeWriteTools'>,
     Pick<OfferLimits, 'requiredToolsets' | 'resolvedMcp' | 'requiredSkills'>,
     Pick<OfferWorkspace, 'workspaceDir'> {
   readonly agentBinding: OfferWorkspace['agentBinding'];
@@ -100,6 +100,7 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
       runtimeLaunch = await admission.time('runtimeLaunchMs', () => resolveRuntimeLaunch({
         kind: preparation === undefined ? 'instruction' : 'prepared', cwd: workspaceDir, env,
         scratch, signal: blobAbort.signal,
+        ...(input.disableNativeWriteTools ? { disableNativeWriteTools: true } : {}),
         agentHome: { canonicalHome: agentBinding.resolution.canonicalHome, access: homeAccess },
       }));
     } catch (error) {

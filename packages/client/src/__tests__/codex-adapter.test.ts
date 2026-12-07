@@ -719,6 +719,32 @@ describe('Codex persistent app-server adapter', () => {
     expect(frames.find((f) => f.method === 'thread/start').params.model).toBe('wanted');
   });
 
+  it('launches a Codex main offer read-only and excludes inherited MCP servers', async () => {
+    const resources = await ctx({
+      FAKE_CODEX_ACCOUNT_TYPE: 'chatgpt',
+      FAKE_CODEX_USER_CONFIG: JSON.stringify({ mcp_servers: { user_tool: { command: '/fixture/server' } } }),
+    });
+    const receipt = path.join(resources.workspaceDir, 'coordinator-rpc.jsonl');
+    resources.env.FAKE_CODEX_RPC_RECEIPT = receipt;
+    resources.agentHome = resources.workspaceDir;
+    resources.disableNativeWriteTools = true;
+    const launches: string[][] = [];
+    const runtime = adapter({ sandbox: 'danger-full-access', spawnFn: ((command: string, args: string[], options: Parameters<typeof spawn>[2]) => {
+      launches.push(args);
+      return spawn(command, args, options);
+    }) as typeof spawn });
+    expect(runtime.descriptor.nativeWriteToolsOff).toBe(true);
+    await turn(await open(runtime, { ...task, target: SUBSCRIPTION_TARGET }, resources));
+    expect(launches.map(args => args.filter(arg => arg.startsWith('sandbox_mode='))))
+      .toEqual([['sandbox_mode="read-only"'], ['sandbox_mode="read-only"']]);
+    const frames = (await fs.readFile(receipt, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    expect(frames.find(frame => frame.method === 'thread/start')?.params).toMatchObject({
+      sandbox: 'read-only',
+      approvalPolicy: 'never',
+      config: { mcp_servers: { user_tool: { enabled: false } } },
+    });
+  });
+
   it.each(['chatgpt', 'apiKey'])('disables plugins and memories in the inherit subscription probe for a %s account', async accountType => {
     const userHome = await fs.mkdtemp(path.join(os.tmpdir(), 'byok-codex-inherit-'));
     dirs.push(userHome);

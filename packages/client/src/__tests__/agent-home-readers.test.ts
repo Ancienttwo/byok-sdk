@@ -19,6 +19,7 @@ import {
   digestAgentHomeMemory,
 } from '../agent-home-readers';
 import { McpStdioClient } from '../mcp/client';
+import { AgyAdapter } from '../adapters/antigravity/agy-adapter';
 import { freezeRuntimeAdapterDescriptor } from '../types';
 import { readResidentMemory } from '../resident-memory';
 import { selectReaderRuns } from '../agent-home-reader-retention';
@@ -321,18 +322,20 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     }
   });
 
-  it('declines agy resource folders and Codex tool-off before claim', async () => {
+  it('declines an agy reader with a non-Git resource folder before claim', async () => {
     const agy = new StubRuntimeAdapter('agy');
-    const codex = new StubRuntimeAdapter('codex');
-    await start({
-      resolveOfferOptions: ({ taskId }) => taskId === 'agy-resources'
-        ? { resourceFolders: [os.tmpdir()] } : { disableNativeWriteTools: true },
-    }, undefined, [agy, codex]);
-    offer('agy-resources', 'bounded', { reader: true, runtime: 'agy' });
-    expect(await declined('agy-resources')).toMatchObject({ reason: expect.stringContaining('reader resource folders'), retryable: false });
-    offer('codex-tool-off', 'bounded', { runtime: 'codex' });
-    expect(await declined('codex-tool-off')).toMatchObject({ reason: expect.stringContaining('disable native file-write and shell tools'), retryable: false });
-    expect(server.received.filter(entry => entry.type === 'task.claim')).toEqual([]);
+    Object.defineProperty(agy, 'descriptor', { value: new AgyAdapter().descriptor });
+    const folder = await temp('byok-agy-resource-');
+    try {
+      await start({ resolveOfferOptions: () => ({ resourceFolders: [folder] }) }, undefined, [agy]);
+      offer('agy-resources', 'bounded', { reader: true, runtime: 'agy' });
+      expect(await declined('agy-resources')).toEqual({
+        reason: 'resource_folder_requires_git_on_agy', retryable: false, code: 'unsupported_input',
+      });
+      expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'agy-resources')).toBe(false);
+    } finally {
+      await fs.rmdir(folder);
+    }
   });
 
   it('disables native writes and gives the coordinator only Host-declared read MCP tools', async () => {

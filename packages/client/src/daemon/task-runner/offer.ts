@@ -294,7 +294,7 @@ export async function handleOffer(
     const sealed = await sealOfferManifest.call(this, phase, {
       agentBinding, agentRef, agentMemory, preparation, preparedMemorySelected, readerAttempt, sessionRef, env, mcpEnv,
       mcpToolsetTools, offered, pick, prepared, scratch, requiredToolsets, resolvedMcp, requiredSkills, projectedSkills, projectedSkillsRoot, workspaceDir, blobAbort,
-      preparationLane, terminalProjection, searchServers, innerNonces,
+      preparationLane, terminalProjection, searchServers, innerNonces, disableNativeWriteTools: runtime.disableNativeWriteTools,
     });
     if (sealed === undefined) return;
     stageSucceeded('manifest');
