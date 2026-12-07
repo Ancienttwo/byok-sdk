@@ -3,9 +3,11 @@ import { signal, Text, View } from "nsh";
 import { bridge, toBridgeCallError } from "../../bridge.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { connectView, hostReady, permissionsView, reloadPermissionsView } from "../../store.ts";
-import type { LockedToolsetView, PermissionMutationResult, PermissionRulesView } from "../../../../src/bridge/domains/permissions.ts";
+import type {
+  HostToolView, LockedToolsetView, PermissionMutationResult, PermissionRulesView, ToolDecision,
+} from "../../../../src/bridge/domains/permissions.ts";
 import type { UpdateOriginPermissionsParams } from "../../../../src/host/permissions/types.ts";
-import { Badge, Button, Checkbox, Icon, RadioGroup, RadioGroupItem, Spinner } from "../../ui/index.ts";
+import { Badge, Button, Checkbox, Icon, RadioGroup, RadioGroupItem, Select, Spinner } from "../../ui/index.ts";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 
 type CloudRules = PermissionRulesView["rules"]["cloud"];
@@ -36,8 +38,8 @@ const update = (view: PermissionRulesView, change: Omit<UpdateOriginPermissionsP
 /**
  * Settings › Permissions (ADR-065 D4): what a Bot may do, by where the request came from. The product's own tools are
  * locked; requests from this computer follow each Bot's settings; requests from the paired web account (only when the
- * build has one) are read-only by default and never get external operations or confirmation cards. Per-tool
- * allow / ask / deny (#2856) joins this page as its own section.
+ * build has one) are read-only by default and never get external operations or confirmation cards. Under them, each
+ * browser, computer and product tool's allow / ask / deny for requests from this computer (#2856).
  */
 export function PermissionsPage() {
   const loadFailure = () => {
@@ -72,6 +74,7 @@ export function PermissionsPage() {
               </Section>
             </If>
             <LocalSection />
+            <ToolRulesSection view={view()} />
             <If when={account()}>
               {(paired) => <CloudSection view={view()} product={paired().label} />}
             </If>
@@ -208,5 +211,82 @@ function LockedRow(props: { testID: string; label: string; value: string }) {
     <Row testID={props.testID} label={props.label} description={props.value}>
       <LockedBadge />
     </Row>
+  );
+}
+
+const DECISIONS: readonly ToolDecision[] = ["allow", "ask", "deny"];
+
+/** A tool's plain name: the app's own words for browser and computer tools, "<toolset> · <tool>" for a product tool. */
+function toolName(row: HostToolView, view: PermissionRulesView): string {
+  if (row.family !== "product") return t(`permissions.tool.${row.server}/${row.tool}`);
+  const toolset = view.productToolsets.find((entry) => entry.id === row.toolsetId);
+  return `${toolset?.label ?? row.toolsetId} · ${row.tool}`;
+}
+
+/**
+ * Settings › Permissions › "What each tool may do" (#2856, ADR-058 D1 revised): one row per browser, computer and product
+ * tool with Allow / Ask me each time / Don't allow. Picking the default clears the override. Requests from the web stay
+ * read-only whatever is chosen (the Host's offer flag, not this page).
+ */
+function ToolRulesSection(props: { view: PermissionRulesView }) {
+  const groups = () => {
+    const tools = props.view.tools ?? [];
+    const product = props.view.productToolsets
+      .map((toolset) => ({ id: `product-${toolset.id}`, title: toolset.label, rows: tools.filter((row) => row.family === "product" && row.toolsetId === toolset.id) }))
+      .filter((group) => group.rows.length > 0);
+    return [
+      { id: "browser", title: t("permissions.tools.browser"), rows: tools.filter((row) => row.family === "browser") },
+      { id: "desktop", title: t("permissions.tools.desktop"), rows: tools.filter((row) => row.family === "desktop") },
+      ...product,
+    ].filter((group) => group.rows.length > 0);
+  };
+  const choose = (row: HostToolView, decision: ToolDecision) =>
+    void mutate(() =>
+      bridge.call("permissions.setToolDecision", {
+        expectedRevision: props.view.revision,
+        server: row.server,
+        tool: row.tool,
+        decision: decision === row.defaultDecision ? null : decision,
+      }),
+    );
+  return (
+    <If when={groups().length > 0}>
+      <View testID="permissions-tools" class="gap-4">
+        <View class="gap-1">
+          <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">{t("permissions.tools.title")}</Text>
+          <Text class="text-xs text-muted-foreground">{t("permissions.tools.help")}</Text>
+        </View>
+        <Each of={groups()} key={(group) => group.id}>
+          {(group) => (
+            <Section testID={`permissions-tools-${group().id}`} title={group().title}>
+              <Each of={group().rows} key={(row) => `${row.server}/${row.tool}`}>
+                {(row) => (
+                  <Row
+                    testID={`permissions-tool-${row().server}-${row().tool}`}
+                    label={toolName(row(), props.view)}
+                    description={
+                      row().decision === row().defaultDecision
+                        ? t(`permissions.tools.access.${row().access}`)
+                        : `${t(`permissions.tools.access.${row().access}`)} · ${t("permissions.tools.changed", { decision: t(`permissions.tools.decision.${row().defaultDecision}`) })}`
+                    }
+                  >
+                    <Select
+                      testID={`permissions-tool-${row().server}-${row().tool}-decision`}
+                      items={DECISIONS.map((decision) => ({ value: decision, title: t(`permissions.tools.decision.${decision}`) }))}
+                      value={row().decision}
+                      disabled={busy()}
+                      accessibilityLabel={t("permissions.tools.choiceLabel", { tool: toolName(row(), props.view) })}
+                      onValueChange={(value) => {
+                        if (value !== null && value !== row().decision) choose(row(), value as ToolDecision);
+                      }}
+                    />
+                  </Row>
+                )}
+              </Each>
+            </Section>
+          )}
+        </Each>
+      </View>
+    </If>
   );
 }

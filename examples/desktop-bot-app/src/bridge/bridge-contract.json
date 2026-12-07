@@ -94,6 +94,7 @@
     "permissions.view",
     "permissions.updateOrigin",
     "permissions.resetOrigin",
+    "permissions.setToolDecision",
     "settings.loginItem",
     "settings.setLoginItem",
     "keys.submit",
@@ -208,6 +209,7 @@
     "permissions.view",
     "permissions.updateOrigin",
     "permissions.resetOrigin",
+    "permissions.setToolDecision",
     "bot.memoryFile",
     "keys.profilesChanged"
   ],

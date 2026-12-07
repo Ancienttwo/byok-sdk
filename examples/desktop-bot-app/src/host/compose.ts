@@ -15,6 +15,7 @@ import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { permissionsFile, PermissionsDamagedError, readPermissions } from './permissions/domain.ts';
 import { productToolsetPolicy } from './permissions/product-toolsets.ts';
+import { productToolRules, toolDecisionStore } from './permissions/tool-rules.ts';
 import type { ProductReservedToolsetSpec } from './permissions/types.ts';
 import type { ConnectOptions } from './connect/domain.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
@@ -169,7 +170,7 @@ type OfferMcpToolRules = NonNullable<NonNullable<ReturnType<OfferOptionsResolver
  * Single `DaemonConfig.resolveOfferOptions` hook merging K8's per-Turn options (`resourceFolders`,
  * `disableNativeWriteTools`) with the Host's widget and effects `mcpToolRules` (ADR-043 revised, ADR-058 D1).
  */
-export function lateOfferOptions(mcpToolRules: OfferMcpToolRules): {
+export function lateOfferOptions(mcpToolRules: () => OfferMcpToolRules): {
   readonly resolve: OfferOptionsResolver;
   bind(resolver: OfferOptionsResolver): void;
 } {
@@ -178,7 +179,9 @@ export function lateOfferOptions(mcpToolRules: OfferMcpToolRules): {
     resolve: offer => {
       if (k8Resolver === undefined) throw new Error('Offer options resolver is not bound yet');
       const k8 = k8Resolver(offer);
-      return k8 === undefined ? { mcpToolRules } : { ...k8, mcpToolRules };
+      // Read per offer, so the owner's per-tool decisions apply to the next Turn without a restart.
+      const rules = mcpToolRules();
+      return k8 === undefined ? { mcpToolRules: rules } : { ...k8, mcpToolRules: rules };
     },
     bind: resolver => {
       if (k8Resolver !== undefined) throw new Error('Offer options resolver is already bound');
@@ -373,6 +376,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof PermissionsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
+  const toolDecisions = toolDecisionStore(permissions.tools ?? {});
   // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
   const externalEffect = await externalEffectRefusal(toolsets.toolsets);
   if (externalEffect) {
@@ -479,9 +483,13 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
           decision: 'allow' as const,
         }))
       : [];
-    const offerMcpToolRules = Object.freeze([
-      ...widgetRules, ...effectsMcpToolRules(), ...productToolsets.mcpToolRules, ...(options.mcpToolRules ?? []),
-    ]);
+    const offerMcpToolRules = () => {
+      const overrides = toolDecisions.current();
+      return Object.freeze([
+        ...widgetRules, ...effectsMcpToolRules(overrides), ...productToolRules(productToolsets.mcpToolRules, overrides),
+        ...(options.mcpToolRules ?? []),
+      ]);
+    };
     const offerOptions = lateOfferOptions(offerMcpToolRules);
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
@@ -526,7 +534,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
       shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
-      connect: options.connect, usage: options.usage, productToolsets, permissions, sdkHelperHost: options.sdkHosting?.helperHost,
+      connect: options.connect, usage: options.usage, productToolsets, permissions, toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,

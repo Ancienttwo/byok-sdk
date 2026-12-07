@@ -17,6 +17,7 @@ import { createUsageDomain } from './usage/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { createPermissionsDomain, type PermissionsFile } from './permissions/domain.ts';
 import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
+import type { ToolDecisionStore } from './permissions/tool-rules.ts';
 import { HostStore } from './store/store.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
@@ -68,6 +69,8 @@ export interface HostContext {
   readonly usage?: UsageOptions;
   readonly productToolsets: ProductToolsetPolicy;
   readonly permissions: PermissionsFile;
+  /** The owner's per-tool decisions every offer reads; `permissions.setToolDecision` replaces them. */
+  readonly toolDecisions: ToolDecisionStore;
   readonly sdkHelperHost?: SdkHelperHostConfig;
   readonly daemonConfig: DaemonConfig;
   /** The runtime adapters `composeHost` built for `createDaemonWithAdapters`, reused by on-demand auth probes. */
