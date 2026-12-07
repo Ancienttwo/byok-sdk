@@ -2,12 +2,12 @@ import { cleanup, effect, signal, Text, untracked, View, type ViewRef } from "ns
 import { formatDate, formatNumber, t } from "../../i18n.ts";
 import type { CardItem, CardSubject, EffectRunView, WatchSubject } from "../../../../src/host/conversation/view.ts";
 import {
-  cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, setDetailsShown, showEffectsPreview,
+  cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, requestComputerAccess, setDetailsShown, showEffectsPreview,
 } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
 import {
   browserStepText, cardErrorText, cardTitle, conditionText, desktopStepText, deviceDenied, everyText, expiresText,
-  failureCodeText, phaseGlyph, phaseText, sourceText, startText, stepText, windowText,
+  failureCodeText, needsPermission, phaseGlyph, phaseText, sourceText, startText, stepText, windowText,
 } from "./copy.ts";
 import { Button, Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
 
@@ -20,8 +20,8 @@ export function ConfirmCard(props: { item: () => CardItem }) {
   const item = props.item;
   const testID = () => `conv-card-${item().id}`;
   const command = createCommand(cardErrorText);
-  const pressed = signal<"confirm" | "reject" | "stop" | null>(null);
-  const run = (which: "confirm" | "reject" | "stop", work: () => Promise<unknown>) => {
+  const pressed = signal<"confirm" | "reject" | "stop" | "access" | null>(null);
+  const run = (which: "confirm" | "reject" | "stop" | "access", work: () => Promise<unknown>) => {
     pressed.set(which);
     void command.run(work).finally(() => pressed.set(null));
   };
@@ -72,6 +72,21 @@ export function ConfirmCard(props: { item: () => CardItem }) {
           </If>
           <If when={deviceDenied(item())}>
             <Text testID={`${testID()}-device-denied`} class="text-xs text-warning font-medium">{t("effects.card.deviceDenied")}</Text>
+          </If>
+          <If when={needsPermission(item())}>
+            <View testID={`${testID()}-needs-permission`} class="mt-1 flex-row flex-wrap items-center gap-2">
+              <Text class="text-xs flex-1 min-w-40 text-warning font-medium">{t("effects.card.needsPermission")}</Text>
+              <Button
+                testID={`${testID()}-open-access`}
+                variant="outline"
+                size="sm"
+                loading={pressed() === "access"}
+                disabled={pressed() !== null}
+                onPress={() => run("access", () => requestComputerAccess("accessibility"))}
+              >
+                {t("effects.card.openSystemSettings")}
+              </Button>
+            </View>
           </If>
           <If when={item().run?.previewUnavailable}>
             <Text class="text-xs text-muted-foreground">{t("effects.card.previewUnavailable")}</Text>

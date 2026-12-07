@@ -531,7 +531,7 @@ describe('Settings › MCP external-effect refusal (ADR-058 D6)', () => {
       const refused = await controller.saveToolset({ id: 'web', config: toolset(name), botAdmitted: true, expectedRevision: view.revision });
       expect(refused).toEqual({
         ok: false, code: 'mcp_toolset_external_effect_server',
-        message: `MCP toolset "web" server "main" is ${name}. Bots use browser and desktop control only through confirmation cards: register it in Settings › External operations instead.`,
+        message: `MCP toolset "web" server "main" is ${name}. Bots use browser and desktop control only through confirmation cards: the app sets them up itself; turn them on or off in Settings › Browser and computer use.`,
       });
     }
     expect(reloads).toEqual([]);

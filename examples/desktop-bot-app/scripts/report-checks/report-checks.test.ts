@@ -18,6 +18,7 @@ import {
   SCENARIOS, summarizeRuns, widgetServerCommand, type Handlers, type McpCall, type ObservationSource, type RunRecord,
 } from './harness.ts';
 import { measureToolsList, TOOL_ENTRY_BUDGET_BYTES } from './tools-list.ts';
+import { offlineFetch } from '../../src/host/effects/fake-tools.ts';
 
 const root = { dir: '' };
 const cleanups: (() => unknown)[] = [];
@@ -209,7 +210,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
       widgetServer: widgetServerCommand(),
       // No external operations are registered here, so the runner never starts.
-      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
+      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     });
     cleanups.push(() => host.close());
     await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });

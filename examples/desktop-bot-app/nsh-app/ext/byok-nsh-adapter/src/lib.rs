@@ -1,6 +1,7 @@
 //! NSH Mixed adapter crate connecting TSX UI to the UI-agnostic `byok-shell` Host supervisor.
 
 mod bridge;
+mod computer_access;
 mod quit;
 mod supervisor;
 mod updater;

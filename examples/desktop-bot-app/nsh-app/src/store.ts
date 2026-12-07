@@ -14,7 +14,7 @@ import type {
   SkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
   SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from "../../src/bridge/domains/settings.ts";
-import type { ShellView } from "../../src/bridge/domains/shell.ts";
+import type { ComputerAccess, ShellView } from "../../src/bridge/domains/shell.ts";
 import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
@@ -23,7 +23,7 @@ import type { AgentsView, SignInChange } from "../../src/bridge/domains/agents.t
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
-import type { CloseSessionParams, EffectShotView, EffectsSaveResult, EffectsSettings, EffectsView } from "../../src/host/effects/types.ts";
+import type { CloseSessionParams, EffectShotView, EffectsBackend, EffectsView } from "../../src/host/effects/types.ts";
 import type { ConfirmationRequest } from "./features/conversation/widgets/actions.ts";
 import type { PanelTab } from "./features/conversation/widgets/catalog.ts";
 import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protocol.ts";
@@ -461,31 +461,85 @@ export function reloadPermissionsView(): void {
   permissionsReloadSignal.update((n) => n + 1);
 }
 
+/** Whether Settings › Browser and computer or the right panel's Preview shows: the views that read the effects state. */
+const effectsShown = () => {
+  const route = routeSignal();
+  return route.mode === "settings" ? route.page === "effects" : route.mode === "bots" && inspector() === "preview";
+};
+
 /**
- * External operations (ADR-058, DESIGN.md §26): the one `effects.settings` load, while the right panel shows Preview or
- * Settings › External operations shows, and again on each Host state hint and on `reloadEffectsView`. It carries the
- * registered paths and the open sessions.
+ * Browser and computer use (ADR-058, DESIGN.md §26): the one `effects.settings` load, while the right panel shows
+ * Preview or Settings › Browser and computer shows, and again on each Host state hint and on `reloadEffectsView`. It
+ * carries the two switches, each kind's programs' state and the open sessions.
  */
 export const effectsView = resource(
-  () => {
-    if (!hostReady()) return false;
-    const route = routeSignal();
-    const shows = route.mode === "settings" ? route.page === "effects" : route.mode === "bots" && inspector() === "preview";
-    return shows ? { tick: stateHintCount() + effectsReloadSignal() } : false;
-  },
+  () => (hostReady() && effectsShown() ? { tick: stateHintCount() + effectsReloadSignal() } : false),
   async (): Promise<EffectsView> => await bridge.call("effects.settings", undefined),
 );
 
-/** Reads `effects.settings` again (Retry, and after a save or a session close). */
+/** Reads `effects.settings` again (Retry, and after a session close). */
 export function reloadEffectsView(): void {
   effectsReloadSignal.update((n) => n + 1);
 }
 
-/** Saves the registered paths (`effects.saveSettings`); a refusal names its field. */
-export async function saveEffectsSettings(settings: EffectsSettings): Promise<EffectsSaveResult> {
-  const result = await bridge.call("effects.saveSettings", settings);
-  if (result.ok) effectsView.mutate(result.view);
-  return result;
+/** Turns browser use or computer use on or off (`effects.setEnabled`); on starts its programs' install. */
+export async function setEffectsEnabled(backend: EffectsBackend, enabled: boolean): Promise<void> {
+  effectsView.mutate(await bridge.call("effects.setEnabled", { backend, enabled }));
+}
+
+/** Installs a kind's programs again after a failed install (`effects.retryInstall`). */
+export async function retryEffectsInstall(backend: EffectsBackend): Promise<void> {
+  effectsView.mutate(await bridge.call("effects.retryInstall", { backend }));
+}
+
+const computerAccessTick = signal(0);
+let computerAccessHolders = 0;
+let computerAccessTimer: ReturnType<typeof setInterval> | undefined;
+/** How often a shown checklist reads the permissions again: System Settings tells the app nothing when the owner flips them. */
+const COMPUTER_ACCESS_POLL_MS = 2000;
+
+/**
+ * What macOS allows this app for computer use (`shell.computerAccess`, ADR-058 D7), while the effects views show; null
+ * on other platforms. It is read again every two seconds while a view holds the poll (`holdComputerAccessPoll`), so a
+ * switch flipped in System Settings shows here without a reload.
+ */
+export const computerAccess = resource(
+  () => (hostReady() && effectsShown() ? { tick: computerAccessTick() } : false),
+  async (): Promise<ComputerAccess | null> => await bridge.call("shell.computerAccess", undefined),
+);
+
+/** Keeps `computerAccess` polling until the returned release runs; the last release stops the timer. */
+export function holdComputerAccessPoll(): () => void {
+  computerAccessHolders += 1;
+  if (computerAccessTimer === undefined) {
+    computerAccessTimer = setInterval(() => computerAccessTick.update((n) => n + 1), COMPUTER_ACCESS_POLL_MS);
+  }
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    computerAccessHolders -= 1;
+    if (computerAccessHolders === 0) {
+      clearInterval(computerAccessTimer);
+      computerAccessTimer = undefined;
+    }
+  };
+}
+
+/** Reads the permissions now, past the poll: a switch just turned on decides on what macOS says at that moment. */
+export async function readComputerAccess(): Promise<ComputerAccess | null> {
+  const access = await bridge.call("shell.computerAccess", undefined);
+  computerAccess.mutate(access);
+  return access;
+}
+
+/**
+ * Lists the app in System Settings' Accessibility or Screen Recording pane and opens it
+ * (`shell.requestComputerAccess`), so the owner only flips the app's switch there.
+ */
+export async function requestComputerAccess(kind: "accessibility" | "screenRecording"): Promise<void> {
+  const access = await bridge.call("shell.requestComputerAccess", { kind });
+  computerAccess.mutate(access);
 }
 
 /** Ends one session (`effects.closeSession`): its next card starts fresh (ADR-058 D5). */
