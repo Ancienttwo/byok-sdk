@@ -1,14 +1,12 @@
 /**
- * Bot resources (#2713): the folders an owner links to a Bot and the files they upload to it. The Host store is the
- * authority; each Bot's resources become its file scope on the daemon (`Daemon.setAgentFileScope`, ADR-043), so the
- * Bot's file tools reach those paths and nothing else, and every other tool asks first. Only a model whose runtime
- * enforces a file scope (Pi) can take resources.
+ * Bot resources (#2713, ADR-043 revised): the folders an owner links to a Bot and the files they upload to it. The Host
+ * store is the authority; each Bot's resources reach executor reader Turns through `BotOptions.resourceFolders(botId)`
+ * -> `BotCollaboration.resolveOfferOptions` -> `DaemonConfig.resolveOfferOptions`.
  */
 import { createHash } from 'node:crypto';
 import { constants, realpathSync, type Stats } from 'node:fs';
 import { lstat, mkdir, open, rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { Daemon, ToolFileScope } from '@byok-sdk/client';
 import {
   BOT_FILE_MAX_BYTES, BOT_FILES_MAX, BOT_FOLDERS_MAX, type BotResourceRefusal, type BotResourcesView, type BotResourceView,
 } from '../../bridge/domains/bot.ts';
@@ -16,22 +14,19 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostStore } from '../store/store.ts';
 import type { BotResource } from '../store/types.ts';
 
-/** The root id of a Bot's uploaded files in its file scope; a folder's root id is its resource id. */
-export const FILES_ROOT_ID = 'files';
-
 /** Where the Host keeps a Bot's uploaded files: beside its store, so a snapshot or a fresh start moves them together. */
 export function botFilesDir(hostStorageRoot: string, botId: string): string {
   return path.join(hostStorageRoot, 'host', 'bot-files', createHash('sha256').update(botId).digest('hex').slice(0, 32));
 }
 
-/** A Bot's file scope: each linked folder at its access, and its files directory read-only. None without resources. */
-export function botFileScope(resources: readonly BotResource[], filesDir: string): ToolFileScope | undefined {
-  const folders = resources.filter(resource => resource.kind === 'folder');
-  const roots = [
-    ...folders.map(folder => ({ id: folder.id, path: folder.path, access: folder.access })),
-    ...resources.some(resource => resource.kind === 'file') ? [{ id: FILES_ROOT_ID, path: filesDir, access: 'read' as const }] : [],
-  ];
-  return roots.length === 0 ? undefined : { mode: 'workspaces', roots };
+/**
+ * The canonical local resource folders granted to a Bot's executor reader Turns (ADR-043): each linked folder in store
+ * order, plus the Bot's uploaded-files directory when it has uploaded files.
+ */
+export function botResourceFolders(resources: readonly BotResource[], filesDir: string): string[] {
+  const folders = resources.filter(resource => resource.kind === 'folder').map(folder => folder.path);
+  if (resources.some(resource => resource.kind === 'file')) folders.push(filesDir);
+  return folders;
 }
 
 const refuse = (code: BotResourceRefusal['code'], message: string): BotResourceRefusal => ({ ok: false, code, message });
@@ -82,19 +77,8 @@ async function stat(file: string): Promise<Stats | undefined> {
   }
 }
 
-/**
- * Sets every unarchived Bot's file scope from the Host store. The daemon holds scopes in memory, so the Host runs this
- * at each start before the daemon starts: a Turn admitted or resumed before its Bot's scope would run unscoped.
- */
-export function restoreBotFileScopes(store: HostStore, daemon: Pick<Daemon, 'setAgentFileScope'>, hostStorageRoot: string): void {
-  for (const [botId, resources] of store.allResources()) {
-    daemon.setAgentFileScope(botId, botFileScope(resources, botFilesDir(hostStorageRoot, botId)));
-  }
-}
-
 export interface BotResourcesOptions {
   readonly store: HostStore;
-  readonly daemon: Pick<Daemon, 'setAgentFileScope'>;
   readonly hostStorageRoot: string;
   /** Whether the Bot's current model can take resources (`ModelChoice.resources`). */
   readonly supports: (botId: string) => boolean;
@@ -102,22 +86,22 @@ export interface BotResourcesOptions {
 
 export class BotResources {
   readonly #store: HostStore;
-  readonly #daemon: Pick<Daemon, 'setAgentFileScope'>;
   readonly #hostStorageRoot: string;
   readonly #supports: (botId: string) => boolean;
-  /** Mutations run one at a time: each candidate scope is computed from the store as the previous one left it. */
+  /** Mutations run one at a time. */
   #tail: Promise<unknown> = Promise.resolve();
 
   constructor(options: BotResourcesOptions) {
     this.#store = options.store;
-    this.#daemon = options.daemon;
     this.#hostStorageRoot = options.hostStorageRoot;
     this.#supports = options.supports;
   }
 
-  /** An archived Bot runs no more Turns; its scope is cleared and its files stay with its store. */
-  clear(botId: string): void {
-    this.#daemon.setAgentFileScope(botId, undefined);
+  /** Local resource folder paths for an unarchived Bot's reader Turns (`BotOptions.resourceFolders`, ADR-043). */
+  folders(botId: string): readonly string[] {
+    const resources = this.#store.allResources().get(botId);
+    if (!resources || resources.length === 0) return [];
+    return botResourceFolders(resources, botFilesDir(this.#hostStorageRoot, botId));
   }
 
   #exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -162,7 +146,7 @@ export class BotResources {
     const folderAccess = access(value.access, method);
     const resources = this.#store.resources(botId);
     if (resources.some(resource => resource.id === id)) return null;
-    if (!this.#supports(botId)) return refuse('resource_model_unsupported', 'This Bot\'s model cannot use linked folders. Pick a Pi model first.');
+    if (!this.#supports(botId)) return refuse('resource_model_unsupported', 'This Bot\'s model cannot use linked folders. Pick a model whose runtime supports resource folders first.');
     if (resources.filter(resource => resource.kind === 'folder').length >= BOT_FOLDERS_MAX) {
       return refuse('resource_limit', `A Bot can have at most ${BOT_FOLDERS_MAX} linked folders`);
     }
@@ -187,7 +171,7 @@ export class BotResources {
     const picked = pickedPath(value.path, method);
     const resources = this.#store.resources(botId);
     if (resources.some(resource => resource.id === id)) return null;
-    if (!this.#supports(botId)) return refuse('resource_model_unsupported', 'This Bot\'s model cannot use files. Pick a Pi model first.');
+    if (!this.#supports(botId)) return refuse('resource_model_unsupported', 'This Bot\'s model cannot use files. Pick a model whose runtime supports resource folders first.');
     if (resources.filter(resource => resource.kind === 'file').length >= BOT_FILES_MAX) {
       return refuse('resource_limit', `A Bot can have at most ${BOT_FILES_MAX} files`);
     }
@@ -223,7 +207,7 @@ export class BotResources {
     // A file's copy goes before its row: if deleting it fails, the row stays listed and the owner can remove it again.
     const target = this.#store.resources(botId).find(resource => resource.id === id);
     if (target?.kind === 'file') await rm(target.path, { force: true });
-    this.#apply(botId, this.#store.removeResource(botId, id).resources);
+    this.#store.removeResource(botId, id);
     return null;
   }
 
@@ -233,16 +217,7 @@ export class BotResources {
     const botId = text(value.botId, method, 'botId');
     const id = text(value.resourceId, method, 'resourceId');
     const next = access(value.access, method);
-    const resources = this.#store.resources(botId);
-    const candidate = resources.map(resource => resource.id === id && resource.kind === 'folder' ? { ...resource, access: next } : resource);
-    // The candidate scope is admitted before the store changes; a refusal leaves both as they were.
-    this.#apply(botId, candidate);
-    try {
-      this.#apply(botId, this.#store.setResourceAccess(botId, id, next));
-    } catch (error) {
-      this.#apply(botId, resources);
-      throw error;
-    }
+    this.#store.setResourceAccess(botId, id, next);
     return null;
   }
 
@@ -250,26 +225,8 @@ export class BotResources {
     if (resources.some(entry => entry.path === resource.path)) {
       return refuse('resource_exists', `This Bot already has ${resource.kind === 'folder' ? 'this folder' : `a file named ${resource.name}`}`);
     }
-    // The daemon validates the candidate scope first (ADR-043 syntax: an absolute, canonical, per-platform path), so a
-    // path it cannot carry is refused before the store records it.
-    try {
-      this.#apply(botId, [...resources, { ...resource, added: 0 }]);
-    } catch (error) {
-      this.#apply(botId, resources);
-      if (error instanceof TypeError) return refuse('resource_path_refused', error.message);
-      throw error;
-    }
-    try {
-      this.#apply(botId, this.#store.addResource(botId, resource));
-    } catch (error) {
-      this.#apply(botId, resources);
-      throw error;
-    }
+    this.#store.addResource(botId, resource);
     return null;
-  }
-
-  #apply(botId: string, resources: readonly BotResource[]): void {
-    this.#daemon.setAgentFileScope(botId, botFileScope(resources, botFilesDir(this.#hostStorageRoot, botId)));
   }
 
   /** The Bot's files directory, created on first use; it must be a real directory, never a link. */

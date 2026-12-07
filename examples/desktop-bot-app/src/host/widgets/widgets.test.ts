@@ -98,6 +98,14 @@ const failureOf = ({ result }: Reply) => {
 /** A real Host: server, listener, daemon, K8 and store. Only the runtime that would run the model is a stub. */
 async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'> = {}) {
   const adapter = new ResultStubAdapter();
+  Object.defineProperty(adapter, 'descriptor', {
+    value: {
+      ...adapter.descriptor,
+      coordinator: 'prompt-only',
+      readerResourceFolders: true,
+      capabilities: { ...adapter.descriptor.capabilities, resume: true, skills: true },
+    },
+  });
   vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
   const createServerSpy = vi.spyOn(sdkServer, 'createByokServer');
   const openStore = vi.spyOn(HostStore, 'open');
@@ -119,9 +127,9 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
   await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
   const { handlers } = host.domains;
   const server = createServerSpy.mock.results[0]!.value as sdkServer.ByokServer;
-  // The Host opens the store once before the daemon starts to restore Bot file scopes (#2713); K8 holds the last open.
   const store = openStore.mock.results.at(-1)!.value as HostStore;
   const conversation = await (openConversation.mock.results[0]!.value as Promise<Conversation>);
+  await handlers['settings.setProviders']({ configuration: { coordinator: 'pi' } });
   await handlers['bot.save'](WRITER);
 
   // K8 reads task attempts too (`HostExecutionCore.reconcile`), so the hook takes only the widget service's read.
@@ -193,7 +201,6 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect((await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.items.filter(item => item.kind === 'widget'))
       .toMatchObject([{ key: 'w1', rev: 2, folded: false }]);
 
-    const policy = vi.spyOn(conversation.bot, 'setReadOnlyToolsets');
     const empty = await handlers['settings.toolsets'](undefined);
     expect(empty.toolsets).toEqual([]);
     const saved = await handlers['settings.saveToolset']({
@@ -204,7 +211,6 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     const removed = await handlers['settings.removeToolset']({ id: 'docs', expectedRevision: saved.registry.revision });
     expect(removed.ok).toBe(true);
     await handlers['settings.reloadToolsets'](undefined);
-    expect(policy.mock.calls).toEqual([[[WIDGET_TOOLSET_ID, 'docs']], [[WIDGET_TOOLSET_ID]]]);
     expect(host.daemon.status().toolsets.toolsets).toEqual([]);
 
     await first.session.finish({}, true, 'Done');

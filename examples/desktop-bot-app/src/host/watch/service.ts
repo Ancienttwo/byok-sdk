@@ -11,14 +11,20 @@ import {
   analyzeWatchUpgradeImpact, checkWatchConfig, CLOUDFLARE_FREE_TIER, projectWatchUsage, WATCH_ACTIONS,
   type WatchCatalog, type WatchInboxHit, type WatchStatus,
 } from '@byok-sdk/protocol/watch';
-import { CLOUDFLARE_DISCONNECT_LINKS, watchScriptName, watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
+import { watchScriptName, watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { createWatchInboxReader, generateWatchInboxKey, watchInboxKeyHash, type WatchConnection as ReaderConnection, type WatchInboxReader,
   type WebSocketLike } from '@byok-sdk/watch-worker/inbox';
+import {
+  cfCommandOf, CLOUDFLARE_DASHBOARD_WORKERS_URL, logoutCloudflare, readCloudflareAuth, startCloudflareLogin,
+  type CfCommand, type CloudflareLoginHandle,
+} from '../../watch/cf-cli.ts';
 import { ACCOUNT_ID, CloudflareCustodyError, type CloudflareCustodyResults, type CredentialPresence } from '../../watch/custody/protocol.ts';
-import type { CardPort } from '../effects/connector.ts';
+import type { CardPort } from '../k8/conversation.ts';
 import type { ConnectedBinding, WatchBinding, WatchBindingStore } from './binding.ts';
 import type { AskCustody } from './custody-process.ts';
-import type { WatchConnectionView, WatchRowView, WatchView } from './types.ts';
+import type {
+  CloudflareAuthState, CloudflareLoginEvent, CloudflareLoginState, WatchConnectionView, WatchRowView, WatchView,
+} from './types.ts';
 
 /** The Bot's branch that writes a data-source secret from custody into the Worker (ADR-058 D2, ADR-059 D9). */
 export const CLOUDFLARE_PUT_SECRET = 'cloudflare_put_secret';
@@ -53,6 +59,12 @@ export interface WatchServiceOptions {
   readonly template: WatchTemplate;
   readonly catalog: WatchCatalog;
   readonly custody: AskCustody;
+  /** Host-installed `cf` CLI command (defaults to `cf` on PATH; tests inject a fake `cf`). */
+  readonly cf?: CfCommand;
+  /** Emits structured `cf auth login` events over the Host bridge to the UI (ADR-058 D5). */
+  readonly onAuthEvent?: (event: CloudflareLoginEvent) => void;
+  /** How long `login()` waits for the initial device-code URL and code before returning `starting`. */
+  readonly loginChallengeWaitMs?: number;
   changed(): void;
   /** The tests inject the Worker. */
   readonly fetch?: typeof fetch;
@@ -77,8 +89,12 @@ export class WatchService {
   readonly #options: WatchServiceOptions;
   readonly #digest: string;
   readonly #sourceSecrets: readonly string[];
+  readonly #cf: CfCommand;
   #binding: WatchBinding | null;
   #presence: CredentialPresence | undefined;
+  #auth: CloudflareAuthState = { status: 'unknown' };
+  #login: CloudflareLoginState = { status: 'idle' };
+  #activeLogin: CloudflareLoginHandle | undefined;
   #status: { readonly status: WatchStatus; readonly connection: ReaderConnection; readonly readAt: number } | undefined;
   #reader: WatchInboxReader | undefined;
   /**
@@ -95,6 +111,7 @@ export class WatchService {
   private constructor(options: WatchServiceOptions, digest: string) {
     this.#options = options;
     this.#digest = digest;
+    this.#cf = options.cf ?? cfCommandOf();
     this.#binding = options.binding;
     this.#sourceSecrets = [...new Set(options.catalog.flatMap(source => source.secrets))];
     if (options.damaged !== undefined) this.#lastError = { code: 'watch_binding_damaged', message: options.damaged, at: Date.now() };
@@ -151,11 +168,11 @@ export class WatchService {
   /** Whether K8 may offer `confirmable_action` for watches: the watch branches exist only while connected (D9). */
   connected(): boolean { return this.facts().connection === 'connected'; }
 
-  /** Binds K8, reads the credential presence and starts the reader of a connected binding. */
+  /** Binds K8, reads the credential presence and `cf auth whoami`, and starts the reader of a connected binding. */
   async bind(port: WatchK8Port): Promise<void> {
     if (this.#port) throw new Error('Watches are already bound');
     this.#port = port;
-    await this.#refreshPresence();
+    await Promise.all([this.#refreshPresence(), this.#refreshAuth()]);
     // K8 built its offer before this presence was read: a secret waiting in custody adds `cloudflare_put_secret` now.
     await port.offerChanged();
     this.#startReader();
@@ -205,7 +222,7 @@ export class WatchService {
       : binding.state === 'connecting' ? { state: 'interrupted', accountId: binding.accountId, scriptName: watchScriptName(binding.bindingId) }
       : {
         state: facts.connection === 'upgrade_needed' ? 'upgrade_needed' : 'connected', accountId: binding.accountId, url: binding.url,
-        scriptName: binding.scriptName, generation: binding.generation, editorVerified: binding.editorVerifiedAt !== undefined,
+        scriptName: binding.scriptName, generation: binding.generation,
       };
     const upgradeImpact = connection.state === 'upgrade_needed'
       ? analyzeWatchUpgradeImpact(
@@ -222,7 +239,8 @@ export class WatchService {
       : null;
     return {
       connection,
-      credentials: { adminToken: this.#presence?.adminToken ?? false, editorToken: this.#presence?.editorToken ?? false },
+      auth: this.#auth,
+      login: this.#login,
       secrets: this.#sourceSecrets.map(name => ({ name, state: facts.secrets[name]! })),
       watches,
       usage: {
@@ -236,7 +254,7 @@ export class WatchService {
       statusReadAt: this.#status?.readAt ?? null,
       lastError: this.#lastError ?? null,
       upgradeImpact,
-      links: CLOUDFLARE_DISCONNECT_LINKS,
+      links: { workers: CLOUDFLARE_DASHBOARD_WORKERS_URL },
     };
   }
 
@@ -249,8 +267,84 @@ export class WatchService {
   }
 
   /**
-   * `cloudflare_connect` (ADR-058 D7), on the owner's press: a fresh binding id and inbox key, a pending record first so
-   * a crash leaves a trace, then the deploy in custody, then the record. The Admin token is gone once this resolves.
+   * Starts native Cloudflare sign-in via `cf auth login --no-browser` (default device-code) or `cf auth login`
+   * (local browser convenience). Emits structured bridge events and updates `view().login` with the verification URL
+   * and one-time code; resolves once the challenge arrives or the login exits early (ADR-058 D5).
+   */
+  async login(mode: 'device-code' | 'browser' = 'device-code'): Promise<void> {
+    if (this.#closed) throw new CloudflareCustodyError('watch_closed', 'Watches are closing');
+    this.#activeLogin?.cancel();
+    const startedAt = this.#now();
+    this.#lastError = undefined;
+    this.#login = { status: 'starting', mode, startedAt };
+    this.#emitAuth({ state: 'starting', mode });
+    this.#options.changed();
+
+    let resolveChallenge!: () => void;
+    const challenged = new Promise<void>(resolve => { resolveChallenge = resolve; });
+    const handle = startCloudflareLogin(this.#cf, mode, {
+      onChallenge: ({ verificationUrl, userCode }) => {
+        if (this.#activeLogin !== handle) return;
+        this.#login = { status: 'challenge', mode: 'device-code', verificationUrl, userCode, startedAt };
+        this.#emitAuth({ state: 'challenge', mode: 'device-code', verificationUrl, userCode });
+        this.#options.changed();
+        resolveChallenge();
+      },
+    });
+    this.#activeLogin = handle;
+
+    const settled = handle.finished.then(async result => {
+      if (this.#activeLogin === handle) this.#activeLogin = undefined;
+      if (this.#closed) return;
+      this.#login = { status: 'idle' };
+      if (result.ok) {
+        this.#lastError = undefined;
+        await this.#refreshAuth();
+        this.#emitAuth(this.#auth.status === 'signed_in'
+          ? { state: 'succeeded', accounts: this.#auth.accounts, ...(this.#auth.email === undefined ? {} : { email: this.#auth.email }) }
+          : { state: 'succeeded', accounts: [] });
+      } else if (result.code === 'cloudflare_login_cancelled') {
+        this.#emitAuth({ state: 'cancelled' });
+      } else {
+        this.#lastError = { code: result.code, message: result.message, at: this.#now() };
+        this.#emitAuth({ state: 'failed', code: result.code, message: result.message });
+      }
+      this.#options.changed();
+    });
+    void settled;
+
+    if (mode === 'device-code') {
+      const waitMs = this.#options.loginChallengeWaitMs ?? 15_000;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        challenged,
+        settled,
+        new Promise<void>(resolve => { timer = setTimeout(resolve, waitMs); timer.unref(); }),
+      ]);
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  /** Cancels an in-progress `cf auth login` flow. */
+  async cancelLogin(): Promise<void> {
+    const active = this.#activeLogin;
+    if (!active) return;
+    active.cancel();
+    await active.finished;
+  }
+
+  /** Signs out of Cloudflare via `cf auth logout` and refreshes `cf auth whoami` (ADR-058 D5). */
+  logout(): Promise<void> {
+    return this.#serial(async () => {
+      await this.cancelLogin();
+      await logoutCloudflare(this.#cf);
+      await this.#refreshAuth();
+    });
+  }
+
+  /**
+   * `cloudflare_connect` (ADR-058 D5), on the owner's press: a fresh binding id and inbox key, a pending record first so
+   * a crash leaves a trace, then the deploy through `cf` in custody, then the record.
    */
   connect(accountId: string): Promise<void> {
     return this.#serial(async () => {
@@ -286,16 +380,7 @@ export class WatchService {
     });
   }
 
-  /** Proves the per-Worker Editor token the owner saved (ADR-058 D7). */
-  verifyEditor(): Promise<void> {
-    return this.#serial(async () => {
-      const binding = this.#connected();
-      await this.#options.custody({ op: 'verify_editor', accountId: binding.accountId, bindingId: binding.bindingId });
-      await this.#write({ ...binding, editorVerifiedAt: new Date(this.#now()).toISOString() });
-    });
-  }
-
-  /** `cloudflare_rotate_inbox_key`: the new key's hash replaces the old one, then the reader reconnects with the new key (D6). */
+  /** `cloudflare_rotate_inbox_key`: the new key's hash replaces the old one through `cf`, then the reader reconnects with the new key (D6). */
   rotateInboxKey(): Promise<void> {
     return this.#serial(async () => {
       const binding = this.#connected();
@@ -309,16 +394,15 @@ export class WatchService {
 
   /**
    * `cloudflare_upgrade_template` on the owner's press, in ADR-059 D5's order: seal the old generation, read its inbox
-   * until a page is empty, deploy this app's template as the next generation, write the record, rewrite every watch from
-   * the ledger, then read the new generation from cursor 0. A switch that did not happen resumes the old generation; a
-   * Worker already serving the next generation (a lost receipt) skips straight to the deploy, which answers again.
+   * until a page is empty, deploy this app's template as the next generation via `cf`, write the record, rewrite every
+   * watch from the ledger, then read the new generation from cursor 0. A switch that did not happen resumes the old
+   * generation; a Worker already serving the next generation (a lost receipt) skips straight to the deploy.
    */
   upgradeTemplate(): Promise<void> {
     return this.#serial(async () => {
       const binding = this.#connected();
       const port = this.#bound();
       if (this.facts().connection !== 'upgrade_needed') throw new CloudflareCustodyError('watch_upgrade_not_needed', 'The Worker already runs this app version\'s template');
-      if (binding.editorVerifiedAt === undefined) throw new CloudflareCustodyError('cloudflare_editor_token_unverified', 'Check the Editor token for this Worker first');
       const next = binding.generation + 1;
       let receipt: CloudflareCustodyResults['upgrade_template'];
       try {
@@ -411,8 +495,9 @@ export class WatchService {
   }
 
   /**
-   * `cloudflare_disconnect`: the reader stops, custody deletes both tokens and the admin key, and the Host deletes its
-   * inbox key with the record. The Worker stays until the owner deletes it in the dashboard (ADR-058 D7).
+   * `cloudflare_disconnect`: the reader stops, custody deletes the Worker admin key, and the Host deletes its inbox key
+   * with the record. The Worker stays until the owner deletes it in the dashboard, and `cf` sign-out is separate via
+   * `logout()` (ADR-058 D5).
    */
   disconnect(): Promise<void> {
     return this.#serial(async () => {
@@ -443,9 +528,10 @@ export class WatchService {
     });
   }
 
-  /** Reads `/v1/status` now (the Settings › Connectors refresh). */
+  /** Reads `cf auth whoami` and `/v1/status` now (the Settings › Connectors refresh). */
   refresh(): Promise<void> {
     return this.#serial(async () => {
+      await this.#refreshAuth();
       if (this.#binding?.state === 'connected' && this.#binding.restoring && this.#port) {
         const failures = await this.#restore();
         if (failures.length) this.#failed(restoreFailed(failures));
@@ -456,6 +542,8 @@ export class WatchService {
 
   async close(): Promise<void> {
     this.#closed = true;
+    this.#activeLogin?.cancel();
+    await this.#activeLogin?.finished.catch(() => {});
     await this.#stopReader();
     await this.#queue.catch(() => {});
   }
@@ -539,6 +627,15 @@ export class WatchService {
       this.#failed(error);
     }
     this.#options.changed();
+  }
+
+  async #refreshAuth(): Promise<void> {
+    this.#auth = await readCloudflareAuth(this.#cf, { now: () => this.#now() });
+    this.#options.changed();
+  }
+
+  #emitAuth(event: CloudflareLoginEvent): void {
+    this.#options.onAuthEvent?.(event);
   }
 
   #failed(error: unknown): void {

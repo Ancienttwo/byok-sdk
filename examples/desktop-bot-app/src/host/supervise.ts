@@ -11,7 +11,7 @@ import { resolveHostLayout } from '@byok-sdk/client/host-layout';
 import brand from '../../brand.config.ts';
 import manifest from '../../package.json' with { type: 'json' };
 import { joinHandlers } from '../bridge/domain.ts';
-import { encodeMessage, type HostState } from '../bridge/protocol.ts';
+import { encodeMessage, type HostBridgeEvent, type HostState } from '../bridge/protocol.ts';
 import { serveBridge, type BridgeHandlers } from '../bridge/server.ts';
 import { composeHost, HostEnrollmentRefusedError, HostStoppedError, stoppedDaemonConfig, type ComposedHost, type HostCompositionOptions } from './compose.ts';
 import { exportDiagnostics } from './settings/device.ts';
@@ -24,6 +24,7 @@ import { runWidgetMcpServer } from './widgets/mcp-server.ts';
 import { WIDGET_MCP_COMMAND } from './widgets/protocol.ts';
 import { runEffectsRunner } from '../effects/runner/main.ts';
 import { platformSecretStore } from './keys/secret-store.ts';
+import { cfCommandOf, createCloudflareCliRunner, ensureCloudflareCli } from '../watch/cf-cli.ts';
 import { CLOUDFLARE_CUSTODY_COMMAND, WATCH_CREDENTIAL_NAMESPACE } from '../watch/custody/protocol.ts';
 import { runCloudflareCustodyCommand } from '../watch/custody/role.ts';
 import { WATCH_SOURCE_SECRETS } from '../watch/sources.ts';
@@ -39,14 +40,17 @@ import { embeddedWatchTemplate } from '../watch/template-embed.ts';
  * process exits non-zero and main restarts it.
  */
 export async function superviseHost(
-  options: Omit<HostCompositionOptions, 'onChanged' | 'shutdownSignal'>,
+  options: Omit<HostCompositionOptions, 'onChanged' | 'onEvent' | 'shutdownSignal'>,
   io: { input: Readable; output: Writable } = { input: process.stdin, output: process.stdout },
 ): Promise<void> {
   let state: HostState = { state: 'starting', pid: process.pid };
   const shutdown = new AbortController();
+  const emit = (event: HostBridgeEvent) => {
+    io.output.write(encodeMessage(event));
+  };
   const push = (next: HostState) => {
     state = next;
-    io.output.write(encodeMessage({ event: 'state', state }));
+    emit({ event: 'state', state });
   };
   let composing: Promise<ComposedHost | undefined> = Promise.resolve(undefined);
   const status = () => state;
@@ -68,7 +72,7 @@ export async function superviseHost(
     let host: ComposedHost;
     try {
       // A domain's view change re-sends the unchanged state: main turns every state push into one coalesced renderer hint.
-      host = await composeHost({ ...options, onChanged: () => push(state), shutdownSignal: shutdown.signal });
+      host = await composeHost({ ...options, onChanged: () => push(state), onEvent: emit, shutdownSignal: shutdown.signal });
     } catch (error) {
       if (!(error instanceof HostStoreRefusedError || error instanceof HostStoppedError)) throw error;
       // A stopped Host still exports diagnostics, with the config it would have run its daemon with.
@@ -155,12 +159,13 @@ async function main(exit: (code: number) => void): Promise<void> {
     return;
   }
   if (args[0] === CLOUDFLARE_CUSTODY_COMMAND) {
-    // ADR-058 D5, D7: the request travels on stdin only, and only this role reads the watch credentials.
+    // ADR-058 D5: the request travels on stdin only, and only this role reads watch data-source secrets and the admin key.
     if (args.length !== 1) throw new Error(`${CLOUDFLARE_CUSTODY_COMMAND} takes no arguments`);
     const nativeAssetRoot = keysNativeAssetRoot();
     exit(await runCloudflareCustodyCommand(process.stdin, process.stdout, () => ({
       secrets: platformSecretStore<string>(nativeAssetRoot === undefined ? {} : { nativeAssetRoot }).scope(WATCH_CREDENTIAL_NAMESPACE),
       template: embeddedWatchTemplate(), sourceSecrets: WATCH_SOURCE_SECRETS,
+      cf: createCloudflareCliRunner(cfCommandOf()),
     })));
     return;
   }
@@ -196,6 +201,11 @@ async function main(exit: (code: number) => void): Promise<void> {
   }
   const sdkHosting = hostedBesideExecutable();
   const { executable, entry } = sdkHosting.helperHost;
+  // ADR-058 D5, D7: provision `cf` via Node `npm install --global cf` into the Host-owned prefix if missing.
+  const cloudflareCli = await ensureCloudflareCli(layout.hostStorageRoot).catch((error: unknown) => {
+    console.error(`Cloudflare CLI preinstall skipped: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  });
   await superviseHost({
     productId: brand.productId,
     productName: brand.productName,
@@ -206,6 +216,7 @@ async function main(exit: (code: number) => void): Promise<void> {
     widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
     ...watchesOf(executable, entry),
+    ...(cloudflareCli === undefined ? {} : { cloudflareCli: { binDir: cloudflareCli.binDir, skillId: cloudflareCli.skillId, skillDir: cloudflareCli.skillDir } }),
   });
   exit(0);
 }

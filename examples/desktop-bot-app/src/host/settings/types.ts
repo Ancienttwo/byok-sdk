@@ -1,8 +1,12 @@
+import type { ProviderConfiguration, ProviderSettings } from '@byok-sdk/bot-collaboration';
 import type {
   DaemonLifecycle, DiagnosticCheck, DiagnosticStatus, DiagnosticsSnapshot,
-  McpToolsetConfig, McpToolsetLifecycleState, McpToolsetObservedTools, McpToolsetRefusalCode, RuntimeObservation,
-  SkillEntryStatus, SkillRegistryErrorCode,
+  McpToolsetConfig, McpToolsetLifecycleState, McpToolsetObservedTools, McpToolsetRefusalCode, RuntimeAdapterDescriptor,
+  RuntimeObservation, SkillEntryStatus, SkillRegistryErrorCode,
 } from '@byok-sdk/client';
+import type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay } from '@byok-sdk/protocol';
+
+export type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay, ProviderConfiguration, ProviderSettings };
 
 /** Optional params for `settings.device`; `checkAuth: true` runs one fresh detection with the login probe. */
 export interface DeviceParams {
@@ -165,3 +169,61 @@ export type SkillsMutationResult =
   | SkillsRevisionConflict
   | SkillRefusal<'skill_already_saved' | 'skill_not_saved' | 'skill_library_full' | SkillRegistryErrorCode>
   | (SkillRefusal<'skill_in_use'> & { readonly bots: readonly SkillBot[] });
+
+/** Sanitized subscription quota reading stored in K8's ledger (ADR-064 D5; never carries account PII). */
+export interface ProviderQuotaSummary {
+  readonly kind: 'available' | 'reauth_required' | 'unavailable' | 'unsupported' | 'read_failed';
+  readonly readAt: number;
+  readonly rateLimited?: boolean;
+  readonly windows?: readonly {
+    readonly usedRatio: number;
+    readonly scope?: { readonly kind: 'account' } | { readonly kind: 'model' | 'models'; readonly name: string };
+    readonly resetsAt?: string;
+  }[];
+}
+
+/** An active runtime quota-exhaustion mark recorded on K8's ledger (`until > now`, ADR-064 D5). */
+export interface ProviderExhaustionView {
+  readonly deviceId: string;
+  readonly provider: string;
+  readonly until: number;
+  readonly turnId: string;
+  readonly scope?: 'account' | 'model' | 'unknown';
+}
+
+/** One catalog model template with its runtime capabilities, effective App profile, quota and exhaustion state (ADR-064 D3–D6). */
+export interface ProviderModelView {
+  readonly id: string;
+  readonly label: string;
+  readonly runtime: string;
+  readonly logicalModelId?: string;
+  /** Coordinator capability declared by this model's runtime; absent when the runtime cannot coordinate `main`. */
+  readonly coordinator?: RuntimeAdapterDescriptor['coordinator'];
+  /** Whether this model's runtime supports executor reader threads (`readerResourceFolders`, `resume`, non-durable). */
+  readonly executor: boolean;
+  readonly keyProfile: boolean;
+  /** App-level merged effective profile (`mergeModelProfile(logicalModelId, configuration.overlays?.[id])`). */
+  readonly effective: EffectiveModelProfile;
+  /** Latest sanitized quota read for `(deviceId, runtime)`, when present. */
+  readonly quota?: ProviderQuotaSummary;
+  /** Active exhaustion mark for `(deviceId, id)`, when present. */
+  readonly exhausted?: ProviderExhaustionView;
+}
+
+/** Provider settings view for Settings › Providers and Edit Bot › Providers (ADR-064 D3, D5, D6). */
+export interface ProvidersView {
+  readonly deviceId: string;
+  /** Stored App defaults and per-Bot overrides owned by K8's ledger (no second store). */
+  readonly configuration: ProviderConfiguration;
+  readonly models: readonly ProviderModelView[];
+  readonly exhausted: readonly ProviderExhaustionView[];
+}
+
+export interface SetProvidersParams {
+  readonly configuration: ProviderConfiguration;
+}
+
+export interface ClearProviderExhaustionParams {
+  readonly deviceId: string;
+  readonly provider: string;
+}

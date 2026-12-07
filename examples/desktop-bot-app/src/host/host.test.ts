@@ -14,7 +14,7 @@ import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import * as client from '@byok-sdk/client';
-import { SkillRegistry, type DeviceCredentialBackend } from '@byok-sdk/client';
+import { SkillRegistry, type DaemonConfig, type DeviceCredentialBackend } from '@byok-sdk/client';
 import { fakeRuntimeAdapter, InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
 import { readSqliteFileUnchanged } from '@byok-sdk/core/sqlite-node';
@@ -24,7 +24,7 @@ import { HostLedger } from '@byok-sdk/server/execution-core';
 import { BridgeClient, type HostChild } from '../bridge/client.ts';
 import { BRIDGE_VERSION, encodeMessage, type HostMethods, type HostState } from '../bridge/protocol.ts';
 import { serveBridge } from '../bridge/server.ts';
-import { composeHost, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
+import { composeHost, lateOfferOptions, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
@@ -34,6 +34,8 @@ import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
 import { HostStore, inspectHostStore } from './store/store.ts';
+import { EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
+import { effectsMcpToolRules } from './effects/mcp-endpoint.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 
@@ -95,11 +97,18 @@ async function reviewSkillFolder(): Promise<string> {
 function skillTestRuntime(id: string, skills: boolean): ResultStubAdapter {
   const runtime = new ResultStubAdapter();
   Object.defineProperty(runtime, 'descriptor', { value: {
-    ...runtime.descriptor, id, requiresMcpToolsetToolObservation: false,
-    capabilities: { ...runtime.descriptor.capabilities, skills },
+    ...runtime.descriptor, id, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
+    capabilities: { ...runtime.descriptor.capabilities, resume: true, skills },
   } });
   return runtime;
 }
+
+const PI_PROVIDER_CONFIG = {
+  configuration: {
+    coordinator: 'pi',
+    overlays: { pi: { classification: { tier: 'fast' as const, capabilities: ['coding' as const] } } },
+  },
+};
 
 /** The real bridge client and Host RPC handlers connected in process. */
 async function openHostBridge(config: HostCompositionOptions) {
@@ -186,7 +195,7 @@ describe('desktop Host composition', () => {
     expect(deviceId).toBeDefined();
     const daemonConfig = await stoppedDaemonConfig(config);
     expect(WIDGET_TOOLSET_AUDIENCE).toBe('byok-desktop-widgets');
-    expect(daemonConfig.deviceAssertion).toEqual({ audiences: [WIDGET_TOOLSET_AUDIENCE] });
+    expect(daemonConfig.deviceAssertion).toEqual({ audiences: [WIDGET_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] });
     const capabilitiesRes = await fetch(`${daemonConfig.serverUrl}/byok/capabilities`);
     expect(capabilitiesRes.status).toBe(200);
     expect((await capabilitiesRes.json() as { capabilities: string[] }).capabilities).toContain('host-mcp-task-context');
@@ -365,7 +374,7 @@ describe('desktop Host composition', () => {
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('keeps the reserved toolset out of the registry and in the K8 policy through a refused edit and a rollback, and saves a Bot with 16 toolsets', { timeout: 120_000 }, async () => {
+  it('keeps the reserved toolset out of the registry through a refused edit and a rollback, and saves a Bot with 16 toolsets', { timeout: 120_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
@@ -377,11 +386,10 @@ describe('desktop Host composition', () => {
     const runtime = new ResultStubAdapter();
     Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
-    const policy = vi.spyOn(BotCollaboration.prototype, 'setReadOnlyToolsets');
     const host = await composeHost(config);
     try {
       const { handlers } = host.domains;
-      const users = ['spare', ...ids], admitted = [WIDGET_TOOLSET_ID, ...users];
+      const users = ['spare', ...ids];
       const live = () => host.daemon.status().toolsets.toolsets.map(({ id }) => id).sort();
       const before = await handlers['settings.toolsets'](undefined);
       expect(before.toolsets.map(({ id }) => id).sort()).toEqual(users);
@@ -397,15 +405,13 @@ describe('desktop Host composition', () => {
         });
         await writeFile(file, bytes);
       }
-      expect(policy).not.toHaveBeenCalled();
 
-      // The write fails after the daemon and K8 took the edit, so both go back.
+      // The write fails after the daemon took the edit, so it rolls back.
       await rename(file, `${file}.saved`);
       await mkdir(file);
       await expect(handlers['settings.removeToolset']({ id: 'spare', expectedRevision: before.revision })).rejects.toMatchObject({ code: 'method_failed' });
       await rmdir(file);
       await rename(`${file}.saved`, file);
-      expect(policy.mock.calls.map(([next]) => [...next].sort())).toEqual([[WIDGET_TOOLSET_ID, ...ids], admitted]);
       expect(live()).toEqual(users);
       expect(await handlers['settings.toolsets'](undefined)).toEqual(before);
 
@@ -415,7 +421,6 @@ describe('desktop Host composition', () => {
     } finally {
       await host.close();
       adapters.mockRestore();
-      policy.mockRestore();
     }
   });
 
@@ -448,8 +453,8 @@ describe('desktop Host composition', () => {
     const before = await hostFiles(path.dirname(file));
     expect(await stoppedState(config)).toMatchObject({
       state: 'stopped', storeRefused: false,
-      reason: `MCP toolset "web" server "web" is agent-browser. Bots use browser and desktop control only through confirmation cards: `
-        + `register it in Settings › External operations instead. Remove the toolset from ${file} to start the Host.`,
+      reason: `MCP toolset "web" server "web" is agent-browser. Bots use browser and desktop control through the Host's isolated external-operations runner: `
+        + `configure it in Settings › External operations instead. Remove the toolset from ${file} to start the Host.`,
     });
     expect(await hostFiles(path.dirname(file))).toEqual(before);
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -521,7 +526,10 @@ describe('desktop Host composition', () => {
     await makeRoot();
     const runtime = new ResultStubAdapter();
     // The stub command is no MCP server, so the daemon must not probe it.
-    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    Object.defineProperty(runtime, 'descriptor', { value: {
+      ...runtime.descriptor, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
+      capabilities: { ...runtime.descriptor.capabilities, resume: true },
+    } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
     const write = vi.spyOn(HostStore.prototype, 'writeWidget');
     let release!: () => void;
@@ -553,6 +561,7 @@ describe('desktop Host composition', () => {
     try {
       await call('hello', { bridgeVersion: BRIDGE_VERSION });
       await running;
+      await call('settings.setProviders', PI_PROVIDER_CONFIG);
       await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' });
       await call('thread.send', { actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
       const [serverUrl, contextFile] = await vi.waitFor(() => {
@@ -594,9 +603,8 @@ describe('desktop Host composition', () => {
     }
   });
 
-  it('restores each Bot\'s file scope from the store before the daemon starts (#2713)', { timeout: 60_000 }, async () => {
+  it('delivers Bot resource folders through resolveOfferOptions merged with effects MCP tool rules (ADR-043 revised, ADR-058 D1)', { timeout: 60_000 }, async () => {
     await makeRoot();
-    useFakeRuntimeAdapters();
     const config = options();
     const notes = path.join(root, 'notes');
     await mkdir(notes);
@@ -607,31 +615,99 @@ describe('desktop Host composition', () => {
     try {
       seeded.addResource('writer', { id: 'r1', kind: 'folder', name: 'notes', path: notes, access: 'write' });
     } finally { seeded.close(); }
-    const order: string[] = [];
+    const runtime = new ResultStubAdapter();
+    Object.defineProperty(runtime, 'descriptor', { value: {
+      ...runtime.descriptor, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
+      capabilities: { ...runtime.descriptor.capabilities, resume: true },
+    } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    let resolveOfferOptions: DaemonConfig['resolveOfferOptions'];
     const create = client.createDaemonWithAdapters;
-    const daemons = vi.spyOn(client, 'createDaemonWithAdapters').mockImplementation((...args) => {
-      const daemon = create(...args);
-      const setScope = daemon.setAgentFileScope, start = daemon.start;
-      daemon.setAgentFileScope = (agentId, scope) => {
-        order.push(`scope:${agentId}:${JSON.stringify(scope)}`);
-        setScope(agentId, scope);
-      };
-      daemon.start = (...startArgs) => {
-        order.push('start');
-        return start(...startArgs);
-      };
-      return daemon;
+    const daemons = vi.spyOn(client, 'createDaemonWithAdapters').mockImplementation((daemonConfig, ...rest) => {
+      resolveOfferOptions = daemonConfig.resolveOfferOptions;
+      return create(daemonConfig, ...rest);
     });
+    const input = vi.spyOn(BotCollaboration.prototype, 'input');
     try {
       const host = await composeHost(config);
-      await host.close();
+      try {
+        await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+        const { handlers } = host.domains;
+        await handlers['settings.setProviders'](PI_PROVIDER_CONFIG);
+        const { threadId } = await handlers['thread.open']({ requestId: 'res-open', botId: 'writer', title: 'Notes', provider: 'pi' });
+        const { turnId } = await handlers['thread.send']({ actionId: 'res-1', botId: 'writer', threadId, text: 'Read notes' });
+        const k8 = input.mock.contexts.at(-1);
+        if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
+        const intent = await vi.waitFor(() => {
+          const found = k8.core.intent(turnId);
+          if (!found) throw new Error('Reader Turn has not frozen yet');
+          return found;
+        }, { timeout: 10_000 });
+        expect(resolveOfferOptions).toBeDefined();
+        expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({
+          resourceFolders: [notes],
+          mcpToolRules: effectsMcpToolRules(),
+        });
+      } finally {
+        await host.close();
+      }
     } finally {
       daemons.mockRestore();
+      adapters.mockRestore();
+      input.mockRestore();
     }
-    expect(order).toEqual([
-      `scope:writer:${JSON.stringify({ mode: 'workspaces', roots: [{ id: 'r1', path: notes, access: 'write' }] })}`,
-      'start',
-    ]);
+  });
+
+  it('persists provider configuration through the settings bridge, refuses an unqualified coordinator, and clears exhaustion (ADR-064 D3/D5/D6)', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const pi = new ResultStubAdapter();
+    Object.defineProperty(pi, 'descriptor', { value: {
+      ...pi.descriptor, id: 'pi', coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
+      capabilities: { ...pi.descriptor.capabilities, resume: true },
+    } });
+    const plain = new ResultStubAdapter();
+    Object.defineProperty(plain, 'descriptor', { value: {
+      ...plain.descriptor, id: 'codex', requiresMcpToolsetToolObservation: false,
+      capabilities: { ...plain.descriptor.capabilities, resume: true },
+    } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([pi, plain]);
+    try {
+      const config = options();
+      const first = await composeHost(config);
+      try {
+        const { handlers } = first.domains;
+        const initial = await handlers['settings.providers'](undefined);
+        expect(initial.models.find(model => model.id === 'pi')).toMatchObject({ coordinator: 'prompt-only', executor: true });
+        expect(initial.models.find(model => model.id === 'codex')?.coordinator).toBeUndefined();
+        await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'codex' } }))
+          .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_coordinator_model:/) });
+        const saved = await handlers['settings.setProviders']({
+          configuration: {
+            coordinator: 'pi',
+            overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+          },
+        });
+        expect(saved.configuration).toEqual({
+          coordinator: 'pi',
+          overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+        });
+        await expect(handlers['settings.clearProviderExhaustion']({ deviceId: saved.deviceId, provider: 'pi' }))
+          .resolves.toMatchObject({ exhausted: [] });
+      } finally {
+        await first.close();
+      }
+      const reopened = await composeHost(config);
+      try {
+        expect((await reopened.domains.handlers['settings.providers'](undefined)).configuration).toEqual({
+          coordinator: 'pi',
+          overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+        });
+      } finally {
+        await reopened.close();
+      }
+    } finally {
+      adapters.mockRestore();
+    }
   });
 
   it('opens a store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {
@@ -644,7 +720,10 @@ describe('desktop Host composition', () => {
     await writeFile(file, toolsetsFile(Object.fromEntries(ids.map(id => [id, id]))));
     seedStore(store, ids);
     const runtime = new ResultStubAdapter();
-    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    Object.defineProperty(runtime, 'descriptor', { value: {
+      ...runtime.descriptor, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
+      capabilities: { ...runtime.descriptor.capabilities, resume: true },
+    } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
     const input = vi.spyOn(BotCollaboration.prototype, 'input');
     try {
@@ -652,6 +731,7 @@ describe('desktop Host composition', () => {
       try {
         await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
         const { handlers } = host.domains;
+        await handlers['settings.setProviders'](PI_PROVIDER_CONFIG);
         expect((await handlers['board.view']({ botId: 'writer', threadId: null })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
         const { turnId } = await handlers['thread.send']({ actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
         expect('thread.react' in handlers).toBe(false);
@@ -672,7 +752,7 @@ describe('desktop Host composition', () => {
       adapters.mockRestore();
       input.mockRestore();
     }
-    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(12);
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(13);
   });
 
   it('reopens a retained transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
@@ -682,7 +762,10 @@ describe('desktop Host composition', () => {
     await mkdir(path.dirname(file), { recursive: true });
     seedStore(file);
     const runtime = new ResultStubAdapter(), withoutMcp = new ResultStubAdapter();
-    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    Object.defineProperty(runtime, 'descriptor', { value: {
+      ...runtime.descriptor, coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
+      capabilities: { ...runtime.descriptor.capabilities, resume: true },
+    } });
     Object.defineProperty(withoutMcp, 'descriptor', { value: {
       ...withoutMcp.descriptor, id: 'codex', requiresMcpToolsetToolObservation: false,
       capabilities: { ...withoutMcp.descriptor.capabilities, mcpToolsets: false },
@@ -702,7 +785,7 @@ describe('desktop Host composition', () => {
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 12, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 13, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
       const toolset = { mcpServers: { docs: exitingServer } };
       const empty = await first['settings.toolsets'](undefined);
@@ -740,6 +823,7 @@ describe('desktop Host composition', () => {
       host = await composeHost(config);
       await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
       const handlers = host.domains.handlers;
+      await handlers['settings.setProviders'](PI_PROVIDER_CONFIG);
       const reopened = await handlers['board.view']({ botId: writer.id, threadId: null });
       expect(reopened.bots.find(({ id }) => id === writer.id)?.toolsets).toEqual(selection);
       expect(reopened.thread?.items).toEqual(transcript);
@@ -818,7 +902,7 @@ describe('desktop Host composition', () => {
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.thread!.items;
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the seeded transcript.' }, { kind: 'reply', text: 'An answer from the seeded transcript.' }]);
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(12);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(13);
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);
@@ -861,6 +945,7 @@ describe('desktop Host composition', () => {
       ]);
       await expect(client.call('bot.save', { ...writer, model: 'codex' }))
         .resolves.toMatchObject({ ok: false, code: 'skill_model_unsupported' });
+      await client.call('settings.setProviders', PI_PROVIDER_CONFIG);
 
       const { turnId } = await client.call('thread.send', { actionId: 'with-skills', botId: writer.id, threadId: mainThreadId(writer.id), text: 'With skills' });
       const k8 = input.mock.contexts.at(-1);
@@ -993,6 +1078,7 @@ describe('desktop Host composition', () => {
       expect(reload.library.skills.find(skill => skill.id === 'pack')).toMatchObject({ status: 'missing', code: 'pack_not_installed' });
       expect(reload.library.skills.find(skill => skill.id === 'review')).toMatchObject({ status: 'invalid', code: 'entry_missing' });
       expect(daemon.status().skills.configuredSkills).toEqual([]);
+      await client.call('settings.setProviders', PI_PROVIDER_CONFIG);
       const { turnId } = await client.call('thread.send', { actionId: 'broken-skill', botId: writer.id, threadId: mainThreadId(writer.id), text: 'Try to review' });
       const k8 = input.mock.contexts.at(-1);
       if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
@@ -1040,6 +1126,21 @@ describe('desktop Host composition', () => {
     await server.close();
   });
 
+  it('merges K8 offer options with effectsMcpToolRules in lateOfferOptions and refuses calls before binding', () => {
+    const rules = Object.freeze([...effectsMcpToolRules()]);
+    const offerOptions = lateOfferOptions(rules);
+    expect(() => offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } }))
+      .toThrow('Offer options resolver is not bound yet');
+    offerOptions.bind(({ agentRef }) => agentRef.agentId === 'writer' ? { resourceFolders: ['/tmp/notes'] } : undefined);
+    expect(offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
+      resourceFolders: ['/tmp/notes'],
+      mcpToolRules: rules,
+    });
+    expect(offerOptions.resolve({ taskId: 't2', agentRef: { agentId: 'other', profileRevision: '1' } })).toEqual({
+      mcpToolRules: rules,
+    });
+  });
+
   it('refuses an old keys store before any store opens', async () => {
     await makeRoot();
     await mkdir(path.dirname(keysDb()), { recursive: true });
@@ -1076,9 +1177,17 @@ describe('desktop Host composition', () => {
     const olderBefore = await hostFiles(dir);
     expect(inspectHostStore(file)).toMatchObject({
       store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 6; this Host reads only schema 12\. Start fresh/),
+      reason: expect.stringMatching(/schema 6; this Host reads only schema 13\. Start fresh/),
     });
     expect(await hostFiles(dir)).toEqual(olderBefore);
+
+    const v12 = new DatabaseSync(file);
+    v12.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 12 WHERE key = 'schema';`);
+    v12.close();
+    expect(inspectHostStore(file)).toMatchObject({
+      store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
+      reason: expect.stringMatching(/schema 12; this Host reads only schema 13\. Start fresh/),
+    });
 
     const walDir = path.join(root, 'inspect-wal');
     await mkdir(walDir, { recursive: true });
@@ -1087,14 +1196,14 @@ describe('desktop Host composition', () => {
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 13 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 14 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, walFile]);
-    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(12);
+    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(13);
     const walBefore = await hostFiles(walDir);
     expect(inspectHostStore(walFile)).toMatchObject({
       store: 'host-store', verdict: 'rejected', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 13; this Host reads only schema 12/),
+      reason: expect.stringMatching(/schema 14; this Host reads only schema 13/),
     });
     expect(await hostFiles(walDir)).toEqual(walBefore);
 
@@ -1128,7 +1237,7 @@ describe('desktop Host composition', () => {
     const stopped = await stoppedState(options());
     expect(stopped).toMatchObject({
       state: 'stopped', pid: process.pid, storeRefused: true,
-      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 12\. Start fresh/),
+      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 13\. Start fresh/),
     });
     expect(await hostFiles(hostDir)).toEqual(before);
     await expect(stat(path.join(root, 'store'))).rejects.toMatchObject({ code: 'ENOENT' });
