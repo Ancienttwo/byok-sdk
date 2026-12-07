@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "e837463c2ae1f44874c86057a49827f078146eddb25fc58bbbc9e269d0976d66"
+    "snapshotSha256": "76336e7a187e72ec5b505ee0497826217a2a25d85b3019d40fd0414a364493ed"
   },
   "configFields": {
     "status": "tracked",
@@ -23,13 +23,145 @@
       "items": [
         "export:@byok-sdk/client#UpgradeableRuntimeId"
       ]
+    },
+    {
+      "id": "terminal-usage-steps",
+      "impact": "additive",
+      "summary": "Terminal usage includes bounded root and subagent observations with native token counters, cache writes on Pi and Claude, and explicit granularity and truncation.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692",
+      "items": [
+        "export:@byok-sdk/cloud#ActivityAppendRequestSchema",
+        "export:@byok-sdk/cloud#TimelineEventSchema",
+        "export:@byok-sdk/protocol#AgentEventOrUnknownSchema",
+        "export:@byok-sdk/protocol#AgentEventSchema",
+        "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
+        "export:@byok-sdk/protocol#TERMINAL_INFERENCE_USAGE_MAX_STEPS",
+        "export:@byok-sdk/protocol#TaskCompletePayloadSchema",
+        "export:@byok-sdk/protocol#TaskFailPayloadSchema",
+        "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
+        "export:@byok-sdk/protocol#TerminalInferenceUsage",
+        "export:@byok-sdk/protocol#TerminalInferenceUsageStep"
+      ]
+    },
+    {
+      "id": "non-interactive-tool-authorization",
+      "impact": "additive",
+      "summary": "The auto tool gate supports onAsk: refuse. Trusted cloud-origin tasks refuse interactive asks and decline before claim when read-only local-tool enforcement is unavailable.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692",
+      "items": [
+        "config:toolAuthorization",
+        "export:@byok-sdk/client#RequestOrigin",
+        "export:@byok-sdk/client#ToolAuthorizationPolicy",
+        "export:@byok-sdk/client#ToolAuthorizationTask",
+        "export:@byok-sdk/client#createAutoToolAuthorizationGate",
+        "export:@byok-sdk/protocol#DECLINE_CODES",
+        "export:@byok-sdk/protocol#RequestOrigin",
+        "export:@byok-sdk/protocol#TaskDeclinePayload"
+      ]
     }
   ],
   "changes": [
     {
+      "item": "config:toolAuthorization",
+      "change": "changed",
+      "before": "optional schema-sha256=58f8a89f7ff38710",
+      "after": "optional schema-sha256=3b3f35571b88f0ac",
+      "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/client#RequestOrigin",
+      "change": "added",
+      "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/client#ToolAuthorizationPolicy",
+      "change": "changed",
+      "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/client#ToolAuthorizationTask",
+      "change": "changed",
+      "entry": "non-interactive-tool-authorization"
+    },
+    {
       "item": "export:@byok-sdk/client#UpgradeableRuntimeId",
       "change": "changed",
       "entry": "oar-0146-runtime-minimums"
+    },
+    {
+      "item": "export:@byok-sdk/client#createAutoToolAuthorizationGate",
+      "change": "changed",
+      "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#ActivityAppendRequestSchema",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#TimelineEventSchema",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentEventOrUnknownSchema",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#AgentEventSchema",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#DECLINE_CODES",
+      "change": "changed",
+      "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RequestOrigin",
+      "change": "added",
+      "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TERMINAL_INFERENCE_USAGE_MAX_STEPS",
+      "change": "added",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskCompletePayloadSchema",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskDeclinePayload",
+      "change": "changed",
+      "entry": "non-interactive-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskFailPayloadSchema",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TerminalInferenceUsage",
+      "change": "changed",
+      "entry": "terminal-usage-steps"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TerminalInferenceUsageStep",
+      "change": "added",
+      "entry": "terminal-usage-steps"
     }
   ]
 }

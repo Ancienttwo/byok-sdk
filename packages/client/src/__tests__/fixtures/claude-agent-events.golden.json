@@ -27,6 +27,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20
       },
       {
@@ -63,6 +64,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20
       },
       {
@@ -101,6 +103,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20
       },
       {
@@ -145,6 +148,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20
       },
       {
@@ -184,6 +188,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20
       },
       {
@@ -222,6 +227,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20
       },
       {
@@ -265,6 +271,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20
       },
       {
@@ -308,6 +315,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20,
         "model": "fake-model"
       },
@@ -347,6 +355,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20
       },
       {
@@ -395,6 +404,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20,
         "model": "fake-model"
       },
@@ -442,6 +452,7 @@
         "type": "usage",
         "inputTokens": 15,
         "cachedInputTokens": 0,
+        "cacheWriteInputTokens": 0,
         "outputTokens": 20,
         "model": "fake-model"
       },

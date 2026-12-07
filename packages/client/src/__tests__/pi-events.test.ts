@@ -178,6 +178,7 @@ describe('mapPiMessageToAgentEvent', () => {
         type: 'usage',
         inputTokens: 1_024,
         cachedInputTokens: 900,
+        cacheWriteInputTokens: 24,
         outputTokens: 40,
         reasoningTokens: 12,
         totalTokens: 1_064,
@@ -186,7 +187,7 @@ describe('mapPiMessageToAgentEvent', () => {
 
     it('omits reasoningTokens when the provider reports no reasoning breakdown', () => {
       expect(mapPiMessageToAgentEvent(assistantEnd({ input: 7, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 10 })))
-        .toEqual({ type: 'usage', inputTokens: 7, cachedInputTokens: 0, outputTokens: 3, totalTokens: 10 });
+        .toEqual({ type: 'usage', inputTokens: 7, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 3, totalTokens: 10 });
     });
 
     it('produces nothing for a message_end that is not an assistant one', () => {
@@ -217,12 +218,12 @@ describe('mapPiMessageToAgentEvent', () => {
       expect(mapPiMessageToAgentEvent(assistantEnd(undefined))).toEqual({ type: 'usage' });
       // A missing prompt figure: no prompt is summed over it, readable figures stay.
       expect(mapPiMessageToAgentEvent(assistantEnd({ input: 5, output: 1, cacheWrite: 0, totalTokens: 6 })))
-        .toEqual({ type: 'usage', outputTokens: 1, totalTokens: 6 });
+        .toEqual({ type: 'usage', cacheWriteInputTokens: 0, outputTokens: 1, totalTokens: 6 });
       // Malformed prompt figures.
       expect(mapPiMessageToAgentEvent(assistantEnd({ input: -1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 0 })))
-        .toEqual({ type: 'usage', outputTokens: 1, totalTokens: 0 });
+        .toEqual({ type: 'usage', cacheWriteInputTokens: 0, outputTokens: 1, totalTokens: 0 });
       expect(mapPiMessageToAgentEvent(assistantEnd({ input: 1.5, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 })))
-        .toEqual({ type: 'usage', outputTokens: 1, totalTokens: 2 });
+        .toEqual({ type: 'usage', cacheWriteInputTokens: 0, outputTokens: 1, totalTokens: 2 });
     });
   });
 });

@@ -537,13 +537,9 @@ function truncateResultDiagnostic(text: string): string {
  * usage shape, carried through verbatim by the Claude Code CLI.
  *
  * Mapping choices:
- * - `inputTokens` <- `input_tokens` verbatim.
- * - `cachedInputTokens` <- `cache_read_input_tokens` (tokens actually SERVED
- *   from a prior cache — the same "reused, cheaper" semantic as codex's
- *   `cached_input_tokens`). Deliberately NOT `cache_creation_input_tokens`
- *   (the cost of WRITING a new cache entry — a distinct, more-expensive-not-
- *   cheaper concept the wire schema has no separate slot for; dropped
- *   rather than conflated).
+ * - `inputTokens` <- uncached `input_tokens` verbatim.
+ * - `cachedInputTokens` <- `cache_read_input_tokens`.
+ * - `cacheWriteInputTokens` <- `cache_creation_input_tokens`.
  * - `outputTokens` <- `output_tokens` verbatim.
  * - `reasoningTokens` / `totalTokens`: never populated for claude — neither
  *   a separate reasoning-token count nor a combined total appears anywhere
@@ -556,13 +552,15 @@ function extractClaudeUsageEvent(rawUsage: unknown): Extract<AgentEvent, { type:
   const usage = rawUsage as Record<string, unknown>;
   const inputTokens = toNonNegativeInt(usage.input_tokens);
   const cachedInputTokens = toNonNegativeInt(usage.cache_read_input_tokens);
+  const cacheWriteInputTokens = toNonNegativeInt(usage.cache_creation_input_tokens);
   const outputTokens = toNonNegativeInt(usage.output_tokens);
-  if (inputTokens === undefined && cachedInputTokens === undefined && outputTokens === undefined) {
+  if (inputTokens === undefined && cachedInputTokens === undefined && cacheWriteInputTokens === undefined && outputTokens === undefined) {
     return undefined;
   }
   const event: Extract<AgentEvent, { type: 'usage' }> = { type: 'usage' };
   if (inputTokens !== undefined) event.inputTokens = inputTokens;
   if (cachedInputTokens !== undefined) event.cachedInputTokens = cachedInputTokens;
+  if (cacheWriteInputTokens !== undefined) event.cacheWriteInputTokens = cacheWriteInputTokens;
   if (outputTokens !== undefined) event.outputTokens = outputTokens;
   return event;
 }

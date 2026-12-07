@@ -68,6 +68,9 @@ function isWithinInlineByteLimit(value: string): boolean {
 export const RuntimeIdSchema = z.enum(RUNTIME_IDS);
 export type RuntimeId = z.infer<typeof RuntimeIdSchema>;
 
+/** Trusted Host ingress classification, carried outside task wire payloads. */
+export type RequestOrigin = 'local' | 'cloud';
+
 /**
  * The append-only pre-claim runtime-unavailable cause (#1103 D6). An unknown
  * well-formed token is accepted and kept verbatim, so a newer device can add
@@ -1215,6 +1218,7 @@ const OFFER_ADMISSION_DECLINE_CODES = [
   'agent_memory_commit_unavailable',
   'agent_memory_unavailable',
   'tool_authorization_unsupported',
+  'cloud_runtime_enforcement_unsupported',
   'file_scope_conflicts_with_all',
   'file_scope_unsupported',
   /** The offer names a `bot-turn-outcome.*` result contract that this build does not implement (`unknownSdkResultContract`). */
@@ -1416,6 +1420,8 @@ export function checkResultDocument(document: unknown): ResultDocumentCheck {
 
 /** Maximum provider-reported prompt or completion token count retained in one terminal observation. */
 export const TERMINAL_INFERENCE_USAGE_MAX_TOKENS = 1_000_000_000;
+/** Maximum usage observations retained in their original order per terminal. */
+export const TERMINAL_INFERENCE_USAGE_MAX_STEPS = 256;
 /** Maximum device-observed elapsed duration retained in one terminal observation (seven days). */
 export const TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS = 604_800_000;
 export const TERMINAL_INFERENCE_USAGE_PROVIDER_MAX_LENGTH = 160;
@@ -1427,6 +1433,20 @@ const TerminalInferenceUsageNumberSchema = z
   .safe()
   .nonnegative()
   .max(TERMINAL_INFERENCE_USAGE_MAX_TOKENS);
+
+const TerminalInferenceUsageModelSchema = z.string().min(1).max(TERMINAL_INFERENCE_USAGE_MODEL_MAX_LENGTH);
+
+export const TerminalInferenceUsageStepSchema = z.strictObject({
+  scope: z.enum(['root', 'subagent']),
+  model: TerminalInferenceUsageModelSchema.optional(),
+  inputTokens: TerminalInferenceUsageNumberSchema.optional(),
+  cachedInputTokens: TerminalInferenceUsageNumberSchema.optional(),
+  cacheWriteInputTokens: TerminalInferenceUsageNumberSchema.optional(),
+  outputTokens: TerminalInferenceUsageNumberSchema.optional(),
+  reasoningTokens: TerminalInferenceUsageNumberSchema.optional(),
+  totalTokens: TerminalInferenceUsageNumberSchema.optional(),
+});
+export type TerminalInferenceUsageStep = z.infer<typeof TerminalInferenceUsageStepSchema>;
 
 const TerminalInferenceUsageDurationSchema = z
   .number()
@@ -1445,7 +1465,7 @@ const TerminalInferenceReportedAtSchema = z
  * A bounded, non-billing observation associated with one terminal runtime
  * outcome. It is optional on every terminal payload because the runtime may
  * produce no usage observation. `promptTokens` and `completionTokens` are values a runtime
- * reported for its final observed turn; they are not a storage-accounting or
+ * reported in its last root observation; they are not a storage-accounting or
  * invoice authority.
  */
 export const TerminalInferenceUsageSchema = z.object({
@@ -1454,11 +1474,17 @@ export const TerminalInferenceUsageSchema = z.object({
   /** Omitted unless the adapter itself exposed this provider observation. */
   provider: z.string().min(1).max(TERMINAL_INFERENCE_USAGE_PROVIDER_MAX_LENGTH).optional(),
   /** Omitted unless the adapter itself exposed this model observation. */
-  model: z.string().min(1).max(TERMINAL_INFERENCE_USAGE_MODEL_MAX_LENGTH).optional(),
+  model: TerminalInferenceUsageModelSchema.optional(),
   /** Direct projection of the runtime's final observed input token count. */
   promptTokens: TerminalInferenceUsageNumberSchema.optional(),
   /** Direct projection of the runtime's final observed output token count. */
   completionTokens: TerminalInferenceUsageNumberSchema.optional(),
+  /** Cache-read and reasoning counters from the same last root observation. */
+  cachedInputTokens: TerminalInferenceUsageNumberSchema.optional(),
+  reasoningTokens: TerminalInferenceUsageNumberSchema.optional(),
+  stepGranularity: z.enum(['step', 'turn_aggregate']).optional(),
+  steps: z.array(TerminalInferenceUsageStepSchema).max(TERMINAL_INFERENCE_USAGE_MAX_STEPS).readonly().optional(),
+  stepsTruncated: z.literal(true).optional(),
   /** Device-observed elapsed duration for the started task. */
   durationMs: TerminalInferenceUsageDurationSchema.optional(),
   /** Process-immutable Local Agent release version, owned outside the protocol. */

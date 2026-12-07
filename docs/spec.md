@@ -2516,25 +2516,35 @@ read from the typed decline envelope.
 The three terminal messages may carry one bounded `TerminalInferenceUsage`
 observation. It is a device/runtime telemetry projection, never storage usage,
 billing, quota, entitlement, retry policy, or task-state authority. The client
-uses the adapter that actually started the task for `runtime`, copies only the
-last normalized terminal usage observation rather than summing events, and
-omits values the adapter did not expose. Requested `dispatchSelection`
-provider/model values are not telemetry and are never echoed as a substitute.
+uses the adapter that actually started the task for `runtime`. It copies
+`promptTokens`, `completionTokens`, `cachedInputTokens`, `reasoningTokens`
+and the served `model` from the last root observation. Requested
+`dispatchSelection` provider and model values do not supply these fields.
+
+`steps` lists the first 256 non-context-only usage observations in arrival
+order. Each identifies its `scope` as `root` or `subagent` and carries the
+served model and token counters the runtime supplied. `stepsTruncated: true`
+means more observations arrived. The summary still follows the last root
+observation. A call without readable counters can leave a scope-only step.
+The SDK keeps the runtime's reporting granularity and never splits a turn
+aggregate into calls or sums steps into an invoice total.
 
 `clientVersion` comes only from U4a's process-immutable
 `localAgentRelease.version`; no runtime/package/lockfile/path/network fallback
-exists. A direct legacy/internal runner without that composed identity omits
-the optional usage block. Token metrics are direct Codex/Claude terminal
-observations when present. Pi now reports one native usage observation per
-provider call — each assistant `message_end`, projected onto the `usage` event
-with `inputTokens = input + cacheRead + cacheWrite`, because Pi's own `input`
-already excludes both cache figures — so Pi's block carries the last call's
-figures, as telemetry like the others. A Pi run that reported no usage still
-omits the block rather than fabricating one from device facts.
-The block's `model` is the last observation's served model (`usage.model`:
-Pi's `responseModel`, Claude's single root-agent `message.model` for the turn;
-Codex reports none). A last observation with a model and no token counts still
-yields the block.
+exists. A runner without that identity or a runtime without a qualifying
+observation omits the optional block. Terminal usage is defined for the wire
+runtime IDs below. Their `inputTokens` retain the adapter's native semantics.
+
+| Runtime | `stepGranularity` | Native `inputTokens` and cache counters |
+| --- | --- | --- |
+| Pi | `step` | Whole prompt per assistant call, `input + cacheRead + cacheWrite`. Pi's raw `input` excludes both cache counters. `cacheRead` supplies `cachedInputTokens` and `cacheWrite` supplies `cacheWriteInputTokens`. |
+| Claude | `turn_aggregate` | `result.usage.input_tokens` is uncached input. `cache_read_input_tokens` and `cache_creation_input_tokens` separately supply `cachedInputTokens` and `cacheWriteInputTokens`. |
+| Codex | `turn_aggregate` | Turn delta of the app-server's cumulative `inputTokens`, including cached input. `cachedInputTokens` is the separate turn delta of cache reads. |
+| Agy | `turn_aggregate` when reported | The ACP prompt reply supplies a whole-prompt count through OAR's `totalTokens - outputTokens` projection of valid native usage. Context-only updates do not yield terminal usage. |
+
+Pi supplies its served `responseModel`. Claude supplies the single root-agent
+`message.model` for the turn when available. Codex and Agy do not populate the
+served model in their usage events.
 The protocol enforces safe non-negative bounded numbers and a canonical UTC
 device timestamp. Cloud records first-terminal-wins as usual and projects the
 same typed object from the winning receipt without parsing raw receipt bytes
@@ -6385,6 +6395,7 @@ through one policy document, `DaemonConfig.toolAuthorization`:
 interface ToolAuthorizationPolicy {
   default: 'auto' | 'all';
   byRuntime?: Record<string, 'auto' | 'all'>;
+  onAsk?: 'prompt' | 'refuse';
   rules?: { alwaysAsk?: ToolRule[]; allowWithoutAsking?: ToolRule[] };
 }
 ```
@@ -6421,7 +6432,11 @@ daemon reached through the existing gate.
   local environment, private resources, continuous tasks). Before each native
   tool call executes, the adapter asks the daemon gate. Ordinary calls run
   without asking. Rules can upgrade an ordinary call or allow an otherwise
-  high-risk call. A remaining high-risk call requests user authorization through the
+  high-risk call. With `onAsk: 'refuse'`, a call that still requires approval
+  returns `tool_authorization_denied` with reason prefix
+  `cloud_confirmation_unavailable` and emits the regular decision audit.
+  This disposition creates zero approval waits. The default `onAsk: 'prompt'`
+  requests user authorization through the
   task's single approval path (`task.await_approval`, answered by the wire
   `task.approve`/`task.reject` or the in-process `Daemon.approve`/`reject`), and
   the call runs only after approval. Only the Host approves such a call: the
@@ -6450,6 +6465,15 @@ it never runs ungated, and no third mode exists. Current coverage:
 | Grok | Declined before claim | Only client-hosted terminal commands pass through the SDK; Grok's own file tools do not |
 | dsh | Declined before claim | No pre-execution hook; the native bridge has no approval channel, so dsh refuses every approval request and returns it to the model as a tool error |
 | agy | Declined before claim | No pre-execution hook; a permission request covers only files outside the workspace |
+
+The local ingress can attach `RequestOrigin` (`local` or `cloud`) to the task
+facts seen by the daemon's policy resolver. Cloud-origin offers require an
+enforceable `auto` file scope with read-only workspace roots and memory-reader
+home access. Offers without that enforcement decline before claim with
+`cloud_runtime_enforcement_unsupported`. Cloud gates refuse calls that need
+approval and allow only explicitly trusted MCP rules to admit tools outside
+the scoped file-tool boundary. The Host owns the selection of read-only MCP
+tools and supplies the trusted origin independently of the task payload.
 
 Classification is one function (`classifyToolCall`) used by both modes. The
 precedence is **Always Ask > sensitive-path floor > Allow without Asking >
