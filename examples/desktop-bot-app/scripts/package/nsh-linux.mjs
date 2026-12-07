@@ -46,7 +46,7 @@ export function auditLinuxLinks(binaries, run) {
   const libraries = SYSTEM.filter(([, , sonames]) => sonames.some(name => needed.has(name)))
     .map(([name, license]) => ({ name, license }));
   return [...libraries, { name: SECRET_SERVICE, license: 'LGPL-2.1-or-later' },
-    { name: GNOME_TRAY, license: 'GPL-2.0-or-later (GNOME tray extension, optional on desktops with StatusNotifierItem support)' }];
+    { name: GNOME_TRAY, license: 'GPL-2.0-or-later (optional StatusNotifierItem host for GNOME)' }];
 }
 
 export function verifyLinuxMetadata({ desktop, icon, id, executable }) {
@@ -151,7 +151,7 @@ export function buildDeb({ stage, output, app, packageName, systemLibraries, run
     'Section: utils',
     'Priority: optional',
     `Depends: ${depends}`,
-    `Recommends: ${GNOME_TRAY}`,
+    `Suggests: ${GNOME_TRAY}`,
     `Description: ${app.name} desktop app`,
     '',
   ].join('\n');
@@ -161,6 +161,6 @@ export function buildDeb({ stage, output, app, packageName, systemLibraries, run
   run('dpkg-deb', ['--build', '--root-owner-group', stage, output]);
   const actual = run('dpkg-deb', ['--field', output, 'Depends'], { capture: true }).trim();
   assert.equal(actual, depends, 'Built .deb dependency metadata drift');
-  const recommends = run('dpkg-deb', ['--field', output, 'Recommends'], { capture: true }).trim();
-  assert.equal(recommends, GNOME_TRAY, 'Built .deb tray metadata drift');
+  const suggests = run('dpkg-deb', ['--field', output, 'Suggests'], { capture: true }).trim();
+  assert.equal(suggests, GNOME_TRAY, 'Built .deb tray metadata drift');
 }

@@ -326,7 +326,7 @@ export const familyOwners = Object.freeze({
     /^packages\/keys\/src\/pi-provider-launcher-core\.ts$/,
   ],
   // #1804: the private desktop example; its lane builds the NSH Mixed app and runs its Host, bridge and package checks.
-  desktop: [/^examples\/desktop-bot-app\//],
+  desktop: [/^examples\/desktop-bot-app\//, /^scripts\/ci\/nsh-appimage-smoke\.mjs$/],
   'service-upgrade-smoke': [
     /^packages\/client\/src\/__tests__\/lifecycle-installation\.test\.ts$/,
     /^examples\/service-upgrade\//,

@@ -224,10 +224,13 @@ it('checks Linux desktop/icon metadata and projects reviewed system dependencies
     if (args[0] === '--build') {
       const control = readFileSync(path.join(root, 'DEBIAN', 'control'), 'utf8');
       assert.ok(control.includes(`\nDepends: ${depField}\n`));
-      assert.match(control, /^Recommends: gnome-shell-extension-appindicator$/m);
+      assert.match(control, /^Suggests: gnome-shell-extension-appindicator$/m);
+      assert.doesNotMatch(control, /^Recommends:/m);
       return '';
     }
-    return args.at(-1) === 'Depends' ? depField : 'gnome-shell-extension-appindicator';
+    if (args.at(-1) === 'Depends') return depField;
+    assert.equal(args.at(-1), 'Suggests');
+    return 'gnome-shell-extension-appindicator';
   } });
 });
 
