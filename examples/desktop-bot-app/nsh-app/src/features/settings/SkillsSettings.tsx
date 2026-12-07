@@ -1,7 +1,8 @@
-import { cleanup, resource, signal } from "nsh";
+import { cleanup, resource, signal, View } from "nsh";
 import type { SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { addSkillFolder, boardView, locateSkill, pickFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
+import { ImportFromAgents } from "./ImportFromAgents.tsx";
 import { SkillsPanel, type Skill } from "./SkillsPanel.tsx";
 
 type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
@@ -104,24 +105,27 @@ export function SkillsSettings() {
   };
 
   return (
-    <SkillsPanel
-      library={library()}
-      running={running()}
-      failure={failure()}
-      agents={(boardView()?.models ?? []).map((model) => ({ id: model.id, name: model.label, takesBotSkills: model.skills }))}
-      addDraft={addDraft()}
-      removing={removal()?.skill ?? null}
-      onAddFolder={addFolder}
-      onAddIdChange={(id) => addDraft.update((draft) => draft && { ...draft, id })}
-      onConfirmAdd={confirmAdd}
-      onCancelAdd={() => addDraft.set(null)}
-      onReload={() => void run("reload", async () => {
-        apply(await reloadSkills());
-      })}
-      onRemove={openRemove}
-      onLocate={locate}
-      onConfirmRemove={confirmRemove}
-      onCancelRemove={() => removal.set(null)}
-    />
+    <View class="gap-6">
+      <ImportFromAgents onImported={() => library.refetch()} />
+      <SkillsPanel
+        library={library()}
+        running={running()}
+        failure={failure()}
+        agents={(boardView()?.models ?? []).map((model) => ({ id: model.id, name: model.label, takesBotSkills: model.skills }))}
+        addDraft={addDraft()}
+        removing={removal()?.skill ?? null}
+        onAddFolder={addFolder}
+        onAddIdChange={(id) => addDraft.update((draft) => draft && { ...draft, id })}
+        onConfirmAdd={confirmAdd}
+        onCancelAdd={() => addDraft.set(null)}
+        onReload={() => void run("reload", async () => {
+          apply(await reloadSkills());
+        })}
+        onRemove={openRemove}
+        onLocate={locate}
+        onConfirmRemove={confirmRemove}
+        onCancelRemove={() => removal.set(null)}
+      />
+    </View>
   );
 }
