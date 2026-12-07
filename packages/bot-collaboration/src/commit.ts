@@ -1,4 +1,3 @@
-import { readTaskFailure, type SessionSelection } from '@byok-sdk/protocol';
 import { concludeOccurrence, enqueue, project, promoteOccurrence, taskId as taskIdOf, type ApplicationRows, type ExecutionTemplate, type HostLedger, type Intent, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
 import { intentFor, stateOf, type CollaborationState, type Turn, type TurnFailure } from './model.js';
 import { admitLedgerWouldDo } from './ledger-compatibility.js';
@@ -15,7 +14,8 @@ import type { CommandRecord, CommitRequest, CommitResult } from './rules/commit.
 import { botDeviceRefusal } from './topology.js';
 import { retainRoots, type RetentionInput, type RetentionLimits, type RetentionResult } from './retention.js';
 import { refuseExported, refuseImported } from './switch.js';
-import { inactive } from './rules/team.js';
+import { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume,
+  usageOfExecution } from './rules/terminal-facts.js';
 import { json, stampTurnEnded } from './rules/turn.js';
 
 // The L store of the commit contract (#739 D1): one K4 ledger transaction holds the state change,
@@ -78,56 +78,19 @@ function prioritiseUser(s: LedgerState, state: ReturnType<typeof stateOf>, user:
   for (const { id, sequence } of plan.assignments) s.intents[id]!.sequence = sequence;
   s.sequence = plan.sequence;
 }
-function parseIsoMs(value: string | undefined): number | undefined {
-  if (typeof value !== 'string') return undefined;
-  const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : undefined;
-}
 export function terminalFailure(s: LedgerState, turnId: string): TurnFailure | undefined {
-  const row = intentFor(s, turnId), envelope = row && s.executions[row.taskId]?.terminal?.envelope;
-  if (envelope?.type !== 'task.fail') return undefined;
-  const reason = 'reason' in envelope.payload && typeof envelope.payload.reason === 'string' && envelope.payload.reason ? envelope.payload.reason : undefined;
-  if (envelope.payload.failure) {
-    const reading = readTaskFailure(envelope.payload.failure);
-    return {
-      class: reading.class,
-      ...(reason ? { reason } : {}),
-      ...(reading.class === 'quota' ? {
-        ...(reading.resetsAt === undefined ? {} : { resetsAt: reading.resetsAt }),
-        ...(reading.scope === undefined ? {} : { scope: reading.scope }),
-      } : {}),
-    };
-  }
-  return reason ? { class: 'unknown', reason } : undefined;
-}
-function terminalMemoryWarning(s: LedgerState, turnId: string): readonly string[] | undefined {
-  const row = intentFor(s, turnId), envelope = row && s.executions[row.taskId]?.terminal?.envelope;
-  if (!envelope || (envelope.type !== 'task.complete' && envelope.type !== 'task.fail' && envelope.type !== 'task.cancelled')) return undefined;
-  const change = envelope.payload.agentHomeMemoryChange;
-  return change?.outcome === 'reader-attributed' ? change.paths : undefined;
+  const row = intentFor(s, turnId);
+  return failureOfTerminal(row && s.executions[row.taskId]?.terminal?.envelope);
 }
 function executionUsages(s: LedgerState, turnId: string): ExecutionUsageFact[] {
   const row = intentFor(s, turnId);
   if (!row) return [];
   const usages: ExecutionUsageFact[] = [];
   for (let generation = 0; generation <= row.generation; generation++) {
-    const id = taskIdOf(row.key, generation);
-    const execution = s.executions[id];
+    const id = taskIdOf(row.key, generation), execution = s.executions[id];
     if (!execution) continue;
-    const envelope = execution.terminal?.envelope;
-    if (!execution.started && (!envelope || envelope.type === 'task.decline')) continue;
-    const payload = envelope && (envelope.type === 'task.complete' || envelope.type === 'task.fail' || envelope.type === 'task.cancelled')
-      ? envelope.payload : undefined;
-    const startedAt = parseIsoMs(execution.attempt?.claimedAt);
-    const endedAt = parseIsoMs(execution.attempt?.terminalAt);
-    const durationMs = payload?.usage?.durationMs
-      ?? (startedAt !== undefined && endedAt !== undefined ? Math.max(0, endedAt - startedAt) : undefined);
-    usages.push({
-      taskId: id,
-      ...(durationMs === undefined ? {} : { durationMs }),
-      ...(startedAt === undefined ? {} : { startedAt }),
-      ...(endedAt === undefined ? {} : { endedAt }),
-    });
+    const usage = usageOfExecution(id, execution.started, execution.attempt, execution.terminal?.envelope);
+    if (usage) usages.push(usage);
   }
   return usages;
 }
@@ -142,27 +105,20 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
   refuseImported(state);
   const prior = intentFor(s, turn.id);
   const terminal = prior && s.executions[prior.taskId]?.terminal?.envelope;
-  const bot = state.team.bots[turn.botId];
-  const thread = turn.threadId === undefined ? undefined : state.threads[turn.threadId];
-  const delegation = turn.delegationId === undefined ? undefined : state.delegations[turn.delegationId];
-  if (!turn.conclusion && turn.source !== 'routine' && bot && !inactive(bot) && thread?.state === 'open'
-    && !delegation?.cancel && prior?.conclusion === 'declined' && (prior.execution.payload.session as SessionSelection).mode === 'resume'
-    && terminal?.type === 'task.decline' && terminal.payload.code === 'reader_session_unavailable') {
-    // The declined offer never ran. Its inputs and rejected actions belong to the fresh attempt.
-    for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
-    turn.sessionReset = 'resume_failed';
-    turn.status = 'queued';
-    delete thread.session;
+  if (retryDeclinedResume(state, turn, prior?.conclusion, prior?.execution.payload.session.mode, terminal)) {
     refuseExported(state);
     return true;
   }
   const facts: SyncFacts = {
     intent: intentFacts(s).intent,
     executionStarted: id => { const row = intentFor(s, id); return !!row && !!s.executions[row.taskId]?.started; },
-    executionStartedAt: id => { const row = intentFor(s, id); return row ? parseIsoMs(s.executions[row.taskId]?.attempt?.claimedAt) : undefined; },
+    executionStartedAt: id => { const row = intentFor(s, id); return row ? executionStartedAt(s.executions[row.taskId]?.attempt) : undefined; },
     executionUsages: id => executionUsages(s, id),
     failure: id => terminalFailure(s, id),
-    memoryWarning: id => terminalMemoryWarning(s, id),
+    memoryWarning: id => {
+      const row = intentFor(s, id);
+      return memoryWarningOfTerminal(row && s.executions[row.taskId]?.terminal?.envelope);
+    },
     preparationError: id => intentFor(s, id)?.preparationError,
     retired: id => turnIntentRetired(ledger, s, turn, options.now) ? 'result_retired' : retiredIdentity('turn', id, (namespace, row) => rows.isRetired(namespace, row)) ? 'turn_retired' : undefined,
     // #957: a Turn whose Bot's device is frozen for a switch, or owned by H, is held and never frozen into an intent.
@@ -172,7 +128,7 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
   const step = syncTurn(state, turn, facts, options, (key, value) => project(s, key, value), resolveExecution);
   const more = applyStep();
   const offer = step?.kind === 'freeze' ? step.input.execution : step?.kind === 'routine' ? step.execution : undefined;
-  if (offer?.payload.homeAccess === 'memory-reader' && offer.payload.session.mode === 'fresh' && thread) delete thread.session;
+  clearFreshReaderSession(state, turn, offer);
   // The caller's transaction rolls the step back on an uncommitted import or an exported domain (#975).
   refuseExported(state);
   return more;
@@ -199,7 +155,8 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
 }
 
 /** K4 marks an older unpromoted slot at wake admission. K8 settles it without waiting for the running Turn. */
-export function supersedeWaitingRoutine(s: LedgerState, turn: Turn, now: number): boolean {
+export function supersedeWaitingRoutine(s: LedgerState, turn: Turn, now: number,
+  publish: (key: string, value: Json) => void = (key, value) => project(s, key, value)): boolean {
   if (turn.source !== 'routine' || turn.conclusion) return false;
   const occurrence = s.occurrences[routineOccurrence(turn)];
   if (!occurrence?.hook?.executionSuperseded || occurrence.intentId || occurrence.conclusion) return false;
@@ -207,7 +164,7 @@ export function supersedeWaitingRoutine(s: LedgerState, turn: Turn, now: number)
   turn.status = 'failed'; turn.conclusion = 'superseded';
   stampTurnEnded(stateOf(s.application), turn, now);
   delete turn.blockedReason;
-  project(s, `bot-turn:${turn.id}`, json({ owner: turn.botId, ...turn }));
+  publish(`bot-turn:${turn.id}`, json({ owner: turn.botId, ...turn }));
   turn.reported = true;
   return true;
 }

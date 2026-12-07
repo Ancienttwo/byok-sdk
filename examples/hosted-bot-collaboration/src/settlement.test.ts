@@ -370,9 +370,10 @@ describe.skipIf(POSTGRES_URL === undefined)('H delegation settlement (#793 D2f-5
 
   it('reads the settlement facts from the intent rows as K8 intentFacts reads them from the L ledger', async () => {
     const h = await delegated();
+    const { turns } = await h.state();
     const facts = async () => inSchema(opened!.pool, store().schema, async client => {
       await lockScope(client, storedKey(h.scope));
-      const read = await settleFacts(client, h.scope, [h.id, h.root, 'none']);
+      const read = await settleFacts(client, h.scope, turns, [h.id, h.root, 'none']);
       return { started: [read.started(h.id), read.started(h.root), read.started('none')], decline: read.declineCode(h.id),
         intent: read.intent(h.id), offered: [read.offeredTo(h.id), read.offeredTo(h.root), read.offeredTo('none')] };
     });

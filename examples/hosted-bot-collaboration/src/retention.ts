@@ -4,7 +4,7 @@ import { type AdmittedIds, type CollaborationState, type Command, type CommandPo
   queueDelivery, refuseRetired, retainRoots, type RetentionInput, type RetentionLimits, RetentionRefused, type RetentionResult,
   type RetentionStore, retiredIdentity, type RetiredNamespace, type Turn } from '@byok-sdk/bot-collaboration/host-kit';
 import { type CommandRecord, commitCommand } from '@byok-sdk/bot-collaboration/rules';
-import { commandIntentFacts, intentConclusions } from './intents';
+import { commandIntentFacts, intentConclusions, liveIntentKey } from './intents';
 import { storedKey } from './layout';
 import { loadSlice } from './routines';
 
@@ -94,7 +94,7 @@ export async function commitStored(client: PoolClient, scope: string, state: Col
       promote: (id: string) => promoteStaged(state, id) } : {};
   // The intent facts come from the intent rows in this transaction, never from the caller (#793 D2f-4). So do the committed
   // intents of an outcome, which a Main Bot cancel reads.
-  const intents = await commandIntentFacts(client, scope, Object.keys(state.turns));
+  const intents = await commandIntentFacts(client, scope, state.turns);
   return commitInStore(client, scope, state, request, true,
     { ...rest, ...deliver, intents, ...(outcome ? { outcome: { ...outcome, committed: intents } } : {}) });
 }
@@ -135,8 +135,9 @@ export async function decideRetention(client: PoolClient, scopeKey: string, stat
     ...Object.values(state.commands ?? {}).flatMap(record => record.root === undefined ? [] : [record.root])]
     .filter((root): root is string => typeof root === 'string' && !!root && root.length <= ID_MAX);
   const loaded = await tombstones(client, scopeKey, roots.map(root => ['root', root]));
+  const intentKey = (id: string) => storedKey(liveIntentKey(state.turns, id));
   const intents = new Set((await client.query<{ key: string }>('SELECT key FROM intent WHERE scope = $1 AND key = ANY($2::text[])',
-    [scopeKey, Object.keys(state.turns).map(storedKey)])).rows.map(row => row.key));
+    [scopeKey, Object.keys(state.turns).map(intentKey)])).rows.map(row => row.key));
   // The occurrences that are not concluded: K8 refuses a routine root while its occurrence is open (#793 D2f).
   const openOccurrences = new Set(Object.keys((await loadSlice(client, scopeKey)).state.occurrences));
   const puts = new Map<string, { namespace: string; id: string; value: Json; expiresAt: number | null }>(), retired = new Set<string>();
@@ -155,7 +156,7 @@ export async function decideRetention(client: PoolClient, scopeKey: string, stat
   // The root of each Turn before K8 moves it, for a refusal of the delivery outbox check below.
   const rootOf = new Map(Object.values(state.turns).map(turn => [turn.id, turn.root]));
   const result = retainRoots(state, input, limits, {
-    hasIntent: turnId => intents.has(storedKey(turnId)),
+    hasIntent: turnId => intents.has(intentKey(turnId)),
     occurrenceOpen: turnId => { const key = occurrenceOfIntentKey(turnId); return key !== undefined && openOccurrences.has(key); },
   }, store);
   // The reply of a concluded Host intent (#1362) leaves the state as a Turn's reply does: archived with no expiry, where the

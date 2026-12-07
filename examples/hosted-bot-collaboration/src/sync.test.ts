@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { tenantId } from '@byok-sdk/core';
+import type { DeviceTerminal } from '@byok-sdk/cloud';
 import { DEFAULT_RETRY, enqueue, hash, HostLedger, project, taskId, type ExecutionTemplate, type FrozenInput } from '@byok-sdk/server/execution-core';
 import { template } from '@byok-sdk/example-host-execution-core/test-support';
 import { type CollaborationState, type Command, stateOf } from '@byok-sdk/bot-collaboration/host-kit';
@@ -79,6 +81,59 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
 
   syncVectors({ describe, it, expect }, 'H HostedCollaborationStore on Postgres', hosted);
   cardVectors({ describe, it, expect }, 'H HostedCollaborationStore on Postgres', hostedCards);
+
+  it('requeues a declined reader resume once and applies the fresh result to the same Turn', async () => {
+    const h = await hosted(), id = 'reader', threadId = 'executor', freshKey = `${id}:fresh`;
+    await h.change(state => {
+      Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
+      state.threads[threadId] = { id: threadId, botId: 'main', title: 'Research', origin: 'owner', state: 'open', provider: 'default',
+        session: { provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: 'prior-session' }, createdAt: SYNC_OPTIONS.now };
+      state.turns[id] = { id, root: id, botId: 'main', threadId, source: 'user', request: 'Continue research', hop: 0, status: 'queued', authority: 'owner' };
+      state.rejected.push({ botId: 'main', threadId, taskId: 'old-task', action: 'memory_save', reason: 'Unavailable' });
+    });
+    await h.sync();
+    expect((await frozenExecution(h.scope, id)).payload.session).toEqual({ mode: 'resume', sessionRef: 'prior-session' });
+    expect((await h.state()).rejected[0]?.consumedBy).toBe(id);
+
+    const timestamp = new Date(SYNC_OPTIONS.now).toISOString();
+    const attempt = { tenantId: tenantId(h.scope), deviceId: 'device', agentRef: { agentId: 'main', profileRevision: '1' }, updatedAt: timestamp };
+    const declined = { v: 7, id: randomUUID(), ts: timestamp, type: 'task.decline', task_id: taskId(id, 0),
+      payload: { code: 'reader_session_unavailable', reason: 'Session missing', retryable: false } } satisfies DeviceTerminal['envelope'];
+    expect(await store().finish(h.scope, id, {
+      terminal: { envelope: declined, recordedAt: timestamp }, attempt: { ...attempt, taskId: declined.task_id, status: 'failed' },
+    }, vectorClock)).toBe('declined');
+
+    // Hold the new freeze until history is available, so the re-queue's state is visible on its own.
+    await store().sync(h.scope, { ...SYNC_OPTIONS, historyMode: true, history: new Map() });
+    const queued = await h.state();
+    expect(queued.turns[id]).toMatchObject({ status: 'queued', sessionReset: 'resume_failed' });
+    expect(queued.turns[id]!.conclusion).toBeUndefined();
+    expect(queued.threads[threadId]!.session).toBeUndefined();
+    expect(queued.rejected[0]?.consumedBy).toBeUndefined();
+    expect(await intentRow(h.scope, freshKey)).toBeUndefined();
+
+    await h.sync();
+    expect((await frozenExecution(h.scope, freshKey)).payload.session).toEqual({ mode: 'fresh' });
+    expect((await h.state()).rejected[0]?.consumedBy).toBe(id);
+    expect(await intentRow(h.scope, id)).toMatchObject({ conclusion: 'declined' });
+    expect(await intentRow(h.scope, freshKey)).toMatchObject({ conclusion: null });
+
+    // A profile edit while the replacement is running must not change the session's frozen revision.
+    await h.change(state => { state.team.bots.main!.revision = '2'; });
+    const outcome = { status_note: 'Recovered' };
+    const completed = { v: 7, id: randomUUID(), ts: timestamp, type: 'task.complete', task_id: taskId(freshKey, 0),
+      payload: { executor: { id: 'pi' }, summary: 'Done', sessionRef: 'new-session', document: outcome } } satisfies DeviceTerminal['envelope'];
+    expect(await store().finish(h.scope, freshKey, {
+      terminal: { envelope: completed, recordedAt: timestamp }, attempt: { ...attempt, taskId: completed.task_id, status: 'complete' },
+    }, vectorClock)).toBe('succeeded');
+    await h.sync();
+    const settled = await h.state();
+    expect(settled.turns[id]).toMatchObject({ conclusion: 'succeeded', sessionReset: 'resume_failed', outcome });
+    expect(settled.threads[threadId]!.session).toEqual({ provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: 'new-session' });
+    const stored = await h.stored();
+    await h.sync();
+    expect(await h.stored()).toBe(stored);
+  });
 
   it('freezes a decided card\'s action_result Turn in the same sync that adds it: the new Turn starts another round', async () => {
     const h = await hostedCards(), result = hash(['action_result', 'c1']);
