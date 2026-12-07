@@ -123,7 +123,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(app.shows("text:◐ Running")).toBe(true);
     expect(app.shows("id:conv-card-c2-confirm")).toBe(false);
 
-    await app.press("id:inspector-tab-threads");
+    await app.keyboard.press("mod+alt+1");
     await app.waitFor(`id:thread-row-${mainId("w")}`);
     expect(app.accessibility(`id:thread-row-${mainId("w")}`)?.label).toBe("Main, Working · Running: writing FX_KEY");
 
@@ -154,9 +154,7 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
       },
     };
     const app = await openBot(calls, host);
-    await app.press("id:inspector-toggle");
-    await app.waitFor("id:inspector");
-    await app.press("id:inspector-tab-preview");
+    await app.keyboard.press("mod+alt+3");
     await app.waitFor("id:effects-preview-p1");
     expect(app.shows("id:effects-preview-p1 >> text:In the browser on shop.example.com")).toBe(true);
     expect(app.shows("id:effects-preview-p2 >> text:In Notes")).toBe(true);

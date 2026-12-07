@@ -302,6 +302,7 @@ describe("BYOK NSH Foundations Gallery", () => {
       ByokShell.onState(() => {}),
       ByokShell.onStateHint(() => {}),
       ByokShell.onPowerError(() => {}),
+      ByokShell.onHostEvent(() => {}),
       ByokShell.onQuitting(() => {}),
     ];
     for (const stop of stops) {

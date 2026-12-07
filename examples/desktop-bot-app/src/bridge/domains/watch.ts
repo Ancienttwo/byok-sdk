@@ -13,6 +13,16 @@ export type {
   WatchConnectionView, WatchLoginParams, WatchRowView, WatchView,
 } from '../../host/watch/types.ts';
 
+/**
+ * Where the renderer may open a `cf auth login` verification link or the Workers dashboard link (`links.ts` checks the
+ * exact origin): Cloudflare's own sign-in and dashboard pages.
+ */
+export const CLOUDFLARE_LINK_ORIGINS: readonly string[] = Object.freeze([
+  'https://dash.cloudflare.com',
+  'https://cloudflare.com',
+  'https://www.cloudflare.com',
+]);
+
 export interface WatchMethods {
   /** The connection, `cf auth whoami` state, login challenge, watches and usage; null when this build ships no watch template. */
   'watch.view': { params: undefined; result: WatchView | null };
