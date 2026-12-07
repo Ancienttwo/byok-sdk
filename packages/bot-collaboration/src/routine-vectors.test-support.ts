@@ -165,11 +165,12 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
       expect((await subject.occurrences(id)).map(row => [row.promoted, row.executionSuperseded, row.conclusion]))
         .toEqual([[false, true, 'superseded'], [false, false, null]]);
       expect(await subject.intent(stale)).toBeUndefined();
+      expect((await subject.state()).turns[stale]).toMatchObject({ status: 'failed', conclusion: 'superseded' });
       await hold(subject, false);
       await subject.sync();
       expect(await subject.intent(stale)).toBeUndefined();
       expect(await subject.intent(fresh)).toMatchObject({ conclusion: null, retryUntil: slotAfter(schedule, now) });
-      expect((await subject.occurrences(id)).map(row => [row.promoted, row.conclusion])).toEqual([[true, 'superseded'], [true, null]]);
+      expect((await subject.occurrences(id)).map(row => [row.promoted, row.conclusion])).toEqual([[false, 'superseded'], [true, null]]);
       expect((await subject.state()).turns[stale]).toMatchObject({ status: 'failed', conclusion: 'superseded' });
     }, 60_000);
 
@@ -201,9 +202,9 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
         await subject.update({ routineId: id, prompt: 'Version 2' });
         await subject.cancelTurn(queued);
         expect((await subject.occurrences(id)).at(-1)!.conclusion).toBe('cancelled');
-        expect(await subject.routine(id)).toMatchObject({ current: 1, pending: 2 });
+        expect(await subject.routine(id)).toMatchObject({ version: 1, pending: 2 });
         await subject.finish(running, {});
-        expect(await subject.routine(id)).toMatchObject({ current: 2, pending: null });
+        expect(await subject.routine(id)).toMatchObject({ version: 2, pending: null, nextAt: slotAfter(schedule, subject.now()) });
       }, 60_000);
       it('after the owner cancels the routine Turn before its promotion', async () => {
         const subject = await open(), { id, schedule } = await created(subject);

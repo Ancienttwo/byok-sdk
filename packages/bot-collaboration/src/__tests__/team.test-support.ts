@@ -9,7 +9,8 @@ import { BotStubAdapter, TEST_LOOPBACK_LONG_POLL, waitForReady } from '../../../
 import { HostLedger } from '@byok-sdk/server/execution-core';
 import { stateOf } from '../model.js';
 import type { Autonomy } from '../rules/autonomy.js';
-import { policy, template, testProviderOptions } from '../k4-fixtures.test-support.js';
+import { policy, template } from '../k4-fixtures.test-support.js';
+import { testProviderOptions } from '../provider-options.test-support.js';
 import { BotCollaboration, type AgentMessageInput, type BotOptions } from '../host.js';
 import { createBotPersonaProjection } from '../persona.js';
 import { enrollSecondDevice } from './second-device.test-support.js';

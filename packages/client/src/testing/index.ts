@@ -15,14 +15,6 @@ import type {
   RuntimeDetectResult,
 } from '../types.js';
 
-/** Runtime descriptor shared by stub-based Host tests. */
-export const stubRuntimeDescriptor: RuntimeAdapterDescriptor = {
-  id: 'pi', selectionModes: ['device-default'], coordinator: 'prompt-only', readerResourceFolders: true,
-  // Linux hosts require the Agent-memory MCP projection for Agent-bound offers.
-  requiresMcpToolsetToolObservation: true,
-  capabilities: { steer: false, resume: true, mcpToolsets: true, approvalInteractive: false },
-};
-
 /** The built-in adapters a fake can stand in for. */
 export type FakeRuntimeAdapterId = 'agy' | 'claude' | 'codex' | 'dsh' | 'grok' | 'pi';
 
@@ -72,5 +64,6 @@ export function fakeRuntimeAdapter(id: FakeRuntimeAdapterId, behavior: FakeRunti
 }
 
 export { InMemoryDeviceCredentialBackend } from './device-credentials.js';
+export { stubRuntimeDescriptor } from './stub-runtime-descriptor.js';
 export { setLoginShellSnapshotSource, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment.js';
 export type { WindowsLogonRegistry } from '../windows-logon-registry.js';

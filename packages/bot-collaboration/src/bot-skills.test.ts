@@ -6,7 +6,8 @@ import type { SkillId } from '@byok-sdk/protocol';
 import { HostLedger, type ExecutionServer, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { botLedgerOptions, K8_FORMAT } from './compaction';
 import { BotCollaboration, type BotOptions } from './host';
-import { template, testProviderOptions } from './k4-fixtures.test-support';
+import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { stateOf } from './model';
 import { teamSnapshot, withBotSkills, type TeamSnapshotBot } from './rules/team';
 import { applyModels, updateBot } from './team';
@@ -217,7 +218,7 @@ it('updates skills in K8 persona mode and enforces newer profileRevision in Host
   expect(host!.snapshot().team.bots.main!.execution.payload.requiredSkills).toEqual(['base', 'lint']);
 });
 
-it('clearing Bot skills while its model template is temporarily missing keeps the unavailable-model gate and never leaks old Bot skills after restore', async () => {
+it('clearing Bot skills while its coordinator template is missing keeps main blocked and drops old skills after restore', async () => {
   openHost({ default: withTemplateSkills(), spare: withTemplateSkills(['base', 'shared']) });
   await host!.applyTeam({
     revision: 1,
@@ -244,9 +245,9 @@ it('clearing Bot skills while its model template is temporarily missing keeps th
   await host!.personaReady('helper', '2');
   expect(host!.snapshot().team.bots.helper!.skills).toBeUndefined();
 
-  // Existing unavailable-model gate holds the Turn; nothing freezes while `spare` is absent.
+  // ADR-064 D6: main waits for the configured Bot coordinator template.
   const held = await host!.input('k-held', 'Wait for template', { threadId: host!.mainThreadId('helper') });
-  expect(host!.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model' });
+  expect(host!.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model: spare' });
   expect(host!.core.intent(held)).toBeUndefined();
 
   // Restoring `spare` rebuilds from the raw template and freezes without `extra`.

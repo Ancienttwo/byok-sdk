@@ -1,22 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { DeviceTerminal } from '@byok-sdk/cloud';
+import type { BotExecutionTemplate, BotRuntimeAccess, ProviderConfiguration } from '@byok-sdk/bot-collaboration';
 import { canonical, concludeOccurrence, hash, occurrenceIntentKey, occurrenceRun, time, type Conclusion, type ExecutionTemplate, type FrozenInput, type HostJobHandler,
   type HostJobRun, type HostJobRoutineDefinition, type IntentInput, type Json, type Routine, type RoutineCommands } from '@byok-sdk/server/execution-core';
-import { acceptDeliveryEcho, admitUserInput, applyHomeTerminal, applyManagement, applyModels, BOT_DREAM, botOutcomePorts, type BotRoutineInput,
+import { acceptDeliveryEcho, admitUserInput, applyHomeTerminal, applyManagement, applyModels, assignThreadProviders, availableProviderModels, BOT_DREAM, botOutcomePorts, type BotRoutineInput,
   botRoutines, type Card, type ChannelPort, checkDreamInstruction, classifyInbound, cleanReplyTokens, type CollaborationState, type Command,
   type CommandPorts, type CommitRequest, type CommitResult, type DelegationCancelResult, type Delivery, deliveryRoute, type DreamingOptions,
   dreamHolds, dreamPolicy, type DreamSync, echoCandidates, enablePush, endable, exportMarkOf, failHomeFlush, homeEnqueued, homeHead, type HomeReadback,
   type InboundClass, inboundKey, type InboundMessage, type IntentOutcomeError, type OutboxIntent, owned, planHomeRetry, type PushRoute, queueNeedsYouNotice,
-  readbackDelivery, reconcileDreamRoutines, recordDream, recoverDelivery, refuseRoute, rememberInbound, type ReplyRoute, resealDefinition,
+  readbackDelivery, reconcileDreamRoutines, recordDream, recoverDelivery, refuseRoute, rememberInbound, type ReplyRoute, resealDefinition, resolveTurnExecution,
   resendUnknown, type RetentionInput, type RetentionLimits, type RetentionResult, revisionOf, revokePush, routineTurn, sealedDefinition,
   type SealedRoutineAction, sealedTemplate, sealSwitchExport, settleDelivery, startDelivery, stateOf, type SwitchExport, SwitchExportedError,
   SwitchExportError, type SwitchExportMark, SwitchImportedError, type SwitchReceipt, supersededDeliveryIds, syncHead, syncTail, type Turn, type TurnCancelResult,
-  unknownDelivery, updateBot, updateDefinition, verified, verifySwitchExport, writeSnapshotBot, runDeadlineOf, runtimeIdOf, supersedeWaitingRoutine, threadHead, turnForIntent, type CardStart, type CheckedOffer } from '@byok-sdk/bot-collaboration/host-kit';
+  unknownDelivery, updateBot, updateDefinition, verified, verifySwitchExport, writeSnapshotBot, runDeadlineOf, supersedeWaitingRoutine, threadHead, turnForIntent, type CardStart, type CheckedOffer } from '@byok-sdk/bot-collaboration/host-kit';
 import { addRoutineThread, addTurn, advanceRoomSeats, autoCloseIdleThreads, BOT_ACTIVE_THREADS_MAX, cardCallDue, cardRunning, type CardSettle, type CardSettleResult, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots, completeThreadCleanup, consumeRootReports,
   defaultReportSummary, delegationCancelAnswer, endCardRun, type DelegationTimers, flushThreadReports, hostIntentCancelAnswer, inactive, type InputFields,
   type IntentCancelResult, isMainThread, observeDevices, readyThreadCleanups, recordThreadTurnReport, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, rootBudgetPolicy, type RootBudgetPolicy, routineThreadId, seatTurn, settleCardCall, settleCardRun,
-  settleDelegations, settleThreadCleanups, startCardRun, stateThreadFacts, type SessionResetReason, type SyncOptions, type SyncStep, syncTurn, type ThreadCleanupIntent, type ThreadStatus, threadStatus, turnCancelAnswer } from '@byok-sdk/bot-collaboration/rules';
+  settleDelegations, settleThreadCleanups, startCardRun, stateThreadFacts, type SyncOptions, type SyncStep, syncTurn, type ThreadCleanupIntent, type ThreadStatus, threadStatus, turnCancelAnswer } from '@byok-sdk/bot-collaboration/rules';
 /** A K8 `update_routine` action. */
 type UpdateRoutineAction = Parameters<typeof updateDefinition>[2];
 import { activeBinding, beginSwitch, refusesHomeWrites, requireBound, switchRefusal, bindDevice, deviceRefusals, endSwitch, openSwitch, revokeDevice, DeviceSwitchRefusedError, type DeviceBinding } from './binding';
@@ -62,7 +63,8 @@ export interface ReaderSessionPin {
  * device that a new Bot runs on, so each scope has its own: the user's own devices.
  */
 export interface HostConfig {
-  models: Record<string, ExecutionTemplate>;
+  models: Record<string, BotExecutionTemplate>;
+  providers?: ProviderConfiguration;
   /** Absent means daily dreaming on; false disables it for this scope. */
   dreaming?: DreamingOptions | false;
 }
@@ -98,9 +100,9 @@ export interface HostedStoreOptions {
   /**
    * The Host config of a scope: its model templates (#793 S9). Every port and sync reads it. A store
    * method awaits it once, and never while it holds a connection, so a product may read the one scope's record when it is
-   * asked, from the store's own pool too.
+   * asked, from the store's own pool too. Runtime access comes from the Host's device authority for that scope.
    */
-  host: (scope: string) => Promise<HostConfig>;
+  host: (scope: string) => Promise<HostConfig & { runtime?: BotRuntimeAccess }>;
   /** The Host has a channel: a K4 callback queues its channel deliveries. */
   channel?: boolean;
   /** Optional link builder for executor `needs_you` IM notifications (ADR-057 D10 R9). */
@@ -252,7 +254,7 @@ export class HostedCollaborationStore {
   private readonly coalesce?: CoalescePolicy;
   private readonly timers: DelegationTimers | undefined;
   private readonly rootBudget?: RootBudgetPolicy;
-  private readonly host: (scope: string) => Promise<HostConfig>;
+  private readonly host: HostedStoreOptions['host'];
   /** The Host job handlers by type (#793 S14). */
   readonly hostJobs: ReadonlyMap<string, HostJobHandler>;
   /** The Host intent handlers by name (#955). */
@@ -574,34 +576,6 @@ export class HostedCollaborationStore {
       reconcileDreamRoutines(slice.state, dreaming, config.models, options.now);
       const routines = botRoutines(Object.values(slice.state.routines));
       const emit: Publish = (id, body) => { publish(id, body); published.add(id); };
-      const resolveExecution = (turn: Turn) => {
-        const bot = state.team.bots[turn.botId]!;
-        const reader = turn.threadId !== undefined && turn.source !== 'room_slot' && !isMainThread(state, turn.botId, turn.threadId);
-        if (!reader) {
-          return Object.hasOwn(config.models, bot.model) ? { execution: bot.execution } : { reason: `Unavailable model: ${bot.model}` };
-        }
-        const thread = state.threads[turn.threadId!];
-        const provider = thread?.provider;
-        const selectedKey = provider ?? bot.model;
-        if (!Object.hasOwn(config.models, selectedKey)) {
-          return { reason: provider !== undefined ? 'Provider unavailable' : `Unavailable model: ${bot.model}` };
-        }
-        const execution = structuredClone(provider !== undefined ? config.models[selectedKey]! : bot.execution);
-        execution.deviceId = bot.execution.deviceId;
-        execution.payload.agentRef = { agentId: bot.id, profileRevision: bot.revision };
-        execution.payload.homeAccess = 'memory-reader';
-        if (execution.payload.agentMemory === 'read-write' || execution.payload.agentMemory === 'read-write-if-admitted') {
-          execution.payload.agentMemory = 'read-if-admitted';
-        }
-        delete execution.payload.agentMemoryCommit;
-        const prior = thread?.session;
-        const sessionReset: SessionResetReason | undefined = turn.sessionReset === 'resume_failed' ? 'resume_failed'
-          : !prior ? undefined : prior.provider !== selectedKey ? 'retarget'
-          : prior.runtimeId !== runtimeIdOf(execution) ? 'runtime_changed'
-          : prior.profileRevision !== execution.payload.agentRef.profileRevision ? 'profile_changed' : undefined;
-        const session = prior && !sessionReset ? { mode: 'resume' as const, sessionRef: prior.sessionRef } : { mode: 'fresh' as const };
-        return { execution, provider, session, sessionReset };
-      };
       let more = true;
       while (more) {
         syncHead(state, this.coalesce, options.now);
@@ -628,6 +602,12 @@ export class HostedCollaborationStore {
         }
         const flushedBefore = flushThreadReports(state, hasIntent, options.now, canDispatch);
         if (flushedBefore.length) facts = await syncFacts(client, scope, state, dreamHolds(slice.state));
+        // Scope settings own the configuration; the K8 state supplies provider availability facts.
+        const providerState = { ...state, providers: { ...state.providers, configuration: config.providers } };
+        const providersFor = (botId: string) => availableProviderModels(providerState, botId, config.models, config.runtime,
+          options.now, () => facts.deviceRefusal?.(botId) === undefined);
+        assignThreadProviders(providerState, providersFor);
+        const resolveExecution = (turn: Turn) => resolveTurnExecution(providerState, turn, config.models, config.runtime, providersFor);
         const openBefore = new Set(Object.values(state.turns).filter(turn => !turn.conclusion).map(turn => turn.id));
         const blockedBefore = new Set(Object.values(state.turns).filter(turn => turn.status === 'blocked').map(turn => turn.id));
         const steps: Array<[Turn, SyncStep<ExecutionTemplate>]> = [];
