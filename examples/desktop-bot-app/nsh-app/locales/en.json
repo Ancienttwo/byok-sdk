@@ -1520,5 +1520,12 @@
   "tools.import.partly": "Imported %{count}. Some didn't come in: %{failed}",
   "tools.import.titleNone.one": "%{count} tool in your %{agents} can't come in yet",
   "tools.import.titleNone.other": "%{count} tools in your %{agents} can't come in yet",
-  "tools.import.noneLine": "View says why. Tools that need a key or an online sign-in come in a later version."
+  "tools.import.noneLine": "View says why. Tools that need a key or an online sign-in come in a later version.",
+  "usage.popover.title": "Usage",
+  "usage.popover.details": "Usage details",
+  "usage.popover.accounts": "Manage accounts…",
+  "usage.chip.share": "%{agent} %{share}",
+  "usage.short.days": "%{days}d %{hours}h",
+  "usage.short.hours": "%{hours}h %{minutes}m",
+  "usage.short.minutes": "%{minutes}m"
 }

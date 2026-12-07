@@ -1520,5 +1520,12 @@
   "tools.import.partly": "导入了 %{count} 个，有的没导进来：%{failed}",
   "tools.import.titleNone.one": "你的 %{agents} 里有 %{count} 个工具暂时导不进来",
   "tools.import.titleNone.other": "你的 %{agents} 里有 %{count} 个工具暂时导不进来",
-  "tools.import.noneLine": "点「查看」看原因。要密钥或要在网上登录的工具，下个版本支持。"
+  "tools.import.noneLine": "点「查看」看原因。要密钥或要在网上登录的工具，下个版本支持。",
+  "usage.popover.title": "用量",
+  "usage.popover.details": "用量明细",
+  "usage.popover.accounts": "管理账号…",
+  "usage.chip.share": "%{agent} %{share}",
+  "usage.short.days": "%{days}天%{hours}时",
+  "usage.short.hours": "%{hours}时%{minutes}分",
+  "usage.short.minutes": "%{minutes}分"
 }
