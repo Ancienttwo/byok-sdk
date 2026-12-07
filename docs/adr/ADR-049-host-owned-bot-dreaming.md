@@ -1,7 +1,6 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 做梦归 Host 层，K8 Bot 默认开启，SDK 只提供指令构建函数
-status: accepted
 decidedAt: 2026-11-06
 appliesTo:
   - sdk-root
@@ -12,8 +11,6 @@ appliesTo:
 > **来源**：issue [#1475](https://github.com/Ancienttwo/byok-sdk/issues/1475)。owner 决定见 [6677575477](https://github.com/Ancienttwo/byok-sdk/issues/1475#issuecomment-6677575477)（v1 范围）和 [6678494027](https://github.com/Ancienttwo/byok-sdk/issues/1475#issuecomment-6678494027)（Bot 默认开启，Host 层，模型有基础方案和 fallback）。设计裁定见 [6677987347](https://github.com/Ancienttwo/byok-sdk/issues/1475#issuecomment-6677987347)（`agentMemory: 'none'`）和 [6679051372](https://github.com/Ancienttwo/byok-sdk/issues/1475#issuecomment-6679051372)（`bot-dream` hook 和 H 的 B1）。
 > **实现**：[#1477](https://github.com/Ancienttwo/byok-sdk/pull/1477)（`packages/protocol/src/dream.ts`）、[#1481](https://github.com/Ancienttwo/byok-sdk/pull/1481)（`examples/bot-collaboration/src/dream.ts`）。
 > **关联**：[ADR-046](ADR-046-bot-shape-agent-unit.md)（Bot 状态归 Host）、[ADR-048](ADR-048-device-injects-resident-memory.md)（`MEMORY.md` 注入）。
-
-状态：已决定（owner 2026-11-06）。
 
 ## 1. 背景
 

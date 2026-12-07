@@ -911,7 +911,7 @@ The Host decodes each envelope that a device sends (`packages/protocol/src/http-
 It decodes each mailbox row again before delivery (`packages/cloud/src/handlers/events.ts:157`).
 The stores keep each payload as they get it.
 Issue [#654](https://github.com/Ancienttwo/byok-sdk/issues/654) asks for end-to-end encryption by data category.
-The design draft is [`docs/adr/ADR-045-hosted-wire-e2ee.md`](adr/ADR-045-hosted-wire-e2ee.md).
+The decision record is [`docs/adr/ADR-045-hosted-wire-e2ee.md`](adr/ADR-045-hosted-wire-e2ee.md).
 A task whose offer has `sealing` keeps each category named in `sealing.categories` (task input, task output, or both) as ciphertext ([protocol §2.5](protocol.md#25-sealed-payload-v1-654-gated-addition)).
 For those categories the Host stores and reads back only the sealed member and the closed plaintext codes.
 Sealed payload v2 ([#1045](https://github.com/Ancienttwo/byok-sdk/issues/1045)) adds two categories: a task whose `sealing` names `agent-message` keeps its Agent message body as ciphertext, and a memory projection grant with `sealing` keeps the hosted snapshot as ciphertext. A task whose `sealing` names `memory-projection` also moves its terminal's memory evidence into the task output ciphertext.

@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: WatchSource 数值载荷契约与 Worker 推/拉入站通道正交解耦：统一 WatchHit 收件箱、保持 watch-inbox.v1 出站拉取与零兼容切代
-status: accepted
+decidedAt: 2026-12-07
 appliesTo:
   - sdk-root
 ---
@@ -10,8 +10,9 @@ appliesTo:
 
 > **来源与追踪**：[#2721](https://github.com/Ancienttwo/byok-sdk/issues/2721)（`adr: event triggers — numeric pushes from connected systems`，由 ADR-059 D2 延后），承接 [#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710)（[#2719](https://github.com/Ancienttwo/byok-sdk/pull/2719)）与总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)。
 > **承接**：[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`、D8 routine 时间点模型不变、D9 无迁移器原则）；[ADR-058](./ADR-058-external-effect-tools.md)（D5：Cloudflare 账号经预装 `cf` CLI 原生登录、应用与 SDK 不存 token；数据源与验签密钥由 custody 进程经 `cf` 写成 Worker secret，Host 与模型不碰密钥；D1 按工具 allow / ask / deny 权限）；[ADR-059](./ADR-059-watch-triggers.md)（数值型监察、用户 Cloudflare Worker + `WatchHub` SQLite DO、固定 `watch-inbox.v1` 出站拉取、命中 Turn 可回复、提问与 `open_thread`、外部自由文本禁令）。
-> **对齐 #2856（2026-12-07）**：按 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 修订后的 ADR-057/058/059 对齐三处：命中 Turn 动作集（D4.2）、密钥写入与删除走 `cf`（D2.3）、版本号顺延（D5）。O1–O7 的待签核内容不变。
-> **状态说明**：`accepted`。Owner 于 2026-12-07 在决策卡上选择「全部按建议」，按 §6 的建议签核 O1–O7，可进入运行时实现、协议改版与 `docs/spec.md` 更新。ADR-059 D2 刻意没有为 `event` 预留 `kind` 字段；本 ADR 是一次干净的单权威架构切代，**不保留任何稳态 v1 兼容字段、别名或双轨解析器**。文中全部现状引用均基于当前仓库 `main` 基线（`730c5a1d5`）并标注 `file:line`。
+> **对齐 #2856（2026-12-07）**：按 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 修订后的 ADR-057/058/059 对齐三处：命中 Turn 动作集（D4.2）、密钥写入与删除走 `cf`（D2.3）、版本号顺延（D5）。
+> **签核记录**：Owner 于 2026-12-07 书面签核（「批准」，§6 的 O1–O7 全部按「建议」列裁定）。
+> **切代原则**：ADR-059 D2 刻意没有为 `event` 预留 `kind` 字段；本 ADR 是一次干净的单权威架构切代，**不保留任何稳态 v1 兼容字段、别名或双轨解析器**。文中全部现状引用均基于当前仓库 `main` 基线（`730c5a1d5`）并标注 `file:line`。
 
 ## 1. 背景与当前耦合
 
@@ -229,7 +230,7 @@ export type WatchSourceBinding =
    - 供应商 webhook 验签密钥（及全局公钥的 `recipientBinding.secret`）与拉取源 API 密钥走完全相同的 ADR-058 D5 / ADR-059 D6 路径：Owner 仅在设置页的 custody 表单中输入密钥；custody 进程经已登录的 `cf` CLI 把密钥写成用户 Worker secret（取代今天 `putWatchSecret` 的 REST + 常驻 Editor token 路径，`packages/watch-worker/src/custody.ts:293-304`）；密钥名须通过 `isWatchSecretName` 校验且禁止 `BYOK_WATCH_` 前缀。
    - **双槽平滑轮换与 `deleteWatchSecret`**：
      - 必填 `currentSecret` 属于 `descriptor.secrets`，可选轮换旧槽 `previousSecret` 独立声明在 `channel.auth` 中（不被 `checkedConfig` `packages/bot-collaboration/src/rules/watches.ts:137-139` 强求）。轮换时 Owner 将旧密钥置于 `previousSecret`、把新密钥写入 `currentSecret`（边缘恒时先验 `currentSecret` 再验 `previousSecret`），在供应商侧切完密钥后再显式删除 `previousSecret`。
-     - 因 Worker secret 不能写成空串、模板升级保留 `secret_text` 绑定（`packages/watch-worker/src/custody/cloudflare-api.ts:108`），退役的旧槽不会自动清除，本 ADR 在 custody 中新增 `deleteWatchSecret`（经 `cf` 删除单条 Worker secret，不扩展 REST 客户端、不使用 token；仍校验 `isWatchSecretName` 并拒绝 `BYOK_WATCH_` 前缀），同步在桌面 `byok-cloudflare-custody` 增加 `delete_secret`（`examples/desktop-bot-app/src/watch/custody/protocol.ts:41-62`、`role.ts:21-34,106-110`）与 Bridge `watch.deleteSecret`（`examples/desktop-bot-app/src/bridge/domains/watch.ts:13-36`），删除后从 `watch-binding.json` 的 `secretsInWorker` 移除该名称。
+     - 因 Worker secret 不能写成空串、模板升级保留 `secret_text` 绑定（`packages/watch-worker/src/custody/cloudflare-api.ts:108`），退役的旧槽不会自动清除，本 ADR 在 custody 中新增 `deleteWatchSecret`（#2856 P3 切至 `cf` CLI 前与现有 `putWatchSecret` 共用同一 REST `DELETE .../secrets/{secret_name}` 传输层，随 #2856 P3 与 `putWatchSecret` 一并切至 `cf`，不在同一构建内并存 REST 与 `cf` 两套凭据通道；仍校验 `isWatchSecretName` 并拒绝 `BYOK_WATCH_` 前缀），同步在桌面 `byok-cloudflare-custody` 增加 `delete_secret`（`examples/desktop-bot-app/src/watch/custody/protocol.ts:41-62`、`role.ts:21-34,106-110`）与 Bridge `watch.deleteSecret`（`examples/desktop-bot-app/src/bridge/domains/watch.ts:13-36`），删除后从 `watch-binding.json` 的 `secretsInWorker` 移除该名称。
    - 验签密钥**永不进入 Host 进程内存、Host SQLite、K8 账本、ContextPack 或模型提示词**。Host 仅知道每个密钥的状态（`in_worker` | `in_custody` | `missing`）以及公开的 Worker 推送 URL（`https://byok-watch-<bindingId>.<subdomain>.workers.dev/v1/push/<sourceId>`），用于在设置界面展示给 Owner 粘贴到供应商控制台。
 
 ### D3. 统一 `WatchHit` 收件箱与不变的 Host 出站拉取（`watch-inbox.v1`）
@@ -263,7 +264,7 @@ export type WatchSourceBinding =
    - **不保留 v1 顶层 `cadence`/`calendar`/`release` 或 `WatchConfig` 顶层可选 `every`/`window` 的兼容别名或双形状解析器**。
    - 签核后的实现 PR 一次性完成切代：更新 `@byok-sdk/protocol/watch`、`@byok-sdk/watch-worker`、`@byok-sdk/bot-collaboration`、`examples/desktop-bot-app` 与 `docs/spec.md`；Worker 模板因 `templateDigest` 变化走 ADR-059 D5 封存切代；K8 账本格式按 ADR-057 D9 升一版且不写迁移器。
 
-### D5. 原则核对、版本影响与实施切片（待签核后执行）
+### D5. 原则核对、版本影响与实施切片
 
 - **唯一事实来源**：数值载荷与参数校验仅在 `@byok-sdk/protocol/watch`；条件状态机仅有一份实现；时区仅存顶层 `descriptor.tz`；可管理密钥列表（必填 `descriptor.secrets` + 可选 `previousSecret`）由 `@byok-sdk/protocol/watch` 单一辅助函数派生；推送防重放仅在 `WatchHub` DO `push_dedupe`；扇出上限 `WATCH_PUSH_FANOUT_MAX = 32` 权威在 `PUT /v1/watches/:id` 写入期（K8 `proposeWatch` 镜像前置校验）；命中送达去重仅在 K8 `recordWatchHits` 的 `(bindingId, generation, seq)`；验签密钥仅由 custody 进程经 `cf` 写入与删除。
 - **合约、线协议与存储版本影响（基于 `main@730c5a1d5`，当前发布 train `0.48.0`，`packages/protocol/package.json:3`）**：
@@ -323,9 +324,9 @@ export type WatchSourceBinding =
 - 在 SDK 内自动化配置 Cloudflare WAF 规则（账号级防护，不属于 Host 管理的 Worker 脚本与 secret，由用户按需在其自有账号管理）。
 - `watch-inbox.v2` 线协议升级或 UI 侧历史走势图。
 
-## 6. 待 Owner 裁定问题（O1–O7）
+## 6. Owner 裁定记录（O1–O7，2026-12-07）
 
-Owner 于 2026-12-07 按下表「建议」列签核全部 7 项（决策卡「全部按建议」）。实现按 D5 的切片执行：
+Owner 于 2026-12-07 书面签核以下 7 项全部按「建议」列裁定（实现按 D5 的切片执行）：
 
 | # | 待裁定问题 | 建议 | 备选与影响 |
 |---|---|---|---|
