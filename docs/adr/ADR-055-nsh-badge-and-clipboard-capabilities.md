@@ -3,7 +3,8 @@ schemaVersion: archcontext.adr/v1
 title: nsh-app 增加 notifications（只用于应用图标角标）与 clipboard（只在用户按下复制按钮时写入）两项 capabilities，修订 ADR-052 D2
 decidedAt: 2026-12-04
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
 ---
 
 # ADR-055：nsh-app 的应用图标角标与复制按钮（修订 ADR-052 D2 的 capabilities）

@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: 设备读取 Pi 原生会话的工具调用摘要，在 memory-only Pi RPC lane 做梦
 decidedAt: 2026-11-07
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.client
+  - module.sdk.bot-collaboration
 ---
 
 # ADR-050：Pi 原生会话摘要作为做梦输入

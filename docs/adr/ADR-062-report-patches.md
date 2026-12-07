@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: 动态研报增量补丁（patch_report）：受限 RFC 6902 子集、复用 L1 单一校验器、统一 rev 乐观并发与物化存储
 decidedAt: 2026-12-06
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
+  - module.sdk.protocol
 ---
 
 # ADR-062：动态研报增量补丁（`patch_report`）

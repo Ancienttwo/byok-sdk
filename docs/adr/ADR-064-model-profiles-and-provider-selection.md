@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: 模型档案与 provider 选择：SDK 内置逻辑模型档案、Host 模板白名单与差异偏好、每小时额度读取、协调者动态选型与复核
 decidedAt: 2026-12-07
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.keys
+  - module.sdk.bot-collaboration
 ---
 
 # ADR-064：模型档案与 provider 选择

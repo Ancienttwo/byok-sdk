@@ -3,7 +3,8 @@ schemaVersion: archcontext.adr/v1
 title: 监察触发：数值型 watch 只在用户 Cloudflare 的 Worker 里检查，Host 出站读收件箱，命中 Turn 可回复、提问与 open_thread
 decidedAt: 2026-12-04
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.watch-worker
 ---
 
 # ADR-059：监察触发（watch）

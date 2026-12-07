@@ -1,3 +1,12 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "版本策略与 runtime_unavailable 设计包"
+decidedAt: 2026-10-31
+appliesTo:
+  - capability.sdk.sdk-root
+  - component.sdk.client-execution
+  - module.sdk.protocol
+---
 # ADR-044：#1103 版本策略与 `runtime_unavailable` 设计包
 
 > **来源**：PR [#1203](https://github.com/Ancienttwo/byok-sdk/pull/1203)；issue [#1103](https://github.com/Ancienttwo/byok-sdk/issues/1103)。决定是 D1–D11 和 O1–O11（owner 2026-10-31）。

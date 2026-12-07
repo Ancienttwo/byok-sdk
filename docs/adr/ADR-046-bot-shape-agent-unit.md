@@ -1,3 +1,12 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "核心包不内置 Bot 产品形态，Agent 是核心包的单位"
+decidedAt: 2026-11-03
+appliesTo:
+  - capability.sdk.sdk-root
+  - module.sdk.bot-collaboration
+  - module.sdk.server
+---
 # ADR-046：核心包不内置 Bot 产品形态，Agent 是核心包的单位
 
 > **来源**：owner 2026-11-03 批准。依据是 owner 与 advisor 对两种 Bot 形态的讨论：多 Bot，以及单 Bot + Channel。PR：[#1354](https://github.com/Ancienttwo/byok-sdk/pull/1354)。

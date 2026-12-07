@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: BYOK Bots 桌面多块动态研报：上游布局层 L1、compose_report 只带布局、块身份与单块重试、四个扩展点
 decidedAt: 2026-12-04
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
+  - module.sdk.protocol
 ---
 
 # ADR-056：桌面多块动态研报

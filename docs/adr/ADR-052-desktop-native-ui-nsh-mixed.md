@@ -3,7 +3,8 @@ schemaVersion: archcontext.adr/v1
 title: 本地桌面端原生 UI 采用 NSH Mixed + UI 无关 Rust 宿主底座（byok-shell），保留 gpui-kit 回退接缝
 decidedAt: 2026-11-24
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
 ---
 
 # ADR-052：本地桌面端原生 UI 采用 NSH Mixed + `byok-shell` 底座

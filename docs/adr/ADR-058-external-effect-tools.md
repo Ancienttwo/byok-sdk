@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: 外部操作工具：agent-browser、Cua Driver 与 cf 默认接入各运行时，统一按工具权限与确认卡治理，保留 Bot 浏览器 profile 与执行进程隔离
 decidedAt: 2026-12-04
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - component.sdk.client-approvals
+  - component.sdk.client-execution
 ---
 
 # ADR-058：外部操作工具

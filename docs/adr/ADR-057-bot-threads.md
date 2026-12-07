@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: K8 Bot 线程：协调者 main + 并行执行者线程（memory-reader、跨 Turn 会话续接、双向信箱、自动归类与生命周期）
 decidedAt: 2026-12-04
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.bot-collaboration
+  - module.sdk.server
 ---
 
 # ADR-057：K8 Bot 线程

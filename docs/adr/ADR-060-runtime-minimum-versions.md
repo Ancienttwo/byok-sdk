@@ -1,3 +1,12 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "运行时版本改为最低版本下限（>= X）而非固定限定版本"
+decidedAt: 2026-12-05
+appliesTo:
+  - capability.sdk.sdk-root
+  - component.sdk.client-execution
+  - module.sdk.protocol
+---
 # ADR-060：运行时版本改为最低版本下限（`>= X`）而非固定限定版本
 
 > **来源**：issue [#2772](https://github.com/Ancienttwo/byok-sdk/issues/2772)；owner 决定于 2026-12-05。

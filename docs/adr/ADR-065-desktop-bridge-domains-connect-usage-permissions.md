@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: Desktop Host Bridge Domains for Connect Apps, Usage, and Origin-Scoped Permission Rules
 decidedAt: 2026-12-07
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
+  - module.sdk.protocol
 ---
 
 # ADR-065: Desktop Host Bridge Domains — Connect Apps, Usage, and Permission Rules

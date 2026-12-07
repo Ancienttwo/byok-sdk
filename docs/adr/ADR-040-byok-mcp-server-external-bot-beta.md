@@ -1,3 +1,11 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "byok MCP server for external Bots (beta)"
+decidedAt: 2026-10-19
+appliesTo:
+  - capability.sdk.sdk-root
+  - module.sdk.client
+---
 # ADR-040: byok MCP server for external Bots (beta)
 
 > **Origin**: PR [#536](https://github.com/Ancienttwo/byok-sdk/pull/536), issue [#514](https://github.com/Ancienttwo/byok-sdk/issues/514). The decisions are §0 Ruling, §9 Q1–Q11 and §10 Non-goals. The other sections are their context.

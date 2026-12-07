@@ -3,7 +3,8 @@ schemaVersion: archcontext.adr/v1
 title: WatchSource 数值载荷契约与 Worker 推/拉入站通道正交解耦：统一 WatchHit 收件箱、保持 watch-inbox.v1 出站拉取与零兼容切代
 decidedAt: 2026-12-07
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.watch-worker
 ---
 
 # ADR-063：`WatchSource` 数值载荷契约与 Worker 推/拉通道解耦

@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: 设备在 fresh task 开头注入有上限的 MEMORY.md，不加第二个常驻文件，Host 不再拼记忆
 decidedAt: 2026-11-04
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.client
+  - component.sdk.client-agent-home
 ---
 
 # ADR-048：设备在 fresh task 开头注入 `MEMORY.md`

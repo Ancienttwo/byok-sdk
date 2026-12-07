@@ -1,3 +1,11 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "自研 K 线图 nsh-kline，作为公开 NSH 插件（nshm）发布"
+decidedAt: 2026-12-05
+appliesTo:
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
+---
 # ADR-061：自研 K 线图 `nsh-kline`，作为公开 NSH 插件（nshm）发布
 
 > **来源**：issue [#2788](https://github.com/Ancienttwo/byok-sdk/issues/2788)；owner 决定于 2026-12-05。

@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: NSH 桌面对话的动态 widget：纯数据规格、Host 校验与解析、nsh/base/plot 渲染、k8.act 交互
 decidedAt: 2026-11-27
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
+  - module.sdk.protocol
 ---
 
 # ADR-053：对话动态 widget

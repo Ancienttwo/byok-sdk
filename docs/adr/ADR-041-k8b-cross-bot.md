@@ -1,3 +1,11 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "K8b Cross-Bot: Bot↔Bot delegation in Bot mode"
+decidedAt: 2026-10-19
+appliesTo:
+  - capability.sdk.sdk-root
+  - module.sdk.bot-collaboration
+---
 # ADR-041: K8b Cross-Bot: Bot↔Bot delegation in Bot mode
 
 > **Origin**: PR [#542](https://github.com/Ancienttwo/byok-sdk/pull/542), issue [#540](https://github.com/Ancienttwo/byok-sdk/issues/540); X5/X6 in PR [#578](https://github.com/Ancienttwo/byok-sdk/pull/578) and PR [#579](https://github.com/Ancienttwo/byok-sdk/pull/579). The decisions are §12 Q1–Q12. The other sections are their context.

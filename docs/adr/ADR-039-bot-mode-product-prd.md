@@ -1,3 +1,11 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "SDK Bot 模式产品方案（PRD）"
+decidedAt: 2026-10-19
+appliesTo:
+  - capability.sdk.sdk-root
+  - module.sdk.bot-collaboration
+---
 # ADR-039：SDK Bot 模式产品方案（PRD）
 
 > **来源**：PR [#523](https://github.com/Ancienttwo/byok-sdk/pull/523) 加入本文，PR [#524](https://github.com/Ancienttwo/byok-sdk/pull/524) 写入 v3 裁定，PR [#579](https://github.com/Ancienttwo/byok-sdk/pull/579) 补 K8b 对齐。决定在 §3（M1–M3、A1、R1、L1、G1）、§12 决策表和「PRODUCT RULINGS 2026-10-19」。其余各节是这些决定的背景。

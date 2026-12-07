@@ -1,3 +1,12 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "Windows / NTFS strict ledger barrier（WO-09a 决策稿）"
+decidedAt: 2026-10-19
+appliesTo:
+  - capability.sdk.sdk-root
+  - component.sdk.client-session
+  - module.sdk.protocol
+---
 # ADR-042：Windows / NTFS strict ledger barrier（WO-09a 决策稿）
 
 > **来源**：PR [#527](https://github.com/Ancienttwo/byok-sdk/pull/527)；跟踪 issue [#605](https://github.com/Ancienttwo/byok-sdk/issues/605)。决定：选 model S；§3 定义结果，§7 是可失败验收；`docs/spec.md` 和 `docs/protocol.md` 引用这两节。

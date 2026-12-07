@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: 做梦归 Host 层，K8 Bot 默认开启，SDK 只提供指令构建函数
 decidedAt: 2026-11-06
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.bot-collaboration
+  - module.sdk.server
 ---
 
 # ADR-049：做梦归 Host 层，K8 Bot 默认开启

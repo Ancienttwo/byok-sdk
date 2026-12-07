@@ -1,3 +1,11 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "显式授权的文件范围（设计 / 威胁模型，公开策略已于 #2856 废止）"
+decidedAt: 2026-10-30
+appliesTo:
+  - capability.sdk.sdk-root
+  - component.sdk.client-approvals
+---
 # ADR-043：#1061 显式授权的文件范围（设计 / 威胁模型）
 
 > **已取代**：已被 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 取代；Host 可配置的 `ToolAuthorizationPolicy.fileScope` 与 `Daemon.setAgentFileScope` 计划在 P1 删除。
