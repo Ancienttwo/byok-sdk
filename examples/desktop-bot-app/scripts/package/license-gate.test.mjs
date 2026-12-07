@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { checkRustLicenses, licenseInventory, licenseReport, permissive, rustLicenseInventory, rustPermissive } from './license-gate.mjs';
+import { appImageRuntimeNotice, checkAppImageRuntimeNotice, checkRustLicenses, licenseInventory, licenseReport, permissive,
+  rustLicenseInventory, rustPermissive } from './license-gate.mjs';
 import { nodeLicenseFile } from './bundle-host.mjs';
 import { noticesText } from './notices.mjs';
 import { embeddedRustNotices } from './rust-embedded-notices.mjs';
@@ -20,6 +21,18 @@ function write(root, file, content) {
 }
 
 describe('license gate', () => {
+  it('requires the reviewed static runtime source revision and complete notices', () => {
+    const notice = readFileSync(appImageRuntimeNotice, 'utf8').trim();
+    const [, revision] = notice.match(/^AppImage Type 2 runtime revision: ([a-f0-9]{40})\n/);
+    assert.ok(notice.includes(`https://github.com/AppImage/type2-runtime/tree/${revision}`));
+    assert.match(notice, /GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1/);
+    assert.match(notice, /For Zstandard software/);
+    assert.match(notice, /Jean-loup Gailly and Mark Adler/);
+    checkAppImageRuntimeNotice(notice);
+    assert.throws(() => checkAppImageRuntimeNotice(notice.replace('For Zstandard software', '')),
+      /must match the reviewed sources and complete license texts/);
+  });
+
   it('accepts an SPDX expression only when it grants a listed permissive license', () => {
     assert.deepEqual(['MIT', '(MIT OR GPL-3.0-only)', 'Apache-2.0 AND (BSD-3-Clause OR LGPL-2.1)', '0BSD', 'ISC', 'BlueOak-1.0.0', 'Unlicense'].map(permissive),
       [true, true, true, true, true, true, true]);

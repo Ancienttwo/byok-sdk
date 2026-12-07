@@ -41,6 +41,11 @@ Manifest entry `watch-source-channels` covers ADR-063 Slice 1.
   remote turn views need the turn origin, locked read-only toolsets, and typed
   refusal details from the Host and K8 projections.
 
+## Linux x64 AppImage (#2844)
+
+- Replace the previous AppImage with the new x64 download. It bundles the Type 2 runtime's libraries and uses the host packages listed in `SYSTEM-REQUIREMENTS.txt`.
+- For a mounted launch, install Ubuntu's `fuse3` package for `fusermount3` and make `/dev/fuse` available. For environments without FUSE, launch the AppImage with `--appimage-extract-and-run`.
+
 ## Report visibility patches (#2846)
 
 - Hosts that build or advertise report patches can use `add`, `replace` or
