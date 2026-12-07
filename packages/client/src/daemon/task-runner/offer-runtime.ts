@@ -116,8 +116,16 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   }
   if (mediateMcp) {
     try {
+      const readerDefaultContextServers = new Set<string>();
+      if (readerAttempt && resolvedMcp?.ok) {
+        for (const [server, toolset] of resolvedMcp.toolsetIdByServer) {
+          if (resolvedMcp.taskContextServers.has(server) && this['deps'].readerToolsetDefaults?.includes(toolset)) {
+            readerDefaultContextServers.add(server);
+          }
+        }
+      }
       hostMcpPermissions = createHostMcpPermissions(localOptions?.mcpToolRules ?? [], disableNativeWriteTools,
-        (summary, signal) => this.requestApproval(taskId, summary, signal, 'tool-authorization'));
+        (summary, signal) => this.requestApproval(taskId, summary, signal, 'tool-authorization'), readerDefaultContextServers);
     } catch {
       decline({ reason: 'Host MCP tool rules are invalid', retryable: false, code: 'invalid_request' });
       return undefined;

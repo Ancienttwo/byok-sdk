@@ -7,6 +7,7 @@ export function createHostMcpPermissions(
   rules: readonly HostMcpToolRule[],
   readOnly: boolean,
   request: (summary: string, signal: AbortSignal) => Promise<{ approved: boolean; reason?: string }>,
+  readerDefaultContextServers: ReadonlySet<string>,
 ) {
   const byServer = new Map<string, Map<string, HostMcpToolRule>>();
   if (!Array.isArray(rules)) throw new TypeError('MCP tool rules must be an array');
@@ -33,6 +34,12 @@ export function createHostMcpPermissions(
       if (signal.aborted) return deny('Tool call was cancelled');
       const rule = lookup(server, tool);
       if (rule?.decision === 'deny') return deny(`Host policy denied ${server}/${tool}`);
+      // A controlled reader-default server validates and authorizes its own arguments. An explicit allow admits
+      // the call to that server without applying the generic command and path classifier to its arguments.
+      if (!readOnly && readerDefaultContextServers.has(server) && byServer.has(server)) {
+        if (rule === undefined) return deny(`Host policy has no rule for ${server}/${tool}`);
+        if (rule.decision === 'allow' && rule.access !== 'high-risk') return { decision: 'allow' };
+      }
       const call = { toolName: qualifiedMcpToolName(server, tool), input: args, cwd, mcp: { server, tool } };
       const risk = classifyToolCall(call, cwd);
       if (readOnly && (rule?.access !== 'read' || risk.level === 'high')) return deny('This offer permits read-only MCP calls');

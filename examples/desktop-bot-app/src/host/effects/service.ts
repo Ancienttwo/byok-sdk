@@ -7,9 +7,10 @@ import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Daemon } from '@byok-sdk/client';
-import type { ByokServer } from '@byok-sdk/server';
+import { HostMcpTaskAssertionError, verifyHostMcpTaskAssertion, type ByokServer } from '@byok-sdk/server';
 import {
-  BROWSER_TOOL_SPECS, DESKTOP_TOOL_SPECS, EFFECTS_BROWSER_ROUTE, EFFECTS_DESKTOP_ROUTE,
+  BROWSER_TOOLSET_ID, BROWSER_TOOL_SPECS, DESKTOP_TOOLSET_ID, DESKTOP_TOOL_SPECS,
+  EFFECTS_BROWSER_ROUTE, EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE,
   FORBIDDEN_BROWSER_ARG_KEYS, FORBIDDEN_DESKTOP_ARG_KEYS,
   type EffectErrorCode, type EffectKind, type SessionConfig,
 } from '../../effects/protocol.ts';
@@ -17,7 +18,6 @@ import { browserSessionName, runtimeRoot } from '../../effects/private-dir.ts';
 import { filterAllowedArgs } from '../../effects/runner/session.ts';
 import type { HostStore } from '../store/store.ts';
 import { cleanupBrowserSession, cleanupLeftoverBrowserSessions, removeEmptyPrivateRuntimeRoot } from './browser-cleanup.ts';
-import { createEffectsBridgeToken, verifyEffectsBridgeRequest } from './mcp-endpoint.ts';
 import { formatMcpCallResult, toolCallShot, type FormattedMcpCallResult } from './report.ts';
 import type { RunnerCommand } from './runner-process.ts';
 import { EffectSessions, type EffectSessionsOptions, type SessionKey } from './sessions.ts';
@@ -53,9 +53,8 @@ export function effectsLayout(hostStorageRoot: string, runtimeBase?: string, pla
 export interface EffectsBinding {
   readonly store: Pick<HostStore, 'recordShots' | 'shot' | 'deleteShots'>;
   readonly daemon: Pick<Daemon, 'status' | 'requestToolAuthorization'>;
-  readonly server: Pick<ByokServer, 'tasks'>;
+  readonly server: ByokServer;
   readonly serverUrl: string;
-  readonly productId: string;
   /** Resolves the active Turn and thread of an authenticated task call, if still open. */
   readonly activeTurn?: (
     taskId: string,
@@ -70,8 +69,6 @@ export interface EffectsServiceOptions {
   readonly store: EffectsSettingsStore;
   /** The settings read at Host start. */
   readonly settings: EffectsSettings;
-  /** Shared bridge secret injected into the controlled MCP proxy env (`hostReservedToolsets`). */
-  readonly bridgeToken?: string;
   /** The Host's views changed. */
   changed(): void;
   readonly probe?: ExecutableProbe;
@@ -103,12 +100,15 @@ const refusal = (code: EffectErrorCode, message: string): FormattedMcpCallResult
   structuredContent: { code, reason: message },
 });
 
+function taskInactive(): Response {
+  const reason = 'The task cannot use this effects toolset';
+  return Response.json({ ok: false, text: reason, structuredContent: { code: 'task_inactive', reason } });
+}
+
 export class EffectsService {
   readonly #options: EffectsServiceOptions;
   readonly #layout: ReturnType<typeof effectsLayout>;
   readonly #sessions: EffectSessions;
-  readonly #bridgeToken: string;
-  readonly #replay = new Map<string, number>();
   readonly #previews = new Map<string, EffectPreviewRecord[]>();
   readonly #inflight = new Set<Promise<unknown>>();
   readonly #turnShotStep = new Map<string, number>();
@@ -121,7 +121,6 @@ export class EffectsService {
   constructor(options: EffectsServiceOptions) {
     this.#options = options;
     this.#settings = options.settings;
-    this.#bridgeToken = options.bridgeToken ?? createEffectsBridgeToken();
     this.#layout = effectsLayout(options.hostStorageRoot, options.runtimeBase, options.sessions?.platform);
     this.#sessions = new EffectSessions({
       ...(options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }),
@@ -130,11 +129,6 @@ export class EffectsService {
       config: key => this.#config(key),
       changed: () => options.changed(),
     });
-  }
-
-  /** Per-Host bridge token passed into `effectsReservedToolsets`. */
-  get bridgeToken(): string {
-    return this.#bridgeToken;
   }
 
   /**
@@ -177,22 +171,32 @@ export class EffectsService {
 
   async #serveRoute(request: Request, kind: EffectKind): Promise<Response> {
     const binding = this.#bound();
-    const verified = await verifyEffectsBridgeRequest({
-      request,
-      kind,
-      bridgeToken: this.#bridgeToken,
-      server: binding.server,
-      expectedIssuer: new URL(binding.serverUrl).origin,
-      expectedProductId: binding.productId,
-      expectedDeviceId: binding.daemon.status().deviceId,
-      replay: this.#replay,
-    });
-    if (!verified.ok) return Response.json({ error: verified.error }, { status: verified.status });
-    const { call } = verified;
-    const turn = binding.activeTurn?.(call.taskId, call.agentRef);
-    if (binding.activeTurn !== undefined && turn === undefined) {
-      return Response.json({ error: 'task_inactive' }, { status: 401 });
+    const body: unknown = await request.json().catch(() => undefined);
+    if (typeof body !== 'object' || body === null || Object.keys(body).length !== 3
+      || !('assertion' in body) || !('tool' in body) || typeof body.tool !== 'string'
+      || !('arguments' in body) || typeof body.arguments !== 'object' || body.arguments === null || Array.isArray(body.arguments)) {
+      return Response.json({ error: 'bad_envelope' }, { status: 400 });
     }
+    let verified;
+    try {
+      verified = await verifyHostMcpTaskAssertion(binding.server, {
+        assertion: body.assertion,
+        issuer: new URL(binding.serverUrl).origin,
+        audience: EFFECTS_TOOLSET_AUDIENCE,
+        toolset: kind === 'browser' ? BROWSER_TOOLSET_ID : DESKTOP_TOOLSET_ID,
+        readerDefaultToolset: true,
+      });
+    } catch (error) {
+      if (!(error instanceof HostMcpTaskAssertionError)) throw error;
+      if (error.code === 'task_inactive' || error.code === 'toolset_not_offered') return taskInactive();
+      return Response.json({ error: 'unauthorized' }, { status: 401 });
+    }
+    const { taskId, agentRef, device } = verified;
+    if (device.deviceId !== binding.daemon.status().deviceId) {
+      return Response.json({ error: 'unauthorized' }, { status: 401 });
+    }
+    const turn = binding.activeTurn?.(taskId, agentRef);
+    if (binding.activeTurn !== undefined && turn === undefined) return taskInactive();
     const abort = new AbortController();
     const onDisconnect = () => abort.abort();
     request.signal.addEventListener('abort', onDisconnect, { once: true });
@@ -200,12 +204,12 @@ export class EffectsService {
     try {
       const result = await this.callTool({
         kind,
-        taskId: call.taskId,
-        botId: call.botId,
-        turnId: turn?.id ?? call.taskId,
-        threadId: turn?.threadId ?? call.taskId,
-        tool: call.tool,
-        arguments: call.arguments,
+        taskId,
+        botId: agentRef.agentId,
+        turnId: turn?.id ?? taskId,
+        threadId: turn?.threadId ?? taskId,
+        tool: body.tool,
+        arguments: body.arguments as Readonly<Record<string, unknown>>,
         signal: abort.signal,
       });
       return Response.json(result);

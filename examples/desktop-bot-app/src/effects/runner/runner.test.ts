@@ -5,9 +5,19 @@
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { DESKTOP_SESSION, OBSERVATION_MAX_BYTES } from '../protocol.ts';
+import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
+import { serveMcpOverStdio } from '@byok-sdk/client/mcp-server';
+import { TASK_ASSERTION_SCHEMA_ID } from '@byok-sdk/core';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { DESKTOP_SESSION, DESKTOP_TOOLSET_ID, EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE, OBSERVATION_MAX_BYTES } from '../protocol.ts';
+import { runEffectsMcpProxy } from './mcp-proxy.ts';
 import { browserConfig, desktopConfig, fakeBackend, HOST_SECRET, removeFakeBackends, Runner, type FakeBackend } from './test/harness.ts';
+
+vi.mock('@byok-sdk/client/assertion-client', () => ({ requestTaskAssertion: vi.fn() }));
+vi.mock('@byok-sdk/client/mcp-server', async importOriginal => ({
+  ...await importOriginal<typeof import('@byok-sdk/client/mcp-server')>(),
+  serveMcpOverStdio: vi.fn(),
+}));
 
 const A = 'https://a.example';
 const OTHER = 'https://other.example';
@@ -52,6 +62,45 @@ async function openDesktop(scenario = cuaScenario()): Promise<{ runner: Runner; 
 }
 
 const callNames = (backend: FakeBackend) => backend.calls().map(call => call.name);
+
+it('sends a fresh task assertion with each effects MCP call', async () => {
+  const issuer = 'http://127.0.0.1:43123';
+  const expiresAt = '2026-12-07T08:01:00.000Z';
+  const assertion = {
+    schema: TASK_ASSERTION_SCHEMA_ID,
+    algorithm: 'ed25519',
+    protected: {
+      version: 1, issuer, productId: 'test', deviceId: 'device', audience: EFFECTS_TOOLSET_AUDIENCE,
+      jti: 'first-assertion', issuedAt: '2026-12-07T08:00:00.000Z', expiresAt,
+      taskId: 'reader', agentRef: { agentId: 'bot', profileRevision: 'rev' }, toolsetId: DESKTOP_TOOLSET_ID,
+    },
+    signature: 'test-signature',
+  } as const;
+  const nextAssertion = { ...assertion, protected: { ...assertion.protected, jti: 'second-assertion' } };
+  const issue = vi.mocked(requestTaskAssertion)
+    .mockResolvedValueOnce({ ok: true, assertion, expiresAt })
+    .mockResolvedValueOnce({ ok: true, assertion: nextAssertion, expiresAt });
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true, text: 'ok' }));
+  const serving = runEffectsMcpProxy(['desktop', issuer, 'task-context']);
+  const mcp = vi.mocked(serveMcpOverStdio).mock.calls[0]![0];
+  try {
+    const call = { name: 'list_apps', arguments: undefined, signal: new AbortController().signal, progress: () => {} };
+    await expect(mcp.callTool(call)).resolves.toMatchObject({ isError: false });
+    await expect(mcp.callTool(call)).resolves.toMatchObject({ isError: false });
+    expect(issue.mock.calls).toEqual(Array.from({ length: 2 }, () => [{ contextFile: 'task-context', audience: EFFECTS_TOOLSET_AUDIENCE }]));
+    expect(fetch.mock.calls.map(([url, init]) => ({
+      url: String(url), headers: init?.headers, body: JSON.parse(String(init?.body)),
+    }))).toEqual([assertion, nextAssertion].map(assertion => ({
+      url: issuer + EFFECTS_DESKTOP_ROUTE,
+      headers: { 'content-type': 'application/json' },
+      body: { assertion, tool: 'list_apps', arguments: {} },
+    })));
+  } finally {
+    fetch.mockRestore();
+    mcp.onClose?.({ kind: 'eof' });
+    await expect(serving).resolves.toBe(0);
+  }
+});
 
 describe.skipIf(process.platform === 'win32')('byok-effects-runner (agent-browser MCP)', () => {
   it('refuses unexpected arguments after the command', async () => {

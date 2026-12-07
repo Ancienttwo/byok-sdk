@@ -22,8 +22,6 @@ export const EFFECTS_READER_TOOLSET_IDS = [BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_I
 
 /** Single task-assertion audience for controlled browser and desktop MCP calls. */
 export const EFFECTS_TOOLSET_AUDIENCE = 'byok-desktop-effects' as const;
-/** Environment variable carrying the per-Host bridge secret to the gateway-spawned MCP proxy (never to runtimes). */
-export const EFFECTS_BRIDGE_TOKEN_ENV = 'BYOK_EFFECTS_BRIDGE_TOKEN' as const;
 
 /** Loopback Host routes serving authenticated browser and desktop MCP tool calls. */
 export const EFFECTS_BROWSER_ROUTE = '/desktop/effects/browser/call' as const;

@@ -11,7 +11,7 @@ import { createByokServer, listenLoopback, type LoopbackPortStore } from '@byok-
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { EFFECTS_READER_TOOLSET_IDS, EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
-import { createEffectsBridgeToken, effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endpoint.ts';
+import { effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endpoint.ts';
 import type { RunnerCommand } from './effects/runner-process.ts';
 import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
@@ -320,13 +320,11 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   } else {
     options.shutdownSignal?.addEventListener('abort', forwardShutdown, { once: true });
   }
-  const effectsBridgeToken = createEffectsBridgeToken();
   const effects = new EffectsService({
     hostStorageRoot: options.hostStorageRoot,
     runner: options.effectsRunner,
     store: effectsStore,
     settings: effectsSettings,
-    bridgeToken: effectsBridgeToken,
     changed: options.onChanged,
     ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
     shutdownSignal: shutdown.signal,
@@ -396,7 +394,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       skills: library.verified,
       hostReservedToolsets: {
         ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
-        ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl, effectsBridgeToken),
+        ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl),
       },
       readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS],
       resolveOfferOptions: () => ({ mcpToolRules: offerMcpToolRules }),

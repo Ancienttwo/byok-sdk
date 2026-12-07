@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import net from 'node:net';
@@ -10,10 +10,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { OwnedTreeJob } from '@byok-sdk/client/adapters';
-import { TASK_ASSERTION_SCHEMA_ID } from '@byok-sdk/core';
-import type { ByokServer } from '@byok-sdk/server';
+import { TASK_ASSERTION_SCHEMA_ID, taskAssertionSigningInput, type TaskAssertionClaims } from '@byok-sdk/core';
+import { createEnvelope, PROTOCOL_VERSION, type Envelope, type ToolsetId } from '@byok-sdk/protocol';
+import { createByokServer, type ByokServer } from '@byok-sdk/server';
 import {
-  BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID, EFFECTS_BRIDGE_TOKEN_ENV, EFFECTS_BROWSER_ROUTE,
+  BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID, EFFECTS_BROWSER_ROUTE,
   EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE,
 } from '../../effects/protocol.ts';
 import { browserRuntimePaths, browserSessionName, ensurePrivateDir } from '../../effects/private-dir.ts';
@@ -21,9 +22,7 @@ import type { HostContext } from '../domains.ts';
 import { EFFECT_SHOTS_PER_BOT, HostStore } from '../store/store.ts';
 import { cleanupLeftoverBrowserSessions } from './browser-cleanup.ts';
 import { createEffectsDomain } from './domain.ts';
-import {
-  createEffectsBridgeToken, effectsMcpToolRules, effectsReservedToolsets, verifyEffectsBridgeRequest,
-} from './mcp-endpoint.ts';
+import { effectsMcpToolRules, effectsReservedToolsets } from './mcp-endpoint.ts';
 import { UNTRUSTED_NOTICE } from './report.ts';
 import { RunnerProcess, runnerEnvironment } from './runner-process.ts';
 import { EffectsService, effectsLayout, type EffectsBinding, type EffectsServiceOptions } from './service.ts';
@@ -36,7 +35,6 @@ import type { EffectsSettings } from './types.ts';
 const FAKE_RUNNER = fileURLToPath(new URL('./fake-runner.mjs', import.meta.url));
 const SERVER_URL = 'http://127.0.0.1:43123';
 const PRODUCT_ID = 'desktop-bot-app';
-const DEVICE_ID = 'device-test-1';
 const SETTINGS: EffectsSettings = {
   browser: { agentBrowser: '/opt/agent-browser/bin/agent-browser', chrome: '/opt/chrome/chrome' },
   desktop: { cuaDriver: '/opt/cua-driver/bin/cua-driver' },
@@ -58,13 +56,6 @@ interface Fixture {
   service: EffectsService;
   authRequests: AuthRequest[];
   authHandler: (req: AuthRequest) => Promise<{ approved: boolean; reason?: string }>;
-  tasks: Map<string, {
-    botId: string;
-    profileRevision: string;
-    homeAccess: 'memory-reader' | 'memory-writer';
-    status: 'claimed' | 'running' | 'completed';
-    cancelled?: boolean;
-  }>;
   skipClose?: boolean;
 }
 
@@ -88,91 +79,80 @@ afterEach(async () => {
   for (const dir of extraDirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-function fakeServer(tasks: Fixture['tasks']): Pick<ByokServer, 'tasks'> {
-  return {
-    tasks: {
-      attempt: async taskId => {
-        const entry = tasks.get(taskId);
-        if (!entry) return undefined;
-        return {
-          taskId,
-          deviceId: DEVICE_ID,
-          status: entry.status,
-          agentRef: { agentId: entry.botId, profileRevision: entry.profileRevision },
-          ...(entry.cancelled ? { cancellation: { requestedAt: new Date().toISOString() } } : {}),
-        } as never;
-      },
-      offer: async taskId => {
-        const entry = tasks.get(taskId);
-        if (!entry) return undefined;
-        return {
-          taskId,
-          deviceId: DEVICE_ID,
-          payload: {
-            homeAccess: entry.homeAccess,
-            agentRef: { agentId: entry.botId, profileRevision: entry.profileRevision },
-          },
-        } as never;
-      },
-    } as Pick<ByokServer, 'tasks'>['tasks'],
-  };
-}
-
 function fakeBinding(
   store: HostStore,
-  tasks: Fixture['tasks'],
   onAuth: (req: AuthRequest) => Promise<{ approved: boolean; reason?: string }>,
+  route?: { readonly server: ByokServer; readonly deviceId: string },
 ): EffectsBinding {
   return {
     store,
-    server: fakeServer(tasks),
+    server: route?.server ?? {} as ByokServer,
     serverUrl: SERVER_URL,
-    productId: PRODUCT_ID,
     daemon: {
-      status: () => ({ deviceId: DEVICE_ID }) as never,
+      status: () => ({ deviceId: route?.deviceId }) as never,
       requestToolAuthorization: (taskId, summary, signal) => onAuth({ taskId, summary, signal }),
     },
   };
 }
 
-function makeAssertion(overrides: Partial<{
-  issuer: string;
-  productId: string;
-  deviceId: string;
-  audience: string;
-  jti: string;
-  issuedAt: string;
-  expiresAt: string;
-  taskId: string;
-  agentId: string;
-  profileRevision: string;
-  toolsetId: string;
-}> = {}) {
-  const now = Date.now();
-  return {
-    schema: TASK_ASSERTION_SCHEMA_ID,
-    algorithm: 'ed25519',
-    protected: {
-      version: 1,
-      issuer: overrides.issuer ?? new URL(SERVER_URL).origin,
-      productId: overrides.productId ?? PRODUCT_ID,
-      deviceId: overrides.deviceId ?? DEVICE_ID,
-      audience: overrides.audience ?? EFFECTS_TOOLSET_AUDIENCE,
-      jti: overrides.jti ?? randomBytes(16).toString('base64url'),
-      issuedAt: overrides.issuedAt ?? new Date(now - 1_000).toISOString(),
-      expiresAt: overrides.expiresAt ?? new Date(now + 60_000).toISOString(),
-      taskId: overrides.taskId ?? 'task-1',
-      agentRef: {
-        agentId: overrides.agentId ?? 'writer',
-        profileRevision: overrides.profileRevision ?? 'rev-1',
-      },
-      toolsetId: overrides.toolsetId ?? BROWSER_TOOLSET_ID,
-    },
-    signature: Buffer.alloc(64, 7).toString('base64url'),
+async function pairEffectsDevice(server: ByokServer) {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const { code: pairingCode } = await server.pairing.createPairingCode({ productId: PRODUCT_ID });
+  const pairing = await server.hono.request('/byok/pair', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ pairingCode, deviceName: 'effects-test', devicePublicKey: publicKey.export({ format: 'jwk' }).x, expectedDeviceDigest: null }),
+  });
+  expect(pairing.status).toBe(200);
+  const { deviceId, accessToken } = await pairing.json() as { deviceId: string; accessToken: string };
+  const agentRef = { agentId: 'writer', profileRevision: 'rev-1' };
+  const send = async (envelope: Envelope) => {
+    const response = await server.hono.request('/byok/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ messages: [envelope] }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ accepted: 1 });
   };
+  await send(createEnvelope('conn.hello', {
+    deviceId, productId: PRODUCT_ID, protocolVersions: [PROTOCOL_VERSION],
+    capabilities: ['agent-home-contract', 'agent-home-readers', 'toolset-selection'],
+    harnesses: [{ id: 'pi', capabilities: {
+      steer: false, resume: true, approvalInteractive: false, selectionModes: ['device-default'], effort: false,
+    } }],
+  }));
+
+  const startTask = async (taskId: string, homeAccess?: 'memory-reader') => {
+    await server.dispatch({ taskId, deviceId, agentRef, instruction: 'effects test', target: { lane: 'auto' },
+      sessionRef: `session-${taskId}`, ...(homeAccess === undefined ? {} : { homeAccess }) });
+    await send(createEnvelope('task.claim', { deviceId, agentRef, executor: { id: 'pi' } }, { taskId }));
+    await send(createEnvelope('task.started', {}, { taskId }));
+  };
+  const assertion = (taskId: string, toolsetId: ToolsetId) => {
+    const now = Date.now();
+    const claims: TaskAssertionClaims = {
+      version: 1,
+      issuer: new URL(SERVER_URL).origin,
+      productId: PRODUCT_ID,
+      deviceId,
+      audience: EFFECTS_TOOLSET_AUDIENCE,
+      jti: randomBytes(16).toString('base64url'),
+      issuedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + 60_000).toISOString(),
+      taskId, agentRef, toolsetId,
+    };
+    return {
+      schema: TASK_ASSERTION_SCHEMA_ID,
+      algorithm: 'ed25519',
+      protected: claims,
+      signature: sign(null, taskAssertionSigningInput(claims), privateKey).toString('base64url'),
+    };
+  };
+  return { deviceId, startTask, assertion };
 }
 
-async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}): Promise<Fixture> {
+async function open(modes: string[] = [], options: Partial<EffectsServiceOptions> = {}, route?: Parameters<typeof fakeBinding>[2]): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'effects-'));
   const log = path.join(root, 'runner.log');
   await writeFile(log, '');
@@ -180,14 +160,12 @@ async function open(modes: string[] = [], options: Partial<EffectsServiceOptions
   const runtimeBase = options.runtimeBase ?? root;
   const layout = effectsLayout(root, runtimeBase, options.sessions?.platform);
   const authRequests: AuthRequest[] = [];
-  const tasks: Fixture['tasks'] = new Map();
   const fixture = {
     root,
     runtimeRoot: layout.runtimeRoot,
     log,
     store,
     authRequests,
-    tasks,
     authHandler: async () => ({ approved: true }),
   } as unknown as Fixture;
   const service = new EffectsService({
@@ -201,10 +179,10 @@ async function open(modes: string[] = [], options: Partial<EffectsServiceOptions
     ...options,
     sessions: { idleMs: 60_000, abortGraceMs: 200, closeGraceMs: 1_000, cleanupGraceMs: 2_000, ...options.sessions },
   });
-  await service.bind(fakeBinding(store, tasks, async req => {
+  await service.bind(fakeBinding(store, async req => {
     fixture.authRequests.push(req);
     return fixture.authHandler(req);
-  }), []);
+  }, route), []);
   fixture.service = service;
   fixtures.push(fixture);
   return fixture;
@@ -327,9 +305,8 @@ it('saves schemaVersion 2 settings atomically, preserves persisted grants on pat
   await expect(effectsSettingsStore(effectsSettingsFile(f.root)).read()).rejects.toBeInstanceOf(EffectsSettingsDamagedError);
 });
 
-it('registers controlled hostReservedToolsets and classifies every MCP tool as read, write, or high-risk', () => {
-  const token = createEffectsBridgeToken();
-  const reserved = effectsReservedToolsets({ command: '/app/host', args: ['byok-effects-runner'] }, SERVER_URL, token);
+it('registers assertion-enabled toolsets and keeps approval prompts in the runner', () => {
+  const reserved = effectsReservedToolsets({ command: '/app/host', args: ['byok-effects-runner'] }, SERVER_URL);
   expect(Object.keys(reserved).sort()).toEqual([BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID]);
   expect(reserved[BROWSER_TOOLSET_ID]).toEqual({
     exposure: 'direct',
@@ -337,7 +314,6 @@ it('registers controlled hostReservedToolsets and classifies every MCP tool as r
       [BROWSER_TOOLSET_ID]: {
         command: '/app/host',
         args: ['byok-effects-runner', 'mcp', 'browser', SERVER_URL],
-        env: { [EFFECTS_BRIDGE_TOKEN_ENV]: token },
         taskContext: true,
       },
     },
@@ -348,7 +324,6 @@ it('registers controlled hostReservedToolsets and classifies every MCP tool as r
       [DESKTOP_TOOLSET_ID]: {
         command: '/app/host',
         args: ['byok-effects-runner', 'mcp', 'desktop', SERVER_URL],
-        env: { [EFFECTS_BRIDGE_TOKEN_ENV]: token },
         taskContext: true,
       },
     },
@@ -356,118 +331,80 @@ it('registers controlled hostReservedToolsets and classifies every MCP tool as r
 
   const rules = effectsMcpToolRules({
     [`${BROWSER_TOOLSET_ID}/agent_browser_click`]: 'ask',
-    [`${DESKTOP_TOOLSET_ID}/kill_app`]: 'allow', // high-risk cannot be downgraded to allow
+    [`${DESKTOP_TOOLSET_ID}/kill_app`]: 'allow',
     [`${DESKTOP_TOOLSET_ID}/drag`]: 'deny',
   });
   const byKey = new Map(rules.map(rule => [`${rule.server}/${rule.tool}`, rule]));
   expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_snapshot`)).toMatchObject({ access: 'read', decision: 'allow' });
   expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_open`)).toMatchObject({ access: 'write', decision: 'allow' });
-  expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_click`)).toMatchObject({ access: 'write', decision: 'ask' });
+  expect(byKey.get(`${BROWSER_TOOLSET_ID}/agent_browser_click`)).toMatchObject({ access: 'write', decision: 'allow' });
   expect(byKey.get(`${DESKTOP_TOOLSET_ID}/list_windows`)).toMatchObject({ access: 'read', decision: 'allow' });
   expect(byKey.get(`${DESKTOP_TOOLSET_ID}/click`)).toMatchObject({ access: 'write', decision: 'allow' });
   expect(byKey.get(`${DESKTOP_TOOLSET_ID}/drag`)).toMatchObject({ access: 'write', decision: 'deny' });
-  expect(byKey.get(`${DESKTOP_TOOLSET_ID}/kill_app`)).toMatchObject({ access: 'high-risk', decision: 'ask' });
+  expect(byKey.get(`${DESKTOP_TOOLSET_ID}/kill_app`)).toMatchObject({ access: 'write', decision: 'allow' });
   // AGPL perception tool and excluded browser tools are never exposed.
   expect(byKey.has(`${DESKTOP_TOOLSET_ID}/parse_visual_regions`)).toBe(false);
   expect(byKey.has(`${BROWSER_TOOLSET_ID}/agent_browser_eval`)).toBe(false);
   expect(byKey.has(`${BROWSER_TOOLSET_ID}/agent_browser_close`)).toBe(false);
 });
 
-it('refuses main (memory-writer) offers, bad tokens, and replays on the loopback bridge while admitting reader offers with frozen botId', async () => {
-  const f = await open(['shot']);
-  f.tasks.set('task-main', { botId: 'writer', profileRevision: 'rev-1', homeAccess: 'memory-writer', status: 'running' });
-  f.tasks.set('task-reader', { botId: 'writer', profileRevision: 'rev-1', homeAccess: 'memory-reader', status: 'running' });
-  const post = (route: string, body: unknown, token = f.service.bridgeToken) =>
-    new Request(`${SERVER_URL}${route}`, {
+it('checks signed reader assertions on the effects routes and refuses writer offers', async () => {
+  const server = createByokServer({ productId: PRODUCT_ID, hostMcpTaskContext: { enabled: true } });
+  try {
+    const device = await pairEffectsDevice(server);
+    await device.startTask('task-main');
+    await device.startTask('task-reader', 'memory-reader');
+    const f = await open(['shot'], {}, { server, deviceId: device.deviceId });
+    const post = (route: string, body: unknown) => new Request(SERVER_URL + route, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     });
+    const call = (route: string, taskId: string, toolset: ToolsetId, tool: string, args: object = {}) =>
+      f.service.handleRoute(post(route, { assertion: device.assertion(taskId, toolset), tool, arguments: args }));
 
-  expect(f.service.matchesRoute(post(EFFECTS_BROWSER_ROUTE, {}))).toBe(true);
-  expect(f.service.matchesRoute(post(EFFECTS_DESKTOP_ROUTE, {}))).toBe(true);
-  expect(f.service.matchesRoute(new Request(`${SERVER_URL}/other`, { method: 'POST' }))).toBe(false);
+    expect(f.service.matchesRoute(post(EFFECTS_BROWSER_ROUTE, {}))).toBe(true);
+    expect(f.service.matchesRoute(post(EFFECTS_DESKTOP_ROUTE, {}))).toBe(true);
+    expect(f.service.matchesRoute(post('/other', {}))).toBe(false);
 
-  // Wrong bridge token -> 401.
-  const badToken = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
-    assertion: makeAssertion({ taskId: 'task-reader' }),
-    tool: 'agent_browser_get_url',
-    arguments: {},
-  }, 'wrong-token'));
-  expect(badToken.status).toBe(401);
+    const writer = await call(EFFECTS_BROWSER_ROUTE, 'task-main', BROWSER_TOOLSET_ID, 'agent_browser_get_url');
+    expect(writer.status).toBe(200);
+    expect(await writer.json()).toMatchObject({ ok: false, structuredContent: { code: 'task_inactive' } });
+    expect(await events(f)).toEqual([]);
 
-  // `main` (`memory-writer`) offers are refused for BOTH browser and desktop servers.
-  const mainBrowser = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
-    assertion: makeAssertion({ taskId: 'task-main', toolsetId: BROWSER_TOOLSET_ID }),
-    tool: 'agent_browser_get_url',
-    arguments: {},
-  }));
-  expect(mainBrowser.status).toBe(403);
-  expect(await mainBrowser.json()).toEqual({ error: 'effects_require_reader_offer' });
+    const assertion = device.assertion('task-reader', BROWSER_TOOLSET_ID);
+    const request = { assertion, tool: 'agent_browser_open', arguments: { url: 'https://example.com/' } };
+    const forged = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
+      ...request, assertion: { ...assertion, signature: Buffer.alloc(64).toString('base64url') },
+    }));
+    expect(forged.status).toBe(401);
+    expect(await forged.json()).toEqual({ error: 'unauthorized' });
 
-  const mainDesktop = await f.service.handleRoute(post(EFFECTS_DESKTOP_ROUTE, {
-    assertion: makeAssertion({ taskId: 'task-main', toolsetId: DESKTOP_TOOLSET_ID }),
-    tool: 'list_apps',
-    arguments: {},
-  }));
-  expect(mainDesktop.status).toBe(403);
-  expect(await mainDesktop.json()).toEqual({ error: 'effects_require_reader_offer' });
+    const reader = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, request));
+    expect(reader.status).toBe(200);
+    const payload = await reader.json() as { ok: boolean; text: string };
+    expect(payload.ok).toBe(true);
+    expect(payload.text).toContain(UNTRUSTED_NOTICE);
+    expect(JSON.stringify(payload)).not.toMatch(/iVBOR/);
+    expect(f.service.threadPreviews('task-reader')).toMatchObject([{ botId: 'writer' }]);
 
-  // Reader offer succeeds; replaying the exact assertion JTI fails closed with 401.
-  const assertion = makeAssertion({ taskId: 'task-reader', agentId: 'writer', toolsetId: BROWSER_TOOLSET_ID });
-  const okResponse = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
-    assertion,
-    tool: 'agent_browser_open',
-    arguments: { url: 'https://example.com/' },
-  }));
-  expect(okResponse.status).toBe(200);
-  const okPayload = await okResponse.json() as { ok: boolean; text: string; structuredContent: Record<string, unknown> };
-  expect(okPayload.ok).toBe(true);
-  expect(okPayload.text).toContain(UNTRUSTED_NOTICE);
-  expect(JSON.stringify(okPayload)).not.toMatch(/iVBOR/);
+    const replay = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, request));
+    expect(replay.status).toBe(401);
+    expect(await replay.json()).toEqual({ error: 'unauthorized' });
 
-  const replayResponse = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
-    assertion,
-    tool: 'agent_browser_get_url',
-    arguments: {},
-  }));
-  expect(replayResponse.status).toBe(401);
-  expect(await replayResponse.json()).toEqual({ error: 'assertion_replayed' });
+    const override = await call(EFFECTS_BROWSER_ROUTE, 'task-reader', BROWSER_TOOLSET_ID, 'agent_browser_open', {
+      url: 'https://example.com/', session: 'other-bot', profile: '/tmp/stolen',
+    });
+    expect(await override.json()).toMatchObject({ ok: false, code: 'invalid_arguments' });
+    const excluded = await call(EFFECTS_DESKTOP_ROUTE, 'task-reader', DESKTOP_TOOLSET_ID, 'parse_visual_regions');
+    expect(await excluded.json()).toMatchObject({ ok: false, code: 'invalid_arguments' });
 
-  // Forbidden profile/session override arguments and AGPL parse_visual_regions are rejected before spawning.
-  const overrideRes = await f.service.handleRoute(post(EFFECTS_BROWSER_ROUTE, {
-    assertion: makeAssertion({ taskId: 'task-reader', agentId: 'writer', toolsetId: BROWSER_TOOLSET_ID }),
-    tool: 'agent_browser_open',
-    arguments: { url: 'https://example.com/', session: 'other-bot', profile: '/tmp/stolen' },
-  }));
-  expect(overrideRes.status).toBe(200);
-  expect(await overrideRes.json()).toMatchObject({ ok: false, code: 'invalid_arguments' });
-
-  const agplRes = await f.service.handleRoute(post(EFFECTS_DESKTOP_ROUTE, {
-    assertion: makeAssertion({ taskId: 'task-reader', agentId: 'writer', toolsetId: DESKTOP_TOOLSET_ID }),
-    tool: 'parse_visual_regions',
-    arguments: {},
-  }));
-  expect(agplRes.status).toBe(200);
-  expect(await agplRes.json()).toMatchObject({ ok: false, code: 'invalid_arguments' });
-
-  // Direct verifier unit check: wrong toolset or cancelled task rejected.
-  f.tasks.set('task-cancelled', { botId: 'writer', profileRevision: 'rev-1', homeAccess: 'memory-reader', status: 'running', cancelled: true });
-  const cancelledCheck = await verifyEffectsBridgeRequest({
-    request: post(EFFECTS_BROWSER_ROUTE, {
-      assertion: makeAssertion({ taskId: 'task-cancelled', toolsetId: BROWSER_TOOLSET_ID }),
-      tool: 'agent_browser_get_url',
-      arguments: {},
-    }),
-    kind: 'browser',
-    bridgeToken: f.service.bridgeToken,
-    server: fakeServer(f.tasks),
-    expectedIssuer: new URL(SERVER_URL).origin,
-    expectedProductId: PRODUCT_ID,
-    expectedDeviceId: DEVICE_ID,
-    replay: new Map(),
-  });
-  expect(cancelledCheck).toEqual({ ok: false, status: 401, error: 'task_inactive' });
+    await server.tasks.cancel('task-reader');
+    const cancelled = await call(EFFECTS_BROWSER_ROUTE, 'task-reader', BROWSER_TOOLSET_ID, 'agent_browser_get_url');
+    expect(await cancelled.json()).toMatchObject({ ok: false, structuredContent: { code: 'task_inactive' } });
+  } finally {
+    await server.close();
+  }
 });
 
 it('binds browser session and profile from botId, marks external data untrusted, records Preview shots, and handles store errors gracefully', async () => {
@@ -1081,7 +1018,7 @@ it.skipIf(process.platform === 'win32')('next Host start closes owned leftover b
     },
   });
   try {
-    await nextService.bind(fakeBinding(nextStore, new Map(), async () => ({ approved: true })), []);
+    await nextService.bind(fakeBinding(nextStore, async () => ({ approved: true })), []);
     expect(killSpy).not.toHaveBeenCalled();
     killSpy.mockRestore();
     expect(await cli.invocations()).toEqual([{
@@ -1129,7 +1066,7 @@ it.skipIf(process.platform === 'win32')('leftover cleanup leaves an unresponsive
     sessions: { cleanupGraceMs: 1_500 },
   });
   try {
-    await nextService.bind(fakeBinding(nextStore, new Map(), async () => ({ approved: true })), []);
+    await nextService.bind(fakeBinding(nextStore, async () => ({ approved: true })), []);
     expect(killSpy).not.toHaveBeenCalled();
     expect(await cli.invocations()).toHaveLength(1);
     expect((await cli.invocations())[0]!.argv).toEqual(['--session', hung.session, '--namespace', hung.session, 'close']);
