@@ -544,7 +544,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H outbox sender on real Postgres (#
 
     it('queues a terminal outcome delivery on the reply route of its inbound, with intent conclusions read before the terminal writes', async () => {
       const { channelStore, scope, turnId } = await received();
-      const document: Json = { confirmable_action: [{ action: 'send_message', summary: 'Send it', draft: { text: 'hi' } }] };
+      const document: Json = { ask_user: { question: 'Send it', answerKind: 'text' } };
       const evidence = { terminal: { envelope: { task_id: taskId(turnId, 0), type: 'task.complete', payload: { document } } } as unknown as DeviceTerminal,
         attempt: { taskId: taskId(turnId, 0) } as unknown as TaskAttempt } satisfies TaskEvidence;
       expect(await channelStore.finish(scope, turnId, evidence, hostClock)).toBe('succeeded');

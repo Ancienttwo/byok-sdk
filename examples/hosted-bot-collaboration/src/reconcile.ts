@@ -4,8 +4,9 @@ import { canonical, FrozenOfferMismatchError, occurrenceOfIntentKey, sameFrozenO
   type Json } from '@byok-sdk/server/execution-core';
 import { botOutcomePorts, type CollaborationState, IntentOutcomeError, type OutboxIntent, outcomeFailure, revisionOf, routeTerminal,
   runHostIntentHandler } from '@byok-sdk/bot-collaboration/host-kit';
+import { isMainThread } from '@byok-sdk/bot-collaboration/rules';
 import { STORE_VERSION } from './ddl';
-import { deliverCancels } from './intents';
+import { cancelIntent, deliverCancels, submittedIntents } from './intents';
 import { commitStored } from './retention';
 import { storedKey } from './layout';
 import { hostedRoutineCommands, loadSlice, switchDueVersions, writeSlice } from './routines';
@@ -291,7 +292,7 @@ function verified(input: FrozenExecutionInput, attempt: TaskAttempt | undefined)
  */
 export async function decideFinish(client: PoolClient, scope: string, turnId: string, state: CollaborationState,
   { terminal, attempt }: TaskEvidence, ports: StorePorts, channel: boolean,
-  hostIntents: ReadonlyMap<string, HostedIntentHandler>): Promise<Decision<Conclusion | undefined>> {
+  hostIntents: ReadonlyMap<string, HostedIntentHandler>, threadLink?: (threadId: string) => string): Promise<Decision<Conclusion | undefined>> {
   const scopeKey = storedKey(scope), key = storedKey(turnId);
   const found = await client.query<{ task_id: string; handler: string | null; concluded: boolean }>(
     'SELECT task_id, handler, conclusion IS NOT NULL AS concluded FROM intent WHERE scope = $1 AND key = $2', [scopeKey, key]);
@@ -301,7 +302,8 @@ export async function decideFinish(client: PoolClient, scope: string, turnId: st
   const envelope = terminal.envelope;
   if (envelope.task_id !== row.task_id) throw new Error('Terminal identity conflict');
   let conclusion: Conclusion, outbox: OutboxIntent[] = [];
-  const { manage, ...given } = ports, now = given.now();
+  const { manage, providerAvailable, ...given } = ports, now = given.now();
+  const closeCancels: string[] = [];
   // The published values of this commit, so a conflict with a stored projection row is refused below as the outcome's own.
   // Each is a copy taken at the call, as the store stages it, so a later change to the caller's object cannot hide a conflict.
   const published = new Map<string, Json>();
@@ -320,23 +322,42 @@ export async function decideFinish(client: PoolClient, scope: string, turnId: st
     } else if (route.kind === 'bot_turn') {
       // commitStored reads the committed intents before this row concludes, as L reads its ledger before the terminal transaction writes.
       const slice = await loadSlice(client, scopeKey), head = revisionOf(state);
+      const submitted = await submittedIntents(client, scope, Object.keys(state.turns));
       let result;
       try {
         result = await commitStored(client, scope, state, { scope, commandId: row.task_id,
           command: { kind: 'outcome', turnId, taskId: row.task_id, document: document as Json } },
         { ...base, outcome: botOutcomePorts({ taskId: row.task_id, routines: hostedRoutineCommands(slice, now),
-          manage: manage(row.task_id), roomPosts: false }) }, channel);
+          manage: manage(row.task_id), roomPosts: false, submitted: id => submitted.has(id),
+          onCloseCancel: ids => { closeCancels.push(...ids); },
+          ...(providerAvailable ? { providerAvailable } : {}),
+          ...(given.rootBudget ? { rootBudget: given.rootBudget } : {}) }) }, channel, threadLink);
       } catch (cause) {
         throw outcomeFailure(turnId, cause);
       }
       await writeSlice(client, scopeKey, slice);
       outbox = result.revision === head + 1 ? result.outbox : [];
       await refuseStoredConflicts(client, scopeKey, turnId, 'outcome_failed', outbox, published);
+      // ADR-057 D4: record the executor thread's latest session ref for cross-Turn resume and session pinning.
+      const turn = state.turns[turnId];
+      if (turn?.provider && turn.threadId !== undefined && turn.source !== 'room_slot' && !isMainThread(state, turn.botId, turn.threadId)) {
+        const thread = state.threads[turn.threadId];
+        const { executor, sessionRef } = envelope.payload;
+        if (thread && thread.provider === turn.provider && sessionRef && executor?.id) {
+          thread.session = { provider: turn.provider, runtimeId: executor.id, sessionRef };
+        }
+      }
     }
     conclusion = 'succeeded';
-  } else conclusion = envelope.type === 'task.decline' ? 'declined' : 'failed';
+  } else {
+    if (envelope.type === 'task.decline' && envelope.payload.code === 'agent_home_reader_busy') {
+      state.audit.push(`Host reader capacity exceeded: ${turnId}`);
+    }
+    conclusion = envelope.type === 'task.decline' ? 'declined' : 'failed';
+  }
   await client.query('UPDATE intent SET terminal = $3::json, attempt = $4::json, conclusion = $5 WHERE scope = $1 AND key = $2',
     [scopeKey, key, JSON.stringify(terminal), JSON.stringify(attempt), conclusion]);
+  for (const id of closeCancels) await cancelIntent(client, scope, id, now);
   // The Main Bot cancel that the outcome froze, delivered after this row concluded.
   // The version switch then sees a target that the delivery concluded (#793 D2f-5).
   await deliverCancels(client, scope, state, now);

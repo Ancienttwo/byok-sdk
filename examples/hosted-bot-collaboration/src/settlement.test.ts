@@ -133,7 +133,12 @@ describe.skipIf(POSTGRES_URL === undefined)('H delegation settlement (#793 D2f-5
   deviceVectors({ describe, it, expect }, 'H HostedCollaborationStore on Postgres', deviceSubject);
 
   const TIMERS: DelegationTimers = { cancelGraceMs: 1_000, uncertainAfterMs: 5_000 };
-  const unit = (state: CollaborationState, id: string) => state.units[hash([id, 'B'])]!.state;
+  const hasActive = (state: CollaborationState, root: string, id: string) =>
+    !!state.budgets[root]?.active?.[taskId(id, 0)] || Object.keys(state.budgets[root]?.active ?? {}).length > 0;
+  const settledRun = (state: CollaborationState, root: string, id: string) => {
+    const settled = state.budgets[root]?.settled;
+    return !!settled && Object.keys(settled).some(key => key === taskId(id, 0) || key === id);
+  };
   /** One more sync writes nothing: each verdict, fact and join happens once. */
   const settled = async (h: Awaited<ReturnType<typeof delegated>>, now = VECTOR_NOW, timers?: DelegationTimers) => {
     const before = await h.stored();
@@ -142,17 +147,17 @@ describe.skipIf(POSTGRES_URL === undefined)('H delegation settlement (#793 D2f-5
   };
 
   it('gives each chain end that did not succeed its K8 verdict at the next sync, and the same sync freezes the report to A', async () => {
-    const cases: Array<[string, (h: Awaited<ReturnType<typeof delegated>>) => Promise<unknown>, { verdict: string; reason?: string }, 'spent' | 'released']> = [
-      ['a failed terminal', h => h.finish(h.id, 'task.fail'), { verdict: 'failed' }, 'spent'],
-      ['a busy decline', h => h.finish(h.id, 'task.decline', { code: 'agent_home_writer_busy' }), { verdict: 'failed', reason: 'busy' }, 'released'],
-      ['a decline with no code', h => h.finish(h.id, 'task.decline'), { verdict: 'failed', reason: 'busy' }, 'released'],
-      ['another decline', h => h.finish(h.id, 'task.decline', { code: 'model_unavailable' }), { verdict: 'failed', reason: 'model_unavailable' }, 'released'],
-      ['an expiry', h => h.set(h.id, `conclusion = 'expired'`), { verdict: 'expired' }, 'released'],
+    const cases: Array<[string, (h: Awaited<ReturnType<typeof delegated>>) => Promise<unknown>, { verdict: string; reason?: string }, boolean]> = [
+      ['a failed terminal', h => h.finish(h.id, 'task.fail'), { verdict: 'failed' }, true],
+      ['a busy decline', h => h.finish(h.id, 'task.decline', { code: 'agent_home_writer_busy' }), { verdict: 'failed', reason: 'busy' }, false],
+      ['a decline with no code', h => h.finish(h.id, 'task.decline'), { verdict: 'failed', reason: 'busy' }, false],
+      ['another decline', h => h.finish(h.id, 'task.decline', { code: 'model_unavailable' }), { verdict: 'failed', reason: 'model_unavailable' }, false],
+      ['an expiry', h => h.set(h.id, `conclusion = 'expired'`), { verdict: 'expired' }, false],
       ['a cancel that raced the wait deadline', h => h.set(h.id, `cancel_reason = 'expired', conclusion = 'cancelled'`),
-        { verdict: 'expired', reason: 'claim_raced_deadline' }, 'released'],
-      ['a cancel', h => h.set(h.id, `conclusion = 'cancelled'`), { verdict: 'cancelled', reason: 'user_cancelled' }, 'released'],
+        { verdict: 'expired', reason: 'claim_raced_deadline' }, false],
+      ['a cancel', h => h.set(h.id, `conclusion = 'cancelled'`), { verdict: 'cancelled', reason: 'user_cancelled' }, false],
     ];
-    for (const [name, conclude, verdict, units] of cases) {
+    for (const [name, conclude, verdict, ran] of cases) {
       const h = await delegated();
       await conclude(h);
       expect(await h.delegation(), name).not.toHaveProperty('verdict');
@@ -160,23 +165,21 @@ describe.skipIf(POSTGRES_URL === undefined)('H delegation settlement (#793 D2f-5
       const state = await h.state(), d = state.delegations[h.id]!;
       expect(d, name).toMatchObject({ ...verdict, status: 'resolved', replyTurnId: hash(['bot_reply', h.id]) });
       if (!verdict.reason) expect(d.reason, name).toBeUndefined();
-      // A decline terminal is not a run, so its unit is released; a failed terminal spent it (K8 settleDelegations).
-      expect(unit(state, h.id), name).toBe(units);
+      // A decline terminal is not a run, so root budget is not settled; a failed terminal settles the run (ADR-041 §6.2).
+      expect(hasActive(state, d.root, h.id), name).toBe(false);
+      expect(settledRun(state, d.root, h.id), name).toBe(ran);
       expect(state.turns[d.replyTurnId!], name).toMatchObject({ source: 'bot_reply', botId: 'main', replies: [expect.objectContaining(verdict)] });
       expect(await h.row(d.replyTurnId!), name).toMatchObject({ conclusion: null });
       await settled(h);
     }
   });
 
-  it('spends the B unit at the first observed claim, and the delegation runs, with one new projection', async () => {
+  it('reserves root budget at the first observed claim, and the delegation runs, with one new projection', async () => {
     const h = await delegated();
-    const before = (await h.state()).budgets[(await h.delegation()).root]!;
     await h.set(h.id, `submission = 'delivered', tries = 1, started = true`);
     await h.sync();
-    const state = await h.state();
-    expect(unit(state, h.id)).toBe('spent');
-    // A spent unit leaves the reservation and counts as a delegation of the root (K8 claimUnit).
-    expect(state.budgets[state.delegations[h.id]!.root]).toMatchObject({ reserved: before.reserved! - 1, delegation: before.delegation + 1 });
+    const state = await h.state(), root = state.delegations[h.id]!.root;
+    expect(state.budgets[root]?.active?.[taskId(h.id, 0)]).toEqual({ startedAt: VECTOR_NOW });
     expect(state.delegations[h.id]).toMatchObject({ status: 'running', revision: 2, claimed: { turnId: h.id, at: VECTOR_NOW } });
     const projections = await opened!.pool.query<{ key: string; body: { status: string } }>(`SELECT key, body FROM ${table('outbox')}
       WHERE scope = $1 AND kind = 'projection' AND key LIKE $2 ORDER BY ordinal`, [storedKey(h.scope), `"delegation:${h.id}:%`]);
@@ -184,14 +187,14 @@ describe.skipIf(POSTGRES_URL === undefined)('H delegation settlement (#793 D2f-5
     await settled(h);
   });
 
-  it('releases the units of a concluded chain end that never started, and the root reserves less', async () => {
+  it('leaves root budget unsettled for a concluded chain end that never started', async () => {
     const h = await delegated();
-    const root = (await h.delegation()).root, before = (await h.state()).budgets[root]!.reserved!;
+    const root = (await h.delegation()).root;
     await h.set(h.id, `conclusion = 'expired'`);
     await h.sync();
     const state = await h.state();
-    expect(unit(state, h.id)).toBe('released');
-    expect(state.budgets[root]!.reserved).toBeLessThan(before);
+    expect(hasActive(state, root, h.id)).toBe(false);
+    expect(settledRun(state, root, h.id)).toBe(false);
     await settled(h);
   });
 
@@ -288,27 +291,27 @@ describe.skipIf(POSTGRES_URL === undefined)('H delegation settlement (#793 D2f-5
       return h;
     }
 
-    it('concludes an untried target cancelled in the finish, and the next sync resolves cancelled (main_bot_cancelled)', async () => {
+    it('concludes an untried target cancelled in the finish, and the next sync resolves cancelled (initiator_cancelled)', async () => {
       const h = await cancelled(false);
       expect(await h.row(h.id)).toMatchObject({ cancel_reason: 'cancelled', conclusion: 'cancelled' });
-      expect(await h.delegation()).toMatchObject({ cancel: { reason: 'main_bot_cancelled', delivered: true } });
+      expect(await h.delegation()).toMatchObject({ cancel: { reason: 'initiator_cancelled', delivered: true } });
       expect(await h.delegation()).not.toHaveProperty('verdict');
       await h.sync();
-      expect(await h.delegation()).toMatchObject({ verdict: 'cancelled', reason: 'main_bot_cancelled' });
+      expect(await h.delegation()).toMatchObject({ verdict: 'cancelled', reason: 'initiator_cancelled' });
       await settled(h);
     });
 
     it('keeps a tried target open with its cancel reason, and resolves at the sync after its conclusion', async () => {
       const h = await cancelled(true);
       expect(await h.row(h.id)).toMatchObject({ cancel_reason: 'cancelled', conclusion: null });
-      expect(await h.delegation()).toMatchObject({ cancel: { reason: 'main_bot_cancelled', delivered: true } });
+      expect(await h.delegation()).toMatchObject({ cancel: { reason: 'initiator_cancelled', delivered: true } });
       await h.sync();
       const open = await h.delegation();
       expect(open).not.toHaveProperty('verdict');
       expect(open.status).not.toBe('uncertain');
       await h.set(h.id, `conclusion = 'cancelled'`);
       await h.sync();
-      expect(await h.delegation()).toMatchObject({ verdict: 'cancelled', reason: 'main_bot_cancelled' });
+      expect(await h.delegation()).toMatchObject({ verdict: 'cancelled', reason: 'initiator_cancelled' });
       await settled(h);
     });
   });

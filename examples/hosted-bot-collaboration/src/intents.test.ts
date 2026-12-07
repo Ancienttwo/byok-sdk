@@ -31,12 +31,12 @@ function submitter(port: FrozenSubmitPort, options: Partial<SubmitterOptions> = 
   return new HostedSubmitter(opened!.pool, opened!.store.schema, { port: () => port, now: () => clock, leaseMs: 1000, backoffMs: 500,
     changed: scope => { reported.push(scope); }, ...options });
 }
-async function freeze(scope: string, turnId = randomUUID(), waitUntil = clock + 60_000) {
+async function freeze(scope: string, turnId: string = randomUUID(), waitUntil = clock + 60_000, execution = template(host!.deviceId)) {
   await opened!.store.seed(scope, () => {});
   await opened!.store.bindDevice(scope, host!.deviceId);
   return inSchema(opened!.pool, opened!.store.schema, async client => {
     await lockScope(client, storedKey(scope));
-    return freezeIntent(client, scope, { key: turnId, source: 'user', execution: template(host!.deviceId), waitUntil });
+    return freezeIntent(client, scope, { key: turnId, source: 'user', execution, waitUntil });
   });
 }
 /** The SDK mailbox rows of the task's offer. */
@@ -193,6 +193,29 @@ describe.skipIf(SKIP_HOSTED_CLOUD)('H submitter on real Postgres and a real SDK 
     await submitter(port).run();
     expect((await row(scope, second.taskId)).submission).toBe('delivered');
     expect(submitted).toEqual([first.taskId, second.taskId]);
+  });
+
+  it('admits memory-reader intents of the same Agent in parallel while keeping a writer ordered behind an earlier writer (ADR-057 D3)', async () => {
+    const scope = `tenant:${randomUUID()}`, agentId = randomUUID(), base = template(host!.deviceId, agentId);
+    const reader = { ...base, payload: { ...base.payload, homeAccess: 'memory-reader' as const } };
+    const writer1 = await freeze(scope, 'w1', clock + 60_000, base);
+    const reader1 = await freeze(scope, 'r1', clock + 60_000, reader);
+    const reader2 = await freeze(scope, 'r2', clock + 60_000, reader);
+    const writer2 = await freeze(scope, 'w2', clock + 60_000, base);
+    const { port, submitted } = sdkPort();
+    // Both readers and the head writer claim and deliver in one pass; the second writer stays ordered behind writer1.
+    expect(await submitter(port).run()).toEqual({ tried: 3, failed: [] });
+    expect((await row(scope, writer1.taskId)).submission).toBe('delivered');
+    expect((await row(scope, reader1.taskId)).submission).toBe('delivered');
+    expect((await row(scope, reader2.taskId)).submission).toBe('delivered');
+    expect(await row(scope, writer2.taskId)).toMatchObject({ submission: 'reserved', tries: 0 });
+    expect(await submitter(port).run()).toEqual({ tried: 0, failed: [] });
+    expect(await row(scope, writer2.taskId)).toMatchObject({ submission: 'reserved', tries: 0 });
+    // Once writer1 concludes, writer2 submits even while both readers remain open.
+    await update(scope, writer1.taskId, `conclusion = 'succeeded'`);
+    expect(await submitter(port).run()).toEqual({ tried: 1, failed: [] });
+    expect((await row(scope, writer2.taskId)).submission).toBe('delivered');
+    expect(submitted).toEqual([writer1.taskId, reader1.taskId, reader2.taskId, writer2.taskId]);
   });
 
   it('gives one SDK offer when two submitters run at once', async () => {

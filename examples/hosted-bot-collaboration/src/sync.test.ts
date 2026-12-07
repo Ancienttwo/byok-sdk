@@ -64,11 +64,11 @@ const intentRow = async (scope: string, turnId: string) => (await opened!.pool.q
   cancel_reason: string | null; conclusion: string | null }>(
   `SELECT source, input::text, wait_until::text, cancel_reason, conclusion FROM ${table('intent')} WHERE scope = $1 AND key = $2`, [storedKey(scope), storedKey(turnId)])).rows[0];
 
-/** #1358: Host templates on `device`, the old one with no toolset and the new one with the read-only `docs`. */
+/** #1358: Host templates on `device`, the old one with no toolset and the new one with `docs`. */
 const OLD = template('device', 'main'), NEW = { ...template('other-device', 'main'), payload: { ...template('other-device', 'main').payload, requiredToolsets: ['docs'] } };
 /** #1358: a store over the test schema whose Host config the test replaces between calls. */
 function configured(models: Record<string, ExecutionTemplate>) {
-  const config = { models, readOnlyToolsets: ['docs'], dreaming: false as const };
+  const config = { models, dreaming: false as const };
   return { config, store: new HostedCollaborationStore(opened!.pool, store().schema, { host: async () => structuredClone(config) }) };
 }
 const frozenExecution = async (scope: string, turnId: string) => JSON.parse((await intentRow(scope, turnId))!.input) as ExecutionTemplate;
@@ -226,7 +226,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     /** `q1` is the current chain Turn of delegation `d1`, with a frozen intent. */
     const chain = (status: 'running' | 'uncertain') => (state: CollaborationState) => {
       state.turns.q1!.delegationId = 'd1';
-      state.batches.b1 = { id: 'b1', delegationIds: ['d1'], slots: [] };
+      state.batches.b1 = { id: 'b1', delegationIds: ['d1'] };
       state.delegations.d1 = { id: 'd1', root: 'q1', fromBotId: 'main', fromTurnId: 't1', fromTaskId: 'task-t1', index: 0, toBotId: 'main',
         request: 'First', hop: 0, requestTurnId: 'q1', chainTurnIds: ['q1'], batch: 'b1', status, revision: 0 };
     };
@@ -278,7 +278,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
         document: { cancel_delegation: [{ delegationId: 'd1' }] } } }, vectorClock, VECTOR_ROUTINES);
       // Without the committed intent, K8 would end the chain Turn itself while its intent kept running.
       const state = await h.state();
-      expect(state.delegations.d1).toMatchObject({ status: 'running', cancel: { targetTurnId: 'q1', delivered: false, reason: 'main_bot_cancelled' } });
+      expect(state.delegations.d1).toMatchObject({ status: 'running', cancel: { targetTurnId: 'q1', delivered: false, reason: 'initiator_cancelled' } });
       expect(state.delegations.d1!.verdict).toBeUndefined();
       expect(state.turns.q1).toMatchObject({ status: 'processing' });
       expect(await intentRow(h.scope, 'q1')).toMatchObject({ cancel_reason: null, conclusion: null });
@@ -313,14 +313,6 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     expect((await frozenExecution(h.scope, 'q1')).payload).not.toHaveProperty('requiredToolsets');
     expect(await frozenExecution(h.scope, 'q3')).toMatchObject({ deviceId: 'device', payload: { requiredToolsets: ['docs'], agentRef } });
     expect((await h.state()).team.bots.main!.execution).toMatchObject({ deviceId: 'device', payload: { agentRef } });
-  });
-
-  it('#1358: a config template outside the read-only toolsets fails the sync, which writes nothing', async () => {
-    const h = await hosted(), { store: hosts } = configured({ default: OLD, other: { ...OLD, payload: { ...OLD.payload, requiredToolsets: ['write'] } } });
-    await h.change(queueTurns);
-    const before = await h.stored();
-    await expect(hosts.sync(h.scope, { ...SYNC_OPTIONS, history: undefined })).rejects.toThrow('not declared read-only by the Host: write');
-    expect(await h.stored()).toBe(before);
   });
 
   it('refuses a routine Turn that has no occurrence row, and writes nothing (#793 D2f)', async () => {
