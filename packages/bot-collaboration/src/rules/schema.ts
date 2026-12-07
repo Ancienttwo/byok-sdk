@@ -24,7 +24,7 @@ export interface ContextBot {
 }
 /**
  * Minimal Host-supplied provider summary placed in a coordinator `main` Turn's ContextPack (ADR-057 D2, ADR-064 D4).
- * W3 populates profile metadata, quota and active thread counts; W1 defines and threads the shape.
+ * The Host fills it from the merged model profile, quota state and running thread count.
  */
 export interface ProviderSummary {
   readonly key: string;
