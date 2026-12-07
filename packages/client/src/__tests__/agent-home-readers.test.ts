@@ -89,6 +89,8 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const pi = new StubRuntimeAdapter('pi');
     Object.defineProperty(pi, 'descriptor', { value: freezeRuntimeAdapterDescriptor({
       ...pi.descriptor, mcpLoopbackGateway: true, coordinator: 'tools-off', readerResourceFolders: true,
+      // As the real Pi adapter: its reader lane runs under the Host's file-scope gate (ADR-043).
+      capabilities: { ...pi.descriptor.capabilities, toolAuthorizationAuto: true },
     }) });
     const started = createDaemonWithAdapters({ storage: { scratchRoot: testScratchRoot() },
       localAgentRelease: { version: '0.0.0-test' },
