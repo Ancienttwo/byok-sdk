@@ -6,7 +6,7 @@ appliesTo:
   - sdk-root
 ---
 
-# ADR-064: Desktop Host Bridge Domains — Connect Apps, Usage, and Permission Rules
+# ADR-065: Desktop Host Bridge Domains — Connect Apps, Usage, and Permission Rules
 
 > **Origin & Tracking**: [#2692](https://github.com/Ancienttwo/byok-sdk/issues/2692) (deferred bridge domains from [#2551](https://github.com/Ancienttwo/byok-sdk/issues/2551), including the 2026-12-07 AiphaBee requirements comment); follows [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707).
 > **Builds on**: [ADR-040](./ADR-040-byok-mcp-server-external-bot-beta.md) (Streamable HTTP MCP server & external caller keys), [ADR-043](./ADR-043-explicit-file-scope.md) (per-Bot file scopes), [ADR-045](./ADR-045-hosted-wire-e2ee.md) (hosted wire E2EE), [ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md) (NSH Mixed, S2 `bridge-contract.json`, `capabilities`, Scheme A credential lifecycle, https `openUrl`), [ADR-055](./ADR-055-nsh-badge-and-clipboard-capabilities.md) (`clipboard` & `notifications` capabilities), [ADR-056](./ADR-056-desktop-dynamic-reports.md) (Host extension points & public-app neutrality), [ADR-057](./ADR-057-bot-threads.md) (K8 threads & zero-migrator rule), [ADR-058](./ADR-058-external-effect-tools.md) (external-effect tools, `confirmable_action`, custody argv roles), [ADR-059](./ADR-059-watch-triggers.md) (optional Host capabilities & `watch.view`), and [ADR-060](./ADR-060-runtime-minimum-versions.md) (runtime minimum versions).
@@ -334,7 +334,7 @@ export interface PermissionRefusal {
 
 Following ADR-057 D9 and the repo's pre-launch zero-migrator policy, no steady-state compatibility shims, aliases, or format migrators are added:
 
-| Anchor (`origin/main@a610506d3`) | Current | Change under ADR-064 | Rationale |
+| Anchor (`origin/main@a610506d3`) | Current | Change under ADR-065 | Rationale |
 |---|---|---|---|
 | `TerminalInferenceUsageSchema` (`packages/protocol/src/messages.ts:1451`) | Summary only (`promptTokens`, `completionTokens`, `model`) | Additive optional `cachedPromptTokens`, `reasoningTokens`, `stepGranularity`, `steps[]`, `stepsTruncated` | Wire-additive; preserves all observed model steps without a second telemetry channel |
 | `ToolAuthorizationPolicy` (`packages/client/src/tool-authorization.ts:94`) | `default: 'auto' \| 'all'` | Additive `onAsk?: 'prompt' \| 'refuse'` + `ToolAuthorizationTask.origin` | Enables immediate non-interactive denial on cloud-origin turns without `task.await_approval` hangs |
