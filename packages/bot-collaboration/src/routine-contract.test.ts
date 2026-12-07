@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi, describe } from 'vitest';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import { hash, taskId } from '@byok-sdk/server/execution-core';
-import { template, testProviderOptions } from './k4-fixtures.test-support';
+import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { openLTestHost, type LTestHost } from './l-test-host.test-support';
 import { BotCollaboration } from './host';
 import { botLedgerOptions } from './compaction';

@@ -8,7 +8,6 @@ import type { HostJobHandler, Routine } from '@byok-sdk/server/execution-core';
 import { HostLedger, type Conclusion } from '@byok-sdk/server/execution-core';
 import { canonical, hash, isOccurrenceIntentKey, project, setLifecycle, time, type ApplicationRows, type ExecutionTemplate, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
 import { turnForIntent } from './rules/turn.js';
-import type { ResolveTurnExecution } from './rules/sync.js';
 import { intentFor, intentKeyFor, stateOf, type CollaborationState, type MessageRef, type Thread, type ThreadCleanupIntent, type Turn } from './model.js';
 import { BOT_ACTIVE_THREADS_MAX, isMainThread, mainThreadId, ownerThreadId, routineThreadId, threadOf, threadStatus, type ThreadOverviewMeta, type ThreadRuntimeFacts, type ThreadStatus } from './rules/threads.js';
 import { autoCloseIdleThreads, completeThreadCleanup, readyThreadCleanups, settleThreadCleanups } from './rules/thread-actions.js';
@@ -63,8 +62,8 @@ import { liveWatches, materializeWatchTurns, recordWatchHits, settleWatchCheck, 
 import { SYSTEM_PROMPT_MAX } from './rules/schema.js';
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
 import type { DaemonConfig } from '@byok-sdk/client';
-import { availableProviders, clearQuotaFailure, coordinatorKey, coordinatorMode, dueQuotaReads, markQuotaFailure,
-  providerExhaustion, quotaDue, recordQuotaRead, runtimeIdOf, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
+import { assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, coordinatorMode, dueQuotaReads, markQuotaFailure,
+  providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecution, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
   type ProviderConfiguration } from './providers.js';
 import type { InboundDisposition } from './rules/inbound.js';
 export interface BotOptions {
@@ -1515,44 +1514,6 @@ export class BotCollaboration {
     if (deviceId && key && providerExhaustion(state, deviceId, key, this.now())) return false;
     return deviceId === undefined || capacityHold(s, state, turn, deviceId, this.deviceConcurrency) === undefined;
   }
-  private resolveTurnExecution(s: LedgerState, state: CollaborationState, turn: Turn, now: number): ReturnType<ResolveTurnExecution<ExecutionTemplate>> {
-    const bot = state.team.bots[turn.botId]!;
-    const reader = executorTurn(turn), main = isMainThread(state, turn.botId, turn.threadId);
-    const models = this.models();
-    if (!main && !reader) {
-      return Object.hasOwn(models, bot.model) ? { execution: bot.execution } : { reason: `Unavailable model: ${bot.model}` };
-    }
-    const thread = reader ? state.threads[turn.threadId!] : undefined;
-    const key = reader ? thread?.provider : coordinatorKey(state, bot.id);
-    const model = key !== undefined && Object.hasOwn(models, key) ? models[key] : undefined;
-    if (!model) return { reason: main && key !== undefined ? `Unavailable coordinator model: ${key}`
-      : main ? 'Unavailable coordinator model' : 'Provider unavailable' };
-    if (reader && !this.providersFor(s, state, bot.id, now, Infinity).some(provider => provider.key === key)) return { reason: 'Provider unavailable' };
-    const execution = composeBotExecution(model, bot);
-    // The Bot's Agent home stays on its bound device when App coordinator settings change.
-    execution.deviceId = bot.execution.deviceId;
-    if (main && !coordinatorMode(this.options.runtime, execution)) return { reason: 'Unavailable coordinator runtime' };
-    execution.payload.agentRef = { agentId: bot.id, profileRevision: bot.revision };
-    if (reader) {
-      execution.payload.homeAccess = 'memory-reader';
-      if (execution.payload.agentMemory === 'read-write' || execution.payload.agentMemory === 'read-write-if-admitted') {
-        execution.payload.agentMemory = 'read-if-admitted';
-      }
-      delete execution.payload.agentMemoryCommit;
-    } else {
-      delete execution.payload.homeAccess;
-    }
-    if (!thread || turn.sealedRoutine) return { execution, provider: key! };
-    const prior = thread.session;
-    const sessionReset = turn.sessionReset === 'resume_failed' ? 'resume_failed'
-      : !prior ? undefined : prior.provider !== key ? 'retarget'
-      : prior.runtimeId !== runtimeIdOf(model) ? 'runtime_changed'
-      : prior.profileRevision !== bot.revision ? 'profile_changed' : undefined;
-    const session = prior && !sessionReset
-      ? { mode: 'resume' as const, sessionRef: prior.sessionRef } : { mode: 'fresh' as const };
-    return { execution, provider: key!, session, sessionReset };
-  }
-
   private observeThreadTerminal(s: LedgerState, state: CollaborationState, turn: Turn, now: number): void {
     if (turn.conclusion !== undefined || !turn.provider) return;
     const intent = intentFor(s, turn.id);
@@ -1661,20 +1622,12 @@ export class BotCollaboration {
     const openBefore = new Set(Object.values(state.turns).filter(turn => !turn.conclusion).map(turn => turn.id));
     const blockedBefore = new Set(Object.values(state.turns).filter(turn => turn.status === 'blocked').map(turn => turn.id));
     const limits = { turnLimit: this.contextTurnLimit, contextMaxBytes: this.contextMaxBytes, instructionMaxBytes: this.instructionMaxBytes, handoff: this.handoff };
-    const modelKeys = Object.keys(this.models());
     const terminalSync = Object.values(state.turns).some(turn => !turn.conclusion && !!intentFor(s, turn.id)?.conclusion);
     if (terminalSync) for (const turn of Object.values(state.turns)) this.observeThreadTerminal(s, state, turn, now);
-    const available = new Map<string, ReturnType<BotCollaboration['providersFor']>>();
-    const providersFor = (botId: string) => {
-      const providers = available.get(botId) ?? this.providersFor(s, state, botId, now);
-      available.set(botId, providers);
-      return providers;
-    };
-    for (const thread of Object.values(state.threads)) {
-      if (thread.state !== 'open' || thread.origin === 'main' || thread.provider !== undefined) continue;
-      const first = providersFor(thread.botId)[0];
-      if (first) thread.provider = first.key;
-    }
+    const models = this.models(), modelKeys = Object.keys(models), runtime = this.options.runtime;
+    const bound = (deviceId: string) => deviceRefusal(state, deviceId) === undefined;
+    const providersFor = (botId: string) => availableProviderModels(state, botId, models, runtime, now, bound);
+    assignThreadProviders(state, providersFor);
     let cachedWatchFacts: ReturnType<NonNullable<BotOptions['watches']>['facts']> | undefined;
     let watchFactsRead = false;
     const statusOfThread = (thread: Thread): ThreadStatus => {
@@ -1708,7 +1661,7 @@ export class BotCollaboration {
         limits, historyMode: !!this.options.history,
         history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
         offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}),
-      }, candidate => this.resolveTurnExecution(s, state, candidate, now));
+      }, candidate => resolveTurnExecution(state, candidate, models, runtime, providersFor));
     }, emit);
     // After the Turns of this pass, so a dream queues behind them.
     const dreamed = syncDreams(s, { tenant: this.ledger.tenant, policy: this.dreaming, models: this.models(), instructionMaxBytes: this.instructionMaxBytes,

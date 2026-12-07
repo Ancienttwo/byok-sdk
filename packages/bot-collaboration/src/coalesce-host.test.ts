@@ -1,7 +1,8 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
-import { template, testProviderOptions } from './k4-fixtures.test-support';
+import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { deliverRoutine, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';

@@ -1,14 +1,23 @@
 import { canonical, type Json, type RoutineCommands } from '@byok-sdk/server/execution-core';
+import { stubRuntimeDescriptor } from '@byok-sdk/client/testing';
 import { template } from '@byok-sdk/example-host-execution-core/test-support';
 import { admitUserInput, botOutcomePorts, type CollaborationState, type CommandPorts, stateOf, writeSnapshotBot } from '@byok-sdk/bot-collaboration/host-kit';
 import { commitCommand } from '@byok-sdk/bot-collaboration/rules';
 import { type CommitSubject, seedCollaboration, type SeedTeam, VECTOR_NOW } from '@byok-sdk/bot-collaboration/testing';
-import type { HostConfig } from './store';
+import type { HostedStoreOptions } from './store';
 
 /** The Host config of every test scope: the snapshot Bot template of the K8 vector subject (K8 commit-contract.test.ts). */
-export const testHostConfig = (): HostConfig => ({ models: { default: template('device', 'main') }, dreaming: false });
+export const testHostConfig = (): Awaited<ReturnType<HostedStoreOptions['host']>> => ({
+  models: { default: template('device', 'main') },
+  providers: { coordinator: 'default', overlays: { default: { classification: { tier: 'fast', capabilities: ['coding'] } } } },
+  runtime: {
+    turnAdmitted: ({ payload: { target } }) => target.lane === 'harness' && target.harnessId === stubRuntimeDescriptor.id,
+    describe: (_device, runtimeId) => runtimeId === stubRuntimeDescriptor.id ? stubRuntimeDescriptor : undefined,
+  },
+  dreaming: false,
+});
 /** The store's `host` option for tests: every scope gets `testHostConfig()`. */
-export const TEST_HOST = async (): Promise<HostConfig> => testHostConfig();
+export const TEST_HOST: HostedStoreOptions['host'] = async () => testHostConfig();
 /** The vector clock, as the Host clock of a commit or a terminal transaction. */
 export const vectorClock = (): number => VECTOR_NOW;
 /**

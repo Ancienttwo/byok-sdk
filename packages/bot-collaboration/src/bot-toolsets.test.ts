@@ -2,7 +2,8 @@ import { afterEach, expect, it } from 'vitest';
 import { HostLedger, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { botLedgerOptions } from './compaction';
 import { BotCollaboration, type BotOptions } from './host';
-import { template, testProviderOptions } from './k4-fixtures.test-support';
+import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { teamSnapshot, withBotToolsets, type TeamSnapshotBot } from './rules/team';
 import { applyModels } from './team';
 

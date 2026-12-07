@@ -1,4 +1,4 @@
-import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+import { addRoutineThread, mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import { syncTurn } from '@byok-sdk/bot-collaboration/rules';
 import { type CardSubject, cardVectors, seedCollaboration, SYNC_OPTIONS, type SyncIntentRecord, type SyncSubject, syncVectors } from '@byok-sdk/bot-collaboration/testing';
 import { freezeIntent, type IntentFreeze } from './intents';
 import { storedKey } from './layout';
-import { VECTOR_ROUTINES, vectorClock } from './memory-subject.test-support';
+import { testHostConfig, VECTOR_ROUTINES, vectorClock } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL } from './postgres.test-support';
 import { HostedCollaborationStore } from './store';
 import { inSchema, lockScope } from './transaction';
@@ -70,8 +70,8 @@ const intentRow = async (scope: string, turnId: string) => (await opened!.pool.q
 const OLD = template('device', 'main'), NEW = { ...template('other-device', 'main'), payload: { ...template('other-device', 'main').payload, requiredToolsets: ['docs'] } };
 /** #1358: a store over the test schema whose Host config the test replaces between calls. */
 function configured(models: Record<string, ExecutionTemplate>) {
-  const config = { models, dreaming: false as const };
-  return { config, store: new HostedCollaborationStore(opened!.pool, store().schema, { host: async () => structuredClone(config) }) };
+  const config = { ...testHostConfig(), models };
+  return { config, store: new HostedCollaborationStore(opened!.pool, store().schema, { host: async () => ({ ...config, models: structuredClone(config.models) }) }) };
 }
 const frozenExecution = async (scope: string, turnId: string) => JSON.parse((await intentRow(scope, turnId))!.input) as ExecutionTemplate;
 
@@ -340,21 +340,52 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     });
   });
 
-  it('#1358: holds a Bot that a snapshot moved to a model the config lacks, then freezes it with that model\'s template', async () => {
+  it('holds main when the Bot coordinator override is missing, then freezes it when that template returns', async () => {
     const h = await hosted(), { config, store: hosts } = configured({ default: OLD });
+    config.providers = { coordinator: 'default', bots: { main: { coordinator: 'b' } } };
     await h.change(state => { seedCollaboration(state, 'external'); queueTurns(state); delete state.turns.q2; });
-    const snapshot = { revision: 2, bots: [{ id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'b', mainBot: true }] };
+    const snapshot = { revision: 2, bots: [{ id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'default', mainBot: true }] };
     await hosts.commit(h.scope, { scope: h.scope, commandId: 'team', command: { kind: 'team_snapshot', snapshot } }, vectorClock);
     // The profile change waits for its persona projection, as in homes.test.ts.
     await h.change(state => { state.team.bots.main!.readyRevision = state.team.bots.main!.revision; });
     await hosts.sync(h.scope, { ...SYNC_OPTIONS, history: undefined });
-    expect((await h.state()).turns.q1).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: b' });
+    expect((await h.state()).turns.q1).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model: b' });
     expect(await intentRow(h.scope, 'q1')).toBeUndefined();
     config.models = { default: OLD, b: NEW };
     await hosts.sync(h.scope, { ...SYNC_OPTIONS, history: undefined });
-    const bot = (await h.state()).team.bots.main!;
+    const state = await h.state(), bot = state.team.bots.main!;
+    expect(state.turns.q1!.provider).toBe('b');
     expect(await frozenExecution(h.scope, 'q1')).toMatchObject({ deviceId: 'device',
       payload: { requiredToolsets: ['docs'], agentRef: { agentId: 'main', profileRevision: bot.revision } } });
+  });
+
+  it('uses the App coordinator for main when the Bot has no override', async () => {
+    const h = await hosted(), { config, store: hosts } = configured({ default: OLD, coordinator: NEW });
+    config.providers = { coordinator: 'coordinator' };
+    await hosts.sync(h.scope, { ...SYNC_OPTIONS, history: undefined });
+    expect((await h.state()).turns.t1!.provider).toBe('coordinator');
+    expect(await frozenExecution(h.scope, 't1')).toMatchObject({ deviceId: 'device', payload: { requiredToolsets: ['docs'] } });
+  });
+
+  it('binds an unassigned executor thread to the first available provider in user order', async () => {
+    const h = await hosted(), threadId = 'executor';
+    const preferred = { ...NEW, deviceId: 'device' };
+    const { config, store: hosts } = configured({ default: OLD, offline: OLD, preferred });
+    const classification = { tier: 'fast' as const, capabilities: ['coding' as const] };
+    config.providers = { coordinator: 'default', overlays: {
+      default: { classification, priority: 3 },
+      offline: { classification, priority: 1, unavailable: true },
+      preferred: { classification, priority: 2 },
+    } };
+    await h.change(state => {
+      state.threads[threadId] = { id: threadId, botId: 'main', title: 'Research', origin: 'owner', state: 'open', createdAt: SYNC_OPTIONS.now };
+      state.turns.t1!.threadId = threadId;
+    });
+    await hosts.sync(h.scope, { ...SYNC_OPTIONS, history: undefined });
+    const state = await h.state();
+    expect(state.threads[threadId]!.provider).toBe('preferred');
+    expect(state.turns.t1!.provider).toBe('preferred');
+    expect(await frozenExecution(h.scope, 't1')).toMatchObject({ payload: { requiredToolsets: ['docs'], homeAccess: 'memory-reader' } });
   });
 
   it('#1358: freezes a later Turn of an existing Bot with the config\'s new template, and a frozen Turn keeps its own', async () => {
@@ -375,7 +406,8 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     await h.change(state => {
       queueTurns(state);
       const id = `occurrence:${hash('no occurrence row')}`;
-      state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'routine', request: 'Daily', hop: 0, status: 'queued', authority: 'owner' };
+      const thread = addRoutineThread(state, 'main', 'daily', 'Daily', SYNC_OPTIONS.now);
+      state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, source: 'routine', request: 'Daily', hop: 0, status: 'queued', authority: 'owner' };
     });
     const before = await h.stored();
     await expect(h.sync()).rejects.toThrow('Host occurrence not found');

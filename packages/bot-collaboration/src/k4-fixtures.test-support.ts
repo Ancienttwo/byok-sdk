@@ -1,6 +1,4 @@
-import type { BotOptions } from './host.js';
 import type { AgentEgressPolicy } from '@byok-sdk/client';
-import { stubRuntimeDescriptor } from '@byok-sdk/client/testing';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 
 /**
@@ -20,18 +18,4 @@ export function template(deviceId: string, agentId = 'main'): ExecutionTemplate 
       type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } },
     } },
   } };
-}
-
-/** A qualified local mock runtime, with test-only model classification supplied by the owner. */
-export function testProviderOptions(coordinator = 'default', keys = [coordinator]): Pick<BotOptions, 'providers' | 'runtime'> {
-  return {
-    providers: {
-      coordinator,
-      overlays: Object.fromEntries(keys.map(key => [key, { classification: { tier: 'fast', capabilities: ['coding'] } }])),
-    },
-    runtime: {
-      turnAdmitted: ({ payload: { target } }) => target.lane === 'harness' && target.harnessId === stubRuntimeDescriptor.id,
-      describe: (_device, runtimeId) => runtimeId === stubRuntimeDescriptor.id ? stubRuntimeDescriptor : undefined,
-    },
-  };
 }

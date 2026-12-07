@@ -7,7 +7,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { tenantId } from '@byok-sdk/core';
 import { HostLedger } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
-import { template, testProviderOptions } from './k4-fixtures.test-support';
+import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type AgentMessageInput, type BotOptions } from './host';
 import { inboundKey, type ChannelPort, type InboundMessage } from './channel';
 import { channelContract } from './channel-contract';
@@ -123,12 +124,13 @@ channelContract('Host delivery outbox with an external fake ChannelPort', openDe
 let h: Harness | undefined;
 afterEach(async () => { await h?.close(); h = undefined; });
 
-it('resumes a blocked inbound and replies through its original route after the model returns', async () => {
+it('resumes a blocked inbound and replies through its original route after the coordinator template returns', async () => {
   const send = vi.fn<ChannelPort['send']>(async () => ({ result: 'accepted', platformMessageId: 'resumed' }));
   h = await openDeliveryHost({ send });
   await h.bot.setModels({ spare: h.options.execution });
   const message = inbound(), root = (await h.bot.receive(message)).id!;
-  expect(h.bot.snapshot().turns[root]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model' });
+  expect(h.bot.snapshot().turns[root]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model: default' });
+  expect(h.bot.core.intent(root)).toBeUndefined();
   expect(h.bot.snapshot().channel!.inbounds[inboundKey(message)]!.reply?.token).toBe('secret-in1');
   await h.bot.setModels({ default: h.options.execution });
   await h.finish(root);

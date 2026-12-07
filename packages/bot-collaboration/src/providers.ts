@@ -2,9 +2,13 @@ import type { Daemon, RuntimeAdapter, RuntimeAdapterDescriptor } from '@byok-sdk
 import { mergeModelProfile, PROVIDER_ENUM_MAX, type ClassifiedModelProfile, type ModelProfileOverlay } from '@byok-sdk/protocol';
 import type { ExecutionTemplate, LedgerState } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { intentFor, type CollaborationState } from './model.js';
+import { intentFor, type CollaborationState, type Turn } from './model.js';
 import type { ProviderSummary } from './rules/schema.js';
+import type { ResolveTurnExecution } from './rules/sync.js';
+import { isMainThread } from './rules/threads.js';
 import type { TurnFailure } from './rules/turn.js';
+import { composeBotExecution } from './team.js';
+import { executorTurn } from './thread-scheduling.js';
 
 export type BotExecutionTemplate = ExecutionTemplate & { readonly logicalModelId?: string };
 export interface ProviderSettings {
@@ -119,9 +123,9 @@ export function providerExhaustion(state: CollaborationState, deviceId: string, 
   return mark && mark.until > now ? mark : undefined;
 }
 
-export function availableProviders(ledger: LedgerState, state: CollaborationState, botId: string,
+export function availableProviderModels(state: CollaborationState, botId: string,
   models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, now: number,
-  bound: (deviceId: string) => boolean, limit = PROVIDER_ENUM_MAX): Array<Provider & { summary: ProviderSummary }> {
+  bound: (deviceId: string) => boolean): Provider[] {
   const selected = modelsOnDevice(state, botId, models).filter(provider => {
     const { key, template: { deviceId }, runtimeId, profile } = provider;
     if (!profile.enabled || profile.unavailable || !bound(deviceId) || !runtime?.turnAdmitted(provider.template)) return false;
@@ -133,9 +137,14 @@ export function availableProviders(ledger: LedgerState, state: CollaborationStat
     return usage?.kind !== 'reauth_required' && usage?.kind !== 'unavailable' && usage?.kind !== 'read_failed'
       && (!usage || polledExhaustion(provider, usage, now) === undefined);
   });
-  selected.sort((a, b) => (a.profile.priority ?? Number.MAX_SAFE_INTEGER) - (b.profile.priority ?? Number.MAX_SAFE_INTEGER));
+  return selected.sort((a, b) => (a.profile.priority ?? Number.MAX_SAFE_INTEGER) - (b.profile.priority ?? Number.MAX_SAFE_INTEGER));
+}
+
+export function availableProviders(ledger: LedgerState, state: CollaborationState, botId: string,
+  models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, now: number,
+  bound: (deviceId: string) => boolean, limit = PROVIDER_ENUM_MAX): Array<Provider & { summary: ProviderSummary }> {
   const sourced = (field: { value: string; source: string }) => `${field.value} (${field.source})`;
-  return selected.slice(0, limit).map((provider, index) => {
+  return availableProviderModels(state, botId, models, runtime, now, bound).slice(0, limit).map((provider, index) => {
     const { key, template: { deviceId }, runtimeId, profile } = provider;
     const read = usesSubscription(provider) ? state.providers?.usage?.[usageKey(deviceId, runtimeId)] : undefined;
     const windows = read?.kind === 'available' ? matchingWindows(provider, read) : undefined;
@@ -153,6 +162,54 @@ export function availableProviders(ledger: LedgerState, state: CollaborationStat
     };
     return { ...provider, summary };
   });
+}
+
+/** ADR-064 D4: an open executor thread without a provider takes the first available model in user order. */
+export function assignThreadProviders(state: CollaborationState, providersFor: (botId: string) => readonly Provider[]): void {
+  const firstByBot = new Map<string, Provider | undefined>();
+  for (const thread of Object.values(state.threads)) {
+    if (thread.state !== 'open' || thread.origin === 'main' || thread.provider !== undefined) continue;
+    if (!firstByBot.has(thread.botId)) firstByBot.set(thread.botId, providersFor(thread.botId)[0]);
+    const first = firstByBot.get(thread.botId);
+    if (first) thread.provider = first.key;
+  }
+}
+
+export function resolveTurnExecution(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>,
+  runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly Provider[]): ReturnType<ResolveTurnExecution<ExecutionTemplate>> {
+  const bot = state.team.bots[turn.botId]!;
+  const main = isMainThread(state, bot.id, turn.threadId), reader = !main && executorTurn(turn);
+  if (!main && !reader) {
+    return own(models, bot.model) ? { execution: bot.execution } : { reason: `Unavailable model: ${bot.model}` };
+  }
+  const thread = reader ? state.threads[turn.threadId!] : undefined;
+  const key = reader ? thread?.provider : coordinatorKey(state, bot.id);
+  const model = key === undefined ? undefined : main ? own(models, key) : providersFor(bot.id).find(provider => provider.key === key)?.template;
+  if (key === undefined || !model) return { reason: main && key !== undefined ? `Unavailable coordinator model: ${key}`
+    : main ? 'Unavailable coordinator model' : 'Provider unavailable' };
+  const execution = composeBotExecution(model, bot);
+  // The Bot's Agent home stays on its bound device when App coordinator settings change.
+  execution.deviceId = bot.execution.deviceId;
+  if (main && !coordinatorMode(runtime, execution)) return { reason: 'Unavailable coordinator runtime' };
+  execution.payload.agentRef = { agentId: bot.id, profileRevision: bot.revision };
+  if (reader) {
+    execution.payload.homeAccess = 'memory-reader';
+    if (execution.payload.agentMemory === 'read-write' || execution.payload.agentMemory === 'read-write-if-admitted') {
+      execution.payload.agentMemory = 'read-if-admitted';
+    }
+    delete execution.payload.agentMemoryCommit;
+  } else {
+    delete execution.payload.homeAccess;
+  }
+  if (!thread || turn.sealedRoutine) return { execution, provider: key };
+  const prior = thread.session;
+  const sessionReset = turn.sessionReset === 'resume_failed' ? 'resume_failed'
+    : !prior ? undefined : prior.provider !== key ? 'retarget'
+    : prior.runtimeId !== runtimeIdOf(model) ? 'runtime_changed'
+    : prior.profileRevision !== bot.revision ? 'profile_changed' : undefined;
+  const session = prior && !sessionReset
+    ? { mode: 'resume' as const, sessionRef: prior.sessionRef } : { mode: 'fresh' as const };
+  return { execution, provider: key, session, sessionReset };
 }
 
 export function dueQuotaReads(state: CollaborationState, models: Readonly<Record<string, BotExecutionTemplate>>, now: number) {
