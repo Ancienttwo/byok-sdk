@@ -38,10 +38,10 @@ export interface SignInProcess {
   kill(signal?: NodeJS.Signals): boolean;
 }
 
-export type SignInSpawn = (command: string, args: readonly string[]) => SignInProcess;
+export type SignInSpawn = (command: string, args: readonly string[], env: Readonly<Record<string, string>>) => SignInProcess;
 
-const spawnLogin: SignInSpawn = (command, args) =>
-  spawn(command, [...args], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+const spawnLogin: SignInSpawn = (command, args, env) =>
+  spawn(command, [...args], { env: { ...env }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 
 interface Session {
   view: SignInView;
@@ -54,6 +54,11 @@ interface Session {
 export interface SignInOptions {
   /** The AI's login program, from the Host's last runtime read; undefined when it is not on this computer. */
   executable(runtime: string): string | undefined;
+  /**
+   * The environment the daemon runs `runtime` under (the adapters' login-shell policy), so signing in writes the
+   * credentials where the runtime check and its tasks read them (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, PATH for node).
+   */
+  environment(runtime: string): Promise<Readonly<Record<string, string>>>;
   changed(): void;
   spawn?: SignInSpawn;
   timeoutMs?: number;
@@ -74,19 +79,28 @@ export class SignInSessions {
     return this.#latest.get(runtime)?.view ?? null;
   }
 
-  start(runtime: string): SignInChange {
+  async start(runtime: string): Promise<SignInChange> {
     const args = SIGN_IN_ARGS[runtime];
     if (args === undefined) return { ok: false, code: 'unsupported', message: `${runtime} has no sign-in the app can run` };
     const active = this.#latest.get(runtime);
     if (active !== undefined && !active.ended) return { ok: true, ...active.view };
     const executable = this.#options.executable(runtime);
     if (executable === undefined) return { ok: false, code: 'not_installed', message: `${runtime} is not on this computer` };
+    let env: Readonly<Record<string, string>>;
+    try {
+      env = await this.#options.environment(runtime);
+    } catch {
+      return { ok: false, code: 'not_installed', message: `${runtime} could not start: its environment could not be read` };
+    }
+    // A second press while the environment was read finds the first sign-in.
+    const raced = this.#latest.get(runtime);
+    if (raced !== undefined && !raced.ended) return { ok: true, ...raced.view };
     const now = this.#options.now?.() ?? Date.now();
     const timeoutMs = this.#options.timeoutMs ?? SIGN_IN_TIMEOUT_MS;
     const sessionId = randomUUID();
     let child: SignInProcess;
     try {
-      child = (this.#options.spawn ?? spawnLogin)(executable, args);
+      child = (this.#options.spawn ?? spawnLogin)(executable, args, env);
     } catch {
       return { ok: false, code: 'not_installed', message: `${runtime} could not start` };
     }

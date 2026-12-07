@@ -1,3 +1,4 @@
+import { buildRuntimeEnvironment, type RuntimeEnvironmentPolicy } from '@byok-sdk/client';
 import { z } from 'zod';
 import type { AgentsMethods } from '../../bridge/domains/agents.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -19,9 +20,17 @@ function params<T>(schema: z.ZodType<T>, raw: unknown): T {
  * The `agents` domain: one-button sign-in to each AI. The AI's login program comes from the daemon's runtime read, the
  * same one Settings › AI accounts shows; a runtime the read found no program for cannot sign in.
  */
-export function agentsDomain(context: Pick<HostContext, 'daemon' | 'changed'>, spawn?: SignInSpawn): HostDomain<AgentsMethods> {
+/** The policy compose.ts gives the claude, codex and agy adapters; a sign-in runs under the same environment. */
+const LOGIN_SHELL: RuntimeEnvironmentPolicy = { base: 'login-shell' };
+
+export function agentsDomain(
+  context: Pick<HostContext, 'daemon' | 'changed'>,
+  overrides: { spawn?: SignInSpawn; environment?: (runtime: string) => Promise<Readonly<Record<string, string>>> } = {},
+): HostDomain<AgentsMethods> {
+  const { spawn } = overrides;
   const sessions = new SignInSessions({
     executable: runtime => context.daemon.status().runtimes.find(entry => entry.id === runtime && entry.present)?.executablePath,
+    environment: overrides.environment ?? (async () => (await buildRuntimeEnvironment(LOGIN_SHELL)).env),
     changed: () => context.changed(),
     ...(spawn === undefined ? {} : { spawn }),
   });
