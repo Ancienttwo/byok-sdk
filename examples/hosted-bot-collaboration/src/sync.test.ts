@@ -8,7 +8,7 @@ import { tenantId } from '@byok-sdk/core';
 import type { DeviceTerminal } from '@byok-sdk/cloud';
 import { DEFAULT_RETRY, enqueue, hash, HostLedger, project, taskId, type ExecutionTemplate, type FrozenInput } from '@byok-sdk/server/execution-core';
 import { template } from '@byok-sdk/example-host-execution-core/test-support';
-import { type CollaborationState, type Command, stateOf } from '@byok-sdk/bot-collaboration/host-kit';
+import { availableProviderModels, type CollaborationState, type Command, resolveTurnExecution, stateOf } from '@byok-sdk/bot-collaboration/host-kit';
 import { syncTurn } from '@byok-sdk/bot-collaboration/rules';
 import { type CardSubject, cardVectors, seedCollaboration, SYNC_OPTIONS, type SyncIntentRecord, type SyncSubject, syncVectors } from '@byok-sdk/bot-collaboration/testing';
 import { freezeIntent, type IntentFreeze } from './intents';
@@ -151,16 +151,20 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     const h = await hosted();
     await h.change(queueTurns);
     await h.sync();
-    // L writes a freeze step with K4 `enqueue` (syncTurnInLedger). The first sync of these Turns reads no intent.
+    // L writes a freeze step with K4 `enqueue` (syncTurnInLedger). Both Hosts resolve the offer before freezing it.
+    const { models, providers, runtime } = testHostConfig();
     const root = mkdtempSync(join(tmpdir(), 'h-parity-')), ledger = new HostLedger(join(root, 'host.sqlite'), 'product:parity');
     try {
       ledger.transaction(s => {
         const state = stateOf(s.application);
         seedCollaboration(state);
         queueTurns(state);
+        // Hosted reads the settings from scope config; the L resolver reads them from state.
+        const providerState = { ...state, providers: { configuration: providers } };
+        const providersFor = (botId: string) => availableProviderModels(providerState, botId, models, runtime, SYNC_OPTIONS.now, () => true);
         for (const turn of Object.values(state.turns)) {
           const step = syncTurn(state, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined },
-            SYNC_OPTIONS, (id, value) => project(s, id, value));
+            SYNC_OPTIONS, (id, value) => project(s, id, value), candidate => resolveTurnExecution(providerState, candidate, models, runtime, providersFor));
           if (step?.kind === 'freeze') enqueue(s, ledger.tenant, step.input);
         }
       });
