@@ -1785,11 +1785,11 @@ qualification. `cursor-acp-profile.ts`
 implements three Cursor dialect contracts:
 
 - `CURSOR_SESSIONLESS_REPLIES` intercepts all five ID-bearing sessionless
-  reverse RPC requests and replies structurally instead of returning `-32601`:
-  `cursor/create_plan` returns `{ approved: false }`, `cursor/ask_question`
-  returns `{ answers: {}, skipped: true }`, and `cursor/update_todos`,
-  `cursor/task`, and `cursor/generate_image` return `{}`. This avoids Cursor's
-  `-32601` fallback that attempted to write under `~/.cursor/plans`.
+  reverse RPC requests. `cursor/create_plan` returns
+  `{ outcome: { outcome: 'rejected' } }` to avoid Cursor's fallback write
+  under `~/.cursor/plans`. `cursor/ask_question` returns
+  `{ outcome: { outcome: 'skipped' } }` to skip the question directly.
+  `cursor/update_todos`, `cursor/task`, and `cursor/generate_image` return `{}`.
   `CursorSession` still fails the turn closed if `end_turn` follows
   `cursor/create_plan`, `cursor/ask_question`, or `session/request_permission`.
 - When a `session/request_permission` fallback offers option
