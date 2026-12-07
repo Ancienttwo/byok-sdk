@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { commitCommand, expireCards, refuseRetired, reportCardDecisions, RetiredIdentityError, type AdmittedIds, type Command,
   type CommandPorts } from './rules/commands';
 import { cardVectors, coalesceVectors, commitVectors, replyVectors, roomVectors, seedCollaboration, settlementVectors, SYNC_OPTIONS,
-  staleTemplateSyncVectors, syncVectors, VECTOR_NOW, type CardSubject, type CoalesceSubject, type CommitSubject, type ReplySubject, type RoomSubject, type SeedTeam, type SettlementSubject,
+  syncVectors, VECTOR_NOW, type CardSubject, type CoalesceSubject, type CommitSubject, type ReplySubject, type RoomSubject, type SeedTeam, type SettlementSubject,
   type SyncIntentRecord, type SyncSubject } from './commit-vectors.test-support';
 import { advanceRoomsAndTurns } from './rooms';
 import { intentRows, settleDelegations } from './delegation';
@@ -45,7 +45,7 @@ function ports(state: CollaborationState, publish: CommandPorts['publish'], comm
   return { now: () => VECTOR_NOW, publish, admitInput: fields => admitUserInput(state, fields, undefined, VECTOR_NOW),
     teamBot: row => writeSnapshotBot(state, row, { default: template('device', 'main') }, VECTOR_NOW),
     ...(command?.kind === 'outcome' ? { outcome: { committed: { intent: () => undefined },
-      ...botOutcomePorts({ taskId: command.taskId, manage: () => {}, roomPosts: false,
+      ...botOutcomePorts({ taskId: command.taskId, manage: () => {}, roomPosts: false, providerAvailable: (_b, key) => key === 'default',
         routines: { create: () => {}, update: () => {}, lifecycle: () => {}, list: () => [] } }) } } : {}) };
 }
 /** Rows that retention moved, and permanent tombstones, kept in memory like the K4 row port. */
@@ -161,15 +161,13 @@ retentionVectors({ describe, it, expect }, 'pure rules in memory', memorySubject
 retentionVectors({ describe, it, expect }, 'L HostLedger', ledgerSubject);
 syncVectors({ describe, it, expect }, 'pure rules in memory', () => memorySubject());
 syncVectors({ describe, it, expect }, 'L HostLedger', () => ledgerSubject());
-staleTemplateSyncVectors({ describe, it, expect }, 'pure rules in memory', () => memorySubject());
-staleTemplateSyncVectors({ describe, it, expect }, 'L HostLedger', () => ledgerSubject());
 
 it('L: a projection identity conflict in a decision leaves the ledger unchanged', () => {
-  const subject = ledgerSubject(), card = hash(['task-1', 'confirmable_action', 0]);
-  subject.ledger.transaction(s => { project(s, `card:${card}`, { other: true }); });
+  const subject = ledgerSubject(), question = hash(['task-1', 'ask_user']);
+  subject.ledger.transaction(s => { project(s, `question:${question}`, { other: true }); });
   const before = subject.stored();
   expect(() => subject.commit({ scope: subject.scope, commandId: 'task-1', command: { kind: 'outcome', turnId: 't1', taskId: 'task-1',
-    document: { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] } } })).toThrow('Projection identity conflict');
+    document: { ask_user: { question: 'Proceed?', answerKind: 'text' } } } })).toThrow('Projection identity conflict');
   expect(subject.stored()).toBe(before);
   expect(stateOf(subject.ledger.snapshot().application).revision).toBeUndefined();
 });

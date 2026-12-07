@@ -6,7 +6,7 @@ import { defineConfig } from 'tsup';
 //   runs in workerd inside the end user's own Cloudflare account (ADR-059 D5),
 //   so no node builtin may enter its graph.
 // - `./inbox` is the Host's outbound reader of `watch-inbox.v1` and `./custody`
-//   the Cloudflare API operations the custody role process runs. Both only
+//   the deployed Worker's admin operations. Both only
 //   speak HTTP through `fetch`, so they need no node builtin either, and the
 //   same rule keeps them loadable in any Host runtime.
 //

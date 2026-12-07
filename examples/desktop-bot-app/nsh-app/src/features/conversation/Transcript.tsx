@@ -207,6 +207,11 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
     const current = question();
     return current.answerKind === "single_choice" ? current.options : [];
   };
+  /** The option the Bot recommends: drawn filled and named so, never preselected. */
+  const recommended = () => {
+    const current = question();
+    return current.answerKind === "single_choice" ? current.recommended : undefined;
+  };
   const submit = (value: string) => void actOnItem({ botId, itemKey: itemKey(), action: "answer", values: { answer: value } });
   return (
     <Card size="sm">
@@ -255,11 +260,11 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
               {(option) => (
                 <Button
                   testID={`conv-answer-${props.item().id}-${option().id}`}
-                  variant="outline"
+                  variant={option().id === recommended() ? "default" : "outline"}
                   disabled={busy()}
                   onPress={() => submit(option().id)}
                 >
-                  {option().label}
+                  {option().id === recommended() ? t("conversation.recommendedOption", { label: option().label }) : option().label}
                 </Button>
               )}
             </Each>

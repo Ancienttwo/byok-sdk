@@ -138,6 +138,7 @@ describe('host-mcp-task-context verification (§8.2)', () => {
       deviceName,
       capabilities: [
         'agent-home-contract',
+        'agent-home-readers',
         'agent-egress-policy',
         'agent-egress-reliable-ack',
         'toolset-selection',
@@ -153,6 +154,7 @@ describe('host-mcp-task-context verification (§8.2)', () => {
     daemon: FakeLongPollDaemon,
     options: {
       requiredToolsets?: ToolsetId[];
+      homeAccess?: 'memory-reader';
       agentRef?: AgentRef;
       claim?: boolean;
       running?: boolean;
@@ -176,6 +178,7 @@ describe('host-mcp-task-context verification (§8.2)', () => {
               transfers: { workspace: { maxBytes: 512, allowedMimeTypes: ['text/plain'] }, transcript: 'disabled', artifact: 'disabled' },
             },
             terminalProjection: { mode: 'none' },
+            ...(options.homeAccess === undefined ? {} : { homeAccess: options.homeAccess }),
             ...(options.requiredToolsets === undefined ? {} : { requiredToolsets: options.requiredToolsets }),
           },
         })).taskId
@@ -184,6 +187,7 @@ describe('host-mcp-task-context verification (§8.2)', () => {
           deviceId: daemon.deviceId,
           agentRef,
           instruction: 'render widget',
+          ...(options.homeAccess === undefined ? {} : { homeAccess: options.homeAccess }),
           ...(options.requiredToolsets === undefined ? {} : { requiredToolsets: options.requiredToolsets }),
         })).taskId;
 
@@ -560,8 +564,8 @@ describe('host-mcp-task-context verification (§8.2)', () => {
     const started = await boot();
     const daemon = await connectDaemon(started);
 
-    // Frozen offer has no requiredToolsets at all
-    const noToolsetsTaskId = await startActiveTask(started, daemon);
+    // A reader offer without a Host-declared default still needs a wire selection.
+    const noToolsetsTaskId = await startActiveTask(started, daemon, { homeAccess: 'memory-reader' });
     await expect(
       verifyHostMcpTaskAssertion(started.byok, {
         assertion: signTaskAssertion(daemon.identity, {
@@ -611,6 +615,34 @@ describe('host-mcp-task-context verification (§8.2)', () => {
         toolset: WIDGET_TOOLSET,
       }),
     ).rejects.toMatchObject({ name: 'HostMcpTaskAssertionError', code: 'toolset_not_offered' });
+  });
+
+  it('accepts a Host reader-default toolset on a reader offer without a wire selection', async () => {
+    const started = await boot();
+    const daemon = await connectDaemon(started);
+    const taskId = await startActiveTask(started, daemon, { homeAccess: 'memory-reader' });
+
+    await expect(verifyHostMcpTaskAssertion(started.byok, {
+      assertion: signTaskAssertion(daemon.identity, { issuer: started.issuer, deviceId: daemon.deviceId, taskId }),
+      issuer: started.issuer,
+      audience: AUDIENCE,
+      toolset: WIDGET_TOOLSET,
+      readerDefaultToolset: true,
+    })).resolves.toMatchObject({ taskId, toolsetId: WIDGET_TOOLSET });
+  });
+
+  it('refuses a reader-default toolset on a writer offer even when explicitly wire-selected', async () => {
+    const started = await boot();
+    const daemon = await connectDaemon(started);
+    const taskId = await startActiveTask(started, daemon, { requiredToolsets: [WIDGET_TOOLSET] });
+
+    await expect(verifyHostMcpTaskAssertion(started.byok, {
+      assertion: signTaskAssertion(daemon.identity, { issuer: started.issuer, deviceId: daemon.deviceId, taskId }),
+      issuer: started.issuer,
+      audience: AUDIENCE,
+      toolset: WIDGET_TOOLSET,
+      readerDefaultToolset: true,
+    })).rejects.toMatchObject({ name: 'HostMcpTaskAssertionError', code: 'toolset_not_offered' });
   });
 
   it('fails closed with replay_store_unavailable when the replay authority errors and never downgrades', async () => {

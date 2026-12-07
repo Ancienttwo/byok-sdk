@@ -1,20 +1,12 @@
 /**
- * Observation bookkeeping of the effects runner (ADR-058 D2, D5): ids, the UTF-8 bounds on the text a run returns, and
- * which refs the model was shown. A ref is usable only when it appeared in the bounded text the model received, so the
- * refs are read from that text, never from the backend's full response.
+ * Text bounding and element-label extraction for the effects runner (ADR-058 D1, D3).
+ * External page and accessibility content is bounded on UTF-8 code-point boundaries and inspected only to describe
+ * targeted elements for high-risk confirmation prompts.
  */
-import { randomBytes } from 'node:crypto';
-import { OBSERVATION_RUN_MAX_BYTES, OBSERVATION_STEP_MAX_BYTES } from '../protocol.ts';
-
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** `obs-` and 16 hex digits: unguessable, so a draft cannot name a future observation. */
-export function newObservationId(): string {
-  return `obs-${randomBytes(8).toString('hex')}`;
-}
-
-/** `text` cut to at most `maxBytes` of UTF-8 on a code point boundary. */
+/** `text` cut to at most `maxBytes` of UTF-8 on a code-point boundary. */
 export function truncateUtf8(text: string, maxBytes: number): { readonly text: string; readonly truncated: boolean } {
   const bytes = encoder.encode(text);
   if (bytes.length <= maxBytes) return { text, truncated: false };
@@ -24,23 +16,29 @@ export function truncateUtf8(text: string, maxBytes: number): { readonly text: s
   return { text: decoder.decode(bytes.subarray(0, end)), truncated: true };
 }
 
-/** The per-run budget of observation text: each step gets at most its own cap of what is left. */
-export class ObservationBudget {
-  #left = OBSERVATION_RUN_MAX_BYTES;
+/** Matches `- role "name" ... [..., ref=e12]` lines in an agent-browser snapshot. */
+const SNAPSHOT_NODE_LINE = /^\s*-\s+(\S+)(?:\s+"((?:[^"\\]|\\.)*)")?(.*)$/;
+const QUOTED_SEGMENT = /"(?:[^"\\]|\\.)*"/g;
+const REF_ATTR = /ref=([^\s,\]]+)(?=[\],])/g;
 
-  take(text: string): { readonly text: string; readonly truncated: boolean } {
-    const bounded = truncateUtf8(text, Math.min(OBSERVATION_STEP_MAX_BYTES, this.#left));
-    this.#left -= encoder.encode(bounded.text).length;
-    return bounded;
+/** Extracts `{ role, name }` for a ref selector (`@e5` or `e5`) from the latest browser snapshot, if shown. */
+export function findBrowserSnapshotTarget(
+  snapshot: string,
+  selector: string,
+): { readonly role: string; readonly name?: string } | undefined {
+  const ref = selector.startsWith('@') ? selector.slice(1) : selector;
+  if (!/^e[1-9][0-9]{0,8}$/.test(ref)) return undefined;
+  for (const line of snapshot.split('\n')) {
+    const match = SNAPSHOT_NODE_LINE.exec(line);
+    if (!match) continue;
+    const [, role, rawName, rest] = match;
+    const unquotedRest = (rest ?? '').replace(QUOTED_SEGMENT, '');
+    for (const [, found] of unquotedRest.matchAll(REF_ATTR)) {
+      if (found === ref) {
+        const name = rawName === undefined ? undefined : rawName.replace(/\\(.)/g, '$1').trim();
+        return { role: role!, ...(name ? { name } : {}) };
+      }
+    }
   }
-}
-
-/**
- * The refs a bounded observation shows, written `ref=<ref>` inside a bracketed attribute list (`[ref=e3]`,
- * `[checked=false, ref=e2]`). The closing `]` or `,` is required, so a ref cut by truncation (`e1` of `e12`) is not read.
- */
-export function visibleRefs(text: string): ReadonlySet<string> {
-  const refs = new Set<string>();
-  for (const match of text.matchAll(/ref=([^\s,\]]+)(?=[\],])/g)) refs.add(match[1]!);
-  return refs;
+  return undefined;
 }

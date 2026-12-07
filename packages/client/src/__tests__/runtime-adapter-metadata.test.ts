@@ -7,14 +7,14 @@ import { createEnvelope, HarnessIdSchema, RuntimeIdSchema } from '@byok-sdk/prot
 import { RUNTIME_IDS } from '@byok-sdk/protocol/constants';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  AgyAdapter, ClaudeAdapter, CodexAdapter, DshAdapter, GrokAdapter, PiAdapter,
+  AgyAdapter, ClaudeAdapter, CodexAdapter, CursorAdapter, DshAdapter, GrokAdapter, OpenCodeAdapter, PiAdapter,
   isWireRuntimeId, observeRuntimeDetection, projectRuntimeObservation, taskRuntimeTarget, validateRuntimeDetectResult,
 } from '../adapters/index';
 import { fakeRuntimeAdapter, type FakeRuntimeAdapterId } from '../testing/index';
 import { createDaemonWithAdapters, type Daemon } from '../daemon/create-daemon';
 import type { DaemonEvent } from '../daemon/observer';
 import { parseRuntimeObservations } from '../runtime-detection';
-import { freezeRuntimeAdapterDescriptor, type RuntimeAdapter } from '../types';
+import { freezeRuntimeAdapterDescriptor, type RuntimeAdapter, type RuntimeAdapterDescriptor } from '../types';
 import { testScratchRoot } from './fixtures/execution-scratch';
 import { TestServer } from './fixtures/test-server';
 
@@ -151,22 +151,36 @@ describe('supported platforms', () => {
 });
 
 describe('adapter-declared facts the daemon reads instead of the runtime id', () => {
-  it('only Pi declares a file scope and provider profile binding, also as the durable worker', async () => {
+  it('declares each built-in coordinator mode', async () => {
+    const { agy, claude, codex, dsh, grok, pi } = builtIns(await tempDir());
+    expect(agy.descriptor.coordinator).toBe('prompt-only');
+    for (const adapter of [claude, codex, pi]) {
+      expect(adapter.descriptor.coordinator).toBe('tools-off');
+    }
+    for (const adapter of [new PiAdapter({ durableLane: true }), new CursorAdapter(), new OpenCodeAdapter(), grok, dsh]) {
+      expect(adapter.descriptor).not.toHaveProperty('coordinator');
+    }
+  });
+
+  it('rejects an unknown coordinator mode when freezing a descriptor', () => {
+    const coordinator = 'unknown' as RuntimeAdapterDescriptor['coordinator'];
+    expect(() => freezeRuntimeAdapterDescriptor({ ...new AgyAdapter().descriptor, coordinator })).toThrow(TypeError);
+  });
+
+  it('only Pi declares provider profile binding, also as the durable worker', async () => {
     const adapters = builtIns(await tempDir());
     expect(Object.fromEntries(Object.entries(adapters).map(([id, adapter]) => [id, {
-      fileScope: adapter.descriptor.fileScope, providerProfileBinding: adapter.descriptor.providerProfileBinding,
+      providerProfileBinding: adapter.descriptor.providerProfileBinding,
     }]))).toEqual({
-      claude: { fileScope: undefined, providerProfileBinding: undefined },
-      codex: { fileScope: undefined, providerProfileBinding: undefined },
-      pi: { fileScope: { lanes: ['rpc', 'prepared'] }, providerProfileBinding: true },
-      grok: { fileScope: undefined, providerProfileBinding: undefined },
-      dsh: { fileScope: undefined, providerProfileBinding: undefined },
-      agy: { fileScope: undefined, providerProfileBinding: undefined },
+      claude: { providerProfileBinding: undefined },
+      codex: { providerProfileBinding: undefined },
+      pi: { providerProfileBinding: true },
+      grok: { providerProfileBinding: undefined },
+      dsh: { providerProfileBinding: undefined },
+      agy: { providerProfileBinding: undefined },
     });
     const durable = new PiAdapter({ durableLane: true }).descriptor;
-    expect(durable.fileScope).toEqual({ lanes: ['durable'] });
     expect(durable.providerProfileBinding).toBe(true);
-    expect(Object.isFrozen(adapters.pi.descriptor.fileScope!.lanes)).toBe(true);
   });
 
   it('only Pi projects the MCP environment, keeping its private names from MCP servers', async () => {
@@ -178,13 +192,12 @@ describe('adapter-declared facts the daemon reads instead of the runtime id', ()
 
   it('a custom descriptor keeps its declarations through freezing', () => {
     const descriptor = freezeRuntimeAdapterDescriptor({
-      id: 'acme', selectionModes: ['device-default', 'byok-profile'], fileScope: { lanes: ['rpc', 'prepared'] }, providerProfileBinding: true,
+      id: 'acme', selectionModes: ['device-default', 'byok-profile'], providerProfileBinding: true,
       capabilities: { steer: false, resume: false, approvalInteractive: false },
     });
-    expect(descriptor.fileScope).toEqual({ lanes: ['rpc', 'prepared'] });
     expect(descriptor.providerProfileBinding).toBe(true);
     expect(freezeRuntimeAdapterDescriptor({ id: 'bare', selectionModes: ['device-default'], capabilities: { steer: false, resume: false, approvalInteractive: false } }))
-      .not.toHaveProperty('fileScope');
+      .not.toHaveProperty('providerProfileBinding');
   });
 });
 

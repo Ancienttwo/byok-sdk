@@ -2,6 +2,7 @@ import { buildHandoffPack, type HandoffPackBudgets } from '@byok-sdk/protocol';
 import { hash, MIN_TOMBSTONE_RETENTION_MS, time, type Json } from '@byok-sdk/server/execution-core';
 import { DEFAULT_CONTEXT_TURN_LIMIT, handoffFrameBytes, handoffTurn, turnReactionNote } from './rules/context.js';
 import { reactionMessageKey, turnReactionRefs } from './rules/threads.js';
+import { latestThreadReport } from './rules/mailbox.js';
 import type { CollaborationState, Turn } from './model.js';
 import { refuseUnmigratedWouldDo } from './rules/autonomy.js';
 import { supersededDeliveryIds } from './delivery-superseded.js';
@@ -92,7 +93,7 @@ function contextWindow(state: CollaborationState, limit: number, handoff: Handof
   return kept;
 }
 interface Members {
-  turns: Turn[]; roots: Set<string>; delegations: string[]; batches: string[]; units: string[]; replies: string[]; reactions: string[];
+  turns: Turn[]; roots: Set<string>; delegations: string[]; batches: string[]; replies: string[]; reactions: string[]; reports: string[];
   cards: string[]; questions: string[]; inputs: string[]; batch?: string; rounds: string[]; seats: string[]; inbounds: string[]; deliveries: string[]; wouldDo: string[];
 }
 /** Every row of root `root`. A round's seat Turns have their own root, so they join the round's root. */
@@ -104,11 +105,11 @@ function members(state: CollaborationState, root: string): Members {
   const replies = Object.entries(state.replies).filter(([, reply]) => ids.has(reply.turnId)).map(([taskId]) => taskId);
   // #2751: reactions live as long as K8's live state holds their message's Turn.
   const reactions = [...new Set(turns.flatMap(turn => turnReactionRefs(turn).map(reactionMessageKey)))].filter(key => own(state.reactions, key) !== undefined);
+  const reports = values(state.mailbox?.reports).filter(report => roots.has(report.root)).map(report => report.id);
   const batch = own(state.inputBatches, root);
   return {
-    turns, roots, delegations, replies, reactions, rounds: rounds.map(round => round.id), seats,
+    turns, roots, delegations, replies, reactions, reports, rounds: rounds.map(round => round.id), seats,
     batches: values(state.batches).filter(row => row.delegationIds.some(id => chained.has(id))).map(row => row.id),
-    units: values(state.units).filter(unit => roots.has(unit.root)).map(unit => unit.id),
     cards: values(state.cards).filter(card => ids.has(card.turnId)).map(card => card.id),
     questions: values(state.questions).filter(question => ids.has(question.turnId)).map(question => question.id),
     ...(batch ? { batch: batch.id } : {}), inputs: batch ? [...batch.inputIds] : [],
@@ -130,7 +131,12 @@ function protection(state: CollaborationState, m: Members, facts: RetentionFacts
     if (!d.verdict || d.lateTurnId || d.cancel && !d.cancel.delivered) return 'A delegation of the root is unresolved';
   }
   if (m.batches.some(id => !state.batches[id]!.released)) return 'A delegation batch of the root is not released';
-  if (m.units.some(id => state.units[id]!.state === 'reserved')) return 'A budget unit of the root is reserved';
+  if ([...m.roots].some(root => { const active = state.budgets[root]?.active; return !!active && Object.keys(active).length > 0; })) {
+    return 'A budget run of the root is active';
+  }
+  if (m.reports.some(id => state.mailbox!.reports[id]!.consumedBy === undefined)) {
+    return 'A mailbox report of the root is unconsumed';
+  }
   for (const id of m.cards) {
     const card = state.cards[id]!;
     if (card.state === 'pending' || card.state === 'confirmed' && card.result === undefined && card.error === undefined || !card.decisionReported) {
@@ -191,11 +197,18 @@ export function retainRoots(state: CollaborationState, input: RetentionInput, li
   }
   for (const m of selected) {
     const turnIds = m.turns.map(turn => turn.id), consumed = new Set(turnIds);
+    // ADR-057 D6: keep the latest report snapshot of any still-open thread in live mailbox state; archive all other consumed reports.
+    const archivableReports = m.reports.filter(id => {
+      const report = state.mailbox?.reports[id];
+      if (!report) return false;
+      return !(state.threads[report.threadId]?.state === 'open' && latestThreadReport(state, report.threadId)?.id === id);
+    });
     result.archivedRows += move(store, 'turns', state.turns, turnIds) + move(store, 'schemas', state.schemas, turnIds.filter(id => own(state.schemas, id)))
       + move(store, 'budgets', state.budgets, [...m.roots].filter(id => own(state.budgets, id)))
       + move(store, 'delegations', state.delegations, m.delegations) + move(store, 'batches', state.batches, m.batches)
-      + move(store, 'units', state.units, m.units) + move(store, 'replies', state.replies, m.replies)
+      + move(store, 'replies', state.replies, m.replies)
       + move(store, 'reactions', state.reactions, m.reactions)
+      + move(store, 'threadReports', state.mailbox?.reports, archivableReports)
       + move(store, 'cards', state.cards, m.cards) + move(store, 'questions', state.questions, m.questions)
       + move(store, 'inputs', state.inputs, m.inputs) + move(store, 'inputBatches', state.inputBatches, m.batch === undefined ? [] : [m.batch])
       + move(store, 'rounds', state.team.rounds, m.rounds) + move(store, 'seats', state.team.seats, m.seats)

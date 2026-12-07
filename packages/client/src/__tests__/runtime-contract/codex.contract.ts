@@ -148,7 +148,30 @@ defineRuntimeContract(`codex runtime contract (${target.mode} ${target.expectedV
     const env = await detectEnv('codex-auth-login', { 'auth.json': JSON.stringify({ OPENAI_API_KEY: placeholderKey, tokens: null, last_refresh: null }), 'config.toml': 'cli_auth_credentials_store = "file"\n' });
     expectAuth(await detectWith(adapter(), env), true);
   }),
-  skills: skip('runtime declares capabilities.skills: false'),
+  skills: check(async () => {
+    const box = await createSandbox('codex-host-skill');
+    const recorder = await fileEgress();
+    const scratch = await testExecutionScratch();
+    const dir = path.join(scratch.sdkDir, 'selected');
+    const marker = 'BYOK-CODEX-HOST-SKILL-682c';
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir, 'SKILL.md'), `---\nname: selected\ndescription: ${marker}\n---\n\nSelected Host skill.\n`);
+    const provider = await startLoopbackProvider('openai-responses', () => ({ kind: 'text', chunks: CONTRACT_REPLY_CHUNKS }));
+    try {
+      const home = path.join(box.home, '.codex');
+      await fs.mkdir(home);
+      const env = await writeUserHome(box, home, provider.baseUrl, recorder.env);
+      const runtime = adapter();
+      await runTurn(runtime, 'Tell me which skill is available.', {
+        workspaceDir: box.workspace, env, scratch, skills: [{ id: 'selected', name: 'selected', description: marker, dir }],
+      });
+      expect(provider.saw(marker)).toBe(true);
+      expect(await fs.readdir(path.join(box.workspace, '.agents', 'skills'))).toEqual([]);
+    } finally {
+      await provider.close();
+      await scratch.release();
+    }
+  }),
   'mcp.submitResult': check(async () => {
     const { calls, events } = await excluded();
     expect(events.at(-1)?.type).toBe('turn_end');

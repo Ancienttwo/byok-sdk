@@ -1,11 +1,11 @@
 /**
  * The programs behind browser use and computer use (ADR-058 D7). The user never installs or picks them: the Host downloads
- * them itself from the npm registry into `<hostStorageRoot>/tools/<kind>`, checks each package against the registry's
- * sha512 integrity, and for the browser runs `agent-browser install` once so Chrome for Testing lands beside it.
+ * them from the publishers into `<hostStorageRoot>/tools/<kind>`, checks each archive against its
+ * published digest, and for the browser runs `agent-browser install` once so Chrome for Testing lands beside it.
  *
  * One install per kind runs at a time. It is built in a staging folder and renamed into place only once complete, with
  * `installed.json` written last, so a folder without that file is never used. The tools live outside `<hostStorageRoot>/host`,
- * so store snapshots and restores never copy them. A newer published version than the floor is taken as it is; the runner's
+ * so store snapshots and restores never copy them. A release at or above the floor is accepted; the runner's
  * `tools/list` check refuses one whose tools changed.
  */
 import { execFile } from 'node:child_process';
@@ -23,8 +23,8 @@ export interface BrowserTools {
   readonly chrome: string;
 }
 export interface DesktopTools {
-  /** The native `agent-desktop` executable, its platform helper beside it. */
-  readonly agentDesktop: string;
+  /** The native Cua Driver MCP executable. */
+  readonly cuaDriver: string;
 }
 export interface InstalledTools {
   readonly browser: BrowserTools;
@@ -32,14 +32,17 @@ export interface InstalledTools {
 }
 
 /** The oldest versions the runner was built against; a newer one is used as published. */
-export const TOOL_MINIMUMS = { 'agent-browser': '0.45.0', 'agent-desktop': '1.4.0' } as const;
+export const TOOL_MINIMUMS = { 'agent-browser': '0.45.0', 'cua-driver': '0.73.0' } as const;
 
+const CUA_RELEASES = 'https://api.github.com/repos/trycua/cua/releases?per_page=100';
+const CUA_DOWNLOADS = 'https://github.com/trycua/cua/releases/download';
+const CUA_TAG = /^cua-driver-rs-v(\d+\.\d+\.\d+)$/;
 const REGISTRY = 'https://registry.npmjs.org';
 const METADATA_TIMEOUT_MS = 30_000;
 const TARBALL_TIMEOUT_MS = 10 * 60_000;
 /** Chrome for Testing is about 150-200 MB. */
 const BROWSER_INSTALL_TIMEOUT_MS = 20 * 60_000;
-/** The largest package tarball taken; agent-desktop carries every platform's binaries (about 60 MB). */
+/** Bounds the download of a publisher archive. */
 const TARBALL_MAX_BYTES = 256 * 1024 * 1024;
 /** Proxy settings `agent-browser install` needs to reach the Chrome for Testing CDN behind a proxy. */
 const PROXY_VARIABLES = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'all_proxy', 'no_proxy'] as const;
@@ -103,18 +106,15 @@ export function agentBrowserPackage(platform: NodeJS.Platform, arch: string, lib
   return undefined;
 }
 
-/** agent-desktop's executable and helper inside its one npm package (agent-desktop `lib/platform.js`), installed as its postinstall does. */
-export function agentDesktopFiles(platform: NodeJS.Platform, arch: string): { from: string; to: string }[] | undefined {
+/** Standalone runtime archives published under the Cua Driver product tag. */
+export function cuaDriverArchive(platform: NodeJS.Platform, arch: string, version: string) {
   const key = cpu(arch);
   if (!key) return undefined;
-  const bin = (name: string) => `package/bin/${name}`;
-  if (platform === 'darwin') {
-    return [{ from: bin(`agent-desktop-darwin-${key}`), to: 'agent-desktop' }, { from: bin(`agent-desktop-macos-helper-darwin-${key}`), to: 'agent-desktop-macos-helper' }];
-  }
-  if (platform === 'linux') {
-    return [{ from: bin(`agent-desktop-linux-${key}`), to: 'agent-desktop' }, { from: bin(`agent-desktop-linux-clipboard-owner-linux-${key}`), to: 'agent-desktop-linux-clipboard-owner' }];
-  }
-  if (platform === 'win32') return [{ from: bin(`agent-desktop-win32-${key}.exe`), to: 'agent-desktop.exe' }];
+  const machine = key === 'x64' ? 'x86_64' : key;
+  const prefix = `cua-driver-rs-${version}`;
+  if (platform === 'darwin') return { name: `${prefix}-darwin-universal-binary.tar.gz`, files: ['cua-driver'] };
+  if (platform === 'linux') return { name: `${prefix}-linux-${machine}-binary.tar.gz`, files: ['cua-driver'] };
+  if (platform === 'win32') return { name: `${prefix}-windows-${machine}-binary.zip`, files: ['cua-driver.exe', 'cua-driver-uia.exe'] };
   return undefined;
 }
 
@@ -218,14 +218,15 @@ export class EffectsTools {
   prepare(kind: EffectsBackend): void {
     const state = this.#kinds[kind].state;
     if (state === 'missing' || state === 'failed') {
-      this.ensure(kind as 'browser').catch((error: unknown) => console.error(`Could not set up ${kind} use:`, error));
+      const ready = kind === 'browser' ? this.ensure('browser') : this.ensure('desktop');
+      ready.catch((error: unknown) => console.error(`Could not set up ${kind} use:`, error));
     }
   }
 
   #supported(kind: EffectsBackend): boolean {
     return kind === 'browser'
       ? agentBrowserPackage(this.#platform, this.#arch, 'glibc') !== undefined
-      : agentDesktopFiles(this.#platform, this.#arch) !== undefined;
+      : cuaDriverArchive(this.#platform, this.#arch, TOOL_MINIMUMS['cua-driver']) !== undefined;
   }
 
   #dir(kind: EffectsBackend): string {
@@ -241,11 +242,14 @@ export class EffectsTools {
       return undefined;
     }
     if (manifest?.schemaVersion !== 1 || typeof manifest.files !== 'object' || manifest.files === null) return undefined;
-    const names = kind === 'browser' ? ['agentBrowser', 'chrome'] : ['agentDesktop'];
+    const desktop = kind === 'desktop' ? cuaDriverArchive(this.#platform, this.#arch, manifest.version) : undefined;
+    if (kind === 'desktop' && (typeof manifest.version !== 'string' || !atLeast(manifest.version, TOOL_MINIMUMS['cua-driver']))) return undefined;
+    const names = kind === 'browser' ? ['agentBrowser', 'chrome'] : ['cuaDriver'];
+    if (desktop?.files[1] && !(await stat(path.join(dir, desktop.files[1])).catch(() => undefined))?.isFile()) return undefined;
     const files: Record<string, string> = {};
     for (const name of names) {
       const relative = manifest.files[name];
-      if (typeof relative !== 'string' || relative === '' || path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) return undefined;
+      if (typeof relative !== 'string' || relative === '' || (desktop && relative !== desktop.files[0]) || path.isAbsolute(relative) || relative.split(/[\\/]/).includes('..')) return undefined;
       const file = path.join(dir, relative);
       const info = await stat(file).catch(() => undefined);
       if (!info?.isFile()) return undefined;
@@ -289,10 +293,43 @@ export class EffectsTools {
   }
 
   async #installDesktop(staging: string): Promise<Manifest> {
-    const wanted = agentDesktopFiles(this.#platform, this.#arch)!;
-    const { version, files } = await this.#fetchPackage('agent-desktop', TOOL_MINIMUMS['agent-desktop'], wanted.map(file => file.from));
-    for (const file of wanted) await this.#writeExecutable(path.join(staging, file.to), files.get(file.from)!);
-    return { schemaVersion: 1, version, files: { agentDesktop: wanted[0]!.to } };
+    type Release = { tag_name?: string; draft?: boolean; assets?: { name?: string; digest?: string }[] };
+    const releases: Release[] = JSON.parse(Buffer.from(await this.#get(CUA_RELEASES, METADATA_TIMEOUT_MS)).toString('utf8'));
+    // Upstream marks stable driver releases as GitHub prereleases because the repository publishes several products.
+    const release = releases.find(item => item.draft === false && typeof item.tag_name === 'string' && CUA_TAG.test(item.tag_name));
+    const version = release?.tag_name?.match(CUA_TAG)?.[1];
+    if (!version) throw new ToolInstallError('No published Cua Driver release was found');
+    const minimum = TOOL_MINIMUMS['cua-driver'];
+    if (!atLeast(version, minimum)) throw new ToolInstallError(`Cua Driver ${version} is older than the ${minimum} this app needs`);
+    const archive = cuaDriverArchive(this.#platform, this.#arch, version)!;
+    const digest = /^sha256:([a-f0-9]{64})$/.exec(release?.assets?.find(asset => asset.name === archive.name)?.digest ?? '')?.[1];
+    if (!digest) throw new ToolInstallError(`Cua Driver ${version} has no SHA-256 for ${archive.name}`);
+    const bytes = await this.#get(`${CUA_DOWNLOADS}/${release!.tag_name}/${archive.name}`, TARBALL_TIMEOUT_MS);
+    if (createHash('sha256').update(bytes).digest('hex') !== digest) {
+      throw new ToolInstallError(`Cua Driver ${version} does not match its release digest`);
+    }
+    if (this.#platform === 'win32') {
+      // Windows ships bsdtar with ZIP support. Extract only the two native programs from the verified archive.
+      const env = backendEnvironment({ stateDir: staging, platform: this.#platform, source: this.#options.env ?? process.env });
+      const systemRoot = env.SystemRoot ?? env.windir;
+      if (!systemRoot || !path.win32.isAbsolute(systemRoot)) throw new ToolInstallError('Windows SystemRoot is unavailable');
+      const file = path.join(staging, archive.name);
+      await writeFile(file, bytes, { mode: 0o600 });
+      await this.#run(path.win32.join(systemRoot, 'System32', 'tar.exe'), ['-xf', file, ...archive.files],
+        { env, cwd: staging, timeoutMs: METADATA_TIMEOUT_MS });
+      await rm(file);
+      for (const name of archive.files) {
+        if (!(await stat(path.join(staging, name))).isFile()) throw new ToolInstallError(`Cua Driver ${version} has no ${name}`);
+      }
+    } else {
+      const files = readTarballFiles(bytes, new Set(archive.files));
+      for (const name of archive.files) {
+        const executable = files.get(name);
+        if (!executable?.length) throw new ToolInstallError(`Cua Driver ${version} has no ${name}`);
+        await this.#writeExecutable(path.join(staging, name), executable);
+      }
+    }
+    return { schemaVersion: 1, version, files: { cuaDriver: archive.files[0]! } };
   }
 
   async #writeExecutable(file: string, bytes: Buffer): Promise<void> {

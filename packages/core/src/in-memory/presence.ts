@@ -10,6 +10,7 @@ import { assertCollectExpiredInput, type CollectExpiredInput, type CollectExpire
 import { ByokCoreError } from '../errors.js';
 import {
   freezePresenceHarnessFact,
+  freezePresenceRuntimeUnavailable,
   type PresenceHint,
   type PresenceHintInput,
   type PresenceStore,
@@ -73,6 +74,7 @@ export class InMemoryPresenceStore implements PresenceStore {
         ? {}
         : { protocolVersions: Object.freeze([...input.protocolVersions]) }),
       ...(input.harnesses === undefined ? {} : { harnesses: Object.freeze(input.harnesses.map(freezePresenceHarnessFact)) }),
+      ...(input.runtimeUnavailable === undefined ? {} : { runtimeUnavailable: freezePresenceRuntimeUnavailable(input.runtimeUnavailable) }),
       observedAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + input.ttlMs).toISOString(),
     };

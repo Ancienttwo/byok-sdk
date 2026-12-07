@@ -44,6 +44,15 @@ describe('typed home-busy decline code', () => {
 });
 
 describe('wire v7 decline vocabulary', () => {
+  it('round-trips a permanent reader session decline as a known code', () => {
+    const code = 'reader_session_unavailable';
+    const payload = { reason: 'Reader handoff is unavailable', retryable: false, code } as const;
+    const encoded = JSON.stringify(createEnvelope('task.decline', payload, { taskId: 'reader-task' }));
+    expect(decodeEnvelope(encoded).payload).toEqual(payload);
+    expect(readDeclineCode(code)).toEqual({ code });
+    expect(() => decodeEnvelope(wire({ ...payload, retryable: true }))).toThrow();
+  });
+
   it.each(['preparation_not_found', 'cloud_runtime_enforcement_unsupported'])(
     'reads %s as a typed offer refusal', (code) => {
       expect(readDeclineCode(code)).toEqual({ code });

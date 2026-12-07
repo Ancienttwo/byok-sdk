@@ -11,11 +11,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { sealRoutineTemplate, template } from '@byok-sdk/example-host-execution-core/test-support';
-import { ROUTINE_LATE_AFTER_MS, SYSTEM_PROMPT, type SealedRoutineAction } from '@byok-sdk/bot-collaboration/host-kit';
+import { EXECUTOR_SYSTEM_PROMPT, ROUTINE_LATE_AFTER_MS, type SealedRoutineAction } from '@byok-sdk/bot-collaboration/host-kit';
 import { storedKey } from '@byok-sdk/example-hosted-bot-collaboration/src/layout';
 import { openHome, RUN, until, type Home } from './worker.test-support';
 
-const sealedTestInstruction = (prompt: string) => `${SYSTEM_PROMPT}\n\nRequest:\n${prompt}`;
+const sealedTestInstruction = (prompt: string) => `${EXECUTOR_SYSTEM_PROMPT}\n\nRequest:\n${prompt}`;
 
 /** The slot is at least this far from the create, so the setup is done before it. */
 const LEAD_MS = 20_000;
@@ -93,7 +93,7 @@ describe.skipIf(!RUN)('the Worker submitter lanes (#953)', () => {
       expect([refused.status, await refused.json()]).toEqual([401, { error: 'unauthenticated' }]);
     }
     const other = await h.substrate.provision(`worker-other-${randomUUID()}`, { id: 'other-owner', kind: 'human' },
-      { models: { default: template(h.device.deviceId, agentId) }, readOnlyToolsets: [] });
+      { models: { default: template(h.device.deviceId, agentId) } });
     // The other owner's call runs in its own scope, which has no such Bot.
     const elsewhere = await ownerPost(h, '/host/sealed-routine/reseal', other, { botId: 'main', action: v3 });
     expect([elsewhere.status, await elsewhere.json()]).toEqual([500, { error: 'Bot is archived or absent' }]);

@@ -25,78 +25,62 @@ async function twoBots(): Promise<[BotProfile, BotProfile]> {
   return [profiles[0]!, profiles[1]!];
 }
 const delegationTo = (request: string) => Object.values(host().snapshot().delegations).find(row => row.request === request)!;
-/** The Main Bot is in observe by default; its delegation must apply, so the owner switches it to auto first. */
+/** Main delegates `request` to `to` from its main thread. */
 async function mainDelegates(request: string, to: string, key: string) {
   const root = await host().input(key, `Ask ${to}`, { threadId: host().mainThreadId() });
   await finish(root, { delegate: [{ to, title: 'Task', request }] });
   return delegationTo(request);
 }
 
-it('submits a user intent before the queued bot_request intents of the same Agent FIFO, and keeps submitted work and restart order', async () => {
+it('keeps separate delegation readers in flight across restart while the next main Turn waits for its writer', async () => {
   fixture = await openTeam();
   const [b] = await twoBots();
-  await host().setBotAutonomy('main', 'auto');
   const busy = await host().input('busy', 'Long work', { threadId: host().mainThreadId(b.id) });
   await running(busy);
   const first = await mainDelegates('One', b.id, 'ask-1');
   const second = await mainDelegates('Two', b.id, 'ask-2');
-  const head = host().core.intent(busy)!, one = host().core.intent(first.requestTurnId!)!, two = host().core.intent(second.requestTurnId!)!;
   expect(first.requestTurnId).not.toBe(second.requestTurnId);
-  expect(head.phase).toBe('inflight');
-  expect(one.sequence).toBeLessThan(two.sequence);
-  // The owner's message to B arrives after both requests; it becomes the next intent of B's FIFO.
+  await running(first.requestTurnId!);
+  await running(second.requestTurnId!);
+  const keys = [busy, first.requestTurnId!, second.requestTurnId!];
+  const before = keys.map(key => host().core.intent(key)!.taskId);
   const urgent = await host().input('urgent', 'Now, please', { threadId: host().mainThreadId(b.id) });
-  const user = host().core.intent(urgent)!, firstRequest = host().core.intent(first.requestTurnId!)!, secondRequest = host().core.intent(second.requestTurnId!)!;
-  expect(user.sequence).toBeLessThan(firstRequest.sequence);
-  expect(firstRequest.sequence).toBeLessThan(secondRequest.sequence);
-  // The in-flight execution keeps its sequence, task id and generation.
-  expect(host().core.intent(busy)).toMatchObject({ sequence: head.sequence, taskId: head.taskId, generation: 0 });
-  // Order comes from the ledger, so a restart keeps it.
-  const before = { user: user.sequence, one: firstRequest.sequence, two: secondRequest.sequence };
+  expect(host().core.intent(urgent)?.phase).toBe('queued');
+
   await fixture.reopen();
-  expect({ user: host().core.intent(urgent)!.sequence, one: host().core.intent(first.requestTurnId!)!.sequence,
-    two: host().core.intent(second.requestTurnId!)!.sequence }).toEqual(before);
+  expect(keys.map(key => host().core.intent(key)!.taskId)).toEqual(before);
+  expect(host().core.intent(urgent)?.phase).toBe('queued');
   await finish(busy);
   await running(urgent);
-  expect(fixture.adapter.sessions.has(host().core.intent(first.requestTurnId!)!.taskId)).toBe(false);
   await finish(urgent);
-  await running(first.requestTurnId!);
-  expect(fixture.adapter.sessions.has(host().core.intent(second.requestTurnId!)!.taskId)).toBe(false);
   await finish(first.requestTurnId!);
-  await running(second.requestTurnId!);
   await finish(second.requestTurnId!);
 });
 
-// Coalescing is a policy before enqueue: the user's messages have no intent until the batch seals, and a batch seals
-// only when its Bot is idle. A queued bot_request keeps the Bot busy, so with coalescing on, the batch follows it.
-// The priority rule orders intents; it cannot order an input that is still an open batch. Documented in README.
-it('keeps a coalesced batch pending behind queued work, then seals it after that work settles', async () => {
-  fixture = await openTeam({ bot: { coalesce: {} } });
+it('seals a main input batch after its writer settles while a separate delegation reader is running', async () => {
+  fixture = await openTeam({ bot: { coalesce: { windowMs: 60_000 } } });
   const [b] = await twoBots();
-  await host().setBotAutonomy('main', 'auto');
   const busy = await host().input('busy', 'Long work', { threadId: host().mainThreadId(b.id) });
   await running(busy);
   const request = await mainDelegates('One', b.id, 'ask-1');
+  await running(request.requestTurnId!);
   const one = await host().input('one', 'First message', { threadId: host().mainThreadId(b.id) });
   const two = await host().input('two', 'Second message', { threadId: host().mainThreadId(b.id) });
-  // The busy Bot keeps one open batch; its Turn appears only when the batch seals.
   expect(two).toBe(one);
+  expect(host().snapshot().inputBatches![one]).toMatchObject({ state: 'open' });
   expect(host().core.intent(one)).toBeUndefined();
-  expect(host().core.intent(request.requestTurnId!)!.phase).toBe('queued');
+
   await finish(busy);
-  // The queued request keeps the Bot busy, so the batch stays open and the request runs first.
-  await running(request.requestTurnId!);
-  expect(host().core.intent(one)).toBeUndefined();
-  await finish(request.requestTurnId!);
-  // The Bot is idle now: the batch seals as one Turn and runs, so no input is lost.
-  await host().drain();
   await running(one);
+  expect(host().core.intent(request.requestTurnId!)?.phase).toBe('inflight');
+  expect(host().snapshot().inputBatches![one]).toMatchObject({ state: 'sealed', sealReason: 'idle' });
   expect(host().snapshot().turns[one]).toMatchObject({ source: 'user' });
   expect(host().snapshot().turns[one]!.inputIds).toHaveLength(2);
   await finish(one);
+  await finish(request.requestTurnId!);
 });
 
-it('reserves one device slot for user work and never cancels a submitted execution to free one', async () => {
+it('reserves one device slot for main work and never cancels a submitted execution to free one', async () => {
   fixture = await openTeam({ bot: { deviceConcurrency: 2 } });
   const [b, c] = await twoBots();
   await host().setBotAutonomy('main', 'auto');
@@ -105,18 +89,15 @@ it('reserves one device slot for user work and never cancels a submitted executi
   await running(busy);
   // C's request is autonomous work: with one slot free and one reserved, it must wait.
   const request = await mainDelegates('Check the totals', c.id, 'ask-c');
-  const target = host().core.intent(request.requestTurnId!)!;
-  expect(target.phase).toBe('queued');
-  expect(fixture.adapter.sessions.has(target.taskId)).toBe(false);
+  expect(host().core.intent(request.requestTurnId!)).toBeUndefined();
   // User work may take the last slot, and the held request is not cancelled.
   const urgent = await host().input('urgent', 'Now, please', { threadId: host().mainThreadId(c.id) });
   await running(urgent);
-  expect(host().core.intent(request.requestTurnId!)!.conclusion).toBeUndefined();
-  expect(fixture.adapter.sessions.has(target.taskId)).toBe(false);
+  expect(host().core.intent(request.requestTurnId!)).toBeUndefined();
   // One slot frees, but the other is still occupied: the autonomous request keeps waiting.
   await finish(urgent);
   await host().drain();
-  expect(fixture.adapter.sessions.has(target.taskId)).toBe(false);
+  expect(host().core.intent(request.requestTurnId!)).toBeUndefined();
   // With the device idle the held request starts; no submitted execution was cancelled.
   await finish(busy);
   await running(request.requestTurnId!);

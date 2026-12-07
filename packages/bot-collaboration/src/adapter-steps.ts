@@ -54,8 +54,12 @@ export function outcomeFailure(key: string, cause: unknown): IntentOutcomeError 
 }
 
 /** The outcome ports shared by L, H and their vector subjects. The caller adds `committed`. */
-export function botOutcomePorts({ taskId, routines, manage, roomPosts }: {
+export function botOutcomePorts({ taskId, routines, manage, roomPosts, providerAvailable, submitted, onCloseCancel, rootBudget }: {
   taskId: string; routines: RoutineCommands; manage: OutcomePorts['manage']; roomPosts: boolean;
+  providerAvailable?: OutcomePorts['providerAvailable'];
+  submitted?: OutcomePorts['submitted'];
+  onCloseCancel?: OutcomePorts['onCloseCancel'];
+  rootBudget?: OutcomePorts['rootBudget'];
 }): Omit<OutcomePorts, 'committed'> {
   return {
     manage,
@@ -67,6 +71,10 @@ export function botOutcomePorts({ taskId, routines, manage, roomPosts }: {
     updateRoutine: (turn, action) => routines.update(updateDefinition(routines.list(), turn.botId, action)),
     cancelRoutine: (turn, action) => routines.lifecycle(owned(routines.list(), turn.botId, action.routineId).definition.id, 'completed'),
     roomPosts,
+    ...(providerAvailable ? { providerAvailable } : {}),
+    ...(submitted ? { submitted } : {}),
+    ...(onCloseCancel ? { onCloseCancel } : {}),
+    ...(rootBudget ? { rootBudget } : {}),
   };
 }
 

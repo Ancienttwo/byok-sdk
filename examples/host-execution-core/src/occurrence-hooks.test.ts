@@ -195,7 +195,7 @@ it('promotes or concludes only an open Host occurrence', async () => {
   }
   expect(() => host.ledger.transaction(state => concludeOccurrence(state, hooked!.key, 'done' as Conclusion))).toThrow('Invalid occurrence conclusion');
   expect(() => host.ledger.transaction(state => promoteOccurrence(state, tenant, hooked!.key, { ...template(host.deviceId), deviceId: '' })))
-    .toThrow('complete fresh execution template');
+    .toThrow('Supply a complete unprepared execution template (fresh session or memory-reader resume)');
   expect(occurrences('hook')[0]!.intentId).toBeUndefined();
   expect(occurrences('hook')[0]!.conclusion).toBeUndefined();
   expect(occurrences('job')[0]!.intentId).toBeUndefined();

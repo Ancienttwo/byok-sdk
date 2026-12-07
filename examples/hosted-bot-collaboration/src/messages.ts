@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { AgentMessageConsumers, TenantId } from '@byok-sdk/cloud';
 import { canonical } from '@byok-sdk/server/execution-core';
-import { type CollaborationState, CommitConflict, type CommitResult, type MessageDisposition, revisionOf } from '@byok-sdk/bot-collaboration/host-kit';
+import { type CollaborationState, CommitConflict, type CommitResult, type MessageDisposition, revisionOf, turnForIntent, turnIntentKey } from '@byok-sdk/bot-collaboration/host-kit';
 import { hostMessageDisposition } from '@byok-sdk/bot-collaboration/rules';
 import { earlierIntent, frozenIntent } from './intents';
 import { storedKey } from './layout';
@@ -45,6 +45,8 @@ export async function decideMessage(client: PoolClient, scope: string, state: Co
   const reply = await acceptedReply(client, storedKey(scope), state, input.taskId);
   if (reply && (reply.messageId !== input.payload.messageId || reply.contentHash !== input.payload.contentHash)) return refuse('message_conflict');
   if (reply) return { value: { outcome: 'accepted' }, outbox: [] };
+  const turn = turnForIntent(state.turns, frozen.turnId);
+  if (frozen.handler === null && turn && turnIntentKey(turn) !== frozen.turnId) return refuse('stale_generation');
   const head = revisionOf(state), { manage: _manage, ...base } = ports;
   // A Host intent's message goes to the Host's message handler of the same name (#1362). Without one, K8 refuses it with
   // `binding_mismatch`, unless its execution has message egress: L refuses to open with such an open intent, and H has no
@@ -57,7 +59,7 @@ export async function decideMessage(client: PoolClient, scope: string, state: Co
   let result: CommitResult;
   try {
     result = await commitStored(client, scope, state, { scope, commandId: messageCommandId(input),
-      command: { kind: 'message', turnId: frozen.turnId, message: { taskId: input.taskId, payload: input.payload } } },
+      command: { kind: 'message', turnId: frozen.handler === null ? turn?.id ?? frozen.turnId : frozen.turnId, message: { taskId: input.taskId, payload: input.payload } } },
     { ...base, ...(handler ? { hostMessage: () => hostMessageDisposition(handler(input, transaction)) } : {}) }, channel);
   } catch (cause) {
     // Other content for the id of a refused message: the refusal that K4 gives for an accepted one.

@@ -95,7 +95,7 @@ it('shows waiting_device, expires an unclaimed offline offer, and reports once a
   expect(t.delegation(d.id)).toMatchObject({ status: 'waiting_device', toDeviceId: remote.deviceId });
   expect(await fixture.server.tasks.attempt(task)).toMatchObject({ status: 'offered', deviceId: remote.deviceId });
   expect(remote.adapter.sessions.has(task)).toBe(false);
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 0, reserved: 2 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
   const deadline = t.host().core.intent(d.id)!.waitUntil;
   await fixture.reopen();
   expect(t.host().core.intent(d.id)!.waitUntil).toBe(deadline);
@@ -113,7 +113,7 @@ it('shows waiting_device, expires an unclaimed offline offer, and reports once a
   expect(t.host().core.intent(d.id)!.generation).toBe(0);
   expect(Object.values(t.host().snapshot().turns).filter(turn => turn.source === 'bot_reply')).toHaveLength(1);
   expect(t.events(d.id).map(event => event.status)).toEqual(['queued', 'waiting_device', 'resolved']);
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ delegation: 1, reserved: 0 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
 });
 
 it('starts the same frozen offer when the second device returns before its deadline', async () => {

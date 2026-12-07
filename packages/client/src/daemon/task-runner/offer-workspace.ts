@@ -9,10 +9,13 @@ import { errorMessage } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
 import type { OfferHeld, OfferRequest, OfferRuntime } from './offer.js';
 import type { RuntimeSessionLease } from '../../types.js';
+import { AgyResourceFolderRequiresGitError, projectReaderResourceFolders, reclaimReleasedReaderWorktrees } from './resource-worktrees.js';
 import { PathMutationGateBusyError } from '../../util/path-mutation-gate.js';
+import { AgentSessionHandoffMismatchError } from '../agent-session-handoff-store.js';
 
 export interface OfferWorkspaceInput extends Pick<OfferRequest, 'agentRef' | 'readerAttempt' | 'sessionRef' | 'homeAccess' | 'homeBusyCode'> {
   readonly pick: OfferRuntime['pick'];
+  readonly resourceFolders: OfferRuntime['resourceFolders'];
   readonly prepared: OfferRuntime['prepared'];
   readonly messageRequirement: ActiveTask['messageRequirement'];
   readonly terminalProjection: ActiveTask['terminalProjection'];
@@ -33,12 +36,13 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
         sessionRef,
         runtimeId: pick.descriptor.id,
         home: resolution.canonicalHome,
-      });
+      }, this['deps'].adapters.map(adapter => adapter.descriptor.id));
     } catch (error) {
       decline({
         reason: `Agent session handoff mismatch: ${outboundErrorMessage(error)}`,
         retryable: error instanceof AgentHomeBusyError,
-        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode } : {}),
+        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode }
+          : error instanceof AgentSessionHandoffMismatchError ? { code: 'reader_session_unavailable' } : {}),
       });
       return;
     }
@@ -51,6 +55,14 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
       homeAccess,
       ...(readerRunDirectory === undefined ? {} : { runDirectory: readerRunDirectory }),
     });
+    const baseLease = agentBinding.lease;
+    const handoffs = this['deps'].agentSessionHandoffs;
+    if (handoffs !== undefined) {
+      agentBinding = { ...agentBinding, lease: Object.freeze({ ...baseLease, release: async () => {
+        await baseLease.release();
+        void reclaimReleasedReaderWorktrees(this['deps'].agentHome!, handoffs, agentRef.agentId);
+      } }) };
+    }
     held.agentBinding = agentBinding;
     releaseReservation();
   } catch (error) {
@@ -63,6 +75,7 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
   }
 
   const workspaceDir = agentBinding.lease.cwd;
+  let resourceFolders: OfferWorkspaceInput['resourceFolders'] = [];
   let appliedAgentHomeProjection: TerminalAgentHomeProjection | undefined;
   let readerMemoryBaseline: ActiveTask['readerMemoryBaseline'];
   let sessionLease: RuntimeSessionLease | undefined;
@@ -88,7 +101,12 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
     } catch (error) {
       await agentBinding.lease.release().catch(() => {});
       held.agentBinding = undefined;
-      decline({ reason: `Agent session handoff mismatch: ${outboundErrorMessage(error)}`, retryable: error instanceof PathMutationGateBusyError });
+      decline({
+        reason: `Agent session handoff mismatch: ${outboundErrorMessage(error)}`,
+        retryable: error instanceof PathMutationGateBusyError || error instanceof AgentHomeBusyError,
+        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode }
+          : readerAttempt && error instanceof AgentSessionHandoffMismatchError ? { code: 'reader_session_unavailable' } : {}),
+      });
       return;
     }
   }
@@ -106,8 +124,21 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
           ? `Agent session ${sessionRef} cannot resume: its reader run directory no longer exists`
           : `Agent reader run directory preparation failed: ${outboundErrorMessage(error)}`,
         retryable: error instanceof AgentHomeBusyError,
-        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode } : {}),
+        ...(error instanceof AgentHomeBusyError ? { code: homeBusyCode }
+          : error instanceof AgentHomeReaderRunMissingError ? { code: 'reader_session_unavailable' } : {}),
       });
+      return;
+    }
+  }
+  if (input.resourceFolders.length > 0) {
+    try {
+      resourceFolders = await projectReaderResourceFolders(workspaceDir, agentBinding.resolution.canonicalHome,
+        input.resourceFolders, pick.descriptor.id === 'agy');
+    } catch (error) {
+      const reason = error instanceof AgyResourceFolderRequiresGitError
+        ? 'resource_folder_requires_git_on_agy'
+        : 'Host resource folder or reader git worktree could not be prepared';
+      decline({ reason, retryable: false, code: 'unsupported_input' });
       return;
     }
   }
@@ -164,5 +195,5 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
       return;
     }
   }
-  return { agentBinding, sessionLease, workspaceDir, appliedAgentHomeProjection, readerMemoryBaseline };
+  return { agentBinding, sessionLease, workspaceDir, resourceFolders, appliedAgentHomeProjection, readerMemoryBaseline };
 }

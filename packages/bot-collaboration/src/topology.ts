@@ -1,5 +1,5 @@
-import { hash, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf, type CollaborationState } from './model.js';
+import { type LedgerState } from '@byok-sdk/server/execution-core';
+import { intentFor, stateOf, type CollaborationState } from './model.js';
 import type { HomeOperation } from './team-model.js';
 import { CommitConflict } from './rules/commit.js';
 import { DEVICE_NOT_BOUND, type SyncRefusal } from './rules/commands.js';
@@ -65,7 +65,7 @@ export function switchWork(s: LedgerState, deviceId: string): SwitchWork {
   const state = stateOf(s.application), onDevice = (botId: string) => state.team.bots[botId]?.execution.deviceId === deviceId;
   return {
     intents: Object.values(s.intents).filter(intent => !intent.conclusion && intent.execution.deviceId === deviceId).map(intent => intent.key),
-    turns: Object.values(state.turns).filter(turn => !turn.conclusion && !s.intents[hash(turn.id)] && onDevice(turn.botId)).map(turn => turn.id),
+    turns: Object.values(state.turns).filter(turn => !turn.conclusion && !intentFor(s, turn.id) && onDevice(turn.botId)).map(turn => turn.id),
     batches: Object.values(state.inputBatches ?? {}).filter(batch => batch.state === 'open' && onDevice(batch.botId)).map(batch => batch.id),
     // A write that was never sent moves with the exported state.
     homeOperations: state.team.homeOperations.filter(op => op.status === 'pending' && homeSent(op) && op.request.deviceId === deviceId)

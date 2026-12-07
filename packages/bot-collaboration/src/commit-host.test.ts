@@ -4,6 +4,7 @@ import { tenantId } from '@byok-sdk/core';
 import { hash, MIN_TOMBSTONE_RETENTION_MS } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type AgentMessageInput } from './host';
 import { botLedgerOptions } from './compaction';
 import { stateOf } from './model';
@@ -18,7 +19,7 @@ async function open() {
   fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot!.consume(wake, signal),
     agentMessage: { consume: input => { received.push(input); return bot!.consumeMessage(input); } } });
   const base = template(fixture.deviceId);
-  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', connector: { start: () => {} }, dreaming: false, execution: { ...base,
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...testProviderOptions(), botId: 'main', connector: { start: () => {} }, dreaming: false, execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'commit' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } } });
   return { fixture, bot, received };

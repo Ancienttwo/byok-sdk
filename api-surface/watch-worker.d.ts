@@ -20,24 +20,13 @@
 //   createWatchWorker -> dist/index.d.ts
 //   jsonNumberPullChannel -> dist/worker/source.d.ts
 // entry @byok-sdk/watch-worker/custody
-//   CLOUDFLARE_DISCONNECT_LINKS -> dist/custody.d.ts
-//   CloudflareAccess -> dist/custody.d.ts
-//   CloudflareErrorDetail -> dist/custody/errors.d.ts
-//   WatchConnectReceipt -> dist/custody.d.ts
 //   WatchCustodyError -> dist/custody/errors.d.ts
 //   WatchCustodyErrorCode -> dist/custody/errors.d.ts
-//   WatchDeployReceipt -> dist/custody.d.ts
 //   WatchTemplate -> dist/custody.d.ts
 //   WatchWorkerAdmin -> dist/custody.d.ts
-//   connectWatchWorker -> dist/custody.d.ts
-//   deleteWatchSecret -> dist/custody.d.ts
-//   putWatchSecret -> dist/custody.d.ts
 //   removeWatch -> dist/custody.d.ts
 //   resumeWatchGeneration -> dist/custody.d.ts
-//   rotateWatchInboxKey -> dist/custody.d.ts
 //   sealWatchGeneration -> dist/custody.d.ts
-//   upgradeWatchTemplate -> dist/custody.d.ts
-//   verifyWatchEditorToken -> dist/custody.d.ts
 //   watchScriptName -> dist/env.d.ts
 //   watchTemplateDigest -> dist/custody.d.ts
 //   writeWatch -> dist/custody.d.ts
@@ -57,83 +46,20 @@
 //   watchInboxKeyHash -> dist/inbox.d.ts
 // ==== @byok-sdk/watch-worker dist/custody.d.ts ====
 import { type WatchAdminPut, type WatchGenerationState, type WatchRunState } from '@byok-sdk/protocol/watch';
-export { WatchCustodyError, type CloudflareErrorDetail, type WatchCustodyErrorCode } from './custody/errors.js';
+export { WatchCustodyError, type WatchCustodyErrorCode } from './custody/errors.js';
 export { watchScriptName } from './env.js';
 export declare function watchTemplateDigest(bytes: Uint8Array): Promise<string>;
-export interface CloudflareAccess {
-    readonly accountId: string;
-    readonly apiToken: string;
-    readonly fetch?: typeof fetch;
-    readonly apiBase?: string;
-}
 export interface WatchTemplate {
     readonly bytes: Uint8Array;
     readonly compatibilityDate: string;
     readonly mainModule?: string;
 }
-export interface WatchDeployReceipt {
-    readonly scriptName: string;
-    readonly templateDigest: string;
-    readonly generation: number;
-    readonly deployedAt: string;
-}
-export interface WatchConnectReceipt extends WatchDeployReceipt {
-    readonly url: string;
-}
-export declare function connectWatchWorker(access: CloudflareAccess, input: {
-    bindingId: string;
-    template: WatchTemplate;
-    inboxKeyHash: string;
-}): Promise<{
-    receipt: WatchConnectReceipt;
-    adminKey: string;
-}>;
-export declare function upgradeWatchTemplate(access: CloudflareAccess, worker: WatchWorkerAdmin, input: {
-    bindingId: string;
-    template: WatchTemplate;
-    generation: number;
-}): Promise<WatchDeployReceipt>;
 export declare function sealWatchGeneration(worker: WatchWorkerAdmin, input: {
     generation: number;
 }): Promise<WatchGenerationState>;
 export declare function resumeWatchGeneration(worker: WatchWorkerAdmin, input: {
     generation: number;
 }): Promise<WatchGenerationState>;
-export declare function putWatchSecret(access: CloudflareAccess, input: {
-    bindingId: string;
-    name: string;
-    value: string;
-}): Promise<{
-    scriptName: string;
-    name: string;
-    writtenAt: string;
-}>;
-export declare function deleteWatchSecret(access: CloudflareAccess, input: {
-    bindingId: string;
-    name: string;
-}): Promise<{
-    scriptName: string;
-    name: string;
-    deletedAt: string;
-}>;
-export declare function rotateWatchInboxKey(access: CloudflareAccess, input: {
-    bindingId: string;
-    inboxKeyHash: string;
-}): Promise<{
-    scriptName: string;
-    rotatedAt: string;
-}>;
-export declare function verifyWatchEditorToken(access: CloudflareAccess, input: {
-    bindingId: string;
-}): Promise<{
-    scriptName: string;
-    ok: true;
-}>;
-export declare const CLOUDFLARE_DISCONNECT_LINKS: Readonly<{
-    workers: "https://dash.cloudflare.com/?to=/:account/workers-and-pages";
-    userApiTokens: "https://dash.cloudflare.com/profile/api-tokens";
-    accountApiTokens: "https://dash.cloudflare.com/?to=/:account/api-tokens";
-}>;
 export interface WatchWorkerAdmin {
     readonly url: string;
     readonly adminKey: string;
@@ -150,29 +76,16 @@ export declare function removeWatch(worker: WatchWorkerAdmin, watchId: string): 
 }>;
 // ==== @byok-sdk/watch-worker dist/custody/errors.d.ts ====
 export type WatchCustodyErrorCode =
-'cloudflare_unauthorized'
- | 'cloudflare_api_error'
- | 'cloudflare_unreachable'
- | 'cloudflare_subdomain_missing'
- | 'connect_incomplete'
- | 'worker_route_error'
+'worker_route_error'
  | 'worker_unreachable'
  | 'generation_mismatch'
- | 'generation_not_drained'
- | 'secret_name_reserved'
  | 'input_invalid';
-export interface CloudflareErrorDetail {
-    readonly code: number;
-    readonly message: string;
-}
 export declare class WatchCustodyError extends Error {
     readonly code: WatchCustodyErrorCode;
     readonly status: number | undefined;
-    readonly cloudflareErrors: readonly CloudflareErrorDetail[];
     readonly routeError: string | undefined;
     constructor(code: WatchCustodyErrorCode, message: string, detail?: {
         status?: number;
-        cloudflareErrors?: readonly CloudflareErrorDetail[];
         routeError?: string;
     });
 }

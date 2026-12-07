@@ -153,7 +153,7 @@ class FakeSession implements Session {
  */
 export class FakeMeasurementAdapter implements RuntimeAdapter {
   readonly descriptor = freezeRuntimeAdapterDescriptor({
-    id: 'pi', selectionModes: ['device-default'], requiresMcpToolsetToolObservation: true,
+    id: 'pi', selectionModes: ['device-default'], coordinator: 'tools-off', requiresMcpToolsetToolObservation: true,
     capabilities: { steer: false, resume: false, mcpToolsets: true, approvalInteractive: false },
   });
   readonly behaviors: FakeBehavior[] = [];

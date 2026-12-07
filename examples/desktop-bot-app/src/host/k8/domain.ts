@@ -4,6 +4,10 @@
  */
 import { hostname } from 'node:os';
 import path from 'node:path';
+import type { ProviderConfiguration } from '@byok-sdk/bot-collaboration';
+import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
+import { mergeModelProfile } from '@byok-sdk/protocol';
+import { hash } from '@byok-sdk/server/execution-core/canonical';
 import brand from '../../../brand.config.ts';
 import type { BoardMethods } from '../../bridge/domains/board.ts';
 import type { BotMethods } from '../../bridge/domains/bot.ts';
@@ -11,13 +15,14 @@ import type { RoomMethods } from '../../bridge/domains/room.ts';
 import type { RoutineMethods } from '../../bridge/domains/routine.ts';
 import type { ThreadMethods } from '../../bridge/domains/thread.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
+import { EFFECTS_READER_TOOLSET_IDS } from '../../effects/protocol.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { composeReport, patchReport, readReport, ReportService } from '../reports/service.ts';
 import { dreamingOption, settingsFile, settingsStore } from '../settings/store.ts';
-import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
+import type { ProviderExhaustionView, ProviderModelView, ProviderQuotaSummary, ProvidersView } from '../settings/types.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { checkConnectorSwitch, connectorsParams, connectorsView, setConnectorParams } from '../connectors/view.ts';
 import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
@@ -40,30 +45,48 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const hostDir = path.join(context.hostStorageRoot, 'host');
   const store = context.store;
   const catalogOf = (profiles: Parameters<typeof executionCatalog>[3]) =>
-    executionCatalog(brand, deviceId, context.adapters, profiles, context.mcpToolsets.reservedIds);
+    executionCatalog(
+      brand, deviceId, context.adapters, profiles,
+      context.mcpToolsets.reservedIds.filter(id => !(EFFECTS_READER_TOOLSET_IDS as readonly string[]).includes(id)),
+    );
   let catalog: ReturnType<typeof executionCatalog>;
+  let opened: Conversation | undefined;
   let conversation: Conversation;
   const effects = context.effects;
   const watches = context.watches;
+  // ADR-043 revised: Bot resource folders stay in the Host store and reach executor reader Turns through K8 `resolveOfferOptions`.
+  const resources = new BotResources({
+    store, hostStorageRoot: context.hostStorageRoot,
+    supports: botId => {
+      const model = store.bots().find(bot => bot.id === botId)?.model;
+      return catalog.choices.some(choice => choice.id === model && choice.resources);
+    },
+  });
   // ADR-059 D14: the connection is device-wide; the Bots that may use it are the store's switches.
   const watchOptions = watches?.k8Options(() => store.connectorBots('cloudflare'));
   try {
-    const connector = await effects.bind({
-      store,
-      offerChanged: () => conversation.offerChanged(),
-    }, store.bots().filter(bot => bot.archived).map(bot => bot.id));
     catalog = catalogOf(await context.profiles.load());
     // The dreaming setting applies from this start on; a damaged settings file stops the Host here.
     const settings = await settingsStore(settingsFile(context.hostStorageRoot)).read();
-    conversation = await Conversation.open({
+    conversation = opened = await Conversation.open({
       server: context.server, turnUsageSink: context.usage?.turnUsageSink, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
-      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(), effects: { offer: effects.offer, connector },
+      runtime: context.runtime,
+      resourceFolders: botId => resources.folders(botId),
+      onBotCreated: bot => context.offerOptions.bind(bot.resolveOfferOptions),
+      timeZones: routineTimeZones(),
       ...(watches ? { watches: {
         options: watchOptions!, connected: () => watches.connected(), confirmable: () => watches.confirmable(),
         connector: port => watches.connector(port),
       } } : {}),
     });
+    await effects.bind({
+      store,
+      daemon: context.daemon,
+      server: context.server,
+      serverUrl: context.daemonConfig.serverUrl,
+      activeTurn: (taskId, agentRef) => conversation.widgetCaller(taskId, agentRef).activeTurn(),
+    }, store.bots().filter(bot => bot.archived).map(bot => bot.id));
     // ADR-059 D6: the inbox reader starts once K8 can commit what it reads.
     await watches?.bind({
       recordWatchHits: (bindingId, hits) => conversation.bot.recordWatchHits(bindingId, hits),
@@ -79,6 +102,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   } catch (error) {
     await watches?.close();
     await effects.close();
+    await opened?.close();
     throw error;
   }
   const toolsets = context.mcpToolsets;
@@ -86,27 +110,95 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   toolsets.bindPolicy({
     bots: () => store.bots(),
     active: () => conversation.activeToolsetUses(),
-    setReadOnlyToolsets: ids => conversation.bot.setReadOnlyToolsets(ids),
   });
   skills.bindPolicy({
     bots: () => store.bots(),
     active: () => conversation.activeSkillUses(),
   });
-  // #2713: each Bot's resources are its file scope on the daemon; the Host restored them before the daemon started.
-  const resources = new BotResources({
-    store, daemon: context.daemon, hostStorageRoot: context.hostStorageRoot,
-    supports: botId => {
-      const model = store.bots().find(bot => bot.id === botId)?.model;
-      return catalog.choices.some(choice => choice.id === model && choice.resources);
-    },
-  });
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
-    pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId), queuedCards: () => effects.queuedCards(),
+    pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId),
+    desktopQueueReason: threadId => effects.desktopQueueReason({ threadId }),
     hasResources: botId => resources.has(botId),
     deviceName: hostname().replace(/\.local$/i, ''),
     watchFacts: watchOptions ? () => watchOptions.facts() : undefined,
+  });
+  const providersView = (): ProvidersView => {
+    const now = Date.now();
+    const state = conversation.bot.snapshot();
+    const configuration: ProviderConfiguration = state.providers?.configuration ?? {};
+    const usage = state.providers?.usage ?? {};
+    const activeExhausted: ProviderExhaustionView[] = Object.values(state.providers?.exhausted ?? {})
+      .filter(mark => mark.until > now)
+      .map(mark => ({
+        deviceId: mark.deviceId,
+        provider: mark.provider,
+        until: mark.until,
+        turnId: mark.turnId,
+        ...(mark.scope === undefined ? {} : { scope: mark.scope }),
+      }));
+    const exhaustedByKey = new Map(activeExhausted.filter(mark => mark.deviceId === deviceId).map(mark => [mark.provider, mark] as const));
+    const models: ProviderModelView[] = catalog.choices.map(choice => {
+      const template = catalog.models[choice.id];
+      const descriptor = context.runtime.describe(deviceId, choice.runtime);
+      const executor = descriptor?.readerResourceFolders === true
+        && descriptor.capabilities.resume === true
+        && descriptor.capabilities.durableLane !== true;
+      const overlay = configuration.overlays && Object.hasOwn(configuration.overlays, choice.id) ? configuration.overlays[choice.id] : undefined;
+      const effective = mergeModelProfile(template?.logicalModelId, overlay);
+      const rawUsage = usage[hash([deviceId, choice.runtime])];
+      const quota: ProviderQuotaSummary | undefined = rawUsage === undefined ? undefined : rawUsage.kind === 'available'
+        ? {
+          kind: 'available',
+          readAt: rawUsage.readAt,
+          rateLimited: rawUsage.rateLimited,
+          windows: rawUsage.windows.map(window => ({
+            usedRatio: window.usedRatio,
+            ...(window.scope === undefined ? {} : { scope: window.scope }),
+            ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
+          })),
+        }
+        : { kind: rawUsage.kind, readAt: rawUsage.readAt };
+      const exhausted = exhaustedByKey.get(choice.id);
+      return {
+        id: choice.id,
+        label: choice.label,
+        runtime: choice.runtime,
+        ...(template?.logicalModelId === undefined ? {} : { logicalModelId: template.logicalModelId }),
+        ...(descriptor?.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
+        executor,
+        effort: descriptor?.supportsEffort === true,
+        keyProfile: choice.keyProfile,
+        effective,
+        ...(quota === undefined ? {} : { quota }),
+        ...(exhausted === undefined ? {} : { exhausted }),
+      };
+    });
+    return { deviceId, configuration, models, exhausted: activeExhausted };
+  };
+  context.providers.bind({
+    view: providersView,
+    setConfiguration: async configuration => {
+      try {
+        await conversation.setProviderConfiguration(configuration);
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith('Invalid coordinator model:')) {
+          throw new BridgeError('invalid_params', `invalid_coordinator_model: ${error.message}`);
+        }
+        if (error instanceof Error && error.message.startsWith('Invalid thread model')) {
+          throw new BridgeError('invalid_params', `invalid_thread_model: ${error.message}`);
+        }
+        throw error;
+      }
+      service.changed();
+      return providersView();
+    },
+    clearExhaustion: async (targetDeviceId, provider) => {
+      await conversation.clearProviderExhaustion(targetDeviceId, provider);
+      service.changed();
+      return providersView();
+    },
   });
   context.tasks.bindOwners(() => conversation.taskOwners());
   const unsubscribe = context.profiles.subscribe(async profiles => {
@@ -143,11 +235,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'board.view': params => service.view(params),
       // Roster mutations take the toolset lock before the skills lock.
       'bot.save': params => toolsets.exclusive(() => skills.exclusive(check => service.saveBot(params, check))),
-      'bot.archive': params => toolsets.exclusive(() => skills.exclusive(async () => {
-        const result = await service.archiveBot(params);
-        resources.clear((params as { id: string }).id);
-        return result;
-      })),
+      'bot.archive': params => toolsets.exclusive(() => skills.exclusive(() => service.archiveBot(params))),
       'bot.memory': params => service.memory(params),
       'bot.memoryFile': params => service.memoryFile(params),
       'bot.library': params => service.library(params),
@@ -161,7 +249,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       },
       'bot.resources': params => resources.view(params),
       // Adding a resource checks the Bot's model, so it takes the roster locks: a concurrent bot.save cannot move the
-      // Bot to a model without a file scope between that check and the store commit.
+      // Bot to a model without resource folder support between that check and the store commit.
       'bot.linkFolder': params => toolsets.exclusive(() => skills.exclusive(async () => {
         const result = await resources.linkFolder(params);
         service.changed();
@@ -203,6 +291,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       'thread.send': params => service.send(params),
       'thread.clear': params => service.clear(params),
       'thread.open': params => service.openThread(params),
+      'thread.rename': params => service.renameThread(params),
       'thread.close': params => service.closeThread(params),
       'thread.reopen': params => service.reopenThread(params),
       'thread.markViewed': params => service.markViewed(params),

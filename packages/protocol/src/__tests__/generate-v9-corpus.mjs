@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Generate the initial v9 corpus from the frozen v8 evidence and wire v9 additions. */
+/** Regenerate the synthesized v9 corpus rows, preserving independently appended envelopes. */
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const golden = name => new URL(`./golden/${name}`, import.meta.url);
@@ -93,9 +93,42 @@ const agyEnvelopes = [
   payload,
 }));
 
-writeLines('v9.envelopes.ndjson', [...v8Envelopes.map(envelope), ...agyEnvelopes]);
-writeLines('v9.http.ndjson', readLines('v8.http.ndjson').map(line => ({
+const sealedDecline = v8Envelopes.find(row => row.type === 'task.decline' && row.payload.sealed && row.payload.code === 'agent_home_reader_busy');
+const readerDeclines = [
+  { reason: 'Reader handoff is unavailable', retryable: false, code: 'reader_session_unavailable' },
+  { ...sealedDecline.payload, retryable: false, code: 'reader_session_unavailable' },
+].map((payload, index) => ({
+  ...envelope(sealedDecline), id: `00000000-0000-4000-8000-00000000421${2 + index}`, payload,
+}));
+const writerOffer = v8Envelopes.find(row => row.type === 'task.offer' && row.payload.instruction
+  && row.payload.sealing === undefined && row.payload.homeAccess === undefined && row.payload.session.mode === 'fresh');
+const coordinatorTask = { task_id: 'task-golden-coordinator' };
+const coordinatorRows = [
+  { ...envelope(writerOffer), ...coordinatorTask, id: '00000000-0000-4000-8000-000000004214',
+    payload: { ...writerOffer.payload, coordinator: true } },
+  { ...envelope(sealedDecline), ...coordinatorTask, id: '00000000-0000-4000-8000-000000004215',
+    payload: { reason: 'Runtime does not support coordinator offers', retryable: false, code: 'coordinator_unsupported' } },
+  { ...envelope(sealedDecline), id: '00000000-0000-4000-8000-000000004216',
+    payload: { ...sealedDecline.payload, retryable: false, code: 'coordinator_unsupported' } },
+];
+const envelopes = new Map(readLines('v9.envelopes.ndjson').map(row => [row.id, row]));
+const readerHarness = { id: 'pi', readerResourceFolders: true, capabilities: { resume: true, selectionModes: ['device-default'], effort: false } };
+const readerDiscovery = { harnesses: [readerHarness] };
+const hello = v8Envelopes.find(row => row.type === 'conn.hello');
+const readerHello = {
+  ...envelope(hello),
+  id: '00000000-0000-4000-8000-000000004217',
+  payload: { ...discovery(hello.payload), ...readerDiscovery },
+};
+for (const row of [...v8Envelopes.map(envelope), ...agyEnvelopes, ...readerDeclines, ...coordinatorRows, readerHello]) {
+  envelopes.set(row.id, row);
+}
+writeLines('v9.envelopes.ndjson', [...envelopes.values()]);
+const http = readLines('v8.http.ndjson').map(line => ({
   ...line,
   body: JSON.stringify(httpValue(line.surface, JSON.parse(line.body))),
   value: httpValue(line.surface, line.value),
-})));
+}));
+const readerPresence = { level: 'online', ...readerDiscovery };
+http.push({ surface: 'PresencePublishRequest', body: JSON.stringify(readerPresence), value: readerPresence });
+writeLines('v9.http.ndjson', http);

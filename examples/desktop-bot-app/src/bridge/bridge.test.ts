@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BridgeClient, type HostChild } from './client.ts';
-import { BRIDGE_VERSION, BridgeError, buildBridgeContract, encodeMessage } from './protocol.ts';
+import { BRIDGE_VERSION, BridgeError, buildBridgeContract, decodeHostMessage, encodeMessage, type HostBridgeEvent } from './protocol.ts';
 import { serveBridge } from './server.ts';
 
 /** A domain as a `src/bridge/domains/` module declares one. */
@@ -29,19 +29,30 @@ describe('desktop bridge', () => {
     expect(await host.exited).toBe(0);
   });
 
-  it('fails closed on a bridge version mismatch from either side', async () => {
-    const host = stubHost();
-    host.stdin.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION + 1 } }));
-    const [line] = await once(createInterface({ input: host.stdout }), 'line') as [string];
-    expect(JSON.parse(line)).toMatchObject({ id: 1, error: { code: 'bridge_version_mismatch' } });
-    expect((await once(host, 'exit'))[0]).toBe(1);
+  it('fails closed on an older (v26) or newer bridge version from either side', async () => {
+    for (const badVersion of [BRIDGE_VERSION - 1, BRIDGE_VERSION + 1]) {
+      const host = stubHost();
+      host.stdin.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: badVersion } }));
+      const [line] = await once(createInterface({ input: host.stdout }), 'line') as [string];
+      expect(JSON.parse(line)).toMatchObject({ id: 1, error: { code: 'bridge_version_mismatch' } });
+      expect((await once(host, 'exit'))[0]).toBe(1);
 
-    const script = `require('node:readline').createInterface({ input: process.stdin }).on('line', line => process.stdout.write(
-      JSON.stringify({ id: JSON.parse(line).id, result: { bridgeVersion: ${BRIDGE_VERSION + 1} } }) + '\\n'))`;
-    const shell = spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'ignore'] });
-    const exited = once(shell, 'exit');
-    await expect(BridgeClient.connect(shell)).rejects.toMatchObject({ code: 'bridge_version_mismatch' });
-    expect((await exited)[1]).toBe('SIGTERM');
+      const script = `require('node:readline').createInterface({ input: process.stdin }).on('line', line => process.stdout.write(
+        JSON.stringify({ id: JSON.parse(line).id, result: { bridgeVersion: ${badVersion} } }) + '\\n'))`;
+      const shell = spawn(process.execPath, ['-e', script], { stdio: ['pipe', 'pipe', 'ignore'] });
+      const exited = once(shell, 'exit');
+      await expect(BridgeClient.connect(shell)).rejects.toMatchObject({ code: 'bridge_version_mismatch' });
+      expect((await exited)[1]).toBe('SIGTERM');
+    }
+  });
+
+  it('decodes and forwards watch.auth device-code bridge events (ADR-058 D5)', () => {
+    const event: HostBridgeEvent = {
+      event: 'watch.auth',
+      auth: { state: 'challenge', mode: 'device-code', verificationUrl: 'https://dash.cloudflare.com/oauth2/device', userCode: 'ABCD-1234' },
+    };
+    expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
+    expect(() => decodeHostMessage(JSON.stringify({ event: 'unknown', payload: {} }))).toThrow(BridgeError);
   });
 
   it('answers a domain method through the Host bridge; a refused param or a failing handler answers only that call', async () => {
@@ -84,9 +95,19 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(3);
-    expect(contract.bridgeVersion).toBe(26);
-    expect(contract.rendererMethods).toContain('watch.deleteSecret');
-    expect(contract.hostMethods).toContain('watch.deleteSecret');
+    expect(contract.bridgeVersion).toBe(27);
+    expect(contract.rendererMethods).toEqual(expect.arrayContaining([
+      'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
+      'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.deleteSecret',
+      'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode',
+    ]));
+    expect(contract.hostMethods).toEqual(expect.arrayContaining([
+      'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
+      'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.deleteSecret',
+      'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode',
+    ]));
+    expect(contract.rendererMethods).not.toContain('watch.verifyEditor');
+    expect(contract.hostMethods).not.toContain('watch.verifyEditor');
     expect(contract.rendererMethods).toContain('bot.library');
     expect(contract.hostMethods).toContain('bot.library');
     expect(contract.mainMethods).not.toContain('bot.library');
