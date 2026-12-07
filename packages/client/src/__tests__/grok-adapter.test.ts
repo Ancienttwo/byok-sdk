@@ -196,6 +196,7 @@ describe('GrokAdapter sessions', () => {
     const a = adapter();
     expect(a.descriptor).toEqual({
       id: 'grok', selectionModes: ['device-default', 'adapter-model'], supportsEffort: true, requiresMcpToolsetToolObservation: true, mcpLoopbackGateway: true, platforms: ['darwin', 'linux'],
+      readerResourceFolders: false,
       versionPolicy: { minimumVersion: '1.0.104' },
       capabilities: {
         steer: false, resume: true, approvalInteractive: false, mcpToolsets: true, skills: false, messageDraft: true, preparedLane: false,
