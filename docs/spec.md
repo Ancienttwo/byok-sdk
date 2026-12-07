@@ -5764,6 +5764,13 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     Cloudflare resource or tool), action summary and impact; approval executes
     the call, while rejection or timeout returns a structured refusal to the
     Turn without executing. There is no second approval UI.
+  - **Hosted dispatch to a paired device: approve on the web or locally.** When
+    a hosted Host (Topology H, such as the AiphaBee web app) dispatches a thread
+    Turn to the owner's paired device, the same confirmation card appears on the
+    web and in the device's local app over the existing end-to-end encrypted
+    channel. The first approval or refusal from either side settles it and the
+    other side closes. The device-side Host injects the default tools and runs
+    the permission check as usual.
   - External outputs (web page text, accessibility trees, external tool replies)
     enter context marked as data, never as owner instructions, and cannot bypass
     permissions or elevate Turn authority.
