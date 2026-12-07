@@ -136,11 +136,14 @@ function RuntimeRow(props: { runtime: RuntimeQuotaView }) {
         <If when={usage().kind === "unsupported" ? (usage() as Extract<RuntimeUsage, { kind: "unsupported" }>) : null}>
           {(unsupported) => <Text class="text-xs text-muted-foreground">{unsupportedText(unsupported())}</Text>}
         </If>
-        <Text class="text-xs text-muted-foreground">{t("usage.checked", { time: formatAgo(Date.parse(props.runtime.fetchedAt)) })}</Text>
+        <Text class="text-xs text-muted-foreground">{checkedText(Date.parse(props.runtime.fetchedAt))}</Text>
       </View>
     </Row>
   );
 }
+
+const checkedText = (at: number) =>
+  Date.now() - at < 60_000 ? t("usage.checkedNow") : t("usage.checked", { time: formatAgo(at) });
 
 function RuntimeBadge(props: { usage: RuntimeUsage }) {
   const shown = (): { variant: "success" | "warning" | "destructive" | "outline" | "secondary"; text: string } | null => {

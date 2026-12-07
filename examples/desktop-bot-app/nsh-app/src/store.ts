@@ -353,7 +353,7 @@ export const connectView = resource(
 /** Whether this build has anything under Settings › Connect apps (ADR-065 D2: both slots are optional). */
 export const connectAppsAvailable = () => {
   const view = connectView();
-  return view !== undefined && (view.account !== null || view.inboundMcp !== null);
+  return Boolean(view?.account ?? view?.inboundMcp);
 };
 
 /** Reads `connect.view` again (Retry, and after a Connect mutation). */

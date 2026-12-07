@@ -1422,10 +1422,7 @@
   "permissions.product.help": "These come with the app. They only read, and can't be changed or removed here.",
   "permissions.product.attachment.all_bots": "Every Bot has it",
   "permissions.product.attachment.selectable": "Each Bot can choose it",
-  "permissions.product.origins": "works for %{origins}",
   "permissions.product.noTools": "No tools run without asking",
-  "permissions.origin.local": "this computer",
-  "permissions.origin.cloud": "the web",
   "permissions.rule.toolsets": "Your MCP tools",
   "permissions.rule.files": "Files",
   "permissions.rule.effects": "Browser, desktop and Cloudflare actions",
@@ -1457,5 +1454,9 @@
   "permissions.refusal.permission_origin_invariant": "That rule is locked for requests from the web.",
   "permissions.refusal.permission_revision_conflict": "The rules changed meanwhile. They're shown again; try once more.",
   "permissions.refusal.permission_toolset_not_admitted": "Only tools a Bot already uses can be allowed.",
-  "permissions.refusal.permission_store_failed": "The rules couldn't be saved. Try again."
+  "permissions.refusal.permission_store_failed": "The rules couldn't be saved. Try again.",
+  "usage.checkedNow": "Checked just now",
+  "permissions.product.origins.both": "for requests from this computer and the web",
+  "permissions.product.origins.local": "only for requests from this computer",
+  "permissions.product.origins.cloud": "only for requests from the web"
 }

@@ -96,8 +96,11 @@ function ProductToolsetRow(props: { toolset: LockedToolsetView; cloud: boolean }
     const names = props.toolset.servers.flatMap((server) => server.approveTools);
     return names.length === 0 ? t("permissions.product.noTools") : names.join(", ");
   };
-  const origins = () =>
-    props.toolset.allowedOrigins.map((origin) => t(`permissions.origin.${origin}`)).join(" · ");
+  const origins = () => {
+    const local = props.toolset.allowedOrigins.includes("local");
+    const cloud = props.toolset.allowedOrigins.includes("cloud");
+    return t(`permissions.product.origins.${local && cloud ? "both" : cloud ? "cloud" : "local"}`);
+  };
   return (
     <Row testID={`permissions-product-${props.toolset.id}`} start>
       <View class="flex-1 min-w-40 gap-1">
@@ -110,7 +113,7 @@ function ProductToolsetRow(props: { toolset: LockedToolsetView; cloud: boolean }
         </If>
         <Text class="text-xs text-muted-foreground">
           {t(`permissions.product.attachment.${props.toolset.attachment}`)}
-          {props.cloud ? ` · ${t("permissions.product.origins", { origins: origins() })}` : ""}
+          {props.cloud ? ` · ${origins()}` : ""}
         </Text>
         <Text class="text-xs font-mono text-muted-foreground">{tools()}</Text>
       </View>

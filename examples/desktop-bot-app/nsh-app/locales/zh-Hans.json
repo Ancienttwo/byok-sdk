@@ -1422,10 +1422,7 @@
   "permissions.product.help": "这些工具随应用提供，只读取数据，在这里无法更改或删除。",
   "permissions.product.attachment.all_bots": "所有 Bot 都有",
   "permissions.product.attachment.selectable": "每个 Bot 可自选",
-  "permissions.product.origins": "适用于%{origins}",
   "permissions.product.noTools": "没有免询问的工具",
-  "permissions.origin.local": "本机",
-  "permissions.origin.cloud": "网页",
   "permissions.rule.toolsets": "你的 MCP 工具",
   "permissions.rule.files": "文件",
   "permissions.rule.effects": "浏览器、桌面和 Cloudflare 操作",
@@ -1457,5 +1454,9 @@
   "permissions.refusal.permission_origin_invariant": "该规则对来自网页的请求是锁定的。",
   "permissions.refusal.permission_revision_conflict": "规则已被更改，已重新显示，请再试一次。",
   "permissions.refusal.permission_toolset_not_admitted": "只能允许 Bot 已在用的工具。",
-  "permissions.refusal.permission_store_failed": "规则无法保存，请重试。"
+  "permissions.refusal.permission_store_failed": "规则无法保存，请重试。",
+  "usage.checkedNow": "刚刚读取",
+  "permissions.product.origins.both": "适用于本机和网页发来的请求",
+  "permissions.product.origins.local": "仅适用于本机发来的请求",
+  "permissions.product.origins.cloud": "仅适用于网页发来的请求"
 }

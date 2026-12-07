@@ -1422,10 +1422,7 @@
   "permissions.product.help": "這些工具隨應用提供，只讀取資料，在這裡無法變更或移除。",
   "permissions.product.attachment.all_bots": "所有 Bot 都有",
   "permissions.product.attachment.selectable": "每個 Bot 可自選",
-  "permissions.product.origins": "適用於%{origins}",
   "permissions.product.noTools": "沒有免詢問的工具",
-  "permissions.origin.local": "本機",
-  "permissions.origin.cloud": "網頁",
   "permissions.rule.toolsets": "你的 MCP 工具",
   "permissions.rule.files": "檔案",
   "permissions.rule.effects": "瀏覽器、桌面和 Cloudflare 操作",
@@ -1457,5 +1454,9 @@
   "permissions.refusal.permission_origin_invariant": "該規則對來自網頁的請求是鎖定的。",
   "permissions.refusal.permission_revision_conflict": "規則已被變更，已重新顯示，請再試一次。",
   "permissions.refusal.permission_toolset_not_admitted": "只能允許 Bot 已在使用的工具。",
-  "permissions.refusal.permission_store_failed": "規則無法儲存，請重試。"
+  "permissions.refusal.permission_store_failed": "規則無法儲存，請重試。",
+  "usage.checkedNow": "剛剛讀取",
+  "permissions.product.origins.both": "適用於本機和網頁發來的請求",
+  "permissions.product.origins.local": "僅適用於本機發來的請求",
+  "permissions.product.origins.cloud": "僅適用於網頁發來的請求"
 }
