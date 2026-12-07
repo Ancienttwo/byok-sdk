@@ -1,11 +1,14 @@
-/** Test harness: a fake backend executable and the real runner role as a child process speaking the JSON-lines wire. */
+/** Test harness: a fake MCP backend executable and the real runner role as a child process speaking JSON lines. */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { EFFECTS_RUNNER_COMMAND, runnerToHostSchema, type BrowserSessionConfig, type DesktopSessionConfig, type HostToRunner, type RunnerToHost, type RunReport } from '../../protocol.ts';
+import {
+  EFFECTS_RUNNER_COMMAND, runnerToHostSchema,
+  type BrowserSessionConfig, type DesktopSessionConfig, type HostToRunner, type RunnerToHost, type ToolCallReport,
+} from '../../protocol.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ENTRY = path.join(here, 'entry.ts');
@@ -27,22 +30,17 @@ export interface FakeBackend {
 }
 
 const backendRoots: string[] = [];
-/**
- * Removes every fake backend root made so far. Call it once the runners are gone: an orphaned fake server may still
- * append to its log for a moment after its runner was killed, so the removal retries.
- */
 export function removeFakeBackends(): void {
   for (const root of backendRoots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 50 });
 }
 
-/** A temp root with a shell wrapper that runs the fake server on `scenario`, as a native executable would be run. */
 export function fakeBackend(scenario: Record<string, unknown>): FakeBackend {
   const root = mkdtempSync(path.join(tmpdir(), 'byok-fx-'));
   backendRoots.push(root);
   const scenarioPath = path.join(root, 'scenario.json');
   const logPath = path.join(root, 'backend.jsonl');
   writeFileSync(scenarioPath, JSON.stringify(scenario));
-  const executable = path.join(root, scenario.server === 'agent-desktop' ? 'agent-desktop' : 'agent-browser');
+  const executable = path.join(root, scenario.server === 'cua-driver' ? 'cua-driver' : 'agent-browser');
   writeFileSync(executable, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE)} ${JSON.stringify(scenarioPath)} ${JSON.stringify(logPath)} "$@"\n`);
   chmodSync(executable, 0o755);
   const log = () => existsSync(logPath)
@@ -55,20 +53,37 @@ export function fakeBackend(scenario: Record<string, unknown>): FakeBackend {
   };
 }
 
-export function browserConfig(backend: FakeBackend): BrowserSessionConfig {
+export function browserConfig(backend: FakeBackend, session = 'bot-b1'): BrowserSessionConfig {
+  const runtimeDir = process.platform === 'win32'
+    ? path.join(backend.root, `rt-${session}`)
+    : (() => {
+        const shortRoot = mkdtempSync(path.join('/tmp', 'byok-fx-rt-'));
+        backendRoots.push(shortRoot);
+        return path.join(shortRoot, session);
+      })();
   return {
-    backend: 'agent-browser', executable: backend.executable, chromeExecutable: '/opt/chrome-for-testing/chrome',
-    session: 'bot-b1', profileDir: path.join(backend.root, 'bot-b1', 'profile'), stateDir: path.join(backend.root, 'bot-b1', 'run'),
-    runtimeDir: path.join(backend.root, 'rt-b1'),
+    backend: 'agent-browser',
+    executable: backend.executable,
+    chromeExecutable: '/opt/chrome-for-testing/chrome',
+    session,
+    profileDir: path.join(backend.root, session, 'profile'),
+    stateDir: path.join(backend.root, session, 'run'),
+    runtimeDir,
   };
 }
 
 export function desktopConfig(backend: FakeBackend): DesktopSessionConfig {
-  return { backend: 'agent-desktop', executable: backend.executable, stateDir: path.join(backend.root, 'desktop', 'run') };
+  return {
+    backend: 'cua-driver',
+    executable: backend.executable,
+    stateDir: path.join(backend.root, 'desktop', 'run'),
+  };
 }
 
 /** A variable the runner must never hand to a backend. */
 export const HOST_SECRET = 'BYOK_TEST_HOST_SECRET';
+
+export type AuthorizePrompt = Extract<RunnerToHost, { type: 'authorize' }>;
 
 export class Runner {
   readonly child: ChildProcessWithoutNullStreams;
@@ -80,7 +95,8 @@ export class Runner {
 
   constructor(args: readonly string[] = []) {
     this.child = spawn(process.execPath, ['--no-warnings', ENTRY, EFFECTS_RUNNER_COMMAND, ...args], {
-      stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, [HOST_SECRET]: 'host-only' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, [HOST_SECRET]: 'host-only' },
     });
     this.child.stderr.on('data', chunk => { this.stderr += chunk; });
     createInterface({ input: this.child.stdout }).on('line', line => {
@@ -109,11 +125,34 @@ export class Runner {
     return this.next();
   }
 
-  async run(action: 'browser_run' | 'desktop_run', draft: unknown, runId = `run-${Math.random().toString(36).slice(2)}`): Promise<RunReport> {
-    this.send({ type: 'run', runId, action, draft } as HostToRunner);
-    const message = await this.next();
-    if (message.type !== 'report') throw new Error(`expected a report, got ${message.type}`);
-    return message.report;
+  async call(
+    tool: string,
+    args: Record<string, unknown> = {},
+    options: {
+      readonly callId?: string;
+      readonly grants?: readonly string[];
+      readonly onAuthorize?: (prompt: AuthorizePrompt) => { readonly approved: boolean; readonly reason?: string };
+    } = {},
+  ): Promise<{ readonly report: ToolCallReport; readonly prompts: readonly AuthorizePrompt[] }> {
+    const callId = options.callId ?? `call-${Math.random().toString(36).slice(2)}`;
+    const prompts: AuthorizePrompt[] = [];
+    this.send({ type: 'call', callId, tool, arguments: args, grants: [...(options.grants ?? [])] });
+    for (;;) {
+      const message = await this.next();
+      if (message.type === 'authorize') {
+        prompts.push(message);
+        const verdict = options.onAuthorize ? options.onAuthorize(message) : { approved: true };
+        this.send({
+          type: 'authorization',
+          callId: message.callId,
+          approved: verdict.approved,
+          ...(verdict.reason === undefined ? {} : { reason: verdict.reason }),
+        });
+        continue;
+      }
+      if (message.type !== 'result') throw new Error(`expected result, got ${message.type}`);
+      return { report: message.result, prompts };
+    }
   }
 
   async close(): Promise<number | null> {

@@ -295,11 +295,16 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     { access: 'read', decision: 'deny', expectAsk: false, expectDeny: true },
     { expectAsk: true, expectDeny: false },
     { access: 'high-risk', decision: 'allow', expectAsk: true, expectDeny: false },
-  ] as const)('authorizes a Host MCP call before dispatch with policy %j', async ({ expectAsk, expectDeny, ...rule }) => {
+    { access: 'write', decision: 'allow', taskContext: true, command: 'sudo sample', expectAsk: false, expectDeny: false },
+    { access: 'write', decision: 'deny', taskContext: true, expectAsk: false, expectDeny: true },
+    { access: 'write', decision: 'allow', taskContext: true, tool: 'unlisted', expectAsk: false, expectDeny: true },
+  ] as const)('authorizes a Host MCP call before dispatch with policy %j', async ({ expectAsk, expectDeny, taskContext, command, tool = 'echo', ...rule }) => {
     const runner = path.join(import.meta.dirname, 'fixtures', 'toolset-echo-mcp.mjs');
     const audit = path.join(testScratchRoot(), 'tool-calls.jsonl');
     const harness = await start({
-      hostReservedToolsets: { effects: { mcpServers: { effects: { command: process.execPath, args: [runner, audit] } } } },
+      hostReservedToolsets: { effects: { mcpServers: { effects: {
+        command: process.execPath, args: [runner, audit], ...(taskContext ? { taskContext } : {}),
+      } } } },
       readerToolsetDefaults: ['effects'],
       resolveOfferOptions: () => ({ mcpToolRules: [{ server: 'effects', tool: 'echo', ...rule }] }),
     });
@@ -309,7 +314,7 @@ describe('memory-reader Attempts in one Agent home (#317)', () => {
     const calledUpstream = () => readFileSync(audit, 'utf8').includes('"kind":"tools/call"');
     try {
       await client.connect();
-      const result = client.callTool('echo', { text: 'approval-bound call' });
+      const result = client.callTool(tool, { text: 'approval-bound call', ...(command === undefined ? {} : { command }) });
       if (expectAsk) {
         const pending = await server.waitFor(entry => entry.type === 'task.await_approval' && entry.task_id === 'mediated-reader');
         expect(calledUpstream()).toBe(false);

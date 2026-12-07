@@ -1,10 +1,10 @@
 /**
- * One `byok-effects-runner` child (ADR-058 D5): the Host executable re-entered under the runner's argv command, in a
+ * One `byok-effects-runner` child (ADR-058 D3): the Host executable re-entered under the runner's argv command, in a
  * process group of its own, speaking the JSON-lines wire of `src/effects/protocol.ts`. This file frames and checks the
  * lines and ends the group; the session (`sessions.ts`) owns what each message means.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { assignOwnedProcessToJob, type OwnedTreeJob } from '@byok-sdk/client/adapters';
+import type { OwnedTreeJob } from '@byok-sdk/client/adapters';
 import { resolveSystemTool } from '@byok-sdk/core/system-tool';
 import { runnerToHostSchema, RUNNER_LINE_MAX_BYTES, type HostToRunner, type RunnerToHost } from '../../effects/protocol.ts';
 
@@ -185,7 +185,8 @@ export class RunnerProcess {
     if (pid === undefined || this.#killed || !this.#alive) return;
     const assign = this.#jobObject
       ? this.#jobObject.assign(pid)
-      : assignOwnedProcessToJob(pid, this.#nativeAssetRoot === undefined ? undefined : { nativeAssetRoot: this.#nativeAssetRoot });
+      : import('@byok-sdk/client/adapters').then(({ assignOwnedProcessToJob }) =>
+          assignOwnedProcessToJob(pid, this.#nativeAssetRoot === undefined ? undefined : { nativeAssetRoot: this.#nativeAssetRoot }));
     const pending = assign.then(job => {
       if (this.#killed) {
         this.#jobReleased = true;

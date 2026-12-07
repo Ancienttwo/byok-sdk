@@ -11,6 +11,7 @@ import type { RoomMethods } from '../../bridge/domains/room.ts';
 import type { RoutineMethods } from '../../bridge/domains/routine.ts';
 import type { ThreadMethods } from '../../bridge/domains/thread.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
+import { EFFECTS_READER_TOOLSET_IDS } from '../../effects/protocol.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
 import { ConversationService } from '../conversation/service.ts';
@@ -40,30 +41,37 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const hostDir = path.join(context.hostStorageRoot, 'host');
   const store = HostStore.open(path.join(hostDir, 'store.sqlite'));
   const catalogOf = (profiles: Parameters<typeof executionCatalog>[3]) =>
-    executionCatalog(brand, deviceId, context.adapters, profiles, context.mcpToolsets.reservedIds);
+    executionCatalog(
+      brand, deviceId, context.adapters, profiles,
+      context.mcpToolsets.reservedIds.filter(id => !(EFFECTS_READER_TOOLSET_IDS as readonly string[]).includes(id)),
+    );
   let catalog: ReturnType<typeof executionCatalog>;
+  let opened: Conversation | undefined;
   let conversation: Conversation;
   const effects = context.effects;
   const watches = context.watches;
   // ADR-059 D14: the connection is device-wide; the Bots that may use it are the store's switches.
   const watchOptions = watches?.k8Options(() => store.connectorBots('cloudflare'));
   try {
-    const connector = await effects.bind({
-      store,
-      offerChanged: () => conversation.offerChanged(),
-    }, store.bots().filter(bot => bot.archived).map(bot => bot.id));
     catalog = catalogOf(await context.profiles.load());
     // The dreaming setting applies from this start on; a damaged settings file stops the Host here.
     const settings = await settingsStore(settingsFile(context.hostStorageRoot)).read();
-    conversation = await Conversation.open({
+    conversation = opened = await Conversation.open({
       server: context.server, productId: context.daemonConfig.productId, ledgerFile: path.join(hostDir, 'k8.sqlite'), store,
       execution: catalog.execution, models: catalog.models, dreaming: dreamingOption(settings.dreaming),
-      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(), effects: { offer: effects.offer, connector },
+      readOnlyToolsets: context.mcpToolsets.admittedToolsets(), timeZones: routineTimeZones(),
       ...(watches ? { watches: {
         options: watchOptions!, connected: () => watches.connected(), confirmable: () => watches.confirmable(),
         connector: port => watches.connector(port),
       } } : {}),
     });
+    await effects.bind({
+      store,
+      daemon: context.daemon,
+      server: context.server,
+      serverUrl: context.daemonConfig.serverUrl,
+      activeTurn: (taskId, agentRef) => conversation.widgetCaller(taskId, agentRef).activeTurn(),
+    }, store.bots().filter(bot => bot.archived).map(bot => bot.id));
     // ADR-059 D6: the inbox reader starts once K8 can commit what it reads.
     await watches?.bind({
       recordWatchHits: (bindingId, hits) => conversation.bot.recordWatchHits(bindingId, hits),
@@ -79,6 +87,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   } catch (error) {
     await watches?.close();
     await effects.close();
+    await opened?.close();
     store.close();
     throw error;
   }
@@ -104,7 +113,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
-    pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId), queuedCards: () => effects.queuedCards(),
+    pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId), queuedCards: () => new Set(),
     hasResources: botId => resources.has(botId),
     deviceName: hostname().replace(/\.local$/i, ''),
     watchFacts: watchOptions ? () => watchOptions.facts() : undefined,
