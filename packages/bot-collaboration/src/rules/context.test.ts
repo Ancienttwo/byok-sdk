@@ -14,7 +14,7 @@ function authority(): ContextState {
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Team owner', mainBot: true, archived: false, readyRevision: '1' } },
       rooms: {}, rounds: {}, seats: {}, notes: [{ id: 'n1', text: 'Note' }], homeOperations: [] },
     delegations: {}, replies: {}, turns: {},
-    threads: { thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 } },
+    threads: { thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } },
   };
   return new Proxy(state, { get(target, key, receiver) {
     if (STORED_HISTORY.includes(String(key))) throw new Error(`Read stored ${String(key)}`);
@@ -99,7 +99,7 @@ it('#1318: builds a history row from a bot-turn projection and its reply, which 
 });
 
 it('#2751: shows the Bot\'s own past reactions briefly on the history message line and current messageRefs, with no owner reactions section', () => {
-  const other = { id: 'other', botId: 'main', title: 'Other', origin: 'owner' as const, state: 'open' as const, createdAt: 0 };
+  const other = { id: 'other', botId: 'main', title: 'Other', origin: 'owner' as const, state: 'open' as const, createdAt: 0, lastTurnOrdinal: 0 };
   const t1: Turn = { ...turn('t1', 'First message'), endSeq: 5 };
   const t2: Turn = { ...turn('t2', 'Second message'), endSeq: 10 };
   const tOther: Turn = { ...turn('to', 'Other thread message'), threadId: 'other', endSeq: 1 };
@@ -171,8 +171,8 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
     },
     replies: {},
     threads: {
-      thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 },
-      'del:del1': { id: 'del:del1', botId: 'peer', title: 'Check filings', origin: 'delegation', state: 'open', createdAt: 0 },
+      thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 },
+      'del:del1': { id: 'del:del1', botId: 'peer', title: 'Check filings', origin: 'delegation', state: 'open', createdAt: 0, lastTurnOrdinal: 0 },
     },
     turns: {},
     cards: {},

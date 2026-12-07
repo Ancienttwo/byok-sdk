@@ -18,7 +18,7 @@ function state(archived = false, rejected: Rejection[] = []): SyncState<FreezeEx
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Owner', mainBot: true, archived, model: 'default', revision: '1', readyRevision: '1', execution } },
       rooms: {}, rounds: {}, seats: {}, notes: [], homeOperations: [] },
     delegations: {}, replies: {}, turns: {}, cards: {}, questions: {}, rejected, schemas: {}, audit: [], sequence: 0,
-    threads: { [mainThreadId('main')]: { id: mainThreadId('main'), botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 } },
+    threads: { [mainThreadId('main')]: { id: mainThreadId('main'), botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } },
   };
 }
 function turn(s: SyncState<FreezeExecution>, fields: Partial<Turn> = {}): Turn {

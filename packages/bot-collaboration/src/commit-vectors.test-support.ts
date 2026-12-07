@@ -11,6 +11,7 @@ import { TeamModeError, type TeamSnapshotBot, type TeamSnapshotRoom } from './ru
 import { BOT_TURN_OUTCOME_CONTRACT } from '@byok-sdk/protocol';
 import { OFFER_WAIT_MS, syncTurn, type SyncFacts, type SyncOptions, type SyncStep } from './rules/sync.js';
 import type { Conclusion, DelegationTimers, ReplyReadback } from './rules/delegation.js';
+import { addTurn } from './rules/turn.js';
 import type { Json } from './rules/turn.js';
 import { wouldDoRows } from './rules/autonomy.js';
 import type { CoalescePolicy } from './rules/coalesce.js';
@@ -45,8 +46,7 @@ export function seedCollaboration(state: CollaborationState, team: SeedTeam = 'l
     revision: '1', readyRevision: '1', execution: template('device', 'main'),
     // A new Bot starts in `observe` (#1229); the vectors that run autonomous actions seed the Main Bot as `auto`.
     autonomy: 'auto' }; addMainThread(state, 'main', 0);
-  state.turns.t1 = { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner' };
-  state.budgets.t1 = { continuation: 0, delegation: 0, thread: 0 };
+  addTurn(state, { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Work', hop: 0, authority: 'owner' }).status = 'processing';
   state.schemas.t1 = outcomeSchema('main', state, state.turns.t1);
   state.questions.q1 = { id: 'q1', turnId: 't1', value: { question: 'Go?', answerKind: 'text' } };
   state.cards.c1 = { id: 'c1', turnId: 't1', action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } }, state: 'pending', expiresAt: 0 };

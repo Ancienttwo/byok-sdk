@@ -1184,7 +1184,7 @@ export type LTestHost = Awaited<ReturnType<typeof openLTestHost>>;
 // ==== @byok-sdk/bot-collaboration dist/migration.d.ts ====
 import { type Conclusion, type Intent, type Json, type Occurrence, type RetryPolicy, type Routine, type RoutineDefinition } from '@byok-sdk/server/execution-core';
 import type { CollaborationState } from './model.js';
-export declare const SWITCH_EXPORT_VERSION = 3;
+export declare const SWITCH_EXPORT_VERSION = 4;
 export declare const SWITCH_SECTIONS: readonly ['collaboration', 'archived', 'intents', 'routines', 'occurrences', 'outbox', 'tombstones'];
 export type SwitchSection = typeof SWITCH_SECTIONS[number];
 export interface SwitchDevice {
@@ -2768,6 +2768,7 @@ export interface Thread {
     title: string;
     origin: ThreadOrigin;
     state: 'open' | 'closed';
+    lastTurnOrdinal: number;
     parentThreadId?: string;
     createdAt: number;
     closedAt?: number;
@@ -2911,6 +2912,7 @@ export interface Turn {
     root: string;
     botId: string;
     threadId?: string;
+    readonly ordinal?: number;
     source: TurnSource;
     request: string;
     images?: readonly InputImageBlobRef[];

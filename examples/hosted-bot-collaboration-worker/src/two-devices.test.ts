@@ -723,8 +723,10 @@ describe.skipIf(!RUN)('two device processes against one Worker H Host (#794 D3)'
         'agent-b': { ...main!, id: 'agent-b', name: 'B', role: 'Reviewer', mainBot: false, model: 'remote', execution: b } };
       state.turns.t1!.botId = 'agent-a';
       // Each Bot has its main thread (ADR-057 D1), and t1 moves with its Bot.
+      const lastTurnOrdinal = state.threads[mainThreadId('main')]!.lastTurnOrdinal;
       delete state.threads[mainThreadId('main')];
-      for (const botId of ['agent-a', 'agent-b']) state.threads[mainThreadId(botId)] = { id: mainThreadId(botId), botId, title: 'Main', origin: 'main', state: 'open', createdAt: 0 };
+      for (const botId of ['agent-a', 'agent-b']) state.threads[mainThreadId(botId)] = { id: mainThreadId(botId), botId, title: 'Main',
+        origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: botId === 'agent-a' ? lastTurnOrdinal : 0 };
       state.turns.t1!.threadId = mainThreadId('agent-a');
     });
     for (const device of devices) await substrate.store.bindDevice(scope, device.deviceId);

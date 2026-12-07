@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "e837463c2ae1f44874c86057a49827f078146eddb25fc58bbbc9e269d0976d66"
+    "snapshotSha256": "0ce7e4dbc3a823655a3c5b9f019fd3ff0296a6f1df081f1df6b0f015b2688cfc"
   },
   "configFields": {
     "status": "tracked",
@@ -23,13 +23,48 @@
       "items": [
         "export:@byok-sdk/client#UpgradeableRuntimeId"
       ]
+    },
+    {
+      "id": "k8-turn-ordinals",
+      "impact": "breaking",
+      "acceptance": "reject",
+      "summary": "K8 ledger format 9 stores absolute per-thread Turn ordinals (#2847). Keep older ledgers unchanged and open a new ledger at a new path. Update both owners to switch export format 4 before transferring a domain.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-turn-ordinals-and-approval-cards-2847",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
+        "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+        "export:@byok-sdk/bot-collaboration/host-kit#Turn",
+        "store:bot-collaboration-ledger"
+      ]
     }
   ],
   "changes": [
     {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
+      "change": "changed",
+      "entry": "k8-turn-ordinals"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+      "change": "changed",
+      "entry": "k8-turn-ordinals"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Turn",
+      "change": "changed",
+      "entry": "k8-turn-ordinals"
+    },
+    {
       "item": "export:@byok-sdk/client#UpgradeableRuntimeId",
       "change": "changed",
       "entry": "oar-0146-runtime-minimums"
+    },
+    {
+      "item": "store:bot-collaboration-ledger",
+      "change": "changed",
+      "before": "k4=1 k8=8 ddl-sha256=10c5abc21474e995",
+      "after": "k4=1 k8=9 ddl-sha256=10c5abc21474e995",
+      "entry": "k8-turn-ordinals"
     }
   ]
 }

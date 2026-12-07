@@ -8,8 +8,9 @@ import { LISTS, MAPS, ROOM_MESSAGE } from './layout';
  * refused the same way. Version 5 (ADR-058 D4): a claimed card holds its run on the card, not as a card row with a try, so a
  * scope written by version 4 is refused the same way. Version 6 (#2751): collaboration state held owner `reactions` rows.
  * Version 7 (#2751): `reactions` rows hold each human input message's Bot emoji list (`string[]`).
+ * Version 8 (#2847): each thread keeps its Turn counter and each threaded Turn has an ordinal.
  */
-export const STORE_VERSION = 7;
+export const STORE_VERSION = 8;
 
 const names = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 

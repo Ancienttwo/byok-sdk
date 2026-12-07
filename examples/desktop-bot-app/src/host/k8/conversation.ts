@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot, type AgentMessageInput, type BotOptions, type MessageServer,
   type RoutineSummary, type TeamSnapshot, type WatchOptions } from '@byok-sdk/bot-collaboration';
-import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
+import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, stateOf, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
   type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
 import type { DueWake } from '@byok-sdk/server';
 import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
@@ -310,11 +310,14 @@ export class Conversation {
    * current execution generation's, so a Turn that K8 runs again gets a new task id and the earlier one has no owner here.
    */
   taskOwners(): Map<string, TaskOwner> {
-    const { turns } = this.bot.snapshot();
+    const ledger = this.bot.ledger.snapshot();
+    const { turns } = stateOf(ledger.application);
     const owners = new Map<string, TaskOwner>();
-    for (const intent of Object.values(this.bot.ledger.snapshot().intents)) {
+    for (const intent of Object.values(ledger.intents)) {
       const turn = turns[intent.key];
-      owners.set(intent.taskId, turn ? { botId: turn.botId, turnId: turn.id } : { botId: intent.execution.payload.agentRef.agentId });
+      owners.set(intent.taskId, turn
+        ? { botId: turn.botId, turnId: turn.id, ...(turn.ordinal === undefined ? {} : { turnOrdinal: turn.ordinal }) }
+        : { botId: intent.execution.payload.agentRef.agentId });
     }
     return owners;
   }

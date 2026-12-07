@@ -103,7 +103,7 @@ it('without a policy keeps the K8a state change byte for byte (S1)', () => {
 it('takes the first input of an idle Bot at once, with the same Turn id and Request (S2)', () => {
   const state = team(), id = idOf('a');
   expect(admitUserInput(state, owner('a', 'hello'), POLICY, 1000)).toBe(id);
-  expect(state.turns[id]).toEqual({ id, root: id, source: 'user', request: 'hello', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner', inputIds: [id], status: 'queued' });
+  expect(state.turns[id]).toEqual({ id, root: id, source: 'user', request: 'hello', botId: 'main', threadId: mainThreadId('main'), ordinal: 1, hop: 0, authority: 'owner', inputIds: [id], status: 'queued' });
   expect(state.inputs![id]).toEqual({ id, key: 'a', botId: 'main', threadId: mainThreadId('main'), request: 'hello', sender: 'owner', authority: 'owner', bytes: 5, receivedAt: 1000, batchId: id });
   expect(state.inputBatches![id]).toEqual({ id, botId: 'main', threadId: mainThreadId('main'), key: expect.any(String), inputIds: [id], bytes: 5,
     openedAt: 1000, sealAt: 11_000, state: 'sealed', sealReason: 'idle' });

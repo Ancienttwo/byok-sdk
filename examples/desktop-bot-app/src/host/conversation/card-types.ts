@@ -7,6 +7,7 @@ import type { CardRunEnd } from '@byok-sdk/bot-collaboration/rules';
 import type { WatchAction, WatchConfig } from '@byok-sdk/protocol/watch';
 import type { JsonValue as Json } from '@byok-sdk/core';
 import type { BrowserRunDraft, DesktopRunDraft, RunFailureCode } from '../../effects/protocol.ts';
+import type { Undoability } from '../task-links.ts';
 
 /**
  * Where a card is. `queued`: a confirmed browser or desktop card waits behind another card of the same session (ADR-058
@@ -75,6 +76,8 @@ export interface CardItem {
   readonly id: string;
   readonly folded: boolean;
   readonly subject: CardSubject;
+  /** Whether the Host knows an inverse for the approved effect. */
+  readonly undoability?: Undoability;
   /** The model's one-line summary of the card. The Bot's words, never the Host's: the subject is what runs. */
   readonly summary: string;
   readonly phase: CardPhase;

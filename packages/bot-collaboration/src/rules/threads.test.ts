@@ -32,6 +32,19 @@ const opens = (...ids: string[]): BotTurnOutcome => ({ open_thread: ids.map((loc
 /** The Host's `contentDigest`. The rules import no Node module, so the test uses Web Crypto. */
 const digest = async (text: string) => `sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex')}`;
 
+it('assigns each Turn once and counts independently within a thread', () => {
+  const { state, owner } = setup();
+  const other = openOwnerThread(state, 'main', { requestId: 'other', title: 'Other' }, 1);
+  const input = (id: string, threadId: string) => ({ id, root: id, source: 'user' as const, request: id,
+    botId: 'main', threadId, hop: 0, authority: 'owner' as const });
+  const next = input('next', MAIN);
+  expect(owner.ordinal).toBe(1);
+  expect(addTurn(state, input('other-first', other)).ordinal).toBe(1);
+  expect(addTurn(state, next).ordinal).toBe(2);
+  expect(addTurn(state, next).ordinal).toBe(2);
+  expect(addTurn(state, input('last', MAIN)).ordinal).toBe(3);
+});
+
 it('D3: a root opens at most four threads, and the fifth open_thread is refused with thread_budget_exhausted', () => {
   const { state, owner, refused, accept } = setup();
   applyOpenThread(state, owner, 'task-1', opens('new_thread_1', 'new_thread_2', 'new_thread_3'), 1, accept, auto);
@@ -172,7 +185,7 @@ it('D7: openThread only creates the thread, idempotently by requestId; the first
   const turns = Object.keys(state.turns).length;
   const id = openOwnerThread(state, 'main', { requestId: 'r1', title: 'Trip' }, 1);
   expect(openOwnerThread(state, 'main', { requestId: 'r1', title: 'Trip' }, 2)).toBe(id);
-  expect(state.threads[id]).toEqual({ id, botId: 'main', title: 'Trip', origin: 'owner', state: 'open', createdAt: 1 });
+  expect(state.threads[id]).toEqual({ id, botId: 'main', title: 'Trip', origin: 'owner', state: 'open', createdAt: 1, lastTurnOrdinal: 0 });
   expect(Object.keys(state.turns)).toHaveLength(turns);
   expect(() => openOwnerThread(state, 'main', { requestId: 'r2', title: ' ' }, 1)).toThrow(expect.objectContaining({ code: 'invalid_title' }));
   expect(() => openOwnerThread(state, 'main', { requestId: 'r3', title: 'x'.repeat(81) }, 1)).toThrow(expect.objectContaining({ code: 'invalid_title' }));

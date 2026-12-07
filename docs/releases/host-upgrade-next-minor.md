@@ -7,3 +7,17 @@ This checklist starts after 0.49.0. Hosts on an earlier release first follow the
 
 - Update agy to 1.5.25 or later (`agy update`) and Grok to 1.0.104 or later on every device. Older CLIs are refused at detection with `version_unsupported`, and `Daemon.status()` names the upgrade command.
 - Codex model listings may now report a different `defaultEffort` for a model when the device's Codex configuration sets `model_reasoning_effort`. A Host that shows the default effort shows the device's configured value.
+
+## K8 Turn ordinals and approval cards (#2847)
+
+- Keep format 8 and earlier K8 ledgers at their original paths. The new Host
+  refuses them with `HostStoreFormatError` (`host_store_format_unsupported`)
+  and leaves them unchanged. Provision a fresh format-9 ledger at a new path.
+- For the hosted collaboration example, provision a fresh version-8 scope.
+  Owner switches require a version-4 export and a receiver on the same format.
+- In Inspector › Activity, read `turnOrdinal` from `activity.card` or
+  `activity.cards` and render “Turn N” when present. Room seats and tasks
+  without a threaded K8 Turn have no ordinal.
+- Read `undoability` on the `board.view` working row's inline approvals and
+  confirmation cards. Keep the current interim copy for `unknown`. Use the
+  Host's `undoable` or `not-undoable` value when present.

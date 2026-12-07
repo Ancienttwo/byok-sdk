@@ -3177,7 +3177,8 @@ Bot run one Turn at a time, and parallel work happens between Bots.
   with `origin` one of `main`, `owner`, `bot`, `delegation`, `routine` and
   `watch` and
   `state` `open` or `closed`. Every Turn except a room seat carries a
-  `threadId` set at insert. Each Bot has exactly one `main` thread
+  `threadId` and an absolute, 1-based `ordinal` set at insert. The thread
+  keeps its last assigned ordinal through retention. Each Bot has exactly one `main` thread
   (`mainThreadId(botId)`), created with the Bot and never closed. Each routine
   has one `routine` thread, created with it. There is no default thread:
   `input(key, input, { threadId })` and `inputRoot(key, { threadId })` name it.
@@ -3229,13 +3230,10 @@ Bot run one Turn at a time, and parallel work happens between Bots.
   external action has not ended makes its thread `working` with reason
   `{ kind: 'action', cardId }` (ADR-058 D4). `status_note` shows only when
   no structural reason applies.
-- **Format.** The ledger is `K8_FORMAT = 8` (threads, Bot message reactions of
-  #2751 / ADR-057 §7, the watches of
-  [K8 watches](#k8-watches-adr-059), and the card runs of the
-  [card connector](#k8-confirmation-card-connector-adr-058-d4)); a ledger of an
-  earlier format is refused with `HostStoreFormatError` and is not migrated.
-  The owner switch export is
-  version 3 and an import refuses version 2.
+- **Format.** The ledger is `K8_FORMAT = 9` (#2847). It stores the thread's
+  counter and each threaded Turn's ordinal. Opening an earlier ledger raises
+  `HostStoreFormatError` and leaves the file unchanged. Owner switch export
+  version 4 carries the counter and ordinals. Import requires version 4.
 
 ## Task-scoped host MCP toolsets
 

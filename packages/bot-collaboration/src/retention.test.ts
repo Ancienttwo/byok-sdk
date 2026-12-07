@@ -91,6 +91,9 @@ it('archives a settled root out of the window, replays its input, and refuses a 
   expect(ledger.compact({ acknowledgedIntentKeys: [first], ...retention, tombstoneRetentionMs: MIN_TOMBSTONE_RETENTION_MS })).toMatchObject({ compactedIntents: 1 });
   await bot.drain();
   expect(bot.snapshot().turns[first]).toBeUndefined();
+  await bot.cancelTurn(second);
+  const third = await bot.input('k3', 'after retention', { threadId: bot.mainThreadId() });
+  expect(bot.snapshot().turns[third]?.ordinal).toBe(3);
 });
 
 it('reads the root of an input whose drain threw, without a drain or a write, also after a restart (#1407)', async () => {
@@ -107,6 +110,7 @@ it('reads the root of an input whose drain threw, without a drain or a write, al
   await bot.close(); ledger.close();
   const restarted = open(); closers.push(() => restarted.ledger.close(), () => restarted.bot.close());
   expect([restarted.bot.inputRoot('k1', { threadId: restarted.bot.mainThreadId() }), restarted.bot.inputRoot('k2', { threadId: restarted.bot.mainThreadId() })]).toEqual([turn, undefined]);
+  expect(restarted.bot.snapshot().turns[turn!]?.ordinal).toBe(1);
 });
 
 it('L: refuses a Turn that still has its K4 intent and is not reported, and a routine Turn with an open occurrence', () => {

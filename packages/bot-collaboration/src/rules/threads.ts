@@ -15,6 +15,8 @@ export interface Thread {
   title: string;
   origin: ThreadOrigin;
   state: 'open' | 'closed';
+  /** Highest Turn ordinal ever assigned, including Turns removed by retention. Zero until the first Turn. */
+  lastTurnOrdinal: number;
   /** A `bot` thread: the thread of the Turn whose `open_thread` opened it. Its first Turn reads that thread as background (D4). */
   parentThreadId?: string;
   createdAt: number; closedAt?: number;
@@ -89,13 +91,13 @@ export function cutTitle(text: string, max = THREAD_TITLE_MAX_LENGTH): string {
   return cut || 'Untitled';
 }
 /** Idempotent by id: an existing thread is returned as it is. */
-export function addThread(state: Pick<ThreadsState, 'threads'>, fields: Omit<Thread, 'state' | 'closedAt'>): Thread {
+export function addThread(state: Pick<ThreadsState, 'threads'>, fields: Omit<Thread, 'state' | 'closedAt' | 'lastTurnOrdinal'>): Thread {
   const existing = Object.hasOwn(state.threads, fields.id) ? state.threads[fields.id] : undefined;
   if (existing) {
     if (existing.botId !== fields.botId || existing.origin !== fields.origin) throw new Error('Thread identity conflict');
     return existing;
   }
-  const thread: Thread = { ...fields, title: threadTitle(fields.title), state: 'open' };
+  const thread: Thread = { ...fields, title: threadTitle(fields.title), state: 'open', lastTurnOrdinal: 0 };
   state.threads[thread.id] = thread;
   return thread;
 }

@@ -48,7 +48,7 @@ it('shares default-deny admission across create and update without changing stat
   const created = createBot(state, 'task', action, models, 5, ['market.read']);
   expect(created.execution.payload.requiredToolsets).toEqual(['market.read']);
   // ADR-057 D9: every Bot has its main thread from creation.
-  expect(state.threads[mainThreadId(created.id)]).toEqual({ id: mainThreadId(created.id), botId: created.id, title: 'Main', origin: 'main', state: 'open', createdAt: 5 });
+  expect(state.threads[mainThreadId(created.id)]).toEqual({ id: mainThreadId(created.id), botId: created.id, title: 'Main', origin: 'main', state: 'open', createdAt: 5, lastTurnOrdinal: 0 });
   const revision = created.revision;
   expect(() => updateBot(state, { botId: created.id, name: 'Changed' }, models)).toThrow('not declared read-only');
   expect(created.revision).toBe(revision);

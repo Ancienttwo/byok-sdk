@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import type { SkillId } from '@byok-sdk/protocol';
 import { HostLedger, type ExecutionServer, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
-import { botLedgerOptions, K8_FORMAT } from './compaction';
+import { botLedgerOptions } from './compaction';
 import { BotCollaboration, type BotOptions } from './host';
 import { template } from './k4-fixtures.test-support';
 import { stateOf } from './model';
@@ -282,8 +282,7 @@ it('rejects invalid, non-array, duplicate, and >16 skill ids at teamSnapshot bef
   expect(() => withBotSkills(withTemplateSkills(ten), sevenDistinct)).toThrow('requiredSkills');
 });
 
-it('replays existing persisted Bot rows without skills cleanly at the same K8_FORMAT and preserves persisted skills across restart', async () => {
-  expect(K8_FORMAT).toBe(8);
+it('replays persisted Bot rows without skills and preserves persisted skills across restart', async () => {
   openHost({ default: withTemplateSkills(['base']) });
   await host!.applyTeam({
     revision: 1,

@@ -56,6 +56,23 @@ describe('confirmation cards (DESIGN.md §26)', () => {
     expect(JSON.stringify(item)).not.toContain('secret page text');
   });
 
+  it.each([
+    ['watch_pause', 'paused', 'undoable'],
+    ['watch_resume', 'active', 'undoable'],
+    ['watch_remove', 'removed', 'not-undoable'],
+  ] as const)('reports %s undoability for a watch card', (action, state, expected) => {
+    const item = cardItem(card(action, {}, { watch: { watchId: 'w1', version: 1, config, state, threadId: 'th' } }), new Set(), none);
+    expect(item.undoability).toBe(expected);
+  });
+
+  it('reports that a Cloudflare secret write has no undo', () => {
+    expect(cardItem(card('cloudflare_put_secret', { name: 'FX_KEY' }), new Set(), none).undoability).toBe('not-undoable');
+  });
+
+  it('reports unknown when undoability depends on a browser effect', () => {
+    expect(cardItem(card('browser_run', browser), new Set(), none).undoability).toBe('unknown');
+  });
+
   it('names the elements a draft clicks as its basedOn observation showed them, never by ref (#2838)', () => {
     const observed = JSON.parse(JSON.stringify({
       action: 'desktop_run', outcome: 'completed', latestObservation: 'obs-2', nextBasedOn: ['obs-2', 'fresh'],
