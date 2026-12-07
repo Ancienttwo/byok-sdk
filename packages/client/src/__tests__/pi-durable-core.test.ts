@@ -175,7 +175,7 @@ describe('durable replica and tool boundaries', () => {
       .toEqual([{ type: 'tool_end', callId: 'c9', tool: 'bash', entry: ran }, { type: 'text', delta: 'Final ' }]);
     expect(projectDurableEvent({ type: 'text', delta: 'ok' })).toEqual([{ type: 'progress', text: 'ok' }]);
     expect(projectDurableEvent({ type: 'tool_end', callId: 'id', tool: 'bash' })).toMatchObject([{ type: 'tool_result', isError: true }]);
-    expect(projectDurableEvent({ type: 'assistant', entry: assistant(2, 'x', { usage: { input: 1, output: 1, cacheRead: 2, cacheWrite: 0, totalTokens: 4 } }) as never }))
-      .toEqual([{ type: 'usage', inputTokens: 3, cachedInputTokens: 2, outputTokens: 1, totalTokens: 4 }]);
+    expect(projectDurableEvent({ type: 'assistant', entry: assistant(2, 'x', { usage: { input: 1, output: 1, cacheRead: 2, cacheWrite: 3, totalTokens: 7 } }) as never }))
+      .toEqual([{ type: 'usage', inputTokens: 6, cachedInputTokens: 2, cacheWriteInputTokens: 3, outputTokens: 1, totalTokens: 7 }]);
   });
 });

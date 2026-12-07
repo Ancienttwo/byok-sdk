@@ -153,6 +153,9 @@ export function projectDurableEvent(event: DurableEvent): AgentEvent[] {
   const sum = count(input) && count(cacheRead) && count(cacheWrite) ? input + cacheRead + cacheWrite : undefined;
   const model = servedModelName(message.responseModel);
   return [{ type: 'usage', ...(sum !== undefined && count(sum) ? { inputTokens: sum } : {}),
-    ...(count(cacheRead) ? { cachedInputTokens: cacheRead } : {}), ...(count(usage.output) ? { outputTokens: usage.output } : {}), ...(count(usage.totalTokens) ? { totalTokens: usage.totalTokens } : {}),
+    ...(count(cacheRead) ? { cachedInputTokens: cacheRead } : {}),
+    ...(count(cacheWrite) ? { cacheWriteInputTokens: cacheWrite } : {}),
+    ...(count(usage.output) ? { outputTokens: usage.output } : {}),
+    ...(count(usage.totalTokens) ? { totalTokens: usage.totalTokens } : {}),
     ...(model === undefined ? {} : { model }) }];
 }
