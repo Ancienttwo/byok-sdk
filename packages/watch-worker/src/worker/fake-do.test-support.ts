@@ -1,10 +1,11 @@
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import type { WatchSourceDescriptor } from '@byok-sdk/protocol/watch';
+import { WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT, WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT } from '@byok-sdk/protocol/watch';
 import { WATCH_HUB_BINDING, WATCH_SECRETS, WATCH_VARS } from '../env';
 import type { DurableObjectNamespace, DurableObjectState, HubSocket, SqlCursor, SqlRow, SqlValue } from './cf-types';
 import type { WatchHubInstance } from './hub';
-import type { WatchSource } from './source';
+import type { WatchPushChannel } from './push';
+import type { WatchSourceBinding } from './source';
 import { createWatchRuntime } from './worker';
 
 /**
@@ -91,27 +92,62 @@ const HK_CALENDAR = {
 } as const;
 
 /** An HK-like quote source: 1 minute cadence, sessions with a lunch break, a holiday table through 2026. */
-export const QUOTE: WatchSourceDescriptor = {
+export const QUOTE: Extract<WatchSourceBinding, { pull: object }>['descriptor'] = {
   id: 'hk-quote', label: 'HK quote', unit: 'HKD',
   params: { symbol: { type: 'string', maxLength: 8 } },
   tz: 'Asia/Hong_Kong', channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: HK_CALENDAR }, secrets: [],
 };
 /** A daily source on the same calendar, released at 18:00. */
-export const CLOSE: WatchSourceDescriptor = {
+export const CLOSE: Extract<WatchSourceBinding, { pull: object }>['descriptor'] = {
   id: 'hk-close', label: 'HK close', unit: 'HKD',
   params: { symbol: { type: 'string', maxLength: 8 } },
   tz: 'Asia/Hong_Kong', channel: { mode: 'do_alarm_pull', cadence: 'daily', release: '18:00', calendar: HK_CALENDAR }, secrets: [],
 };
 /** A 24/7 source with no holidays. */
-export const TICKER: WatchSourceDescriptor = {
+export const TICKER: Extract<WatchSourceBinding, { pull: object }>['descriptor'] = {
   id: 'ticker', label: 'Ticker', unit: 'USD',
   params: { pair: { type: 'string', maxLength: 16 } },
   tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m',
     calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } },
   secrets: [],
 };
+
+export const PUSH_SECRET = 'fixture-webhook-key';
+export const PUSH_PATH = '/v1/push/ticker';
+export const PUSH_URL = `https://byok-watch-${BINDING_ID}.example.workers.dev${PUSH_PATH}`;
+export const PUSH_DESCRIPTOR: Extract<WatchSourceBinding, { push: WatchPushChannel }>['descriptor'] = {
+  ...TICKER, secrets: ['ALERT_KEY'],
+  channel: {
+    mode: 'signed_vendor_push', vendor: 'ticker-alerts',
+    auth: { scheme: 'hmac-sha256', currentSecret: 'ALERT_KEY' }, eventIdStrategy: 'vendor_event_id',
+    replayWindowSec: WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT, maxClockSkewSec: WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT,
+  },
+};
+
+export const TEST_PUSH_CHANNEL: WatchPushChannel = {
+  readSignature(headers) {
+    const timestamp = headers.get('x-time');
+    const signature = headers.get('x-signature');
+    if (!timestamp || !/^\d+$/.test(timestamp) || !signature || !/^(?:[0-9a-f]{2})+$/.test(signature)) return;
+    return {
+      timestamp: Number(timestamp), keyId: headers.get('x-key-id') ?? undefined,
+      signature: Uint8Array.from(Buffer.from(signature, 'hex')),
+      signingInput: body => Buffer.concat([Buffer.from(`${timestamp}.`), body]),
+    };
+  },
+  recipient(document) { return (document as { recipient?: string }).recipient; },
+  extract(document) {
+    const { params, value, asOf, eventId } = document as Record<string, unknown>;
+    return { params, value, asOf, vendorEventId: eventId };
+  },
+};
+
+export function pushOptions(body: string, timestamp: number, key = PUSH_SECRET) {
+  const signed = createHmac('sha256', key).update(`${timestamp}.${body}`).digest('hex');
+  return { body, key: null, headers: { 'x-time': String(timestamp), 'x-signature': signed } };
+}
 /** A keyed source: the data secret goes in a header. */
-export const KEYED: WatchSourceDescriptor = { ...TICKER, id: 'keyed', secrets: ['QUOTE_API_KEY'] };
+export const KEYED: Extract<WatchSourceBinding, { pull: object }>['descriptor'] = { ...TICKER, id: 'keyed', secrets: ['QUOTE_API_KEY'] };
 
 export interface HarnessRequest { readonly key?: string | null; readonly body?: unknown; readonly headers?: Record<string, string> }
 
@@ -120,7 +156,7 @@ export interface HarnessRequest { readonly key?: string | null; readonly body?: 
  * scripted source network. `prices` maps a URL path to a number or a function
  * of the call count; `respond` overrides the whole response.
  */
-export function harness(sources: readonly WatchSource[], start: number, envOverride: Record<string, unknown> = {}) {
+export function harness(sources: readonly WatchSourceBinding[], start: number, envOverride: Record<string, unknown> = {}) {
   let now = start;
   const calls: Array<{ url: string; headers: Headers }> = [];
   let respond: (url: URL, call: number) => Response | Promise<Response> = () => Response.json({ price: 100 });
@@ -207,10 +243,10 @@ export function harness(sources: readonly WatchSource[], start: number, envOverr
       state(name).alarm = null;
       await hub(name).alarm();
     },
-    /** Rows written to `watches`, `inbox` and `meta` so far, as a fingerprint of storage. */
+    /** A fingerprint of all Hub rows. */
     dump(): string {
       const db = state().db;
-      return JSON.stringify(['watches', 'inbox', 'meta'].map(t => db.prepare(`SELECT * FROM ${t}`).all()));
+      return JSON.stringify(['watches', 'inbox', 'meta', 'push_dedupe'].map(t => db.prepare(`SELECT * FROM ${t}`).all()));
     },
   };
 }

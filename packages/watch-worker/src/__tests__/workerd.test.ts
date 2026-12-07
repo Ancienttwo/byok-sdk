@@ -3,7 +3,7 @@
  * the bundled fixture template, a SQLite `WatchHub`, the custody vars and
  * secrets, and the source host served from Node through `outboundService`.
  */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,7 @@ const runtime = workerd();
 
 const INBOX_KEY = 'inbox-key-workerd-0123456789abcdef0123456789';
 const ADMIN_KEY = 'admin-key-workerd-0123456789abcdef0123456789';
+const ALERT_KEY = 'fixture-workerd-webhook-key';
 const BINDING_ID = 'bindwrk1';
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const CONFIG = {
@@ -58,6 +59,7 @@ describe.skipIf(runtime === null)('watch Worker in workerd (skipped only when th
         [WATCH_SECRETS.inboxKeyHash]: sha256(INBOX_KEY),
         [WATCH_SECRETS.adminKeyHash]: sha256(ADMIN_KEY),
         TICKER_API_KEY: 'data-secret',
+        ALERT_KEY,
       },
       outboundService: request => {
         sourceCalls.push({ url: request.url, key: request.headers.get('x-api-key') });
@@ -123,4 +125,29 @@ describe.skipIf(runtime === null)('watch Worker in workerd (skipped only when th
     expect(status.watches[0]!.nextCheckAt).toBeGreaterThan(Date.now() - 1000);
     socket.close();
   }, 60_000);
+
+  it('verifies a vendor push and atomically adds one inbox hit across a replay', async () => {
+    await call('DELETE', '/v1/watches/w1', ADMIN_KEY);
+    const before = parseWatchStatus(await (await call('GET', '/v1/status', INBOX_KEY)).json());
+    const page = parseWatchInboxPage(await (await call('GET', '/v1/inbox?after=0', INBOX_KEY)).json(), 0);
+    const config = {
+      title: CONFIG.title, source: { ...CONFIG.source, id: 'ticker-alerts' },
+      condition: CONFIG.condition, sustain: CONFIG.sustain, cooldown: CONFIG.cooldown,
+    };
+    expect((await call('PUT', '/v1/watches/alerts', ADMIN_KEY, { version: 1, config, state: 'active' })).status).toBe(200);
+    const ts = Date.now();
+    const body = JSON.stringify({ pair: 'BTC/USD', value: 87, eventId: 'workerd-alert-1' });
+    const signature = createHmac('sha256', ALERT_KEY).update(`${ts}.${body}`).digest('base64');
+    const send = (body: string) => mf.dispatchFetch(`https://byok-watch-${BINDING_ID}.example.workers.dev/v1/push/ticker-alerts`, {
+      method: 'POST', headers: { 'x-time': String(ts), 'x-signature': signature }, body,
+    });
+    expect((await send(body.replace('87', '88'))).status).toBe(401);
+    expect(await (await send(body)).json()).toEqual({ accepted: true, matched: 1 });
+    expect(await (await send(body)).json()).toEqual({ accepted: true, duplicate: true });
+    const after = parseWatchInboxPage(await (await call('GET', `/v1/inbox?after=${page.latestSeq}`, INBOX_KEY)).json(), page.latestSeq);
+    expect(after.hits).toMatchObject([{ seq: page.latestSeq + 1, watchId: 'alerts', value: 87, asOf: ts }]);
+    const status = parseWatchStatus(await (await call('GET', '/v1/status', INBOX_KEY)).json());
+    expect(status.usage).toMatchObject({ checks: before.usage.checks + 1, alarms: before.usage.alarms });
+    expect(status.watches[0]).toMatchObject({ watchId: 'alerts', nextCheckAt: null });
+  });
 });

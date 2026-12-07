@@ -14,14 +14,47 @@ Manifest entry `watch-source-channels` covers ADR-063 Slice 1.
   estimate.
 - **During upgrading**, run `analyzeWatchUpgradeImpact` against the candidate
   catalog. Resolve any breaking configs or missing required secrets before
-  switching. Use the existing seal, drain, switch and restore sequence when
+  switching. Use the seal, drain, switch, restore and resume sequence when
   the template digest changes. The inbox wire version is 1 throughout.
 - **After upgrading**, verify that each restored pull watch has its expected
   next check and that the Host still commits inbox hits before acknowledging
-  them. Signed push ingress requires the Worker and Host slices of #2721.
+  them.
 - **Release gate.** The next MINOR makes one K8 ledger format switch, from 8
   to 9. Use the format 9 release precheck before opening the ledger. Slice 1
   leaves the current format at 8.
+
+## Signed Watch Worker ingress (#2721)
+
+Manifest entry `watch-generation-restore-gate` covers the restore and resume
+requirement in #2881.
+
+- **Before upgrading**, replace `jsonNumberSource(descriptor, spec)` with
+  `{ descriptor, pull: jsonNumberPullChannel(spec) }` in the Worker template.
+  For a signed push source, register `{ descriptor, push }` with a
+  `WatchPushChannel` adapter. Its signature input must cover the raw body,
+  timestamp and any recipient header. Supply per-endpoint public keys as
+  JWK JSON Worker secrets or pin global public JWKs by key ID in the template.
+- **During upgrading**, rebuild the template, then seal, drain and switch.
+  Restore every non-removed watch before calling `resumeWatchGeneration`
+  for the new generation, even when there are zero watches. Until resume,
+  pull alarms wait and signed pushes get `503 generation_sealed` with
+  `Retry-After: 5`. If a write or resume fails, retry restoration on the same
+  generation. For push sources, provision the required Worker
+  secrets through custody and configure the vendor to send to
+  `https://<worker-host>/v1/push/<sourceId>`. A configured global key requires
+  the signed Worker callback URL or the signed ID provisioned through custody.
+- **After upgrading**, verify that one signed event and its replay produce at
+  most one evaluation per matching watch. Check that resulting hits arrive
+  through the existing `watch-inbox.v1` reader. A signed push watch has no
+  scheduled check. After a vendor finishes rotating its signing key, a custody
+  caller can use `deleteWatchSecret` from `@byok-sdk/watch-worker/custody` to
+  remove the previous slot with the same Worker Editor token as `putWatchSecret`.
+  Host confirmation cards and desktop custody UI for push sources are tracked
+  in Slice 3 of #2721.
+- **Known limit.** Use push for discrete alerts. Every incoming request
+  counts toward the Worker quota. If traffic to a leaked URL exhausts the
+  quota, disconnect and reconnect to allocate a new binding URL, update the
+  vendor callback, and remove the old Worker in the Cloudflare dashboard.
 
 ## Terminal usage and tool authorization (#2692)
 

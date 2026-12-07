@@ -11,9 +11,9 @@ import { resumeWatchGeneration, sealWatchGeneration, upgradeWatchTemplate, write
 import { createWatchInboxReader, generateWatchInboxKey, watchInboxKeyHash, type WatchInboxReader } from '../inbox.js';
 import { WATCH_SECRETS, WATCH_VARS } from '../env.js';
 import { BINDING_ID, TEMPLATE_DIGEST, TICKER, harness } from '../worker/fake-do.test-support.js';
-import { jsonNumberSource } from '../worker/source.js';
+import { jsonNumberPullChannel } from '../worker/source.js';
 
-const ticker = jsonNumberSource(TICKER, { url: 'https://ticker.example/{pair}', pointer: '/price' });
+const ticker = { descriptor: TICKER, pull: jsonNumberPullChannel({ url: 'https://ticker.example/{pair}', pointer: '/price' }) };
 const ORIGIN = `https://byok-watch-${BINDING_ID}.acct.workers.dev`;
 const ACCOUNT = '0123456789abcdef0123456789abcdef';
 const TEMPLATE = { bytes: new TextEncoder().encode('export default {};'), compatibilityDate: '2026-11-01' };
@@ -135,6 +135,8 @@ describe('template upgrade handoff (ADR-059 D5)', () => {
     // The role rewrites the ledger's watches into generation 2, whose hits have their own identity.
     await writeWatch(t.admin, 'w1', { version: 1, config: CONFIG, state: 'active' });
     t.h.respondWith(() => Response.json({ price: 98 }));
+    expect(t.h.state(t.hubName(2)).alarm).toBeNull();
+    await resumeWatchGeneration(t.admin, { generation: 2 });
     await t.h.fire(t.hubName(2));
     expect(await t.reader(2).drain()).toBe(1);
     expect([...t.ledger.keys()]).toEqual(['1:1', '2:1']);
@@ -177,6 +179,7 @@ describe('template upgrade handoff (ADR-059 D5)', () => {
     expect(await t.upgrade(2)).toMatchObject({ generation: 2 });
     expect(t.uploads).toBe(3);
     await writeWatch(t.admin, 'w1', { version: 1, config: CONFIG, state: 'active' });
+    await resumeWatchGeneration(t.admin, { generation: 2 });
     t.h.respondWith(() => Response.json({ price: 97 }));
     await t.h.fire(t.hubName(2));
     expect(await t.reader(2).drain()).toBe(1);
