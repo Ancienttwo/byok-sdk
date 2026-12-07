@@ -3,18 +3,18 @@ import { canonical, hash } from './canonical.js';
 import type { AgentExecutionInput } from '@byok-sdk/cloud';
 import type { ByokServer } from '../index.js';
 import type { WakeScheduleInput } from '../wakes/types.js';
-import { ExecutionTargetSchema, HostOfferSealedPayloadSchema, type HostOfferSealedPayload, type AgentMessageServerContext } from '@byok-sdk/protocol';
+import { ExecutionTargetSchema, HostOfferSealedPayloadSchema, SessionSelectionSchema, type HostOfferSealedPayload, type AgentMessageServerContext } from '@byok-sdk/protocol';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type ExecutionTemplate = Omit<AgentExecutionInput, 'taskId'>;
 /**
- * The input of the cloud's `submitSealedAgentExecution` (#654): a fresh sealed `task.offer` payload
+ * The input of the cloud's `submitSealedAgentExecution` (#654): a sealed `task.offer` payload
  * with its terminal projection. A routine template rides in `sealed`, with its plaintext `routineRef`.
  */
 export interface SealedAgentExecutionInput {
   taskId: string;
   deviceId: string;
-  payload: HostOfferSealedPayload & { session: { mode: 'fresh' }; terminalProjection: NonNullable<HostOfferSealedPayload['terminalProjection']> };
+  payload: HostOfferSealedPayload & { terminalProjection: NonNullable<HostOfferSealedPayload['terminalProjection']> };
   agentMessageContext?: AgentMessageServerContext;
 }
 export type SealedExecutionTemplate = Omit<SealedAgentExecutionInput, 'taskId'>;
@@ -165,9 +165,13 @@ export function validateInput(input: LedgerIntentInput): void {
   // A template names a concrete executor; `auto` names none.
   const target = ExecutionTargetSchema.safeParse(execution.payload.target);
   const validIdentity = target.success && target.data.lane !== 'auto';
+  const session = SessionSelectionSchema.safeParse(execution.payload.session);
+  const validSession = session.success && (session.data.mode === 'fresh' || execution.payload.homeAccess === 'memory-reader');
   if (!execution.deviceId || !execution.payload.agentRef?.agentId || !execution.payload.agentRef.profileRevision
     || !validIdentity || !execution.payload.egressPolicy || !execution.payload.terminalProjection
-    || execution.payload.session?.mode !== 'fresh' || 'taskId' in execution) throw new Error('Supply a complete fresh execution template');
+    || !validSession || execution.payload.preparation !== undefined || 'taskId' in execution) {
+    throw new Error('Supply a complete unprepared execution template (fresh session or memory-reader resume)');
+  }
   if (isSealed(execution)) validateSealed(execution, input.source);
   validateRetry(input.retry ?? DEFAULT_RETRY);
 }

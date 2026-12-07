@@ -8,7 +8,7 @@ let fixture: TestTeam;
 afterEach(async () => { await fixture?.close(); });
 const idOf = (key: string, botId = 'main') => hash(['user', mainThreadId(botId), key]);
 
-it('seals the open batch of a Bot before its bot_request, bot_reply and room_slot Turns (S5)', async () => {
+it('keeps delegation input isolated, seals the origin batch for bot_reply and seals Bot batches at the room boundary (S5)', async () => {
   fixture = await openTeam({ routeMessages: true });
   const t = crossBot(() => fixture), host = () => fixture.host, seq = (id: string) => host().core.intent(id)!.sequence;
   const created = await host().input('create', 'Create a Bot and a room', { threadId: host().mainThreadId() });
@@ -26,13 +26,16 @@ it('seals the open batch of a Bot before its bot_request, bot_reply and room_slo
   const ask = await host().input('ask', 'Ask Bot 1', { threadId: host().mainThreadId() });
   await t.finish(ask, { delegate: [{ to: other, title: 'Task', request: 'Check this' }] });
   const delegation = t.delegationOf(t.taskOf(ask));
-  expect(host().snapshot().inputBatches![queued]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [queued] });
-  expect(seq(queued)).toBeLessThan(seq(delegation.id));
+  await t.running(delegation.id);
+  expect(host().snapshot().inputBatches![queued]).toMatchObject({ state: 'open', inputIds: [queued] });
+  expect(host().core.intent(queued)).toBeUndefined();
 
   const mainBusy = await host().input('main-busy', 'Long work', { threadId: host().mainThreadId() });
   await t.running(mainBusy);
   const mainQueued = await host().input('main-queued', 'Queued for Main', { threadId: host().mainThreadId() });
-  for (const id of [otherBusy, queued, delegation.id]) await t.finish(id);
+  await t.finish(otherBusy);
+  await t.finish(queued);
+  await t.finish(delegation.id);
   const reply = hash(['bot_reply', delegation.id]);
   await vi.waitFor(async () => { await host().drain(); expect(host().core.intent(reply)).toBeDefined(); }, { timeout: 5000 });
   expect(host().snapshot().inputBatches![mainQueued]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [mainQueued] });

@@ -58,7 +58,7 @@ it('keeps separate delegation readers in flight across restart while the next ma
 });
 
 it('seals a main input batch after its writer settles while a separate delegation reader is running', async () => {
-  fixture = await openTeam({ bot: { coalesce: {} } });
+  fixture = await openTeam({ bot: { coalesce: { windowMs: 60_000 } } });
   const [b] = await twoBots();
   const busy = await host().input('busy', 'Long work', { threadId: host().mainThreadId(b.id) });
   await running(busy);
@@ -67,11 +67,13 @@ it('seals a main input batch after its writer settles while a separate delegatio
   const one = await host().input('one', 'First message', { threadId: host().mainThreadId(b.id) });
   const two = await host().input('two', 'Second message', { threadId: host().mainThreadId(b.id) });
   expect(two).toBe(one);
+  expect(host().snapshot().inputBatches![one]).toMatchObject({ state: 'open' });
   expect(host().core.intent(one)).toBeUndefined();
 
   await finish(busy);
   await running(one);
   expect(host().core.intent(request.requestTurnId!)?.phase).toBe('inflight');
+  expect(host().snapshot().inputBatches![one]).toMatchObject({ state: 'sealed', sealReason: 'idle' });
   expect(host().snapshot().turns[one]).toMatchObject({ source: 'user' });
   expect(host().snapshot().turns[one]!.inputIds).toHaveLength(2);
   await finish(one);
