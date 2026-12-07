@@ -1220,6 +1220,27 @@ async function runPackage(args, pin) {
   });
 }
 
+export function writeUpdateManifest(bin, [out, ...archives], env = process.env, exec = execFileSync) {
+  assert.ok(out && archives.length, 'Usage: nsh.mjs update-manifest <out> <archives...>');
+  const { BYOK_UPDATE_SIGNING_KEY: signingKey, ...signerEnv } = env;
+  assert.ok(signingKey?.trim(), 'Set BYOK_UPDATE_SIGNING_KEY in the release environment');
+  const config = packageConfig(JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8')), env);
+  assert.ok(config.updater, 'Set BYOK_UPDATE_FEED_URL and BYOK_UPDATE_PUBLIC_KEY in the release environment');
+
+  const dir = mkdtempSync(join(tmpdir(), 'byok-update-signing-'));
+  try {
+    const entry = join(dir, 'nsh.json');
+    const key = join(dir, 'update.secret');
+    writeFileSync(entry, JSON.stringify(config), { flag: 'wx' });
+    writeFileSync(key, signingKey, { flag: 'wx', mode: 0o600 });
+    exec(bin, ['update-manifest', '--entry', entry, '--key', key, '--out', out, '--', ...archives], {
+      env: signerEnv, stdio: 'inherit',
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function runCli(argv) {
   const [command, ...rest] = argv;
   const pin = loadPin();
@@ -1254,6 +1275,12 @@ async function runCli(argv) {
     await runPackage(rest, pin);
     return;
   }
+  if (command === 'update-manifest') {
+    const env = { ...process.env };
+    delete process.env.BYOK_UPDATE_SIGNING_KEY;
+    writeUpdateManifest(await ensurePinnedNsh(pin), rest, env);
+    return;
+  }
   if (command === 'check' || command === 'build' || command === 'test' || command === 'run') {
     const bin = await ensurePinnedNsh(pin);
     const result = withCargoGuardEnv(rustToolEnv(), (env) =>
@@ -1268,7 +1295,7 @@ async function runCli(argv) {
   }
 
   throw new Error(
-    `Usage: node examples/desktop-bot-app/scripts/nsh.mjs <ensure|build-cli-from-source|verify-lock|verify-capabilities|verify-bundle|check|build|test|run|package> [args...]`,
+    `Usage: node examples/desktop-bot-app/scripts/nsh.mjs <ensure|build-cli-from-source|verify-lock|verify-capabilities|verify-bundle|check|build|test|run|package|update-manifest> [args...]`,
   );
 }
 

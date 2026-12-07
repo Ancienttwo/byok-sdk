@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -26,6 +26,7 @@ import {
   verifyPackagedBundle,
   verifyPackagedUpdater,
   verifyReleaseRunners,
+  writeUpdateManifest,
 } from './nsh.mjs';
 
 const pin = loadPin();
@@ -573,6 +574,32 @@ test('NSH package updater config comes from the env pair', () => {
   assert.deepStrictEqual(source.features, ['plot']);
   assert.throws(() => packageConfig({ ...source, updater: { packages: null } }, feed(explicit)), /forbids updater\.packages/);
   assert.throws(() => packageConfig({ ...source, updater: { url: explicit } }, {}), /updater inputs through BYOK_UPDATE_FEED_URL/);
+});
+
+test('the release manifest uses the packaging config and keeps the signing key only in its temporary file', () => {
+  const env = {
+    BYOK_UPDATE_FEED_URL: 'https://example.test/desktop',
+    BYOK_UPDATE_PUBLIC_KEY: 'public-key-fixture',
+    BYOK_UPDATE_SIGNING_KEY: 'signing-key-fixture',
+  };
+  const args = ['output', 'macos.tar.gz', 'linux.tar.gz'];
+  let key;
+  const sign = (bin, [command, entryFlag, entry, keyFlag, file, ...rest], options) => {
+    key = file;
+    assert.deepEqual([bin, command, entryFlag, keyFlag, ...rest],
+      ['pinned-nsh', 'update-manifest', '--entry', '--key', '--out', 'output', '--', ...args.slice(1)]);
+    assert.equal(options.env.BYOK_UPDATE_SIGNING_KEY, undefined);
+    assert.equal(readFileSync(key, 'utf8'), env.BYOK_UPDATE_SIGNING_KEY);
+    if (process.platform !== 'win32') assert.equal(statSync(key).mode & 0o777, 0o600);
+    assert.deepEqual(JSON.parse(readFileSync(entry, 'utf8')).updater,
+      { url: 'https://example.test/desktop/latest.json', publicKey: env.BYOK_UPDATE_PUBLIC_KEY });
+  };
+  writeUpdateManifest('pinned-nsh', args, env, sign);
+  assert.ok(!existsSync(key));
+});
+
+test('the release manifest refuses to use NSH without a signing key', () => {
+  assert.throws(() => writeUpdateManifest('pinned-nsh', ['output', 'linux.tar.gz'], {}), /BYOK_UPDATE_SIGNING_KEY/);
 });
 
 test('NSH package has an updater asset exactly when configured, without a packages key', () => {

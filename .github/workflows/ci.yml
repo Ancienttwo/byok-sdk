@@ -2278,10 +2278,38 @@ jobs:
       - name: Run the runtime contract suite
         run: bun run --filter @byok-sdk/client test:runtime-contract -- src/__tests__/runtime-contract/${{ matrix.runtime }}.contract.ts
 
+  desktop-release-config:
+    needs: select
+    if: needs.select.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      deployment: false
+    outputs:
+      feed-url: ${{ steps.config.outputs.BYOK_UPDATE_FEED_URL }}
+      public-key: ${{ steps.config.outputs.BYOK_UPDATE_PUBLIC_KEY }}
+    steps:
+      - name: Read desktop updater packaging variables
+        id: config
+        shell: node {0}
+        env:
+          BYOK_UPDATE_FEED_URL: ${{ vars.BYOK_UPDATE_FEED_URL }}
+          BYOK_UPDATE_PUBLIC_KEY: ${{ vars.BYOK_UPDATE_PUBLIC_KEY }}
+        run: |
+          const { appendFileSync } = require('node:fs');
+          for (const name of ['BYOK_UPDATE_FEED_URL', 'BYOK_UPDATE_PUBLIC_KEY']) {
+            const value = process.env[name]?.trim();
+            if (!value || /[\r\n]/.test(value)) throw new Error(`Set ${name} in the release environment`);
+            appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+          }
+
   # #1804: the private desktop example: the NSH Mixed shell (byok-shell) and its Host.
   desktop:
-    needs: select
-    if: ${{ contains(fromJSON(needs.select.outputs.families), 'desktop') }}
+    needs: [select, desktop-release-config]
+    if: >-
+      ${{ !cancelled() && needs.select.result == 'success' &&
+      contains(fromJSON(needs.select.outputs.families), 'desktop') &&
+      (needs.select.outputs.release != 'true' || needs.desktop-release-config.result == 'success') }}
     # #1811: the desktop lanes run on all three platforms, in parallel. app holds
     # the Vitest suite, the D0 rows, the Host bundle and the byok-shell and adapter
     # crate tests; package builds the NSH Mixed release, runs its gates and smokes
@@ -2529,6 +2557,15 @@ jobs:
             printf '\nSquashfuse 0.5.2\n\n'
             cat squashfuse/LICENSE
           } > runtime-notice.txt
+      - name: Configure the packaged desktop updater for release validation
+        if: matrix.lane == 'package' && needs.select.outputs.release == 'true'
+        shell: bash
+        env:
+          BYOK_UPDATE_FEED_URL: ${{ needs.desktop-release-config.outputs.feed-url }}
+          BYOK_UPDATE_PUBLIC_KEY: ${{ needs.desktop-release-config.outputs.public-key }}
+        run: |
+          : "${BYOK_UPDATE_FEED_URL:?Missing release feed URL}" "${BYOK_UPDATE_PUBLIC_KEY:?Missing release updater public key}"
+          printf 'BYOK_UPDATE_FEED_URL=%s\nBYOK_UPDATE_PUBLIC_KEY=%s\n' "$BYOK_UPDATE_FEED_URL" "$BYOK_UPDATE_PUBLIC_KEY" >> "$GITHUB_ENV"
       - name: Smoke the NSH Mixed deb and AppImage
         if: matrix.lane == 'package' && runner.os == 'Linux'
         shell: bash
@@ -2620,6 +2657,16 @@ jobs:
       - name: Verify single pinned NSH crate provenance (adapter and generated runner)
         if: matrix.lane == 'package'
         run: node examples/desktop-bot-app/scripts/nsh.mjs verify-lock --all
+      # The Windows packaging leg produces an installer. Only Linux and macOS emit feed archives.
+      - name: Retain the desktop update archive for release validation
+        if: matrix.lane == 'package' && runner.os != 'Windows' && needs.select.outputs.release == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-update-${{ runner.os }}
+          path: ${{ runner.temp }}/nsh-package/*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
       # Saved after a failed test too, so the next push of a fix starts warm; never after a cancel.
       - name: Save the NSH Rust target cache
         if: ${{ !cancelled() && matrix.lane != 'app' && steps.nsh-target-cache.outputs.cache-primary-key != '' && steps.nsh-target-cache.outputs.cache-hit != 'true' }}
@@ -2659,3 +2706,63 @@ jobs:
           CI_EVENT: ${{ github.event_name }}
           CI_REF: ${{ github.ref }}
         run: node scripts/ci/require-ci-plan.mjs
+
+  desktop-update-publish:
+    name: Publish the desktop update feed
+    needs: [select, ci-required, desktop-release-config]
+    if: needs.select.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    concurrency:
+      group: byok-desktop-updates
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Verify pinned Bun archive
+        shell: node {0}
+        run: *verify-bun
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun ci
+      - name: Ensure pinned NSH CLI
+        run: node examples/desktop-bot-app/scripts/nsh.mjs ensure
+      - name: Download the qualified desktop update archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: desktop-update-*
+          path: ${{ runner.temp }}/desktop-update
+      - name: Sign the desktop update manifest
+        shell: bash
+        env:
+          BYOK_UPDATE_FEED_URL: ${{ needs.desktop-release-config.outputs.feed-url }}
+          BYOK_UPDATE_PUBLIC_KEY: ${{ needs.desktop-release-config.outputs.public-key }}
+          BYOK_UPDATE_SIGNING_KEY: ${{ secrets.BYOK_UPDATE_SIGNING_KEY }}
+        run: |
+          cd "$RUNNER_TEMP/desktop-update"
+          shopt -s nullglob
+          linux=(desktop-update-Linux/*.tar.gz)
+          macos=(desktop-update-macOS/*.tar.gz)
+          if (( ${#linux[@]} != 1 || ${#macos[@]} != 1 )); then
+            echo 'Expected one qualifying desktop update archive per platform (Linux and macOS)' >&2
+            exit 1
+          fi
+          node "$GITHUB_WORKSPACE/examples/desktop-bot-app/scripts/nsh.mjs" update-manifest "$PWD" "${linux[@]}" "${macos[@]}"
+      - name: Upload the archives, then publish the signed manifest
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in the release environment}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID in the release environment}"
+          cd "$RUNNER_TEMP/desktop-update"
+          prefix=byok-desktop-updates/desktop
+          for archive in desktop-update-Linux/*.tar.gz desktop-update-macOS/*.tar.gz; do
+            bunx wrangler@4.158.0 r2 object put "$prefix/${archive##*/}" --remote --file "$archive"
+          done
+          bunx wrangler@4.158.0 r2 object put "$prefix/latest.json" --remote --file latest.json --content-type application/json --cache-control no-store
+          bunx wrangler@4.158.0 r2 object put "$prefix/latest.json.sig" --remote --file latest.json.sig --cache-control no-store

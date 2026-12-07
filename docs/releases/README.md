@@ -11,6 +11,34 @@ release day. Use the accepted CI artifacts, print the plan, then obtain the owne
 publication authorization. Follow the
 [release responsibility runbook](../../deploy/runbooks/release-responsibility.md#release-checklist).
 
+## Desktop update feed (#2844)
+
+Exact-SHA release validation configures the desktop updater and publishes the
+macOS and Linux update archives after `CI required` passes. The publish job
+uses the `release` GitHub environment and writes to the public R2 bucket
+`byok-desktop-updates` under `desktop/`. Windows packaging currently produces
+an installer and supplies no update archive.
+
+- Set the `release` environment variable `BYOK_UPDATE_FEED_URL` to
+  `https://pub-f8a58d1c12b248108b861d0359e1132c.r2.dev/desktop` and
+  `BYOK_UPDATE_PUBLIC_KEY` to the contents of the NSH `.pub` file.
+- Set `BYOK_UPDATE_SIGNING_KEY` to the matching NSH `.secret` file contents.
+  Set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for object writes to
+  the bucket. Keep all three in the `release` environment secrets.
+- Bump the desktop version in `examples/desktop-bot-app/nsh-app/nsh.json`
+  for each new desktop release. Archive names include that version. The job
+  uploads the archives before writing `latest.json` and `latest.json.sig`.
+  Check that both manifest objects are present after the publish job succeeds.
+  If publication stops between those writes, clients reject the unmatched
+  signature until the same release is republished.
+
+The `r2.dev` endpoint is rate-limited. Before real users rely on updates, put a
+custom domain on the bucket and use its `/desktop` URL for release packaging.
+The current macOS package lane uses ad-hoc signing. User distribution also
+requires the OS signing and notarization described in the forking guide.
+[Cloudflare R2 limits](https://developers.cloudflare.com/r2/platform/limits/#rate-limiting-on-managed-public-buckets-through-r2dev)
+· [Desktop shipping guide](../../examples/desktop-bot-app/FORKING.md#5-shipping-updates)
+
 ## Upgrade manifest
 
 The [0.49.0 release](v0.49.0.md) carries the 0.48.0 → 0.49.0 manifest
