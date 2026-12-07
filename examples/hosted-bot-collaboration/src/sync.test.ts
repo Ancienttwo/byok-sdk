@@ -129,7 +129,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     await h.change(state => {
       queueTurns(state);
       state.threads.executor = { id: 'executor', botId: 'main', title: 'Research', origin: 'owner', state: 'open',
-        provider: 'default', createdAt: SYNC_OPTIONS.now };
+        provider: 'default', createdAt: SYNC_OPTIONS.now, lastTurnOrdinal: 0 };
     });
 
     await hostedStore.sync(h.scope, { ...SYNC_OPTIONS, history: undefined });
@@ -150,9 +150,9 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
     await h.change(state => {
       Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
       state.threads[threadId] = { id: threadId, botId: 'main', title: 'Research', origin: 'owner', state: 'open',
-        provider: 'default', createdAt: SYNC_OPTIONS.now };
+        provider: 'default', createdAt: SYNC_OPTIONS.now, lastTurnOrdinal: 0 };
       for (const id of ['first', 'second']) {
-        state.turns[id] = { id, root: id, botId: 'main', threadId, source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
+        state.turns[id] = { id, root: id, botId: 'main', threadId, ordinal: ++state.threads[threadId]!.lastTurnOrdinal, source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
       }
     });
 
