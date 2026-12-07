@@ -112,20 +112,33 @@ Input coalescing is an explicit Host policy before enqueue ([example](../package
 Only the earliest open writer is eligible for dispatch. Every open `homeAccess: 'memory-reader'`
 intent is independently eligible, including alongside an active writer. If a read needs a
 completed write, enqueue it after that writer settles. Other Agents can progress independently.
-The daemon enforces its Agent-home reader limit and can decline an excess offer retryably.
+In K8, each Bot's `main` coordinator, dreaming, and persona projection run as writers on the
+per-Agent FIFO, while worker threads (`owner`, `bot`, `delegation`, `routine`, `watch`) run in
+parallel as `homeAccess: 'memory-reader'` intents. The hosted example's serialization lock
+likewise serializes writers only, matching `fifoHeads`.
+The daemon enforces its Agent-home reader limit (`DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8`,
+matching `BOT_THREAD_CONCURRENCY = 8`) and declines an excess offer retryably with
+`agent_home_reader_busy`. Because K4 backs off 5 minutes on busy declines and declines after
+`OFFER_WAIT_MS`, K8 enforces per-thread single-active ordering and concurrency slot caps before
+submitting to K4 (holding excess worker Turns in `waiting: concurrency_full`) and never uses
+`agent_home_reader_busy` as a queue; encountering it under K8 is audited as a Host defect.
 A device terminal does not prove native session cleanup or home release.
 The next offer can still receive a typed busy decline.
 
-The reference Host adds one explicit priority rule (#1229). A user-source
-intent goes ahead of the queued, never-submitted routine and bot_request
-intents of the same Agent FIFO. A submitted or in-flight execution keeps its
-order, its taskId and its generation. The rule changes only the ledger
-sequence values of intents that never reached the SDK, so a restart keeps the
-order. The Host also reserves one slot of each device's concurrent task limit
-for user-source work (`BotOptions.deviceConcurrency`, default 8, the daemon's
-`maxConcurrentTasks` default). Autonomous work may fill the other slots; a
-submitted execution is never cancelled to make room. The priority rule does
-not change this section's FIFO contract.
+The reference Host adds explicit priority and slot-reservation rules (#1229, #2856). Within a
+thread, owner input goes ahead of queued, never-submitted autonomous intents (`thread_open`,
+`thread_message`, `forward`, `routine`, `watch`, `bot_request`). A submitted or in-flight
+execution keeps its order, its taskId and its generation. The rule changes only the ledger
+sequence values of intents that never reached the SDK, so a restart keeps the order. The Host
+also enforces per-Bot worker concurrency (`BOT_THREAD_CONCURRENCY = 8`), device-level
+concurrency (`BotOptions.deviceConcurrency` / `DEVICE_CONCURRENCY`, default 16, matching the
+daemon's `DEFAULT_MAX_CONCURRENT_TASKS = 16` and adjustable in Settings), and reserves
+`MAIN_RESERVED_SLOTS = 1` device slot for any `main` Turn (both owner input and report Turns).
+Worker-thread Turns count as autonomous work and never consume the `main` reserved slot; no
+account-level concurrency cap is enforced, and a submitted execution is never cancelled to make
+room. When a persona projection is pending for a Bot, K8 pauses submitting new worker-thread
+Turns until running readers finish so persistent readers cannot starve projection. These rules
+do not change this section's FIFO contract.
 
 The task ID is `SHA-256([intentKey, generation])` over canonical JSON.
 Persist the complete execution input before submit. Retain those bytes for recovery.
@@ -521,8 +534,10 @@ real mailbox and filesystem path. They do not establish macOS or Windows platfor
 ## K8b: Cross-Bot delegation
 
 The [collaboration example](../packages/bot-collaboration/README.md#cross-bot-delegation)
-adds same-team Bot delegation above K4. Keep one collaboration Host per ledger
-tenant. User, routine and Bot work share each device/Agent FIFO. The Host
+adds same-team Bot delegation above K4 ([ADR-041](adr/ADR-041-k8b-cross-bot.md)). Keep one collaboration Host per ledger
+tenant. Writers (`main`, dreaming, persona projection) share each device/Agent FIFO while
+worker threads (including `delegation` threads) run concurrently as `homeAccess: 'memory-reader'`
+under K8 concurrency limits. The Host
 owns Bot placement, authority, budgets, verdicts and report membership.
 K4 owns immutable submit input, attempt generations and canonical settlement.
 
@@ -534,20 +549,36 @@ owner before using `input`, `cancelDelegation` or `abandonDelegation`, or pass
 the verified principal supported by the example. Do not call K4 mutation APIs
 around the collaboration Host's serial consumer.
 
-A delegates through its `submit_result` outcome. The Host freezes B's
-AgentRef and device from the team profile. It creates B's `bot_request` Turn
-and submits it through K4. B sees its own context and the delegation metadata.
+A delegates through its `submit_result` outcome on a non-room `main` Turn, with
+required `title` (at most 80 code points) and `request` (at most 1 000 code
+points). The Host freezes B's AgentRef and device from the team profile, opens a
+`delegation` worker thread on B titled `delegate.title`, creates B's
+`bot_request` Turn, and submits it through K4. B sees its own thread context and
+the delegation metadata (never A's conversation history).
 B's accepted message record is the reply body authority. A terminal or an
 outcome document alone cannot supply that body. The verdict arrives in A's
-`bot_reply` Turn. A runs a fresh execution to process the report.
+`bot_reply` Turn in A's initiating thread.
 
-A fan-out accepts at most two targets. One report joins their verdicts when
-each target has a verdict or is uncertain. No report starts while both are
-uncertain. A later verdict has its own report. `replyTurnId` gives each
-delegation at most one report membership. Root admission includes every open
-reservation: `spent + reserved <= 12`. Continuations have their separate
-four-execution budget. Hop cannot exceed four. A Bot-origin Turn and its
-successors never gain management authority from a Main Bot role.
+A fan-out accepts at most two targets (`delegateMaxItems = 2`). One report joins
+their verdicts when each target has a verdict or is uncertain. No report starts
+while both are uncertain. A later verdict has its own report. `replyTurnId`
+gives each delegation at most one report membership. Root admission enforces a
+user-adjustable per-root cost and duration budget (`rootBudget: { maxCost?,
+maxDurationMs? }`), accumulating observed model cost and Turn duration
+(`endedAt - startedAt`) across the root.
+Exceeding that budget refuses new delegations (`budget_exhausted`) while
+allowing in-flight delegations to finish and recording refusal reports as
+delivery-only entries without starting new model calls. Hop cannot exceed four
+(`hop_limit`, preventing cycles; continuations preserve `hop` and `bot_reply`
+returns to the initiating Turn's `hop`). Self-delegation continuations (worker
+threads only; `main` does not self-delegate) have a separate budget of at most
+four per thread and sixteen per root. A Bot-origin Turn and its successors keep
+immutable `authority: 'bot'` and never gain management authority from a Main Bot
+role. Three cancellation paths share the same durable arbitration: owner
+`cancelDelegation(id)` (`user_cancelled`), the initiating Bot cancelling its own
+open delegations in that thread via `cancel_delegation` (`initiator_cancelled`,
+requiring no Main Bot role), and Main Bot team-wide `cancel_delegation` in
+non-room owner-authority `main` Turns (`main_bot_cancelled`).
 
 The reference emits `delegation:<id>:<revision>`. Deduplicate by event id and
 keep the highest revision per delegation. Show target, request, status and
@@ -578,21 +609,35 @@ wire field, protocol type or K4 FIFO rule. The [collaboration
 example](../packages/bot-collaboration/README.md#bot-autonomy-observe-and-auto-1229)
 owns their text and acceptance.
 
-**Autonomy.** A Bot profile carries `autonomy: observe | auto`, and a new Bot
-starts in observe (the owner ruling of 2026-10-31). In observe, the outcome is
-still checked against its frozen schema, and `create_routine`, a cross-Bot
-`delegate` and a seat `room_call` are recorded once per `taskId` action as
-would-do rows. No routine, wake, delegation row, `bot_request` Turn, budget
-unit, round or seat is written. `messageEgress`, `confirmable_action` and
-`ask_user` are unchanged. Only the owner principal switches a Bot. A switch
-applies to outcomes recorded after it and never replays a row.
+**Autonomy.** A Bot profile carries `autonomy: act | observe`, and a new Bot
+starts in `auto` (direct execution, [ADR-057](adr/ADR-057-bot-threads.md) D10):
+Bot-initiated threads and delegations execute directly, while external write
+actions follow the per-tool `allow` / `ask` / `deny` permission policy and
+confirmation cards ([ADR-058](adr/ADR-058-external-effect-tools.md)). `observe`
+remains an owner-selectable conservative mode: in `observe`, the outcome is
+still checked against its frozen schema, and autonomous Bot-initiated actions
+(autonomous `open_thread`, cross-Bot `delegate`, `create_routine` and seat
+`room_call`) are recorded once per `taskId` action as Suggested (would-do) rows
+without writing the thread, delegation, routine, wake or seat, while
+owner-input-triggered `open_thread`, `messageEgress`, `confirmable_action` and
+`ask_user` execute normally. Only the owner principal switches a Bot's autonomy
+mode. A switch applies to outcomes recorded after it and never replays a row.
 
-**User priority.** See section 3. The K4 intent rows are the order authority:
-the Host moves the `sequence` of queued, never-submitted intents only. The
-device slot reservation is the `admitSubmit` decision of the Host core, so K4
-still owns submission and settlement. With input coalescing on, an open batch
-has no intent yet and seals when its Bot is idle, so queued autonomous work
-can delay it; the example records that remaining interaction.
+**Main Bot and Captain.** `mainBot` (`setMainBot`, `set_main_bot`,
+`requireMain`) keeps its team-management semantics: each Bot has its own
+persona, role and threads, and Main Bot only adds team management actions and
+team-wide delegation cancellation in non-room owner-authority `main` Turns. On
+first run, the Host creates one initial Bot named **Captain** as the Main Bot
+(renameable by the user), with no separate "default Bot" field.
+
+**User and `main` priority.** See section 3. The K4 intent rows are the order
+authority: the Host moves the `sequence` of queued, never-submitted intents
+only. Device slot reservation (`MAIN_RESERVED_SLOTS = 1` of
+`DEVICE_CONCURRENCY = 16`, plus `BOT_THREAD_CONCURRENCY = 8` and
+`BOT_ACTIVE_THREADS_MAX = 16` per Bot) is enforced by K8 admission (`admitSubmit`),
+so K4 still owns submission and settlement. Input coalescing keeps one open
+`InputBatch` per `(botId, threadId)` and computes `busy` per thread, so `main`
+is never blocked by running worker-thread Turns.
 
 **Inbound disposition.** Every inbound human message has one destination
 projected from the existing ledger rows: `filtered(code)`, `coalesced(turnId)`,

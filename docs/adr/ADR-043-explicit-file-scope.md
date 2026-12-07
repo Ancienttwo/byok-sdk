@@ -1,15 +1,24 @@
 # ADR-043：#1061 显式授权的文件范围（设计 / 威胁模型）
 
-> **来源**：PR [#1204](https://github.com/Ancienttwo/byok-sdk/pull/1204)；issue [#1061](https://github.com/Ancienttwo/byok-sdk/issues/1061)。决定是 D1–D15（owner 2026-10-31）。
-> **移入**：#1291 把本文从已退役的 plans 目录（`2026-10-31-1061-explicit-file-scope.md`）移到这里。正文未改；只把指向已移走或已删除文件的链接改为新位置或合入它的 PR。
+> **状态**：**superseded**（已被 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 取代；Host 可配置的 `ToolAuthorizationPolicy.fileScope` 与 `Daemon.setAgentFileScope` 计划在 P1 删除）。
+> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2b 及 Owner 2026-12-07 决定）标记本 ADR 为 `superseded`，删除按 Agent 的文件范围一节。
+> **来源**：PR [#1204](https://github.com/Ancienttwo/byok-sdk/pull/1204)；issue [#1061](https://github.com/Ancienttwo/byok-sdk/issues/1061)。移入自已退役 plans 目录（#1291）。
 
-> 状态：**design-only，owner 已就接口作出决定（2026-10-31），无实现代码**。D1–D11、D13 已获 owner 批准；D12、D14、D15 按 owner 2026-10-31 的决定执行。本文件不宣称实现、验收或隔离已经生效；本轮不修改产品代码、协议、docs/spec.md、测试或版本号。
->
-> Owner 决定：D12 审计只记录 deny 与 policy adoption，v1 不记录 allow；D14 不引入 native dependency，POSIX 只用 Node 内建 lstat/realpath.native/stat dev+ino，Windows 返回 file_scope_unsupported；D15 策略放在 ToolAuthorizationPolicy.fileScope，不新增 DaemonConfig.fileScope。
->
-> 基线：**origin/main@94d6fa5a9e182e9ef5429b4a25c80cffb527e621**（worktree **lane/1061-file-scope-design**）。
->
-> 范围：issue #1061 的 suggestion 3「显式授权的文件范围」。suggestion 1（工具选择）、2（用户上下文、skills、扩展隔离）、4（各 adapter 的工具控制）不在本包内；本文件只在必要处说明它们的边界，不替它们做决定。
+## 取代说明（#2856）
+
+- **资源文件夹采用 Orca 模式（#2856 R2b）。** Bot 资源文件夹不依赖 `fileScope` 或 `Daemon.setAgentFileScope`，所有白名单 provider（Claude Code、Codex、agy、Pi）均可使用。资源文件夹作为线程的额外工作目录交给各 runtime；资源文件夹为 git 仓库时，每个线程在自己的 run 目录下建立独立 git worktree 隔离并行修改（线程关闭时清理）；写入由各 runtime 原生沙盒限制在「线程 run 目录 + 资源文件夹」，读取不设路径围栏。
+- **公开策略与 API 删除。** 核查本仓库 `packages/` 与 `examples/` 后，公开的 `ToolAuthorizationPolicy.fileScope` 与 `Daemon.setAgentFileScope` 除 `examples/desktop-bot-app` 的 Bot 资源路径（已由 R2b 取代）外没有下游消费方；`ToolAuthorizationPolicy.fileScope`、`Daemon.setAgentFileScope`、`daemon-config.schema.json` 的 `fileScope` 项与 `RuntimeAdapterDescriptor.fileScope` 能力门禁在 P1 删除（外部下游仓库若仍有引用，须在 P1 动工前确认）。
+- **仅保留 `packages/client` 内部的两处底层守卫复用（非公开策略）**：
+  1. **[ADR-050](./ADR-050-dream-native-session-input.md) 的做梦 `memory` lane（内部 `MemoryFileScope`）**：`packages/client/src/daemon/task-runner/offer-launch.ts` 与 `packages/client/src/bin/pi-memory-lane.ts` 使用内部 `mode: 'memory'` 守卫将 Pi 做梦会话限定在 `MEMORY.md` 与 `notes/`。
+     - **保护的不变量**：做梦会话只能整理 Agent 记忆文件，不得触碰 `.byok` 内部状态或宿主任意路径。
+     - **下游如何在此限制内完成同样的事**：下游通过启用做梦功能间接使用该内部 lane，不配置公开 `fileScope` 策略。
+  2. **#2856 R2 的 Pi `memory-reader` 线程 home 只读隔离**：若 Pi 作为并行 `memory-reader` 线程运行时缺少原生 OS 沙盒，Pi adapter 需要内部守卫把 Agent home 保持只读、把写入限在线程 run 目录与资源文件夹。
+     - **保护的不变量**：并行执行线程不直接覆写 Bot 的 `MEMORY.md` 与 `notes/`，记忆写入仍由 `main` 唯一 writer 承担。
+     - **下游如何在此限制内完成同样的事**：线程把需要记住的事实写进回报交由 `main` 决定是否调用 `memory_save`，不直接修改 Agent home 内的记忆文件。
+
+---
+
+*以下 §0–§10 为被取代的历史设计正文，仅作查阅参考。*
 
 ## 0. 结论摘要
 
@@ -496,18 +505,3 @@ D1–D11、D13 已获 **owner 批准（2026-10-31）**；D12、D14、D15 按 own
 - [Durable Agent homes spec](../spec.md#durable-agent-homes)
 - [Layered architecture](../architecture/layered-architecture.md)
 - 代码：packages/client/src/adapters/pi/pi-adapter.ts、packages/client/src/adapters/pi/prepared-tools.ts、packages/client/src/adapters/pi/subagents.ts、packages/client/src/bin/pi-rpc-host.ts、packages/client/src/bin/pi-session-runtime.ts、packages/client/src/tool-authorization.ts、packages/client/src/agent-home.ts、packages/client/src/daemon/agent-memory.ts
-
-## 11. 按 Agent 的文件范围（#2713，owner 2026-12-04）
-
-**背景。** AiphaBee 桌面端让每个 Bot 关联文件夹、上传文件（Bot resources）。一个 Host 上有多个 Bot，各自的资源不同；但 #1094 起 `DaemonConfig.toolAuthorization` 是一份静态、全设备共用的策略，`fileScope` 无法按 Bot 生效，也无法在运行中改。owner 在 #2713 选择在 SDK 加按 Agent 的范围，单独一个 PR。
-
-**决定。**
-
-- `Daemon.setAgentFileScope(agentId, fileScope | undefined)`：嵌入式 Host 在运行中设置或清除一个 Agent 的文件范围。它与静态策略同源同解析：同一个 `parseToolFileScope` 复制、校验、冻结；非法范围抛 `FileScopePolicyError` 且不改动任何状态；要求 `agentHome`。
-- 每个 offer 解析一次（§2.2 的 per-offer 语义不变）：该 offer 的 Agent 有范围时，策略为 `{ default: 'auto', rules: 静态 rules, fileScope: 该 Agent 的范围 }`；否则用静态策略（无静态策略时为 `all`）。运行中的任务保持它被准入时的范围；修改从该 Agent 的下一个 offer 起生效。
-- **为什么给范围就意味着 `auto`。** 范围只能由 `auto` 门禁执行（§2.5、§4），`all` 从不拦截调用。Host 为某个 Agent 设范围，就是要求这个 Agent 的文件工具受限、范围外工具先问；把它降回 `all` 会让范围形同虚设，与「配置的范围从不被静默丢弃」冲突。所以按 Agent 的范围比按 runtime 的 mode 更具体，优先于它。
-- 准入顺序：带范围的 offer 先做 §2.5 第 1 条的范围准入，再检查 runtime 是否支持 `auto`。这样非 Pi runtime 上的 Agent 范围拒绝为 `file_scope_unsupported`，而不是含糊的 `tool_authorization_unsupported`。
-- 范围只在 daemon 内存中，不持久化；Host 是范围内容的唯一来源（桌面端存在 Host store），每次构造 daemon 后、`start()` 之前重新设置：start 之后才设置的范围会让其间被接纳或恢复的 Turn 无范围运行。这与 §8「策略只在 daemon 内存与 launch 配置中存在」一致。
-- 不变量不变：根路径必须是已存在的真实目录、canonical、不经 symlink；越界与 symlink 逃逸在每次文件工具调用前由 guard 拒绝（§3）；bash、MCP、扩展工具不在边界内，范围内会话里每次都问，只有 `allowWithoutAsking` 规则能放行（桌面端只放行 Host 自己的 widget 工具集）。
-
-**下游如何在这个约束内做同一件事。** 下游若要给某个 Bot 资源，就为该 Bot 设范围：链接的文件夹各是一个根（`read` 或 `write`），上传的文件复制进 Host 自己的目录并作为一个只读根。资源只能给 Pi Bot（只有 Pi 声明 `fileScope` lanes）；其他 runtime 的 Bot 不能接资源，Host 应在加资源和换模型时拒绝，而不是让 offer 在准入时被拒。
