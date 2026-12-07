@@ -1,0 +1,426 @@
+import { cleanup, computed, effect, resource, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { collidingMcpToolsetServerName } from "@byok-sdk/protocol/constants";
+import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
+import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
+import type { BotView } from "../../../../src/host/conversation/view.ts";
+import { t } from "../../i18n.ts";
+import { bridgeErrorText, errorText } from "../../statusCopy.ts";
+import {
+  archiveBot, botSettingsSection, closeBotSettings, hostReady, openMcpSettings, openSettings, readBotAutonomy,
+  readBotConnectors, readDevice, readSkills, readToolsets, saveBot, setBotAutonomy, setBotConnector, setBotSettingsSection,
+  type BotSettingsSection,
+} from "../../store.ts";
+import { toBridgeCallError } from "../../bridge.ts";
+import { runtimeSignInNote } from "../settings/runtimeStatus.ts";
+import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
+import { choiceAvailability } from "./availability.ts";
+import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
+import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
+import { BotResourcesPanel } from "./BotResourcesPanel.tsx";
+import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
+import { BotToolsPanel } from "./BotToolsPanel.tsx";
+import {
+  Badge, Button, Field, FieldDescription, FieldLabel, Input, Select, type SelectOption, Switch, Tabs, TabsList, TabsTrigger,
+  Textarea,
+} from "../../ui/index.ts";
+
+/** How long typing rests before the name, role or persona is saved. */
+export const TEXT_SAVE_DELAY_MS = 800;
+
+/** What a Bot's settings save: the profile fields, with selections sent only when they changed. */
+interface Saved {
+  readonly name: string;
+  readonly role: string;
+  readonly persona: string;
+  readonly model: string;
+  readonly toolsets: readonly string[];
+  readonly skills: readonly string[];
+  readonly dreaming: boolean;
+}
+
+const fromBot = (bot: BotView): Saved => ({
+  name: bot.name,
+  role: bot.role,
+  persona: bot.persona,
+  model: bot.model,
+  toolsets: bot.toolsets ?? [],
+  skills: bot.skills ?? [],
+  dreaming: bot.dreaming !== false,
+});
+
+type SaveState = { readonly kind: "idle" | "saving" | "saved" } | { readonly kind: "failed"; readonly message: string };
+
+/**
+ * A Bot's settings as a right-panel tab (owner 2026-12-07, board P-EditBot): 资料 / 工具 / 记忆 / 文件, every change saved
+ * as it is made, no Done. Switches, pickers and selections save at once; typing saves once it rests
+ * ({@link TEXT_SAVE_DELAY_MS}) and when the tab closes or the Bot changes. A required field left empty is not saved and
+ * says so. Archive sits at the end of 资料 and asks once more. A new Bot is still made in the New Bot dialog.
+ */
+export function BotSettingsPane(props: { bot: BotView; models: readonly ModelChoice[] }) {
+  const botId = props.bot.id;
+  // The values as last saved (or read), and the values on screen: they differ while typing rests.
+  const saved = signal<Saved>(fromBot(props.bot));
+  const draft = signal<Saved>(fromBot(props.bot));
+  const state = signal<SaveState>({ kind: "idle" });
+  let mounted = true;
+  let textTimer: ReturnType<typeof setTimeout> | undefined;
+  let queue: Promise<void> = Promise.resolve();
+
+  const describe = (error: unknown): string => {
+    const failure = toBridgeCallError(error);
+    return failure.message.startsWith("connector_not_connected") ? t("connectors.notConnectedError") : errorText(failure.code);
+  };
+
+  /** Runs saves one after another, so a later change never lands before an earlier one. */
+  const enqueue = (run: () => Promise<void>): Promise<void> => {
+    queue = queue.then(async () => {
+      if (mounted) state.set({ kind: "saving" });
+      try {
+        await run();
+        if (mounted) state.set({ kind: "saved" });
+      } catch (error) {
+        if (mounted) state.set({ kind: "failed", message: describe(error) });
+        throw error;
+      }
+    }).catch(() => undefined);
+    return queue;
+  };
+
+  const missing = (value: Saved) => value.name.trim() === "" || value.role.trim() === "";
+
+  /** Saves the profile with `selection` (a changed toolset or skill selection and its library revision). */
+  const saveProfile = (next: Saved, selection: { toolsets?: string; skills?: string } = {}) => enqueue(async () => {
+    await saveBot({
+      id: botId,
+      name: next.name,
+      role: next.role,
+      persona: next.persona,
+      model: next.model,
+      ...(selection.toolsets === undefined ? {} : { toolsets: next.toolsets, toolsetsRevision: selection.toolsets }),
+      ...(selection.skills === undefined ? {} : { skills: next.skills, skillsRevision: selection.skills }),
+      ...(next.dreaming === saved().dreaming ? {} : { dreaming: next.dreaming }),
+    });
+    if (mounted) saved.set(next);
+  });
+
+  const flushText = () => {
+    clearTimeout(textTimer);
+    textTimer = undefined;
+    const next = untracked(draft);
+    const last = untracked(saved);
+    if (missing(next)) return;
+    if (next.name === last.name && next.role === last.role && next.persona === last.persona) return;
+    void saveProfile({ ...last, name: next.name, role: next.role, persona: next.persona });
+  };
+  const editText = (patch: Partial<Pick<Saved, "name" | "role" | "persona">>) => {
+    draft.update((current) => ({ ...current, ...patch }));
+    clearTimeout(textTimer);
+    textTimer = setTimeout(flushText, TEXT_SAVE_DELAY_MS);
+  };
+  cleanup(() => {
+    flushText();
+    mounted = false;
+  });
+
+  // The agent picker, as New Bot's: sign-in agents, then keys profiles; a runtime that is not installed is left out.
+  const device = resource(() => (hostReady() ? botId : false), () => readDevice());
+  const availability = (model: ModelChoice) => choiceAvailability(model, device()?.runtimes);
+  const agentItems = (): SelectOption[] => {
+    const current = draft().model;
+    const ordered = [...props.models.filter((model) => !model.keyProfile), ...props.models.filter((model) => model.keyProfile)];
+    return ordered.flatMap((model) => {
+      const status = availability(model).status;
+      if (status?.key === "not-installed" && model.id !== current) return [];
+      const line = status === null ? `✓ ${t("profile.keySet")}` : `${status.symbol} ${status.label}`;
+      return [{
+        value: model.id,
+        title: `${model.label} · ${line}`,
+        disabled: !availability(model).selectable && model.id !== current,
+        group: t(model.keyProfile ? "profile.agentGroupKeys" : "profile.agentGroupSignIn"),
+      }];
+    });
+  };
+  const selectedModel = () => props.models.find((model) => model.id === draft().model);
+  const selectedNotice = () => {
+    const model = selectedModel();
+    if (model === undefined || device() === undefined) return undefined;
+    const { status, selectable } = availability(model);
+    return status === null || selectable ? undefined : { model, status };
+  };
+  const chooseModel = (value: string | null) => {
+    if (value === null || value === untracked(draft).model) return;
+    draft.update((current) => ({ ...current, model: value }));
+    if (!missing(untracked(draft))) void saveProfile({ ...untracked(saved), model: value });
+  };
+
+  // Act on its own (#1229), read once; a change is sent at once.
+  const autonomy = resource(() => (hostReady() ? botId : false), async (id) => (await readBotAutonomy(id)).autonomy);
+  const toggleAutonomy = (checked: boolean) => {
+    const next = checked ? "auto" : "observe";
+    autonomy.mutate(next);
+    void enqueue(() => setBotAutonomy(botId, next));
+  };
+
+  // Tools: connectors, toolsets and skills are read when 工具 first shows; each switch is sent at once.
+  const toolsShown = computed(() => botSettingsSection() === "tools");
+  const connectors = resource(() => (hostReady() && toolsShown() ? botId : false), (id) => readBotConnectors(id));
+  const toggleConnector = (id: BotConnectorView["id"], enabled: boolean) => {
+    void enqueue(async () => {
+      const view = await setBotConnector(botId, id, enabled);
+      if (mounted) connectors.mutate(view);
+    });
+  };
+  const enabledConnector = (id: BotConnectorView["id"]) =>
+    connectors()?.connectors.find((connector) => connector.id === id)?.enabled ?? false;
+
+  const toolsets = resource(() => (hostReady() && toolsShown() ? botId : false), () => readToolsets());
+  const collision = computed(() => collidingMcpToolsetServerName((toolsets()?.toolsets ?? [])
+    .filter(({ id }) => draft().toolsets.includes(id)).map(({ servers }) => servers.map(({ name }) => name))));
+  const toggleToolset = (id: string, checked: boolean) => {
+    const registry = untracked(toolsets);
+    if (registry === undefined) return;
+    const selection = new Set(untracked(draft).toolsets);
+    if (checked) selection.add(id);
+    else selection.delete(id);
+    const ids = [...selection].sort();
+    draft.update((current) => ({ ...current, toolsets: ids }));
+    if (untracked(collision) !== undefined) return;
+    void saveProfile({ ...untracked(saved), toolsets: ids }, { toolsets: registry.revision }).then(() => {
+      if (untracked(state).kind === "failed") toolsets.refetch();
+    });
+  };
+
+  const skills = resource(() => (hostReady() && toolsShown() ? botId : false), () => readSkills());
+  const toggleSkill = (id: string, checked: boolean) => {
+    const library = untracked(skills);
+    if (library === undefined) return;
+    const selection = new Set(untracked(draft).skills);
+    if (checked) selection.add(id);
+    else selection.delete(id);
+    const ids = [...selection].sort();
+    draft.update((current) => ({ ...current, skills: ids }));
+    void saveProfile({ ...untracked(saved), skills: ids }, { skills: library.revision }).then(() => {
+      if (untracked(state).kind === "failed") skills.refetch();
+    });
+  };
+
+  const toggleDreaming = (checked: boolean) => {
+    draft.update((current) => ({ ...current, dreaming: checked }));
+    void saveProfile({ ...untracked(saved), dreaming: checked });
+  };
+
+  // A switch that failed shows the saved value again, so the screen never claims a change the Host refused.
+  effect(() => {
+    if (state().kind !== "failed") return;
+    untracked(() => {
+      const last = saved();
+      draft.update((current) => ({ ...current, model: last.model, toolsets: last.toolsets, skills: last.skills, dreaming: last.dreaming }));
+      autonomy.refetch();
+      if (connectors() !== undefined) connectors.refetch();
+    });
+  });
+
+  const confirmArchive = signal(false);
+  const archiving = signal(false);
+  const archiveError = signal<string | null>(null);
+  let archiveButton: ViewRef | undefined;
+  const archive = async () => {
+    archiving.set(true);
+    archiveError.set(null);
+    try {
+      await archiveBot(botId);
+      if (!mounted) return;
+      confirmArchive.set(false);
+      closeBotSettings();
+    } catch (error) {
+      if (mounted) archiveError.set(describe(error));
+    } finally {
+      if (mounted) archiving.set(false);
+    }
+  };
+
+  const section = (): BotSettingsSection => botSettingsSection();
+  const chooseSection = (value: string) => {
+    flushText();
+    setBotSettingsSection(value as BotSettingsSection);
+  };
+
+  return (
+    <View testID="bot-settings" class="flex-1">
+      <View class="gap-2 px-4 pt-3 pb-2">
+        <Tabs value={section()} onValueChange={chooseSection}>
+          <TabsList testID="bot-settings-tabs" accessibilityLabel={t("botSettings.sections")} class="self-start">
+            <TabsTrigger testID="bot-settings-tab-profile" value="profile">{t("botSettings.profile")}</TabsTrigger>
+            <TabsTrigger testID="bot-settings-tab-tools" value="tools">{t("botSettings.tools")}</TabsTrigger>
+            <TabsTrigger testID="bot-settings-tab-memory" value="memory">{t("botSettings.memory")}</TabsTrigger>
+            <TabsTrigger testID="bot-settings-tab-files" value="files">{t("botSettings.files")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </View>
+      <Scroll testID="bot-settings-body" class="flex-1" contentClass="gap-4 px-4 pt-1 pb-6">
+        <If when={section() === "profile"}>
+          <View class="gap-4">
+            <Field>
+              <FieldLabel required>{t("profile.name")}</FieldLabel>
+              <Input
+                testID="bot-settings-name"
+                accessibilityLabel={t("profile.name")}
+                placeholder={t("profile.namePlaceholder")}
+                value={draft().name}
+                onChange={(event) => editText({ name: event.value })}
+              />
+              <If when={draft().name.trim() === ""}>
+                <Text class="text-xs text-destructive">{t("botSettings.required")}</Text>
+              </If>
+            </Field>
+            <Field>
+              <FieldLabel required>{t("profile.role")}</FieldLabel>
+              <Input
+                testID="bot-settings-role"
+                accessibilityLabel={t("profile.role")}
+                placeholder={t("profile.rolePlaceholder")}
+                value={draft().role}
+                onChange={(event) => editText({ role: event.value })}
+              />
+              <If when={draft().role.trim() === ""}>
+                <Text class="text-xs text-destructive">{t("botSettings.required")}</Text>
+              </If>
+            </Field>
+            <Field>
+              <FieldLabel>{t("profile.persona")}</FieldLabel>
+              <Textarea
+                testID="bot-settings-persona"
+                accessibilityLabel={t("profile.persona")}
+                placeholder={t("profile.personaPlaceholder")}
+                value={draft().persona}
+                onChange={(event) => editText({ persona: event.value })}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>{t("profile.agent")}</FieldLabel>
+              <Select
+                testID="bot-settings-model"
+                accessibilityLabel={t("profile.agent")}
+                items={agentItems()}
+                value={draft().model}
+                onValueChange={chooseModel}
+              />
+              <FieldDescription>{t("profile.agentHint")}</FieldDescription>
+              <If when={selectedNotice()}>
+                {(notice) => (
+                  <View testID="bot-settings-model-status" class="gap-1">
+                    <Badge variant={notice().status.variant} accessibilityLabel={notice().status.label} class="self-start">
+                      {notice().status.symbol}
+                      {notice().status.label}
+                    </Badge>
+                    <If when={notice().status.key === "signed-out"}>
+                      <Text class="text-xs text-muted-foreground">{runtimeSignInNote(notice().model.runtime)}</Text>
+                    </If>
+                  </View>
+                )}
+              </If>
+            </Field>
+            <Field testID="bot-settings-autonomy">
+              <Switch
+                testID="bot-settings-autonomy-switch"
+                label={t("autonomy.label")}
+                checked={autonomy() === "auto"}
+                disabled={autonomy() === undefined}
+                onChange={toggleAutonomy}
+              />
+              <FieldDescription>{t(autonomy() === "auto" ? "autonomy.autoHint" : "autonomy.observeHint")}</FieldDescription>
+              <If when={autonomy.error()}>
+                {(error) => (
+                  <Text role="alert" class="text-xs text-destructive">{t("autonomy.unavailable", { error: bridgeErrorText(error()) })}</Text>
+                )}
+              </If>
+            </Field>
+            <View class="flex-row border-t border-border pt-4">
+              <Button
+                testID="bot-settings-archive"
+                variant="ghost"
+                disabled={archiving()}
+                ref={(node) => {
+                  archiveButton = node;
+                }}
+                onPress={() => confirmArchive.set(true)}
+              >
+                {t("profile.archiveAction")}
+              </Button>
+            </View>
+          </View>
+        </If>
+        <If when={section() === "tools"}>
+          <View class="gap-4">
+            <BotConnectorsPanel
+              view={connectors()}
+              enabled={enabledConnector}
+              error={connectors.error() === undefined ? null : bridgeErrorText(connectors.error())}
+              loading={connectors.loading()}
+              disabled={state().kind === "saving"}
+              onToggle={toggleConnector}
+              onRetry={() => connectors.refetch()}
+              onManage={() => openSettings("connectors")}
+            />
+            <BotToolsPanel
+              registry={toolsets()}
+              selected={draft().toolsets}
+              supported={selectedModel()?.mcpToolsets === true}
+              collision={collision()}
+              error={toolsets.error() === undefined ? null : bridgeErrorText(toolsets.error())}
+              loading={toolsets.loading()}
+              disabled={state().kind === "saving"}
+              onToggle={toggleToolset}
+              onRetry={() => toolsets.refetch()}
+              onManage={openMcpSettings}
+            />
+            <BotSkillsPicker
+              library={skills()}
+              selected={draft().skills}
+              supported={selectedModel()?.skills === true}
+              error={skills.error() === undefined ? null : bridgeErrorText(skills.error())}
+              loading={skills.loading()}
+              disabled={state().kind === "saving"}
+              onToggle={toggleSkill}
+              onRetry={() => skills.refetch()}
+              onLibrary={() => openSettings("skills")}
+            />
+          </View>
+        </If>
+        <If when={section() === "memory"}>
+          <BotMemoryPanel
+            botId={botId}
+            creating={false}
+            dreaming={draft().dreaming}
+            disabled={state().kind === "saving"}
+            onDreamingChange={toggleDreaming}
+            onDreamingSettings={() => openSettings("general")}
+          />
+        </If>
+        <If when={section() === "files"}>
+          <BotResourcesPanel botId={botId} creating={false} disabled={false} />
+        </If>
+        <View testID="bot-settings-state" accessibilityLiveRegion="polite">
+          <Text class={state().kind === "failed" ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+            {(() => {
+              const current = state();
+              if (current.kind === "failed") return t("botSettings.failed", { error: current.message });
+              if (current.kind === "saving") return t("botSettings.saving");
+              if (current.kind === "saved") return t("botSettings.saved");
+              return t("botSettings.autosave");
+            })()}
+          </Text>
+        </View>
+      </Scroll>
+      <ArchiveBotDialog
+        idPrefix="bot-settings-archive"
+        open={confirmArchive()}
+        busy={archiving()}
+        error={archiveError()}
+        onKeep={() => confirmArchive.set(false)}
+        onConfirm={() => void archive()}
+        returnFocus={() => archiveButton}
+      />
+    </View>
+  );
+}
