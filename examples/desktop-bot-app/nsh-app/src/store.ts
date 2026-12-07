@@ -428,12 +428,9 @@ let usageRereadTimer: ReturnType<typeof setTimeout> | undefined;
  * entering Settings › Usage. The Host keeps a 60 s cache; Refresh calls `usage.refresh` and puts its answer here.
  */
 export const usageView = resource(
-  () => {
-    const route = routeSignal();
-    return hostReady()
-      ? { tick: usageReloadSignal(), page: route.mode === "settings" && route.page === "usage" }
-      : false;
-  },
+  // Only the Host, Refresh/Retry, the hourly timer and entering Settings › Usage (`navigate`) read again: other route
+  // changes must not, or each page switch past the Host's 60 s cache would ask every AI for its quota.
+  () => (hostReady() ? { tick: usageReloadSignal() } : false),
   async (_source, info): Promise<UsageView | null> => {
     clearTimeout(usageRereadTimer);
     try {
@@ -1374,6 +1371,8 @@ export function setPreviewHostState(next: SupervisedHostState | null): void {
  * The one route change. Leaving Bots mode closes the Bot sheet, as leaving the conversation always did: a Save that
  * lands later then changes nothing (`closeBotSheet`).
  */
+const isUsagePage = (route: Route) => route.mode === "settings" && route.page === "usage";
+
 function navigate(next: Route): void {
   batch(() => {
     onboardingDismissedSignal.set(true);
@@ -1381,6 +1380,8 @@ function navigate(next: Route): void {
       botSheetSignal.set(null);
       archiveConfirmSignal.set(null);
     }
+    // Entering Settings › Usage reads the quotas again; moving between other pages does not.
+    if (isUsagePage(next) && !isUsagePage(untracked(routeSignal))) usageReloadSignal.update((n) => n + 1);
     routeSignal.set(next);
   });
   armBusyReread(untracked(() => boardView()?.busy === true));

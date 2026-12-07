@@ -339,6 +339,25 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitFor("id:usage-page");
   });
 
+  test("moving between other pages reads no quota; entering Usage reads it once", async () => {
+    const calls: Call[] = [];
+    const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
+    await app.waitUntil(() => calls.some((call) => call.method === "usage.view"));
+    const reads = () => calls.filter((call) => call.method === "usage.view").length;
+    const before = reads();
+    for (const page of ["connectors", "permissions", "agents", "general"]) {
+      await app.press(`id:settings-nav-${page}`);
+      await app.waitFor(`id:settings-nav-${page}`);
+    }
+    await app.wait(50);
+    expect(reads()).toBe(before);
+    await app.press("id:settings-nav-usage");
+    await app.waitUntil(() => reads() === before + 1);
+    await app.press("id:settings-nav-general");
+    await app.wait(50);
+    expect(reads()).toBe(before + 1);
+  });
+
   test("without any AI to report, the sidebar shows no usage line", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", {
