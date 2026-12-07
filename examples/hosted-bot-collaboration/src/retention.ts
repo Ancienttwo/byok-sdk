@@ -83,14 +83,14 @@ export async function retiredTurns(client: PoolClient, scopeKey: string, turnIds
  */
 export async function commitStored(client: PoolClient, scope: string, state: CollaborationState, request: CommitRequest<Command>,
   ports: Omit<CommandPorts, 'intents' | 'deliver' | 'promote' | 'outcome'> & { outcome?: Omit<NonNullable<CommandPorts['outcome']>, 'committed'> },
-  channel: boolean): Promise<CommitResult> {
+  channel: boolean, threadLink?: (threadId: string) => string): Promise<CommitResult> {
   const command = request.command, { outcome, ...rest } = ports;
   // The channel outbox port of a K4 callback (K8 host.ts `deliverPort`). The delivery rules read the intent
   // conclusions committed before this command, so the view is read here, before any write of this transaction (#793 D2b-out-2).
   const taskId = command.kind === 'message' ? command.message.taskId : command.kind === 'outcome' ? command.taskId : undefined;
   const conclusions = channel && taskId !== undefined ? await intentConclusions(client, scope) : undefined;
   const deliver = conclusions && taskId !== undefined
-    ? { deliver: (turn: Turn, key: string, text: string, staged: boolean) => queueDelivery(conclusions, state, turn, taskId, key, text, ports.now(), staged)?.id,
+    ? { deliver: (turn: Turn, key: string, text: string, staged: boolean) => queueDelivery(conclusions, state, turn, taskId, key, text, ports.now(), staged, threadLink)?.id,
       promote: (id: string) => promoteStaged(state, id) } : {};
   // The intent facts come from the intent rows in this transaction, never from the caller (#793 D2f-4). So do the committed
   // intents of an outcome, which a Main Bot cancel reads.

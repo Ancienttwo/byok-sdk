@@ -6,7 +6,7 @@ import { type CommitSubject, seedCollaboration, type SeedTeam, VECTOR_NOW } from
 import type { HostConfig } from './store';
 
 /** The Host config of every test scope: the snapshot Bot template of the K8 vector subject (K8 commit-contract.test.ts). */
-export const testHostConfig = (): HostConfig => ({ models: { default: template('device', 'main') }, readOnlyToolsets: [], dreaming: false });
+export const testHostConfig = (): HostConfig => ({ models: { default: template('device', 'main') }, dreaming: false });
 /** The store's `host` option for tests: every scope gets `testHostConfig()`. */
 export const TEST_HOST = async (): Promise<HostConfig> => testHostConfig();
 /** The vector clock, as the Host clock of a commit or a terminal transaction. */

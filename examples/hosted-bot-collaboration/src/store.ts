@@ -1,27 +1,28 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import type { DeviceTerminal } from '@byok-sdk/cloud';
 import { canonical, concludeOccurrence, hash, occurrenceIntentKey, occurrenceRun, time, type Conclusion, type ExecutionTemplate, type FrozenInput, type HostJobHandler,
   type HostJobRun, type HostJobRoutineDefinition, type IntentInput, type Json, type Routine, type RoutineCommands } from '@byok-sdk/server/execution-core';
 import { acceptDeliveryEcho, admitUserInput, applyHomeTerminal, applyManagement, applyModels, BOT_DREAM, botOutcomePorts, type BotRoutineInput,
   botRoutines, type Card, type ChannelPort, checkDreamInstruction, classifyInbound, cleanReplyTokens, type CollaborationState, type Command,
   type CommandPorts, type CommitRequest, type CommitResult, type DelegationCancelResult, type Delivery, deliveryRoute, type DreamingOptions,
   dreamHolds, dreamPolicy, type DreamSync, echoCandidates, enablePush, endable, exportMarkOf, failHomeFlush, homeEnqueued, homeHead, type HomeReadback,
-  type InboundClass, inboundKey, type InboundMessage, type IntentOutcomeError, type OutboxIntent, owned, planHomeRetry, type PushRoute,
+  type InboundClass, inboundKey, type InboundMessage, type IntentOutcomeError, type OutboxIntent, owned, planHomeRetry, type PushRoute, queueNeedsYouNotice,
   readbackDelivery, reconcileDreamRoutines, recordDream, recoverDelivery, refuseRoute, rememberInbound, type ReplyRoute, resealDefinition,
   resendUnknown, type RetentionInput, type RetentionLimits, type RetentionResult, revisionOf, revokePush, routineTurn, sealedDefinition,
   type SealedRoutineAction, sealedTemplate, sealSwitchExport, settleDelivery, startDelivery, stateOf, type SwitchExport, SwitchExportedError,
   SwitchExportError, type SwitchExportMark, SwitchImportedError, type SwitchReceipt, supersededDeliveryIds, syncHead, syncTail, type Turn, type TurnCancelResult,
   unknownDelivery, updateBot, updateDefinition, verified, verifySwitchExport, writeSnapshotBot, runDeadlineOf, type CardStart, type CheckedOffer } from '@byok-sdk/bot-collaboration/host-kit';
-import { addTurn, admitBotToolsets, advanceRoomSeats, cardCallDue, cardRunning, type CardSettle, type CardSettleResult, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots,
-  delegationCancelAnswer, endCardRun, type DelegationTimers, hostIntentCancelAnswer, inactive, type InputFields,
-  type IntentCancelResult, observeDevices, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, seatTurn, settleCardCall, settleCardRun, startCardRun,
-  settleDelegations, type SyncOptions, type SyncStep, syncTurn, turnCancelAnswer, addRoutineThread } from '@byok-sdk/bot-collaboration/rules';
+import { addRoutineThread, addTurn, advanceRoomSeats, autoCloseIdleThreads, BOT_ACTIVE_THREADS_MAX, cardCallDue, cardRunning, type CardSettle, type CardSettleResult, checkReply, coalescePolicy, type CoalescePolicy, collaborationDue, commandBots, completeThreadCleanup, consumeRootReports,
+  defaultReportSummary, delegationCancelAnswer, endCardRun, type DelegationTimers, flushThreadReports, hostIntentCancelAnswer, inactive, type InputFields,
+  type IntentCancelResult, isMainThread, observeDevices, readyThreadCleanups, recordThreadTurnReport, type ReplyCheck, replyCheckDue, reportCardDecisions, requireMain, rootBudgetPolicy, type RootBudgetPolicy, routineThreadId, seatTurn, settleCardCall, settleCardRun,
+  settleDelegations, settleThreadCleanups, startCardRun, stateThreadFacts, type SyncOptions, type SyncStep, syncTurn, type ThreadCleanupIntent, type ThreadStatus, threadStatus, turnCancelAnswer } from '@byok-sdk/bot-collaboration/rules';
 /** A K8 `update_routine` action. */
 type UpdateRoutineAction = Parameters<typeof updateDefinition>[2];
 import { activeBinding, beginSwitch, refusesHomeWrites, requireBound, switchRefusal, bindDevice, deviceRefusals, endSwitch, openSwitch, revokeDevice, DeviceSwitchRefusedError, type DeviceBinding } from './binding';
 import { acknowledgedTurnIds, decideCompaction, type IntentCompaction, type IntentCompactionInput } from './compaction';
 import { DDL, STORE_VERSION } from './ddl';
-import { cancelIntent, commandIntentFacts, currentIntent, deliverCancels, freezeIntent, frozenIntent, intentConclusions, seatFacts, settleFacts, syncFacts, writeSyncStep } from './intents';
+import { cancelIntent, commandIntentFacts, currentIntent, deliverCancels, freezeIntent, frozenIntent, intentConclusions, intentTerminals, seatFacts, settleFacts, submittedIntents, syncFacts, writeSyncStep } from './intents';
 import { syncDreamSlice } from './dreams';
 import { HostedStoreVersionError, inSchema, lockScope, refuseOldWouldDo, SCHEMA } from './transaction';
 import { decideMessage, messageCommandId, type AgentMessageInput, type HostedIntentMessageHandler, type MessageDecision } from './messages';
@@ -41,20 +42,27 @@ type TurnHistory = NonNullable<SyncOptions<never>['history']>;
 /**
  * The sync options of a scope. In history mode, `history` holds the rows of each Turn that may freeze, by Turn id.
  * The store reads the routines and their sealed templates itself (#793 D2f, #953). The delegation timers are store options
- * (#793 S4). The model names and the read-only toolsets come from the scope's Host config (#793 S9).
+ * (#793 S4). The model names come from the scope's Host config (#793 S9).
  */
-export type HostedSyncOptions = Omit<SyncOptions<never>, 'history' | 'routines' | 'models' | 'readOnlyToolsets' | 'sealedTemplate'>
+export type HostedSyncOptions = Omit<SyncOptions<never>, 'history' | 'routines' | 'models' | 'sealedTemplate'>
   & { history?: ReadonlyMap<string, TurnHistory>;
     /** External dream history by occurrence key, from K8 dreamReads. Absent entry waits; null records a failed read. */
     dreamHistory?: DreamSync['history'] };
 /** `dueAt`: the scope's due time after the sync, the value that it wrote to `scope.due_at` (#793 S4). */
 export interface SyncResult { dueAt: number | null }
+/** Per-Bot reader session pin set derived from open threads and waiting cleanups (ADR-057 D4, D7). */
+export interface ReaderSessionPin {
+  readonly botId: string;
+  readonly deviceId: string;
+  readonly agentRef: FrozenInput['payload']['agentRef'];
+  readonly sessionRefs: string[];
+}
 /**
  * The Host config of one scope (#793 S9). A model template carries the
  * device that a new Bot runs on, so each scope has its own: the user's own devices.
  */
 export interface HostConfig {
-  models: Record<string, ExecutionTemplate>; readOnlyToolsets?: readonly string[];
+  models: Record<string, ExecutionTemplate>;
   /** Absent means daily dreaming on; false disables it for this scope. */
   dreaming?: DreamingOptions | false;
 }
@@ -62,8 +70,9 @@ export interface HostConfig {
  * The command ports that the store builds on the state of the open transaction,
  * from the scope's Host config. `manage` is the outcome team management of one task. No caller supplies a port (#793 S9).
  */
-export type StorePorts = Omit<CommandPorts, 'intents' | 'deliver' | 'outcome' | 'occurrence' | 'remember' | 'admitInput' | 'routines'>
-  & { manage(taskId: string): NonNullable<CommandPorts['outcome']>['manage'] };
+export type StorePorts = Omit<CommandPorts, 'intents' | 'deliver' | 'outcome' | 'occurrence' | 'remember' | 'admitInput' | 'routines' | 'submitted' | 'routineOpen'>
+  & { manage(taskId: string): NonNullable<CommandPorts['outcome']>['manage'];
+    providerAvailable?: NonNullable<CommandPorts['outcome']>['providerAvailable'] };
 /** The K4 callback commands. Only `finish`, `consume` and `fire` build them. */
 const CALLBACK_KINDS = new Set<Command['kind']>(['outcome', 'message', 'occurrence']);
 /** `commit()` takes no K4 callback command (#793 D2f-6). Nothing was written: no scope row and no command record. */
@@ -87,18 +96,25 @@ export class InboundCommandError extends Error {
 export interface InboundIdentity { owner: string; self?: Record<string, readonly string[]> }
 export interface HostedStoreOptions {
   /**
-   * The Host config of a scope: its model templates and read-only toolsets (#793 S9). Every port and sync reads it. A store
+   * The Host config of a scope: its model templates (#793 S9). Every port and sync reads it. A store
    * method awaits it once, and never while it holds a connection, so a product may read the one scope's record when it is
    * asked, from the store's own pool too.
    */
   host: (scope: string) => Promise<HostConfig>;
   /** The Host has a channel: a K4 callback queues its channel deliveries. */
   channel?: boolean;
+  /** Optional link builder for executor `needs_you` IM notifications (ADR-057 D10 R9). */
+  threadLink?: (threadId: string) => string;
   /**
    * The delegation timers of the K8 settlement and of the scope's due time (#793 D2f-5, S4). Without them the rule's
    * defaults apply.
    */
   timers?: DelegationTimers;
+  /**
+   * User-adjustable per-root execution duration and cost budget (ADR-041 §6.2).
+   * Defaults to `DEFAULT_ROOT_BUDGET`.
+   */
+  rootBudget?: RootBudgetPolicy;
   /**
    * Input coalescing: the policy that K8 `coalescePolicy` returns for the ContextPack budget that
    * the Host gives each sync in `limits`. Each sync checks it against that budget. Without it, each input keeps its own Turn.
@@ -232,8 +248,10 @@ const EMPTY_FRAME = split(stateOf({})).frame;
  */
 export class HostedCollaborationStore {
   private readonly channel: boolean;
+  private readonly threadLink?: (threadId: string) => string;
   private readonly coalesce?: CoalescePolicy;
   private readonly timers: DelegationTimers | undefined;
+  private readonly rootBudget?: RootBudgetPolicy;
   private readonly host: (scope: string) => Promise<HostConfig>;
   /** The Host job handlers by type (#793 S14). */
   readonly hostJobs: ReadonlyMap<string, HostJobHandler>;
@@ -251,12 +269,14 @@ export class HostedCollaborationStore {
       if (!this.hostIntents.has(name)) throw new Error(`A Host intent message handler needs the Host intent handler ${name}`);
     }
     this.channel = options.channel === true;
+    this.threadLink = options.threadLink;
     // The ContextPack budget comes with each sync, so the construction checks every bound except that one.
     if (options.coalesce) this.coalesce = coalescePolicy(options.coalesce, Number.MAX_SAFE_INTEGER);
     if (!SCHEMA.test(schema)) throw new Error('Invalid hosted collaboration schema name');
     const timers = options.timers;
     if (timers && (time(timers.cancelGraceMs) < 1 || time(timers.uncertainAfterMs) < 1)) throw new Error('Invalid delegation timers');
     this.timers = timers && { cancelGraceMs: timers.cancelGraceMs, uncertainAfterMs: timers.uncertainAfterMs };
+    if (options.rootBudget) this.rootBudget = rootBudgetPolicy(options.rootBudget);
   }
 
   /** Create the current hosted schema, refusing unsupported stored layouts. */
@@ -386,7 +406,9 @@ export class HostedCollaborationStore {
   protected commitIn(scope: string, request: CommitRequest<Command>, clock: () => number, routines?: RoutineCommands): Promise<CommitResult> {
     const command = request.command;
     return this.commitWith(scope, request, clock, (_state, ports) => routines && command.kind === 'outcome'
-      ? { outcome: botOutcomePorts({ taskId: command.taskId, routines, manage: ports.manage(command.taskId), roomPosts: false }) } : {});
+      ? { outcome: botOutcomePorts({ taskId: command.taskId, routines, manage: ports.manage(command.taskId), roomPosts: false,
+        ...(ports.providerAvailable ? { providerAvailable: ports.providerAvailable } : {}),
+        ...(ports.rootBudget ? { rootBudget: ports.rootBudget } : {}) }) } : {});
   }
 
   /**
@@ -409,27 +431,37 @@ export class HostedCollaborationStore {
       if (await settled?.(state, client)) return { value: undefined, outbox: [] };
       // The store admits each input with its own policy, so the admission and the sync's
       // seal use one policy.
-      const { manage, ...own } = this.ports(config, state, publish, clock), head = revisionOf(state);
-      const slice = request.command.kind === 'end_routine' ? await loadSlice(client, key) : undefined;
+      const { manage, providerAvailable, ...own } = this.ports(config, state, publish, clock), head = revisionOf(state);
+      const slice = request.command.kind === 'end_routine' || request.command.kind === 'close_thread' ? await loadSlice(client, key) : undefined;
       const commands = slice && hostedRoutineCommands(slice, own.now());
+      const submitted = request.command.kind === 'close_thread' ? await submittedIntents(client, scope, Object.keys(state.turns)) : undefined;
       // Read before the commit, thrown by `admit` after its replay lookup.
       const refusal = entry && await switchRefusal(client, key, commandDevices(state, request.command));
-      const base = { ...own, ...extra?.(state, { ...own, manage }), admitInput: (fields: InputFields) => admitUserInput(state, fields, this.coalesce, own.now()),
+      const base = { ...own, ...extra?.(state, { ...own, manage, ...(providerAvailable ? { providerAvailable } : {}) }),
+        admitInput: (fields: InputFields) => admitUserInput(state, fields, this.coalesce, own.now()),
         routines: commands && { end: (id: string) => commands.lifecycle(endable(commands.list(), id).definition.id, 'completed') },
+        ...(submitted ? { submitted: (id: string) => submitted.has(id) } : {}),
+        ...(slice && request.command.kind === 'close_thread'
+          ? { routineOpen: (threadId: string) => botRoutines(Object.values(slice.state.routines)).some(r => r.lifecycle !== 'completed' && routineThreadId(r.owner, r.id) === threadId) } : {}),
         ...(entry ? { admit: () => { if (refusal) throw refusal; } } : {}) };
       const before = entry === 'binding' ? addedDevices(state) : undefined;
-      const result = await commitStored(client, scope, state, request, base, this.channel);
+      const result = await commitStored(client, scope, state, request, base, this.channel, this.threadLink);
       // A new commit moves the head by 1. A replay returns its first result and writes nothing.
       if (result.revision !== head + 1) return { value: result, outbox: [] };
       if (before) await requireBound(client, key, before());
       const value = result.disposition.outcome === 'accepted'
-        ? result.disposition.value as { target?: string; admitted?: boolean; deliver?: boolean } | undefined : undefined;
+        ? result.disposition.value as { target?: string; admitted?: boolean; deliver?: boolean; cancel?: string[] } | undefined : undefined;
       if (request.command.kind === 'cancel_turn' && value?.admitted && value.target !== undefined) {
         const now = base.now();
         await cancelIntent(client, scope, value.target, now);
         await switchDueVersions(client, key, now);
+      } else if (request.command.kind === 'close_thread' && value) {
+        const now = base.now();
+        for (const id of value.cancel ?? []) await cancelIntent(client, scope, id, now);
+        if (value.deliver) await deliverCancels(client, scope, state, now);
+        if (value.cancel?.length || value.deliver) await switchDueVersions(client, key, now);
       } else if (value?.deliver) await deliverCancels(client, scope, state, base.now());
-      if (slice && result.disposition.outcome === 'accepted') {
+      if (slice && request.command.kind === 'end_routine' && result.disposition.outcome === 'accepted') {
         await writeSlice(client, key, slice);
         await switchDueVersions(client, key, base.now());
       }
@@ -442,16 +474,20 @@ export class HostedCollaborationStore {
    * The route ports exist only with a channel.
    */
   private ports(config: HostConfig, state: CollaborationState, publish: Publish, now: () => number): StorePorts {
-    const { models, readOnlyToolsets = [] } = config;
+    const { models } = config;
     return { now, publish,
-      updatePersona: (botId, persona) => updateBot(state, { botId, persona }, models, readOnlyToolsets),
-      teamBot: row => writeSnapshotBot(state, row, models, now(), readOnlyToolsets),
+      contentDigest: text => `sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`,
+      threadProviders: () => Object.keys(models),
+      providerAvailable: (_botId, key) => Object.hasOwn(models, key),
+      updatePersona: (botId, persona) => updateBot(state, { botId, persona }, models),
+      teamBot: row => writeSnapshotBot(state, row, models, now()),
+      ...(this.rootBudget ? { rootBudget: this.rootBudget } : {}),
       ...(this.channel ? { routes: {
         enable: (conversation, channel, target, owner) => enablePush(state, conversation, channel, target, owner, now()).id,
         revoke: routeId => revokePush(state, routeId, now()),
         resend: deliveryId => resendUnknown(state, deliveryId, now()).id,
       } } : {}),
-      manage: taskId => (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, models, managed, now(), readOnlyToolsets) };
+      manage: taskId => (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, models, managed, now()) };
   }
 
   /**
@@ -485,6 +521,7 @@ export class HostedCollaborationStore {
       for (const query of [
         'SELECT state_version, frame::text, due_at::text, switch_export::text, switch_import::text FROM scope WHERE scope = $1',
         'SELECT body::text FROM dream_state WHERE scope = $1',
+        'SELECT body::text FROM provider_state WHERE scope = $1',
         'SELECT kind, key, ordinal::text, body::text FROM entity WHERE scope = $1 ORDER BY kind, key',
         'SELECT kind, owner, position::text, body::text FROM entry WHERE scope = $1 ORDER BY kind, owner, entry.position',
         'SELECT key, ordinal::text, evidence, result::text, root FROM command WHERE scope = $1 ORDER BY key',
@@ -525,18 +562,39 @@ export class HostedCollaborationStore {
    */
   async sync(scope: string, options: HostedSyncOptions): Promise<SyncResult> {
     if (this.coalesce) coalescePolicy(this.coalesce, options.limits.contextMaxBytes);
-    const key = storedKey(scope), config = await this.host(scope), models = Object.keys(config.models), readOnlyToolsets = config.readOnlyToolsets ?? [];
+    const key = storedKey(scope), config = await this.host(scope), models = Object.keys(config.models);
     const dreaming = dreamPolicy(config.dreaming);
     if (dreaming) checkDreamInstruction(options.limits.instructionMaxBytes);
     return this.change(scope, undefined, async (state, publish, client) => {
       // Re-project the Host's templates (#1357), so a freeze in this sync uses the scope config's current templates (#1358).
-      applyModels(state, config.models, readOnlyToolsets);
+      applyModels(state, config.models);
       const published = new Set<string>();
       const slice = await loadSlice(client, key, Object.keys(state.dreams?.open ?? {}));
       slice.state.application = { collaboration: state as unknown as Json };
       reconcileDreamRoutines(slice.state, dreaming, config.models, options.now);
       const routines = botRoutines(Object.values(slice.state.routines));
       const emit: Publish = (id, body) => { publish(id, body); published.add(id); };
+      const resolveExecution = (turn: Turn) => {
+        const bot = state.team.bots[turn.botId]!;
+        const reader = turn.threadId !== undefined && turn.source !== 'room_slot' && !isMainThread(state, turn.botId, turn.threadId);
+        if (!reader) {
+          return Object.hasOwn(config.models, bot.model) ? { execution: bot.execution } : { reason: `Unavailable model: ${bot.model}` };
+        }
+        const provider = state.threads[turn.threadId!]?.provider;
+        const selectedKey = provider ?? bot.model;
+        if (!Object.hasOwn(config.models, selectedKey)) {
+          return { reason: provider !== undefined ? 'Provider unavailable' : `Unavailable model: ${bot.model}` };
+        }
+        const execution = structuredClone(provider !== undefined ? config.models[selectedKey]! : bot.execution);
+        execution.deviceId = bot.execution.deviceId;
+        execution.payload.agentRef = { agentId: bot.id, profileRevision: bot.revision };
+        execution.payload.homeAccess = 'memory-reader';
+        if (execution.payload.agentMemory === 'read-write' || execution.payload.agentMemory === 'read-write-if-admitted') {
+          execution.payload.agentMemory = 'read-if-admitted';
+        }
+        delete execution.payload.agentMemoryCommit;
+        return { execution, ...(provider === undefined ? {} : { provider }) };
+      };
       let more = true;
       while (more) {
         syncHead(state, this.coalesce, options.now);
@@ -547,23 +605,83 @@ export class HostedCollaborationStore {
           await cancelIntent(client, scope, seatId, options.now);
         }
         const released = releasedSeats(state);
-        const facts = await syncFacts(client, scope, Object.keys(state.turns), state.team.bots, dreamHolds(slice.state));
+        let facts = await syncFacts(client, scope, Object.keys(state.turns), state.team.bots, dreamHolds(slice.state));
+        const hasIntent = (turnId: string) => facts.intent(turnId) !== undefined;
+        const canDispatch = (botId: string) => {
+          const bot = state.team.bots[botId];
+          return !!bot && !inactive(bot) && facts.deviceRefusal?.(botId) === undefined;
+        };
+        // ADR-057 D6: same-root owner input Turns on `main` consume their own root's pending reports; due per-root reports flush.
+        if (state.mailbox) {
+          for (const turn of Object.values(state.turns)) {
+            if (!turn.conclusion && !hasIntent(turn.id) && turn.source === 'user' && isMainThread(state, turn.botId, turn.threadId)) {
+              consumeRootReports(state, turn, hasIntent, options.now);
+            }
+          }
+        }
+        const flushedBefore = flushThreadReports(state, hasIntent, options.now, canDispatch);
+        if (flushedBefore.length) facts = await syncFacts(client, scope, Object.keys(state.turns), state.team.bots, dreamHolds(slice.state));
+        const openBefore = new Set(Object.values(state.turns).filter(turn => !turn.conclusion).map(turn => turn.id));
+        const blockedBefore = new Set(Object.values(state.turns).filter(turn => turn.status === 'blocked').map(turn => turn.id));
         const steps: Array<[Turn, SyncStep<ExecutionTemplate>]> = [];
         for (const turn of Object.values(state.turns)) {
-          const step = syncTurn(state, turn, facts, { ...options, models, readOnlyToolsets, routines, history: options.history?.get(turn.id),
-            sealedTemplate: ref => sealedTemplate(Object.values(slice.state.routines), ref) }, emit);
+          const step = syncTurn(state, turn, facts, { ...options, models, routines, history: options.history?.get(turn.id),
+            sealedTemplate: ref => sealedTemplate(Object.values(slice.state.routines), ref) }, emit, resolveExecution);
           if (step) steps.push([turn, step]);
         }
         more = false;
-        for (const [turn, step] of steps) more = await writeSyncStep(client, scope, state, turn, step, slice, options.now) || more;
+        const froze = new Set<string>();
+        for (const [turn, step] of steps) {
+          more = await writeSyncStep(client, scope, state, turn, step, slice, options.now) || more;
+          if (step.kind === 'freeze' || step.kind === 'routine') froze.add(turn.id);
+        }
+        const hasIntentAfter = (turnId: string) => hasIntent(turnId) || froze.has(turnId);
         more = await syncDreamSlice(client, scope, slice, { tenant: scope, policy: dreaming, models: config.models,
           instructionMaxBytes: options.limits.instructionMaxBytes, now: options.now, refused: botId => facts.deviceRefusal!(botId) !== undefined,
           historyMode: options.historyMode, history: options.dreamHistory }) || more;
         const turns = Object.keys(state.turns).length;
-        settleDelegations(state, await settleFacts(client, scope, Object.keys(state.turns)), options.now, emit, this.timers);
+        settleDelegations(state, await settleFacts(client, scope, Object.keys(state.turns)), options.now, emit, this.timers, this.rootBudget);
         reportCardDecisions(state, emit);
+        // ADR-057 D6 & D10 R9: record immutable executor reports for newly concluded executor Turns, and emit IM needs_you notices.
+        const newlyConcludedExec = Object.values(state.turns).filter(turn =>
+          turn.threadId !== undefined && !isMainThread(state, turn.botId, turn.threadId)
+          && openBefore.has(turn.id) && turn.conclusion !== undefined && state.threads[turn.threadId] !== undefined);
+        const newlyBlockedExec = Object.values(state.turns).filter(turn =>
+          turn.threadId !== undefined && !isMainThread(state, turn.botId, turn.threadId)
+          && !blockedBefore.has(turn.id) && turn.status === 'blocked' && !turn.conclusion && state.threads[turn.threadId] !== undefined);
+        const terminals = newlyConcludedExec.length ? await intentTerminals(client, scope, newlyConcludedExec.map(turn => turn.id)) : undefined;
+        const conclusions = this.channel && (newlyConcludedExec.length || newlyBlockedExec.length) ? await intentConclusions(client, scope) : undefined;
+        for (const turn of newlyConcludedExec) {
+          const thread = state.threads[turn.threadId!]!;
+          const status = threadStatus(thread, stateThreadFacts(state, thread.id));
+          const intentFact = facts.intent(turn.id);
+          const summary = executorReportSummary(terminals?.get(turn.id), intentFact?.taskId, state, status);
+          recordThreadTurnReport(state, turn, status, summary, options.now, hasIntentAfter);
+          if (conclusions && status.status === 'needs_you' && status.reason
+            && (status.reason.kind === 'failed' || status.reason.kind === 'provider_exhausted')) {
+            queueNeedsYouNotice(conclusions, state, turn, intentFact?.taskId ?? turn.id, status.reason.kind, options.now, this.threadLink);
+          }
+        }
+        if (conclusions) {
+          for (const turn of newlyBlockedExec) {
+            queueNeedsYouNotice(conclusions, state, turn, facts.intent(turn.id)?.taskId ?? turn.id, 'blocked', options.now, this.threadLink);
+          }
+        }
+        const flushedAfter = flushThreadReports(state, hasIntentAfter, options.now, canDispatch);
+        settleThreadCleanups(state, options.now, emit);
+        const hasAutoCloseCandidate = Object.values(state.threads).some(thread =>
+          thread.state === 'open' && (thread.origin === 'owner' || thread.origin === 'bot' || thread.origin === 'delegation'));
+        let autoClosed: { closed: string[]; cancel: string[]; deliver: boolean } = { closed: [], cancel: [], deliver: false };
+        if (hasAutoCloseCandidate) {
+          const turnIds = Object.keys(state.turns);
+          const closeIntents = await commandIntentFacts(client, scope, turnIds);
+          const submitted = await submittedIntents(client, scope, turnIds);
+          autoClosed = autoCloseIdleThreads(state, { intent: closeIntents.intent, submitted: id => submitted.has(id) }, options.now, emit);
+          for (const turnId of autoClosed.cancel) await cancelIntent(client, scope, turnId, options.now);
+        }
         // A Turn step can release a seat (a blocked seat Turn): the room step then runs again, so the next seat gets its Turn.
-        more = await deliverCancels(client, scope, state, options.now) || Object.keys(state.turns).length > turns || releasedSeats(state) > released || more;
+        more = await deliverCancels(client, scope, state, options.now) || Object.keys(state.turns).length > turns || releasedSeats(state) > released
+          || flushedBefore.length > 0 || flushedAfter.length > 0 || autoClosed.cancel.length > 0 || autoClosed.deliver || more;
       }
       await writeSlice(client, key, slice);
       await switchDueVersions(client, key, options.now);
@@ -612,7 +730,7 @@ export class HostedCollaborationStore {
       // H has no Host-wide Bot id, so the caller names the acting Bot. Only the Main Bot owns this API.
       requireMain(state.team, botId);
       // A sealed routine seals the re-projected template of the scope config (#1358).
-      applyModels(state, config.models, config.readOnlyToolsets ?? []);
+      applyModels(state, config.models);
       const slice = await loadSlice(client, key);
       run(hostedRoutineCommands(slice, now), state.team.bots[botId]!.execution, state);
       await writeSlice(client, key, slice);
@@ -742,23 +860,62 @@ export class HostedCollaborationStore {
     const config = await this.host(scope);
     return this.transaction(client => this.decideIn(client, storedKey(scope), evidence.terminal.envelope.task_id,
       (state, publish) => decideFinish(client, scope, turnId, state, evidence, this.ports(config, state, publish, clock), this.channel,
-        this.hostIntents)), false);
+        this.hostIntents, this.threadLink)), false);
+  }
+
+  /** ADR-057 D7: durable post-close cleanup intents ready for the deployment layer to unpin sessions and clean worktrees. */
+  async readyThreadCleanups(scope: string): Promise<ThreadCleanupIntent[]> {
+    return readyThreadCleanups(await this.read(scope));
+  }
+
+  /** ADR-057 D7: removes a completed post-close cleanup intent after session unpin and worktree cleanup finish. */
+  completeThreadCleanup(scope: string, cleanupId: string): Promise<boolean> {
+    return this.change(scope, undefined, state => ({ value: completeThreadCleanup(state, cleanupId), outbox: [] }));
+  }
+
+  /**
+   * ADR-057 D4, D7: derives the per-Bot pinned reader session references from the committed state, matching L's
+   * `pinThreadSessions`: open non-`main` threads with a `session` ordered by active status then latest Turn end time,
+   * plus closed threads whose `waiting_turn` cleanup still awaits a running Turn, capped at `BOT_ACTIVE_THREADS_MAX`.
+   */
+  async readerSessionPins(scope: string): Promise<ReaderSessionPin[]> {
+    const state = await this.read(scope);
+    const pins: ReaderSessionPin[] = [];
+    for (const bot of Object.values(state.team.bots)) {
+      const threads = Object.values(state.threads).filter(thread => thread.botId === bot.id && thread.origin !== 'main');
+      const sessions = threads.flatMap(thread => {
+        if (!thread.session || thread.state !== 'open') return [];
+        const facts = stateThreadFacts(state, thread.id);
+        const status = threadStatus(thread, facts).status;
+        const open = status === 'working' || status === 'needs_you' || status === 'waiting';
+        const recent = facts.turns.reduce((last, turn) => Math.max(last, turn.endedAt ?? 0), thread.createdAt);
+        return [{ ref: thread.session.sessionRef, open, recent }];
+      });
+      for (const cleanup of Object.values(state.threadCleanups ?? {})) {
+        if (cleanup.botId === bot.id && cleanup.status === 'waiting_turn' && cleanup.session) {
+          sessions.push({ ref: cleanup.session.sessionRef, open: true, recent: cleanup.closedAt });
+        }
+      }
+      sessions.sort((a, b) => Number(b.open) - Number(a.open) || b.recent - a.recent);
+      const sessionRefs = [...new Set(sessions.map(session => session.ref))].slice(0, BOT_ACTIVE_THREADS_MAX);
+      pins.push({ botId: bot.id, deviceId: bot.execution.deviceId, agentRef: bot.execution.payload.agentRef, sessionRefs });
+    }
+    return pins;
   }
 
   /**
    * Host API (#955): the Host's own work in the scope's FIFOs, with Host authority.
    * One transaction under the scope lock saves the intent row with its handler name. Its outcome goes to that handler, never
    * to a Bot Turn. On a Bot's agentRef, it shares that Bot's FIFO. An exact replay returns the same intent, until compaction
-   * removes the row. It refuses, with nothing written, a handler that the store does not have, connector toolsets that the
-   * scope's Host config does not declare read-only, a key that is a Bot Turn, a key whose row has another handler or none,
-   * and every refusal of `freezeIntent`: another identity, a retired key, a retry policy, and a device with no active H binding.
+   * removes the row. It refuses, with nothing written, a handler that the store does not have, a key that is a Bot Turn, a key
+   * whose row has another handler or none, and every refusal of `freezeIntent`: another identity, a retired key, a retry
+   * policy, and a device with no active H binding.
    */
   async enqueueHostIntent(scope: string, input: IntentInput, handler: string, clock: () => number): Promise<HostIntent> {
     if (!this.hostIntents.has(handler)) throw new Error(`Unknown Host intent handler: ${handler}`);
     if (input.execution.payload.messageEgress && !this.hostIntentMessages.has(handler)) {
       throw new Error(`Host intent handler ${handler} has no message handler`);
     }
-    admitBotToolsets(input.execution, (await this.host(scope)).readOnlyToolsets ?? []);
     const scopeKey = storedKey(scope), key = storedKey(input.key);
     return this.change(scope, undefined, async (state, _publish, client) => {
       if (Object.hasOwn(state.turns, input.key)) throw new Error('Host intent identity conflict: the key is a Bot Turn');
@@ -832,7 +989,7 @@ export class HostedCollaborationStore {
       const now = clock(), d = state.delegations[delegationId];
       if (!d || !replyCheckDue(d, now) || d.checks !== fence.checks || d.nextCheckAt !== fence.nextCheckAt) return { value: false, outbox: [] };
       const published = new Set<string>();
-      checkReply(state, d, check, now, (id, body) => { publish(id, body); published.add(id); }, this.timers?.uncertainAfterMs);
+      checkReply(state, d, check, now, (id, body) => { publish(id, body); published.add(id); }, this.timers?.uncertainAfterMs, this.rootBudget);
       return { value: true, outbox: [...published].map(id => ({ kind: 'projection' as const, id })), now };
     }), false);
   }
@@ -1310,7 +1467,7 @@ export class HostedCollaborationStore {
     return this.transaction(async client => {
       await this.importMark(client, key);
       for (const table of ['intent_execution', 'occurrence', 'routine', 'intent', 'outbox', 'entity', 'entry', 'command', 'device_binding',
-        'retired_identity', 'archived_row', 'dream_state', 'scope']) await client.query(`DELETE FROM ${table} WHERE scope = $1`, [key]);
+        'retired_identity', 'archived_row', 'dream_state', 'provider_state', 'scope']) await client.query(`DELETE FROM ${table} WHERE scope = $1`, [key]);
     }, false);
   }
 
@@ -1513,18 +1670,21 @@ export class HostedCollaborationStore {
    * refused device adds no time, so it never makes the scope spin.
    */
   private async dueAt(client: PoolClient, key: string, state: CollaborationState): Promise<number | null> {
-    const due = collaborationDue(state, this.timers), bots = state.team.bots;
+    const bots = state.team.bots;
+    const held = Object.values(state.turns).filter(turn => turn.held && !turn.conclusion)
+      .map(turn => Object.hasOwn(bots, turn.botId) && !inactive(bots[turn.botId]) ? bots[turn.botId]!.execution.deviceId : undefined);
+    const pendingReportBots = Object.values(state.mailbox?.reports ?? {}).filter(report => report.consumedBy === undefined)
+      .map(report => report.botId);
+    const reportDevices = pendingReportBots.flatMap(botId => Object.hasOwn(bots, botId) && !inactive(bots[botId]) ? [bots[botId]!.execution.deviceId] : []);
+    const checkDevices = [...new Set([...held.filter((device): device is string => device !== undefined), ...reportDevices])];
+    const refused = checkDevices.length ? await deviceRefusals(client, key, checkDevices) : new Map();
+    const canDispatch = (botId: string) => Object.hasOwn(bots, botId) && !inactive(bots[botId]) && !refused.has(bots[botId]!.execution.deviceId);
+    const due = collaborationDue(state, this.timers, undefined, canDispatch);
     const dreams = Object.entries(state.dreams?.open ?? {});
     if (dreams.some(([, dream]) => dream.template === undefined)) due.push(0);
     else if (dreams.length && (await client.query(`SELECT 1 FROM intent WHERE scope = $1 AND key = ANY($2::text[])
       AND conclusion IS NOT NULL LIMIT 1`, [key, dreams.map(([occurrence]) => storedKey(occurrenceIntentKey(occurrence)))])).rowCount) due.push(0);
-    const held = Object.values(state.turns).filter(turn => turn.held && !turn.conclusion)
-      .map(turn => Object.hasOwn(bots, turn.botId) && !inactive(bots[turn.botId]) ? bots[turn.botId]!.execution.deviceId : undefined);
-    if (held.length) {
-      const devices = [...new Set(held.filter(device => device !== undefined))];
-      const refused = await deviceRefusals(client, key, devices);
-      if (held.some(device => device === undefined || !refused.has(device))) due.push(0);
-    }
+    if (held.length && held.some(device => device === undefined || !refused.has(device))) due.push(0);
     return due.length ? Math.min(...due) : null;
   }
 
@@ -1533,6 +1693,7 @@ export class HostedCollaborationStore {
     const rows: Split & { ordinals: Map<EntityKind, Map<string, number>> } =
       { frame, entities: new Map(), entries: new Map(), commands: new Map(), ordinals: new Map() };
     rows.dreams = (await client.query<{ body: string }>('SELECT body::text FROM dream_state WHERE scope = $1', [scopeKey])).rows[0]?.body;
+    rows.providers = (await client.query<{ body: string }>('SELECT body::text FROM provider_state WHERE scope = $1', [scopeKey])).rows[0]?.body;
     const entities = await client.query<{ kind: EntityKind; key: string; ordinal: string; body: string }>(
       'SELECT kind, key, ordinal::text, body::text FROM entity WHERE scope = $1 ORDER BY kind, entity.ordinal', [scopeKey]);
     for (const row of entities.rows) {
@@ -1566,6 +1727,11 @@ export class HostedCollaborationStore {
       if (after.dreams === undefined) await client.query('DELETE FROM dream_state WHERE scope = $1', [scopeKey]);
       else await client.query(`INSERT INTO dream_state (scope, body) VALUES ($1, $2::json)
         ON CONFLICT (scope) DO UPDATE SET body = EXCLUDED.body`, [scopeKey, after.dreams]);
+    }
+    if (after.providers !== before.providers) {
+      if (after.providers === undefined) await client.query('DELETE FROM provider_state WHERE scope = $1', [scopeKey]);
+      else await client.query(`INSERT INTO provider_state (scope, body) VALUES ($1, $2::json)
+        ON CONFLICT (scope) DO UPDATE SET body = EXCLUDED.body`, [scopeKey, after.providers]);
     }
     for (const kind of new Set([...before.entities.keys(), ...after.entities.keys()])) {
       const old = before.entities.get(kind) ?? new Map<string, string>(), next = after.entities.get(kind) ?? new Map<string, string>();
@@ -1740,6 +1906,30 @@ export class HostedCollaborationStore {
 /** Moves the `next_at` of an unsettled home row: the home index, a flush that keeps its lease, and the end of that lease. */
 async function setHomeDue(client: PoolClient, scopeKey: string, row: string, at: number): Promise<void> {
   await client.query(`UPDATE outbox SET next_at = $3 WHERE scope = $1 AND key = $2 AND kind = 'home' AND settled_at IS NULL`, [scopeKey, row, at]);
+}
+
+/** Picks the immutable mailbox report summary text for a concluded executor Turn (ADR-057 D6), matching L's `executorReportSummary`. */
+function executorReportSummary(envelope: DeviceTerminal['envelope'] | undefined, taskId: string | undefined, state: CollaborationState,
+  status: ThreadStatus): string {
+  if (envelope?.type === 'task.complete') {
+    const finalMessage = 'finalMessage' in envelope.payload && typeof envelope.payload.finalMessage === 'string' ? envelope.payload.finalMessage : undefined;
+    const summary = 'summary' in envelope.payload && typeof envelope.payload.summary === 'string' ? envelope.payload.summary : undefined;
+    const text = finalMessage ?? summary;
+    if (text && text.trim()) return text;
+  } else if (envelope?.type === 'task.fail' && 'reason' in envelope.payload && typeof envelope.payload.reason === 'string' && envelope.payload.reason.trim()) {
+    return envelope.payload.reason;
+  }
+  const reply = taskId !== undefined ? state.replies[taskId]?.body : undefined;
+  if (reply && reply.trim()) return reply;
+  if (status.reason?.kind === 'question') {
+    const q = state.questions[status.reason.questionId];
+    if (q?.value.question.trim()) return q.value.question;
+  }
+  if (status.reason?.kind === 'card') {
+    const c = state.cards[status.reason.cardId];
+    if (c?.action.summary.trim()) return c.action.summary;
+  }
+  return defaultReportSummary(status);
 }
 
 /** Takes the scope lock as a switch step (#975) and reads the scope's export mark and import record. */
