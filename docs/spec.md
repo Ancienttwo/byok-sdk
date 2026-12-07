@@ -3442,7 +3442,7 @@ parallel as `memory-reader` workers:
   disposition and unpinning sessions), while `main`, `routine` and `watch`
   threads never auto-close.
 - **Autonomy, decision cards, IM notifications and Main Bot / Captain.**
-  - Default autonomy is direct execution (`act`): Bot-initiated threads and
+  - Default autonomy is direct execution (`auto`): Bot-initiated threads and
     delegations run directly, while external write effects follow per-tool
     permissions and confirmation cards (ADR-058). `observe` remains an
     owner-selectable conservative mode where autonomous Bot-initiated actions

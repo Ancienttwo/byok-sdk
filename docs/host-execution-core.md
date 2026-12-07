@@ -610,7 +610,7 @@ example](../packages/bot-collaboration/README.md#bot-autonomy-observe-and-auto-1
 owns their text and acceptance.
 
 **Autonomy.** A Bot profile carries `autonomy: act | observe`, and a new Bot
-starts in `act` (direct execution, [ADR-057](adr/ADR-057-bot-threads.md) D10):
+starts in `auto` (direct execution, [ADR-057](adr/ADR-057-bot-threads.md) D10):
 Bot-initiated threads and delegations execute directly, while external write
 actions follow the per-tool `allow` / `ask` / `deny` permission policy and
 confirmation cards ([ADR-058](adr/ADR-058-external-effect-tools.md)). `observe`

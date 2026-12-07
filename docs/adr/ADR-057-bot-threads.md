@@ -11,7 +11,7 @@ appliesTo:
 
 > **来源与追踪**：[#2708](https://github.com/Ancienttwo/byok-sdk/issues/2708)、[#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)、[#2712](https://github.com/Ancienttwo/byok-sdk/issues/2712)、[#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751) 与 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（Bot 线程重构：协调者 + 并行线程）。下游为 AiphaBee。
 > **承接与关联**：[ADR-046](./ADR-046-bot-shape-agent-unit.md)（Agent 是核心包单位；一个 Bot 一个 home、一份 persona、一份记忆、一个 writer；执行者线程作为 `memory-reader` 可按线程选择不同 runtime 与模型）、[ADR-064](./ADR-064-model-profiles-and-provider-selection.md)（模型档案、provider 白名单、每小时额度读取与选型复核）、[ADR-058](./ADR-058-external-effect-tools.md)（外部工具与权限）、[ADR-059](./ADR-059-watch-triggers.md)（watch 线程与命中触发）。
-> **修订**：修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）：确立「协调者 `main` + 并行执行者线程」模型，规定线程 `memory-reader` 并行执行与跨 Turn 会话续接、资源文件夹与工具可写面、双向信箱、自动归类、状态与生命周期、默认 `act` 自主度、`ask_user` 推荐与后果字段、精简 IM 通知、Main Bot / Captain 规则与 `bot-turn-outcome.v3` / `K8_FORMAT = 9`。
+> **修订**：修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）：确立「协调者 `main` + 并行执行者线程」模型，规定线程 `memory-reader` 并行执行与跨 Turn 会话续接、资源文件夹与工具可写面、双向信箱、自动归类、状态与生命周期、默认 `auto` 自主度、`ask_user` 推荐与后果字段、精简 IM 通知、Main Bot / Captain 规则与 `bot-turn-outcome.v3` / `K8_FORMAT = 9`。
 > **状态说明**：`accepted`（原案 2026-12-04 签核；2026-12-07 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 融入 Owner 当日决定并原地修订，P0 文档 PR 签核后进入 P1/P2 实现与 `docs/spec.md` 同步）。
 
 ## 1. 背景与目标模型
@@ -182,7 +182,7 @@ appliesTo:
 
 **D10. 自主度、决策卡、IM 通知与 Main Bot / Captain（R7、R8、R9、R10）。**
 
-- **自主度（R7）**：Bot 默认自主度为直接执行（`act`）：Bot 自己发起的线程与委派直接建立并执行，对外动作按 [ADR-058](./ADR-058-external-effect-tools.md) 的统一工具权限规则放行或走确认卡。`observe` 保留为用户可选的保守模式：在 `observe` 模式下，Bot 自己发起的自治动作（自治触发的 `open_thread`、跨 Bot `delegate`、`create_routine`、`room_call`）记入 Suggested（would-do），由 owner 输入直接触发的 `open_thread` 照常直接建立。
+- **自主度（R7）**：Bot 默认自主度为直接执行（`auto`，沿用现有枚举值）：Bot 自己发起的线程与委派直接建立并执行，对外动作按 [ADR-058](./ADR-058-external-effect-tools.md) 的统一工具权限规则放行或走确认卡。`observe` 保留为用户可选的保守模式：在 `observe` 模式下，Bot 自己发起的自治动作（自治触发的 `open_thread`、跨 Bot `delegate`、`create_routine`、`room_call`）记入 Suggested（would-do），由 owner 输入直接触发的 `open_thread` 照常直接建立。
 - **决策卡（R8）**：`ask_user.single_choice` 必填 `recommended`（须匹配某选项 `id`）并支持每项可选 `consequence`（≤ 200 码位）。
 - **IM 通知（R9）**：IM 渠道只承载 `main` 的对话与提问。不发送每 Turn 一条的线程通知；执行者线程的进展与结论经回报由 `main` 自然回复进 IM；只有当某个执行者线程进入 `needs_you` 时，向 IM 发送一条带线程标题、原因与打开链接的通知，回答、确认与后续操作在应用内完成。
 - **Main Bot 与 Captain（R10）**：
