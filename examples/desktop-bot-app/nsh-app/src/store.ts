@@ -22,6 +22,7 @@ import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
 import type { AgentAccountChange, AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
+import type { ToolsImportResult, ToolsScanView } from "../../src/bridge/domains/tools.ts";
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
@@ -2324,6 +2325,15 @@ export function pickFile(): Promise<{ path: string } | null> {
 
 export function readSkills(): Promise<SkillsLibraryView> {
   return bridge.call("settings.skills", undefined);
+}
+
+/** #2896: the skills and tools the person's own Claude and Codex already have. */
+export function scanAgentTools(): Promise<ToolsScanView | null> {
+  return bridge.call("tools.scan", undefined);
+}
+
+export function importAgentTools(keys: readonly string[]): Promise<ToolsImportResult> {
+  return bridge.call("tools.import", { keys });
 }
 
 /** Reads the saved library from disk and checks every entry again. */
