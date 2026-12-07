@@ -464,12 +464,16 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   (`Intl.DateTimeFormat`, the app's language); an ended Turn is one quiet grey line, its glyph first (`✕` failed,
   `○` otherwise).
 - **Work card** (the `working` item): "Working on it · <elapsed>" from the item's `startedAt` (a store clock that ticks
-  once a second while a card shows; `Intl.NumberFormat` units), then the latest steps of `activity.card(taskId)`'s
+  once a second while a card shows; `Intl.NumberFormat` units) and, at the trailing end in `text-xs` muted, "Turn N":
+  `activity.card(taskId).turnOrdinal`, the Turn's absolute 1-based position in its thread from K8 (#2847), absent for a
+  room seat; then the latest steps of `activity.card(taskId)`'s
   timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
   a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Collapsible`)
   holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
 - **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
-  approving covers this one request and cannot be undone from here, a "Technical details" disclosure (the request's
+  approving covers this one request, then the entry's `undoability` from the Host (#2847): "It can be undone
+  afterwards." (`undoable`), "It can’t be undone." (`not-undoable`), or the interim "It can’t be undone from here."
+  (`unknown`, every runtime tool approval today), a "Technical details" disclosure (the request's
   own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
@@ -984,7 +988,10 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
     the Bot."
   - **Another action**: its name and the draft as selectable `font-mono` JSON.
 - **Buttons.** Pending: Decline (`secondary`) then Confirm (`primary`), right-aligned; Decline takes the focus once per
-  card while the message field does not have it, so a held Return can only decline (§19). The expiry shows as "Expires
+  card while the message field does not have it, so a held Return can only decline (§19). Above the expiry, the card's
+  `undoability` from the Host (#2847) reads "This can be undone afterwards." (`undoable`, such as pausing or resuming a
+  watch) or "This can’t be undone." (`not-undoable`, such as removing a watch or writing a data key); `unknown` (creating or
+  changing a watch, another action) adds no line. The expiry shows as "Expires
   at 3:04 PM". Starting, Waiting for the browser and Running: Stop (`outline`, `thread.cancelCard`); Stop says what it
   means: a run that has started may already have changed something. A refusal (expired, already decided, no longer
   running) is `role="alert"` text in the card, in words chosen by its code.

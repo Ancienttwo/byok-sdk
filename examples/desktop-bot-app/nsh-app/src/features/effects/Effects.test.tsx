@@ -13,7 +13,7 @@ const BOT: BotView = {
 };
 function card(overrides: Partial<CardItem> = {}): CardItem {
   return {
-    kind: "card", key: "kc1", id: "c1", folded: false, subject: { kind: "secret", name: "FX_KEY" }, summary: "Your FX source needs its key",
+    kind: "card", key: "kc1", id: "c1", folded: false, subject: { kind: "secret", name: "FX_KEY" }, undoability: "not-undoable", summary: "Your FX source needs its key",
     phase: "pending", expiresAt: Date.UTC(2026, 11, 6, 9, 0), ...overrides,
   };
 }
@@ -83,6 +83,8 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(app.shows("id:conv-card-c1-subject >> text:Write the data key FX_KEY from this device into your Cloudflare Worker. The value never passes through the Bot.")).toBe(true);
     expect(app.shows("id:conv-card-c1-note >> text:Your FX source needs its key")).toBe(true);
     expect(app.shows("text:! Waiting for your confirmation")).toBe(true);
+    // Writing a data key replaces the Worker's value: the Host reports it as not undoable (#2847).
+    expect(app.shows("text:This can’t be undone.")).toBe(true);
     // Decline has the focus, so Return declines; Confirm takes a deliberate press.
     await app.keyboard.press("enter");
     await app.waitUntil(() => sent(calls, "thread.decideCard").length === 1);
@@ -92,6 +94,31 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
       { cardId: "c1", decision: "rejected" },
       { cardId: "c1", decision: "confirmed" },
     ]);
+  });
+
+  test("a pending card says whether the Host can undo it; a settled card no longer does (#2847)", async () => {
+    for (const [undoability, words] of [["undoable", "This can be undone afterwards."], ["not-undoable", "This can’t be undone."]] as const) {
+      const pending: Host = {
+        items: [reply, card({ undoability })], effects: EMPTY_EFFECTS,
+        summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+      };
+      const app = await openBot([], pending);
+      await app.waitFor("id:conv-card-c1-undo");
+      expect(app.shows(`text:${words}`)).toBe(true);
+    }
+    const unknown: Host = {
+      items: [reply, card({ undoability: "unknown", subject: { kind: "other", action: "post_note", draft: { text: "hi" } } })], effects: EMPTY_EFFECTS,
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+    };
+    const unsure = await openBot([], unknown);
+    await unsure.waitFor("id:conv-card-c1");
+    expect(unsure.shows("id:conv-card-c1-undo")).toBe(false);
+    const settled: Host = {
+      items: [reply, card({ undoability: "not-undoable", phase: "succeeded" })], effects: EMPTY_EFFECTS, summary: mainSummary("w"),
+    };
+    const app = await openBot([], settled);
+    await app.waitFor("id:conv-card-c1");
+    expect(app.shows("id:conv-card-c1-undo")).toBe(false);
   });
 
   test("a refused decision shows an alert; Decline sends rejected", async () => {

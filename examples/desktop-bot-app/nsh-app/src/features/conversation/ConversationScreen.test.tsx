@@ -1556,7 +1556,7 @@ describe("Conversation pane (#2697)", () => {
 
   function working(
     taskId: string,
-    approvals: readonly { approvalId: string; summary?: string }[] = [],
+    approvals: readonly import("../../../../src/host/conversation/view.ts").InlineApproval[] = [],
     startedAt?: number,
   ): ConversationItem {
     return { kind: "working", key: "tt1", turnId: "t1", taskId, deviceId: "dev-1", approvals, ...(startedAt === undefined ? {} : { startedAt }) };
@@ -1582,6 +1582,7 @@ describe("Conversation pane (#2697)", () => {
       tool("task-1", 3, "read", "output-available", { path: "src/b.ts" }),
       tool("task-1", 4, "edit", "input-available", { path: "src/b.ts" }),
     ], "edit");
+    const numbered: Card = { ...steps, turnOrdinal: 12 };
     const app = await openAt(
       conversationShell(
         calls,
@@ -1596,7 +1597,7 @@ describe("Conversation pane (#2697)", () => {
                   working("task-1", [], START - 42_000),
                 ],
               }),
-        (method) => (method === "activity.card" ? steps : null),
+        (method) => (method === "activity.card" ? numbered : null),
       ),
     );
     await app.waitFor("text:Working on it");
@@ -1606,6 +1607,8 @@ describe("Conversation pane (#2697)", () => {
     expect(app.shows("text:×2")).toBe(true);
     expect(app.shows("text:Editing a file")).toBe(true);
     expect(app.shows("text:gh pr checks 2496")).toBe(false);
+    // The Turn's absolute number in its thread, from K8 through the activity card (#2847).
+    expect(app.shows("text:Turn 12")).toBe(true);
 
     const first = elapsedSeconds(app);
     expect(first !== null && first >= 42 && first < 60).toBe(true);
@@ -1630,7 +1633,7 @@ describe("Conversation pane (#2697)", () => {
             : snapshot([bot("a", { state: "working" })], {
                 botId: "a",
                 cancellable: ["t1"],
-                items: [working(taskId, [{ approvalId: "ap-1", summary: "gh pr merge 2496 --squash" }], START)],
+                items: [working(taskId, [{ approvalId: "ap-1", undoability: "unknown", summary: "gh pr merge 2496 --squash" }], START)],
               }),
         (method, params) => {
           if (method === "activity.card") {
@@ -1649,6 +1652,8 @@ describe("Conversation pane (#2697)", () => {
     expect(app.shows("text:Bot a wants to run a command on this computer.")).toBe(true);
     expect(app.shows("text:Waiting for you to approve")).toBe(true);
     expect(app.shows("text:gh pr merge 2496 --squash")).toBe(false);
+    // A runtime approval's undoability is unknown to the Host: the interim words stay (#2847).
+    expect(app.shows("text:Approving covers this one request only. It can’t be undone from here.")).toBe(true);
 
     // The reject button took the focus when the card appeared: Return refuses, it never approves.
     await app.keyboard.press("enter");
@@ -1664,6 +1669,26 @@ describe("Conversation pane (#2697)", () => {
     await app.press("id:conv-approval-ap-1-approve");
     await app.waitUntil(() => calls.some((call) => call.method === "activity.approve"));
     expect(calls.find((call) => call.method === "activity.approve")?.params).toEqual({ taskId: "task-2", approvalId: "ap-1" });
+  });
+
+  test("an approval card words the Host's undoability (#2847)", async () => {
+    const app = await openAt(
+      conversationShell(
+        [],
+        (params) =>
+          params.botId === null
+            ? snapshot([bot("a", { state: "working" })])
+            : snapshot([bot("a", { state: "working" })], {
+                botId: "a",
+                cancellable: ["t1"],
+                items: [working("task-1", [{ approvalId: "ap-1", undoability: "undoable" }, { approvalId: "ap-2", undoability: "not-undoable" }], START)],
+              }),
+        (method, params) => (method === "activity.card" ? card(params.taskId, []) : null),
+      ),
+    );
+    await app.waitFor("id:conv-approval-ap-2-scope");
+    expect(app.shows("text:Approving covers this one request only. It can be undone afterwards.")).toBe(true);
+    expect(app.shows("text:Approving covers this one request only. It can’t be undone.")).toBe(true);
   });
 
   test("Send turns into Stop while a Turn runs, and Stop cancels the oldest open Turn", async () => {

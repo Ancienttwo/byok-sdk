@@ -577,7 +577,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
     // D3: the Turn id and the task id are different ids; the activity methods take the task id.
     expect(intent.taskId).not.toBe(turnId);
     expect(fx.conversation.taskOwners().get(intent.taskId)).toEqual({ botId: WRITER.id, turnId, turnOrdinal: 1 });
-    approvals = { byBot: new Map([[WRITER.id, 2]]), byTask: new Map([[intent.taskId, [{ approvalId: 'ap-1', summary: 'Merge #7?' }]]]) };
+    approvals = { byBot: new Map([[WRITER.id, 2]]), byTask: new Map([[intent.taskId, [{ approvalId: 'ap-1', undoability: 'unknown' as const, summary: 'Merge #7?' }]]]) };
 
     const view = await service.view({ botId: WRITER.id, threadId: null });
     const writer = view.bots.find(bot => bot.id === WRITER.id)!;
@@ -590,7 +590,7 @@ it('projects the rail preview, pending approvals and the working Turn\'s task, d
     const created = Date.parse((await fx.server.tasks.get(intent.taskId))!.createdAt);
     expect(view.thread!.items.find(item => item.kind === 'working')).toEqual({
       kind: 'working', key: `t${turnId}`, turnId, taskId: intent.taskId, deviceId: intent.execution.deviceId, startedAt: created,
-      approvals: [{ approvalId: 'ap-1', summary: 'Merge #7?' }],
+      approvals: [{ approvalId: 'ap-1', undoability: 'unknown' as const, summary: 'Merge #7?' }],
     });
 
     approvals = { byBot: new Map(), byTask: new Map() };
@@ -713,7 +713,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
       [reactionMessageKey({ turnId: 't1', inputId: 't1' }), ['👍']],
       [reactionMessageKey({ turnId: 't2', inputId: 't2' }), ['👍', '🎉']],
     ]),
-    tasks: new Map([['t5', { taskId: 'k5', deviceId: 'dev', startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] }]]),
+    tasks: new Map([['t5', { taskId: 'k5', deviceId: 'dev', startedAt: 1_000, approvals: [{ approvalId: 'ap-1', undoability: 'unknown' as const, summary: 'Merge #1?' }] }]]),
   });
   expect(view.items.map(item => [item.kind, 'folded' in item ? item.folded : undefined])).toEqual([
     ['input', true], ['reply', true], ['clear', undefined], ['input', false], ['ended', false], ['input', false], ['ended', false],
@@ -736,7 +736,7 @@ it('places drafts, questions, outcome-less and cancelled Turns, folds above the 
   }
   // #2697 D3/D4: the working row carries its Turn's current task, device, start time and inline approvals.
   expect(view.items.at(-1)).toEqual({ kind: 'working', key: 'tt5', turnId: 't5', draft: { text: 'typing', state: 'open' }, taskId: 'k5', deviceId: 'dev',
-    startedAt: 1_000, approvals: [{ approvalId: 'ap-1', summary: 'Merge #1?' }] });
+    startedAt: 1_000, approvals: [{ approvalId: 'ap-1', undoability: 'unknown' as const, summary: 'Merge #1?' }] });
 
   // Widgets keep their anchor and key: after the status row and before the question, in numeric order, and folded by the anchor alone.
   // A report of the same anchor follows them (ADR-056 D5) and folds the same way.
