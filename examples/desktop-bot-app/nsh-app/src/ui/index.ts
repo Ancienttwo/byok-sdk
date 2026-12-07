@@ -10,6 +10,7 @@ export * from "./context-menu.tsx";
 export * from "./dialog.tsx";
 export * from "./dropdown-menu.tsx";
 export * from "./empty.tsx";
+export * from "./fonts.ts";
 export * from "./field.tsx";
 export * from "./hover-card.tsx";
 export * from "./icon.tsx";

@@ -1,4 +1,5 @@
 import { cleanup, Text, View, type JSX, type ViewRef } from "nsh";
+import { SERIF } from "./fonts.ts";
 import { Button } from "./button.tsx";
 import { Icon } from "./icon.tsx";
 import { ModalLayer } from "./modal.tsx";
@@ -78,7 +79,7 @@ export function SheetHeader(props: { children?: JSX.Element }) {
 
 export function SheetTitle(props: { children: string }) {
   return (
-    <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground">
+    <Text role="header" accessibilityLevel={2} class={`${SERIF} text-base font-semibold text-foreground`}>
       {props.children}
     </Text>
   );

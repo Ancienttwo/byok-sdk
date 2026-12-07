@@ -28,7 +28,8 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 2. Visual Language, Alignment & Geometry
 
 - **One standard: shadcn/ui (owner 2026-12-05)**. Every control is a `src/ui` kit component with shadcn/ui's name,
-  props, variants and classes (new-york v4) on the zinc theme, with Lucide icons. `src/ui/README.md` is the kit's spec:
+  props, variants and classes (new-york v4) on the app's warm white + clay palette (palette A, Radix Colors Sand,
+  owner 2026-12-07), with Lucide icons and bundled fonts (§4). `src/ui/README.md` is the kit's spec:
   its layers, the shadcn/ui mapping, the deviations NSH forces, and how to add a component. This document no longer
   restates component metrics; it records screen-level rules and motion.
 - **Three layers**: `nsh/base` behavior → the kit in `src/ui/` (all color, radius, size and motion classes) → app
@@ -36,11 +37,11 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
   glyphs and copy are not tokens: a brand cannot change them, so a status stays legible after a recolor.
 - **One look on every platform**: macOS, Windows and Linux draw the same tokens and recipes. The earlier iOS grouped
   palette and the Windows (Fluent) set (ADR-054 interim) are retired; the only platform difference in the kit is the
-  Windows CJK text font (§4). Window chrome, menus and keycaps still follow the platform (`src/desktop.ts`, §20).
+  Windows editable-text font (§4). Window chrome, menus and keycaps still follow the platform (`src/desktop.ts`, §20).
 - **Cards**: the canvas is `bg-background`; grouped content sits on `Card` (`bg-card`, `border`, `rounded-xl`,
   `shadow-sm`); overlays (`Popover`, menus, `Select`, `Dialog`, `Sheet`, toasts) use `bg-popover` / `bg-background`
-  with `border` and `shadow-md` / `shadow-lg`. Dark mode separates layers by the zinc steps (`background` zinc-950,
-  `card` / `popover` zinc-900, `secondary` / `muted` / `accent` zinc-800) and the 10–15 % white borders.
+  with `border` and `shadow-md` / `shadow-lg`. Dark mode separates layers by the Sand steps (`background` `#191918`,
+  `card` / `popover` `#222221`, `secondary` / `muted` `#2a2a28`) and solid `border` `#3b3a37`.
 - **Radius**: shadcn/ui's scale from `--radius` `0.625rem`: `rounded-sm` `6`, `rounded-md` `8` (controls, menu rows,
   tabs), `rounded-lg` `10` (dialogs, popovers, tab list), `rounded-xl` `14` (cards, the settings group);
   `rounded-2xl` for the chat composer and message bubbles; `rounded-full` for switches, badges, avatars, progress and
@@ -64,7 +65,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 
 ## 3. Semantic Theme Tokens (`nsh.json` `"theme"`)
 
-`nsh.json` `theme.cssVars` holds shadcn/ui's v4 zinc theme verbatim, in oklch, plus the app's few extensions
+`nsh.json` `theme.cssVars` holds palette A under shadcn/ui's token names, plus the app's few extensions
 (`success`, `warning`, `bubble-user*`, `ai-narrative*`, `price-up` / `price-down`). The table and the reason for each
 extension are in `src/ui/README.md` § Tokens; a downstream brand overrides values there and nowhere else. Appearance
 defaults to `"system"` (`store.ts`) and switches only through `store.setAppearance` → NSH `setColorScheme(mode)`.
@@ -78,16 +79,19 @@ contract shared with downstream builds, which override only the values and meet 
 WCAG `4.5:1` (each surface's `-foreground` on it, `muted-foreground` on `background` / `card` / `popover` / `muted`, the
 filled `primary` / `secondary` / `accent` / `destructive` labels, the user bubble), when `success` / `warning` /
 `destructive` text drops below `4.5:1` on `background`, `card` and its own `/15` badge tint, or when a non-text mark
-(the AI rule on `ai-narrative` and `card`) drops below `3:1`. zinc needs no accepted trade-off: the earlier iOS
-exceptions (white on `systemBlue` / `systemRed`) are gone.
+(the AI rule on `ai-narrative` and `card`) drops below `3:1`. Palette A needs no accepted trade-off: dark `primary`
+carries dark labels (`#1a1310`) so the clay passes `4.5:1`.
 
 ---
 
 ## 4. Typography & CJK Invariant (ADR-052 D4)
 
-- **Default UI font**: Platform native sans (`font-sans` omitted/default). Sizes follow shadcn/ui: `text-sm` body and
-  controls, `text-xs` captions and badges, `text-base` / `text-lg` titles, `font-medium` labels, `font-semibold`
-  titles.
+- **Fonts (owner 2026-12-07, font B)**: bundled with the app (`src/ui/README.md` § Fonts). UI text is Geist
+  (`font-sans`), Chinese UI text the system's sans. Page, section, dialog and sheet titles take `SERIF` (`font-serif` =
+  Source Serif 4 + Noto Serif SC, 思源宋体), and the Bot's replies take `SERIF_READING` (serif, `15` pt, relaxed
+  leading) through `MarkdownView serif`, as Claude sets its answers. Serif comes in 500 and 600 only: no faux bold.
+  Sizes follow shadcn/ui: `text-sm` body and controls, `text-xs` captions and badges, `text-base` / `text-lg` titles,
+  `font-medium` labels, `font-semibold` titles.
 - **Monospace**: Used only for identifiers, bridge method names, shortcuts (`Kbd`), and `tabular-nums` aligned numbers
   (`font-mono`).
 - **Windows CJK invariant**:
@@ -491,7 +495,7 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
 ## 20. Windows Platform Pass — chrome, shortcuts & motion inventory (#2703)
 
 Boards Win-Main, Win-BotDialog, Win-Settings and Win-HostState; the Bot names, dates and counts on them are sample
-data. **The Fluent set is retired (owner 2026-12-05)**: Windows draws the same shadcn/ui kit and zinc tokens as macOS
+data. **The Fluent set is retired (owner 2026-12-05)**: Windows draws the same shadcn/ui kit and tokens as macOS
 and Linux (§2, `src/ui/README.md`). What stays platform-specific is the window chrome, the menus and keycaps
 (`src/desktop.ts`) and the CJK text font (§4).
 

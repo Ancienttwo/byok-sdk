@@ -7,7 +7,7 @@ import { updateView, type HostGate } from "../../store.ts";
 import { ReleasePageLink } from "../settings/ReleasePageLink.tsx";
 import { stoppedTheApp, UpdateFailureText } from "../settings/UpdateFailure.tsx";
 import { RecoveryPanel, type RecoveryCalls } from "./RecoveryPanel.tsx";
-import { Progress } from "../../ui/index.ts";
+import { Progress, SERIF } from "../../ui/index.ts";
 import { HostStateMark } from "../../components/index.ts";
 
 /** The screen's copy: a refused store and a daemon halt are both a stopped Host, told apart for the user. */
@@ -54,7 +54,7 @@ export function HostStateScreen(props: { gate: HostGate; host: SupervisedHostSta
         <HostStateMark testID="host-state-mark" state={props.gate} />
         <View testID="host-state-text" accessibilityLiveRegion="polite" class="items-center gap-1.5">
           <Text class="text-xs font-semibold text-muted-foreground">{copy("label")}</Text>
-          <Text role="header" accessibilityLevel={1} class="text-xl font-semibold text-foreground text-center">
+          <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
             {copy("title")}
           </Text>
           <Text class="text-sm text-muted-foreground text-center">{copy("body")}</Text>
