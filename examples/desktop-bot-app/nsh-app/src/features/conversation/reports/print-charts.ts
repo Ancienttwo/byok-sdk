@@ -58,6 +58,7 @@ const priceColor = (direction: PriceDirection, locale: RoleLocale) =>
   `var(--${priceClass(direction, locale, priceConventionOverride()).replace(/^text-/, "")})`;
 
 interface Scale {
+  /** The tick values, lowest first; the first and the last are the domain's ends. */
   readonly ticks: readonly number[];
   /** The coordinate of a value: the lowest tick at `from`, the highest at `to`. */
   readonly map: (value: number) => number;
@@ -65,25 +66,30 @@ interface Scale {
 
 /**
  * About `count` round ticks spanning `values` (a step of 1, 2 or 5 times a power of ten), and the linear scale over
- * them. `zero` keeps 0 in the domain, for bars and changes.
+ * them. `zero` keeps 0 in the domain, for bars and changes. Arithmetic runs on halves, so any two finite values have a
+ * finite difference; when round ticks would leave the finite range or collapse into one value, the domain is the data's
+ * own `[low, high]` with those two ticks.
  */
 function scale(values: readonly number[], from: number, to: number, zero = false, count = 4): Scale {
   let low = Math.min(...values, ...(zero ? [0] : []));
   let high = Math.max(...values, ...(zero ? [0] : []));
   if (low === high) {
-    const pad = low === 0 ? 1 : Math.abs(low) * 0.05;
-    low -= pad;
-    high += pad;
+    const pad = Math.abs(low) * 0.05;
+    [low, high] = pad > 0 && low - pad < low && high + pad > high ? [low - pad, high + pad] : [low - 1, high + 1];
   }
-  const rough = (high - low) / count;
+  const rough = ((high / 2 - low / 2) / count) * 2;
   const power = 10 ** Math.floor(Math.log10(rough));
   const error = rough / power;
   const step = (error >= Math.sqrt(50) ? 10 : error >= Math.sqrt(10) ? 5 : error >= Math.SQRT2 ? 2 : 1) * power;
   const first = Math.floor(low / step);
-  const ticks = Array.from({ length: Math.ceil(high / step) - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(12)));
+  const round = Array.from({ length: Math.ceil(high / step) - first + 1 }, (_, index) => (first + index) * step);
+  const ticks = round.length >= 2 && round.every(Number.isFinite) && round[0]! < round[round.length - 1]! ? round : [low, high];
   const [min, max] = [ticks[0]!, ticks[ticks.length - 1]!];
-  return { ticks, map: (value) => at(from + ((value - min) / (max - min)) * (to - from)) };
+  return { ticks, map: (value) => at(from + ((value / 2 - min / 2) / (max / 2 - min / 2)) * (to - from)) };
 }
+
+/** A tick as its label shows it: twelve significant digits, so `0.1 + 0.2` reads 0.3. */
+const tickValue = (tick: number) => Number(tick.toPrecision(12));
 
 /** A value scale up a plot from `top` to `top + height`. */
 const vertical = (values: readonly number[], top: number, height: number, zero = false) => scale(values, top + height, top, zero);
@@ -100,7 +106,7 @@ const hLine = (y: number, x1: number, x2: number, color: string) =>
 /** The grid at each tick, its value at the right, and the zero line when asked. */
 function valueAxis(scale: Scale, format: (value: number) => string, zero = false): string {
   return [
-    ...scale.ticks.map((tick) => hLine(scale.map(tick), 0, PLOT, "var(--border)") + text(PLOT + 6, scale.map(tick) + 3.5, format(tick))),
+    ...scale.ticks.map((tick) => hLine(scale.map(tick), 0, PLOT, "var(--border)") + text(PLOT + 6, scale.map(tick) + 3.5, format(tickValue(tick)))),
     zero ? hLine(scale.map(0), 0, PLOT, "var(--muted-foreground)") : "",
   ].join("");
 }
@@ -293,7 +299,9 @@ function peerComparison(snapshot: FinanceSnapshotMap["peer_comparison"], label: 
       const subject = code === snapshot.subject;
       const center = left(index) + band / 2;
       const shown = formatFigure(metricFigure(metric, snapshot.unit, value), locale);
-      const valueY = value !== null && value < 0 ? y.map(value) + 11 : (value === null ? y.map(0) : y.map(value)) - 4;
+      // A value's label sits above its bar's top; a negative or missing value's sits above the zero line, so no label
+      // reaches the company codes under the plot.
+      const valueY = (value === null || value < 0 ? y.map(0) : y.map(value)) - 4;
       return [
         bar(left(index), band, y, value, subject ? series(0) : "var(--muted-foreground)", subject ? 1 : 0.4),
         text(center, valueY, shown, "middle"),
@@ -317,7 +325,9 @@ const KLINE_VOLUME = 48;
  */
 function priceTrend(snapshot: FinanceSnapshotMap["price_trend"], label: string, locale: RoleLocale): string {
   const { bars } = snapshot;
-  const prices = bars.flatMap((bar) => [bar.open, bar.high, bar.low, bar.close]).filter((value): value is number => value !== null);
+  // A session with open, high and low is a candle; any one missing leaves its close only, with no direction.
+  const complete = (bar: (typeof bars)[number]) => bar.open !== null && bar.high !== null && bar.low !== null;
+  const prices = bars.flatMap((bar) => (complete(bar) ? [bar.open!, bar.high!, bar.low!, bar.close] : [bar.close]));
   const y = vertical(prices, LINE_TOP, KLINE_MAIN);
   const volumeTop = LINE_TOP + KLINE_MAIN + KLINE_GAP;
   const volumes = bars.map((bar) => bar.volume).filter((value): value is number => value !== null);
@@ -326,13 +336,12 @@ function priceTrend(snapshot: FinanceSnapshotMap["price_trend"], label: string, 
   const step = PLOT / bars.length;
   const width = Math.max(1, step * 0.7);
   const marks = bars.map((bar, index) => {
-    const direction: PriceDirection = bar.open === null ? "flat" : bar.close > bar.open ? "up" : bar.close < bar.open ? "down" : "flat";
+    const candle = complete(bar);
+    const direction: PriceDirection = !candle ? "flat" : bar.close > bar.open! ? "up" : bar.close < bar.open! ? "down" : "flat";
     const color = priceColor(direction, locale);
     const center = at(index * step + step / 2);
-    const wick = bar.high !== null && bar.low !== null
-      ? `<line x1="${center}" y1="${y.map(bar.high)}" x2="${center}" y2="${y.map(bar.low)}" style="stroke:${color}"/>`
-      : "";
-    const [from, to] = [y.map(bar.open ?? bar.close), y.map(bar.close)];
+    const wick = candle ? `<line x1="${center}" y1="${y.map(bar.high!)}" x2="${center}" y2="${y.map(bar.low!)}" style="stroke:${color}"/>` : "";
+    const [from, to] = [y.map(candle ? bar.open! : bar.close), y.map(bar.close)];
     // A flat body or a close tick is 1 unit tall, centred on its value.
     const tall = Math.abs(to - from);
     const body = `<rect x="${at(center - width / 2)}" y="${at(tall < 1 ? Math.min(from, to) - 0.5 : Math.min(from, to))}" width="${at(width)}" height="${at(Math.max(tall, 1))}" style="fill:${color}"/>`;
