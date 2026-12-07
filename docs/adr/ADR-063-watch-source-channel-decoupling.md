@@ -1,7 +1,7 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: WatchSource 数值载荷契约与 Worker 推/拉入站通道正交解耦：统一 WatchHit 收件箱、保持 watch-inbox.v1 出站拉取与零兼容切代
-status: proposed
+status: accepted
 appliesTo:
   - sdk-root
 ---
@@ -11,7 +11,7 @@ appliesTo:
 > **来源与追踪**：[#2721](https://github.com/Ancienttwo/byok-sdk/issues/2721)（`adr: event triggers — numeric pushes from connected systems`，由 ADR-059 D2 延后），承接 [#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710)（[#2719](https://github.com/Ancienttwo/byok-sdk/pull/2719)）与总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)。
 > **承接**：[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`、D8 routine 时间点模型不变、D9 无迁移器原则）；[ADR-058](./ADR-058-external-effect-tools.md)（D5：Cloudflare 账号经预装 `cf` CLI 原生登录、应用与 SDK 不存 token；数据源与验签密钥由 custody 进程经 `cf` 写成 Worker secret，Host 与模型不碰密钥；D1 按工具 allow / ask / deny 权限）；[ADR-059](./ADR-059-watch-triggers.md)（数值型监察、用户 Cloudflare Worker + `WatchHub` SQLite DO、固定 `watch-inbox.v1` 出站拉取、命中 Turn 可回复、提问与 `open_thread`、外部自由文本禁令）。
 > **对齐 #2856（2026-12-07）**：按 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 修订后的 ADR-057/058/059 对齐三处：命中 Turn 动作集（D4.2）、密钥写入与删除走 `cf`（D2.3）、版本号顺延（D5）。O1–O7 的待签核内容不变。
-> **状态说明**：`proposed`（待 Owner 书面签核 §6 的 O1–O7 后方可进入运行时实现、协议改版与 `docs/spec.md` 更新）。ADR-059 D2 刻意没有为 `event` 预留 `kind` 字段；本 ADR 是一次干净的单权威架构切代，**不保留任何稳态 v1 兼容字段、别名或双轨解析器**。文中全部现状引用均基于当前仓库 `main` 基线（`730c5a1d5`）并标注 `file:line`。
+> **状态说明**：`accepted`。Owner 于 2026-12-07 在决策卡上选择「全部按建议」，按 §6 的建议签核 O1–O7，可进入运行时实现、协议改版与 `docs/spec.md` 更新。ADR-059 D2 刻意没有为 `event` 预留 `kind` 字段；本 ADR 是一次干净的单权威架构切代，**不保留任何稳态 v1 兼容字段、别名或双轨解析器**。文中全部现状引用均基于当前仓库 `main` 基线（`730c5a1d5`）并标注 `file:line`。
 
 ## 1. 背景与当前耦合
 
@@ -325,7 +325,7 @@ export type WatchSourceBinding =
 
 ## 6. 待 Owner 裁定问题（O1–O7）
 
-在 Owner 对以下 7 项书面签核前，不启动任何运行时代码、协议导出或 `docs/spec.md` 修改：
+Owner 于 2026-12-07 按下表「建议」列签核全部 7 项（决策卡「全部按建议」）。实现按 D5 的切片执行：
 
 | # | 待裁定问题 | 建议 | 备选与影响 |
 |---|---|---|---|
