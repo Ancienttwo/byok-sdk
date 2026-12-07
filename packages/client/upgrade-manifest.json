@@ -120,12 +120,444 @@
       ]
     },
     {
-      "id": "watch-worker-delete-secret",
-      "impact": "additive",
-      "summary": "Custody callers can use deleteWatchSecret from @byok-sdk/watch-worker/custody to remove a retired source secret with the Worker Editor token after the vendor finishes rotating its signing key.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
+      "id": "k8-format-9",
+      "impact": "breaking",
+      "acceptance": "reject",
+      "summary": "The Bot Collaboration ledger opens format 9 only and refuses the previous ledger without changing it. Drain work and point the upgraded Host at a fresh ledger path.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-2856",
       "items": [
-        "export:@byok-sdk/watch-worker/custody#deleteWatchSecret"
+        "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
+        "store:bot-collaboration-ledger"
+      ]
+    },
+    {
+      "id": "k8-switch-export-v4",
+      "impact": "breaking",
+      "summary": "Bot Collaboration switch export and import use bundle version 4. Regenerate switch bundles from the upgraded Host and require version 4 at import.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#k8-switch-export-version-4-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION"
+      ]
+    },
+    {
+      "id": "hosted-bot-collaboration-store-v8",
+      "impact": "breaking",
+      "summary": "The hosted Bot Collaboration example HostedCollaborationStore requires a version 8 scope and the current Postgres schema. Provision a fresh schema for the upgraded Host and Worker before they start serving it.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#hosted-collaboration-store-version-8-2856",
+      "items": [
+        "behavior:hosted-bot-collaboration-store-v8"
+      ]
+    },
+    {
+      "id": "desktop-host-store-v14",
+      "impact": "breaking",
+      "summary": "The desktop example Host requires SQLite schema 14. Drain the desktop, keep a rollback snapshot if needed, and use Start fresh for the new desktop store and K8 ledger.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-host-bridge-and-storage-2692",
+      "items": [
+        "behavior:desktop-host-store-v14"
+      ]
+    },
+    {
+      "id": "desktop-bridge-v24",
+      "impact": "breaking",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 24. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-24-2856",
+      "items": [
+        "behavior:desktop-bridge-v24"
+      ]
+    },
+    {
+      "id": "desktop-mcp-toolsets-v2",
+      "impact": "breaking",
+      "summary": "The desktop example Settings MCP registry retires its old mcp-toolsets.json and starts with schema 2. Prompt users to re-add their custom tools and remove botAdmitted from custom settings clients.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-mcp-toolsets-version-2-2856",
+      "items": [
+        "behavior:desktop-mcp-toolsets-v2"
+      ]
+    },
+    {
+      "id": "desktop-effects-mcp-tools-v2",
+      "impact": "breaking",
+      "summary": "The desktop example Effects settings use schema 2 and thread MCP tools for browser and desktop actions. Configure agent-browser and Cua Driver, replace browser_run and desktop_run card handlers, and let users grant site and app access through the new tools.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-external-operations-2856",
+      "items": [
+        "behavior:desktop-effects-mcp-tools-v2"
+      ]
+    },
+    {
+      "id": "bot-collaboration-v3-roles-and-actions",
+      "impact": "breaking",
+      "summary": "Compose and parse bot-turn-outcome.v3 for the Turn role, and update Host action handlers and question cards for thread coordination and the required recommended choice. New Bots default to auto, and IM receives structured needs-you notices for executor threads.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#bot-turn-outcome-and-thread-actions-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
+        "export:@byok-sdk/bot-collaboration/host-kit#COORDINATOR_SYSTEM_PROMPT",
+        "export:@byok-sdk/bot-collaboration/host-kit#Command",
+        "export:@byok-sdk/bot-collaboration/host-kit#CommandPorts",
+        "export:@byok-sdk/bot-collaboration/host-kit#CoordinatorContext",
+        "export:@byok-sdk/bot-collaboration/host-kit#Delegation",
+        "export:@byok-sdk/bot-collaboration/host-kit#Delivery",
+        "export:@byok-sdk/bot-collaboration/host-kit#EXECUTOR_SYSTEM_PROMPT",
+        "export:@byok-sdk/bot-collaboration/host-kit#PromptRole",
+        "export:@byok-sdk/bot-collaboration/host-kit#SYSTEM_PROMPT_MAX",
+        "export:@byok-sdk/bot-collaboration/host-kit#ThreadNeedsYouNotice",
+        "export:@byok-sdk/bot-collaboration/host-kit#Turn",
+        "export:@byok-sdk/bot-collaboration/host-kit#TurnAction",
+        "export:@byok-sdk/bot-collaboration/host-kit#TurnRole",
+        "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
+        "export:@byok-sdk/bot-collaboration/host-kit#applyManagement",
+        "export:@byok-sdk/bot-collaboration/host-kit#botOutcomePorts",
+        "export:@byok-sdk/bot-collaboration/host-kit#outcomeSchema",
+        "export:@byok-sdk/bot-collaboration/host-kit#queueNeedsYouNotice",
+        "export:@byok-sdk/bot-collaboration/host-kit#turnRole",
+        "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
+        "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_OVERVIEW_MAX",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_REASON_MAX_LENGTH",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewMeta",
+        "export:@byok-sdk/bot-collaboration/rules#checkReply",
+        "export:@byok-sdk/bot-collaboration/rules#commandBots",
+        "export:@byok-sdk/bot-collaboration/rules#commitCommand",
+        "export:@byok-sdk/bot-collaboration/rules#delegationCancelAnswer",
+        "export:@byok-sdk/bot-collaboration/rules#forwardTargets",
+        "export:@byok-sdk/bot-collaboration/rules#isMainThread",
+        "export:@byok-sdk/bot-collaboration/rules#threadOverview",
+        "export:@byok-sdk/protocol#AskUserAction",
+        "export:@byok-sdk/protocol#AskUserOption",
+        "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
+        "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_LIMITS",
+        "export:@byok-sdk/protocol#BotTurnOutcome",
+        "export:@byok-sdk/protocol#BotTurnOutcomeFragments",
+        "export:@byok-sdk/protocol#MessageThreadAction",
+        "export:@byok-sdk/protocol#OpenThreadAction",
+        "export:@byok-sdk/protocol#ResolveThreadAction",
+        "export:@byok-sdk/protocol#RetargetThreadAction",
+        "export:@byok-sdk/protocol#RetitleThreadAction",
+        "export:@byok-sdk/protocol#botTurnOutcomeFragments",
+        "export:@byok-sdk/protocol#composeBotTurnOutcomeSchema"
+      ]
+    },
+    {
+      "id": "k8-provider-configuration",
+      "impact": "breaking",
+      "summary": "Configure an eligible coordinator and pass the enabled execution templates, profile overlays and device runtime access through BotOptions.models, BotOptions.providers and BotOptions.runtime. Revalidate the executor provider when opening or retargeting a thread and expose quota exhaustion for the selected device and account.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#model-profiles-and-provider-selection-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotCollaboration",
+        "export:@byok-sdk/bot-collaboration#BotExecutionTemplate",
+        "export:@byok-sdk/bot-collaboration#BotOptions",
+        "export:@byok-sdk/bot-collaboration#BotProviderSettings",
+        "export:@byok-sdk/bot-collaboration#BotRuntimeAccess",
+        "export:@byok-sdk/bot-collaboration#ProviderConfiguration",
+        "export:@byok-sdk/bot-collaboration#ProviderSettings",
+        "export:@byok-sdk/bot-collaboration#ThreadModelPick",
+        "export:@byok-sdk/bot-collaboration/host-kit#ProviderSummary",
+        "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+        "export:@byok-sdk/bot-collaboration/host-kit#applyModels",
+        "export:@byok-sdk/bot-collaboration/host-kit#assignThreadProviders",
+        "export:@byok-sdk/bot-collaboration/host-kit#availableProviderModels",
+        "export:@byok-sdk/bot-collaboration/host-kit#resolveTurnExecution",
+        "export:@byok-sdk/bot-collaboration/host-kit#runtimeIdOf",
+        "export:@byok-sdk/bot-collaboration/host-kit#updateBot",
+        "export:@byok-sdk/bot-collaboration/host-kit#writeSnapshotBot",
+        "export:@byok-sdk/bot-collaboration/rules#ProviderAvailable",
+        "export:@byok-sdk/protocol#ClassifiedModelProfile",
+        "export:@byok-sdk/protocol#EffectiveModelProfile",
+        "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS",
+        "export:@byok-sdk/protocol#LogicalModelId",
+        "export:@byok-sdk/protocol#MODEL_CAPABILITIES",
+        "export:@byok-sdk/protocol#MODEL_FAMILIES",
+        "export:@byok-sdk/protocol#MODEL_PROFILES",
+        "export:@byok-sdk/protocol#MODEL_RELATIVE_COSTS",
+        "export:@byok-sdk/protocol#MODEL_RELATIVE_SPEEDS",
+        "export:@byok-sdk/protocol#MODEL_TIERS",
+        "export:@byok-sdk/protocol#ModelCapability",
+        "export:@byok-sdk/protocol#ModelClassification",
+        "export:@byok-sdk/protocol#ModelFamily",
+        "export:@byok-sdk/protocol#ModelProfile",
+        "export:@byok-sdk/protocol#ModelProfileOverlay",
+        "export:@byok-sdk/protocol#ModelRelativeCost",
+        "export:@byok-sdk/protocol#ModelRelativeSpeed",
+        "export:@byok-sdk/protocol#ModelRoute",
+        "export:@byok-sdk/protocol#ModelTier",
+        "export:@byok-sdk/protocol#PROVIDER_ENUM_MAX",
+        "export:@byok-sdk/protocol#ProfileFieldSource",
+        "export:@byok-sdk/protocol#QUOTA_ACCOUNTS",
+        "export:@byok-sdk/protocol#QuotaAccount",
+        "export:@byok-sdk/protocol#SourcedValue",
+        "export:@byok-sdk/protocol#UnclassifiedModelProfile",
+        "export:@byok-sdk/protocol#isLogicalModelId",
+        "export:@byok-sdk/protocol#mergeModelProfile"
+      ]
+    },
+    {
+      "id": "k8-parallel-thread-execution",
+      "impact": "breaking",
+      "summary": "Schedule one active Turn per thread, up to eight executor Turns per Bot, and reserve one of the sixteen default device slots for main. Update custom Host schedulers to serialize home writers, admit eligible readers and keep capacity-blocked work queued in K8.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#parallel-thread-execution-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#BOT_THREAD_CONCURRENCY",
+        "export:@byok-sdk/bot-collaboration/host-kit#DEVICE_CONCURRENCY",
+        "export:@byok-sdk/bot-collaboration/host-kit#MAIN_RESERVED_SLOTS",
+        "export:@byok-sdk/bot-collaboration/host-kit#threadHead",
+        "export:@byok-sdk/bot-collaboration/rules#BOT_THREAD_CONCURRENCY",
+        "export:@byok-sdk/bot-collaboration/rules#DEVICE_CONCURRENCY",
+        "export:@byok-sdk/bot-collaboration/rules#DispatchIntent",
+        "export:@byok-sdk/bot-collaboration/rules#MAIN_RESERVED_SLOTS",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadCoalesceFacts",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadRuntimeFacts",
+        "export:@byok-sdk/bot-collaboration/rules#observeDevices"
+      ]
+    },
+    {
+      "id": "bot-collaboration-active-thread-cap",
+      "impact": "breaking",
+      "summary": "Replace BOT_THREAD_OPEN_MAX and bot_thread_limit in Host UI and scheduling code with the active-work cap and bot_active_thread_limit. Handle thread_message_budget_exhausted when a root reaches the thread-message limit.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#active-thread-and-message-limits-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/rules#ACTIVE_THREAD_STATUSES",
+        "export:@byok-sdk/bot-collaboration/rules#BOT_ACTIVE_THREADS_MAX",
+        "export:@byok-sdk/bot-collaboration/rules#BOT_THREAD_OPEN_MAX",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_MESSAGE_LIMIT",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadErrorCode",
+        "export:@byok-sdk/bot-collaboration/rules#activeThreads"
+      ]
+    },
+    {
+      "id": "bot-collaboration-duration-cost-budget",
+      "impact": "breaking",
+      "summary": "A root uses a duration and optional cost budget in place of the execution-count cap. Remove unit accounting, supply observed execution usage to custom Host reconcilers and configure BotOptions.rootBudget if the two-hour default without a cost cap needs changing.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#root-duration-and-cost-budgets-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/rules#ActiveBudgetRun",
+        "export:@byok-sdk/bot-collaboration/rules#DEFAULT_ROOT_BUDGET",
+        "export:@byok-sdk/bot-collaboration/rules#DEFAULT_ROOT_MAX_DURATION_MS",
+        "export:@byok-sdk/bot-collaboration/rules#ExecutionUsageFact",
+        "export:@byok-sdk/bot-collaboration/rules#ROOT_CONTINUATION_LIMIT",
+        "export:@byok-sdk/bot-collaboration/rules#RootBudgetPolicy",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_CONTINUATION_LIMIT",
+        "export:@byok-sdk/bot-collaboration/rules#releaseRootBudget",
+        "export:@byok-sdk/bot-collaboration/rules#reserveRootBudget",
+        "export:@byok-sdk/bot-collaboration/rules#rootBudgetExhausted",
+        "export:@byok-sdk/bot-collaboration/rules#rootBudgetPolicy",
+        "export:@byok-sdk/bot-collaboration/rules#rootBudgetSpent",
+        "export:@byok-sdk/bot-collaboration/rules#settleDelegations",
+        "export:@byok-sdk/bot-collaboration/rules#settleRootBudget"
+      ]
+    },
+    {
+      "id": "bot-collaboration-thread-status-lifecycle-mailbox",
+      "impact": "additive",
+      "summary": "Hosts can display derived status, unread markers, terminal warnings and root-scoped thread reports, and offer owner rename. Custom hosts can run idle auto-close and settle durable cleanup intents after active work releases the thread workspace.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#MessageServer",
+        "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
+        "export:@byok-sdk/bot-collaboration/rules#MailboxState",
+        "export:@byok-sdk/bot-collaboration/rules#MailboxTurnState",
+        "export:@byok-sdk/bot-collaboration/rules#StateThreadFactsSlice",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_AUTO_CLOSE_MS",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_MESSAGE_MAX_LENGTH",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_REPORT_DEBOUNCE_MS",
+        "export:@byok-sdk/bot-collaboration/rules#THREAD_REPORT_SUMMARY_MAX_LENGTH",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadCleanupIntent",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadFacts",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadMemoryWarning",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadReport",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadStatus",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadStatusReason",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadTurnFact",
+        "export:@byok-sdk/bot-collaboration/rules#TurnFailure",
+        "export:@byok-sdk/bot-collaboration/rules#addRoutineThread",
+        "export:@byok-sdk/bot-collaboration/rules#addTurn",
+        "export:@byok-sdk/bot-collaboration/rules#advanceRoomSeats",
+        "export:@byok-sdk/bot-collaboration/rules#autoCloseDue",
+        "export:@byok-sdk/bot-collaboration/rules#autoCloseIdleThreads",
+        "export:@byok-sdk/bot-collaboration/rules#collaborationDue",
+        "export:@byok-sdk/bot-collaboration/rules#completeThreadCleanup",
+        "export:@byok-sdk/bot-collaboration/rules#consumeRootReports",
+        "export:@byok-sdk/bot-collaboration/rules#consumedThreadReports",
+        "export:@byok-sdk/bot-collaboration/rules#defaultReportSummary",
+        "export:@byok-sdk/bot-collaboration/rules#flushThreadReports",
+        "export:@byok-sdk/bot-collaboration/rules#latestEndedTurn",
+        "export:@byok-sdk/bot-collaboration/rules#latestThreadReport",
+        "export:@byok-sdk/bot-collaboration/rules#mailboxDue",
+        "export:@byok-sdk/bot-collaboration/rules#pendingThreadReports",
+        "export:@byok-sdk/bot-collaboration/rules#readyThreadCleanups",
+        "export:@byok-sdk/bot-collaboration/rules#recordThreadTurnReport",
+        "export:@byok-sdk/bot-collaboration/rules#renameThread",
+        "export:@byok-sdk/bot-collaboration/rules#reportCardDecisions",
+        "export:@byok-sdk/bot-collaboration/rules#reportSummarySnapshot",
+        "export:@byok-sdk/bot-collaboration/rules#seatTurn",
+        "export:@byok-sdk/bot-collaboration/rules#settleThreadCleanups",
+        "export:@byok-sdk/bot-collaboration/rules#shouldReportThreadTurn",
+        "export:@byok-sdk/bot-collaboration/rules#stampTurnEnded",
+        "export:@byok-sdk/bot-collaboration/rules#stateThreadFacts",
+        "export:@byok-sdk/bot-collaboration/rules#threadMessageTurnId",
+        "export:@byok-sdk/bot-collaboration/rules#threadReportRequest",
+        "export:@byok-sdk/bot-collaboration/rules#turnCancelAnswer",
+        "export:@byok-sdk/bot-collaboration/testing#threadLifecycleVectors"
+      ]
+    },
+    {
+      "id": "k8-thread-session-resume",
+      "impact": "breaking",
+      "summary": "Keep the provider, runtime, profile revision and session reference for each reader thread and pin live reader sessions. Custom reconcilers must resolve the execution for each Turn and follow the derived intent key when K8 resubmits a missing handoff once with a fresh session.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#thread-session-resume-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#clearFreshReaderSession",
+        "export:@byok-sdk/bot-collaboration/host-kit#retryDeclinedResume",
+        "export:@byok-sdk/bot-collaboration/host-kit#turnForIntent",
+        "export:@byok-sdk/bot-collaboration/host-kit#turnIntentKey",
+        "export:@byok-sdk/bot-collaboration/rules#SessionResetReason",
+        "export:@byok-sdk/bot-collaboration/rules#SyncFacts",
+        "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadSession",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadSessionReset",
+        "export:@byok-sdk/bot-collaboration/rules#compactVeto",
+        "export:@byok-sdk/bot-collaboration/rules#syncTurn"
+      ]
+    },
+    {
+      "id": "reader-resume-execution-admission",
+      "impact": "additive",
+      "summary": "Plain and sealed execution input can carry a resume session for an unprepared memory-reader offer. Hosts that submit these offers should retain the session reference and the required terminal projection.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/cloud#AgentExecutionInputSchema",
+        "export:@byok-sdk/cloud#SealedAgentExecutionInputSchema",
+        "export:@byok-sdk/server/execution-core#SealedAgentExecutionInput"
+      ]
+    },
+    {
+      "id": "reader-session-unavailable",
+      "impact": "additive",
+      "summary": "A missing reader run directory or an invalid reader handoff produces the non-retryable reader_session_unavailable decline. Leave any fresh resubmission to the Turn owner so the declined execution stays terminal.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/client#AgentSessionHandoffStore"
+      ]
+    },
+    {
+      "id": "k8-routine-slot-supersession",
+      "impact": "additive",
+      "summary": "Custom reconcilers can settle a superseded routine slot before it submits an execution. Use supersedeWaitingRoutine to conclude the occurrence and stamp its Turn.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#supersedeWaitingRoutine"
+      ]
+    },
+    {
+      "id": "host-kit-terminal-facts",
+      "impact": "additive",
+      "summary": "Custom reconcilers can read start time, usage, failure and memory warnings from authoritative execution records with the new Host Kit helpers.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#executionStartedAt",
+        "export:@byok-sdk/bot-collaboration/host-kit#failureOfTerminal",
+        "export:@byok-sdk/bot-collaboration/host-kit#memoryWarningOfTerminal",
+        "export:@byok-sdk/bot-collaboration/host-kit#usageOfExecution"
+      ]
+    },
+    {
+      "id": "bot-collaboration-remove-readonly-toolset-layer",
+      "impact": "breaking",
+      "summary": "Bot Collaboration passes enabled toolsets through to the Host per-tool policy. Remove readOnlyToolsets, setReadOnlyToolsets and admitBotToolsets from Host composition and configure approval in the daemon.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#bot-toolset-admission-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/rules#admitBotToolsets"
+      ]
+    },
+    {
+      "id": "direct-mcp-tool-authorization",
+      "impact": "breaking",
+      "summary": "Move MCP decisions to per-tool HostMcpToolRule values supplied by resolveOfferOptions, and declare eligible reader defaults in readerToolsetDefaults. Update custom gateways to authorize their mediated tools and remove the upstream allowedTools filter.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#per-offer-mcp-tool-authorization-2856",
+      "items": [
+        "config:readerToolsetDefaults",
+        "config:resolveOfferOptions",
+        "export:@byok-sdk/client#DaemonConfig",
+        "export:@byok-sdk/client#DaemonEffectiveToolAuthorization",
+        "export:@byok-sdk/client#HostMcpToolRule",
+        "export:@byok-sdk/client#McpLoopbackGatewayUpstream",
+        "export:@byok-sdk/client#RuntimeOperationStartInput",
+        "export:@byok-sdk/client/adapters#RuntimeOperationStartInput"
+      ]
+    },
+    {
+      "id": "remove-public-file-scope",
+      "impact": "breaking",
+      "summary": "Remove public fileScope settings, setAgentFileScope and the retired file-scope types and error. Pass Host-local reader resource folders in resolveOfferOptions and use each runtime’s workspace enforcement.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#reader-resource-folders-and-file-scope-2856",
+      "items": [
+        "export:@byok-sdk/client#Daemon",
+        "export:@byok-sdk/client#DaemonConfigIssueCode",
+        "export:@byok-sdk/client#DaemonEvent",
+        "export:@byok-sdk/client#DaemonRecord",
+        "export:@byok-sdk/client#FileScopePolicyError",
+        "export:@byok-sdk/client#ToolFileAccess",
+        "export:@byok-sdk/client#ToolFileScope",
+        "export:@byok-sdk/client#ToolFileScopeRoot"
+      ]
+    },
+    {
+      "id": "runtime-adapter-coordinator",
+      "impact": "breaking",
+      "summary": "Main-thread offers carry coordinator: true, and the daemon declines them with coordinator_unsupported when the selected runtime declares no coordinator mode. Update custom runtime descriptors for coordinator mode and remove descriptor fileScope; adapters that declare tools-off must honor disableNativeWriteTools on the start input.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#runtime-adapter-coordinator-mode-2856",
+      "items": [
+        "export:@byok-sdk/client#PreparedRuntimeOperation",
+        "export:@byok-sdk/client#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/client/adapters#PreparedRuntimeOperation",
+        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor"
+      ]
+    },
+    {
+      "id": "cloudflare-cli-per-offer",
+      "impact": "additive",
+      "summary": "An embedded Host can bind its installed Cloudflare CLI and native skill on an eligible local reader offer. Return binDir, skillId and skillDir as DaemonOfferOptions.cloudflareCli from resolveOfferOptions.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/client#DaemonOfferOptions"
+      ]
+    },
+    {
+      "id": "watch-worker-remove-rest-custody",
+      "impact": "breaking",
+      "summary": "Replace Watch Worker deployment, secret writes and key rotation through the SDK token REST helpers with the native cf CLI. Update desktop connection UI to use native sign-in and keep Watch generation and watch updates on the Worker admin API.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#cloudflare-sign-in-and-watch-worker-custody-2856",
+      "items": [
+        "export:@byok-sdk/watch-worker/custody#CLOUDFLARE_DISCONNECT_LINKS",
+        "export:@byok-sdk/watch-worker/custody#CloudflareAccess",
+        "export:@byok-sdk/watch-worker/custody#CloudflareErrorDetail",
+        "export:@byok-sdk/watch-worker/custody#WatchConnectReceipt",
+        "export:@byok-sdk/watch-worker/custody#WatchCustodyError",
+        "export:@byok-sdk/watch-worker/custody#WatchCustodyErrorCode",
+        "export:@byok-sdk/watch-worker/custody#WatchDeployReceipt",
+        "export:@byok-sdk/watch-worker/custody#connectWatchWorker",
+        "export:@byok-sdk/watch-worker/custody#putWatchSecret",
+        "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
+        "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
+        "export:@byok-sdk/watch-worker/custody#verifyWatchEditorToken"
+      ]
+    },
+    {
+      "id": "host-mcp-reader-default-task-assertion",
+      "impact": "additive",
+      "summary": "A Host can set readerDefaultToolset on VerifyHostMcpTaskAssertionInput for a Host-declared reader default. The assertion must match that toolset and identify an active memory-reader offer.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/server#VerifyHostMcpTaskAssertionInput"
+      ]
+    },
+    {
+      "id": "testing-stub-runtime-descriptor",
+      "impact": "additive",
+      "summary": "Host tests can import stubRuntimeDescriptor from @byok-sdk/client/testing to build a shared descriptor fixture and declare the capabilities their stub actually exercises.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "items": [
+        "export:@byok-sdk/client/testing#stubRuntimeDescriptor"
       ]
     }
   ],
