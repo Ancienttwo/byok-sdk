@@ -5,8 +5,8 @@ import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { buildRuntimeEnvironment, freezeRuntimeAdapterDescriptor, RuntimeDisposalFailure, type Daemon, type RuntimeAdapter, type RuntimeAdapterPrepareInput, type RuntimeEnvironment,
   type RuntimeAdapterPrepareResult, type RuntimeOperationStartInput, type RuntimeDetectResult, type Session } from '@byok-sdk/client';
+import { stubRuntimeDescriptor } from '@byok-sdk/client/testing';
 import { expect, onTestFinished, vi } from 'vitest';
-import { botStubDescriptor } from './bot-stub-descriptor.test-support.js';
 
 /** Embedded tests exercise redelivery on loopback without the deployed client's reconnect backoff. */
 export const TEST_LOOPBACK_LONG_POLL = { retryDelayMs: 20, idleDelayMs: 10 };
@@ -109,7 +109,7 @@ export class BotStubSession implements Session {
   }
 }
 export class BotStubAdapter implements RuntimeAdapter {
-  readonly descriptor = freezeRuntimeAdapterDescriptor(botStubDescriptor);
+  readonly descriptor = freezeRuntimeAdapterDescriptor(stubRuntimeDescriptor);
   readonly sessions = new Map<string, BotStubSession>();
   readonly starts: RuntimeOperationStartInput[] = [];
   readonly #started = new EventEmitter();
