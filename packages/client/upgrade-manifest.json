@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "dfbdc551a0d3a20c7b463d1cde6f29772306c5705c7d4910ee71250eda3316b0"
+    "snapshotSha256": "e434a5c35fbe5d01044ce07a1f8bafa4c18d36183b17a9cb7d4f00281e7830bf"
   },
   "configFields": {
     "status": "tracked",
@@ -623,6 +623,51 @@
       "migration": "docs/releases/host-upgrade-next-minor.md#hosted-executor-providers-from-device-presence-2856",
       "items": [
         "store:cloud-dataplane-postgres"
+      ]
+    },
+    {
+      "id": "runtime-accounts",
+      "impact": "additive",
+      "summary": "Several sign-ins per runtime (ADR-066). Daemon.accounts (RuntimeAccounts) adds, renews, renames, pauses, orders and removes managed Claude Code and Codex accounts, each in its own configuration directory under the store, by running the runtime's own login program; it stores no token. task.offer target.account (gated on the runtime-accounts device flag, harness capability accounts) runs that account; an unknown account is declined, an absent one runs the default sign-in. accountUsage({ configDir }) and runtimes.usage { accountId } read one account's quota.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#runtime-accounts-2885",
+      "items": [
+        "export:@byok-sdk/client#ACCOUNT_LABEL_MAX",
+        "export:@byok-sdk/client#ClaudeAdapter",
+        "export:@byok-sdk/client#CodexAdapter",
+        "export:@byok-sdk/client#RuntimeAccount",
+        "export:@byok-sdk/client#RuntimeAccountIdentity",
+        "export:@byok-sdk/client#RuntimeAccountStoreError",
+        "export:@byok-sdk/client#RuntimeAccounts",
+        "export:@byok-sdk/client#RuntimeAccountsOptions",
+        "export:@byok-sdk/client#RuntimeAccountsView",
+        "export:@byok-sdk/client#RuntimeAdapter",
+        "export:@byok-sdk/client#SIGN_IN_ARGS",
+        "export:@byok-sdk/client#SIGN_IN_ORIGINS",
+        "export:@byok-sdk/client#SIGN_IN_TIMEOUT_MS",
+        "export:@byok-sdk/client#SignInChange",
+        "export:@byok-sdk/client#SignInError",
+        "export:@byok-sdk/client#SignInPhase",
+        "export:@byok-sdk/client#SignInProcess",
+        "export:@byok-sdk/client#SignInSpawn",
+        "export:@byok-sdk/client#SignInTarget",
+        "export:@byok-sdk/client#SignInView",
+        "export:@byok-sdk/client#claudeKeychainService",
+        "export:@byok-sdk/client#signInUrl",
+        "export:@byok-sdk/client/adapters#ClaudeAdapter",
+        "export:@byok-sdk/client/adapters#CodexAdapter",
+        "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAdapter",
+        "export:@byok-sdk/core#PresenceRuntimeCapabilities",
+        "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
+        "export:@byok-sdk/protocol#ExecutionTargetSchema",
+        "export:@byok-sdk/protocol#HostOfferSealedPayloadSchema",
+        "export:@byok-sdk/protocol#RUNTIME_ACCOUNTS_CAPABILITY",
+        "export:@byok-sdk/protocol#RuntimeAccountId",
+        "export:@byok-sdk/protocol#RuntimeAccountIdSchema",
+        "export:@byok-sdk/protocol#TaskOfferSealedPayloadSchema",
+        "export:@byok-sdk/protocol#harnessSupportsTarget",
+        "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
+        "export:@byok-sdk/protocol/constants#RUNTIME_ACCOUNTS_CAPABILITY"
       ]
     }
   ],
@@ -1427,9 +1472,24 @@
       "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
+      "item": "export:@byok-sdk/client#ACCOUNT_LABEL_MAX",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/client#AgentSessionHandoffStore",
       "change": "changed",
       "entry": "reader-session-unavailable"
+    },
+    {
+      "item": "export:@byok-sdk/client#ClaudeAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#CodexAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/client#Daemon",
@@ -1492,6 +1552,41 @@
       "entry": "non-interactive-tool-authorization"
     },
     {
+      "item": "export:@byok-sdk/client#RuntimeAccount",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccountIdentity",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccountStoreError",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccounts",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccountsOptions",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccountsView",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/client#RuntimeAdapterDescriptor",
       "change": "changed",
       "entry": "runtime-adapter-coordinator"
@@ -1500,6 +1595,56 @@
       "item": "export:@byok-sdk/client#RuntimeOperationStartInput",
       "change": "changed",
       "entry": "direct-mcp-tool-authorization"
+    },
+    {
+      "item": "export:@byok-sdk/client#SIGN_IN_ARGS",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SIGN_IN_ORIGINS",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SIGN_IN_TIMEOUT_MS",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInChange",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInError",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInPhase",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInProcess",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInSpawn",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInTarget",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInView",
+      "change": "added",
+      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/client#ToolAuthorizationPolicy",
@@ -1532,14 +1677,44 @@
       "entry": "oar-0146-runtime-minimums"
     },
     {
+      "item": "export:@byok-sdk/client#claudeKeychainService",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/client#createAutoToolAuthorizationGate",
       "change": "changed",
       "entry": "non-interactive-tool-authorization"
     },
     {
+      "item": "export:@byok-sdk/client#signInUrl",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#ClaudeAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#CodexAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/client/adapters#PreparedRuntimeOperation",
       "change": "changed",
       "entry": "runtime-adapter-coordinator"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
@@ -1590,6 +1765,11 @@
       "item": "export:@byok-sdk/core#PresenceHintInput",
       "change": "changed",
       "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/core#PresenceRuntimeCapabilities",
+      "change": "changed",
+      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/core#PresenceRuntimeUnavailableFact",
@@ -1647,6 +1827,11 @@
       "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
+      "item": "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/protocol#ClassifiedModelProfile",
       "change": "added",
       "entry": "k8-provider-configuration"
@@ -1667,6 +1852,11 @@
       "entry": "k8-provider-configuration"
     },
     {
+      "item": "export:@byok-sdk/protocol#ExecutionTargetSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/protocol#HarnessInfo",
       "change": "changed",
       "entry": "runtime-presence-reader-resource-folders"
@@ -1680,6 +1870,11 @@
       "item": "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
       "change": "changed",
       "entry": "runtime-adapter-coordinator"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HostOfferSealedPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS",
@@ -1807,6 +2002,11 @@
       "entry": "k8-provider-configuration"
     },
     {
+      "item": "export:@byok-sdk/protocol#RUNTIME_ACCOUNTS_CAPABILITY",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/protocol#RequestOrigin",
       "change": "added",
       "entry": "non-interactive-tool-authorization"
@@ -1825,6 +2025,16 @@
       "item": "export:@byok-sdk/protocol#RetitleThreadAction",
       "change": "added",
       "entry": "bot-collaboration-v3-roles-and-actions"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RuntimeAccountId",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RuntimeAccountIdSchema",
+      "change": "added",
+      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/protocol#SourcedValue",
@@ -1862,6 +2072,11 @@
       "entry": "runtime-adapter-coordinator"
     },
     {
+      "item": "export:@byok-sdk/protocol#TaskOfferSealedPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
       "change": "changed",
       "entry": "terminal-usage-steps"
@@ -1892,6 +2107,11 @@
       "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
+      "item": "export:@byok-sdk/protocol#harnessSupportsTarget",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
       "item": "export:@byok-sdk/protocol#isLogicalModelId",
       "change": "added",
       "entry": "k8-provider-configuration"
@@ -1900,6 +2120,16 @@
       "item": "export:@byok-sdk/protocol#mergeModelProfile",
       "change": "added",
       "entry": "k8-provider-configuration"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#RUNTIME_ACCOUNTS_CAPABILITY",
+      "change": "added",
+      "entry": "runtime-accounts"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",

@@ -405,13 +405,19 @@ export const RUNTIMES_ENVIRONMENT_METHOD = 'runtimes.environment';
 export const RUNTIMES_MODELS_METHOD = 'runtimes.models';
 export const RUNTIMES_USAGE_METHOD = 'runtimes.usage';
 
-export function parseRuntimeReadParams(value: unknown, allowRefresh: boolean): { runtimeId: string; refresh?: boolean } {
+/** `runtimes.models` takes `refresh`; `runtimes.usage` takes a managed `accountId` (ADR-066). */
+export function parseRuntimeReadParams(value: unknown, allowRefresh: boolean): { runtimeId: string; refresh?: boolean; accountId?: string } {
   if (!isRecord(value) || typeof value.runtimeId !== 'string' || value.runtimeId.length === 0 || value.runtimeId.length > 128
-    || Object.keys(value).some(key => key !== 'runtimeId' && !(allowRefresh && key === 'refresh'))
-    || (value.refresh !== undefined && typeof value.refresh !== 'boolean')) {
-    throw new ControlError('bad_request', allowRefresh ? 'runtimes.models requires {runtimeId, refresh?}' : 'runtimes.usage requires {runtimeId}');
+    || Object.keys(value).some(key => key !== 'runtimeId' && !(allowRefresh ? key === 'refresh' : key === 'accountId'))
+    || (value.refresh !== undefined && typeof value.refresh !== 'boolean')
+    || (value.accountId !== undefined && (typeof value.accountId !== 'string' || value.accountId.length === 0 || value.accountId.length > 64))) {
+    throw new ControlError('bad_request', allowRefresh ? 'runtimes.models requires {runtimeId, refresh?}' : 'runtimes.usage requires {runtimeId, accountId?}');
   }
-  return { runtimeId: value.runtimeId, ...(value.refresh === undefined ? {} : { refresh: value.refresh }) };
+  return {
+    runtimeId: value.runtimeId,
+    ...(value.refresh === undefined ? {} : { refresh: value.refresh }),
+    ...(value.accountId === undefined ? {} : { accountId: value.accountId as string }),
+  };
 }
 
 /**

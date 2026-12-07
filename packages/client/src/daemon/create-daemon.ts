@@ -1,4 +1,6 @@
+import path from 'node:path';
 import { agySessionStoreOf } from '../util/agy-session-retention.js';
+import { RuntimeAccounts } from '../accounts/runtime-accounts.js';
 import type { OutboundStatus } from './outbound-settlement.js';
 import { TaskSettlementRegistry, type DaemonTaskSettlement } from './task-settlement.js';
 import { TerminalCommitQueue } from './terminal-commit-queue.js';
@@ -831,6 +833,11 @@ export interface Daemon {
    */
   pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void;
   /**
+   * The device's runtime accounts (ADR-066): managed sign-ins, the login programs that add them, and per-account
+   * quota reads. Loaded by `start()`; an offer's `target.account` runs in the named account's directory.
+   */
+  readonly accounts: RuntimeAccounts;
+  /**
    * M3-2a: local observability — subscribe to live `DaemonEvent`s (task
    * feed, connection/pairing state changes, runtime-detection results) as
    * they happen on THIS daemon, no SaaS-side polling required. Returns an
@@ -987,6 +994,12 @@ function buildDaemon(
     deviceAssertionTtlMs, storeDir, skillRegistry, storageConfig, retentionClock, scratchRoot, storagePressure,
     inputPreparationLimits, preparedToolSurface, teamWorkspaces, store, memberRecords, sealIdentityOf,
   } = composeDaemonStores({ config, overrides, agentMemoryMcpEnabled, resolveAgentMemoryFilesystemHelperBin, toolsetRegistry, agentMemoryDescribeBin, adapters });
+  // ADR-066: managed sign-ins of runtimes that run several accounts, each in its own configuration directory.
+  const runtimeAccounts = new RuntimeAccounts({
+    root: path.join(storeDir, 'accounts'),
+    adapters,
+    executable: runtime => daemonState.runtimeObservations.find(observation => observation.id === runtime && observation.present)?.executablePath,
+  });
   // Config-derived, so resolved once; `byok-agent config check` builds the same report.
   const effectiveConfig = describeEffectiveDaemonConfig({
     config, memoryHelper, agentMemoryMcpAdmission, storeDir,
@@ -1152,7 +1165,7 @@ function buildDaemon(
     agentHomeManager, agentSessionHandoffs, agentContentReadPolicies, initialAgentEgress,
     retentionRegistry, retentionSweeper, terminalCommits,
     outbound, observer, taskSettlement, approvalRegistry, capabilityDiscoveryTimeoutMs, pendingLateMutationBarriers,
-    buildAuthManager, daemonState,
+    buildAuthManager, daemonState, runtimeAccounts,
     get controlMethods() { return controlMethods; },
     get reliableEnvelopes() { return reliableEnvelopes; },
     ...bindDaemonFunctions(() => daemonScope),
@@ -1185,6 +1198,7 @@ function buildDaemon(
     reloadMcpToolsets,
     reportMcpToolsetObservation,
     reloadSkills,
+    accounts: runtimeAccounts,
     pinReaderSessions(agentRef, sessionRefs) {
       if (agentSessionHandoffs === undefined) throw new Error('pinReaderSessions requires DaemonConfig.agentHome');
       agentSessionHandoffs.pinReaderSessions(agentRef, sessionRefs);

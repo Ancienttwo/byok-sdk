@@ -3604,6 +3604,34 @@ parallel as `memory-reader` workers:
   with no migrators. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
   for provider selection and quota rules.
 
+## Runtime accounts (ADR-066)
+
+A device can hold several sign-ins of one runtime. Claude Code and Codex
+declare `accounts` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`); every other runtime runs
+its single default sign-in.
+
+- A managed account is a configuration directory the daemon owns at
+  `<storeDir>/accounts/<runtime>/<id>/home`, listed in
+  `<storeDir>/accounts/accounts.json` (version 1) with its label, paused flag
+  and identity (email and organization, read from the runtime's own
+  `.claude.json` or `auth.json` id token). The default sign-in is the runtime's
+  own directory and is not listed. The SDK stores no token.
+- `daemon.accounts.signIn` runs the runtime's own login program (`claude auth
+  login --claudeai`, `codex login`, `agy acp --login` for agy's default) with the
+  account's directory, reports its https link on the runtime's sign-in origins,
+  device code and phase, and accepts a pasted code. A new account is recorded
+  only after the program exits 0 and its identity differs from every other
+  account of the runtime, including the default; otherwise its directory is
+  deleted. Removing an account deletes its directory and, for Claude Code on
+  macOS, its `Claude Code-credentials-<hash>` keychain items.
+- `task.offer` `target.account` (device flag `runtime-accounts`, harness bit
+  `accounts`) runs that account's directory. A device declines an account it
+  does not hold and never substitutes another sign-in. No `target.account`
+  means the default sign-in.
+- Quota reads take an account: `accountUsage({ configDir })`,
+  `daemon.accounts.usage(runtime, accountId)` and the `runtimes.usage` control
+  method's `accountId`.
+
 ## Task-scoped host MCP toolsets
 
 A SaaS task may require one or more host-integrated tools without making the

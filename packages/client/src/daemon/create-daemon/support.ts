@@ -158,6 +158,7 @@ export async function detectRuntimes(adapters: RuntimeAdapter[], allowlist?: rea
         effort: adapter.descriptor.supportsEffort === true,
         ...(adapter.descriptor.supportsServiceTier === true ? { serviceTier: true } : {}),
         ...(adapter.descriptor.supportsServiceTierFallback === true ? { serviceTierFallback: true } : {}),
+        ...(adapter.descriptor.accounts === undefined ? {} : { accounts: true }),
         ...(adapter.descriptor.byokProviderId === undefined ? {} : { byokProviderId: adapter.descriptor.byokProviderId }),
       },
       ...(versionPolicy === undefined ? {} : { versionPolicy }),

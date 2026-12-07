@@ -131,6 +131,13 @@ export const TASK_EXECUTION_OPTIONS_CAPABILITY = 'task-execution-options' as con
 /** Admits explicit harness service-tier selection and fallback. */
 export const HARNESS_SERVICE_TIER_CAPABILITY = 'harness-service-tier' as const;
 
+/**
+ * Admits `target.account` (ADR-066): the device runs the named sign-in of the
+ * harness from that account's own configuration directory. Absent names the
+ * harness's own default sign-in.
+ */
+export const RUNTIME_ACCOUNTS_CAPABILITY = 'runtime-accounts' as const;
+
 export const HARNESS_SERVICE_TIER_MAX_LENGTH = 64;
 export const HARNESS_SERVICE_TIER_TOKEN = /^[\x21-\x7e]+$/u;
 

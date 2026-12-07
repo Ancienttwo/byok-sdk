@@ -1,12 +1,12 @@
 import type { BridgeDomain } from '../domain.ts';
 import type { AgentsView, SignInChange } from '../../host/agents/types.ts';
 
-export type { AgentAccountView, AgentRuntimeAccounts, AgentsView, SignInChange, SignInPhase, SignInView } from '../../host/agents/types.ts';
+export type { AgentAccountView, AgentRuntimeAccounts, AgentsView, SignInChange, SignInError, SignInPhase, SignInView } from '../../host/agents/types.ts';
 
 /**
  * One-button AI sign-in (plain-app redesign, owner 2026-12-07): the Host runs the AI's own login program, reads its
- * link and one-time code, and reports each phase; the person never types a command. Names agreed with #2885
- * (multi-account), which adds managed accounts behind the same calls.
+ * link and one-time code, and reports each phase; the person never types a command. The daemon owns the sign-ins
+ * (ADR-066 D3); managed accounts come behind the same calls.
  */
 export interface AgentsMethods {
   'agents.view': { params: undefined; result: AgentsView };
@@ -16,8 +16,8 @@ export interface AgentsMethods {
 }
 
 /**
- * The sign-in pages each AI's login program may send the person to: the Host reports only a link on its AI's list, and
- * the renderer opens only such a link.
+ * The sign-in pages each AI's login program may send the person to: the renderer opens only such a link. A copy of the
+ * daemon's `SIGN_IN_ORIGINS` (`@byok-sdk/client` does not load in the renderer); the Host test keeps them equal.
  */
 export const AGENT_SIGN_IN_ORIGINS: Readonly<Record<string, readonly string[]>> = {
   claude: ['https://claude.ai', 'https://console.anthropic.com', 'https://platform.claude.com'],

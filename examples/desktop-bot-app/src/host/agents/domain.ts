@@ -1,9 +1,9 @@
-import { buildRuntimeEnvironment, type RuntimeEnvironmentPolicy } from '@byok-sdk/client';
+import type { RuntimeAccounts } from '@byok-sdk/client';
 import { z } from 'zod';
 import type { AgentsMethods } from '../../bridge/domains/agents.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostContext, HostDomain } from '../domains.ts';
-import { SIGN_IN_ARGS, SignInSessions, type SignInSpawn } from './sign-in.ts';
+import type { AgentsView } from './types.ts';
 
 const runtimeId = z.string().min(1).max(64);
 const sessionId = z.string().min(1).max(128);
@@ -16,40 +16,38 @@ function params<T>(schema: z.ZodType<T>, raw: unknown): T {
   return result.data;
 }
 
-/**
- * The `agents` domain: one-button sign-in to each AI. The AI's login program comes from the daemon's runtime read, the
- * same one Settings › AI accounts shows; a runtime the read found no program for cannot sign in.
- */
-/** The policy compose.ts gives the claude, codex and agy adapters; a sign-in runs under the same environment. */
-const LOGIN_SHELL: RuntimeEnvironmentPolicy = { base: 'login-shell' };
+/** The daemon's accounts (ADR-066) as Settings › AI accounts shows them: the default sign-in first, then managed ones. */
+export function agentsView(accounts: Pick<RuntimeAccounts, 'view'>): AgentsView {
+  return {
+    runtimes: accounts.view().map(entry => ({
+      runtime: entry.runtime,
+      accounts: [
+        { accountId: null, signIn: entry.default.signIn },
+        ...entry.accounts.map(account => ({ accountId: account.id, signIn: account.signIn })),
+      ],
+    })),
+  };
+}
 
-export function agentsDomain(
-  context: Pick<HostContext, 'daemon' | 'changed'>,
-  overrides: { spawn?: SignInSpawn; environment?: (runtime: string) => Promise<Readonly<Record<string, string>>> } = {},
-): HostDomain<AgentsMethods> {
-  const { spawn } = overrides;
-  const sessions = new SignInSessions({
-    executable: runtime => context.daemon.status().runtimes.find(entry => entry.id === runtime && entry.present)?.executablePath,
-    environment: overrides.environment ?? (async () => (await buildRuntimeEnvironment(LOGIN_SHELL)).env),
-    changed: () => context.changed(),
-    ...(spawn === undefined ? {} : { spawn }),
-  });
+/**
+ * The `agents` domain: one-button sign-in to each AI. The daemon runs the AI's own login program (ADR-066 D3) and
+ * reports each phase; the Host only forwards the calls and tells the renderer when a sign-in changed.
+ */
+export function agentsDomain(context: Pick<HostContext, 'daemon' | 'changed'>): HostDomain<AgentsMethods> {
+  const accounts = context.daemon.accounts;
+  const unsubscribe = accounts.subscribe(() => context.changed());
   return {
     handlers: {
-      'agents.view': () => ({
-        runtimes: Object.keys(SIGN_IN_ARGS).map(runtime => ({
-          runtime,
-          accounts: [{ accountId: null, signIn: sessions.latest(runtime) }],
-        })),
-      }),
-      'agents.signInStart': raw => sessions.start(params(z.strictObject({ runtime: runtimeId }), raw).runtime),
-      'agents.signInCancel': raw => sessions.cancel(params(z.strictObject({ sessionId }), raw).sessionId),
+      'agents.view': () => agentsView(accounts),
+      'agents.signInStart': raw => accounts.signIn(params(z.strictObject({ runtime: runtimeId }), raw).runtime, { kind: 'default' }),
+      'agents.signInCancel': raw => accounts.cancelSignIn(params(z.strictObject({ sessionId }), raw).sessionId),
       'agents.signInSubmitCode': raw => {
         const parsed = params(z.strictObject({ sessionId, code }), raw);
-        return sessions.submitCode(parsed.sessionId, parsed.code);
+        return accounts.submitSignInCode(parsed.sessionId, parsed.code);
       },
     },
-    close: async () => sessions.close(),
+    // The daemon stops its login programs when it shuts down.
+    close: async () => unsubscribe(),
   };
 }
 

@@ -435,3 +435,25 @@ Manifest entries `runtime-presence-reader-resource-folders` and
 - `testing-stub-runtime-descriptor`. Tests can import
   `stubRuntimeDescriptor` from `@byok-sdk/client/testing` and opt in to the
   runtime capabilities exercised by the fixture.
+
+## Runtime accounts (#2885)
+
+Manifest entry `runtime-accounts` covers ADR-066 slice 1. Nothing is required
+of a Host that keeps one sign-in per runtime.
+
+- **Managed accounts.** `daemon.accounts` lists the device's Claude Code and
+  Codex accounts and starts their sign-ins (`signIn(runtime, { kind: 'new' })`,
+  `{ kind: 'account', id }` to renew one, `{ kind: 'default' }` for the
+  runtime's own sign-in). The daemon runs the runtime's login program in the
+  account's own directory (`<storeDir>/accounts/<runtime>/<id>/home`, through
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME`) and reports its link, one-time code and
+  phase in `view()`. An account is added only after its sign-in succeeded and
+  is not already added. `remove` deletes the directory and, for Claude Code on
+  macOS, its keychain items. No token is stored by the SDK.
+- **Offers.** A Host sends `target.account` only to a device that advertises
+  `runtime-accounts` and a harness whose capabilities carry `accounts: true`.
+  The device declines an account it does not hold; it never runs another
+  sign-in in its place. An offer without `target.account` runs the default
+  sign-in.
+- **Quota.** `adapter.accountUsage({ configDir })`, `daemon.accounts.usage(runtime, accountId)`
+  and the `runtimes.usage` control method's `accountId` read one account.

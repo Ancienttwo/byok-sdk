@@ -1,6 +1,6 @@
 import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 import type { RuntimeEnvironment } from './runtime/environment.js';
-import type { RuntimeAccountUsage, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
+import type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
 import type { ExecutionScratch } from './daemon/retention/scratch.js';
 import type { NativeInteractionCapabilities, NativeInteractionChannel } from './native-interactions.js';
 import type { ToolAuthorizationGate } from './tool-authorization.js';
@@ -527,6 +527,13 @@ export interface RuntimeAdapterDescriptor {
   readonly coordinator?: 'tools-off' | 'prompt-only';
   /** Supports Host-local resource folders on ordinary reader offers. */
   readonly readerResourceFolders?: boolean;
+  /**
+   * Runs several sign-ins side by side (ADR-066): the environment variable
+   * that moves the runtime's whole configuration and login state to another
+   * directory. The daemon sets it to a device-managed account's directory
+   * for an offer's `target.account`. Absent: one sign-in only.
+   */
+  readonly accounts?: { readonly configDirEnv: string };
   /** Supports per-task zero-secret loopback Streamable HTTP MCP gateway URLs (credential/approveTools mediation). */
   readonly mcpLoopbackGateway?: boolean;
   /**
@@ -881,7 +888,7 @@ export interface RuntimeAdapter {
   /** Explicit native catalog read. Absent when the adapter does not support it. */
   listModels?(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
   /** Explicit local account quota read. Absent when the adapter does not support it. */
-  accountUsage?(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
+  accountUsage?(options?: RuntimeAccountUsageOptions): Promise<RuntimeAccountUsage>;
   prepare(input: RuntimeAdapterPrepareInput): Promise<RuntimeAdapterPrepareResult>;
   /**
    * The environment every child process of this runtime's tasks receives
@@ -899,6 +906,11 @@ export interface RuntimeAdapter {
    * one projection. Absent: MCP servers receive that environment unchanged.
    */
   projectMcpEnvironment?(env: Readonly<Record<string, string>>): Readonly<Record<string, string>>;
+}
+
+function accountConfigDirEnvOf(value: unknown): string {
+  if (typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/.test(value)) return value;
+  throw new TypeError(`invalid RuntimeAdapterDescriptor.accounts.configDirEnv: ${String(value)}`);
 }
 
 function progressMessageBoundaryOf(value: unknown): 'event' | 'session' {
@@ -925,6 +937,7 @@ export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescrip
     ...(descriptor.mcpToolApprovals === true ? { mcpToolApprovals: true } : {}),
     ...(coordinator === undefined ? {} : { coordinator }),
     readerResourceFolders: descriptor.readerResourceFolders === true,
+    ...(descriptor.accounts === undefined ? {} : { accounts: Object.freeze({ configDirEnv: accountConfigDirEnvOf(descriptor.accounts.configDirEnv) }) }),
     ...(descriptor.mcpLoopbackGateway === true ? { mcpLoopbackGateway: true } : {}),
     ...(descriptor.progressMessageBoundary === undefined ? {} : { progressMessageBoundary: progressMessageBoundaryOf(descriptor.progressMessageBoundary) }),
     ...(descriptor.trajectoryEvidence === 'event-stream' ? { trajectoryEvidence: 'event-stream' as const } : {}),
