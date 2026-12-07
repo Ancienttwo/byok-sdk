@@ -34,22 +34,19 @@ export interface ProfileEditorProps {
 const CUSTOM = "(custom)";
 
 /**
- * The Bot sheet: creates or edits a Bot in a modal sheet with Profile, Memory and Tools tabs over one fixed footer, so
- * Create Bot / Done stay visible on every tab. The id comes with `initial` and stays, so a retried save is the same
- * command to the Host. Archive is irreversible (K8 never takes an archived Bot back), so it asks once more and says so;
- * the Bot's home and transcript stay. A new Bot starts from Custom or a brand role preset, which fills its role and
- * persona; it has no home yet, so its Memory tab only holds the dreaming switch.
+ * The New Bot sheet: creates a Bot in a modal sheet with Profile, Memory and Tools tabs over one fixed footer, so
+ * Create Bot stays visible on every tab. The id comes with `initial` and stays, so a retried save is the same command
+ * to the Host. A new Bot starts from Custom or a brand role preset, which fills its role and persona; it has no home
+ * yet, so its Memory tab only holds the dreaming switch. An existing Bot is edited in its settings tab in the right
+ * panel (`BotSettingsPane.tsx`, owner 2026-12-07), never here.
  *
- * The sheet is the Bot's one settings place (owner 2026-12-06): the right panel shows what the Bot does and made, never
- * how it is set up. Profile also holds Act on its own (#1229), a draft sent after `bot.save`, read when the sheet opens
- * on a saved Bot; a new Bot starts by observing. Tools holds the Bot's connector switches (ADR-059 D14), toolsets,
- * skills, and its folders and files (#2713, applied at once); it opens for every agent, and a section the agent cannot
- * take says so. A changed connector switch is sent after `bot.save`, so a new Bot exists before it.
+ * Profile also holds Act on its own (#1229), sent after `bot.save`; a new Bot starts by observing. Tools holds the
+ * Bot's connector switches (ADR-059 D14), toolsets and skills; it opens for every agent, and a section the agent
+ * cannot take says so. A connector switched on is sent after `bot.save`, so the Bot exists before it.
  *
  * The Agent picker reads `settings.device` when the sheet opens and on Check again (`checkAuth`). It lists the agents
  * that use the user's own sign-in, then the Pi keys profiles, each with its status; a runtime that is not installed is
- * not listed. A new Bot or a re-pointed one takes only a selectable agent, and a new Bot starts on the first one; an
- * existing Bot keeps its agent while its runtime is unavailable and shows why.
+ * not listed. A new Bot takes only a selectable agent and starts on the first one.
  */
 export function ProfileEditor(props: ProfileEditorProps) {
   const profile = signal<BotProfile>(props.initial);

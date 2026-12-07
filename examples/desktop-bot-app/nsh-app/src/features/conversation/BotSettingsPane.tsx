@@ -123,7 +123,18 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
   });
 
   // The agent picker, as New Bot's: sign-in agents, then keys profiles; a runtime that is not installed is left out.
-  const device = resource(() => (hostReady() ? botId : false), () => readDevice());
+  // Check again re-reads it with a sign-in check (`checkAuth`), consumed once.
+  const deviceReads = signal(0);
+  let pendingCheckAuth = false;
+  const device = resource(() => (hostReady() ? deviceReads() : false), () => {
+    const checkAuth = pendingCheckAuth;
+    pendingCheckAuth = false;
+    return readDevice(checkAuth ? { checkAuth: true } : undefined);
+  });
+  const checkAgain = () => {
+    pendingCheckAuth = true;
+    deviceReads.update((n) => n + 1);
+  };
   const availability = (model: ModelChoice) => choiceAvailability(model, device()?.runtimes);
   const agentItems = (): SelectOption[] => {
     const current = draft().model;
@@ -298,23 +309,51 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
             </Field>
             <Field>
               <FieldLabel>{t("profile.agent")}</FieldLabel>
-              <Select
-                testID="bot-settings-model"
-                accessibilityLabel={t("profile.agent")}
-                items={agentItems()}
-                value={draft().model}
-                onValueChange={chooseModel}
-              />
+              <View class="flex-row flex-wrap items-center gap-2">
+                <View class="flex-1 min-w-0">
+                  <Select
+                    testID="bot-settings-model"
+                    accessibilityLabel={t("profile.agent")}
+                    items={agentItems()}
+                    value={draft().model}
+                    onValueChange={chooseModel}
+                  />
+                </View>
+                <Button
+                  testID="bot-settings-check-again"
+                  variant="outline"
+                  size="sm"
+                  loading={device.loading()}
+                  disabled={!hostReady() || device.loading()}
+                  onPress={checkAgain}
+                >
+                  {t("common.checkAgain")}
+                </Button>
+              </View>
               <FieldDescription>{t("profile.agentHint")}</FieldDescription>
+              <If when={device.error()}>
+                {(error) => (
+                  <View role="alert" testID="bot-settings-agents-error">
+                    <Text class="text-xs text-destructive">{t("settings.agentsError", { error: bridgeErrorText(error()) })}</Text>
+                  </View>
+                )}
+              </If>
               <If when={selectedNotice()}>
                 {(notice) => (
                   <View testID="bot-settings-model-status" class="gap-1">
-                    <Badge variant={notice().status.variant} accessibilityLabel={notice().status.label} class="self-start">
+                    <Badge
+                      testID="bot-settings-model-status-badge"
+                      variant={notice().status.variant}
+                      accessibilityLabel={notice().status.label}
+                      class="self-start"
+                    >
                       {notice().status.symbol}
                       {notice().status.label}
                     </Badge>
                     <If when={notice().status.key === "signed-out"}>
-                      <Text class="text-xs text-muted-foreground">{runtimeSignInNote(notice().model.runtime)}</Text>
+                      <Text testID="bot-settings-model-signin" class="text-xs text-muted-foreground">
+                        {runtimeSignInNote(notice().model.runtime)}
+                      </Text>
                     </If>
                   </View>
                 )}

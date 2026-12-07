@@ -386,10 +386,14 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector");
 
-    // Library's Edit Bot… opens the Bot sheet, the Bot's one settings place.
+    // Library's Edit Bot… opens the Bot's settings as a closable tab beside the others.
     await app.press("id:inspector-tab-library");
     await app.press("id:inspector-edit-bot");
-    await app.waitFor("id:conv-profile-save");
+    await app.waitFor("id:bot-settings");
+    expect(app.accessibility("id:inspector-tab-settings")?.selected).toBe(true);
+    await app.press("id:inspector-tab-settings-close");
+    await app.waitFor("id:inspector-tab-settings", { state: "gone" });
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
   });
 
   test("dragging a column's edge resizes it within its limits; the widths are kept and come back at launch", async () => {
@@ -516,8 +520,10 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:conv-profile", { state: "gone" });
 
     await app.keyboard.press("mod+e");
-    await app.waitFor("id:conv-profile-save");
-    await app.press("id:conv-profile-close");
+    await app.waitFor("id:bot-settings");
+    expect(app.value("id:bot-settings-name")).toBe("Writer");
+    await app.press("id:inspector-tab-settings-close");
+    await app.waitFor("id:bot-settings", { state: "gone" });
 
     await app.keyboard.press("mod+shift+k");
     await app.waitUntil(() => calls.some((call) => call.method === "thread.clear" && call.params.botId === "bot-a"));
@@ -553,7 +559,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.waitFor("id:conv-profile-save");
+    await app.waitFor("id:bot-settings");
   });
 
   test("Escape closes the topmost overlay first and stops the running turn only when none is open", async () => {
@@ -1396,15 +1402,17 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
     await app.waitFor("id:conv-profile", { state: "gone" });
 
     await app.keyboard.press("mod+e");
-    await app.waitFor("id:conv-profile-save");
-    expect(app.value("id:conv-profile-name")).toBe("Writer");
-    await app.press("id:conv-profile-close");
-    await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.waitFor("id:bot-settings");
+    expect(app.value("id:bot-settings-name")).toBe("Writer");
+    await app.press("id:inspector-tab-settings-close");
+    await app.waitFor("id:bot-settings", { state: "gone" });
 
-    await app.keyboard.press("mod+alt+i");
-    await app.waitFor("id:inspector");
+    // Edit Bot opened the inspector; closing its settings tab leaves the inspector open.
+    expect(app.shows("id:inspector")).toBe(true);
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector", { state: "gone" });
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector");
 
     await app.keyboard.press("mod+shift+k");
     await app.waitUntil(() => calls.some((call) => call.method === "thread.clear" && call.params.botId === "bot-a"));
