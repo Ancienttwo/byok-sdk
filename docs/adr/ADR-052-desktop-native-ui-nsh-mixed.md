@@ -1,20 +1,20 @@
 ---
 schemaVersion: archcontext.adr/v1
 title: 本地桌面端原生 UI 采用 NSH Mixed + UI 无关 Rust 宿主底座（byok-shell），保留 gpui-kit 回退接缝
-status: proposed
+status: accepted
 decidedAt: 2026-11-24
 appliesTo:
   - sdk-root
 ---
 
-# ADR-052：本地桌面端原生 UI 采用 NSH Mixed + `byok-shell` 底座（Proposed）
+# ADR-052：本地桌面端原生 UI 采用 NSH Mixed + `byok-shell` 底座
 
 > **来源与追踪**：总 issue [#2457](https://github.com/Ancienttwo/byok-sdk/issues/2457)（子 issue [#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458)、[#2459](https://github.com/Ancienttwo/byok-sdk/issues/2459)、[#2460](https://github.com/Ancienttwo/byok-sdk/issues/2460)、[#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461)、[#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462)、[#2479](https://github.com/Ancienttwo/byok-sdk/issues/2479)），承接 [#1499](https://github.com/Ancienttwo/byok-sdk/issues/1499)。
 > **依据文档**：[可行性调研与 Council 记录](../researches/2026-11-23-desktop-native-ui-nsh-feasibility.md)、[NSH Mixed PoC 实测证据](../researches/2026-11-24-nsh-mixed-poc-evidence.md)。
-> **状态说明**：`proposed`。Owner 已否定 Electron（体积过大）与 Tauri（不走 WebView 路线），并于 2026-11-24（[D2 书面签核评论](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7129367051)）单独书面确认了 D2 的架构取舍；2026-11-25 经 NSH 指南与 `2964346` 实测修订后，Owner 已再次书面重签 D2 `capabilities`/更新条款并选定凭据**方案 A**（[PR #2472 书面签核评论](https://github.com/Ancienttwo/byok-sdk/pull/2472#issuecomment-7139209349)、[#2457 决议归档](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7139214218)）。现阶段 PoC 与 `2964346` 跨平台冒烟已实证：macOS 单机 Gate P1（30/30 hardened fixture）、`2964346` macOS `arm64` Mixed 桥接与 `app.compose`、Windows `2964346` 预编译运行时 150% DPI 多行 CJK 与 `WM_CLOSE` A/B、Linux `arm64` Docker GTK4 预编译运行时启动；D5 原生更新交棒契约已由 [#2479](https://github.com/Ancienttwo/byok-sdk/issues/2479) 落盘（更新清单签名私钥归属与保管仍标注 `owner decision pending`），真实 SEA Host + 真实 custody 三端联调、Windows Mixed MSVC 编包、Linux Mixed 编译运行及三端更新/打包验证仍待 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461)–[#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462) 闭环。本 ADR 晋升为 `accepted` 须待按生产 rev 重打的 [`#2458`](https://github.com/Ancienttwo/byok-sdk/issues/2458)（实体中文 Windows 11 150% DPI 物理微软拼音候选窗验签，允许采用与生产 rev 同源的 Windows 运行时产物，Windows Mixed MSVC 编译另归 Windows Mixed CI 门禁）通过（与已重签的 D2 并列为晋升双前提）。若 `#2458` 暴露阻塞性且无法规避的 IME 错位缺陷，或并行 Linux/Windows Mixed release 冒烟构包失败，按 D1 触发切换至 `longbridge/gpui-kit` 评审。**独立后续发布门禁**：D2 所要求的 release 打包产物隔离验收（证明 `nsh.json` 的 `capabilities` 等于 D2 预期集合、打包后的 `capabilities.json` 符合 golden 文件与关键字段断言、`Policy::harden` 生效、`byok-shell` native bridge 拒绝未在 `bridge-contract.json` 声明的方法，且各平台 quit 路径按 D2 验收）**不随 `#2458` 绿灯关闭**，而作为独立门禁阻塞 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461) / [#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462)（Gate P4 切流与发布）。
-> **2026-12-05 Owner 决定（Cutover 先行）**：[#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462) 的 Cutover PR 不再等待真机验签，先删除 Electron 路径与 `electron-builder`（随之关闭 [#2663](https://github.com/Ancienttwo/byok-sdk/issues/2663)）。[#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458) 与 [#2516](https://github.com/Ancienttwo/byok-sdk/issues/2516) 的真机验签改为本 ADR 晋升 `accepted` 与 0.49.0 发版（[#2653](https://github.com/Ancienttwo/byok-sdk/issues/2653)）前的门；上文「阻塞 Gate P4 切流」的表述只对发版仍然成立。D1 的回退触发不变：回退只换 UI 接入层（`gpui-kit`），保留 `byok-shell`，不回到 Electron。
+> **状态说明（2026-11-24/25 原文，已被下文「修订（2026-12-07）」取代）**：`proposed`。Owner 已否定 Electron（体积过大）与 Tauri（不走 WebView 路线），并于 2026-11-24（[D2 书面签核评论](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7129367051)）单独书面确认了 D2 的架构取舍；2026-11-25 经 NSH 指南与 `2964346` 实测修订后，Owner 已再次书面重签 D2 `capabilities`/更新条款并选定凭据**方案 A**（[PR #2472 书面签核评论](https://github.com/Ancienttwo/byok-sdk/pull/2472#issuecomment-7139209349)、[#2457 决议归档](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7139214218)）。现阶段 PoC 与 `2964346` 跨平台冒烟已实证：macOS 单机 Gate P1（30/30 hardened fixture）、`2964346` macOS `arm64` Mixed 桥接与 `app.compose`、Windows `2964346` 预编译运行时 150% DPI 多行 CJK 与 `WM_CLOSE` A/B、Linux `arm64` Docker GTK4 预编译运行时启动；D5 原生更新交棒契约已由 [#2479](https://github.com/Ancienttwo/byok-sdk/issues/2479) 落盘（更新清单签名私钥归属与保管仍标注 `owner decision pending`），真实 SEA Host + 真实 custody 三端联调、Windows Mixed MSVC 编包、Linux Mixed 编译运行及三端更新/打包验证仍待 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461)–[#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462) 闭环。本 ADR 晋升为 `accepted` 须待按生产 rev 重打的 [`#2458`](https://github.com/Ancienttwo/byok-sdk/issues/2458)（实体中文 Windows 11 150% DPI 物理微软拼音候选窗验签，允许采用与生产 rev 同源的 Windows 运行时产物，Windows Mixed MSVC 编译另归 Windows Mixed CI 门禁）通过（与已重签的 D2 并列为晋升双前提）。若 `#2458` 暴露阻塞性且无法规避的 IME 错位缺陷，或并行 Linux/Windows Mixed release 冒烟构包失败，按 D1 触发切换至 `longbridge/gpui-kit` 评审。**独立后续发布门禁**：D2 所要求的 release 打包产物隔离验收（证明 `nsh.json` 的 `capabilities` 等于 D2 预期集合、打包后的 `capabilities.json` 符合 golden 文件与关键字段断言、`Policy::harden` 生效、`byok-shell` native bridge 拒绝未在 `bridge-contract.json` 声明的方法，且各平台 quit 路径按 D2 验收）**不随 `#2458` 绿灯关闭**，而作为独立门禁阻塞 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461) / [#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462)（Gate P4 切流与发布）。
+> **2026-12-05 Owner 决定（Cutover 先行；其中「`#2458`/`#2516` 为晋升 `accepted` 与 0.49.0 发版前的门」一句已被下文「修订（2026-12-07）」取代）**：[#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462) 的 Cutover PR 不再等待真机验签，先删除 Electron 路径与 `electron-builder`（随之关闭 [#2663](https://github.com/Ancienttwo/byok-sdk/issues/2663)）。[#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458) 与 [#2516](https://github.com/Ancienttwo/byok-sdk/issues/2516) 的真机验签改为本 ADR 晋升 `accepted` 与 0.49.0 发版（[#2653](https://github.com/Ancienttwo/byok-sdk/issues/2653)）前的门；上文「阻塞 Gate P4 切流」的表述只对发版仍然成立。D1 的回退触发不变：回退只换 UI 接入层（`gpui-kit`），保留 `byok-shell`，不回到 Electron。
 >
-> **2026-11-25 修订与签核状态**：D2 的 `capabilities`/更新条款及「凭据在 UI 中的生命周期（**方案 A**）」均已获 Owner 书面签核（[PR #2472 签核](https://github.com/Ancienttwo/byok-sdk/pull/2472#issuecomment-7139209349)），并已同步 `2964346` 源码与实机证据（[#2457 实测评论](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7139014589)）；ADR 整体仍待 `#2458` 实体真机验签后从 `proposed` 晋升为 `accepted`。
+> **2026-11-25 修订与签核状态（已被下文「修订（2026-12-07）」取代）**：D2 的 `capabilities`/更新条款及「凭据在 UI 中的生命周期（**方案 A**）」均已获 Owner 书面签核（[PR #2472 签核](https://github.com/Ancienttwo/byok-sdk/pull/2472#issuecomment-7139209349)），并已同步 `2964346` 源码与实机证据（[#2457 实测评论](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7139014589)）；ADR 整体仍待 `#2458` 实体真机验签后从 `proposed` 晋升为 `accepted`。
 
 ## 1. 背景
 
@@ -159,7 +159,7 @@ appliesTo:
 - D6：新增 UI 层规范与状态归属。
 - §3、§4：同步上述约束；移植对照写入 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461) 正文。
 
-上述 D2 的 `capabilities` / 更新条款重签与凭据方案（**方案 A**）已于 2026-11-25 获 [Owner 书面签核](https://github.com/Ancienttwo/byok-sdk/pull/2472#issuecomment-7139209349)（[决策归档](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7139214218)），`#2461` 前置签核门禁解除；ADR 整体仍维持 `proposed`，待 [#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458) 实体中文 Win11 真机 IME 验签通过后晋升 `accepted`。
+上述 D2 的 `capabilities` / 更新条款重签与凭据方案（**方案 A**）已于 2026-11-25 获 [Owner 书面签核](https://github.com/Ancienttwo/byok-sdk/pull/2472#issuecomment-7139209349)（[决策归档](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7139214218)），`#2461` 前置签核门禁解除；ADR 整体仍维持 `proposed`，待 [#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458) 实体中文 Win11 真机 IME 验签通过后晋升 `accepted`。（此句的晋升条件已被「修订（2026-12-07）」取代。）
 
 ## 修订（2026-11-25，[#2479](https://github.com/Ancienttwo/byok-sdk/issues/2479) 原生更新交棒契约与 D1/D2 勘误）
 
@@ -206,3 +206,10 @@ appliesTo:
 - 新增 main 方法 `shell.openMemory { botId, reveal }`，由 `byok-nsh-adapter` 处理：经 `ShellRouter::memory_file` 调 shell-only 的 Host 方法 `bot.memoryFile` 取得该 Bot `MEMORY.md` 的绝对路径（Host 只认已知 Bot、只给普通文件），再以 NSH `open_path`（系统默认应用打开）或 `reveal_path`（在 Finder / 文件资源管理器中选中）处理。`BRIDGE_VERSION` 19 → 20。
 - 保护的不变量：TSX VM 只能说出 Bot id，不能让 Shell 打开它自己选的路径；路径只来自 Host，且 Router 只接受文件名为 `MEMORY.md` 的绝对路径。`bot.memoryFile` 在 `shellToHostMethods` 中，renderer 不可调用。
 - `capabilities` 不变：`openUrl` 仍只允许 https 且只经 `links.ts`，不放行 `file:`；`fs` 仍为空。下游要打开别的本地文件时，同样新增一个 main 方法，由 Host 按 id 给出路径，不把路径参数交给 renderer。
+
+## 修订（2026-12-07，晋升 `accepted`）
+
+- Owner 于 2026-12-07 决定本 ADR 晋升 `accepted`，随 0.49.0（[#2653](https://github.com/Ancienttwo/byok-sdk/issues/2653)）发版。
+- 依据：D2 已于 2026-11-24 签核、2026-11-25 重签（见上文两处签核链接）；Cutover [#2747](https://github.com/Ancienttwo/byok-sdk/pull/2747) 已删除 Electron 路径，NSH 成为唯一桌面 Shell。
+- [#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458)（中文 Windows 150% DPI 微软拼音真机验签）与 [#2516](https://github.com/Ancienttwo/byok-sdk/issues/2516)（真机视觉与无障碍签核）保留为独立的真机检查，不再是本 ADR 晋升或 0.49.0 发版的门。上文「状态说明」「2026-12-05 Owner 决定」「2026-11-25 修订与签核状态」及 2026-11-25 修订末段中以 `#2458` 为晋升前提的表述均由本条取代。
+- D1 的回退触发不变：若这两项真机检查暴露阻塞性且无法规避的缺陷，按 D1 评审切换 UI 接入层（`gpui-kit`），保留 `byok-shell`，不回到 Electron。
