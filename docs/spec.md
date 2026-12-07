@@ -5842,6 +5842,29 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     without entering Host memory or model context; the Host-generated
     `inbox key` writes only its SHA-256 hash as a Worker secret via `cf`.
 
+## Desktop Host connection, usage, and permissions bridge (ADR-065)
+
+Desktop Host bridge version 23 adds `connect.*`, `usage.*`, and `permissions.*`.
+The public desktop Host has no product account adapter, inbound MCP catalog, or
+product meter. Downstream Hosts supply those extensions through
+`HostCompositionOptions`.
+
+- Product account adapters own device authorization, relay protocol, and OS
+  credential custody. Verification and billing links must use HTTPS and match
+  an exact origin in the app's external-origin allowlist.
+- Inbound MCP uses a dedicated loopback listener and per-key MCP sessions.
+  The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.
+  The Host returns a key once and stores a salted digest. Revocation closes
+  the key's sessions. The newest 500 calls retain only the defined metadata
+  columns. Host store schema 13 owns both tables.
+- Usage reads quota through the runtime adapter and passes validated product
+  meter rows to the renderer. The Turn sink reads SDK device terminal evidence
+  during K8 projection delivery. Sinks deduplicate retries by task ID.
+- Reserved product toolsets are read-only bridge rows. `permissions.json`
+  stores mutable cloud-origin rule overrides. Cloud effects and confirmation
+  stay locked off. Relay ingress requires the K8 origin rules and the daemon's
+  non-interactive tool authorization.
+
 ## K8 model profiles and provider selection (ADR-064)
 
 [ADR-064](adr/ADR-064-model-profiles-and-provider-selection.md) defines model
