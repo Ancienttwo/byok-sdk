@@ -3,6 +3,8 @@ import {
   WATCH_INBOX_PAGE_MAX,
   WATCH_INBOX_PER_WATCH,
   WATCH_INBOX_PROTOCOL,
+  WATCH_PUSH_DEDUPE_CLEANUP_MAX,
+  WATCH_PUSH_DEDUPE_MAX,
   WATCH_PUSH_FANOUT_MAX,
   checkWatchConfig,
   checkWatchPushFanout,
@@ -28,8 +30,9 @@ import {
 import type { DurableObjectState, HubSocket, SqlStorage, SqlValue, UpgradeResponseInit, WatchWorkerEnv } from './cf-types.js';
 import { configurePingPongAutoResponse, webSocketPair } from './cf-types.js';
 import { decimalSeq, exactRecord, json, readDeployment, readJsonBody, routeError, type WatchDeployment } from './http.js';
+import { INGEST_PUSH_PATH, type VerifiedWatchPush } from './push.js';
 import { matchWatchRoute } from './routes.js';
-import { readWatchSource, type WatchReadOutcome, type WatchSource } from './source.js';
+import { readWatchSource, type WatchReadOutcome, type WatchSourceBinding, type WatchSourceReading } from './source.js';
 
 /** Watch rows one hub holds (`watch_limit`); also the `/v1/status` bound the Host parser enforces. */
 export const WATCH_HUB_ROWS_MAX = 256;
@@ -65,26 +68,31 @@ interface MetaRow { readonly generation: number; readonly sealed: number; readon
 interface InboxRow { readonly seq: number; readonly watch_id: string; readonly version: number; readonly checked_at: number; readonly as_of: number; readonly value: number; readonly previous: number | null; [column: string]: SqlValue }
 
 /**
- * Exactly three tables (ADR-059 D5), no KV:
+ * Generation-local SQLite state (ADR-059 D5, ADR-063 D2):
  *
  * - `watches`: one row per watch, clustered on its id; config JSON, run state
  *   and `next_check_at`, which is non-null exactly when the watch is active and
  *   schedulable. No secondary index: an index would add a billed row write to
  *   every check, and at most {@link WATCH_HUB_ROWS_MAX} rows are scanned.
  * - `inbox`: unacknowledged hits by `seq`.
+ * - `push_dedupe`: signed event identities until their replay windows close.
  * - `meta`: one row; the binding generation this instance serves, whether it
- *   is sealed for the handoff to the next generation, the UTC day's counters
+ *   is sealed during restoration or handoff, the UTC day's counters
  *   and `last_seq`, the issuer of `seq`, so seqs stay monotonic within a
  *   generation even after an ack drained the inbox.
  */
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS watches (id TEXT PRIMARY KEY, version INTEGER NOT NULL, config TEXT NOT NULL, state TEXT NOT NULL, next_check_at INTEGER, run TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS inbox (seq INTEGER PRIMARY KEY, watch_id TEXT NOT NULL, version INTEGER NOT NULL, checked_at INTEGER NOT NULL, as_of INTEGER NOT NULL, value REAL NOT NULL, previous REAL)`,
+  `CREATE TABLE IF NOT EXISTS push_dedupe (dedupe_key TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), generation INTEGER NOT NULL, sealed INTEGER NOT NULL, day TEXT NOT NULL, checks INTEGER NOT NULL, row_writes INTEGER NOT NULL, alarms INTEGER NOT NULL, last_seq INTEGER NOT NULL)`,
   `INSERT OR IGNORE INTO meta (id, generation, sealed, day, checks, row_writes, alarms, last_seq) VALUES (1, 0, 0, '', 0, 0, 0, 0)`,
 ];
 
 const utcDay = (instant: number): string => new Date(instant).toISOString().slice(0, 10);
+
+/** A new upgrade target starts sealed, including before its first admin or inbox request. */
+const isSealed = (meta: MetaRow, generation: number): boolean => meta.generation === 0 ? generation > 1 : meta.sealed === 1;
 
 /** The `WatchHub` instance surface workerd calls. */
 export interface WatchHubInstance {
@@ -105,7 +113,7 @@ interface Tally { rowsWritten: number }
  * binding generation; the Worker has already checked the key of every request
  * it forwards, so the object only dispatches.
  */
-export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, deps: WatchRuntimeDeps): WatchHubClass {
+export function createWatchHubClass(sources: ReadonlyMap<string, WatchSourceBinding>, deps: WatchRuntimeDeps): WatchHubClass {
   const catalog: WatchCatalog = [...sources.values()].map(s => s.descriptor);
 
   class WatchHub implements WatchHubInstance {
@@ -127,8 +135,13 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
       const deployment = readDeployment(this.#env);
       if (!deployment) return routeError(503, 'not_configured', 'the Worker bindings, vars or secrets are missing');
       const url = new URL(request.url);
+      if (request.method === 'POST' && url.pathname === INGEST_PUSH_PATH) {
+        if (!(await this.#current(deployment.generation, false))) return routeError(404, 'not_found', 'this hub belongs to a retired generation');
+        return this.#ingestPush(await request.json() as VerifiedWatchPush, deployment.generation);
+      }
       const match = matchWatchRoute(request.method, url.pathname);
       if ('miss' in match) return match.miss === 404 ? routeError(404, 'not_found', 'no such route') : routeError(405, 'method_not_allowed', 'method not allowed');
+      if (match.key === 'vendor_push') return routeError(404, 'not_found', 'pushes are authenticated by the Worker');
       if (!(await this.#current(deployment.generation))) return routeError(404, 'not_found', 'this hub belongs to a retired generation');
       switch (match.route) {
         case 'inbox': return this.#inbox(url, deployment);
@@ -173,7 +186,7 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
         const config = JSON.parse(row.config) as WatchConfig;
         return { row, config, source: sources.get(config.source.id) };
       });
-      const outcomes = await Promise.all(checks.map(({ config, source }): Promise<WatchReadOutcome> => source
+      const outcomes = await Promise.all(checks.map(({ config, source }): Promise<WatchReadOutcome> => source?.pull
         ? readWatchSource(source, config.source.params, this.#env, deps.fetch, now)
         : Promise.resolve({ ok: false, code: 'source_failed', message: `source ${config.source.id} is not in the catalog` })));
       const latestSeq = this.#ctx.storage.transactionSync((): number | null => {
@@ -185,34 +198,93 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
           const current = this.#row(row.id);
           if (!current || current.version !== row.version || current.next_check_at !== row.next_check_at) return;
           const outcome = outcomes[i]!;
+          const count = pending.get(row.id) ?? 0;
           const before = JSON.parse(current.run) as WatchRun;
-          let run: WatchRun;
-          let hit: { value: number; previous: number | null; asOf: number } | null = null;
-          if (!outcome.ok || !source) {
-            run = { ...before, health: 'source_error', lastCheckedAt: now, lastError: outcome.ok ? 'source_failed' : outcome.code };
-          } else {
-            const { value, asOf } = outcome.reading;
+          if (outcome.ok && source?.pull) {
             const localDate = needsLocalDate(config.condition) ? watchLocalDate(source.descriptor, now) : null;
-            const step = stepCondition(config, before, value, now, localDate);
-            run = { ...step.state, health: 'ok', lastCheckedAt: now, lastAsOf: asOf, lastError: null };
-            if (step.hit) hit = { ...step.hit, asOf };
+            lastSeq = this.#recordReading(tally, current, config, source, before, count, now, localDate, outcome.reading, lastSeq);
+            return;
           }
-          let count = pending.get(row.id) ?? 0;
-          if (hit) {
-            lastSeq += 1;
-            this.#write(tally, `INSERT INTO inbox (seq, watch_id, version, checked_at, as_of, value, previous) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-              lastSeq, row.id, row.version, now, hit.asOf, hit.value, hit.previous);
-            count += 1;
-            pending.set(row.id, count);
-          }
-          const plan = schedule(config, source, run.health, count, now);
-          this.#write(tally, `UPDATE watches SET next_check_at = ?, run = ? WHERE id = ?`, plan.next, JSON.stringify({ ...run, health: plan.health }), row.id);
+          this.#saveRun(tally, current, config, source, count, now, {
+            ...before, health: 'source_error', lastCheckedAt: now, lastError: outcome.ok ? 'source_failed' : outcome.code,
+          });
         });
         this.#writeMeta(tally, now, { checks: checks.length, alarms: 1, lastSeq });
         return lastSeq > issuedFrom ? lastSeq : null;
       });
       await this.#reschedule(true);
       if (latestSeq !== null) this.#ring({ latestSeq });
+    }
+
+    #ingestPush(event: VerifiedWatchPush, generation: number): Response {
+      const { receivedAt, dedupeKey, sourceId } = event;
+      const source = sources.get(sourceId);
+      if (!source?.push) return routeError(404, 'not_found', 'no such push source');
+      const meta = this.#meta();
+      if (isSealed(meta, generation)) {
+        const response = routeError(503, 'generation_sealed', 'the WatchHub generation is sealed');
+        response.headers.set('retry-after', '5');
+        return response;
+      }
+
+      const result = this.#ctx.storage.transactionSync(() => {
+        const replay = this.#sql.exec<{ expires_at: number }>(`SELECT expires_at FROM push_dedupe WHERE dedupe_key = ?`, dedupeKey).toArray()[0];
+        if (replay && replay.expires_at >= receivedAt) return { duplicate: true } as const;
+
+        // Both sets of params passed checkWatchConfig and have this source's key order.
+        const params = JSON.stringify(event.params);
+        const matches = this.#sql.exec<WatchRow>(`SELECT * FROM watches WHERE state = 'active' ORDER BY id`).toArray().flatMap(row => {
+          const config = JSON.parse(row.config) as WatchConfig;
+          if (config.source.id !== sourceId || JSON.stringify(config.source.params) !== params) return [];
+          const run = JSON.parse(row.run) as WatchRun;
+          return run.health === 'inbox_full' ? [] : [{ row, config, run }];
+        });
+        if (matches.length === 0) return { matched: 0, lastSeq: meta.last_seq };
+
+        const tally: Tally = { rowsWritten: 0 };
+        this.#write(tally, `DELETE FROM push_dedupe WHERE dedupe_key IN (
+          SELECT dedupe_key FROM push_dedupe WHERE expires_at < ? LIMIT ?
+        )`, receivedAt, WATCH_PUSH_DEDUPE_CLEANUP_MAX);
+        const size = this.#sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM push_dedupe`).toArray()[0]!.n;
+        // A full table after cleanup implies zero expired rows were deleted. An
+        // expired copy of this event can still exist outside the cleanup batch.
+        if (size >= WATCH_PUSH_DEDUPE_MAX) return { full: true } as const;
+        this.#write(tally, `INSERT INTO push_dedupe (dedupe_key, expires_at) VALUES (?, ?)
+          ON CONFLICT (dedupe_key) DO UPDATE SET expires_at = excluded.expires_at`, dedupeKey, event.expiresAt);
+        const pending = this.#pendingByWatch();
+        let lastSeq = meta.last_seq;
+        let localDate: string | undefined;
+        for (const { row, config, run } of matches) {
+          const day = needsLocalDate(config.condition) ? (localDate ??= watchLocalDate(source.descriptor, receivedAt)) : null;
+          lastSeq = this.#recordReading(tally, row, config, source, run, pending.get(row.id) ?? 0, receivedAt, day, event, lastSeq);
+        }
+        this.#writeMeta(tally, receivedAt, { checks: matches.length, lastSeq });
+        return { matched: matches.length, lastSeq };
+      });
+      if ('full' in result) return routeError(503, 'push_dedupe_full', 'the push dedupe table is full');
+      if ('duplicate' in result) return json({ accepted: true, duplicate: true });
+      if (result.lastSeq > meta.last_seq) this.#ring({ latestSeq: result.lastSeq });
+      return json({ accepted: true, matched: result.matched });
+    }
+
+    #recordReading(tally: Tally, row: WatchRow, config: WatchConfig, source: WatchSourceBinding, before: WatchRun, pending: number,
+      now: number, localDate: string | null, reading: WatchSourceReading, lastSeq: number): number {
+      const { value, asOf } = reading;
+      const step = stepCondition(config, before, value, now, localDate);
+      if (step.hit) {
+        lastSeq += 1;
+        this.#write(tally, `INSERT INTO inbox (seq, watch_id, version, checked_at, as_of, value, previous) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          lastSeq, row.id, row.version, now, asOf, step.hit.value, step.hit.previous);
+      }
+      this.#saveRun(tally, row, config, source, pending + Number(step.hit !== null), now, {
+        ...step.state, health: 'ok', lastCheckedAt: now, lastAsOf: asOf, lastError: null,
+      });
+      return lastSeq;
+    }
+
+    #saveRun(tally: Tally, row: WatchRow, config: WatchConfig, source: WatchSourceBinding | undefined, pending: number, now: number, run: WatchRun): void {
+      const plan = schedule(config, source, run.health, pending, now);
+      this.#write(tally, `UPDATE watches SET next_check_at = ?, run = ? WHERE id = ?`, plan.next, JSON.stringify({ ...run, health: plan.health }), row.id);
     }
 
     webSocketMessage(): void {
@@ -404,15 +476,18 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
     /**
      * `POST /v1/generation/resume { generation }`: a sealed hub checks again,
      * from the due times its watches kept; a past due time fires at once. The
-     * recovery of a handoff whose deploy did not land. Idempotent; another
+     * Host calls this after restoring all watches into a new generation or
+     * to recover a handoff whose deploy did not land. Idempotent; another
      * generation changes nothing, as for a seal.
      */
     async #resume(request: Request, deployment: WatchDeployment): Promise<Response> {
       const generation = await readGeneration(request);
       if (generation === undefined) return routeError(400, 'bad_request', 'body must be { generation: positive integer }');
-      if (generation === deployment.generation && this.#meta().sealed === 1) {
-        const now = deps.now();
-        this.#ctx.storage.transactionSync(() => this.#writeMeta({ rowsWritten: 0 }, now, { sealed: false }));
+      if (generation === deployment.generation) {
+        if (this.#meta().sealed === 1) {
+          const now = deps.now();
+          this.#ctx.storage.transactionSync(() => this.#writeMeta({ rowsWritten: 0 }, now, { sealed: false }));
+        }
         await this.#reschedule(false);
       }
       return json(this.#generationState(deployment));
@@ -427,22 +502,28 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
 
     /**
      * Whether this instance serves the deployed generation (D5). The first
-     * request claims the generation it was addressed with (the Worker names
-     * the instance by it). After the switch the vars carry another generation
+     * inbox or admin request claims the generation named by the Worker. A
+     * vendor event leaves the unclaimed hub untouched, even if the upgrade
+     * gate rejects it. After the switch the vars carry another generation
      * and the Worker routes to another hub; this one never checks again: its
      * next alarm deletes the alarm and closes the doorbells. It deletes its
      * watches only when it was sealed and its inbox is empty, which is the
      * condition the switch itself requires; otherwise everything stays, so no
      * unacknowledged hit is lost and redeploying this generation recovers it.
      */
-    async #current(generation: number): Promise<boolean> {
+    async #current(generation: number, claim = true): Promise<boolean> {
       const meta = this.#meta();
       if (meta.generation === generation) return true;
       if (meta.generation === 0) {
-        this.#sql.exec(`UPDATE meta SET generation = ? WHERE id = 1`, generation).toArray();
+        if (claim) this.#sql.exec(`UPDATE meta SET generation = ?, sealed = ? WHERE id = 1`, generation, Number(isSealed(meta, generation))).toArray();
         return true;
       }
-      if (meta.sealed === 1 && this.#pendingCount() === 0) this.#sql.exec(`DELETE FROM watches`).toArray();
+      if (meta.sealed === 1 && this.#pendingCount() === 0) {
+        this.#ctx.storage.transactionSync(() => {
+          this.#sql.exec(`DELETE FROM watches`).toArray();
+          this.#sql.exec(`DELETE FROM push_dedupe`).toArray();
+        });
+      }
       await this.#ctx.storage.deleteAlarm();
       for (const socket of this.#ctx.getWebSockets()) {
         try { socket.close(1000, 'retired'); } catch { /* already closed */ }
@@ -526,7 +607,7 @@ export function createWatchHubClass(sources: ReadonlyMap<string, WatchSource>, d
  * its calendar has no further check (`calendar_expired`); otherwise at
  * `nextWatchCheck` after `now`, clearing a stop that no longer applies.
  */
-function schedule(config: WatchConfig, source: WatchSource | undefined, health: WatchHealth, pending: number, now: number): { next: number | null; health: WatchHealth } {
+function schedule(config: WatchConfig, source: WatchSourceBinding | undefined, health: WatchHealth, pending: number, now: number): { next: number | null; health: WatchHealth } {
   if (pending >= WATCH_INBOX_PER_WATCH) return { next: null, health: 'inbox_full' };
   // A stored source missing from the catalog cannot occur within one generation; it stops rather than guesses.
   if (!source) return { next: null, health: 'source_error' };

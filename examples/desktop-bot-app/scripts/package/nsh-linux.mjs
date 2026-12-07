@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { constants, copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { appImageRuntimeLayout, verifyAppImagePrefix } from './appimage-runtime.mjs';
+import { checkAppImageRuntimeNotice } from './license-gate.mjs';
 
 const GTK = 'libgtk-4-1 (>= 4.14)';
 const GLIBC = 'libc6 (>= 2.39)';
@@ -46,7 +47,7 @@ export function auditLinuxLinks(binaries, run) {
   const libraries = SYSTEM.filter(([, , sonames]) => sonames.some(name => needed.has(name)))
     .map(([name, license]) => ({ name, license }));
   return [...libraries, { name: SECRET_SERVICE, license: 'LGPL-2.1-or-later' },
-    { name: GNOME_TRAY, license: 'GPL-2.0-or-later (GNOME tray extension, optional on desktops with StatusNotifierItem support)' }];
+    { name: GNOME_TRAY, license: 'GPL-2.0-or-later (optional StatusNotifierItem host for GNOME)' }];
 }
 
 export function verifyLinuxMetadata({ desktop, icon, id, executable }) {
@@ -91,36 +92,29 @@ export function stageLinuxInstall({ app, stage, id, executable, run }) {
   }
 }
 
-const FUSE_SONAMES = ['libfuse3.so.3', 'libfuse.so.2'];
-const APPIMAGE_SYSTEM_SONAMES = new Set([
-  ...FUSE_SONAMES, ...SYSTEM.find(([name]) => name === GLIBC)[2], 'libgcc_s.so.1',
-  'libsquashfuse.so.0', 'libsquashfuse_ll.so.0', 'libzstd.so.1', 'libz.so.1', 'libmimalloc.so.2',
-]);
-
 export function auditAppImageRuntime(runtime, run) {
   const bytes = readFileSync(runtime);
   const { pie, digestRange } = appImageRuntimeLayout(bytes);
-  const dynamic = run('readelf', ['--wide', '--dynamic', runtime], { capture: true });
-  const libraries = systemSonames(runtime, dynamic).sort();
+  const dynamic = run('readelf', ['--wide', '--dynamic', runtime], { capture: true, env: { LC_ALL: 'C' } });
+  assert.doesNotMatch(dynamic, /\(NEEDED\)/, 'Static AppImage runtime must have no DT_NEEDED entries');
+  assert.doesNotMatch(dynamic, /\((?:RPATH|RUNPATH)\)/, 'AppImage runtime must not redirect system library lookups');
   if (pie) assert.match(dynamic, /\(FLAGS_1\)\s+Flags:[^\n]*\bPIE\b/, 'AppImage runtime must be an ELF executable, not a shared object');
-  assert.ok(FUSE_SONAMES.some(name => libraries.includes(name)), `AppImage runtime ${runtime} must dynamically link system libfuse`);
-  const unknown = libraries.filter(name => !APPIMAGE_SYSTEM_SONAMES.has(name));
-  assert.deepEqual(unknown, [], `AppImage runtime ${runtime} has unreviewed system libraries: ${unknown.join(', ')}`);
-  return { bytes, digestRange, libraries };
+  return { bytes, digestRange };
 }
 
 const RUNTIME_NOTICE = 'APPIMAGE_RUNTIME_NOTICE.txt';
 
 export function buildAppImage({ stage, appDir, output, runtime, runtimeNotice, app, executable, systemLibraries, run }) {
-  assert.ok(runtime?.trim(), 'AppImage packaging requires an explicit --runtime-file with dynamically linked libfuse');
+  assert.ok(runtime?.trim(), 'AppImage packaging requires an explicit --runtime-file with a static Type 2 runtime');
   assert.ok(runtimeNotice?.trim(), 'AppImage packaging requires --runtime-notice with the runtime license and bundled notices');
   const notice = new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(runtimeNotice)).trim();
   assert.ok(notice, `AppImage runtime notice is empty: ${runtimeNotice}`);
+  checkAppImageRuntimeNotice(notice);
   const privateDir = path.join(path.dirname(appDir), 'appimage-runtime');
   mkdirSync(privateDir, { mode: 0o700 });
   const stagedRuntime = path.join(privateDir, 'runtime-x86_64');
   copyFileSync(runtime, stagedRuntime, constants.COPYFILE_EXCL);
-  const { bytes, digestRange, libraries } = auditAppImageRuntime(stagedRuntime, run);
+  const { bytes, digestRange } = auditAppImageRuntime(stagedRuntime, run);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   cpSync(stage, appDir, { recursive: true, verbatimSymlinks: true });
   const icon = `${app.id}.png`;
@@ -130,15 +124,19 @@ export function buildAppImage({ stage, appDir, output, runtime, runtimeNotice, a
   symlinkSync(icon, path.join(appDir, '.DirIcon'));
   writeFileSync(path.join(appDir, 'AppRun'), `#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/lib/${app.id}/${executable}" "$@"\n`, { flag: 'wx', mode: 0o755 });
   writeFileSync(path.join(appDir, 'SYSTEM-REQUIREMENTS.txt'), [
-    'This AppImage uses libraries and desktop services installed on the host.',
-    ...systemLibraries.map(entry => entry.name),
-    `AppImage runtime (dynamic system libraries, including libfuse): ${libraries.join(', ')}`,
+    'Required host packages (Ubuntu):',
+    ...systemLibraries.map(entry => entry.name).filter(name => name !== GNOME_TRAY),
+    '',
+    `Optional GNOME tray integration: ${GNOME_TRAY}.`,
+    'Mounted launch requires kernel FUSE (/dev/fuse) and fusermount3 (Ubuntu package: fuse3).',
+    'Extract-and-run mode works without FUSE.',
+    `The static Type 2 runtime bundles libfuse3, Squashfuse, zstd and zlib. See ${RUNTIME_NOTICE} for sources and licenses.`,
     '',
   ].join('\n'), { flag: 'wx' });
   writeFileSync(path.join(appDir, RUNTIME_NOTICE), `AppImage runtime SHA-256: ${sha256}\n\n${notice}\n`, { flag: 'wx' });
   run('appimagetool', ['--no-appstream', '--runtime-file', stagedRuntime, appDir, output], { env: { ARCH: 'x86_64', APPIMAGE_EXTRACT_AND_RUN: '1' } });
   verifyAppImagePrefix(output, bytes, digestRange);
-  return { sha256, libraries, notice: RUNTIME_NOTICE };
+  return { sha256, libraries: [], notice: RUNTIME_NOTICE };
 }
 
 export function buildDeb({ stage, output, app, packageName, systemLibraries, run }) {
@@ -151,7 +149,7 @@ export function buildDeb({ stage, output, app, packageName, systemLibraries, run
     'Section: utils',
     'Priority: optional',
     `Depends: ${depends}`,
-    `Recommends: ${GNOME_TRAY}`,
+    `Suggests: ${GNOME_TRAY}`,
     `Description: ${app.name} desktop app`,
     '',
   ].join('\n');
@@ -161,6 +159,6 @@ export function buildDeb({ stage, output, app, packageName, systemLibraries, run
   run('dpkg-deb', ['--build', '--root-owner-group', stage, output]);
   const actual = run('dpkg-deb', ['--field', output, 'Depends'], { capture: true }).trim();
   assert.equal(actual, depends, 'Built .deb dependency metadata drift');
-  const recommends = run('dpkg-deb', ['--field', output, 'Recommends'], { capture: true }).trim();
-  assert.equal(recommends, GNOME_TRAY, 'Built .deb tray metadata drift');
+  const suggests = run('dpkg-deb', ['--field', output, 'Suggests'], { capture: true }).trim();
+  assert.equal(suggests, GNOME_TRAY, 'Built .deb tray metadata drift');
 }

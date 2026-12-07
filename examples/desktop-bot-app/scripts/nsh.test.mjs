@@ -723,7 +723,7 @@ test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane
   const firstBuildIdx = stepSections.findIndex(section => /nsh\.mjs (?:check|test)\b/.test(section));
   assert.ok(targetRestoreIdx > ensureIdx && targetRestoreIdx < firstBuildIdx && targetSaveIdx === stepSections.length - 1,
     'the target cache is restored before the first NSH build and saved as the last step');
-  assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
+  assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.image\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
   assert.match(stepSections[targetSaveIdx], /if:.*!cancelled\(\).*steps\.nsh-target-cache\.outputs\.cache-hit != 'true'/);
   const laneOf = name => stepSections[indexOfStep(name)].match(/^\s*if: (?:\$\{\{ )?matrix\.lane == '([a-z-]+)'/m)?.[1];
   assert.equal(laneOf('NSH check, release build, and capability/bundle gates'), 'package');

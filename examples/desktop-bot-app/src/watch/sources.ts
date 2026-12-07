@@ -15,15 +15,15 @@
  * The holiday table ends with 2027: from 2028 its watches stop with `calendar_expired` until an app update brings the
  * next table and the owner updates the Worker (D4). Nothing guesses holidays.
  */
-import { jsonNumberSource, type WatchSource } from '@byok-sdk/watch-worker';
+import { jsonNumberPullChannel, type WatchSourceBinding } from '@byok-sdk/watch-worker';
 import type { WatchCatalog } from '@byok-sdk/protocol/watch';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'] as const;
 
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'JPY', 'CNY', 'HKD', 'CHF', 'AUD', 'CAD', 'SGD'];
 
-const fxRate = jsonNumberSource(
-  {
+const fxRate: WatchSourceBinding = {
+  descriptor: {
     id: 'fx-rate', label: 'ECB reference exchange rate (Frankfurter)', unit: '',
     params: {
       base: { type: 'string', maxLength: 3, enum: CURRENCIES, description: 'Currency priced' },
@@ -42,11 +42,11 @@ const fxRate = jsonNumberSource(
     },
     secrets: [],
   },
-  { url: 'https://api.frankfurter.dev/v2/rate/{base}/{quote}', pointer: '/rate', asOfPointer: '/date', asOfUnit: 'iso' },
-);
+  pull: jsonNumberPullChannel({ url: 'https://api.frankfurter.dev/v2/rate/{base}/{quote}', pointer: '/rate', asOfPointer: '/date', asOfUnit: 'iso' }),
+};
 
 /** The template's sources, in catalog order. */
-export const WATCH_SOURCES: readonly WatchSource[] = [fxRate];
+export const WATCH_SOURCES: readonly WatchSourceBinding[] = [fxRate];
 
 /** The catalog the Host loads: the descriptors of {@link WATCH_SOURCES}. */
 export const WATCH_CATALOG: WatchCatalog = WATCH_SOURCES.map(source => source.descriptor);

@@ -11,7 +11,8 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sdkNativeAssetTargets } from '@byok-sdk/client';
 import { hostFile } from './bundle-host.mjs';
-import { verifyLinuxMetadata } from './nsh-linux.mjs';
+import { verifyAppImagePrefix } from './appimage-runtime.mjs';
+import { auditAppImageRuntime, verifyLinuxMetadata } from './nsh-linux.mjs';
 import { packageLayout, updateArchiveName, verifyShellMetadata } from './nsh-package.mjs';
 import { verifyKoffi } from './nsh-sign.mjs';
 
@@ -24,7 +25,9 @@ const { name, id } = config;
 const { app, resources, runner, stem } = packageLayout(platform, config, out);
 const host = path.join(resources, 'host');
 const installers = [];
-const run = (tool, args, options) => execFileSync(tool, args, { stdio: 'inherit', ...options });
+const run = (tool, args, { capture = false, env, ...options } = {}) =>
+  execFileSync(tool, args, { stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    encoding: capture ? 'utf8' : undefined, env: { ...process.env, ...env }, ...options });
 
 accessSync(runner, constants.X_OK);
 accessSync(path.join(host, hostFile('sea')), constants.X_OK);
@@ -124,10 +127,10 @@ if (platform === 'darwin') {
     run('dpkg-deb', ['--extract', deb, debRoot]);
     verifyLinuxInstall(debRoot);
 
-    // The packager verifies the embedded runtime prefix. Read the payload at its end
-    // without loading the minimum supported distro's FUSE ABI on a newer runner.
+    const { bytes, digestRange } = auditAppImageRuntime(runtime, run);
+    verifyAppImagePrefix(appImage, bytes, digestRange);
     const appDir = path.join(work, 'appimage');
-    run('unsquashfs', ['-no-progress', '-dest', appDir, '-offset', String(statSync(runtime).size), appImage]);
+    run('unsquashfs', ['-no-progress', '-dest', appDir, '-offset', String(bytes.length), appImage]);
     accessSync(path.join(appDir, 'AppRun'), constants.X_OK);
     accessSync(path.join(appDir, '.DirIcon'), constants.R_OK);
     verifyLinuxInstall(appDir);

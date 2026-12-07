@@ -2,7 +2,7 @@
 // Linux builders supply --runtime-file <Type 2 runtime> and --runtime-notice <license and notices>.
 // Build on the target OS with the SDK built, Node's official SEA_NODE, and the Agent memory helper on macOS/Windows.
 // Windows also needs ISCC.exe on PATH. Linux needs binutils, desktop-file-utils, dpkg-deb and appimagetool,
-// plus a reviewed x86-64 AppImage Type 2 runtime built with dynamic libfuse, supplied via --runtime-file.
+// plus a reviewed static x86-64 AppImage Type 2 runtime, supplied via --runtime-file.
 // Signed macOS builds use a Developer ID identity in CSC_NAME and an existing BYOK_NOTARY_PROFILE.
 // Signed Windows builds use a certificate already in the user store, selected by BYOK_WINDOWS_CERT_SHA1.
 // --smoke-sign uses a throwaway Windows certificate without a timestamp.

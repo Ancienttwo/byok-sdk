@@ -3372,8 +3372,8 @@
   "@byok-sdk/watch-worker": {
     "kind": "exports",
     "policy": {
-      "purpose": "Watch Worker template for workerd: createWatchWorker, WatchHub Durable Object, json-number source",
-      "budgetBytes": 64919,
+      "purpose": "Watch Worker template for workerd: createWatchWorker, WatchHub, pull channels and signed vendor ingress",
+      "budgetBytes": 81311,
       "zod": false,
       "codegen": false,
       "nodeBuiltins": {
