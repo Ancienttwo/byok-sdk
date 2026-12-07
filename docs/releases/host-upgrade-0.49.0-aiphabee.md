@@ -2,9 +2,9 @@
 
 These downstream upgrade notes cover the Board > Bot > Thread work (#2707) and subsequent `0.49.0` Host changes on `main` for AiphaBee (Topology L: `packages/byok-host` and `apps/local-agent`, `docs/researches/2026-12-04-d13-dynamic-reports-aiphabee.md`).
 
-- **Target version: `0.49.0`.** The last published release is `0.48.0` (`CHANGELOG.md`, `docs/releases/v0.48.0.md`). The 0.49.0 candidate (`docs/releases/v0.49.0.md`) carries breaking entries in `packages/client/upgrade-manifest.json`, and pre-1.0 policy requires a MINOR bump for any breaking entry (`docs/upgrade-manifest.md`).
+- **Target version: `0.49.0`.** 0.49.0 is published on npm `latest` (`CHANGELOG.md`, `docs/releases/v0.49.0.md`). It carries breaking entries in the archived manifest `packages/client/upgrade-history/0.48.0-0.49.0.json`, and pre-1.0 policy requires a MINOR bump for any breaking entry (`docs/upgrade-manifest.md`).
 - **Package train and wire.** Follow the [wire v9 cutover](host-upgrade-0.49.0.md#wire-v9-2780) before restoring traffic. All public `@byok-sdk/*` packages move to `0.49.0` together, including the new `@byok-sdk/watch-worker` (`scripts/release/check-package-graph.mjs`, `packages/watch-worker/package.json`).
-- **Other 0.49.0 changes.** Hosts on an earlier release first apply [host-upgrade-0.48.0.md](host-upgrade-0.48.0.md). For breaking changes in `0.49.0` outside #2707, follow [host-upgrade-0.49.0.md](host-upgrade-0.49.0.md) and `packages/client/upgrade-manifest.json`.
+- **Other 0.49.0 changes.** Hosts on an earlier release first apply [host-upgrade-0.48.0.md](host-upgrade-0.48.0.md). For breaking changes in `0.49.0` outside #2707, follow [host-upgrade-0.49.0.md](host-upgrade-0.49.0.md) and `packages/client/upgrade-history/0.48.0-0.49.0.json`.
 
 ## Upgrade order
 
@@ -94,7 +94,7 @@ Every Bot now has several threads that share one Agent, one home and memory, and
 
 ## K8 ledger format bump
 
-- **The local K8 ledger is `K8_FORMAT = 8`** (`packages/bot-collaboration/src/compaction.ts`). It was `3` in `0.48.0`, bumped to `6` for threads, watches and two-phase card runs, `7` for pre-release owner reactions (#2759), and `8` for Bot-side `react` outcome reactions (`ThreadsState.reactions` as `string[]`, #2785; `packages/client/upgrade-manifest.json`).
+- **The local K8 ledger is `K8_FORMAT = 8`** (`packages/bot-collaboration/src/compaction.ts`). It was `3` in `0.48.0`, bumped to `6` for threads, watches and two-phase card runs, `7` for pre-release owner reactions (#2759), and `8` for Bot-side `react` outcome reactions (`ThreadsState.reactions` as `string[]`, #2785; `packages/client/upgrade-history/0.48.0-0.49.0.json`).
 - **Old ledgers and Host stores are refused; Start fresh moves them aside, with no migrator (#2767).**
   - Opening any older K8 ledger (`0.48.0` format `3`, or pre-release formats `6` and `7`) with `botLedgerOptions` throws `HostStoreFormatError` (`code: 'host_store_format_unsupported'`) and leaves the file untouched (`packages/server/src/execution-core/ledger.ts`, `packages/bot-collaboration/src/host.ts`, `docs/adr/ADR-057-bot-threads.md` D9). There is no migrator.
   - Run read-only compatibility prechecks **before opening any store**, calling `inspectLedger(k8LedgerDb, tenant)` (`@byok-sdk/bot-collaboration`, `packages/bot-collaboration/src/store-compatibility.ts`) beside `inspectDaemonStores`, `inspectSqliteStore`, `inspectProviderProfileStore` and the Host's own store inspector (`examples/desktop-bot-app/src/host/precheck.ts`, `examples/desktop-bot-app/src/host/store/store.ts`). Any verdict other than `accepted` or `absent` should stop the Host cleanly—never restart-looping under a supervisor—leaving every file untouched.
@@ -220,7 +220,7 @@ Optional capabilities added since `0.48.0` that AiphaBee can adopt when ready:
 
 ## Manifest entries for this work
 
-These entries in `packages/client/upgrade-manifest.json` cover the changes above. See [host-upgrade-0.49.0.md](host-upgrade-0.49.0.md) for the rest of `0.49.0`.
+These entries in `packages/client/upgrade-history/0.48.0-0.49.0.json` cover the changes above. See [host-upgrade-0.49.0.md](host-upgrade-0.49.0.md) for the rest of `0.49.0`.
 
 | Entry | Impact | Details |
 | --- | --- | --- |

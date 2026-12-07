@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## 0.49.0 (prepared, 2026-12-07)
+## 0.49.0 — 2026-12-07 (published)
 
-[Candidate notes](docs/releases/v0.49.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)
+[Release notes](docs/releases/v0.49.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.49.0.md)
 
 0.49.0 moves the wire to v9. Wire v8 and v9 peers refuse each other: drain v8 work, upgrade the Host, server and daemons together, and start on fresh wire stores. K8 ledgers and durable Pi replicas written by 0.48.x are refused and rebuilt, not migrated. The manifest has 19 breaking and 26 additive entries. `@byok-sdk/watch-worker` joins the release train as a first publication.
 

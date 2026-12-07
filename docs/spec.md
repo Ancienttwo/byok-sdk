@@ -427,7 +427,7 @@ breaking and 26 additive entries. Hosts drain wire v8 work, upgrade the Host,
 server and daemons together, and start on fresh wire stores. K8 ledgers and
 pi-durable replicas written by 0.48.x are refused and rebuilt, not migrated.
 Provider stores carry forward.
-[0.49.0 candidate notes](releases/v0.49.0.md) ·
+[0.49.0 release notes](releases/v0.49.0.md) ·
 [Host upgrade checklist](releases/host-upgrade-0.49.0.md)
 
 0.48.0 is the published MINOR after 0.47.1. All nine public packages move
