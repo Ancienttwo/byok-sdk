@@ -291,9 +291,9 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 
 **O1 补充（2026-12-07）。** 桌面 Host 支持省略 `reportId`，按需发现调用 Turn 所在线程中可见的研报。列表统一返回 `{ reports, truncated }`，按锚点和数字 id 由新到旧列出最多 20 条摘要。读取单份研报、列表与补丁共用可见性边界。决策依据见 [Cross-Turn Report ID Discovery §4–5](../researches/2026-12-07-report-id-discovery.md#4-recommendation)。
 
-## 修订（2026-12-07，[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 路径文法增补 `/elements/<idx>/visibleWhen` — Proposed）
+## 修订（2026-12-07，[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 路径文法增补 `/elements/<idx>/visibleWhen` — Accepted）
 
-> **修订状态**：`Proposed`（仅文档草案，尚未实现；**本 ADR 主体与前置元数据 `status: accepted` 保持不变**。获 Owner 批准后再进入实现，并同步更新 D2.3 路径表、§3、§5、`docs/spec.md` 与 `packages/protocol/src/report-layout.ts`）。
+> **修订状态**：`Accepted`（Owner 2026-12-07 按建议批准：`add`、`replace`、`remove` 三种 op 都放开，`maxOpsPerPatch` 保持 16）。实现时同步更新 D2.3 路径表、§3、§5、`docs/spec.md` 与 `packages/protocol/src/report-layout.ts`。
 > **来源与依据**：[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 第二项；基于 `origin/main`（`a610506d3`）已交付的 `patch_report` 实现（#2806、#2809、#2825）与 `filter_bar` / `visibleWhen` 语义（#2813，[ADR-056](./ADR-056-desktop-dynamic-reports.md) D16）。下文沿用 D2.3 记号 `<idx>` 表示规范非负整数下标 `/^(?:0|[1-9][0-9]*)$/`，对应 #2846 中的 `/elements/<i>/visibleWhen`。
 
 ### 1. 背景与数据模型缺口
