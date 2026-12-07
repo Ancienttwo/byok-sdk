@@ -1,6 +1,6 @@
 /**
  * The `byok-cloudflare-custody` role (ADR-058 D5; ADR-059 D5, D6). Only this process reads the Worker admin key and
- * data-source API secrets from the OS credential store. Worker deployments and secret writes go through the Host-installed
+ * data-source API secrets from the OS credential store. Worker deployments and secret changes go through the Host-installed
  * `cf` CLI (using `cf`'s own native login; no Cloudflare token is stored). Worker admin HTTP routes reuse
  * `@byok-sdk/watch-worker/custody`. One request in, one receipt out, then the process exits.
  */
@@ -31,6 +31,7 @@ const requestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('status'), sources: z.array(z.string().max(64)).max(32) }),
   z.strictObject({ op: z.literal('connect'), ...binding, inboxKeyHash: HASH }),
   z.strictObject({ op: z.literal('put_secret'), ...binding, name: z.string().max(64) }),
+  z.strictObject({ op: z.literal('delete_secret'), ...binding, name: z.string().max(64) }),
   z.strictObject({ op: z.literal('rotate_inbox_key'), ...binding, inboxKeyHash: HASH }),
   z.strictObject({ op: z.literal('write_watch'), url: z.string().max(256), watchId: z.string().max(128),
     put: z.strictObject({ version: z.number().int().min(1), config: z.record(z.string(), z.unknown()), state: z.enum(['active', 'paused']) }) }),
@@ -52,9 +53,9 @@ export interface CloudflareCustodyDeps {
   readonly secrets: SecretStore<string>;
   /** The template this Host executable embeds; connect refuses without one. */
   readonly template: WatchTemplate | undefined;
-  /** The catalog's data-source secret names: `put_secret` writes no other. */
+  /** The catalog's managed secret names for `put_secret` and `delete_secret`. */
   readonly sourceSecrets: readonly string[];
-  /** Runner for Worker deploy and secret writes, using the Host-owned Cloudflare CLI. */
+  /** Runner for Worker deploy and secret changes, using the Host-owned Cloudflare CLI. */
   readonly cf: CloudflareCliRunner;
   /** Injected by the tests for the deployed Worker's admin HTTP routes. */
   readonly fetch?: typeof fetch;
@@ -152,6 +153,13 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       const scriptName = watchScriptName(request.bindingId);
       await deps.cf.putSecret({ accountId: request.accountId, scriptName, name: request.name, value });
       return { scriptName, name: request.name, writtenAt: new Date().toISOString() };
+    }
+    case 'delete_secret': {
+      if (!deps.sourceSecrets.includes(request.name)) throw new CloudflareCustodyError('custody_request_invalid', `${request.name} is not a data-source secret of this app`);
+      const scriptName = watchScriptName(request.bindingId);
+      await deps.cf.deleteSecret({ accountId: request.accountId, scriptName, name: request.name });
+      await secrets.delete(credentialEntry(`source:${request.name}`));
+      return { scriptName, name: request.name, deletedAt: new Date().toISOString() };
     }
     case 'rotate_inbox_key': {
       const scriptName = watchScriptName(request.bindingId);

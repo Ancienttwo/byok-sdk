@@ -23,6 +23,7 @@ import {
   type EngineId, type Locale, type RunRecord,
 } from './harness.ts';
 import { measureToolsList } from './tools-list.ts';
+import { offlineFetch } from '../../src/host/effects/fake-tools.ts';
 
 const USAGE = `Usage: node scripts/report-checks/run.mjs --engine <claude|codex|pi> [options]
 
@@ -109,6 +110,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       deviceCredentials: new InMemoryDeviceCredentialBackend(),
       widgetServer: widgetServerCommand(),
       mcpToolRules: fixtureMcpToolRules,
+      effectsToolsFetch: offlineFetch,
       effectsRunner: { command: process.execPath, args: [fileURLToPath(new URL('../../src/host/supervise.ts', import.meta.url)), EFFECTS_RUNNER_COMMAND] },
       onChanged: () => {},
     });

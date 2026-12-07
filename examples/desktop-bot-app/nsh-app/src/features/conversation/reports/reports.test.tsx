@@ -292,7 +292,7 @@ describe("the report's full view (ADR-056 D8)", () => {
     expect(html).toContain(`<script>${PRINT_SCRIPT}</script>`);
     expect(html.match(/<script>/g)!.length).toBe(1);
     // Paper reads the theme's light tokens, and AI text the ai-narrative ones.
-    expect(html).toContain("--ai-narrative:oklch(0.962 0.018 272.314)");
+    expect(html).toContain("--ai-narrative:#f6eee6");
     expect(html).toContain("background:var(--ai-narrative)");
     expect(shown(app, "report-print-status")).toBe("Opened in your browser to print or save as PDF.");
   });

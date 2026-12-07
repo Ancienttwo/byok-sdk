@@ -119,14 +119,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-language");
     await app.press("text:简体中文");
     await app.waitFor("text:通用");
-    expect(app.shows("text:设备")).toBe(true);
+    expect(app.shows("text:设备状态")).toBe(true);
     expect(app.shows("text:运行中（1,234 个活动任务）")).toBe(true);
     expect(app.storage().language).toBe("zh-Hans");
 
     await app.press("id:settings-language");
     await app.press("text:繁體中文");
     await app.waitFor("text:一般");
-    expect(app.shows("text:裝置")).toBe(true);
+    expect(app.shows("text:裝置狀態")).toBe(true);
     expect(app.storage().language).toBe("zh-Hant");
 
     await app.press("id:settings-language");

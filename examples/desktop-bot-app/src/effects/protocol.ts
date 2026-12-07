@@ -596,6 +596,7 @@ export const EFFECT_ERROR_CODES = [
   'tool_failed',
   'aborted',
   'effects_not_configured',
+  'needs_permission',
 ] as const;
 export type EffectErrorCode = (typeof EFFECT_ERROR_CODES)[number];
 

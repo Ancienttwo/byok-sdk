@@ -73,6 +73,8 @@ const BODY_PAIRS: readonly Pair[] = [
   ["muted-foreground", "background"],
   ["muted-foreground", "card"],
   ["muted-foreground", "popover"],
+  // An inactive tab's label on the tab list: shadcn/ui's zinc left it at 4.39:1; palette A clears 4.5:1.
+  ["muted-foreground", "muted"],
   ["ai-narrative-foreground", "ai-narrative"],
 ];
 
@@ -111,12 +113,6 @@ const MARK_PAIRS: readonly Pair[] = [
   ["status-unread", "accent"],
 ];
 
-/**
- * shadcn/ui's own trade-off, kept verbatim: an inactive tab's label (`muted-foreground`) on the `muted` tab list is
- * 4.39:1 in light zinc. Held at a 4.3:1 floor so an override cannot push it further down.
- */
-const SHADCN_TRADE_OFF_PAIRS: readonly Pair[] = [["muted-foreground", "muted"]];
-
 function contrastFailures(tokens: TokenMap, pairs: readonly Pair[], minimum: number): string[] {
   return pairs
     .map(([text, fill, surface]) => ({
@@ -129,7 +125,7 @@ function contrastFailures(tokens: TokenMap, pairs: readonly Pair[], minimum: num
 
 const OPEN = { platform: "macos", width: 1000, height: 900 } as const;
 
-describe("the kit's zinc theme (src/ui/README.md § Tokens)", () => {
+describe("the kit's theme (src/ui/README.md § Tokens)", () => {
   test("resolves the complete light and dark token sets and follows the OS appearance", async () => {
     const app = await open("./theme.fixture.tsx", { ...OPEN, colorScheme: "dark" });
     expect(readSnapshot(app.texts())).toEqual({ colorScheme: "dark", tokens: DARK_TOKENS });
@@ -149,7 +145,6 @@ describe("the kit's zinc theme (src/ui/README.md § Tokens)", () => {
       expect({ scheme, failures: contrastFailures(tokens, BODY_PAIRS, 4.5) }).toEqual({ scheme, failures: [] });
       expect({ scheme, failures: contrastFailures(tokens, statusPairs(scheme), 4.5) }).toEqual({ scheme, failures: [] });
       expect({ scheme, failures: contrastFailures(tokens, MARK_PAIRS, 3) }).toEqual({ scheme, failures: [] });
-      expect({ scheme, failures: contrastFailures(tokens, SHADCN_TRADE_OFF_PAIRS, 4.3) }).toEqual({ scheme, failures: [] });
     }
   });
 

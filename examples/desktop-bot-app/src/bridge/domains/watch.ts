@@ -1,7 +1,7 @@
 /**
  * The watch bridge domain (ADR-059 D9, D10, D14; ADR-058 D5): Settings › Connectors › Cloudflare. The owner signs in
  * with `cf auth login --no-browser` (device-code) or `cf auth login`, checks status via `cf auth whoami`, connects a
- * watch Worker, writes data-source secrets into the Worker, rotates the inbox key, updates the Worker's template,
+ * watch Worker, writes and deletes data-source secrets, rotates the inbox key, updates the Worker's template,
  * disconnects, signs out, and pauses, resumes or removes a watch. Data-source secrets are entered through
  * `keys.submit` (`watch_credential`), never here; Cloudflare account credentials stay inside `cf`.
  */
@@ -37,6 +37,7 @@ export interface WatchMethods {
   /** `cloudflare_connect`: deploys the watch Worker through `cf` using `cf`'s native sign-in. */
   'watch.connect': { params: { accountId: string }; result: WatchView };
   'watch.putSecret': { params: { name: string }; result: WatchView };
+  'watch.deleteSecret': { params: { name: string }; result: WatchView };
   'watch.rotateInboxKey': { params: undefined; result: WatchView };
   /** `cloudflare_upgrade_template` (ADR-059 D5): seal, drain, deploy this app's template as the next generation via `cf`, rewrite the watches. */
   'watch.upgradeTemplate': { params: undefined; result: WatchView };
@@ -50,8 +51,8 @@ export interface WatchMethods {
 export const WATCH_DOMAIN = {
   renderer: [
     'watch.view', 'watch.refresh', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.connect',
-    'watch.putSecret', 'watch.rotateInboxKey', 'watch.upgradeTemplate', 'watch.restoreWatches', 'watch.disconnect',
-    'watch.setState',
+    'watch.putSecret', 'watch.deleteSecret', 'watch.rotateInboxKey', 'watch.upgradeTemplate', 'watch.restoreWatches',
+    'watch.disconnect', 'watch.setState',
   ],
   main: [],
   shellToHost: [],

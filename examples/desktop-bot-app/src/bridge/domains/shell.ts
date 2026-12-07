@@ -59,10 +59,29 @@ export interface ShellMethods {
    * is a plain `.html` file name; the renderer never names a folder. NSH has no print API, and `openUrl` stays https-only.
    */
   'shell.print': { params: { name: string; html: string }; result: { path: string } };
+  /**
+   * The macOS privacy permissions computer use needs, as this app holds them now (ADR-058 D7); null on other platforms,
+   * which ask for none. macOS charges them to the app, so the app process answers, never the Host.
+   */
+  'shell.computerAccess': { params: undefined; result: ComputerAccess | null };
+  /**
+   * Lists the app in the Accessibility or Screen Recording pane of System Settings and opens that pane, so the person only
+   * flips its switch. Answers the permissions after the request; refused (`unsupported`) off macOS.
+   */
+  'shell.requestComputerAccess': { params: { kind: 'accessibility' | 'screenRecording' }; result: ComputerAccess | null };
+}
+
+/** What macOS allows this app now: reading and driving other apps, and capturing the screen for Preview. */
+export interface ComputerAccess {
+  readonly accessibility: boolean;
+  readonly screenRecording: boolean;
 }
 
 export const SHELL_DOMAIN = {
   renderer: [],
-  main: ['shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory', 'shell.saveFile', 'shell.print'],
+  main: [
+    'shell.state', 'shell.restore', 'shell.startFresh', 'shell.pickFile', 'shell.pickFolder', 'shell.openMemory', 'shell.saveFile', 'shell.print',
+    'shell.computerAccess', 'shell.requestComputerAccess',
+  ],
   shellToHost: [],
 } as const satisfies BridgeDomain<ShellMethods>;

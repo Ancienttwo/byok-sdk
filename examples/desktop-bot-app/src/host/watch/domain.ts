@@ -56,6 +56,7 @@ export async function createWatchDomain(context: HostContext): Promise<HostDomai
       'watch.logout': params => { none('watch.logout', params); return act(w => w.logout()); },
       'watch.connect': params => act(w => w.connect(only(params, ['accountId'], 'watch.connect').accountId as string)),
       'watch.putSecret': params => act(w => w.putSecret(only(params, ['name'], 'watch.putSecret').name as string)),
+      'watch.deleteSecret': params => act(w => w.deleteSecret(only(params, ['name'], 'watch.deleteSecret').name as string)),
       'watch.rotateInboxKey': params => { none('watch.rotateInboxKey', params); return act(w => w.rotateInboxKey()); },
       'watch.upgradeTemplate': params => { none('watch.upgradeTemplate', params); return act(w => w.upgradeTemplate()); },
       'watch.restoreWatches': params => { none('watch.restoreWatches', params); return act(w => w.restoreWatches()); },

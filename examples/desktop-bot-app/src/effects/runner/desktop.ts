@@ -72,7 +72,8 @@ export async function startDesktopSession(
   }
   const started = await startBackend({
     command: config.executable,
-    args: ['mcp'],
+    // Bare MCP on macOS proxies to the standalone app. Direct mode keeps the backend inside the runner's process tree.
+    args: platform === 'darwin' ? ['mcp', '--direct'] : ['mcp'],
     cwd: config.stateDir,
     env: backendEnvironment({
       stateDir: config.stateDir,
@@ -81,19 +82,21 @@ export async function startDesktopSession(
     }),
   }, { name: 'cua-driver', tools: DESKTOP_REQUIRED_BACKEND_TOOLS });
   if ('code' in started) return started;
-  return new DesktopSession(started.client, started.version);
+  return new DesktopSession(started.client, started.version, platform);
 }
 
 class DesktopSession implements EffectSession {
   readonly backend = 'cua-driver';
   readonly backendVersion: string;
   readonly #client: McpStdioClient;
+  readonly #platform: NodeJS.Platform;
   readonly #appsByPid = new Map<number, string>();
   readonly #elementsByToken = new Map<string, CachedElement>();
 
-  constructor(client: McpStdioClient, backendVersion: string) {
+  constructor(client: McpStdioClient, backendVersion: string, platform: NodeJS.Platform) {
     this.#client = client;
     this.backendVersion = backendVersion;
+    this.#platform = platform;
   }
 
   async call(
@@ -113,6 +116,21 @@ class DesktopSession implements EffectSession {
 
     const validationError = this.#validateArgs(tool, filtered);
     if (validationError !== undefined) return failureReport(callId, 'invalid_arguments', validationError);
+
+    if (this.#platform === 'darwin' && tool !== 'check_permissions') {
+      try {
+        const result = await this.#client.callTool('check_permissions', { session: DESKTOP_SESSION, prompt: false }, TOOL_TIMEOUT_MS, control.signal);
+        const status = parseResultPayload(result);
+        if (result.isError || typeof status?.accessibility !== 'boolean' || typeof status.screen_recording !== 'boolean') {
+          return failureReport(callId, 'backend_failed', 'Could not read macOS computer access permissions');
+        }
+        if (!status.accessibility || !status.screen_recording) {
+          return failureReport(callId, 'needs_permission', 'Enable Accessibility and Screen Recording in System Settings to use the computer');
+        }
+      } catch (error) {
+        return mapMcpError(callId, tool, error);
+      }
+    }
 
     let targetApp: string | undefined;
     if (spec.access !== 'read') {

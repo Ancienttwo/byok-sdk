@@ -24,6 +24,7 @@ import { effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endp
 import type { RunnerCommand } from './effects/runner-process.ts';
 import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
+import { EffectsTools } from './effects/tools.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
@@ -71,6 +72,11 @@ export interface HostCompositionOptions {
   readonly mcpToolRules?: OfferMcpToolRules;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
   readonly effectsRunner: RunnerCommand;
+  /**
+   * How the Host downloads the browser and computer programs from the npm registry (ADR-058 D7): `fetch` in the app.
+   * The tests pass one that refuses, so no test reaches the network.
+   */
+  readonly effectsToolsFetch: typeof fetch;
   /**
    * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
    * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
@@ -404,6 +410,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     runner: options.effectsRunner,
     store: effectsStore,
     settings: effectsSettings,
+    tools: new EffectsTools({ root: path.join(options.hostStorageRoot, 'tools'), changed: options.onChanged, fetch: options.effectsToolsFetch }),
     changed: options.onChanged,
     ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
     shutdownSignal: shutdown.signal,

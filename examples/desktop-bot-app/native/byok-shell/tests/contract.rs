@@ -12,7 +12,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 24);
+    assert_eq!(contract.bridge_version, 26);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFile"));
@@ -20,9 +20,11 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.openMemory"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.saveFile"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.print"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.computerAccess"));
+    assert!(!HANDLED_MAIN_METHODS.contains(&"shell.requestComputerAccess"));
     let mut expected_main_methods: Vec<&str> = vec!["settings.loginItem", "settings.setLoginItem"];
     expected_main_methods.extend_from_slice(HANDLED_MAIN_METHODS);
-    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory", "shell.saveFile", "shell.print"]);
+    expected_main_methods.extend_from_slice(&["shell.pickFile", "shell.pickFolder", "shell.openMemory", "shell.saveFile", "shell.print", "shell.computerAccess", "shell.requestComputerAccess"]);
     assert_eq!(
         expected_main_methods.as_slice(),
         contract
@@ -50,7 +52,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(contract.allows_renderer_forwarded_host_method("bot.setAutonomy"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.linkFolder"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.addFile"));
-    for method in ["bot.library", "thread.cancelCard", "effects.settings", "effects.saveSettings", "effects.closeSession", "effects.shot"] {
+    for method in ["bot.library", "thread.cancelCard", "effects.settings", "effects.setEnabled", "effects.retryInstall", "effects.closeSession", "effects.shot", "watch.deleteSecret"] {
         assert!(contract.allows_renderer_forwarded_host_method(method), "{method} must reach the Host");
     }
     assert!(!contract.allows_renderer_forwarded_host_method("thread.react"));
@@ -82,7 +84,7 @@ fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
         })
     );
 
-    for version in [23, EXPECTED_BRIDGE_VERSION + 1] {
+    for version in [25, EXPECTED_BRIDGE_VERSION + 1] {
         let wrong_bridge = valid.replace(
             &format!("\"bridgeVersion\": {}", EXPECTED_BRIDGE_VERSION),
             &format!("\"bridgeVersion\": {version}"),

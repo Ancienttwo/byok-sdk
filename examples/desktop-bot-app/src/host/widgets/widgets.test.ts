@@ -36,6 +36,7 @@ import { encodeJson, PATCH_REPORT_INPUT_SCHEMA, READ_REPORT_INPUT_SCHEMA, REPORT
 import { lateWidgetRoute, WidgetService } from './service.ts';
 import { resolveSnapshot } from './snapshot.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+import { offlineFetch } from '../effects/fake-tools.ts';
 
 const OTHER_AUDIENCE = 'other-audience';
 const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
@@ -110,7 +111,7 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
   const host: ComposedHost = await composeHost({
     productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
     hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer,
-    effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: changed,
+    effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: changed,
     ...options,
   });
   let closed: Promise<void> | undefined;
@@ -415,7 +416,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     });
     await expect(composeHost({
       productId: 'byok-widget-test', productName: 'BYOK Widget Test', releaseVersion: '0.0.1', storeDir: path.join(root, 'store'),
-      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
+      hostStorageRoot: path.join(root, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(), widgetServer, effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     })).rejects.toThrow('K8 did not open');
     await expect(fetch(url!, { method: 'POST', body: '{}' })).rejects.toThrow();
   });
