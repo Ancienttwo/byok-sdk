@@ -24,6 +24,7 @@ appliesTo:
 
 - daemon 在自己的状态目录下为每个托管账号建一个目录 `accounts/<runtime>/<accountId>/home`，权限 `0700`。
 - 每个支持多账号的 runtime 另有一个固定的「系统默认」账号（`accountId = 'default'`），即该 runtime 自己解析出的用户目录（今天的行为），不能删除。
+- 账号的身份键是 `(runtime, accountId)`：`accountId` 只在同一 runtime 内唯一（两个 runtime 的系统默认账号都是 `'default'`），所有引用账号的地方（控制方法、offer、`Thread.account`、`QuotaMark`）都同时带 `runtime`。
 - 账号记录：`{ id, runtime, label, identity: { email, organization?, plan? }, home, createdAt }`。`label` 由用户命名，缺省为「账号 N」。身份与套餐只从 CLI 自己写下的文件读取（Claude `.claude.json` 的 `oauthAccount`，Codex `auth.json` 的 id_token 声明）。
 - SDK 不保存、不复制任何 token（[tool-auth 规则](https://github.com/Ancienttwo/byok-sdk/issues/2856)）。读额度时只从 CLI 自己的凭据存储读。
 
@@ -41,8 +42,8 @@ appliesTo:
 
 - `accounts.login({ runtime })`：建一个新的临时目录，以该目录为账号目录启动 CLI 自带的登录（Claude `claude auth login --claudeai`，Codex `codex login --device-auth`），把 CLI 打印的链接、一次性码（以及需要粘贴回填的码）作为登录会话状态交给 Host；App 用现有的 kit `QrCode` 显示链接、码和二维码。
 - 进程成功退出后读身份；同一 runtime 下 `email + organization` 已存在时拒绝并删目录；否则登记账号。失败、取消或超时（10 分钟）删目录。账号只有登录成功才出现。
-- `accounts.remove({ accountId })`：删账号目录；Claude 在 macOS 上一并删除该目录对应的 Keychain 项（按 D2 的服务名，同时覆盖目录的 realpath 写法）。系统默认账号不可删。
-- `accounts.relogin({ accountId })`：在同一目录重跑登录，用于登录失效。
+- `accounts.remove({ runtime, accountId })`：删账号目录；Claude 在 macOS 上一并删除该目录对应的 Keychain 项（按 D2 的服务名，同时覆盖目录的 realpath 写法）。系统默认账号不可删。
+- `accounts.relogin({ runtime, accountId })`：在同一目录重跑登录，用于登录失效。
 - Desktop 桥接沿用「把整个 App 改成普通人能用」改版定下的 `agents.signInStart({ runtime, accountId? })` / `agents.signInCancel` / `agents.signInSubmitCode` 与 `agents.view`，Host 把它们接到上述控制方法；界面层 `accountId: null` 表示系统默认账号。
 
 **D4. 一个线程绑定一个账号，线程存续期间不变；换账号 = 新会话 + 线程摘要。**
@@ -61,7 +62,7 @@ appliesTo:
 **D6. 额度按账号读，按账号耗尽；耗尽时自动换同一 runtime 的另一个账号。**（修订 ADR-064 D5，owner 2026-12-07 决定）
 
 - 每小时读一次 `accountUsage()` 的规则不变，改为每个账号各读一次：`accountUsage({ accountId })`。不提高频率。
-- `QuotaMark` 增加 `accountId`。`failure.scope === 'account'` 时只标该账号 `exhausted`（替换 ADR-064 中「同设备同 `quotaAccount` 类别一并标记」的近似做法）；`scope === 'model'` 或未知时仍标 provider 模板。
+- `QuotaMark` 增加 `accountId`（与 `deviceId` 和模板的 runtime 一起定位账号）。`failure.scope === 'account'` 时只标该账号 `exhausted`（替换 ADR-064 中「同设备同 `quotaAccount` 类别一并标记」的近似做法）；`scope === 'model'` 或未知时仍标 provider 模板。
 - 线程 Turn 因额度失败时：池中还有可用账号，Host 直接把该线程改绑到 D5 选出的另一个账号，下一 Turn 以新会话加线程摘要继续，线程卡写明「已换到 <账号显示名>」，不进入 `needs_you`，也不打断 `main`；池中账号全部耗尽时，才按 ADR-064 D5 进入 `needs_you (provider_exhausted)` 并回报 `main`。
 - 账号隐私沿用 ADR-064 D5：邮箱、套餐原文、凭据细节只留在设备与本地 Host 界面；ContextPack、账本与云端只见 opaque `accountId`、显示名和脱敏额度。
 
