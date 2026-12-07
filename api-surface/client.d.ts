@@ -2506,7 +2506,6 @@ export interface DaemonBranding {
     accent?: string;
 }
 export interface DaemonOfferOptions {
-    readonly disableNativeWriteTools?: boolean;
     readonly resourceFolders?: readonly string[];
     readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
     readonly cloudflareCli?: {

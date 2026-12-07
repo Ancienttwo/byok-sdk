@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.49.0",
-    "snapshotSha256": "428f4996771cf73178bad017c075f38c94587a6e9ecdd4580464bfc2ba946613"
+    "snapshotSha256": "0338ec1009bae2d1bf08f0120b6c4f27cfb625219aea0b4d9291b8c259071032"
   },
   "configFields": {
     "status": "tracked",
@@ -510,7 +510,10 @@
         "export:@byok-sdk/client#PreparedRuntimeOperation",
         "export:@byok-sdk/client#RuntimeAdapterDescriptor",
         "export:@byok-sdk/client/adapters#PreparedRuntimeOperation",
-        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor"
+        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
+        "export:@byok-sdk/protocol#TaskOfferPayloadSchema",
+        "export:@byok-sdk/protocol#TaskOfferPlainPayloadSchema"
       ]
     },
     {
@@ -566,13 +569,13 @@
       "item": "config:readerToolsetDefaults",
       "change": "added",
       "after": "optional embedded-only schema-sha256=421bda8258876a6f",
-      "entry": null
+      "entry": "direct-mcp-tool-authorization"
     },
     {
       "item": "config:resolveOfferOptions",
       "change": "added",
       "after": "optional embedded-only schema-sha256=421bda8258876a6f",
-      "entry": null
+      "entry": "direct-mcp-tool-authorization"
     },
     {
       "item": "config:toolAuthorization",
@@ -584,797 +587,797 @@
     {
       "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",
       "change": "changed",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotExecutionTemplate",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotOptions",
       "change": "changed",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotProviderSettings",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotRuntimeAccess",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#MessageServer",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#ProviderConfiguration",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#ProviderSettings",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration#ThreadModelPick",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BOT_THREAD_CONCURRENCY",
       "change": "added",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#COORDINATOR_SYSTEM_PROMPT",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
       "change": "changed",
-      "entry": null
+      "entry": "k8-format-9"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#Command",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#CommandPorts",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#CoordinatorContext",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#DEVICE_CONCURRENCY",
       "change": "changed",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#Delegation",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#Delivery",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#EXECUTOR_SYSTEM_PROMPT",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#MAIN_RESERVED_SLOTS",
       "change": "added",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#PromptRole",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#ProviderSummary",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
       "change": "changed",
-      "entry": null
+      "entry": "k8-switch-export-v4"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#SYSTEM_PROMPT_MAX",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#Thread",
       "change": "changed",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#ThreadNeedsYouNotice",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#Turn",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnAction",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnRole",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#TurnSource",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#applyManagement",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#applyModels",
       "change": "changed",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#assignThreadProviders",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#availableProviderModels",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#botOutcomePorts",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#clearFreshReaderSession",
       "change": "added",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#executionStartedAt",
       "change": "added",
-      "entry": null
+      "entry": "host-kit-terminal-facts"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#failureOfTerminal",
       "change": "added",
-      "entry": null
+      "entry": "host-kit-terminal-facts"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#memoryWarningOfTerminal",
       "change": "added",
-      "entry": null
+      "entry": "host-kit-terminal-facts"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#outcomeSchema",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#queueNeedsYouNotice",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#resolveTurnExecution",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#retryDeclinedResume",
       "change": "added",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#runtimeIdOf",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#supersedeWaitingRoutine",
       "change": "added",
-      "entry": null
+      "entry": "k8-routine-slot-supersession"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#threadHead",
       "change": "added",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#turnForIntent",
       "change": "added",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#turnIntentKey",
       "change": "added",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#turnRole",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#updateBot",
       "change": "changed",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#usageOfExecution",
       "change": "added",
-      "entry": null
+      "entry": "host-kit-terminal-facts"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#writeSnapshotBot",
       "change": "changed",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ACTIVE_THREAD_STATUSES",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-active-thread-cap"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ActiveBudgetRun",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#BOT_ACTIVE_THREADS_MAX",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-active-thread-cap"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#BOT_THREAD_CONCURRENCY",
       "change": "added",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#BOT_THREAD_OPEN_MAX",
       "change": "removed",
-      "entry": null
+      "entry": "bot-collaboration-active-thread-cap"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#DEFAULT_ROOT_BUDGET",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#DEFAULT_ROOT_MAX_DURATION_MS",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#DEVICE_CONCURRENCY",
       "change": "added",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#DispatchIntent",
       "change": "changed",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ExecutionUsageFact",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#FORWARD_TARGETS_MAX",
       "change": "removed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#KeylessCommand",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#MAIN_RESERVED_SLOTS",
       "change": "added",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#MailboxState",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#MailboxTurnState",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ProviderAvailable",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ROOT_CONTINUATION_LIMIT",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#RootBudgetPolicy",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#SessionResetReason",
       "change": "added",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#StateThreadFactsSlice",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#SyncFacts",
       "change": "changed",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
       "change": "changed",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_AUTO_CLOSE_MS",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_CONTINUATION_LIMIT",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_MESSAGE_LIMIT",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-active-thread-cap"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_MESSAGE_MAX_LENGTH",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_OVERVIEW_MAX",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_REASON_MAX_LENGTH",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_REPORT_DEBOUNCE_MS",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#THREAD_REPORT_SUMMARY_MAX_LENGTH",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadCleanupIntent",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadCoalesceFacts",
       "change": "added",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadErrorCode",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-active-thread-cap"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadFacts",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadMemoryWarning",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewMeta",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadReport",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadRuntimeFacts",
       "change": "added",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadSession",
       "change": "added",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadSessionReset",
       "change": "added",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadStatus",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadStatusReason",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#ThreadTurnFact",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#TurnFailure",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#activeThreads",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-active-thread-cap"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#addRoutineThread",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#addTurn",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#admitBotToolsets",
       "change": "removed",
-      "entry": null
+      "entry": "bot-collaboration-remove-readonly-toolset-layer"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#advanceRoomSeats",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#autoCloseDue",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#autoCloseIdleThreads",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#checkReply",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#collaborationDue",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#commandBots",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#commitCommand",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#compactVeto",
       "change": "changed",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#completeThreadCleanup",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#consumeRootReports",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#consumedThreadReports",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#defaultReportSummary",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#delegationCancelAnswer",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#flushThreadReports",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#forwardTargets",
       "change": "removed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#isMainThread",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#latestEndedTurn",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#latestThreadReport",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#mailboxDue",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#observeDevices",
       "change": "changed",
-      "entry": null
+      "entry": "k8-parallel-thread-execution"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#pendingThreadReports",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#readyThreadCleanups",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#recordThreadTurnReport",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#releaseRootBudget",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#renameThread",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#reportCardDecisions",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#reportSummarySnapshot",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#reserveRootBudget",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#rootBudgetExhausted",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#rootBudgetPolicy",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#rootBudgetSpent",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#seatTurn",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#settleDelegations",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#settleRootBudget",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-duration-cost-budget"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#settleThreadCleanups",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#shouldReportThreadTurn",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#stampTurnEnded",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#stateThreadFacts",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#syncTurn",
       "change": "changed",
-      "entry": null
+      "entry": "k8-thread-session-resume"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#threadMessageTurnId",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#threadOverview",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#threadReportRequest",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/rules#turnCancelAnswer",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/testing#threadLifecycleVectors",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-thread-status-lifecycle-mailbox"
     },
     {
       "item": "export:@byok-sdk/client#AgentSessionHandoffStore",
       "change": "changed",
-      "entry": null
+      "entry": "reader-session-unavailable"
     },
     {
       "item": "export:@byok-sdk/client#Daemon",
       "change": "changed",
-      "entry": null
+      "entry": "remove-public-file-scope"
     },
     {
       "item": "export:@byok-sdk/client#DaemonConfig",
       "change": "changed",
-      "entry": null
+      "entry": "direct-mcp-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/client#DaemonConfigIssueCode",
       "change": "changed",
-      "entry": null
+      "entry": "remove-public-file-scope"
     },
     {
       "item": "export:@byok-sdk/client#DaemonEffectiveToolAuthorization",
       "change": "changed",
-      "entry": null
+      "entry": "direct-mcp-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/client#DaemonEvent",
       "change": "changed",
-      "entry": null
+      "entry": "remove-public-file-scope"
     },
     {
       "item": "export:@byok-sdk/client#DaemonOfferOptions",
       "change": "added",
-      "entry": null
+      "entry": "cloudflare-cli-per-offer"
     },
     {
       "item": "export:@byok-sdk/client#DaemonRecord",
       "change": "changed",
-      "entry": null
+      "entry": "remove-public-file-scope"
     },
     {
       "item": "export:@byok-sdk/client#FileScopePolicyError",
       "change": "removed",
-      "entry": null
+      "entry": "remove-public-file-scope"
     },
     {
       "item": "export:@byok-sdk/client#HostMcpToolRule",
       "change": "added",
-      "entry": null
+      "entry": "direct-mcp-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/client#McpLoopbackGatewayUpstream",
       "change": "changed",
-      "entry": null
+      "entry": "direct-mcp-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/client#PreparedRuntimeOperation",
       "change": "changed",
-      "entry": null
+      "entry": "runtime-adapter-coordinator"
     },
     {
       "item": "export:@byok-sdk/client#RequestOrigin",
@@ -1384,12 +1387,12 @@
     {
       "item": "export:@byok-sdk/client#RuntimeAdapterDescriptor",
       "change": "changed",
-      "entry": null
+      "entry": "runtime-adapter-coordinator"
     },
     {
       "item": "export:@byok-sdk/client#RuntimeOperationStartInput",
       "change": "changed",
-      "entry": null
+      "entry": "direct-mcp-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/client#ToolAuthorizationPolicy",
@@ -1404,17 +1407,17 @@
     {
       "item": "export:@byok-sdk/client#ToolFileAccess",
       "change": "removed",
-      "entry": null
+      "entry": "remove-public-file-scope"
     },
     {
       "item": "export:@byok-sdk/client#ToolFileScope",
       "change": "removed",
-      "entry": null
+      "entry": "remove-public-file-scope"
     },
     {
       "item": "export:@byok-sdk/client#ToolFileScopeRoot",
       "change": "removed",
-      "entry": null
+      "entry": "remove-public-file-scope"
     },
     {
       "item": "export:@byok-sdk/client#UpgradeableRuntimeId",
@@ -1429,22 +1432,22 @@
     {
       "item": "export:@byok-sdk/client/adapters#PreparedRuntimeOperation",
       "change": "changed",
-      "entry": null
+      "entry": "runtime-adapter-coordinator"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
       "change": "changed",
-      "entry": null
+      "entry": "runtime-adapter-coordinator"
     },
     {
       "item": "export:@byok-sdk/client/adapters#RuntimeOperationStartInput",
       "change": "changed",
-      "entry": null
+      "entry": "direct-mcp-tool-authorization"
     },
     {
       "item": "export:@byok-sdk/client/testing#stubRuntimeDescriptor",
       "change": "added",
-      "entry": null
+      "entry": "testing-stub-runtime-descriptor"
     },
     {
       "item": "export:@byok-sdk/cloud#ActivityAppendRequestSchema",
@@ -1454,12 +1457,12 @@
     {
       "item": "export:@byok-sdk/cloud#AgentExecutionInputSchema",
       "change": "changed",
-      "entry": null
+      "entry": "reader-resume-execution-admission"
     },
     {
       "item": "export:@byok-sdk/cloud#SealedAgentExecutionInputSchema",
       "change": "changed",
-      "entry": null
+      "entry": "reader-resume-execution-admission"
     },
     {
       "item": "export:@byok-sdk/cloud#TimelineEventSchema",
@@ -1479,37 +1482,37 @@
     {
       "item": "export:@byok-sdk/protocol#AskUserAction",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#AskUserOption",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_CONTRACT",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#BOT_TURN_OUTCOME_LIMITS",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#BotTurnOutcome",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#BotTurnOutcomeFragments",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#ClassifiedModelProfile",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#DECLINE_CODES",
@@ -1519,17 +1522,22 @@
     {
       "item": "export:@byok-sdk/protocol#EffectiveModelProfile",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-adapter-coordinator"
     },
     {
       "item": "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#LogicalModelId",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
@@ -1539,107 +1547,107 @@
     {
       "item": "export:@byok-sdk/protocol#MODEL_CAPABILITIES",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#MODEL_FAMILIES",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#MODEL_PROFILES",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#MODEL_RELATIVE_COSTS",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#MODEL_RELATIVE_SPEEDS",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#MODEL_TIERS",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#MessageThreadAction",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelCapability",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelClassification",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelFamily",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelProfile",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelProfileOverlay",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelRelativeCost",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelRelativeSpeed",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelRoute",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ModelTier",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#OpenThreadAction",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#PROVIDER_ENUM_MAX",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#ProfileFieldSource",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#QUOTA_ACCOUNTS",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#QuotaAccount",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#RequestOrigin",
@@ -1649,22 +1657,22 @@
     {
       "item": "export:@byok-sdk/protocol#ResolveThreadAction",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#RetargetThreadAction",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#RetitleThreadAction",
       "change": "added",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#SourcedValue",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#TERMINAL_INFERENCE_USAGE_MAX_STEPS",
@@ -1687,6 +1695,16 @@
       "entry": "terminal-usage-steps"
     },
     {
+      "item": "export:@byok-sdk/protocol#TaskOfferPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-adapter-coordinator"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskOfferPlainPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-adapter-coordinator"
+    },
+    {
       "item": "export:@byok-sdk/protocol#TaskProgressPayloadSchema",
       "change": "changed",
       "entry": "terminal-usage-steps"
@@ -1704,27 +1722,27 @@
     {
       "item": "export:@byok-sdk/protocol#UnclassifiedModelProfile",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#botTurnOutcomeFragments",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#composeBotTurnOutcomeSchema",
       "change": "changed",
-      "entry": null
+      "entry": "bot-collaboration-v3-roles-and-actions"
     },
     {
       "item": "export:@byok-sdk/protocol#isLogicalModelId",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol#mergeModelProfile",
       "change": "added",
-      "entry": null
+      "entry": "k8-provider-configuration"
     },
     {
       "item": "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",
@@ -1854,12 +1872,12 @@
     {
       "item": "export:@byok-sdk/server#VerifyHostMcpTaskAssertionInput",
       "change": "changed",
-      "entry": null
+      "entry": "host-mcp-reader-default-task-assertion"
     },
     {
       "item": "export:@byok-sdk/server/execution-core#SealedAgentExecutionInput",
       "change": "changed",
-      "entry": null
+      "entry": "reader-resume-execution-admission"
     },
     {
       "item": "export:@byok-sdk/watch-worker#JsonNumberPullChannelSpec",
@@ -1914,69 +1932,69 @@
     {
       "item": "export:@byok-sdk/watch-worker/custody#CLOUDFLARE_DISCONNECT_LINKS",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#CloudflareAccess",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#CloudflareErrorDetail",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#WatchConnectReceipt",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#WatchCustodyError",
       "change": "changed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#WatchCustodyErrorCode",
       "change": "changed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#WatchDeployReceipt",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#connectWatchWorker",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#putWatchSecret",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#rotateWatchInboxKey",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#upgradeWatchTemplate",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "export:@byok-sdk/watch-worker/custody#verifyWatchEditorToken",
       "change": "removed",
-      "entry": null
+      "entry": "watch-worker-remove-rest-custody"
     },
     {
       "item": "store:bot-collaboration-ledger",
       "change": "changed",
       "before": "k4=1 k8=8 ddl-sha256=10c5abc21474e995",
       "after": "k4=1 k8=9 ddl-sha256=10c5abc21474e995",
-      "entry": null
+      "entry": "k8-format-9"
     }
   ]
 }

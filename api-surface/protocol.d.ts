@@ -2922,6 +2922,7 @@ export declare const HostOfferPlainPayloadSchema: z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
     agentMemoryCommit: z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<"on-success">, z.ZodLiteral<"on-success-if-advertised">]>>;
     nativeSessions: z.ZodOptional<z.ZodObject<{
         fromMs: z.ZodNumber;
@@ -4991,6 +4992,7 @@ export declare const TaskOfferPlainPayloadSchema: z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
 }, z.core.$strict>;
 export type TaskOfferPlainPayload = z.infer<typeof TaskOfferPlainPayloadSchema>;
 export declare const TaskOfferSealedPayloadSchema: z.ZodObject<{
@@ -5303,6 +5305,7 @@ export declare const TaskOfferPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
 }, z.core.$strict>, z.ZodObject<{
     agentRef: z.ZodObject<{
         agentId: z.ZodString;
@@ -6022,7 +6025,7 @@ export declare const TaskClaimPayloadSchema: z.ZodObject<{
 export type TaskClaimPayload = z.infer<typeof TaskClaimPayloadSchema>;
 // support
 export declare const TaskStartedPayloadSchema: z.ZodObject<{}, z.core.$strip>;
-export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "cloud_runtime_enforcement_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[], "reader_session_unavailable"];
+export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "cloud_runtime_enforcement_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[], "reader_session_unavailable", "coordinator_unsupported"];
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 export type TaskDeclineCodeReading = {
     readonly code: TaskDeclineCode;
@@ -6325,6 +6328,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
+        coordinator_unsupported: "coordinator_unsupported";
         counter_interrupted: "counter_interrupted";
         counter_unavailable: "counter_unavailable";
         deadline_elapsed: "deadline_elapsed";
@@ -6446,6 +6450,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
+        coordinator_unsupported: "coordinator_unsupported";
         counter_interrupted: "counter_interrupted";
         counter_unavailable: "counter_unavailable";
         deadline_elapsed: "deadline_elapsed";

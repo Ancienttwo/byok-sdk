@@ -1432,6 +1432,7 @@ Manifest transition: **0.49.0 → 0.49.0**. Versions and entries below come from
 | Entry | Impact | Change and migration |
 |-------|--------|----------------------|
 | non-interactive-tool-authorization | additive | The auto tool gate supports onAsk: refuse. Trusted cloud-origin tasks refuse interactive asks and decline before claim when read-only local-tool enforcement is unavailable. [Migration](../docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692) |
+| direct-mcp-tool-authorization | breaking | Move MCP decisions to per-tool HostMcpToolRule values supplied by resolveOfferOptions, and declare eligible reader defaults in readerToolsetDefaults. Update custom gateways to authorize their mediated tools and remove the upstream allowedTools filter. [Migration](../docs/releases/host-upgrade-next-minor.md#per-offer-mcp-tool-authorization-2856) |
 <!-- generated:migrations:end -->
 
 ## Maintaining this guide

@@ -2933,7 +2933,7 @@ import { type ContextBot, type ContextRoutine, type ContextState, type CheckedOf
 import { type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
 import { type RoomMessage, type Seat } from './rooms.js';
 import { type WatchContext } from './watches.js';
-import type { SessionResetReason, ThreadOverviewMeta } from './threads.js';
+import { type SessionResetReason, type ThreadOverviewMeta } from './threads.js';
 export declare const OFFER_WAIT_MS = 300000;
 // support
 export interface FreezeExecution {
@@ -2946,6 +2946,8 @@ export interface FreezeExecution {
             readonly maxBytes: number;
         };
         readonly agentMemory?: AgentMemorySelection;
+        readonly coordinator?: true;
+        readonly preparation?: unknown;
         readonly agentRef?: {
             readonly agentId: string;
             readonly profileRevision: string;
@@ -3003,6 +3005,7 @@ export type DeviceRefusal = 'unbound' | 'revoked' | 'mode';
 export type SyncRefusal = DeviceRefusal | 'switching';
 export interface SyncFacts extends Pick<IntentFacts, 'intent'> {
     executionStarted(turnId: string): boolean;
+    declineCode?: IntentFacts['declineCode'];
     preparationError?(turnId: string): string | undefined;
     retired(turnId: string): 'result_retired' | 'turn_retired' | undefined;
     deviceRefusal?(botId: string): SyncRefusal | undefined;

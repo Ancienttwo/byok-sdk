@@ -799,6 +799,7 @@ export declare const AgentExecutionInputSchema: z.ZodObject<{
                 url: z.ZodOptional<z.ZodString>;
             }, z.core.$strip>;
         }, z.core.$strict>]>>;
+        coordinator: z.ZodOptional<z.ZodLiteral<true>>;
         agentMemoryCommit: z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<"on-success">, z.ZodLiteral<"on-success-if-advertised">]>>;
         nativeSessions: z.ZodOptional<z.ZodObject<{
             fromMs: z.ZodNumber;
