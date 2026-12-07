@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Added (protocol, desktop, #2846).** `patch_report` can add, replace or remove a whole `visibleWhen` condition on an existing report element. [Host steps](docs/releases/host-upgrade-next-minor.md#report-visibility-patches-2846)
+
 - **Breaking (client, #2853).** The client vendors OAR 0.146.0 (fork `byok/0.146.0`). The default minimum versions move to agy 1.5.25 and Grok 1.0.104, the versions OAR 0.146.0 accepts; an older CLI is refused at detection with `version_unsupported` and the upgrade command. Upstream Codex model listing now reports the `defaultEffort` from Codex's own `model_reasoning_effort` configuration (OAR #1248), and Grok projects its background shell and monitor tasks (OAR #1319). The vendored session options gain `maxTokens`, which the SDK does not pass. The vendored Codex session follows upstream's experimental realtime voice controller (OAR #1350); the SDK does not expose it. [Host steps](docs/releases/host-upgrade-next-minor.md#oar-01460-2853)
 
 ## 0.49.0 — 2026-12-07 (published)
