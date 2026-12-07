@@ -12,7 +12,7 @@ import {
   type RuntimeStatusMeta,
 } from "./runtimeStatus.ts";
 import { Row, Section, SettingsGroup, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "../../ui/index.ts";
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, SERIF } from "../../ui/index.ts";
 import { CopyButton } from "../../components/index.ts";
 
 export interface AgentsPanelProps {
@@ -100,7 +100,7 @@ function AgentDetail(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "o
   return (
     <View testID="settings-agent-detail" class="gap-4">
       <View class="flex-row flex-wrap items-center gap-2.5">
-        <Text role="header" accessibilityLevel={2} class="text-lg font-semibold text-foreground">{agent()}</Text>
+        <Text role="header" accessibilityLevel={2} class={`${SERIF} text-lg font-semibold text-foreground`}>{agent()}</Text>
         <Badge testID="settings-agent-detail-status" variant={status().variant} accessibilityLabel={status().label}>{status().symbol}{status().label}</Badge>
       </View>
 
