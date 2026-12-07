@@ -1265,10 +1265,11 @@ order, and Durable Object state is never migrated:
    `latestSeq` it reports is final. Sealing is idempotent.
 2. **Final drain.** The Host reads the old inbox until a page is empty,
    committing each page before acknowledging it.
-3. **Switch.** `upgradeWatchTemplate` seals again and deploys the next
+3. **Switch.** The custody role seals again and uses `cf` to deploy the next
    `generation` (a new, empty hub) only when the old one is sealed with no
-   unacknowledged hit; otherwise it refuses with `generation_not_drained`. The
-   Host writes the new generation into its binding record on the receipt.
+   unacknowledged hit. A generation with pending hits is refused with
+   `generation_not_drained`. The Host writes the new generation into its
+   binding record on the receipt.
 4. **Restore and resume.** The new hub starts sealed, accepts watch writes,
    and keeps pull alarms and signed push evaluation stopped. The role
    rewrites every non-removed watch from the Host's ledger. The Host then
