@@ -1,0 +1,11 @@
+[
+  {
+    "id": "desktop-catalog-installs",
+    "impact": "breaking",
+    "summary": "Desktop Hosts expose tools.install, tools.installCancel, tools.installed and tools.uninstall. Catalog cards report the install plan and progress. Bridge version 29 is shared by the Host and shell in this release.",
+    "migration": "docs/releases/next/2903.md#tools-catalog-dependency-installation-2903",
+    "items": [
+      "behavior:desktop-catalog-installs"
+    ]
+  }
+]

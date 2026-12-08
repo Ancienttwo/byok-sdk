@@ -14,7 +14,7 @@ import manifest from '../../package.json' with { type: 'json' };
 import { joinHandlers } from '../bridge/domain.ts';
 import { encodeMessage, type HostBridgeEvent, type HostState } from '../bridge/protocol.ts';
 import { serveBridge, type BridgeHandlers } from '../bridge/server.ts';
-import { composeHost, HostEnrollmentRefusedError, HostStoppedError, stoppedDaemonConfig, type ComposedHost, type HostCompositionOptions } from './compose.ts';
+import { composeHost, HostEnrollmentRefusedError, HostStoppedError, runningHostState, stoppedDaemonConfig, type ComposedHost, type HostCompositionOptions } from './compose.ts';
 import { exportDiagnostics } from './settings/device.ts';
 import { isKeysCommand, runKeysCommand } from './keys/commands.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand } from './recovery.ts';
@@ -96,10 +96,7 @@ export async function superviseHost(
       return undefined;
     }
     const observe = () => {
-      const status = host.daemon.status();
-      const next: HostState = status.lifecycle.phase === 'halted'
-        ? { state: 'stopped', pid: process.pid, reason: `Daemon halted: ${status.lifecycle.reason}`, storeRefused: false }
-        : { state: 'running', pid: process.pid, activeWork: status.activeTaskCount };
+      const next = runningHostState(host.daemon);
       if (JSON.stringify(next) !== JSON.stringify(state)) push(next);
     };
     let served: typeof methods;

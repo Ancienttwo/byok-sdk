@@ -6226,13 +6226,15 @@ show.
   GitHub repository, file by file, with each file's size and SHA-256.
 - An entry also lists what it runs on this computer beyond its own files: the
   programs its steps call on `PATH` and the Python packages its scripts
-  import (owner review on #2901). The Host checks them on each read (programs
-  by the same `PATH` lookup as the import scan, packages by asking that Python
-  in one run) and installs none of them.
+  import. The Host checks the same `PATH` it supplies on new Bot and thread
+  runs and checks packages by importing them in that Python. An existing
+  LibreOffice in the system or user Applications folder on macOS or in
+  Program Files on Windows also counts.
 - `tools.catalog` lists every entry with its category, publisher, whether it
   is featured, the day it joined, and `added`, `addable` or `needs_program`
-  with what is `missing`. A `needs_program` entry is refused by `tools.add`
-  (`catalog_needs_program`), so Added always means the skill can run here.
+  with what is `missing`. A `needs_program` entry includes `install` with
+  supported status and estimated download bytes by kind. `tools.add` refuses
+  that entry with `catalog_needs_program`.
 - `tools.add({ id })` downloads a pinned entry over HTTPS from
   `raw.githubusercontent.com`, refuses any file whose size or hash differs
   (`catalog_content_mismatch`) or that does not arrive
@@ -6241,6 +6243,26 @@ show.
   Settings skill controller as a manual add (id `<id>`, or `<id>-app` when that
   id is taken). One add runs at a time; an entry already added is refused with
   `tool_already_added`.
+- `tools.install({ id })` queues a card and returns immediately. The Host
+  reuses programs that already satisfy the card and shares installed items
+  across queued cards. It installs the missing dependencies, rechecks the
+  card, then adds it through the same path as `tools.add`. The catalog shows
+  queued, downloading, installing and failed progress. `tools.installCancel`
+  cancels that card. Failed installs report a reason code.
+- The `files` kind uses conda-forge and a digest-checked micromamba to supply
+  the requested Python 3.12 packages, Node.js, Pandoc or Poppler in `tools/env`.
+  Later installs reuse the package cache. The `libreoffice` kind installs a
+  SHA-256-checked LibreOffice in `tools/libreoffice` on macOS and Windows. On
+  Linux the Host can use `soffice` already on `PATH`. Installing LibreOffice
+  from the catalog on Linux is unsupported.
+- `tools.installed` lists app-managed kinds and their bytes on disk.
+  `tools.uninstall({ kind })` removes that kind from the Host's storage. It
+  answers `busy` while a catalog install or add runs and `in_use` while any
+  Bot task runs, because a running task found those programs on its `PATH`
+  when it started. Saved
+  skills that depend on it stay in the library and their cards show missing
+  programs if the computer has no other copy. These operations need no
+  administrator password and leave the user's software installations alone.
 
 ## Desktop Host connection, usage, and permissions bridge (ADR-065)
 
@@ -6254,6 +6276,23 @@ product meter. Downstream Hosts supply those extensions through
 - Product account adapters own device authorization, relay protocol, and OS
   credential custody. Verification and billing links must use HTTPS and match
   an exact origin in the app's external-origin allowlist.
+- A paired product's remote UI acts as the desktop owner after the product
+  authenticates the account with 2FA and admits the client over its E2EE relay.
+  The desktop Host owns state and execution. The adapter's optional
+  `attachRemoteBridge(host, signal)` runs after the domains open. The Host
+  aborts the attachment and awaits its cleanup and in-flight calls before
+  closing the domains. Start fresh only calls the adapter to unpair.
+- `RemoteBridgeHost` dispatches allow-listed methods to the desktop's own
+  handlers. Calls use the Bot/thread's configured runtime and workspace under
+  the ordinary runtime sandbox. The remote UI can answer confirmation cards
+  and tool approvals, and select configured toolsets and skills through
+  `bot.save`. Setup for accounts, tools, connectors, permissions, effects and
+  local paths stays on the computer. A forbidden call returns
+  `remote_method_forbidden` with a `setupHint` naming the local destination.
+- Remote subscribers receive current Host state, change hints and live draft
+  revisions for threads followed through `board.view`. HostStore stays at
+  schema 14, K8 at format 9 and the
+  local shell/Host bridge at version 29.
 - Inbound MCP uses a dedicated loopback listener and per-key MCP sessions.
   The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.
   The Host returns a key once and stores a salted digest. Revocation closes
@@ -6268,11 +6307,12 @@ product meter. Downstream Hosts supply those extensions through
   the trusted `origin` so the Host returns MCP tool rules per origin (product
   toolsets contribute rules only to their allowed origins, while external-effect
   rules stay local, ADR-065 D4a–D4b).
-- K8 format 9 persists `RequestOrigin` on user inputs and Turns. Local desktop
-  sends and widget actions enter as `local`. Trusted product relay ingress
-  calls `BotCollaboration.input` with `{ threadId, origin: 'cloud' }`. Input
-  replay and batches are scoped by origin. Derived Turns stay cloud-origin
-  if any parent was cloud-origin, including a local answer or forward.
+- K8 format 9 persists `RequestOrigin` on user inputs and Turns. Both desktop
+  and paired remote owner input enter as `local`. `cloud` remains an explicit
+  restricted origin for SDK callers and stored K8 work. The desktop has no
+  production ingress that originates new `cloud` work by default. Input replay
+  and batches are scoped by origin. Derived Turns stay cloud-origin if any
+  parent was cloud-origin, including a local answer or forward.
 - Cloud Turns freeze with read-only Agent memory and only toolsets allowed for
   their origin. Product toolset declarations and the owner's
   `permissions.json` selection determine attachment. User toolsets start

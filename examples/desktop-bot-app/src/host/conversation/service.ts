@@ -24,7 +24,7 @@ import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
   botPreview, botViews, conversationItems, showsEnd, turnEnd, type ArtifactItem, type BotLibrary, type BotPreview, type ForwardTarget, type PromptItem,
-  type ReportPlacement, type ThreadView, type WorkingTask,
+  type DraftUpdate, type ReportPlacement, type ThreadView, type WorkingTask,
 } from './view.ts';
 
 export type { BoardView };
@@ -102,6 +102,7 @@ export class ConversationService {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
     /** The catalog's current choices: it changes when the keys profiles do. */
     models: () => readonly ModelChoice[]; changed: () => void;
+    onDraft?: (draft: DraftUpdate) => void;
     /** The directory of the Agent homes, one per Bot id. */
     agentHomes: string;
     checkToolsets: CheckToolsets;
@@ -132,7 +133,7 @@ export class ConversationService {
     this.#roles = options.brand.roles;
     this.#checkToolsets = options.checkToolsets;
     this.#models = options.models;
-    this.#drafts = new DraftFollowers(options.server, () => this.changed());
+    this.#drafts = new DraftFollowers(options.server, () => this.changed(), options.onDraft);
   }
 
   /** Something the view reads changed. */
@@ -196,7 +197,8 @@ export class ConversationService {
     // Drafts follow the running Turns of each thread read (the centre's `main`, a right-panel thread).
     if (thread) this.#drafts.follow(thread.id, intents.flatMap(({ turn, intent }) => {
       if (intent.phase !== 'inflight') return [];
-      const target: DraftTarget = { turnId: turn.id, taskId: intent.taskId, deviceId: intent.execution.deviceId, agentRef: intent.execution.payload.agentRef };
+      const target: DraftTarget = { botId: turn.botId, threadId: thread.id, turnId: turn.id, taskId: intent.taskId,
+        deviceId: intent.execution.deviceId, agentRef: intent.execution.payload.agentRef };
       return [target];
     }));
     let view: ThreadView | undefined;
