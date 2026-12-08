@@ -634,15 +634,24 @@ it('reads a Bot\'s memory files, last dream and next dream slot, and marks a MEM
   } } });
   try {
     expect(await service.memory({ botId: WRITER.id })).toEqual({
-      resident: { byteCount: 100, limitBytes: RESIDENT_MEMORY_MAX_BYTES, overLimit: false }, notes: { count: 2, bytes: 30 },
+      resident: { byteCount: 100, limitBytes: RESIDENT_MEMORY_MAX_BYTES, overLimit: false, modifiedAt: expect.any(String), text: 'm'.repeat(100) },
+      notes: { count: 2, bytes: 30, files: expect.arrayContaining([
+        { name: 'index.md', bytes: 10, modifiedAt: expect.any(String) },
+        { name: 'people/ada.md', bytes: 20, modifiedAt: expect.any(String) },
+      ]) },
       lastDream: { outcome: 'succeeded', template: 'cheap', fallback: true, at: '2026-11-27T19:00:00.000Z' },
       nextDream: new Date(openDreams(fx)[0]!.next!.availableAt).toISOString(),
     });
+    // The memory tab reads one note by a name the list holds; any other name, a path out of notes/ included, is refused.
+    expect((await service.memory({ botId: WRITER.id, note: 'people/ada.md' })).note).toEqual({ name: 'people/ada.md', text: 'a'.repeat(20) });
+    await expect(service.memory({ botId: WRITER.id, note: '../MEMORY.md' })).rejects.toMatchObject({ code: 'invalid_params' });
+    await expect(service.memory({ botId: WRITER.id, note: 'missing.md' })).rejects.toMatchObject({ code: 'invalid_params' });
     // The shell opens or shows this path (shell.openMemory); the renderer never names one.
     expect(await service.memoryFile({ botId: WRITER.id })).toEqual({ path: path.join(home, 'MEMORY.md') });
     await writeFile(path.join(home, 'MEMORY.md'), 'm'.repeat(RESIDENT_MEMORY_MAX_BYTES + 1));
-    expect((await service.memory({ botId: WRITER.id })).resident)
-      .toEqual({ byteCount: RESIDENT_MEMORY_MAX_BYTES + 1, limitBytes: RESIDENT_MEMORY_MAX_BYTES, overLimit: true });
+    expect((await service.memory({ botId: WRITER.id })).resident).toMatchObject({
+      byteCount: RESIDENT_MEMORY_MAX_BYTES + 1, limitBytes: RESIDENT_MEMORY_MAX_BYTES, overLimit: true, text: 'm'.repeat(RESIDENT_MEMORY_MAX_BYTES + 1),
+    });
   } finally { service.close(); snapshot.mockRestore(); }
 }, 30_000);
 
