@@ -2122,4 +2122,62 @@ describe('ADR-065 Host bridge', () => {
       expect(await host.domains.handlers['usage.view'](null)).toMatchObject({ billingUrl: null });
     } finally { await host.close(); }
   });
+
+  it('notifies onChanged after a main ask_user Turn settles so board.view clears cancellable without polling (#2949)', { timeout: 30_000 }, async () => {
+    await makeRoot();
+    const runtime = new DesktopResultRuntime('codex');
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    onTestFinished(() => adapters.mockRestore());
+    let latest: HostMethods['board.view']['result'] | undefined;
+    let reading = false, dirty = false, readView: (() => Promise<void>) | undefined;
+    const triggerRead = () => {
+      if (!readView) return;
+      dirty = true;
+      if (reading) return;
+      reading = true;
+      void (async () => {
+        try {
+          while (dirty) {
+            dirty = false;
+            await readView!();
+          }
+        } finally { reading = false; }
+      })();
+    };
+    const host = await composeHost({ ...options(), onChanged: triggerRead });
+    try {
+      await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+      const { handlers } = host.domains;
+      await handlers['settings.setProviders']({ configuration: { coordinator: 'codex',
+        overlays: { codex: { classification: { tier: 'fast', capabilities: ['coding'] } } } } });
+      const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex' };
+      await handlers['bot.save'](bot);
+      const threadId = mainThreadId(bot.id);
+      readView = async () => { latest = await handlers['board.view']({ botId: bot.id, threadId: null }); };
+      await handlers['thread.send']({ actionId: 'ask-settle', botId: bot.id, threadId, text: 'Run' });
+      const session = await vi.waitFor(() => {
+        const taskId = runtime.starts[0]?.manifest.taskId;
+        const active = taskId ? runtime.sessions.get(taskId) : undefined;
+        if (!active) throw new Error('The Codex session has not started');
+        return active;
+      }, { timeout: 10_000 });
+      await session.finish({
+        ask_user: { question: 'How to finish?', answerKind: 'single_choice', options: [{ id: 'drop', label: 'Drop' }, { id: 'retry', label: 'Retry' }], recommended: 'drop' },
+        status_note: 'Awaiting decision',
+      }, true, 'Decision is above');
+      await vi.waitFor(() => {
+        expect(latest?.busy).toBe(false);
+        expect(latest?.thread?.cancellable).toEqual([]);
+        expect(latest?.thread?.thread).toMatchObject({ status: 'needs_you', reason: { kind: 'question', question: 'How to finish?' } });
+        expect(latest?.thread?.items.some(item => item.kind === 'working')).toBe(false);
+        expect(latest?.thread?.items).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: 'reply', text: 'Decision is above' }),
+          expect.objectContaining({ kind: 'question', question: expect.objectContaining({ question: 'How to finish?' }) }),
+        ]));
+      }, { timeout: 5000 });
+    } finally {
+      readView = undefined;
+      await host.close();
+    }
+  });
 });
