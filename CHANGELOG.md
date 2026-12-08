@@ -796,7 +796,7 @@ release does not say that 0.39.0, or a Host on it, is ready for production.
   `MEMORY.md` keeps resident facts and top-level pointers. When a writer Attempt leaves `MEMORY.md` over the
   limit, the device restores that one file to its content at the start of the
   Attempt; `notes/` stay, and the terminal still reports the size it wrote. See
-  [ADR-048](docs/adr/ADR-048-device-injects-resident-memory.md).
+  [ADR-048](docs/adr/ADR-0048-device-injects-resident-memory.md).
 
 - **Breaking (server; #1439)** — `HostExecutionCore` no longer adds memory to
   the instruction, so inline, blob and sealed instructions reach the device

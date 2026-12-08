@@ -10,7 +10,7 @@ appliesTo:
 # ADR-060：运行时版本改为最低版本下限（`>= X`）而非固定限定版本
 
 > **来源**：issue [#2772](https://github.com/Ancienttwo/byok-sdk/issues/2772)；owner 决定于 2026-12-05。
-> **取代范围**：本 ADR **取代 [ADR-044](ADR-044-version-policy-and-runtime-unavailable.md) §2.2、§2.3 与 D3**（固定 `qualifiedVersion`、无 `min` 比较、`allow[]`/`warn[]`/`unqualified` 及 `warn` 判定）。保留 ADR-044 D1（唯一解析器 `resolveRuntimeVersionPolicy`、整体替换不合并、`block` 仅 Host 层配置）、D4（`block` 仅在本地准入生效）、D5（重启版本变化本地提示）、D6/D7（`runtime_unavailable` 类型化原因与 `retryable` 缺省值）。
+> **取代范围**：本 ADR **取代 [ADR-044](ADR-0044-version-policy-and-runtime-unavailable.md) §2.2、§2.3 与 D3**（固定 `qualifiedVersion`、无 `min` 比较、`allow[]`/`warn[]`/`unqualified` 及 `warn` 判定）。保留 ADR-044 D1（唯一解析器 `resolveRuntimeVersionPolicy`、整体替换不合并、`block` 仅 Host 层配置）、D4（`block` 仅在本地准入生效）、D5（重启版本变化本地提示）、D6/D7（`runtime_unavailable` 类型化原因与 `retryable` 缺省值）。
 
 ## 1. 背景与动机
 

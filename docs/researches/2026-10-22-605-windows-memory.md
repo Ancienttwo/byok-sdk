@@ -6,7 +6,7 @@
 日期：2026-10-22（Asia/Taipei）。
 SDK 基线：`7c0bbebc`。下文的 `file:line` 都指这个基线。
 关联：[issue 605](https://github.com/Ancienttwo/byok-sdk/issues/605)；
-[WO-09a 决策稿](../adr/ADR-042-windows-ntfs-ledger-barrier.md)（§3 定义，§7 验收）；
+[WO-09a 决策稿](../adr/ADR-0042-windows-ntfs-ledger-barrier.md)（§3 定义，§7 验收）；
 [WO-09 验证稿](2026-10-19-wo09-windows-ledger-validation.md)；
 [model S 证据稿](2026-10-20-windows-ntfs-model-s-evidence.md)。
 已关闭：#522、#521、#603、#604。仍开放、不在本文范围：#614（记忆 admission 开关）、#609（memory-reader 运行目录）。

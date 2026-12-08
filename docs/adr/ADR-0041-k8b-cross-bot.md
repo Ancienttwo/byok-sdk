@@ -10,7 +10,7 @@ appliesTo:
 
 > **Origin**: PR [#542](https://github.com/Ancienttwo/byok-sdk/pull/542), issue [#540](https://github.com/Ancienttwo/byok-sdk/issues/540); X5/X6 in PR [#578](https://github.com/Ancienttwo/byok-sdk/pull/578) and PR [#579](https://github.com/Ancienttwo/byok-sdk/pull/579). The decisions are §12 Q1–Q12. The other sections are their context.
 > **Moved**: #1291 moved this file here from the retired plans directory (`2026-10-19-k8b-cross-bot.md`, title "K8b Cross-Bot: Bot↔Bot delegation in Bot mode (plan)"). The text is unchanged, except links to moved or removed files, which now point to the new path or to the PR that merged the removed file.
-> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R1、R2c、R4、R10 及 Owner 2026-12-07 决定）确定按 root 可调的成本与时长预算、对齐 `main` 协调者与并行执行者线程的星形拓扑、允许委派方 Bot 取消自己发起的未结委派，并汇总各项保留限制所保护的不变量与下游做法。线程模型与归属见 [ADR-057](./ADR-057-bot-threads.md)。
+> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R1、R2c、R4、R10 及 Owner 2026-12-07 决定）确定按 root 可调的成本与时长预算、对齐 `main` 协调者与并行执行者线程的星形拓扑、允许委派方 Bot 取消自己发起的未结委派，并汇总各项保留限制所保护的不变量与下游做法。线程模型与归属见 [ADR-057](./ADR-0057-bot-threads.md)。
 
 Authority: [docs/spec.md](../spec.md) is product truth. The platform PRD
 ([2026-10-13_bot-platform-prd.md](../researches/2026-10-13_bot-platform-prd.md),
@@ -20,7 +20,7 @@ Section numbers below use the v3 text on #524 unless marked "main".
 
 ## 1. Summary
 
-跨 Bot 委派允许同一团队内的一个 Bot（A）的 `main` 协调者将请求异步交办给另一个 Bot（B）。B 在自己新建的 `delegation` 执行者线程中以 `homeAccess: 'memory-reader'` 并行运行（详见 [ADR-057](./ADR-057-bot-threads.md) D2、D3、D8），其被接受的回复作为新的 `bot_reply` Turn 返回给 A 的发起线程（`main`），A 随后继续推进。执行者线程本身不发起跨 Bot 委派，仅保留面向本 Bot 的自委派续跑（`to == self`）；需要跨 Bot 协作时经回报交给 `main` 调度。
+跨 Bot 委派允许同一团队内的一个 Bot（A）的 `main` 协调者将请求异步交办给另一个 Bot（B）。B 在自己新建的 `delegation` 执行者线程中以 `homeAccess: 'memory-reader'` 并行运行（详见 [ADR-057](./ADR-0057-bot-threads.md) D2、D3、D8），其被接受的回复作为新的 `bot_reply` Turn 返回给 A 的发起线程（`main`），A 随后继续推进。执行者线程本身不发起跨 Bot 委派，仅保留面向本 Bot 的自委派续跑（`to == self`）；需要跨 Bot 协作时经回报交给 `main` 调度。
 
 The flow is the platform PRD §6 「委派」 diagram aligned with the coordinator + parallel thread topology:
 
@@ -51,7 +51,7 @@ Already fixed (platform PRD §6, §9.3, §9.4, §9.6; product PRD §5.2; spec
   (`BOT_TURN_OUTCOME_LIMITS.delegateMaxItems`,
   `delegateRequestMaxLength`, `packages/protocol/src/bot-turn-outcome.ts:9-11`).
   The fragment is `botTurnOutcomeFragments.delegate({ to })`
-  (`bot-turn-outcome.ts:107-108`). 在 `bot-turn-outcome.v3` 中，跨 Bot `delegate` 每项还必填 `title`（≤ 80 个码位，用于命名 B 侧 `delegation` 线程，见 [ADR-057](./ADR-057-bot-threads.md) D5）。
+  (`bot-turn-outcome.ts:107-108`). 在 `bot-turn-outcome.v3` 中，跨 Bot `delegate` 每项还必填 `title`（≤ 80 个码位，用于命名 B 侧 `delegation` 线程，见 [ADR-057](./ADR-0057-bot-threads.md) D5）。
 - Delegation key `H(A.taskId, 'delegate', index)`, hop limit 4, per-root
   configurable cost/duration budget (§6.2), `bot_request` and `bot_reply` Turn
   sources, reply Turn key `H(delegationId)`.
@@ -140,7 +140,7 @@ Main Bot privilege (platform PRD §9.3: `delegate` is for all Bots).
 
 ### 2.2 Enum contents
 
-按 [ADR-057](./ADR-057-bot-threads.md) D2 的星形拓扑，Bot X 的非房间 Turn 依角色填充 `delegate` 枚举：
+按 [ADR-057](./ADR-0057-bot-threads.md) D2 的星形拓扑，Bot X 的非房间 Turn 依角色填充 `delegate` 枚举：
 
 - **`main` 协调者 Turn**：Host 构造 `delegate({ to: [...others] })`，仅含跨 Bot 目标，不含 `X`（`main` 不做自委派续跑）。`others` is every active, non-archived Bot in X's team, except X, whose persona was applied at least once (`readyRevision` is set on #531), in roster order. A target with a newer pending profile stays in the enum. Its Turn waits without a K4 intent until the persona is ready (`host.ts:262-264` on #531). §8.8 covers cancel in that state.
 - **执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`）**：Host 仅构造 `delegate({ to: [X] })`（`to == X` 表示自委派续跑，不含 `others`）。执行者线程需要其他 Bot 协作时，经回报信箱交给本 Bot 的 `main`，由 `main` 发起跨 Bot `delegate`。
@@ -181,7 +181,7 @@ of §1.1, so `delegate` runs last. Cross-Bot then replaces the
 
 1. `delegationId = H(A.taskId, 'delegate', i)`. If the row exists, stop. This
    makes a re-applied terminal a no-op.
-2. `to == A`（仅限执行者线程，`main` 不提供自委派续跑，见 [ADR-057](./ADR-057-bot-threads.md) D2）：keep the K8a continuation path, with three changes. The new
+2. `to == A`（仅限执行者线程，`main` 不提供自委派续跑，见 [ADR-057](./ADR-0057-bot-threads.md) D2）：keep the K8a continuation path, with three changes. The new
    Turn inherits the origin `threadId`, the origin hop (§6.2), the origin authority (§6.1) and the
    origin `delegationId` (§3.6). `addTurn` takes the hop and the authority as inputs.
 3. Duplicate `to` in the same outcome: the `bot-turn-outcome.v3` contract
@@ -192,7 +192,7 @@ of §1.1, so `delegate` runs last. Cross-Bot then replaces the
 6. Fan-out: until X3 ships the join, X1 accepts one cross-Bot item per
    outcome. A second cross-Bot item gets `refused` (`fan_out_not_enabled`).
 7. 预算校验：检查 `A.turn.root` 在 `budgets[root]` 中是否已达到用户配置的成本或时长上限（`rootBudget`，§6.2）。已超限时记为 `refused`（`budget_exhausted`）。
-8. Insert the delegation row (§4.1), 在 B 下新建 `origin = 'delegation'`、标题为 `action.title` 的执行者线程（[ADR-057](./ADR-057-bot-threads.md) D8），and insert the B Turn into that thread:
+8. Insert the delegation row (§4.1), 在 B 下新建 `origin = 'delegation'`、标题为 `action.title` 的执行者线程（[ADR-057](./ADR-0057-bot-threads.md) D8），and insert the B Turn into that thread:
    `id = delegationId`, `botId = B`, `source = 'bot_request'`,
    `authority = 'bot'`, `root = A.turn.root`, `hop`, `delegationId`, and
    `request` = the action's `request` text.
@@ -208,7 +208,7 @@ The existing `sync` loop turns a Turn without an intent into a K4 intent
 (`host.ts:280-291` on #531). Cross-Bot reuses it with three changes:
 
 - `source` maps to K4 `IntentInput.source = 'bot'`
-  (`examples/host-execution-core/src/model.ts:13` on #532). No K4 change. B 的 `delegation` 线程以 `homeAccess: 'memory-reader'` 与 B 的其他线程并行运行，并发与单线程单活由 K8 控槽位（[ADR-057](./ADR-057-bot-threads.md) D3）。
+  (`examples/host-execution-core/src/model.ts:13` on #532). No K4 change. B 的 `delegation` 线程以 `homeAccess: 'memory-reader'` 与 B 的其他线程并行运行，并发与单线程单活由 K8 控槽位（[ADR-057](./ADR-0057-bot-threads.md) D3）。
 - B's ContextPack is B's own `delegation` thread context: B's recent turns in that thread (truncated per §3.7),
   roster, team notes, B's rejected actions, and one `delegation` block:
   `{ delegationId, from: { botId, name }, hop, request }`. A's history never
@@ -332,7 +332,7 @@ rule, product PRD §5.6). The ack is then not the answer. Rule:
   `answered`. No accepted reply gives `failed` (`no_reply`). A refused
   continuation is visible: the reply entry carries `continuation_refused`, and
   the refusal is in B's `rejectedActions`.
-- 续跑次数按 [ADR-057](./ADR-057-bot-threads.md) D5 独立计数（每线程上限 4，同一 root 合计 ≤ 16），不改变 `hop`；每次续跑 Turn 结算后的实际费用与执行时长计入所属 `root` 的 `rootBudget`（§6.2）。
+- 续跑次数按 [ADR-057](./ADR-0057-bot-threads.md) D5 独立计数（每线程上限 4，同一 root 合计 ≤ 16），不改变 `hop`；每次续跑 Turn 结算后的实际费用与执行时长计入所属 `root` 的 `rootBudget`（§6.2）。
 - A failed, cancelled or missing-outcome successor gives `failed` or
   `cancelled` for the delegation.
 
@@ -404,8 +404,8 @@ way as to group and 1:1 history:
   it, because K4 cancels that wake when no intent is open (`core.ts:216-220`).
   Delegation timers use the collaboration Host timer and restart scan
   (§3.10).
-- **routine 线程与跨 Bot 委派**：每个 routine 在自己的 `routine` 执行者线程中运行（[ADR-057](./ADR-057-bot-threads.md) D8），该线程不直接发起跨 Bot `delegate`。需要其他 Bot 协助时，由 `routine` 线程经回报信箱交给 A 的 `main`（回报 Turn 继承该 routine Turn 的 `root`），再由 `main` 发起跨 Bot `delegate`。routine occurrence 仍在原 routine Turn 终态结算；回复作为 `bot_reply` Turn 回到 A 的 `main` 线程，而不是 `routine` Turn。
-- **B 正在处理其他工作时的并发与排队**：B 的 `delegation` 线程以 `homeAccess: 'memory-reader'` 与 B 的 `main` 及其他执行者线程并行运行，不因 B 在其他线程忙碌而串行阻塞。K8 负责单线程单活及并发槽位计数（每 Bot `BOT_THREAD_CONCURRENCY = 8`、设备 `DEVICE_CONCURRENCY = 16` 且为 `main` 预留 1 槽，见 [ADR-057](./ADR-057-bot-threads.md) D3）；槽位已满时暂不提交 K4，线程状态为 `waiting`（`concurrency_full`），绝不把 daemon 的 `agent_home_reader_busy` 拒绝当作队列。若 K4 仍收到设备侧 busy 拒绝，其重试代策略（`core.ts:340-358`）保持不变，同时记为 Host 审计事件。
+- **routine 线程与跨 Bot 委派**：每个 routine 在自己的 `routine` 执行者线程中运行（[ADR-057](./ADR-0057-bot-threads.md) D8），该线程不直接发起跨 Bot `delegate`。需要其他 Bot 协助时，由 `routine` 线程经回报信箱交给 A 的 `main`（回报 Turn 继承该 routine Turn 的 `root`），再由 `main` 发起跨 Bot `delegate`。routine occurrence 仍在原 routine Turn 终态结算；回复作为 `bot_reply` Turn 回到 A 的 `main` 线程，而不是 `routine` Turn。
+- **B 正在处理其他工作时的并发与排队**：B 的 `delegation` 线程以 `homeAccess: 'memory-reader'` 与 B 的 `main` 及其他执行者线程并行运行，不因 B 在其他线程忙碌而串行阻塞。K8 负责单线程单活及并发槽位计数（每 Bot `BOT_THREAD_CONCURRENCY = 8`、设备 `DEVICE_CONCURRENCY = 16` 且为 `main` 预留 1 槽，见 [ADR-057](./ADR-0057-bot-threads.md) D3）；槽位已满时暂不提交 K4，线程状态为 `waiting`（`concurrency_full`），绝不把 daemon 的 `agent_home_reader_busy` 拒绝当作队列。若 K4 仍收到设备侧 busy 拒绝，其重试代策略（`core.ts:340-358`）保持不变，同时记为 Host 审计事件。
 - 同线程内 owner 输入优先于排队中的自治 Turn（不打断正在执行的 Turn）；K4 内部队列顺序保持不变，跨 Bot 委派不另设独立优先级策略。
 
 ### 3.9 Topology L and H, cross-device
@@ -492,7 +492,7 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
   `hop: 0` (`host.ts:67` on #530, `host.ts:70` on #531).
 - `bot_reply` Turns keep the reply list as Turn data, not as a JSON string in
   `request`. The instruction encoding is in §3.7.
-- `budgets[root]` 记录该 root 的累计实测费用与累计执行时长（`spentCost`、`spentDurationMs`，对应用户可调的 `rootBudget: { maxCost?, maxDurationMs? }`，§6.2），以及按 [ADR-057](./ADR-057-bot-threads.md) D5 拆分的线程、发话与续跑计数器。
+- `budgets[root]` 记录该 root 的累计实测费用与累计执行时长（`spentCost`、`spentDurationMs`，对应用户可调的 `rootBudget: { maxCost?, maxDurationMs? }`，§6.2），以及按 [ADR-057](./ADR-0057-bot-threads.md) D5 拆分的线程、发话与续跑计数器。
 
 ### 4.3 Accepted replies and audit
 
@@ -505,7 +505,7 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
 
 ## 5. Group versus 1:1
 
-- 按 [ADR-057](./ADR-057-bot-threads.md) D2 的星形拓扑，跨 Bot 委派（`to != self`）仅由 Bot 的 `main` 协调者 Turn 发起（非房间席位，如 `user`、`answer`、`bot_reply`、`thread_report` 及转发 Turn）。执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`，含 `bot_request`、`continuation`、`action_result`）仅提供自委派续跑（`to == self`），不提供跨 Bot `delegate`；需要其他 Bot 协作时经回报交给 `main` 发起。若非 `main` 执行者线程上的旧冻结 offer 携带跨 Bot `delegate`，apply 时拒绝（`not_main_thread`）。
+- 按 [ADR-057](./ADR-0057-bot-threads.md) D2 的星形拓扑，跨 Bot 委派（`to != self`）仅由 Bot 的 `main` 协调者 Turn 发起（非房间席位，如 `user`、`answer`、`bot_reply`、`thread_report` 及转发 Turn）。执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`，含 `bot_request`、`continuation`、`action_result`）仅提供自委派续跑（`to == self`），不提供跨 Bot `delegate`；需要其他 Bot 协作时经回报交给 `main` 发起。若非 `main` 执行者线程上的旧冻结 offer 携带跨 Bot `delegate`，apply 时拒绝（`not_main_thread`）。
 - Room-seat Turns (`room_slot`) get neither `delegate` nor `cancel_delegation` fragments. #531 already
   builds room seats with `speech` and `room_call` only, and its room prompt
   says the seat "cannot ... request a continuation" (`schema.ts` on #531).
@@ -544,7 +544,7 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
     the card.
   - A routine records the authority of the Turn that created it. Its routine
     Turns inherit that value.
-  - `thread_open` 继承发起 Turn 的 `authority`（[ADR-057](./ADR-057-bot-threads.md) D5）；`thread_message` 为 `bot`；转发 Turn 取转发方与原文作者两者中较低的 `authority`（`bot < owner`，[ADR-057](./ADR-057-bot-threads.md) D7）；执行者线程经回报信箱并入 `main` 的 `thread_report` Turn 取所含全部回报来源中最低的 `authority`（`bot < owner`），确保来自 `delegation` 线程（`authority = 'bot'`）的回报到达 `main` 时不会提升权限。
+  - `thread_open` 继承发起 Turn 的 `authority`（[ADR-057](./ADR-0057-bot-threads.md) D5）；`thread_message` 为 `bot`；转发 Turn 取转发方与原文作者两者中较低的 `authority`（`bot < owner`，[ADR-057](./ADR-0057-bot-threads.md) D7）；执行者线程经回报信箱并入 `main` 的 `thread_report` Turn 取所含全部回报来源中最低的 `authority`（`bot < owner`），确保来自 `delegation` 线程（`authority = 'bot'`）的回报到达 `main` 时不会提升权限。
 - Management fragments, `create_routine.target`, and team-wide `cancel_delegation` for other Bots' delegations are offered only when the
   Bot is a Main Bot in a non-room `main` Turn with `authority = owner`. Apply checks the same stored
   field, so an offer frozen before a change cannot bypass it. 委派方 Bot 取消自己发起的未结委派不要求 `authority = owner` 或 Main Bot 权限（§8.8）。
@@ -560,7 +560,7 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
 
 ### 6.2 Budgets and loop prevention
 
-每条 Bot 触发的 Turn 都有唯一 `root`（用户输入、回答、routine 或 watch Turn，详见 [ADR-057](./ADR-057-bot-threads.md) D1），没有无 root 的委派链。跨 Bot 委派预算按 `root` 计数。
+每条 Bot 触发的 Turn 都有唯一 `root`（用户输入、回答、routine 或 watch Turn，详见 [ADR-057](./ADR-0057-bot-threads.md) D1），没有无 root 的委派链。跨 Bot 委派预算按 `root` 计数。
 
 - **按 root 的成本/时间预算（用户可调，Q10）**：
   - Host 为每个 `root` 维护可配置的成本上限与执行时长上限：`rootBudget: { maxCost?, maxDurationMs? }`。默认 `maxDurationMs` 为 2 小时，`maxCost` 不设（owner 2026-12-07 决定）；用户可在设置中按团队并发度与任务体量调整两者。
@@ -576,8 +576,8 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
   - **保护的不变量**：防止跨 Bot 委派链形成无限递归或无界嵌套循环（如 `A → B → C → A`），保证任一条委派链的嵌套深度恒 ≤ 4。
   - **下游如何在此限制内完成同样的事**：采用星形协调模式——由发起方 Bot 的 `main` 向各专家 Bot 委派，`bot_reply` 返回后 `hop` 恢复原值，在 `rootBudget` 允许范围内可开展任意多轮协作，无需串成超过 4 层的链式转交。
 - **独立动作计数与并发边界**：
-  - 自委派续跑（`continuation`）、开线程（`open_thread`）与发话（`message_thread`）的计数按 [ADR-057](./ADR-057-bot-threads.md) D5 独立管理（续跑每线程 ≤ 4、每 root 合计 ≤ 16；开线程每 root ≤ 4；发话每 root ≤ 8），不改变 `hop`；它们产生的实际费用与执行时长仍计入所属 `root` 的 `rootBudget`。
-  - 并发度由 K8 的单线程单活、每 Bot 线程并发上限（`BOT_THREAD_CONCURRENCY = 8`）与设备总并发槽位（`DEVICE_CONCURRENCY = 16`，其中 1 槽预留给 `main`，见 [ADR-057](./ADR-057-bot-threads.md) D3）控制；跨 Bot 委派不另设固定时间窗口限流。
+  - 自委派续跑（`continuation`）、开线程（`open_thread`）与发话（`message_thread`）的计数按 [ADR-057](./ADR-0057-bot-threads.md) D5 独立管理（续跑每线程 ≤ 4、每 root 合计 ≤ 16；开线程每 root ≤ 4；发话每 root ≤ 8），不改变 `hop`；它们产生的实际费用与执行时长仍计入所属 `root` 的 `rootBudget`。
+  - 并发度由 K8 的单线程单活、每 Bot 线程并发上限（`BOT_THREAD_CONCURRENCY = 8`）与设备总并发槽位（`DEVICE_CONCURRENCY = 16`，其中 1 槽预留给 `main`，见 [ADR-057](./ADR-0057-bot-threads.md) D3）控制；跨 Bot 委派不另设固定时间窗口限流。
 
 ## 7. Idempotency
 
@@ -821,7 +821,7 @@ This PR does not edit the PRD.
 | 限制 | 保护的不变量 | 下游如何在此限制内完成同样的事 |
 | --- | --- | --- |
 | 跨 Bot 沟通只提供单一 `delegate` 动作，不提供无回执的 `message` 动作（§1.2、Q1） | 每条跨 Bot 委派恰有一个结论（verdict）并向发起方报告一次（I8），不产生无处落脚的后台执行 | 只需通知对方时，目标 Bot 回复一句简短确认即可，发起方收到 `bot_reply` Turn 后返回空 outcome `{}` |
-| 跨 Bot `delegate` 仅由 `main` 协调者发起，执行者线程只保留面向本 Bot 的自委派续跑（§1、§2.2、§5，对齐 [ADR-057](./ADR-057-bot-threads.md) D2） | 协调者掌握本 Bot 全部跨 Bot 委派的全局视野，避免多个执行者线程无协调地各自向外扇出或串线 | 执行者线程需要其他 Bot 协作时，将需求写入回报交给本 Bot 的 `main`，由 `main` 发起跨 Bot `delegate` 并将结果经 `message_thread` 回传 |
+| 跨 Bot `delegate` 仅由 `main` 协调者发起，执行者线程只保留面向本 Bot 的自委派续跑（§1、§2.2、§5，对齐 [ADR-057](./ADR-0057-bot-threads.md) D2） | 协调者掌握本 Bot 全部跨 Bot 委派的全局视野，避免多个执行者线程无协调地各自向外扇出或串线 | 执行者线程需要其他 Bot 协作时，将需求写入回报交给本 Bot 的 `main`，由 `main` 发起跨 Bot `delegate` 并将结果经 `message_thread` 回传 |
 | `to` 枚举仅含同团队活跃未归档 `botId`（≤ 24 个 Bot，不含显示名、不跨团队/跨 owner）；单次 outcome 最多 2 个 `delegate` / 2 个 `cancel_delegation`；`cancel_delegation` 枚举至多列 24 条未结委派并提示省略数量（§2、§3.7、§8.8、Q3、Q4、Q12） | 寻址唯一且不跨租户/团队，单轮 outcome schema 与编码后指令体积在构造期有确定上界（`instructionMaxBytes ≥ P + max(R_reply, R_req) + F_max`），不会因编码膨胀或静默截断出错 | 通过 ContextPack `roster` 展示名称与角色；需要委派或取消多于 2 个目标时分批在后续 Turn 派出，或在界面由 owner 取消其余未结委派 |
 | 房间席位（`room_slot`）不提供 `delegate` 与 `cancel_delegation`（§5、Q6） | 群聊内容不经私密委派泄入 1:1 线程，回复不会落在用户未提问的频道 | 群内 Bot 互叫使用公开的 `room_call`（受房间轮次预算约束）；需要私下委派其他 Bot 时，在 1:1 线程由 `main` 发起 |
 | 持久 `Turn.authority` 门禁：`bot_request` 及其续跑恒为 `bot`；`thread_report` 取所含回报来源中最低 authority（`bot < owner`）；团队管理动作与取消他人委派仅限 Main Bot 在非房间 `owner` 权限 `main` Turn 执行（§6.1、§8.8、Q5、Q7） | 其他 Bot 的请求文本在任意跳数、续跑深度与回报中转下都不能触发创建/修改/删除 Bot、修改房间、为他人建 routine 或取消他人委派 | 团队配置变更由 owner 在主对话向 Main Bot 发起；被委派 Bot 需要用户决策时，在自己的 `delegation` 线程使用 `ask_user` 或确认卡；委派方 Bot 取消自己发起的未结委派走 `initiator_cancelled` 路径，不要求 `owner` 权限 |

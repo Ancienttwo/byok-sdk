@@ -11,7 +11,7 @@ appliesTo:
 
 > **来源与追踪**：[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704)（#2694 改版的遗留项）的两项 Owner 决定；总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。
 > **依据**：Owner 2026-12-04 的书面决定（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2694#issuecomment-7398988782)）第 1 项（Dock / 任务栏待审批角标，加 `notifications`，只用于应用图标角标）与第 2 项（Settings › Agents 复制登录命令，加剪贴板写入，与第 1 项同一份 ADR）；NSH pin `2964346` 的源码与随附文档（下文以 `nsh:` 前缀引用该 rev 的路径）。
-> **修订对象**：[ADR-052](./ADR-052-desktop-native-ui-nsh-mixed.md) D2「TSX VM 权限边界」的 `capabilities` 预期集合。ADR-052 D2 不再列出集合本身，改为指向本 ADR §2 D1；集合只有本 ADR 一个来源。
+> **修订对象**：[ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2「TSX VM 权限边界」的 `capabilities` 预期集合。ADR-052 D2 不再列出集合本身，改为指向本 ADR §2 D1；集合只有本 ADR 一个来源。
 > **实机核对项**：macOS 签名包（Dock 角标、复制后粘贴）与 Windows 11（任务栏角标、复制后粘贴）。
 
 ## 1. 背景

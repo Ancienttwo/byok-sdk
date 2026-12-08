@@ -39,7 +39,7 @@ appliesTo:
 
 ## 5. 取代
 
-本 ADR 部分取代 [ADR-039](ADR-039-bot-mode-product-prd.md) 的以下条款，这里是取代关系的唯一记录：
+本 ADR 部分取代 [ADR-039](ADR-0039-bot-mode-product-prd.md) 的以下条款，这里是取代关系的唯一记录：
 
 - §2.2 场景表 S2 行的 `agent.memory.projection` 进 ContextPack。
 - §3「一条入口」里常驻档案由 Host 放进 ContextPack。

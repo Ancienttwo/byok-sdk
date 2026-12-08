@@ -29,7 +29,7 @@ Aimpact, 2026-10-19 14:11 HKT: all recommended answers Q1–Q11 are product-lock
 
 Out of beta v1 (Aimpact, about 14:15 HKT): no `byok_agent_message` and no Cross-Bot collaboration for external Bots. External Bots work together only through tasks and artifacts. Revisit after K8b Cross-Bot lands in Bot mode.
 
-The Bot mode PRD (`docs/adr/ADR-039-bot-mode-product-prd.md`) does not change. Beta and Bot mode are different things. In Bot mode, byok runs the Bot (persona, memory, fresh executions). In this beta, a third-party Bot talks to the user and uses byok as a tool server. Coding agents still do the work.
+The Bot mode PRD (`docs/adr/ADR-0039-bot-mode-product-prd.md`) does not change. Beta and Bot mode are different things. In Bot mode, byok runs the Bot (persona, memory, fresh executions). In this beta, a third-party Bot talks to the user and uses byok as a tool server. Coding agents still do the work.
 
 ## 1. Inventory (P1): what exists, what to reuse
 

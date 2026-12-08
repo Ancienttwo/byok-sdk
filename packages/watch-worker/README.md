@@ -7,7 +7,7 @@ alarms and keeps hits in the fixed `watch-inbox.v1` inbox; `./inbox` is the
 Host's outbound inbox reader. The custody role uses `./custody` for the deployed
 Worker's admin routes and the Host-installed `cf` CLI for deployment and secret
 writes. The design is
-[ADR-059](../../docs/adr/ADR-059-watch-triggers.md).
+[ADR-059](../../docs/adr/ADR-0059-watch-triggers.md).
 
 MIT licensed. Node.js 24.22.3 or newer.
 

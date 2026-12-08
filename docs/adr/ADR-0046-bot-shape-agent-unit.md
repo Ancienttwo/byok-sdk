@@ -12,7 +12,7 @@ appliesTo:
 > **来源**：owner 2026-11-03 批准。依据是 owner 与 advisor 对两种 Bot 形态的讨论：多 Bot，以及单 Bot + Channel。PR：[#1354](https://github.com/Ancienttwo/byok-sdk/pull/1354)。
 > **修订**：2026-11-11（[#1837](https://github.com/Ancienttwo/byok-sdk/issues/1837)，PR：[#1850](https://github.com/Ancienttwo/byok-sdk/pull/1850)）：明确 D4 边界为核心包不认识 Bot 状态，K8 作为独立协作包随同发布。
 > **修订**：修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）：明确一个 Bot 仍对应一个 Agent home、一份 persona、一份记忆和一个 writer；该 Bot 的执行者线程以 `memory-reader` 身份运行，可按线程选择不同的 runtime 和模型。
-> **关联**：[ADR-038](../architecture/adr-2026-10-13-bot-platform.md)（Bot 平台与协作）、[ADR-039](ADR-039-bot-mode-product-prd.md)（Bot 模式产品方案）、[ADR-041](ADR-041-k8b-cross-bot.md)（K8b 跨 Bot）、[ADR-057](ADR-057-bot-threads.md)（K8 Bot 线程）、[ADR-064](ADR-064-model-profiles-and-provider-selection.md)（模型档案与 provider 选择）。
+> **关联**：[ADR-038](../architecture/adr-2026-10-13-bot-platform.md)（Bot 平台与协作）、[ADR-039](ADR-0039-bot-mode-product-prd.md)（Bot 模式产品方案）、[ADR-041](ADR-0041-k8b-cross-bot.md)（K8b 跨 Bot）、[ADR-057](ADR-0057-bot-threads.md)（K8 Bot 线程）、[ADR-064](ADR-0064-model-profiles-and-provider-selection.md)（模型档案与 provider 选择）。
 
 ## 1. 背景
 
@@ -34,7 +34,7 @@ appliesTo:
 - 执行调度按租户、设备和 Agent 分开处理：K4 对每个 Agent 只串行放行最早的 writer，同时放行全部 `memory-reader` Attempt（`fifoHeads`，见 `packages/server/src/execution-core/transitions.ts`）。
 - 每个 Agent 的 home 是按 `agentId` 命名的目录（`AgentHomeManager`，见 `packages/client/src/agent-home.ts`）；同一个 home 同一时刻最多只有一个 writer。
 - persona 是投影进 home 的文件，长期记忆（`MEMORY.md`、`notes/`）属于 home。
-- **同一 Agent home 下的不同执行可以使用不同的 runtime 和模型。** 在 K8 1:1 映射下，一个 Bot 对应一个 Agent——一个 home、一份 persona、一份记忆和一个 writer（协调者 `main`、dream 与 persona 投影）；该 Bot 的执行者线程作为 `memory-reader` 并行运行，共享这份 home 记忆，同时可按线程独立选择不同的 runtime 和模型（[ADR-057](./ADR-057-bot-threads.md)、[ADR-064](./ADR-064-model-profiles-and-provider-selection.md)）。
+- **同一 Agent home 下的不同执行可以使用不同的 runtime 和模型。** 在 K8 1:1 映射下，一个 Bot 对应一个 Agent——一个 home、一份 persona、一份记忆和一个 writer（协调者 `main`、dream 与 persona 投影）；该 Bot 的执行者线程作为 `memory-reader` 并行运行，共享这份 home 记忆，同时可按线程独立选择不同的 runtime 和模型（[ADR-057](./ADR-0057-bot-threads.md)、[ADR-064](./ADR-0064-model-profiles-and-provider-selection.md)）。
   - **保护的不变量与下游做法**：单 writer 限制保护 `MEMORY.md`、`notes/` 与 `.git` 不被并发写坏。执行者线程需要沉淀进长期记忆的内容写入回报，由唯一的日常 writer（`main`）调用 `memory_save` 或由 dream 统一写入。
 - 每次执行的上下文由 Host 提供。
 
@@ -63,13 +63,13 @@ appliesTo:
 ## 3. 后果
 
 - 下游现在就能用核心包实现任一种形态，不必等 SDK 内置。
-- 在 1:1 形态下，一个 Bot 需要同时用多个 runtime 或模型处理多件事时，不需要拆出多个 Agent 或分裂记忆；写记忆仍收口到唯一的 writer（协调者 `main`）和 dream，单 writer 不变量不被破坏。只有声明 `readerResourceFolders: true`、`capabilities.resume: true` 且 `!capabilities.durableLane` 的 adapter（非 durable Pi、Claude Code、Codex、agy）能作为执行者线程运行（[ADR-057](./ADR-057-bot-threads.md) D4、[ADR-064](./ADR-064-model-profiles-and-provider-selection.md) D4）。
+- 在 1:1 形态下，一个 Bot 需要同时用多个 runtime 或模型处理多件事时，不需要拆出多个 Agent 或分裂记忆；写记忆仍收口到唯一的 writer（协调者 `main`）和 dream，单 writer 不变量不被破坏。只有声明 `readerResourceFolders: true`、`capabilities.resume: true` 且 `!capabilities.durableLane` 的 adapter（非 durable Pi、Claude Code、Codex、agy）能作为执行者线程运行（[ADR-057](./ADR-0057-bot-threads.md) D4、[ADR-064](./ADR-0064-model-profiles-and-provider-selection.md) D4）。
 - Bot、线程、群与团队的状态和规则落在 K8 包或 Host 中，不放进核心包。核心包不 import K8 包，由 `check:release-graph` 保证。
 - 走 1:N 形态时还要处理下面这些问题，到时在对应的 issue 里定：
   1. **home 回收。** 会话多、寿命短，home 会越积越多。归档 Bot 目前不会删它的 home，回收规则需随保留策略一并确定。
   2. **跨会话的共享记忆。** 由 Host 放进每一轮的上下文；SDK 不加跨 Agent 的记忆。
   3. **persona 更新。** 每次更新要投影 N 次，成本随会话数线性增长。
-  4. **设备并发。** 设备上能同时跑的任务数不随 Agent 数线性扩张，受设备并发预算约束（K8 默认 `DEVICE_CONCURRENCY = 16`，其中 1 槽预留给 `main`，用户可在 Settings 调整，见 [ADR-057](./ADR-057-bot-threads.md) D3）。
+  4. **设备并发。** 设备上能同时跑的任务数不随 Agent 数线性扩张，受设备并发预算约束（K8 默认 `DEVICE_CONCURRENCY = 16`，其中 1 槽预留给 `main`，用户可在 Settings 调整，见 [ADR-057](./ADR-0057-bot-threads.md) D3）。
   5. **发言规则和权限。** 沿用 K8 的做法：mention 模式、`memberMentions`、principal 校验。
 
 ## 4. 不采用的方案
