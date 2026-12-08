@@ -329,9 +329,9 @@ export function availableProviders(ledger: LedgerState, state: CollaborationStat
       && intentFor(ledger, turn.id)?.phase === 'inflight').length;
     const summary: ProviderSummary = {
       key, priority: index + 1, activeThreads,
-      ...(profile.status === 'classified' ? { tier: sourced(profile.tier), capabilities: profile.capabilities.map(sourced),
-        ...(profile.bestFor === undefined ? {} : { bestFor: sourced(profile.bestFor) }) } : {}),
+      ...(profile.status === 'classified' ? { tier: sourced(profile.tier), capabilities: profile.capabilities.map(sourced) } : {}),
       ...(profile.logicalModelId === undefined ? {} : { logicalModelId: profile.logicalModelId }),
+      ...(profile.status === 'classified' && profile.bestFor !== undefined ? { bestFor: sourced(profile.bestFor) } : {}),
       ...(profile.note === undefined ? {} : { note: sourced(profile.note) }),
       quota: read?.kind ?? (usesSubscription(provider) ? 'not_read' : 'unsupported'),
       ...(read === undefined ? {} : { quotaReadAt: read.readAt }),
