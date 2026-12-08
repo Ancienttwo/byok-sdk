@@ -79,7 +79,7 @@ export function FinanceBody(props: FinanceBodyProps) {
         <EventTimelineCard
           snapshot={props.item.snapshot}
           locale={props.locale}
-          allowedOrigins={props.allowedOrigins}
+          allowedOrigins={[...props.allowedOrigins]}
           onExpand={() => props.onExpand()}
           onOpenLink={({ url }) => void openAllowedExternalUrl(url, props.allowedOrigins)}
         />
