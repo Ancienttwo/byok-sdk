@@ -54,11 +54,12 @@ appliesTo:
   - `relativeSpeed`：`fast` | `medium` | `slow`；
   - `relativeCost`：`low` | `medium` | `high`；
   - `bestFor`：一句简短的「适合做什么」。
-- 初始内置目录（对应 `repo-harness` `model-catalog.ts` 的 13 个逻辑模型）：
+- 内置目录（14 个逻辑模型）：
 
 | 逻辑模型 id | 厂商 | 额度账号 | 分类 | 能力标签 | 速度 / 成本 | 适合做什么 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `opus` | `anthropic` | `claude` | `deep` | `coding`, `frontend`, `vision`, `long_context`, `reasoning`, `tool_reliability` | `slow` / `high` | 复杂架构、多步骤工具协作与高要求代码和前端实现 |
+| `sonnet` | `anthropic` | `claude` | `deep` | `coding`, `frontend`, `vision`, `long_context`, `reasoning`, `tool_reliability` | `medium` / `medium` | 日常编码、写作与分析，速度与成本均衡 |
 | `agy-opus` | `anthropic` | `agy_other` | `deep` | `coding`, `frontend`, `vision`, `long_context`, `reasoning`, `tool_reliability` | `slow` / `high` | 经 Antigravity 账号运行的复杂编码、推理与前端任务 |
 | `fable` | `anthropic` | `claude` | `deep` | `coding`, `vision`, `long_context`, `reasoning`, `tool_reliability` | `slow` / `high` | 高难度方案评审、深度分析与复杂问题诊断 |
 | `haiku` | `anthropic` | `claude` | `fast` | `coding`, `vision`, `tool_reliability` | `fast` / `low` | 快速检索、轻量问答、信息整理与简单只读探索 |

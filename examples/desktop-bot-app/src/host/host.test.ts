@@ -721,6 +721,79 @@ describe('desktop Host composition', () => {
     }
   });
 
+  it('projects each provider model from its own runtime entry and current template admission', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const claude = new DesktopResultRuntime('claude');
+    Object.defineProperty(claude, 'descriptor', { value: {
+      ...claude.descriptor, selectionModes: ['device-default', 'subscription'], supportsEffort: true,
+    } });
+    let release!: (catalog: runtimeAdapters.RuntimeModelCatalog) => void;
+    const listModels = vi.fn(() => new Promise<runtimeAdapters.RuntimeModelCatalog>(resolve => { release = resolve; }));
+    Object.defineProperty(claude, 'listModels', { value: listModels });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([claude]);
+    try {
+      const host = await composeHost(options());
+      try {
+        const view = () => host.domains.handlers['settings.providers'](undefined);
+        // Admission waits for the daemon's first runtime detection.
+        await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:opus')).toMatchObject({ admitted: true }));
+        const initial = await view();
+        for (const model of initial.models) {
+          expect(model.effortLevels).toBeUndefined();
+          expect(model.modelName).toBeUndefined();
+          expect(model.modelUnavailable).toBeUndefined();
+        }
+        await view();
+        expect(listModels).toHaveBeenCalledOnce();
+        release({ kind: 'ok', models: [
+          { id: 'default', resolvedId: 'opus', displayName: 'Default', effortLevels: ['low', 'medium', 'high'] },
+          { id: 'opus', displayName: 'Opus', effortLevels: ['low', 'medium', 'high', 'max'] },
+          { id: 'sonnet-native', resolvedId: 'sonnet', displayName: 'Sonnet', effortLevels: ['low', 'medium', 'high'] },
+          { id: 'haiku', displayName: 'Haiku' },
+          { id: 'fable', displayName: 'Fable', disabled: { reason: 'plan_required' } },
+        ] });
+        await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:opus'))
+          .toMatchObject({ modelName: 'Opus', effortLevels: ['low', 'medium', 'high', 'max'] }));
+        const rows = (await view()).models;
+        expect(rows.find(model => model.id === 'claude')).toMatchObject({ effortLevels: ['low', 'medium', 'high'] });
+        expect(rows.find(model => model.id === 'claude:sonnet'))
+          .toMatchObject({ modelName: 'Sonnet', effortLevels: ['low', 'medium', 'high'] });
+        expect(rows.find(model => model.id === 'claude:haiku')).toMatchObject({ modelName: 'Haiku' });
+        expect(rows.find(model => model.id === 'claude:haiku')?.effortLevels).toBeUndefined();
+        expect(rows.find(model => model.id === 'claude:opus')?.modelUnavailable).toBeUndefined();
+        expect(rows.find(model => model.id === 'claude:fable')).toMatchObject({ modelUnavailable: 'plan_required' });
+        expect(listModels).toHaveBeenCalledOnce();
+        // A list read once is read again after 5 minutes: a model enabled later (a CLI upgrade) comes back.
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000);
+        try {
+          await view();
+          expect(listModels).toHaveBeenCalledTimes(2);
+          release({ kind: 'ok', models: [
+            { id: 'default', resolvedId: 'opus', displayName: 'Default', effortLevels: ['low', 'medium', 'high'] },
+            { id: 'fable', displayName: 'Fable', effortLevels: ['low', 'high'] },
+          ] });
+          await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:fable'))
+            .toMatchObject({ modelName: 'Fable', effortLevels: ['low', 'high'] }));
+          expect((await view()).models.find(model => model.id === 'claude:fable')?.modelUnavailable).toBeUndefined();
+          expect(listModels).toHaveBeenCalledTimes(2);
+        } finally {
+          clock.mockRestore();
+        }
+        const status = host.daemon.status();
+        const unavailable = vi.spyOn(host.daemon, 'status').mockReturnValue({ ...status, runtimes: [] });
+        try {
+          expect((await view()).models.every(model => model.admitted === false)).toBe(true);
+        } finally {
+          unavailable.mockRestore();
+        }
+      } finally {
+        await host.close();
+      }
+    } finally {
+      adapters.mockRestore();
+    }
+  });
+
   it('persists provider configuration through the settings bridge, refuses an unqualified coordinator, and clears exhaustion (ADR-064 D3/D5/D6)', { timeout: 60_000 }, async () => {
     await makeRoot();
     const pi = new ResultStubAdapter();
@@ -736,8 +809,13 @@ describe('desktop Host composition', () => {
     const plain = new ResultStubAdapter();
     Object.defineProperty(plain, 'descriptor', { value: {
       ...plain.descriptor, id: 'codex', coordinator: undefined, requiresMcpToolsetToolObservation: false,
+      selectionModes: ['device-default', 'subscription'],
       capabilities: { ...plain.descriptor.capabilities, resume: true },
     } });
+    const plainListModels = vi.fn(async () => ({ kind: 'ok', models: [
+      { id: 'plain-model', default: true, displayName: 'Plain model', effortLevels: ['high'] },
+    ] } as const));
+    Object.defineProperty(plain, 'listModels', { value: plainListModels });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([pi, plain]);
     try {
       const config = options();
@@ -762,7 +840,11 @@ describe('desktop Host composition', () => {
           now.mockRestore();
         }
         expect(listCalls).toBe(2);
-        expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'codex')?.effortLevels).toBeUndefined();
+        const listed = (await handlers['settings.providers'](undefined)).models;
+        expect(listed.find(model => model.id === 'codex')).toMatchObject({ modelName: 'Plain model', effort: false });
+        expect(listed.find(model => model.id === 'codex')?.effortLevels).toBeUndefined();
+        expect(listed.find(model => model.id === 'codex:sol')).toMatchObject({ modelUnavailable: 'not_listed' });
+        expect(plainListModels).toHaveBeenCalledOnce();
         await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'codex' } }))
           .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_coordinator_model:/) });
         const saved = await handlers['settings.setProviders']({

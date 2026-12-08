@@ -198,11 +198,14 @@ export interface ProviderModelView {
   readonly executor: boolean;
   /** Whether this model's runtime takes a per-task reasoning effort (the composer pick's `effort`, ADR-064 D6). */
   readonly effort: boolean;
-  /**
-   * The efforts this runtime's default model takes, in the runtime's own order (its model list's `effortLevels`), for
-   * the composer's 思考深度. Absent until the Host has read the list, or when the runtime names none.
-   */
+  /** This row's listed model efforts; absent before reading, when none, for key profiles or runtimes without effort support. */
   readonly effortLevels?: readonly string[];
+  /** This row's model display name from the runtime's list; absent before reading or when none is named. */
+  readonly modelName?: string;
+  /** Listed model's disabled reason, or `not_listed`; absent before reading or when available, and for key profiles. */
+  readonly modelUnavailable?: string;
+  /** Whether the runtime admits this row's catalog template now; false when there is no template. */
+  readonly admitted: boolean;
   readonly keyProfile: boolean;
   /** App-level merged effective profile (`mergeModelProfile(logicalModelId, configuration.overlays?.[id])`). */
   readonly effective: EffectiveModelProfile;
