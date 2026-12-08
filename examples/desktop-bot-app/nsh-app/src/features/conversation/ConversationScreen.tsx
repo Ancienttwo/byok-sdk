@@ -205,6 +205,7 @@ export function ConversationScreen() {
                         cancellable={current().cancellable}
                         archived={selected().archived}
                         hostRunning={hostReady()}
+                        bot={selected()}
                       />
                     </If>
                   </View>

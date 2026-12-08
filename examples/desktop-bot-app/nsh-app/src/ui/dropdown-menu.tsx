@@ -16,6 +16,8 @@ export interface DropdownMenuProps {
   open?: boolean | null;
   onOpenChange?: (open: boolean) => void;
   align?: "start" | "center" | "end";
+  /** The side of the trigger it opens on (default below; the chat composer's + opens above). */
+  placement?: "top" | "bottom";
   testID?: string;
   /** `DropdownMenuItem`s, labels, groups and separators (shadcn/ui's `DropdownMenuContent`). */
   children?: JSX.Element;
@@ -35,6 +37,7 @@ export function DropdownMenu(props: DropdownMenuProps) {
       testID={props.testID}
       open={props.open}
       align={props.align}
+      placement={props.placement}
       offset={4}
       trigger={props.trigger}
       popupClass={cn(popupSurface, "min-w-32 p-1")}
@@ -61,6 +64,8 @@ export interface DropdownMenuItemProps {
   shortcut?: string;
   /** What a screen reader says, where the text alone is not enough. */
   accessibilityLabel?: string;
+  /** A muted second line under the text (the chat composer's + menu). */
+  description?: string;
   testID?: string;
   onSelect?: () => void;
   children: string;
@@ -75,22 +80,32 @@ export function DropdownMenuItem(props: DropdownMenuItemProps) {
       disabled={Boolean(props.disabled)}
       destructive={destructive()}
       closeOnSelect={props.closeOnSelect}
-      accessibilityLabel={props.accessibilityLabel ?? props.children}
+      accessibilityLabel={props.accessibilityLabel ?? (props.description === undefined ? props.children : `${props.children}, ${props.description}`)}
       onSelect={props.onSelect}
       class={cn(popupItem, destructive() && "hover:bg-destructive/10 focus:bg-destructive/10 dark:hover:bg-destructive/20 dark:focus:bg-destructive/20")}
     >
-      <ItemContent icon={props.icon} shortcut={props.shortcut} destructive={destructive()} text={props.children} />
+      <ItemContent icon={props.icon} shortcut={props.shortcut} destructive={destructive()} text={props.children} description={props.description} />
     </BaseMenuItem>
   );
 }
 
-function ItemContent(props: { icon?: IconName; shortcut?: string; destructive?: boolean; text: string }) {
+function ItemContent(props: { icon?: IconName; shortcut?: string; destructive?: boolean; text: string; description?: string }) {
   return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-2">
+    <View class={cn("min-w-0 flex-1 flex-row gap-2", props.description === undefined ? "items-center" : "items-start py-0.5")}>
       <If when={props.icon !== undefined}>
         <Icon name={props.icon!} class={props.destructive ? "text-destructive" : "text-muted-foreground"} />
       </If>
-      <Text class={cn("flex-1 text-sm", props.destructive ? "text-destructive" : "text-popover-foreground")}>{props.text}</Text>
+      <If
+        when={props.description}
+        else={<Text class={cn("flex-1 text-sm", props.destructive ? "text-destructive" : "text-popover-foreground")}>{props.text}</Text>}
+      >
+        {(description) => (
+          <View class="min-w-0 flex-1 gap-0.5">
+            <Text class={cn("text-sm", props.destructive ? "text-destructive" : "text-popover-foreground")}>{props.text}</Text>
+            <Text class="text-xs text-muted-foreground">{description()}</Text>
+          </View>
+        )}
+      </If>
       <If when={Boolean(props.shortcut)}>
         <DropdownMenuShortcut>{props.shortcut!}</DropdownMenuShortcut>
       </If>
@@ -155,6 +170,8 @@ export function DropdownMenuShortcut(props: { children: string }) {
 
 export interface DropdownMenuSubProps {
   label: string;
+  /** A muted second line under the label. */
+  description?: string;
   icon?: IconName;
   disabled?: boolean;
   testID?: string;
@@ -172,7 +189,7 @@ export function DropdownMenuSub(props: DropdownMenuSubProps) {
         // `testID` (its AutomationId on Windows), as `Select`'s trigger does.
         <View testID={props.testID} accessibilityLabel={props.label} class={cn(popupItem, focusRing)}>
           <Foreground.Provider value="text-muted-foreground">
-            <ItemContent icon={props.icon} text={props.label} />
+            <ItemContent icon={props.icon} text={props.label} description={props.description} />
             <Icon name="chevron-right" class="text-muted-foreground" />
           </Foreground.Provider>
         </View>
