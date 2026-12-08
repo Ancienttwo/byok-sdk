@@ -46,6 +46,7 @@ import {
 } from './widgets/protocol.ts';
 import { filePortStore } from './loopback-port.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
+import { catalogRuntimePath, catalogToolsRoot } from './tools/dependency-plan.ts';
 
 export interface HostCompositionOptions {
   readonly productId: string;
@@ -478,6 +479,14 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         agy: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
+    const toolsRoot = catalogToolsRoot(options.hostStorageRoot);
+    for (const adapter of adapters) {
+      const runtimeEnvironment = adapter.runtimeEnvironment.bind(adapter);
+      adapter.runtimeEnvironment = async () => {
+        const runtime = await runtimeEnvironment();
+        return { ...runtime, env: await catalogRuntimePath(toolsRoot, runtime.env) };
+      };
+    }
     // ADR-057 D2: a local `main` answers with widgets, so render_widget counts as a read there (it only shows the
     // reply in this conversation). Reports stay writes; cloud-origin offers keep render_widget a write (ADR-065 D4b).
     const widgetRules = (origin: RequestOrigin) => options.widgetServer

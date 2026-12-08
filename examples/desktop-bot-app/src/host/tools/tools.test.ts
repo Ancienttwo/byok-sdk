@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG, catalogEntryFolder, materializeCatalogEntry, type CatalogEntry } from './catalog.ts';
 import { toolsDomain } from './domain.ts';
+import { catalogRuntimePath } from './dependency-plan.ts';
 import { missingFor, needsCheck, type NeedsCheck } from './needs.ts';
 import { logicalId, programResolver, scanAgentTools, type ScanPlaces } from './scan.ts';
 
@@ -144,6 +145,192 @@ describe('Settings › Tools: import from my AIs (#2896)', () => {
     expect(resolve('npx')).toBeUndefined();
     expect(resolve('-x')).toBeUndefined();
     expect(resolve('bin/uvx')).toBeUndefined();
+  });
+});
+
+function installFixture(entries: readonly CatalogEntry[], options: NonNullable<Parameters<typeof toolsDomain>[1]['dependencies']>, needs?: NeedsCheck) {
+  const root = mkdtempSync(path.join(tmpdir(), 'catalog-install-'));
+  const skills: { id: string; source: { path: string } }[] = [];
+  const changed = vi.fn();
+  const context = {
+    changed,
+    skills: {
+      list: async () => ({ revision: `s${skills.length}`, skills }),
+      add: async ({ id, path: folder }: { id: string; path: string }) => {
+        skills.push({ id, source: { path: folder } });
+        return { ok: true as const };
+      },
+    },
+    mcpToolsets: { toolsets: async () => ({ revision: 't0', toolsets: [] }) },
+  } as unknown as Parameters<typeof toolsDomain>[0];
+  const domain = toolsDomain(context, {
+    entries, catalogRoot: path.join(root, 'catalog'), places: async () => at(root, { PATH: path.join(root, 'existing-bin') }),
+    dependencies: { platform: 'darwin', arch: 'x64', ...options }, ...(needs === undefined ? {} : { needs }),
+  });
+  const card = async (id: string) => (await domain.handlers['tools.catalog'](undefined)).entries.find(entry => entry.id === id)!;
+  return { root, domain, skills, changed, card };
+}
+
+function testCard(id: string, needs: CatalogEntry['needs']): CatalogEntry {
+  return { ...CATALOG.find(entry => entry.id === 'weekly-report')!, id, needs };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+const archiveBytes = 'fake archive content';
+const archiveDigest = createHash('sha256').update(archiveBytes).digest('hex');
+const micromambaMetadata = () => Response.json({
+  tag_name: '2.10.0-0', assets: [{ name: 'micromamba-osx-64', digest: `sha256:${archiveDigest}` }],
+});
+
+describe('Settings › Tools: install catalog dependencies (#2903)', () => {
+  it('refuses a micromamba archive with a different release digest before running it', async () => {
+    const run = vi.fn();
+    const fetch = vi.fn(async (url: string) => url.startsWith('https://api.github.com/') ? micromambaMetadata() : new Response('different archive'));
+    const { root, domain, card, skills } = installFixture([testCard('needs-python', { programs: ['python3'] })], { fetch: fetch as typeof globalThis.fetch, run });
+    try {
+      expect((await card('needs-python')).install).toEqual({ supported: true, items: [{ kind: 'files', bytes: expect.any(Number) }] });
+      expect(await domain.handlers['tools.install']({ id: 'needs-python' })).toEqual({ queued: true });
+      await vi.waitFor(async () => expect((await card('needs-python')).progress).toMatchObject({ state: 'failed', error: 'checksum' }));
+      expect(run).not.toHaveBeenCalled();
+      expect(existsSync(path.join(root, 'env', 'installed.json'))).toBe(false);
+      expect(skills).toEqual([]);
+    } finally {
+      await domain.close?.();
+    }
+  });
+
+  it('cancels an active download without running the installer or adding the skill', async () => {
+    const started = deferred<void>();
+    const run = vi.fn();
+    const fetch = vi.fn(async (url: string, options: RequestInit) => {
+      if (url.startsWith('https://api.github.com/')) return micromambaMetadata();
+      started.resolve();
+      return new Promise<Response>((_resolve, reject) => options.signal!.addEventListener('abort', () => reject(options.signal!.reason), { once: true }));
+    });
+    const { domain, card, skills } = installFixture([testCard('needs-python', { programs: ['python3'] })], { fetch: fetch as typeof globalThis.fetch, run });
+    try {
+      await domain.handlers['tools.install']({ id: 'needs-python' });
+      await started.promise;
+      expect((await card('needs-python')).progress?.state).toBe('downloading');
+      expect(await domain.handlers['tools.installCancel']({ id: 'needs-python' })).toEqual({ cancelled: true });
+      await vi.waitFor(async () => expect((await card('needs-python')).progress).toMatchObject({ state: 'failed', error: 'cancelled' }));
+      expect(run).not.toHaveBeenCalled();
+      expect(skills).toEqual([]);
+    } finally {
+      await domain.close?.();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('queues two cards behind one LibreOffice extraction and adds both after rechecking', async () => {
+    const started = deferred<void>();
+    const download = deferred<Response>();
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/stable/')) return new Response('<a href="26.8.2/">old</a><a href="26.8.3/">latest</a>');
+      expect(url).toContain('/26.8.3/mac/x86_64/LibreOffice_26.8.3_MacOS_x86-64.dmg');
+      if (url.endsWith('.sha256')) return new Response(`${archiveDigest}  LibreOffice_26.8.3_MacOS_x86-64.dmg`);
+      started.resolve();
+      return download.promise;
+    });
+    const run = vi.fn(async (file: string, args: readonly string[]) => {
+      if (file !== '/usr/bin/ditto') return;
+      const bin = path.join(args[1]!, 'Contents', 'MacOS');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(path.join(bin, 'soffice'), '', { mode: 0o755 });
+    });
+    const { root, domain, card, skills } = installFixture(['word', 'slides'].map(id => testCard(id, { programs: ['soffice'] })),
+      { fetch: fetch as typeof globalThis.fetch, run }, async () => ({
+        programs: new Set(existsSync(path.join(root, 'libreoffice', 'installed.json')) ? [] : ['soffice']), modules: new Set(),
+      }));
+    try {
+      await domain.handlers['tools.install']({ id: 'word' });
+      await started.promise;
+      await domain.handlers['tools.install']({ id: 'slides' });
+      expect((await card('slides')).progress?.state).toBe('queued');
+      download.resolve(new Response(archiveBytes));
+      await vi.waitFor(async () => expect((await card('slides')).status).toBe('added'));
+      expect(skills.map(skill => skill.id)).toEqual(['word', 'slides']);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(run.mock.calls.map(([file, args]) => [file, args[0]])).toEqual([
+        ['/usr/bin/hdiutil', 'attach'], ['/usr/bin/ditto', expect.any(String)], ['/usr/bin/hdiutil', 'detach'],
+      ]);
+      expect(await domain.handlers['tools.installed'](undefined)).toEqual({ items: [{ kind: 'libreoffice', bytes: expect.any(Number) }] });
+      expect(await domain.handlers['tools.uninstall']({ kind: 'libreoffice' })).toEqual({ ok: true });
+      expect(await domain.handlers['tools.installed'](undefined)).toEqual({ items: [] });
+      expect((await card('slides')).status).toBe('needs_program');
+      expect(skills).toHaveLength(2);
+    } finally {
+      download.resolve(new Response(archiveBytes));
+      await domain.close?.();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('counts LibreOffice in the user Applications folder without managing or downloading it', async () => {
+    const fetch = vi.fn();
+    const { root, domain, card } = installFixture([testCard('word', { programs: ['soffice'] })], { fetch });
+    try {
+      const bin = path.join(root, 'Applications', 'LibreOffice.app', 'Contents', 'MacOS');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(path.join(bin, 'soffice'), '', { mode: 0o755 });
+      expect((await card('word')).status).toBe('addable');
+      await domain.handlers['tools.install']({ id: 'word' });
+      await vi.waitFor(async () => expect((await card('word')).status).toBe('added'));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(await domain.handlers['tools.installed'](undefined)).toEqual({ items: [] });
+    } finally {
+      await domain.close?.();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('puts the managed env on PATH and extends it only with missing tools', async () => {
+    const fetch = vi.fn(async (url: string) => url.startsWith('https://api.github.com/') ? micromambaMetadata() : new Response(archiveBytes));
+    const run = vi.fn(async (_file: string, args: readonly string[]) => {
+      const prefix = args[args.indexOf('--prefix') + 1]!;
+      const bin = path.join(prefix, 'bin');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+      if (args.includes('pandoc')) writeFileSync(path.join(bin, 'pandoc'), '', { mode: 0o755 });
+    });
+    const { root, domain, card, skills } = installFixture([
+      testCard('slides', { programs: ['node'], python: [{ module: 'PIL', package: 'Pillow' }, { module: 'pptx', package: 'python-pptx' }] }),
+      testCard('word', { programs: ['pandoc'] }),
+    ], { fetch: fetch as typeof globalThis.fetch, run });
+    try {
+      const bin = path.join(root, 'existing-bin');
+      mkdirSync(bin);
+      writeFileSync(path.join(bin, 'node'), '', { mode: 0o755 });
+      await domain.handlers['tools.install']({ id: 'slides' });
+      await vi.waitFor(async () => expect((await card('slides')).status).toBe('added'));
+      const args = run.mock.calls[0]![1];
+      expect(args.slice(-3)).toEqual(['python=3.12', 'pillow', 'python-pptx']);
+      const env = await catalogRuntimePath(root, { PATH: bin }, 'darwin', root);
+      expect(env.PATH.split(path.delimiter)).toEqual([path.join(args[args.indexOf('--prefix') + 1]!, 'bin'), bin]);
+      await domain.handlers['tools.install']({ id: 'word' });
+      await vi.waitFor(async () => expect((await card('word')).status).toBe('added'));
+      expect(run.mock.calls[1]![1].slice(-4)).toEqual(['python=3.12', 'pillow', 'python-pptx', 'pandoc']);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(skills.map(skill => skill.id)).toEqual(['slides', 'word']);
+    } finally {
+      await domain.close?.();
+    }
+  });
+
+  it('keeps a LibreOffice card unsupported on Linux when soffice is missing', async () => {
+    const fetch = vi.fn();
+    const missing: NeedsCheck = async () => ({ programs: new Set(['soffice']), modules: new Set() });
+    const { domain, card } = installFixture([testCard('word', { programs: ['soffice'] })], { platform: 'linux', fetch }, missing);
+    try {
+      expect((await card('word')).install).toEqual({ supported: false, items: [{ kind: 'libreoffice', bytes: expect.any(Number) }] });
+      await domain.handlers['tools.install']({ id: 'word' });
+      await vi.waitFor(async () => expect((await card('word')).progress).toMatchObject({ state: 'failed', error: 'unsupported_platform' }));
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      await domain.close?.();
+    }
   });
 });
 

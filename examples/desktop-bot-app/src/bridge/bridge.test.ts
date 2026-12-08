@@ -99,12 +99,13 @@ describe('desktop bridge', () => {
       'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
       'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.deleteSecret',
       'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode', 'agents.rename', 'agents.setPaused', 'agents.remove',
-      'tools.scan', 'tools.import', 'tools.catalog', 'tools.add',
+      'tools.scan', 'tools.import', 'tools.catalog', 'tools.add', 'tools.install', 'tools.installCancel', 'tools.installed', 'tools.uninstall',
     ]));
     expect(contract.hostMethods).toEqual(expect.arrayContaining([
       'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
       'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.deleteSecret',
       'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode', 'tools.scan', 'tools.import', 'tools.catalog', 'tools.add',
+      'tools.install', 'tools.installCancel', 'tools.installed', 'tools.uninstall',
     ]));
     expect(contract.rendererMethods).not.toContain('watch.verifyEditor');
     expect(contract.hostMethods).not.toContain('watch.verifyEditor');
