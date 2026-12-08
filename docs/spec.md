@@ -314,9 +314,11 @@ and makes no network request.
 - `PI_DEFAULT_THINKING_LEVEL` is generated from the pinned
   `@earendil-works/pi-coding-agent`; a client test fails on drift. When `off`
   is a selected model's only level, as for a non-reasoning model, the level is
-  `off`, which the schema requires. Otherwise selecting a model sets the
-  default level only when the model supports it, and leaves the level unset
-  and required when it does not. A stored profile keeps its stored level.
+  `off`, which the schema requires. Otherwise selecting a model sets the level
+  Pi itself would run it at: the default level, clamped to the model's levels
+  as pi-ai `clampThinkingLevel` clamps it (the nearest higher level, else the
+  nearest lower one). A client test compares the two rules. A Host may show
+  that level as its automatic choice. A stored profile keeps its stored level.
 - `createModelRouteDraft`, `applyModelRouteChange`, `modelRouteView`,
   `validateModelRoute` and `modelRouteSubmission` take a draft and a context
   (catalog, stored public profile state, Host policy). Errors are field codes

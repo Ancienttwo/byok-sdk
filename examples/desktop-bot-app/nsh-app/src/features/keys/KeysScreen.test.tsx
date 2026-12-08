@@ -158,7 +158,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     expect(busyApp.shows("id:keys-models-refusal")).toBe(true);
   });
 
-  test("submits new provider configure via keys.submit, clears secret before bridge call, shows receipt, and reloads list", async () => {
+  test("submits new provider configure via keys.submit, clears secret before bridge call, shows receipt, and reloads list; a second account for the provider gets the next id", async () => {
     // Direct synchronous pre-bridge clearing check on shared submitModelRoute + createBridge.
     const ctx = modelRouteContext();
     const changes: ModelRouteChange[] = [
@@ -200,8 +200,8 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     const calls: { method: string; params: unknown }[] = [];
     let listCalls = 0;
     const savedStatus = makeStoredStatus({
-      profile_ref: "zai-ui",
-      display_name: "ZAI UI",
+      profile_ref: "zai",
+      display_name: "Z.AI · glm-4.7",
       profile_revision: "rev-2",
     });
 
@@ -233,13 +233,15 @@ describe("KeysScreen (#2461 Slice 2)", () => {
 
     await app.waitFor("text:No provider profiles stored");
 
-    await app.type("id:keys-field-profile_ref", "zai-ui");
-    await app.type("id:keys-field-display_name", "ZAI UI");
+    // Provider, model and key only: the id and Name come from the provider and model.
+    expect(app.shows("id:keys-field-profile_ref")).toBe(false);
     await app.press("id:keys-field-provider_kind");
     await app.press("text:Z.AI");
     await app.waitFor("id:keys-field-model");
     await app.press("id:keys-field-model-select");
     await app.press("text:glm-4.7 (openai-completions)");
+    expect(app.shows("id:keys-field-display_name")).toBe(false);
+    expect(app.shows("id:keys-field-thinking_level >> text:Auto (Medium)")).toBe(true);
 
     const uiSecret = "sk-ui-configure-secret-99";
     await app.type("id:keys-field-secret", uiSecret);
@@ -252,7 +254,7 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     await app.waitUntil(() => secretAtSubmit !== undefined);
     expect(secretAtSubmit).toBe("");
     await app.waitFor("id:keys-receipt");
-    await app.waitFor("id:keys-stored-zai-ui");
+    await app.waitFor("id:keys-stored-zai");
 
     expect(listCalls).toBe(2);
     const submitCalls = calls.filter((entry) => entry.method === "keys.submit");
@@ -260,13 +262,27 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     const payload = submitCalls[0]!.params as Extract<CustodyChange, { op: "configure" }>;
     expect(payload.op).toBe("configure");
     expect(payload.secret).toBe(uiSecret);
-    expect(payload.configuration.profile_ref).toBe("zai-ui");
-    expect(payload.configuration.display_name).toBe("ZAI UI");
+    expect(payload.configuration.profile_ref).toBe("zai");
+    expect(payload.configuration.display_name).toBe("Z.AI · glm-4.7");
     expect(payload.configuration.provider_kind).toBe("zai");
     expect(payload.configuration.model).toBe("glm-4.7");
+    expect(payload.configuration.pi_model?.thinkingLevel).toBe("medium");
 
-    expect(app.shows("text:Saved ZAI UI")).toBe(true);
+    expect(app.shows("text:Saved Z.AI · glm-4.7")).toBe(true);
     expect(app.texts().join("\n").includes(uiSecret)).toBe(false);
+
+    // The refreshed list holds `zai`, so a second Z.AI account never replaces the first.
+    secretAtSubmit = undefined;
+    await app.press("id:keys-field-provider_kind");
+    await app.press("text:Z.AI");
+    await app.waitFor("id:keys-field-model");
+    await app.press("id:keys-field-model-select");
+    await app.press("text:glm-4.7 (openai-completions)");
+    await app.type("id:keys-field-secret", "sk-second-account");
+    await app.press("id:keys-save-btn");
+    await app.waitUntil(() => secretAtSubmit !== undefined);
+    const second = calls.filter((entry) => entry.method === "keys.submit")[1]!.params as Extract<CustodyChange, { op: "configure" }>;
+    expect(second.configuration.profile_ref).toBe("zai-2");
   });
 
   test("editing stored profile preserves keep + enabled, and shows a local refusal without resubmitting", async () => {
@@ -302,6 +318,8 @@ describe("KeysScreen (#2461 Slice 2)", () => {
     await app.press("id:keys-stored-zai-edit");
     expect(app.shows("text:Edit Original Name")).toBe(true);
 
+    await app.press("id:keys-advanced-toggle");
+    await app.waitFor("id:keys-field-display_name");
     await app.clear("id:keys-field-display_name");
     await app.type("id:keys-field-display_name", "Renamed GLM");
     await app.press("id:keys-save-btn");
@@ -449,7 +467,11 @@ describe("KeysScreen (#2461 Slice 2)", () => {
       }),
     });
 
+    await app.press("id:keys-field-provider_kind");
+    await app.press("text:Z.AI");
+    await app.press("id:keys-advanced-toggle");
     await app.waitFor("id:keys-field-display_name");
+    await app.clear("id:keys-field-display_name");
     await app.type("id:keys-field-display_name", "中文配置名称");
     expect(app.value("id:keys-field-display_name")).toBe("中文配置名称");
   });

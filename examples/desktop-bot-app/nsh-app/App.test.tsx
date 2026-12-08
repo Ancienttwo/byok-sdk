@@ -272,8 +272,6 @@ describe("BYOK NSH Foundations Gallery", () => {
     expect(app.shows("text:Starting")).toBe(false);
 
     // A valid draft still cannot be saved: keys.submit would only refuse with host_exited.
-    await app.type("id:keys-field-profile_ref", "zai-ui");
-    await app.type("id:keys-field-display_name", "ZAI UI");
     await app.press("id:keys-field-provider_kind");
     await app.press("text:Z.AI");
     await app.waitFor("id:keys-field-model");
