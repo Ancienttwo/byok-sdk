@@ -1670,5 +1670,13 @@
   "recovery.exportedReports": "The problem report is in your Downloads folder. Send it to us if you need help.",
   "recovery.exportedApp": "The problem report is saved.",
   "startup.cause.otherCopy": "%{product} can’t open because another copy of its data on this computer is using the same sign-in. Export a problem report and send it to us, and we’ll sort it out.",
-  "startup.cause.removed": "This computer was removed from your account, so %{product} stopped."
+  "startup.cause.removed": "This computer was removed from your account, so %{product} stopped.",
+  "update.auto": "Update automatically",
+  "update.autoDetail": "Downloads new versions in the background. You choose when to restart.",
+  "update.autoSaveFailed": "Couldn’t save this setting. Try again.",
+  "update.checkHintAuto": "The app also checks by itself every few hours.",
+  "update.readyTitle": "Version %{version} is ready",
+  "update.readyDetail": "Restart to start using it. Work in progress stops.",
+  "update.manualTitle": "Version %{version} is available",
+  "update.manualDetail": "Download it and install it to update %{product}."
 }
