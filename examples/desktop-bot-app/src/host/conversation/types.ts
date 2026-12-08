@@ -23,12 +23,33 @@ export interface BoardView {
   readonly deviceName: string;
 }
 
+/** The longest memory file `bot.memory` reads out for the right panel's preview; a longer one shows no text. */
+export const MEMORY_PREVIEW_MAX_BYTES = 262_144;
+
+/** One regular file under `notes/`: its path below `notes/` with `/` separators, its size and when it last changed. */
+export interface MemoryNoteFile {
+  readonly name: string;
+  readonly bytes: number;
+  readonly modifiedAt: string;
+}
+
 /** One Bot's memory (`bot.memory`): its Agent home's files and K8's dream record. `null` marks a value the Host cannot read. */
 export interface BotMemory {
-  /** `MEMORY.md`. Over `limitBytes`, the device fails the Bot's tasks before they start. */
-  readonly resident: { readonly byteCount: number; readonly limitBytes: number; readonly overLimit: boolean } | null;
-  /** The regular files under `notes/`. */
-  readonly notes: { readonly count: number; readonly bytes: number } | null;
+  /**
+   * `MEMORY.md`. Over `limitBytes`, the device fails the Bot's tasks before they start. `text` is its content for the
+   * right panel's memory tab, null when it is longer than {@link MEMORY_PREVIEW_MAX_BYTES} or not UTF-8 readable.
+   */
+  readonly resident: {
+    readonly byteCount: number; readonly limitBytes: number; readonly overLimit: boolean;
+    readonly modifiedAt: string; readonly text: string | null;
+  } | null;
+  /** The regular files under `notes/`, most recently changed first. */
+  readonly notes: { readonly count: number; readonly bytes: number; readonly files: readonly MemoryNoteFile[] } | null;
+  /**
+   * The note `bot.memory` was asked for (`note`, one of `notes.files[].name`): its text, null when longer than
+   * {@link MEMORY_PREVIEW_MAX_BYTES}. Absent when no note was asked for; a name `notes.files` does not list is refused.
+   */
+  readonly note?: { readonly name: string; readonly text: string | null };
   /** How this Bot's last dream occurrence ended (K8's `snapshot().dreams`); null before its first. `at` is ISO 8601. */
   readonly lastDream: (Pick<DreamRecord, 'outcome' | 'reason' | 'template' | 'fallback'> & { readonly at: string }) | null;
   /**

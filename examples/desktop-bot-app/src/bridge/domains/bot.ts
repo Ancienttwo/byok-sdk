@@ -78,7 +78,8 @@ export interface BotMethods {
   /** Archives a Bot for good. */
   'bot.archive': { params: { id: string }; result: null };
   /** One Bot's memory: `MEMORY.md` against its limit, its notes and its last dream. Read-only; an unknown Bot is refused. */
-  'bot.memory': { params: { botId: string }; result: BotMemory };
+  /** The Bot's memory files; with `note` (a name `notes.files` lists) also that note's text, for the memory tab. */
+  'bot.memory': { params: { botId: string; note?: string }; result: BotMemory };
   /**
    * Shell only (#2704): the absolute path of the Bot's `MEMORY.md`, for `shell.openMemory`. Refused for an unknown Bot
    * and when `MEMORY.md` is not a regular file.
