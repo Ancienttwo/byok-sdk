@@ -7,6 +7,7 @@ export type FoundToolSource = 'claude' | 'codex';
  * - `added`: this app already has it (same folder, or same id with the same program).
  * - `needs_key`: a local program that reads keys from its environment; the app cannot pass keys to a tool yet.
  * - `remote`: a server on the internet (HTTP); the app cannot connect to one yet.
+ * - `needs_program`: a local server whose program (`npx`, `uvx`, …) is not on this computer's `PATH`.
  * - `unsupported`: anything else (no usable name, switched off, unreadable entry).
  */
 export interface FoundTool {
@@ -17,7 +18,7 @@ export interface FoundTool {
   readonly description?: string;
   /** The id it would be saved under; absent when the name has no letters or digits to make one from. */
   readonly id?: string;
-  readonly status: 'importable' | 'added' | 'needs_key' | 'remote' | 'unsupported';
+  readonly status: 'importable' | 'added' | 'needs_key' | 'remote' | 'needs_program' | 'unsupported';
   /** Skill folder (Host-side only use; the renderer never shows it in main views). */
   readonly path?: string;
   readonly server?: { readonly command: string; readonly args: readonly string[] };
@@ -40,3 +41,53 @@ export interface ToolsImportResult {
   readonly results: readonly ImportOutcome[];
   readonly found: readonly FoundTool[];
 }
+
+/** The shelves of the Tools catalog (#2896), shown as category chips. */
+export type CatalogCategory = 'docs' | 'data' | 'design' | 'web' | 'finance' | 'writing' | 'calendar' | 'chat' | 'code';
+
+/** Who made a catalog entry: Anthropic's open skills, or this app's own. */
+export type CatalogPublisher = 'anthropic' | 'app';
+
+/** A program a catalog skill runs from `PATH`; the renderer names each one. */
+export type CatalogProgram = 'python3' | 'node' | 'soffice' | 'pandoc' | 'pdftoppm';
+
+/** Something a catalog skill needs that this computer does not have: a program, or a Python package by install name. */
+export type CatalogMissing =
+  | { readonly kind: 'program'; readonly name: CatalogProgram }
+  | { readonly kind: 'python'; readonly name: string };
+
+/**
+ * One entry of the Tools catalog that this repository maintains (`src/host/tools/catalog.ts`). Titles and descriptions
+ * live in the renderer's locale files under `tools.catalog.item.<id>.*`.
+ * - `added`: this app has the skill from this entry.
+ * - `addable`: one button downloads it (checked against the catalog) and adds it.
+ * - `needs_program`: this computer lacks something the skill runs (`missing`), so it cannot be added yet.
+ */
+export interface CatalogEntryView {
+  readonly id: string;
+  readonly kind: 'skill';
+  readonly category: CatalogCategory;
+  readonly publisher: CatalogPublisher;
+  /** Its publisher is who it says: an official source this repository pins by content. */
+  readonly verified: boolean;
+  /** On the 精选 shelf. */
+  readonly featured: boolean;
+  /** When the catalog took it in (YYYY-MM-DD); 新上架 lists the ones from the last 30 days. */
+  readonly addedOn: string;
+  readonly status: 'added' | 'addable' | 'needs_program';
+  /** What this computer still lacks for the skill; empty unless `needs_program`. */
+  readonly missing: readonly CatalogMissing[];
+}
+
+export interface ToolsCatalogView {
+  readonly entries: readonly CatalogEntryView[];
+}
+
+export interface ToolsAddParams {
+  /** A catalog entry's `id`. */
+  readonly id: string;
+}
+
+export type ToolsAddResult =
+  | { readonly ok: true; readonly id: string; readonly entries: readonly CatalogEntryView[] }
+  | { readonly ok: false; readonly code: string; readonly message: string; readonly entries: readonly CatalogEntryView[] };
