@@ -14,9 +14,10 @@ import {
   type ModelRouteFieldView,
   type ModelRouteModelChoice,
   type PiModelApi,
+  type PiThinkingLevel,
   type ProviderModelCapability,
 } from "@byok-sdk/keys/model-route";
-import { cleanup, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import {
   refusalOf,
   runLocked,
@@ -30,7 +31,7 @@ import {
 import { bridge, submitChange } from "../../bridge.ts";
 import { boardView, shellStart, startShell } from "../../store.ts";
 import { Section } from "../settings/SettingsLayout.tsx";
-import { Badge, Button, Card, Checkbox, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea, type ToastNotify } from "../../ui/index.ts";
+import { Badge, Button, Card, Checkbox, Collapsible, CollapsibleTrigger, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Field, FieldError, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea, type ToastNotify } from "../../ui/index.ts";
 
 const CHOICE_KEYS: Readonly<Record<string, string>> = {
   "custom": "keys.choice.custom",
@@ -54,7 +55,32 @@ function choiceTitle(choice: { value: string; label?: string | null }): string {
 }
 
 const CLEAR_CHOICE_VALUE = "__clear__";
+const AUTO_THINKING_VALUE = "__auto__";
 const MANUAL_MODEL_OPTION = "__manual__";
+const DISPLAY_NAME_MAX = 100;
+
+/**
+ * The connection fields a catalog vendor fills in itself. They sit under Advanced, which opens while one carries an
+ * error; a self-hosted (`custom`) endpoint shows them, since nothing fills them in there.
+ */
+const ADVANCED_FIELDS: ReadonlySet<ModelRouteFieldView["field"]> = new Set(["display_name", "adapter", "auth_mode", "base_url"]);
+
+/**
+ * A new profile's id: the provider id, numbered past the ids already stored, so a second account for the same
+ * provider never upserts over the first (`ProviderRegistry.configure` replaces a profile with the same id). The user
+ * never types it, and a stored profile keeps its own. No id while the stored list is unknown, which blocks Save.
+ */
+function allocateProfileRef(kind: string | null, statuses: readonly ProviderStatus[] | undefined): string {
+  if (kind === null || statuses === undefined) {
+    return "";
+  }
+  const taken = new Set(statuses.map((status) => status.profile_ref));
+  let candidate = kind;
+  for (let n = 2; taken.has(candidate); n += 1) {
+    candidate = `${kind}-${n}`;
+  }
+  return candidate;
+}
 
 type Listed =
   | { readonly statuses: readonly ProviderStatus[]; readonly refusal?: undefined }
@@ -164,6 +190,9 @@ export function KeysScreen(props: KeysScreenProps) {
   const context = signal<ModelRouteContext>(initialContext);
   const draft = signal<ModelRouteDraft>(initialDraft);
   const piModelText = signal(formatPiModelInitial(initialDraft));
+  // A new profile's Name follows the provider and model until the user types one.
+  const nameTouched = signal(false);
+  const advancedOpen = signal(false);
   const replaceSecret = signal("");
   const outcome = signal<SubmitOutcome | undefined>(undefined);
   // Single section lock shared across initial load, Save, Replace key, Remove, Reload, and post-receipt reload.
@@ -180,8 +209,55 @@ export function KeysScreen(props: KeysScreenProps) {
 
   // After a failed Host start every keys.submit would refuse with host_exited; only Reload retries the start.
   const startFailed = () => shellStart().status === "failed";
-  const view = () => modelRouteView(draft(), context());
-  const visibleFields = () => view().fields.filter((field) => field.visible);
+  /** The provider and model titles the form shows, as a new profile's default Name. */
+  const autoDisplayName = (current: ModelRouteDraft): string => {
+    const fields = modelRouteView(current, context()).fields;
+    const provider = fields
+      .find((entry) => entry.field === "provider_kind")
+      ?.choices?.find((choice) => choice.value === current.provider_kind);
+    if (provider === undefined) {
+      return "";
+    }
+    const model = (fields.find((entry) => entry.field === "model")?.choices as readonly ModelRouteModelChoice[] | null)
+      ?.find((choice) => choice.value === current.model && choice.api === current.model_api);
+    const modelTitle = model?.label ?? current.model.trim();
+    const name = modelTitle === "" ? choiceTitle(provider) : `${choiceTitle(provider)} · ${modelTitle}`;
+    return name.slice(0, DISPLAY_NAME_MAX).trimEnd();
+  };
+  /**
+   * The draft the SDK validates and submits: a new profile gets its id and, until typed, its Name from the Host.
+   * Computed once per change, as the view is: every field row reads them on each keystroke.
+   */
+  const routeDraft = computed((): ModelRouteDraft => {
+    const current = draft();
+    if (editing() !== null) {
+      return current;
+    }
+    return {
+      ...current,
+      profile_ref: allocateProfileRef(current.provider_kind, listed()?.statuses),
+      display_name: nameTouched() ? current.display_name : autoDisplayName(current),
+    };
+  });
+  const view = computed(() => modelRouteView(routeDraft(), context()));
+  const visibleFields = () => view().fields.filter((field) => field.visible && field.field !== "profile_ref");
+  const isAdvanced = (field: ModelRouteFieldView) => {
+    const kind = routeDraft().provider_kind;
+    return ADVANCED_FIELDS.has(field.field) && kind !== null && kind !== "custom";
+  };
+  const mainFields = () =>
+    visibleFields().filter((field) => !isAdvanced(field) && !(field.field === "display_name" && routeDraft().provider_kind === null));
+  const advancedFields = () => visibleFields().filter(isAdvanced);
+  // A field keeps its group while its value changes, so typing never remounts its control.
+  const advancedShown = () => advancedOpen() || advancedFields().some((field) => field.error !== null);
+  /** The level the SDK picks for the selected model when none is chosen: the draft re-resolved without a level. */
+  const autoThinkingLevel = computed((): PiThinkingLevel | null => {
+    const current = { ...routeDraft(), thinking_level: null };
+    const change: ModelRouteChange = current.model_source === "manual"
+      ? { field: "pi_model", value: current.pi_model }
+      : { field: "model", value: current.model, ...(current.model_api === null ? {} : { api: current.model_api }) };
+    return applyModelRouteChange(current, change, context()).thinking_level;
+  });
   const formTitle = () => {
     const s = editing();
     return s === null ? t("keys.addProvider") : t("keys.editProvider", { name: s.display_name });
@@ -205,6 +281,7 @@ export function KeysScreen(props: KeysScreenProps) {
     editing.set(nextStored);
     context.set(nextContext);
     draft.set(nextDraft);
+    nameTouched.set(false);
     piModelText.set(formatPiModelInitial(nextDraft));
     replaceSecret.set("");
     if (clearOutcome) {
@@ -213,6 +290,10 @@ export function KeysScreen(props: KeysScreenProps) {
   };
 
   const applyFieldChange = (change: ModelRouteChange) => {
+    if (change.field === "display_name") {
+      // Clearing the Name hands it back to the provider and model.
+      nameTouched.set(change.value !== "");
+    }
     const next = applyModelRouteChange(draft(), change, context());
     draft.set(next);
     if (change.field !== "pi_model" && next.pi_model === null && piModelText() !== "") {
@@ -256,7 +337,7 @@ export function KeysScreen(props: KeysScreenProps) {
     if (!currentView.valid || busy() || startFailed()) {
       return;
     }
-    const snapshotDraft = draft();
+    const snapshotDraft = routeDraft();
     const snapshotContext = context();
     const snapshotStored = editing();
     void run(() =>
@@ -353,7 +434,7 @@ export function KeysScreen(props: KeysScreenProps) {
         return (
           <Input
             testID={`keys-field-${fieldName}`}
-            value={draft()[fieldName]}
+            value={routeDraft()[fieldName]}
             disabled={busy()}
             invalid={Boolean(getField()?.error)}
             accessibilityLabel={t(`keys.field.${fieldName}`)}
@@ -364,8 +445,20 @@ export function KeysScreen(props: KeysScreenProps) {
       case "adapter":
       case "auth_mode":
       case "thinking_level": {
+        // Thinking level offers Auto, the level the SDK picks for the model, in place of an empty choice.
+        const isThinking = fieldName === "thinking_level";
+        const emptyItem = () => {
+          if (!isThinking) {
+            return { value: CLEAR_CHOICE_VALUE, title: "—" };
+          }
+          const auto = autoThinkingLevel();
+          return {
+            value: AUTO_THINKING_VALUE,
+            title: auto === null ? t("keys.choice.auto") : t("keys.choice.autoLevel", { level: choiceTitle({ value: auto }) }),
+          };
+        };
         const items = () => [
-          { value: CLEAR_CHOICE_VALUE, title: "—" },
+          emptyItem(),
           ...(getField()?.choices ?? []).map((choice) => ({
             value: choice.value,
             title: choiceTitle(choice),
@@ -373,6 +466,9 @@ export function KeysScreen(props: KeysScreenProps) {
         ];
         const selectedValue = () => {
           const val = getField()?.value;
+          if (isThinking && (val === null || val === autoThinkingLevel())) {
+            return AUTO_THINKING_VALUE;
+          }
           return typeof val === "string" ? val : CLEAR_CHOICE_VALUE;
         };
         return (
@@ -383,7 +479,9 @@ export function KeysScreen(props: KeysScreenProps) {
             disabled={busy()}
             accessibilityLabel={t(`keys.field.${fieldName}`)}
             onValueChange={(value) => {
-              const next = value === null || value === CLEAR_CHOICE_VALUE ? null : value;
+              const next = value === AUTO_THINKING_VALUE
+                ? autoThinkingLevel()
+                : value === null || value === CLEAR_CHOICE_VALUE ? null : value;
               applyFieldChange({ field: fieldName, value: next } as ModelRouteChange);
             }}
           />
@@ -511,6 +609,19 @@ export function KeysScreen(props: KeysScreenProps) {
         );
       }
     }
+  };
+
+  const renderFieldRow = (field: () => ModelRouteFieldView) => {
+    // Capture invariant row field name once so draft() keystrokes update props in place
+    // instead of remounting the native control and dropping keyboard focus.
+    const fieldName = untracked(() => field().field);
+    return (
+      <Field>
+        <FieldLabel required={field().required}>{t(`keys.field.${fieldName}`)}</FieldLabel>
+        {renderFieldControl(fieldName)}
+        <FieldError>{formatFieldError(field().error)}</FieldError>
+      </Field>
+    );
   };
 
   return (
@@ -691,20 +802,30 @@ export function KeysScreen(props: KeysScreenProps) {
             <Text class="text-xs text-muted-foreground">{t("keys.formDescription")}</Text>
           </View>
           <Card size="sm" class="gap-3">
-            <Each of={visibleFields()} key={(field) => field.field}>
-              {(field) => {
-                // Capture invariant row field name once so draft() keystrokes update props in place
-                // instead of remounting the native control and dropping keyboard focus.
-                const fieldName = untracked(() => field().field);
-                return (
-                  <Field>
-                    <FieldLabel required={field().required}>{t(`keys.field.${fieldName}`)}</FieldLabel>
-                    {renderFieldControl(fieldName)}
-                    <FieldError>{formatFieldError(field().error)}</FieldError>
-                  </Field>
-                );
-              }}
+            <Each of={mainFields()} key={(field) => field.field}>
+              {renderFieldRow}
             </Each>
+            <If when={advancedFields().length > 0}>
+              <Collapsible
+                testID="keys-advanced"
+                open={advancedShown()}
+                trigger={
+                  <CollapsibleTrigger
+                    testID="keys-advanced-toggle"
+                    open={advancedShown()}
+                    onOpenChange={(open) => advancedOpen.set(open)}
+                  >
+                    {t("keys.advanced")}
+                  </CollapsibleTrigger>
+                }
+              >
+                <View class="gap-3 pt-2">
+                  <Each of={advancedFields()} key={(field) => field.field}>
+                    {renderFieldRow}
+                  </Each>
+                </View>
+              </Collapsible>
+            </If>
           </Card>
           <View class="flex-row flex-wrap items-center justify-between gap-3">
             <Text class="text-xs flex-1 min-w-40 text-muted-foreground">
