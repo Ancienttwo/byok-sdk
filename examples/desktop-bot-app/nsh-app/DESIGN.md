@@ -419,13 +419,18 @@ HostState, Win-HostState, FirstRun.
   explanation, then an indeterminate `Progress` with "Your Bots and conversations appear as soon as it's ready."; the
   restart countdown is the bar's value text. No action: the app comes back by itself.
 - **Stopped / failed**: mark, label, title, what happened ("Nothing was changed or deleted"), the "Your data is safe"
-  note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start fresh… → Export
-  diagnostics → Technical details. The primary is Restore the snapshot of `<date>` (version `<v>`) when the Host refused its
+  note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start over… → Export
+  problem report. When the stop reason carries a code the app knows (`HostStateScreen.tsx` `stopCause`:
+  `store_not_bound` = another copy of the app's data holds this computer's sign-in, `device_revoked` = this computer
+  was removed from the account), the body says that cause in plain words instead of the general line. The primary is
+  Go back to how it was before the `<date>` update when the Host refused its
   store (its precheck, or the embedded server refusing the device enrollment) and a snapshot of this version exists (the date is when the update kept it, `complete.json` `at`), else Start fresh… on a
   refused store, else Try again (`restartHost()`); a daemon halt offers Try again first and the snapshot as a link.
-  A failed Host (restarts exhausted, the Host has exited) offers only Try again. "Technical details" (`Collapsible`,
-  closed) holds the app version, Host state, store precheck result, Host reason and the snapshot read: the only place
-  the words Host, precheck or a store path appear.
+  A failed Host (restarts exhausted, the Host has exited) offers only Try again. The screen shows no version, Host
+  state, reason, code or path (owner 2026-12-08: it is for ordinary people). Those go only into the problem report:
+  `settings.exportDiagnostics` writes `<product>-problem-report-<time>.json` (the Host state and reason, then the SDK
+  support bundle) into the user's Downloads folder, or the Host's own folder when there is none, and the screen says
+  which in words ("The problem report is in your Downloads folder…"), never the path.
 - **After a failed update**: the gate unmounts Settings › Updates, so when the update's own recovery left the app not
   running (`updateView().failure` carries a recovery code, or the install damaged the app folder), the screen shows
   that failure under its title in every gated state, as the same `role="alert"` text Settings › Updates shows (§13,
@@ -439,7 +444,7 @@ HostState, Win-HostState, FirstRun.
   read, and a Host that failed for good), the screen ends with "Download the latest version", a link to the brand's
   release page (`brand.releasePageUrl`; `ReleasePageLink`, the same one as Settings › Updates, §13), opened through
   `links.ts` only when its origin is in `brand.externalOrigins`; with no allowed page there is no link. It is the last
-  Tab stop, after Technical details. Starting, restarting and a daemon halt (Try again is its answer) show no link.
+  Tab stop, after Export problem report. Starting, restarting and a daemon halt (Try again is its answer) show no link.
 - **Gallery preview** (#2704): the screen takes the Host state it shows (`host`) and what its recovery presses call
   (`RecoveryCalls`) as props. The app passes the live state and `LIVE_RECOVERY`; the dev Gallery's "Host State Screen"
   card shows it for the Gallery's preview state (Starting, Restarting, Stopped, Store refused, Failed) with stand-in
@@ -457,10 +462,9 @@ HostState, Win-HostState, FirstRun.
 | An update failure behind the gate appears or clears | Instant `<If>` mount of `UpdateFailureText` (`role="alert"`, so it is announced) under the text column; it clears with the next update step, or once the app runs again (the gate then unmounts the screen, and Settings › Updates no longer shows it either) | Identical |
 | Indeterminate progress (starting, restarting) | `Progress` (no `value`): `w-1/3` indicator `animate-pulse`; restart countdown in its value text | `motion-reduce:animate-none`: the bar stays still, value text keeps the state |
 | Snapshot read while stopped | `Spinner` (label "Checking for a snapshot…") until `shell.state` answers, then the actions mount at once, so the primary never changes under the pointer | Spinner stops; label kept |
-| Primary button, Start fresh…, Export diagnostics, Try again | `Button` `primary` / `link` (`motion.press`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |
-| Restore / Start fresh confirmation | `Dialog role="alertdialog"` `animation={dialogAnimation()}`; focus starts on Cancel and returns to the action that opened it | `dialogAnimation()` resolves to `"none"` |
-| Export result or refusal | Path line (`accessibilityLiveRegion="polite"`) or `role="alert"` text mounts under the links | Identical |
-| Technical details | `Collapsible` (`Collapsible reveal={!reduceMotion()}`), closed by default | `reveal={false}`: opens at once |
+| Primary button, Start over…, Export problem report, Try again | `Button` `primary` / `link` (`motion.press`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |
+| Go back / Start over confirmation | `Dialog role="alertdialog"` `animation={dialogAnimation()}`; focus starts on Cancel and returns to the action that opened it | `dialogAnimation()` resolves to `"none"` |
+| Export result or refusal | Where-it-went line (`accessibilityLiveRegion="polite"`) or `role="alert"` text mounts under the links | Identical |
 | Download link (refused store, failed Host) | `ReleasePageLink` (`host-state-download`): `LinkText` (`hover:opacity-80`, `cursor-pointer`, `FOCUS_RING_CLASS`), centered under the recovery block; instant `<If>` mount with the state, none without an allowed `brand.releasePageUrl` | The hover change is instant |
 | First-run radio selection (click, Space, arrow keys) | `RadioGroupItem` on `nsh/base` `Radio` in a `RadioGroup` card: `motion.color` hover wash; the dot swaps at once; the primary button's label follows the choice | `motion-reduce:transition-none`; checked state explicit via the radio role |
 | First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `bot.save` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |

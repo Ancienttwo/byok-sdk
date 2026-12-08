@@ -18,7 +18,7 @@ import {
   type SettingsMethods, type SkillFolderParams, type ToolsetMutationResult, type ToolsetRegistryView,
 } from '../../bridge/domains/settings.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
-import { deviceSettings, exportDiagnostics } from './device.ts';
+import { deviceSettings, exportDiagnostics, type ReportHostState } from './device.ts';
 import { changedToolsets, externalEffectRefusal, McpToolsetExternalEffectError } from './mcp-identify.ts';
 import { daemonToolsets, isRecord, MCP_TOOLSETS_SCHEMA_VERSION, McpToolsetsDamagedError, mcpToolsetsStore } from './mcp-store.ts';
 import type { McpToolsetsFile, ToolsetBot, ToolsetReferenceRefusal } from './types.ts';
@@ -455,7 +455,14 @@ export async function createSettingsDomain(context: HostContext): Promise<HostDo
       'settings.device': async params => device.device(deviceParams(params)),
       'settings.get': () => store.read(),
       'settings.setDreaming': async params => store.setDreaming(dreamingParams(params)),
-      'settings.exportDiagnostics': () => exportDiagnostics(context.hostStorageRoot, context.daemonConfig),
+      'settings.exportDiagnostics': () => {
+        // A daemon that halted after the Host composed keeps these handlers: the report says so, with the halt reason.
+        const lifecycle = context.daemon.status().lifecycle;
+        const host: ReportHostState = lifecycle.phase === 'halted'
+          ? { state: 'stopped', reason: `Daemon halted: ${lifecycle.reason}`, storeRefused: false }
+          : { state: 'running' };
+        return exportDiagnostics(context.hostStorageRoot, context.daemonConfig, { reportsDir: context.reportsDir, host });
+      },
       'settings.toolsets': () => context.mcpToolsets.toolsets(),
       'settings.saveToolset': async params => context.mcpToolsets.saveToolset(saveToolsetParams(params)),
       'settings.removeToolset': async params => context.mcpToolsets.removeToolset(removeToolsetParams(params)),
