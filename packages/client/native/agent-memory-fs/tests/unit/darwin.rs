@@ -44,7 +44,7 @@ fn darwin_open_refuses_real_nonlocal_mount() {
     if std::env::var_os("BYOK_REQUIRE_DARWIN_NONLOCAL_VOLUME").is_none() { return; }
     let mount = Path::new("/System/Volumes/Data/home");
     const MNT_LOCAL: u32 = 0x1000;
-    let filesystem = unix::fstatfs(&fs::File::open(mount).unwrap()).unwrap();
+    let filesystem = unix::fstatfs(fs::File::open(mount).unwrap()).unwrap();
     assert_eq!(filesystem.f_flags & MNT_LOCAL, 0, "fixture must be a non-local mount");
     let pinned = Directory::absolute(mount).unwrap();
     assert!(pinned.verify_volume().is_err());

@@ -162,8 +162,9 @@ fn version_and_open_protocol() {
 #[test]
 fn malformed_request_vectors_are_bounded_and_redacted() {
     let mut process = Process::start();
-    assert_eq!(process.raw(br#"{"id":"<>&\u2028\u2029","protocol":3,"op":"open","content":"private"}
-"#), br#"{"id":"\u003c\u003e\u0026\u2028\u2029","ok":false,"protocol":4,"error":{"code":"malformed_request","message":"request is malformed"}}
+    // Go 1.26.5 encoding/json/encode.go:1012-1015 emits short escapes for backspace and form feed.
+    assert_eq!(process.raw(br#"{"id":"<>&\u2028\u2029\u0008\u000c","protocol":3,"op":"open","content":"private"}
+"#), br#"{"id":"\u003c\u003e\u0026\u2028\u2029\b\f","ok":false,"protocol":4,"error":{"code":"malformed_request","message":"request is malformed"}}
 "#);
     for body in [r#"{"id":"test","protocol":4,"op":"open","root":"absolute","ancestorRoot":"absolute","content":"private"}"#,
         r#"{"id":"test","protocol":4,"op":"read","path":"private","maxBytes":null}"#,
