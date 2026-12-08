@@ -156,12 +156,7 @@ export class CatalogDependencies {
   }
 
   async #metadata(url: string, signal: AbortSignal): Promise<string> {
-    try {
-      return await (await this.#request(url, signal, 30_000, 'error')).text();
-    } catch {
-      signal.throwIfAborted();
-      throw new DependencyInstallError('network');
-    }
+    return await (await this.#request(url, signal, 30_000, 'error')).text();
   }
 
   async #download(url: string, digest: string, file: string, progress: Progress, signal: AbortSignal): Promise<void> {
@@ -269,7 +264,7 @@ export class CatalogDependencies {
       bin = 'LibreOffice.app/Contents/MacOS';
     } else {
       const system = env.SystemRoot ?? env.windir;
-      if (system === undefined || !path.win32.isAbsolute(system)) throw new DependencyInstallError('install_failed');
+      if (system === undefined) throw new DependencyInstallError('install_failed');
       // The Windows Installer service owns extraction after launch. Let it close before discarding a cancelled payload.
       await run(path.win32.join(system, 'System32', 'msiexec.exe'), ['/a', file, '/qn', '/norestart', `TARGETDIR=${payload}`], false);
       bin = await findOfficeBin(payload);

@@ -24,15 +24,7 @@ export type NeedsCheck = (
   modules: readonly string[],
 ) => Promise<{ readonly programs: ReadonlySet<CatalogProgram>; readonly modules: ReadonlySet<string> }>;
 
-const FIND_MODULES = `import contextlib, importlib, json, sys
-missing = []
-with contextlib.redirect_stdout(sys.stderr):
-    for name in sys.argv[1:]:
-        try:
-            importlib.import_module(name)
-        except Exception:
-            missing.append(name)
-print(json.dumps(missing))`;
+const FIND_MODULES = 'import importlib.util, json, sys\nprint(json.dumps([m for m in sys.argv[1:] if importlib.util.find_spec(m) is None]))';
 const PYTHON_CHECK_TIMEOUT_MS = 10_000;
 
 /** The program a name runs on this platform: Windows installs Python as `python`, not `python3`. */
@@ -52,11 +44,11 @@ export function needsCheck(env: Readonly<Record<string, string | undefined>>, pl
     const python = resolve(commandFor('python3', platform));
     if (modules.length === 0 || python === undefined) return { programs: missingPrograms, modules: new Set() };
     const missingModules = await new Promise<ReadonlySet<string>>((done) => {
-      execFile(python, ['-B', '-c', FIND_MODULES, ...modules], { env: { ...env }, timeout: PYTHON_CHECK_TIMEOUT_MS, windowsHide: true }, (error, stdout) => {
+      execFile(python, ['-c', FIND_MODULES, ...modules], { env: { ...env }, timeout: PYTHON_CHECK_TIMEOUT_MS, windowsHide: true }, (error, stdout) => {
         if (error !== null) return done(new Set(modules));
         try {
           const listed = JSON.parse(stdout) as unknown;
-          done(new Set(Array.isArray(listed) && listed.every(name => typeof name === 'string' && modules.includes(name)) ? listed : modules));
+          done(new Set(Array.isArray(listed) ? listed.filter((name): name is string => modules.includes(name as string)) : modules));
         } catch {
           done(new Set(modules));
         }

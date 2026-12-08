@@ -122,7 +122,7 @@ export async function catalogRuntimePath<T extends NodeJS.ProcessEnv>(
   const programFiles = env.ProgramFiles ?? env.ProgramW6432;
   const systemOffice = platform === 'darwin'
     ? ['/Applications', paths.join(home, 'Applications')].map(dir => paths.join(dir, 'LibreOffice.app', 'Contents', 'MacOS'))
-    : platform === 'win32' && programFiles !== undefined && paths.isAbsolute(programFiles)
+    : platform === 'win32' && programFiles !== undefined
       ? [paths.join(programFiles, 'LibreOffice', 'program')] : [];
   const officeBin = [...systemOffice, ...(office === undefined ? [] : [paths.join(officeDir, ...office.bin.split('/'))])]
     .find(dir => resolve(paths.join(dir, sofficeCommand(platform))) !== undefined);
