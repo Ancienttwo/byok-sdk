@@ -17,13 +17,13 @@ import {
   OBSERVATION_MAX_BYTES, type DesktopSessionConfig, type ToolCallReport,
 } from '../protocol.ts';
 import { backendEnvironment, LINUX_DESKTOP_VARIABLES, stateDirectories } from './environment.ts';
-import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
+import { McpTimeoutError, type McpStdioClient, type McpToolResult } from './mcp-client.ts';
 import { truncateUtf8 } from './observations.ts';
 import {
   detectIrreversibleAction, formatAppGrantSummary, formatAppHighRiskSummary, hasGrant, isHighRiskDesktopHotkey,
 } from './permissions.ts';
 import {
-  failureReport, filterAllowedArgs, mapMcpError, normalizedShotOf, startBackend, TOOL_TIMEOUT_MS,
+  failureReport, filterAllowedArgs, mapMcpError, normalizedShotOf, outcomeUnknownReport, startBackend, TOOL_TIMEOUT_MS,
   type EffectSession, type StartRefusal, type ToolCallControl,
 } from './session.ts';
 
@@ -66,6 +66,7 @@ function stripRawImageFields(value: unknown): unknown {
 export async function startDesktopSession(
   config: DesktopSessionConfig,
   platform: NodeJS.Platform = process.platform,
+  toolTimeoutMs = TOOL_TIMEOUT_MS,
 ): Promise<EffectSession | StartRefusal> {
   for (const dir of [config.stateDir, ...stateDirectories(config.stateDir, platform)]) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -82,7 +83,7 @@ export async function startDesktopSession(
     }),
   }, { name: 'cua-driver', tools: DESKTOP_REQUIRED_BACKEND_TOOLS });
   if ('code' in started) return started;
-  return new DesktopSession(started.client, started.version, platform);
+  return new DesktopSession(started.client, started.version, platform, toolTimeoutMs);
 }
 
 class DesktopSession implements EffectSession {
@@ -90,13 +91,15 @@ class DesktopSession implements EffectSession {
   readonly backendVersion: string;
   readonly #client: McpStdioClient;
   readonly #platform: NodeJS.Platform;
+  readonly #toolTimeoutMs: number;
   readonly #appsByPid = new Map<number, string>();
   readonly #elementsByToken = new Map<string, CachedElement>();
 
-  constructor(client: McpStdioClient, backendVersion: string, platform: NodeJS.Platform) {
+  constructor(client: McpStdioClient, backendVersion: string, platform: NodeJS.Platform, toolTimeoutMs: number) {
     this.#client = client;
     this.backendVersion = backendVersion;
     this.#platform = platform;
+    this.#toolTimeoutMs = toolTimeoutMs;
   }
 
   async call(
@@ -119,7 +122,7 @@ class DesktopSession implements EffectSession {
 
     if (this.#platform === 'darwin' && tool !== 'check_permissions') {
       try {
-        const result = await this.#client.callTool('check_permissions', { session: DESKTOP_SESSION, prompt: false }, TOOL_TIMEOUT_MS, control.signal);
+        const result = await this.#client.callTool('check_permissions', { session: DESKTOP_SESSION, prompt: false }, this.#toolTimeoutMs, control.signal);
         const status = parseResultPayload(result);
         if (result.isError || typeof status?.accessibility !== 'boolean' || typeof status.screen_recording !== 'boolean') {
           return failureReport(callId, 'backend_failed', 'Could not read macOS computer access permissions');
@@ -172,7 +175,7 @@ class DesktopSession implements EffectSession {
     };
 
     try {
-      const result = await this.#client.callTool(tool, backendArgs, TOOL_TIMEOUT_MS, control.signal);
+      const result = await this.#client.callTool(tool, backendArgs, this.#toolTimeoutMs, control.signal);
       const payload = parseResultPayload(result);
       if (payload !== undefined) {
         this.#indexResponse(tool, filtered, payload);
@@ -195,6 +198,7 @@ class DesktopSession implements EffectSession {
         ...(shot === undefined ? {} : { shot }),
       };
     } catch (error) {
+      if (error instanceof McpTimeoutError && spec.access !== 'read') return outcomeUnknownReport(callId, tool, targetApp);
       return mapMcpError(callId, tool, error, targetApp);
     }
   }
@@ -263,11 +267,11 @@ class DesktopSession implements EffectSession {
   }
 
   async #lookupPid(pid: number, signal: AbortSignal): Promise<void> {
-    const windows = await this.#client.callTool('list_windows', { pid, session: DESKTOP_SESSION }, TOOL_TIMEOUT_MS, signal);
+    const windows = await this.#client.callTool('list_windows', { pid, session: DESKTOP_SESSION }, this.#toolTimeoutMs, signal);
     const windowPayload = parseResultPayload(windows);
     if (windowPayload !== undefined) this.#indexWindows(windowPayload);
     if (this.#appsByPid.has(pid)) return;
-    const apps = await this.#client.callTool('list_apps', { session: DESKTOP_SESSION }, TOOL_TIMEOUT_MS, signal);
+    const apps = await this.#client.callTool('list_apps', { session: DESKTOP_SESSION }, this.#toolTimeoutMs, signal);
     const appPayload = parseResultPayload(apps);
     if (appPayload !== undefined) this.#indexApps(appPayload);
   }

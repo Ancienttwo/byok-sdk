@@ -15,7 +15,9 @@ const ENTRY = path.join(here, 'entry.ts');
 const FAKE = path.join(here, 'fake-backend.mjs');
 
 export interface LogEntry {
-  readonly kind: 'start' | 'message' | 'eof';
+  readonly kind: 'start' | 'message' | 'reply' | 'eof';
+  readonly pid?: number;
+  readonly name?: string;
   readonly argv?: readonly string[];
   readonly cwd?: string;
   readonly env?: Record<string, string>;
@@ -93,10 +95,15 @@ export class Runner {
   #closed = false;
   stderr = '';
 
-  constructor(args: readonly string[] = []) {
+  /** `toolTimeoutMs` shortens every backend call's deadline so a test reaches a timeout quickly. */
+  constructor(args: readonly string[] = [], options: { readonly toolTimeoutMs?: number } = {}) {
     this.child = spawn(process.execPath, ['--no-warnings', ENTRY, EFFECTS_RUNNER_COMMAND, ...args], {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, [HOST_SECRET]: 'host-only' },
+      env: {
+        ...process.env,
+        [HOST_SECRET]: 'host-only',
+        ...(options.toolTimeoutMs === undefined ? {} : { BYOK_TEST_TOOL_TIMEOUT_MS: String(options.toolTimeoutMs) }),
+      },
     });
     this.child.stderr.on('data', chunk => { this.stderr += chunk; });
     createInterface({ input: this.child.stdout }).on('line', line => {

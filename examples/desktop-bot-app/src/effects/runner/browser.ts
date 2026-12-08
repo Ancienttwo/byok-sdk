@@ -14,7 +14,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   BROWSER_REQUIRED_BACKEND_TOOLS, BROWSER_TOOL_SPECS, FORBIDDEN_BROWSER_ARG_KEYS, OBSERVATION_MAX_BYTES,
-  SESSION_IDLE_MS, type BrowserSessionConfig, type ToolCallReport,
+  SESSION_IDLE_MS, type BrowserSessionConfig, type EffectToolSpec, type ToolCallReport,
 } from '../protocol.ts';
 import { browserRuntimePaths, ensurePrivateDir } from '../private-dir.ts';
 import { backendEnvironment, stateDirectories } from './environment.ts';
@@ -24,7 +24,7 @@ import {
   canonicalOrigin, detectIrreversibleAction, formatSiteGrantSummary, formatSiteHighRiskSummary, hasGrant,
 } from './permissions.ts';
 import {
-  diagnostic, failureReport, filterAllowedArgs, mapMcpError, normalizedShotOf, startBackend,
+  diagnostic, failureReport, filterAllowedArgs, mapMcpError, normalizedShotOf, outcomeUnknownReport, startBackend,
   type EffectSession, type StartRefusal, type ToolCallControl,
 } from './session.ts';
 
@@ -90,9 +90,14 @@ function isUnknownOutcome(result: McpToolResult): boolean {
   return response?.code === 'outcome_unknown' || structured?.exitCode === null || response === undefined;
 }
 
+/**
+ * `callTimeoutMs` replaces every call's runner-side deadline (tests); production keeps each call's backend budget plus
+ * {@link CALL_TIMEOUT_MARGIN_MS}.
+ */
 export async function startBrowserSession(
   config: BrowserSessionConfig,
   platform: NodeJS.Platform = process.platform,
+  callTimeoutMs?: number,
 ): Promise<EffectSession | StartRefusal> {
   if (!SESSION_NAME.test(config.session)) return { code: 'backend_failed', message: 'the session name is not one agent-browser accepts' };
   try { ensurePrivateDir(config.runtimeDir, { platform }); } catch (error) {
@@ -129,7 +134,7 @@ export async function startBrowserSession(
     }),
   }, { name: 'agent-browser', tools: BROWSER_REQUIRED_BACKEND_TOOLS });
   if ('code' in started) return started;
-  return new BrowserSession(started.client, started.version, path.join(config.stateDir, 'shot.png'));
+  return new BrowserSession(started.client, started.version, path.join(config.stateDir, 'shot.png'), callTimeoutMs);
 }
 
 class BrowserSession implements EffectSession {
@@ -137,16 +142,18 @@ class BrowserSession implements EffectSession {
   readonly backendVersion: string;
   readonly #client: McpStdioClient;
   readonly #shotPath: string;
+  readonly #callTimeoutMs: number | undefined;
   #launched = false;
   #currentUrl = '';
   #currentOrigin: string | undefined;
   #latestSnapshot = '';
   #lastFillHighRisk = false;
 
-  constructor(client: McpStdioClient, backendVersion: string, shotPath: string) {
+  constructor(client: McpStdioClient, backendVersion: string, shotPath: string, callTimeoutMs: number | undefined) {
     this.#client = client;
     this.backendVersion = backendVersion;
     this.#shotPath = shotPath;
+    this.#callTimeoutMs = callTimeoutMs;
   }
 
   async call(
@@ -201,7 +208,7 @@ class BrowserSession implements EffectSession {
     if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`, targetOrigin);
 
     try {
-      return await this.#dispatch(callId, tool, filtered, targetOrigin, spec.untrustedOutput, control.signal);
+      return await this.#dispatch(callId, tool, filtered, targetOrigin, spec, control.signal);
     } catch (error) {
       if (error instanceof McpAbortedError || error instanceof McpTimeoutError || error instanceof McpBackendGoneError) {
         this.#launched = false;
@@ -308,7 +315,7 @@ class BrowserSession implements EffectSession {
     tool: string,
     args: Record<string, unknown>,
     targetOrigin: string | undefined,
-    untrusted: boolean,
+    spec: EffectToolSpec,
     signal: AbortSignal,
   ): Promise<ToolCallReport> {
     if (tool === BROWSER_TOOLS.open) await this.#ensureLaunched(signal);
@@ -319,7 +326,15 @@ class BrowserSession implements EffectSession {
         ? { interactive: args.interactive ?? true, compact: args.compact ?? true }
         : { ...args };
 
-    const result = await this.#callBackend(tool, backendArgs, BACKEND_TIMEOUT_MS, signal);
+    let result: McpToolResult;
+    try {
+      result = await this.#callBackend(tool, backendArgs, BACKEND_TIMEOUT_MS, signal);
+    } catch (error) {
+      // Every other failure, including a read's timeout, is mapped by `call`.
+      if (!(error instanceof McpTimeoutError) || spec.access === 'read') throw error;
+      this.#launched = false;
+      return outcomeUnknownReport(callId, tool, targetOrigin ?? this.#currentOrigin);
+    }
     if (result.isError || responseOf(result)?.success === false) {
       if (isUnknownOutcome(result)) this.#launched = false;
       const message = truncateUtf8(responseError(result), 512).text;
@@ -378,7 +393,7 @@ class BrowserSession implements EffectSession {
       callId,
       ok: true,
       text: bounded.text,
-      untrusted,
+      untrusted: spec.untrustedOutput,
       ...(bounded.truncated ? { truncated: true } : {}),
       ...(targetOrigin ?? this.#currentOrigin ? { target: targetOrigin ?? this.#currentOrigin } : {}),
     };
@@ -412,6 +427,7 @@ class BrowserSession implements EffectSession {
     backendTimeoutMs: number,
     signal?: AbortSignal,
   ): Promise<McpToolResult> {
-    return this.#client.callTool(tool, { ...args, timeoutMs: backendTimeoutMs }, backendTimeoutMs + CALL_TIMEOUT_MARGIN_MS, signal);
+    const deadline = this.#callTimeoutMs ?? backendTimeoutMs + CALL_TIMEOUT_MARGIN_MS;
+    return this.#client.callTool(tool, { ...args, timeoutMs: backendTimeoutMs }, deadline, signal);
   }
 }

@@ -126,6 +126,14 @@ export function mapMcpError(callId: string, tool: string, error: unknown, target
   return failureReport(callId, 'tool_failed', `${tool} failed in the runner`, target);
 }
 
+/**
+ * The action's own backend call of a write or high-risk tool timed out. The backend had received it and may still be
+ * running it (a backend may ignore `notifications/cancelled`), so the model must look before acting again.
+ */
+export function outcomeUnknownReport(callId: string, tool: string, target?: string): ToolCallReport {
+  return failureReport(callId, 'outcome_unknown', `${tool} timed out after starting and may still be running; the outcome is unknown and partial changes may already have been applied. Do not retry blindly — inspect the current state or confirm with the user first.`, target);
+}
+
 /** Extracts the first inline image block from a tool result. */
 export function imageOf(result: McpToolResult): RawShot | undefined {
   const image = result.content.find(item => item.type === 'image' && typeof item.data === 'string' && typeof item.mimeType === 'string');

@@ -597,6 +597,8 @@ export const EFFECT_ERROR_CODES = [
   'aborted',
   'effects_not_configured',
   'needs_permission',
+  /** A write or high-risk action timed out after it reached the backend; part of it may have happened. */
+  'outcome_unknown',
 ] as const;
 export type EffectErrorCode = (typeof EFFECT_ERROR_CODES)[number];
 

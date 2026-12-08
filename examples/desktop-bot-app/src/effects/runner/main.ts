@@ -57,8 +57,15 @@ const hostToRunnerSchema = z.discriminatedUnion('type', [
 ]);
 type Incoming = z.infer<typeof hostToRunnerSchema>;
 
-async function openSession(config: SessionConfig): Promise<EffectSession | StartRefusal> {
-  return config.backend === 'agent-browser' ? startBrowserSession(config) : startDesktopSession(config);
+export interface RunnerOptions {
+  /** Replaces every backend call's deadline; tests use it to reach a timeout without waiting the production budget. */
+  readonly toolTimeoutMs?: number;
+}
+
+async function openSession(config: SessionConfig, options: RunnerOptions): Promise<EffectSession | StartRefusal> {
+  return config.backend === 'agent-browser'
+    ? startBrowserSession(config, process.platform, options.toolTimeoutMs)
+    : startDesktopSession(config, process.platform, options.toolTimeoutMs);
 }
 
 function send(message: RunnerToHost): void {
@@ -73,7 +80,7 @@ interface ActiveCall {
 }
 
 /** Runs either the controlled MCP proxy (`mcp ...`) or one isolated session (no arguments). */
-export async function runEffectsRunner(args: readonly string[]): Promise<number> {
+export async function runEffectsRunner(args: readonly string[], options: RunnerOptions = {}): Promise<number> {
   if (args[0] === EFFECTS_MCP_SUBCOMMAND) {
     // Loaded lazily so the isolated session runner never imports client-package MCP helpers.
     const { runEffectsMcpProxy } = await import('./mcp-proxy.ts');
@@ -104,7 +111,7 @@ export async function runEffectsRunner(args: readonly string[]): Promise<number>
     return 1;
   }
 
-  const session = await openSession(first.config).catch((error: Error): StartRefusal => {
+  const session = await openSession(first.config, options).catch((error: Error): StartRefusal => {
     diagnostic(`backend start failed: ${error.message}`);
     return { code: 'backend_failed', message: 'the backend could not be started' };
   });
