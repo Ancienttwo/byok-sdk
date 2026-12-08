@@ -363,7 +363,7 @@ export class BotCollaboration {
     const persisted = ledger.snapshot(), state = stateOf(persisted.application), team = state.team;
     const configuration = state.providers?.configuration ?? options.providers;
     if (state.providers?.configuration === undefined && options.providers) {
-      validateProviderConfiguration(options.providers, this.models(), options.runtime);
+      validateProviderConfiguration(options.providers, this.models(), options.runtime, botId => (Object.hasOwn(team.bots, botId) ? team.bots[botId]?.model : undefined));
     }
     checkLedgerWouldDo(ledger, state);
     // #957: the owner records are read before any pass. Each refusal reads them again in the transaction that would write.
@@ -511,7 +511,8 @@ export class BotCollaboration {
     return this.exclusive(async () => {
       this.ownerOnly(by, 'setProviderConfiguration', this.options.botId);
       const next = structuredClone(configuration);
-      validateProviderConfiguration(next, this.models(), this.options.runtime);
+      const team = this.snapshot().team;
+      validateProviderConfiguration(next, this.models(), this.options.runtime, botId => (Object.hasOwn(team.bots, botId) ? team.bots[botId]?.model : undefined));
       this.write(s => { (stateOf(s.application).providers ??= {}).configuration = next; });
       await this.process();
     });
