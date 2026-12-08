@@ -321,11 +321,6 @@ export function assignThreadProviders(state: CollaborationState, providersFor: (
 }
 
 export function resolveTurnExecution(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>,
-  runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly AvailableProvider[]): ReturnType<ResolveTurnExecution<ExecutionTemplate>> {
-  return resolveTurnExecutionAt(state, turn, models, runtime, providersFor, Date.now());
-}
-
-export function resolveTurnExecutionAt(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>,
   runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly AvailableProvider[], now: number): ReturnType<ResolveTurnExecution<ExecutionTemplate>> {
   const bot = state.team.bots[turn.botId]!;
   const main = isMainThread(state, bot.id, turn.threadId), reader = !main && executorTurn(turn);

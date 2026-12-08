@@ -65,7 +65,7 @@ import { CLOUD_SYSTEM_PROMPT_BOUND, SYSTEM_PROMPT_MAX } from './rules/schema.js'
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
 import type { DaemonConfig, DaemonOfferOptions } from '@byok-sdk/client';
 import { accountOf, assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, coordinatorAccounts, dueQuotaReads, markQuotaFailure,
-  providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecutionAt, threadChoices, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
+  providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecution, threadChoices, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
   type ProviderConfiguration } from './providers.js';
 import type { InboundDisposition } from './rules/inbound.js';
 export interface BotOptions {
@@ -1686,7 +1686,7 @@ export class BotCollaboration {
         offer: this.offer, originPolicies: this.options.originPolicies, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}),
         anotherAccount: failed => main ? coordinatorAccounts(state, failed.botId, models, runtime, now).length > 0
           : failed.provider !== undefined && providersFor(failed.botId).some(provider => provider.key === failed.provider),
-      }, candidate => resolveTurnExecutionAt(state, candidate, models, runtime, providersFor, now));
+      }, candidate => resolveTurnExecution(state, candidate, models, runtime, providersFor, now));
     }, emit);
     // After the Turns of this pass, so a dream queues behind them.
     const dreamed = syncDreams(s, { tenant: this.ledger.tenant, policy: this.dreaming, models: this.models(), instructionMaxBytes: this.instructionMaxBytes,
