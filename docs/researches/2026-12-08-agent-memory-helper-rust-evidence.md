@@ -1,29 +1,46 @@
 # Rust Agent memory helper evidence for issue #2919
 
-## Verification status
+## Native release inputs
 
-Native release receipts and Windows runner evidence are pending. The SDK's
-release pin requires the bytes from the Darwin arm64, Darwin x64 and Windows
-x64 producer jobs. The results below describe local helper-crate checks only.
-[Issue #2919](https://github.com/Ancienttwo/byok-sdk/issues/2919)
+The producer receipts for run `48023544653` all record checkout
+`4405435543256ab6a2687e3be0162505ad3fb391` for candidate `09aca753a`.
+Each target produced byte-identical executables from the three independent
+build paths. The pin projection passed for helper version 5, protocol 4,
+and source digest `e0c038521b9a9811a696b3c485c4d50f3051c4798422a053d9ecfd963fbdfc37`.
+[CI run](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653)
+[Pin projection](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653/job/147335976944)
 
-On the local Darwin machine, `cargo check --locked --offline` and
-`cargo clippy --locked --offline --all-targets` passed. The crate's
-`cargo test --locked --offline` passed 39 unit tests and 14 stdio tests.
-These exercised temporary directories, the strict file and directory primitive,
-mutation failure ordering, and interruption of a helper test process. The
-non-local volume and nested-mount tests need the CI fixture gate. The
-case-sensitive cleanup variants require a case-sensitive volume. Node and Bun
-qualification and all release- and SDK-wide checks run in CI.
+All three receipts report Rust 1.98.1 with LLVM 22.1.8 and a locked release
+build with source, target and Cargo path remapping. Both Darwin runners used
+Xcode 16.4 (16F6), `MacOSX15.5.sdk`, ld64 1167.5 and deployment target 11.0.
+Windows used LLD 22.1.8 with `/Brepro` and `/DEBUG:NONE`.
 
-## CI evidence to record
+| Target | Raw SHA-256 | Pinned content digest | Producer job |
+| --- | --- | --- | --- |
+| Darwin arm64 | `7536224685add6fd592131e21dbe8c0f46d267fc0b2c5101745aac7e2de13be4` | `mach-o-content-v1` `d3e46bccbd1a571190e8385c2aebc4cf12735c4416a67d742931181fd00c97c5` | [Passed](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653/job/147330536605) |
+| Darwin x64 | `298d10c4ab247fc3fab88c2fb35769dd269dbe147e184b9f7a1c7e8752d58242` | `mach-o-content-v1` `c017c2942c145e52765e9e47a8fd301a973449dfefb4cead43bd026a6913c98b` | [Passed](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653/job/147330536750) |
+| Windows x64 | `d8d8b19a1b293327a8be60367833de941b91d760fa8b40667488bcde6b4bc502` | `pe-content-v1` `1cae5612e4f843a5400961757d82d18b72c627c76c64f9a12e5e788c81e37bd9` | [Passed](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653/job/147330536588) |
 
-| CI job | Evidence |
-| --- | --- |
-| `agent-memory-helper-artifacts` | Runner and link toolchain, raw and normalized digest, three independent build paths, Darwin signature layout and re-signing. |
-| `agent-memory-helper-non-darwin` | Windows Server 2025 and 2022, administrator and standard-user tokens, NTFS writable directory re-open and barrier results, remote-volume and reparse refusal, 63 deterministic kill points and 150 timed kills per measured token. |
-| `agent-memory-helper` | Released binary with Node and Bun on all three targets, real Darwin `F_FULLFSYNC` and non-local refusal, process-crash recovery, and the real-child lease test on Darwin. |
-| `npm-release-pack` | Installed SDK assets and real PE Authenticode re-signing. |
+## Darwin re-signing
+
+Both re-signed executables passed strict signature verification. Each had
+18 load commands totaling 2,160 bytes before and after re-signing. The
+signature starts at the same offset before and after, and the signature ends
+at EOF in each image. The raw SHA-256 changed on both targets and each
+`mach-o-content-v1` digest remained equal to its pinned value.
+
+| Target | Signature offset | Signature bytes, original to re-signed | `__LINKEDIT` file bytes, original to re-signed | `__LINKEDIT` virtual bytes, original to re-signed | Re-signed SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Darwin arm64 | 884,624 | 7,072 → 25,152 | 252,720 → 270,800 | 262,144 → 278,528 | `240a785cbd5c5fac5d7f01bc28182be8e4f5ff364b8dfc81a6585c2a1a026fe1` |
+| Darwin x64 | 914,864 | 7,328 → 25,408 | 254,544 → 272,624 | 258,048 → 278,528 | `608af0b1e21099ad4762ffeb8f834280314a5fa8e2bd05c5420e4e7a1ccdc3c1` |
+
+## Consumer evidence
+
+| CI job | Coverage | Status |
+| --- | --- | --- |
+| `agent-memory-helper-non-darwin` | Windows Server 2025 and 2022 under administrator and standard-user tokens, NTFS writable directory reopen and barrier results, remote-volume and reparse refusal, 63 deterministic kill points and 150 timed kills per measured token. | Pending run on the head with this pin. |
+| `agent-memory-helper` | Released binary with Node and Bun on all three targets, real Darwin `F_FULLFSYNC` and non-local refusal, process-crash recovery, and the Darwin stopped-child lease test. | Pending run on the head with this pin. |
+| `npm-release-pack` | Installed SDK assets and PE Authenticode re-signing. | Pending run on the head with this pin. |
 
 The Darwin lease test observes a second writer refusal while a stopped helper
 is alive, then checks that a new lease is available after the helper exits.
