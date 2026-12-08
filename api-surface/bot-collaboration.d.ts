@@ -1556,7 +1556,7 @@ export interface BotPersonaProjectionOptions {
 export declare function createBotPersonaProjection(options?: BotPersonaProjectionOptions): import("@byok-sdk/client").AgentHomeProjection;
 // ==== @byok-sdk/bot-collaboration dist/providers.d.ts ====
 import type { Daemon, RuntimeAdapter, RuntimeAdapterDescriptor } from '@byok-sdk/client';
-import { type ClassifiedModelProfile, type ModelProfileOverlay, type RuntimeCapabilities } from '@byok-sdk/protocol';
+import { type EffectiveModelProfile, type ModelProfileOverlay, type RuntimeCapabilities } from '@byok-sdk/protocol';
 import type { ExecutionTemplate, LedgerState } from '@byok-sdk/server/execution-core';
 import { type CollaborationState, type Turn } from './model.js';
 import type { ProviderSummary } from './rules/schema.js';
@@ -1591,11 +1591,12 @@ export type ProviderAccount = string | null;
 export interface BotRuntimeAccess {
     describe(deviceId: string, runtimeId: string): RuntimeAdapterDescriptor | undefined;
     turnAdmitted(template: BotExecutionTemplate): boolean;
+    defaultAccountSubscription?(deviceId: string, runtimeId: string): boolean | undefined;
     accounts?(deviceId: string, runtimeId: string): readonly RuntimeAccountRow[];
     accountUsage?(deviceId: string, runtimeId: string, account: ProviderAccount): Promise<AccountUsage>;
     pinReaderSessions?(deviceId: string, ...args: Parameters<Daemon['pinReaderSessions']>): void;
 }
-export interface BotProviderRuntimeAccess extends Pick<BotRuntimeAccess, 'turnAdmitted' | 'accounts'> {
+export interface BotProviderRuntimeAccess extends Pick<BotRuntimeAccess, 'turnAdmitted' | 'accounts' | 'defaultAccountSubscription'> {
     describe(deviceId: string, runtimeId: string): {
         readonly readerResourceFolders?: boolean;
         readonly accounts?: unknown;
@@ -1636,7 +1637,8 @@ interface Provider {
     key: string;
     template: BotExecutionTemplate;
     runtimeId: string;
-    profile: ClassifiedModelProfile;
+    profile: EffectiveModelProfile;
+    nativeDefault: boolean;
 }
 // support
 export interface AvailableProvider extends Provider {

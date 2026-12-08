@@ -127,6 +127,8 @@ export type RuntimeDetectResult =
     readonly sessionCapabilities?: { readonly steer?: boolean; readonly images?: boolean };
     /** Verbatim local version probe output; never an admission token. */
     readonly rawVersion?: string; readonly authPresent?: boolean; readonly versionVerdict?: RuntimeVersionVerdict;
+    /** Whether the confirmed native sign-in supports subscription selection. Unset when unmeasured. */
+    readonly subscriptionAuth?: boolean;
     /** The absolute executable this probe ran (#1103 O10). Local-only and user-path sensitive: never on the wire, in audit or in a support bundle. */
     readonly executablePath?: string;
     /** Who chose that executable; present whenever `executablePath` is. */

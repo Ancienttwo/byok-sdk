@@ -189,13 +189,14 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         ? listed?.find(entry => entry.id === selection.modelId) ?? listed?.find(entry => entry.resolvedId === selection.modelId)
         : listed?.find(entry => entry.default === true || entry.id === 'default');
       const modelUnavailable = listed === undefined ? undefined : model === undefined ? 'not_listed' : model.disabled?.reason;
+      const nativeDefault = choice.id === choice.runtime && context.runtime.defaultAccountSubscription?.(deviceId, choice.runtime) === false;
       const descriptor = context.runtime.describe(deviceId, choice.runtime);
       const executor = descriptor?.readerResourceFolders === true
         && descriptor.capabilities.resume === true
         && descriptor.capabilities.durableLane !== true;
       const overlay = configuration.overlays && Object.hasOwn(configuration.overlays, choice.id) ? configuration.overlays[choice.id] : undefined;
       const effective = mergeModelProfile(template.logicalModelId, overlay);
-      const rawUsage = usage[hash([deviceId, choice.runtime])];
+      const rawUsage = nativeDefault ? undefined : usage[hash([deviceId, choice.runtime])];
       const quota: ProviderQuotaSummary | undefined = rawUsage === undefined ? undefined : rawUsage.kind === 'available'
         ? {
           kind: 'available',
@@ -216,8 +217,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         ...(template.logicalModelId === undefined ? {} : { logicalModelId: template.logicalModelId }),
         ...(descriptor?.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
         executor,
-        effort: descriptor?.supportsEffort === true,
-        ...(descriptor?.supportsEffort === true && model?.effortLevels?.length ? { effortLevels: model.effortLevels } : {}),
+        effort: !nativeDefault && descriptor?.supportsEffort === true,
+        ...(!nativeDefault && descriptor?.supportsEffort === true && model?.effortLevels?.length ? { effortLevels: model.effortLevels } : {}),
         ...(model?.displayName === undefined ? {} : { modelName: model.displayName }),
         ...(modelUnavailable === undefined ? {} : { modelUnavailable }),
         admitted: context.runtime.turnAdmitted(template),

@@ -81,9 +81,11 @@ for error codes.
 
 ## Canonical Terms
 
-- **subscription lane** — a dispatch through the user's existing Claude Code
-  or Codex CLI login. The vendor CLI owns authentication; BYOK selects only
-  the runtime and model and never reads or forwards provider credentials.
+- **subscription lane** — a model-specific dispatch through a Claude.ai or
+  ChatGPT sign-in in the corresponding CLI. The CLI owns authentication and
+  BYOK never reads or forwards its provider credentials.
+  Desktop Bot threads with another confirmed native sign-in use
+  `device-default` and let the CLI choose the model and effort (#2930).
 - **BYOK lane** — a Pi dispatch using a host-configured provider profile. When
   that profile requires authentication, its user-supplied key is held in the
   operating-system credential store. A credential-custody launcher, isolated
@@ -3655,8 +3657,9 @@ its single default sign-in.
   `daemon.accounts.usage(runtime, accountId)` and the `runtimes.usage` control
   method's `accountId`.
 - Bot threads (K8): main still picks only the provider. A subscription
-  provider's account pool is the default sign-in, then each managed account that
-  is not paused (`BotRuntimeAccess.accounts`). At a thread's first offer the Host
+  provider's account pool is the default sign-in when it supports subscription
+  selection, then each managed account that is not paused
+  (`BotRuntimeAccess.accounts`). At a thread's first offer the Host
   picks the pool's least used account (lowest highest-window `usedRatio` among
   accounts that can take work, ties in pool order), records it as
   `Thread.account` (null = default sign-in) and sends it as `target.account`;
@@ -6341,6 +6344,13 @@ provider selection without hardcoding any provider in the SDK or Host.
   (`delegation`, `routine`, `watch`, and `owner` when `provider` is omitted)
   select the first entry of the Bot's effective available enum by user priority
   order and can be changed later with `retarget_thread`.
+- **Native CLI defaults.** For a confirmed non-subscription default sign-in,
+  the desktop Host offers the runtime-named `device-default` template it uses
+  for main. It carries no built-in model classification or subscription quota
+  window and goes through the same whitelist, runtime and exhaustion checks.
+  Model-specific subscription routes can still use managed accounts with quota.
+  The owner's thread status displays a plain admission decline reason when the
+  device supplied one.
 - **Hourly quota tracking and runtime exhaustion.** Host polls each account of
   each enabled subscription runtime once per hour through
   `BotRuntimeAccess.accountUsage` (per-account pools: see Runtime accounts)

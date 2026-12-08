@@ -1,5 +1,5 @@
 import type { Daemon, RuntimeAdapter, RuntimeAdapterDescriptor } from '@byok-sdk/client';
-import { mergeModelProfile, PROVIDER_ENUM_MAX, type ClassifiedModelProfile, type ModelProfileOverlay, type RuntimeCapabilities } from '@byok-sdk/protocol';
+import { mergeModelProfile, PROVIDER_ENUM_MAX, type EffectiveModelProfile, type ModelProfileOverlay, type RuntimeCapabilities } from '@byok-sdk/protocol';
 import type { ExecutionTemplate, LedgerState } from '@byok-sdk/server/execution-core';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { intentFor, type CollaborationState, type Turn } from './model.js';
@@ -49,6 +49,8 @@ export interface BotRuntimeAccess {
   /** Return the descriptor of this runtime on the currently bound device. */
   describe(deviceId: string, runtimeId: string): RuntimeAdapterDescriptor | undefined;
   turnAdmitted(template: BotExecutionTemplate): boolean;
+  /** Whether the confirmed native sign-in supports subscription selection. Unset when unmeasured. */
+  defaultAccountSubscription?(deviceId: string, runtimeId: string): boolean | undefined;
   /** The device's managed accounts of a runtime whose descriptor declares `accounts` (the daemon's `accounts.list`). */
   accounts?(deviceId: string, runtimeId: string): readonly RuntimeAccountRow[];
   /** Delegate to the device daemon's runtime.usage control method for one account. */
@@ -57,7 +59,7 @@ export interface BotRuntimeAccess {
 }
 
 /** The runtime facts needed to enumerate executor providers. */
-export interface BotProviderRuntimeAccess extends Pick<BotRuntimeAccess, 'turnAdmitted' | 'accounts'> {
+export interface BotProviderRuntimeAccess extends Pick<BotRuntimeAccess, 'turnAdmitted' | 'accounts' | 'defaultAccountSubscription'> {
   describe(deviceId: string, runtimeId: string): {
     readonly readerResourceFolders?: boolean;
     readonly accounts?: unknown;
@@ -92,9 +94,10 @@ interface Provider {
   key: string;
   template: BotExecutionTemplate;
   runtimeId: string;
-  profile: ClassifiedModelProfile;
+  profile: EffectiveModelProfile;
+  nativeDefault: boolean;
 }
-type AccountTarget = Omit<Provider, 'profile'> & { profile: ReturnType<typeof profileFor> };
+type AccountTarget = Omit<Provider, 'profile' | 'nativeDefault'> & { profile: ReturnType<typeof profileFor>; nativeDefault?: boolean };
 /** A provider that can take work now, with the accounts it can run on, most remaining quota first (ADR-066 D4). */
 export interface AvailableProvider extends Provider {
   accounts: readonly ProviderAccount[];
@@ -149,7 +152,7 @@ export function validateProviderConfiguration(config: ProviderConfiguration, mod
     if (!template || !main || !runtimeId || runtimeId !== runtimeIdOf(main) || template.deviceId !== main.deviceId) {
       throw new Error(`Invalid thread model: ${pick.model}`);
     }
-    if (pick.effort !== undefined && (!EFFORT_TOKEN.test(pick.effort)
+    if (pick.effort !== undefined && (nativeDefault(runtime, pick.model, template, runtimeId) || !EFFORT_TOKEN.test(pick.effort)
       || runtime?.describe(template.deviceId, runtimeId)?.supportsEffort !== true)) {
       throw new Error(`Invalid thread model effort: ${pick.effort}`);
     }
@@ -180,24 +183,50 @@ function profileFor(state: CollaborationState, botId: string | undefined, key: s
   return mergeModelProfile(template.logicalModelId, { ...own(config?.overlays, key), ...own(local?.overlays, key) });
 }
 
-function modelsOnDevice(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>): Provider[] {
+/** The runtime-named device-default template already used by main can also serve its native non-subscription login. */
+function nativeDefault(runtime: BotProviderRuntimeAccess | undefined, key: string, template: BotExecutionTemplate, runtimeId: string): boolean {
+  const { target } = template.payload;
+  return key === runtimeId && template.logicalModelId === undefined && target.lane === 'harness'
+    && target.selection.mode === 'device-default' && runtime?.defaultAccountSubscription?.(template.deviceId, runtimeId) === false;
+}
+
+function providerFor(state: CollaborationState, botId: string | undefined, key: string, template: BotExecutionTemplate,
+  runtime: BotProviderRuntimeAccess | undefined): Provider | undefined {
+  const runtimeId = runtimeIdOf(template);
+  if (!runtimeId) return undefined;
+  const profile = profileFor(state, botId, key, template);
+  const useDefault = nativeDefault(runtime, key, template, runtimeId);
+  if (profile.status === 'classified' || useDefault) return { key, template, runtimeId, profile, nativeDefault: useDefault };
+}
+
+function modelsOnDevice(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>,
+  runtime: BotProviderRuntimeAccess | undefined): Provider[] {
   const bot = own(state.team.bots, botId);
   if (!bot) return [];
   return Object.entries(models).flatMap(([key, template]) => {
-    const profile = profileFor(state, botId, key, template), runtimeId = runtimeIdOf(template);
-    return template.deviceId === bot.execution.deviceId && runtimeId && profile.status === 'classified'
-      ? [{ key, template, runtimeId, profile }] : [];
+    const provider = template.deviceId === bot.execution.deviceId ? providerFor(state, botId, key, template, runtime) : undefined;
+    return provider ? [provider] : [];
   });
 }
 
 const usageKey = (deviceId: string, runtimeId: string, account: ProviderAccount) => hash([deviceId, runtimeId, account]);
 const markKey = (deviceId: string, provider: string, account: ProviderAccount) => hash([deviceId, provider, account]);
 
-function usesSubscription({ profile, template }: Pick<AccountTarget, 'profile' | 'template'>): boolean {
+function usesSubscription({ profile, template, nativeDefault }: Pick<AccountTarget, 'profile' | 'template' | 'nativeDefault'>): boolean {
+  if (nativeDefault) return false;
   const { target } = template.payload;
   const subscription = target.lane === 'harness' && target.selection.mode === 'subscription';
   const quotaAccount = profile.status === 'classified' ? profile.quotaAccount?.value : undefined;
   return quotaAccount === undefined ? subscription : quotaAccount !== 'api_key';
+}
+
+function subscriptionAccounts(runtime: BotProviderRuntimeAccess | undefined, deviceId: string, runtimeId: string): ProviderAccount[] {
+  const pool = accountPool(runtime, deviceId, runtimeId);
+  return runtime?.defaultAccountSubscription?.(deviceId, runtimeId) === false ? pool.filter(account => account !== null) : pool;
+}
+
+function providerAccounts(runtime: BotProviderRuntimeAccess | undefined, provider: AccountTarget): ProviderAccount[] {
+  return usesSubscription(provider) ? subscriptionAccounts(runtime, provider.template.deviceId, provider.runtimeId) : [null];
 }
 
 function matchingWindows(provider: AccountTarget, read: QuotaRead & { kind: 'available' }): QuotaWindow[] {
@@ -226,10 +255,12 @@ function accountMark(state: CollaborationState, deviceId: string, key: string, a
  * mark that lifts first, so the thread shows when the provider can take work again.
  */
 export function providerExhaustion(state: CollaborationState, runtime: BotProviderRuntimeAccess | undefined,
-  models: Readonly<Record<string, BotExecutionTemplate>>, deviceId: string, key: string, now: number): QuotaMark | undefined {
-  const runtimeId = own(models, key) && runtimeIdOf(models[key]!);
-  const marks = (runtimeId ? accountPool(runtime, deviceId, runtimeId) : [null]).map(account => accountMark(state, deviceId, key, account, now));
-  if (marks.some(mark => mark === undefined)) return undefined;
+  models: Readonly<Record<string, BotExecutionTemplate>>, botId: string, deviceId: string, key: string, now: number): QuotaMark | undefined {
+  const template = own(models, key);
+  const provider = template && template.deviceId === deviceId ? providerFor(state, botId, key, template, runtime) : undefined;
+  const pool = provider ? providerAccounts(runtime, provider) : [null];
+  const marks = pool.map(account => accountMark(state, deviceId, key, account, now));
+  if (marks.length === 0 || marks.some(mark => mark === undefined)) return undefined;
   return (marks as QuotaMark[]).reduce((first, mark) => mark.until < first.until ? mark : first);
 }
 
@@ -245,7 +276,7 @@ function rankedAccounts(state: CollaborationState, provider: AccountTarget, runt
   now: number, role: 'main' | 'executor'): ProviderAccount[] {
   const { key, template: { deviceId }, runtimeId } = provider;
   const subscription = usesSubscription(provider);
-  const pool = subscription ? accountPool(runtime, deviceId, runtimeId) : [null];
+  const pool = providerAccounts(runtime, provider);
   return pool.flatMap(account => {
     if (accountMark(state, deviceId, key, account, now)) return [];
     const load = subscription ? accountLoad(provider, state.providers?.usage?.[usageKey(deviceId, runtimeId, account)], now, role) : 0;
@@ -273,7 +304,7 @@ export function coordinatorAccounts(state: CollaborationState, botId: string, mo
 export function availableProviderModels(state: CollaborationState, botId: string,
   models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number,
   bound: (deviceId: string) => boolean): AvailableProvider[] {
-  const selected = modelsOnDevice(state, botId, models).flatMap((provider): AvailableProvider[] => {
+  const selected = modelsOnDevice(state, botId, models, runtime).flatMap((provider): AvailableProvider[] => {
     const { template: { deviceId }, runtimeId, profile } = provider;
     if (!profile.enabled || profile.unavailable || !bound(deviceId) || !runtime?.turnAdmitted(provider.template)) return [];
     const descriptor = runtime.describe(deviceId, runtimeId);
@@ -297,9 +328,10 @@ export function availableProviders(ledger: LedgerState, state: CollaborationStat
       && intentFor(ledger, turn.id)?.execution.deviceId === deviceId
       && intentFor(ledger, turn.id)?.phase === 'inflight').length;
     const summary: ProviderSummary = {
-      key, priority: index + 1, activeThreads, tier: sourced(profile.tier), capabilities: profile.capabilities.map(sourced),
+      key, priority: index + 1, activeThreads,
+      ...(profile.status === 'classified' ? { tier: sourced(profile.tier), capabilities: profile.capabilities.map(sourced) } : {}),
       ...(profile.logicalModelId === undefined ? {} : { logicalModelId: profile.logicalModelId }),
-      ...(profile.bestFor === undefined ? {} : { bestFor: sourced(profile.bestFor) }),
+      ...(profile.status === 'classified' && profile.bestFor !== undefined ? { bestFor: sourced(profile.bestFor) } : {}),
       ...(profile.note === undefined ? {} : { note: sourced(profile.note) }),
       quota: read?.kind ?? (usesSubscription(provider) ? 'not_read' : 'unsupported'),
       ...(read === undefined ? {} : { quotaReadAt: read.readAt }),
@@ -338,7 +370,7 @@ export function resolveTurnExecution(state: CollaborationState, turn: Turn, mode
   execution.deviceId = bot.execution.deviceId;
   if (main && runtime !== undefined && !coordinatorMode(runtime, execution)) return { reason: 'Unavailable coordinator runtime' };
   const pick = reader ? threadModelPick(state, bot.id, models) : undefined;
-  if (pick?.model === key && pick.effort !== undefined && execution.payload.target.lane === 'harness') {
+  if (pick?.model === key && pick.effort !== undefined && !available?.nativeDefault && execution.payload.target.lane === 'harness') {
     execution.payload.target.effort = pick.effort;
   }
   execution.payload.agentRef = { agentId: bot.id, profileRevision: bot.revision };
@@ -374,7 +406,7 @@ export function dueQuotaReads(state: CollaborationState, models: Readonly<Record
   runtime: BotProviderRuntimeAccess | undefined, now: number) {
   const reads = new Map<string, { deviceId: string; runtimeId: string; account: ProviderAccount }>();
   function readPool(deviceId: string, runtimeId: string) {
-    for (const account of accountPool(runtime, deviceId, runtimeId)) {
+    for (const account of subscriptionAccounts(runtime, deviceId, runtimeId)) {
       const id = usageKey(deviceId, runtimeId, account), last = state.providers?.usage?.[id];
       if (!last || nextHour(last.readAt) <= now) reads.set(id, { deviceId, runtimeId, account });
     }
@@ -385,8 +417,8 @@ export function dueQuotaReads(state: CollaborationState, models: Readonly<Record
     const { deviceId } = template;
     const users = [undefined, ...Object.keys(state.team.bots)];
     if (!users.some(botId => {
-      const profile = profileFor(state, botId, key, template);
-      return profile.enabled && profile.status === 'classified' && usesSubscription({ template, profile });
+      const provider = providerFor(state, botId, key, template, runtime);
+      return provider?.profile.enabled && usesSubscription(provider);
     })) continue;
     readPool(deviceId, runtimeId);
   }
@@ -423,8 +455,9 @@ export function quotaDue(state: CollaborationState, now: number): number[] {
  * account-wide limit marks the same account for every subscription model of the same runtime (ADR-066 D4).
  */
 export function markQuotaFailure(state: CollaborationState, models: Readonly<Record<string, BotExecutionTemplate>>,
-  turn: { id: string; botId: string; provider: string }, deviceId: string, account: ProviderAccount, failure: TurnFailure, now: number): void {
-  const providers = modelsOnDevice(state, turn.botId, models);
+  turn: { id: string; botId: string; provider: string }, deviceId: string, account: ProviderAccount, failure: TurnFailure, now: number,
+  runtime?: BotProviderRuntimeAccess): void {
+  const providers = modelsOnDevice(state, turn.botId, models, runtime);
   const failed = providers.find(row => row.key === turn.provider);
   const keys = new Set([turn.provider]);
   if (failure.scope === 'account' && failed && usesSubscription(failed)) {

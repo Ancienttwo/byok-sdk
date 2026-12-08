@@ -244,6 +244,11 @@ export function hostRuntimeAccess(
       if (deviceId !== localDeviceId()) return undefined;
       return byId.get(runtimeId)?.descriptor;
     },
+    defaultAccountSubscription(deviceId, runtimeId) {
+      const status = daemon.status();
+      if (deviceId !== status.deviceId) return undefined;
+      return status.runtimes.find(runtime => runtime.id === runtimeId)?.subscriptionAuth;
+    },
     turnAdmitted(template) {
       const status = daemon.status();
       if (template.deviceId !== status.deviceId) return false;

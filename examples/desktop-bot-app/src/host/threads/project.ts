@@ -5,12 +5,13 @@
  * that are not a status: the thread's time, the delegating Bot, the thread it was opened from, and the pending tool
  * approvals of its running work.
  */
-import { botRoutines, threadFacts, type CollaborationState, type Thread, type Turn, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { botRoutines, threadFacts, turnIntentKey, type CollaborationState, type Thread, type Turn, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import {
   delegationThreadId, threadStatus, type ThreadFacts, type ThreadMemoryWarning, type ThreadSessionReset,
   type ThreadStatus as K8ThreadStatus, type ThreadStatusReason,
 } from '@byok-sdk/bot-collaboration/rules';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
+import { hash } from '@byok-sdk/server/execution-core/canonical';
 import type { TodoProgress } from '@byok-sdk/ui-runtime';
 import type { BotRow, TurnRecord } from '../store/types.ts';
 import type { CardActivity } from '../conversation/card-types.ts';
@@ -36,7 +37,7 @@ export type ThreadReason =
   | { readonly kind: 'card' }
   /** A confirmed card of the thread runs (ADR-058 D2): what it does and where. */
   | ({ readonly kind: 'action' } & CardActivity)
-  /** An open Turn that cannot run: K8's blocked code. */
+  /** A Turn that could not run, with K8's blocked code or admission reason. */
   | { readonly kind: 'blocked'; readonly code: string }
   /** A failed Turn or pending tool approval or exhausted provider or device/bot concurrency cap (ADR-057 D9 / ADR-064). */
   | Extract<ThreadStatusReason, { kind: 'failed' | 'tool_approval' | 'provider_exhausted' | 'concurrency_full' }>
@@ -229,7 +230,7 @@ export class ThreadIndex {
 
   /** K8's reason in the renderer's words. */
   #reason(reason: ThreadStatusReason, titleOf: (id: string | undefined) => string | null): ThreadReason | undefined {
-    const { state } = this.#sources;
+    const { state, ledger } = this.#sources;
     switch (reason.kind) {
       case 'question': {
         const question = state.questions[reason.questionId];
@@ -237,7 +238,15 @@ export class ThreadIndex {
       }
       case 'card': return { kind: 'card' };
       case 'blocked': return { kind: 'blocked', code: reason.reason };
-      case 'failed': case 'tool_approval': case 'provider_exhausted': case 'concurrency_full': return reason;
+      case 'failed': {
+        if (reason.conclusion !== 'declined') return reason;
+        const turn = state.turns[reason.turnId];
+        const intent = turn && ledger.intents[hash(turnIntentKey(turn))];
+        const terminal = intent && ledger.executions[intent.taskId]?.terminal?.envelope;
+        const detail = terminal?.type === 'task.decline' && terminal.payload.sealed === undefined ? terminal.payload.reason : undefined;
+        return detail ? { kind: 'blocked', code: detail } : reason;
+      }
+      case 'tool_approval': case 'provider_exhausted': case 'concurrency_full': return reason;
       case 'queued': {
         const lead = reason.behind;
         const after: QueueLead | null = lead === null ? null : lead.kind === 'dream' ? { kind: 'dream' }

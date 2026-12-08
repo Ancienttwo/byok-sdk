@@ -67,10 +67,13 @@ describe('adapters detect and launch through one resolved invocation (#763)', ()
     const adapter = new CodexAdapter({ resolveBin: () => ({ command: 'npm-shim:codex', source: 'path' }), spawnFn });
     expect(await adapter.detect()).toMatchObject({ kind: 'available' });
     sessions.push(await startPreparedOperation(adapter, { target: { lane: 'harness', harnessId: 'codex', selection: { mode: 'device-default' } }, instruction: 'hello' }, await resources()));
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.command).toBe(process.execPath);
-    expect(calls[0]!.args[0]).toBe(fixtures.codex);
-    expect(calls[0]!.args).toContain('app-server');
+    // Detection reads the account through one app-server; the session starts another, both on the resolved invocation.
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.command).toBe(process.execPath);
+      expect(call.args[0]).toBe(fixtures.codex);
+      expect(call.args).toContain('app-server');
+    }
   });
 
   it('rejects a resolver failure the same way in both adapters, without a local path', async () => {

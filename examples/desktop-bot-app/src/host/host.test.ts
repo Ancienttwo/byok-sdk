@@ -753,6 +753,37 @@ describe('desktop Host composition', () => {
     }
   });
 
+  it('dispatches a gateway thread on the catalog default and shows a plain launch refusal', async () => {
+    await makeRoot();
+    const runtime = new DesktopResultRuntime('claude');
+    Object.defineProperty(runtime, 'descriptor', { value: {
+      ...runtime.descriptor, selectionModes: ['device-default', 'subscription'], readerResourceFolders: true, supportsEffort: true,
+    } });
+    vi.spyOn(runtime, 'detect').mockResolvedValue({ kind: 'available', version: '0.0.0', authPresent: true, subscriptionAuth: false });
+    const reason = 'The configured gateway is unavailable';
+    const prepare = vi.spyOn(runtime, 'prepare').mockResolvedValue({ kind: 'prepared', operation: {
+      resolveRuntimeLaunch: async () => { throw new Error(reason); },
+      start: async () => { throw new Error('Declined work must not start'); },
+    } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    onTestFinished(() => adapters.mockRestore());
+    const { client, daemon, close } = await openHostBridge(options());
+    try {
+      await daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+      await client.call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'claude' });
+      const { threadId } = await client.call('thread.open', { requestId: 'gateway', botId: 'writer', title: 'Gateway' });
+      await client.call('thread.send', { actionId: 'gateway-1', botId: 'writer', threadId, text: 'Draft a note' });
+      await vi.waitFor(async () => {
+        const view = await client.call('board.view', { botId: 'writer', threadId });
+        expect(view.thread?.thread).toMatchObject({ provider: 'claude', status: 'needs_you',
+          reason: { kind: 'blocked', code: `runtime launch admission failed: ${reason}` } });
+      }, { timeout: 10_000 });
+      expect(prepare.mock.calls.at(-1)?.[0].offer.target).toEqual({
+        lane: 'harness', harnessId: 'claude', selection: { mode: 'device-default' },
+      });
+    } finally { await close(); }
+  });
+
   it('delivers Bot resource folders through resolveOfferOptions merged with effects MCP tool rules (ADR-043 revised, ADR-058 D1)', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = options();

@@ -1,0 +1,24 @@
+[
+  {
+    "id": "native-cli-thread-default",
+    "impact": "additive",
+    "summary": "RuntimeDetectResult and RuntimeObservation expose local subscriptionAuth for confirmed Claude Code and Codex sign-ins. DaemonRecord excludes this local fact. Hosts can pass it through BotRuntimeAccess.defaultAccountSubscription to enumerate the native default template with unknown quota.",
+    "migration": "docs/spec.md#k8-model-profiles-and-provider-selection-adr-064",
+    "items": [
+      "export:@byok-sdk/client#DaemonRecord",
+      "export:@byok-sdk/client#RuntimeDetectResult",
+      "export:@byok-sdk/client#RuntimeObservation",
+      "export:@byok-sdk/client/adapters#RuntimeDetectResult",
+      "export:@byok-sdk/client/adapters#RuntimeObservation"
+    ]
+  },
+  {
+    "id": "native-cli-thread-provider-profile",
+    "impact": "breaking",
+    "summary": "In @byok-sdk/bot-collaboration/host-kit, availableProviders and availableProviderModels can return a native CLI default with an unclassified profile. Narrow profile.status before reading model-specific fields. assignThreadProviders accepts the same candidates.",
+    "migration": "docs/spec.md#k8-model-profiles-and-provider-selection-adr-064",
+    "items": [
+      "export:@byok-sdk/bot-collaboration/host-kit#assignThreadProviders"
+    ]
+  }
+]
