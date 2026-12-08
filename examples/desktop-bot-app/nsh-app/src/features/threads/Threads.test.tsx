@@ -208,6 +208,26 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     await app.waitFor(`id:inspector-threads >> id:thread-row-${ASKING.id}`);
   });
 
+  test("the right panel's Stop cancels its own thread's Turn, not the centre's main (#2845)", async () => {
+    const calls: Call[] = [];
+    const modules = shell(calls);
+    const call = modules["byok-nsh-adapter"]["ByokShell.call"];
+    // Both the centre's main and the panel thread have an open Turn; the panel's composer never had the focus.
+    modules["byok-nsh-adapter"]["ByokShell.call"] = (method: string, params: any) => {
+      const answer: any = call(method, params);
+      return method === "board.view" && answer.thread !== undefined
+        ? { ...answer, thread: { ...answer.thread, cancellable: [`turn:${answer.thread.threadId}`] } }
+        : answer;
+    };
+    const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules });
+    await app.waitFor("id:board-section");
+    await app.press(`id:thread-row-${RUNNING.id}`);
+    await app.waitFor("id:inspector-thread >> id:conv-send-stop");
+    await app.press("id:inspector-thread >> id:conv-send-stop");
+    await app.waitUntil(() => calls.some((entry) => entry.method === "thread.cancel"));
+    expect(calls.filter((entry) => entry.method === "thread.cancel").map((entry) => entry.params)).toEqual([{ turnId: `turn:${RUNNING.id}` }]);
+  });
+
   test("the right panel's Threads tab lists the Bot's groups, idle ones too, with main selected; a row opens under Back", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);

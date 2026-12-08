@@ -406,7 +406,7 @@ export function Composer(props: ComposerProps) {
             accessibilityHint={running() ? keys().stop : keys().send}
             loading={running() ? stopping() : command.busy()}
             disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || !sendable()}
-            onPress={() => (running() ? void stopSelectedTurn() : trySend())}
+            onPress={() => (running() ? void stopSelectedTurn(props.threadId) : trySend())}
             class="rounded-xl ml-1"
           >
             <Icon name={running() ? "square" : "arrow-up"} />

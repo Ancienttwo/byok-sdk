@@ -2032,9 +2032,12 @@ export const selectedCancellable = (): readonly string[] => {
   return (id === null ? mainThread() : conversationOf(id))?.cancellable ?? [];
 };
 
-/** Stop turn (Escape, Stop): cancels the oldest open Turn of the thread whose message field last had the focus. */
-export async function stopSelectedTurn(): Promise<void> {
-  const turnId = untracked(selectedCancellable)[0];
+/**
+ * Stop turn: cancels the oldest open Turn of `threadId` (a composer's own Stop button), else of the thread whose message
+ * field last had the focus (Escape, the menu).
+ */
+export async function stopSelectedTurn(threadId?: string): Promise<void> {
+  const turnId = untracked(() => (threadId === undefined ? selectedCancellable() : conversationOf(threadId)?.cancellable ?? []))[0];
   if (turnId === undefined || !untracked(hostReady)) return;
   await runHeaderCommand("stop", () => cancelTurn(turnId));
 }
