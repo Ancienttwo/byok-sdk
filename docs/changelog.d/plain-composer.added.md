@@ -1,0 +1,1 @@
+- **Added (desktop).** The chat composer follows the plain-app design: + menu (file, folder, tools, skills), `/` skills, and a model chip with 思考深度 levels read from the runtime's model list (`ProviderModelView.effortLevels`).
