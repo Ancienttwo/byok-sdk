@@ -238,7 +238,9 @@ describe('protocol 4 transport contract (#605)', () => {
     await expect(openAgentMemoryFilesystemHelper(input())).rejects.toThrow('invalid response');
     expect(wire.requests.map(request => request.op)).toEqual(['open']);
   });
-  it.each(['3', '4', '5', '6'].filter(version => version !== helperInternal.AGENT_MEMORY_FILESYSTEM_HELPER_VERSION))('rejects helper version %s even in a protocol-4 response', async version => {
+  const helperVersion = Number(helperInternal.AGENT_MEMORY_FILESYSTEM_HELPER_VERSION);
+  const otherHelperVersions = [helperVersion - 2, helperVersion - 1, helperVersion + 1].map(String);
+  it.each(otherHelperVersions)('rejects helper version %s even in a protocol-4 response', async version => {
     wire.helperVersion = version;
     await expect(openAgentMemoryFilesystemHelper(input())).rejects.toThrow('version mismatch');
     expect(wire.requests.map(request => request.op)).toEqual(['open', 'close']);
