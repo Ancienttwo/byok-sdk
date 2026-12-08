@@ -1,8 +1,9 @@
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { link, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as scheduleTimeout, clearTimeout as cancelTimeout } from 'node:timers';
 import {
-  diagnoseDevice, exportDeviceSupportBundle,
+  diagnoseDevice, ensureSecureDir, exportDeviceSupportBundle,
   type Daemon, type DaemonConfig, type DiagnoseDeviceOptions,
   type DiagnosticsSnapshot, type DiagnosticStatus, type RuntimeAdapter, type RuntimeDetectResult, type RuntimeObservation,
 } from '@byok-sdk/client';
@@ -177,17 +178,29 @@ export interface ProblemReport {
 export async function exportDiagnostics(
   hostStorageRoot: string, config: DaemonConfig, report: { readonly reportsDir?: string | undefined; readonly host: ReportHostState },
 ): Promise<ProblemReport> {
-  const directory = path.join(hostStorageRoot, 'host', 'diagnostics');
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const stamp = new Date().toISOString().replaceAll(':', '-');
-  const bundleFile = path.join(directory, `support-bundle-${stamp}.json`);
-  await exportDeviceSupportBundle(config, { outputPath: bundleFile });
-  const supportBundle: unknown = JSON.parse(await readFile(bundleFile, 'utf8'));
-  await rm(bundleFile, { force: true });
+  const fallback = path.join(hostStorageRoot, 'host', 'diagnostics');
+  await mkdir(fallback, { recursive: true, mode: 0o700 });
   const inReports = report.reportsDir !== undefined && await isDirectory(report.reportsDir);
-  const file = path.join(inReports ? report.reportsDir! : directory, `${config.productName}-problem-report-${stamp}.json`);
-  const body = { generatedAt: new Date().toISOString(), host: report.host, supportBundle };
-  await writeFile(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  const directory = inReports ? report.reportsDir! : fallback;
+  const stamp = new Date().toISOString().replaceAll(':', '-');
+  const file = path.join(directory, `${config.productName}-problem-report-${stamp}.json`);
+  // As the SDK's writeSupportBundle does: harden an EMPTY private folder first, write inside it (a file created there
+  // inherits its restrictive DACL on Windows, so no other local user can open it, even in a shared Downloads), then
+  // link the finished report into place.
+  const privateDir = path.join(directory, `.${path.basename(file)}.${process.pid}.${randomUUID()}.private`);
+  try {
+    await mkdir(privateDir, { mode: 0o700 });
+    await ensureSecureDir(privateDir);
+    const bundleFile = path.join(privateDir, 'support-bundle.json');
+    await exportDeviceSupportBundle(config, { outputPath: bundleFile });
+    const supportBundle: unknown = JSON.parse(await readFile(bundleFile, 'utf8'));
+    const staged = path.join(privateDir, 'report.json');
+    const body = { generatedAt: new Date().toISOString(), host: report.host, supportBundle };
+    await writeFile(staged, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+    await link(staged, file);
+  } finally {
+    await rm(privateDir, { recursive: true, force: true }).catch(() => undefined);
+  }
   return { path: file, inReports };
 }
 

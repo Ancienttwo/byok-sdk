@@ -1414,6 +1414,8 @@ describe('desktop Host composition', () => {
     const report = JSON.parse(await readFile(bundle.result.path, 'utf8')) as { host: { state: string; reason: string; storeRefused: boolean }; supportBundle: unknown };
     expect(report.host).toMatchObject({ state: 'stopped', storeRefused: true, reason: expect.stringMatching(/^Store server-sqlite at /) });
     expect(report.supportBundle).toBeTypeOf('object');
+    // Written in a hardened private folder and linked into place: only the report is left in Downloads.
+    expect(await readdir(downloads)).toEqual([path.basename(bundle.result.path)]);
 
     const reply = once(lines, 'line');
     input.write(encodeMessage({ id: 3, method: 'shutdown' }));
