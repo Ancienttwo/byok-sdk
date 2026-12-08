@@ -1,7 +1,7 @@
 import { workspaceTaskSkills } from '../workspace-task-skills.js';
 import { resolveInterruptTimeoutMs, resolveMaxRetainedBytes } from '../session-limits.js';
 import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
-import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
+import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage, RuntimeAccountUsageOptions } from '../../runtime/runtime-reader-types.js';
 import { CODEX_MCP_TOOL_ALLOWLIST_REFUSAL, supportsCodexMcpToolAllowlist, withCodexMcpToolGrants } from './reserved-mcp-tool-grants.js';
 import { assertCodexMcpHubQualified } from './hub-tool-grants.js';
 import type { ExecutionScratch } from '../../daemon/retention/scratch.js';
@@ -185,7 +185,7 @@ export class CodexAdapter implements RuntimeAdapter {
     });
   }
 
-  accountUsage(options: RuntimeReadOptions = {}): Promise<RuntimeAccountUsage> {
+  accountUsage(options: RuntimeAccountUsageOptions = {}): Promise<RuntimeAccountUsage> {
     return this.readers.accountUsage(options, async (installation, reader) => {
       const { codexAccountUsage } = await import('#byok-oar-readers');
       return codexAccountUsage(installation, reader);
@@ -203,6 +203,7 @@ export class CodexAdapter implements RuntimeAdapter {
     mcpToolApprovals: true,
     mcpLoopbackGateway: true,
     coordinator: 'tools-off',
+    accounts: { configDirEnv: 'CODEX_HOME' },
     readerResourceFolders: true,
     capabilities: {
       ...CODEX_RUNTIME_CAPABILITIES,

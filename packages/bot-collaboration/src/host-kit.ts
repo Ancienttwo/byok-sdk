@@ -82,7 +82,7 @@ export { sealLedger } from './switch.js';
 export { applyHomeTerminal, applyManagement, applyModels, checkHomeReadback, failHomeFlush, homeEnqueued, homeHead, homeRequests, planHomeRetry,
   updateBot, writeSnapshotBot, type HomeReadback } from './team.js';
 
-export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume,
+export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume, retryOnAnotherAccount,
   usageOfExecution } from './rules/terminal-facts.js';
 export { turnForIntent, turnIntentKey } from './rules/turn.js';
 export { assignThreadProviders, availableProviderModels, availableProviders, resolveTurnExecution, runtimeIdOf, threadChoices,

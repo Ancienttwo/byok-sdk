@@ -467,7 +467,8 @@ function checkCollaboration(content: SwitchContent): void {
     ensure(object(thread) && text(thread.id) && text(thread.botId) && text(thread.title) && oneOf(['open', 'closed'])(thread.state)
       && time(thread.lastTurnOrdinal), 'thread');
     ensure(optional(thread.session, session => object(session) && text(session.provider) && text(session.runtimeId)
-      && text(session.profileRevision) && text(session.sessionRef)), 'thread session');
+      && optional(session.account, text) && text(session.profileRevision) && text(session.sessionRef)), 'thread session');
+    ensure(optional(thread.account, account => account === null || text(account)), 'thread account');
   }
   for (const bot of Object.values(state.team.bots)) {
     const main = Object.values(state.threads).find(thread => thread.botId === bot.id && thread.origin === 'main');

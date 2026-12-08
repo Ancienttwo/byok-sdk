@@ -1,5 +1,6 @@
 import type { Envelope } from '@byok-sdk/protocol';
 import type { RuntimeAdapter } from '../../types.js';
+import type { RuntimeAccounts } from '../../accounts/runtime-accounts.js';
 import type { AgentReliableEgressRecord } from '../agent-egress-spool.js';
 import type { ApprovalRegistry } from '../approvals.js';
 import type { AuthManager } from '../auth-manager.js';
@@ -41,6 +42,7 @@ interface DaemonBodyValues {
   readonly pendingLateMutationBarriers: Set<Promise<void>>;
   readonly buildAuthManager: () => AuthManager;
   readonly daemonState: DaemonState;
+  readonly runtimeAccounts: RuntimeAccounts;
   readonly controlMethods: ControlMethods;
   readonly reliableEnvelopes: WeakMap<AgentReliableEgressRecord, Envelope>;
   readonly effectiveConfig: DaemonEffectiveConfig;
