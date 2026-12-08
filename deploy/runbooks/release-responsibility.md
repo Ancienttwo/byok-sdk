@@ -77,10 +77,10 @@ An artifact SHA-256 only proves that downloaded bytes match a manifest. If the m
 
 ## Version selection
 
-0.50.0 is the MINOR candidate for all ten public packages. It keeps wire v9,
+0.50.0 is the published MINOR for all ten public packages. It keeps wire v9,
 makes one K8 format switch and carries 26 breaking and 12 additive manifest
 entries.
-[Candidate notes](../../docs/releases/v0.50.0.md) ·
+[Release notes](../../docs/releases/v0.50.0.md) ·
 [Host upgrade checklist](../../docs/releases/host-upgrade-0.50.0.md)
 
 0.49.0 is the published MINOR for all ten public packages, including the
@@ -184,7 +184,7 @@ A release set contains nine aligned packages plus keys: ten packages, with
 `@byok-sdk/watch-worker` first published in 0.49.0. From 0.28.2 all
 of them carry one version; `check:release-graph` fails when keys
 differs from the train. `@byok-sdk/implementation-identity` remains retired. Every public package targets
-the dist-tag `latest`, observed at 0.49.0 for all ten packages on 2026-12-07 (UTC).
+the dist-tag `latest`, observed at 0.50.0 for all ten packages on 2026-12-08 (UTC).
 The pre-publication
 [reviewed registry baseline](../../scripts/release/registry-expectations.json)
 records the 0.50.0 candidate baseline with prior `latest` 0.49.0 and
@@ -265,7 +265,7 @@ the committed budgets between releases.
 
       On the release machine, Node's automatic IPv4/IPv6 family selection can time out against `registry.npmjs.org` while `curl` succeeds: `npm view` fails with `ETIMEDOUT`, or after about 79 seconds falls back to stale cache. Before running `publish.mjs`, run `export NODE_OPTIONS="--no-network-family-autoselection --dns-result-order=ipv4first"`.
 
-      After a large tarball is published, registry visibility can lag beyond the `publish.mjs` readback window. The first 0.48.0 run received `E404` for the client for roughly four minutes, and the first 0.49.0 run for roughly eight; both exited before tagging. Re-run the same command to resume readback under the rules for uncertain or partial publication and **Partial stable** below.
+      After a large tarball is published, registry visibility can lag beyond the `publish.mjs` readback window. The first 0.48.0 run received `E404` for the client for roughly four minutes, and the first 0.49.0 and 0.50.0 runs for roughly eight; each exited before tagging. Re-run the same command to resume readback under the rules for uncertain or partial publication and **Partial stable** below.
 
       npm `E409` (`Cannot publish over previously staged version`) means the registry holds a staged copy awaiting approval. The owner approves it in npmjs.com under Staged Packages or uses `npx npm@latest stage list` and `npx npm@latest stage approve <id>`. Re-run the same publish command. It skips versions already published with the frozen integrity, reads back the full release and creates the tag.
 
