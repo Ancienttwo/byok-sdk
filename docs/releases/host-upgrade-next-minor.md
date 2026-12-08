@@ -20,8 +20,8 @@ Manifest entry `desktop-bridge-v29` covers the desktop Host and shell protocol.
 
 ## Runtime accounts (#2885)
 
-Manifest entry `runtime-accounts` covers ADR-066 slice 1. Nothing is required
-of a Host that keeps one sign-in per runtime.
+Manifest entry `runtime-accounts` covers ADR-066. A Host that keeps one
+sign-in per runtime needs only the host-kit type changes in the last bullet.
 
 - **Managed accounts.** `daemon.accounts` lists the device's Claude Code and
   Codex accounts and starts their sign-ins (`signIn(runtime, { kind: 'new' })`,
@@ -48,3 +48,7 @@ of a Host that keeps one sign-in per runtime.
   the first hourly read after the upgrade reads every account again, and
   quota marks written before it lapse at their reset. `SessionResetReason`
   gains `account_changed`; show it like the other reasons.
+- **Host-kit types.** `QuotaMark` carries `account` (null = default sign-in);
+  `resolveTurnExecution`'s `providersFor` returns `AvailableProvider` (a
+  provider with its `accounts` pool, as `availableProviders` returns it); an
+  exhaustive switch over `SessionResetReason` adds `account_changed`.

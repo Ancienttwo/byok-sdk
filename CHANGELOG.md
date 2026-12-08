@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-- **Added (protocol, client, core, #2885).** Several sign-ins per runtime (ADR-066). `daemon.accounts` adds Claude Code and Codex accounts by running each runtime's own login program in the account's own configuration directory, and removes them with their keychain items; the SDK stores no token. `task.offer` `target.account` (device flag `runtime-accounts`) runs a named account, and quota reads take an account. Bot threads run on the least used account of their AI, stay on it, and move to another account of the same AI when it runs out (`BotRuntimeAccess.accounts`, `Thread.account`, `sessionReset: 'account_changed'`). [Host steps](docs/releases/host-upgrade-next-minor.md#runtime-accounts-2885)
+- **Breaking (protocol, client, core, bot-collaboration, #2885).** Several sign-ins per runtime (ADR-066). `daemon.accounts` adds Claude Code and Codex accounts by running each runtime's own login program in the account's own configuration directory, and removes them with their keychain items; the SDK stores no token. `task.offer` `target.account` (device flag `runtime-accounts`) runs a named account, and quota reads take an account. Bot threads run on the least used account of their AI, stay on it, and move to another account of the same AI when it runs out (`BotRuntimeAccess.accounts`, `Thread.account`, `sessionReset: 'account_changed'`). [Host steps](docs/releases/host-upgrade-next-minor.md#runtime-accounts-2885)
 - **Breaking (desktop Host, #2885).** The private native bridge moves to version 29: Settings › AI accounts adds, renames, pauses and removes other accounts of an AI (`agents.signInStart` with `accountId` or `add`, `agents.rename`, `agents.setPaused`, `agents.remove`), and the Host's `agents` domain forwards sign-in to the SDK's `daemon.accounts`. [Host steps](docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-29-2885)
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
-## 0.50.0 — 2026-12-08 (candidate)
+## 0.50.0 — 2026-12-08 (published)
 
-[Candidate notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
+[Release notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
 
 0.50.0 keeps wire v9 and makes one K8 format switch (ledger format 9, hosted store version 8, switch export version 4) for the coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847) and request origin (ADR-065). K8 ledgers and hosted stores written by 0.49.x are refused and rebuilt, not migrated. The desktop bridge moves to version 28. The manifest has 26 breaking and 12 additive entries.
 

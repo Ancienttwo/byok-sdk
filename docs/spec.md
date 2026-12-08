@@ -405,12 +405,9 @@ store it owns: `inspectDaemonStores` in client (also
 `inspectProviderProfileStore` in keys. All three return core's
 `StoreCompatibility`. Checked-in stores written by recent releases pin the
 verdicts ([store compatibility precheck](upgrade-manifest.md#store-compatibility-precheck)).
-The current aligned release is `0.50.0` (candidate). The stable npm
-release is `0.49.0`, published on 2026-12-07 (UTC) with registry readback
-for all ten packages. The packed keys `@byok-sdk/core` dependency must pin
-the corresponding release version. Verify the exact `0.50.0` dependency
-in an isolated install of the accepted candidate tarballs. Publication
-requires separate authorization and registry readback.
+The current aligned release is `0.50.0`, published on npm `latest` on
+2026-12-08 (UTC) with registry readback for all ten packages. The packed
+keys `@byok-sdk/core` dependency pins the corresponding release version.
 
 The owner's 2026-10-22 decision puts keys on the release train version from
 0.28.2. Before that decision keys had its own version line, and its last
@@ -420,7 +417,7 @@ in the CHANGELOG, as for every other package. The dependency rules do not
 change: keys depends only on `@byok-sdk/core`, and no dispatch package depends
 on keys.
 
-0.50.0 is the MINOR candidate after 0.49.0. All ten public packages move
+0.50.0 is the published MINOR after 0.49.0. All ten public packages move
 together and keep wire v9. One K8 format switch (ledger format 9, hosted
 collaboration store version 8, switch export version 4) carries the
 coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847)
@@ -428,7 +425,7 @@ and request origin (ADR-065). The 0.49.0 → 0.50.0 upgrade manifest records
 26 breaking and 12 additive entries. K8 ledgers and hosted stores written by
 0.49.x are refused and rebuilt, not migrated; wire stores and pairings carry
 forward.
-[0.50.0 candidate notes](releases/v0.50.0.md) ·
+[0.50.0 release notes](releases/v0.50.0.md) ·
 [Host upgrade checklist](releases/host-upgrade-0.50.0.md)
 
 0.49.0 is the published MINOR after 0.48.0. All ten public packages move
