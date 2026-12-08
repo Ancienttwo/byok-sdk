@@ -1707,7 +1707,7 @@ It excludes SMB, synced directories and other file systems. Windows B stays
 false until the ledger, memory replace/delete, metadata, name changes and new
 parent directories meet the full recovery contract. A successful file flush,
 process kill test or readback does not grant B. Sections 3 and 7 of
-`docs/adr/ADR-042-windows-ntfs-ledger-barrier.md` define that
+`docs/adr/ADR-0042-windows-ntfs-ledger-barrier.md` define that
 contract and its fallible acceptance. The Windows requirement of Q14 stays
 open. A notice that reaches a daemon without
 the capability fails `transport_unconfigured` or `filesystem_unavailable`
@@ -1739,7 +1739,7 @@ completion and readback are Host authority on Host routes.
 
 Sealed payload v1 lets a member seal task input and task output, so that the
 Host stores only ciphertext for these categories. The design is
-[docs/adr/ADR-045-hosted-wire-e2ee.md](adr/ADR-045-hosted-wire-e2ee.md).
+[docs/adr/ADR-0045-hosted-wire-e2ee.md](adr/ADR-0045-hosted-wire-e2ee.md).
 `@byok-sdk/core/sealed-payload` seals and opens the bytes.
 `packages/protocol/src/sealed-payload.ts` and `sealed-split-table.ts` hold the
 wire rules. This section states the wire rules.

@@ -1,3 +1,13 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "托管 wire 按数据类别端到端加密（#654）"
+decidedAt: 2026-10-22
+appliesTo:
+  - capability.sdk.sdk-root
+  - module.sdk.core
+  - module.sdk.protocol
+  - module.sdk.cloud
+---
 # ADR-045：托管 wire 按数据类别端到端加密（#654）
 
 > **来源**：PR [#685](https://github.com/Ancienttwo/byok-sdk/pull/685) 加入本文；跟踪 issue [#654](https://github.com/Ancienttwo/byok-sdk/issues/654)。v1（C1、C3）和 v2（#1045：C2 消息正文、C4 记忆投影）均已交付，见 §6.1 的后记。[`docs/security.md:910`](../security.md) 把 §11.3 的取舍作为已接受的设计引用。

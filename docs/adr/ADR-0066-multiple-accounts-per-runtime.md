@@ -3,13 +3,17 @@ schemaVersion: archcontext.adr/v1
 title: 每个 runtime 多账号：设备托管的 CLI 配置目录、线程绑定账号、Host 按剩余额度选账号与额度耗尽自动换号
 decidedAt: 2026-12-07
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.client
+  - component.sdk.client-execution
+  - module.sdk.bot-collaboration
+  - module.sdk.protocol
 ---
 
 # ADR-066：每个 runtime 多账号
 
 > **来源与追踪**：[#2885](https://github.com/Ancienttwo/byok-sdk/issues/2885)（设计与 Orca 调研在 issue 正文；owner 2026-12-07 决策卡「额度用完自动换同一 AI 的另一个账号」记在 [决定评论](https://github.com/Ancienttwo/byok-sdk/issues/2885#issuecomment-7485740105)）。
-> **承接与关联**：[ADR-064](./ADR-064-model-profiles-and-provider-selection.md)（provider 模板、每小时额度读取、`exhausted` 标记，本 ADR 修订其 D4 可用性与 D5 账号级耗尽）、[ADR-057](./ADR-057-bot-threads.md)（线程、retarget 时新会话加线程摘要 D4）、[ADR-060](./ADR-060-runtime-minimum-versions.md)（runtime 最低版本）。
+> **承接与关联**：[ADR-064](./ADR-0064-model-profiles-and-provider-selection.md)（provider 模板、每小时额度读取、`exhausted` 标记，本 ADR 修订其 D4 可用性与 D5 账号级耗尽）、[ADR-057](./ADR-0057-bot-threads.md)（线程、retarget 时新会话加线程摘要 D4）、[ADR-060](./ADR-0060-runtime-minimum-versions.md)（runtime 最低版本）。
 > **实施顺序**：在 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) P1 train 合并到 main 之后实现，不进入该 train。
 
 ## 1. 背景
@@ -49,7 +53,7 @@ appliesTo:
 **D4. 一个线程绑定一个账号，线程存续期间不变；换账号 = 新会话 + 线程摘要。**
 
 - `task.offer` 的执行目标新增必填 `accountId`。daemon 按它设置 D2 的环境变量后启动 runtime；`accountId` 不在设备账号表里时以 `account_unavailable` 拒绝 offer，不回退到其他账号。
-- 线程会话文件写在账号目录里，所以 K8 把 `account` 写进 `Thread` 与 `ThreadSession`；账号变化与 provider 变化一样，下一 Turn 按 [ADR-057](./ADR-057-bot-threads.md) D4 以新会话加线程摘要继续。不做跨账号共享会话历史（Orca 的软链接方案）。
+- 线程会话文件写在账号目录里，所以 K8 把 `account` 写进 `Thread` 与 `ThreadSession`；账号变化与 provider 变化一样，下一 Turn 按 [ADR-057](./ADR-0057-bot-threads.md) D4 以新会话加线程摘要继续。不做跨账号共享会话历史（Orca 的软链接方案）。
 - Agent 任务使用 SDK 自有 home（`agentUserContext: 'excluded'`）时，登录与配置从所选账号目录链接，而不是从用户默认目录链接。
 
 **D5. `main` 只选 provider，Host 在 provider 的账号池里选账号。**（修订 ADR-064 D4）

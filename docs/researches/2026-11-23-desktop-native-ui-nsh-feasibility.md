@@ -109,7 +109,7 @@ Owner 已明确否定 **Electron（体积过大）** 与 **Tauri（不走 WebVie
 ### 4.2 NSH 三端成熟度、打包与许可硬约束（截至 `v0.6.1`）
 
 1. **上游兼容契约尚未开始（最大架构风险）**：NSH 仓库于 2026-10-14 创建，40 天连发至 `v0.6.1`，提交高度集中于前两位作者；其仓库 `docs/dev/compatibility.md:10` 明确记载 *“No release is recorded yet, 0.3.0 through 0.6.0 included”*，且 2026-11-17 重写的 [window-model.md](https://github.com/longbridge/nsh/blob/main/docs/dev/window-model.md) 仍标明 macOS/Linux/Windows 窗口生命周期待平台验证。直接用它作为给 SaaS 下游 fork 的长期模板，存在高频 API 漂移风险。
-2. **Windows 输入法与文本缺陷（高危，直接命中聊天与密钥输入）**：[`ADR-039 §2.1`](../adr/ADR-039-bot-mode-product-prd.md#L66) 指出终端用户大多在 Windows。Fable 与本调研核查到 NSH Windows Win32/Direct2D 后端存在多项影响聊天核心路径的 open issues：`#1747`（DPI 缩放屏 RichEdit 文字位置偏移）、`#2913`（多行输入无滚动条且光标错位）、`#2936`（AltGr 快捷键区分）、`#2965`（关窗后进程不退出）以及部分控件 UI Automation 缺口。
+2. **Windows 输入法与文本缺陷（高危，直接命中聊天与密钥输入）**：[`ADR-039 §2.1`](../adr/ADR-0039-bot-mode-product-prd.md#L66) 指出终端用户大多在 Windows。Fable 与本调研核查到 NSH Windows Win32/Direct2D 后端存在多项影响聊天核心路径的 open issues：`#1747`（DPI 缩放屏 RichEdit 文字位置偏移）、`#2913`（多行输入无滚动条且光标错位）、`#2936`（AltGr 快捷键区分）、`#2965`（关窗后进程不退出）以及部分控件 UI Automation 缺口。
 3. **Linux 发行版门槛抬高**：NSH Linux 后端摆脱了 Electron `chrome-sandbox` 在 Ubuntu AppArmor `userns` 下的报错，但硬依赖 **GTK ≥ 4.14、glibc ≥ 2.39（即 Ubuntu 24.04+ / Fedora 40+，排除 Ubuntu 22.04 与 Debian 12）及 WebKitGTK 6.0**，同时存在 Linux dead key / IME 路由 issue `#2933`，GNOME 托盘依赖额外 AppIndicator 扩展。
 4. **打包链路完全缺失需自建**：`nsh package` 不支持注入 `extraResources`（144–173 MiB `resources/host/`），macOS 不产 DMG 与公证流程（且需自写从内向外对 SEA `allow-jit` 与 `agent-memory-fs` 的嵌套签名），Windows 产出未签名 exe（须自行 `signtool` 并保护 `koffi.node` SHA-256 不被修改），Linux 仅产 `.tar.gz`（无 `.deb` / `AppImage` 与 `libsecret-tools` 依赖声明）。此外须为 NSH 的 `Cargo.lock`（225 KB）及 Linux 动态链接 GTK4/WebKitGTK 补过类似 D7 的许可门禁。
 

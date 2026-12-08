@@ -3,14 +3,16 @@ schemaVersion: archcontext.adr/v1
 title: 做梦归 Host 层，K8 Bot 默认开启，SDK 只提供指令构建函数
 decidedAt: 2026-11-06
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.bot-collaboration
+  - module.sdk.server
 ---
 
 # ADR-049：做梦归 Host 层，K8 Bot 默认开启
 
 > **来源**：issue [#1475](https://github.com/Ancienttwo/byok-sdk/issues/1475)。owner 决定见 [6677575477](https://github.com/Ancienttwo/byok-sdk/issues/1475#issuecomment-6677575477)（v1 范围）和 [6678494027](https://github.com/Ancienttwo/byok-sdk/issues/1475#issuecomment-6678494027)（Bot 默认开启，Host 层，模型有基础方案和 fallback）。设计裁定见 [6677987347](https://github.com/Ancienttwo/byok-sdk/issues/1475#issuecomment-6677987347)（`agentMemory: 'none'`）和 [6679051372](https://github.com/Ancienttwo/byok-sdk/issues/1475#issuecomment-6679051372)（`bot-dream` hook 和 H 的 B1）。
 > **实现**：[#1477](https://github.com/Ancienttwo/byok-sdk/pull/1477)（`packages/protocol/src/dream.ts`）、[#1481](https://github.com/Ancienttwo/byok-sdk/pull/1481)（`examples/bot-collaboration/src/dream.ts`）。
-> **关联**：[ADR-046](ADR-046-bot-shape-agent-unit.md)（Bot 状态归 Host）、[ADR-048](ADR-048-device-injects-resident-memory.md)（`MEMORY.md` 注入）。
+> **关联**：[ADR-046](ADR-0046-bot-shape-agent-unit.md)（Bot 状态归 Host）、[ADR-048](ADR-0048-device-injects-resident-memory.md)（`MEMORY.md` 注入）。
 
 ## 1. 背景
 
@@ -20,7 +22,7 @@ appliesTo:
 
 ## 2. 决定
 
-**D1. 做梦归 Host 层。** SDK 不定时，不存 Host 历史，也不加做梦存储；v2 的输入与 wire 加法见 [ADR-050](ADR-050-dream-native-session-input.md)。`@byok-sdk/protocol` 提供纯函数 `buildDreamInstruction`：Host 用自己的历史调用它，把结果作为 fresh task 发出。K8 的 `BotCollaboration` 是这样的一个 Host，Host 仓库按 `src/VENDOR.md` 拷贝。（#1845 修订：拷贝已取消，Host 安装 `@byok-sdk/bot-collaboration`。）
+**D1. 做梦归 Host 层。** SDK 不定时，不存 Host 历史，也不加做梦存储；v2 的输入与 wire 加法见 [ADR-050](ADR-0050-dream-native-session-input.md)。`@byok-sdk/protocol` 提供纯函数 `buildDreamInstruction`：Host 用自己的历史调用它，把结果作为 fresh task 发出。K8 的 `BotCollaboration` 是这样的一个 Host，Host 仓库按 `src/VENDOR.md` 拷贝。（#1845 修订：拷贝已取消，Host 安装 `@byok-sdk/bot-collaboration`。）
 
 **D2. K8 Bot 默认开启。** Host 级选项 `dreaming`：
 - 不传就开启，`false` 关掉整个 Host 的做梦，并结束所有未完成的做梦 routine。
@@ -35,7 +37,7 @@ appliesTo:
 
 模板只提供 runtime 和 limits，Agent 仍是 Bot 的 `agentRef`。便宜不便宜只由这个列表决定，K8 不从 runtime 名推断厂商或价格。每次结果记在 `snapshot().dreams`，包括用了哪个模板、是不是 fallback。
 
-**D4. 做梦是 fresh writer。** 所有平台都是 `agentMemory: 'none'`，不带 `agentMemoryCommit`。offer 必须显式写 `none`：不写时由 daemon 的准入决定，可能挂上记忆 MCP。不带原生会话输入时，方法由 D1 的指令给出，使用 runtime 自己的文件工具；v2 的 lane、平台和 offer 限制见 [ADR-050](ADR-050-dream-native-session-input.md)。它不带 `homeAccess`、`preparation`、`messageEgress` 和 `requiredToolsets`。
+**D4. 做梦是 fresh writer。** 所有平台都是 `agentMemory: 'none'`，不带 `agentMemoryCommit`。offer 必须显式写 `none`：不写时由 daemon 的准入决定，可能挂上记忆 MCP。不带原生会话输入时，方法由 D1 的指令给出，使用 runtime 自己的文件工具；v2 的 lane、平台和 offer 限制见 [ADR-050](ADR-0050-dream-native-session-input.md)。它不带 `homeAccess`、`preparation`、`messageEgress` 和 `requiredToolsets`。
 
 **D5. 路径按 cwd 解析。** 做梦不是 `homeAccess` 任务，所以 cwd 就是 Bot 的 home。`none` 模式下设备不注入 `MEMORY.md`，也不加记忆说明。指令里的 `MEMORY.md` 和 `notes/` 都从 cwd 解析。
 
@@ -47,14 +49,14 @@ appliesTo:
 
 ## 3. 影响
 
-- v1 的 SDK wire 和存储不变，v2 的 wire 加法见 [ADR-050](ADR-050-dream-native-session-input.md)；做梦记录在 K8 自己的 application state 里。`buildDreamInstruction` 是 protocol 的公开 API 加法，属于 MINOR。K8 的默认行为变了，拷贝 K8 的 Host 按 CHANGELOG 和 README 迁移。
+- v1 的 SDK wire 和存储不变，v2 的 wire 加法见 [ADR-050](ADR-0050-dream-native-session-input.md)；做梦记录在 K8 自己的 application state 里。`buildDreamInstruction` 是 protocol 的公开 API 加法，属于 MINOR。K8 的默认行为变了，拷贝 K8 的 Host 按 CHANGELOG 和 README 迁移。
 - 默认开启的成本是每个有新 Turn 的 Bot 每天跑一次。没配列表时用 Bot 自己的模型，可能偏贵，Host 应当把便宜的模板排进 `dreaming.models`。
 - 做梦期间到的用户输入要等它结束。
 - 记忆超限时做梦照常跑。两种启动拒绝的 reason 都写明修复办法：发一个 `agentMemory: 'none'`、不带 `agentMemoryCommit` 的写任务（`docs/protocol.md` §2.2）。做梦正是这种任务，所以不需要例外。
 - 开始时 `MEMORY.md` 在上限以内、结束时被写超，设备把它恢复成开始时的内容，`notes/` 不动。这和 `agentMemory` 的取值无关（ADR-048）。
 - 做梦的写入没有回滚。指令要求每一步之后记忆都完整可用：先写目标文件、读回核对，再删源文件。做梦没有成功时，下一次覆盖同样的 Turn。
-- 不带原生会话输入的 v1 不加工具限制：「只改 `MEMORY.md` 和 `notes/`」是指令里的要求，设备不强制。推荐用 Pi 跑做梦；审批请求走普通任务路径，Host 可以拒绝。v2 的工具与外发边界见 [ADR-050](ADR-050-dream-native-session-input.md)。
-- 不带原生会话输入时仍看不到工具层面的事实；v2 的输入范围与残余风险见 [ADR-050](ADR-050-dream-native-session-input.md)。
+- 不带原生会话输入的 v1 不加工具限制：「只改 `MEMORY.md` 和 `notes/`」是指令里的要求，设备不强制。推荐用 Pi 跑做梦；审批请求走普通任务路径，Host 可以拒绝。v2 的工具与外发边界见 [ADR-050](ADR-0050-dream-native-session-input.md)。
+- 不带原生会话输入时仍看不到工具层面的事实；v2 的输入范围与残余风险见 [ADR-050](ADR-0050-dream-native-session-input.md)。
 
 ## 4. 不做
 
@@ -72,7 +74,7 @@ appliesTo:
 
 ## 5. 延后
 
-- **v2 设备原生会话已决定进入 0.40：** 设计与验收边界见 [ADR-050](ADR-050-dream-native-session-input.md)，不再适用原来的延后触发条件。
+- **v2 设备原生会话已决定进入 0.40：** 设计与验收边界见 [ADR-050](ADR-0050-dream-native-session-input.md)，不再适用原来的延后触发条件。
 
 ## 6. 取代
 
