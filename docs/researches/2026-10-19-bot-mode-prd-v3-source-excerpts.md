@@ -131,7 +131,7 @@
 > - §5.3.2 Host 交付物的 `:214`：把「baseRevision 探测」改成「edit-view 完整性证明、Host 派生基线、保存后视图与显式替换」。
 > - §10 P5 范围的 `:383`：同步替换「baseRevision 探测」，加入整体超限失败、ContextPack 旧投影/阻塞分支和保存后基线前移的验收。
 >
-> 以上行号均指 `docs/adr/ADR-039-bot-mode-product-prd.md`。
+> 以上行号均指 `docs/adr/ADR-0039-bot-mode-product-prd.md`。
 > P5 只在该契约落地后开放普通全文编辑。隐藏内容的局部修改仍需另行定义 device-side patch 或本地编辑流程；本稿没有实现或承诺该能力。
 
 ## R2
@@ -412,7 +412,7 @@ WO-05 已推送。使用固定 commit 的 [owner 裁定](https://github.com/Anci
 
 群聊默认行为沿用已推送的产品 PRD v2。预算沿用同一基线的平台 PRD。此次只把它们写成可测试的矩阵。隐私、后来加入成员的可见范围、长记录策略和 Q5/Q6 保持待裁定。
 
-来源：`docs/adr/ADR-039-bot-mode-product-prd.md:181`–`181`。
+来源：`docs/adr/ADR-0039-bot-mode-product-prd.md:181`–`181`。
 
 > **群聊（修订二，Aimpact 已定）**：默认模式是"未被点名不发言"。席位只来自 UI 的结构化 mention 或 outcome 的 `room_call`。平台 PRD §9.5 的 `admin` 模式降为可选。预算默认值不变。成员失败或没交 outcome 显示为失败，不算 PASS。
 

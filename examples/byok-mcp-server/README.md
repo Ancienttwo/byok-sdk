@@ -3,7 +3,7 @@
 This private, copy-and-own example supplies the Host authorization and admission
 ledger (B2), the task tool catalogue (B3), the routine tools (B4) and the
 read-only memory tool (B5) from
-[the beta plan](../../docs/adr/ADR-040-byok-mcp-server-external-bot-beta.md).
+[the beta plan](../../docs/adr/ADR-0040-byok-mcp-server-external-bot-beta.md).
 It reuses the public B1 HTTP transport, the public `@byok-sdk/server` API and the
 K4 Host execution core (`@byok-sdk/server/execution-core`) for routines and memory.
 It adds no public SDK API or new SDK runtime dependency.

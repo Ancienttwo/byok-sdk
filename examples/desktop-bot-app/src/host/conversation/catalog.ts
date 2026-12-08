@@ -1,6 +1,7 @@
 import type { BotExecutionTemplate } from '@byok-sdk/bot-collaboration';
 import type { AgentEgressPolicy, RuntimeAdapter, RuntimeAdapterDescriptor } from '@byok-sdk/client';
 import type { ModelProviderProfile } from '@byok-sdk/keys';
+import { MODEL_PROFILES } from '@byok-sdk/protocol';
 import { catalogEntryFor } from '../keys/catalog.ts';
 
 /**
@@ -81,6 +82,8 @@ export function executionCatalog(
   readonly execution: BotExecutionTemplate;
   readonly models: Readonly<Record<string, BotExecutionTemplate>>;
   readonly choices: readonly ModelChoice[];
+  /** Classified thread providers on harness subscriptions (ADR-064 D2), keyed in `models`; not Bot picker choices. */
+  readonly providers: readonly ModelChoice[];
 } {
   const runnable = adapters.map(adapter => adapter.descriptor).filter(descriptor => descriptor.selectionModes.includes('device-default'));
   const rank = (id: string) => {
@@ -113,6 +116,32 @@ export function executionCatalog(
       keyProfile: false,
     });
   }
+  // ADR-064 D2: each built-in logical model with a route on a composed harness that takes a `subscription` selection is one
+  // classified provider, keyed `<runtime>:<logical id>`, so `main` can open threads on a fresh install. These are thread
+  // providers, not Bot models: they stay out of `choices` (the Bot picker) and go to `providers` (Settings, provider order).
+  const providers: ModelChoice[] = [];
+  for (const descriptor of ordered) {
+    if (descriptor.id === 'pi' || !descriptor.selectionModes.includes('subscription')) continue;
+    for (const profile of Object.values(MODEL_PROFILES)) {
+      const route = profile.routes.find(candidate => candidate.runtimeId === descriptor.id);
+      if (route === undefined) continue;
+      const id = `${descriptor.id}:${profile.id}`;
+      const base = template(descriptor.id);
+      models[id] = {
+        ...base, logicalModelId: profile.id,
+        payload: { ...base.payload, target: { lane: 'harness', harnessId: descriptor.id, selection: { mode: 'subscription', modelId: route.model },
+          // The profile's route effort, where the runtime takes one (offers with an unsupported effort are refused).
+          ...(route.effort !== undefined && descriptor.supportsEffort === true ? { effort: route.effort } : {}) } },
+      };
+      providers.push({
+        id, label: `${profile.id} · ${brand.models[descriptor.id]?.label ?? descriptor.id}`, runtime: descriptor.id,
+        mcpToolsets: descriptor.capabilities.mcpToolsets === true, skills: descriptor.capabilities.skills === true,
+        resources: descriptor.readerResourceFolders === true,
+        ...(descriptor.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
+        keyProfile: false,
+      });
+    }
+  }
   // A profile entry runs on the Pi adapter: without it there is none.
   const pi = ordered.find(descriptor => descriptor.id === 'pi');
   for (const profile of pi === undefined ? [] : profiles) {
@@ -129,5 +158,5 @@ export function executionCatalog(
       keyProfile: true,
     });
   }
-  return { execution: models[first.id]!, models, choices };
+  return { execution: models[first.id]!, models, choices, providers };
 }

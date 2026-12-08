@@ -3,7 +3,9 @@ schemaVersion: archcontext.adr/v1
 title: 设备在 fresh task 开头注入有上限的 MEMORY.md，不加第二个常驻文件，Host 不再拼记忆
 decidedAt: 2026-11-04
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.client
+  - component.sdk.client-agent-home
 ---
 
 # ADR-048：设备在 fresh task 开头注入 `MEMORY.md`
@@ -37,7 +39,7 @@ appliesTo:
 
 ## 5. 取代
 
-本 ADR 部分取代 [ADR-039](ADR-039-bot-mode-product-prd.md) 的以下条款，这里是取代关系的唯一记录：
+本 ADR 部分取代 [ADR-039](ADR-0039-bot-mode-product-prd.md) 的以下条款，这里是取代关系的唯一记录：
 
 - §2.2 场景表 S2 行的 `agent.memory.projection` 进 ContextPack。
 - §3「一条入口」里常驻档案由 Host 放进 ContextPack。

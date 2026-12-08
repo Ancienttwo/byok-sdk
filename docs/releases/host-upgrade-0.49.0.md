@@ -63,7 +63,7 @@ Board > Bot > Thread work (#2707) file by file.
 
 Runtime version requirements are now minimums (`>= X`), replacing the pinned
 qualified-version model
-([ADR-060](../adr/ADR-060-runtime-minimum-versions.md), superseding ADR-044
+([ADR-060](../adr/ADR-0060-runtime-minimum-versions.md), superseding ADR-044
 §2.2/§2.3 and D3).
 
 - **Built-in minimums.** `MINIMUM_<X>_VERSION` replaces
@@ -165,7 +165,7 @@ that still sends `allowPrintMode` fails with `bad_request`.
 
 `@byok-sdk/protocol`, `@byok-sdk/bot-collaboration` and `@byok-sdk/client`
 ship this change together; upgrade the Host and its devices at the same time.
-The design is [ADR-057](../adr/ADR-057-bot-threads.md) and the contract is in
+The design is [ADR-057](../adr/ADR-0057-bot-threads.md) and the contract is in
 the spec under [K8 Bot threads](../spec.md#k8-bot-threads-2712).
 
 - **Name the thread on every input.** `Bot.input(key, input, { threadId })`
@@ -243,7 +243,7 @@ data-source catalog, the check calendar and the `watch-inbox.v1` wire shapes.
 The new `@byok-sdk/watch-worker` package is the Worker template, the Host's
 outbound inbox reader (`/inbox`) and the custody role's Cloudflare operations
 (`/custody`). `@byok-sdk/bot-collaboration` holds the K8 side. The design is
-[ADR-059](../adr/ADR-059-watch-triggers.md) and the contract is in the spec
+[ADR-059](../adr/ADR-0059-watch-triggers.md) and the contract is in the spec
 under [K8 watches](../spec.md#k8-watches-adr-059). A Host without
 `BotOptions.watches` changes nothing but the exhaustive switches below.
 
@@ -321,7 +321,7 @@ on another runtime declines before claim with `file_scope_unsupported`.
 - Never mount browser control, desktop control or Cloudflare writes on the
   model runtime. Run them only through `confirmable_action` cards, executed
   by separate runner and custody processes.
-  [ADR-058](../adr/ADR-058-external-effect-tools.md)
+  [ADR-058](../adr/ADR-0058-external-effect-tools.md)
 - `BotCollaboration.setOffer(offer)` replaces the outcome offer for Turns
   frozen after it. A confirmed card whose action the new offer lacks fails
   without starting. `BotOptions.draftChoices(botId)` and

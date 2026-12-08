@@ -5,10 +5,10 @@
 - **Tracking**: [#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798) (`agy-2798-report-ids`; design note only, no code changes)
 - **Evidence & Contracts**:
   - [D13 real-model report checks §15](./2026-12-04-d13-real-model-checks.md#15-patch-report-real-model-checks-adr-062-d8-slice-3-2798)
-  - [ADR-062: `patch_report`](../adr/ADR-062-report-patches.md) (especially §6 O1 on `read_report` and D6 format inventory)
-  - [ADR-056: desktop dynamic reports](../adr/ADR-056-desktop-dynamic-reports.md) (D3, D5, D8, D12, §3)
-  - [ADR-057: Bot threads](../adr/ADR-057-bot-threads.md) (D4, D4b, §7)
-  - [ADR-053: chat dynamic widgets](../adr/ADR-053-chat-dynamic-widgets.md) (O5 `replaces`)
+  - [ADR-062: `patch_report`](../adr/ADR-0062-report-patches.md) (especially §6 O1 on `read_report` and D6 format inventory)
+  - [ADR-056: desktop dynamic reports](../adr/ADR-0056-desktop-dynamic-reports.md) (D3, D5, D8, D12, §3)
+  - [ADR-057: Bot threads](../adr/ADR-0057-bot-threads.md) (D4, D4b, §7)
+  - [ADR-053: chat dynamic widgets](../adr/ADR-0053-chat-dynamic-widgets.md) (O5 `replaces`)
   - [`docs/spec.md`](../spec.md#report-patches-2798) ("K8 Bot threads (#2712)" and "Report patches (#2798)")
 
 ---
@@ -40,7 +40,7 @@ Three observed facts show that cross-Turn `patch_report` currently fails without
 5. **Both report-reading and report-patching tools require `reportId`.**
    - `read_report` (`examples/desktop-bot-app/src/host/widgets/protocol.ts:43-44`, `examples/desktop-bot-app/src/host/reports/service.ts:259-270`) validates against `READ_REPORT_INPUT = reportPatchInput.pick({ reportId: true })` (closed `.strict()` schema with `reportId` required, `1..160` chars).
    - `patch_report` (`packages/protocol/src/report-layout.ts:191-195`, `examples/desktop-bot-app/src/host/reports/service.ts:231-252`) requires `reportId` and `baseRev`.
-   - ADR-062 §6 O1 (`docs/adr/ADR-062-report-patches.md:281`) introduced `read_report({ reportId })` specifically to avoid permanent `ContextPack` overhead while letting the model fetch current `rev`, array indices, and block statuses on demand — implicitly assuming the model already knew `reportId`.
+   - ADR-062 §6 O1 (`docs/adr/ADR-0062-report-patches.md:281`) introduced `read_report({ reportId })` specifically to avoid permanent `ContextPack` overhead while letting the model fetch current `rev`, array indices, and block statuses on demand — implicitly assuming the model already knew `reportId`.
 
 *(Sibling note: cross-Turn `render_widget({ replaces: "w<n>" })` under ADR-053 O5, `examples/desktop-bot-app/src/host/store/store.ts:694-711`, has the analogous fresh-session id gap; see §5 O5 for scope boundary.)*
 
@@ -196,7 +196,7 @@ Two placement designs exist inside K8's `ContextPack`:
 **Invariants**
 
 - **Single source of truth & layer boundary — RISKED.**
-  - **Layer boundary**: K8 (`@byok-sdk/bot-collaboration`) is a product-neutral collaboration engine that deliberately stores and knows nothing about widgets or dynamic reports (ADR-062 D6, `docs/adr/ADR-062-report-patches.md:212`; ADR-056 D5). Adding report-shaped fields to K8 couples a published multi-host SDK package (shared with `examples/hosted-bot-collaboration` Postgres and Cloudflare Workers) to a desktop-Host-only feature. Even a generic Host-supplied `artifacts` bag expands K8's public contract, budget math, and prompt text for one Host's report toolset.
+  - **Layer boundary**: K8 (`@byok-sdk/bot-collaboration`) is a product-neutral collaboration engine that deliberately stores and knows nothing about widgets or dynamic reports (ADR-062 D6, `docs/adr/ADR-0062-report-patches.md:212`; ADR-056 D5). Adding report-shaped fields to K8 couples a published multi-host SDK package (shared with `examples/hosted-bot-collaboration` Postgres and Cloudflare Workers) to a desktop-Host-only feature. Even a generic Host-supplied `artifacts` bag expands K8's public contract, budget math, and prompt text for one Host's report toolset.
   - **Snapshot staleness**: `ContextPack` is frozen once at Turn offer freeze (`packages/bot-collaboration/src/rules/sync.ts:252-289`), not live during the Turn. A UI single-block retry (`thread.retryReportBlock`, `reports/service.ts:319-366`) or a queued preceding Turn makes frozen `rev`/block counts stale by the time `patch_report` runs. (Omitting `rev` from `ContextPack` prevents blind `patch_report` attempts without `read_report`, while still exposing stale titles/subjects.)
   - **Contradicts ADR-062 §6 O1's standing-context choice**: O1 explicitly preferred on-demand reading (`read_report`) over carrying report state in `ContextPack` to keep zero standing context cost.
 - **No compatibility paths — CLEAN if scoped carefully**, though carrying `rev` or block lists in `ContextPack` alongside `read_report` would create two competing read projections of the same report.

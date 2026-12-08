@@ -3,7 +3,7 @@
 状态：model P 在 hosted Windows CI 上有实测证据。OS crash 和断电只有文档论证。B 保持 `false`。
 Windows admission 保持关闭。WO-09 保持 BLOCKED。日期：2026-10-20。
 
-本稿接续 [WO-09a 决策稿](../adr/ADR-042-windows-ntfs-ledger-barrier.md)。
+本稿接续 [WO-09a 决策稿](../adr/ADR-0042-windows-ntfs-ledger-barrier.md)。
 引用 `[M1]`—`[M8]` 与该稿 §8 相同。`[M9]` 起为本稿新增。
 
 ## 1. 结论
