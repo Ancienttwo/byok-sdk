@@ -40,7 +40,7 @@ message per line; the Host writes diagnostics to stderr only.
   In this repository the version moves at most once per release: the first bridge
   change after a release sets `BRIDGE_VERSION` and the shell's
   `EXPECTED_BRIDGE_VERSION` to that release's version plus one, and later changes
-  keep it (`scripts/release/check-bridge-version.mjs`). Test hosts echo the shell's
+  keep it (`scripts/ci/check-bridge-version.mjs`). Test hosts echo the shell's
   `hello` version instead of naming a number.
 - The shell forwards a UI call to the Host only for the contract's `rendererMethods`.
   `hello` and `shutdown` are the shell's alone. Methods in `mainMethods` (login item,

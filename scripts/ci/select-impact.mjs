@@ -479,9 +479,6 @@ export const reviewedScripts = Object.freeze({
   // #1102: the upgrade-manifest gate. Every targeted run also runs the gate itself.
   'scripts/release/check-upgrade-manifest.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
   'scripts/release/check-upgrade-manifest.test.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
-  // #2928: the desktop bridge version rule. Release bookkeeping runs it on every targeted run.
-  'scripts/release/check-bridge-version.mjs': { tests: ['scripts/release/check-bridge-version.test.mjs'] },
-  'scripts/release/check-bridge-version.test.mjs': { tests: ['scripts/release/check-bridge-version.test.mjs'] },
   // The api-surface golden renderer shares the declaration graph, so a change
   // here also needs its test and the build job that runs check:api-surface.
   'scripts/release/upgrade-manifest/dts-surface.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs', 'scripts/api-surface/check-api-surface.test.mjs'], install: true },

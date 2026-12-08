@@ -9,7 +9,7 @@
 // same line, which merges without a conflict. A change that keeps the method
 // lists (a parameter shape) bumps it by hand to the same number.
 //
-// Usage: node scripts/release/check-bridge-version.mjs [--root <dir>]
+// Usage: node scripts/ci/check-bridge-version.mjs [--root <dir>]
 // Needs the release tags (`fetch-depth: 0` in CI).
 
 import { execFileSync } from 'node:child_process';

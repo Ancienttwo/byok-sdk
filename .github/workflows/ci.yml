@@ -95,7 +95,7 @@ jobs:
       - name: Retired package identities
         run: node scripts/release/check-retired-identities.mjs
       - name: Desktop bridge version
-        run: node scripts/release/check-bridge-version.mjs
+        run: node scripts/ci/check-bridge-version.mjs
 
   targeted:
     name: Affected workspace checks
