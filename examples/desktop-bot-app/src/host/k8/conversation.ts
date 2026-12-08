@@ -83,6 +83,8 @@ export interface ConversationOptions {
   readonly timeZones: readonly string[];
   /** Watches (ADR-059), when this Host ships a watch Worker template. Absent: K8 has no watch section or branch. */
   readonly watches?: ConversationWatches;
+  /** Signalled after outbox projections reach the store, so views reading it refresh. */
+  readonly changed?: () => void;
   readonly now?: () => number;
 }
 
@@ -462,7 +464,7 @@ export class Conversation {
    * (a dream) reads every thread. A room seat Turn is in no thread and so in no history. Projections flush first.
    */
   private async history({ botId, threadId, turnId }: { botId: string; threadId: string | null; turnId: string }): Promise<readonly ContextTurn[]> {
-    await this.bot.core.flushProjections((id, value) => this.deliver(id, value));
+    await this.flushProjections();
     return this.options.store.history(botId, threadId, turnId)
       .map(turn => historyRowFromTurn({ ...turn.projection, ...(turn.reply === undefined ? {} : { reply: turn.reply }) }));
   }
@@ -472,9 +474,19 @@ export class Conversation {
     return this.options.store.roomHistory(roomId, botId, ROOM_CONTEXT_MESSAGES).map(({ id, from, text, late }) => ({ id, from, text, late }));
   }
 
+  /**
+   * Flushes K4 outbox projections into the store. A Turn concludes in K8 after its runtime result was already
+   * announced, so the store write that ends it must signal the view again (#2949).
+   */
+  private async flushProjections(): Promise<void> {
+    let flushed = false;
+    await this.bot.core.flushProjections((id, value) => { flushed = true; return this.deliver(id, value); });
+    if (flushed) this.options.changed?.();
+  }
+
   /** Drains projections, completes ready thread cleanups after daemon unpin, and retains ended roots. */
   private async settle(signal?: AbortSignal): Promise<void> {
-    await this.bot.core.flushProjections((id, value) => this.deliver(id, value));
+    await this.flushProjections();
     await this.settleThreadCleanups(signal);
     const retain = (root: string) => this.bot.retain({ acknowledgedRoots: [root], now: (this.options.now ?? Date.now)(), retentionMs: RETENTION_MS });
     for (const root of this.options.store.retainableRoots()) {

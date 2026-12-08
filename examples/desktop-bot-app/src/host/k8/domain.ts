@@ -75,6 +75,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       runtime: context.runtime,
       resourceFolders: botId => resources.folders(botId),
       onBotCreated: bot => context.offerOptions.bind(bot.resolveOfferOptions),
+      changed: context.changed,
       timeZones: routineTimeZones(),
       ...(watches ? { watches: {
         options: watchOptions!, connected: () => watches.connected(), confirmable: () => watches.confirmable(),
