@@ -14,7 +14,21 @@ export interface CopyButtonProps {
 }
 
 /**
- * The app's one clipboard write (ADR-055 D3): `Clipboard.writeText(text)` on the user's press, never a read. NSH never
+ * The app's one clipboard write (ADR-055 D3), for the Copy button and a chat bubble's Copy items: `writeText` on the
+ * user's press or menu choice, never a read. `written` when the system took the text, `requested` when the platform does
+ * not say (Linux), `failed` when it refused or the capability is missing.
+ */
+export async function copyText(text: string): Promise<"written" | "requested" | "failed"> {
+  try {
+    const result = await Clipboard.writeText(text);
+    return result === "written" || result === "requested" ? result : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * The Copy button: `copyText` on the user's press. NSH never
  * reads the clipboard back, so the button says Copied only when the system took the text (`written`); a refusal
  * (`failed`, or the capability missing) asks the user to select the text and copy it, and `requested` (the platform
  * does not say: Linux) leaves the button as it was. The page keeps the text itself selectable next to the button.
@@ -31,12 +45,7 @@ export function CopyButton(props: CopyButtonProps) {
   const copy = async () => {
     stopTimer();
     status.set("idle");
-    let result: string;
-    try {
-      result = await Clipboard.writeText(props.text);
-    } catch {
-      result = "failed";
-    }
+    const result = await copyText(props.text);
     if (result === "written") {
       status.set("copied");
       timer = setTimeout(() => {
