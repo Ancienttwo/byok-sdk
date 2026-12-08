@@ -137,7 +137,42 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     deviceName: hostname().replace(/\.local$/i, ''),
     watchFacts: watchOptions ? () => watchOptions.facts() : undefined,
   });
+  // ADR-064 D6: the composer offers only the reasoning efforts the runtime's default model takes. They come from the
+  // runtime's own model list, read in the background (the adapter caches it); until then a runtime shows none. A read
+  // that fails or finds the runtime signed out is tried again on a later view, at most once a minute, so signing in
+  // brings the choices without a Host restart. The default model is the entry marked `default` or the `default` alias
+  // (Claude lists its default that way), as the Claude adapter resolves it.
+  const effortLevels = new Map<string, readonly string[]>();
+  const effortReads = new Map<string, { pending: boolean; failedAt?: number }>();
+  const EFFORT_RETRY_MS = 60_000;
+  const readEffortLevels = () => {
+    for (const adapter of context.adapters) {
+      const runtime = adapter.descriptor.id;
+      if (adapter.descriptor.supportsEffort !== true || !adapter.listModels || effortLevels.has(runtime)) continue;
+      const read = effortReads.get(runtime);
+      if (read?.pending === true || (read?.failedAt !== undefined && Date.now() - read.failedAt < EFFORT_RETRY_MS)) continue;
+      effortReads.set(runtime, { pending: true });
+      void (async () => {
+        try {
+          const listed = await adapter.listModels!({ signal: AbortSignal.timeout(30_000) });
+          const model = listed.kind === 'ok'
+            ? listed.models.find(entry => (entry.default === true || entry.id === 'default') && entry.disabled === undefined)
+            : undefined;
+          if (model?.effortLevels !== undefined && model.effortLevels.length > 0) {
+            effortLevels.set(runtime, model.effortLevels);
+            effortReads.set(runtime, { pending: false });
+            context.changed();
+            return;
+          }
+        } catch {
+          // An unreadable list leaves the runtime without effort choices until the next try.
+        }
+        effortReads.set(runtime, { pending: false, failedAt: Date.now() });
+      })();
+    }
+  };
   const providersView = (): ProvidersView => {
+    readEffortLevels();
     const now = Date.now();
     const state = conversation.bot.snapshot();
     const configuration: ProviderConfiguration = state.providers?.configuration ?? {};
@@ -182,6 +217,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         ...(descriptor?.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
         executor,
         effort: descriptor?.supportsEffort === true,
+        ...(descriptor?.supportsEffort === true && !choice.keyProfile && effortLevels.has(choice.runtime) ? { effortLevels: effortLevels.get(choice.runtime)! } : {}),
         keyProfile: choice.keyProfile,
         effective,
         ...(quota === undefined ? {} : { quota }),

@@ -32,6 +32,10 @@ describe('composer thread model pick (ADR-064 D6, #2856 W7)', () => {
       .toThrow('Invalid thread model effort');
     expect(() => validateProviderConfiguration({ bots: { 'bot-1': { threadModel: { model: 'claude:sonnet' } } } }, models, runtime(true)))
       .toThrow('Invalid thread model: claude:sonnet');
+    // Without an override or App default, main runs on the Bot's own model (`coordinatorKey`): the pick follows it.
+    const bare = { bots: { 'bot-1': { threadModel: { model: 'claude:sonnet' } } } };
+    expect(() => validateProviderConfiguration(bare, models, runtime(true), (botId) => (botId === 'bot-1' ? 'claude:opus' : undefined))).not.toThrow();
+    expect(() => validateProviderConfiguration(bare, models, runtime(true), () => 'codex:gpt')).toThrow('Invalid thread model: claude:sonnet');
   });
 
   it('offers only the picked model while it can take work, and the whole list (auto) otherwise', () => {

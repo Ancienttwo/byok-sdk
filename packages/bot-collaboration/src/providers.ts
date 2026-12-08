@@ -125,18 +125,23 @@ export function coordinatorMode(runtime: BotRuntimeAccess | undefined, template:
 
 const EFFORT_TOKEN = /^[\x21-\x7e]{1,64}$/u;
 
+/**
+ * Checks the owner's provider configuration against the models this Host lists. `botModel` is each Bot's own model, the
+ * coordinator a Bot's `main` runs on when neither its override nor the App default names one ({@link coordinatorKey}),
+ * so a composer pick is checked against the harness main actually uses.
+ */
 export function validateProviderConfiguration(config: ProviderConfiguration, models: Readonly<Record<string, BotExecutionTemplate>>,
-  runtime: BotRuntimeAccess | undefined): void {
+  runtime: BotRuntimeAccess | undefined, botModel: (botId: string) => string | undefined = () => undefined): void {
   for (const { coordinator } of [config, ...Object.values(config.bots ?? {})]) {
     if (coordinator !== undefined && !coordinatorMode(runtime, own(models, coordinator))) {
       throw new Error(`Invalid coordinator model: ${coordinator}`);
     }
   }
-  for (const bot of Object.values(config.bots ?? {})) {
+  for (const [botId, bot] of Object.entries(config.bots ?? {})) {
     const pick = bot.threadModel;
     if (pick === undefined) continue;
     const template = own(models, pick.model);
-    const coordinator = bot.coordinator ?? config.coordinator;
+    const coordinator = bot.coordinator ?? config.coordinator ?? botModel(botId);
     const main = coordinator === undefined ? undefined : own(models, coordinator);
     const runtimeId = template && runtimeIdOf(template);
     // ADR-064 D6: never another harness than main's, so the conversation's session and cache stay where they are.
