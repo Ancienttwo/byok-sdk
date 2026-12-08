@@ -111,7 +111,7 @@ export function UsageButton() {
               testID="usage-chip"
               variant="ghost"
               size="sm"
-              class="w-full justify-start gap-3"
+              class="h-auto w-full flex-col items-stretch justify-start gap-1 py-1.5"
               accessibilityLabel={t("usage.popover.title")}
             >
               <If when={headline().length > 0} else={
@@ -120,12 +120,29 @@ export function UsageButton() {
                   <Text class="text-xs text-muted-foreground">{t("usage.popover.title")}</Text>
                 </View>
               }>
+                {/* One line per AI, as the popover's rows: the name gives way first, the share never truncates. */}
                 <Each of={headline()} key={(summary) => summary.runtimeId}>
                   {(summary) => (
-                    <View testID={`usage-chip-${summary().runtimeId}`} class="min-w-0 shrink flex-row items-center gap-1.5">
-                      <Text class={cn("text-xs", near(summary()) ? "text-warning" : "text-primary")}>●</Text>
-                      <Text class={cn("min-w-0 shrink text-xs line-clamp-1", near(summary()) ? "text-warning" : "text-muted-foreground")}>
-                        {t("usage.chip.share", { agent: summary().label, share: shareText(summary()) })}
+                    <View testID={`usage-chip-${summary().runtimeId}`} class="flex-row items-center gap-2">
+                      <Text class="min-w-0 flex-1 text-xs text-muted-foreground line-clamp-1">{summary().label}</Text>
+                      <If when={summary().ratio !== null}>
+                        <Progress
+                          class="w-12"
+                          size="sm"
+                          tone={near(summary()) ? "warning" : "default"}
+                          value={Math.round((summary().ratio ?? 0) * 100)}
+                          accessibilityLabel={summary().label}
+                          valueText={shareText(summary())}
+                        />
+                      </If>
+                      <Text
+                        class={cn(
+                          "shrink-0 text-right text-xs font-medium tabular-nums",
+                          summary().limited ? "" : "min-w-8",
+                          near(summary()) ? "text-warning" : "text-foreground",
+                        )}
+                      >
+                        {shareText(summary())}
                       </Text>
                     </View>
                   )}

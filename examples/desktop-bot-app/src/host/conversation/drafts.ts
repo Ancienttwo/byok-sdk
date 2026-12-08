@@ -1,8 +1,10 @@
 import type { ByokServer } from '@byok-sdk/server';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
-import type { Draft } from './view.ts';
+import type { Draft, DraftUpdate } from './view.ts';
 
 export interface DraftTarget {
+  readonly botId: string;
+  readonly threadId: string;
   readonly turnId: string;
   readonly taskId: string;
   readonly deviceId: string;
@@ -17,14 +19,16 @@ export interface DraftTarget {
 export class DraftFollowers {
   readonly #server: Pick<ByokServer, 'tasks'>;
   readonly #changed: () => void;
+  readonly #onDraft?: (draft: DraftUpdate) => void;
   readonly #drafts = new Map<string, Draft & { revision?: number }>();
   readonly #running = new Map<string, AbortController>();
   /** The running Turns each shown conversation follows, by thread id: the centre's `main` and a right-panel thread. */
   readonly #followed = new Map<string, ReadonlySet<string>>();
 
-  constructor(server: Pick<ByokServer, 'tasks'>, changed: () => void) {
+  constructor(server: Pick<ByokServer, 'tasks'>, changed: () => void, onDraft?: (draft: DraftUpdate) => void) {
     this.#server = server;
     this.#changed = changed;
+    this.#onDraft = onDraft;
   }
 
   /**
@@ -60,20 +64,22 @@ export class DraftFollowers {
   #start(target: DraftTarget): void {
     const abort = new AbortController();
     this.#running.set(target.turnId, abort);
-    const set = (draft: (Draft & { revision?: number }) | undefined) => {
+    const set = (draft: Draft | undefined, revision?: number) => {
       if (abort.signal.aborted) return;
-      if (draft) this.#drafts.set(target.turnId, draft);
+      if (draft) this.#drafts.set(target.turnId, { ...draft, revision });
       else this.#drafts.delete(target.turnId);
       this.#changed();
+      if (draft && revision !== undefined) this.#onDraft?.({ botId: target.botId, threadId: target.threadId,
+        turnId: target.turnId, revision, draft });
     };
     void (async () => {
       try {
         for await (const event of this.#server.tasks.messageDraft(target.taskId, target.deviceId, target.agentRef, { signal: abort.signal })) {
           const prior = this.#drafts.get(target.turnId);
           if (event.kind === 'append') {
-            set({ revision: event.revision, state: 'open', text: prior?.revision === event.revision ? prior.text + event.text : event.text });
+            set({ state: 'open', text: prior?.revision === event.revision ? prior.text + event.text : event.text }, event.revision);
           } else if (event.kind === 'overflow' || event.kind === 'gap') {
-            set({ revision: event.revision, state: event.kind, text: prior?.revision === event.revision ? prior.text : '' });
+            set({ state: event.kind, text: prior?.revision === event.revision ? prior.text : '' }, event.revision);
           } else {
             set(undefined);
           }

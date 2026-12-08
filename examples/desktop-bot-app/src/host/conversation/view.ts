@@ -74,6 +74,15 @@ export interface WorkingTask {
 export type Question = CollaborationState['questions'][string];
 
 /** A live reply suffix from `tasks.messageDraft`. Display only; it is never written to the transcript. */
+/** One live revision of a running Turn's draft, as a remote client receives it. */
+export interface DraftUpdate {
+  readonly botId: string;
+  readonly threadId: string;
+  readonly turnId: string;
+  readonly revision: number;
+  readonly draft: Draft;
+}
+
 export interface Draft {
   readonly text: string;
   readonly state: 'open' | 'overflow' | 'gap' | 'failed';
