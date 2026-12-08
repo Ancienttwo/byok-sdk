@@ -29,8 +29,10 @@ const send = frame => {
 const notify = (method, params) => send({ method, params });
 const sessionId = 't1-session';
 const turnId = 't1-turn';
-await spawnProcessTreeDescendant({ receiptFile: process.env.T1_TREE, rootPid: process.pid });
-trace('spawn');
+// Codex also starts an app-server just to read the account at detection; only a thread start owns the tree.
+let tree;
+const spawnTree = () => tree ??= spawnProcessTreeDescendant({ receiptFile: process.env.T1_TREE, rootPid: process.pid }).then(() => trace('spawn'));
+if (runtime !== 'codex') await spawnTree();
 const gate = async () => {
   if (scenario !== 'startup') return;
   trace('startup');
@@ -107,7 +109,8 @@ async function receive(msg) {
   if (runtime === 'codex') {
     if (msg.method === 'initialize') send({ id: msg.id, result: { userAgent: 'task-runner-fixture' } });
     if (msg.method === 'config/read') send({ id: msg.id, result: { config: {}, origins: {} } });
-    if (msg.method === 'thread/start') { await gate(); send({ id: msg.id, result: { thread: { id: sessionId }, model: 'fixture-model' } }); }
+    if (msg.method === 'account/read') send({ id: msg.id, result: { account: { type: 'chatgpt' }, requiresOpenaiAuth: true } });
+    if (msg.method === 'thread/start') { await spawnTree(); await gate(); send({ id: msg.id, result: { thread: { id: sessionId }, model: 'fixture-model' } }); }
     if (msg.method === 'turn/start') { send({ id: msg.id, result: { turn: { id: turnId } } }); setTimeout(run, 5); }
     if (msg.method === 'turn/interrupt') {
       trace('interrupt');
