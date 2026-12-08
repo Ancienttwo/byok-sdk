@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "24f466d7be6124d647575bf5a0303bd86ce3af4f08a14117769d9ad16d92cda8"
+    "snapshotSha256": "dca4eab760940cb264042a24855a2b5012883cdeae590396d2a596182bc91b32"
   },
   "configFields": {
     "status": "tracked",
@@ -144,6 +144,15 @@
       "items": [
         "export:@byok-sdk/bot-collaboration#BotCollaboration",
         "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions"
+      ]
+    },
+    {
+      "id": "model-profile-sonnet",
+      "impact": "additive",
+      "summary": "MODEL_PROFILES gains the built-in logical model sonnet (Claude Code `sonnet`, tier deep, medium speed and cost); LOGICAL_MODEL_IDS lists it after opus. Hosts that build one thread provider per profile route offer claude:sonnet with no change.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2910",
+      "items": [
+        "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS"
       ]
     }
   ],
@@ -457,6 +466,11 @@
       "item": "export:@byok-sdk/protocol#HostOfferSealedPayloadSchema",
       "change": "changed",
       "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS",
+      "change": "changed",
+      "entry": "model-profile-sonnet"
     },
     {
       "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",

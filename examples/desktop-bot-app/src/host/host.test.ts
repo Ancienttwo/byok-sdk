@@ -734,10 +734,10 @@ describe('desktop Host composition', () => {
     try {
       const host = await composeHost(options());
       try {
-        await host.daemon.whenReady();
         const view = () => host.domains.handlers['settings.providers'](undefined);
+        // Admission waits for the daemon's first runtime detection.
+        await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:opus')).toMatchObject({ admitted: true }));
         const initial = await view();
-        expect(initial.models.find(model => model.id === 'claude:opus')).toMatchObject({ admitted: true });
         for (const model of initial.models) {
           expect(model.effortLevels).toBeUndefined();
           expect(model.modelName).toBeUndefined();

@@ -796,39 +796,65 @@ describe("Composer: / skills, + menu, model and 思考深度 (owner 2026-12-07, 
     await app.waitFor("id:conv-composer-skill >> text:weekly-report");
   });
 
-  test("the model chip lists Auto and the models of the Bot's own AI, and sets 思考深度 for a picked one", async () => {
+  test("the model chip lists Auto and each model of the Bot's own AI (Opus / Sonnet / Haiku), with that model's 思考深度", async () => {
     const calls: Call[] = [];
+    const classified = (speed: string) => ({ status: "classified", enabled: true, unavailable: false, relativeSpeed: { value: speed, source: "builtin" } });
     const model = (id: string, label: string, runtime: string, extra: object = {}) => ({
-      id, label, runtime, executor: true, effort: true, keyProfile: false, effective: {}, ...extra,
+      id, label, runtime, executor: true, effort: true, keyProfile: false, admitted: true, effective: { status: "unclassified", enabled: true, unavailable: false }, ...extra,
     });
     const app = await openWriter(calls, {
       providers: {
         deviceId: "d", exhausted: [],
-        configuration: {},
+        // main runs on Claude's own default model (unclassified: no thread provider itself).
+        configuration: { coordinator: "claude" },
         models: [
-          model("zai-chat", "ZAI Chat", "pi", { effortLevels: ["low", "medium", "high", "max"] }),
-          model("codex", "Codex", "codex"),
+          model("claude", "Claude", "claude", { coordinator: "tools-off", effortLevels: ["low", "medium", "high"] }),
+          model("claude:opus", "opus · Claude", "claude", { logicalModelId: "opus", modelName: "Opus 5.5", effective: classified("slow"), effortLevels: ["low", "medium", "high", "max"] }),
+          model("claude:sonnet", "sonnet · Claude", "claude", { logicalModelId: "sonnet", effective: classified("medium"), effortLevels: ["low", "medium", "high"] }),
+          model("claude:haiku", "haiku · Claude", "claude", { logicalModelId: "haiku", modelName: "Haiku 5.5", effective: classified("fast") }),
+          // Disabled in Claude's own list, or not runnable on this sign-in: never offered.
+          model("claude:fable", "fable · Claude", "claude", { logicalModelId: "fable", effective: classified("slow"), modelUnavailable: "Update Claude Code" }),
+          model("claude:gateway", "gw · Claude", "claude", { logicalModelId: "opus", effective: classified("slow"), admitted: false }),
+          model("codex:astra", "astra · Codex", "codex", { logicalModelId: "astra", effective: classified("slow") }),
         ],
       },
     });
     await app.waitFor("id:conv-model-chip >> text:Auto");
     await app.press("id:conv-model-chip");
     await app.waitFor("id:conv-model-auto");
-    expect(app.shows("id:conv-model-zai-chat")).toBe(true);
+    await app.waitFor("id:conv-model-claude:opus >> text:Opus 5.5");
+    expect(app.shows("id:conv-model-claude:opus >> text:Strongest")).toBe(true);
+    expect(app.shows("id:conv-model-claude:sonnet >> text:Sonnet")).toBe(true);
+    expect(app.shows("id:conv-model-claude:sonnet >> text:Balanced")).toBe(true);
+    expect(app.shows("id:conv-model-claude:haiku >> text:Haiku 5.5")).toBe(true);
+    // The runtime's own default is no thread provider: picking it would mean Auto.
+    expect(app.shows("id:conv-model-claude")).toBe(false);
+    expect(app.shows("id:conv-model-claude:fable")).toBe(false);
+    expect(app.shows("id:conv-model-claude:gateway")).toBe(false);
     // Another AI would move main's session: never offered here.
-    expect(app.shows("id:conv-model-codex")).toBe(false);
+    expect(app.shows("id:conv-model-codex:astra")).toBe(false);
     expect(app.shows("id:conv-model-effort")).toBe(false);
-    await app.press("id:conv-model-zai-chat");
-    await app.waitFor("id:conv-model-effort-high");
-    expect(commands(calls, "settings.setProviders").at(-1)).toEqual({ configuration: { bots: { w: { threadModel: { model: "zai-chat" } } } } });
-    await app.press("id:conv-model-effort-high");
+    await app.press("id:conv-model-claude:opus");
+    await app.waitFor("id:conv-model-effort-max");
+    expect(commands(calls, "settings.setProviders").at(-1))
+      .toEqual({ configuration: { coordinator: "claude", bots: { w: { threadModel: { model: "claude:opus" } } } } });
+    await app.press("id:conv-model-effort-max");
     await app.waitUntil(() => commands(calls, "settings.setProviders").length === 2);
     expect(commands(calls, "settings.setProviders").at(-1))
-      .toEqual({ configuration: { bots: { w: { threadModel: { model: "zai-chat", effort: "high" } } } } });
-    await app.waitFor("id:conv-model-chip >> text:ZAI Chat · Deep");
-    await app.press("id:conv-model-auto");
+      .toEqual({ configuration: { coordinator: "claude", bots: { w: { threadModel: { model: "claude:opus", effort: "max" } } } } });
+    await app.waitFor("id:conv-model-chip >> text:Opus 5.5 · Deepest");
+    // Each model shows only its own levels: Sonnet has no 最深, Haiku none at all.
+    await app.press("id:conv-model-claude:sonnet");
     await app.waitUntil(() => commands(calls, "settings.setProviders").length === 3);
-    expect(commands(calls, "settings.setProviders").at(-1)).toEqual({ configuration: { bots: { w: {} } } });
+    await app.waitFor("id:conv-model-effort-high");
+    expect(app.shows("id:conv-model-effort-max")).toBe(false);
+    await app.press("id:conv-model-claude:haiku");
+    await app.waitUntil(() => commands(calls, "settings.setProviders").length === 4);
+    await app.waitUntil(() => !app.shows("id:conv-model-effort"));
+    await app.waitFor("id:conv-model-chip >> text:Haiku 5.5");
+    await app.press("id:conv-model-auto");
+    await app.waitUntil(() => commands(calls, "settings.setProviders").length === 5);
+    expect(commands(calls, "settings.setProviders").at(-1)).toEqual({ configuration: { coordinator: "claude", bots: { w: {} } } });
   });
 });
 
