@@ -59,6 +59,11 @@ export interface HostCompositionOptions {
   readonly storeDir: string;
   readonly hostStorageRoot: string;
   /**
+   * Where Export problem report saves its file, so people find it: the app passes the user's Downloads folder. Omitted
+   * or missing, the report stays in the Host's own `host/diagnostics` folder.
+   */
+  readonly reportsDir?: string;
+  /**
    * This Host's SDK asset root and the re-entry of its own executable for SDK helpers (`resolveSdkHosting` input).
    * Omitted, the Host runs without SDK assets, as the tests do.
    */
@@ -530,6 +535,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     domains = await composeDomains({
       daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
       shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
+      ...(options.reportsDir === undefined ? {} : { reportsDir: options.reportsDir }),
       consumers: { bind: late.bind },
       connect: options.connect, usage: options.usage, productToolsets, permissions: permissionsStore(permissions), toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
