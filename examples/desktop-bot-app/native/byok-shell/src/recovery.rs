@@ -361,10 +361,15 @@ pub fn run_start_fresh(
     command: &HostCommandSpec,
     commands: &HostCommands,
     stamp: &str,
+    replace_other_store: bool,
 ) -> Result<StartFreshSuccess, RecoveryError> {
+    let mut args = vec![commands.start_fresh.as_str(), stamp];
+    if replace_other_store {
+        args.push("--replace-other-store");
+    }
     let (receipt, exit_code) = run_receipt(
         command,
-        &[commands.start_fresh.as_str(), stamp],
+        &args,
         None,
         false,
         "Start fresh",
@@ -522,18 +527,22 @@ where
     let guard = maintenance.try_begin();
     supervisor.check_install().map_err(|err| RecoveryError::new(err.code, err.message))?;
     let guard = guard?;
-    if is_stopped(supervisor.last_state().as_ref()) != Some(true) {
+    let Some(SupervisedHostState::Stopped {
+        store_refused: true,
+        store_not_bound,
+        ..
+    }) = supervisor.last_state() else {
         return Err(RecoveryError::new(
             "precondition_failed",
             "Start fresh is offered only while the Host is stopped on a refused store",
         ));
-    }
+    };
     supervisor
         .stop()
         .map_err(|err| RecoveryError::new("host_stop_failed", err.0))?;
 
     let commands = &supervisor.contract().host_commands;
-    let result = run_start_fresh(supervisor.command_spec(), commands, stamp);
+    let result = run_start_fresh(supervisor.command_spec(), commands, stamp, store_not_bound);
     guard.confirm();
     // Release `busy` while preserving confirmed handover before `relaunch` can call `begin_quit()`.
     drop(guard);
