@@ -19,15 +19,24 @@ export class DraftFollowers {
   readonly #changed: () => void;
   readonly #drafts = new Map<string, Draft & { revision?: number }>();
   readonly #running = new Map<string, AbortController>();
+  /** The running Turns each shown conversation follows, by thread id: the centre's `main` and a right-panel thread. */
+  readonly #followed = new Map<string, ReadonlySet<string>>();
 
   constructor(server: Pick<ByokServer, 'tasks'>, changed: () => void) {
     this.#server = server;
     this.#changed = changed;
   }
 
-  /** Follows exactly `targets`: starts the new ones and stops every other. */
-  follow(targets: readonly DraftTarget[]): void {
-    const wanted = new Set(targets.map(target => target.turnId));
+  /**
+   * Thread `threadId` was read with `targets` as its running Turns: follows them, stops what that thread followed before
+   * and no longer runs, and keeps what other threads follow. The desktop shows two conversations at once (the Bot's
+   * `main` and a thread in the right panel), each read on its own, so one read never stops the other's drafts. A
+   * thread's streams end with its Turns, so a thread no longer shown follows nothing once its work ends.
+   */
+  follow(threadId: string, targets: readonly DraftTarget[]): void {
+    if (targets.length === 0) this.#followed.delete(threadId);
+    else this.#followed.set(threadId, new Set(targets.map(target => target.turnId)));
+    const wanted = new Set([...this.#followed.values()].flatMap(turns => [...turns]));
     for (const [turnId, abort] of this.#running) {
       if (wanted.has(turnId)) continue;
       abort.abort();
@@ -44,6 +53,7 @@ export class DraftFollowers {
   close(): void {
     for (const abort of this.#running.values()) abort.abort();
     this.#running.clear();
+    this.#followed.clear();
     this.#drafts.clear();
   }
 

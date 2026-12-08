@@ -29,7 +29,7 @@ function Stage(props: { item: ReportItem }) {
   return (
     <View class="flex-row gap-3">
       <View class="flex-1">
-        <ReportCard item={props.item} onOpen={(restoreFocus) => openWidgetDetail(BOT, props.item.key, "report", restoreFocus)} />
+        <ReportCard item={props.item} onOpen={(restoreFocus) => openWidgetDetail(BOT, "fixture-thread", props.item.key, "report", restoreFocus)} />
         <WidgetDetailSheet item={props.item} />
       </View>
       <If when={widgetDetailInInspector()}>
