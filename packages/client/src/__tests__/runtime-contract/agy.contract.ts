@@ -15,7 +15,7 @@ import {
   absent, baseEnv, check, contractTarget, createSandbox, credentialFiles, defineRuntimeCases, defineRuntimeContract, detectWith, draftText, egressCheck, expectAuth, expectDetectedVersion,
   fileEgress, notAdvertised, once, readReceipt, runTurn, skip, spawned, writeSubmitResultServer,
 } from './contract';
-import { CONTRACT_REPLY_CHUNKS, callOnceThenReply, mcpTool, startLoopbackProvider, type ProviderScript } from './loopback';
+import { CONTRACT_REPLY_CHUNKS, callOnceThenReply, mcpTool, startLoopbackProvider, type ProviderRequest, type ProviderScript, type ProviderStep } from './loopback';
 import { defineMcpSearchProbes } from './mcp-search-probe';
 
 const AGY_TARGET = { lane: 'harness', harnessId: 'agy', selection: { mode: 'byok', providerId: 'google', modelId: 'gemini-3.8-flash' } } as const;
@@ -33,7 +33,23 @@ const ownedBox = once(() => createSandbox('agy-owned'));
 const ownedHome = async () => path.join((await ownedBox()).root, 'agy');
 const detectAdapter = () => new AgyAdapter({ resolveBin, runtimeEnvironment: { base: 'allowlist' } });
 
-const submitResult = callOnceThenReply(mcpTool('host', 'submit_result'), { summary: 'runtime contract', toolSummary: 'Submit the result' });
+const directSubmitTool = mcpTool('host', 'submit_result');
+const submitArgs = { summary: 'runtime contract' };
+const directSubmitArgs = { ...submitArgs, toolSummary: 'Submit the result' };
+const submitResultDirect = callOnceThenReply(directSubmitTool, directSubmitArgs);
+
+function submitResult(request: ProviderRequest): ProviderStep {
+  if (request.toolResults === 0) {
+    const direct = directSubmitTool(request.tools);
+    if (direct !== undefined) return { kind: 'tool', tool: direct, args: directSubmitArgs };
+    // agy 1.5.26 advertises lazy tools in the system prompt and routes calls through this bridge.
+    const bridge = request.tools.find(tool => tool.name === 'call_mcp_tool');
+    if (bridge !== undefined && request.text.includes(String.raw`# host\nLazy:\nsubmit_result\n`)) {
+      return { kind: 'tool', tool: bridge, args: { ServerName: 'host', ToolName: 'submit_result', Arguments: submitArgs } };
+    }
+  }
+  return { kind: 'text', chunks: CONTRACT_REPLY_CHUNKS };
+}
 
 async function writeUserContext(home: string, userServer: { command: string; args?: readonly string[] }): Promise<void> {
   const config = path.join(home, '.gemini', 'config');
@@ -169,7 +185,7 @@ if (target.mode === 'minimum' && process.env.BYOK_SEARCH_RECEIPT_DIR !== undefin
           const description = 'Synthetic tool schema. ' + 'record '.repeat(words);
           let attempted = 0;
           const result = await turn('owned', request => {
-            const step = submitResult(request);
+            const step = submitResultDirect(request);
             if (step instanceof Promise) throw new Error('Expected a synchronous provider step');
             if (step.kind === 'tool') attempted++;
             return step;
@@ -237,9 +253,11 @@ defineRuntimeContract(`agy runtime contract (${target.mode} ${target.expectedVer
   'mcp.submitResult': check(async () => {
     const { calls, events, provider } = await userTurn();
     expect(events.at(-1)?.type).toBe('turn_end');
-    const offered = provider.requests.filter(request => request.model).map(request => request.tools.map(tool => tool.name));
-    expect(calls, `tools offered per model request: ${JSON.stringify(offered)}`).toEqual([expect.objectContaining({ name: 'submit_result', arguments: { summary: 'runtime contract' } })]);
-    expect(events).toContainEqual(expect.objectContaining({ type: 'tool_use', tool: 'mcp_host_submit_result' }));
+    const requests = provider.requests.filter(request => request.model);
+    const offered = requests.map(request => request.tools.map(tool => tool.name));
+    expect(calls, `tools offered per model request: ${JSON.stringify(offered)}`).toEqual([expect.objectContaining({ name: 'submit_result', arguments: submitArgs })]);
+    const invocation = requests.map(submitResult).find(step => step.kind === 'tool');
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool_use', tool: invocation?.tool.name }));
   }),
   'instructions.project': check(async () => {
     expect((await userTurn()).provider.saw(PROJECT_MARKER)).toBe(true);
