@@ -1502,18 +1502,24 @@ const pendingArtifactSignal = signal<(ArtifactTarget & { readonly place: Artifac
  */
 export function openArtifact(target: ArtifactTarget, place: ArtifactPlace): void {
   const known = untracked(selectedBotId) === target.botId ? untracked(() => conversationOf(target.threadId)) : undefined;
-  if (known !== undefined) {
+  if (known !== undefined && holdsArtifact(known, target.key)) {
     showArtifact(known, target, place);
     return;
   }
-  // Its thread's tab opens underneath, so the thread is read; the tab the tile is on stays under the document.
+  // Its thread's tab opens underneath and the thread is read again (a kept view can predate the artifact); the tab the
+  // tile is on stays under the document.
   batch(() => {
     pendingArtifactSignal.set({ ...target, place });
     openThread(target.botId, null);
     const main = untracked(() => boardView()?.bots.find((bot) => bot.id === target.botId)?.mainThreadId);
     if (target.threadId !== main) addThreadTab(target.threadId);
+    reloadBoardView();
   });
 }
+
+/** Whether a thread's view holds the widget or report `key`. */
+const holdsArtifact = (view: ThreadView, key: string) =>
+  view.items.some((item) => (item.kind === "widget" || item.kind === "report") && item.key === key);
 
 /**
  * Opens the pending artifact once its thread's view lands, and forgets it when another Bot or thread shows instead or
@@ -1528,8 +1534,9 @@ export function settlePendingArtifact(): void {
     pendingArtifactSignal.set(null);
     return;
   }
+  // A kept view from before the artifact waits for the read that holds it.
   const shown = conversationOf(pending.threadId);
-  if (shown === undefined) return;
+  if (shown === undefined || !holdsArtifact(shown, pending.key)) return;
   untracked(() => {
     pendingArtifactSignal.set(null);
     showArtifact(shown, pending, pending.place);

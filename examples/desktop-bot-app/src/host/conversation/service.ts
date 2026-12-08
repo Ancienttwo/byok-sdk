@@ -192,8 +192,8 @@ export class ConversationService {
       const intent = this.#conversation.bot.core.intent(turn.id);
       return intent ? [{ turn, intent }] : [];
     });
-    // Drafts follow the selected thread's running Turns only.
-    this.#drafts.follow(intents.flatMap(({ turn, intent }) => {
+    // Drafts follow the running Turns of each thread read (the centre's `main`, a right-panel thread).
+    if (thread) this.#drafts.follow(thread.id, intents.flatMap(({ turn, intent }) => {
       if (intent.phase !== 'inflight') return [];
       const target: DraftTarget = { turnId: turn.id, taskId: intent.taskId, deviceId: intent.execution.deviceId, agentRef: intent.execution.payload.agentRef };
       return [target];
