@@ -43,11 +43,11 @@ export interface ShellMethods {
   /** Opens a native single-folder picker: a skill folder, a Bot's linked folder. Null when cancelled. */
   'shell.pickFolder': { params: undefined; result: { path: string } | null };
   /**
-   * #2704: opens a Bot's `MEMORY.md` in its default app, or with `reveal` shows it selected in the file manager. Main asks
-   * the Host for the path (`bot.memoryFile`), so the renderer names only the Bot. The platform's own file services do it
-   * (NSH `open_path` / `reveal_path`), not the `openUrl` capability, which stays https-only.
+   * #2704: opens a Bot's `MEMORY.md` in its default app (the memory tab's Edit). Main asks the Host for the path
+   * (`bot.memoryFile`), so the renderer names only the Bot. The platform's own file services do it (NSH `open_path`),
+   * not the `openUrl` capability, which stays https-only.
    */
-  'shell.openMemory': { params: { botId: string; reveal: boolean }; result: null };
+  'shell.openMemory': { params: { botId: string }; result: null };
   /**
    * Opens a native save dialog with `name` suggested and writes `text` where the user chose: a report's CSV
    * (ADR-056 D17). `name` is a plain `.csv` file name; the renderer never names a folder. Null when cancelled.

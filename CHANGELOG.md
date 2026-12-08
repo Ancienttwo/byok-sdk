@@ -5,6 +5,7 @@
 - **Added (desktop).** A right click on a chat message offers Reply (quotes it in the composer), Copy, Copy as Markdown and Delete message. Delete hides the message from the app's conversation; the Bot keeps what it already read.
 - **Fixed (bot-collaboration).** A composer thread-model pick for a Bot with no coordinator override and no App default is checked against the Bot's own model, the one its `main` runs on, instead of being refused.
 - **Added (desktop).** The chat composer follows the plain-app design: + menu (file, folder, tools, skills), `/` skills, and a model chip with 思考深度 levels read from the runtime's model list (`ProviderModelView.effortLevels`).
+- **Changed (desktop example).** A Bot's memory and notes open in a tab of the right panel, rendered in the app, instead of an outside editor or Finder. The memory section says what the Bot remembers in plain words, without sizes or file names. `bot.memory` returns the memory text and the note list, and reads one note by `note`.
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
 ## 0.50.0 — 2026-12-08 (published)

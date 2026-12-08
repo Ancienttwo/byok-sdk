@@ -74,6 +74,7 @@ appliesTo:
 
 - **模板关联与档案外新模型**：
   - Host `models` 模板条目通过可选字段 `logicalModelId` 引用内置档案。
+  - 桌面 Host 为每个已组装、支持 `subscription` 选择的 harness runtime（Claude Code、Codex、agy），按内置档案里落在该 runtime 上的路由各生成一个已分类 provider 模板（键 `<runtime>:<逻辑 id>`，如 `claude:opus`，选择 `{ mode: 'subscription', modelId: <路由模型> }`，带 `logicalModelId`）。这些模板只作为线程 provider，不进入 Bot 模型选择器；Bot 自己的 `device-default` 模板仍未分类。没有它们时 `main` 拿不到 `open_thread`，全新安装无法派工（owner 2026-12-08 实测问题）。
   - 未引用内置逻辑模型 id（或指向档案外新模型）的模板默认为「未分类」（`unclassified`）。未分类模板不进入 `main` 的可用 provider 枚举；用户在前端为其补齐 `fast`/`deep` 分类与标签（及可选的一句说明）后，即刻纳入可选枚举，不必等待 SDK 发版。
 
 **D3. 用户偏好以差异形式由 Host 保存。**
