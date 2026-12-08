@@ -6,7 +6,7 @@ the M1-2 (server) and M1-3 (client) implementers — the schemas in
 those schemas encode and why.
 
 This tree speaks wire major `9`. Releases 0.45.0 through 0.48.0 speak
-wire v8, 0.49.0 is the first v9 release, and the 0.50.0 candidate stays on
+wire v8, 0.49.0 is the first v9 release, and 0.50.0 stays on
 v9. The
 [Freeze rule](#freeze-rule) governs changes within v9.
 
@@ -283,8 +283,8 @@ token and reads it as `unknown`.
   `golden/v9.http.ndjson` cover the current schemas. The decoder round-trips
   the envelopes and checks the HTTP bodies against their committed values.
   `golden/v9.releases.json` registers the published 0.49.0, the first v9
-  release, with 538 envelope and 44 HTTP lines, and the 0.50.0 candidate
-  with 559 envelope and 45 HTTP lines. The published decoder supplies the
+  release, with 538 envelope and 44 HTTP lines, and the published 0.50.0
+  with 559 envelope and 45 HTTP lines. The published decoders supply the
   same-major compatibility baseline.
 - **Published rejection oracle.** `byok-protocol-previous` pins the
   published 0.48.0 registry tarball. Its decoder rejects v9 envelopes,
@@ -1707,7 +1707,7 @@ It excludes SMB, synced directories and other file systems. Windows B stays
 false until the ledger, memory replace/delete, metadata, name changes and new
 parent directories meet the full recovery contract. A successful file flush,
 process kill test or readback does not grant B. Sections 3 and 7 of
-`docs/adr/ADR-042-windows-ntfs-ledger-barrier.md` define that
+`docs/adr/ADR-0042-windows-ntfs-ledger-barrier.md` define that
 contract and its fallible acceptance. The Windows requirement of Q14 stays
 open. A notice that reaches a daemon without
 the capability fails `transport_unconfigured` or `filesystem_unavailable`
@@ -1739,7 +1739,7 @@ completion and readback are Host authority on Host routes.
 
 Sealed payload v1 lets a member seal task input and task output, so that the
 Host stores only ciphertext for these categories. The design is
-[docs/adr/ADR-045-hosted-wire-e2ee.md](adr/ADR-045-hosted-wire-e2ee.md).
+[docs/adr/ADR-0045-hosted-wire-e2ee.md](adr/ADR-0045-hosted-wire-e2ee.md).
 `@byok-sdk/core/sealed-payload` seals and opens the bytes.
 `packages/protocol/src/sealed-payload.ts` and `sealed-split-table.ts` hold the
 wire rules. This section states the wire rules.

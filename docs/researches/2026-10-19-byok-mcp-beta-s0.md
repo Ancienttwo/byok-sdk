@@ -1,7 +1,7 @@
 # byok MCP beta: S0 verification items 5–8 (B0)
 
 Date: 2026-10-19. Track: [#514](https://github.com/Ancienttwo/byok-sdk/issues/514).
-Source plan: [external-Bot beta §7/§8](../adr/ADR-040-byok-mcp-server-external-bot-beta.md#7-s0-verification-items), [#536](https://github.com/Ancienttwo/byok-sdk/pull/536).
+Source plan: [external-Bot beta §7/§8](../adr/ADR-0040-byok-mcp-server-external-bot-beta.md#7-s0-verification-items), [#536](https://github.com/Ancienttwo/byok-sdk/pull/536).
 Code baseline: `787d1fefff34db4dd2b53ca1b498b852726a9486`.
 Branch: `codex/beta-b0-s0-verification`.
 
@@ -147,7 +147,7 @@ One real path is `HostMemoryPage.approve` → durable Host ledger → `flushNoti
 
 Executed commands and outputs are in the ledger below. The cloud notice suite passes 30 tests. The Host memory suite passes 27 tests. Its six Linux-only end-to-end cases skip on this macOS host. Linux CAS, macOS helper execution and Windows memory writes are therefore UNVERIFIED by this run.
 
-**B5 implication:** the plan's cloud-surface uncertainty is resolved. The Host half is present as a copy-and-own reference, not as a method on the public embedded facade. There is no ready `ByokServer` call that can implement `byok_memory_propose` alone. Keep beta v1 read-only under [plan Q9](../adr/ADR-040-byok-mcp-server-external-bot-beta.md#9-decisions-q1q11-decided). The reference code does not by itself establish P5 acceptance, platform proof or permission to enable beta writes.
+**B5 implication:** the plan's cloud-surface uncertainty is resolved. The Host half is present as a copy-and-own reference, not as a method on the public embedded facade. There is no ready `ByokServer` call that can implement `byok_memory_propose` alone. Keep beta v1 read-only under [plan Q9](../adr/ADR-0040-byok-mcp-server-external-bot-beta.md#9-decisions-q1q11-decided). The reference code does not by itself establish P5 acceptance, platform proof or permission to enable beta writes.
 
 ## Existing tests and required checks
 

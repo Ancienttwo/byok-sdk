@@ -179,7 +179,8 @@ Written before `src/features/conversation/` implementation. Every state change i
 | --- | --- | --- |
 | Bot rail selection & hover wash | `Item` `motion.color` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the selected Bot's conversation swaps in only once its own `board.view` read lands (no stale transcript under the new header) | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bot state badge changes (`Idle`, `Working`, `Waiting for you`, `Profile updating`, `Runtime unavailable`, `Archived`) | `Badge` pill swap: semantic tone plus symbol and label, so state never relies on color alone | Instant swap; symbol and label always shown |
-| New Bot / Edit profile | Opens the Bot sheet over the conversation, which stays mounted under it (§14) | See §14 |
+| New Bot | Opens the New Bot sheet over the conversation, which stays mounted under it (§14) | See §14 |
+| Edit Bot | Opens the Bot's settings tab in the right panel (§14a); the conversation stays as it is | Instant tab swap |
 | Streaming reply (`working` row draft) | `MarkdownView streaming` (`TextView` `options={{ streaming: true }}`): only changed blocks re-render, with a static `▍` caret after the last block; no fade or typewriter effect | Same: text appears as it arrives; the caret is static, never blinking |
 | New rows and row updates in the transcript | `List` keyed by the Host's stable item keys (`e<seq>` / `t<turnId>` / `q<questionId>` / `w<widgetId>`; a widget's new rev replaces its card in place under the same key), `alignment="bottom"`, `initialScrollAtEnd`, and `maintainVisibleContentPosition` so streaming text and new messages keep the reading position; rows insert without enter animation | No animation either way; scroll position rules are unchanged |
 | Folded history toggle (rows above the latest clear) | `Button` label swap (`Show N earlier messages` / `Hide N earlier messages`); the open state lives in the store per Bot, so switching Bots or sections keeps it; a Bot that leaves the Host's snapshot drops it | Instant show/hide of the folded rows |
@@ -264,7 +265,7 @@ Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` upd
 
 ## 14. Motion Inventory — Bot Sheet (`ProfileEditor.tsx`, `BotMemoryPanel.tsx`, `BotToolsPanel.tsx`, `BotSkillsPicker.tsx`, #2699)
 
-Written before the Bot sheet implementation. New Bot and Edit open one modal sheet through `store.ts` `openBotSheet({ mode: "new" } | { mode: "edit", botId })`: the sidebar's `+` (`conv-new-bot`), File › New Bot… `mod+n`, the header's More › Edit Bot… (`conv-edit-profile`), the inspector's Edit Bot… (`inspector-edit-bot`), Bot › Edit Bot… `mod+e`. A request while a sheet is open changes nothing. The sheet registers as an open overlay (`trackOverlay`, §16), so Escape closes it, or a popup over it, before Stop Turn sees the key. `src/ui/sheet.tsx` `Dialog` is a fixed-size (`w-140 h-170`, capped by the window) centered panel at the card radius (`radiusClass("card")`) on `bg-background`, holding grouped `Card`s (the skills-unsupported callout is `Card tone="warning"`): title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
+Written before the Bot sheet implementation. Since 2026-12-07 the sheet only creates Bots (editing moved to §14a). New Bot opens one modal sheet through `store.ts` `openBotSheet({ mode: "new" })`: the sidebar's `+` (`conv-new-bot`), File › New Bot… `mod+n`. A request while a sheet is open changes nothing. The sheet registers as an open overlay (`trackOverlay`, §16), so Escape closes it, or a popup over it, before Stop Turn sees the key. `src/ui/sheet.tsx` `Dialog` is a fixed-size (`w-140 h-170`, capped by the window) centered panel at the card radius (`radiusClass("card")`) on `bg-background`, holding grouped `Card`s (the skills-unsupported callout is `Card tone="warning"`): title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -281,6 +282,19 @@ Written before the Bot sheet implementation. New Bot and Edit open one modal she
 | Drag / swipe / throw | None in the Bot sheet | N/A |
 
 ---
+
+## 14a. Motion Inventory — Bot Settings Tab (`BotSettingsPane.tsx`, owner 2026-12-07)
+
+Edit Bot opens the Bot's settings as a closable right-panel tab (layout and save rules under the inspector's
+**<Bot> settings**, §23). It is a tab, not an overlay: Escape does not close it, so Stop Turn still hears the key.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Open / close the tab | Inspector tab swap (`TabsTrigger` chips, `motion.color`); ✕ shows Threads | Instant swap |
+| Sub-tab switch (资料 / 工具 / 记忆 / 文件) | `Tabs` segmented, `motion.color`; the body swaps via `<If>`, pending typing is saved first | Instant swap |
+| Save state line | `Text` swap in an `accessibilityLiveRegion="polite"` view; failure in `text-destructive` | Instant; the words carry the state |
+| Switches, picker, ticks | `Switch` `motion.thumb`, `Select` `motion.popup`; a refused change flips back to the saved value | `motion-reduce:transition-none` |
+| Archive Bot… | `ArchiveBotDialog` alertdialog (`ModalLayer`), focus starts on Keep and returns to Archive… | Instant |
 
 ## 15. Motion Inventory — Onboarding, Toolsets, Skills, Price Convention & Finance Views
 
@@ -600,12 +614,12 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never per Bot. One section per connector; Cloudflare holds the usage disclaimer under its title, then the connect card (or
   the connected Worker with the Editor token, Refresh, Rotate inbox key and Disconnect), Data keys, Cloudflare usage and
   Events and watches: every Bot's watches, each naming its Bot, with Pause/Resume and a two-step Remove. The page reads
-  `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot sheet, not the right
-  panel (owner 2026-12-05, 2026-12-06: the right panel holds no settings): Edit Bot › Tools › Connectors (`BotConnectorsPanel.tsx`, first section
-  of the tab) reads `bot.connectors` when Tools opens and shows each connector as one `Switch` with a line on what On and
-  Off mean. A switch is a draft like the toolset ticks: Save sends `bot.save`, then `bot.setConnector` for each changed
-  switch (so a new Bot exists first), from the Bot's next Turn. A connector that is not connected shows "Not connected"
-  and "Connect in Settings" (leaves the sheet) instead of a switch, and a switch that is off over existing watches says
+  `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot's settings (§14a):
+  its Tools section's Connectors (`BotConnectorsPanel.tsx`, first section) reads `bot.connectors` when Tools opens and
+  shows each connector as one `Switch` with a line on what On and Off mean. A flip sends `bot.setConnector` at once and
+  shows the Host's answer; a refusal puts the switch back and says why (the New Bot sheet sends it after `bot.save`, so
+  the Bot exists first). A connector that is not connected shows "Not connected" and "Connect in Settings" instead of
+  a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
 - **Connect apps** (ADR-065 D2, #2692): listed only when the build has a product account or inbound MCP
   (`connect.view` is read while Settings shows, and on each Host state hint). The account card follows the adapter's
@@ -835,12 +849,20 @@ threads, and the owner writing into any open thread.
     agent, centred, with Edit Bot… (`settings` icon button, `mod+e`) at the top right, then the Bot's artifacts (§29),
     with no sub-tabs (owner 2026-12-06: what the Bot does is the Threads tab's). `bot.library` is read only while it
     shows; a carousel's View all opens it. No setting sits here: role, persona, Act on its own,
-    toolsets, skills, folders and files, connectors and memory are the Bot sheet's (§14) only.
-  - **Bot settings live in Edit Bot only** (owner 2026-12-06): the sheet's Profile tab adds **Act on its own** (`Switch` with its
-    On/Off hint; read with `bot.autonomy` when the sheet opens on a saved Bot, a new Bot starts off; a draft sent with
-    `bot.setAutonomy` after `bot.save`), and Tools ends with **Folders and files**:
-    - **Folders and files** (`BotResourcesPanel.tsx`, `SheetSection`): applied at once, not with Done (the native
-      picker hands the Host a path); `bot.resources` is read while the sheet is open on a saved Bot; a new Bot shows one
+    toolsets, skills, folders and files, connectors and memory are the Bot's settings tab's (§14a) only.
+  - **<Bot> settings** (owner 2026-12-07, board P-EditBot; replaces 2026-12-06 "settings in the Edit Bot sheet only"):
+    a closable tab (`inspector-tab-settings`, `settings` icon, first of the closable tabs) that Edit Bot (More, the
+    Library's button, `mod+e`) opens for the selected Bot (`store.ts` `openBotSettings`); its ✕ goes back to Threads.
+    `BotSettingsPane.tsx` holds 资料 / 工具 / 记忆 / 文件 sub-tabs (`bot-settings-tab-*`) and no Done: switches,
+    pickers and ticks save at once; name, role and persona save once typing rests 800 ms, on a sub-tab switch and when
+    the tab closes; an emptied name or role is not saved and says so. One polite line at the end says Changes save as you
+    make them / Saving… / Saved. / Not saved: <reason>, and a refused change shows the saved value again. 资料 holds
+    name, role, persona, the AI picker (with Check again and its status), **Act on its own** (`bot.autonomy` read when
+    the tab shows, `bot.setAutonomy` at once) and Archive Bot… (asks once more, then closes the tab). 工具 holds
+    connectors, toolsets and skills, read when it first shows; a colliding toolset selection is flagged and not saved.
+    记忆 is the memory panel with the dreaming switch; 文件 is **Folders and files**:
+    - **Folders and files** (`BotResourcesPanel.tsx`, `SheetSection`): applied at once (the native
+      picker hands the Host a path); `bot.resources` is read while the settings tab is open; a new Bot shows one
       muted line that they come once it exists. One `Card` row per resource, oldest first: the name (truncated), a quiet Folder / File
       `Badge`, a warning Missing `Badge` when the folder or the Bot's copy is gone, and the path (muted, truncated). A
       folder row has a Bot can edit `Switch` (off: read only); a file row says Read only. Unlink / Remove asks through

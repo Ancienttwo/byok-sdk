@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-04
 - **Baseline**: byok-sdk `claude/hopeful-darwin-lo5l1n @ 888704059`.
-- **Tracking**: D13 on [#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704). Acceptance item: [ADR-056](../adr/ADR-056-desktop-dynamic-reports.md) D14 slice 4.
+- **Tracking**: D13 on [#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704). Acceptance item: [ADR-056](../adr/ADR-0056-desktop-dynamic-reports.md) D14 slice 4.
 - **Status**: the harness, the `tools/list` measurement and a scripted dry run are done. First real runs on 2026-12-04 (§6, §9): pi ran the full set; claude was blocked by a product bug (§9.2); codex did not run (expired OpenAI key). Rerun after the slice-4 fixes (§10): claude and pi ran the full set and formed a report in 16 of 16 Turns; codex still did not run (same expired key). Neither engine used its vendor's own model: both ran z.ai's `glm-5.4` (§6.1). Final run with `glm-5.3-flash` (§11): claude and pi formed a report in 16 of 16 Turns; codex and Anthropic models are out of scope by the user's decision. Confirming run after the §11.3 fixes (§12): claude and pi formed a report in 16 of 16 Turns; no §11.3 a–d refusal recurred.
 
 ## 1. Method

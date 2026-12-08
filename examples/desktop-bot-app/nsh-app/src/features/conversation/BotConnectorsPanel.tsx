@@ -81,7 +81,7 @@ function ConnectorRow(props: {
         else={
           <View class="flex-row items-center gap-3">
             <View class="flex-1 min-w-0 gap-0.5">
-              <Text class="text-sm text-foreground">{t(`connectors.${id()}`)}</Text>
+              <Text class="text-sm text-foreground">{t(`connectors.${id()}Title`)}</Text>
               <Text class="text-xs text-muted-foreground">{t("connectors.notConnected")}</Text>
             </View>
             <Button testID={`conv-connector-${id()}-connect`} variant="outline" size="sm" disabled={props.disabled} onPress={props.onConnect}>
@@ -92,7 +92,7 @@ function ConnectorRow(props: {
       >
         <Switch
           testID={`conv-connector-${id()}-switch`}
-          label={t(`connectors.${id()}`)}
+          label={t(`connectors.${id()}Title`)}
           checked={props.enabled}
           disabled={props.disabled}
           onChange={props.onToggle}

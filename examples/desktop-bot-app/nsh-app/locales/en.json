@@ -1587,5 +1587,16 @@
   "usage.chip.share": "%{agent} %{share}",
   "usage.short.days": "%{days}d %{hours}h",
   "usage.short.hours": "%{hours}h %{minutes}m",
-  "usage.short.minutes": "%{minutes}m"
+  "usage.short.minutes": "%{minutes}m",
+  "botSettings.tab": "%{name} settings",
+  "botSettings.sections": "Bot settings sections",
+  "botSettings.profile": "Profile",
+  "botSettings.tools": "Tools",
+  "botSettings.memory": "Memory",
+  "botSettings.files": "Files",
+  "botSettings.required": "Can't be empty; the last saved one stays.",
+  "botSettings.autosave": "Changes save as you make them.",
+  "botSettings.saving": "Saving…",
+  "botSettings.saved": "Saved.",
+  "botSettings.failed": "Not saved: %{error}"
 }
