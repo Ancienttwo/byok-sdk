@@ -528,7 +528,7 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-tools");
+    await app.press("id:bot-settings-tab-tools");
     await app.press("id:conv-tools-settings");
     await app.waitFor("id:settings-mcp-card");
     expect(app.accessibility("id:settings-nav-mcp")?.selected).toBe(true);

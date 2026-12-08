@@ -2,8 +2,11 @@ import { formatNumber, t, tCount } from "../../i18n.ts";
 import { cleanup, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import {
+  boardView,
   botModelLabel,
+  botSettingsTabOpen,
   claimInspectorTabFocus,
+  closeBotSettings,
   closeDocTab,
   closePreviewTab,
   docItem,
@@ -24,6 +27,7 @@ import {
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
 import { MemoryOverLimitAlert } from "../conversation/BotMemoryPanel.tsx";
+import { BotSettingsPane } from "../conversation/BotSettingsPane.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { ArtifactCarousel, artifactTitle, LibrarySection } from "../threads/Artifacts.tsx";
@@ -54,7 +58,8 @@ import {
  * Bot always, then closable tabs: each document opened (a widget's or a report's detail panel, DESIGN.md §12, §22,
  * #2702 D11) and Preview (external operations, §26) once opened. Closed by default; the store closes it below 1100 pt
  * of window width. Threads holds what the Bot does: its routines, suggestions and thread groups; Library (owner
- * 2026-12-06, as the Grok app's Bot page) what it made, under its name. The Bot's settings are Edit Bot's only.
+ * 2026-12-06, as the Grok app's Bot page) what it made, under its name. Edit Bot… opens the Bot's settings as a closable
+ * tab of their own (owner 2026-12-07).
  */
 export function Inspector() {
   // A Library artifact of another thread opens once that thread shows (DESIGN.md §29).
@@ -126,6 +131,16 @@ export function Inspector() {
       <If when={inspector() === "preview"}>
         <EffectPreview emptyText={t("preview.empty")} />
       </If>
+      <If when={inspector() === "settings"}>
+        <If when={settingsBot()} else={<Text class="p-4 text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
+          {(bot) => (
+            // One pane per Bot: switching Bots saves the last one's typing and reads the next one's settings.
+            <Each of={[bot().id]} key={(id) => id}>
+              {() => <BotSettingsPane bot={bot()} models={boardView()?.models ?? []} />}
+            </Each>
+          )}
+        </If>
+      </If>
       <If when={inspector() === "threads" || inspector() === "library"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
           <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
@@ -155,10 +170,19 @@ interface ClosableTabEntry {
   readonly doc: DocTab | null;
 }
 
-/** Every closable tab in the strip's order: the documents as they were opened, then Preview once opened. */
+/** The Bot whose settings the settings tab shows: the selected one, unless it is archived. */
+const settingsBot = (): BotView | undefined => {
+  const bot = selectedBot();
+  return bot === undefined || bot.archived ? undefined : bot;
+};
+
+/** Every closable tab in the strip's order: the Bot's settings once opened, the documents as opened, then Preview. */
 function closables(): ClosableTabEntry[] {
   const docs = docTabs().map((doc) => ({ value: docValue(doc), testID: `inspector-doc-${doc.itemKey}`, doc }));
-  return previewTabOpen() ? [...docs, { value: "preview", testID: "inspector-tab-preview", doc: null }] : docs;
+  const settings = botSettingsTabOpen() && settingsBot() !== undefined
+    ? [{ value: "settings", testID: "inspector-tab-settings", doc: null }] : [];
+  const preview = previewTabOpen() ? [{ value: "preview", testID: "inspector-tab-preview", doc: null }] : [];
+  return [...settings, ...docs, ...preview];
 }
 
 /** The closable tabs as the strip's width lets them show (DESIGN.md §23). */
@@ -180,8 +204,9 @@ function hiddenClosables(): ClosableTabEntry[] {
   return closables().filter((tab) => !shown.has(tab.value));
 }
 
-/** A closable tab's name: the document's title (as its tile says it), or Preview. */
+/** A closable tab's name: the Bot's settings, the document's title (as its tile says it), or Preview. */
 function closableTitle(tab: ClosableTabEntry): string {
+  if (tab.value === "settings") return t("botSettings.tab", { name: settingsBot()?.name ?? "" });
   if (tab.doc === null) return t("shell.tab.preview");
   const item = docItem(tab.doc);
   return item === null ? "" : artifactTitle(item);
@@ -193,13 +218,14 @@ function ClosableStripTab(props: { tab: ClosableTabEntry; compact: boolean }) {
     <ClosableTab
       value={props.tab.value}
       testID={props.tab.testID}
-      icon={doc() === null ? PINNED_ICONS.preview : docItem(doc()!)?.kind === "report" ? "file-text" : "layout-dashboard"}
+      icon={props.tab.value === "settings" ? PINNED_ICONS.settings : doc() === null ? PINNED_ICONS.preview : docItem(doc()!)?.kind === "report" ? "file-text" : "layout-dashboard"}
       title={closableTitle(props.tab)}
       compact={props.compact}
-      accessibilityLabel={doc() === null ? `${t("shell.tab.preview")} (${shortcutLabel("mod+alt+3")})` : closableTitle(props.tab)}
+      accessibilityLabel={props.tab.value === "settings" || doc() !== null ? closableTitle(props.tab) : `${t("shell.tab.preview")} (${shortcutLabel("mod+alt+3")})`}
       onClose={() => {
         const current = doc();
-        if (current === null) closePreviewTab();
+        if (props.tab.value === "settings") closeBotSettings();
+        else if (current === null) closePreviewTab();
         else closeDocTab(current.botId, current.itemKey);
       }}
     />
@@ -304,7 +330,7 @@ function threadsWaiting(): number {
 }
 
 /** The pinned tabs' icons: they show no words, as a browser's pinned tabs, so the documents get the strip's width. */
-const PINNED_ICONS = { threads: "list-checks", library: "library-big", preview: "eye" } as const satisfies Record<InspectorTab, IconName>;
+const PINNED_ICONS = { threads: "list-checks", library: "library-big", preview: "eye", settings: "settings" } as const satisfies Record<InspectorTab, IconName>;
 
 /**
  * One pinned tab of the right panel (Threads, Library): its icon, its name in a tooltip and its label. When it replaced a detail panel that had the focus (`mod+alt+1..2`, a press on it), it

@@ -1,6 +1,6 @@
 # K8b Cross-Bot acceptance
 
-Issue: #540. Approved plan: [Cross-Bot](../../docs/adr/ADR-041-k8b-cross-bot.md).
+Issue: #540. Approved plan: [Cross-Bot](../../docs/adr/ADR-0041-k8b-cross-bot.md).
 Implementation base: `b5a456f0`. X5 source: `208a91bc`.
 X5 and this X6 documentation are in Draft PR
 [#578](https://github.com/Ancienttwo/byok-sdk/pull/578).

@@ -514,7 +514,7 @@ checks authorization again, reads only the exact device and Agent profile, omits
 null resident memory, and refuses text over 8 KiB and an unauthorized projection.
 The core adds no memory to the instruction: inline, blob and sealed instructions reach the
 device unchanged, and the device carries `MEMORY.md` into a fresh task
-([ADR-048](adr/ADR-048-device-injects-resident-memory.md)).
+([ADR-048](adr/ADR-0048-device-injects-resident-memory.md)).
 
 Two things stop the queue. A restore in progress parks the intent in persistent
 `memory_blocked` state before submit. A changed placement or profile settles as `failed`
@@ -552,7 +552,7 @@ real mailbox and filesystem path. They do not establish macOS or Windows platfor
 ## K8b: Cross-Bot delegation
 
 The [collaboration example](../packages/bot-collaboration/README.md#cross-bot-delegation)
-adds same-team Bot delegation above K4 ([ADR-041](adr/ADR-041-k8b-cross-bot.md)). Keep one collaboration Host per ledger
+adds same-team Bot delegation above K4 ([ADR-041](adr/ADR-0041-k8b-cross-bot.md)). Keep one collaboration Host per ledger
 tenant. Writers (`main`, dreaming, persona projection) share each device/Agent FIFO while
 worker threads (including `delegation` threads) run concurrently as `homeAccess: 'memory-reader'`
 under K8 concurrency limits. The Host
@@ -630,10 +630,10 @@ example](../packages/bot-collaboration/README.md#bot-autonomy-observe-and-auto-1
 owns their text and acceptance.
 
 **Autonomy.** A Bot profile carries `autonomy: auto | observe`, and a new Bot
-starts in `auto` (direct execution, [ADR-057](adr/ADR-057-bot-threads.md) D10):
+starts in `auto` (direct execution, [ADR-057](adr/ADR-0057-bot-threads.md) D10):
 Bot-initiated threads and delegations execute directly, while external write
 actions follow the per-tool `allow` / `ask` / `deny` permission policy and
-confirmation cards ([ADR-058](adr/ADR-058-external-effect-tools.md)). `observe`
+confirmation cards ([ADR-058](adr/ADR-0058-external-effect-tools.md)). `observe`
 remains an owner-selectable conservative mode: in `observe`, the outcome is
 still checked against its frozen schema, and autonomous Bot-initiated actions
 (autonomous `open_thread`, cross-Bot `delegate`, `create_routine` and seat
