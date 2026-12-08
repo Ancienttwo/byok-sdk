@@ -8,11 +8,13 @@ import {
   claimInspectorTabFocus,
   closeBotSettings,
   closeDocTab,
+  closeMemoryTab,
   closePreviewTab,
   docItem,
   docTabs,
   editSelectedBot,
   inspector,
+  memoryTab,
   previewTabOpen,
   selectedBot,
   selectedBotThreads,
@@ -26,7 +28,7 @@ import {
   widgetDetailItem,
 } from "../../store.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
-import { MemoryOverLimitAlert } from "../conversation/BotMemoryPanel.tsx";
+import { BotMemoryTab, memoryTabTitle, MemoryOverLimitAlert } from "../conversation/BotMemoryPanel.tsx";
 import { BotSettingsPane } from "../conversation/BotSettingsPane.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
@@ -141,6 +143,13 @@ export function Inspector() {
           )}
         </If>
       </If>
+      <If when={inspector() === "memory"}>
+        <If when={settingsBot()} else={<Text class="p-4 text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
+          {(bot) => (
+            <If when={memoryTab()}>{(view) => <BotMemoryTab bot={bot()} view={view()} />}</If>
+          )}
+        </If>
+      </If>
       <If when={inspector() === "threads" || inspector() === "library"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
           <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
@@ -181,8 +190,10 @@ function closables(): ClosableTabEntry[] {
   const docs = docTabs().map((doc) => ({ value: docValue(doc), testID: `inspector-doc-${doc.itemKey}`, doc }));
   const settings = botSettingsTabOpen() && settingsBot() !== undefined
     ? [{ value: "settings", testID: "inspector-tab-settings", doc: null }] : [];
+  const memory = memoryTab() !== null && settingsBot() !== undefined
+    ? [{ value: "memory", testID: "inspector-tab-memory", doc: null }] : [];
   const preview = previewTabOpen() ? [{ value: "preview", testID: "inspector-tab-preview", doc: null }] : [];
-  return [...settings, ...docs, ...preview];
+  return [...settings, ...memory, ...docs, ...preview];
 }
 
 /** The closable tabs as the strip's width lets them show (DESIGN.md §23). */
@@ -207,6 +218,7 @@ function hiddenClosables(): ClosableTabEntry[] {
 /** A closable tab's name: the Bot's settings, the document's title (as its tile says it), or Preview. */
 function closableTitle(tab: ClosableTabEntry): string {
   if (tab.value === "settings") return t("botSettings.tab", { name: settingsBot()?.name ?? "" });
+  if (tab.value === "memory") return memoryTabTitle(memoryTab());
   if (tab.doc === null) return t("shell.tab.preview");
   const item = docItem(tab.doc);
   return item === null ? "" : artifactTitle(item);
@@ -218,13 +230,14 @@ function ClosableStripTab(props: { tab: ClosableTabEntry; compact: boolean }) {
     <ClosableTab
       value={props.tab.value}
       testID={props.tab.testID}
-      icon={props.tab.value === "settings" ? PINNED_ICONS.settings : doc() === null ? PINNED_ICONS.preview : docItem(doc()!)?.kind === "report" ? "file-text" : "layout-dashboard"}
+      icon={props.tab.value === "settings" || props.tab.value === "memory" ? PINNED_ICONS[props.tab.value] : doc() === null ? PINNED_ICONS.preview : docItem(doc()!)?.kind === "report" ? "file-text" : "layout-dashboard"}
       title={closableTitle(props.tab)}
       compact={props.compact}
-      accessibilityLabel={props.tab.value === "settings" || doc() !== null ? closableTitle(props.tab) : `${t("shell.tab.preview")} (${shortcutLabel("mod+alt+3")})`}
+      accessibilityLabel={props.tab.value === "settings" || props.tab.value === "memory" || doc() !== null ? closableTitle(props.tab) : `${t("shell.tab.preview")} (${shortcutLabel("mod+alt+3")})`}
       onClose={() => {
         const current = doc();
         if (props.tab.value === "settings") closeBotSettings();
+        else if (props.tab.value === "memory") closeMemoryTab();
         else if (current === null) closePreviewTab();
         else closeDocTab(current.botId, current.itemKey);
       }}
@@ -330,7 +343,7 @@ function threadsWaiting(): number {
 }
 
 /** The pinned tabs' icons: they show no words, as a browser's pinned tabs, so the documents get the strip's width. */
-const PINNED_ICONS = { threads: "list-checks", library: "library-big", preview: "eye", settings: "settings" } as const satisfies Record<InspectorTab, IconName>;
+const PINNED_ICONS = { threads: "list-checks", library: "library-big", preview: "eye", settings: "settings", memory: "file-text" } as const satisfies Record<InspectorTab, IconName>;
 
 /**
  * One pinned tab of the right panel (Threads, Library): its icon, its name in a tooltip and its label. When it replaced a detail panel that had the focus (`mod+alt+1..2`, a press on it), it

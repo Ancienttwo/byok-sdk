@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Changed (desktop).** The stopped, restarting and can't-open screens speak to ordinary people: a plain cause (another copy of the app's data holding this computer's sign-in, a removed computer) and one action, with no version, Host state, reason code or path on screen. Export problem report saves one file with the Host state, reason and support bundle into the Downloads folder and says so in words; `settings.exportDiagnostics` answers `{ path, inReports }`.
+- **Changed (desktop example).** A Bot's memory and notes open in a tab of the right panel, rendered in the app, instead of an outside editor or Finder. The memory section says what the Bot remembers in plain words, without sizes or file names. `bot.memory` returns the memory text and the note list, and reads one note by `note`.
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
 ## 0.50.0 — 2026-12-08 (published)
