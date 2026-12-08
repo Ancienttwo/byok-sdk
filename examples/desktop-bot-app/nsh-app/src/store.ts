@@ -43,7 +43,7 @@ export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
  * closable tab (owner 2026-12-08: "the right panel holds the thread's chat"), or `document`, an opened widget's or
  * report's detail panel in its own closable tab.
  */
-export type InspectorPane = InspectorTab | "thread" | "document";
+export type InspectorPane = InspectorTab | "document";
 export type SettingsPage =
   | "general" | "agents" | "agents/pi" | "usage" | "skills" | "connectors" | "effects" | "permissions" | "updates"
   | "device" | "mcp" | "recovery";
@@ -85,7 +85,7 @@ const recoveryBusySignal = signal(false);
 const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
-const inspectorSignal = signal<InspectorTab | "thread" | null>(null);
+const inspectorSignal = signal<InspectorTab | null>(null);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
 /** The selected Bot's settings are a closable tab: shown once opened (Edit Bot…, `mod+e`) until its ✕ closes it. */
@@ -111,17 +111,13 @@ const onboardingDismissedSignal = signal(false);
 const shellStartSignal = signal<ShellStart>({ status: "pending" });
 const selectedBotIdSignal = signal<string | null>(null);
 /**
- * The selected Bot's threads open in the right panel, as a browser's tabs, in the order opened (owner 2026-12-08,
- * DESIGN.md §23): the centre always shows the Bot's `main`, and a thread is talked to in its own tab.
+ * The thread the right panel's Threads tab shows (owner 2026-12-08, DESIGN.md §23, as Claude Projects' Threads panel):
+ * null shows the list, a thread id shows its conversation there under ‹ Back. The centre always shows the Bot's `main`,
+ * so both read side by side.
  */
-const threadTabsSignal = signal<readonly string[]>([]);
-/** The thread tab the right panel shows while it shows a thread (its last chosen one); null: none is open. */
-const threadTabIdSignal = signal<string | null>(null);
-/**
- * The last read of each open thread tab's conversation, by thread id: the shown tab reads again on each Host hint, and
- * the others keep their last read, so a document of theirs keeps its item. `null`: the Bot no longer lists the thread.
- */
-const threadViewsSignal = signal<ReadonlyMap<string, ThreadView | null>>(new Map());
+const panelThreadIdSignal = signal<string | null>(null);
+/** The panel thread's last read: undefined before the first one lands, null once the Bot no longer lists the thread. */
+const panelThreadViewSignal = signal<ThreadView | null | undefined>(undefined);
 /** The thread whose message field last had the focus (Stop Turn's thread); null is the Bot's `main`. */
 const composerThreadSignal = signal<string | null>(null);
 /** All (the board) shows in the centre instead of a Bot. */
@@ -263,32 +259,24 @@ function armBusyReread(busy: boolean): void {
 /** The Bot whose `main` `boardView` reads (null: none selected, or All or a room shows). */
 export const selectedBotId = () => (boardShownSignal() || selectedRoomIdSignal() !== null ? null : selectedBotIdSignal());
 
-/** The selected Bot's threads open in the right panel, in the order opened. */
-export const threadTabs = () => threadTabsSignal();
+/** The thread the right panel's Threads tab shows; null while it shows the list. */
+export const panelThreadId = () => panelThreadIdSignal();
 
-/** The thread tab the right panel shows, or shows again when it steps back to it; null while none is open. */
-export const threadTabId = () => threadTabIdSignal();
+/** The panel thread's conversation, as last read: undefined before its first read lands, null once the Bot no longer lists it. */
+export const panelThreadView = (): ThreadView | null | undefined => panelThreadViewSignal();
 
-/**
- * A thread tab's conversation, as last read: undefined before its first read lands, null once the Bot no longer lists
- * the thread.
- */
-export const threadTabView = (threadId: string): ThreadView | null | undefined => threadViewsSignal().get(threadId);
-
-/** The right panel's threads go: another Bot, All or a room shows, so their tabs and documents leave with them. */
-function leaveThreadTabs(): void {
-  threadTabsSignal.set([]);
-  threadTabIdSignal.set(null);
-  threadViewsSignal.set(new Map());
+/** The right panel's thread goes: another Bot, All or a room shows, so it and every document leave with it. */
+function leavePanelThread(): void {
+  panelThreadIdSignal.set(null);
+  panelThreadViewSignal.set(undefined);
   composerThreadSignal.set(null);
   widgetDetailSignal.set(null);
   docTabsSignal.set([]);
-  if (untracked(inspectorSignal) === "thread") inspectorSignal.set("threads");
 }
 
-/** Selects `botId` as the centre's Bot: a different Bot than before takes the right panel's threads with it. */
+/** Selects `botId` as the centre's Bot: a different Bot than before takes the right panel's thread with it. */
 function setSelectedBot(botId: string | null): void {
-  if (untracked(selectedBotIdSignal) !== botId) leaveThreadTabs();
+  if (untracked(selectedBotIdSignal) !== botId) leavePanelThread();
   selectedBotIdSignal.set(botId);
 }
 
@@ -296,23 +284,20 @@ function setSelectedBot(botId: string | null): void {
 export const boardShown = () => boardShownSignal();
 
 /**
- * The shown thread tab's conversation (owner 2026-12-08): `board.view` for that thread, read when the tab opens or
- * shows again and on the same reloads as {@link boardView}. Each read lands in the tab's kept view
- * (`threadTabView`), so a tab that steps back keeps what it showed.
+ * The panel thread's conversation (owner 2026-12-08): `board.view` for that thread, read when it opens and on the same
+ * reloads as {@link boardView}. Each read lands in {@link panelThreadView} while that thread still shows.
  */
-export const threadTabRead = resource(
+export const panelThreadRead = resource(
   () => {
     const botId = selectedBotId();
-    const threadId = threadTabIdSignal();
+    const threadId = panelThreadIdSignal();
     if (!hostReady() || botId === null || threadId === null) return false;
     return { botId, threadId, tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal() };
   },
   async (source, info) => {
     const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: source.threadId });
     const thread = snapshot.thread !== undefined && snapshot.thread.threadId === source.threadId ? snapshot.thread : null;
-    if (!info.signal.aborted && untracked(threadTabsSignal).includes(source.threadId)) {
-      threadViewsSignal.update((current) => new Map(current).set(source.threadId, thread));
-    }
+    if (!info.signal.aborted && untracked(panelThreadIdSignal) === source.threadId) panelThreadViewSignal.set(thread);
     return thread;
   },
 );
@@ -333,14 +318,14 @@ export function openBoard(): void {
     botSheetSignal.set(null);
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(true);
-    leaveThreadTabs();
+    leavePanelThread();
   });
 }
 
 /**
  * Opens one thread of a Bot, from a thread row, a thread card, the activity pill or a sent `@` message: the centre
- * shows the Bot's `main` (null), and any other thread opens in its own right-panel tab (owner 2026-12-08), where the
- * owner talks to it directly.
+ * shows the Bot's `main` (null), and any other thread opens in the right panel's Threads tab (owner 2026-12-08), where
+ * the owner talks to it directly.
  */
 export function openThread(botId: string, threadId: string | null): void {
   batch(() => {
@@ -350,65 +335,41 @@ export function openThread(botId: string, threadId: string | null): void {
     boardShownSignal.set(false);
     setSelectedBot(botId);
     const main = untracked(() => boardView()?.bots.find((bot) => bot.id === botId)?.mainThreadId);
-    if (threadId !== null && threadId !== main) showThreadTab(threadId);
+    if (threadId !== null && threadId !== main) showPanelThread(threadId);
   });
 }
 
-/** The right panel keeps at most this many thread tabs; opening another closes the oldest. */
-export const THREAD_TABS_MAX = 8;
-
-/** Shows the thread `threadId` of the selected Bot in its right-panel tab, opening the tab (and the panel) first. */
-export function showThreadTab(threadId: string): void {
+/** Shows the thread `threadId` of the selected Bot in the right panel's Threads tab, opening the panel on that tab. */
+export function showPanelThread(threadId: string): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
-    addThreadTab(threadId);
-    leaveWidgetDetailInInspector({ tab: "thread" });
-    inspectorSignal.set("thread");
+    setPanelThread(threadId);
+    leaveWidgetDetailInInspector({ tab: "threads" });
+    inspectorSignal.set("threads");
   });
 }
 
-/**
- * Opens the thread tab of `threadId` (the oldest past {@link THREAD_TABS_MAX} leaves) and makes it the one the right
- * panel's thread pane shows and reads, without showing that pane.
- */
-function addThreadTab(threadId: string): void {
-  const tabs = untracked(threadTabsSignal);
-  if (!tabs.includes(threadId)) {
-    const next = [...tabs, threadId];
-    for (const gone of next.slice(0, Math.max(0, next.length - THREAD_TABS_MAX))) forgetThreadTab(gone);
-    threadTabsSignal.set(next.slice(-THREAD_TABS_MAX));
-  }
-  threadTabIdSignal.set(threadId);
+/** ‹ Back: the Threads tab shows its list again, and the thread's documents leave with it. */
+export function backToThreadList(): void {
+  setPanelThread(null);
 }
 
-/** A thread tab's ✕: the tab and its documents go; a shown tab hands over to its neighbour, else to Threads. */
-export function closeThreadTab(threadId: string): void {
-  const tabs = untracked(threadTabsSignal);
-  const at = tabs.indexOf(threadId);
-  if (at === -1) return;
-  const rest = tabs.filter((id) => id !== threadId);
-  const neighbour = rest[at] ?? rest[at - 1] ?? null;
+/** Makes `threadId` the panel thread (read from now on) without showing the Threads tab; the one before leaves. */
+function setPanelThread(threadId: string | null): void {
+  const current = untracked(panelThreadIdSignal);
+  if (current === threadId) return;
   batch(() => {
-    forgetThreadTab(threadId);
-    threadTabsSignal.set(rest);
-    if (untracked(threadTabIdSignal) !== threadId) return;
-    threadTabIdSignal.set(neighbour);
-    if (untracked(inspectorSignal) === "thread") inspectorSignal.set(neighbour === null ? "threads" : "thread");
+    if (current !== null) forgetPanelThread(current);
+    panelThreadIdSignal.set(threadId);
+    panelThreadViewSignal.set(undefined);
   });
 }
 
-/** Forgets a thread tab's kept view and its documents. */
-function forgetThreadTab(threadId: string): void {
-  threadViewsSignal.update((current) => {
-    if (!current.has(threadId)) return current;
-    const next = new Map(current);
-    next.delete(threadId);
-    return next;
-  });
+/** A thread that leaves the panel: its documents go, and Stop Turn goes back to `main`. */
+function forgetPanelThread(threadId: string): void {
   if (untracked(composerThreadSignal) === threadId) composerThreadSignal.set(null);
   const docs = untracked(docTabsSignal);
-  if (!docs.some((doc) => doc.threadId === threadId)) return;
-  docTabsSignal.set(docs.filter((doc) => doc.threadId !== threadId));
+  if (docs.some((doc) => doc.threadId === threadId)) docTabsSignal.set(docs.filter((doc) => doc.threadId !== threadId));
   if (untracked(widgetDetailSignal)?.threadId === threadId) widgetDetailSignal.set(null);
 }
 
@@ -860,7 +821,7 @@ export async function decideApproval(taskId: string, approvalId: string, decisio
  * gives a Turn a new one when it runs it again.
  */
 const workingTaskIds = (): readonly string[] =>
-  [mainThread(), shownThreadTab()].flatMap((conversation) =>
+  [mainThread(), panelThreadView() ?? undefined].flatMap((conversation) =>
     conversation === undefined
       ? []
       : conversation.items.flatMap((item) => (item.kind === "working" && item.taskId !== undefined ? [item.taskId] : [])),
@@ -875,7 +836,7 @@ export const workingCards = resource(
   () => {
     const ids = workingTaskIds();
     if (!hostReady() || routeSignal().mode !== "bots" || ids.length === 0) return false;
-    return { ids, view: boardView(), thread: threadTabRead(), tick: stateHintCount() + activityReloadSignal() };
+    return { ids, view: boardView(), thread: panelThreadRead(), tick: stateHintCount() + activityReloadSignal() };
   },
   async (source): Promise<ReadonlyMap<string, ActivityCard>> => {
     const cards = await Promise.all(source.ids.map((taskId) => bridge.call("activity.card", { taskId })));
@@ -1455,20 +1416,20 @@ export function noteWidgetDetailFocus(inside: boolean): void {
  * What closed the detail panel: its own Close button or the `Sheet`'s dismissal (`"close"`), closing the inspector it
  * showed in (`"hide"`), or another inspector tab that replaced it (`{ tab }`).
  */
-type WidgetDetailEnd = "close" | "hide" | { readonly tab: InspectorTab | "thread" };
+type WidgetDetailEnd = "close" | "hide" | { readonly tab: InspectorTab };
 
 /**
  * A request for the keyboard focus on an inspector tab: the tab that replaced the detail panel while the focus was
  * inside it. The tab claims it once it mounts (`claimInspectorTabFocus`); a new request is a new object.
  */
-const inspectorTabFocusSignal = signal<{ readonly tab: InspectorTab | "thread" } | null>(null);
-let inspectorTabFocusClaimed: { readonly tab: InspectorTab | "thread" } | null = null;
+const inspectorTabFocusSignal = signal<{ readonly tab: InspectorTab } | null>(null);
+let inspectorTabFocusClaimed: { readonly tab: InspectorTab } | null = null;
 
 /**
  * True once per focus request for `tab`: the inspector tab that sees it (tracked, so a tab mounted after the request
  * sees it too) takes the focus.
  */
-export function claimInspectorTabFocus(tab: InspectorTab | "thread"): boolean {
+export function claimInspectorTabFocus(tab: InspectorTab): boolean {
   const request = inspectorTabFocusSignal();
   if (request === null || request === inspectorTabFocusClaimed || request.tab !== tab) return false;
   inspectorTabFocusClaimed = request;
@@ -1537,7 +1498,7 @@ const pendingArtifactSignal = signal<(ArtifactTarget & { readonly place: Artifac
 
 /**
  * Opens an artifact's detail panel (DESIGN.md §12, §22, §29). An artifact of a thread whose view is at hand (the
- * centre's `main`, an open thread tab) opens at once; one of another thread opens that thread's tab first. A folded
+ * centre's `main`, the right panel's thread) opens at once; one of another thread becomes the panel thread first. A folded
  * artifact unfolds the history, so the transcript keeps it.
  */
 export function openArtifact(target: ArtifactTarget, place: ArtifactPlace): void {
@@ -1546,13 +1507,13 @@ export function openArtifact(target: ArtifactTarget, place: ArtifactPlace): void
     showArtifact(known, target, place);
     return;
   }
-  // Its thread's tab opens underneath and the thread is read again (a kept view can predate the artifact); the tab the
-  // tile is on stays under the document.
+  // Its thread becomes the panel thread underneath and is read again (a kept view can predate the artifact); the tab
+  // the tile is on stays under the document.
   batch(() => {
     pendingArtifactSignal.set({ ...target, place });
     openThread(target.botId, null);
     const main = untracked(() => boardView()?.bots.find((bot) => bot.id === target.botId)?.mainThreadId);
-    if (target.threadId !== main) addThreadTab(target.threadId);
+    if (target.threadId !== main) setPanelThread(target.threadId);
     reloadBoardView();
   });
 }
@@ -1569,8 +1530,7 @@ export function settlePendingArtifact(): void {
   const pending = pendingArtifactSignal();
   if (pending === null) return;
   const isMain = pending.threadId === selectedBot()?.mainThreadId;
-  const tab = threadTabId();
-  if (selectedBotId() !== pending.botId || (!isMain && tab !== pending.threadId) || threadTabView(pending.threadId) === null) {
+  if (selectedBotId() !== pending.botId || (!isMain && (panelThreadId() !== pending.threadId || panelThreadView() === null))) {
     pendingArtifactSignal.set(null);
     return;
   }
@@ -1821,17 +1781,11 @@ export function mainThread(): ThreadView | undefined {
   return thread !== undefined && thread.botId === selectedBotId() && thread.thread.origin === "main" ? thread : undefined;
 }
 
-/** The conversation of the thread tab the right panel shows (or shows again), as last read. */
-export function shownThreadTab(): ThreadView | undefined {
-  const id = threadTabId();
-  return id === null ? undefined : threadTabView(id) ?? undefined;
-}
-
-/** The conversation of `threadId` that is at hand: the centre's `main`, or an open thread tab's last read. */
+/** The conversation of `threadId` that is at hand: the centre's `main`, or the right panel's thread as last read. */
 export function conversationOf(threadId: string): ThreadView | undefined {
   const main = mainThread();
   if (main !== undefined && main.threadId === threadId) return main;
-  return threadTabView(threadId) ?? undefined;
+  return panelThreadId() === threadId ? panelThreadView() ?? undefined : undefined;
 }
 
 /**
@@ -1839,7 +1793,7 @@ export function conversationOf(threadId: string): ThreadView | undefined {
  * centre's `main`.
  */
 export function focusThread(): ThreadView | undefined {
-  return threadTabId() === null ? mainThread() : shownThreadTab();
+  return panelThreadId() === null ? mainThread() : panelThreadView() ?? undefined;
 }
 
 /** The selected Bot's thread groups (the Threads tab), when `boardView` loaded them for that Bot. */
@@ -1984,15 +1938,15 @@ export function threadStep(step: 1 | -1): string | null {
   const ids = groups.groups
     .filter((group) => groupOpen(groups.botId, group.status))
     .flatMap((group) => group.threads.filter((thread) => thread.origin !== "main").map((thread) => thread.id));
-  const current = threadTabId();
+  const current = panelThreadId();
   const at = current === null ? -1 : ids.indexOf(current);
   const next = at === -1 ? (step === 1 ? 0 : ids.length - 1) : at + step;
   return ids[next] ?? null;
 }
 
 /**
- * Previous Thread / Next Thread (`mod+shift+[` / `mod+shift+]`): opens the thread `step` rows away, if any, in its
- * right-panel tab; `main` is the centre's.
+ * Previous Thread / Next Thread (`mod+shift+[` / `mod+shift+]`): opens the thread `step` rows away, if any, in the
+ * right panel; `main` is the centre's.
  */
 export function stepThread(step: 1 | -1): void {
   const botId = untracked(selectedBotId);
@@ -2050,7 +2004,7 @@ export async function clearSelectedContext(): Promise<void> {
  */
 export const selectedCancellable = (): readonly string[] => {
   const id = composerThreadSignal();
-  return (id === null ? mainThread() : threadTabView(id) ?? undefined)?.cancellable ?? [];
+  return (id === null ? mainThread() : conversationOf(id))?.cancellable ?? [];
 };
 
 /** Stop turn (Escape, Stop): cancels the oldest open Turn of the thread whose message field last had the focus. */
@@ -2261,7 +2215,7 @@ export function openRoom(roomId: string): void {
     botSheetSignal.set(null);
     boardShownSignal.set(false);
     selectedRoomIdSignal.set(roomId);
-    leaveThreadTabs();
+    leavePanelThread();
   });
 }
 

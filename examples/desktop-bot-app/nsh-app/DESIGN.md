@@ -790,10 +790,10 @@ threads, and the owner writing into any open thread.
   `status-idle`; Idle `circle-dashed` `status-idle`; Resolved `circle-check` `status-review`. The icon is never read
   alone: every row's accessible label says the status and its reason in words. A group is not drawn while empty.
 - **Selection** (`store.ts`): `selectedBotId()`, or the board (`boardShown()`). The centre always shows the selected
-  Bot's `main` (owner 2026-12-08: "the user can talk to the Bot, or directly to a thread"); `threadTabs()` are the
-  threads open in the right panel and `threadTabId()` the one it shows. Choosing a Bot opens its `main`; a thread row,
-  card or the activity pill selects its Bot and opens that thread in its own right-panel tab. Another Bot, All or a room
-  takes the thread tabs and their documents away.
+  Bot's `main` (owner 2026-12-08: "the user can talk to the Bot, or directly to a thread"); `panelThreadId()` is the
+  thread the right panel's Threads tab shows (null: its list). Choosing a Bot opens its `main`; a thread row, card or
+  the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Another Bot, All or a room
+  takes the panel's thread and the documents away.
 - **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **All** (`Item` with the
   `board` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
   **Bots** header and the plain Bot list (§16, §17; no pinned avatar grid). The footer is unchanged.
@@ -809,7 +809,7 @@ threads, and the owner writing into any open thread.
 - **Centre, a Bot**: the header row adds the **activity pill** after the Agent pill: the Host's `activity` for the Bot
   (the thread that is working, else the first that needs the owner, else the first that waits), drawn as a `Badge`
   with the status icon and "Working · title" / "Needs you · title" / "Waiting · title"; none while every thread is idle. It
-  is a polite live region and a button that opens that thread (in its right-panel tab). Under the header is always
+  is a polite live region and a button that opens that thread (in the right panel). Under the header is always
   `main`'s conversation and composer: there is no Back to Main.
 - **Thread cards** (`ThreadCard.tsx`): a cross-Bot delegation that a thread sent shows as one row in that thread's
   transcript, after the Turn that sent it, while K8 holds the delegation, then after the Bot reply that reported it.
@@ -823,25 +823,24 @@ threads, and the owner writing into any open thread.
   - **Pinned tabs** **Threads** (`list-checks`, with a `secondary` count of threads that need the user or wait for
     review) and **Library** (`library-big`), `mod+alt+1..2`: icon only, as a browser's pinned tabs, their names in a
     tooltip and their labels. They never close.
-  - **Thread tabs** (owner 2026-12-08, the Claude app's Projects: "clicking a thread shows its own conversation"):
+  - **A thread in the panel** (owner 2026-12-08, the Claude app's Projects Threads panel: "子线程可以在右侧panel展示，用Back回退到线程主面板，这样可以两侧一起看"):
     opening a thread (a Threads row, a thread card, the activity pill, a sent `@` message's Open, Forward, New thread,
-    Previous / Next Thread) opens it in a closable tab of its own (`inspector-thread-<id>`, `message-square`, its
-    title), after the settings tab and before the documents; at most 8, the oldest leaving first. The tab shows
-    `ThreadChat.tsx`'s `ThreadPane`: a head of two lines (the title with Rename and Close / Reopen, then the status
-    glyph, status line and progress), the facts and Opened from under it (§24), then the thread's own transcript and
-    composer, so the owner writes to that thread directly while the centre stays on `main`. A delegation thread shows
-    one muted line naming the Bot that delegated it above its composer. The shown tab is read with `board.view` for
-    that thread when it shows and on every reload of the centre's read; a tab that steps back keeps its last read (its
-    documents keep their items). Its ✕ closes the tab only (the thread runs on): a shown tab hands over to its
-    neighbour, else to Threads. A thread the Bot no longer lists says so with Close tab.
+    Previous / Next Thread, a report's Open thread) shows it in the Threads tab, in its list's place, one thread at a
+    time; it has no tab of its own. `ThreadChat.tsx`'s `ThreadPane` draws a head of two lines (‹ Back, labelled "Back
+    to threads", then the title with Rename and Close / Reopen; under it the status glyph, status line and progress),
+    the facts and Opened from (§24), then the thread's own transcript and composer, so the owner writes to that thread
+    directly while the centre stays on `main` and both read side by side. A delegation thread shows one muted line
+    naming the Bot that delegated it above its composer. The thread is read with `board.view` for it when it shows and
+    on every reload of the centre's read. ‹ Back shows the list again (the thread runs on) and its documents leave;
+    the pinned Threads tab keeps the thread shown. A thread the Bot no longer lists says so under ‹ Back.
   - **Closable tabs**, after them: one per opened document (a widget's detail panel, §12, or a report's full view,
     §22), in the order opened, with its kind's icon (`file-text` report, `layout-dashboard` widget) and its tile's
     title (§29); then **Preview** (`eye`, `mod+alt+3`, Show in Preview) once opened. Opening a document that has a tab
     selects that tab; at most 8 documents keep a tab, the oldest leaving first. Each tab's ✕ (labelled "Close
     <title>") closes it: a shown tab hands over to its right-hand neighbour, else its left; the last one shows the
     pinned tab under it and gives the focus back to the document's opener (§12). A document's own Close does the same.
-    Documents belong to their thread (`main`, or a thread tab): a tab leaves when its item leaves that thread's
-    transcript (a clear), when its thread's tab closes, or with the Bot.
+    Documents belong to their thread (`main`, or the panel's thread): a tab leaves when its item leaves that thread's
+    transcript (a clear), when its thread leaves the panel (‹ Back, another thread), or with the Bot.
   - **Fitting** (`stripFit.ts`): tabs keep their titles (`min-w-16`, `max-w-44`, ellipsis) while they fit; a crowded
     strip shows them as icon tabs (`w-9`, the title in the tooltip and label) with ✕ only on the selected one
     (`w-14`); past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab (checked: the shown
@@ -850,10 +849,9 @@ threads, and the owner writing into any open thread.
   - **Threads**: everything the Bot does, as task status only (owner 2026-12-05, 2026-12-06): a `destructive` alert
     line while its MEMORY.md is over its limit (tasks fail before they start), **Routines** (as the Grok app lists a
     Bot's routines), **Suggested** while it observes (one `Card` of rows, what it would have done, newest first; not
-    drawn without any; `bot.autonomy` read while Threads shows), the artifact carousel with View all of the thread in
-    focus (the right panel's thread, else `main`; §29), then the selected Bot's groups, as on All but without the Bot
-    name; that thread's row is selected. No form or setting sits here: New thread is the
-    conversation header's.
+    drawn without any; `bot.autonomy` read while Threads shows), the artifact carousel with View all of `main` (§29),
+    then the selected Bot's groups, as on All but without the Bot name; `main`'s row is selected. A row opens its thread
+    here, under ‹ Back. No form or setting sits here: New thread is the conversation header's.
     - **Routines** (`Routines.tsx`, #2713, ADR-057 D8): one `Card`, an `ItemSeparator` between rows, one row per open
       routine: a muted `clock` (a `destructive` dot on it after a scheduling error, whose words show under the row),
       the title, and its schedule on one muted line (`Weekdays at 6:25 PM (zone)`; `· Paused` while paused; the next
@@ -924,7 +922,7 @@ report under its thread; the renderer never parses a thread id.
   batch still collecting, delegations ("Waiting on Bot", "and n more"), a routine's next run, a watch's last check.
   Without a reason the model's status note shows. Pending tool approvals of the thread's running work follow as a fact
   ("2 approvals pending"); they are never a status.
-- **Ready for review** ends when the owner sees the thread: the centre (`main`) and a shown thread tab mark it viewed
+- **Ready for review** ends when the owner sees the thread: the centre (`main`) and the right panel's thread mark it viewed
   (`thread.markViewed`) once for each Turn end that made it ready; a failed mark is tried again on the next view.
 - **New thread**: the conversation header's `ghost` icon button (`square-pen`, "New thread", before the More menu)
   and New Thread… open a `Dialog` with a title `Input` (1 to 80 characters, K8's limit), focused, and Cancel / Create.
@@ -942,10 +940,19 @@ report under its thread; the renderer never parses a thread id.
   Stop) stops the oldest open Turn of the thread whose message field last had the focus (`main` by default).
 - **Forward** (D4b): an input K8 took and every reply carry a `sm` icon button (`external`) opening a `DropdownMenu` of the
   thread's forward targets: the Bot's other open threads, then other Bots' `main` (Bot name first). Choosing one
-  forwards the message and opens the target thread (in its right-panel tab). A failure shows once above the transcript as `role="alert"`.
+  forwards the message and opens the target thread (in the right panel). A failure shows once above the transcript as `role="alert"`.
 - **Prompts**: a Turn's request that no owner input of the thread wrote shows as a quoted block (`border-l-2`, muted
-  label, Markdown body): the Bot's opening request of a thread it opened, a forwarded message ("Forwarded from
-  “title”, written by you" and its note), another Bot's request, or a routine run.
+  label, Markdown body): a forwarded message ("Forwarded from “title”, written by you" and its note), another Bot's
+  request, a routine run or a watch hit.
+- **Between threads** (owner 2026-12-08: "线程之间的会话，最好默认收起，用户点击再展开，不然会混乱"): what one thread
+  says to another starts folded to one line under the same `border-l-2`: a `chevron-right` that turns as it opens,
+  who said it in `text-xs font-medium`, then its first words, muted, cut with an ellipsis. The line is one button
+  (`conv-row-<key>-toggle`, `expanded`); a press opens the whole text below it and keeps it open while the app runs.
+  The Bot's opening request reads "The Bot opened this thread with", a message from `main` "Message from the Bot", and
+  threads' reports to `main` "“title” reported · <status>" (or "n threads reported" and their titles). The Host reads a
+  report's framed request back into title, status and summary (`src/host/threads/report.ts`), so K8's frame lines and
+  JSON never show; opened, each report shows its status glyph, title and status, Open thread (opens it in the right
+  panel) and its summary as Markdown.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -979,7 +986,7 @@ through the thread shown (often `main`, the coordinator).
   "To …" above the field with a × `Button` (`size="icon"`) ("Don’t send to …"); Backspace in an empty field drops it too. The
   placeholder and the field's label read "Message “…”". Return sends to the target (`thread.send` with its thread id;
   a retry of the same text to the same thread keeps its action id). The thread written in stays; a muted line
-  "Sent to “…”." with an Open link (opens it in its right-panel tab; polite live region) confirms it until the next text is typed.
+  "Sent to “…”." with an Open link (opens it in the right panel; polite live region) confirms it until the next text is typed.
 - **Shortcuts** (Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, labels through `shortcutLabel`):
   File › **New Thread…** `mod+t` (the selected Bot can take commands): opens the New thread dialog with its title
   focused. View, after the panel

@@ -2,8 +2,8 @@ import { t } from "../../i18n.ts";
 import { effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
+  backToThreadList,
   closeThread,
-  closeThreadTab,
   effectsView,
   hostReady,
   markThreadViewed,
@@ -11,9 +11,9 @@ import {
   renameThread,
   reopenThread,
   selectedBot,
+  panelThreadRead,
+  panelThreadView,
   showEffectsPreview,
-  threadTabRead,
-  threadTabView,
 } from "../../store.ts";
 import type { BotView, ThreadView } from "../../../../src/host/conversation/view.ts";
 import { ProgressCount, StatusGlyph } from "../threads/StatusGlyph.tsx";
@@ -25,8 +25,8 @@ import { Transcript } from "./Transcript.tsx";
 import { Button, Icon, Input, Spinner } from "../../ui/index.ts";
 
 /**
- * One thread's conversation and its message field (DESIGN.md §23, §24): the centre's `main`, or a thread in its
- * right-panel tab, where the owner talks to that thread directly (owner 2026-12-08). A delegation thread names the Bot
+ * One thread's conversation and its message field (DESIGN.md §23, §24): the centre's `main`, or a thread in the right
+ * panel's Threads tab, where the owner talks to that thread directly (owner 2026-12-08). A delegation thread names the Bot
  * that delegated it above its composer, and a closed thread offers Reopen in place of the composer. Showing a thread
  * that is ready for review marks it viewed (ADR-057 D6).
  */
@@ -78,14 +78,14 @@ function mentionTargets(current: ThreadView): MentionTarget[] {
 }
 
 /**
- * A thread's right-panel tab (owner 2026-12-08: "clicking a thread shows its own conversation"): its head, then its
- * conversation and message field. It reads the thread when it shows; until the read lands it shows a spinner, and a
- * thread the Bot no longer lists says so with a way to close the tab.
+ * A thread opened in the right panel's Threads tab (owner 2026-12-08, as Claude Projects' Threads panel): ‹ Back to the
+ * list and its head, then its conversation and message field, beside the centre's `main`. It reads the thread when it
+ * shows; until the read lands it shows a spinner, and a thread the Bot no longer lists says so.
  */
-export function ThreadPane(props: { threadId: string }) {
-  const view = () => threadTabView(props.threadId);
+export function ThreadPane() {
+  const view = () => panelThreadView();
   const failure = () => {
-    const error = threadTabRead.error();
+    const error = panelThreadRead.error();
     return error === undefined || view() !== undefined ? null : bridgeErrorText(error);
   };
   return (
@@ -93,32 +93,30 @@ export function ThreadPane(props: { threadId: string }) {
       <If
         when={view()}
         else={
-          <Scroll class="flex-1" contentClass="p-4 gap-3">
+          <Scroll class="flex-1" contentClass="px-2 pt-2 pb-4 gap-3">
+            <BackButton />
             <If
               when={view() === null}
               else={
                 <If
                   when={failure()}
                   else={
-                    <View class="flex-row items-center gap-2" accessibilityState={{ busy: true }}>
+                    <View class="flex-row items-center gap-2 px-2" accessibilityState={{ busy: true }}>
                       <Spinner />
                       <Text class="text-sm text-muted-foreground">{t("conversation.loadingBot")}</Text>
                     </View>
                   }
                 >
                   {(message) => (
-                    <View role="alert" testID="inspector-thread-error">
+                    <View role="alert" testID="inspector-thread-error" class="px-2">
                       <Text class="text-sm text-destructive">{t("conversation.unavailable", { error: message() })}</Text>
                     </View>
                   )}
                 </If>
               }
             >
-              <View testID="conv-thread-missing" class="gap-2 items-start">
+              <View testID="conv-thread-missing" class="px-2">
                 <Text class="text-sm text-muted-foreground">{t("threads.missing")}</Text>
-                <Button testID="conv-thread-missing-close" variant="outline" size="sm" onPress={() => closeThreadTab(props.threadId)}>
-                  {t("threads.closeTab")}
-                </Button>
               </View>
             </If>
           </Scroll>
@@ -144,6 +142,15 @@ export function ThreadPane(props: { threadId: string }) {
   );
 }
 
+/** ‹ Back: the Threads tab shows its list again (as Claude Projects' Threads panel). */
+function BackButton() {
+  return (
+    <Button testID="inspector-thread-back" variant="ghost" size="icon-sm" accessibilityLabel={t("threads.backToList")} onPress={backToThreadList}>
+      <Icon name="chevron-left" />
+    </Button>
+  );
+}
+
 /**
  * Marks the thread shown viewed while it is ready for review (ADR-057 D6), once for each Turn end that made it so. The
  * key is that end's position (`reviewSeq`), not the transcript time: a Turn can end without writing a row.
@@ -166,10 +173,10 @@ function markViewedWhileShown(shown: () => ThreadView | undefined): void {
 const TITLE_MAX = 80;
 
 /**
- * The head of a thread's right-panel tab (DESIGN.md §23, owner 2026-12-08): the title (Rename edits it in place), the
- * status line, and Close or Reopen. Under it, the facts beside the status: which AI works on it and why the Bot chose
+ * The head of a thread in the right panel (DESIGN.md §23, owner 2026-12-08): ‹ Back to the list, the title (Rename edits
+ * it in place), the status line, and Close or Reopen. Under it, the facts beside the status: which AI works on it and why the Bot chose
  * it, that it started over, that it changed the Bot's memory, and a link to its browser and computer steps in Preview.
- * A thread a Bot opened names the thread it was opened from, which pressing opens in its own tab.
+ * A thread a Bot opened names the thread it was opened from, which pressing opens here in its place.
  */
 function ThreadRow(props: { current: ThreadView }) {
   const command = createCommand(threadErrorText);
@@ -192,8 +199,9 @@ function ThreadRow(props: { current: ThreadView }) {
   const steps = () => (effectsView()?.threadPreviews[thread().id] ?? []).length;
   return (
     <View class="shrink-0 border-b border-border">
-      <View testID="conv-thread-row" class="gap-0.5 pl-4 pr-2 pt-2 pb-2">
+      <View testID="conv-thread-row" class="gap-0.5 pl-2 pr-2 pt-2 pb-2">
         <View class="min-h-8 flex-row items-center gap-1">
+          <BackButton />
           <If
             when={editing() !== null}
             else={
@@ -246,7 +254,7 @@ function ThreadRow(props: { current: ThreadView }) {
             {t(closed() ? "threads.reopen" : "threads.close")}
           </Button>
         </View>
-        <View class="flex-row items-center gap-1.5">
+        <View class="flex-row items-center gap-1.5 pl-9">
           <StatusGlyph status={thread().status} testID="conv-thread-working" />
           <Text
             testID="conv-thread-status"
@@ -259,7 +267,7 @@ function ThreadRow(props: { current: ThreadView }) {
         </View>
       </View>
       <If when={facts().length > 0 || steps() > 0 || thread().providerReason !== undefined}>
-        <View testID="conv-thread-facts" class="flex-row flex-wrap items-center gap-x-3 gap-y-1 pl-4 pr-4 pb-2">
+        <View testID="conv-thread-facts" class="flex-row flex-wrap items-center gap-x-3 gap-y-1 pl-11 pr-4 pb-2">
           <If when={facts().length > 0}>
             <Text testID="conv-thread-facts-text" class="text-xs text-muted-foreground">{facts().join(" · ")}</Text>
           </If>
@@ -279,7 +287,7 @@ function ThreadRow(props: { current: ThreadView }) {
       </If>
       <If when={thread().parent}>
         {(parent) => (
-          <View class="flex-row items-center gap-1 pl-4 pr-4 pb-2">
+          <View class="flex-row items-center gap-1 pl-11 pr-4 pb-2">
             <Text class="text-xs text-muted-foreground">{t("threads.openedFrom")}</Text>
             <Button
               testID="conv-thread-parent"

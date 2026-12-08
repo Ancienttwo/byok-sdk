@@ -109,9 +109,9 @@ async function openApp(calls: Call[], options: { reducedMotion?: boolean } = {})
 }
 
 const lastView = (calls: Call[]) => calls.filter((call) => call.method === "board.view").at(-1)?.params;
-/** The last read of a right-panel thread tab (a `board.view` for a thread other than the centre's `main`). */
+/** The last read of the right panel's thread (a `board.view` for a thread other than the centre's `main`). */
 const threadRead = (calls: Call[]) => calls.filter((call) => call.method === "board.view" && call.params?.threadId != null).at(-1)?.params;
-/** The right panel's thread tab's message field (the centre holds the Bot's `main` one). */
+/** The message field of the thread open in the right panel (the centre holds the Bot's `main` one). */
 const TAB_INPUT = "id:inspector-thread >> id:conv-composer-input";
 
 describe("Threads (#2711, DESIGN.md §23)", () => {
@@ -142,17 +142,18 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     expect(app.accessibility(`id:thread-row-${DONE.id}`)?.label).toBe("Researcher: Old task, Resolved");
   });
 
-  test("a row opens its thread in a right-panel tab beside its Bot's main: a delegation thread names who delegated it above its composer", async () => {
+  test("a row opens its thread in the right panel's Threads tab beside its Bot's main: a delegation thread names who delegated it above its composer", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press(`id:thread-row-${RUNNING.id}`);
     await app.waitFor("id:conv-thread-row");
     expect(threadRead(calls)).toEqual({ botId: "r", threadId: RUNNING.id });
-    // The centre is the Bot's `main`; the thread is its own tab of the right panel (owner 2026-12-08).
+    // The centre is the Bot's `main`; the thread shows in the right panel's Threads tab, in its list's place (owner 2026-12-08).
     expect(calls.some((call) => call.method === "board.view" && call.params.botId === "r" && call.params.threadId === null)).toBe(true);
     expect(app.shows("id:conversation-thread")).toBe(true);
-    expect(app.accessibility(`id:inspector-thread-${RUNNING.id}`)?.selected).toBe(true);
-    expect(app.accessibility(`id:inspector-thread-${RUNNING.id}`)?.label).toBe("Find sources");
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
+    expect(app.shows("id:inspector-threads")).toBe(false);
+    expect(app.accessibility("id:inspector-thread-back")?.label).toBe("Back to threads");
     expect(app.accessibility("id:conv-bot-r")?.selected).toBe(true);
     expect(app.accessibility("id:shell-all")?.selected).toBe(false);
     expect(app.shows("id:conv-thread-row >> text:Find sources")).toBe(true);
@@ -168,9 +169,10 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     const sent = calls.find((call) => call.method === "thread.send")!.params;
     expect(sent).toEqual({ actionId: sent.actionId, botId: "r", threadId: RUNNING.id, text: "Add two more sources" });
 
-    // The tab's ✕ closes the tab only: Threads shows again, and the centre stays on `main`.
-    await app.press(`id:inspector-thread-${RUNNING.id}-close`);
-    await app.waitUntil(() => !app.shows("id:conv-thread-row"));
+    // ‹ Back shows the list again, and the centre stays on `main`.
+    await app.press("id:inspector-thread-back");
+    await app.waitFor("id:inspector-threads");
+    expect(app.shows("id:conv-thread-row")).toBe(false);
     expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
     expect(app.shows("id:conversation-thread")).toBe(true);
 
@@ -200,13 +202,13 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
     await app.press("id:conv-activity-pill");
     await app.waitFor("id:conv-thread-row >> text:Find sources");
     expect(threadRead(calls)).toEqual({ botId: "r", threadId: RUNNING.id });
-    // Each thread keeps its own tab, as a browser's; the earlier one shows again from its tab.
-    expect(app.shows(`id:inspector-thread-${ASKING.id}`)).toBe(true);
-    await app.press(`id:inspector-thread-${ASKING.id}`);
-    await app.waitFor("id:conv-thread-row >> text:Check the quote");
+    // One thread shows at a time, in the earlier one's place; Back leads to the list.
+    expect(app.shows("id:conv-thread-row >> text:Check the quote")).toBe(false);
+    await app.press("id:inspector-thread-back");
+    await app.waitFor(`id:inspector-threads >> id:thread-row-${ASKING.id}`);
   });
 
-  test("the right panel's Threads tab lists the Bot's groups, idle ones too, and selects the thread shown", async () => {
+  test("the right panel's Threads tab lists the Bot's groups, idle ones too, with main selected; a row opens under Back", async () => {
     const calls: Call[] = [];
     const app = await openApp(calls);
     await app.press("id:conv-bot-r");
@@ -220,10 +222,13 @@ describe("Threads (#2711, DESIGN.md §23)", () => {
 
     await app.press(`id:thread-row-${RUNNING.id}`);
     await app.waitFor("id:conv-thread-row");
-    // Back on Threads, the row of the thread open in the panel is the selected one.
+    // The pinned Threads tab keeps the thread open; Back returns to the list.
     await app.press("id:inspector-tab-threads");
-    await app.waitUntil(() => app.accessibility(`id:thread-row-${RUNNING.id}`)?.selected === true);
-    expect(app.accessibility(`id:thread-row-${RESEARCHER_MAIN.id}`)?.selected).toBe(false);
+    await app.wait(100);
+    expect(app.shows("id:conv-thread-row")).toBe(true);
+    await app.press("id:inspector-thread-back");
+    await app.waitFor("id:inspector-threads");
+    expect(app.accessibility(`id:thread-row-${RESEARCHER_MAIN.id}`)?.selected).toBe(true);
   });
 
   test("keyboard: Tab reaches All's rows and Return opens one", async () => {
@@ -360,7 +365,7 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     expect(threadRead(calls)).toEqual({ botId: "w", threadId: `owner:${opened.requestId}` });
     expect(app.shows(TAB_INPUT)).toBe(true);
     expect(app.shows("id:thread-new-title")).toBe(false);
-    await app.press("id:inspector-tab-threads");
+    await app.press("id:inspector-thread-back");
     await app.waitFor(`id:thread-row-owner:${opened.requestId}`);
   });
 
@@ -621,7 +626,7 @@ describe("Thread shortcuts (#2716, DESIGN.md §25)", () => {
     // With no thread open, Next Thread opens the Threads tab's first thread (main is the centre's, never stepped to).
     await app.keyboard.press("mod+shift+]");
     await app.waitUntil(() => threadRead(calls)?.threadId === RELEASE.id);
-    await app.press(`id:inspector-thread-${RELEASE.id}-close`);
+    await app.press("id:inspector-thread-back");
     await app.waitUntil(() => !app.shows("id:conv-thread-row"));
 
     await app.keyboard.press("mod+t");
@@ -743,8 +748,8 @@ describe("A thread's AI, fresh start and rename (#2856, ADR-057 D4, D9, ADR-064)
     await app.press("id:conv-thread-preview");
     await app.waitFor("id:effects-preview-p1");
 
-    // Back on the thread's tab, Rename edits its title in place.
-    await app.press(`id:inspector-thread-${SHOP.id}`);
+    // Back on the Threads tab, the thread still shows, and Rename edits its title in place.
+    await app.press("id:inspector-tab-threads");
     await app.waitFor("id:conv-thread-rename");
     await app.press("id:conv-thread-rename");
     await app.waitFor("id:conv-thread-title-input");
