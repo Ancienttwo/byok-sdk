@@ -17,6 +17,8 @@ import { agentHomesDir } from '../../recovery/stores.ts';
 import { desktopStubDescriptor, DesktopResultRuntime } from '../../test/result-runtime.test-support.ts';
 import type { BasePropsMap, WidgetItemId } from '../../widgets/spec.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
+import { WIDGET_GUIDANCE } from '../widgets/protocol.ts';
+import appBrand from '../../../brand.config.ts';
 import { ConversationService } from '../conversation/service.ts';
 import { botViews, conversationItems, turnEnd } from '../conversation/view.ts';
 import { HostStore, StoreConflictError, StoreFormatError, WidgetActionInputError } from '../store/store.ts';
@@ -1071,7 +1073,8 @@ describe('Bot threads on the desktop (ADR-057, #2712)', () => {
     const store = HostStore.open(path.join(root, 'store.sqlite'));
     const execution: ExecutionTemplate = { deviceId: 'watch-view-device', payload: {
       target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } }, session: { mode: 'fresh' },
-      instruction: 'Answer the user.', agentRef: { agentId: 'host', profileRevision: '1' }, egressPolicy: policy,
+      // The app's real base instruction (#2922): with watches connected, K8 checks its largest bound against it.
+      instruction: `${appBrand.instruction}\n\n${WIDGET_GUIDANCE}`, agentRef: { agentId: 'host', profileRevision: '1' }, egressPolicy: policy,
       terminalProjection: { mode: 'result-document', contract: 'desktop-test-v1', schema: { type: 'object' } },
     } };
     const conversation = await Conversation.open({ server, productId, ledgerFile: path.join(root, 'k8.sqlite'), store, execution,
