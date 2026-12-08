@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "46f5cc87136857ae8678a17ce095712f345707771a2dc8b97d39a152017729f7"
+    "snapshotSha256": "c74c3465ea11c808c9f48cad049d930a6b36454e5e471871e56292c213e6998c"
   },
   "configFields": {
     "status": "tracked",
@@ -42,9 +42,29 @@
         "export:@byok-sdk/core#SKILL_PACK_MAX_BYTES",
         "export:@byok-sdk/core#SKILL_PACK_MAX_FILES"
       ]
+    },
+    {
+      "id": "thread-overview-owner-input",
+      "impact": "additive",
+      "summary": "main's threads overview entries (ThreadOverviewEntry, threadOverview) carry latestOwnerInput: the owner's latest message written directly in that open thread after its opening request, excluding forwards. It is trimmed first when the ContextPack is over budget.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#main-sees-direct-thread-messages-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
+        "export:@byok-sdk/bot-collaboration/rules#threadOverview"
+      ]
     }
   ],
   "changes": [
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
+      "change": "changed",
+      "entry": "thread-overview-owner-input"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#threadOverview",
+      "change": "changed",
+      "entry": "thread-overview-owner-input"
+    },
     {
       "item": "export:@byok-sdk/core#SKILL_PACK_MAX_BYTES",
       "change": "changed",
