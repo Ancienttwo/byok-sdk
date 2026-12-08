@@ -1,4 +1,4 @@
-import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemorySelection, type AgentRef, type HostOfferPlainPayload, type RequestOrigin, type ResultSchema, type SessionSelection,
+import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemorySelection, type AgentRef, type HostOfferPlainPayload, type ResultSchema, type SessionSelection,
   type TaskOfferSealedPayload, type TaskSealing } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { json, stampTurnEnded, turnIntentKey, type Budget, type SealedRoutineRef, type Turn, type TurnFailure } from './turn.js';
@@ -6,7 +6,7 @@ import { BOT_REPLY_MAX_BYTES, releaseRootBudget, reserveRootBudget, settleRootBu
 import { CurrentRequestTooLargeError } from './history.js';
 import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices, type ProviderSummary } from './schema.js';
 import { botTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
-import { admitBotToolsets, inactive } from './team.js';
+import { inactive } from './team.js';
 import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
 import { isAutonomous } from './priority.js';
 import { botWatchContext, type WatchContext } from './watches.js';
@@ -130,14 +130,7 @@ export interface SyncFacts extends Pick<IntentFacts, 'intent'> {
   /** Reader-attributed agent home memory paths from the terminal envelope (ADR-057 D9). */
   memoryWarning?(turnId: string): readonly string[] | undefined;
 }
-export interface TurnOriginPolicy {
-  readonly allowedToolsets: readonly string[];
-  /** Origin-specific Host attachments, in addition to the Bot's selected toolsets. */
-  readonly requiredToolsets?: readonly string[];
-}
 export interface SyncOptions<R extends ContextRoutine> {
-  /** A cloud policy is supplied only by Hosts that propagate origin into trusted daemon admission. */
-  originPolicies?: Readonly<Partial<Record<RequestOrigin, TurnOriginPolicy>>>;
   now: number;
   /** The model names of the Host's execution templates. */
   models: readonly string[];
@@ -250,11 +243,6 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     if (newlyConcluded) {
       stampTurnEnded(state, turn, options.now);
       if (intent.conclusion === 'cancelled' && intent.cancelReason !== undefined) turn.cancelReason = intent.cancelReason;
-      if (intent.conclusion === 'declined' && turn.origin === 'cloud'
-        && facts.declineCode?.(turn.id) === 'cloud_runtime_enforcement_unsupported') {
-        turn.refusal = { code: 'cloud_runtime_enforcement_unsupported', origin: 'cloud',
-          message: 'Cloud turns require the read-only guard of an ordinary Pi reader.' };
-      }
       if (intent.conclusion === 'failed') {
         const failure = facts.failure?.(turn.id);
         if (failure) turn.failure = failure;
@@ -342,16 +330,6 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   delete turn.profileFailure;
-  const originPolicy = options.originPolicies?.[turn.origin];
-  if (turn.origin === 'cloud' && originPolicy === undefined) {
-    turn.status = 'failed'; turn.conclusion = 'failed';
-    turn.refusal = { code: 'cloud_runtime_enforcement_unsupported', origin: 'cloud',
-      message: 'This Host has no trusted cloud Turn admission.' };
-    stampTurnEnded(state, turn, options.now);
-    publish(`bot-turn:${turn.id}`, json({ owner: turn.botId, ...turn }));
-    turn.reported = true;
-    return { kind: 'ended' };
-  }
   const selected = resolveExecution?.(turn);
   if (selected && 'reason' in selected) {
     blockTurn(state, turn, 'unavailable_model', selected.reason, publish);
@@ -364,8 +342,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   const selectedExecution = selected?.execution ?? bot.execution;
-  const executionBot = { ...bot, execution: originPolicy === undefined ? selectedExecution
-    : admitBotToolsets(selectedExecution, originPolicy.allowedToolsets, originPolicy.requiredToolsets) };
+  const executionBot = { ...bot, execution: selectedExecution };
   if (turn.sealedRoutine) return freezeSealed(state, turn, turn.sealedRoutine, executionBot, options, publish);
   // ADR-057 D4: an occurrence settles with its K4 intent, whose routine template is frozen per version.
   const routineThread = turn.source === 'routine' || (turn.threadId !== undefined && state.threads[turn.threadId]?.origin === 'routine');
@@ -382,7 +359,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
       ...(options.threadOverviewMeta ? { threadMeta: options.threadOverviewMeta } : {}) } : undefined;
   let schema: ResultSchema, frozen: ReturnType<typeof botTurnInstruction>;
   try {
-    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, turn.origin === 'cloud' ? undefined : options.draftChoices?.(turn.botId), historyTurnIds, providers, options.threadOverviewMeta);
+    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds, providers, options.threadOverviewMeta);
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
       history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator, session?.mode,
       hostInstructionOf(executionBot.execution));
@@ -409,12 +386,9 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   } : undefined;
   const execution = turn.source === 'room_slot' ? { ...base, agentMessageContext: undefined,
     payload: roomPayload } : { ...base, payload, ...chain };
-  const readOnly = turn.source === 'room_slot' || turn.origin === 'cloud';
-  const { agentMemoryCommit: _commit, ...readOnlyPayload } = execution.payload;
-  const originPayload = turn.origin === 'cloud' ? readOnlyPayload : execution.payload;
-  const scopedPayload = readOnly
-    ? { ...originPayload, agentMemory: ROOM_AGENT_MEMORY[originPayload.agentMemory ?? 'read-if-admitted'] }
-    : originPayload;
+  const scopedPayload = turn.source === 'room_slot'
+    ? { ...execution.payload, agentMemory: ROOM_AGENT_MEMORY[execution.payload.agentMemory ?? 'read-if-admitted'] }
+    : execution.payload;
   // SAFETY: The offer preserves the full template E and adds only protocol payload fields for this Turn.
   const offer = { ...execution, payload: { ...scopedPayload, instruction: frozen.instruction,
     ...(isMainThread(state, turn.botId, turn.threadId) && payload.preparation === undefined ? { coordinator: true as const } : {}),

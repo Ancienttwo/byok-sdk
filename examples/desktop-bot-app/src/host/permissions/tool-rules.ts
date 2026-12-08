@@ -35,8 +35,7 @@ export function hostToolCatalog(product: Pick<ProductToolsetPolicy, 'rows' | 'mc
       server, tool: spec.name, family, toolsetId: server, access: spec.access, defaultDecision: EFFECTS_DEFAULT,
       decision: overrides[toolKey(server, spec.name)] ?? EFFECTS_DEFAULT,
     }));
-  // A product tool has the same rule for every origin it allows (product-toolsets.ts), so either list classifies it.
-  const productRules = new Map([...product.mcpToolRules.local, ...product.mcpToolRules.cloud]
+  const productRules = new Map(product.mcpToolRules
     .map(rule => [toolKey(rule.server, rule.tool), rule]));
   const products = product.rows.flatMap(row => row.servers.flatMap(server => server.approveTools.flatMap(tool => {
     const rule = productRules.get(toolKey(server.name, tool));
@@ -54,10 +53,7 @@ export function hostToolCatalog(product: Pick<ProductToolsetPolicy, 'rows' | 'mc
   ];
 }
 
-/**
- * The product toolsets' rules with the owner's overrides laid over them. The offer's read-only flag still refuses every
- * write on a cloud-origin offer, whatever the decision, and an `ask` still goes to the one approval path (ADR-065 onAsk).
- */
+/** Applies the owner's decisions to the declared product tool rules. */
 export function productToolRules(rules: readonly HostMcpToolRule[], overrides: ToolDecisionOverrides): HostMcpToolRule[] {
   return rules.map(rule => {
     const decision = overrides[toolKey(rule.server, rule.tool)];

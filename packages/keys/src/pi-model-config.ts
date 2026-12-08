@@ -158,6 +158,22 @@ export function piSupportedThinkingLevels(
   });
 }
 
+/**
+ * The level Pi runs at when `level` is asked for and only `available` is
+ * offered: `level` itself, else the nearest higher level, else the nearest
+ * lower one. This restates pi-ai `clampThinkingLevel`; a client test compares
+ * the two. `null` when nothing is offered.
+ */
+export function piClampThinkingLevel(
+  available: readonly PiThinkingLevel[], level: PiThinkingLevel,
+): PiThinkingLevel | null {
+  if (available.includes(level)) return level;
+  const index = PI_THINKING_LEVELS.indexOf(level);
+  const higher = PI_THINKING_LEVELS.slice(index + 1).find((candidate) => available.includes(candidate));
+  const lower = PI_THINKING_LEVELS.slice(0, index).reverse().find((candidate) => available.includes(candidate));
+  return higher ?? lower ?? null;
+}
+
 /** One issue per declared compat key outside `admitted`, at `['compat', key]`. */
 export function piCompatIssues(
   declared: object, admitted: readonly string[], api: string,

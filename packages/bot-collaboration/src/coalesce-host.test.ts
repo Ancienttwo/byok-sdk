@@ -83,26 +83,6 @@ it('runs three inputs sent while the Bot is busy as one more execution whose ins
   expect(projection(`bot-turn:${a}`)?.value).toMatchObject({ status: 'succeeded', source: 'user', inputIds: [a, b, c] });
 });
 
-it('persists the origin of each input and seals the batch before switching origins', async () => {
-  await setup();
-  const threadId = bot.mainThreadId();
-  const first = await bot.input('busy', 'Long task', { threadId });
-  await running(first);
-  const local = await bot.input('origin-local', 'One', { threadId });
-  const cloud = await bot.input('origin-cloud', 'Two', { threadId, origin: 'cloud' });
-  const cloudAgain = await bot.input('origin-cloud-next', 'Three', { threadId, origin: 'cloud' });
-  expect(cloudAgain).toBe(cloud);
-  const state = bot.snapshot();
-  expect(state.inputBatches?.[local]).toMatchObject({ state: 'sealed', sealReason: 'key_changed', inputIds: [local] });
-  expect(state.turns[local]?.origin).toBe('local');
-  expect(state.inputs?.[cloud]?.origin).toBe('cloud');
-  expect(state.inputBatches?.[cloud]?.inputIds).toHaveLength(2);
-  await bot.cancelTurn(cloud);
-  expect(bot.snapshot().turns[cloud]?.origin).toBe('cloud');
-  await finish(first);
-  await finish(local);
-});
-
 it('counts the window from the first input, puts later inputs in a new batch, and seals early when the Bot is idle (S4)', async () => {
   let now = Date.now();
   const host = await setup({ now: () => now });

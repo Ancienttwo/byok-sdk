@@ -66,7 +66,7 @@ function room() {
   for (const id of ['b0', 'b1']) { state.team.bots[id] = { id, name: id, role: 'worker', persona: '', model: 'default', mainBot: id === 'b0',
     archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: ['b0', 'b1'] }), messages: [] };
-  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', origin: 'local' as const, request, hop: 0, status: 'queued' }; };
+  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', request, hop: 0, status: 'queued' }; };
   return { state, advance: () => advanceRooms(ledger, state, 0, add, noPublish) };
 }
 

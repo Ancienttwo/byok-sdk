@@ -1,6 +1,6 @@
 import { BOT_TURN_OUTCOME_CONTRACT, validateResultOutcome, type AskUserAction, type BotTurnOutcome, type ResultSchema } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { json, type Card, type Json, type PermissionRefusal, type Question, type Turn } from './turn.js';
+import { json, type Card, type Json, type Question, type Turn } from './turn.js';
 import { applyDelegate, arbitrateCancel, endChain, observeStart, type DelegationBot, type DelegationState, type IntentFacts, type Publish, type RootBudgetPolicy } from './delegation.js';
 import { applySpeech, memberPresent, roomMessageProjection, type RoomsState } from './rooms.js';
 import { inactive, requireMain } from './team.js';
@@ -72,7 +72,7 @@ function formatAskUser(question: AskUserAction): string {
   return [question.question, ...lines].join('\n');
 }
 /** `turnId` is the Turn of the K4 intent key; `taskId` is the task of the terminal. A refused action goes to `rejected`. */
-export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: string, document: unknown, ports: OutcomePorts): PermissionRefusal | undefined {
+export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: string, document: unknown, ports: OutcomePorts): void {
   const turn = state.turns[turnId];
   if (!turn) throw new Error('Missing Bot turn');
   const schema = state.schemas[turn.id];
@@ -81,7 +81,6 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   // A cancelled or resolved chain never applies B's staged outcome (§8.3, §8.8).
   if (delegation && (delegation.verdict || delegation.cancel)) { state.audit.push(`Outcome audit only: ${taskId}`); return; }
   const outcome = document as BotTurnOutcome;
-  const cloud = turn.origin === 'cloud';
   turn.outcome = json(document);
   // A refused action is visible to the next Turn of the same thread only (ADR-057 D4). A thread refusal records its code.
   const reject = (action: string, reason: string) => {
@@ -143,7 +142,6 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   // K4 routine commands refuse before any write, so a rejected action changes no routine. Coordinator (`main`) only (ADR-057 D2).
   // #1229: an observing Bot records the routine it would have created. No routine row, wake or occurrence is written.
   outcome.create_routine?.forEach((action, index) => {
-    if (cloud) { reject('create_routine', 'cloud_write_denied'); return; }
     if (seat || !main || turn.source === 'watch') {
       accept('create_routine', () => { throw new ThreadError('not_main_thread', 'Only the main thread can manage routines'); });
       return;
@@ -152,12 +150,10 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     accept('create_routine', () => addRoutineThread(state, turn.botId, ports.createRoutine(turn, action, index), action.prompt, ports.now()));
   });
   outcome.update_routine?.forEach(action => accept('update_routine', () => {
-    if (cloud) { reject('update_routine', 'cloud_write_denied'); return; }
     if (seat || !main || turn.source === 'watch') throw new ThreadError('not_main_thread', 'Only the main thread can manage routines');
     ports.updateRoutine(turn, action);
   }));
   outcome.cancel_routine?.forEach(action => accept('cancel_routine', () => {
-    if (cloud) { reject('cancel_routine', 'cloud_write_denied'); return; }
     if (seat || !main || turn.source === 'watch') throw new ThreadError('not_main_thread', 'Only the main thread can manage routines');
     ports.cancelRoutine(turn, action);
   }));
@@ -168,15 +164,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     accept(action, () => refuseClosedThread(state, turn));
     return true;
   };
-  const confirmable = outcome.confirmable_action;
-  if (cloud && confirmable?.length) {
-    // ADR-065: even a frozen schema that admits this branch cannot stage a cloud confirmation.
-    const { action } = confirmable[0]!;
-    turn.refusal = { code: 'cloud_confirmation_unavailable', origin: 'cloud', action,
-      ...(isWatchAction(action) ? { capability: 'watch' } : {}),
-      message: 'This action requires local confirmation, which is unavailable for cloud requests.' };
-  }
-  if (!cloud) confirmable?.forEach((action, index) => {
+  outcome.confirmable_action?.forEach((action, index) => {
     if (seat || main || turn.source === 'watch') {
       accept('confirmable_action', () => {
         throw new Error(main ? 'Coordinator main Turn cannot propose confirmable_action' : 'This Turn cannot propose confirmable_action');
@@ -228,5 +216,4 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     observeStart(state, turn, ports.now(), ports.publish, taskId);
     if (!successor) endChain(state, turn, taskId, !!outcome.delegate?.some(action => action.to === turn.botId), ports.now(), ports.publish, ports.rootBudget);
   }
-  return turn.refusal;
 }

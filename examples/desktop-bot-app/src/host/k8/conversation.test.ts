@@ -83,11 +83,11 @@ function newDaemon(fx: Pick<Fixture, 'root' | 'listener' | 'adapter' | 'deviceCr
   }, [fx.adapter], { deviceCredentials: fx.deviceCredentials });
 }
 const openConversation = (fx: Pick<Fixture, 'root' | 'server' | 'store' | 'execution' | 'runtime'>, dreaming: { models: string[] } | false = false,
-  extra?: Partial<Pick<Parameters<typeof Conversation.open>[0], 'models' | 'providers' | 'runtime' | 'resourceFolders' | 'originPolicies' | 'turnUsageSink'>>) =>
+  extra?: Partial<Pick<Parameters<typeof Conversation.open>[0], 'models' | 'providers' | 'runtime' | 'resourceFolders' | 'turnUsageSink'>>) =>
   Conversation.open({ server: fx.server, productId, ledgerFile: path.join(fx.root, 'host', 'k8.sqlite'), store: fx.store, execution: fx.execution,
     models: extra?.models ?? { default: fx.execution }, providers: extra?.providers ?? DEFAULT_PROVIDERS, runtime: extra?.runtime ?? fx.runtime,
     ...(extra?.resourceFolders ? { resourceFolders: extra.resourceFolders } : {}),
-    originPolicies: extra?.originPolicies, turnUsageSink: extra?.turnUsageSink, dreaming, timeZones: ['UTC'] });
+    turnUsageSink: extra?.turnUsageSink, dreaming, timeZones: ['UTC'] });
 const openDreams = (fx: Fixture) => Object.values(fx.conversation.bot.ledger.snapshot().routines)
   .filter(row => row.definition.id.startsWith('dream:') && row.lifecycle !== 'completed');
 
@@ -97,7 +97,6 @@ async function open(dreaming: { models: string[] } | false = false,
     models?: (execution: ExecutionTemplate) => Record<string, ExecutionTemplate>;
     onPin?: (agentRef: Parameters<Daemon['pinReaderSessions']>[0], refs: readonly string[]) => void;
     resourceFolders?: NonNullable<Parameters<typeof Conversation.open>[0]['resourceFolders']>;
-    originPolicies?: Parameters<typeof Conversation.open>[0]['originPolicies'];
     turnUsageSink?: Parameters<typeof Conversation.open>[0]['turnUsageSink'];
   }): Promise<Fixture> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-k8-'));
@@ -110,8 +109,7 @@ async function open(dreaming: { models: string[] } | false = false,
   const listener = await listenLoopback({ portStore: { read: async () => port, claim: async candidate => (port = candidate) },
     createHandler: () => request => server.hono.fetch(request) });
   const adapter = new DesktopResultRuntime(), deviceCredentials = new InMemoryDeviceCredentialBackend();
-  const daemon = newDaemon({ root, listener, adapter, deviceCredentials },
-    extra?.originPolicies ? offer => live().bot.resolveOfferOptions(offer) : undefined);
+  const daemon = newDaemon({ root, listener, adapter, deviceCredentials });
   const { deviceId } = await daemon.pair((await server.pairing.createPairingCode({ productId })).code);
   await daemon.start(); await ready(daemon);
   const execution: ExecutionTemplate = { deviceId, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'desktop' }, payload: {
@@ -124,7 +122,7 @@ async function open(dreaming: { models: string[] } | false = false,
   conversation = await openConversation({ root, server, store, execution, runtime }, dreaming, {
     ...(extra?.models ? { models: extra.models(execution) } : {}),
     ...(extra?.resourceFolders ? { resourceFolders: extra.resourceFolders } : {}),
-    originPolicies: extra?.originPolicies, turnUsageSink: extra?.turnUsageSink,
+    turnUsageSink: extra?.turnUsageSink,
   });
   f = { root, server, listener, daemon, adapter, store, conversation, execution, deviceCredentials, runtime };
   return f;
@@ -154,18 +152,6 @@ function historyOf(fx: Fixture, turnId: string): Array<{ lines: Array<{ speaker:
   return JSON.parse(instruction.split('\nContextPack:\n')[1]!).history.recent;
 }
 
-it('passes a stored cloud origin to embedded daemon admission and publishes its refusal', async () => {
-  const fx = await open(false, { originPolicies: { cloud: { allowedToolsets: [] } } });
-  await fx.conversation.saveBot(WRITER);
-  const turnId = await fx.conversation.bot.input('relay-input', 'Read this remotely', {
-    threadId: mainThreadId(WRITER.id), origin: 'cloud',
-  });
-  const row = await ended(fx, turnId);
-  expect(row.projection).toMatchObject({ conclusion: 'declined', origin: 'cloud',
-    refusal: { code: 'cloud_runtime_enforcement_unsupported', origin: 'cloud' } });
-  expect(fx.adapter.sessions.size).toBe(0);
-});
-
 it('delivers committed terminal usage through the retried Turn projection', async () => {
   const recordTurnUsage = vi.fn()
     .mockRejectedValueOnce(new Error('Meter unavailable'))
@@ -185,7 +171,7 @@ it('delivers committed terminal usage through the retried Turn projection', asyn
   fx.conversation = await openConversation(fx, false, { turnUsageSink: { recordTurnUsage } });
   await ended(fx, turnId);
   expect(recordTurnUsage.mock.calls.length).toBeGreaterThanOrEqual(2);
-  const report = { botId: WRITER.id, threadId, turnId, taskId, origin: 'local', terminalState: 'complete',
+  const report = { botId: WRITER.id, threadId, turnId, taskId, terminalState: 'complete',
     usage: expect.objectContaining({ promptTokens: 12, completionTokens: 7 }) };
   for (const invocation of recordTurnUsage.mock.calls) expect(invocation).toEqual([expect.objectContaining(report)]);
 }, 30_000);
@@ -377,7 +363,7 @@ it('leaves an input pending after a K8 refusal and retries with its stored text'
     expect(fx.store.unboundInputs()).toEqual([expect.objectContaining({ actionId: 'choice-1', text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item).not.toHaveProperty('acceptedActions');
     const turnId = await fx.conversation.submitWidgetAction({ ...submission, values: null });
-    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, { threadId: fx.conversation.bot.mainThreadId(WRITER.id), origin: 'local' });
+    expect(input).toHaveBeenNthCalledWith(2, 'choice-1', choiceText, { threadId: fx.conversation.bot.mainThreadId(WRITER.id) });
     expect(fx.store.transcript(mainThreadId(WRITER.id))).toEqual([expect.objectContaining({ turnId, text: choiceText })]);
     expect(fx.store.widgets(WRITER.id)[0]?.item.acceptedActions).toEqual(['choose']);
   } finally { input.mockRestore(); }
@@ -702,7 +688,7 @@ it('answers a Bot without a home, a dream or a dream slot as unavailable, and re
 }, 30_000);
 
 it('places drafts, questions, outcome-less and cancelled Turns, folds above the clear, and derives each rail state', () => {
-  const turn = (id: string, fields: Record<string, unknown> = {}) => ({ id, root: id, botId: 'b', source: 'user', origin: 'local' as const, request: '', hop: 0, status: 'processing', ...fields }) as never;
+  const turn = (id: string, fields: Record<string, unknown> = {}) => ({ id, root: id, botId: 'b', source: 'user', request: '', hop: 0, status: 'processing', ...fields }) as never;
   const ended = (id: string, seq: number, conclusion: string, reply?: string) => ({ turnId: id, botId: 'b', root: id, seq,
     projection: { ...turn(id, { status: conclusion === 'succeeded' ? 'succeeded' : 'failed', conclusion }) as object, owner: 'b' }, ...(reply ? { reply } : {}) }) as never;
   const mainB = { id: mainThreadId('b'), botId: 'b', origin: 'main' as const, title: null, state: 'open' as const, status: 'idle' as const, approvals: 0, at: 0 };

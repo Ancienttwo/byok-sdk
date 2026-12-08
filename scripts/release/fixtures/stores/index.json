@@ -437,11 +437,11 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
-        "bot-collaboration-ledger": "accepted"
+        "bot-collaboration-ledger": "rejected"
       }
     },
     "main": {
-      "source": "workspace at c1d1741e9d1dbaa23bafd8022009eeca01e21899",
+      "source": "workspace at 3e1228e7bcee0c64218aaf017e5de5f8fc357298",
       "piDurable": "1.8.0",
       "ledgerTenant": "store-fixture",
       "stores": {

@@ -1,7 +1,7 @@
 // `TaskRunner` members for offer admission before any runtime work, and for
 // sealed offers (see ./support.ts for how a member module runs).
 import path from 'node:path';
-import { offerSelectionViolation, requiredReceiverCapabilities, type Envelope, type RequestOrigin, type SealedDeclineCode, type TaskDeclineCode } from '@byok-sdk/protocol';
+import { offerSelectionViolation, requiredReceiverCapabilities, type Envelope, type SealedDeclineCode, type TaskDeclineCode } from '@byok-sdk/protocol';
 import { AgentHomeBusyError, AgentHomeResolutionError, type AgentRef } from '../../agent-home.js';
 import { isReaderRunName, type AgentHomeAccessMode } from '../../agent-home-readers.js';
 import { SkillRegistry, type ResolvedSkillSnapshot } from '../skill-registry.js';
@@ -140,7 +140,7 @@ export async function reserveOfferHome(
 }
 
 export function admitOfferLimits(
-  this: TaskRunner, phase: OfferPhaseContext, payload: AcceptedOfferPayload, agentRef: AgentRef, origin?: RequestOrigin,
+  this: TaskRunner, phase: OfferPhaseContext, payload: AcceptedOfferPayload, agentRef: AgentRef,
 ) {
   const { taskId, decline } = phase;
   // S3b (L-002): the pre-claim admission veto stays after the strict
@@ -173,16 +173,13 @@ export function admitOfferLimits(
   let localOptions;
   try {
     const options = this['deps'].resolveOfferOptions?.(Object.freeze({
-      taskId, agentRef, ...(origin === undefined ? {} : { origin }),
+      taskId, agentRef,
     }));
     if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options))) {
       throw new TypeError('invalid Host offer options');
     }
-    const { origin: hostOrigin, resourceFolders, mcpToolRules, cloudflareCli } = options ?? {};
-    if (hostOrigin !== undefined && hostOrigin !== 'local' && hostOrigin !== 'cloud') throw new TypeError('invalid Host offer origin');
-    origin = origin === 'cloud' ? origin : hostOrigin ?? origin;
-    // ADR-065 O2: Host effect tools are available only to ordinary local readers.
-    const localReader = origin !== 'cloud' && payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined;
+    const { resourceFolders, mcpToolRules, cloudflareCli } = options ?? {};
+    const ordinaryReader = payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined;
     if (resourceFolders !== undefined && (!Array.isArray(resourceFolders) || resourceFolders.length > 32)) {
       throw new TypeError('invalid resource folders');
     }
@@ -192,8 +189,7 @@ export function admitOfferLimits(
       if (typeof folderPath !== 'string' || !path.isAbsolute(folderPath) || (access !== 'read' && access !== 'write')) {
         throw new TypeError('invalid resource folder');
       }
-      // ADR-065 D4b restricts cloud-origin offers to read-only resources.
-      return Object.freeze({ path: folderPath, access: origin === 'cloud' ? 'read' : access });
+      return Object.freeze({ path: folderPath, access });
     });
     let cf: typeof cloudflareCli;
     if (cloudflareCli !== undefined) {
@@ -206,10 +202,10 @@ export function admitOfferLimits(
         || typeof skillDir !== 'string' || !path.isAbsolute(skillDir)) {
         throw new TypeError('invalid Cloudflare CLI binding');
       }
-      if (localReader) cf = Object.freeze({ binDir, skillId, skillDir });
+      if (ordinaryReader) cf = Object.freeze({ binDir, skillId, skillDir });
     }
     localOptions = Object.freeze({
-      resourceFolders: Object.freeze(folders), mcpToolRules, cloudflareCli: cf, localReader,
+      resourceFolders: Object.freeze(folders), mcpToolRules, cloudflareCli: cf, ordinaryReader,
     });
   } catch {
     decline({ reason: 'Host offer options are invalid or unavailable', retryable: false, code: 'invalid_request' });
@@ -243,11 +239,7 @@ export function admitOfferLimits(
   }
   const requiredToolsets = payload.requiredToolsets;
   const readerDefaults = this['deps'].readerToolsetDefaults;
-  if (origin === 'cloud' && requiredToolsets?.some(id => readerDefaults?.includes(id))) {
-    decline({ reason: 'Cloud offers cannot use Host reader-default toolsets', retryable: false, code: 'tool_authorization_unsupported' });
-    return undefined;
-  }
-  const defaults = localOptions.localReader ? readerDefaults : undefined;
+  const defaults = localOptions.ordinaryReader ? readerDefaults : undefined;
   // The defaults join the local projection, while requiredToolsets still
   // records the exact task selection supplied by the Host on the wire.
   const localToolsets = defaults?.length ? [...new Set([...(requiredToolsets ?? []), ...defaults])] : requiredToolsets;
@@ -274,7 +266,7 @@ export function admitOfferLimits(
       return undefined;
     }
   }
-  return { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions, origin };
+  return { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions };
 }
 
 /**
@@ -312,7 +304,7 @@ export function declineOfferMissingCapabilities(this: TaskRunner, envelope: Extr
   return true;
 }
 
-export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, admission: OfferAdmissionTiming, origin?: RequestOrigin): Promise<void> {
+export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, admission: OfferAdmissionTiming): Promise<void> {
   const taskId = envelope.task_id!;
   if (offerAlreadyHandled.call(this, taskId) || this['sealedOpening'].has(taskId)) return;
   const agentRef = (envelope.payload as { agentRef?: AgentRef }).agentRef;
@@ -333,7 +325,7 @@ export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, ad
       declineStrict.call(this, taskId, admission, agentRef, { reason: 'this daemon does not advertise input-images', code: 'offer_capability_missing' }, true);
       return;
     }
-    await this['handleOffer'](taskId, payload, admission, origin);
+    await this['handleOffer'](taskId, payload, admission);
   } finally {
     this['sealedOpening'].delete(taskId);
   }

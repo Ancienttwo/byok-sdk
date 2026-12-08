@@ -224,7 +224,7 @@ export async function requestApproval(
   if (!active || taskTearingDown(this, taskId)) {
     return { approved: false, reason: NOT_ACTIVE };
   }
-  // ADR-065 D4c: a task that cannot prompt refuses every tool approval instead of queuing one.
+  // ADR-065 D4b: a task that cannot prompt refuses every tool approval instead of queuing one.
   if (kind === 'tool-authorization' && active.toolAuthorization.onAsk === 'refuse') {
     return { approved: false, reason: NON_INTERACTIVE_REFUSAL };
   }

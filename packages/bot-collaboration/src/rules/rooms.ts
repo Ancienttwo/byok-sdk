@@ -317,7 +317,7 @@ export function roomMessageProjection(roomId: string, messageId: string): string
 }
 /** The fields of a seat Turn. Seats never manage or delegate (§5), so no seat Turn carries owner authority. */
 export function seatTurn(id: string, botId: string, request: string): TurnFields {
-  return { id, root: id, source: 'room_slot', origin: 'local', request, botId, hop: 0, authority: 'bot' };
+  return { id, root: id, source: 'room_slot', request, botId, hop: 0, authority: 'bot' };
 }
 /**
  * The room step of a Host sync (#793 S6): `advanceRooms` on the seat facts, then its results. A seat Turn whose work was not

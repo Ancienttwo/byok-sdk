@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { inactive } from './rules/team.js';
-import { buildHandoffPack, PROVIDER_ENUM_MAX, type HandoffPackBudgets, type RequestOrigin, type UpdateRoutineAction } from '@byok-sdk/protocol';
+import { buildHandoffPack, PROVIDER_ENUM_MAX, type HandoffPackBudgets, type UpdateRoutineAction } from '@byok-sdk/protocol';
 import type { ByokServer, CreateByokServerOptions, DueWake } from '@byok-sdk/server';
 import { enqueue, HostExecutionCore, WakeDispatchError, settle, type ExecutionServer, type HostOptions, type Intent, type IntentInput, type OutcomeTransaction,
   type MessageTransaction } from '@byok-sdk/server/execution-core';
@@ -25,7 +25,6 @@ import { delegationCancelAnswer, hostIntentCancelAnswer, HostIntentError, turnCa
 import { cardRunning, checkReply, collaborationDue, CONNECTOR_OUTCOME_UNKNOWN, endCardRun, replyCheckDue, reportCardDecisions, settleCardCall, settleCardRun,
   commandBots, type Command, type CommandPorts, type KeylessCommand, type ReplyCheck } from './rules/commands.js';
 import type { CommandRecord } from './rules/commit.js';
-import type { TurnOriginPolicy } from './rules/sync.js';
 import type { OutcomePorts } from './rules/outcome.js';
 import { hostMessageDisposition, type MessageDisposition } from './rules/message.js';
 import { claimCardRuns, CommitConflict, commitInLedger, commitInRows, retainInLedger, supersedeWaitingRoutine, syncTurnInLedger, terminalFailure, writeLedger, type CardConnector, type CardStart, type CommitResult } from './commit.js';
@@ -61,7 +60,7 @@ import { cleanReplyTokens, deliveryRoute, echoCandidates, enablePush, promoteSta
 import { inboundDispositionsOf } from './inbound.js';
 import { settleWatchCardInLedger, watchContext, watchOptions, type WatchOptions } from './watches.js';
 import { liveWatches, materializeWatchTurns, recordWatchHits, settleWatchCheck, type Watch, type WatchContext, type WatchesState } from './rules/watches.js';
-import { CLOUD_SYSTEM_PROMPT_BOUND, SYSTEM_PROMPT_MAX } from './rules/schema.js';
+import { SYSTEM_PROMPT_MAX } from './rules/schema.js';
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
 import type { DaemonConfig, DaemonOfferOptions } from '@byok-sdk/client';
 import { accountOf, assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, coordinatorAccounts, dueQuotaReads, markQuotaFailure,
@@ -84,9 +83,7 @@ export interface BotOptions {
   /** Device runtime capabilities, K8 Turn admission and daemon controls. */
   runtime?: BotRuntimeAccess;
   /** Local resource folders granted to reader Turns of this Bot. */
-  resourceFolders?: (botId: string, origin: RequestOrigin) => NonNullable<DaemonOfferOptions['resourceFolders']>;
-  /** Read at freeze. A cloud policy requires the device to use this Host's resolveOfferOptions. */
-  readonly originPolicies?: Readonly<Partial<Record<RequestOrigin, TurnOriginPolicy>>>;
+  resourceFolders?: (botId: string) => NonNullable<DaemonOfferOptions['resourceFolders']>;
   /**
    * The connector of confirmed cards (ADR-058 D4). The Host claims each card's one `start` in the ledger before it calls it,
    * outside the Host queue, so a long effect never holds the pass. `start` returns once the connector has taken the card over;
@@ -308,12 +305,12 @@ function executorReportSummary(s: LedgerState, state: CollaborationState, turn: 
   }
   return defaultReportSummary(status);
 }
-/** A synthetic executor Turn for checking `confirmable_action` and `watch_*` schemas at construction and `setOffer`. */
-function inputCommandId(key: string, threadId: string, origin: RequestOrigin): string {
-  return hash([origin === 'cloud' ? 'cloud-input' : 'input', threadId, key]);
+function inputCommandId(key: string, threadId: string): string {
+  return hash(['input', threadId, key]);
 }
+/** A synthetic executor Turn for checking `confirmable_action` and `watch_*` schemas at construction and `setOffer`. */
 function executorBudgetTurn(botId: string): Turn {
-  return { id: 'check', root: 'check', botId, threadId: ownerThreadId(botId, 'check'), source: 'user', origin: 'local', request: 'check', hop: 0, status: 'queued', authority: 'owner' };
+  return { id: 'check', root: 'check', botId, threadId: ownerThreadId(botId, 'check'), source: 'user', request: 'check', hop: 0, status: 'queued', authority: 'owner' };
 }
 /** The local K8 Host. Use one instance per ledger tenant. */
 export class BotCollaboration {
@@ -423,7 +420,7 @@ export class BotCollaboration {
     this.instructionMaxBytes = time(options.instructionMaxBytes ?? DEFAULT_INSTRUCTION_MAX_BYTES);
     // A narrowed prompt (#881) keeps a subset of the SYSTEM_PROMPT sentences, so this minimum bounds it too. A Host with
     // watches adds the watch guidance (ADR-059 D9), so its longest prompt is SYSTEM_PROMPT_MAX.
-    const promptBound = this.watch ? SYSTEM_PROMPT_MAX : options.originPolicies?.cloud ? CLOUD_SYSTEM_PROMPT_BOUND : SYSTEM_PROMPT;
+    const promptBound = this.watch ? SYSTEM_PROMPT_MAX : SYSTEM_PROMPT;
     const minimum = minimumInstructionBytes(promptBound);
     if (this.instructionMaxBytes < minimum) throw new Error(`instructionMaxBytes must be at least ${minimum}`);
     this.promptBound = promptBound;
@@ -547,14 +544,13 @@ export class BotCollaboration {
   }
 
   /** Supply this callback to the device's DaemonConfig for local-only offer options. */
-  readonly resolveOfferOptions: NonNullable<DaemonConfig['resolveOfferOptions']> = ({ taskId, agentRef, origin: ingressOrigin }) => {
+  readonly resolveOfferOptions: NonNullable<DaemonConfig['resolveOfferOptions']> = ({ taskId, agentRef }) => {
     const ledger = this.ledger.snapshot(), state = stateOf(ledger.application);
     const intent = Object.values(ledger.intents).find(row => row.taskId === taskId);
     const turn = intent && turnForIntent(state.turns, intent.key);
     if (!intent || !turn || canonical(intent.execution.payload.agentRef) !== canonical(agentRef)) return undefined;
-    const origin = ingressOrigin === 'cloud' ? ingressOrigin : turn.origin;
-    const resourceFolders = executorTurn(turn) ? this.options.resourceFolders?.(turn.botId, origin) : undefined;
-    return { origin, ...(resourceFolders?.length ? { resourceFolders } : {}) };
+    const resourceFolders = executorTurn(turn) ? this.options.resourceFolders?.(turn.botId) : undefined;
+    return resourceFolders?.length ? { resourceFolders } : undefined;
   };
 
   private providersFor(ledger: LedgerState, state: CollaborationState, botId: string, now = this.now(), limit = PROVIDER_ENUM_MAX) {
@@ -615,12 +611,12 @@ export class BotCollaboration {
    * Only the owner starts a 1:1 execution (R2). ADR-057 D7: every input names its thread; there is no default thread.
    * A closed thread refuses with `ThreadError` `thread_closed`.
    */
-  input(key: string, input: string | Pick<InputFields, 'request' | 'images'>, target: { threadId: string; origin?: RequestOrigin }, ...by: PrincipalArg): Promise<string> {
+  input(key: string, input: string | Pick<InputFields, 'request' | 'images'>, target: { threadId: string }, ...by: PrincipalArg): Promise<string> {
     return this.exclusive(async () => {
-      const { threadId, origin = 'local' } = target;
+      const { threadId } = target;
       const principal = this.ownerOnly(by, 'input', threadId);
       const { request, images } = typeof input === 'string' ? { request: input } : input;
-      const result = this.commitOwner(inputCommandId(key, threadId, origin), { kind: 'input', threadId, key, request, sender: principal.id, origin,
+      const result = this.commitOwner(inputCommandId(key, threadId), { kind: 'input', threadId, key, request, sender: principal.id,
         ...(images === undefined ? {} : { images }) });
       await this.process();
       return turnOf(result);
@@ -766,8 +762,8 @@ export class BotCollaboration {
    * that threw on its drain committed. A record that retention moved is read from its K4 row in a transaction that writes
    * nothing new; once that row expires, the key reads as not committed.
    */
-  inputRoot(key: string, target: { threadId: string; origin?: RequestOrigin }): string | undefined {
-    const id = inputCommandId(key, target.threadId, target.origin ?? 'local'), commands = stateOf(this.ledger.snapshot().application).commands;
+  inputRoot(key: string, target: { threadId: string }): string | undefined {
+    const id = inputCommandId(key, target.threadId), commands = stateOf(this.ledger.snapshot().application).commands;
     const record = commands && Object.hasOwn(commands, id) ? commands[id]
       : this.ledger.transaction((_, rows) => rows.get('commands', id) as CommandRecord | undefined);
     return record && turnOf(record.result);
@@ -1684,7 +1680,7 @@ export class BotCollaboration {
         ...(main ? { threadOverviewMeta: overviewMeta(turn.botId), providerSummaries: providers.map(provider => provider.summary) } : {}),
         limits, historyMode: !!this.options.history,
         history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
-        offer: this.offer, originPolicies: this.options.originPolicies, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}),
+        offer: this.offer, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}),
         anotherAccount: failed => main ? coordinatorAccounts(state, failed.botId, models, runtime, now).length > 0
           : failed.provider !== undefined && providersFor(failed.botId).some(provider => provider.key === failed.provider),
       }, candidate => resolveTurnExecution(state, candidate, models, runtime, providersFor, now));

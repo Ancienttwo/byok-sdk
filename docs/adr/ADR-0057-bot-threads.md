@@ -201,9 +201,9 @@ appliesTo:
   - `forward(messageRef, { botId, threadId, note? })`：`threadId` 必填。
 - 版本与发布（所有包在同一个 train 发布，全部不写迁移器，打开旧格式一律 fail-closed 拒绝并提示新建）：
   - outcome 合约：`bot-turn-outcome.v3`；
-  - K8 账本格式：`K8_FORMAT = 9`；
-  - 托管示例存储：`STORE_VERSION = 8`；
-  - owner 切换导出：`SWITCH_EXPORT_VERSION = 4`（仅接受版本 4）；
+  - K8 账本格式：`K8_FORMAT = 10`（[#2938](https://github.com/Ancienttwo/byok-sdk/issues/2938) 移除请求 origin）；
+  - 托管示例存储：`STORE_VERSION = 9`；
+  - owner 切换导出：`SWITCH_EXPORT_VERSION = 5`（仅接受版本 5）；
   - 桌面端 store schema 为 `SCHEMA_VERSION = 13`，bridge 版本为 `BRIDGE_VERSION = 23`。
 - `check:api-surface`、`check:version-authority`、`check:upgrade-manifest` 必须通过；升级清单写明旧格式账本与存储需新建。
 
@@ -243,7 +243,7 @@ appliesTo:
 **无兼容路径。**
 
 - 只支持 `bot-turn-outcome.v3`，daemon 对未知 `bot-turn-outcome.*` 合约名在 claim 前拒绝（D5）。
-- `K8_FORMAT = 9`、托管 `STORE_VERSION = 8`、`SWITCH_EXPORT_VERSION = 4` 与桌面端存储均不写迁移器，旧格式 fail-closed 拒绝（D11）。
+- `K8_FORMAT = 10`、托管 `STORE_VERSION = 9`、`SWITCH_EXPORT_VERSION = 5` 与桌面端存储均不写迁移器，旧格式 fail-closed 拒绝（D11）。
 - 输入与转发一律显式携带 `threadId`，不设隐式缺省路由；不设「单对话模式」开关；IM 渠道不发逐 Turn 线程通知；执行者线程一律并行执行，默认自主度为 `auto`。
 
 **第一性原理。** 用户要在一个 Bot 内同时推进多件任务且互不串线，同时保持人格与长期记忆统一。最小且自洽的架构是：一个 Bot 仍对应一个 Agent home 和唯一 writer（协调者 `main`），所有任务线程作为 `memory-reader` 在各自固定 run 目录里并行执行并跨 Turn 续接，通过星形双向信箱与 `main` 汇总和路由，由 K8 统一掌控单线程单活、并发槽位、状态计算与生命周期。

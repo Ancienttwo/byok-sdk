@@ -175,14 +175,14 @@ describe('linkage', () => {
     expect(back.secret).toBe('keep');
   });
 
-  it("selects Pi's default level only when the model supports it", () => {
+  it("selects Pi's default level, clamped to the model's levels as Pi clamps it", () => {
     const supported = named(context, { field: 'provider_kind', value: 'groq' }, { field: 'model', value: 'openai/gpt-oss-120b' });
     expect(supported).toMatchObject({ model_source: 'catalog', model_api: 'openai-completions', thinking_level: PI_DEFAULT_THINKING_LEVEL });
     const synthetic: ModelRouteContext = { catalog: SYNTHETIC, stored: null, policy: {} };
     const withoutDefault = named(synthetic, { field: 'provider_kind', value: 'groq' }, { field: 'model', value: 'no-default' });
-    expect(withoutDefault.thinking_level).toBeNull();
+    expect(withoutDefault.thinking_level).toBe('high');
     expect(field(withoutDefault, synthetic, 'thinking_level')).toMatchObject({
-      visible: true, required: true, choices: [{ value: 'off', label: null }, { value: 'high', label: null }], error: { code: 'required' },
+      visible: true, required: true, choices: [{ value: 'off', label: null }, { value: 'high', label: null }], error: null,
     });
     const unsupported = applyModelRouteChange(withoutDefault, { field: 'thinking_level', value: 'medium' }, synthetic);
     expect(validateModelRoute(unsupported, synthetic).thinking_level).toEqual({ code: 'thinking_level_unsupported' });
@@ -223,9 +223,7 @@ describe('linkage', () => {
     const multi = pick(offOnly, 'both');
     expect(multi.thinking_level).toBe(PI_DEFAULT_THINKING_LEVEL);
     expect(pick(multi, 'vision').thinking_level).toBe('off');
-    const noDefault = pick(offOnly, 'no-default');
-    expect(noDefault.thinking_level).toBeNull();
-    expect(validateModelRoute(noDefault, synthetic).thinking_level).toEqual({ code: 'required' });
+    expect(pick(offOnly, 'no-default').thinking_level).toBe('high');
   });
 
   it('sets off for an off-only manual pi_model and keeps a supported level when the config changes', () => {

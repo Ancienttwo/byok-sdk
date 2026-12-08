@@ -63,17 +63,11 @@ function permissions(overrides: Partial<PermissionRulesView> = {}): PermissionRu
   return {
     revision: 0,
     productToolsets: [],
-    userToolsets: [{ id: "notes" }, { id: "scratch" }],
-    effects: { browser: false, desktop: false, cloudflare: false, watch: false },
     tools: [
       { server: "agent-browser", tool: "agent_browser_open", family: "browser", toolsetId: "agent-browser", access: "write", defaultDecision: "allow", decision: "allow" },
       { server: "agent-browser", tool: "agent_browser_snapshot", family: "browser", toolsetId: "agent-browser", access: "read", defaultDecision: "allow", decision: "deny" },
       { server: "cua-driver", tool: "kill_app", family: "desktop", toolsetId: "cua-driver", access: "high-risk", defaultDecision: "allow", decision: "allow" },
     ],
-    rules: {
-      local: { userToolsets: "bot_selection", workspaceAccess: "bot_resources", effectTools: "allow", confirmationMode: "prompt", routineMutations: "allow", memoryMode: "inherit" },
-      cloud: { userToolsets: [], workspaceAccess: "read_only", effectTools: "refuse", confirmationMode: "refuse_typed", routineMutations: "refuse", memoryMode: "read_only" },
-    },
     ...overrides,
   };
 }
@@ -123,7 +117,7 @@ const sent = (calls: Call[], prefix: string) =>
   calls.filter((call) => call.method.startsWith(prefix) && !call.method.endsWith(".view") && call.method !== "connect.mcpCallLog");
 
 describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)", () => {
-  test("a build with no product account and no inbound MCP shows no Connect apps section and no web rules", async () => {
+  test("a build with no product account and no inbound MCP shows no Connect apps section and no built-in tools", async () => {
     const calls: Call[] = [];
     const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
     await app.waitUntil(() => calls.some((call) => call.method === "connect.view"));
@@ -132,7 +126,6 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:settings-page-connect")).toBe(false);
     await app.press("id:settings-nav-permissions");
     await app.waitFor("id:permissions-local");
-    expect(app.shows("id:permissions-cloud")).toBe(false);
     expect(app.shows("id:permissions-product")).toBe(false);
   });
 
@@ -410,36 +403,25 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:usage-billing")).toBe(true);
   });
 
-  test("web rules: locked rows have no control, a tool is opted in by revision", async () => {
+  test("a paired build lists its locked built-in tools and no separate web rules", async () => {
     const calls: Call[] = [];
-    let current = permissions({
-      productToolsets: [{
-        id: "acme-market", label: "Market data", source: "product", locked: true, readOnly: true, attachment: "all_bots",
-        servers: [{ name: "market", transport: "stdio", approveTools: ["quote"] }], allowedOrigins: ["local", "cloud"],
-      }],
-    });
     const app = await openSettingsPage(
       shell(calls, {
         connect: () => ({ account: { label: "Acme", status: { state: "connected", pairedAt: NOW, relayState: "connected" } }, inboundMcp: null }),
-        permissions: () => current,
-        answer: (method, params) => {
-          if (method === "permissions.updateOrigin") {
-            current = permissions({ ...current, revision: current.revision + 1, rules: { ...current.rules, cloud: { ...current.rules.cloud, userToolsets: params.userToolsets } } });
-            return { ok: true, view: current };
-          }
-          return null;
-        },
+        permissions: () => permissions({
+          productToolsets: [{
+            id: "acme-market", label: "Market data", source: "product", locked: true, readOnly: true, attachment: "all_bots",
+            servers: [{ name: "market", transport: "stdio", approveTools: ["quote"] }],
+          }],
+        }),
       }),
       "permissions",
     );
-    await app.waitFor("id:permissions-cloud");
+    await app.waitFor("id:permissions-product-acme-market");
     expect(app.shows("id:permissions-product-acme-market >> text:Locked")).toBe(true);
-    expect(app.shows("id:permissions-cloud-effects >> text:Locked")).toBe(true);
-    await app.press("id:permissions-cloud-toolset-notes");
-    await app.waitUntil(() => app.accessibility("id:permissions-cloud-toolset-notes")?.checked === "true");
-    expect(sent(calls, "permissions.")).toEqual([
-      { method: "permissions.updateOrigin", params: { origin: "cloud", expectedRevision: 0, userToolsets: ["notes"] } },
-    ]);
+    expect(app.shows("id:permissions-local")).toBe(true);
+    expect(app.shows("text:From the Acme website")).toBe(false);
+    expect(sent(calls, "permissions.")).toEqual([]);
   });
 
   test("each tool's allow / ask / deny: plain names, the default shown when changed, and the default clears the override (#2856)", async () => {
