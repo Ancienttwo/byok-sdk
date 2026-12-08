@@ -17,7 +17,7 @@ import {
   type PiThinkingLevel,
   type ProviderModelCapability,
 } from "@byok-sdk/keys/model-route";
-import { cleanup, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import {
   refusalOf,
   runLocked,
@@ -224,8 +224,11 @@ export function KeysScreen(props: KeysScreenProps) {
     const name = modelTitle === "" ? choiceTitle(provider) : `${choiceTitle(provider)} · ${modelTitle}`;
     return name.slice(0, DISPLAY_NAME_MAX).trimEnd();
   };
-  /** The draft the SDK validates and submits: a new profile gets its id and, until typed, its Name from the Host. */
-  const routeDraft = (): ModelRouteDraft => {
+  /**
+   * The draft the SDK validates and submits: a new profile gets its id and, until typed, its Name from the Host.
+   * Computed once per change, as the view is: every field row reads them on each keystroke.
+   */
+  const routeDraft = computed((): ModelRouteDraft => {
     const current = draft();
     if (editing() !== null) {
       return current;
@@ -235,8 +238,8 @@ export function KeysScreen(props: KeysScreenProps) {
       profile_ref: allocateProfileRef(current.provider_kind, listed()?.statuses),
       display_name: nameTouched() ? current.display_name : autoDisplayName(current),
     };
-  };
-  const view = () => modelRouteView(routeDraft(), context());
+  });
+  const view = computed(() => modelRouteView(routeDraft(), context()));
   const visibleFields = () => view().fields.filter((field) => field.visible && field.field !== "profile_ref");
   const isAdvanced = (field: ModelRouteFieldView) => {
     const kind = routeDraft().provider_kind;
@@ -248,13 +251,13 @@ export function KeysScreen(props: KeysScreenProps) {
   // A field keeps its group while its value changes, so typing never remounts its control.
   const advancedShown = () => advancedOpen() || advancedFields().some((field) => field.error !== null);
   /** The level the SDK picks for the selected model when none is chosen: the draft re-resolved without a level. */
-  const autoThinkingLevel = (): PiThinkingLevel | null => {
+  const autoThinkingLevel = computed((): PiThinkingLevel | null => {
     const current = { ...routeDraft(), thinking_level: null };
     const change: ModelRouteChange = current.model_source === "manual"
       ? { field: "pi_model", value: current.pi_model }
       : { field: "model", value: current.model, ...(current.model_api === null ? {} : { api: current.model_api }) };
     return applyModelRouteChange(current, change, context()).thinking_level;
-  };
+  });
   const formTitle = () => {
     const s = editing();
     return s === null ? t("keys.addProvider") : t("keys.editProvider", { name: s.display_name });

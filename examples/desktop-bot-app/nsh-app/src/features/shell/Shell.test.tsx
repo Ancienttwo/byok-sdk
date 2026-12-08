@@ -617,6 +617,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await openPiKeys(app);
     await app.waitFor("id:keys-stored-zai-tray");
     await app.press("id:keys-stored-zai-tray");
+    await app.press("id:keys-advanced-toggle");
+    await app.waitFor("id:keys-field-display_name");
     await app.clear("id:keys-field-display_name");
     await app.type("id:keys-field-display_name", "Renamed ZAI Tray");
     expect(app.enabled("id:keys-save-btn")).toBe(true);
