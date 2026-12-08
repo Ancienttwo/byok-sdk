@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { AGENT_MEMORY_HELPER_RELEASE } from '../util/agent-memory-helper-release-pin';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -99,7 +100,7 @@ vi.mock('node:child_process', async (importOriginal) => {
             }
             const reply = () => {
               const result = request.op === 'open'
-                ? { helperVersion: '4', identity: request.expectedIdentity }
+                ? { helperVersion: AGENT_MEMORY_HELPER_RELEASE.helperVersion, identity: request.expectedIdentity }
                 : {};
               child.stdout.write(`${JSON.stringify({ id: request.id, protocol: 4, ok: true, result })}\n`);
               if (request.op === 'close') {

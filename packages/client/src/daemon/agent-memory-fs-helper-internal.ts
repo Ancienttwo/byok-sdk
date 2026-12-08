@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import type { AgentHomeLease } from '../agent-home.js';
 import type { AgentMemoryHelperIdentity } from './agent-memory-fs-helper.js';
+import { AGENT_MEMORY_HELPER_RELEASE } from '../util/agent-memory-helper-release-pin.js';
 import { verifyAgentMemoryFilesystemHelper } from '../util/agent-memory-helper-release.js';
 import { agentMemoryHelperTimeout, agentMemoryHelperCancellation, agentMemoryHelperExit, HELPER_PROBE_TIMEOUT_MS } from './agent-memory-helper-probe.js';
 import { AgentMemoryIoError, AgentMemoryRevisionConflictError } from './agent-memory.js';
@@ -10,7 +11,7 @@ import type { AgentMemoryFileObservation, AgentMemoryFilesystem, AgentMemoryFile
 import { AgentMemoryError } from '@byok-sdk/protocol/agent-memory';
 
 export const AGENT_MEMORY_FILESYSTEM_HELPER_PROTOCOL = 4;
-export const AGENT_MEMORY_FILESYSTEM_HELPER_VERSION = '4';
+export const AGENT_MEMORY_FILESYSTEM_HELPER_VERSION = AGENT_MEMORY_HELPER_RELEASE.helperVersion;
 const HELPER_REQUEST_TIMEOUT_MS = 10_000;
 const HELPER_MAX_JSON_LINE_BYTES = 2 * 1024 * 1024;
 const HELPER_MAX_CONTENT_BYTES = 1 * 1024 * 1024;

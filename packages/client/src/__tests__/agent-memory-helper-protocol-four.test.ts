@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const wire = vi.hoisted(() => ({ protocol: 4, helperVersion: '4', requests: [] as Record<string, unknown>[],
+const wire = vi.hoisted(() => ({ protocol: 4, helperVersion: '', requests: [] as Record<string, unknown>[],
   barriers: [] as Record<string, unknown>[], commands: [] as string[], deferBarrier: false,
   finishBarrier: undefined as (() => void) | undefined, barrierError: null as Error | null, barrierStderr: '',
   error: undefined as { code: string; message: string } | undefined, hangOpen: false,
@@ -121,7 +121,7 @@ afterEach(async () => {
   wire.barrierError = null;
   wire.barrierStderr = '';
   wire.protocol = 4;
-  wire.helperVersion = '4';
+  wire.helperVersion = helperInternal.AGENT_MEMORY_FILESYSTEM_HELPER_VERSION;
   wire.error = undefined;
   wire.requests.length = 0;
 });
@@ -228,7 +228,7 @@ describe('protocol 4 transport contract (#605)', () => {
     await expect(openAgentMemoryFilesystemHelper(input())).rejects.toThrow('invalid response');
     expect(wire.requests.map(request => request.op)).toEqual(['open']);
   });
-  it.each(['3', '5'])('rejects helper version %s even in a protocol-4 response', async version => {
+  it.each(['3', '4', '5', '6'].filter(version => version !== helperInternal.AGENT_MEMORY_FILESYSTEM_HELPER_VERSION))('rejects helper version %s even in a protocol-4 response', async version => {
     wire.helperVersion = version;
     await expect(openAgentMemoryFilesystemHelper(input())).rejects.toThrow('version mismatch');
     expect(wire.requests.map(request => request.op)).toEqual(['open', 'close']);
