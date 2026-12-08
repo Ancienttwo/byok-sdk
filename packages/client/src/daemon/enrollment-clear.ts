@@ -11,7 +11,7 @@ import { DeviceCredentialLegacyEntryError, type DeviceCredentialBackend, type Pa
 
 const CLEAR_MESSAGES = {
   store_owned: 'another process holds this store\'s owner lease (a daemon, doctor or installer); the enrollment is unchanged',
-  store_not_bound: 'the OS credential entry for this productId holds an enrollment or pairing attempt of another storeDir; nothing was cleared',
+  store_not_bound: 'the OS credential entry for this productId holds an enrollment or pairing attempt of another storeDir; pass replaceOtherStore: true to clear it explicitly',
   clear_failed: 'the device enrollment could not be cleared; see the cause',
 } as const;
 
@@ -58,14 +58,14 @@ export interface EnrollmentCustody {
  * The one enrollment clear, shared by `Daemon.unpair()` and
  * {@link clearDeviceEnrollment}; the caller holds the store's owner lease,
  * and the clear takes the productId gate ({@link acquireEnrollmentGate}).
- * `readCurrent` reads the bound enrollment under that lease, so another
- * store's OS entry is refused before anything is deleted. A `device.json`
+ * `readCurrent` reads the bound enrollment under that lease. Another store's
+ * OS entry is refused before deletion unless `replaceOtherStore` is set. A `device.json`
  * that cannot be parsed is refused too, with its
  * `DeviceRecordRePairRequiredError`: nothing proves the productId-wide OS
  * entry is this store's, and `remove()` could never delete that file. A valid
  * projection without its credential (left by a failed metadata removal) is
- * cleared. A staged pairing attempt is deleted only when this store staged
- * it; another store's attempt is refused as `store_not_bound`. A wire v6
+ * cleared. A staged pairing attempt is deleted with the credential. The same
+ * opt-in is required for another store's attempt. A wire v6
  * entry is void and deleted unread. The member entries
  * go first, each read back after deletion, then the credential, also read
  * back. A failure leaves the device paired if its credential is still there,
@@ -77,18 +77,18 @@ export interface EnrollmentCustody {
 export async function clearEnrollmentUnderLease(
   custody: EnrollmentCustody,
   readCurrent: () => Promise<DeviceRecord | undefined>,
-  onCredentialCleared: () => void = () => {},
+  options?: { readonly onCredentialCleared?: () => void; readonly replaceOtherStore?: boolean },
 ): Promise<DeviceRecord | undefined> {
   const gate = await acquireEnrollmentGate(custody.store.productId);
   try {
-    const current = await readClearableEnrollment(custody.store, readCurrent);
+    const current = await readClearableEnrollment(custody.store, readCurrent, options?.replaceOtherStore === true);
     await custody.memberRecords?.clear();
     try {
       await custody.store.credentials.clear();
     } catch (error) {
       throw new DeviceEnrollmentClearError('clear_failed', { cause: error });
     }
-    onCredentialCleared();
+    options?.onCredentialCleared?.();
     // A failure here leaves a valid projection without its credential, which
     // reads as re-pair-required; a retry removes it.
     await custody.store.remove();
@@ -101,18 +101,22 @@ export async function clearEnrollmentUnderLease(
 async function readClearableEnrollment(
   store: DeviceStore,
   readCurrent: () => Promise<DeviceRecord | undefined>,
+  replaceOtherStore: boolean,
 ): Promise<DeviceRecord | undefined> {
   let current: DeviceRecord | undefined;
   try {
     current = await readCurrent();
   } catch (error) {
-    if (!(error instanceof DeviceCredentialLegacyEntryError) && !(error instanceof DeviceRecordRePairRequiredError)) throw error;
-    // A valid projection without its credential can be cleared. An invalid
-    // projection throws on load before the clear can delete anything.
-    await store.load();
+    if (error instanceof DeviceCredentialLegacyEntryError || error instanceof DeviceRecordRePairRequiredError) {
+      // A valid projection without its credential can be cleared. An invalid
+      // projection throws on load before the clear can delete anything.
+      await store.load();
+    } else if (!(replaceOtherStore && error instanceof DeviceStoreBindingMismatchError)) {
+      throw error;
+    }
   }
   const attempt = await readAttempt(store.credentials);
-  if (attempt !== undefined && attempt.storeIdentity !== store.identity) {
+  if (!replaceOtherStore && attempt !== undefined && attempt.storeIdentity !== store.identity) {
     throw new DeviceEnrollmentClearError('store_not_bound');
   }
   return current;
@@ -128,9 +132,15 @@ async function readAttempt(credentials: DeviceCredentialBackend): Promise<Pairin
   }
 }
 
+type EnrollmentClearOverrides = {
+  readonly deviceCredentials?: DeviceCredentialBackend;
+  /** Explicitly clear the productId-wide OS entry even when another store owns it. */
+  readonly replaceOtherStore?: boolean;
+};
+
 function composeClearStore(
   options: DeviceEnrollmentStatusOptions & { readonly storeDir: string },
-  overrides: { readonly deviceCredentials?: DeviceCredentialBackend } | undefined,
+  overrides: EnrollmentClearOverrides | undefined,
   operation: string,
 ) {
   const { productId, storeDir: configuredStoreDir, deviceCredentials, nativeAssetRoot } = readEnrollmentOptions(options);
@@ -164,7 +174,8 @@ function enrollmentRefusal(error: unknown): DeviceEnrollmentClearError {
 /**
  * Checks for a store owner or another store's enrollment or staged pairing
  * attempt before {@link clearDeviceEnrollment}. Uses the calling process's OS
- * credential set. Takes no store lease or enrollment gate and changes no files
+ * credential set. Pass the same `replaceOtherStore` intent as the clear.
+ * Takes no store lease or enrollment gate and changes no files
  * or credentials. Inspection failures reject, including an unreadable
  * enrollment or invalid `device.json` (`DeviceEnrollmentClearError` with code
  * `clear_failed`).
@@ -177,7 +188,7 @@ function enrollmentRefusal(error: unknown): DeviceEnrollmentClearError {
  */
 export async function inspectDeviceEnrollmentClear(
   options: DeviceEnrollmentStatusOptions & { readonly storeDir: string },
-  overrides?: { readonly deviceCredentials?: DeviceCredentialBackend },
+  overrides?: EnrollmentClearOverrides,
 ): Promise<{ ok: true } | { ok: false; code: 'store_owned' | 'store_not_bound' }> {
   const { store, provider } = composeClearStore(options, overrides, 'inspectDeviceEnrollmentClear');
   try {
@@ -188,7 +199,7 @@ export async function inspectDeviceEnrollmentClear(
     throw refusal;
   }
   try {
-    await readClearableEnrollment(store, () => readCurrentEnrollment(store));
+    await readClearableEnrollment(store, () => readCurrentEnrollment(store), overrides?.replaceOtherStore === true);
   } catch (error) {
     const refusal = enrollmentRefusal(error);
     if (refusal.code === 'store_not_bound') return { ok: false, code: refusal.code };
@@ -206,14 +217,14 @@ export async function inspectDeviceEnrollmentClear(
  * file, which no later pairing reads because each pairing mints a new device
  * id. It reads the calling process's OS credential set, so it clears the
  * enrollment of the account it runs as. The OS credential entry is shared by
- * every store of one productId: the clear never deletes another store's
- * enrollment or staged first pairing, and it excludes their pairing and
- * renewal writes while it runs (#1964, #2034). A wire v6 entry is deleted
- * unread.
+ * every store of one productId. Pass `replaceOtherStore: true` only to
+ * explicitly discard another store's enrollment and any staged attempt.
+ * The clear excludes other stores' pairing and renewal writes while it runs
+ * (#1964, #2034). A wire v6 entry is deleted unread.
  */
 export async function clearDeviceEnrollment(
   options: DeviceEnrollmentStatusOptions & { readonly storeDir: string },
-  overrides?: { readonly deviceCredentials?: DeviceCredentialBackend },
+  overrides?: EnrollmentClearOverrides,
 ): Promise<void> {
   const { store, provider, injected } = composeClearStore(options, overrides, 'clearDeviceEnrollment');
   // Composition only reads once the lease is held. An injected backend has
@@ -229,7 +240,7 @@ export async function clearDeviceEnrollment(
     throw ownerRefusal(error);
   }
   try {
-    await clearEnrollmentUnderLease(custody, () => readCurrentEnrollment(store));
+    await clearEnrollmentUnderLease(custody, () => readCurrentEnrollment(store), { replaceOtherStore: overrides?.replaceOtherStore === true });
   } catch (error) {
     throw enrollmentRefusal(error);
   } finally {

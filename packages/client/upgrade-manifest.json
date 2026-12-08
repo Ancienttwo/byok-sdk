@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "fa0de50dc27d099331c2ac72eecbf5416b62b641964e7d314f7d9b40017b1732"
+    "snapshotSha256": "7e3bc0fe2a5203245c8673001c1991ca448f3ce3263802de607b62fb96e5f1b3"
   },
   "configFields": {
     "status": "tracked",
@@ -105,6 +105,17 @@
       "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-29-2885",
       "items": [
         "behavior:desktop-bridge-v29"
+      ]
+    },
+    {
+      "id": "clear-other-store-enrollment",
+      "impact": "additive",
+      "summary": "After an operator explicitly chooses to discard another store's enrollment, pass replaceOtherStore: true to clearDeviceEnrollment and its read-only precheck. The clear removes the product's OS member entries, credential and any staged attempt. The store_not_bound error message names the option and the error code stays the same.",
+      "migration": "docs/device-setup.md#clearing-an-enrollment-without-running-the-daemon",
+      "items": [
+        "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
+        "export:@byok-sdk/client#clearDeviceEnrollment",
+        "export:@byok-sdk/client#inspectDeviceEnrollmentClear"
       ]
     }
   ],
@@ -215,6 +226,11 @@
       "entry": "runtime-accounts"
     },
     {
+      "item": "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
       "item": "export:@byok-sdk/client#RuntimeAccount",
       "change": "added",
       "entry": "runtime-accounts"
@@ -308,6 +324,16 @@
       "item": "export:@byok-sdk/client#claudeKeychainService",
       "change": "added",
       "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#clearDeviceEnrollment",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
+      "item": "export:@byok-sdk/client#inspectDeviceEnrollmentClear",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
     },
     {
       "item": "export:@byok-sdk/client#signInUrl",
