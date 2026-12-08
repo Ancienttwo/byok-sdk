@@ -1,11 +1,13 @@
 import { t } from "../../i18n.ts";
-import { cleanup, effect, keymap, signal, Text, untracked, View, type InputRef } from "nsh";
+import { cleanup, effect, keymap, resource, signal, Text, untracked, View, type InputRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
-import { headerCommand, openThread, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
+import { headerCommand, openSettings, openThread, readSkills, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
 import { threadErrorText } from "../threads/copy.ts";
-import { matchThreads, threadQuery, type MentionTarget } from "../threads/mention.ts";
+import { matchSkills, matchThreads, slashQuery, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
-import { Badge, Button, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Item, ItemContent, ItemTitle, trackOverlay } from "../../ui/index.ts";
+import { ComposerModelPicker, ComposerPlusMenu, type SkillOption } from "./ComposerTools.tsx";
+import { Badge, Button, Icon, InputGroupTextarea, Kbd, trackOverlay } from "../../ui/index.ts";
+import { cn } from "../../ui/utils.tsx";
 
 export interface ComposerProps {
   botId: string;
@@ -19,19 +21,29 @@ export interface ComposerProps {
   archived: boolean;
   /** The Host runs: commands can reach it. */
   hostRunning: boolean;
+  /** The Bot's name (the placeholder "回复 Captain…"), its own model (what its main runs on without an override) and its skills. */
+  bot: { readonly name: string; readonly model: string; readonly skills?: readonly string[] };
 }
+
+/** One row of the list over the field: a thread `@` sends to, or a skill `/` starts the message with. */
+type Completion =
+  | { readonly kind: "thread"; readonly start: number; readonly items: readonly MentionTarget[] }
+  | { readonly kind: "skill"; readonly start: number; readonly items: readonly SkillOption[] };
 
 /** The keys the completion list takes from the field while it shows (DESIGN.md §25). */
 const COMPLETION_KEYS = ["up", "down", "enter", "tab", "escape"] as const;
 
 /**
- * The message field and its one round button (DESIGN.md §17): Send while no Turn runs, Stop while one does. Return sends
+ * The message box (owner 2026-12-07, boards P-Chat / P-ComposerPlus / P-ComposerSlash / P-ComposerAt): a wide rounded
+ * surface with the field on top and one row under it, + at the left (a file, a folder, the Bot's tools and skills), the
+ * model and 思考深度 at the right, then the one square button: Send while no Turn runs, Stop while one does. Return sends
  * (also while a Turn runs: the message waits behind it), Shift-Return adds a line; Stop, like Escape, cancels the oldest
  * open Turn through the store's `stopSelectedTurn`. A send keeps its action id until it succeeds, so a retry of the same
  * text to the same thread is the same command to the Host; editing the text or the target starts a new one.
  *
  * `@` completes the Bot's other open threads (DESIGN.md §25): choosing one makes it the message's target, shown above the
- * field, and the message goes straight to that thread while the centre stays where it is.
+ * field, and the message goes straight to that thread while the centre stays where it is. `/` completes the Bot's skills:
+ * choosing one starts the word with the skill's name, which the AI reads as "use this skill".
  */
 export function Composer(props: ComposerProps) {
   let field: InputRef | undefined;
@@ -58,12 +70,32 @@ export function Composer(props: ComposerProps) {
   const running = () => props.cancellable.length > 0 && !props.archived;
   const stopping = () => headerCommand().running === "stop";
 
-  const query = () => (disabled() || dismissedAt() === text() ? null : threadQuery(text()));
-  const matches = () => {
-    const current = query();
-    return current === null ? [] : matchThreads(props.mentionTargets, current.query);
+  // The Bot's skills, read the first time `/` or the + menu asks for them, and again when the library changes.
+  const skillsWanted = signal(false);
+  const library = resource(() => (skillsWanted() && props.hostRunning ? props.botId : false), async () => await readSkills());
+  const skills = (): readonly SkillOption[] | undefined => {
+    const view = library();
+    if (view === undefined) return library.error() === undefined ? undefined : [];
+    const own = new Set(props.bot.skills ?? []);
+    return view.skills.flatMap((entry) => (entry.status === "verified" && own.has(entry.id)
+      ? [{ id: entry.id, name: entry.name, description: entry.description }] : []));
   };
+  const completion = (): Completion | null => {
+    if (disabled() || dismissedAt() === text()) return null;
+    const slash = slashQuery(text());
+    if (slash !== null) {
+      untracked(() => {
+        if (!skillsWanted()) skillsWanted.set(true);
+      });
+      return { kind: "skill", start: slash.start, items: matchSkills(skills() ?? [], slash.query) };
+    }
+    const at = threadQuery(text());
+    return at === null ? null : { kind: "thread", start: at.start, items: matchThreads(props.mentionTargets, at.query) };
+  };
+  const matches = () => completion()?.items ?? [];
+  const slashing = () => focused() && completion()?.kind === "skill";
   const completing = () => focused() && matches().length > 0;
+  const notice = signal<{ text: string; error: boolean } | null>(null);
   trackOverlay(completing);
   effect(() => {
     // A new list starts at its first row.
@@ -71,12 +103,24 @@ export function Composer(props: ComposerProps) {
     untracked(() => highlight.set(0));
   });
 
-  const choose = (chosen: MentionTarget) => {
-    const current = query();
+  const choose = (index: number) => {
+    const current = completion();
     if (current === null) return;
-    setDraftTarget(chosen);
-    sentTo.set(null);
-    text.set(text().slice(0, current.start));
+    if (current.kind === "thread") {
+      setDraftTarget(current.items[index]!);
+      sentTo.set(null);
+      text.set(text().slice(0, current.start));
+    } else {
+      insertSkill(current.items[index]!, current.start);
+    }
+    field?.focus();
+  };
+  /** Puts `/name ` where the `/` query starts, or at the end of the text (the + menu). */
+  const insertSkill = (skill: SkillOption, at = text().length) => {
+    const before = text().slice(0, at);
+    const gap = before === "" || /\s$/u.test(before) ? "" : " ";
+    draftRevision += 1;
+    text.set(`${before}${gap}/${skill.name} `);
     field?.focus();
   };
   const move = (step: number) => {
@@ -89,8 +133,8 @@ export function Composer(props: ComposerProps) {
     const handlers: Record<(typeof COMPLETION_KEYS)[number], () => void> = {
       up: () => move(-1),
       down: () => move(1),
-      enter: () => choose(matches()[highlight()]!),
-      tab: () => choose(matches()[highlight()]!),
+      enter: () => choose(highlight()),
+      tab: () => choose(highlight()),
       escape: () => dismissedAt.set(text()),
     };
     const unbind = keymap.bind(handlers, { when: "always", overFocused: true });
@@ -134,37 +178,74 @@ export function Composer(props: ComposerProps) {
     if (!props.hostRunning) return t("conversation.hostOffline");
     const to = target();
     if (to !== null) return t("conversation.messageThread", { thread: to.name });
-    return props.mentionTargets.length > 0 ? t("conversation.messageOrMention") : t("conversation.message");
+    return t("composer.placeholder", { bot: props.bot.name });
   };
   const keys = () => ({ send: shortcutLabel("enter"), newline: shortcutLabel("shift+enter"), stop: shortcutLabel("escape") });
-  const completionHint = () =>
-    completing() ? t("conversation.mention.hint", { up: shortcutLabel("up"), down: shortcutLabel("down"), choose: shortcutLabel("enter") }) : undefined;
+  const fieldHint = () => {
+    if (completing()) {
+      return completion()?.kind === "skill"
+        ? t("composer.skills.hint", { up: shortcutLabel("up"), down: shortcutLabel("down"), choose: shortcutLabel("enter") })
+        : t("conversation.mention.hint", { up: shortcutLabel("up"), down: shortcutLabel("down"), choose: shortcutLabel("enter") });
+    }
+    return running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys());
+  };
+  const typed = () => text() !== "";
   return (
     <View class="gap-1.5">
-      <If when={completing()}>
+      <If when={focused() && (completing() || slashing())}>
         <View
-          testID="conv-mention-list"
+          testID={completion()?.kind === "skill" ? "conv-skill-list" : "conv-mention-list"}
           role="list"
-          accessibilityLabel={t("conversation.mention.list")}
+          accessibilityLabel={completion()?.kind === "skill" ? t("composer.skills.list") : t("conversation.mention.list")}
           accessibilityLiveRegion="polite"
-          class="gap-0.5 px-1"
+          class="gap-0.5 self-start w-full max-w-md rounded-2xl border border-border bg-popover p-1.5 shadow-md"
         >
-          <Each of={matches()} key={(candidate) => candidate.threadId}>
-            {(candidate, index) => (
-              <Item
-                size="sm"
-                testID={`conv-mention-${candidate().threadId}`}
-                selected={index() === highlight()}
-                accessibilityLabel={t("conversation.mention.option", { thread: candidate().name })}
-                onPress={() => choose(candidate())}
-                class="px-3 py-2"
-              >
-                <ItemContent class="gap-0.5">
-                  <ItemTitle>{candidate().name}</ItemTitle>
-                </ItemContent>
-              </Item>
-            )}
+          <Text class="px-2.5 pt-1 pb-1 text-xs text-muted-foreground">
+            {completion()?.kind === "skill" ? t("composer.skills.title") : t("composer.threads.title")}
+          </Text>
+          <Each of={matches() as readonly (MentionTarget | SkillOption)[]} key={(row) => ("threadId" in row ? row.threadId : row.id)}>
+            {(row, index) => {
+              const thread = () => ("threadId" in row() ? (row() as MentionTarget) : null);
+              const skill = () => ("threadId" in row() ? null : (row() as SkillOption));
+              return (
+                <View
+                  testID={thread() !== null ? `conv-mention-${thread()!.threadId}` : `conv-skill-${skill()!.id}`}
+                  role="button"
+                  accessible
+                  focusable
+                  accessibilityLabel={thread() !== null
+                    ? t("conversation.mention.option", { thread: thread()!.name })
+                    : t("composer.skills.option", { skill: skill()!.name })}
+                  accessibilityState={{ selected: index() === highlight() }}
+                  onPress={() => choose(index())}
+                  class={cn("min-h-9 flex-row items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:bg-accent", index() === highlight() && "bg-accent")}
+                >
+                  <Icon name={thread() !== null ? "message-square" : "sparkles"} class="text-muted-foreground" />
+                  <Text class="text-sm text-popover-foreground">{thread()?.name ?? skill()!.name}</Text>
+                  <Text class="min-w-0 flex-1 text-sm text-muted-foreground line-clamp-1">
+                    {thread() !== null ? t("composer.threads.hint") : skill()!.description}
+                  </Text>
+                </View>
+              );
+            }}
           </Each>
+          <If when={completion()?.kind === "skill" && matches().length === 0}>
+            <Text testID="conv-skill-empty" class="px-2.5 py-1.5 text-sm text-muted-foreground">
+              {skills() === undefined ? t("composer.skills.loading") : t("composer.skills.none")}
+            </Text>
+          </If>
+          <View class="flex-row items-center gap-1.5 border-t border-border mt-1 px-2.5 pt-2 pb-1">
+            <Kbd>{shortcutLabel("up")}</Kbd>
+            <Kbd>{shortcutLabel("down")}</Kbd>
+            <Text class="text-xs text-muted-foreground">{t("composer.list.move")}</Text>
+            <Kbd>{shortcutLabel("enter")}</Kbd>
+            <Text class="text-xs text-muted-foreground">{t("composer.list.choose")}</Text>
+            <If when={completion()?.kind === "skill"}>
+              <Button testID="conv-skill-library" variant="link" size="xs" onPress={() => openSettings("skills")}>
+                {t("composer.skills.more")}
+              </Button>
+            </If>
+          </View>
         </View>
       </If>
       <If when={target()}>
@@ -186,14 +267,18 @@ export function Composer(props: ComposerProps) {
           </View>
         )}
       </If>
-      <InputGroup class="rounded-2xl" disabled={disabled()}>
+      <View
+        testID="conv-composer"
+        class={cn("min-w-0 rounded-[20px] border border-border bg-card pb-2 shadow-sm dark:border-white/10", disabled() && "opacity-60")}
+      >
         <InputGroupTextarea
           testID="conv-composer-input"
           ref={(node) => {
             field = node;
           }}
+          class="px-4 pt-3.5 text-[15px] leading-[22px]"
           accessibilityLabel={target() === null ? t("conversation.message") : t("conversation.messageThread", { thread: target()!.name })}
-          accessibilityHint={completionHint()}
+          accessibilityHint={fieldHint()}
           placeholder={placeholder()}
           value={text()}
           disabled={disabled()}
@@ -201,7 +286,10 @@ export function Composer(props: ComposerProps) {
           onChange={(e) => {
             draftRevision += 1;
             text.set(e.value);
-            if (e.value !== "") sentTo.set(null);
+            if (e.value !== "") {
+              sentTo.set(null);
+              notice.set(null);
+            }
           }}
           onSubmit={trySend}
           onKeyPress={(e) => {
@@ -217,30 +305,45 @@ export function Composer(props: ComposerProps) {
             setComposerFocused(false);
           }}
         />
-        <InputGroupAddon>
-          <Text testID="conv-composer-hint" class="min-w-0 flex-1 text-xs text-muted-foreground line-clamp-1">
-            {running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys())}
-          </Text>
+        <View class="flex-row items-center gap-1 px-2.5">
+          <ComposerPlusMenu
+            botId={props.botId}
+            disabled={disabled()}
+            skills={skills()}
+            onOpen={() => skillsWanted.set(true)}
+            onSkill={(skill) => insertSkill(skill)}
+            onAdded={(kind) => notice.set({ text: t(kind === "file" ? "composer.plus.fileAdded" : "composer.plus.folderAdded"), error: false })}
+            onError={(message) => notice.set({ text: message, error: true })}
+          />
+          <View class="flex-1" />
+          <ComposerModelPicker botId={props.botId} botName={props.bot.name} botModel={props.bot.model} disabled={disabled()} />
           {/* One button whose role follows the Turn, so a keyboard focus on it stays across the swap. */}
           <Button
             testID="conv-send-stop"
-            variant={running() ? "secondary" : "default"}
+            variant={running() || typed() ? "default" : "secondary"}
             size="icon-sm"
             accessibilityLabel={running() ? t("conversation.stop") : t("conversation.send")}
             accessibilityHint={running() ? keys().stop : keys().send}
             loading={running() ? stopping() : command.busy()}
-            disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || text() === ""}
+            disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || !typed()}
             onPress={() => (running() ? void stopSelectedTurn() : trySend())}
-            class="rounded-full"
+            class="rounded-[10px] ml-1"
           >
             <Icon name={running() ? "square" : "arrow-up"} />
           </Button>
-        </InputGroupAddon>
-      </InputGroup>
+        </View>
+      </View>
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">
           <Text class="text-xs text-destructive">{command.error()}</Text>
         </View>
+      </If>
+      <If when={notice()}>
+        {(current) => (
+          <View testID="conv-composer-notice" role={current().error ? "alert" : undefined} accessibilityLiveRegion="polite" class="px-4">
+            <Text class={current().error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{current().text}</Text>
+          </View>
+        )}
       </If>
       <View accessibilityLiveRegion="polite">
         <If when={sentTo()}>

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fixed (bot-collaboration).** A composer thread-model pick for a Bot with no coordinator override and no App default is checked against the Bot's own model, the one its `main` runs on, instead of being refused.
+- **Added (desktop).** The chat composer follows the plain-app design: + menu (file, folder, tools, skills), `/` skills, and a model chip with 思考深度 levels read from the runtime's model list (`ProviderModelView.effortLevels`).
+
 ## 0.50.0 — 2026-12-08 (candidate)
 
 [Candidate notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)

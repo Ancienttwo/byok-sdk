@@ -36,3 +36,28 @@ export function matchThreads(targets: readonly MentionTarget[], query: string): 
   }
   return [...starts, ...contains];
 }
+
+/**
+ * The `/` query the text ends with (board P-ComposerSlash): a `/` at the start of a word followed by the characters up to
+ * the end, with no space or line break, so `/` picks a skill and a path or a fraction typed mid-word does not.
+ */
+export function slashQuery(text: string): { readonly start: number; readonly query: string } | null {
+  const start = text.lastIndexOf("/");
+  if (start === -1) return null;
+  if (start > 0 && !/\s/u.test(text[start - 1]!)) return null;
+  const query = text.slice(start + 1);
+  if (query.length > QUERY_MAX || /\s/u.test(query)) return null;
+  return { start, query };
+}
+
+/** The skills a `/` query names, case ignored, by name then description, in the order given. */
+export function matchSkills<S extends { readonly name: string; readonly description: string }>(skills: readonly S[], query: string): S[] {
+  const needle = query.toLocaleLowerCase();
+  const byName: S[] = [];
+  const byDescription: S[] = [];
+  for (const skill of skills) {
+    if (skill.name.toLocaleLowerCase().includes(needle)) byName.push(skill);
+    else if (skill.description.toLocaleLowerCase().includes(needle)) byDescription.push(skill);
+  }
+  return [...byName, ...byDescription];
+}

@@ -137,7 +137,27 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     deviceName: hostname().replace(/\.local$/i, ''),
     watchFacts: watchOptions ? () => watchOptions.facts() : undefined,
   });
+  // ADR-064 D6: the composer offers only the reasoning efforts the runtime's default model takes. They come from the
+  // runtime's own model list, read once in the background (the adapter caches it); until then a runtime shows none.
+  const effortLevels = new Map<string, readonly string[]>();
+  let effortRead: Promise<void> | undefined;
+  const readEffortLevels = () => {
+    effortRead ??= Promise.all(context.adapters.filter(adapter => adapter.descriptor.supportsEffort === true && adapter.listModels)
+      .map(async adapter => {
+        try {
+          const read = await adapter.listModels!({ signal: AbortSignal.timeout(30_000) });
+          if (read.kind !== 'ok') return;
+          const model = read.models.find(entry => entry.default === true && entry.disabled === undefined);
+          if (model?.effortLevels !== undefined && model.effortLevels.length > 0) effortLevels.set(adapter.descriptor.id, model.effortLevels);
+        } catch {
+          // An unreadable list leaves the runtime without effort choices; the composer then shows none.
+        }
+      })).then(() => {
+        if (effortLevels.size > 0) context.changed();
+      });
+  };
   const providersView = (): ProvidersView => {
+    readEffortLevels();
     const now = Date.now();
     const state = conversation.bot.snapshot();
     const configuration: ProviderConfiguration = state.providers?.configuration ?? {};
@@ -182,6 +202,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         ...(descriptor?.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
         executor,
         effort: descriptor?.supportsEffort === true,
+        ...(descriptor?.supportsEffort === true && !choice.keyProfile && effortLevels.has(choice.runtime) ? { effortLevels: effortLevels.get(choice.runtime)! } : {}),
         keyProfile: choice.keyProfile,
         effective,
         ...(quota === undefined ? {} : { quota }),

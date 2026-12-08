@@ -1780,13 +1780,13 @@ describe("Conversation pane (#2697)", () => {
     await app.waitFor("id:conv-send-stop");
     expect(app.accessibility("id:conv-send-stop")?.label).toBe("Send");
     expect(app.enabled("id:conv-send-stop")).toBe(false);
-    expect(app.shows("text:Return to send · ⇧Return for a new line")).toBe(true);
+    // The keys are the field's accessibility hint, not a line under it (board P-Chat).
+    expect(app.shows("text:Return to send · ⇧Return for a new line")).toBe(false);
 
     await app.type("id:conv-composer-input", "Merge it if CI is green.");
     expect(app.enabled("id:conv-send-stop")).toBe(true);
     await app.press("id:conv-send-stop");
     await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Stop", { timeout: 4000 });
-    expect(app.shows("text:Return to send · ⇧Return for a new line · Esc to stop")).toBe(true);
     expect(calls.filter((call) => call.method === "thread.send").map((call) => call.params.text)).toEqual(["Merge it if CI is green."]);
 
     await app.press("id:conv-send-stop");

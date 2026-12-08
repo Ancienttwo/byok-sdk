@@ -726,8 +726,11 @@ describe('desktop Host composition', () => {
     const pi = new ResultStubAdapter();
     Object.defineProperty(pi, 'descriptor', { value: {
       ...pi.descriptor, id: 'pi', coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
-      capabilities: { ...pi.descriptor.capabilities, resume: true },
+      capabilities: { ...pi.descriptor.capabilities, resume: true }, supportsEffort: true,
     } });
+    Object.defineProperty(pi, 'listModels', { value: async () => ({
+      kind: 'ok', models: [{ id: 'other', effortLevels: ['max'] }, { id: 'main', default: true, effortLevels: ['low', 'medium', 'high'] }],
+    }) });
     const plain = new ResultStubAdapter();
     Object.defineProperty(plain, 'descriptor', { value: {
       ...plain.descriptor, id: 'codex', coordinator: undefined, requiresMcpToolsetToolObservation: false,
@@ -742,6 +745,10 @@ describe('desktop Host composition', () => {
         const initial = await handlers['settings.providers'](undefined);
         expect(initial.models.find(model => model.id === 'pi')).toMatchObject({ coordinator: 'prompt-only', executor: true });
         expect(initial.models.find(model => model.id === 'codex')?.coordinator).toBeUndefined();
+        // The composer's 思考深度: the default model's efforts, read from the runtime's list in the background.
+        await vi.waitFor(async () => expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'pi'))
+          .toMatchObject({ effort: true, effortLevels: ['low', 'medium', 'high'] }));
+        expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'codex')?.effortLevels).toBeUndefined();
         await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'codex' } }))
           .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_coordinator_model:/) });
         const saved = await handlers['settings.setProviders']({
