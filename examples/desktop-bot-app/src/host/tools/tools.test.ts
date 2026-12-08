@@ -1,9 +1,11 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CATALOG, catalogEntryFolder, materializeCatalogEntry, type CatalogEntry } from './catalog.ts';
 import { toolsDomain } from './domain.ts';
-import { logicalId, scanAgentTools } from './scan.ts';
+import { logicalId, programResolver, scanAgentTools, type ScanPlaces } from './scan.ts';
 
 function skill(root: string, name: string, description = 'Does a thing'): string {
   const folder = path.join(root, name);
@@ -33,9 +35,16 @@ function home(): string {
     '[mcp_servers.off]',
     'command = "x"',
     'enabled = false',
+    '[mcp_servers.missing]',
+    'command = "bunx"',
+    'args = ["some-server"]',
   ].join('\n'));
   return dir;
 }
+
+/** `npx` and `uvx` are on this pretend computer; nothing else is. */
+const PROGRAMS: Record<string, string> = { npx: '/usr/local/bin/npx', uvx: '/usr/local/bin/uvx' };
+const at = (dir: string, env: ScanPlaces['env'] = {}): ScanPlaces => ({ home: dir, env, resolveProgram: command => PROGRAMS[command] });
 
 const none = { skillPaths: new Set<string>(), toolsets: new Map() };
 
@@ -48,7 +57,7 @@ describe('Settings › Tools: import from my AIs (#2896)', () => {
 
   it("lists user-wide Claude and Codex skills and servers, and says why one can't come in", async () => {
     const dir = home();
-    const found = await scanAgentTools({ home: dir, env: {} }, none);
+    const found = await scanAgentTools(at(dir), none);
     const brief = found.map(({ key, status, id, description }) => ({ key, status, id, description }));
     expect(brief).toEqual([
       { key: 'claude:skill:Make Slides', status: 'importable', id: 'make-slides', description: 'Builds a deck' },
@@ -56,19 +65,22 @@ describe('Settings › Tools: import from my AIs (#2896)', () => {
       { key: 'claude:mcp:github', status: 'needs_key', id: 'github', description: undefined },
       { key: 'claude:mcp:notion', status: 'remote', id: 'notion', description: undefined },
       { key: 'codex:skill:pdf', status: 'importable', id: 'pdf', description: 'Does a thing' },
+      { key: 'codex:mcp:missing', status: 'needs_program', id: 'missing', description: undefined },
       { key: 'codex:mcp:off', status: 'unsupported', id: 'off', description: undefined },
       { key: 'codex:mcp:time', status: 'importable', id: 'time', description: undefined },
     ]);
     expect(JSON.stringify(found)).not.toContain('secret');
+    // A program named without a path is saved by the absolute path the SDK requires.
+    expect(found.find(tool => tool.key === 'claude:mcp:fetch')?.server).toEqual({ command: '/usr/local/bin/uvx', args: ['mcp-server-fetch'] });
   });
 
   it('follows CLAUDE_CONFIG_DIR and CODEX_HOME, and finds nothing where nothing is set up', async () => {
     const dir = home();
     const moved = mkdtempSync(path.join(tmpdir(), 'tools-moved-'));
     skill(path.join(moved, 'skills'), 'notes');
-    const found = await scanAgentTools({ home: dir, env: { CLAUDE_CONFIG_DIR: moved, CODEX_HOME: path.join(moved, 'nope') } }, none);
+    const found = await scanAgentTools(at(dir, { CLAUDE_CONFIG_DIR: moved, CODEX_HOME: path.join(moved, 'nope') }), none);
     expect(found.map(tool => tool.key)).toEqual(['claude:skill:notes']);
-    expect(await scanAgentTools({ home: mkdtempSync(path.join(tmpdir(), 'tools-empty-')), env: {} }, none)).toEqual([]);
+    expect(await scanAgentTools(at(mkdtempSync(path.join(tmpdir(), 'tools-empty-'))), none)).toEqual([]);
   });
 
   it('imports through the Settings controllers, takes a free id, and marks what is already added', async () => {
@@ -95,7 +107,7 @@ describe('Settings › Tools: import from my AIs (#2896)', () => {
         },
       },
     } as unknown as Parameters<typeof toolsDomain>[0];
-    const domain = toolsDomain(context, { places: async () => ({ home: dir, env: {} }) });
+    const domain = toolsDomain(context, { places: async () => at(dir), catalogRoot: path.join(dir, 'catalog') });
 
     const result = await domain.handlers['tools.import']({
       keys: ['claude:skill:Make Slides', 'codex:skill:pdf', 'claude:mcp:fetch', 'claude:mcp:notion', 'nope'],
@@ -107,7 +119,7 @@ describe('Settings › Tools: import from my AIs (#2896)', () => {
       { key: 'claude:mcp:notion', ok: false, code: 'tool_not_importable', message: 'This tool cannot be imported now.' },
       { key: 'nope', ok: false, code: 'tool_not_importable', message: 'This tool cannot be imported now.' },
     ]);
-    expect(toolsets[1]).toEqual({ id: 'fetch-claude', servers: [{ command: 'uvx', args: ['mcp-server-fetch'] }] });
+    expect(toolsets[1]).toEqual({ id: 'fetch-claude', servers: [{ command: '/usr/local/bin/uvx', args: ['mcp-server-fetch'] }] });
     expect(changed).toBe(1);
     const status = Object.fromEntries(result.found.map(tool => [tool.key, tool.status]));
     expect(status).toMatchObject({ 'claude:skill:Make Slides': 'added', 'codex:skill:pdf': 'added', 'claude:mcp:fetch': 'added', 'codex:mcp:time': 'importable' });
@@ -115,5 +127,114 @@ describe('Settings › Tools: import from my AIs (#2896)', () => {
     const rescan = await domain.handlers['tools.scan'](undefined);
     expect(rescan.found.find(tool => tool.key === 'claude:mcp:fetch')?.status).toBe('added');
     await expect(domain.handlers['tools.import']({ keys: [] })).rejects.toThrow('Invalid import parameters');
+  });
+
+  it('finds a program on PATH as an absolute path, and only a runnable one', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'tools-path-'));
+    const bin = path.join(dir, 'bin');
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, 'uvx'), '#!/bin/sh\n');
+    chmodSync(path.join(bin, 'uvx'), 0o755);
+    writeFileSync(path.join(bin, 'plain'), 'not runnable');
+    const resolve = programResolver({ PATH: ['relative/bin', bin].join(':') }, 'linux');
+    expect(resolve('uvx')).toBe(path.join(bin, 'uvx'));
+    expect(resolve(path.join(bin, 'uvx'))).toBe(path.join(bin, 'uvx'));
+    expect(resolve('plain')).toBeUndefined();
+    expect(resolve('npx')).toBeUndefined();
+    expect(resolve('-x')).toBeUndefined();
+    expect(resolve('bin/uvx')).toBeUndefined();
+  });
+});
+
+describe('Settings › Tools: the catalog (#2896)', () => {
+  const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+  const pinned = (files: Record<string, string>): CatalogEntry => ({
+    id: 'pinned', category: 'docs', publisher: 'anthropic', verified: true, featured: true, addedOn: '2026-12-08',
+    source: {
+      kind: 'github', repo: 'owner/repo', commit: 'abc', folder: 'skills/pinned',
+      files: Object.entries(files).map(([file, text]) => ({ path: file, bytes: Buffer.byteLength(text), sha256: sha(text) })),
+    },
+  });
+  const serve = (files: Record<string, string>, asked: string[] = []) => (async (url: string | URL | Request) => {
+    const key = String(url);
+    asked.push(key);
+    const file = Object.keys(files).find(name => key.endsWith(`/${name}`));
+    return file === undefined ? new Response('missing', { status: 404 }) : new Response(files[file]);
+  }) as typeof fetch;
+
+  it('every entry has a unique id that the skill library takes, and files that fit its pack rules', () => {
+    const ids = CATALOG.map(entry => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const entry of CATALOG) {
+      expect(logicalId(entry.id)).toBe(entry.id);
+      expect(entry.addedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      const files = entry.source.kind === 'github'
+        ? entry.source.files.map(file => ({ path: file.path, bytes: file.bytes }))
+        : Object.entries(entry.source.files).map(([file, text]) => ({ path: file, bytes: Buffer.byteLength(text) }));
+      expect(files.map(file => file.path)).toContain('SKILL.md');
+      expect(files.length).toBeLessThanOrEqual(64);
+      expect(files.reduce((sum, file) => sum + file.bytes, 0)).toBeLessThanOrEqual(1_048_576);
+      for (const file of files) expect(file.path).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/);
+      if (entry.source.kind === 'bundled') expect(entry.source.files['SKILL.md']).toMatch(new RegExp(`^---\nname: ${entry.id}\n`));
+    }
+  });
+
+  it('downloads a pinned folder from its commit, checks every file, and reuses it once there', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'catalog-'));
+    const files = { 'SKILL.md': '---\nname: pinned\n---\n', 'scripts/run.py': 'print(1)\n' };
+    const asked: string[] = [];
+    const folder = await materializeCatalogEntry(root, pinned(files), serve(files, asked));
+    expect(folder).toBe(catalogEntryFolder(root, pinned(files)));
+    expect(asked).toEqual([
+      'https://raw.githubusercontent.com/owner/repo/abc/skills/pinned/SKILL.md',
+      'https://raw.githubusercontent.com/owner/repo/abc/skills/pinned/scripts/run.py',
+    ]);
+    expect(readFileSync(path.join(folder, 'scripts', 'run.py'), 'utf8')).toBe('print(1)\n');
+    await materializeCatalogEntry(root, pinned(files), serve({}, asked));
+    expect(asked).toHaveLength(2);
+  });
+
+  it('refuses a file that differs from the pin, or a download that fails, and leaves nothing behind', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'catalog-'));
+    const files = { 'SKILL.md': '---\nname: pinned\n---\n' };
+    await expect(materializeCatalogEntry(root, pinned(files), serve({ 'SKILL.md': 'changed' })))
+      .rejects.toMatchObject({ code: 'catalog_content_mismatch' });
+    await expect(materializeCatalogEntry(root, pinned(files), serve({})))
+      .rejects.toMatchObject({ code: 'catalog_download_failed' });
+    expect(existsSync(catalogEntryFolder(root, pinned(files)))).toBe(false);
+  });
+
+  it('adds a bundled entry through the skill library, under a free id, and marks it added', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'catalog-domain-'));
+    const skills: { id: string; source: { path: string } }[] = [{ id: 'weekly-report', source: { path: '/elsewhere' } }];
+    let changed = 0;
+    const context = {
+      changed: () => { changed += 1; },
+      skills: {
+        list: async () => ({ revision: `s${skills.length}`, skills }),
+        add: async ({ id, path: folder }: { id: string; path: string }) => {
+          skills.push({ id, source: { path: folder } });
+          return { ok: true as const, library: { revision: `s${skills.length}`, skills } };
+        },
+      },
+      mcpToolsets: { toolsets: async () => ({ revision: 't0', toolsets: [] }) },
+    } as unknown as Parameters<typeof toolsDomain>[0];
+    const domain = toolsDomain(context, { places: async () => at(dir), catalogRoot: path.join(dir, 'catalog'), fetch: serve({}) });
+
+    const before = await domain.handlers['tools.catalog'](undefined);
+    expect(before.entries.map(entry => entry.id)).toEqual(CATALOG.map(entry => entry.id));
+    expect(before.entries.every(entry => entry.status === 'addable')).toBe(true);
+
+    const added = await domain.handlers['tools.add']({ id: 'weekly-report' });
+    expect(added).toMatchObject({ ok: true, id: 'weekly-report-app' });
+    expect(added.entries.find(entry => entry.id === 'weekly-report')?.status).toBe('added');
+    expect(readFileSync(path.join(skills.at(-1)!.source.path, 'SKILL.md'), 'utf8')).toContain('# 写周报');
+    expect(changed).toBe(1);
+
+    expect(await domain.handlers['tools.add']({ id: 'weekly-report' })).toMatchObject({ ok: false, code: 'tool_already_added' });
+    // A pinned download that fails says so and adds nothing.
+    expect(await domain.handlers['tools.add']({ id: 'pdf' })).toMatchObject({ ok: false, code: 'catalog_download_failed' });
+    expect(skills).toHaveLength(2);
+    await expect(domain.handlers['tools.add']({ id: 'nope' })).rejects.toThrow('Invalid catalog entry');
   });
 });

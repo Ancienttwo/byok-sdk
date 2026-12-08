@@ -342,21 +342,24 @@ export function checkSkillPackFileContent(
 }
 
 /**
- * `SKILL.md` frontmatter, in the `agentskills.io` shape: exactly `name` and
- * `description`, both required.
+ * `SKILL.md` frontmatter, in the `agentskills.io` shape: `name` and
+ * `description`, both required, and an optional `license`.
  *
  * The allowlist is the whole contract. `allowed-tools`, `hooks` and friends are
  * real fields in other skill dialects and every one of them widens what a pack
  * can ask a runtime to do; a parser that merely IGNORED them would still let a
- * pack ship them to a host that does not.
+ * pack ship them to a host that does not. `license` only names the terms the
+ * pack is shared under (published skills such as Anthropic's carry it), so it
+ * asks nothing of a runtime and is allowed (#2896).
  */
 export interface SkillFrontmatter {
   readonly name: string;
   readonly description: string;
+  readonly license?: string;
 }
 
 /** The only frontmatter keys a pack may declare. */
-export const SKILL_FRONTMATTER_FIELDS = ['name', 'description'] as const;
+export const SKILL_FRONTMATTER_FIELDS = ['name', 'description', 'license'] as const;
 
 const FRONTMATTER_DELIMITER = '---';
 const FRONTMATTER_LINE_PATTERN = /^([A-Za-z][A-Za-z0-9_-]*):[ \t]*(.*)$/;
@@ -377,7 +380,7 @@ function unquote(value: string): string | undefined {
 /**
  * Parses and validates a `SKILL.md`'s frontmatter block.
  *
- * Deliberately not a YAML engine: this is a closed two-key grammar, and the
+ * Deliberately not a YAML engine: this is a closed three-key grammar, and the
  * whole reason to hand-write it is that a general parser would happily accept
  * anchors, aliases, nested maps, multi-document streams and block scalars —
  * every one of which is a way to express something this format has decided not
@@ -428,7 +431,8 @@ export function parseSkillFrontmatter(text: string): SkillFrontmatter {
   if (description!.length > SKILL_PACK_DESCRIPTION_MAX_LENGTH) {
     reject(`Frontmatter \`description\` exceeds ${SKILL_PACK_DESCRIPTION_MAX_LENGTH} characters.`);
   }
-  return { name: name!, description: description! };
+  const license = fields.get('license');
+  return { name: name!, description: description!, ...(license === undefined ? {} : { license }) };
 }
 
 /**

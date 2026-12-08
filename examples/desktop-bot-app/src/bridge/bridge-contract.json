@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 28,
+  "bridgeVersion": 29,
   "coreMethods": [
     "hello",
     "status",
@@ -103,6 +103,8 @@
     "agents.signInSubmitCode",
     "tools.scan",
     "tools.import",
+    "tools.catalog",
+    "tools.add",
     "settings.loginItem",
     "settings.setLoginItem",
     "keys.submit",
@@ -230,6 +232,8 @@
     "agents.signInSubmitCode",
     "tools.scan",
     "tools.import",
+    "tools.catalog",
+    "tools.add",
     "bot.memoryFile",
     "keys.profilesChanged"
   ],

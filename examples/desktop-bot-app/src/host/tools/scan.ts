@@ -1,3 +1,4 @@
+import { accessSync, constants, statSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { SkillIdSchema, ToolsetIdSchema } from '@byok-sdk/protocol';
@@ -14,11 +15,15 @@ import type { FoundTool, FoundToolSource } from './types.ts';
  * - Codex: skill folders in `<CODEX_HOME>/skills/*` (else `~/.codex`), servers in `config.toml` `[mcp_servers.*]`.
  *
  * A server the desktop can run now is a local program with no keys: the Host refuses `env` on a user toolset, and has
- * no remote (HTTP) user toolset. Those are listed with the reason, never imported half-way.
+ * no remote (HTTP) user toolset. Those are listed with the reason, never imported half-way. A program named without a
+ * path (`npx`, `uvx`) is looked up once on the login shell's `PATH` and saved by its absolute path, as the SDK requires;
+ * one that is not on this computer is `needs_program`.
  */
 export interface ScanPlaces {
   readonly home: string;
   readonly env: Readonly<Record<string, string | undefined>>;
+  /** Test seam: how a server's program is found; {@link programResolver} over `env` by default. */
+  readonly resolveProgram?: ResolveProgram;
 }
 
 /** Skill folders and MCP servers already saved in this app, to mark what a scan found as added. */
@@ -43,6 +48,43 @@ export function logicalId(name: string): string | undefined {
  */
 export function candidateIds(id: string | undefined, source: FoundToolSource): readonly string[] {
   return id === undefined ? [] : [id, `${id}-${source}`];
+}
+
+/** Finds a program the way a person's own AI would start it, as an absolute path the SDK takes (it refuses bare names). */
+export type ResolveProgram = (command: string) => string | undefined;
+
+/**
+ * A program on the login shell's `PATH`, once, as an absolute path: `npx` → `/opt/homebrew/bin/npx`. An absolute
+ * command stays as it is when it is there. On Windows only a native `.exe` or `.com` counts, because the SDK starts a
+ * server without a shell and an npm `.cmd` shim needs one.
+ */
+export function programResolver(env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform = process.platform): ResolveProgram {
+  const runnable = (file: string): boolean => {
+    try {
+      if (!statSync(file).isFile()) return false;
+      if (platform !== 'win32') accessSync(file, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const paths = platform === 'win32' ? path.win32 : path.posix;
+  return (command) => {
+    if (command === '' || command.startsWith('-')) return undefined;
+    if (paths.isAbsolute(command)) return runnable(command) ? command : undefined;
+    if (/[\\/]/.test(command)) return undefined;
+    const dirs = (env.PATH ?? env.Path ?? '').split(platform === 'win32' ? ';' : ':').filter(dir => paths.isAbsolute(dir));
+    const names = platform === 'win32'
+      ? (/\.(exe|com)$/i.test(command) ? [command] : [`${command}.exe`, `${command}.com`])
+      : [command];
+    for (const dir of dirs) {
+      for (const name of names) {
+        const file = paths.join(dir, name);
+        if (runnable(file)) return file;
+      }
+    }
+    return undefined;
+  };
 }
 
 async function readSmall(file: string): Promise<string | undefined> {
@@ -95,7 +137,7 @@ async function skillFolders(source: FoundToolSource, root: string, saved: SavedT
   return found;
 }
 
-function serverEntries(source: FoundToolSource, servers: unknown, saved: SavedTools): FoundTool[] {
+function serverEntries(source: FoundToolSource, servers: unknown, saved: SavedTools, resolve: ResolveProgram): FoundTool[] {
   if (!isRecord(servers)) return [];
   return Object.keys(servers).sort().slice(0, MAX_SERVERS_PER_SOURCE).map((name): FoundTool => {
     const server = servers[name];
@@ -110,38 +152,40 @@ function serverEntries(source: FoundToolSource, servers: unknown, saved: SavedTo
     }
     if (isRecord(server.env) && Object.keys(server.env).length > 0) return { ...base, status: 'needs_key' };
     if (server.enabled === false) return { ...base, status: 'unsupported' };
+    const program = resolve(command);
+    if (program === undefined) return { ...base, status: 'needs_program' };
     const same = candidateIds(id, source).some(candidate => {
       const mine = saved.toolsets.get(candidate);
-      return mine !== undefined && mine.command === command && mine.args.length === args.length
+      return mine !== undefined && mine.command === program && mine.args.length === args.length
         && mine.args.every((arg, index) => arg === args[index]);
     });
     return {
       ...base,
       status: same ? 'added' : id === undefined ? 'unsupported' : 'importable',
-      server: { command, args: args as string[] },
+      server: { command: program, args: args as string[] },
     };
   });
 }
 
-async function claudeServers(places: ScanPlaces, saved: SavedTools): Promise<FoundTool[]> {
+async function claudeServers(places: ScanPlaces, saved: SavedTools, resolve: ResolveProgram): Promise<FoundTool[]> {
   const configDir = places.env.CLAUDE_CONFIG_DIR;
   const file = configDir ? path.join(configDir, '.claude.json') : path.join(places.home, '.claude.json');
   const text = await readSmall(file);
   if (text === undefined) return [];
   try {
     const value: unknown = JSON.parse(text);
-    return isRecord(value) ? serverEntries('claude', value.mcpServers, saved) : [];
+    return isRecord(value) ? serverEntries('claude', value.mcpServers, saved, resolve) : [];
   } catch {
     return [];
   }
 }
 
-async function codexServers(codexHome: string, saved: SavedTools): Promise<FoundTool[]> {
+async function codexServers(codexHome: string, saved: SavedTools, resolve: ResolveProgram): Promise<FoundTool[]> {
   const text = await readSmall(path.join(codexHome, 'config.toml'));
   if (text === undefined) return [];
   try {
     const value: unknown = parseToml(text);
-    return isRecord(value) ? serverEntries('codex', value.mcp_servers, saved) : [];
+    return isRecord(value) ? serverEntries('codex', value.mcp_servers, saved, resolve) : [];
   } catch {
     return [];
   }
@@ -150,11 +194,12 @@ async function codexServers(codexHome: string, saved: SavedTools): Promise<Found
 export async function scanAgentTools(places: ScanPlaces, saved: SavedTools): Promise<readonly FoundTool[]> {
   const claudeDir = places.env.CLAUDE_CONFIG_DIR || path.join(places.home, '.claude');
   const codexHome = places.env.CODEX_HOME || path.join(places.home, '.codex');
+  const resolve = places.resolveProgram ?? programResolver(places.env);
   const groups = await Promise.all([
     skillFolders('claude', path.join(claudeDir, 'skills'), saved),
-    claudeServers(places, saved),
+    claudeServers(places, saved, resolve),
     skillFolders('codex', path.join(codexHome, 'skills'), saved),
-    codexServers(codexHome, saved),
+    codexServers(codexHome, saved, resolve),
   ]);
   return groups.flat();
 }

@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "629df9ed7c6599a9e2161afcbeef507f6cc0a92179f7c33d3fdb524f72a46e4a"
+    "snapshotSha256": "410e72de1e43c70ebdb7a7e5682e344f4a7ed91e2a9ebe38d20eeaded128bef6"
   },
   "configFields": {
     "status": "tracked",
@@ -177,6 +177,24 @@
       "migration": "docs/releases/host-upgrade-0.50.0.md#desktop-bridge-version-28-2856-2890-2896",
       "items": [
         "behavior:desktop-bridge-v28"
+      ]
+    },
+    {
+      "id": "desktop-bridge-v29",
+      "impact": "breaking",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 29. Ship both together and update custom bridge clients for the Tools catalog (tools.catalog, tools.add) and the needs_program import status.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-29-2896",
+      "items": [
+        "behavior:desktop-bridge-v29"
+      ]
+    },
+    {
+      "id": "skill-frontmatter-license",
+      "impact": "additive",
+      "summary": "SKILL.md frontmatter may also declare license; parseSkillFrontmatter returns it. Every other key is still refused.",
+      "migration": "docs/spec.md#skill-pack-delivery",
+      "items": [
+        "export:@byok-sdk/core#parseSkillFrontmatter"
       ]
     },
     {
@@ -1637,6 +1655,11 @@
       "item": "export:@byok-sdk/core#freezePresenceRuntimeUnavailable",
       "change": "added",
       "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/core#parseSkillFrontmatter",
+      "change": "changed",
+      "entry": "skill-frontmatter-license"
     },
     {
       "item": "export:@byok-sdk/protocol#AgentEventOrUnknownSchema",

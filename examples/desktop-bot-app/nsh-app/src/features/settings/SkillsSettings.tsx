@@ -4,6 +4,7 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import { addSkillFolder, boardView, locateSkill, pickFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
 import { ImportFromAgents } from "./ImportFromAgents.tsx";
 import { SkillsPanel, type Skill } from "./SkillsPanel.tsx";
+import { ToolsCatalog } from "./ToolsCatalog.tsx";
 
 type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
 
@@ -105,27 +106,30 @@ export function SkillsSettings() {
   };
 
   return (
-    <View class="gap-6">
-      <ImportFromAgents onImported={() => library.refetch()} />
-      <SkillsPanel
-        library={library()}
-        running={running()}
-        failure={failure()}
-        agents={(boardView()?.models ?? []).map((model) => ({ id: model.id, name: model.label, takesBotSkills: model.skills }))}
-        addDraft={addDraft()}
-        removing={removal()?.skill ?? null}
-        onAddFolder={addFolder}
-        onAddIdChange={(id) => addDraft.update((draft) => draft && { ...draft, id })}
-        onConfirmAdd={confirmAdd}
-        onCancelAdd={() => addDraft.set(null)}
-        onReload={() => void run("reload", async () => {
-          apply(await reloadSkills());
-        })}
-        onRemove={openRemove}
-        onLocate={locate}
-        onConfirmRemove={confirmRemove}
-        onCancelRemove={() => removal.set(null)}
-      />
-    </View>
+    <SkillsPanel
+      discover={
+        <View class="gap-6">
+          <ImportFromAgents onImported={() => library.refetch()} />
+          <ToolsCatalog onAdded={() => library.refetch()} />
+        </View>
+      }
+      library={library()}
+      running={running()}
+      failure={failure()}
+      agents={(boardView()?.models ?? []).map((model) => ({ id: model.id, name: model.label, takesBotSkills: model.skills }))}
+      addDraft={addDraft()}
+      removing={removal()?.skill ?? null}
+      onAddFolder={addFolder}
+      onAddIdChange={(id) => addDraft.update((draft) => draft && { ...draft, id })}
+      onConfirmAdd={confirmAdd}
+      onCancelAdd={() => addDraft.set(null)}
+      onReload={() => void run("reload", async () => {
+        apply(await reloadSkills());
+      })}
+      onRemove={openRemove}
+      onLocate={locate}
+      onConfirmRemove={confirmRemove}
+      onCancelRemove={() => removal.set(null)}
+    />
   );
 }
