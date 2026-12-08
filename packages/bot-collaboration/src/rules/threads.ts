@@ -213,9 +213,11 @@ export interface ThreadOverviewEntry {
   readonly provider?: string;
   openingRequest?: string;
   latestReportSummary?: string;
+  /** The owner's latest message written directly in this thread after its opening request, so `main` knows it too. */
+  latestOwnerInput?: string;
 }
 type OverviewTurnRow = Pick<Turn, 'botId' | 'threadId'>
-  & Partial<Pick<Turn, 'id' | 'status' | 'conclusion' | 'cancelReason' | 'blockedReason' | 'request' | 'endSeq' | 'failure'>>;
+  & Partial<Pick<Turn, 'id' | 'source' | 'authority' | 'forwardedFrom' | 'status' | 'conclusion' | 'cancelReason' | 'blockedReason' | 'request' | 'endSeq' | 'failure'>>;
 const cutCodePoints = (text: string, max: number): string => [...text].slice(0, max).join('');
 /**
  * ADR-057 D5 / D7 R5 / D9: the single source of truth for `main`'s `threads` overview and every thread-target enum
@@ -230,6 +232,7 @@ export function threadOverview(
 ): ThreadOverviewEntry[] {
   const last = new Map<string, number>();
   const firstRequest = new Map<string, string>();
+  const ownerInput = new Map<string, string>();
   const fallback = new Map<string, { status: ThreadStatusValue; reason?: ThreadStatusReason }>();
   const endedByThread = new Map<string, OverviewTurnRow & { id: string }>();
   Object.entries(state.turns).forEach(([turnId, row], index) => {
@@ -237,6 +240,8 @@ export function threadOverview(
     last.set(row.threadId, index);
     if (!firstRequest.has(row.threadId) && typeof row.request === 'string' && row.request.trim()) {
       firstRequest.set(row.threadId, row.request);
+    } else if (isHumanInputTurn(row) && typeof row.request === 'string' && row.request.trim()) {
+      ownerInput.set(row.threadId, row.request);
     }
     if (!row.conclusion) {
       const current = fallback.get(row.threadId);
@@ -278,6 +283,8 @@ export function threadOverview(
       const openingRequest = rawOpening && rawOpening.trim() ? cutCodePoints(rawOpening, THREAD_OVERVIEW_SUMMARY_MAX_LENGTH) : undefined;
       const latestReportSummary = info?.latestReportSummary && info.latestReportSummary.trim()
         ? cutCodePoints(info.latestReportSummary, THREAD_OVERVIEW_SUMMARY_MAX_LENGTH) : undefined;
+      const rawOwnerInput = ownerInput.get(thread.id);
+      const latestOwnerInput = rawOwnerInput === undefined ? undefined : cutCodePoints(rawOwnerInput, THREAD_OVERVIEW_SUMMARY_MAX_LENGTH);
       const entry: ThreadOverviewEntry = {
         id: thread.id,
         title: thread.title,
@@ -287,6 +294,7 @@ export function threadOverview(
         ...(thread.provider === undefined ? {} : { provider: thread.provider }),
         ...(openingRequest === undefined ? {} : { openingRequest }),
         ...(latestReportSummary === undefined ? {} : { latestReportSummary }),
+        ...(latestOwnerInput === undefined ? {} : { latestOwnerInput }),
       };
       return { entry, needsYou: status === 'needs_you' ? 1 : 0, rank: last.get(thread.id) ?? -1, created: thread.createdAt, order };
     })

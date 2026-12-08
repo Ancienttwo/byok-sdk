@@ -152,7 +152,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         ...(mark.scope === undefined ? {} : { scope: mark.scope }),
       }));
     const exhaustedByKey = new Map(activeExhausted.filter(mark => mark.deviceId === deviceId).map(mark => [mark.provider, mark] as const));
-    const models: ProviderModelView[] = catalog.choices.map(choice => {
+    const models: ProviderModelView[] = [...catalog.choices, ...catalog.providers].map(choice => {
       const template = catalog.models[choice.id];
       const descriptor = context.runtime.describe(deviceId, choice.runtime);
       const executor = descriptor?.readerResourceFolders === true
