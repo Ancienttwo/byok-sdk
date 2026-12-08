@@ -1545,7 +1545,7 @@
   "tools.catalog.refusal.catalog_content_mismatch": "下載到的內容和我們檢查過的不一樣，所以沒新增。過一會兒再試。",
   "tools.catalog.refusal.tool_already_added": "這個工具已經新增過了。",
   "tools.catalog.refusal.other": "沒新增上：%{reason}",
-  "tools.install.size": "約 %{mb} MB",
+  "tools.install.size": "下載約 %{mb} MB",
   "tools.install.queued": "排隊中，前面的裝完就輪到它",
   "tools.install.adding": "裝好了，正在加入…",
   "tools.install.kind.files": "檔案處理元件",

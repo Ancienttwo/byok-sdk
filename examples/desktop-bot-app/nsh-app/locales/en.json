@@ -1545,7 +1545,7 @@
   "tools.catalog.refusal.catalog_content_mismatch": "What came down isn't what we checked, so it wasn't added. Try again later.",
   "tools.catalog.refusal.tool_already_added": "This tool is already added.",
   "tools.catalog.refusal.other": "Couldn't add it: %{reason}",
-  "tools.install.size": "about %{mb} MB",
+  "tools.install.size": "about %{mb} MB to download",
   "tools.install.queued": "Waiting: starts when the one before it finishes",
   "tools.install.adding": "Installed, adding…",
   "tools.install.kind.files": "File tools",

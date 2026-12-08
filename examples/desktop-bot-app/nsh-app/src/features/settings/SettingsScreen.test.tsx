@@ -641,12 +641,12 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       return { queued: true };
     });
     await app.waitFor("id:tools-catalog-pdf-needs");
-    expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs 2 more things first, about 390 MB")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs 2 more things first, about 390 MB to download")).toBe(true);
     expect(app.accessibility("id:tools-catalog-pdf-install")?.label).toBe("Install and add PDF");
 
     await app.press("id:tools-catalog-pdf-what");
     await app.waitFor("id:tools-catalog-pdf-item-libreoffice");
-    expect(app.shows("id:tools-catalog-pdf-item-libreoffice >> text:about 330 MB")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-item-libreoffice >> text:about 330 MB to download")).toBe(true);
     expect(app.shows("id:tools-catalog-pdf-item-files >> text:File tools")).toBe(true);
     await app.press("id:tools-catalog-pdf-details-install");
 

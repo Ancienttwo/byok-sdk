@@ -1545,7 +1545,7 @@
   "tools.catalog.refusal.catalog_content_mismatch": "下载到的内容和我们检查过的不一样，所以没添加。过一会儿再试。",
   "tools.catalog.refusal.tool_already_added": "这个工具已经添加过了。",
   "tools.catalog.refusal.other": "没添加上：%{reason}",
-  "tools.install.size": "约 %{mb} MB",
+  "tools.install.size": "下载约 %{mb} MB",
   "tools.install.queued": "排队中，前面的装完就轮到它",
   "tools.install.adding": "装好了，正在添加…",
   "tools.install.kind.files": "文件处理组件",
