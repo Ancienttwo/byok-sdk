@@ -245,6 +245,17 @@ it('D7 R5: threadOverview caps at 16, orders needs_you first then most recently 
   expect(overview.map(e => e.id)).not.toContain(ids[17]);
 });
 
+it('D7: main sees the owner\'s latest message written directly in a thread, but not the opening request or a forward', () => {
+  const { state } = setup();
+  const id = openOwnerThread(state, 'main', { requestId: 'r-direct', title: 'Markets' }, 0);
+  addTurn(state, { id: 'open', root: 'open', source: 'user', origin: 'local' as const, request: 'Check markets', botId: 'main', threadId: id, hop: 0, authority: 'owner' });
+  expect(threadOverview(state, 'main')[0]!.latestOwnerInput).toBeUndefined();
+  addTurn(state, { id: 'direct', root: 'direct', source: 'user', origin: 'local' as const, request: 'Only US and HK', botId: 'main', threadId: id, hop: 0, authority: 'owner' });
+  addTurn(state, { id: 'fwd', root: 'fwd', source: 'user', origin: 'local' as const, request: 'quoted', botId: 'main', threadId: id, hop: 0, authority: 'owner',
+    forwardedFrom: { turnId: 'direct' } } as never);
+  expect(threadOverview(state, 'main')[0]).toMatchObject({ openingRequest: 'Check markets', latestOwnerInput: 'Only US and HK' });
+});
+
 it('D4b: a forwarded Bot reply has bot authority, so its Turn gets no management, and a body that does not match is refused', async () => {
   const { state, owner } = setup();
   owner.status = 'succeeded'; owner.conclusion = 'succeeded';

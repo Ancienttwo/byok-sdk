@@ -53,7 +53,7 @@ appliesTo:
     2. **Bot 资源文件夹（R2b）**：由 `DaemonOfferOptions.resourceFolders` 传入，所有声明 `RuntimeAdapterDescriptor.readerResourceFolders: true` 的白名单 provider（Claude Code、Codex、agy、普通 Pi）均可使用。Claude Code 通过 `--add-dir`、Codex 通过 `workspace-write` 可写根目录与 `additionalDirectories`、普通 Pi 通过内部 reader home 守卫接入；agy 按 Host 顺序取第一个资源文件夹的线程 git worktree 作为主 `cwd`（不传 `--add-dir`，含非 git 文件夹的 offer 在 claim 前以 `resource_folder_requires_git_on_agy` 拒绝）。写入范围由各 runtime 自带沙盒（或普通 Pi 内部 reader 守卫）限在「线程 run 目录 + 资源文件夹」，读取不另设路径围栏。资源文件夹是 git 仓库时，每个线程在 `<runDir>/.byok-resource-worktrees/<sha256(source)>` 下使用独立分离 git worktree 修改（随会话保留、线程关闭取消固定后在空闲 home 租约下经 `reclaimReleasedReaderWorktrees` 清理），产出经分支或回报交回；不是 git 仓库时，由 `main` 提示词要求同一时刻只派一个线程修改，不设硬锁。
     3. **外部效应与工具（R2c）**：线程直接使用 Bot 启用的外部工具（MCP 连接器、`agent-browser`、`Cua Driver`、`cf` CLI、shell）。按 [ADR-058](./ADR-0058-external-effect-tools.md) D1，Host 在所有 runtime 上对每个 MCP 工具和 Host 提供的工具执行统一的逐工具权限（`allow` / `ask` / `deny`：写操作默认 `ask`，浏览器按站点首次授权、桌面按应用首次授权，花钱、不可撤销与公开发布等高风险动作每次问，复用现有确认卡与实时审批）；原生 shell 和文件工具在 Claude Code 与 Pi 上由 Host 执行权限策略，在 Codex 与 agy 上由 runtime 自身的沙盒或模式约束（Codex、agy 经原生 shell 执行的 `cf` 写操作不经 Host `ask` 拦截）。
   - 技能按 runtime 装入各自的原生技能目录，所有白名单 runtime 均可使用。
-- **提示词**：系统提示按角色拆为「协调者（`main`）」与「执行者线程」两套。
+- **提示词**：系统提示按角色拆为「协调者（`main`）」与「执行者线程」两套。协调者的派工门槛对齐 Claude Projects（owner 2026-12-08）：只凭已知内容、ContextPack、记忆或一次快速查询就能回答的，`main` 自己答；需要多次搜索或读页面、调研、对比来源、写文档/报告/组件，或超过约一分钟的工作，都算任务，`main` 先调用 `open_thread`、不先动用工具，并在回复里用一句话说明由哪个线程接手。
 
 **D3. 同一 Bot 的线程并行执行：K8 控并发，K4 不认识线程（R2）。**
 
@@ -130,7 +130,7 @@ appliesTo:
   - 按 Bot 共享的事实：Agent home 与记忆（`MEMORY.md`、`notes/`）、dream（按 Bot 读全部线程，转发与 Bot 回复仍带数据标记，不当作 owner 指令写进记忆）、Bot 配置、routine / watch 登记、Room 席位。
 - **自动归类（R5）**：
   - **确定性分派**：线程内直接输入、`@线程`、回答问题卡、回复某封回报（按回报的 `threadId`）均由 Host 确定性路由到对应线程。
-  - **`main` 路由与 `threads` 总览**：其余落入 `main` 的用户输入由 `main` 归类。`main` 的 ContextPack 包含 `threads` 总览：全部 `needs_you` 线程加上最近活动的打开线程，合计 ≤ 16 项（与 `BOT_ACTIVE_THREADS_MAX` 同源；`forward_to_thread`、`message_thread`、`resolve_thread`、`retitle_thread`、`retarget_thread` 共用同一目标枚举）。每项含标题、状态与原因、开线程时的请求、最近一封回报摘要与当前 `provider`；超预算时先裁摘要。
+  - **`main` 路由与 `threads` 总览**：其余落入 `main` 的用户输入由 `main` 归类。`main` 的 ContextPack 包含 `threads` 总览：全部 `needs_you` 线程加上最近活动的打开线程，合计 ≤ 16 项（与 `BOT_ACTIVE_THREADS_MAX` 同源；`forward_to_thread`、`message_thread`、`resolve_thread`、`retitle_thread`、`retarget_thread` 共用同一目标枚举）。每项含标题、状态与原因、开线程时的请求、owner 在该线程里直接写的最新一条消息（`latestOwnerInput`，转发进来的不算，owner 2026-12-08：两边都要拿到用户的指令）、最近一封回报摘要与当前 `provider`；超预算时先裁 `latestOwnerInput`，再裁摘要。
   - **一句多事**：整条转发给每个相关线程并各附 `note` 说明属于该线程的部分，或用 `message_thread` 转述；不做截取原文。
   - **歧义兜底与可见反馈**：拿不准归属时调用 `ask_user`（`single_choice`，选项为候选线程加「开新线程」，带必填 `recommended` 与可选 `consequence`）。每次分派后在 `main` 回一句「已转给『X』」带链接；分错时用户一句话即可改投。
 - **转发安全（不提升 authority）**：
