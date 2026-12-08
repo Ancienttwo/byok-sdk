@@ -100,6 +100,7 @@ export function run(argv, log = console) {
   }
   if (options.mode === 'assemble') {
     if (!preparing) throw new Error(`--assemble runs in the release preparation, after the version bump past ${baseline.version}`);
+    if (options.version !== current.version) throw new Error(`--assemble ${options.version} differs from the bumped package version ${current.version}`);
     const { checklist, removed } = assemble({ root, version: options.version, date: options.date, previous: baseline.version, manifestPath: MANIFEST_PATH, anchorsOf: markdownAnchors });
     log.log(`[upgrade-manifest] assembled ${removed.length} fragment(s) into CHANGELOG.md, ${checklist} and ${MANIFEST_PATH}`);
   }

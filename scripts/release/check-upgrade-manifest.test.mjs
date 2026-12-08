@@ -512,6 +512,9 @@ test('between releases each change has its own files; the release preparation as
   }
   assert.equal(f.gate().status, 0);
 
+  f.setVersion('9.9.0');
+  assert.throws(() => f.gate('--assemble', '9.10.0', '--date', '2026-12-08'), /differs from the bumped package version 9\.9\.0/);
+  f.setVersion(JSON.parse(released).from.version);
   const { version, status, output } = f.prepare();
   assert.equal(status, 0, output);
   const checklist = `docs/releases/host-upgrade-${version}.md`;
