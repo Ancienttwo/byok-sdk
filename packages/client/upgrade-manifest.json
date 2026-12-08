@@ -6,8 +6,8 @@
     "snapshotSha256": "ca623c165c5dd5b90f8687064d100316c32f8ef8782cac6f272c87bfcb47914e"
   },
   "to": {
-    "version": "0.49.0",
-    "snapshotSha256": "586b722568f396c3b2385b8c6b6e013565997cc4cd2264698a26a5d5b93eb7de"
+    "version": "0.50.0",
+    "snapshotSha256": "7599230c316f62797e8a66d7e13990724ec62ea325d1d836bfae086701ae6def"
   },
   "configFields": {
     "status": "tracked",
@@ -19,7 +19,7 @@
       "id": "oar-0146-runtime-minimums",
       "impact": "breaking",
       "summary": "@byok-sdk/client vendors OAR 0.146.0 (#2853). The default minimum versions move to agy 1.5.25 and Grok 1.0.104; an older CLI is refused at detection with version_unsupported and the upgrade command.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#oar-01460-2853",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#oar-01460-2853",
       "items": [
         "export:@byok-sdk/client#UpgradeableRuntimeId"
       ]
@@ -28,7 +28,7 @@
       "id": "terminal-usage-steps",
       "impact": "additive",
       "summary": "Terminal usage includes bounded root and subagent observations with native token counters, cache writes on Pi and Claude, and explicit granularity and truncation.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#terminal-usage-and-tool-authorization-2692",
       "items": [
         "export:@byok-sdk/cloud#ActivityAppendRequestSchema",
         "export:@byok-sdk/cloud#TimelineEventSchema",
@@ -47,7 +47,7 @@
       "id": "non-interactive-tool-authorization",
       "impact": "additive",
       "summary": "The auto tool gate supports onAsk: refuse. Trusted cloud-origin tasks refuse interactive asks and decline before claim when read-only local-tool enforcement is unavailable.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#terminal-usage-and-tool-authorization-2692",
       "items": [
         "config:toolAuthorization",
         "export:@byok-sdk/client#RequestOrigin",
@@ -63,7 +63,7 @@
       "id": "watch-source-channels",
       "impact": "breaking",
       "summary": "@byok-sdk/protocol/watch requires top-level source tz and a pull or signed push channel. Move pull cadence, calendar and release into channel, keep every and window on pull configs, and read pushWatchCount separately from projected checks.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#watch-source-channels-2721",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#watch-source-channels-2721",
       "items": [
         "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_CLEANUP_MAX",
         "export:@byok-sdk/protocol/watch#WATCH_PUSH_DEDUPE_MAX",
@@ -96,7 +96,7 @@
       "id": "signed-watch-worker-ingress",
       "impact": "breaking",
       "summary": "Worker templates pass WatchSourceBinding values to createWatchWorker. Replace jsonNumberSource with a descriptor and jsonNumberPullChannel, or register a signed vendor push adapter. Rebuild and switch templates by sealing and draining the prior generation. The Host inbox stays on watch-inbox.v1.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#signed-watch-worker-ingress-2721",
       "items": [
         "export:@byok-sdk/watch-worker#JsonNumberPullChannelSpec",
         "export:@byok-sdk/watch-worker#JsonNumberSourceSpec",
@@ -114,7 +114,7 @@
       "id": "watch-generation-restore-gate",
       "impact": "breaking",
       "summary": "Workers built with @byok-sdk/watch-worker start each upgraded generation sealed. After restoring all watches, Hosts must call resumeWatchGeneration from @byok-sdk/watch-worker/custody for the new generation to start pull alarms and accept signed pushes.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#signed-watch-worker-ingress-2721",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#signed-watch-worker-ingress-2721",
       "items": [
         "behavior:watch-generation-restore-gate"
       ]
@@ -123,7 +123,7 @@
       "id": "watch-push-cards-and-admission",
       "impact": "breaking",
       "summary": "@byok-sdk/bot-collaboration/host-kit splits WatchCard.preview into WatchPullPreview | WatchPushPreview (WatchCardPreview) so signed_vendor_push proposals skip dryRun and carry { pushPath, vendor, usage }, and adds watch_push_fanout_limit to WatchErrorCode for the 32-watch per-(sourceId, params) fan-out cap (#2721, ADR-063).",
-      "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-and-push-watch-cards-2721",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#k8-ledger-format-9-and-push-watch-cards-2721",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#WatchCard",
         "export:@byok-sdk/bot-collaboration/host-kit#WatchCardPreview",
@@ -137,7 +137,7 @@
       "impact": "breaking",
       "acceptance": "reject",
       "summary": "The Bot Collaboration ledger opens format 9 only and refuses the previous ledger without changing it. Drain work and point the upgraded Host at a fresh ledger path. Format 9 combines the #2856 state changes with absolute per-thread Turn ordinals (#2847).",
-      "migration": "docs/releases/host-upgrade-next-minor.md#k8-ledger-format-9-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#k8-ledger-format-9-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
         "store:bot-collaboration-ledger"
@@ -147,7 +147,7 @@
       "id": "k8-switch-export-v4",
       "impact": "breaking",
       "summary": "Bot Collaboration switch export and import use bundle version 4. Regenerate switch bundles from the upgraded Host and require version 4 at import. Version 4 carries each thread’s last assigned ordinal and each threaded Turn’s ordinal.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#k8-switch-export-version-4-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#k8-switch-export-version-4-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION"
       ]
@@ -156,7 +156,7 @@
       "id": "hosted-bot-collaboration-store-v8",
       "impact": "breaking",
       "summary": "The hosted Bot Collaboration example HostedCollaborationStore requires a version 8 scope and the current Postgres schema. Provision a fresh schema for the upgraded Host and Worker before they start serving it.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#hosted-collaboration-store-version-8-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#hosted-collaboration-store-version-8-2856",
       "items": [
         "behavior:hosted-bot-collaboration-store-v8"
       ]
@@ -165,25 +165,25 @@
       "id": "desktop-host-store-v14",
       "impact": "breaking",
       "summary": "The desktop example Host requires SQLite schema 14. Drain the desktop, keep a rollback snapshot if needed, and use Start fresh for the new desktop store and K8 ledger.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-host-bridge-and-storage-2692",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#desktop-host-bridge-and-storage-2692",
       "items": [
         "behavior:desktop-host-store-v14"
       ]
     },
     {
-      "id": "desktop-bridge-v29",
+      "id": "desktop-bridge-v28",
       "impact": "breaking",
-      "summary": "The desktop example Host and shell require BRIDGE_VERSION 29. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in, Watch secret deletion, external-operation switches, one-button AI sign-in (agents.*), several accounts per AI (agents.signInStart accountId/add, agents.rename, agents.setPaused, agents.remove) and Tools import (tools.*).",
-      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-29-2856-2890-2896-2885",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 28. Ship both together and update custom bridge clients for provider settings, thread commands, MCP settings and Watch sign-in, Watch secret deletion, external-operation switches, one-button AI sign-in (agents.*) and Tools import (tools.*).",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#desktop-bridge-version-28-2856-2890-2896",
       "items": [
-        "behavior:desktop-bridge-v29"
+        "behavior:desktop-bridge-v28"
       ]
     },
     {
       "id": "desktop-mcp-toolsets-v2",
       "impact": "breaking",
       "summary": "The desktop example Settings MCP registry retires its old mcp-toolsets.json and starts with schema 2. Prompt users to re-add their custom tools and remove botAdmitted from custom settings clients.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-mcp-toolsets-version-2-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#desktop-mcp-toolsets-version-2-2856",
       "items": [
         "behavior:desktop-mcp-toolsets-v2"
       ]
@@ -192,7 +192,7 @@
       "id": "desktop-effects-mcp-tools-v2",
       "impact": "breaking",
       "summary": "The desktop example Effects settings use schema 2 and thread MCP tools for browser and desktop actions. Configure agent-browser and Cua Driver, replace browser_run and desktop_run card handlers, and let users grant site and app access through the new tools.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-external-operations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#desktop-external-operations-2856",
       "items": [
         "behavior:desktop-effects-mcp-tools-v2"
       ]
@@ -201,7 +201,7 @@
       "id": "k8-request-origin",
       "impact": "breaking",
       "summary": "Persist trusted local/cloud origin on K8 inputs, Turns and mailbox reports in the 0.50.0 format 9 switch. Supply origin on direct K8 rows and input commands. For paired relay input, set cloud origin, bind the K8 resolver to daemon admission and read typed Turn refusal results.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#k8-request-origin-2692",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#k8-request-origin-2692",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusal",
         "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusalCode",
@@ -213,7 +213,7 @@
       "id": "bot-collaboration-v3-roles-and-actions",
       "impact": "breaking",
       "summary": "Compose and parse bot-turn-outcome.v3 for the Turn role, and update Host action handlers and question cards for thread coordination and the required recommended choice. New Bots default to auto, and IM receives structured needs-you notices for executor threads. Each threaded Turn carries its absolute ordinal.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#bot-turn-outcome-and-thread-actions-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#bot-turn-outcome-and-thread-actions-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
         "export:@byok-sdk/bot-collaboration/host-kit#COORDINATOR_SYSTEM_PROMPT",
@@ -267,7 +267,7 @@
       "id": "k8-provider-configuration",
       "impact": "breaking",
       "summary": "Configure an eligible coordinator and pass the enabled execution templates, profile overlays and device runtime access through BotOptions.models, BotOptions.providers and BotOptions.runtime. Revalidate the executor provider when opening or retargeting a thread and expose quota exhaustion for the selected device and account. Thread records also keep their last assigned Turn ordinal through retention.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#model-profiles-and-provider-selection-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#model-profiles-and-provider-selection-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration#BotCollaboration",
         "export:@byok-sdk/bot-collaboration#BotExecutionTemplate",
@@ -320,7 +320,7 @@
       "id": "k8-parallel-thread-execution",
       "impact": "breaking",
       "summary": "Schedule one active Turn per thread, up to eight executor Turns per Bot, and reserve one of the sixteen default device slots for main. Update custom Host schedulers to serialize home writers, admit eligible readers and keep capacity-blocked work queued in K8.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#parallel-thread-execution-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#parallel-thread-execution-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#BOT_THREAD_CONCURRENCY",
         "export:@byok-sdk/bot-collaboration/host-kit#DEVICE_CONCURRENCY",
@@ -340,7 +340,7 @@
       "id": "bot-collaboration-active-thread-cap",
       "impact": "breaking",
       "summary": "Replace BOT_THREAD_OPEN_MAX and bot_thread_limit in Host UI and scheduling code with the active-work cap and bot_active_thread_limit. Handle thread_message_budget_exhausted when a root reaches the thread-message limit.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#active-thread-and-message-limits-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#active-thread-and-message-limits-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/rules#ACTIVE_THREAD_STATUSES",
         "export:@byok-sdk/bot-collaboration/rules#BOT_ACTIVE_THREADS_MAX",
@@ -354,7 +354,7 @@
       "id": "bot-collaboration-duration-cost-budget",
       "impact": "breaking",
       "summary": "A root uses a duration and optional cost budget in place of the execution-count cap. Remove unit accounting, supply observed execution usage to custom Host reconcilers and configure BotOptions.rootBudget if the two-hour default without a cost cap needs changing.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#root-duration-and-cost-budgets-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#root-duration-and-cost-budgets-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/rules#ActiveBudgetRun",
         "export:@byok-sdk/bot-collaboration/rules#DEFAULT_ROOT_BUDGET",
@@ -376,7 +376,7 @@
       "id": "bot-collaboration-thread-status-lifecycle-mailbox",
       "impact": "additive",
       "summary": "Hosts can display derived status, unread markers, terminal warnings and root-scoped thread reports, and offer owner rename. Custom hosts can run idle auto-close and settle durable cleanup intents after active work releases the thread workspace.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration#MessageServer",
         "export:@byok-sdk/bot-collaboration/host-kit#threadFacts",
@@ -430,7 +430,7 @@
       "id": "k8-thread-session-resume",
       "impact": "breaking",
       "summary": "Keep the provider, runtime, profile revision and session reference for each reader thread and pin live reader sessions. Custom reconcilers must resolve the execution for each Turn and follow the derived intent key when K8 resubmits a missing handoff once with a fresh session.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#thread-session-resume-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#thread-session-resume-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#clearFreshReaderSession",
         "export:@byok-sdk/bot-collaboration/host-kit#retryDeclinedResume",
@@ -449,7 +449,7 @@
       "id": "reader-resume-execution-admission",
       "impact": "additive",
       "summary": "Plain and sealed execution input can carry a resume session for an unprepared memory-reader offer. Hosts that submit these offers should retain the session reference and the required terminal projection.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/cloud#AgentExecutionInputSchema",
         "export:@byok-sdk/cloud#SealedAgentExecutionInputSchema",
@@ -460,7 +460,7 @@
       "id": "reader-session-unavailable",
       "impact": "additive",
       "summary": "A missing reader run directory or an invalid reader handoff produces the non-retryable reader_session_unavailable decline. Leave any fresh resubmission to the Turn owner so the declined execution stays terminal.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/client#AgentSessionHandoffStore"
       ]
@@ -469,7 +469,7 @@
       "id": "k8-routine-slot-supersession",
       "impact": "additive",
       "summary": "Custom reconcilers can settle a superseded routine slot before it submits an execution. Use supersedeWaitingRoutine to conclude the occurrence and stamp its Turn.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#supersedeWaitingRoutine"
       ]
@@ -478,7 +478,7 @@
       "id": "host-kit-terminal-facts",
       "impact": "additive",
       "summary": "Custom reconcilers can read start time, usage, failure and memory warnings from authoritative execution records with the new Host Kit helpers.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#executionStartedAt",
         "export:@byok-sdk/bot-collaboration/host-kit#failureOfTerminal",
@@ -490,7 +490,7 @@
       "id": "bot-collaboration-remove-readonly-toolset-layer",
       "impact": "breaking",
       "summary": "Bot Collaboration passes enabled toolsets through to the Host per-tool policy. Remove readOnlyToolsets, setReadOnlyToolsets and admitBotToolsets from Host composition and configure approval in the daemon.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#bot-toolset-admission-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#bot-toolset-admission-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/rules#admitBotToolsets"
       ]
@@ -499,7 +499,7 @@
       "id": "direct-mcp-tool-authorization",
       "impact": "breaking",
       "summary": "Move MCP decisions to per-tool HostMcpToolRule values supplied by resolveOfferOptions, and declare eligible reader defaults in readerToolsetDefaults. Update custom gateways to authorize their mediated tools and remove the upstream allowedTools filter.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#per-offer-mcp-tool-authorization-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#per-offer-mcp-tool-authorization-2856",
       "items": [
         "config:readerToolsetDefaults",
         "config:resolveOfferOptions",
@@ -515,7 +515,7 @@
       "id": "remove-public-file-scope",
       "impact": "breaking",
       "summary": "Remove public fileScope settings, setAgentFileScope and the retired file-scope types and error. Pass Host-local reader resource folders in resolveOfferOptions and use each runtime’s workspace enforcement.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#reader-resource-folders-and-file-scope-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#reader-resource-folders-and-file-scope-2856",
       "items": [
         "export:@byok-sdk/client#Daemon",
         "export:@byok-sdk/client#DaemonConfigIssueCode",
@@ -531,7 +531,7 @@
       "id": "runtime-adapter-coordinator",
       "impact": "breaking",
       "summary": "Main-thread offers carry coordinator: true, and the daemon declines them with coordinator_unsupported when the selected runtime declares no coordinator mode. Update custom runtime descriptors for coordinator mode and remove descriptor fileScope; adapters that declare tools-off must honor disableNativeWriteTools on the start input.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#runtime-adapter-coordinator-mode-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#runtime-adapter-coordinator-mode-2856",
       "items": [
         "export:@byok-sdk/client#PreparedRuntimeOperation",
         "export:@byok-sdk/client#RuntimeAdapterDescriptor",
@@ -546,7 +546,7 @@
       "id": "cloudflare-cli-per-offer",
       "impact": "additive",
       "summary": "An embedded Host can bind its installed Cloudflare CLI and native skill on an eligible local reader offer. Return binDir, skillId and skillDir as DaemonOfferOptions.cloudflareCli from resolveOfferOptions.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/client#DaemonOfferOptions"
       ]
@@ -555,7 +555,7 @@
       "id": "watch-worker-remove-rest-custody",
       "impact": "breaking",
       "summary": "Replace Watch Worker deployment, secret writes and key rotation through the SDK token REST helpers with the native cf CLI. Update desktop connection UI to use native sign-in and keep Watch generation and watch updates on the Worker admin API.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#cloudflare-sign-in-and-watch-worker-custody-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#cloudflare-sign-in-and-watch-worker-custody-2856",
       "items": [
         "export:@byok-sdk/watch-worker/custody#CLOUDFLARE_DISCONNECT_LINKS",
         "export:@byok-sdk/watch-worker/custody#CloudflareAccess",
@@ -575,7 +575,7 @@
       "id": "host-mcp-reader-default-task-assertion",
       "impact": "additive",
       "summary": "A Host can set readerDefaultToolset on VerifyHostMcpTaskAssertionInput for a Host-declared reader default. The assertion must match that toolset and identify an active memory-reader offer.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/server#VerifyHostMcpTaskAssertionInput"
       ]
@@ -584,7 +584,7 @@
       "id": "testing-stub-runtime-descriptor",
       "impact": "additive",
       "summary": "Host tests can import stubRuntimeDescriptor from @byok-sdk/client/testing to build a shared descriptor fixture and declare the capabilities their stub actually exercises.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/client/testing#stubRuntimeDescriptor"
       ]
@@ -593,7 +593,7 @@
       "id": "reader-resource-folder-access",
       "impact": "breaking",
       "summary": "@byok-sdk/client DaemonOfferOptions.resourceFolders and @byok-sdk/bot-collaboration BotOptions.resourceFolders take { path, access } entries instead of paths. The daemon grants write only to 'write' folders and forces read for cloud-origin offers. Return each folder's access from resolveOfferOptions and resourceFolders.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#reader-resource-folders-and-file-scope-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#reader-resource-folders-and-file-scope-2856",
       "items": [
         "behavior:reader-resource-folder-access"
       ]
@@ -602,7 +602,7 @@
       "id": "host-kit-provider-choices",
       "impact": "additive",
       "summary": "@byok-sdk/bot-collaboration/host-kit exports availableProviders, threadChoices and BotProviderRuntimeAccess so a custom Host can offer the same provider choices and summaries to the coordinator as the built-in Hosts.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#optional-host-integrations-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#optional-host-integrations-2856",
       "items": [
         "export:@byok-sdk/bot-collaboration/host-kit#BotProviderRuntimeAccess",
         "export:@byok-sdk/bot-collaboration/host-kit#availableProviders",
@@ -613,7 +613,7 @@
       "id": "runtime-presence-reader-resource-folders",
       "impact": "additive",
       "summary": "Hello and presence harness entries may carry readerResourceFolders, and @byok-sdk/core presence keeps runtimeUnavailable (PresenceRuntimeUnavailableFact, freezePresenceRuntimeUnavailable), so a hosted Host can choose executor providers from the bound device's last presence.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#hosted-executor-providers-from-device-presence-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#hosted-executor-providers-from-device-presence-2856",
       "items": [
         "export:@byok-sdk/core#PresenceHarnessFact",
         "export:@byok-sdk/core#PresenceHint",
@@ -632,7 +632,7 @@
       "impact": "breaking",
       "acceptance": "migrate",
       "summary": "@byok-sdk/cloud-dataplane stores a device's runtimeUnavailable presence facts. Apply deploy/sql/0043_device_presence_runtime_unavailable.sql before starting the new release; existing rows keep unknown availability until the next heartbeat.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#hosted-executor-providers-from-device-presence-2856",
+      "migration": "docs/releases/host-upgrade-0.50.0.md#hosted-executor-providers-from-device-presence-2856",
       "items": [
         "store:cloud-dataplane-postgres"
       ]
@@ -681,6 +681,15 @@
         "export:@byok-sdk/protocol#harnessSupportsTarget",
         "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
         "export:@byok-sdk/protocol/constants#RUNTIME_ACCOUNTS_CAPABILITY"
+      ]
+    },
+    {
+      "id": "desktop-bridge-v29",
+      "impact": "breaking",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 29. Ship both together and update custom bridge clients for several accounts per AI (agents.signInStart accountId/add, agents.rename, agents.setPaused, agents.remove); the agents domain forwards sign-in to daemon.accounts.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-29-2885",
+      "items": [
+        "behavior:desktop-bridge-v29"
       ]
     }
   ],

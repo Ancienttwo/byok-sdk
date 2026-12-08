@@ -405,10 +405,10 @@ store it owns: `inspectDaemonStores` in client (also
 `inspectProviderProfileStore` in keys. All three return core's
 `StoreCompatibility`. Checked-in stores written by recent releases pin the
 verdicts ([store compatibility precheck](upgrade-manifest.md#store-compatibility-precheck)).
-The current aligned release is `0.49.0` (candidate). The stable npm
-release is `0.48.0`, published on 2026-11-29 (UTC) with registry readback
-for all nine packages. The packed keys `@byok-sdk/core` dependency must pin
-the corresponding release version. Verify the exact `0.49.0` dependency
+The current aligned release is `0.50.0` (candidate). The stable npm
+release is `0.49.0`, published on 2026-12-07 (UTC) with registry readback
+for all ten packages. The packed keys `@byok-sdk/core` dependency must pin
+the corresponding release version. Verify the exact `0.50.0` dependency
 in an isolated install of the accepted candidate tarballs. Publication
 requires separate authorization and registry readback.
 
@@ -420,7 +420,18 @@ in the CHANGELOG, as for every other package. The dependency rules do not
 change: keys depends only on `@byok-sdk/core`, and no dispatch package depends
 on keys.
 
-0.49.0 is the MINOR candidate after 0.48.0. All ten public packages move
+0.50.0 is the MINOR candidate after 0.49.0. All ten public packages move
+together and keep wire v9. One K8 format switch (ledger format 9, hosted
+collaboration store version 8, switch export version 4) carries the
+coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847)
+and request origin (ADR-065). The 0.49.0 → 0.50.0 upgrade manifest records
+26 breaking and 12 additive entries. K8 ledgers and hosted stores written by
+0.49.x are refused and rebuilt, not migrated; wire stores and pairings carry
+forward.
+[0.50.0 candidate notes](releases/v0.50.0.md) ·
+[Host upgrade checklist](releases/host-upgrade-0.50.0.md)
+
+0.49.0 is the published MINOR after 0.48.0. All ten public packages move
 together, including the first publication of `@byok-sdk/watch-worker`, and
 the wire moves to v9. The 0.48.0 → 0.49.0 upgrade manifest records 19
 breaking and 26 additive entries. Hosts drain wire v8 work, upgrade the Host,
@@ -639,10 +650,9 @@ included additive public APIs and new public behavior. See the
 its additive APIs and persistence changes. See the
 [0.28.1 release notes](releases/v0.28.1.md).
 
-The registry read of 2026-12-07 (UTC) reports `latest` 0.48.0 for the nine
-published packages in the release train; `@byok-sdk/watch-worker` is not
-published yet, and cloud-do remains archived at 0.42.0. The earlier
-published versions include 0.42.0 (2026-11-13, UTC), 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0, 0.32.0, 0.31.0, 0.30.2, 0.30.1,
+The registry read of 2026-12-07 (UTC) reports `latest` 0.49.0 for all ten
+packages in the release train, and cloud-do remains archived at 0.42.0. The
+earlier published versions include 0.48.0, 0.42.0 (2026-11-13, UTC), 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0, 0.32.0, 0.31.0, 0.30.2, 0.30.1,
 0.30.0, 0.29.0, 0.28.3, 0.28.2, 0.28.1 / keys 0.13.1 and 0.28.0 / keys 0.13.0. The registry publication times are 2026-10-20 (UTC) for
 0.28.0 / keys 0.13.0, 2026-10-21 (UTC) for 0.28.1 / keys 0.13.1, 2026-10-22
 (UTC) for 0.28.2 and 0.28.3, 2026-10-23 (UTC) for 0.29.0, 2026-10-24 (UTC)
@@ -1893,7 +1903,7 @@ semantics and credential custody remain unchanged.
 
 Runtime version policy is one pure data object on an adapter descriptor
 (`versionPolicy`: a semver `minimumVersion` and an optional Host-only `block`
-list of `exact`/`prefix` specs; [ADR-060](adr/ADR-060-runtime-minimum-versions.md)).
+list of `exact`/`prefix` specs; [ADR-060](adr/ADR-0060-runtime-minimum-versions.md)).
 A descriptor default, an adapter constructor option and
 `DaemonConfig.runtimes.<id>.versionPolicy` are complete objects that replace one
 another wholesale through one resolver; fields are never merged. Any readable
@@ -3300,11 +3310,11 @@ refused.
 
 ### K8 Bot threads (#2712)
 
-[ADR-057](adr/ADR-057-bot-threads.md) (with [ADR-046](adr/ADR-046-bot-shape-agent-unit.md),
-[ADR-064](adr/ADR-064-model-profiles-and-provider-selection.md),
-[ADR-058](adr/ADR-058-external-effect-tools.md),
-[ADR-059](adr/ADR-059-watch-triggers.md) and
-[ADR-041](adr/ADR-041-k8b-cross-bot.md), revised under #2856) is the decision
+[ADR-057](adr/ADR-0057-bot-threads.md) (with [ADR-046](adr/ADR-0046-bot-shape-agent-unit.md),
+[ADR-064](adr/ADR-0064-model-profiles-and-provider-selection.md),
+[ADR-058](adr/ADR-0058-external-effect-tools.md),
+[ADR-059](adr/ADR-0059-watch-triggers.md) and
+[ADR-041](adr/ADR-0041-k8b-cross-bot.md), revised under #2856) is the decision
 record. One Bot maps 1:1 to one Agent home, one persona, one long-term memory
 (`MEMORY.md`, `notes/`) and one writer, while running multiple task threads in
 parallel as `memory-reader` workers:
@@ -3716,7 +3726,7 @@ window for high-risk tool calls.
 > Codex, agy and Pi behind the isolated `byok-effects-runner` process with
 > per-Bot browser profile isolation and Host-owned per-tool permissions (see
 > [K8 per-tool permissions, default external tools, and native CLI authentication](#k8-per-tool-permissions-default-external-tools-and-native-cli-authentication-adr-058)
-> and [ADR-058](adr/ADR-058-external-effect-tools.md)). If an operator registers
+> and [ADR-058](adr/ADR-0058-external-effect-tools.md)). If an operator registers
 > an unmanaged external browser MCP server directly outside
 > `byok-effects-runner`, the operator remains responsible for detached browser
 > daemon lifecycle and profile isolation.
@@ -4611,7 +4621,7 @@ and a literal `on-success` input still compare exactly.
 
 A fresh instruction task whose effective mode is `read` or `read-write`, on a
 daemon that admits the memory MCP, carries `MEMORY.md`
-([ADR-048](adr/ADR-048-device-injects-resident-memory.md), #1439), for a writer
+([ADR-048](adr/ADR-0048-device-injects-resident-memory.md), #1439), for a writer
 and a `memory-reader`. An `auto` daemon without a helper, which runs a writer as
 `read-write` with no memory MCP, cannot write memory and so could not repair the
 file. That task keeps the reading guidance like a resumed session, carries no
@@ -4747,7 +4757,7 @@ visible readback alone does not prove that order. Windows B and
 `agent-memory-intent.v1` remain BLOCKED until the proof and recovery
 experiments pass. Windows x64 recall and save do not need B. Linux
 checks do not complete Q14's Windows requirement. The acceptance contract is
-`docs/adr/ADR-042-windows-ntfs-ledger-barrier.md` sections 3 and 7.
+`docs/adr/ADR-0042-windows-ntfs-ledger-barrier.md` sections 3 and 7.
 Wire and failure detail: `docs/protocol.md` §2.4.
 
 The daemon publishes the authenticated `conn.hello` capability snapshot as the
@@ -5998,7 +6008,7 @@ acceptance.
 
 ## K8 per-tool permissions, default external tools, and native CLI authentication (ADR-058)
 
-[ADR-058](adr/ADR-058-external-effect-tools.md) governs external tools,
+[ADR-058](adr/ADR-0058-external-effect-tools.md) governs external tools,
 per-tool permissions, execution isolation and native CLI authentication across
 every supported runtime (Claude Code, Codex, agy and Pi).
 
@@ -6216,7 +6226,7 @@ product meter. Downstream Hosts supply those extensions through
 
 ## K8 model profiles and provider selection (ADR-064)
 
-[ADR-064](adr/ADR-064-model-profiles-and-provider-selection.md) defines model
+[ADR-064](adr/ADR-0064-model-profiles-and-provider-selection.md) defines model
 profiles, the Host provider whitelist, hourly quota reads and coordinator
 provider selection without hardcoding any provider in the SDK or Host.
 
@@ -6306,7 +6316,7 @@ Per-tool `ask` approvals (ADR-058 D1) and confirmed `confirmable_action` cards
 (Watch management branches, Cloudflare write cards, `send_message`, etc.) share
 this single confirmation card surface. Confirmed `confirmable_action` cards
 reach the Host connector in two steps, so an external effect of unknown length
-never holds the K8 pass ([ADR-058](adr/ADR-058-external-effect-tools.md) D2, #2720).
+never holds the K8 pass ([ADR-058](adr/ADR-0058-external-effect-tools.md) D2, #2720).
 
 - A local Host can provide `connector.validateDraft(action, draft)` (#2837).
   K8 calls it synchronously after checking the frozen schema and before
@@ -6367,7 +6377,7 @@ A dream is a background writer task (sharing the single-writer Agent home with
 `main` and persona projection) that checks and tidies an Agent's memory
 against the turns a Host holds across all threads of the Bot, keeping forwarded
 messages and Bot replies marked as data rather than owner instructions
-(ADR-057 D7). [ADR-049](adr/ADR-049-host-owned-bot-dreaming.md)
+(ADR-057 D7). [ADR-049](adr/ADR-0049-host-owned-bot-dreaming.md)
 records the decision, and the
 [K8 README](../packages/bot-collaboration/README.md#dreaming-1475) holds the
 operating details.
@@ -6445,7 +6455,7 @@ sessions is a separate workstream.
 reports, `dynamic_report.v1`. It is the only definition: Hosts import the
 subpath and keep no copy or re-export. It depends only on zod, knows no
 component, product or field name, and imports no other protocol module.
-[ADR-056](adr/ADR-056-desktop-dynamic-reports.md) records the rationale and
+[ADR-056](adr/ADR-0056-desktop-dynamic-reports.md) records the rationale and
 how the desktop app uses it.
 
 **What L1 defines.**
@@ -6586,7 +6596,7 @@ digest changes.
 
 ### Report patches (#2798)
 
-[ADR-062](adr/ADR-062-report-patches.md) defines the closed patch grammar.
+[ADR-062](adr/ADR-0062-report-patches.md) defines the closed patch grammar.
 `reportPatchInput` accepts `{ reportId, baseRev, ops }`. Only `add`,
 `remove` and `replace` are available. Paths address the layout spec, including
 elements, their props and child lists, citations and whole block declarations.
@@ -7068,7 +7078,7 @@ that called it uses `resolveHostLayout(...).storeDir`.
 `DaemonConfig.runtimes.<id>.versionPolicy` (pi/claude/codex/grok/dsh/agy/opencode/cursor;
 adapters also take it as a constructor option) is a complete `RuntimeVersionPolicy` object:
 a valid semver `minimumVersion` and an optional Host-only `block` list of `exact`
-or component-boundary `prefix` specs ([ADR-060](adr/ADR-060-runtime-minimum-versions.md)).
+or component-boundary `prefix` specs ([ADR-060](adr/ADR-0060-runtime-minimum-versions.md)).
 It **replaces** the adapter's descriptor default and any constructor option
 wholesale through `resolveRuntimeVersionPolicy`; fields are never merged.
 `block` is Host-only: a descriptor default carrying a non-empty `block` is

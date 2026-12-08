@@ -33,7 +33,9 @@ import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protoc
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
-export type InspectorTab = "threads" | "library" | "preview";
+export type InspectorTab = "threads" | "library" | "preview" | "settings";
+/** The sections of a Bot's settings tab (owner 2026-12-07, board P-EditBot). */
+export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
 /**
  * What the right panel shows (DESIGN.md §12, §23): one of its tabs, or `document`, an opened widget's or report's
  * detail panel in its own closable tab.
@@ -62,7 +64,7 @@ export const SETTINGS_NAV: readonly { readonly advanced: boolean; readonly pages
 /** The settings pages in navigation order. */
 export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_NAV.flatMap((group) => group.pages);
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
-export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "library", "preview"];
+export const INSPECTOR_TABS: readonly Exclude<InspectorTab, "settings">[] = ["threads", "library", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
 export const INSPECTOR_MIN_WINDOW_WIDTH = 1100;
 
@@ -83,7 +85,9 @@ const routeSignal = signal<Route>({ mode: "bots" });
 const inspectorSignal = signal<InspectorTab | null>(null);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
-/** The agent shown in Settings › Agents' detail pane; null shows the first one the read reports. */
+/** The selected Bot's settings are a closable tab: shown once opened (Edit Bot…, `mod+e`) until its ✕ closes it. */
+const botSettingsTabOpenSignal = signal(false);
+const botSettingsSectionSignal = signal<BotSettingsSection>("profile");
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
@@ -138,12 +142,11 @@ const roomSheetSignal = signal<RoomSheet | null>(null);
 const pendingRoomPosts = new Map<string, { readonly actionId: string; readonly text: string }>();
 
 /**
- * The open Bot sheet (#2699): a new, empty Bot under a UI-made id (one per sheet, so a retried Create is the same
- * command) or the selected Bot's saved profile.
+ * The open New Bot sheet (#2699): a new, empty Bot under a UI-made id (one per sheet, so a retried Create is the same
+ * command). An existing Bot's settings are a right-panel tab.
  */
 export interface BotSheet {
   readonly profile: BotProfile;
-  readonly creating: boolean;
 }
 
 /** One approval decision's state: the decision running, or the Host's refusal of the last attempt. */
@@ -1034,6 +1037,16 @@ export const inspectorShown = () => route().mode === "bots" && inspector() !== n
 /** Whether the right panel lists its Preview tab. */
 export const previewTabOpen = () => previewTabOpenSignal();
 
+/** Whether the right panel lists the selected Bot's settings tab. */
+export const botSettingsTabOpen = () => botSettingsTabOpenSignal();
+
+/** The section the Bot settings tab shows. */
+export const botSettingsSection = () => botSettingsSectionSignal();
+
+export function setBotSettingsSection(section: BotSettingsSection): void {
+  botSettingsSectionSignal.set(section);
+}
+
 /** A transcript item that opens the detail panel: a widget (`w<n>`) or a report (`r<n>`). */
 export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }>;
 
@@ -1554,7 +1567,16 @@ export function showInspectorTab(tab: InspectorTab): void {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     leaveWidgetDetailInInspector({ tab });
     if (tab === "preview") previewTabOpenSignal.set(true);
+    if (tab === "settings") botSettingsTabOpenSignal.set(true);
     inspectorSignal.set(tab);
+  });
+}
+
+/** The settings tab's ✕ (and Archive): takes the tab away; while it showed, Threads shows. */
+export function closeBotSettings(): void {
+  batch(() => {
+    botSettingsTabOpenSignal.set(false);
+    if (untracked(inspectorSignal) === "settings") inspectorSignal.set("threads");
   });
 }
 
@@ -1684,46 +1706,49 @@ export const selectedBot = (): BotView | undefined => {
 /** The open Bot sheet, or null. Bots mode shows it over the conversation. */
 export const botSheet = () => botSheetSignal();
 
-/** What a New Bot or Edit Bot entry asks the Bot sheet for. */
-export type BotSheetRequest = { readonly mode: "new" } | { readonly mode: "edit"; readonly botId: string };
+/** What a New Bot entry asks the Bot sheet for: an existing Bot's settings are a right-panel tab (`openBotSettings`). */
+export type BotSheetRequest = { readonly mode: "new" };
 
 /**
- * The one entry point of New Bot and Edit Bot (the sidebar's `+`, the Bot header's More menu, the inspector, the menu
- * bar, `mod+n` and `mod+e`). It shows Bots mode, leaving first-run onboarding, whose full-window page has no sidebar.
- * Edit selects the Bot, whose memory the Memory tab reads, and opens on its saved profile; an archived or unlisted Bot
- * opens nothing. While a sheet is open, another request changes nothing, so its edits are never dropped.
+ * The one entry point of New Bot (the sidebar's `+`, the menu bar, `mod+n`). It shows Bots mode, leaving first-run
+ * onboarding, whose full-window page has no sidebar. While a sheet is open, another request changes nothing, so its
+ * edits are never dropped.
  */
-export function openBotSheet(request: BotSheetRequest): void {
+export function openBotSheet(_request: BotSheetRequest): void {
   if (untracked(botSheetSignal) !== null) return;
-  let profile: BotProfile;
-  if (request.mode === "new") {
-    profile = { id: crypto.randomUUID(), name: "", role: "", persona: "", model: "" };
-  } else {
-    const bot = untracked(() => boardView()?.bots.find((candidate) => candidate.id === request.botId));
-    if (bot === undefined || bot.archived) return;
-    const { id, name, role, persona, model, toolsets, skills, dreaming } = bot;
-    profile = {
-      id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
-      ...(dreaming === false ? { dreaming } : {}),
-    };
-  }
+  const profile: BotProfile = { id: crypto.randomUUID(), name: "", role: "", persona: "", model: "" };
   batch(() => {
     if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
-    // The sheet shows over the conversation: it leaves All. Edit also selects its Bot, on its `main` when that changes.
-    if (request.mode === "edit" && untracked(selectedBotId) !== request.botId) {
-      selectedBotIdSignal.set(request.botId);
+    selectedRoomIdSignal.set(null);
+    boardShownSignal.set(false);
+    botSheetSignal.set({ profile });
+  });
+}
+
+/**
+ * Edit Bot… (`mod+e`, the More menu, the Library tab): the Bot's settings tab in the right panel (owner 2026-12-07),
+ * on `botId` (the selected Bot by default), which it selects. An archived or unlisted Bot opens nothing.
+ */
+export function openBotSettings(botId: string | null = untracked(selectedBotId), section?: BotSettingsSection): void {
+  if (botId === null) return;
+  const bot = untracked(() => boardView()?.bots.find((candidate) => candidate.id === botId));
+  if (bot === undefined || bot.archived) return;
+  batch(() => {
+    if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
+    if (untracked(selectedBotId) !== botId) {
+      selectedBotIdSignal.set(botId);
       selectedThreadIdSignal.set(null);
     }
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
-    botSheetSignal.set({ creating: request.mode === "new", profile });
+    if (section !== undefined) botSettingsSectionSignal.set(section);
+    showInspectorTab("settings");
   });
 }
 
-/** Edit Bot… (`mod+e`, the More menu, the inspector): the Bot sheet on the selected Bot. */
+/** Edit Bot… on the selected Bot. */
 export function editSelectedBot(): void {
-  const botId = untracked(selectedBotId);
-  if (botId !== null) openBotSheet({ mode: "edit", botId });
+  openBotSettings();
 }
 
 /** Closes the Bot sheet `entry`; a saved or archived Bot becomes the selected one. A replaced entry changes nothing. */
@@ -1934,13 +1959,11 @@ export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"
 }
 
 /**
- * #2713: the linked folders and uploaded files of the Bot the Bot sheet edits (Edit Bot › Tools), read while the sheet
- * is open on a saved Bot, and again on each Host state hint and after each change. A new Bot has none until it exists.
+ * #2713: the linked folders and uploaded files of the selected Bot, read while its settings tab is open, and again on each Host state hint and after each change. A new Bot has none until it exists.
  */
 export const botResources = resource(
   () => {
-    const sheet = botSheetSignal();
-    const botId = sheet === null || sheet.creating ? null : sheet.profile.id;
+    const botId = botSettingsTabOpenSignal() ? selectedBotId() : null;
     return hostReady() && botId !== null ? { botId, tick: stateHintCount() + resourcesReloadSignal() } : false;
   },
   async (source) => ({ botId: source.botId, view: await bridge.call("bot.resources", { botId: source.botId }) }),

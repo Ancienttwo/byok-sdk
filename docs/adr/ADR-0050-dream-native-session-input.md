@@ -3,13 +3,15 @@ schemaVersion: archcontext.adr/v1
 title: 设备读取 Pi 原生会话的工具调用摘要，在 memory-only Pi RPC lane 做梦
 decidedAt: 2026-11-07
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.client
+  - module.sdk.bot-collaboration
 ---
 
 # ADR-050：Pi 原生会话摘要作为做梦输入
 
 > **来源**：issue [#1526](https://github.com/Ancienttwo/byok-sdk/issues/1526)「设计（已定）」，承接 [#1490](https://github.com/Ancienttwo/byok-sdk/issues/1490)。
-> **关联**：[ADR-049](ADR-049-host-owned-bot-dreaming.md)（Host 做梦）、[ADR-043](ADR-043-explicit-file-scope.md)（file-scope）、[security](../security.md#native-session-input)。
+> **关联**：[ADR-049](ADR-0049-host-owned-bot-dreaming.md)（Host 做梦）、[ADR-043](ADR-0043-explicit-file-scope.md)（file-scope）、[security](../security.md#native-session-input)。
 
 ## 1. 背景
 
@@ -84,4 +86,4 @@ Windows 在 0.40 不声明能力。非 Pi runtime 既不作为摘要来源，也
 
 ## 6. 取代
 
-本 ADR 部分取代 [ADR-049](ADR-049-host-owned-bot-dreaming.md) 的 D1「不加 wire 字段」、D4「只用 runtime 自己的文件工具，所以哪个 runtime 都能跑」、§3 对 v1 wire、工具限制及输入短板的描述，以及 §5 原生会话 v2 的延后条件。这些约束对 native-session lane 以本文为准；Host 的定时、窗口和队列归属不变。
+本 ADR 部分取代 [ADR-049](ADR-0049-host-owned-bot-dreaming.md) 的 D1「不加 wire 字段」、D4「只用 runtime 自己的文件工具，所以哪个 runtime 都能跑」、§3 对 v1 wire、工具限制及输入短板的描述，以及 §5 原生会话 v2 的延后条件。这些约束对 native-session lane 以本文为准；Host 的定时、窗口和队列归属不变。

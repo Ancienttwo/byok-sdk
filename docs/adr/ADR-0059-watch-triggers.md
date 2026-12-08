@@ -3,14 +3,15 @@ schemaVersion: archcontext.adr/v1
 title: 监察触发：数值型 watch 只在用户 Cloudflare 的 Worker 里检查，Host 出站读收件箱，命中 Turn 可回复、提问与 open_thread
 decidedAt: 2026-12-04
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.watch-worker
 ---
 
 # ADR-059：监察触发（watch）
 
 > **来源与追踪**：[#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707) 阶段 5。
-> **承接**：[ADR-057](./ADR-057-bot-threads.md)（线程、`threadStatus`、D8 的 routine 时间点模型不变）；[ADR-058](./ADR-058-external-effect-tools.md)（#2709，外部操作工具）定 Cloudflare 接入与凭据边界（预装 `cf` CLI，默认经 `cf auth login --no-browser` 的 device-code 流程登录、无用户 API token，`Settings › Connectors › Cloudflare` 显示 `cf auth whoami`；数据源 API 密钥与 Worker admin key 经 custody 进程通过 `cf` 写成 Worker secret，不进 Host 内存与模型；写操作默认 `ask` 走现有确认卡；K8 connector 为 `start` + `settleCard` 两段）。本 ADR 引用它，不重复。
-> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2c 及 Owner 2026-12-07 决定）支持命中 Turn 执行 `open_thread`，并将 Cloudflare 登录与写操作权限对齐 [ADR-058](./ADR-058-external-effect-tools.md) 的 `cf` CLI 与单层权限模型；不设本地轮询。
+> **承接**：[ADR-057](./ADR-0057-bot-threads.md)（线程、`threadStatus`、D8 的 routine 时间点模型不变）；[ADR-058](./ADR-0058-external-effect-tools.md)（#2709，外部操作工具）定 Cloudflare 接入与凭据边界（预装 `cf` CLI，默认经 `cf auth login --no-browser` 的 device-code 流程登录、无用户 API token，`Settings › Connectors › Cloudflare` 显示 `cf auth whoami`；数据源 API 密钥与 Worker admin key 经 custody 进程通过 `cf` 写成 Worker secret，不进 Host 内存与模型；写操作默认 `ask` 走现有确认卡；K8 connector 为 `start` + `settleCard` 两段）。本 ADR 引用它，不重复。
+> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2c 及 Owner 2026-12-07 决定）支持命中 Turn 执行 `open_thread`，并将 Cloudflare 登录与写操作权限对齐 [ADR-058](./ADR-0058-external-effect-tools.md) 的 `cf` CLI 与单层权限模型；不设本地轮询。
 
 ## 1. 背景
 
@@ -47,7 +48,7 @@ appliesTo:
 - **为什么不做自由文本事件。**
   - 自由文本推送（邮件、帖子、网页正文）会重开外部文本驱动本机 runtime 的提示词注入面。
   - Slack、GitHub 这类已连接系统的推送，Host 的 IM 适配器是唯一入口（`docs/host-im-adapter.md`）。
-  - 数值型供应商推送由后续 [#2721](https://github.com/Ancienttwo/byok-sdk/issues/2721)（[ADR-063](./ADR-063-watch-source-channel-decoupling.md)）承接。
+  - 数值型供应商推送由后续 [#2721](https://github.com/Ancienttwo/byok-sdk/issues/2721)（[ADR-063](./ADR-0063-watch-source-channel-decoupling.md)）承接。
 
 **D3. 配置。**
 
@@ -135,7 +136,7 @@ appliesTo:
 - **允许的动作：`ask_user`、`open_thread`、基础回复与 `status_note`。**
   - `watch` 命中 Turn 的 outcome 片段提供 `ask_user`、`open_thread`，加上基础回复与 `status_note`。不提供 `delegate`、`confirmable_action`、routine 动作和 `forward_to_thread`。
   - 命中 Turn 开启的新线程继承 `authority: 'bot'` 与该 root，计入该 root 的开线程预算和 Bot 活跃线程上限，用于展开只读分析与核查。
-  - **保护的不变量**：外部数据不能在未经 owner 确认的情况下直接驱动外部写操作或团队管理动作。这一不变量由两处共同守住：一是命中 Turn 及其开出的线程均为 `authority: 'bot'`（不具管理权限），二是线程内的所有外部写操作（浏览器、桌面、Cloudflare、MCP 写工具）都按 [ADR-058](./ADR-058-external-effect-tools.md) D1 的按工具权限触发 `ask` 确认卡，由 owner 批准后才执行。
+  - **保护的不变量**：外部数据不能在未经 owner 确认的情况下直接驱动外部写操作或团队管理动作。这一不变量由两处共同守住：一是命中 Turn 及其开出的线程均为 `authority: 'bot'`（不具管理权限），二是线程内的所有外部写操作（浏览器、桌面、Cloudflare、MCP 写工具）都按 [ADR-058](./ADR-0058-external-effect-tools.md) D1 的按工具权限触发 `ask` 确认卡，由 owner 批准后才执行。
   - **下游如何在此限制内完成同样的事**：命中后需要多步调查、交叉查证或整理报告时，模型在命中 Turn 直接 `open_thread` 开展分析；若分析结论需要执行外部修改，就在线程内由权限确认卡或 `ask_user` 请 owner 确认后执行。
 - **优先级。** `isAutonomous` 包含 `source === 'watch'`，命中 Turn 排在 owner 输入与 `main` 之后。
 - **过期版本和已移除的 Watch。** 命中的 `version` 不是当前版本，或者 Watch 已移除时：照常记 `WatchHit` 并 ack，但不触发 Turn；线程里显示「已被新配置取代」或「监察已移除」。
@@ -192,7 +193,7 @@ appliesTo:
 
 | 限制 | 保护的不变量 | 下游如何在此限制内完成同样的事 |
 | --- | --- | --- |
-| 命中只经 `recordWatchHits` 从 Host 绑定的 Worker 收件箱出站拉取进入 K8，不设入站 webhook | 一个绑定的命中只有一个账本、一个去重键 `(bindingId, generation, seq)` 与单一状态权威，且桌面端零入站端口 | 设备侧 Host（含 AiphaBee Local Agent）复用 `createWatchInboxReader` 出站拉取；如需接入供应商数值推送，走用户 Worker 入站端点（[ADR-063](./ADR-063-watch-source-channel-decoupling.md)）再经同一收件箱出站拉取 |
+| 命中只经 `recordWatchHits` 从 Host 绑定的 Worker 收件箱出站拉取进入 K8，不设入站 webhook | 一个绑定的命中只有一个账本、一个去重键 `(bindingId, generation, seq)` 与单一状态权威，且桌面端零入站端口 | 设备侧 Host（含 AiphaBee Local Agent）复用 `createWatchInboxReader` 出站拉取；如需接入供应商数值推送，走用户 Worker 入站端点（[ADR-063](./ADR-0063-watch-source-channel-decoupling.md)）再经同一收件箱出站拉取 |
 | 监察只在用户 Cloudflare Worker 运行，不设本地轮询 | 检查调度与状态机只有一个权威，设备离线不中断检查 | 引导用户经 `cf auth login --no-browser`（device-code）连接 Cloudflare 免费档；不连 Cloudflare 时使用普通定时 routine |
 | Cloudflare 账号经 `cf` CLI 登录（无用户 token），数据源密钥与 Worker admin key 仅经 custody 进程调用 `cf` 写入 Worker secret，不进 Host 内存与模型 | Host 或模型受损时无法窃取 Cloudflare 账号凭据、数据源密钥或 Worker admin key | 通过 `cf auth whoami` 展示登录状态，通过 custody 表单录入数据源密钥并经 `cf` 写入；Host 只保存自己生成的 `inbox key` 并仅将哈希写入 Worker |
 | 创建/修改/删除 Watch 走 `ask` 确认卡；`watch` 命中 Turn 保持 `authority: 'bot'`，允许回复、`ask_user`、`open_thread` 与 `status_note`，不含管理动作，且任何外部写操作受 ADR-058 工具权限与确认卡约束 | 外部数据不能未经 owner 确认直接驱动外部写操作或团队管理动作 | 命中后需要自动展开调查与分析时，在命中 Turn 调用 `open_thread`；需要执行外部写操作时，在线程中通过确认卡或 `ask_user` 请 owner 批准 |

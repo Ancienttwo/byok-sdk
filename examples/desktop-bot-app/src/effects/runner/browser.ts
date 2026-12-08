@@ -272,7 +272,10 @@ class BrowserSession implements EffectSession {
     try {
       const current = await this.#callBackend(BROWSER_TOOLS.getUrl, {}, BACKEND_TIMEOUT_MS, signal);
       const url = !current.isError && responseOf(current)?.success !== false ? responseData(current)?.url : undefined;
-      if (typeof url === 'string') this.#noteUrl(url);
+      if (typeof url !== 'string') {
+        return { report: failureReport(callId, 'tool_failed', `Could not read the live page URL before ${tool}`) };
+      }
+      this.#noteUrl(url);
     } catch (error) {
       return { report: mapMcpError(callId, tool, error, this.#currentOrigin) };
     }

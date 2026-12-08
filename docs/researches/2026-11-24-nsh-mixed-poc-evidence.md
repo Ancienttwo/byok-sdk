@@ -4,7 +4,7 @@
 - **Origin main baseline**: [`b0930ea36`](https://github.com/Ancienttwo/byok-sdk/tree/b0930ea36)（`examples/desktop-bot-app`, `#1499`）
 - **Prior feasibility report**: [Desktop Native UI Feasibility Research: NSH, GPUI Kit, OpenManus & OpenBot](./2026-11-23-desktop-native-ui-nsh-feasibility.md)
 - **Tracking issues**: Parent [#2457](https://github.com/Ancienttwo/byok-sdk/issues/2457), Children [#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458)–[#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462)
-- **Related proposed ADR**: [ADR-052](../adr/ADR-052-desktop-native-ui-nsh-mixed.md)
+- **Related proposed ADR**: [ADR-052](../adr/ADR-0052-desktop-native-ui-nsh-mixed.md)
 - **PoC isolation guarantee**: All probe code, toolchains, and screenshots ran strictly inside gitignored `_ops/nsh-poc/` (and ephemeral `$env:TEMP\byok-*` directories on `win-ci`). Tracked `packages/*`, `examples/*`, and user-home `~/.nsh` stayed untouched.
 
 ---
