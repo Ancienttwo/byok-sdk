@@ -1,4 +1,4 @@
-// The next release, one file per change (#2926).
+// The next release, one file per change (#2928).
 //
 // Every PR writes its release notes into files of its own, so two PRs never
 // edit the same lines and merging one never conflicts another:
