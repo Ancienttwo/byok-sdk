@@ -16,7 +16,7 @@ use nsh_core::JsonValue;
 use nsh_core::element::desktop::{launch_at_login, quit, restart, set_launch_at_login};
 use nsh_core::element::{
     AlertDialogRequest, DialogAnswer, DialogButton, DialogButtonStyle, DialogReply, Os, blocking,
-    dialog, open_path, os, pick_paths, pick_save_path, reveal_path,
+    dialog, open_path, os, pick_paths, pick_save_path,
 };
 use nsh_core::file_dialog::{FileFilter, OpenDialog, SaveDialog};
 use nsh_core::prelude::*;
@@ -662,13 +662,12 @@ pub(crate) async fn dispatch_call(
             .await
         }
         "shell.openMemory" => {
-            let (path, reveal) = blocking(move || router.memory_file(&params))
+            let path = blocking(move || router.memory_file(&params))
                 .await
                 .map_err(|err| JsError::Error(err.to_string()).with_code("method_failed"))?
                 .map_err(|err| JsError::Error(err.message).with_code(&err.code))?;
             // NSH's own file services, which native code reaches without a capability; `openUrl` stays https-only.
-            let done = if reveal { reveal_path(path).await } else { open_path(path).await };
-            done.map_err(|err| JsError::Error(err).with_code("method_failed"))?;
+            open_path(path).await.map_err(|err| JsError::Error(err).with_code("method_failed"))?;
             Ok(JsonValue::Null)
         }
         "shell.startFresh" => {
