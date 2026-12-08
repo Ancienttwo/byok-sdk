@@ -6,6 +6,7 @@ import { hostname } from 'node:os';
 import path from 'node:path';
 import type { ProviderConfiguration } from '@byok-sdk/bot-collaboration';
 import { autonomyOf, wouldDoRows } from '@byok-sdk/bot-collaboration/host-kit';
+import type { RuntimeModelEntry } from '@byok-sdk/client/adapters';
 import { mergeModelProfile } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import brand from '../../../brand.config.ts';
@@ -137,42 +138,38 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     deviceName: hostname().replace(/\.local$/i, ''),
     watchFacts: watchOptions ? () => watchOptions.facts() : undefined,
   });
-  // ADR-064 D6: the composer offers only the reasoning efforts the runtime's default model takes. They come from the
-  // runtime's own model list, read in the background (the adapter caches it); until then a runtime shows none. A read
+  // ADR-064 D6: each composer's model gets its facts from the runtime's own model list, read in the background
+  // (the adapter caches it); until then a model shows no listed facts. A read
   // that fails or finds the runtime signed out is tried again on a later view, at most once a minute, so signing in
-  // brings the choices without a Host restart. The default model is the entry marked `default` or the `default` alias
-  // (Claude lists its default that way), as the Claude adapter resolves it.
-  const effortLevels = new Map<string, readonly string[]>();
-  const effortReads = new Map<string, { pending: boolean; failedAt?: number }>();
-  const EFFORT_RETRY_MS = 60_000;
-  const readEffortLevels = () => {
+  // brings the choices without a Host restart.
+  const modelLists = new Map<string, readonly RuntimeModelEntry[]>();
+  const modelReads = new Map<string, { pending: boolean; failedAt?: number }>();
+  const MODEL_RETRY_MS = 60_000;
+  const readModelLists = () => {
     for (const adapter of context.adapters) {
       const runtime = adapter.descriptor.id;
-      if (adapter.descriptor.supportsEffort !== true || !adapter.listModels || effortLevels.has(runtime)) continue;
-      const read = effortReads.get(runtime);
-      if (read?.pending === true || (read?.failedAt !== undefined && Date.now() - read.failedAt < EFFORT_RETRY_MS)) continue;
-      effortReads.set(runtime, { pending: true });
+      if (!adapter.listModels || modelLists.has(runtime)) continue;
+      const read = modelReads.get(runtime);
+      if (read?.pending === true || (read?.failedAt !== undefined && Date.now() - read.failedAt < MODEL_RETRY_MS)) continue;
+      modelReads.set(runtime, { pending: true });
       void (async () => {
         try {
           const listed = await adapter.listModels!({ signal: AbortSignal.timeout(30_000) });
-          const model = listed.kind === 'ok'
-            ? listed.models.find(entry => (entry.default === true || entry.id === 'default') && entry.disabled === undefined)
-            : undefined;
-          if (model?.effortLevels !== undefined && model.effortLevels.length > 0) {
-            effortLevels.set(runtime, model.effortLevels);
-            effortReads.set(runtime, { pending: false });
+          if (listed.kind === 'ok') {
+            modelLists.set(runtime, listed.models);
+            modelReads.set(runtime, { pending: false });
             context.changed();
             return;
           }
         } catch {
-          // An unreadable list leaves the runtime without effort choices until the next try.
+          // An unreadable list leaves the runtime without listed model facts until the next try.
         }
-        effortReads.set(runtime, { pending: false, failedAt: Date.now() });
+        modelReads.set(runtime, { pending: false, failedAt: Date.now() });
       })();
     }
   };
   const providersView = (): ProvidersView => {
-    readEffortLevels();
+    readModelLists();
     const now = Date.now();
     const state = conversation.bot.snapshot();
     const configuration: ProviderConfiguration = state.providers?.configuration ?? {};
@@ -189,6 +186,16 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     const exhaustedByKey = new Map(activeExhausted.filter(mark => mark.deviceId === deviceId).map(mark => [mark.provider, mark] as const));
     const models: ProviderModelView[] = [...catalog.choices, ...catalog.providers].map(choice => {
       const template = catalog.models[choice.id];
+      const listed = choice.keyProfile ? undefined : modelLists.get(choice.runtime);
+      const target = template?.payload.target;
+      const selection = target?.lane === 'harness' ? target.selection : undefined;
+      // Match the Claude launcher's selector precedence: native id first, then resolved id; default only for that selection.
+      const model = selection?.mode === 'subscription'
+        ? listed?.find(entry => entry.id === selection.modelId) ?? listed?.find(entry => entry.resolvedId === selection.modelId)
+        : selection?.mode === 'device-default'
+          ? listed?.find(entry => entry.default === true || entry.id === 'default')
+          : undefined;
+      const modelUnavailable = listed === undefined ? undefined : model === undefined ? 'not_listed' : model.disabled?.reason;
       const descriptor = context.runtime.describe(deviceId, choice.runtime);
       const executor = descriptor?.readerResourceFolders === true
         && descriptor.capabilities.resume === true
@@ -217,7 +224,10 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         ...(descriptor?.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
         executor,
         effort: descriptor?.supportsEffort === true,
-        ...(descriptor?.supportsEffort === true && !choice.keyProfile && effortLevels.has(choice.runtime) ? { effortLevels: effortLevels.get(choice.runtime)! } : {}),
+        ...(descriptor?.supportsEffort === true && model?.effortLevels?.length ? { effortLevels: model.effortLevels } : {}),
+        ...(model?.displayName === undefined ? {} : { modelName: model.displayName }),
+        ...(modelUnavailable === undefined ? {} : { modelUnavailable }),
+        admitted: template !== undefined && context.runtime.turnAdmitted(template),
         keyProfile: choice.keyProfile,
         effective,
         ...(quota === undefined ? {} : { quota }),

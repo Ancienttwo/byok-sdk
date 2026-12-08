@@ -35,9 +35,10 @@ export type ModelRelativeSpeed = (typeof MODEL_RELATIVE_SPEEDS)[number];
 export const MODEL_RELATIVE_COSTS = Object.freeze(['low', 'medium', 'high'] as const);
 export type ModelRelativeCost = (typeof MODEL_RELATIVE_COSTS)[number];
 
-/** The 13 logical model ids shipped in MODEL_PROFILES (ADR-064 D2). */
+/** The 14 logical model ids shipped in MODEL_PROFILES (ADR-064 D2). */
 export const LOGICAL_MODEL_IDS = Object.freeze([
   'opus',
+  'sonnet',
   'agy-opus',
   'fable',
   'haiku',
@@ -94,6 +95,17 @@ export const MODEL_PROFILES: Readonly<Record<LogicalModelId, ModelProfile>> = Ob
     relativeSpeed: 'slow',
     relativeCost: 'high',
     bestFor: 'Complex architecture, multi-step tool orchestration, and demanding code or frontend work',
+  }),
+  sonnet: defineProfile({
+    id: 'sonnet',
+    family: 'anthropic',
+    quotaAccount: 'claude',
+    routes: [route('claude', 'sonnet', 'high')],
+    tier: 'deep',
+    capabilities: ['coding', 'frontend', 'vision', 'long_context', 'reasoning', 'tool_reliability'],
+    relativeSpeed: 'medium',
+    relativeCost: 'medium',
+    bestFor: 'Everyday coding, writing, and analysis at balanced speed and cost',
   }),
   'agy-opus': defineProfile({
     id: 'agy-opus',
