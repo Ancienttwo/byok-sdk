@@ -40,6 +40,8 @@ export interface PresenceRuntimeCapabilities {
   readonly effort: boolean;
   readonly serviceTier?: boolean;
   readonly serviceTierFallback?: boolean;
+  /** Runs device-managed sign-ins named by an offer's `target.account` (ADR-066). */
+  readonly accounts?: boolean;
   readonly byokProviderId?: string;
   readonly isolation?: {
     readonly userInstructions?: boolean;
@@ -82,7 +84,7 @@ export function freezePresenceHarnessFact(runtime: PresenceHarnessFact): Presenc
       selectionModes: Object.freeze([...capabilities.selectionModes]),
       ...(capabilities.defaultModelModes === undefined ? {} : { defaultModelModes: Object.freeze([...capabilities.defaultModelModes]) }),
       effort: capabilities.effort,
-      ...definedFlags(capabilities, ['serviceTier', 'serviceTierFallback']),
+      ...definedFlags(capabilities, ['serviceTier', 'serviceTierFallback', 'accounts']),
       ...(capabilities.byokProviderId === undefined ? {} : { byokProviderId: capabilities.byokProviderId }),
       ...(capabilities.isolation === undefined ? {} : {
         isolation: Object.freeze(definedFlags(capabilities.isolation, ['userInstructions', 'userOutputStyle', 'userMemory', 'userSkills', 'userHookContext', 'userMcpServers', 'sessionPersistence'])),

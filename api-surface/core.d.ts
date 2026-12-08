@@ -1152,6 +1152,7 @@ export interface PresenceRuntimeCapabilities {
     readonly effort: boolean;
     readonly serviceTier?: boolean;
     readonly serviceTierFallback?: boolean;
+    readonly accounts?: boolean;
     readonly byokProviderId?: string;
     readonly isolation?: {
         readonly userInstructions?: boolean;
