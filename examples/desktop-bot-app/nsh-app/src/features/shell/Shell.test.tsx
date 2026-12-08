@@ -113,7 +113,7 @@ function botShell(
     }
     if (method === "bot.library") return { botId: params?.botId, threads: [] };
     if (method === "bot.memory") {
-      return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
+      return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false, modifiedAt: "2026-12-07T10:00:00.000Z", text: "" }, notes: null, lastDream: null, nextDream: null };
     }
     if (method === "activity.cards") return [];
     if (method === "settings.loginItem") return { supported: true, enabled: false };

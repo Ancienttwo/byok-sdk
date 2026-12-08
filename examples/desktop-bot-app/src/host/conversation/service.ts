@@ -16,7 +16,7 @@ import { compareNewestFirst, newestFirst, type ArtifactPlace } from '../threads/
 import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
-import { memoryFilePath, readMemoryFiles } from './memory.ts';
+import { memoryFilePath, readMemoryFiles, readMemoryNote } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
 import { cardActivity, cardItem } from './cards.ts';
 import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
@@ -481,11 +481,21 @@ export class ConversationService {
 
   /** A Bot's memory files in its Agent home and its last dream. An archived Bot keeps its home, so it answers too. */
   async memory(params: unknown): Promise<BotMemory> {
-    const botId = text(record(params, 'bot.memory').botId, 'botId');
+    const input = record(params, 'bot.memory');
+    const botId = text(input.botId, 'botId');
+    const asked = input.note === undefined || input.note === null ? undefined : text(input.note, 'note');
     if (!this.#store.bots().some(bot => bot.id === botId)) throw new StoreConflictError(`Unknown Bot ${botId}`);
     const last = this.#conversation.bot.snapshot().dreams?.bots[botId]?.last, next = this.#conversation.bot.nextDream(botId);
+    const home = path.join(this.#agentHomes, botId);
+    const files = await readMemoryFiles(home);
+    let note: BotMemory['note'];
+    if (asked !== undefined) {
+      note = await readMemoryNote(home, files.notes?.files ?? [], asked).catch(() => undefined);
+      if (note === undefined) throw new BridgeError('invalid_params', `Bot ${botId} has no note ${asked}`);
+    }
     return {
-      ...(await readMemoryFiles(path.join(this.#agentHomes, botId))),
+      ...files,
+      ...(note === undefined ? {} : { note }),
       lastDream: last === undefined ? null : {
         outcome: last.outcome, at: new Date(last.at).toISOString(),
         ...(last.reason === undefined ? {} : { reason: last.reason }),

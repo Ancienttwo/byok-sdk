@@ -36,6 +36,10 @@ it('ADR-057 D2 / #881: splits coordinator and executor prompts, narrows per role
   expect(COORDINATOR_SYSTEM_PROMPT).toContain("You are the owner's coordinator (main thread)");
   expect(COORDINATOR_SYSTEM_PROMPT).toContain('Never edit files or run tasks directly yourself');
   expect(COORDINATOR_SYSTEM_PROMPT).toContain('ContextPack.providers');
+  // Claude Projects-style split: main answers from what it has or one quick lookup; multi-step work goes to a thread first.
+  expect(COORDINATOR_SYSTEM_PROMPT).toContain('call open_thread right away, before any tool use');
+  expect(EXECUTOR_SYSTEM_PROMPT).not.toContain('before any tool use');
+  expect(systemPrompt(['ask_user'], undefined, 'coordinator')).not.toContain('one quick lookup');
   expect(COORDINATOR_SYSTEM_PROMPT).toContain('ContextPack.threads');
   expect(COORDINATOR_SYSTEM_PROMPT).toContain("open a new thread");
   expect(COORDINATOR_SYSTEM_PROMPT).toContain("Forwarded to 'X'");

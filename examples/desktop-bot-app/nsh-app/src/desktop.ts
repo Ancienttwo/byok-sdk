@@ -340,12 +340,6 @@ const KEYCAPS: Readonly<Record<"macos" | "other", Keycaps>> = {
  */
 export const showsInWindowAppMenu = (): boolean => platform.os !== "macos";
 
-/** "Show in Finder" in the file manager's own name: Finder on macOS, File Explorer on Windows (#2704). */
-export function revealInFileManagerLabel(): string {
-  if (platform.os === "macos") return t("memory.showInFinder");
-  return t(platform.os === "windows" ? "memory.showInExplorer" : "memory.showInFolder");
-}
-
 /** The height of the window's title bar where the app draws it on macOS: the column tops' 52 pt (`h-13`). */
 export const MAC_TITLE_BAR_HEIGHT = 52;
 

@@ -13,11 +13,11 @@ publication authorization. Follow the
 
 ## Upgrade manifest
 
-The [0.50.0 candidate](v0.50.0.md) carries the 0.49.0 → 0.50.0 manifest
+The [0.50.0 release](v0.50.0.md) carries the 0.49.0 → 0.50.0 manifest
 with 26 breaking and 12 additive entries. Follow the
-[Host upgrade checklist](host-upgrade-0.50.0.md). After publication the cut
-manifest is archived at `packages/client/upgrade-history/0.49.0-0.50.0.json`
-and the baseline is rebaselined to the published snapshot. Subsequent changes
+[Host upgrade checklist](host-upgrade-0.50.0.md). The cut manifest is archived
+at `packages/client/upgrade-history/0.49.0-0.50.0.json` and the baseline
+reflects the published snapshot. Subsequent changes
 belong to the [next-MINOR checklist](host-upgrade-next-minor.md).
 
 The [0.49.0 release](v0.49.0.md) carries the 0.48.0 → 0.49.0 manifest

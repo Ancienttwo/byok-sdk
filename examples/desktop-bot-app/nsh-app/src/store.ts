@@ -33,7 +33,9 @@ import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protoc
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
-export type InspectorTab = "threads" | "library" | "preview" | "settings";
+export type InspectorTab = "threads" | "library" | "preview" | "settings" | "memory";
+/** What the right panel's memory tab shows (owner 2026-12-08, board P-EditBotMemory): `MEMORY.md`, the notes, or one note. */
+export type MemoryTabView = { readonly kind: "resident" } | { readonly kind: "notes" } | { readonly kind: "note"; readonly name: string };
 /** The sections of a Bot's settings tab (owner 2026-12-07, board P-EditBot). */
 export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
 /**
@@ -65,7 +67,7 @@ export const SETTINGS_NAV: readonly { readonly advanced: boolean; readonly pages
 /** The settings pages in navigation order. */
 export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_NAV.flatMap((group) => group.pages);
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
-export const INSPECTOR_TABS: readonly Exclude<InspectorTab, "settings">[] = ["threads", "library", "preview"];
+export const INSPECTOR_TABS: readonly Exclude<InspectorTab, "settings" | "memory">[] = ["threads", "library", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
 export const INSPECTOR_MIN_WINDOW_WIDTH = 1100;
 
@@ -89,6 +91,8 @@ const previewTabOpenSignal = signal(false);
 /** The selected Bot's settings are a closable tab: shown once opened (Edit Bot…, `mod+e`) until its ✕ closes it. */
 const botSettingsTabOpenSignal = signal(false);
 const botSettingsSectionSignal = signal<BotSettingsSection>("profile");
+/** The selected Bot's memory, a note list or a note, as a closable tab beside its settings, with the Bot it opened for; null while closed. */
+const memoryTabSignal = signal<{ readonly botId: string | null; readonly view: MemoryTabView } | null>(null);
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
@@ -435,15 +439,51 @@ export const botMemory = resource(
   async (source) => ({ botId: source.botId, memory: await bridge.call("bot.memory", { botId: source.botId }) }),
 );
 
-/** Reads `bot.memory` again (the Retry of a failed read). */
 /**
- * #2704: opens the Bot's `MEMORY.md` in its default app, or with `reveal` shows it in Finder / File Explorer. The shell
- * asks the Host for the path, so the app names only the Bot.
+ * #2704: opens the Bot's `MEMORY.md` in the system's own editor (the memory tab's Edit). The shell asks the Host for the
+ * path, so the app names only the Bot.
  */
-export function openBotMemory(botId: string, reveal: boolean): Promise<null> {
-  return bridge.call("shell.openMemory", { botId, reveal });
+export function editBotMemoryElsewhere(botId: string): Promise<null> {
+  return bridge.call("shell.openMemory", { botId });
 }
 
+/**
+ * What the memory tab shows for the selected Bot; null while it is closed. A note belongs to the Bot it opened for, so
+ * once another Bot is selected the tab lists that Bot's notes instead.
+ */
+export function memoryTab(): MemoryTabView | null {
+  const state = memoryTabSignal();
+  if (state === null) return null;
+  return state.view.kind === "note" && state.botId !== selectedBotId() ? { kind: "notes" } : state.view;
+}
+
+/** Opens the memory tab on `view` beside the Bot's settings (查看, a note in the list), and shows it. */
+export function openMemoryTab(view: MemoryTabView): void {
+  batch(() => {
+    memoryTabSignal.set({ botId: untracked(selectedBotId), view });
+    showInspectorTab("memory");
+  });
+}
+
+/** The memory tab's ✕: takes the tab away; while it showed, the settings tab shows if open, else Threads. */
+export function closeMemoryTab(): void {
+  batch(() => {
+    memoryTabSignal.set(null);
+    if (untracked(inspectorSignal) === "memory") inspectorSignal.set(untracked(botSettingsTabOpenSignal) ? "settings" : "threads");
+  });
+}
+
+/** The note the memory tab shows, read with `bot.memory`'s `note` while that tab shows it. */
+export const botMemoryNote = resource(
+  () => {
+    const view = memoryTab(), botId = selectedBotId();
+    return hostReady() && view?.kind === "note" && inspectorSignal() === "memory" && botId !== null
+      ? { botId, name: view.name, tick: stateHintCount() + botMemoryReloadSignal() } : false;
+  },
+  async (source) => ({ botId: source.botId, memory: await bridge.call("bot.memory", { botId: source.botId, note: source.name }) }),
+);
+
+/** Reads `bot.memory` again (the Retry of a failed read). */
 export function reloadBotMemory(): void {
   botMemoryReloadSignal.update((n) => n + 1);
 }

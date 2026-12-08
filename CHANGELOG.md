@@ -3,11 +3,12 @@
 ## Unreleased
 
 - **Changed (desktop).** The centre always shows the Bot's own conversation. Opening a thread (a Threads row, a thread card, the activity pill, Forward, New thread) opens its conversation and message field in a closable right-panel tab, so you talk to the Bot or to a thread directly. The right panel can be dragged up to 960 pt wide. Back to Main (`mod+[`) is gone.
+- **Changed (desktop example).** A Bot's memory and notes open in a tab of the right panel, rendered in the app, instead of an outside editor or Finder. The memory section says what the Bot remembers in plain words, without sizes or file names. `bot.memory` returns the memory text and the note list, and reads one note by `note`.
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
-## 0.50.0 — 2026-12-08 (candidate)
+## 0.50.0 — 2026-12-08 (published)
 
-[Candidate notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
+[Release notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
 
 0.50.0 keeps wire v9 and makes one K8 format switch (ledger format 9, hosted store version 8, switch export version 4) for the coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847) and request origin (ADR-065). K8 ledgers and hosted stores written by 0.49.x are refused and rebuilt, not migrated. The desktop bridge moves to version 28. The manifest has 26 breaking and 12 additive entries.
 
