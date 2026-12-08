@@ -708,3 +708,24 @@ export type {
 
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
+
+export {
+  RuntimeAccounts,
+  claudeKeychainService,
+  type RuntimeAccountsOptions,
+  type RuntimeAccountsView,
+  type SignInTarget,
+} from './accounts/runtime-accounts.js';
+export { RuntimeAccountStoreError, ACCOUNT_LABEL_MAX, type RuntimeAccount, type RuntimeAccountIdentity } from './accounts/account-store.js';
+export {
+  SIGN_IN_ARGS,
+  SIGN_IN_ORIGINS,
+  SIGN_IN_TIMEOUT_MS,
+  signInUrl,
+  type SignInChange,
+  type SignInError,
+  type SignInPhase,
+  type SignInProcess,
+  type SignInSpawn,
+  type SignInView,
+} from './accounts/account-sign-in.js';

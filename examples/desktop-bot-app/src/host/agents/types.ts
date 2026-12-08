@@ -1,42 +1,39 @@
+import type { SignInView } from '@byok-sdk/client';
+
+export type { SignInChange, SignInError, SignInPhase, SignInView } from '@byok-sdk/client';
+
 /**
- * Where one sign-in stands: `starting` until the login program prints its link, `waiting` while the person signs in
- * in the browser, `verifying` after they pasted a code, then `signedIn`, `failed` or `cancelled`.
+ * One account of an AI: `accountId` null is the AI's own default sign-in (the one its app uses), a string a managed
+ * account the daemon keeps in its own folder (ADR-066).
  */
-export type SignInPhase = 'starting' | 'waiting' | 'verifying' | 'signedIn' | 'failed' | 'cancelled';
-
-export interface SignInView {
-  readonly sessionId: string;
-  readonly runtime: string;
-  readonly phase: SignInPhase;
-  /** The sign-in page, once the login program printed it; always on the AI's `AGENT_SIGN_IN_ORIGINS`. */
-  readonly url?: string;
-  /** A one-time code the person types on that page (device sign-in). */
-  readonly userCode?: string;
-  /** The program asks for a code the browser shows when it cannot hand the sign-in back by itself. */
-  readonly needsCode?: boolean;
-  /** When the Host gives up waiting (ISO time). */
-  readonly expiresAt: string;
-  /** Why a `failed` sign-in failed, in the app's words: `not_installed`, `timeout`, `exited`, `no_link`. */
-  readonly error?: string;
-}
-
-/** One account of an AI. `accountId` null is the account the AI's own app is signed in to (#2885 adds managed ones). */
 export interface AgentAccountView {
   readonly accountId: string | null;
+  /** The person's name for a managed account; empty until they give one (the app shows "Account N"). */
+  readonly label: string;
+  /** The email the account signed in with, so the person can tell accounts apart; absent for the default sign-in. */
+  readonly email?: string;
+  /** A paused account takes no new work. The default sign-in is never paused. */
+  readonly paused: boolean;
   /** The latest sign-in of this account this Host run, until another starts. */
   readonly signIn: SignInView | null;
 }
 
 export interface AgentRuntimeAccounts {
   readonly runtime: string;
+  /** Whether this AI runs several accounts side by side, so the page offers "add another account". */
+  readonly multiple: boolean;
+  /** The default sign-in first, then managed accounts in the person's order. */
   readonly accounts: readonly AgentAccountView[];
+  /** The latest "add another account" sign-in; the account appears in `accounts` once it succeeded. */
+  readonly adding: SignInView | null;
 }
+
+/** The result of renaming, pausing or removing a managed account. */
+export type AgentAccountChange =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: 'account_not_found'; readonly message: string };
 
 /** Every AI the app can sign in to by itself, with its accounts. */
 export interface AgentsView {
   readonly runtimes: readonly AgentRuntimeAccounts[];
 }
-
-export type SignInChange =
-  | ({ readonly ok: true } & SignInView)
-  | { readonly ok: false; readonly code: 'not_installed' | 'unsupported' | 'no_session' | 'busy'; readonly message: string };

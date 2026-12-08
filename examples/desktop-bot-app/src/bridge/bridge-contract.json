@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "bridgeVersion": 29,
+  "bridgeVersion": 30,
   "coreMethods": [
     "hello",
     "status",
@@ -101,6 +101,9 @@
     "agents.signInStart",
     "agents.signInCancel",
     "agents.signInSubmitCode",
+    "agents.rename",
+    "agents.setPaused",
+    "agents.remove",
     "tools.scan",
     "tools.import",
     "tools.catalog",
@@ -230,6 +233,9 @@
     "agents.signInStart",
     "agents.signInCancel",
     "agents.signInSubmitCode",
+    "agents.rename",
+    "agents.setPaused",
+    "agents.remove",
     "tools.scan",
     "tools.import",
     "tools.catalog",

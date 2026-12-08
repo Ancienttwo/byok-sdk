@@ -21,7 +21,7 @@ import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
-import type { AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
+import type { AgentAccountChange, AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
 import type { ToolsAddResult, ToolsCatalogView, ToolsImportResult, ToolsScanView } from "../../src/bridge/domains/tools.ts";
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
@@ -428,7 +428,8 @@ export const agentsView = resource(
     // While a sign-in runs, read again on a timer too: the login program ends on its own time, and a missed hint
     // must not leave the panel open.
     const running = view?.runtimes.some((entry) =>
-      entry.accounts.some((account) => account.signIn !== null && SIGN_IN_RUNNING.has(account.signIn.phase)),
+      [...entry.accounts.map((account) => account.signIn), entry.adding]
+        .some((signIn) => signIn !== null && SIGN_IN_RUNNING.has(signIn.phase)),
     );
     if (!info.signal.aborted && running === true) {
       signInRereadTimer = setTimeout(() => agentsReloadSignal.update((n) => n + 1), BUSY_REREAD_MS);
@@ -439,12 +440,34 @@ export const agentsView = resource(
 
 const SIGN_IN_RUNNING: ReadonlySet<string> = new Set(["starting", "waiting", "verifying"]);
 
-/** Starts, cancels or finishes a sign-in, then reads the view again (the Host's hint also does). */
+/** Renames, pauses or removes one of an AI's other accounts (#2885), then reads the view again. */
+export async function changeAgentAccount(
+  runtime: string,
+  accountId: string,
+  change: { label: string } | { paused: boolean } | { remove: true },
+): Promise<AgentAccountChange> {
+  try {
+    if ("label" in change) return await bridge.call("agents.rename", { runtime, accountId, label: change.label });
+    if ("paused" in change) return await bridge.call("agents.setPaused", { runtime, accountId, paused: change.paused });
+    return await bridge.call("agents.remove", { runtime, accountId });
+  } finally {
+    agentsReloadSignal.update((n) => n + 1);
+  }
+}
+
+/**
+ * Starts, cancels or finishes a sign-in, then reads the view again (the Host's hint also does). `start` signs in the
+ * AI's own account, or with `accountId` one of its other accounts again; `add` signs in another account (#2885).
+ */
 export async function signInAgent(
-  action: { start: string } | { cancel: string } | { sessionId: string; code: string },
+  action: { start: string; accountId?: string } | { add: string } | { cancel: string } | { sessionId: string; code: string },
 ): Promise<SignInChange> {
   try {
-    if ("start" in action) return await bridge.call("agents.signInStart", { runtime: action.start });
+    if ("start" in action) {
+      return await bridge.call("agents.signInStart", action.accountId === undefined
+        ? { runtime: action.start } : { runtime: action.start, accountId: action.accountId });
+    }
+    if ("add" in action) return await bridge.call("agents.signInStart", { runtime: action.add, add: true });
     if ("cancel" in action) return await bridge.call("agents.signInCancel", { sessionId: action.cancel });
     return await bridge.call("agents.signInSubmitCode", action);
   } finally {
