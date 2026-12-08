@@ -13,6 +13,7 @@ import {
 import type { RuntimeAdapter } from '@byok-sdk/client';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { executionCatalog } from '../host/conversation/catalog.ts';
+import { WIDGET_GUIDANCE, WIDGET_TOOLSET_ID } from '../host/widgets/protocol.ts';
 import { catalogEntryFor, ProviderProfiles } from '../host/keys/catalog.ts';
 import { refusalReceipt, runCustody } from './child.ts';
 import { CustodyError, type CustodyAnswer, type CustodyChange, type CustodyReceipt, type CustodyRequest, type CustodyStatusOf } from './protocol.ts';
@@ -108,6 +109,11 @@ describe('custody child', () => {
     const effortful = { descriptor: { ...subscribed.descriptor, supportsEffort: true } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
     expect(executionCatalog(brand, 'device', [effortful], []).models['claude:opus']!.payload.target).toMatchObject({ effort: 'high' });
     expect(executionCatalog(brand, 'device', [claude], []).providers).toEqual([]);
+    // #2922: every template, Bot model and thread provider alike, carries the widget guidance after the brand instruction
+    // when the Host has its widget toolset, so main and every thread present figures in widgets on any runtime.
+    const widgets = executionCatalog(brand, 'device', [subscribed], [], [WIDGET_TOOLSET_ID]);
+    for (const template of Object.values(widgets.models)) expect(template.payload.instruction).toBe(`reply\n\n${WIDGET_GUIDANCE}`);
+    expect(catalog.models.pi!.payload.instruction).toBe('reply');
     const colliding = { descriptor: { ...pi.descriptor, id: 'pi:writer' } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
     expect(() => executionCatalog(brand, 'device', [pi, colliding], [profile!])).toThrow('Runtime pi:writer collides with the keys profile writer');
     // A store that is neither absent nor accepted refuses with the store's own reason.

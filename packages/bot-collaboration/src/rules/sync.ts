@@ -30,6 +30,11 @@ export interface FreezeExecution {
     readonly agentMemoryCommit?: HostOfferPlainPayload['agentMemoryCommit'];
     readonly coordinator?: true;
     readonly preparation?: unknown;
+    /**
+     * The Host's base instruction, which follows K8's role prompt in every frozen Bot Turn instruction (`withHostInstruction`).
+     * The Host admits only text here (`checkHostInstructions`).
+     */
+    readonly instruction?: unknown;
     /** Read only by a sealed routine freeze, which needs the Agent its template is sealed for. */
     readonly agentRef?: { readonly agentId: string; readonly profileRevision: string } };
 }
@@ -379,7 +384,8 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   try {
     schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, turn.origin === 'cloud' ? undefined : options.draftChoices?.(turn.botId), historyTurnIds, providers, options.threadOverviewMeta);
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
-      history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator, session?.mode);
+      history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator, session?.mode,
+      hostInstructionOf(executionBot.execution));
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
@@ -436,6 +442,11 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
  * A missing execution template of the Bot's model (#1357) is a device state that a reseal cannot fix, so `syncTurn` blocks
  * the Turn before this, until the Host provides the template.
  */
+/** The text of a Bot template's `instruction`. A blob reference is refused when the Host admits the template. */
+export function hostInstructionOf(execution: { readonly payload: { readonly instruction?: unknown } }): string | undefined {
+  const { instruction } = execution.payload;
+  return typeof instruction === 'string' ? instruction : undefined;
+}
 function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state: SyncState<E>, turn: Turn, routine: SealedRoutineRef,
   bot: SyncBot<E>, options: SyncOptions<R>, publish: Publish): SyncStep<E> | undefined {
   const template = options.sealedTemplate?.(routine), current = bot.execution.payload.agentRef;

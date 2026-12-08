@@ -243,19 +243,28 @@ export interface InstructionLimits {
  */
 export function turnInstruction<R extends ContextRoutine>(state: ContextState, history: ContextHistory, turn: Turn, limits: InstructionLimits,
   routines: readonly R[] = [], actions?: readonly string[], watch?: WatchContext,
-  crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY, coordinator?: CoordinatorContext) {
+  crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY, coordinator?: CoordinatorContext, hostInstruction?: string) {
   const role = turnRole(state, turn.botId, turn);
   const cloud = turn.origin === 'cloud';
   const basePrompt = role === 'room_slot' ? ROOM_SYSTEM_PROMPT
     : systemPrompt(actions, role === 'watch_hit' ? undefined : watch?.connection, role === 'coordinator' ? 'coordinator' : 'executor', turn.origin);
-  const prompt = autonomyOf(state.team.bots[turn.botId]) === 'observe'
+  const modePrompt = autonomyOf(state.team.bots[turn.botId]) === 'observe'
     ? `${basePrompt}\n\nYou are in observe mode. Autonomous actions (autonomous open_thread, cross-Bot delegate${cloud ? '' : ', create_routine'}, room_call) are recorded as observations instead of executed; owner-input open_thread runs directly.`
     : basePrompt;
+  const prompt = withHostInstruction(modePrompt, hostInstruction);
   const cross = isCrossBot(turn);
   const request = cross ? crossBotRequest(state, turn) : turn.request;
   const context = turnContext(state, history, turn, limits.turnLimit,
     cross ? limits.instructionMaxBytes - instructionOverhead(prompt) : limits.contextMaxBytes, cross ? request : undefined, cloud ? [] : routines, limits.handoff, cloud ? undefined : watch, crossBotResourcePolicy, coordinator);
   return { context, instruction: `${prompt}\n\nRequest:\n${request}\n\nContextPack:\n${JSON.stringify(context)}` };
+}
+/**
+ * The Host's base instruction (the `instruction` of the Bot's execution template) follows K8's role prompt on every Bot
+ * Turn, on every runtime: it is where a Host says how its product presents answers, such as its widgets. Blank: none.
+ */
+export function withHostInstruction(prompt: string, hostInstruction: string | undefined): string {
+  const host = hostInstruction?.trim();
+  return host ? `${prompt}\n\n${host}` : prompt;
 }
 /** The stored Turn and row tables that a Bot's history selects from. */
 export interface BotHistoryState {
@@ -311,7 +320,7 @@ export function botTurnInstruction<R extends ContextRoutine>(state: ContextState
   routines: readonly R[] = [], injected?: readonly ContextTurn[], room?: readonly RoomMessage[], actions?: readonly string[],
   injectedBackground?: readonly ContextTurn[], watch?: WatchContext,
   crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY, coordinator?: CoordinatorContext,
-  sessionMode?: 'fresh' | 'resume') {
+  sessionMode?: 'fresh' | 'resume', hostInstruction?: string) {
   let history = botHistory(state, turn, injected, room, injectedBackground);
   if (sessionMode && turn.threadId !== undefined) {
     const previous = Object.values(state.turns).filter(row => row.id !== turn.id && row.threadId === turn.threadId && row.endSeq !== undefined)
@@ -341,7 +350,7 @@ export function botTurnInstruction<R extends ContextRoutine>(state: ContextState
       history = { ...history, turns: [turn], cards: [], questions: [], threadDigest: { conclusions, openItems } };
     }
   }
-  return turnInstruction(state, history, turn, limits, routines, actions, watch, crossBotResourcePolicy, coordinator);
+  return turnInstruction(state, history, turn, limits, routines, actions, watch, crossBotResourcePolicy, coordinator, hostInstruction);
 }
 export const DEFAULT_CONTEXT_MAX_BYTES = HISTORY_MAX_BYTES;
 export const DEFAULT_CONTEXT_TURN_LIMIT = 12;

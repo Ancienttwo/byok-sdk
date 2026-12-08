@@ -8,6 +8,7 @@ import type { HostJobHandler, Routine } from '@byok-sdk/server/execution-core';
 import { HostLedger, type Conclusion } from '@byok-sdk/server/execution-core';
 import { canonical, hash, isOccurrenceIntentKey, project, setLifecycle, time, type ApplicationRows, type ExecutionTemplate, type Json, type LedgerState } from '@byok-sdk/server/execution-core';
 import { turnForIntent } from './rules/turn.js';
+import { withHostInstruction } from './rules/context.js';
 import { intentFor, intentKeyFor, stateOf, type CollaborationState, type MessageRef, type Thread, type ThreadCleanupIntent, type Turn } from './model.js';
 import { BOT_ACTIVE_THREADS_MAX, isMainThread, mainThreadId, ownerThreadId, routineThreadId, threadOf, threadStatus, type ThreadOverviewMeta, type ThreadRuntimeFacts, type ThreadStatus } from './rules/threads.js';
 import { autoCloseIdleThreads, completeThreadCleanup, readyThreadCleanups, settleThreadCleanups } from './rules/thread-actions.js';
@@ -332,6 +333,7 @@ export class BotCollaboration {
   private readonly handoff: HandoffPackBudgets;
   private readonly dreaming: DreamPolicy | undefined;
   private readonly instructionMaxBytes: number;
+  private readonly promptBound: string;
   private readonly deviceConcurrency: number;
   private readonly timers: DelegationTimers;
   /** User-adjustable per-root duration/cost budget (ADR-041 §6.2). */
@@ -424,6 +426,8 @@ export class BotCollaboration {
     const promptBound = this.watch ? SYSTEM_PROMPT_MAX : options.originPolicies?.cloud ? CLOUD_SYSTEM_PROMPT_BOUND : SYSTEM_PROMPT;
     const minimum = minimumInstructionBytes(promptBound);
     if (this.instructionMaxBytes < minimum) throw new Error(`instructionMaxBytes must be at least ${minimum}`);
+    this.promptBound = promptBound;
+    this.checkHostInstructions(this.models());
     this.dreaming = dreamPolicy(options.dreaming);
     if (this.dreaming) checkDreamInstruction(this.instructionMaxBytes);
     this.timers = { cancelGraceMs: time(options.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS), uncertainAfterMs: time(options.uncertainAfterMs ?? REPLY_UNCERTAIN_AFTER_MS) };
@@ -490,6 +494,20 @@ export class BotCollaboration {
   }
   private models(): Record<string, BotExecutionTemplate> { return this.options.models ?? { default: this.options.execution }; }
   /**
+   * Each template's `instruction` is the Host's base instruction, which every frozen Bot Turn carries after the role prompt
+   * (`withHostInstruction`). It must be text, and a Cross-Bot Turn with it must still fit `instructionMaxBytes`.
+   */
+  private checkHostInstructions(models: Readonly<Record<string, BotExecutionTemplate>>): void {
+    for (const [name, template] of Object.entries(models)) {
+      const { instruction } = template.payload;
+      if (typeof instruction !== 'string') throw new Error(`The instruction of model ${name} must be text`);
+      const minimum = minimumInstructionBytes(withHostInstruction(this.promptBound, instruction));
+      if (this.instructionMaxBytes < minimum) {
+        throw new Error(`The instruction of model ${name} needs instructionMaxBytes of at least ${minimum}`);
+      }
+    }
+  }
+  /**
    * Replaces the Host's model templates at run time (#1357), for example after a device key changed. Each unarchived Bot takes
    * the template of its model; a Turn frozen before keeps its execution. No profile revision, readiness or persona projection
    * changes. A Bot whose model is missing keeps its Turns blocked until a later call provides it. A template that fails the
@@ -498,6 +516,7 @@ export class BotCollaboration {
   setModels(models: Readonly<Record<string, BotExecutionTemplate>>): Promise<void> {
     return this.exclusive(async () => {
       const next = structuredClone(models);
+      this.checkHostInstructions(next);
       const keys = Object.keys(next);
       // The model/provider names enter the coordinator schema, as at construction.
       outcomeSchema(this.options.botId, stateOf({}), undefined, keys, [], this.offer, undefined, undefined, undefined, keys.slice(0, PROVIDER_ENUM_MAX));
