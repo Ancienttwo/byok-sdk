@@ -8,10 +8,12 @@
       "module": "byok-nsh-adapter"
     },
     {
-      "name": "nsh-kline",
+      "name": "fin-ui",
       "version": "0.1.0",
-      "path": "../native/nsh-kline",
-      "module": "nsh-kline"
+      "source": "git+https://github.com/aimpact-inc/fin-ui?rev=d95671361153aa19a83a12832f81cee21d58fa13",
+      "commit": "d95671361153aa19a83a12832f81cee21d58fa13",
+      "dir": "github.com/aimpact-inc/fin-ui/0.1.0",
+      "module": "fin-ui"
     }
   ]
 }

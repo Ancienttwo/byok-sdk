@@ -1,13 +1,13 @@
+import {
+  ChangeListCard, EventTimelineCard, FinancialTrendChart, KpiStrip, MetricCompareCard, MetricTableCard,
+  PeerComparisonChart, PriceChart, PriceTrendChart, RelativeTrendChart, ShareholdingCard, StatementChart,
+  ValuationSensitivityCard,
+} from "fin-ui";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { FinanceComponent } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import type { PriceConvention } from "../../../components/price.ts";
-import {
-  ChangeListCard, EventTimelineCard, KpiStripCard, MetricCompareCard, MetricTableCard, ShareholdingCard, ValuationSensitivityCard,
-} from "./cards.tsx";
-import {
-  FinancialTrendChart, PeerComparisonChart, PriceChart, PriceTrendChart, RelativeTrendChart, StatementChart,
-} from "./charts.tsx";
+import { openAllowedExternalUrl } from "../../../links.ts";
 import { LABELS } from "./labels.ts";
 
 /**
@@ -42,51 +42,53 @@ export interface FinanceBodyProps {
 
 /** The drawing of one finance item. The component never changes while it is mounted, so the branch is chosen once. */
 export function FinanceBody(props: FinanceBodyProps) {
+  // The two locale and price convention unions use the same wire values in fin-ui.
   const label = () => props.item.props.title || LABELS[props.locale].components[props.item.component];
   switch (props.item.component) {
     case "metric_compare":
-      return <MetricCompareCard item={props.item} locale={props.locale} convention={props.priceConvention} />;
+      return <MetricCompareCard snapshot={props.item.snapshot} props={props.item.props} locale={props.locale} convention={props.priceConvention} />;
     case "statement_chart":
-      return <StatementChart snapshot={props.item.snapshot} label={label()} locale={props.locale} />;
+      return <StatementChart snapshot={props.item.snapshot} accessibilityLabel={label()} locale={props.locale} convention={props.priceConvention} />;
     case "price_chart":
-      return <PriceChart snapshot={props.item.snapshot} label={label()} locale={props.locale} />;
+      return <PriceChart snapshot={props.item.snapshot} accessibilityLabel={label()} locale={props.locale} convention={props.priceConvention} />;
     case "price_trend":
       return (
         <PriceTrendChart
           snapshot={props.item.snapshot}
           overlay={props.item.props.overlay}
           indicator={props.item.props.indicator}
-          label={label()}
+          accessibilityLabel={label()}
           locale={props.locale}
           convention={props.priceConvention}
         />
       );
     case "relative_trend":
       return (
-        <RelativeTrendChart snapshot={props.item.snapshot} label={label()} locale={props.locale} convention={props.priceConvention} />
+        <RelativeTrendChart snapshot={props.item.snapshot} accessibilityLabel={label()} locale={props.locale} convention={props.priceConvention} />
       );
     case "financial_trend":
-      return <FinancialTrendChart snapshot={props.item.snapshot} label={label()} locale={props.locale} />;
+      return <FinancialTrendChart snapshot={props.item.snapshot} accessibilityLabel={label()} locale={props.locale} convention={props.priceConvention} />;
     case "shareholding":
-      return <ShareholdingCard item={props.item} locale={props.locale} />;
+      return <ShareholdingCard snapshot={props.item.snapshot} locale={props.locale} />;
     case "peer_comparison":
-      return <PeerComparisonChart snapshot={props.item.snapshot} label={label()} locale={props.locale} />;
+      return <PeerComparisonChart snapshot={props.item.snapshot} accessibilityLabel={label()} locale={props.locale} convention={props.priceConvention} />;
     case "metric_table":
-      return <MetricTableCard item={props.item} locale={props.locale} />;
+      return <MetricTableCard snapshot={props.item.snapshot} props={props.item.props} locale={props.locale} />;
     case "event_timeline":
       return (
         <EventTimelineCard
-          item={props.item}
+          snapshot={props.item.snapshot}
           locale={props.locale}
-          allowedOrigins={props.allowedOrigins}
-          onExpand={props.onExpand}
+          allowedOrigins={[...props.allowedOrigins]}
+          onExpand={() => props.onExpand()}
+          onOpenLink={({ url }) => void openAllowedExternalUrl(url, props.allowedOrigins)}
         />
       );
     case "change_list":
-      return <ChangeListCard item={props.item} locale={props.locale} convention={props.priceConvention} />;
+      return <ChangeListCard snapshot={props.item.snapshot} locale={props.locale} convention={props.priceConvention} />;
     case "kpi_strip":
-      return <KpiStripCard item={props.item} locale={props.locale} convention={props.priceConvention} />;
+      return <KpiStrip snapshot={props.item.snapshot} locale={props.locale} convention={props.priceConvention} />;
     case "valuation_sensitivity":
-      return <ValuationSensitivityCard item={props.item} locale={props.locale} convention={props.priceConvention} />;
+      return <ValuationSensitivityCard snapshot={props.item.snapshot} locale={props.locale} convention={props.priceConvention} />;
   }
 }

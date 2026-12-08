@@ -72,31 +72,31 @@ type Kpi = FinanceSnapshotMap["kpi_strip"]["items"][number];
 type Sensitivity = FinanceSnapshotMap["valuation_sensitivity"];
 
 /** A KPI's value as its kind reads it. */
-export const kpiFigure = (kpi: Kpi, unit: AmountUnit | undefined): Figure => metricFigure(kpi, unit, kpi.value);
+const kpiFigure = (kpi: Kpi, unit: AmountUnit | undefined): Figure => metricFigure(kpi, unit, kpi.value);
 
 /** A KPI's change as the data tool gave it; a KPI without one has none, which is not a missing value. */
-export const kpiChange = (kpi: Kpi, unit: AmountUnit | undefined, locale: RoleLocale): Delta | null =>
+const kpiChange = (kpi: Kpi, unit: AmountUnit | undefined, locale: RoleLocale): Delta | null =>
   kpi.change === undefined ? null : formatChange(metricFigure(kpi, unit, null), kpi.change.value, kpi.change.unit, locale);
 
 /** An axis value of a sensitivity grid. An axis is never an amount, so it has no unit (ADR-056 D15). */
-export const axisText = (axis: Sensitivity["rows"], value: number, locale: RoleLocale) =>
+const axisText = (axis: Sensitivity["rows"], value: number, locale: RoleLocale) =>
   formatFigure(metricFigure(axis, undefined, value), locale);
 
-export const cellText = (snapshot: Sensitivity, value: FigureValue, locale: RoleLocale) =>
+const cellText = (snapshot: Sensitivity, value: FigureValue, locale: RoleLocale) =>
   formatFigure(metricFigure(snapshot.metric, snapshot.unit, value), locale);
 
 /**
  * A grid cell against the reference, such as the last close, in percent to 4 significant digits, as relative_trend
  * rounds. Null without a reference; a missing value or a reference that is not positive gives no change.
  */
-export function referenceChange(value: FigureValue, reference: Sensitivity["reference"]): Delta | null {
+function referenceChange(value: FigureValue, reference: Sensitivity["reference"]): Delta | null {
   if (reference === undefined) return null;
   if (typeof value !== "number" || !(reference.value > 0)) return formatPercentChange(null);
   const change = Number(((value / reference.value - 1) * 100).toPrecision(4));
   return formatPercentChange(Number.isFinite(change) ? change : null);
 }
 
-export const isBaseCell = (snapshot: Sensitivity, row: number, column: number) =>
+const isBaseCell = (snapshot: Sensitivity, row: number, column: number) =>
   snapshot.base?.row === row && snapshot.base.column === column;
 
 export const periodText = (period: FinanceSnapshotMap["metric_compare"]["current"], locale: RoleLocale) =>
@@ -105,40 +105,47 @@ export const periodText = (period: FinanceSnapshotMap["metric_compare"]["current
 /** Currency appears beside a metric only when its kind is read in a currency. */
 const inCurrency = (metric: Metric) => metric.kind === "amount" || metric.kind === "per_share";
 
-/** The latest `asOf` of each company's cells. */
-function latestAsOf(snapshot: FinanceSnapshotMap["metric_table"]): ReadonlyMap<string, string> {
-  const latest = new Map<string, string>();
-  for (const { code } of snapshot.companies) {
-    for (const { id } of snapshot.metrics) {
-      const cell = snapshot.cells[id]?.[code];
-      const known = latest.get(code);
-      if (cell && (known === undefined || cell.asOf > known)) latest.set(code, cell.asOf);
-    }
+/** The date most of these cells carry; on a tie, the latest. */
+function usualAsOf(cells: readonly ({ readonly asOf: string } | null | undefined)[]): string | undefined {
+  const counts = new Map<string, number>();
+  for (const cell of cells) if (cell) counts.set(cell.asOf, (counts.get(cell.asOf) ?? 0) + 1);
+  let usual: string | undefined;
+  let most = 0;
+  for (const [date, count] of counts) {
+    if (count > most || (count === most && usual !== undefined && date > usual)) [usual, most] = [date, count];
   }
-  return latest;
+  return usual;
 }
 
-/** The metric_table rows as text. A cell shows its own `asOf` only when it differs from its company's latest (Q14). */
-export function metricTableModel(item: Extract<FinanceItem, { component: "metric_table" }>, locale: RoleLocale): DataTableModel {
+/**
+ * The metric_table rows as text, dated as fin-ui's metric table is (Q14): a row's usual date follows its label, a cell
+ * shows its own date only when it differs from its row's, and a row's label never repeats the snapshot's `asOf`.
+ */
+function metricTableModel(item: Extract<FinanceItem, { component: "metric_table" }>, locale: RoleLocale): DataTableModel {
   const labels = LABELS[locale];
   const { snapshot } = item;
-  const latest = latestAsOf(snapshot);
+  const dated = (text: string, date: string | undefined) =>
+    date === undefined || date === snapshot.asOf ? text : labels.qualified(text, labels.cellAsOf(date));
   return table(
     item.props.title || labels.components.metric_table,
     [
       { label: labels.columns.metric, wide: true },
       ...snapshot.companies.map(({ code, currency }) => ({ label: currency ? labels.qualified(code, currency) : code, numeric: true })),
     ],
-    snapshot.metrics.map((metric) => [
-      metric.label,
-      ...snapshot.companies.map(({ code }) => {
-        const cell = snapshot.cells[metric.id]?.[code];
-        const shown = figureCell(metricFigure(metric, snapshot.unit, cell?.value), locale);
-        if (!cell || cell.asOf === latest.get(code)) return shown;
-        // A cell with its own date stays text, so the date goes with the number into a CSV.
-        return labels.qualified(typeof shown === "string" ? shown : shown.text, labels.cellAsOf(cell.asOf));
-      }),
-    ]),
+    snapshot.metrics.map((metric) => {
+      const cells = snapshot.companies.map(({ code }) => snapshot.cells[metric.id]?.[code]);
+      const usual = usualAsOf(cells);
+      return [
+        dated(metric.label, usual),
+        ...cells.map((cell) => {
+          const shown = figureCell(metricFigure(metric, snapshot.unit, cell?.value), locale);
+          if (!cell || cell.asOf === usual) return shown;
+          // A cell with its own date stays text, so the date goes with the number into a CSV. It is dated even on the
+          // snapshot's own date: what sets it apart is its row's date, which the label carries.
+          return labels.qualified(typeof shown === "string" ? shown : shown.text, labels.cellAsOf(cell.asOf));
+        }),
+      ];
+    }),
   );
 }
 

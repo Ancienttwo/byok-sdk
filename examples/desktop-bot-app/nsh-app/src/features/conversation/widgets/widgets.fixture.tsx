@@ -89,12 +89,20 @@ const FOREIGN_BLOCK = {
   ...envelope, id: "w93", component: "tabs",
   props: { tabs: [{ label: "Only", blocks: [{ component: "choice", props: {} }, { component: "status", props: { label: "Kept", variant: "positive" } }] }] },
 } as unknown as HostItem;
-// The Host refuses a change_list row without `series` too. It stands for a valid item whose drawing throws: the card
-// reads each row's `series`, and the Data table does not (ADR-053 D7.8 `failed`).
+// Reading a row's `series` throws, as a renderer that cannot draw a valid item would; the Data table never reads it
+// (ADR-053 D7.8 `failed`). A malformed snapshot would not do: fin-ui's prop boundary only warns and keeps drawing.
 const WATCHLIST = golden("w14") as Extract<FinanceItem, { component: "change_list" }>;
 const BROKEN_CHANGES = {
   ...WATCHLIST, id: "w96",
-  snapshot: { ...WATCHLIST.snapshot, items: WATCHLIST.snapshot.items.map(({ code, name, changePercent, note }) => ({ code, name, changePercent, note })) },
+  snapshot: {
+    ...WATCHLIST.snapshot,
+    items: WATCHLIST.snapshot.items.map((row) => ({
+      ...row,
+      get series(): never {
+        throw new Error("the drawing failed");
+      },
+    })),
+  },
 } as unknown as HostItem;
 
 /** The Bot the fixture's detail panel belongs to. */

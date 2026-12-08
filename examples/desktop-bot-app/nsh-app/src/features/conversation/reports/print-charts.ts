@@ -2,7 +2,6 @@ import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts
 import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
 import { appLocale, priceConventionOverride } from "../../../i18n.ts";
 import { priceClass, type PriceDirection } from "../../../components/price.ts";
-import { SERIES } from "../finance/charts.tsx";
 import { countText, currencyText, metricFigure, percentText, periodText, priceText, rebased, relativeChange } from "../finance/data.ts";
 import { formatFigure } from "../finance/format.ts";
 import { LABELS } from "../finance/labels.ts";
@@ -15,10 +14,10 @@ export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => E
 
 /**
  * The chart of a ready block as static inline SVG for the print document (ADR-056 D18), or blank for a block that is
- * not a chart. NSH cannot capture its own drawing, so this draws the on-screen chart (`finance/charts.tsx`) a second
- * time: the values and their text come from the same `finance/data.ts` helpers, and only the geometry is drawn here.
+ * not a chart. NSH cannot capture the fin-ui drawing, so this renders the chart in SVG from the snapshot and uses
+ * the app's `finance/data.ts` helpers for values and text.
  * Colors are the paper's light tokens, read through `var(--…)`; up and down follow the reader's price convention. The
- * `price_trend` indicators are computed by nsh-kline in Rust, so paper shows its candles and volume only.
+ * `price_trend` indicators are computed by fin-ui in Rust, so paper shows its candles and volume only.
  */
 export function chartHtml(item: BlockItem, label: string): string {
   const locale = appLocale();
@@ -47,6 +46,7 @@ const AXIS = 64;
 const PLOT = WIDTH - AXIS;
 /** Room under a plot for its dates. */
 const DATES = 20;
+const SERIES = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "foreground"] as const;
 const series = (index: number) => `var(--${SERIES[index % SERIES.length]})`;
 const DASH = "4 3";
 
@@ -320,7 +320,7 @@ const KLINE_GAP = 18;
 const KLINE_VOLUME = 48;
 
 /**
- * Candles and volume, as nsh-kline draws them: a session's move is open to close (up, down, or flat in the foreground);
+ * Candles and volume, as fin-ui draws them: a session's move is open to close (up, down, or flat in the foreground);
  * a session without open, high or low draws its close only, and one without volume has no volume bar.
  */
 function priceTrend(snapshot: FinanceSnapshotMap["price_trend"], label: string, locale: RoleLocale): string {

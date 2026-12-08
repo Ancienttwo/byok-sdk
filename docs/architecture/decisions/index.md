@@ -22,7 +22,7 @@
 - [外部操作工具：agent-browser、Cua Driver 与 cf 默认接入各运行时，统一按工具权限与确认卡治理，保留 Bot 浏览器 profile 与执行进程隔离](../../adr/ADR-0058-external-effect-tools.md)
 - [监察触发：数值型 watch 只在用户 Cloudflare 的 Worker 里检查，Host 出站读收件箱，命中 Turn 可回复、提问与 open_thread](../../adr/ADR-0059-watch-triggers.md)
 - [运行时版本改为最低版本下限（>= X）而非固定限定版本](../../adr/ADR-0060-runtime-minimum-versions.md)
-- [自研 K 线图 nsh-kline，作为公开 NSH 插件（nshm）发布](../../adr/ADR-0061-nsh-kline-chart.md)
+- [原生 K 线图（已迁至 fin-ui）](../../adr/ADR-0061-nsh-kline-chart.md)
 - [动态研报增量补丁（patch_report）：受限 RFC 6902 子集、复用 L1 单一校验器、统一 rev 乐观并发与物化存储](../../adr/ADR-0062-report-patches.md)
 - [WatchSource 数值载荷契约与 Worker 推/拉入站通道正交解耦：统一 WatchHit 收件箱、保持 watch-inbox.v1 出站拉取与零兼容切代](../../adr/ADR-0063-watch-source-channel-decoupling.md)
 - [模型档案与 provider 选择：SDK 内置逻辑模型档案、Host 模板白名单与差异偏好、每小时额度读取、协调者动态选型与复核](../../adr/ADR-0064-model-profiles-and-provider-selection.md)

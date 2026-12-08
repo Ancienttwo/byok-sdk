@@ -362,7 +362,7 @@ interface SensitivityAxis { label: string; kind: Exclude<MetricKind, 'amount'>; 
 - **每张图的序列数**（D6）：`relative_trend` 可同图展示 5 个主体与 1 个基准，共 6 条。`price_trend` 的收盘线加均线、`peer_comparison.companies` 仍至多 5 条。`change_list` 每行至多一条 sparkline，总量受 `items` 50 与条目 64 KiB 约束，条目超限报 `WIDGET_TOO_LARGE`。超过图表条数上限时，数据工具按比较范围选择同图展示的序列。
 - **`relative_trend` 的基准**：每条 `values[0]` 必须为正数，所有 series 共用 `dates[0]` 为零点，避免各条线从不同的日期开始比较。
 - **字符串**：`name`、`title`、`code` ≤120；`terms`、`note` ≤240；`LinkValue` 同 D7.3。无条款时可省略 `terms`，有条款时用该字段的文本。
-- **`asOf`**：每个快照带数据工具给出的 `asOf`，Host 复制到 `source.asOf`。`metric_table` 单元格另带自己的 `asOf`，与该公司列中最新的 `asOf` 不同时才显示（Q14）。
+- **`asOf`**：每个快照带数据工具给出的 `asOf`，Host 复制到 `source.asOf`。`metric_table` 单元格另带自己的 `asOf`：每行显示该行多数单元格共有的日期（并列取最新），单元格的日期与所在行不同时才显示，两者都与快照 `asOf` 相同时不显示（Q14，#2927 修订）。
 
 #### D7.5 交互
 

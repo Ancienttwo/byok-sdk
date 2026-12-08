@@ -51,33 +51,15 @@ interface FinanceLabels {
   readonly summary: string;
   /** A label with a currency or a marker after it. */
   readonly qualified: (label: string, qualifier: string) => string;
-  /** A value after its label ("Previous: 1.2B"); a blank value leaves the label alone ("Previous:", ADR-056 O7). */
-  readonly labelled: (label: string, value: string) => string;
-  /** What a KPI's change is measured against, under its value: "vs FY2024". */
-  readonly comparedWith: (value: string) => string;
   readonly cellAsOf: (date: string) => string;
   readonly changeSince: (date: string) => string;
   readonly outOfRange: string;
-  readonly more: (count: string) => string;
   /** A valuation_sensitivity cell's position: "WACC 8% · Terminal growth 2%". */
   readonly at: (row: string, column: string) => string;
   /** The highlighted cell of a sensitivity grid: the case the data tool marked as its base. */
   readonly baseCase: string;
   /** A grid cell against the reference: "+12.3% vs Last close". */
   readonly against: (change: string, reference: string) => string;
-  /** The K-line indicator menu (ADR-061): its button's name, its two groups and each choice. */
-  readonly indicators: {
-    readonly menu: string;
-    readonly main: string;
-    readonly pane: string;
-    readonly none: string;
-    readonly ma: string;
-    readonly ema: string;
-    readonly boll: string;
-    readonly macd: string;
-    readonly rsi: string;
-    readonly kdj: string;
-  };
 }
 
 export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
@@ -151,27 +133,12 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     freeFloat: "Free float",
     summary: "Summary",
     qualified: (label, qualifier) => `${label} (${qualifier})`,
-    labelled: (label, value) => `${label}: ${value}`.trimEnd(),
-    comparedWith: (value) => `vs ${value}`,
     cellAsOf: (date) => `as of ${date}`,
     changeSince: (date) => `Change since ${date}`,
     outOfRange: "Out of range",
-    more: (count) => `+${count} more`,
     at: (row, column) => `${row} · ${column}`,
     baseCase: "Base case",
     against: (change, reference) => `${change} vs ${reference}`,
-    indicators: {
-      menu: "Indicators",
-      main: "Main chart",
-      pane: "Lower pane",
-      none: "None",
-      ma: "MA moving average",
-      ema: "EMA exponential average",
-      boll: "BOLL Bollinger bands",
-      macd: "MACD",
-      rsi: "RSI relative strength",
-      kdj: "KDJ stochastic",
-    },
   },
   "zh-Hans": {
     scales: [[1e4, "万"], [1e8, "亿"]],
@@ -243,27 +210,12 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     freeFloat: "自由流通",
     summary: "摘要",
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
-    labelled: (label, value) => `${label}：${value}`,
-    comparedWith: (value) => `较${value}`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起变动`,
     outOfRange: "超出范围",
-    more: (count) => `另有 ${count} 条`,
     at: (row, column) => `${row} · ${column}`,
     baseCase: "基准情形",
     against: (change, reference) => `较${reference} ${change}`,
-    indicators: {
-      menu: "指标",
-      main: "主图",
-      pane: "副图",
-      none: "无",
-      ma: "MA 均线",
-      ema: "EMA 指数均线",
-      boll: "BOLL 布林带",
-      macd: "MACD 指数平滑异同",
-      rsi: "RSI 相对强弱",
-      kdj: "KDJ 随机指标",
-    },
   },
   "zh-Hant": {
     scales: [[1e4, "萬"], [1e8, "億"]],
@@ -335,26 +287,11 @@ export const LABELS: Readonly<Record<RoleLocale, FinanceLabels>> = {
     freeFloat: "自由流通",
     summary: "摘要",
     qualified: (label, qualifier) => `${label}（${qualifier}）`,
-    labelled: (label, value) => `${label}：${value}`,
-    comparedWith: (value) => `較${value}`,
     cellAsOf: (date) => `截至 ${date}`,
     changeSince: (date) => `自 ${date} 起變動`,
     outOfRange: "超出範圍",
-    more: (count) => `另有 ${count} 條`,
     at: (row, column) => `${row} · ${column}`,
     baseCase: "基準情境",
     against: (change, reference) => `較${reference} ${change}`,
-    indicators: {
-      menu: "指標",
-      main: "主圖",
-      pane: "副圖",
-      none: "無",
-      ma: "MA 均線",
-      ema: "EMA 指數均線",
-      boll: "BOLL 布林通道",
-      macd: "MACD 指數平滑異同",
-      rsi: "RSI 相對強弱",
-      kdj: "KDJ 隨機指標",
-    },
   },
 };
