@@ -288,16 +288,18 @@ export function Composer(props: ComposerProps) {
           </View>
         )}
       </If>
+      {/* Owner 2026-12-08 (the Claude app's composer): one rounded field with the send key inside on its right, and the
+          + menu and the model under the field. */}
       <View
         testID="conv-composer"
-        class={cn("min-w-0 rounded-3xl border border-border bg-card pb-2 shadow-sm", disabled() && "opacity-60")}
+        class={cn("min-w-0 flex-row items-end rounded-3xl border border-border bg-card pr-2 shadow-sm", disabled() && "opacity-60")}
       >
         <InputGroupTextarea
           testID="conv-composer-input"
           ref={(node) => {
             field = node;
           }}
-          class="px-4 pt-3.5 text-base"
+          class="min-w-0 flex-1 py-3 pl-4 text-base"
           accessibilityLabel={target() === null ? t("conversation.message") : t("conversation.messageThread", { thread: target()!.name })}
           accessibilityHint={fieldHint()}
           placeholder={placeholder()}
@@ -326,33 +328,33 @@ export function Composer(props: ComposerProps) {
             setComposerFocused(false);
           }}
         />
-        <View class="flex-row items-center gap-1 px-2.5">
-          <ComposerPlusMenu
-            botId={props.botId}
-            disabled={disabled()}
-            skills={skills()}
-            onOpen={() => skillsWanted.set(true)}
-            onSkill={(skill) => insertSkill(skill)}
-            onAdded={(kind) => notice.set({ text: t(kind === "file" ? "composer.plus.fileAdded" : "composer.plus.folderAdded"), error: false })}
-            onError={(message) => notice.set({ text: message, error: true })}
-          />
-          <View class="flex-1" />
-          <ComposerModelPicker botId={props.botId} botName={props.bot.name} botModel={props.bot.model} disabled={disabled()} />
-          {/* One button whose role follows the Turn, so a keyboard focus on it stays across the swap. */}
-          <Button
-            testID="conv-send-stop"
-            variant={running() || typed() ? "default" : "secondary"}
-            size="icon-sm"
-            accessibilityLabel={running() ? t("conversation.stop") : t("conversation.send")}
-            accessibilityHint={running() ? keys().stop : keys().send}
-            loading={running() ? stopping() : command.busy()}
-            disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || !typed()}
-            onPress={() => (running() ? void stopSelectedTurn() : trySend())}
-            class="rounded-xl ml-1"
-          >
-            <Icon name={running() ? "square" : "arrow-up"} />
-          </Button>
-        </View>
+        {/* One button whose role follows the Turn, so a keyboard focus on it stays across the swap. */}
+        <Button
+          testID="conv-send-stop"
+          variant={running() ? "secondary" : "ghost"}
+          size="icon-sm"
+          accessibilityLabel={running() ? t("conversation.stop") : t("conversation.send")}
+          accessibilityHint={running() ? keys().stop : keys().send}
+          loading={running() ? stopping() : command.busy()}
+          disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || !typed()}
+          onPress={() => (running() ? void stopSelectedTurn() : trySend())}
+          class="mb-2 rounded-xl"
+        >
+          <Icon name={running() ? "square" : "corner-down-left"} class={running() || typed() ? "text-foreground" : "text-muted-foreground"} />
+        </Button>
+      </View>
+      <View class="flex-row items-center gap-1 px-1">
+        <ComposerPlusMenu
+          botId={props.botId}
+          disabled={disabled()}
+          skills={skills()}
+          onOpen={() => skillsWanted.set(true)}
+          onSkill={(skill) => insertSkill(skill)}
+          onAdded={(kind) => notice.set({ text: t(kind === "file" ? "composer.plus.fileAdded" : "composer.plus.folderAdded"), error: false })}
+          onError={(message) => notice.set({ text: message, error: true })}
+        />
+        <View class="flex-1" />
+        <ComposerModelPicker botId={props.botId} botName={props.bot.name} botModel={props.bot.model} disabled={disabled()} />
       </View>
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">

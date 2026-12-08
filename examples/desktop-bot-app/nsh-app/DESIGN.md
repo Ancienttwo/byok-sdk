@@ -492,13 +492,14 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
-- **Composer** (owner 2026-12-07, boards P-Chat / P-ComposerPlus / P-ComposerSlash / P-ComposerAt): a wide surface
-  (`rounded-3xl`, `card` fill, faint border and shadow, no focus ring: the caret shows the focus) holding the field
-  (placeholder "Reply to <Bot>…") and one row under it: a ghost `+` at the left (upload a file or add a folder to the
-  Bot's files, open the Bot's Tools tab, start the message with one of its skills), the model chip at the right
-  ("Auto", or the picked model and its 思考深度; its popover lists Auto and only the models of the AI the Bot's main runs
-  on, ADR-064 D6, then the efforts that model's runtime lists), and a 32 pt rounded-square button: Send (`primary` once
-  there is text, `secondary` while empty, `↑`) while no Turn runs and Stop (`■`) while one does. `/` at the start of a
+- **Composer** (owner 2026-12-07, boards P-Chat / P-ComposerPlus / P-ComposerSlash / P-ComposerAt; layout per owner
+  2026-12-08, the Claude app's composer): one rounded field (`rounded-3xl`, `card` fill, faint border and shadow, no
+  focus ring: the caret shows the focus; placeholder "Reply to <Bot>…") with the send key inside it at the right: a
+  ghost `↵` (muted while empty) while no Turn runs and Stop (`■`, `secondary`) while one does. Under the field, outside
+  it: a ghost `+` at the left (upload a file or add a folder to the Bot's files, open the Bot's Tools tab, start the
+  message with one of its skills) and the model chip at the right ("Auto", or the picked model and its 思考深度; its
+  popover lists Auto and only the models of the AI the Bot's main runs on, ADR-064 D6, then the efforts that model's
+  runtime lists). `/` (or a Chinese input method's `、` / `／`) at the start of a
   word lists the Bot's own skills and `@` its other open threads, in one list over the field with ↑ ↓ / Return hints.
   Return sends (also while a Turn runs: the message queues), Shift-Return adds a line; the keys are the field's
   accessibility hint, not a line under it. Stop and Escape both cancel
