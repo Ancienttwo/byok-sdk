@@ -14,6 +14,28 @@
     "source": "packages/client/daemon-config.schema.json",
     "owner": "#1094"
   },
-  "entries": [],
-  "changes": []
+  "entries": [
+    {
+      "id": "thread-overview-owner-input",
+      "impact": "additive",
+      "summary": "main's threads overview entries (ThreadOverviewEntry, threadOverview) carry latestOwnerInput: the owner's latest message written directly in that open thread after its opening request, excluding forwards. It is trimmed first when the ContextPack is over budget.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#main-sees-direct-thread-messages-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
+        "export:@byok-sdk/bot-collaboration/rules#threadOverview"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
+      "change": "changed",
+      "entry": "thread-overview-owner-input"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#threadOverview",
+      "change": "changed",
+      "entry": "thread-overview-owner-input"
+    }
+  ]
 }
