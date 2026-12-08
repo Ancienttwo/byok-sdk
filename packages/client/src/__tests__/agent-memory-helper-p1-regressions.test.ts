@@ -105,6 +105,13 @@ vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
   return {
     ...actual,
+    // Spoofing process.platform leaves the host's Node filesystem constants in place.
+    constants: {
+      ...actual.constants,
+      O_NOFOLLOW: actual.constants.O_NOFOLLOW ?? 0o400000,
+      O_DIRECTORY: actual.constants.O_DIRECTORY ?? 0o200000,
+      O_NONBLOCK: actual.constants.O_NONBLOCK ?? 0o4000,
+    },
     existsSync: (filePath: Parameters<typeof actual.existsSync>[0]) => filePath === '/proc/self/fd' || actual.existsSync(filePath),
   };
 });
@@ -127,7 +134,7 @@ async function withPlatform<T>(platform: NodeJS.Platform, operation: () => Promi
 }
 
 describe('Agent memory helper P1 regressions', () => {
-  it('rejects a Linux helper configuration before native admission can forward it to the macOS-only helper', async () => {
+  it('rejects helper configuration even when the Linux descriptor backend is available', async () => {
     await withPlatform('linux', () => {
       expect(isAgentMemorySecureFilesystemAvailable(true)).toBe(true);
       expect(() => createDaemonWithAdapters({ storage: { scratchRoot: testScratchRoot() },

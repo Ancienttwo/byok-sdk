@@ -99,7 +99,10 @@ import { AGENT_MEMORY_INTENT_CAPABILITY, AGENT_MEMORY_COMMIT_ON_SUCCESS_CAPABILI
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 const arch = Object.getOwnPropertyDescriptor(process, 'arch')!;
 const roots: string[] = [];
-beforeEach(() => { vi.spyOn(fs, 'access').mockResolvedValue(); });
+beforeEach(() => {
+  wire.helperVersion = helperInternal.AGENT_MEMORY_FILESYSTEM_HELPER_VERSION;
+  vi.spyOn(fs, 'access').mockResolvedValue();
+});
 afterEach(async () => {
   Object.defineProperty(process, 'platform', platform);
   Object.defineProperty(process, 'arch', arch);
@@ -121,7 +124,6 @@ afterEach(async () => {
   wire.barrierError = null;
   wire.barrierStderr = '';
   wire.protocol = 4;
-  wire.helperVersion = helperInternal.AGENT_MEMORY_FILESYSTEM_HELPER_VERSION;
   wire.error = undefined;
   wire.requests.length = 0;
 });
