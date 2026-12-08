@@ -1,11 +1,14 @@
-import { formatDate, formatNumber, t } from "../../i18n.ts";
-import { cleanup, signal, Text, View } from "nsh";
-import { revealInFileManagerLabel } from "../../desktop.ts";
+import { formatDate, formatNumber, t, tCount } from "../../i18n.ts";
+import { cleanup, Scroll, signal, Text, View } from "nsh";
 import type { BotMemory } from "../../../../src/host/conversation/types.ts";
+import type { BotView } from "../../../../src/host/conversation/view.ts";
+import { MarkdownView } from "../../components/index.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { botMemory, openBotMemory, reloadBotMemory } from "../../store.ts";
+import {
+  botMemory, botMemoryNote, editBotMemoryElsewhere, openMemoryTab, reloadBotMemory, type MemoryTabView,
+} from "../../store.ts";
 import { SheetSection } from "./SheetSection.tsx";
-import { Button, Card, Icon, Progress, Spinner, Switch } from "../../ui/index.ts";
+import { Button, Card, Icon, Progress, Spinner, SERIF, Switch } from "../../ui/index.ts";
 
 type MemoryRead =
   | { readonly state: "loading" }
@@ -26,119 +29,71 @@ function memoryRead(botId: string): MemoryRead {
   return ready ?? { state: "loading" };
 }
 
-/** Bytes as B below one KiB, else KiB with at most one decimal. */
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return t("memory.bytes", { size: formatNumber(bytes) });
-  return t("memory.kib", { size: formatNumber(bytes / 1024, { maximumFractionDigits: 1 }) });
+/** The things `MEMORY.md` lists: its list items (`-`, `*`, `+` or `1.`), as the owner reads "23 件事". */
+export function rememberedCount(text: string): number {
+  return text.split(/\r?\n/u).filter((line) => /^\s*(?:[-*+]|\d+[.)])\s+\S/u.test(line)).length;
 }
 
-const overLimitText = (resident: NonNullable<BotMemory["resident"]>) =>
-  t("memory.overLimit", { limit: formatBytes(resident.limitBytes), used: t("memory.bytes", { size: formatNumber(resident.byteCount) }) });
-
-function residentText(resident: BotMemory["resident"]): string {
-  return resident === null
-    ? t("common.unavailable")
-    : t("memory.position", { used: formatBytes(resident.byteCount), limit: formatBytes(resident.limitBytes) });
+/** The first few headings of `MEMORY.md`, as plain words ("你的偏好、常用股票、做事习惯"). */
+function rememberedTopics(text: string): string[] {
+  return text.split(/\r?\n/u)
+    .map((line) => /^#{1,3}\s+(.+?)\s*#*\s*$/u.exec(line)?.[1] ?? null)
+    .filter((heading): heading is string => heading !== null)
+    .slice(0, 3);
 }
 
-function notesText(notes: BotMemory["notes"]): string {
-  return notes === null
-    ? t("common.unavailable")
-    : t("memory.fileCount", { count: formatNumber(notes.count), size: formatBytes(notes.bytes) });
+const usedPercent = (resident: NonNullable<BotMemory["resident"]>) =>
+  resident.limitBytes > 0 ? Math.min(100, Math.round((resident.byteCount / resident.limitBytes) * 100)) : 100;
+
+/** A note's name as people read it: its file name without the folder below `notes/` or the `.md`. */
+export function noteTitle(name: string): string {
+  return (name.split("/").at(-1) ?? name).replace(/\.(md|markdown|txt)$/iu, "");
+}
+
+function residentSummary(resident: NonNullable<BotMemory["resident"]>): string {
+  if (resident.text === null) return t("memory.summaryLong");
+  const count = rememberedCount(resident.text);
+  if (count === 0 && resident.text.trim() === "") return t("memory.summaryEmpty");
+  const topics = rememberedTopics(resident.text);
+  return topics.length > 0
+    ? tCount("memory.summaryTopics", count, { topics: topics.join(t("memory.topicSeparator")) })
+    : tCount("memory.summaryCount", count);
 }
 
 function lastDreamText(dream: BotMemory["lastDream"]): string {
-  if (dream === null) return t("memory.noDream");
-  const outcome = t(`memory.outcome.${dream.outcome}`);
-  const status = dream.reason === undefined
-    ? outcome
-    : t("memory.dreamReason", { status: outcome, reason: t(`memory.reason.${dream.reason}`) });
-  const summary = t("memory.dream", { status, at: formatDate(dream.at) });
-  return dream.template === undefined
-    ? summary
-    : t(dream.fallback ? "memory.dreamFallback" : "memory.dreamModel", { dream: summary, model: dream.template });
+  if (dream === null) return t("memory.tidyNever");
+  if (dream.outcome === "succeeded") return t("memory.tidyLast", { at: formatDate(dream.at) });
+  return dream.reason === undefined
+    ? t("memory.tidyLastNot", { at: formatDate(dream.at) })
+    : t("memory.tidyLastNotWhy", { at: formatDate(dream.at), reason: t(`memory.reason.${dream.reason}`) });
 }
 
-/**
- * Open MEMORY.md and Show in Finder (#2704). The shell asks the Host for the path, so the app names only the Bot; the
- * system opens the file in the owner's own editor, where they change it.
- */
-function MemoryFileActions(props: { botId: string }) {
-  const failure = signal<{ readonly error: unknown } | null>(null);
-  const running = signal(false);
-  let mounted = true;
-  cleanup(() => {
-    mounted = false;
-  });
-  const run = async (reveal: boolean) => {
-    if (running()) return;
-    failure.set(null);
-    running.set(true);
-    try {
-      await openBotMemory(props.botId, reveal);
-    } catch (error) {
-      if (mounted) failure.set({ error });
-    } finally {
-      if (mounted) running.set(false);
-    }
-  };
+/** One row of the memory card: an icon, a bold title, one plain line (and what is under it), and 查看 at the right. */
+function MemoryRow(props: { testID: string; icon: "file-text" | "sparkles"; title: string; line: string; view: string; onView?: () => void; children?: unknown }) {
   return (
-    <View class="gap-2 px-3 pb-3">
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Button testID="conv-memory-open" variant="outline" size="sm" disabled={running()} onPress={() => void run(false)}>
-          <Icon name="file-text" />
-          {t("memory.open")}
-        </Button>
-        <Button testID="conv-memory-reveal" variant="ghost" size="sm" disabled={running()} onPress={() => void run(true)}>
-          <Icon name="folder-open" />
-          {revealInFileManagerLabel()}
-        </Button>
+    <View testID={props.testID} class="flex-row items-center gap-3 px-4 py-3">
+      <Icon name={props.icon} class="text-muted-foreground" />
+      <View class="min-w-0 flex-1 gap-1">
+        <Text class="text-sm font-semibold text-foreground">{props.title}</Text>
+        <Text class="text-xs text-muted-foreground">{props.line}</Text>
+        {props.children as never}
       </View>
-      <If when={failure()}>
-        {(current) => (
-          <View role="alert" testID="conv-memory-open-error">
-            <Text class="text-xs text-destructive">{t("memory.openFailed", { error: bridgeErrorText(current().error) })}</Text>
-          </View>
+      <If when={props.onView}>
+        {(onView) => (
+          <Button testID={`${props.testID}-view`} variant="outline" size="sm" onPress={onView()}>
+            {props.view}
+          </Button>
         )}
       </If>
     </View>
   );
 }
 
-/** One label and value row of a grouped section. */
-function Row(props: { label: string; value: string; testID: string }) {
-  return (
-    <View class="min-h-11 px-3 py-1.5 flex-row items-center gap-3">
-      <Text class="text-sm text-muted-foreground basis-1/3 min-w-0">{props.label}</Text>
-      <Text testID={props.testID} class="text-sm text-foreground flex-1 min-w-0">
-        {props.value}
-      </Text>
-    </View>
-  );
-}
-
-/** `MEMORY.md` against its limit: the bar, the sizes in words, and what crossing the limit does. */
-function Resident(props: { resident: NonNullable<BotMemory["resident"]> }) {
-  const percent = () => {
-    const { byteCount, limitBytes } = props.resident;
-    return limitBytes > 0 ? Math.min(100, (byteCount / limitBytes) * 100) : 100;
-  };
-  return (
-    <View class="gap-2 p-3">
-      <Progress testID="conv-memory-resident" label={t("memory.file")} value={percent()} valueText={residentText(props.resident)} />
-      <If when={props.resident.overLimit}>
-        <View role="alert" testID="conv-memory-over-limit">
-          <Text class="text-xs text-destructive">{overLimitText(props.resident)}</Text>
-        </View>
-      </If>
-      <Text class="text-xs text-muted-foreground">{t("memory.residentHint", { limit: formatBytes(props.resident.limitBytes) })}</Text>
-    </View>
-  );
-}
-
 /**
- * The Memory tab of the Bot sheet: `MEMORY.md` against its limit with Open and Show in Finder, the notes, the last and
- * next dream, and the dreaming switch, which the sheet saves with the profile. A Bot being created has no home yet, so it shows only the switch.
+ * The 记忆 section of a Bot's settings (owner 2026-12-08, board P-BotMemSection): 一直记得 (what it holds in plain words
+ * and how full it is) and 笔记 (how many), each with 查看, which opens the memory tab beside the settings; then the
+ * tidy-up switch, which the settings save with the profile. No sizes, folders or file names. A Bot being created has no
+ * memory yet, so it shows only the switch.
  */
 export function BotMemoryPanel(props: {
   botId: string;
@@ -174,96 +129,252 @@ export function BotMemoryPanel(props: {
         </View>
       </If>
       <If when={props.creating}>
-        <SheetSection title={t("memory.alwaysRemembered")}>
-          <Card size="xs">
-            <Text testID="conv-memory-new" class="text-sm text-muted-foreground">{t("memory.newBot")}</Text>
-          </Card>
-        </SheetSection>
+        <Card size="xs">
+          <Text testID="conv-memory-new" class="text-sm text-muted-foreground">{t("memory.newBot")}</Text>
+        </Card>
       </If>
       <If when={ready()}>
         {(memory) => (
-          <View class="gap-4">
-            <SheetSection title={t("memory.alwaysRemembered")}>
-              <Card size="xs" class="p-0">
-                <If
-                  when={memory().resident}
-                  else={<Row testID="conv-memory-resident" label={t("memory.file")} value={t("common.unavailable")} />}
+          <Card size="xs" class="p-0 gap-0">
+            <If
+              when={memory().resident}
+              else={<MemoryRow testID="conv-memory-resident" icon="file-text" title={t("memory.alwaysRemembered")} line={t("memory.summaryNone")} view="" />}
+            >
+              {(resident) => (
+                <MemoryRow
+                  testID="conv-memory-resident"
+                  icon="file-text"
+                  title={t("memory.alwaysRemembered")}
+                  line={residentSummary(resident())}
+                  view={t("memory.view")}
+                  onView={() => openMemoryTab({ kind: "resident" })}
                 >
-                  {(resident) => (
-                    <View>
-                      <Resident resident={resident()} />
-                      <MemoryFileActions botId={props.botId} />
+                  <Progress size="sm" class="mt-1" accessibilityLabel={t("memory.alwaysRemembered")} value={usedPercent(resident())} valueText={t("memory.used", { percent: formatNumber(usedPercent(resident())) })} />
+                  <If
+                    when={resident().overLimit}
+                    else={<Text class="text-xs text-muted-foreground">{t("memory.used", { percent: formatNumber(usedPercent(resident())) })}</Text>}
+                  >
+                    <View role="alert" testID="conv-memory-over-limit">
+                      <Text class="text-xs text-destructive">{t("memory.full")}</Text>
                     </View>
-                  )}
-                </If>
-              </Card>
-            </SheetSection>
-            <SheetSection title={t("memory.notes")}>
-              <Card size="xs" class="p-0">
-                <Row testID="conv-memory-notes" label={t("memory.notesFolder")} value={notesText(memory().notes)} />
-              </Card>
-              <Text class="text-xs px-1 text-muted-foreground">{t("memory.notesHint")}</Text>
-            </SheetSection>
-          </View>
+                  </If>
+                </MemoryRow>
+              )}
+            </If>
+            <View class="h-px bg-border" />
+            <MemoryRow
+              testID="conv-memory-notes"
+              icon="sparkles"
+              title={t("memory.notes")}
+              line={memory().notes === null
+                ? t("common.unavailable")
+                : memory().notes!.count === 0 ? t("memory.notesNone") : tCount("memory.notesCount", memory().notes!.count)}
+              view={t("memory.view")}
+              onView={(memory().notes?.count ?? 0) > 0 ? () => openMemoryTab({ kind: "notes" }) : undefined}
+            />
+          </Card>
         )}
       </If>
-      <SheetSection title={t("memory.dreamingSection")}>
-        <Card size="xs" class="p-0">
+      <SheetSection title={t("memory.tidy")}>
+        <Card size="xs" class="gap-1 px-4 py-3">
+          <Switch
+            testID="conv-memory-dreaming"
+            label={t("memory.tidySwitch")}
+            checked={props.dreaming}
+            disabled={props.disabled}
+            onChange={props.onDreamingChange}
+          />
           <If when={ready()}>
             {(memory) => (
-              <View>
-                <Row testID="conv-memory-last-dream" label={t("memory.lastDream")} value={lastDreamText(memory().lastDream)} />
-                <Row
-                  testID="conv-memory-next-dream"
-                  label={t("memory.nextDream")}
-                  value={memory().nextDream === null ? t("memory.noDreamSlot") : formatDate(memory().nextDream ?? 0)}
-                />
-                <If when={memory().nextDream !== null}>
-                  <Text testID="conv-memory-next-dream-hint" class="px-3 pb-1.5 text-xs text-muted-foreground">
-                    {t("memory.nextDreamHint")}
-                  </Text>
-                </If>
-              </View>
+              <Text testID="conv-memory-last-dream" class="text-xs text-muted-foreground">
+                {memory().nextDream === null
+                  ? lastDreamText(memory().lastDream)
+                  : t("memory.tidyNext", { last: lastDreamText(memory().lastDream), next: formatDate(memory().nextDream!) })}
+              </Text>
             )}
           </If>
-          <View class="gap-1 px-3 py-2.5">
-            <Switch
-              testID="conv-memory-dreaming"
-              label={t("memory.dreaming")}
-              checked={props.dreaming}
-              disabled={props.disabled}
-              onChange={props.onDreamingChange}
-            />
-            <Text class="text-xs text-muted-foreground">{t("memory.dreamingHint")}</Text>
-          </View>
         </Card>
         <View class="px-1 flex-row flex-wrap items-center gap-1">
-          <Text class="text-xs text-muted-foreground">{t("memory.dreamingAbout")}</Text>
+          <Text class="text-xs text-muted-foreground">{t("memory.tidyAbout")}</Text>
           <Button testID="conv-memory-dreaming-settings" variant="link" size="sm" onPress={props.onDreamingSettings}>
-            {t("memory.dreamingSettings")}
+            {t("memory.tidySettings")}
           </Button>
         </View>
       </SheetSection>
+      <If when={!props.creating}>
+        <Text class="px-1 text-xs text-muted-foreground">{t("memory.viewHint")}</Text>
+      </If>
+    </View>
+  );
+}
+
+/** The memory tab's name in the strip: 一直记得, 笔记, or the note's own name. */
+export function memoryTabTitle(view: MemoryTabView | null): string {
+  if (view === null || view.kind === "resident") return t("memory.alwaysRemembered");
+  return view.kind === "notes" ? t("memory.notes") : noteTitle(view.name);
+}
+
+/** Opens `MEMORY.md` in the system's editor, the tab's 编辑, and says so when it cannot. */
+function EditElsewhere(props: { botId: string }) {
+  const failure = signal<unknown>(null);
+  let mounted = true;
+  cleanup(() => {
+    mounted = false;
+  });
+  return (
+    <View class="items-end gap-1">
+      <Button
+        testID="memory-tab-edit"
+        variant="outline"
+        size="sm"
+        onPress={() => {
+          failure.set(null);
+          void editBotMemoryElsewhere(props.botId).catch((error: unknown) => {
+            if (mounted) failure.set(error);
+          });
+        }}
+      >
+        {t("memory.edit")}
+      </Button>
+      <If when={failure()}>
+        {(error) => (
+          <View role="alert" testID="memory-tab-edit-error">
+            <Text class="text-xs text-destructive">{t("memory.openFailed", { error: bridgeErrorText(error()) })}</Text>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+/** A heading in the reading face with one muted line under it, and an action at the right. */
+function TabHeader(props: { title: string; line?: string; action?: unknown }) {
+  return (
+    <View class="flex-row items-start gap-3">
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text role="header" accessibilityLevel={1} class={`${SERIF} text-lg font-semibold text-foreground`}>{props.title}</Text>
+        <If when={props.line}>{(line) => <Text class="text-xs text-muted-foreground">{line()}</Text>}</If>
+      </View>
+      {props.action as never}
     </View>
   );
 }
 
 /**
- * The Threads tab's memory line (DESIGN.md §23): shown only while the Bot's MEMORY.md is over its limit, since its
- * tasks then fail before they start. The rest of the memory is Edit Bot › Memory's.
+ * The right panel's memory tab (owner 2026-12-08, board P-EditBotMemory): a Bot's 一直记得 (`MEMORY.md`) rendered, its
+ * notes as a list, or one note, read in the app instead of an outside editor. 编辑 still hands `MEMORY.md` to the
+ * system's editor: the Bot owns the file, and the app does not write it.
+ */
+export function BotMemoryTab(props: { bot: BotView; view: MemoryTabView }) {
+  const memory = () => {
+    const current = memoryRead(props.bot.id);
+    return current.state === "ready" ? current.memory : undefined;
+  };
+  const note = () => {
+    const value = botMemoryNote();
+    const view = props.view;
+    return value !== undefined && value.botId === props.bot.id && view.kind === "note" && value.memory.note?.name === view.name
+      ? value.memory.note
+      : undefined;
+  };
+  return (
+    <Scroll testID="memory-tab" class="flex-1" contentClass="p-5 gap-4">
+      <If when={props.view.kind === "resident"}>
+        <If when={memory()} else={<Spinner label={t("memory.loading")} />}>
+          {(current) => (
+            <If when={current().resident} else={<Text class="text-sm text-muted-foreground">{t("memory.summaryNone")}</Text>}>
+              {(resident) => (
+                <View class="gap-4">
+                  <TabHeader
+                    title={t("memory.tabTitle", { bot: props.bot.name })}
+                    line={tCount("memory.tabLine", resident().text === null ? 0 : rememberedCount(resident().text!), { at: formatDate(resident().modifiedAt) })}
+                    action={<EditElsewhere botId={props.bot.id} />}
+                  />
+                  <If when={resident().overLimit}>
+                    <View role="alert" testID="memory-tab-full"><Text class="text-xs text-destructive">{t("memory.full")}</Text></View>
+                  </If>
+                  <If when={resident().text} else={<Text testID="memory-tab-long" class="text-sm text-muted-foreground">{t("memory.summaryLong")}</Text>}>
+                    {(text) => <MarkdownView testID="memory-tab-text" markdown={text()} selectable class="text-sm" />}
+                  </If>
+                </View>
+              )}
+            </If>
+          )}
+        </If>
+      </If>
+      <If when={props.view.kind === "notes"}>
+        <If when={memory()?.notes} else={<Spinner label={t("memory.loading")} />}>
+          {(notes) => (
+            <View class="gap-3">
+              <TabHeader title={t("memory.notesTitle", { bot: props.bot.name })} line={tCount("memory.notesCount", notes().count)} />
+              <View role="list" class="gap-0.5">
+                <Each of={notes().files} key={(file) => file.name}>
+                  {(file) => (
+                    <View
+                      testID={`memory-note-${file().name}`}
+                      role="button"
+                      accessible
+                      focusable
+                      accessibilityLabel={noteTitle(file().name)}
+                      onPress={() => openMemoryTab({ kind: "note", name: file().name })}
+                      class="flex-row items-center gap-3 rounded-md px-2.5 py-2 hover:bg-accent"
+                    >
+                      <Icon name="file-text" class="text-muted-foreground" />
+                      <Text class="min-w-0 flex-1 text-sm text-foreground line-clamp-1">{noteTitle(file().name)}</Text>
+                      <Text class="text-xs text-muted-foreground">{formatDate(file().modifiedAt)}</Text>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </View>
+          )}
+        </If>
+      </If>
+      <If when={props.view.kind === "note"}>
+        <View class="gap-4">
+          <View class="flex-row">
+            <Button testID="memory-tab-back" variant="ghost" size="sm" class="-ml-2" onPress={() => openMemoryTab({ kind: "notes" })}>
+              <Icon name="chevron-left" />
+              {t("memory.allNotes")}
+            </Button>
+          </View>
+          <If when={botMemoryNote.error()}>
+            {(error) => (
+              <View role="alert" testID="memory-tab-note-error">
+                <Text class="text-sm text-destructive">{t("memory.error", { error: bridgeErrorText(error()) })}</Text>
+              </View>
+            )}
+          </If>
+          <If when={note()} else={<If when={botMemoryNote.error() === undefined}><Spinner label={t("memory.loading")} /></If>}>
+            {(current) => (
+              <If when={current().text} else={<Text class="text-sm text-muted-foreground">{t("memory.summaryLong")}</Text>}>
+                {(text) => <MarkdownView testID="memory-tab-note-text" markdown={text()} selectable class="text-sm" />}
+              </If>
+            )}
+          </If>
+        </View>
+      </If>
+    </Scroll>
+  );
+}
+
+/**
+ * The Threads tab's memory line (DESIGN.md §23): shown only while the Bot's memory is full, since its tasks then fail
+ * before they start, with 查看 to open it.
  */
 export function MemoryOverLimitAlert(props: { botId: string }) {
   const over = () => {
     const current = memoryRead(props.botId);
-    return current.state === "ready" && current.memory.resident?.overLimit === true ? current.memory.resident : null;
+    return current.state === "ready" && current.memory.resident?.overLimit === true;
   };
   return (
     <If when={over()}>
-      {(resident) => (
-        <View testID="threads-memory-over-limit" role="alert">
-          <Text class="text-xs text-destructive">{t("memory.summaryOverLimit", { resident: residentText(resident()) })}</Text>
-        </View>
-      )}
+      <View testID="threads-memory-over-limit" role="alert" class="flex-row flex-wrap items-center gap-1">
+        <Text class="text-xs text-destructive">{t("memory.full")}</Text>
+        <Button testID="threads-memory-view" variant="link" size="xs" onPress={() => openMemoryTab({ kind: "resident" })}>
+          {t("memory.view")}
+        </Button>
+      </View>
     </If>
   );
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Changed (desktop example).** A Bot's memory and notes open in a tab of the right panel, rendered in the app, instead of an outside editor or Finder. The memory section says what the Bot remembers in plain words, without sizes or file names. `bot.memory` returns the memory text and the note list, and reads one note by `note`.
+
 ## 0.50.0 — 2026-12-08 (candidate)
 
 [Candidate notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)

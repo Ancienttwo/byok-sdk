@@ -186,30 +186,25 @@ impl ShellRouter {
         .map_err(|err| ShellRouteError::new(err.code, err.message))
     }
 
-    /// `shell.openMemory` (#2704): the Bot's `MEMORY.md` from the Host's shell-only `bot.memoryFile`, and whether to show it
-    /// in the file manager (`reveal`) rather than open it. The renderer names only the Bot and the path comes from the
-    /// Host, so the shell opens no path the renderer chose. The adapter opens or reveals it with the platform's file
-    /// services.
-    pub fn memory_file(&self, params: &Value) -> Result<(PathBuf, bool), ShellRouteError> {
+    /// `shell.openMemory` (#2704): the Bot's `MEMORY.md` from the Host's shell-only `bot.memoryFile`, which the memory
+    /// tab's Edit opens in the system's editor. The renderer names only the Bot and the path comes from the Host, so the
+    /// shell opens no path the renderer chose. The adapter opens it with the platform's file services.
+    pub fn memory_file(&self, params: &Value) -> Result<PathBuf, ShellRouteError> {
         self.ensure_main_method("shell.openMemory")?;
         let invalid = || {
             ShellRouteError::new(
                 BridgeErrorCode::InvalidParams.as_str(),
-                "shell.openMemory needs { botId: string, reveal: boolean }",
+                "shell.openMemory needs { botId: string }",
             )
         };
         let object = params
             .as_object()
-            .filter(|object| object.len() == 2)
+            .filter(|object| object.len() == 1)
             .ok_or_else(invalid)?;
         let bot_id = object
             .get("botId")
             .and_then(Value::as_str)
             .filter(|id| !id.is_empty())
-            .ok_or_else(invalid)?;
-        let reveal = object
-            .get("reveal")
-            .and_then(Value::as_bool)
             .ok_or_else(invalid)?;
         let answer = self
             .supervisor
@@ -226,7 +221,7 @@ impl ShellRouter {
                     "bot.memoryFile did not answer an absolute MEMORY.md path",
                 )
             })?;
-        Ok((path, reveal))
+        Ok(path)
     }
 
     /// Executes `shell.state` with explicit app version (contract-checked).

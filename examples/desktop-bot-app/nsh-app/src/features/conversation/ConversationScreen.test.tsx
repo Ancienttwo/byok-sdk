@@ -64,8 +64,17 @@ function snapshot(
 }
 
 const MEMORY: BotMemory = {
-  resident: { byteCount: 100, limitBytes: 8192, overLimit: false },
-  notes: { count: 2, bytes: 30 },
+  resident: {
+    byteCount: 100, limitBytes: 8192, overLimit: false, modifiedAt: "2026-12-07T10:00:00.000Z",
+    text: "# Preferences\n\n- Likes short replies\n- Writes in English\n\n# Stocks\n\n- Watches AAPL\n",
+  },
+  notes: {
+    count: 2, bytes: 30,
+    files: [
+      { name: "trips/tokyo.md", bytes: 20, modifiedAt: "2026-12-07T09:00:00.000Z" },
+      { name: "ideas.md", bytes: 10, modifiedAt: "2026-12-06T09:00:00.000Z" },
+    ],
+  },
   lastDream: { outcome: "succeeded", template: "cheap", fallback: false, at: "2026-11-27T19:00:00.000Z" },
   nextDream: null,
 };
@@ -79,7 +88,7 @@ function conversationShell(
   calls: Call[],
   view: (params: { botId: string | null }) => unknown,
   command: (method: string, params: any) => unknown = () => null,
-  memory: (params: { botId: string }) => unknown = () => MEMORY,
+  memory: (params: { botId: string; note?: string }) => unknown = () => MEMORY,
   readDevice: (params: any) => DeviceView = () => device([PI_READY]),
 ) {
   return {
@@ -1171,7 +1180,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(sent).toEqual([{ skills: [], skillsRevision: "skills-r1" }, selection, selection, selection]);
   });
 
-  test("Memory: the Bot sheet's Memory tab reads bot.memory only once that Bot shows", async () => {
+  test("Memory: the settings section reads bot.memory once that Bot shows, in plain words", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })));
     await app.waitFor("id:conv-bot-a");
@@ -1186,48 +1195,65 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-edit-profile");
     await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-resident");
-    for (const text of ["100 B of 8 KiB", "Files: 2 · 30 B", "Not scheduled"]) {
+    for (const text of ["Always remembered", "3 things: Preferences, Stocks", "1% used", "2 notes"]) {
       expect(app.texts()).toContain(text);
     }
-    expect(app.texts().some((text) => text.startsWith("✓ Succeeded · ") && text.endsWith(" · cheap"))).toBe(true);
+    expect(app.texts().some((text) => text.startsWith("Last tidied "))).toBe(true);
+    // No sizes, folders or file names.
+    expect(app.texts().join(" ")).not.toMatch(/KiB|\bB\b|notes\/|MEMORY\.md/u);
     expect(app.shows("id:conv-memory-over-limit")).toBe(false);
     expect(memories(calls).every((call) => call.params.botId === "a")).toBe(true);
   });
 
-  test("Memory: the next dream slot shows with its condition, and Open MEMORY.md / Show in Finder name only the Bot (#2704)", async () => {
+  test("Memory: View opens a memory tab beside the settings; notes list and read in the app; Edit hands MEMORY.md to the editor", async () => {
     const calls: Call[] = [];
-    const at = "2026-12-07T19:00:00.000Z";
     const app = await openConversation(conversationShell(
       calls,
       (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }),
       (method) => {
-        if (method === "shell.openMemory" && calls.filter((call) => call.method === method).length === 3) {
+        if (method === "shell.openMemory" && calls.filter((call) => call.method === method).length === 2) {
           throw Object.assign(new Error("Bot a has no MEMORY.md"), { code: "method_failed" });
         }
         return null;
       },
-      () => ({ ...MEMORY, nextDream: at }),
+      (params) => params.note === undefined ? MEMORY : { ...MEMORY, note: { name: params.note, text: "# Tokyo\n\nBook the hotel near the station." } },
     ));
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:bot-settings-tab-memory");
-    await app.waitFor("id:conv-memory-next-dream-hint");
-    expect(app.shows("text:Not scheduled")).toBe(false);
-    expect(app.shows("text:The Bot tidies then only if it did something since the last time.")).toBe(true);
+    await app.press("id:conv-memory-resident-view");
+    await app.waitFor("id:memory-tab-text");
+    expect(app.shows("id:inspector-tab-memory >> text:Always remembered")).toBe(true);
+    expect(app.shows("id:inspector-tab-settings")).toBe(true);
+    expect(app.shows("text:What Bot a always remembers")).toBe(true);
+    expect(app.shows("text:Likes short replies")).toBe(true);
 
-    await app.press("id:conv-memory-open");
-    expect(app.shows("id:conv-memory-reveal >> text:Show in Finder")).toBe(true);
-    await app.press("id:conv-memory-reveal");
+    await app.press("id:memory-tab-edit");
     const opened = () => calls.filter((call) => call.method === "shell.openMemory").map((call) => call.params);
-    await app.waitUntil(() => opened().length === 2);
-    expect(opened()).toEqual([{ botId: "a", reveal: false }, { botId: "a", reveal: true }]);
-    expect(app.shows("id:conv-memory-open-error")).toBe(false);
+    await app.waitUntil(() => opened().length === 1);
+    expect(opened()).toEqual([{ botId: "a" }]);
+    await app.press("id:memory-tab-edit");
+    await app.waitFor("id:memory-tab-edit-error");
+    expect(app.accessibility("id:memory-tab-edit-error")?.role).toBe("alert");
 
-    await app.press("id:conv-memory-open");
-    await app.waitFor("id:conv-memory-open-error");
-    expect(app.accessibility("id:conv-memory-open-error")?.role).toBe("alert");
-    expect(app.texts().some((text) => text.startsWith("Couldn’t open the memory: "))).toBe(true);
+    // The settings stay open beside it; their notes row opens the list in the same tab.
+    await app.press("id:inspector-tab-settings");
+    await app.press("id:conv-memory-notes-view");
+    await app.waitFor("id:memory-note-trips/tokyo.md");
+    expect(app.shows("id:inspector-tab-memory >> text:Notes")).toBe(true);
+    expect(app.shows("id:memory-note-trips/tokyo.md >> text:tokyo")).toBe(true);
+    await app.press("id:memory-note-trips/tokyo.md");
+    await app.waitFor("id:memory-tab-note-text");
+    expect(memories(calls).some((call) => call.params.note === "trips/tokyo.md")).toBe(true);
+    expect(app.shows("text:Book the hotel near the station.")).toBe(true);
+    expect(app.shows("id:inspector-tab-memory >> text:tokyo")).toBe(true);
+    await app.press("id:memory-tab-back");
+    await app.waitFor("id:memory-note-ideas.md");
+
+    await app.press("id:inspector-tab-memory-close");
+    await app.waitFor("id:memory-tab", { state: "gone" });
+    expect(app.shows("id:bot-settings")).toBe(true);
   });
 
   test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
@@ -1340,26 +1366,29 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(loadingSeen).toContain("Loading memory…");
   });
 
-  test("Memory: over the limit says that tasks fail before they start, with a symbol, in the Threads tab and the sheet", async () => {
+  test("Memory: when it is full the Threads tab and the settings say so, and View opens it", async () => {
     const calls: Call[] = [];
-    const over = { ...MEMORY, resident: { byteCount: 9000, limitBytes: 8192, overLimit: true } };
+    const over = { ...MEMORY, resident: { ...MEMORY.resident!, byteCount: 9000, limitBytes: 8192, overLimit: true } };
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] }), () => null, () => over),
     );
+    const full = "Memory is full. The Bot can’t start new work until some of it is removed.";
     // The Threads tab (View › Threads Tab) says so while it lasts.
     await app.keyboard.press("mod+alt+1");
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:▲ Memory over its limit: 8.8 KiB of 8 KiB. The Bot can’t start work");
+    await app.waitFor(`id:threads-memory-over-limit >> text:${full}`);
     expect(app.accessibility("id:threads-memory-over-limit")?.role).toBe("alert");
+    await app.press("id:threads-memory-view");
+    await app.waitFor("id:memory-tab-full");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
     await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-over-limit");
     expect(app.accessibility("id:conv-memory-over-limit")?.role).toBe("alert");
-    expect(app.shows("text:▲ Memory is over its 8 KiB limit (9,000 B). The Bot can’t start work until it’s shorter.")).toBe(true);
+    expect(app.shows(`id:conv-memory-over-limit >> text:${full}`)).toBe(true);
   });
 
-  test("Memory: values the Host cannot read show as unavailable, never 0", async () => {
+  test("Memory: with no memory file and unreadable notes it says so plainly, never 0, and offers nothing to view", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(
@@ -1374,11 +1403,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-edit-profile");
     await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-resident");
-    // MEMORY.md and notes/; without a slot the next dream says Not scheduled, and nothing offers to open a missing file.
-    expect(app.texts().filter((text) => text === "Unavailable").length).toBe(2);
-    expect(app.shows("text:No dream yet")).toBe(true);
-    expect(app.shows("text:Not scheduled")).toBe(true);
-    expect(app.shows("id:conv-memory-open")).toBe(false);
+    expect(app.shows("id:conv-memory-resident >> text:Nothing yet")).toBe(true);
+    expect(app.shows("id:conv-memory-notes >> text:Unavailable")).toBe(true);
+    expect(app.shows("text:Not tidied yet")).toBe(true);
+    expect(app.shows("id:conv-memory-resident-view")).toBe(false);
+    expect(app.shows("id:conv-memory-notes-view")).toBe(false);
   });
 
   describe("Bot picker availability (#2546)", () => {
