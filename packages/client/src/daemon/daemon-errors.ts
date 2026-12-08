@@ -43,7 +43,9 @@ export function assertJournalEnvelopeProtocol(bytes: string, taskId: string, rec
  * same productId paired it, or this store's projection is missing or from a
  * different pairing. Nothing adopts it. Recovery is an explicit operator act:
  * the doctor `restore-enrollment-metadata` action when this store owns the
- * enrollment, or a pair of this store under its own productId (#1094).
+ * enrollment, `clearDeviceEnrollment` with `replaceOtherStore: true` to discard
+ * another store's enrollment (#2917), or a pair of this store under its own
+ * productId (#1094).
  */
 export class DeviceStoreBindingMismatchError extends Error {
   readonly code = 'device_store_not_bound' as const;
@@ -58,7 +60,7 @@ export class DeviceStoreBindingMismatchError extends Error {
       `device_store_not_bound: the OS credential entry for this productId holds ${held}, but this storeDir ` +
         (bound === undefined ? 'did not pair it' : `is bound to device ${bound.deviceId} (tenant ${bound.tenantId})`) +
         `. If this store owns that enrollment, run \`byok-agent doctor --repair restore-enrollment-metadata --expected-device-id ${stored.deviceId} --expected-tenant-id ${stored.tenantId} --yes\`; ` +
-        'otherwise pair this store under its own productId',
+        'if another store owns it, discard it with clearDeviceEnrollment and replaceOtherStore: true, or pair this store under its own productId',
     );
     this.name = 'DeviceStoreBindingMismatchError';
     this.stored = { deviceId: stored.deviceId, tenantId: stored.tenantId };

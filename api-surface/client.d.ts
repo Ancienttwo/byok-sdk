@@ -3111,7 +3111,7 @@ import { type DeviceCredentialBackend } from './device-credential-store.js';
 // support
 declare const CLEAR_MESSAGES: {
     readonly store_owned: 'another process holds this store\'s owner lease (a daemon, doctor or installer); the enrollment is unchanged';
-    readonly store_not_bound: 'the OS credential entry for this productId holds an enrollment or pairing attempt of another storeDir; nothing was cleared';
+    readonly store_not_bound: 'the OS credential entry for this productId holds an enrollment or pairing attempt of another storeDir; pass replaceOtherStore: true to clear it explicitly';
     readonly clear_failed: 'the device enrollment could not be cleared; see the cause';
 };
 export type DeviceEnrollmentClearErrorCode = keyof typeof CLEAR_MESSAGES;
@@ -3119,11 +3119,14 @@ export declare class DeviceEnrollmentClearError extends Error {
     readonly code: DeviceEnrollmentClearErrorCode;
     constructor(code: DeviceEnrollmentClearErrorCode, options?: ErrorOptions);
 }
+// support
+type EnrollmentClearOverrides = {
+    readonly deviceCredentials?: DeviceCredentialBackend;
+    readonly replaceOtherStore?: boolean;
+};
 export declare function inspectDeviceEnrollmentClear(options: DeviceEnrollmentStatusOptions & {
     readonly storeDir: string;
-}, overrides?: {
-    readonly deviceCredentials?: DeviceCredentialBackend;
-}): Promise<{
+}, overrides?: EnrollmentClearOverrides): Promise<{
     ok: true;
 } | {
     ok: false;
@@ -3131,9 +3134,7 @@ export declare function inspectDeviceEnrollmentClear(options: DeviceEnrollmentSt
 }>;
 export declare function clearDeviceEnrollment(options: DeviceEnrollmentStatusOptions & {
     readonly storeDir: string;
-}, overrides?: {
-    readonly deviceCredentials?: DeviceCredentialBackend;
-}): Promise<void>;
+}, overrides?: EnrollmentClearOverrides): Promise<void>;
 // ==== @byok-sdk/client dist/daemon/execution-record.d.ts ====
 export type ExecutionRecordStatus = 'complete' | 'partial' | 'unknown';
 export type ExecutionRecordGap = 'unpaired_tool_call' | 'orphan_tool_result' | 'duplicate_tool_result' | 'synthetic_tool_result' | 'decode_dropped' | 'unmapped_frame' | 'stream_ended_early' | 'no_turn_end' | 'spill_unstored';

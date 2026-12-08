@@ -652,6 +652,7 @@ fn real_host_old_store_stops_once_with_store_refused_while_transient_exit_restar
                 pid,
                 reason,
                 store_refused: true,
+                ..
             }) => (pid, reason),
             other => panic!("expected Stopped(storeRefused=true), got {other:?}"),
         };
@@ -3079,6 +3080,7 @@ fn recovery_restore_and_start_fresh_confirm_handover_relaunch_and_recover_keys_l
 
     let build_mock_host = |name: &str,
                            store_refused: bool,
+                           store_not_bound: bool,
                            has_snapshot: bool,
                            fail_start_fresh: bool|
      -> (HostCommandSpec, PathBuf) {
@@ -3088,7 +3090,7 @@ fn recovery_restore_and_start_fresh_confirm_handover_relaunch_and_recover_keys_l
 import fs from 'node:fs';
 import readline from 'node:readline';
 
-const [subcmd, arg1] = process.argv.slice(2);
+const [subcmd, arg1, ...args] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
   const snapshot = {has_snapshot} ? {{ version: arg1, target: '/tmp/snapshot-target', at: '2026-12-01T08:30:00.000Z' }} : null;
   process.stdout.write(JSON.stringify({{ ok: true, snapshot, aside: [] }}) + '\n');
@@ -3099,6 +3101,8 @@ if (subcmd === {restore_cmd}) {{
   process.exit(0);
 }}
 if (subcmd === {start_fresh_cmd}) {{
+  const expectedArgs = {store_not_bound} ? ['--replace-other-store'] : [];
+  if (JSON.stringify(args) !== JSON.stringify(expectedArgs)) process.exit(2);
   if ({fail_start_fresh}) {{
     process.stdout.write(JSON.stringify({{
       ok: false,
@@ -3139,7 +3143,8 @@ if (subcmd === {custody_cmd}) {{
       process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 28 }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
-        state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
+        state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped',
+          ...({store_not_bound} ? {{ storeNotBound: true }} : {{}}) }},
       }}) + '\n');
     }} else if (msg.method === 'keys.profilesChanged') {{
       process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ ok: true }} }}) + '\n');
@@ -3172,7 +3177,7 @@ if (subcmd === {custody_cmd}) {{
     // 1. shell.restore: seals MaintenanceLock with confirm(), triggers relaunch, begin_quit() -> HandedOver
     //    without stopping Host twice; old sealed process returns PROVIDER_CONFIGURATION_BUSY on keys.list,
     //    and a fresh restarted process recovers keys.list cleanly.
-    let (restore_spec, restore_shutdowns) = build_mock_host("restore-ok", false, true, false);
+    let (restore_spec, restore_shutdowns) = build_mock_host("restore-ok", false, false, true, false);
     let sup_restore = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(restore_spec.clone(), contract.clone()),
         |_| {},
@@ -3233,7 +3238,7 @@ if (subcmd === {custody_cmd}) {{
     assert_eq!(listed_after_restore.as_array().map(Vec::len), Some(1));
 
     // 2. shell.startFresh: same handover + relaunch + single Host stop + post-restart keys.list recovery.
-    let (fresh_spec, fresh_shutdowns) = build_mock_host("fresh-ok", true, false, false);
+    let (fresh_spec, fresh_shutdowns) = build_mock_host("fresh-ok", true, true, false, false);
     let sup_fresh = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(fresh_spec.clone(), contract.clone()),
         |_| {},
@@ -3292,7 +3297,7 @@ if (subcmd === {custody_cmd}) {{
     assert_eq!(listed_after_fresh.as_array().map(Vec::len), Some(1));
 
     // 3. Post-stop failure on shell.startFresh still confirms handover and calls relaunch(Some(err)).
-    let (fresh_fail_spec, fresh_fail_shutdowns) = build_mock_host("fresh-fail", true, false, true);
+    let (fresh_fail_spec, fresh_fail_shutdowns) = build_mock_host("fresh-fail", true, false, false, true);
     let sup_fresh_fail = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(fresh_fail_spec, contract.clone()),
         |_| {},
@@ -3323,7 +3328,7 @@ if (subcmd === {custody_cmd}) {{
     assert_eq!(shutdown_count(&fresh_fail_shutdowns), 1);
 
     // 4. Pre-stop failure (missing snapshot) leaves lock unsealed, skips relaunch, and keeps keys.list working.
-    let (no_snap_spec, no_snap_shutdowns) = build_mock_host("restore-nosnap", false, false, false);
+    let (no_snap_spec, no_snap_shutdowns) = build_mock_host("restore-nosnap", false, false, false, false);
     let sup_no_snap = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(no_snap_spec, contract),
         |_| {},

@@ -1454,6 +1454,52 @@ describe('desktop Host composition', () => {
     expect(moved.map(move => path.relative(root, move.to))).toEqual([path.join('home', 'host.aside-c')]);
   });
 
+  it('runs the Host again after Start fresh resolves a store_not_bound refusal (#2917)', { timeout: 120_000 }, async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = options();
+    const backend = config.deviceCredentials as InMemoryDeviceCredentialBackend;
+    const first = await composeHost(config);
+    const firstDevice = first.daemon.status().deviceId;
+    await first.close();
+    const aside = `${config.storeDir}.aside-old`;
+    const projection = await readFile(path.join(config.storeDir, 'device.json'));
+    await rename(config.storeDir, aside);
+    await mkdir(config.storeDir);
+
+    expect(await stoppedState(config)).toEqual({
+      state: 'stopped', pid: process.pid, reason: 'Pairing with the embedded server refused: store_not_bound',
+      storeRefused: true, storeNotBound: true,
+    });
+    expect((await backend.read())?.deviceId).toBe(firstDevice);
+
+    const layout = { storeDir: config.storeDir, scratchRoot: { path: path.join(config.storeDir, 'tmp') }, hostStorageRoot: config.hostStorageRoot };
+    const lines: string[] = [];
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, callback?: unknown) => {
+      lines.push(String(chunk));
+      if (typeof callback === 'function') callback();
+      return true;
+    }) as typeof process.stdout.write);
+    try {
+      expect(await runStartFreshCommand([START_FRESH_COMMAND, '2026-12-08T00-00-00.000Z', '--replace-other-store'], {
+        layout, productId: config.productId, deviceCredentials: backend,
+      })).toBe(0);
+      expect(JSON.parse(lines.at(-1)!)).toMatchObject({ ok: true });
+    } finally {
+      stdout.mockRestore();
+    }
+    expect(await backend.read()).toBeUndefined();
+
+    const second = await composeHost(config);
+    try {
+      expect(second.daemon.status().lifecycle.phase).toBe('running');
+      expect(second.daemon.status().deviceId).not.toBe(firstDevice);
+      expect(await readFile(path.join(aside, 'device.json'))).toEqual(projection);
+    } finally {
+      await second.close();
+    }
+  });
+
   it('runs S1 snapshot, snapshot-status, and restore commands via receipts and rejects path traversal', async () => {
     await makeRoot();
     await mkdir(path.join(root, 'store'), { recursive: true });

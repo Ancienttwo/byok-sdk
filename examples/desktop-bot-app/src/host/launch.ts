@@ -85,7 +85,12 @@ export async function superviseHost(
       if (!(error instanceof HostStoreRefusedError || error instanceof HostStoppedError)) throw error;
       // A stopped Host still exports diagnostics, with the config it would have run its daemon with.
       if (!closing) methods = { status, 'settings.exportDiagnostics': track(async () => exportDiagnostics(options.hostStorageRoot, await stoppedDaemonConfig(options))) };
-      push({ state: 'stopped', pid: process.pid, reason: error.message, storeRefused: error instanceof HostStoreRefusedError || error instanceof HostEnrollmentRefusedError });
+      const enrollmentRefused = error instanceof HostEnrollmentRefusedError;
+      push({
+        state: 'stopped', pid: process.pid, reason: error.message,
+        storeRefused: error instanceof HostStoreRefusedError || enrollmentRefused,
+        ...(enrollmentRefused && error.reason === 'store_not_bound' ? { storeNotBound: true } : {}),
+      });
       return undefined;
     }
     const observe = () => {

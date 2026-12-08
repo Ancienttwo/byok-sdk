@@ -4874,10 +4874,12 @@ signer reads require it to name exactly the stored enrollment's
 `{deviceId, tenantId, devicePublicKey}`. A missing or different `device.json`
 is the typed `DeviceStoreBindingMismatchError` (`device_store_not_bound`;
 start halts as `store_not_bound`). Nothing adopts the stored enrollment.
-Recovery is explicit: the doctor `restore-enrollment-metadata` action when
-this store owns the enrollment, otherwise a pair of this store under its own
-productId. Pairing refuses with the same error while the OS entry holds an
-enrollment this storeDir's `device.json` does not name; only `pair
+The doctor `restore-enrollment-metadata` action restores the projection when
+this store owns the enrollment. To discard another store's enrollment, call
+`clearDeviceEnrollment(options, { replaceOtherStore: true })` before pairing
+again. To keep both stores enrolled, pair this store under its own productId.
+Pairing refuses while the
+OS entry holds an enrollment this storeDir's `device.json` does not name. `pair
 --replace-other-store` (`Daemon.pair(code, { replaceOtherStore: true })`)
 replaces it, with a fresh key, after which the other store reads as not
 bound. Unpair from a store that is not bound fails closed and deletes nothing.
@@ -4940,6 +4942,14 @@ or credentials. `ok: true` can occur while the store path gate is held before
 an owner marker is published, even if the store mutex has already bound. Treat
 the inspection as a point-in-time hint. Clear still acquires the store lease
 and checks the binding again under the productId gate before deletion.
+
+`clearDeviceEnrollment` ordinarily refuses to clear another store's OS entry.
+With explicit `replaceOtherStore: true` (#2917), it clears the productId's
+member entries first, then the credential and any staged attempt, reading each
+entry back after deletion. It removes only the supplied store's `device.json`.
+Use the same flag for inspection to evaluate that clear. The desktop Host
+passes the flag when the user chooses Start fresh after embedded pairing stops
+with `store_not_bound`.
 
 Windows service composition has one additional identity invariant. Credential
 Manager selects the credential set associated with the calling process token,

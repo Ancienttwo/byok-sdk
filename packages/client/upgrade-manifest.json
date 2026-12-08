@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "05df2ba15780d6dae0bdf8626fc7c6ef9ec32bfe43658b3f03c2ea60f3e37a3c"
+    "snapshotSha256": "c00bb75dcf55cc93eb45d8b20df38074cc115b0027191d422a52ab6ca993a2c5"
   },
   "configFields": {
     "status": "tracked",
@@ -24,6 +24,17 @@
         "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
         "export:@byok-sdk/bot-collaboration/rules#threadOverview"
       ]
+    },
+    {
+      "id": "clear-other-store-enrollment",
+      "impact": "additive",
+      "summary": "After an operator explicitly chooses to discard another store's enrollment, pass replaceOtherStore: true to clearDeviceEnrollment and its read-only precheck. The clear removes the product's OS member entries, credential and any staged attempt. The store_not_bound error message names the option and the error code stays the same.",
+      "migration": "docs/device-setup.md#clearing-an-enrollment-without-running-the-daemon",
+      "items": [
+        "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
+        "export:@byok-sdk/client#clearDeviceEnrollment",
+        "export:@byok-sdk/client#inspectDeviceEnrollmentClear"
+      ]
     }
   ],
   "changes": [
@@ -36,6 +47,21 @@
       "item": "export:@byok-sdk/bot-collaboration/rules#threadOverview",
       "change": "changed",
       "entry": "thread-overview-owner-input"
+    },
+    {
+      "item": "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
+      "item": "export:@byok-sdk/client#clearDeviceEnrollment",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
+      "item": "export:@byok-sdk/client#inspectDeviceEnrollmentClear",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
     }
   ]
 }
