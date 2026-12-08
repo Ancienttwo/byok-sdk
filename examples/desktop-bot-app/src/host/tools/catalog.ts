@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { EMAIL_REPLY, MEETING_MINUTES, WEEKLY_REPORT, XIAOHONGSHU_WRITING } from './catalog-skills.ts';
-import type { CatalogCategory, CatalogEntryView, CatalogPublisher } from './types.ts';
+import { missingFor, type CatalogNeeds, type NeedsCheck } from './needs.ts';
+import type { CatalogCategory, CatalogEntryView, CatalogProgram, CatalogPublisher } from './types.ts';
 
 /**
  * The Tools catalog (#2896, owner 2026-12-08: "我们自己维护一份目录"): the 精选 / 新上架 shelves of Settings › Tools.
@@ -35,6 +36,8 @@ export interface CatalogEntry {
   readonly featured: boolean;
   readonly addedOn: string;
   readonly source: CatalogSource;
+  /** What the skill runs on this computer beyond its own files; checked before it shows as addable. */
+  readonly needs?: CatalogNeeds;
 }
 
 /** anthropics/skills, Apache-2.0 per skill (each folder below carries its LICENSE.txt). */
@@ -43,6 +46,8 @@ const ANTHROPIC_SKILLS = { kind: 'github', repo: 'anthropics/skills', commit: 'c
 export const CATALOG: readonly CatalogEntry[] = [
   {
     id: 'pdf', category: 'docs', publisher: 'anthropic', verified: true, featured: true, addedOn: '2026-12-08',
+    // SKILL.md reads and merges with pypdf and pulls tables with pdfplumber.
+    needs: { python: [{ module: 'pypdf', package: 'pypdf' }, { module: 'pdfplumber', package: 'pdfplumber' }] },
     source: {
       ...ANTHROPIC_SKILLS,
       folder: 'skills/pdf',
@@ -189,11 +194,31 @@ export async function materializeCatalogEntry(root: string, entry: CatalogEntry,
   return folder;
 }
 
-/** The renderer's view of each entry, given the folders the skill library holds. */
-export function catalogView(root: string, skillPaths: ReadonlySet<string>): CatalogEntryView[] {
+/** Every program and Python module the catalog's entries need, for one check of this computer. */
+function allNeeds(entries: readonly CatalogEntry[]): { programs: CatalogProgram[]; modules: string[] } {
+  const programs = new Set<CatalogProgram>();
+  const modules = new Set<string>();
+  for (const entry of entries) {
+    for (const program of entry.needs?.programs ?? []) programs.add(program);
+    for (const python of entry.needs?.python ?? []) {
+      programs.add('python3');
+      modules.add(python.module);
+    }
+  }
+  return { programs: [...programs], modules: [...modules] };
+}
+
+/**
+ * The renderer's view of each entry, given the folders the skill library holds and this computer's programs. An entry
+ * already added stays added; one whose needs are not met is `needs_program` with what is missing.
+ */
+export async function catalogView(root: string, skillPaths: ReadonlySet<string>, check: NeedsCheck): Promise<CatalogEntryView[]> {
+  const wanted = allNeeds(CATALOG);
+  const found = await check(wanted.programs, wanted.modules);
   return CATALOG.map((entry) => {
     const prefix = catalogEntryRoot(root, entry) + path.sep;
     const added = [...skillPaths].some(folder => folder.startsWith(prefix));
+    const missing = added ? [] : missingFor(entry.needs, found);
     return {
       id: entry.id,
       kind: 'skill',
@@ -202,7 +227,8 @@ export function catalogView(root: string, skillPaths: ReadonlySet<string>): Cata
       verified: entry.verified,
       featured: entry.featured,
       addedOn: entry.addedOn,
-      status: added ? 'added' : 'addable',
+      status: added ? 'added' : missing.length > 0 ? 'needs_program' : 'addable',
+      missing,
     };
   });
 }

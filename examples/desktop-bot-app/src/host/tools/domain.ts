@@ -6,6 +6,7 @@ import type { ToolsMethods } from '../../bridge/domains/tools.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostContext, HostDomain } from '../domains.ts';
 import { CATALOG, CatalogInstallError, catalogView, materializeCatalogEntry, type CatalogEntry } from './catalog.ts';
+import { needsCheck, type NeedsCheck } from './needs.ts';
 import { candidateIds, scanAgentTools, type SavedTools, type ScanPlaces } from './scan.ts';
 import type { FoundTool, ImportOutcome, ToolsAddResult, ToolsImportResult } from './types.ts';
 
@@ -82,12 +83,13 @@ async function addCatalogEntry(context: ToolsContext, root: string, entry: Catal
  */
 export function toolsDomain(
   context: ToolsContext,
-  overrides: { places?: () => Promise<ScanPlaces>; catalogRoot: string; fetch?: typeof fetch },
+  overrides: { places?: () => Promise<ScanPlaces>; catalogRoot: string; fetch?: typeof fetch; needs?: NeedsCheck },
 ): HostDomain<ToolsMethods> {
   const places = overrides.places
     ?? (async () => ({ home: homedir(), env: (await buildRuntimeEnvironment({ base: 'login-shell' })).env }));
   const scan = async () => scanAgentTools(await places(), await savedTools(context));
-  const catalog = async () => catalogView(overrides.catalogRoot, (await savedTools(context)).skillPaths);
+  const needs: NeedsCheck = overrides.needs ?? (async (programs, modules) => needsCheck((await places()).env)(programs, modules));
+  const catalog = async () => catalogView(overrides.catalogRoot, (await savedTools(context)).skillPaths, needs);
   let importing = false;
   let adding = false;
   return {
@@ -102,8 +104,12 @@ export function toolsDomain(
         adding = true;
         try {
           const current = await catalog();
-          if (current.find(view => view.id === entry.id)?.status === 'added') {
+          const view = current.find(candidate => candidate.id === entry.id);
+          if (view?.status === 'added') {
             return { ok: false, code: 'tool_already_added', message: 'This tool is already added.', entries: current };
+          }
+          if (view?.status === 'needs_program') {
+            return { ok: false, code: 'catalog_needs_program', message: 'This computer lacks a program the skill runs.', entries: current };
           }
           const outcome = await addCatalogEntry(context, overrides.catalogRoot, entry, overrides.fetch ?? fetch);
           if (outcome.ok) context.changed();

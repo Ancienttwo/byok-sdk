@@ -524,7 +524,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
   const today = new Date().toISOString().slice(0, 10);
   const catalogEntry = (id: string, category: string, extra: Record<string, unknown> = {}) => ({
-    id, kind: "skill", category, publisher: "app", verified: true, featured: false, addedOn: today, status: "addable", ...extra,
+    id, kind: "skill", category, publisher: "app", verified: true, featured: false, addedOn: today, status: "addable", missing: [], ...extra,
   });
 
   test("the catalog shows Featured and New, filters by status, search and kind, and Add puts a tool in the library", async () => {
@@ -602,6 +602,23 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:skills-remove-confirm");
     await app.waitFor("id:tools-catalog-weekly-report-add");
     expect(count(calls, "tools.catalog")).toBe(2);
+  });
+
+  test("a catalog card whose needs this computer lacks says what is missing and offers no Add", async () => {
+    const calls: Call[] = [];
+    const entries = [catalogEntry("pdf", "docs", {
+      publisher: "anthropic", featured: true, status: "needs_program",
+      missing: [{ kind: "program", name: "soffice" }, { kind: "python", name: "pdfplumber" }],
+    })];
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-pdf-needs");
+    expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs LibreOffice, Python package pdfplumber on this computer first")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-add")).toBe(false);
+    expect(app.shows("id:tools-catalog-pdf-added")).toBe(false);
   });
 
   test("a catalog add that fails says why on its card and leaves it addable", async () => {

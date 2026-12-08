@@ -6148,8 +6148,15 @@ show.
 - An entry is a skill that needs no key, sign-in or extra program. Its files
   are either written in the catalog itself or pinned to one commit of a public
   GitHub repository, file by file, with each file's size and SHA-256.
+- An entry also lists what it runs on this computer beyond its own files: the
+  programs its steps call on `PATH` and the Python packages its scripts
+  import (owner review on #2901). The Host checks them on each read (programs
+  by the same `PATH` lookup as the import scan, packages by asking that Python
+  in one run) and installs none of them.
 - `tools.catalog` lists every entry with its category, publisher, whether it
-  is featured, the day it joined, and `added` or `addable`.
+  is featured, the day it joined, and `added`, `addable` or `needs_program`
+  with what is `missing`. A `needs_program` entry is refused by `tools.add`
+  (`catalog_needs_program`), so Added always means the skill can run here.
 - `tools.add({ id })` downloads a pinned entry over HTTPS from
   `raw.githubusercontent.com`, refuses any file whose size or hash differs
   (`catalog_content_mismatch`) or that does not arrive

@@ -4,7 +4,7 @@ import type {
 } from '../../host/tools/types.ts';
 
 export type {
-  CatalogCategory, CatalogEntryView, CatalogPublisher, FoundTool, FoundToolSource, ImportOutcome, ToolsAddParams, ToolsAddResult,
+  CatalogCategory, CatalogEntryView, CatalogMissing, CatalogProgram, CatalogPublisher, FoundTool, FoundToolSource, ImportOutcome, ToolsAddParams, ToolsAddResult,
   ToolsCatalogView, ToolsImportParams, ToolsImportResult, ToolsScanView,
 } from '../../host/tools/types.ts';
 
