@@ -682,6 +682,8 @@ jobs:
           hdiutil attach -nobrowse -mountpoint "$mount" "$image.sparseimage"
           trap 'hdiutil detach "$mount"' EXIT
           BYOK_HELPER_FIXTURES="$mount" cargo test --locked --lib cleanup_
+          BYOK_HELPER_FIXTURES="$mount" cargo test --locked --lib \
+            tests::names::names_that_differ_only_in_case_are_refused -- --exact
 
       - name: Build and verify SDK helper release assets
         env: *helper-input
