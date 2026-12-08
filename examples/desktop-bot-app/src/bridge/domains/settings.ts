@@ -29,7 +29,11 @@ export interface SettingsMethods {
   /** Persists the switch and model list; K8 reads them when the Host next starts. */
   'settings.setDreaming': { params: DreamingSetting; result: HostSettings };
   /** Writes the SDK support bundle to a new file under the Host's diagnostics directory and returns its path; the renderer never names the path. */
-  'settings.exportDiagnostics': { params: undefined; result: { path: string } };
+  /**
+   * Export problem report: the SDK support bundle and the Host's state in one new file. `inReports`: it went to the
+   * user's Downloads folder, so the screen can say where to find it without naming a path.
+   */
+  'settings.exportDiagnostics': { params: undefined; result: { path: string; inReports: boolean } };
   'settings.toolsets': { params: undefined; result: ToolsetRegistryView };
   'settings.saveToolset': { params: SaveToolsetParams; result: ToolsetMutationResult };
   'settings.removeToolset': { params: RemoveToolsetParams; result: ToolsetMutationResult };
