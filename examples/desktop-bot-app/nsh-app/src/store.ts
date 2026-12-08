@@ -37,10 +37,11 @@ export type InspectorTab = "threads" | "library" | "preview" | "settings";
 /** The sections of a Bot's settings tab (owner 2026-12-07, board P-EditBot). */
 export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
 /**
- * What the right panel shows (DESIGN.md §12, §23): one of its tabs, or `document`, an opened widget's or report's
- * detail panel in its own closable tab.
+ * What the right panel shows (DESIGN.md §12, §23): one of its tabs, `thread`, a thread's own conversation in its
+ * closable tab (owner 2026-12-08: "the right panel holds the thread's chat"), or `document`, an opened widget's or
+ * report's detail panel in its own closable tab.
  */
-export type InspectorPane = InspectorTab | "document";
+export type InspectorPane = InspectorTab | "thread" | "document";
 export type SettingsPage =
   | "general" | "agents" | "agents/pi" | "usage" | "skills" | "connectors" | "effects" | "permissions" | "updates"
   | "device" | "mcp" | "recovery";
@@ -82,7 +83,7 @@ const recoveryBusySignal = signal(false);
 const stateHintCountSignal = signal(0);
 const appearanceSignal = signal<AppearanceMode>("system");
 const routeSignal = signal<Route>({ mode: "bots" });
-const inspectorSignal = signal<InspectorTab | null>(null);
+const inspectorSignal = signal<InspectorTab | "thread" | null>(null);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
 /** The selected Bot's settings are a closable tab: shown once opened (Edit Bot…, `mod+e`) until its ✕ closes it. */
@@ -105,8 +106,20 @@ const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; 
 const onboardingDismissedSignal = signal(false);
 const shellStartSignal = signal<ShellStart>({ status: "pending" });
 const selectedBotIdSignal = signal<string | null>(null);
-/** The selected Bot's thread; null is its `main` (DESIGN.md §23). */
-const selectedThreadIdSignal = signal<string | null>(null);
+/**
+ * The selected Bot's threads open in the right panel, as a browser's tabs, in the order opened (owner 2026-12-08,
+ * DESIGN.md §23): the centre always shows the Bot's `main`, and a thread is talked to in its own tab.
+ */
+const threadTabsSignal = signal<readonly string[]>([]);
+/** The thread tab the right panel shows while it shows a thread (its last chosen one); null: none is open. */
+const threadTabIdSignal = signal<string | null>(null);
+/**
+ * The last read of each open thread tab's conversation, by thread id: the shown tab reads again on each Host hint, and
+ * the others keep their last read, so a document of theirs keeps its item. `null`: the Bot no longer lists the thread.
+ */
+const threadViewsSignal = signal<ReadonlyMap<string, ThreadView | null>>(new Map());
+/** The thread whose message field last had the focus (Stop Turn's thread); null is the Bot's `main`. */
+const composerThreadSignal = signal<string | null>(null);
 /** All (the board) shows in the centre instead of a Bot. */
 const boardShownSignal = signal(true);
 /** The Resolved groups shown open, by list key (`board`, or a Bot id). */
@@ -204,9 +217,9 @@ export const hostGate = (): HostGate | null => {
 };
 
 /**
- * The app's one `board.view` load for the selected Bot: it starts once the Host runs and reloads on each Host state
- * hint, on a Bot switch, on `reloadBoardView`, and after {@link BUSY_REREAD_MS} while the last read said `busy` and the
- * Conversation section shows (`armBusyReread`).
+ * The app's one `board.view` load for the selected Bot and its `main` (the centre): it starts once the Host runs and
+ * reloads on each Host state hint, on a Bot switch, on `reloadBoardView`, and after {@link BUSY_REREAD_MS} while the
+ * last read said `busy` and the Conversation section shows (`armBusyReread`).
  * Module-scoped, so a section switch neither drops nor repeats it and no screen polls on its own. The resource keeps
  * its last value while it loads again and after a failure, so a failed read leaves the last snapshot on screen.
  */
@@ -214,15 +227,11 @@ export const boardView = resource(
   () => {
     if (!hostReady()) return false;
     const botId = selectedBotId();
-    return {
-      botId,
-      threadId: botId === null ? null : selectedThreadIdSignal(),
-      tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal(),
-    };
+    return { botId, tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal() };
   },
   async (source, info) => {
     clearTimeout(busyRereadTimer);
-    const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: source.threadId });
+    const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: null });
     if (!info.signal.aborted) {
       armBusyReread(snapshot.busy);
       // Drop the Bots the snapshot no longer lists, so the set does not grow with every Bot ever seen.
@@ -247,22 +256,69 @@ function armBusyReread(busy: boolean): void {
   }
 }
 
-/** The Bot whose thread `boardView` reads (null: none selected, or All or a room shows). */
+/** The Bot whose `main` `boardView` reads (null: none selected, or All or a room shows). */
 export const selectedBotId = () => (boardShownSignal() || selectedRoomIdSignal() !== null ? null : selectedBotIdSignal());
 
-/** The selected Bot's thread `boardView` reads; null is its `main`. */
-export const selectedThreadId = () => selectedThreadIdSignal();
+/** The selected Bot's threads open in the right panel, in the order opened. */
+export const threadTabs = () => threadTabsSignal();
+
+/** The thread tab the right panel shows, or shows again when it steps back to it; null while none is open. */
+export const threadTabId = () => threadTabIdSignal();
+
+/**
+ * A thread tab's conversation, as last read: undefined before its first read lands, null once the Bot no longer lists
+ * the thread.
+ */
+export const threadTabView = (threadId: string): ThreadView | null | undefined => threadViewsSignal().get(threadId);
+
+/** The right panel's threads go: another Bot, All or a room shows, so their tabs and documents leave with them. */
+function leaveThreadTabs(): void {
+  threadTabsSignal.set([]);
+  threadTabIdSignal.set(null);
+  threadViewsSignal.set(new Map());
+  composerThreadSignal.set(null);
+  widgetDetailSignal.set(null);
+  docTabsSignal.set([]);
+  if (untracked(inspectorSignal) === "thread") inspectorSignal.set("threads");
+}
+
+/** Selects `botId` as the centre's Bot: a different Bot than before takes the right panel's threads with it. */
+function setSelectedBot(botId: string | null): void {
+  if (untracked(selectedBotIdSignal) !== botId) leaveThreadTabs();
+  selectedBotIdSignal.set(botId);
+}
 
 /** All (the board) shows in the centre (DESIGN.md §23). */
 export const boardShown = () => boardShownSignal();
+
+/**
+ * The shown thread tab's conversation (owner 2026-12-08): `board.view` for that thread, read when the tab opens or
+ * shows again and on the same reloads as {@link boardView}. Each read lands in the tab's kept view
+ * (`threadTabView`), so a tab that steps back keeps what it showed.
+ */
+export const threadTabRead = resource(
+  () => {
+    const botId = selectedBotId();
+    const threadId = threadTabIdSignal();
+    if (!hostReady() || botId === null || threadId === null) return false;
+    return { botId, threadId, tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal() };
+  },
+  async (source, info) => {
+    const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: source.threadId });
+    const thread = snapshot.thread !== undefined && snapshot.thread.threadId === source.threadId ? snapshot.thread : null;
+    if (!info.signal.aborted && untracked(threadTabsSignal).includes(source.threadId)) {
+      threadViewsSignal.update((current) => new Map(current).set(source.threadId, thread));
+    }
+    return thread;
+  },
+);
 
 /** Selects the Bot whose `main` `boardView` reads. */
 export function selectBot(id: string | null): void {
   batch(() => {
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
-    selectedBotIdSignal.set(id);
-    selectedThreadIdSignal.set(null);
+    setSelectedBot(id);
   });
 }
 
@@ -273,20 +329,83 @@ export function openBoard(): void {
     botSheetSignal.set(null);
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(true);
+    leaveThreadTabs();
   });
 }
 
-/** Opens one thread of a Bot, from a thread row, a thread card or the activity pill; the Bot's `main` is null. */
+/**
+ * Opens one thread of a Bot, from a thread row, a thread card, the activity pill or a sent `@` message: the centre
+ * shows the Bot's `main` (null), and any other thread opens in its own right-panel tab (owner 2026-12-08), where the
+ * owner talks to it directly.
+ */
 export function openThread(botId: string, threadId: string | null): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     botSheetSignal.set(null);
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
-    selectedBotIdSignal.set(botId);
+    setSelectedBot(botId);
     const main = untracked(() => boardView()?.bots.find((bot) => bot.id === botId)?.mainThreadId);
-    selectedThreadIdSignal.set(threadId === main ? null : threadId);
+    if (threadId !== null && threadId !== main) showThreadTab(threadId);
   });
+}
+
+/** The right panel keeps at most this many thread tabs; opening another closes the oldest. */
+export const THREAD_TABS_MAX = 8;
+
+/** Shows the thread `threadId` of the selected Bot in its right-panel tab, opening the tab (and the panel) first. */
+export function showThreadTab(threadId: string): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    addThreadTab(threadId);
+    leaveWidgetDetailInInspector({ tab: "thread" });
+    inspectorSignal.set("thread");
+  });
+}
+
+/**
+ * Opens the thread tab of `threadId` (the oldest past {@link THREAD_TABS_MAX} leaves) and makes it the one the right
+ * panel's thread pane shows and reads, without showing that pane.
+ */
+function addThreadTab(threadId: string): void {
+  const tabs = untracked(threadTabsSignal);
+  if (!tabs.includes(threadId)) {
+    const next = [...tabs, threadId];
+    for (const gone of next.slice(0, Math.max(0, next.length - THREAD_TABS_MAX))) forgetThreadTab(gone);
+    threadTabsSignal.set(next.slice(-THREAD_TABS_MAX));
+  }
+  threadTabIdSignal.set(threadId);
+}
+
+/** A thread tab's ✕: the tab and its documents go; a shown tab hands over to its neighbour, else to Threads. */
+export function closeThreadTab(threadId: string): void {
+  const tabs = untracked(threadTabsSignal);
+  const at = tabs.indexOf(threadId);
+  if (at === -1) return;
+  const rest = tabs.filter((id) => id !== threadId);
+  const neighbour = rest[at] ?? rest[at - 1] ?? null;
+  batch(() => {
+    forgetThreadTab(threadId);
+    threadTabsSignal.set(rest);
+    if (untracked(threadTabIdSignal) !== threadId) return;
+    threadTabIdSignal.set(neighbour);
+    if (untracked(inspectorSignal) === "thread") inspectorSignal.set(neighbour === null ? "threads" : "thread");
+  });
+}
+
+/** Forgets a thread tab's kept view and its documents. */
+function forgetThreadTab(threadId: string): void {
+  threadViewsSignal.update((current) => {
+    if (!current.has(threadId)) return current;
+    const next = new Map(current);
+    next.delete(threadId);
+    return next;
+  });
+  if (untracked(composerThreadSignal) === threadId) composerThreadSignal.set(null);
+  const docs = untracked(docTabsSignal);
+  if (!docs.some((doc) => doc.threadId === threadId)) return;
+  docTabsSignal.set(docs.filter((doc) => doc.threadId !== threadId));
+  if (untracked(widgetDetailSignal)?.threadId === threadId) widgetDetailSignal.set(null);
 }
 
 /** Whether group `status` of list `key` (`board`, or a Bot id) shows its threads: open unless closed, Resolved closed unless opened. */
@@ -696,12 +815,16 @@ export async function decideApproval(taskId: string, approvalId: string, decisio
   });
 }
 
-/** The task ids of the selected thread's working rows, from the latest view: K8 gives a Turn a new one when it runs it again. */
-const workingTaskIds = (): readonly string[] => {
-  const conversation = selectedThread();
-  if (conversation === undefined) return [];
-  return conversation.items.flatMap((item) => (item.kind === "working" && item.taskId !== undefined ? [item.taskId] : []));
-};
+/**
+ * The task ids of the working rows shown, from the latest views: the centre's `main` and the right panel's thread. K8
+ * gives a Turn a new one when it runs it again.
+ */
+const workingTaskIds = (): readonly string[] =>
+  [mainThread(), shownThreadTab()].flatMap((conversation) =>
+    conversation === undefined
+      ? []
+      : conversation.items.flatMap((item) => (item.kind === "working" && item.taskId !== undefined ? [item.taskId] : [])),
+  );
 
 /**
  * The `activity.card` of each working row of the selected Bot (the work card's steps and commands, #2697 D4), by task
@@ -712,7 +835,7 @@ export const workingCards = resource(
   () => {
     const ids = workingTaskIds();
     if (!hostReady() || routeSignal().mode !== "bots" || ids.length === 0) return false;
-    return { ids, view: boardView(), tick: stateHintCount() + activityReloadSignal() };
+    return { ids, view: boardView(), thread: threadTabRead(), tick: stateHintCount() + activityReloadSignal() };
   },
   async (source): Promise<ReadonlyMap<string, ActivityCard>> => {
     const cards = await Promise.all(source.ids.map((taskId) => bridge.call("activity.card", { taskId })));
@@ -770,8 +893,15 @@ const focusedApprovals = new Set<string>();
 /** The message field has the keyboard focus: an arriving approval card then leaves the focus there. */
 export const composerFocused = () => composerFocusedSignal();
 
-export function setComposerFocused(focused: boolean): void {
-  composerFocusedSignal.set(focused);
+/** A message field took or lost the focus; one that took it makes its thread (`threadId`) Stop Turn's. */
+export function setComposerFocused(focused: boolean, threadId?: string): void {
+  batch(() => {
+    composerFocusedSignal.set(focused);
+    if (focused && threadId !== undefined) {
+      const main = untracked(selectedBot)?.mainThreadId;
+      composerThreadSignal.set(threadId === main ? null : threadId);
+    }
+  });
 }
 
 /** True the first time an approval card asks: it then moves the focus to its reject button (DESIGN.md §17). */
@@ -874,7 +1004,11 @@ export async function openNewThread(botId: string, title: string): Promise<strin
   }
   const { threadId } = await bridge.call("thread.open", { requestId, botId, title });
   pendingOpens.delete(key);
-  openThread(botId, threadId);
+  batch(() => {
+    openThread(botId, threadId);
+    // The Threads tab lists the new thread at once; the centre's `main` read holds the Bot's groups.
+    reloadBoardView();
+  });
   return threadId;
 }
 
@@ -903,7 +1037,10 @@ export async function markThreadViewed(threadId: string): Promise<null> {
 /** Forwards an input or reply of a thread to another thread (`thread.forward`, ADR-057 D4b), then shows that thread. */
 export async function forwardItem(params: BridgeMethods["thread.forward"]["params"]): Promise<string> {
   const { turnId } = await bridge.call("thread.forward", params);
-  openThread(params.toBotId, params.toThreadId);
+  batch(() => {
+    openThread(params.toBotId, params.toThreadId);
+    reloadBoardView();
+  });
   return turnId;
 }
 
@@ -1035,6 +1172,8 @@ export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }
  */
 export interface WidgetDetail {
   readonly botId: string;
+  /** The thread whose transcript holds the item: the centre's `main` or a right-panel thread. */
+  readonly threadId: string;
   readonly itemKey: string;
   readonly tab: PanelTab;
   readonly technical: boolean;
@@ -1088,15 +1227,15 @@ export const widgetDetailInInspector = () =>
   routeSignal().mode === "bots" &&
   windowWidthSignal() >= INSPECTOR_MIN_WINDOW_WIDTH;
 
-/** The item of the shown document, from the selected thread (the right panel's document tab reads it here). */
+/** The item of the shown document, from its thread's view (the right panel's document tab reads it here). */
 export function widgetDetailItem(): DetailItem | null {
   const detail = widgetDetailSignal();
   return detail === null ? null : docItem(detail);
 }
 
-/** A document's item, from the selected thread; null once the thread no longer holds it. */
-export function docItem(doc: Pick<DocTab, "botId" | "itemKey">): DetailItem | null {
-  const conversation = selectedThread();
+/** A document's item, from its thread's view; null once the thread no longer holds it. */
+export function docItem(doc: Pick<DocTab, "botId" | "threadId" | "itemKey">): DetailItem | null {
+  const conversation = conversationOf(doc.threadId);
   if (conversation === undefined || conversation.botId !== doc.botId) return null;
   return (
     conversation.items.find(
@@ -1109,11 +1248,11 @@ export function docItem(doc: Pick<DocTab, "botId" | "itemKey">): DetailItem | nu
  * Expand or Open report: opens the detail panel of the item `itemKey` on `tab`; `restoreFocus` gives the focus back to
  * its opener on close.
  */
-export function openWidgetDetail(botId: string, itemKey: string, tab: PanelTab, restoreFocus: () => void): void {
+export function openWidgetDetail(botId: string, threadId: string, itemKey: string, tab: PanelTab, restoreFocus: () => void): void {
   const docs = untracked(docTabsSignal);
   const kept = docs.find((doc) => sameDoc(doc, { botId, itemKey }));
   const doc: DocTab = kept === undefined
-    ? { botId, itemKey, tab, technical: false, reportTabs: {}, reportFilters: {}, restoreFocus }
+    ? { botId, threadId, itemKey, tab, technical: false, reportTabs: {}, reportFilters: {}, restoreFocus }
     : { ...kept, tab, restoreFocus };
   batch(() => {
     docTabsSignal.set(kept === undefined ? [...docs, doc].slice(-DOC_TABS_MAX) : docs.map((each) => (each === kept ? doc : each)));
@@ -1153,10 +1292,10 @@ export function closeDocTab(botId: string, itemKey: string): void {
   });
 }
 
-/** Forgets the documents whose item the shown transcript no longer holds (a clear folded it, the Host dropped it). */
-export function pruneDocTabs(botId: string, holds: (itemKey: string) => boolean): void {
+/** Forgets the documents of a thread whose item its transcript no longer holds (a clear folded it, the Host dropped it). */
+export function pruneDocTabs(botId: string, threadId: string, holds: (itemKey: string) => boolean): void {
   const docs = untracked(docTabsSignal);
-  const gone = docs.filter((doc) => doc.botId === botId && !holds(doc.itemKey));
+  const gone = docs.filter((doc) => doc.botId === botId && doc.threadId === threadId && !holds(doc.itemKey));
   if (gone.length === 0) return;
   const current = untracked(widgetDetailSignal);
   batch(() => {
@@ -1276,20 +1415,20 @@ export function noteWidgetDetailFocus(inside: boolean): void {
  * What closed the detail panel: its own Close button or the `Sheet`'s dismissal (`"close"`), closing the inspector it
  * showed in (`"hide"`), or another inspector tab that replaced it (`{ tab }`).
  */
-type WidgetDetailEnd = "close" | "hide" | { readonly tab: InspectorTab };
+type WidgetDetailEnd = "close" | "hide" | { readonly tab: InspectorTab | "thread" };
 
 /**
  * A request for the keyboard focus on an inspector tab: the tab that replaced the detail panel while the focus was
  * inside it. The tab claims it once it mounts (`claimInspectorTabFocus`); a new request is a new object.
  */
-const inspectorTabFocusSignal = signal<{ readonly tab: InspectorTab } | null>(null);
-let inspectorTabFocusClaimed: { readonly tab: InspectorTab } | null = null;
+const inspectorTabFocusSignal = signal<{ readonly tab: InspectorTab | "thread" } | null>(null);
+let inspectorTabFocusClaimed: { readonly tab: InspectorTab | "thread" } | null = null;
 
 /**
  * True once per focus request for `tab`: the inspector tab that sees it (tracked, so a tab mounted after the request
  * sees it too) takes the focus.
  */
-export function claimInspectorTabFocus(tab: InspectorTab): boolean {
+export function claimInspectorTabFocus(tab: InspectorTab | "thread"): boolean {
   const request = inspectorTabFocusSignal();
   if (request === null || request === inspectorTabFocusClaimed || request.tab !== tab) return false;
   inspectorTabFocusClaimed = request;
@@ -1319,7 +1458,7 @@ export function closeWidgetDetail(): void {
   if (current !== null) closeDocTab(current.botId, current.itemKey);
 }
 
-/** Forgets every document: the transcript they belong to unmounted (another thread or Bot shows). */
+/** Forgets every document (a fixture's fresh start). */
 export function dropWidgetDetail(): void {
   batch(() => {
     widgetDetailSignal.set(null);
@@ -1357,33 +1496,39 @@ export function claimArtifactFocus(place: ArtifactPlace, key: string): boolean {
 const pendingArtifactSignal = signal<(ArtifactTarget & { readonly place: ArtifactPlace }) | null>(null);
 
 /**
- * Opens an artifact's detail panel (DESIGN.md §12, §22, §29). An artifact of the shown thread opens at once; one of
- * another thread opens that thread first. A folded artifact unfolds the history, so the transcript keeps it.
+ * Opens an artifact's detail panel (DESIGN.md §12, §22, §29). An artifact of a thread whose view is at hand (the
+ * centre's `main`, an open thread tab) opens at once; one of another thread opens that thread's tab first. A folded
+ * artifact unfolds the history, so the transcript keeps it.
  */
 export function openArtifact(target: ArtifactTarget, place: ArtifactPlace): void {
-  const shown = untracked(selectedThread);
-  if (shown !== undefined && shown.botId === target.botId && shown.threadId === target.threadId) {
-    showArtifact(shown, target, place);
+  const known = untracked(selectedBotId) === target.botId ? untracked(() => conversationOf(target.threadId)) : undefined;
+  if (known !== undefined) {
+    showArtifact(known, target, place);
     return;
   }
+  // Its thread's tab opens underneath, so the thread is read; the tab the tile is on stays under the document.
   batch(() => {
     pendingArtifactSignal.set({ ...target, place });
-    openThread(target.botId, target.threadId);
+    openThread(target.botId, null);
+    const main = untracked(() => boardView()?.bots.find((bot) => bot.id === target.botId)?.mainThreadId);
+    if (target.threadId !== main) addThreadTab(target.threadId);
   });
 }
 
 /**
- * Opens the pending artifact once its thread shows, and forgets it when another Bot or thread shows instead. The
- * inspector, which holds the Library, runs it in an effect.
+ * Opens the pending artifact once its thread's view lands, and forgets it when another Bot or thread shows instead or
+ * the thread is gone. The inspector, which holds the Library, runs it in an effect.
  */
 export function settlePendingArtifact(): void {
   const pending = pendingArtifactSignal();
   if (pending === null) return;
-  const shown = selectedThread();
-  if (selectedBotId() !== pending.botId || (shown !== undefined && shown.threadId !== pending.threadId)) {
+  const isMain = pending.threadId === selectedBot()?.mainThreadId;
+  const tab = threadTabId();
+  if (selectedBotId() !== pending.botId || (!isMain && tab !== pending.threadId) || threadTabView(pending.threadId) === null) {
     pendingArtifactSignal.set(null);
     return;
   }
+  const shown = conversationOf(pending.threadId);
   if (shown === undefined) return;
   untracked(() => {
     pendingArtifactSignal.set(null);
@@ -1396,7 +1541,7 @@ function showArtifact(view: ThreadView, target: ArtifactTarget, place: ArtifactP
   if (item === undefined) return;
   batch(() => {
     if (item.folded) setHistoryUnfolded(view.botId, true);
-    openWidgetDetail(view.botId, target.key, target.tab, () => artifactFocusSignal.set({ place, key: target.key }));
+    openWidgetDetail(view.botId, view.threadId, target.key, target.tab, () => artifactFocusSignal.set({ place, key: target.key }));
   });
 }
 
@@ -1538,7 +1683,7 @@ export function showEffectsPreview(): void {
   showInspectorTab("preview");
 }
 
-/** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs); Preview joins the strip. A shown document steps back. */
+/** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs); Preview joins the strip. A shown document or thread steps back. */
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
@@ -1575,6 +1720,9 @@ export function noteWindowWidth(width: number): void {
     if (width < INSPECTOR_MIN_WINDOW_WIDTH) inspectorSignal.set(null);
   });
 }
+
+/** The window's width in points, as last noted (0 before the first layout). */
+export const windowWidth = () => windowWidthSignal();
 
 /** The Bot list's search text. */
 export const botQuery = () => botQuerySignal();
@@ -1620,12 +1768,31 @@ export function showPendingApprovals(): void {
   if (bot !== undefined) chooseBot(bot.id);
 }
 
-/** The selected thread, when it is the one `boardView` loaded: the Bot's, and the chosen thread or its `main`. */
-export function selectedThread(): ThreadView | undefined {
+/** The selected Bot's `main` (the centre), when `boardView` loaded it for that Bot. */
+export function mainThread(): ThreadView | undefined {
   const thread = boardView()?.thread;
-  const threadId = selectedThreadIdSignal();
-  if (thread === undefined || thread.botId !== selectedBotId()) return undefined;
-  return (threadId === null ? thread.thread.origin === "main" : thread.threadId === threadId) ? thread : undefined;
+  return thread !== undefined && thread.botId === selectedBotId() && thread.thread.origin === "main" ? thread : undefined;
+}
+
+/** The conversation of the thread tab the right panel shows (or shows again), as last read. */
+export function shownThreadTab(): ThreadView | undefined {
+  const id = threadTabId();
+  return id === null ? undefined : threadTabView(id) ?? undefined;
+}
+
+/** The conversation of `threadId` that is at hand: the centre's `main`, or an open thread tab's last read. */
+export function conversationOf(threadId: string): ThreadView | undefined {
+  const main = mainThread();
+  if (main !== undefined && main.threadId === threadId) return main;
+  return threadTabView(threadId) ?? undefined;
+}
+
+/**
+ * The thread Preview and the Threads tab's carousel follow: the right panel's thread while one is open, else the
+ * centre's `main`.
+ */
+export function focusThread(): ThreadView | undefined {
+  return threadTabId() === null ? mainThread() : shownThreadTab();
 }
 
 /** The selected Bot's thread groups (the Threads tab), when `boardView` loaded them for that Bot. */
@@ -1712,10 +1879,7 @@ export function openBotSettings(botId: string | null = untracked(selectedBotId),
   if (bot === undefined || bot.archived) return;
   batch(() => {
     if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
-    if (untracked(selectedBotId) !== botId) {
-      selectedBotIdSignal.set(botId);
-      selectedThreadIdSignal.set(null);
-    }
+    setSelectedBot(botId);
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
     if (section !== undefined) botSettingsSectionSignal.set(section);
@@ -1736,8 +1900,7 @@ export function closeBotSheet(entry: BotSheet, saved: string | undefined): void 
     if (saved !== undefined && saved !== untracked(selectedBotId)) {
       selectedRoomIdSignal.set(null);
       boardShownSignal.set(false);
-      selectedBotIdSignal.set(saved);
-      selectedThreadIdSignal.set(null);
+      setSelectedBot(saved);
     }
   });
 }
@@ -1764,33 +1927,30 @@ export function closeNewThread(): void {
 }
 
 /**
- * The thread `step` rows away from the one shown, in the order the right panel's Threads tab lists them (the Host's
- * groups, only those open), or null at either end (DESIGN.md §25). A thread shown that the list
- * does not hold steps to the list's first row, or back to its last.
+ * The thread `step` rows away from the right panel's thread, in the order the right panel's Threads tab lists them
+ * (the Host's groups, only those open, without `main`: the centre's), or null at either end (DESIGN.md §25). With no
+ * thread open, or one the list does not hold, it steps to the list's first row, or back to its last.
  */
 export function threadStep(step: 1 | -1): string | null {
   const groups = selectedBotThreads();
-  const current = selectedThread();
-  if (groups === undefined || current === undefined) return null;
+  if (groups === undefined) return null;
   const ids = groups.groups
     .filter((group) => groupOpen(groups.botId, group.status))
-    .flatMap((group) => group.threads.map((thread) => thread.id));
-  const at = ids.indexOf(current.threadId);
+    .flatMap((group) => group.threads.filter((thread) => thread.origin !== "main").map((thread) => thread.id));
+  const current = threadTabId();
+  const at = current === null ? -1 : ids.indexOf(current);
   const next = at === -1 ? (step === 1 ? 0 : ids.length - 1) : at + step;
   return ids[next] ?? null;
 }
 
-/** Previous Thread / Next Thread (`mod+shift+[` / `mod+shift+]`): shows the thread `step` rows away, if any. */
+/**
+ * Previous Thread / Next Thread (`mod+shift+[` / `mod+shift+]`): opens the thread `step` rows away, if any, in its
+ * right-panel tab; `main` is the centre's.
+ */
 export function stepThread(step: 1 | -1): void {
   const botId = untracked(selectedBotId);
   const id = untracked(() => threadStep(step));
   if (botId !== null && id !== null) openThread(botId, id);
-}
-
-/** Back to Main (`mod+[`): shows the selected Bot's `main` while another of its threads shows. */
-export function openMainThread(): void {
-  const botId = untracked(selectedBotId);
-  if (botId !== null && untracked(selectedThreadId) !== null) openThread(botId, null);
 }
 
 /** The selected Bot's profile can be edited: listed and not archived. */
@@ -1830,20 +1990,23 @@ async function runHeaderCommand(kind: "clear" | "stop", command: () => Promise<u
   }
 }
 
-/** Clears the context of the thread shown (the Bot's `main` until its view loads) through the store's one `clearContext`. */
+/** Clears the context of the Bot's `main`, the centre's conversation, through the store's one `clearContext`. */
 export async function clearSelectedContext(): Promise<void> {
   const bot = untracked(selectedBot);
   if (bot === undefined || bot.archived || !untracked(hostReady)) return;
-  const shown = untracked(selectedThread);
-  if (shown !== undefined && shown.thread.state === "closed") return;
-  const threadId = shown?.threadId ?? (untracked(selectedThreadIdSignal) ?? bot.mainThreadId);
-  await runHeaderCommand("clear", () => clearContext(bot.id, threadId));
+  await runHeaderCommand("clear", () => clearContext(bot.id, bot.mainThreadId));
 }
 
-/** The selected thread's open Turns, oldest first, when it is the one loaded. */
-export const selectedCancellable = (): readonly string[] => selectedThread()?.cancellable ?? [];
+/**
+ * The open Turns, oldest first, of the thread whose message field last had the focus: a right-panel thread's, else the
+ * centre's `main`.
+ */
+export const selectedCancellable = (): readonly string[] => {
+  const id = composerThreadSignal();
+  return (id === null ? mainThread() : threadTabView(id) ?? undefined)?.cancellable ?? [];
+};
 
-/** Stop turn (Escape): cancels the selected Bot's running Turn. */
+/** Stop turn (Escape, Stop): cancels the oldest open Turn of the thread whose message field last had the focus. */
 export async function stopSelectedTurn(): Promise<void> {
   const turnId = untracked(selectedCancellable)[0];
   if (turnId === undefined || !untracked(hostReady)) return;
@@ -2051,6 +2214,7 @@ export function openRoom(roomId: string): void {
     botSheetSignal.set(null);
     boardShownSignal.set(false);
     selectedRoomIdSignal.set(roomId);
+    leaveThreadTabs();
   });
 }
 

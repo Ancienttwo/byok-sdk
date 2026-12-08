@@ -428,9 +428,10 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => app.layout("id:inspector")?.width === 480);
     expect(JSON.parse(app.storage()["pane-widths"]!).inspector).toBe(480);
 
-    // Widen takes the panel to its widest; pressed again, back to the width it had.
+    // Widen takes the panel to the widest this window allows (1400 − the 400 pt sidebar − the centre's 400 pt);
+    // pressed again, back to the width it had.
     await app.press("id:inspector-widen");
-    await app.waitUntil(() => app.layout("id:inspector")?.width === 640);
+    await app.waitUntil(() => app.layout("id:inspector")?.width === 600);
     expect(app.accessibility("id:inspector-widen")?.label).toBe("Narrow panel");
     await app.press("id:inspector-widen");
     await app.waitUntil(() => app.layout("id:inspector")?.width === 480);
@@ -1441,7 +1442,6 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       botActionable: true,
       canStopTurn: false,
       boardShown: false,
-      canOpenMain: false,
       canPreviousThread: false,
       canNextThread: false,
       onShow: () => {},
@@ -1459,7 +1459,6 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       onToggleInspector: () => {},
       onShowInspectorTab: () => {},
       onShowAll: () => {},
-      onMainThread: () => {},
       onPreviousThread: () => {},
       onNextThread: () => {},
       onSelectBot: () => {},
@@ -1567,7 +1566,6 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       "Library Tab mod+alt+2",
       "Preview Tab mod+alt+3",
       "Show All mod+0",
-      "Back to Main mod+[",
       "Previous Thread mod+shift+[",
       "Next Thread mod+shift+]",
       ...Array.from({ length: 9 }, (_, index) => `Bot ${index + 1} mod+${index + 1}`),
@@ -1585,14 +1583,14 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
   test("each Bot item disables with its predicate, so its shortcut chooses nothing", () => {
     const idle = buildApplicationMenuItems(menuOptions({ botEditable: false, botActionable: false, canStopTurn: false }));
     expect(submenu(idle, "File").find((entry) => entry.label === "New Thread…")?.disabled).toBe(true);
-    // Thread navigation follows what shows: Back to Main off `main`, Previous / Next while the Threads tab has a row there.
+    // Thread navigation follows what shows: Previous / Next while the Threads tab has a row there. The centre is always
+    // the Bot's `main`, so there is no Back to Main (owner 2026-12-08).
     expect(
       submenu(idle, "View")
         .filter((entry) => ["Back to Main", "Previous Thread", "Next Thread"].includes(entry.label ?? ""))
         .map((entry) => entry.disabled),
-    ).toEqual([true, true, true]);
-    const threaded = submenu(buildApplicationMenuItems(menuOptions({ canOpenMain: true, canNextThread: true, boardShown: true })), "View");
-    expect(threaded.find((entry) => entry.label === "Back to Main")?.disabled).toBe(false);
+    ).toEqual([true, true]);
+    const threaded = submenu(buildApplicationMenuItems(menuOptions({ canNextThread: true, boardShown: true })), "View");
     expect(threaded.find((entry) => entry.label === "Previous Thread")?.disabled).toBe(true);
     expect(threaded.find((entry) => entry.label === "Next Thread")?.disabled).toBe(false);
     expect(threaded.find((entry) => entry.label === "Show All")?.checked).toBe(true);

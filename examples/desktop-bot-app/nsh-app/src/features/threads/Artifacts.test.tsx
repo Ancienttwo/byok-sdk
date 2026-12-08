@@ -226,8 +226,9 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     await app.waitFor(`id:artifact-library-${STATEMENT.id}`);
     await app.press(`id:artifact-library-${STATEMENT.id}`);
     await app.waitFor("id:inspector >> id:widget-inspector-panel >> role:header[Statement lines, FY2025 vs FY2024]");
-    expect(lastView(calls)).toEqual({ botId: "a", threadId: REVIEW.id });
-    expect(app.layout(`id:widget-${STATEMENT.id}`)).not.toBeNull();
+    expect(calls.filter((call) => call.method === "board.view" && call.params.threadId !== null).at(-1)?.params).toEqual({ botId: "a", threadId: REVIEW.id });
+    // The thread opened in its right-panel tab, under the document; the centre stays on the Bot's `main`.
+    expect(app.shows(`id:inspector-thread-${REVIEW.id}`)).toBe(true);
     // Closing returns to Library, and the row takes the focus back.
     await app.press("id:widget-inspector-close");
     await app.waitFor(`id:artifact-library-${STATEMENT.id}`);

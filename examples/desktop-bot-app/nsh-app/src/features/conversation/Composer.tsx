@@ -210,7 +210,7 @@ export function Composer(props: ComposerProps) {
           }}
           onFocus={() => {
             focused.set(true);
-            setComposerFocused(true);
+            setComposerFocused(true, props.threadId);
           }}
           onBlur={() => {
             focused.set(false);

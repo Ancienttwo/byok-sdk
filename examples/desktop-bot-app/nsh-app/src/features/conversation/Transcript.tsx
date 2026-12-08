@@ -6,7 +6,7 @@ import {
   actOnItem, forwardItem, hostReady, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
   widgetConfirmation,
 } from "../../store.ts";
-import { docTabs, dropWidgetDetail, openWidgetDetail, pruneDocTabs, widgetDetail, type DetailItem } from "../../store.ts";
+import { docTabs, openWidgetDetail, pruneDocTabs, widgetDetail, type DetailItem } from "../../store.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
@@ -386,21 +386,23 @@ export function Transcript(props: TranscriptProps) {
     visible().find((item): item is DetailItem => (item.kind === "widget" || item.kind === "report") && item.key === itemKey) ?? null;
 
   const tabs = signal<ReadonlyMap<string, number>>(new Map());
-  // One confirmation for the whole conversation, kept in the store. Its item is derived from the request, so the two
-  // never disagree.
+  // One confirmation at a time, kept in the store; this transcript draws it only when one of its widgets asked (the
+  // centre and the right panel each hold a transcript). Its item is derived from the request, so the two never disagree.
+  const asked = signal(false);
   const askedItem = () => {
     const request = widgetConfirmation();
-    return request === null ? null : widget(request.widgetId);
+    return request === null || !asked() ? null : widget(request.widgetId);
   };
   // The store keeps the open documents (#2702 D11, the right panel's document tabs). Each leaves with its widget or
   // report, and all leave with this transcript. The one shown is the narrow window's `Sheet`.
   const expandedItem = () => {
     const detail = widgetDetail();
-    return detail === null || detail.botId !== props.botId ? null : detailItem(detail.itemKey);
+    return detail === null || detail.botId !== props.botId || detail.threadId !== props.threadId ? null : detailItem(detail.itemKey);
   };
   // The confirmation closes when its request clears, and returns focus to its Submit button if still mounted.
   let restoreConfirmationFocus: RestoreFocus | undefined;
   const closeConfirmation = () => {
+    asked.set(false);
     setWidgetConfirmation(null);
     const restore = restoreConfirmationFocus;
     restoreConfirmationFocus = undefined;
@@ -408,17 +410,19 @@ export function Transcript(props: TranscriptProps) {
   };
   // An item that a clear folds or the Host drops unmounts its overlay; its state goes too, so it does not reopen.
   effect(() => {
-    if (widgetConfirmation() !== null && askedItem() === null) untracked(closeConfirmation);
+    if (widgetConfirmation() === null) asked.set(false);
+    else if (asked() && askedItem() === null) untracked(closeConfirmation);
   });
   effect(() => {
-    const mine = docTabs().filter((doc) => doc.botId === props.botId);
+    const mine = docTabs().filter((doc) => doc.botId === props.botId && doc.threadId === props.threadId);
     const held = new Set(mine.filter((doc) => detailItem(doc.itemKey) !== null).map((doc) => doc.itemKey));
-    if (mine.length > held.size) untracked(() => pruneDocTabs(props.botId, (itemKey) => held.has(itemKey)));
+    if (mine.length > held.size) untracked(() => pruneDocTabs(props.botId, props.threadId, (itemKey) => held.has(itemKey)));
   });
+  // The documents stay with their thread, not with this transcript: a document shown in the right panel hides the
+  // right panel's thread, whose transcript then unmounts (the store forgets them when their thread tab or Bot goes).
   cleanup(() => {
     restoreConfirmationFocus = undefined;
-    setWidgetConfirmation(null);
-    dropWidgetDetail();
+    if (untracked(asked)) setWidgetConfirmation(null);
   });
 
   const submit = (id: string, submission: WidgetSubmission) =>
@@ -426,9 +430,10 @@ export function Transcript(props: TranscriptProps) {
   const owner: WidgetOwner = {
     tab: (id) => tabs().get(id) ?? 0,
     setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
-    expand: (itemKey, restoreFocus, tab) => openWidgetDetail(props.botId, itemKey, tab, restoreFocus),
+    expand: (itemKey, restoreFocus, tab) => openWidgetDetail(props.botId, props.threadId, itemKey, tab, restoreFocus),
     confirm: (request, restoreFocus) => {
       restoreConfirmationFocus = restoreFocus;
+      asked.set(true);
       setWidgetConfirmation(request);
     },
     submit,

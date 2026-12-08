@@ -1,12 +1,16 @@
-import { signal, Storage } from "nsh";
+import { signal, Storage, untracked } from "nsh";
+import { windowWidth } from "../../store.ts";
 
 /**
  * The widths of the window's side columns (DESIGN.md §16): the sidebar and the inspector, which the owner drags
- * between `min` and `max`. They are kept on the device (`Storage`) and come back at the next launch.
+ * between `min` and `max`. They are kept on the device (`Storage`) and come back at the next launch. The inspector
+ * holds a thread's whole conversation (owner 2026-12-08), so it may grow as wide as the centre's reading column; the
+ * centre keeps `main.min`.
  */
 export const PANE_LIMITS = {
   sidebar: { initial: 240, min: 200, max: 400 },
-  inspector: { initial: 360, min: 320, max: 640 },
+  inspector: { initial: 360, min: 320, max: 960 },
+  main: { min: 400 },
 } as const;
 
 export type PaneWidths = { readonly sidebar: number; readonly inspector: number };
@@ -58,16 +62,27 @@ export function setPaneWidths(next: Partial<PaneWidths>): void {
 /** The inspector's width before Widen, to go back to. */
 let narrowInspector: number | null = null;
 
-/** The inspector is at its widest (Widen in its strip, DESIGN.md §23). */
-export const inspectorWide = () => widthsSignal().inspector >= PANE_LIMITS.inspector.max;
+/**
+ * The widest the inspector can be in this window: its `max`, less what the sidebar and the centre's `main.min` need
+ * (a window of unknown width: its `max`).
+ */
+export function widestInspector(): number {
+  const window = windowWidth();
+  if (window <= 0) return PANE_LIMITS.inspector.max;
+  const room = window - widthsSignal().sidebar - PANE_LIMITS.main.min;
+  return Math.max(PANE_LIMITS.inspector.min, Math.min(PANE_LIMITS.inspector.max, Math.floor(room)));
+}
 
-/** Widen: the inspector takes its widest; pressed again, the width it had before (or its first width). */
+/** The inspector is at its widest for this window (Widen in its strip, DESIGN.md §23). */
+export const inspectorWide = () => widthsSignal().inspector >= widestInspector();
+
+/** Widen: the inspector takes its widest for this window; pressed again, the width it had before (or its first width). */
 export function toggleInspectorWide(): void {
-  if (inspectorWide()) {
+  if (untracked(inspectorWide)) {
     setPaneWidths({ inspector: narrowInspector ?? PANE_LIMITS.inspector.initial });
     narrowInspector = null;
   } else {
-    narrowInspector = widthsSignal().inspector;
-    setPaneWidths({ inspector: PANE_LIMITS.inspector.max });
+    narrowInspector = untracked(widthsSignal).inspector;
+    setPaneWidths({ inspector: untracked(widestInspector) });
   }
 }

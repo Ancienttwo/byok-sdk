@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Changed (desktop).** The centre always shows the Bot's own conversation. Opening a thread (a Threads row, a thread card, the activity pill, Forward, New thread) opens its conversation and message field in a closable right-panel tab, so you talk to the Bot or to a thread directly. The right panel can be dragged up to 960 pt wide. Back to Main (`mod+[`) is gone.
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
 ## 0.50.0 — 2026-12-08 (candidate)

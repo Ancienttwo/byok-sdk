@@ -10,15 +10,20 @@ import {
   closeDocTab,
   closePreviewTab,
   docItem,
+  closeThreadTab,
   docTabs,
   editSelectedBot,
+  focusThread,
   inspector,
   previewTabOpen,
   selectedBot,
   selectedBotThreads,
-  selectedThread,
   settlePendingArtifact,
   showDocTab,
+  showThreadTab,
+  threadTabId,
+  threadTabs,
+  threadTabView,
   type DocTab,
   type InspectorTab,
   showInspectorTab,
@@ -28,12 +33,14 @@ import {
 import type { BotView } from "../../../../src/host/conversation/view.ts";
 import { MemoryOverLimitAlert } from "../conversation/BotMemoryPanel.tsx";
 import { BotSettingsPane } from "../conversation/BotSettingsPane.tsx";
+import { ThreadPane } from "../conversation/ThreadChat.tsx";
 import { WidgetDetailPane } from "../conversation/widgets/WidgetCard.tsx";
 import { EffectPreview } from "../effects/EffectPreview.tsx";
 import { ArtifactCarousel, artifactTitle, LibrarySection } from "../threads/Artifacts.tsx";
 import { RoutinesGroup } from "../threads/Routines.tsx";
 import { SuggestedGroup } from "../threads/Suggested.tsx";
 import { ThreadList } from "../threads/ThreadList.tsx";
+import { threadName } from "../threads/copy.ts";
 import { ColumnHeader } from "./ColumnHeader.tsx";
 import { InspectorHideButton } from "./InspectorToggle.tsx";
 import { inspectorWide, toggleInspectorWide } from "./paneWidths.ts";
@@ -59,7 +66,8 @@ import {
  * #2702 D11) and Preview (external operations, §26) once opened. Closed by default; the store closes it below 1100 pt
  * of window width. Threads holds what the Bot does: its routines, suggestions and thread groups; Library (owner
  * 2026-12-06, as the Grok app's Bot page) what it made, under its name. Edit Bot… opens the Bot's settings as a closable
- * tab of their own (owner 2026-12-07).
+ * tab of their own (owner 2026-12-07), and each thread opened (a Threads row, a thread card, the activity pill) its own
+ * conversation in a closable tab, where the owner talks to that thread directly (owner 2026-12-08).
  */
 export function Inspector() {
   // A Library artifact of another thread opens once that thread shows (DESIGN.md §29).
@@ -128,6 +136,14 @@ export function Inspector() {
       <If when={inspector() === "document"}>
         <If when={widgetDetailItem()}>{(item) => <WidgetDetailPane item={item()} />}</If>
       </If>
+      <If when={inspector() === "thread" ? threadTabId() : null}>
+        {(id) => (
+          // One pane per thread: each gets its own transcript and a fresh composer, so a draft never carries over.
+          <Each of={[id()]} key={(each) => each}>
+            {(each) => <ThreadPane threadId={each()} />}
+          </Each>
+        )}
+      </If>
       <If when={inspector() === "preview"}>
         <EffectPreview emptyText={t("preview.empty")} />
       </If>
@@ -163,11 +179,13 @@ export function Inspector() {
 
 /** The strip's width, as laid out: how many closable tabs fit beside the pinned ones, and how. */
 const stripWidth = signal(0);
-/** A closable tab of the strip: an opened document, or Preview. */
+/** A closable tab of the strip: the Bot's settings, a thread, an opened document, or Preview. */
 interface ClosableTabEntry {
   readonly value: string;
   readonly testID: string;
   readonly doc: DocTab | null;
+  /** The thread a thread tab shows. */
+  readonly threadId?: string;
 }
 
 /** The Bot whose settings the settings tab shows: the selected one, unless it is archived. */
@@ -176,13 +194,28 @@ const settingsBot = (): BotView | undefined => {
   return bot === undefined || bot.archived ? undefined : bot;
 };
 
-/** Every closable tab in the strip's order: the Bot's settings once opened, the documents as opened, then Preview. */
+/**
+ * Every closable tab in the strip's order: the Bot's settings once opened, the threads as opened, the documents as
+ * opened, then Preview.
+ */
 function closables(): ClosableTabEntry[] {
   const docs = docTabs().map((doc) => ({ value: docValue(doc), testID: `inspector-doc-${doc.itemKey}`, doc }));
   const settings = botSettingsTabOpen() && settingsBot() !== undefined
     ? [{ value: "settings", testID: "inspector-tab-settings", doc: null }] : [];
+  const threads = threadTabs().map((threadId) => ({ value: threadValue(threadId), testID: `inspector-thread-${threadId}`, doc: null, threadId }));
   const preview = previewTabOpen() ? [{ value: "preview", testID: "inspector-tab-preview", doc: null }] : [];
-  return [...settings, ...docs, ...preview];
+  return [...settings, ...threads, ...docs, ...preview];
+}
+
+/** A thread tab's value in the strip. */
+const threadValue = (threadId: string) => `thread:${threadId}`;
+
+/** A thread tab's name: the thread's title as the Threads tab lists it, else as its last read says. */
+function threadTabTitle(threadId: string): string {
+  const row = (selectedBotThreads()?.groups ?? []).flatMap((group) => group.threads).find((thread) => thread.id === threadId);
+  if (row !== undefined) return threadName(row);
+  const view = threadTabView(threadId);
+  return view === undefined || view === null ? t("shell.tab.thread") : threadName(view.thread);
 }
 
 /** The closable tabs as the strip's width lets them show (DESIGN.md §23). */
@@ -207,6 +240,7 @@ function hiddenClosables(): ClosableTabEntry[] {
 /** A closable tab's name: the Bot's settings, the document's title (as its tile says it), or Preview. */
 function closableTitle(tab: ClosableTabEntry): string {
   if (tab.value === "settings") return t("botSettings.tab", { name: settingsBot()?.name ?? "" });
+  if (tab.threadId !== undefined) return threadTabTitle(tab.threadId);
   if (tab.doc === null) return t("shell.tab.preview");
   const item = docItem(tab.doc);
   return item === null ? "" : artifactTitle(item);
@@ -214,17 +248,24 @@ function closableTitle(tab: ClosableTabEntry): string {
 
 function ClosableStripTab(props: { tab: ClosableTabEntry; compact: boolean }) {
   const doc = () => props.tab.doc;
+  const icon = (): IconName => {
+    if (props.tab.value === "settings") return PINNED_ICONS.settings;
+    if (props.tab.threadId !== undefined) return "message-square";
+    if (doc() === null) return PINNED_ICONS.preview;
+    return docItem(doc()!)?.kind === "report" ? "file-text" : "layout-dashboard";
+  };
   return (
     <ClosableTab
       value={props.tab.value}
       testID={props.tab.testID}
-      icon={props.tab.value === "settings" ? PINNED_ICONS.settings : doc() === null ? PINNED_ICONS.preview : docItem(doc()!)?.kind === "report" ? "file-text" : "layout-dashboard"}
+      icon={icon()}
       title={closableTitle(props.tab)}
       compact={props.compact}
-      accessibilityLabel={props.tab.value === "settings" || doc() !== null ? closableTitle(props.tab) : `${t("shell.tab.preview")} (${shortcutLabel("mod+alt+3")})`}
+      accessibilityLabel={props.tab.value === "preview" ? `${t("shell.tab.preview")} (${shortcutLabel("mod+alt+3")})` : closableTitle(props.tab)}
       onClose={() => {
         const current = doc();
         if (props.tab.value === "settings") closeBotSettings();
+        else if (props.tab.threadId !== undefined) closeThreadTab(props.tab.threadId);
         else if (current === null) closePreviewTab();
         else closeDocTab(current.botId, current.itemKey);
       }}
@@ -235,9 +276,13 @@ function ClosableStripTab(props: { tab: ClosableTabEntry; compact: boolean }) {
 /** A document tab's value in the strip. */
 const docValue = (doc: Pick<DocTab, "itemKey">) => `doc:${doc.itemKey}`;
 
-/** The strip's selected tab: the shown document's, else the tab under it. */
+/** The strip's selected tab: the shown document's or thread's, else the tab under it. */
 function stripValue(): string | undefined {
   const pane = inspector();
+  if (pane === "thread") {
+    const id = threadTabId();
+    return id === null ? undefined : threadValue(id);
+  }
   if (pane !== "document") return pane ?? undefined;
   const detail = widgetDetail();
   return detail === null ? undefined : docValue(detail);
@@ -245,7 +290,9 @@ function stripValue(): string | undefined {
 
 function chooseStripTab(value: string): void {
   const doc = docTabs().find((each) => docValue(each) === value);
+  const thread = threadTabs().find((each) => threadValue(each) === value);
   if (doc !== undefined) showDocTab(doc.botId, doc.itemKey);
+  else if (thread !== undefined) showThreadTab(thread);
   else showInspectorTab(value as InspectorTab);
 }
 
@@ -297,19 +344,19 @@ function ClosableTab(props: {
 
 /**
  * Threads: task status only (DESIGN.md §23). A memory alert while MEMORY.md is over its limit, the Bot's routines (as
- * the Grok app lists them) and its suggestions while it observes, the shown thread's artifacts (§29), then the Bot's
- * groups as on All, without the Bot's name; the thread shown in the centre is selected. New thread lives in the
- * conversation header.
+ * the Grok app lists them) and its suggestions while it observes, the artifacts of the thread in focus (§29: the right
+ * panel's thread, else `main`), then the Bot's groups as on All, without the Bot's name; that thread's row is selected.
+ * New thread lives in the conversation header.
  */
 function ThreadsTab(props: { botId: string }) {
   const groups = () => selectedBotThreads()?.groups ?? [];
-  const current = () => selectedThread()?.threadId ?? null;
+  const current = () => threadTabId() ?? selectedBot()?.mainThreadId ?? null;
   return (
     <View class="gap-4">
       <MemoryOverLimitAlert botId={props.botId} />
       <RoutinesGroup />
       <SuggestedGroup />
-      <If when={selectedThread()}>{(thread) => <ArtifactCarousel thread={thread()} />}</If>
+      <If when={focusThread()}>{(thread) => <ArtifactCarousel thread={thread()} />}</If>
       <ThreadList
         testID="inspector-threads"
         groups={groups()}
