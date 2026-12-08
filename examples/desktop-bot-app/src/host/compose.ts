@@ -585,12 +585,14 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         bridge.emit({ kind: 'state', state });
       });
       signal.addEventListener('abort', unobserve, { once: true });
-      relay = Promise.resolve().then(() => {
-        if (!signal.aborted) return attach.call(account, bridge.host, signal);
-      }).catch(() => {
-        if (!signal.aborted) console.error('Remote bridge attachment failed');
-        detach.abort();
-      });
+      relay = (async () => {
+        try {
+          await attach.call(account, bridge.host, signal);
+        } catch (error) {
+          if (!signal.aborted) console.error('Remote bridge attachment failed', error);
+          detach.abort();
+        }
+      })();
     }
     return { daemon: started, domains, close };
   } catch (error) {

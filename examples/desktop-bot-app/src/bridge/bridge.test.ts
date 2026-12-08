@@ -17,28 +17,15 @@ it('refuses every desktop-only method with a setup hint before dispatch', async 
   const { host } = createRemoteBridge(handlers, status, new AbortController().signal);
   const { coreMethods, mainMethods, hostMethods } = buildBridgeContract();
   const allowed = new Set<string>(host.allowedMethods);
-  const context = { clientId: 'paired-client' };
   for (const method of [...new Set([...coreMethods, ...mainMethods, ...hostMethods])]) {
-    if (!allowed.has(method)) await expect(host.call(method, undefined, context)).resolves.toMatchObject({
+    if (!allowed.has(method)) await expect(host.call(method, undefined)).resolves.toMatchObject({
       ok: false, code: 'remote_method_forbidden', setupHint: expect.stringMatching(/^(desktop|settings|bot)\b/),
     });
   }
-  await expect(host.call('agents.signInStart', {}, context)).resolves.toMatchObject({ setupHint: 'settings.accounts' });
-  await expect(host.call('bot.linkFolder', {}, context)).resolves.toMatchObject({ setupHint: 'bot.resources' });
-  await expect(host.call('constructor', undefined, context)).resolves.toMatchObject({ code: 'remote_method_forbidden', setupHint: 'settings' });
+  await expect(host.call('agents.signInStart', {})).resolves.toMatchObject({ setupHint: 'settings.accounts' });
+  await expect(host.call('bot.linkFolder', {})).resolves.toMatchObject({ setupHint: 'bot.resources' });
+  await expect(host.call('constructor', undefined)).resolves.toMatchObject({ ok: false, code: 'unknown_method' });
   expect(call).not.toHaveBeenCalled();
-});
-
-it('stamps remote replies outside params and keeps the local watch login challenge on the desktop', async () => {
-  const status = () => ({ state: 'running', pid: 1, activeWork: 0 } as const);
-  const view = { watches: [], login: { status: 'challenge', userCode: 'TEST-CODE' } };
-  const handlers = { 'watch.view': () => view, 'watch.setState': () => view } as unknown as Parameters<typeof createRemoteBridge>[0];
-  const { host } = createRemoteBridge(handlers, status, new AbortController().signal);
-  const context = { clientId: 'paired-client' };
-  const remoteView = { ok: true, source: 'remote', result: { watches: [] } };
-  await expect(host.call('watch.view', { source: 'local' }, context)).resolves.toEqual(remoteView);
-  await expect(host.call('watch.setState', { watchId: 'watch', state: 'paused' }, context)).resolves.toEqual(remoteView);
-  expect(handlers['watch.view'](undefined)).toEqual(view);
 });
 
 /** A domain as a `src/bridge/domains/` module declares one. */

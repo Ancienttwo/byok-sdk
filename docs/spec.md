@@ -6252,12 +6252,9 @@ product meter. Downstream Hosts supply those extensions through
   `bot.save`. Setup for accounts, tools, connectors, permissions, effects and
   local paths stays on the computer. A forbidden call returns
   `remote_method_forbidden` with a `setupHint` naming the local destination.
-  Watch replies leave the active device-code login challenge on the computer.
 - Remote subscribers receive current Host state, change hints and live draft
-  revisions for threads followed through `board.view`. The Host stamps
-  `source: 'remote'` on replies and records the admitted method and opaque
-  client ID in its diagnostics. The marker is outside the input parameters
-  and execution policy. HostStore stays at schema 14, K8 at format 9 and the
+  revisions for threads followed through `board.view`. HostStore stays at
+  schema 14, K8 at format 9 and the
   local shell/Host bridge at version 29.
 - Inbound MCP uses a dedicated loopback listener and per-key MCP sessions.
   The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.

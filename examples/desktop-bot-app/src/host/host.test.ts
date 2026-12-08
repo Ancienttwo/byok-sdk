@@ -206,19 +206,17 @@ describe('desktop Host composition', () => {
     onTestFinished(() => { adapters.mockRestore(); input.mockRestore(); });
     let remote!: RemoteBridgeHost;
     const host = await composeHost({ ...options(), connect: { productAccount: pairedAccount(bridge => { remote = bridge; }) } });
-    const context = { clientId: 'paired-client' };
     try {
       await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
       const { handlers } = host.domains;
       await handlers['settings.setProviders']({ configuration: { coordinator: 'codex',
         overlays: { codex: { classification: { tier: 'fast', capabilities: ['coding'] } } } } });
       const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex' };
-      expect(await remote.call('bot.save', bot, context)).toEqual({ ok: true, source: 'remote', result: null });
+      expect(await remote.call('bot.save', bot)).toEqual({ ok: true, result: null });
       const threadId = mainThreadId(bot.id);
       const params = { actionId: 'remote-send', botId: bot.id, threadId, text: 'Hello', source: 'local', origin: 'cloud' };
-      const sent = await remote.call('thread.send', params, context);
+      const sent = await remote.call('thread.send', params);
       if (!sent.ok) throw new Error(sent.message);
-      expect(sent.source).toBe('remote');
       expect(await handlers['thread.send'](params)).toEqual(sent.result);
       const { turnId } = sent.result;
       const k8 = input.mock.contexts[0];
@@ -235,12 +233,12 @@ describe('desktop Host composition', () => {
       const approval = host.daemon.requestToolAuthorization(taskId, 'Write in this workspace?', AbortSignal.timeout(5000));
       void approval.catch(() => {});
       const approvalId = await vi.waitFor(async () => {
-        const card = await remote.call('activity.card', { taskId }, context);
+        const card = await remote.call('activity.card', { taskId });
         const pending = card.ok && card.result.approvals?.items.find(item => item.status === 'pending')?.approvalId;
         if (!pending) throw new Error('Approval has not reached the view');
         return pending;
       }, { timeout: 5000 });
-      await expect(remote.call('activity.approve', { taskId, approvalId }, context)).resolves.toMatchObject({ ok: true });
+      await expect(remote.call('activity.approve', { taskId, approvalId })).resolves.toMatchObject({ ok: true });
       await expect(approval).resolves.toEqual({ approved: true });
 
       const cardId = 'pending-card';
@@ -249,7 +247,7 @@ describe('desktop Host composition', () => {
           action: { action: 'send_message', summary: 'Confirm this action', draft: { text: 'Draft' } } };
       });
       const decision = { cardId, decision: 'rejected' as const };
-      expect(await remote.call('thread.decideCard', decision, context)).toEqual({ ok: true, source: 'remote', result: null });
+      expect(await remote.call('thread.decideCard', decision)).toEqual({ ok: true, result: null });
       expect(k8.snapshot().cards[cardId]?.state).toBe('rejected');
     } finally {
       await host.close();
@@ -259,7 +257,6 @@ describe('desktop Host composition', () => {
   it('attaches after the domains open and aborts and awaits the attachment before closing them', async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
-    const context = { clientId: 'paired-client' };
     const events: RemoteBridgeEvent[] = [];
     const detached: RemoteBridgeEvent[] = [];
     const storeClose = vi.spyOn(HostStore.prototype, 'close');
@@ -281,13 +278,13 @@ describe('desktop Host composition', () => {
     try {
       expect(attached).toHaveBeenCalledOnce();
       expect(events[0]).toMatchObject({ kind: 'state', state: { state: 'running' } });
-      await expect(remote.call('board.view', { botId: null, threadId: null }, context)).resolves.toMatchObject({ ok: true });
+      await expect(remote.call('board.view', { botId: null, threadId: null })).resolves.toMatchObject({ ok: true });
       await host.domains.handlers['bot.save']({ id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi' });
       expect(events).toContainEqual({ kind: 'changed', seq: expect.any(Number) });
       expect(detached).toHaveLength(1);
       closing = host.close();
       expect(attached.mock.calls[0]![1].aborted).toBe(true);
-      await expect(remote.call('status', undefined, context)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
+      await expect(remote.call('status', undefined)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
       expect(storeClose).toHaveBeenCalledTimes(closesAfterOpen);
     } finally {
       release();

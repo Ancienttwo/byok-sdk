@@ -54,22 +54,10 @@ export type RemoteSetupHint = (typeof LOCAL_SETUP_HINTS)[DeniedMethod];
 const remoteMethods: ReadonlySet<string> = new Set(REMOTE_BRIDGE_METHODS);
 const isRemoteMethod = (method: string): method is RemoteBridgeMethod => remoteMethods.has(method);
 
-/** Supplied by the product adapter after authenticating an owner client. */
-export interface RemoteCallContext {
-  /** An opaque, non-secret client identifier resolved by the adapter. */
-  readonly clientId: string;
-  readonly signal?: AbortSignal;
-}
-
-type WithoutLogin<T> = T extends { readonly login: unknown } ? Omit<T, 'login'> : T;
-type RemoteMethodResult<M extends RemoteBridgeMethod> = M extends 'watch.view' | 'watch.setState'
-  ? WithoutLogin<BridgeMethods[M]['result']> : BridgeMethods[M]['result'];
-
-export type RemoteCallResult<M extends RemoteBridgeMethod = RemoteBridgeMethod> = { readonly source: 'remote' } & (
-  | { readonly ok: true; readonly result: RemoteMethodResult<M> }
+export type RemoteCallResult<M extends RemoteBridgeMethod = RemoteBridgeMethod> =
+  | { readonly ok: true; readonly result: BridgeMethods[M]['result'] }
   | { readonly ok: false; readonly code: 'remote_method_forbidden'; readonly message: string; readonly setupHint: RemoteSetupHint }
-  | { readonly ok: false; readonly code: BridgeErrorCode; readonly message: string }
-);
+  | { readonly ok: false; readonly code: BridgeErrorCode; readonly message: string };
 
 export type RemoteBridgeEvent =
   | { readonly kind: 'state'; readonly state: HostState }
@@ -79,8 +67,9 @@ export type RemoteBridgeEvent =
 export interface RemoteBridgeHost {
   readonly bridgeVersion: number;
   readonly allowedMethods: readonly RemoteBridgeMethod[];
-  call<M extends RemoteBridgeMethod>(method: M, params: BridgeMethods[M]['params'], context: RemoteCallContext): Promise<RemoteCallResult<M>>;
-  call(method: string, params: unknown, context: RemoteCallContext): Promise<RemoteCallResult>;
+  /** One call from an authenticated owner client, with the owner's rights. `method` is the name read off the product's wire. */
+  call<M extends RemoteBridgeMethod>(method: M, params: BridgeMethods[M]['params']): Promise<RemoteCallResult<M>>;
+  call(method: string, params: unknown): Promise<RemoteCallResult>;
   /** Sends the current state immediately, then live events until unsubscribed or the Host closes. */
   subscribe(listener: (event: RemoteBridgeEvent) => void): () => void;
 }
@@ -93,37 +82,24 @@ export function createRemoteBridge(
   let seq = 0;
   signal.addEventListener('abort', () => listeners.clear(), { once: true });
 
-  const notify = (listener: (event: RemoteBridgeEvent) => void, event: RemoteBridgeEvent) => {
-    try { listener(event); }
-    catch { console.error('Remote bridge event listener failed'); }
-  };
   const emit = (event: RemoteBridgeEvent) => {
-    for (const listener of [...listeners]) if (listeners.has(listener)) notify(listener, event);
+    for (const listener of [...listeners]) listener(event);
   };
-  const source = 'remote' as const;
-  const call = async (method: string, params: unknown, context: RemoteCallContext): Promise<RemoteCallResult> => {
+  const call = async (method: string, params: unknown): Promise<RemoteCallResult> => {
     if (!isRemoteMethod(method)) {
-      const setupHint = Object.hasOwn(LOCAL_SETUP_HINTS, method) ? LOCAL_SETUP_HINTS[method as DeniedMethod] : 'settings';
-      return { ok: false, source, code: 'remote_method_forbidden', message: 'Use the desktop app for this action.', setupHint };
+      if (!Object.hasOwn(LOCAL_SETUP_HINTS, method)) return { ok: false, code: 'unknown_method', message: `Unknown method ${method}` };
+      return { ok: false, code: 'remote_method_forbidden', message: 'Use the desktop app for this action.',
+        setupHint: LOCAL_SETUP_HINTS[method as DeniedMethod] };
     }
-    const run = Promise.resolve().then(async (): Promise<RemoteCallResult> => {
+    const run = (async (): Promise<RemoteCallResult> => {
       try {
         signal.throwIfAborted();
-        context.signal?.throwIfAborted();
-        console.error(JSON.stringify({ source, clientId: context.clientId, method }));
-        // Both watch replies carry the local device-code flow in their shared view.
-        if (method === 'watch.view' || method === 'watch.setState') {
-          const view = await handlers[method](params);
-          if (view === null) return { ok: true, source, result: null };
-          const { login: _localLogin, ...result } = view;
-          return { ok: true, source, result };
-        }
-        return { ok: true, source, result: await handlers[method](params) };
+        return { ok: true, result: await handlers[method](params) };
       } catch (error) {
         const failure = bridgeCallFailure(error);
-        return { ok: false, source, code: failure.code, message: failure.message };
+        return { ok: false, code: failure.code, message: failure.message };
       }
-    });
+    })();
     inflight.add(run);
     try { return await run; }
     finally { inflight.delete(run); }
@@ -135,7 +111,7 @@ export function createRemoteBridge(
     subscribe(listener) {
       if (!signal.aborted) {
         listeners.add(listener);
-        notify(listener, { kind: 'state', state: status() });
+        listener({ kind: 'state', state: status() });
       }
       return () => { listeners.delete(listener); };
     },
