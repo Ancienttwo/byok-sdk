@@ -31,6 +31,22 @@ export const WIDGET_TOOL_ROUTES = {
 } as const;
 export type WidgetToolRoute = (typeof WIDGET_TOOL_ROUTES)[keyof typeof WIDGET_TOOL_ROUTES];
 
+/**
+ * How every Bot Turn on every runtime presents figures (#2922): the Host adds it to the base instruction of each template
+ * that requires the widget toolset, so main and every thread see it whatever runtime runs them. The readers are everyday
+ * people, so figures go in widgets. Base widgets take any source; finance widgets only a data tool result (ADR-053 D5).
+ */
+export const WIDGET_GUIDANCE = [
+  `Widgets: this app shows widgets in the conversation through the ${RENDER_WIDGET_TOOL} tool (server ${WIDGET_TOOLSET_ID}).`,
+  'The readers are everyday people, not analysts. Whenever an answer or report carries figures (prices, index levels, changes, rankings, comparisons, dates and amounts), show them in widgets, not in prose or bullet lists:',
+  'the headline figures with their change as metric_tiles (2 to 4 tiles, value as text, delta with direction and sentiment, vs the earlier figure);',
+  'items with figures, such as top gainers and losers, holdings or a comparison, as a table with number and percent columns;',
+  'labelled facts such as the high, low, market status or as-of time as key_value.',
+  'Set asOf on each widget and name the source in its title or in a link widget. Finance components with snapshotRef take only a data tool result of this turn; figures from web pages or search go in these base widgets.',
+  'Then write a short plain-language summary of what the figures mean, without repeating every number.',
+  `If ${RENDER_WIDGET_TOOL} is not in your tool list, look it up with your tool search first. If it refuses the props, fix them and call it again. Never draw a chart in text.`,
+].join(' ');
+
 /** The one catalog that the child advertises and the route validates against. */
 export const WIDGET_CATALOG = FULL_CATALOG;
 

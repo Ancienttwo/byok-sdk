@@ -14,6 +14,8 @@ export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRou
   providers?: readonly string[]; providerSummaries?: readonly ProviderSummary[]; threadOverviewMeta?: Readonly<Record<string, ThreadOverviewMeta>>;
   routines?: readonly R[]; injected?: readonly ContextTurn[]; room?: readonly RoomMessage[]; offer?: CheckedOffer;
   crossBotResourcePolicy?: CrossBotResourcePolicy;
+  /** The `instruction` of the Bot's execution template, which sync puts after the role prompt (`withHostInstruction`). */
+  hostInstruction?: string;
 }
 /** Compute the instruction sync freezes, with the same history, routines and offer. */
 export function botTurnInstruction<R extends ContextRoutine>(options: BotTurnInstructionOptions<R>): { instruction: string } {
@@ -25,7 +27,8 @@ export function botTurnInstruction<R extends ContextRoutine>(options: BotTurnIns
     ? { ...(options.providerSummaries ? { providers: options.providerSummaries } : {}),
       ...(options.threadOverviewMeta ? { threadMeta: options.threadOverviewMeta } : {}) } : undefined;
   const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected, options.room,
-    promptActions(schema, options.offer, options.turn), undefined, undefined, options.crossBotResourcePolicy, coordinator);
+    promptActions(schema, options.offer, options.turn), undefined, undefined, options.crossBotResourcePolicy, coordinator,
+    undefined, options.hostInstruction);
   return { instruction };
 }
 export type { InstructionLimits } from './rules/context.js';

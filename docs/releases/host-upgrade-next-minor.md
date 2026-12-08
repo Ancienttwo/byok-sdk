@@ -66,3 +66,21 @@ sign-in per runtime needs only the host-kit type changes in the last bullet.
 ## main sees direct thread messages (#2856)
 
 No action is required. `ThreadOverviewEntry` gains the optional `latestOwnerInput`: the owner's latest message written directly in that open thread after its opening request (forwards excluded). A Host that renders or serializes `threadOverview` entries itself should allow the new field. The desktop example also now offers classified harness thread providers (`<runtime>:<logical id>`, such as `claude:opus`) built from the SDK model profiles, so `main` can open threads on a fresh install.
+
+## Host base instruction (#2922)
+
+Manifest entries `k8-host-instruction` and `k8-host-instruction-surface` cover
+this change.
+
+- K8 now keeps the `instruction` of each Bot execution template: every frozen
+  Bot Turn instruction is the role prompt, then that text, then `Request:` and
+  `ContextPack:`. Before, K8 dropped it, so a Host's base instruction never
+  reached a Turn. Put product guidance there (the desktop app puts its widget
+  guidance there), or keep it short.
+- The instruction must be text. Construction and `setModels` refuse a
+  template whose instruction would leave a Cross-Bot Turn over
+  `instructionMaxBytes`; the default leaves only a few hundred bytes with
+  watches on, so raise `instructionMaxBytes` with a longer instruction (the
+  desktop Host adds 8 KiB).
+- A Host that seals routine instructions with host-kit `botTurnInstruction`
+  passes the Bot template's instruction as `hostInstruction`.

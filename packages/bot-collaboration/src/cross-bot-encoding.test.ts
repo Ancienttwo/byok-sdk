@@ -12,7 +12,7 @@ import { stateOf, type CollaborationState, type Turn } from './model';
 import type { BotRoutine } from './routines';
 import { routineViews } from './routines.test-support';
 import { outcomeSchema, SYSTEM_PROMPT } from './schema';
-import { botTurnInstruction } from './rules/context';
+import { botTurnInstruction, withHostInstruction } from './rules/context';
 import { BOT_REPLY_MAX_BYTES, DEFAULT_INSTRUCTION_MAX_BYTES, minimumInstructionBytes, OPEN_DELEGATION_ENTRY_MAX_BYTES, OPEN_DELEGATIONS_MAX_BYTES } from './delegation';
 import { botLedgerOptions } from './compaction';
 import { addMainThread, mainThreadId } from './rules/threads';
@@ -97,7 +97,12 @@ it('refuses an instructionMaxBytes below the computed minimum at construction', 
     const minimum = minimumInstructionBytes(SYSTEM_PROMPT);
     const options = { botId: 'main', execution: template('device'), connector: { start: () => {} } };
     expect(() => new BotCollaboration(server, ledger, { ...options, instructionMaxBytes: minimum - 1 })).toThrow(`instructionMaxBytes must be at least ${minimum}`);
-    await new BotCollaboration(server, ledger, { ...options, instructionMaxBytes: minimum }).close();
+    // #2922: the template's instruction rides on every Bot Turn, so the bound also holds it.
+    const withHost = minimumInstructionBytes(withHostInstruction(SYSTEM_PROMPT, options.execution.payload.instruction as string));
+    expect(withHost).toBeGreaterThan(minimum);
+    expect(() => new BotCollaboration(server, ledger, { ...options, instructionMaxBytes: withHost - 1 }))
+      .toThrow(`The instruction of model default needs instructionMaxBytes of at least ${withHost}`);
+    await new BotCollaboration(server, ledger, { ...options, instructionMaxBytes: withHost }).close();
   } finally { await server.close(); ledger.close(); }
 });
 

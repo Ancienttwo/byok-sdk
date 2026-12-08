@@ -32,7 +32,8 @@ it('host-kit computes the instruction frozen by sync', () => {
   const routines = [{ id: 'routine-marker', owner: 'main', lifecycle: 'active' }];
   const injected: rules.ContextTurn[] = [{ id: 'earlier', root: 'earlier', threadId: mainThreadId('main'), source: 'user', request: 'injected-marker', hop: 0, status: 'succeeded', outcomeSummary: [] }];
   const options = { ...SYNC_OPTIONS, routines, historyMode: true, history: { rows: injected, digest: 'digest' }, offer: outcomeOffer({ actions: { turn: ['ask_user'], main: [] } }) };
-  const expected = botTurnInstruction({ state, turn, limits: options.limits, models: options.models, routines, injected, offer: options.offer }).instruction;
+  const expected = botTurnInstruction({ state, turn, limits: options.limits, models: options.models, routines, injected, offer: options.offer,
+    hostInstruction: state.team.bots.main!.execution.payload.instruction as string }).instruction;
   const step = syncTurn(state, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined }, options, () => {});
   expect(step?.kind).toBe('freeze');
   if (step?.kind !== 'freeze') throw new Error('Expected frozen intent');
@@ -50,7 +51,8 @@ it('host-kit uses external room history in the instruction frozen by sync', () =
   state.team.seats.seat = { id: 'seat', roundId: 'round', botId: 'main', status: 'queued', released: false, late: false };
   const room = [{ id: 'message', from: 'owner', text: 'room-marker', late: false }];
   const options = { ...SYNC_OPTIONS, roomHistoryMode: true, roomHistory: { rows: room, digest: 'digest' } };
-  const expected = botTurnInstruction({ state, turn, limits: options.limits, models: options.models, room }).instruction;
+  const expected = botTurnInstruction({ state, turn, limits: options.limits, models: options.models, room,
+    hostInstruction: state.team.bots.main!.execution.payload.instruction as string }).instruction;
   const step = syncTurn(state, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined }, options, () => {});
   if (step?.kind !== 'freeze') throw new Error('Expected frozen room intent');
   expect(step.input.execution.payload.instruction).toBe(expected);
