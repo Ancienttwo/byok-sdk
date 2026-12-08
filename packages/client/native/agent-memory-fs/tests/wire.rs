@@ -13,10 +13,9 @@ const MAX_FILE: usize = 256 * 1024;
 const MAX_LOG: usize = 1024 * 1024;
 
 fn helper() -> Command {
-    let mut command = Command::new(option_env!("CARGO_BIN_EXE_byok-agent-memory-fs").expect("Cargo helper binary"));
-    if let Some(fixture) = std::env::var_os("BYOK_NATIVE_TEST_BINARY") {
-        command = Command::new(fixture);
-    }
+    let binary = std::env::var_os("BYOK_NATIVE_TEST_BINARY")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_byok-agent-memory-fs").into());
+    let mut command = Command::new(binary);
     command.env_clear();
     command
 }

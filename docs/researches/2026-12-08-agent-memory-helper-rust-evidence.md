@@ -7,8 +7,9 @@ release pin requires the bytes from the Darwin arm64, Darwin x64 and Windows
 x64 producer jobs. The results below describe local helper-crate checks only.
 [Issue #2919](https://github.com/Ancienttwo/byok-sdk/issues/2919)
 
-On the local Darwin machine, `cargo check --locked --offline` passed. The
-crate's `cargo test --locked --offline` passed 38 unit tests and 14 stdio tests.
+On the local Darwin machine, `cargo check --locked --offline` and
+`cargo clippy --locked --offline --all-targets` passed. The crate's
+`cargo test --locked --offline` passed 39 unit tests and 14 stdio tests.
 These exercised temporary directories, the strict file and directory primitive,
 mutation failure ordering, and interruption of a helper test process. The
 non-local volume and nested-mount tests need the CI fixture gate. The

@@ -53,14 +53,27 @@ fn windows_refuses_restore_cleanup() {
 #[test]
 fn windows_open_admits_only_local_ntfs() {
     let home = Home::new();
-    for (filesystem, reason) in [("ReFS", "alternate volume"), ("FAT32", "alternate volume"), ("exFAT", "alternate volume"),
-        ("NTFS", "remote"), ("NTFS", "remote query failed"), ("", "filesystem query failed")] {
-        assert!(!filesystem.is_empty() || reason.ends_with("failed"));
-        let volume = |_: &Directory| Err(io::Error::other(reason));
+    for filesystem in [Some("ReFS"), Some("FAT32"), Some("exFAT"), None] {
+        let volume = |_: &Directory| platform::require_local_ntfs(|| Ok(false), || {
+            filesystem.map(str::to_owned).ok_or_else(|| io::Error::other("filesystem query failed"))
+        });
+        let steps = Steps { verify_volume: &volume, ..RELEASE };
+        expect_error(home.open(&steps), "unsafe_root");
+    }
+    for remote in [Some(true), None] {
+        let volume = |_: &Directory| platform::require_local_ntfs(
+            || remote.ok_or_else(|| io::Error::other("remote query failed")),
+            || panic!("remote or unproved volume reached the filesystem query"),
+        );
         let steps = Steps { verify_volume: &volume, ..RELEASE };
         expect_error(home.open(&steps), "unsafe_root");
     }
     home.open(&RELEASE).unwrap().close().unwrap();
+}
+
+#[test]
+fn windows_directory_flush_diagnostics_only() {
+    platform::directory_flush_diagnostics(&Home::new().path);
 }
 
 #[test]

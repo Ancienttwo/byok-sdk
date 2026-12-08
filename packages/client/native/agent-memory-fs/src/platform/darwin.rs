@@ -24,7 +24,7 @@ fn kind(file_type: FileType) -> Kind {
 pub(crate) fn metadata_from_stat(stat: Stat) -> Metadata {
     Metadata {
         identity: Identity { volume: stat.st_dev as u64, index: stat.st_ino },
-        kind: kind(FileType::from_raw_mode(stat.st_mode.into())),
+        kind: kind(FileType::from_raw_mode(stat.st_mode)),
         links: stat.st_nlink.into(),
         size: u64::try_from(stat.st_size).unwrap_or(u64::MAX),
         modified: (stat.st_mtime, stat.st_mtime_nsec),

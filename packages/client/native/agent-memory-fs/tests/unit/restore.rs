@@ -5,7 +5,29 @@ use crate::protocol::WalkEntry;
 use crate::restore::cleanup;
 use crate::tree::walk;
 
-use super::{Home, expect_error};
+use super::{Home, expect_error, mutate, revision};
+
+#[test]
+fn nested_mount_refuses_operations_and_cleanup() {
+    use crate::platform::absolute_stat;
+    use crate::tree::REFUSED_VOLUME_ENTRY;
+    for (mounted, leaf) in [("notes", "notes/sub/entry.md"), ("notes/sub", "notes/sub/entry.md"),
+        ("notes/sub/entry.md", "notes/sub/entry.md")] {
+        let home = Home::new();
+        fs::create_dir(home.path.join("notes/sub")).unwrap();
+        fs::write(home.path.join(leaf), b"mount sentinel").unwrap();
+        let session = home.open(&RELEASE).unwrap();
+        let id = absolute_stat(&home.path.join(mounted), false).unwrap().identity;
+        REFUSED_VOLUME_ENTRY.set(Some(id));
+        for op in ["read", "observe", "replace", "delete", "append"] {
+            expect_error(mutate(&session, op, leaf, &revision(b"mount sentinel")), "unsafe_path");
+        }
+        expect_error(walk(&home.pin(), "notes", 512), "unsafe_path");
+        expect_error(cleanup(&home.pin(), &["MEMORY.md".into()], &[], &RELEASE), "unsafe_path");
+        assert_eq!(fs::read(home.path.join(leaf)).unwrap(), b"mount sentinel");
+        REFUSED_VOLUME_ENTRY.set(None);
+    }
+}
 
 fn clean(home: &Home, entries: &[WalkEntry], paths: &[&str]) -> usize {
     let files = std::iter::once("MEMORY.md").chain(paths.iter().copied()).map(str::to_owned).collect::<Vec<_>>();

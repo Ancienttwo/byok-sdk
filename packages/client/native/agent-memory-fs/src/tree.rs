@@ -92,10 +92,19 @@ pub(crate) fn require_volume(parent: &Directory, entry: Metadata) -> Result<(), 
         return Ok(());
     }
     let parent = parent.metadata().map_err(|_| Failure::io())?;
+    #[cfg(all(test, target_os = "macos"))]
+    if REFUSED_VOLUME_ENTRY.get() == Some(entry.identity) {
+        return Err(Failure::unsafe_path());
+    }
     if parent.identity.volume != entry.identity.volume {
         return Err(Failure::unsafe_path());
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+thread_local! {
+    pub(crate) static REFUSED_VOLUME_ENTRY: std::cell::Cell<Option<platform::Identity>> = const { std::cell::Cell::new(None) };
 }
 
 fn verify_after_open(parent: &Directory, name: &OsStr, before: Metadata, after: std::io::Result<Metadata>) -> Result<Metadata, Failure> {

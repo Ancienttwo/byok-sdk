@@ -279,10 +279,7 @@ impl Directory {
     }
 
     pub fn verify_volume(&self) -> io::Result<()> {
-        if self.is_remote()? || self.filesystem()? != "NTFS" {
-            return Err(unsafe_entry());
-        }
-        Ok(())
+        require_local_ntfs(|| self.is_remote(), || self.filesystem())
     }
 
     pub(crate) fn is_remote(&self) -> io::Result<bool> {
@@ -291,6 +288,29 @@ impl Directory {
 
     pub(crate) fn filesystem(&self) -> io::Result<String> {
         filesystem(&self.0)
+    }
+}
+
+pub(crate) fn require_local_ntfs(
+    remote: impl FnOnce() -> io::Result<bool>,
+    filesystem: impl FnOnce() -> io::Result<String>,
+) -> io::Result<()> {
+    if remote()? || filesystem()? != "NTFS" {
+        return Err(unsafe_entry());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn directory_flush_diagnostics(path: &Path) {
+    let opened = open_absolute(path, win::FILE_GENERIC_READ | win::FILE_GENERIC_WRITE, SHARE, false);
+    println!("DIAGNOSTIC ONLY: pathname directory CreateFileW={opened:?}");
+    if let Ok(handle) = opened {
+        let result = flush(handle.as_raw_handle());
+        let mut status = IO_STATUS_BLOCK::default();
+        // SAFETY: this test holds the fixture handle and writable status block.
+        let raw = unsafe { nt::NtFlushBuffersFileEx(handle.as_raw_handle(), 0, null_mut(), 0, &mut status) };
+        println!("DIAGNOSTIC ONLY: FlushFileBuffers={result:?}, NtFlushBuffersFileEx(0)={raw:#x}");
     }
 }
 
