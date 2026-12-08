@@ -1979,6 +1979,7 @@ export declare function checkSkillPackFileContent(declared: SkillPackFile, obser
 export interface SkillFrontmatter {
     readonly name: string;
     readonly description: string;
+    readonly license?: string;
 }
 export declare function parseSkillFrontmatter(text: string): SkillFrontmatter;
 export declare function checkSkillPackEntry(manifest: SkillPackManifest, entryText: string): SkillPackCheck;

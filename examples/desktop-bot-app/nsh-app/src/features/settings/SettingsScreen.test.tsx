@@ -379,6 +379,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
   const SKILL_METHODS = new Set([
     "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "shell.pickFolder", "tools.scan", "tools.import",
+    "tools.catalog", "tools.add",
   ]);
 
   /** App.tsx on Settings, with `answer` taking the skills methods; every call lands in `calls`. */
@@ -521,6 +522,129 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("text:Imported 2. Turn them on for a Bot in its settings.")).toBe(true);
     expect(app.shows("id:settings-tools-import-all")).toBe(false);
     await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
+  });
+
+  const today = new Date().toISOString().slice(0, 10);
+  const catalogEntry = (id: string, category: string, extra: Record<string, unknown> = {}) => ({
+    id, kind: "skill", category, publisher: "app", verified: true, featured: false, addedOn: today, status: "addable", missing: [], ...extra,
+  });
+
+  test("the catalog shows Featured and New, filters by status, search and kind, and Add puts a tool in the library", async () => {
+    const calls: Call[] = [];
+    let entries = [
+      catalogEntry("pdf", "docs", { publisher: "anthropic", featured: true }),
+      catalogEntry("weekly-report", "writing", { featured: true, status: "added" }),
+      catalogEntry("email-reply", "calendar"),
+      catalogEntry("theme-factory", "design", { publisher: "anthropic", addedOn: "2020-01-01" }),
+    ];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      if (method !== "tools.add") return null;
+      entries = entries.map((entry) => (entry.id === params.id ? { ...entry, status: "added" } : entry));
+      return { ok: true, id: params.id, entries };
+    });
+    await app.waitFor("id:tools-catalog-featured");
+    expect(app.shows("id:tools-catalog-featured >> id:tools-catalog-pdf")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf >> text:Anthropic")).toBe(true);
+    expect(app.shows("id:tools-catalog-featured >> id:tools-catalog-weekly-report-added")).toBe(true);
+    // New holds what came in this month and is not already featured; an old entry waits for a filter or a search.
+    expect(app.shows("id:tools-catalog-new >> id:tools-catalog-email-reply")).toBe(true);
+    expect(app.shows("id:tools-catalog-new >> id:tools-catalog-pdf")).toBe(false);
+    expect(app.shows("id:tools-catalog-theme-factory")).toBe(false);
+    expect(app.shows("id:tools-catalog-filter-added >> text:Added · 1")).toBe(true);
+
+    await app.press("id:tools-catalog-filter-notAdded");
+    await app.waitFor("id:tools-catalog-results");
+    expect(app.shows("id:tools-catalog-theme-factory")).toBe(true);
+    expect(app.shows("id:tools-catalog-weekly-report")).toBe(false);
+    expect(app.shows("id:tools-catalog-results >> text:3 found")).toBe(true);
+
+    await app.press("id:tools-catalog-category-design");
+    expect(app.shows("id:tools-catalog-results >> text:1 found")).toBe(true);
+    await app.press("id:tools-catalog-category-design");
+    await app.press("id:tools-catalog-filter-all");
+    await app.type("id:tools-catalog-search", "reply");
+    await app.waitUntil(() => app.shows("id:tools-catalog-results >> text:1 found"));
+    expect(app.shows("id:tools-catalog-email-reply")).toBe(true);
+    await app.clear("id:tools-catalog-search");
+    await app.type("id:tools-catalog-search", "nothing like this");
+    await app.waitFor("id:tools-catalog-none");
+    await app.clear("id:tools-catalog-search");
+    await app.waitFor("id:tools-catalog-featured");
+
+    const skillReads = count(calls, "settings.skills");
+    expect(app.accessibility("id:tools-catalog-email-reply-add")?.label).toBe("Add Email replies");
+    await app.press("id:tools-catalog-email-reply-add");
+    await app.waitFor("id:tools-catalog-email-reply-added");
+    expect(calls.filter((call) => call.method === "tools.add").map((call) => call.params)).toEqual([{ id: "email-reply" }]);
+    await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
+    expect(app.shows("id:tools-catalog-filter-added >> text:Added · 2")).toBe(true);
+  });
+
+  test("removing a catalog skill from the library reads the catalog again, so its card can be added again", async () => {
+    const calls: Call[] = [];
+    const skill = {
+      id: "weekly-report", source: { path: "/host/tools/catalog/weekly-report/abc" }, name: "weekly-report", description: "",
+      contentHash: `sha256:${"a".repeat(64)}`, status: "verified", usedByBots: [],
+    };
+    let library: { revision: string; skills: unknown[] } = { revision: "r1", skills: [skill] };
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return library;
+      if (method === "tools.catalog") {
+        return { entries: [catalogEntry("weekly-report", "writing", { featured: true, status: library.skills.length > 0 ? "added" : "addable" })] };
+      }
+      if (method !== "settings.removeSkill") return null;
+      library = { revision: "r2", skills: [] };
+      return { ok: true, library };
+    });
+    await app.waitFor("id:tools-catalog-weekly-report-added");
+    await app.press("id:skill-weekly-report-remove");
+    await app.waitFor("id:skills-remove-dialog");
+    await app.press("id:skills-remove-confirm");
+    await app.waitFor("id:tools-catalog-weekly-report-add");
+    expect(count(calls, "tools.catalog")).toBe(2);
+  });
+
+  test("a catalog card whose needs this computer lacks says what is missing and offers no Add", async () => {
+    const calls: Call[] = [];
+    const entries = [catalogEntry("pdf", "docs", {
+      publisher: "anthropic", featured: true, status: "needs_program",
+      missing: [{ kind: "program", name: "soffice" }, { kind: "python", name: "pdfplumber" }],
+    })];
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-pdf-needs");
+    expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs LibreOffice, Python package pdfplumber on this computer first")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-add")).toBe(false);
+    expect(app.shows("id:tools-catalog-pdf-added")).toBe(false);
+  });
+
+  test("a catalog add that fails says why on its card and leaves it addable", async () => {
+    const calls: Call[] = [];
+    const entries = [catalogEntry("pdf", "docs", { publisher: "anthropic", featured: true })];
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      if (method === "tools.add") return { ok: false, code: "catalog_download_failed", message: "HTTP 503", entries };
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-pdf-add");
+    await app.press("id:tools-catalog-pdf-add");
+    await app.waitFor("id:tools-catalog-pdf-error");
+    expect(app.shows("id:tools-catalog-pdf-error >> text:Couldn't download it. Check your connection and try again.")).toBe(true);
+    expect(app.enabled("id:tools-catalog-pdf-add")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-added")).toBe(false);
+  });
+
+  test("the catalog shows nothing when the Host has no tools domain", async () => {
+    const calls: Call[] = [];
+    const app = await openSkills(calls, (method) => (method === "settings.skills" ? { revision: "r1", skills: [] } : null));
+    await app.waitUntil(() => count(calls, "tools.catalog") === 1);
+    expect(app.shows("id:tools-catalog")).toBe(false);
   });
 
   test("Import from my AIs still lists tools that can't come in, with no Import all", async () => {
