@@ -15,7 +15,7 @@ import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord } from '../s
 import { compareNewestFirst, newestFirst, type ArtifactPlace } from '../threads/artifacts.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
-import { DraftFollowers, type DraftTarget } from './drafts.ts';
+import { DraftFollowers, type DraftTarget, type DraftUpdate } from './drafts.ts';
 import { memoryFilePath, readMemoryFiles, readMemoryNote } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
 import { threadReportParts } from '../threads/report.ts';
@@ -102,6 +102,7 @@ export class ConversationService {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
     /** The catalog's current choices: it changes when the keys profiles do. */
     models: () => readonly ModelChoice[]; changed: () => void;
+    onDraft?: (draft: DraftUpdate) => void;
     /** The directory of the Agent homes, one per Bot id. */
     agentHomes: string;
     checkToolsets: CheckToolsets;
@@ -132,7 +133,7 @@ export class ConversationService {
     this.#roles = options.brand.roles;
     this.#checkToolsets = options.checkToolsets;
     this.#models = options.models;
-    this.#drafts = new DraftFollowers(options.server, () => this.changed());
+    this.#drafts = new DraftFollowers(options.server, () => this.changed(), options.onDraft);
   }
 
   /** Something the view reads changed. */
@@ -196,7 +197,8 @@ export class ConversationService {
     // Drafts follow the running Turns of each thread read (the centre's `main`, a right-panel thread).
     if (thread) this.#drafts.follow(thread.id, intents.flatMap(({ turn, intent }) => {
       if (intent.phase !== 'inflight') return [];
-      const target: DraftTarget = { turnId: turn.id, taskId: intent.taskId, deviceId: intent.execution.deviceId, agentRef: intent.execution.payload.agentRef };
+      const target: DraftTarget = { botId: turn.botId, threadId: thread.id, turnId: turn.id, taskId: intent.taskId,
+        deviceId: intent.execution.deviceId, agentRef: intent.execution.payload.agentRef };
       return [target];
     }));
     let view: ThreadView | undefined;

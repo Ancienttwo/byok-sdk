@@ -1,4 +1,5 @@
 import type { McpServerToolDefinition } from '@byok-sdk/client/mcp-server';
+import type { RemoteBridgeHost } from './remote-bridge.ts';
 
 interface AccountError { readonly code: string; readonly message: string; readonly at: number }
 
@@ -24,6 +25,8 @@ export interface ProductAccountAdapter {
   refresh(signal: AbortSignal): Promise<void>;
   /** Stops the relay and clears custody, including when re-entered by Start fresh. */
   unpair(signal: AbortSignal): Promise<void>;
+  /** Serve authenticated owner clients. Abort stops ingress; return a promise that settles after async cleanup. */
+  attachRemoteBridge?(host: RemoteBridgeHost, signal: AbortSignal): void | Promise<void>;
 }
 
 export interface InboundMcpScopeSpec {

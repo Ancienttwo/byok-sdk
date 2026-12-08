@@ -10,7 +10,7 @@ import { createRuntimeAdapters } from '@byok-sdk/client/adapters';
 import { createBotPersonaProjection, type BotRuntimeAccess } from '@byok-sdk/bot-collaboration';
 import { harnessSupportsTarget, type RequestOrigin } from '@byok-sdk/protocol';
 import { createByokServer, listenLoopback } from '@byok-sdk/server';
-import type { HostBridgeEvent } from '../bridge/protocol.ts';
+import type { HostBridgeEvent, HostState } from '../bridge/protocol.ts';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { permissionsFile, PermissionsDamagedError, permissionsStore, readPermissions } from './permissions/domain.ts';
@@ -18,6 +18,7 @@ import { productToolsetPolicy } from './permissions/product-toolsets.ts';
 import { productToolRules, toolDecisionStore } from './permissions/tool-rules.ts';
 import type { ProductReservedToolsetSpec } from './permissions/types.ts';
 import type { ConnectOptions } from './connect/domain.ts';
+import { createRemoteBridge } from './connect/remote-bridge.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
 import { EFFECTS_READER_TOOLSET_IDS, EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
 import { effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endpoint.ts';
@@ -111,6 +112,13 @@ export interface ComposedHost {
   readonly domains: ComposedDomains;
   /** Closes the domains, then stops the daemon, the loopback listener and the server. */
   close(): Promise<void>;
+}
+
+export function runningHostState(daemon: Daemon): HostState {
+  const status = daemon.status();
+  return status.lifecycle.phase === 'halted'
+    ? { state: 'stopped', pid: process.pid, reason: `Daemon halted: ${status.lifecycle.reason}`, storeRefused: false }
+    : { state: 'running', pid: process.pid, activeWork: status.activeTaskCount };
 }
 
 /** The Host cannot run with this store or enrollment; restarting would fail the same way. */
@@ -363,6 +371,11 @@ export async function stoppedDaemonConfig(options: Omit<HostCompositionOptions, 
  * against an empty server, a paired store whose device the server lists goes on, and every other state stops the Host.
  */
 export async function composeHost(options: HostCompositionOptions): Promise<ComposedHost> {
+  let remote: ReturnType<typeof createRemoteBridge> | undefined;
+  const changed = () => {
+    options.onChanged();
+    remote?.changed();
+  };
   const hosting = hostingOf(options.sdkHosting);
   const hostDir = path.join(options.hostStorageRoot, 'host');
   const serverDb = path.join(hostDir, 'server.sqlite');
@@ -408,7 +421,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     throw error;
   });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
-  const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, options.onChanged, options);
+  const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, changed, options);
 
   const shutdown = new AbortController();
   const forwardShutdown = () => shutdown.abort();
@@ -422,8 +435,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     runner: options.effectsRunner,
     store: effectsStore,
     settings: effectsSettings,
-    tools: new EffectsTools({ root: path.join(options.hostStorageRoot, 'tools'), changed: options.onChanged, fetch: options.effectsToolsFetch }),
-    changed: options.onChanged,
+    tools: new EffectsTools({ root: path.join(options.hostStorageRoot, 'tools'), changed, fetch: options.effectsToolsFetch }),
+    changed,
     ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
     shutdownSignal: shutdown.signal,
   });
@@ -447,11 +460,14 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   });
   let daemon: Daemon | undefined;
   let domains: ComposedDomains | undefined;
+  let relay: Promise<void> | undefined;
   const close = async () => {
     shutdown.abort();
     options.shutdownSignal?.removeEventListener('abort', forwardShutdown);
     late.refuse(new Error('The Host closed before the conversation opened'));
     try {
+      await relay;
+      await remote?.drain();
       if (domains) await domains.close();
       else await effects.close();
     } finally {
@@ -532,10 +548,10 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       throw error;
     }
     const started = daemon;
-    const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
+    const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, changed,
       [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...EFFECTS_READER_TOOLSET_IDS, ...productToolsets.requiredIds],
       productToolsets.selectableIds, productToolsets.names);
-    const skills = new SkillsController(started, skillStore, library, options.onChanged);
+    const skills = new SkillsController(started, skillStore, library, changed);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);
     await started.start();
@@ -550,8 +566,32 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       mcpToolsets, skills,
       effects,
       ...(watches ? { watches } : {}),
-      changed: options.onChanged,
+      changed,
+      onDraft: draft => remote?.emit({ kind: 'draft', ...draft }),
     });
+    const account = options.connect?.productAccount;
+    const attach = account?.attachRemoteBridge;
+    if (attach && !shutdown.signal.aborted) {
+      const detach = new AbortController();
+      const signal = AbortSignal.any([shutdown.signal, detach.signal]);
+      const status = () => runningHostState(started);
+      const bridge = createRemoteBridge({ ...domains.handlers, status }, status, signal);
+      remote = bridge;
+      let previous = status();
+      const unobserve = started.subscribe(() => {
+        const state = status();
+        if (JSON.stringify(state) === JSON.stringify(previous)) return;
+        previous = state;
+        bridge.emit({ kind: 'state', state });
+      });
+      signal.addEventListener('abort', unobserve, { once: true });
+      relay = Promise.resolve().then(() => {
+        if (!signal.aborted) return attach.call(account, bridge.host, signal);
+      }).catch(() => {
+        if (!signal.aborted) console.error('Remote bridge attachment failed');
+        detach.abort();
+      });
+    }
     return { daemon: started, domains, close };
   } catch (error) {
     await close();

@@ -14,7 +14,7 @@ export interface BridgeHandlers<M extends MethodTable<M> = HostMethods> {
 }
 
 /** A handler failure answers its call only; the bridge keeps serving. */
-const callFailure = (error: unknown): BridgeError => error instanceof BridgeError && error.code === 'invalid_params'
+export const bridgeCallFailure = (error: unknown): BridgeError => error instanceof BridgeError && error.code === 'invalid_params'
   ? error
   : new BridgeError('method_failed', error instanceof Error ? error.message : String(error));
 
@@ -69,7 +69,7 @@ export function serveBridge<M extends MethodTable<M> = HostMethods>(handlers: Br
         try {
           result = await method(message.params);
         } catch (error) {
-          const failure = callFailure(error);
+          const failure = bridgeCallFailure(error);
           reply({ id, error: { code: failure.code, message: failure.message } });
           return;
         }
