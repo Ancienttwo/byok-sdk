@@ -220,7 +220,7 @@ export function checkManifest({ root, baseline, current, manifestText, pending =
   }
 
   // Between releases the entries live in docs/releases/next/*.json and the
-  // shipped file stays as the last release left it (#NEXT); the release
+  // shipped file stays as the last release left it (#2928); the release
   // preparation assembles the entries and writes the generated fields.
   if (errors.length === 0 && pending.length === 0 && manifestText !== serialize(renderManifest(baseline, current, entries))) {
     errors.push(`${MANIFEST_PATH}: generated fields are stale; run node scripts/release/check-upgrade-manifest.mjs --write`);

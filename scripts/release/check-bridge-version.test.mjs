@@ -1,4 +1,4 @@
-// Tests for the desktop bridge version rule (#NEXT).
+// Tests for the desktop bridge version rule (#2928).
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

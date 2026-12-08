@@ -103,7 +103,7 @@ function fixture(t) {
     setVersion(version) {
       this.edit('packages/client/package.json', (text) => text.replace(/"version": "[^"]+"/, `"version": "${version}"`));
     },
-    // Between releases a PR writes its entries in a next-release file (#NEXT).
+    // Between releases a PR writes its entries in a next-release file (#2928).
     entries(entries, name = 'change') {
       mkdirSync(path.join(root, NEXT_DIR), { recursive: true });
       writeFileSync(path.join(root, NEXT_DIR, `${name}.json`), `${JSON.stringify(entries, null, 2)}\n`);
@@ -475,7 +475,7 @@ test('the declaration parser resolves re-exports and digests non-public closure'
   assert.throws(() => surface(`${golden}\nexport = Foo;`), /unsupported declaration statement/);
 });
 
-test('between releases each change has its own files; the release preparation assembles them (#NEXT)', (t) => {
+test('between releases each change has its own files; the release preparation assembles them (#2928)', (t) => {
   const f = fixture(t);
   const item = 'export:@byok-sdk/core#DEVICE_PROOF_HEADER';
   f.edit('api-surface/core.d.ts', (text) => removeExport(text, 'DEVICE_PROOF_HEADER'));

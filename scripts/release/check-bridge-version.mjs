@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Desktop bridge version: at most one bump per release (#NEXT).
+// Desktop bridge version: at most one bump per release (#2928).
 //
 // The shell and the Host ship together and refuse a different BRIDGE_VERSION.
 // Only a release puts a pair in someone's hands, so the version identifies a

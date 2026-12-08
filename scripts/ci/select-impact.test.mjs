@@ -856,7 +856,7 @@ test('upgrade-manifest data files select the script checks', () => {
     dirs: [], files: ['packages/client/upgrade-manifest.json'], families: ['npm-release-pack'], reason: 'impacted',
   });
   assert.throws(() => selectImpact(['scripts/release/upgrade-manifest/other.json']), /reviewed CI mapping required/i);
-  // #NEXT: next-release files select nothing; the Release bookkeeping gate reads them.
+  // #2928: next-release files select nothing; the Release bookkeeping gate reads them.
   for (const path of ['docs/releases/next/2885.json', 'docs/releases/next/2885.md', 'docs/changelog.d/2885.breaking.md']) {
     assert.deepEqual(selectImpact([path]), { dirs: [], files: [path], families: [], reason: 'docs-only' });
   }

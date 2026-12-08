@@ -6,7 +6,7 @@
 // (public export, entry, bin, union member, store format, vendored example)
 // must belong to exactly one authored entry, in docs/releases/next/<name>.json
 // between releases and in packages/client/upgrade-manifest.json from the release
-// preparation on (#NEXT), with an impact, a summary and a migration anchor; a breaking entry fails a
+// preparation on (#2928), with an impact, a summary and a migration anchor; a breaking entry fails a
 // PATCH bump (Q8). Every released manifest stays archived in
 // packages/client/upgrade-history/ (#1316). See docs/upgrade-manifest.md.
 //
@@ -21,7 +21,7 @@
 //   node scripts/release/check-upgrade-manifest.mjs --assemble <x.y.z> --date <YYYY-MM-DD> [--root <dir>]
 //       Release preparation, after the version bump: write the CHANGELOG
 //       section, the Host upgrade checklist and the manifest entries from the
-//       next-release fragments, delete them, and --write (#NEXT).
+//       next-release fragments, delete them, and --write (#2928).
 //   node scripts/release/check-upgrade-manifest.mjs --rebaseline <release checkout> [--root <dir>]
 //       After a release is published: archive the release tag checkout's
 //       manifest into the history, snapshot the checkout into the baseline and
@@ -90,7 +90,7 @@ export function run(argv, log = console) {
   }
 
   const baseline = readJson(baselineFile);
-  // The manifest the last release left: between releases it does not change (#NEXT).
+  // The manifest the last release left: between releases it does not change (#2928).
   const released = serialize(renderManifest(baseline, baseline, []));
   let preparing;
   try {
