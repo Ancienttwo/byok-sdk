@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "7e3bc0fe2a5203245c8673001c1991ca448f3ce3263802de607b62fb96e5f1b3"
+    "snapshotSha256": "af30289c717018fdcf12c709a8774a6b76f3a75e948407bfc8208205915c96ea"
   },
   "configFields": {
     "status": "tracked",
@@ -99,15 +99,6 @@
       ]
     },
     {
-      "id": "desktop-bridge-v29",
-      "impact": "breaking",
-      "summary": "The desktop example Host and shell require BRIDGE_VERSION 29. Ship both together and update custom bridge clients for several accounts per AI (agents.signInStart accountId/add, agents.rename, agents.setPaused, agents.remove); the agents domain forwards sign-in to daemon.accounts.",
-      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-29-2885",
-      "items": [
-        "behavior:desktop-bridge-v29"
-      ]
-    },
-    {
       "id": "clear-other-store-enrollment",
       "impact": "additive",
       "summary": "After an operator explicitly chooses to discard another store's enrollment, pass replaceOtherStore: true to clearDeviceEnrollment and its read-only precheck. The clear removes the product's OS member entries, credential and any staged attempt. The store_not_bound error message names the option and the error code stays the same.",
@@ -116,6 +107,24 @@
         "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
         "export:@byok-sdk/client#clearDeviceEnrollment",
         "export:@byok-sdk/client#inspectDeviceEnrollmentClear"
+      ]
+    },
+    {
+      "id": "desktop-bridge-v30",
+      "impact": "breaking",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 30. Ship both together and update custom bridge clients for several accounts per AI (agents.signInStart accountId/add, agents.rename, agents.setPaused, agents.remove; the agents domain forwards sign-in to daemon.accounts), the Tools catalog (tools.catalog, tools.add) and the needs_program import status.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-30-2885-2896",
+      "items": [
+        "behavior:desktop-bridge-v30"
+      ]
+    },
+    {
+      "id": "skill-frontmatter-license",
+      "impact": "additive",
+      "summary": "SKILL.md frontmatter may also declare license; parseSkillFrontmatter returns it. Every other key is still refused.",
+      "migration": "docs/spec.md#skill-pack-delivery",
+      "items": [
+        "export:@byok-sdk/core#parseSkillFrontmatter"
       ]
     }
   ],
@@ -379,6 +388,11 @@
       "item": "export:@byok-sdk/core#PresenceRuntimeCapabilities",
       "change": "changed",
       "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/core#parseSkillFrontmatter",
+      "change": "changed",
+      "entry": "skill-frontmatter-license"
     },
     {
       "item": "export:@byok-sdk/protocol#CAPABILITY_FLAGS",

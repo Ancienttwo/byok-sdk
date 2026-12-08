@@ -29,7 +29,7 @@ describe('desktop bridge', () => {
     expect(await host.exited).toBe(0);
   });
 
-  it('fails closed on an older (v27) or newer bridge version from either side', async () => {
+  it('fails closed on an older (v28) or newer bridge version from either side', async () => {
     for (const badVersion of [BRIDGE_VERSION - 1, BRIDGE_VERSION + 1]) {
       const host = stubHost();
       host.stdin.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: badVersion } }));
@@ -95,17 +95,17 @@ describe('desktop bridge', () => {
     const contract = buildBridgeContract();
     expect(committed).toBe(`${JSON.stringify(contract, null, 2)}\n`);
     expect(contract.schemaVersion).toBe(3);
-    expect(contract.bridgeVersion).toBe(29);
+    expect(contract.bridgeVersion).toBe(30);
     expect(contract.rendererMethods).toEqual(expect.arrayContaining([
       'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
       'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.deleteSecret',
       'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode', 'agents.rename', 'agents.setPaused', 'agents.remove',
-      'tools.scan', 'tools.import',
+      'tools.scan', 'tools.import', 'tools.catalog', 'tools.add',
     ]));
     expect(contract.hostMethods).toEqual(expect.arrayContaining([
       'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
       'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.deleteSecret',
-      'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode', 'tools.scan', 'tools.import',
+      'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode', 'tools.scan', 'tools.import', 'tools.catalog', 'tools.add',
     ]));
     expect(contract.rendererMethods).not.toContain('watch.verifyEditor');
     expect(contract.hostMethods).not.toContain('watch.verifyEditor');

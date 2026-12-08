@@ -320,7 +320,12 @@ describe('SKILL.md frontmatter', () => {
     );
   });
 
-  it.each(['allowed-tools: Bash', 'hooks: ./setup.sh', 'env: PATH', 'license: MIT'])(
+  it('accepts a license line, which names terms and asks nothing of a runtime (#2896)', () => {
+    const text = ['---', 'name: pdf', 'description: Works with PDF files.', 'license: Complete terms in LICENSE.txt', '---', ''].join('\n');
+    expect(parseSkillFrontmatter(text)).toEqual({ name: 'pdf', description: 'Works with PDF files.', license: 'Complete terms in LICENSE.txt' });
+  });
+
+  it.each(['allowed-tools: Bash', 'hooks: ./setup.sh', 'env: PATH', 'compatibility: claude-code'])(
     'refuses the out-of-contract frontmatter key in %s',
     (line) => {
       const text = ['---', 'name: pack-a', 'description: x', line, '---', ''].join('\n');

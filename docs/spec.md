@@ -3126,7 +3126,9 @@ endpoints and no interpretation of status codes.
 A skill pack carries content and nothing else. Its manifest has no field for a
 command, an entrypoint, a hook, an environment variable, or a credential, and a
 manifest carrying one is rejected rather than ignored. The same rule applies to
-the `SKILL.md` frontmatter, which may declare only a name and a description.
+the `SKILL.md` frontmatter, which may declare only a name, a description and a
+license (the terms a published skill is shared under; it asks nothing of a
+runtime, #2896).
 This is the credential-isolation boundary stated in a second place: the channel
 cannot deliver something to execute, so no downstream host has to decide whether
 to execute it.
@@ -3234,7 +3236,7 @@ same-content reload is a no-op and an invalid reload keeps the previous
 snapshot.
 
 Skill content follows the skill-pack content-only rules everywhere: `SKILL.md`
-frontmatter declares only `name` and `description`; executable, entrypoint,
+frontmatter declares only `name`, `description` and an optional `license`; executable, entrypoint,
 hook, environment, credential, and allowed-tools fields are rejected; and
 relative-path safety plus per-file and total byte caps are enforced where bytes
 are read.
@@ -6145,7 +6147,7 @@ every supported runtime (Claude Code, Codex, agy and Pi).
 
 ## Desktop one-button AI sign-in
 
-Desktop Host bridge version 29 adds `agents.*`. The person signs in to an AI
+Desktop Host bridge version 30 adds `agents.*`. The person signs in to an AI
 with one button; the app never asks them to run a command.
 
 - `agents.signInStart({ runtime })` runs that AI's own login program from the
@@ -6167,7 +6169,7 @@ with one button; the app never asks them to run a command.
 
 ## Desktop Tools: import from the person's AIs
 
-Desktop Host bridge version 29 adds `tools.scan` and `tools.import` (#2896).
+Desktop Host bridge version 30 adds `tools.scan` and `tools.import` (#2896).
 Settings › Tools offers the skills and MCP servers the person already set up in
 their own Claude and Codex, with one button.
 
@@ -6177,8 +6179,10 @@ their own Claude and Codex, with one button.
   `[mcp_servers]`. A project's own servers are not read. It never returns a
   server's environment values.
 - A found tool is `importable` (a skill folder, or a local server without
-  `env`), `added`, `needs_key` (a local server with `env`), `remote` (an HTTP
-  server) or `unsupported`. User toolsets are local stdio servers without
+  `env` whose program the Host finds), `added`, `needs_key` (a local server
+  with `env`), `needs_program` (a local server whose program is not on this
+  computer's `PATH`), `remote` (an HTTP server) or `unsupported`. An imported
+  server keeps the absolute path of its program, as user toolsets require. User toolsets are local stdio servers without
   `env`, so `needs_key` and `remote` tools are listed with the reason and
   never imported in part.
 - `tools.import({ keys })` adds each importable tool through the same Settings
@@ -6186,9 +6190,38 @@ their own Claude and Codex, with one button.
   folder and definition. A skill keeps its folder in place. The id is the
   name's logical form, or `<id>-<claude|codex>` when that id is taken.
 
+## Desktop Tools: the catalog
+
+Desktop Host bridge version 30 adds `tools.catalog` and `tools.add` (#2896).
+Settings › Tools shows a catalog this repository maintains
+(`src/host/tools/catalog.ts`), with Featured and New shelves, All / Added / Not
+added, search and categories. The catalog shows no usage counts: it has none to
+show.
+
+- An entry is a skill that needs no key, sign-in or extra program. Its files
+  are either written in the catalog itself or pinned to one commit of a public
+  GitHub repository, file by file, with each file's size and SHA-256.
+- An entry also lists what it runs on this computer beyond its own files: the
+  programs its steps call on `PATH` and the Python packages its scripts
+  import (owner review on #2901). The Host checks them on each read (programs
+  by the same `PATH` lookup as the import scan, packages by asking that Python
+  in one run) and installs none of them.
+- `tools.catalog` lists every entry with its category, publisher, whether it
+  is featured, the day it joined, and `added`, `addable` or `needs_program`
+  with what is `missing`. A `needs_program` entry is refused by `tools.add`
+  (`catalog_needs_program`), so Added always means the skill can run here.
+- `tools.add({ id })` downloads a pinned entry over HTTPS from
+  `raw.githubusercontent.com`, refuses any file whose size or hash differs
+  (`catalog_content_mismatch`) or that does not arrive
+  (`catalog_download_failed`), and writes the folder under the Host's storage
+  as `tools/catalog/<id>/<revision>`. It then adds that folder through the same
+  Settings skill controller as a manual add (id `<id>`, or `<id>-app` when that
+  id is taken). One add runs at a time; an entry already added is refused with
+  `tool_already_added`.
+
 ## Desktop Host connection, usage, and permissions bridge (ADR-065)
 
-Desktop Host bridge version 29 includes `connect.*`, `usage.*`, and `permissions.*`.
+Desktop Host bridge version 30 includes `connect.*`, `usage.*`, and `permissions.*`.
 Activity cards expose `turnOrdinal` for threaded Turns. The Host reports
 `undoability` on inline approvals and confirmation cards (#2847).
 The public desktop Host has no product account adapter, inbound MCP catalog, or
