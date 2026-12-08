@@ -17,6 +17,7 @@ import { run } from './check-upgrade-manifest.mjs';
 import { publicPackageDirectories } from '../public-packages.mjs';
 import { packageSurface, splitStatements } from './upgrade-manifest/dts-surface.mjs';
 import { HISTORY_DIR } from './upgrade-manifest/history.mjs';
+import { CHANGELOG_DIR, NEXT_DIR } from './upgrade-manifest/next.mjs';
 import { BASELINE_PATH, MANIFEST_PATH, breakingAllowed, bumpKind, checkManifest, markdownAnchors, renderManifest, serialize } from './upgrade-manifest/manifest.mjs';
 import { CONFIG_SCHEMA_PATH, INTERPROCESS_PROTOCOLS, STORES, VENDORED_EXAMPLES, buildSnapshot } from './upgrade-manifest/snapshot.mjs';
 
@@ -68,6 +69,7 @@ function fixture(t) {
   }
   mkdirSync(path.join(root, 'docs'), { recursive: true });
   writeFileSync(path.join(root, DOC), '# Migration\n\n## Removed export\n\n## New event\n\n## Store bump\n');
+  writeFileSync(path.join(root, 'CHANGELOG.md'), '# Changelog\n\n## 0.0.1 — 2026-01-01\n\n- First.\n');
   copy(HISTORY_DIR);
   const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { cwd: root, stdio: 'pipe' });
   git('init', '-q');
@@ -101,11 +103,24 @@ function fixture(t) {
     setVersion(version) {
       this.edit('packages/client/package.json', (text) => text.replace(/"version": "[^"]+"/, `"version": "${version}"`));
     },
-    entries(entries) {
-      const file = path.join(root, MANIFEST_PATH);
-      const manifest = JSON.parse(readFileSync(file, 'utf8'));
-      manifest.entries = entries;
-      writeFileSync(file, serialize(manifest));
+    // Between releases a PR writes its entries in a next-release file (#2928).
+    entries(entries, name = 'change') {
+      mkdirSync(path.join(root, NEXT_DIR), { recursive: true });
+      writeFileSync(path.join(root, NEXT_DIR, `${name}.json`), `${JSON.stringify(entries, null, 2)}\n`);
+    },
+    write(relative, text) {
+      mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      writeFileSync(path.join(root, relative), text);
+    },
+    // The release preparation: a MINOR bump, then --assemble.
+    prepare(date = '2026-12-08') {
+      const [major, minor] = buildSnapshot(root).version.split(/[.-]/).map(Number);
+      const version = `${major}.${minor + 1}.0`;
+      this.setVersion(version);
+      return { version, ...this.gate('--assemble', version, '--date', date) };
+    },
+    manifest() {
+      return JSON.parse(readFileSync(path.join(root, MANIFEST_PATH), 'utf8'));
     },
     gate(...argv) {
       const lines = [];
@@ -141,10 +156,12 @@ test('behavior-only entries survive write without changing the snapshot (#2117)'
   const result = f.gate('--write');
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /must be a MINOR/);
+  const prepared = f.prepare();
+  assert.equal(prepared.status, 0, prepared.output);
   const written = readFileSync(path.join(f.root, MANIFEST_PATH), 'utf8');
   assert.deepEqual(JSON.parse(written).entries, [entry]);
   assert.deepEqual(JSON.parse(written).changes, []);
-  assert.deepEqual(buildSnapshot(f.root), before);
+  assert.deepEqual(buildSnapshot(f.root).items, before.items);
   assert.equal(f.gate('--write').status, 0);
   assert.equal(readFileSync(path.join(f.root, MANIFEST_PATH), 'utf8'), written);
   f.edit('api-surface/core.d.ts', (text) => removeExport(text, 'DEVICE_PROOF_HEADER'));
@@ -202,12 +219,14 @@ test('removing a public export demands a breaking entry with a migration anchor'
 
   f.entries([{ id: 'drop-header', impact: 'breaking', summary: 'Use the literal header name.', migration: `${DOC}#removed-export`, items: [item] }]);
   result = f.gate();
-  assert.equal(result.status, 1);
-  assert.match(result.output, /generated fields are stale/);
-  result = f.gate('--write');
   assert.equal(result.status, 0, result.output);
-  const manifest = JSON.parse(readFileSync(path.join(f.root, MANIFEST_PATH), 'utf8'));
+  result = f.prepare();
+  assert.equal(result.status, 0, result.output);
+  const manifest = f.manifest();
   assert.deepEqual(manifest.changes, [{ item, change: 'removed', entry: 'drop-header' }]);
+  f.write(MANIFEST_PATH, serialize({ ...manifest, changes: [] }));
+  assert.match(f.gate().output, /generated fields are stale/);
+  assert.equal(f.gate('--write').status, 0);
   assert.equal(f.gate().status, 0);
 });
 
@@ -278,7 +297,8 @@ test('bumping a store format version demands an entry with an acceptance policy'
   assert.doesNotMatch(f.gate().output, /acceptance/);
   f.entries([{ ...entry, impact: 'breaking', acceptance: 'new-path-repair' }]);
   assert.equal(f.gate('--write').status, 0);
-  const manifest = JSON.parse(readFileSync(path.join(f.root, MANIFEST_PATH), 'utf8'));
+  assert.equal(f.prepare().status, 0);
+  const manifest = f.manifest();
   assert.match(manifest.changes[0].before, /^schema_version=\d+$/);
   assert.notEqual(manifest.changes[0].before, manifest.changes[0].after);
 });
@@ -290,7 +310,8 @@ test('bumping an interprocess protocol demands an entry; a missing constant fail
   assert.match(f.gate().output, /interprocess:path-mutation-gate changed since \S+ without a manifest entry/);
   f.entries([{ id: 'gate-next', impact: 'breaking', summary: 'Stop every SDK process on a store before upgrading.', migration: `${DOC}#store-bump`, items: ['interprocess:path-mutation-gate'] }]);
   assert.equal(f.gate('--write').status, 0);
-  const manifest = JSON.parse(readFileSync(path.join(f.root, MANIFEST_PATH), 'utf8'));
+  assert.equal(f.prepare().status, 0);
+  const manifest = f.manifest();
   assert.deepEqual(manifest.changes.map(({ item, before, after }) => ({ item, before, after })), [
     { item: 'interprocess:path-mutation-gate', before: 'protocol=2', after: 'protocol=3' },
   ]);
@@ -334,8 +355,11 @@ test('a PATCH bump with a breaking entry fails (Q8); a MINOR bump passes', (t) =
   assert.equal(result.status, 1);
   assert.match(result.output, /is a PATCH after .* but carries breaking entries \(drop-header, task-home-live\); breaking changes ship only in a MINOR before 1\.0 \(Q8\)/);
 
+  assert.match(result.output, /assembles the next-release fragments/);
+
   f.setVersion(`${major}.${minor + 1}.0`);
-  assert.equal(f.gate('--write').status, 0);
+  result = f.gate('--assemble', `${major}.${minor + 1}.0`, '--date', '2026-12-08');
+  assert.equal(result.status, 0, result.output);
 });
 
 test('a PATCH bump with only additive entries passes', (t) => {
@@ -344,7 +368,8 @@ test('a PATCH bump with only additive entries passes', (t) => {
   f.edit('packages/client/package.json', (text) => text.replace('"bin": {', '"bin": {\n    "byok-agent-next": "./dist/bin/next.js",'));
   f.entries([{ id: 'new-bin', impact: 'additive', summary: 'A new helper bin; classify it in packaging scripts.', migration: 'https://github.com/Ancienttwo/byok-sdk/issues/1102', items: ['bin:byok-agent-next'] }]);
   f.setVersion(`${major}.${minor}.${patch + 1}`);
-  assert.equal(f.gate('--write').status, 0);
+  const result = f.gate('--assemble', `${major}.${minor}.${patch + 1}`, '--date', '2026-12-08');
+  assert.equal(result.status, 0, result.output);
 });
 
 test('entries cannot cover unchanged items, repeat an item, or carry unknown fields', (t) => {
@@ -374,7 +399,7 @@ test('rebaseline snapshots a release checkout and refuses a version that is not 
   // The release checkout's manifest is not a release of its version until --write spans it.
   assert.throws(() => run(['--root', f.root, '--rebaseline', release.root], { log() {}, error() {} }), /not a release of/);
   release.entries([{ id: 'task-home-live', impact: 'breaking', summary: '@byok-sdk/client task HOME comes from the daemon HOME.', migration: `${DOC}#new-event`, items: ['behavior:task-home-live'] }]);
-  assert.equal(release.gate('--write').status, 0);
+  assert.equal(release.gate('--assemble', next, '--date', '2026-12-08').status, 0);
   const archives = readdirSync(path.join(f.root, HISTORY_DIR));
   assert.equal(run(['--root', f.root, '--rebaseline', release.root], { log() {}, error() {} }), 1);
   const manifest = JSON.parse(readFileSync(path.join(f.root, MANIFEST_PATH), 'utf8'));
@@ -448,4 +473,60 @@ test('the declaration parser resolves re-exports and digests non-public closure'
   assert.equal(changed.get('Renamed'), first.get('Renamed'));
   assert.deepEqual(splitStatements('interface A { b: { c: 1 } }\ntype D = { e: 2 };\n'), ['interface A { b: { c: 1 } }', 'type D = { e: 2 }']);
   assert.throws(() => surface(`${golden}\nexport = Foo;`), /unsupported declaration statement/);
+});
+
+test('between releases each change has its own files; the release preparation assembles them (#2928)', (t) => {
+  const f = fixture(t);
+  const item = 'export:@byok-sdk/core#DEVICE_PROOF_HEADER';
+  f.edit('api-surface/core.d.ts', (text) => removeExport(text, 'DEVICE_PROOF_HEADER'));
+  f.entries([{ id: 'drop-header', impact: 'breaking', summary: 'Use the literal header name.', migration: `${NEXT_DIR}/drop-header.md#removed-header`, items: [item] }], 'drop-header');
+  f.write(`${NEXT_DIR}/drop-header.md`, '## Removed header\n\nUse the literal header name.\n');
+  f.write(`${CHANGELOG_DIR}/drop-header.breaking.md`, `- **Breaking (core).** Drop the header. [Host steps](${NEXT_DIR}/drop-header.md#removed-header)\n`);
+  f.write(`${CHANGELOG_DIR}/12.fixed.md`, '- **Fixed (client, #12).** Twelve.\n');
+  f.write(`${CHANGELOG_DIR}/7.fixed.md`, '- **Fixed (client, #7).** Seven.\n');
+  assert.equal(f.gate().status, 0, f.gate().output);
+
+  // The shipped manifest and CHANGELOG.md change only in the release preparation.
+  const released = readFileSync(path.join(f.root, MANIFEST_PATH), 'utf8');
+  f.write(MANIFEST_PATH, serialize({ ...JSON.parse(released), entries: [{ id: 'x' }] }));
+  assert.match(f.gate().output, /changes only in the release preparation/);
+  f.write(MANIFEST_PATH, released);
+  const changelog = readFileSync(path.join(f.root, 'CHANGELOG.md'), 'utf8');
+  f.write('CHANGELOG.md', changelog.replace('## 0.0.1', '## Unreleased\n\n- New.\n\n## 0.0.1'));
+  assert.match(f.gate().output, /CHANGELOG\.md: a section above the newest release/);
+  f.write('CHANGELOG.md', changelog);
+
+  // Each file follows its form, and the Host steps share no heading.
+  for (const [file, text, error] of [
+    [`${CHANGELOG_DIR}/7.feature.md`, '- x\n', /<category> one of/],
+    [`${CHANGELOG_DIR}/Seven.fixed.md`, '- x\n', /a CHANGELOG fragment is/],
+    [`${CHANGELOG_DIR}/8.fixed.md`, '## Fixed\n- x\n', /holds only "- " entry lines/],
+    [`${NEXT_DIR}/other.md`, '# Title\n', /start with a "## " section/],
+    [`${NEXT_DIR}/other.md`, '## Removed header\n', /heading #removed-header is also in/],
+    [`${NEXT_DIR}/other.json`, '{}', /non-empty array/],
+    [`${NEXT_DIR}/other.txt`, '', /a next-release file is/],
+  ]) {
+    f.write(file, text);
+    assert.match(f.gate().output, error, file);
+    rmSync(path.join(f.root, file));
+  }
+  assert.equal(f.gate().status, 0);
+
+  f.setVersion('9.9.0');
+  assert.throws(() => f.gate('--assemble', '9.10.0', '--date', '2026-12-08'), /differs from the bumped package version 9\.9\.0/);
+  f.setVersion(JSON.parse(released).from.version);
+  const { version, status, output } = f.prepare();
+  assert.equal(status, 0, output);
+  const checklist = `docs/releases/host-upgrade-${version}.md`;
+  assert.equal(readFileSync(path.join(f.root, 'CHANGELOG.md'), 'utf8'), `# Changelog\n\n## ${version} — 2026-12-08\n\n`
+    + `[Release notes](docs/releases/v${version}.md) · [Host upgrade checklist](${checklist})\n\n`
+    + `- **Breaking (core).** Drop the header. [Host steps](${checklist}#removed-header)\n`
+    + '- **Fixed (client, #7).** Seven.\n- **Fixed (client, #12).** Twelve.\n\n## 0.0.1 — 2026-01-01\n\n- First.\n');
+  assert.match(readFileSync(path.join(f.root, checklist), 'utf8'), new RegExp(`^# Host upgrade to ${version}\\n[\\s\\S]*\\n## Removed header\\n\\nUse the literal header name\\.\\n$`));
+  const manifest = f.manifest();
+  assert.deepEqual(manifest.entries.map((entry) => entry.migration), [`${checklist}#removed-header`]);
+  assert.deepEqual(manifest.changes, [{ item, change: 'removed', entry: 'drop-header' }]);
+  assert.deepEqual([CHANGELOG_DIR, NEXT_DIR].flatMap((dir) => readdirSync(path.join(f.root, dir))), []);
+  assert.equal(f.gate().status, 0);
+  assert.throws(() => f.gate('--assemble', version, '--date', '2026-12-08'), /already has a .* section/);
 });

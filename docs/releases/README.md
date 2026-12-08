@@ -11,6 +11,24 @@ release day. Use the accepted CI artifacts, print the plan, then obtain the owne
 publication authorization. Follow the
 [release responsibility runbook](../../deploy/runbooks/release-responsibility.md#release-checklist).
 
+## Next release files
+
+Every PR writes its release notes in files of its own, so merging one PR
+never makes another conflict:
+
+- CHANGELOG entries: `docs/changelog.d/<issue or slug>.<category>.md`
+  ([form](../changelog.d/README.md)). `CHANGELOG.md` has no `Unreleased`
+  section.
+- Host upgrade steps: `docs/releases/next/<issue or slug>.md`, and
+  upgrade-manifest entries: `docs/releases/next/<issue or slug>.json`
+  ([form](next/README.md)).
+
+The release preparation bumps the versions, then runs
+`node scripts/release/check-upgrade-manifest.mjs --assemble <x.y.z> --date <YYYY-MM-DD>`,
+which writes the CHANGELOG section, `host-upgrade-<x.y.z>.md` and the shipped
+manifest from these files and deletes them
+([upgrade manifest](../upgrade-manifest.md#release-steps)).
+
 ## Upgrade manifest
 
 The [0.50.0 release](v0.50.0.md) carries the 0.49.0 → 0.50.0 manifest
@@ -18,7 +36,7 @@ with 26 breaking and 12 additive entries. Follow the
 [Host upgrade checklist](host-upgrade-0.50.0.md). The cut manifest is archived
 at `packages/client/upgrade-history/0.49.0-0.50.0.json` and the baseline
 reflects the published snapshot. Subsequent changes
-belong to the [next-MINOR checklist](host-upgrade-next-minor.md).
+belong to the [next release files](#next-release-files).
 
 The [0.49.0 release](v0.49.0.md) carries the 0.48.0 → 0.49.0 manifest
 with 19 breaking and 26 additive entries. Follow the
@@ -138,7 +156,7 @@ Bun can link an `npm:` alias to the current workspace when the versions match.
    line is corrected by a new line.
 
 Feature PRs leave the package manifest at the current train. An intentional
-public API change is recorded under CHANGELOG `Unreleased`. A breaking entry
+public API change is recorded in a `docs/changelog.d` fragment. A breaking entry
 requires a MINOR. Release preparation owns the version bump and corpus
 registration.
 
