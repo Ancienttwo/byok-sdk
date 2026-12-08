@@ -28,7 +28,8 @@ use storage::{
     lock_install, lock_install_root, prepare_updates_dir, refuse_pending_swap,
 };
 
-const APP_ID: &str = "io.byok-sdk.byok-desktop-bots";
+/// `nsh.json` `id` (see `build.rs`): the macOS bundle id and Windows app id that every installed update keeps.
+const APP_ID: &str = env!("BYOK_APP_ID");
 const MANIFEST_MAX_BYTES: usize = 1024 * 1024;
 const SIGNATURE_MAX_BYTES: usize = 1024;
 

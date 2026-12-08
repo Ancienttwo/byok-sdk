@@ -2629,6 +2629,9 @@ export const updater = {
   restart: async (): Promise<void> => {
     await restartHost();
   },
+  /** Rust keeps the choice in the app data folder: on unless the user turned it off (#2929). */
+  automatic: async (): Promise<boolean> => await ByokShell.autoUpdate(),
+  setAutomatic: async (enabled: boolean): Promise<boolean> => await ByokShell.setAutoUpdate(enabled),
 };
 
 function toUpdateFailure(error: unknown): UpdateFailure {
@@ -2692,6 +2695,78 @@ export async function installUpdate(): Promise<void> {
     // The process now restarts or quits, so no further step may start.
     return { update: before.update, staged: true, running: "install" };
   });
+}
+
+/** Automatic updates (#2929): the first round this long after start (at once when the switch turns on), then one every 4 hours. */
+export const AUTO_UPDATE_FIRST_MS = 30_000;
+export const AUTO_UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
+
+const autoUpdateSignal = signal<{ readonly on: boolean; readonly saveFailed: boolean }>({ on: false, saveFailed: false });
+
+/** Whether the app checks for and downloads updates by itself, and whether the last change of the switch failed to save. */
+export const autoUpdate = () => autoUpdateSignal();
+
+let autoUpdateTimer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleAutoUpdate(inMs: number): void {
+  if (autoUpdateTimer !== undefined) clearTimeout(autoUpdateTimer);
+  autoUpdateTimer = undefined;
+  if (!untracked(autoUpdateSignal).on) return;
+  autoUpdateTimer = setTimeout(() => {
+    autoUpdateTimer = undefined;
+    void runAutoUpdate().finally(() => scheduleAutoUpdate(AUTO_UPDATE_EVERY_MS));
+  }, inMs);
+}
+
+/**
+ * One automatic round: check the feed, then download and stage an update this app can install, while the Host keeps
+ * running. It never installs: the sidebar's ready notice and Settings › Updates ask for that press (ADR-052 D5). A round
+ * skips while a step runs, an update is staged, the app quits or recovers, or an update failure stopped the app, so it
+ * never clears what the Host state screen explains.
+ */
+export async function runAutoUpdate(): Promise<void> {
+  const ready = () => {
+    const view = untracked(updateViewSignal);
+    const failure = view.failure;
+    return (
+      untracked(autoUpdateSignal).on &&
+      view.running === null &&
+      !view.staged &&
+      !quittingSignal() &&
+      !recoveryBusySignal() &&
+      (failure === null || (failure.recoveryCode === null && !isCorruptedInstall(failure)))
+    );
+  };
+  if (!ready()) return;
+  await checkForUpdate();
+  if (untracked(updateViewSignal).update?.canInstall === true && ready()) await stageUpdate();
+}
+
+/** Reads the stored choice and starts the rounds when it is on. Returns the cleanup that stops them. */
+export function startAutoUpdates(): () => void {
+  let stopped = false;
+  void updater.automatic().then((on) => {
+    if (stopped) return;
+    autoUpdateSignal.set({ on, saveFailed: false });
+    scheduleAutoUpdate(AUTO_UPDATE_FIRST_MS);
+  });
+  return () => {
+    stopped = true;
+    if (autoUpdateTimer !== undefined) clearTimeout(autoUpdateTimer);
+    autoUpdateTimer = undefined;
+  };
+}
+
+/** The Settings switch: stores the choice, then runs a round at once and keeps the rounds going, or stops them. A staged update stays. */
+export async function setAutoUpdate(enabled: boolean): Promise<void> {
+  try {
+    const on = await updater.setAutomatic(enabled);
+    autoUpdateSignal.set({ on, saveFailed: false });
+  } catch {
+    autoUpdateSignal.set({ ...untracked(autoUpdateSignal), saveFailed: true });
+    return;
+  }
+  scheduleAutoUpdate(0);
 }
 
 /** Starts the Host again after its recovery failed. */

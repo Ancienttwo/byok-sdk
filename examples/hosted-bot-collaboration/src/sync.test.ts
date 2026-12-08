@@ -84,7 +84,7 @@ it('freezes a hosted main Turn using the Bot model without provider settings or 
   const { models: { default: template } } = testHostConfig();
   const models = { default: template!, 'bot-model': template! };
   const step = syncTurn(state, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined },
-    { ...SYNC_OPTIONS, providers: undefined }, () => {}, candidate => resolveTurnExecution(state, candidate, models, undefined, () => []));
+    { ...SYNC_OPTIONS, providers: undefined }, () => {}, candidate => resolveTurnExecution(state, candidate, models, undefined, () => [], SYNC_OPTIONS.now));
   expect(step).toMatchObject({ kind: 'freeze', input: { execution: { payload: { coordinator: true } } } });
   expect(turn).toMatchObject({ provider: 'bot-model', status: 'processing' });
 });
@@ -253,7 +253,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H sync step on real Postgres (#793 
           const choices = availableProviders(s, providerState, turn.botId, models, runtime, SYNC_OPTIONS.now, () => true);
           const step = syncTurn(state, turn, { intent: () => undefined, executionStarted: () => false, retired: () => undefined },
             { ...SYNC_OPTIONS, providers: choices.map(choice => choice.key), providerSummaries: choices.map(choice => choice.summary) },
-            (id, value) => project(s, id, value), candidate => resolveTurnExecution(providerState, candidate, models, undefined, providersFor));
+            (id, value) => project(s, id, value), candidate => resolveTurnExecution(providerState, candidate, models, undefined, providersFor, SYNC_OPTIONS.now));
           if (step?.kind === 'freeze') enqueue(s, ledger.tenant, step.input);
         }
       });

@@ -3128,7 +3128,15 @@ command, an entrypoint, a hook, an environment variable, or a credential, and a
 manifest carrying one is rejected rather than ignored. The same rule applies to
 the `SKILL.md` frontmatter, which may declare only a name, a description and a
 license (the terms a published skill is shared under; it asks nothing of a
-runtime, #2896).
+runtime, #2896). A frontmatter value is one line: plain, single-quoted (`''` is
+a quote) or double-quoted (`\"` and `\\` are the only escapes).
+
+A pack holds at most 128 files and 4 MiB in total, 256 KiB per file
+(`SKILL_PACK_MAX_FILES`, `SKILL_PACK_MAX_BYTES`, `SKILL_PACK_FILE_MAX_BYTES`).
+Each path segment starts with a letter, a digit or `_` and holds only those,
+`.` and `-`, so `__init__.py` passes while `..`, dotfiles and option-like
+names do not. The limits hold Anthropic's published Excel, Word and
+PowerPoint skills (owner decision 2026-12-08, #2896).
 This is the credential-isolation boundary stated in a second place: the channel
 cannot deliver something to execute, so no downstream host has to decide whether
 to execute it.
@@ -3666,8 +3674,13 @@ its single default sign-in.
   account of its provider can take work is resubmitted there under intent key
   `<turnId>[:fresh]:account-<n>` (`Turn.accountRetries`); only when none can
   does the Turn fail and the thread show `needs_you (provider_exhausted)`
-  (owner decision on #2885). Main (coordinator) Turns run on the default
-  sign-in.
+  (owner decision on #2885). On the Bot's device, main uses its coordinator's
+  least used eligible account, with unread subscription accounts last. It
+  keeps that account while eligible. The Host reads subscription coordinator
+  accounts hourly even if the model is unclassified or disabled for threads.
+  On quota failure, main retries the same Turn on the next eligible account
+  with its ContextPack and fails when none remain. A new main Turn with no
+  eligible account tries the default sign-in (#2932).
 
 ## Task-scoped host MCP toolsets
 
@@ -6206,7 +6219,7 @@ Settings › Tools shows a catalog this repository maintains
 added, search and categories. The catalog shows no usage counts: it has none to
 show.
 
-- An entry is a skill that needs no key, sign-in or extra program. Its files
+- An entry is a skill that needs no key or sign-in. Its files
   are either written in the catalog itself or pinned to one commit of a public
   GitHub repository, file by file, with each file's size and SHA-256.
 - An entry also lists what it runs on this computer beyond its own files: the

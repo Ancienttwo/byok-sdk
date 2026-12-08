@@ -1547,6 +1547,12 @@
   "tools.catalog.refusal.other": "Couldn't add it: %{reason}",
   "tools.catalog.item.pdf.title": "PDF",
   "tools.catalog.item.pdf.description": "Read PDFs, pull out text and tables, fill in forms, merge and split files.",
+  "tools.catalog.item.xlsx.title": "Excel spreadsheets",
+  "tools.catalog.item.xlsx.description": "Open, clean up and build spreadsheets: formulas, formatting, charts, CSV.",
+  "tools.catalog.item.docx.title": "Word documents",
+  "tools.catalog.item.docx.description": "Write and edit Word files: headings, tables, contents, tracked changes and comments.",
+  "tools.catalog.item.pptx.title": "PowerPoint slides",
+  "tools.catalog.item.pptx.description": "Make, read and edit slide decks: layouts, templates and speaker notes.",
   "tools.catalog.item.xiaohongshu-writing.title": "Xiaohongshu posts",
   "tools.catalog.item.xiaohongshu-writing.description": "Write posts in Xiaohongshu style: a catchy title, a chatty body, emoji and tags.",
   "tools.catalog.item.weekly-report.title": "Weekly report",
@@ -1664,5 +1670,13 @@
   "recovery.exportedReports": "The problem report is in your Downloads folder. Send it to us if you need help.",
   "recovery.exportedApp": "The problem report is saved.",
   "startup.cause.otherCopy": "%{product} can’t open because another copy of its data on this computer is using the same sign-in. Export a problem report and send it to us, and we’ll sort it out.",
-  "startup.cause.removed": "This computer was removed from your account, so %{product} stopped."
+  "startup.cause.removed": "This computer was removed from your account, so %{product} stopped.",
+  "update.auto": "Update automatically",
+  "update.autoDetail": "Downloads new versions in the background. You choose when to restart.",
+  "update.autoSaveFailed": "Couldn’t save this setting. Try again.",
+  "update.checkHintAuto": "The app also checks by itself every few hours.",
+  "update.readyTitle": "Version %{version} is ready",
+  "update.readyDetail": "Restart to start using it. Work in progress stops.",
+  "update.manualTitle": "Version %{version} is available",
+  "update.manualDetail": "Download it and install it to update %{product}."
 }
