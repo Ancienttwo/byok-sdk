@@ -410,7 +410,12 @@ class AgentMemoryFilesystemHelperClient implements AgentMemoryFilesystem {
         this.pending.delete(id);
         const error = agentMemoryHelperTimeout(new AgentMemoryIoError('Agent memory filesystem helper request timed out'));
         reject(error);
-        this.fail(error, this.probe === undefined ? 'SIGTERM' : 'SIGKILL');
+        if (this.probe === undefined && process.platform === 'darwin') {
+          // EOF starts the bounded close grace period even when a stopped helper cannot read it yet.
+          this.fail(error, 'close');
+        } else {
+          this.fail(error, this.probe === undefined ? 'SIGTERM' : 'SIGKILL');
+        }
       }, timeout);
       timer.unref?.();
       this.pending.set(id, { resolve: (response) => resolve(response.result), reject, timer });
@@ -463,11 +468,15 @@ class AgentMemoryFilesystemHelperClient implements AgentMemoryFilesystem {
     item.reject(HELPER_IO_FAILURE_CODES.has(response.error.code) ? new AgentMemoryIoError(rejected) : new AgentMemoryError(rejected));
   }
 
-  private fail(error: Error, signal: NodeJS.Signals = 'SIGTERM'): void {
+  private fail(error: Error, shutdown: NodeJS.Signals | 'close' = 'SIGTERM'): void {
     if (this.fatalError !== undefined) return;
     this.fatalError = error;
     this.rejectPending(error);
-    if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill(signal);
+    if (shutdown === 'close') {
+      void this.close().catch(() => {});
+    } else if (this.child.exitCode === null && this.child.signalCode === null) {
+      this.child.kill(shutdown);
+    }
   }
 
   private rejectPending(error: Error): void {
