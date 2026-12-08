@@ -94,6 +94,7 @@ interface Provider {
   runtimeId: string;
   profile: ClassifiedModelProfile;
 }
+type AccountTarget = Omit<Provider, 'profile'> & { profile: ReturnType<typeof profileFor> };
 /** A provider that can take work now, with the accounts it can run on, most remaining quota first (ADR-066 D4). */
 export interface AvailableProvider extends Provider {
   accounts: readonly ProviderAccount[];
@@ -192,19 +193,21 @@ function modelsOnDevice(state: CollaborationState, botId: string, models: Readon
 const usageKey = (deviceId: string, runtimeId: string, account: ProviderAccount) => hash([deviceId, runtimeId, account]);
 const markKey = (deviceId: string, provider: string, account: ProviderAccount) => hash([deviceId, provider, account]);
 
-function usesSubscription({ profile, template }: Provider): boolean {
+function usesSubscription({ profile, template }: Pick<AccountTarget, 'profile' | 'template'>, role: 'main' | 'executor' = 'executor'): boolean {
   const { target } = template.payload;
-  if (profile.quotaAccount?.value === 'api_key') return false;
-  return profile.quotaAccount !== undefined || target.lane === 'harness' && target.selection.mode === 'subscription';
+  const subscription = target.lane === 'harness' && target.selection.mode === 'subscription';
+  if (role === 'main' && subscription) return true;
+  const quotaAccount = profile.status === 'classified' ? profile.quotaAccount?.value : undefined;
+  return quotaAccount === undefined ? subscription : quotaAccount !== 'api_key';
 }
 
-function matchingWindows(provider: Provider, read: QuotaRead & { kind: 'available' }): QuotaWindow[] {
+function matchingWindows(provider: AccountTarget, read: QuotaRead & { kind: 'available' }): QuotaWindow[] {
   const { target } = provider.template.payload;
   const model = target.lane === 'harness' && 'modelId' in target.selection ? target.selection.modelId : undefined;
   return read.windows.filter(window => window.scope === undefined || window.scope.kind === 'account' || window.scope.name === model);
 }
 
-function polledExhaustion(provider: Provider, read: QuotaRead, now: number): number | undefined {
+function polledExhaustion(provider: AccountTarget, read: QuotaRead, now: number): number | undefined {
   if (read.kind !== 'available') return undefined;
   const windows = matchingWindows(provider, read);
   const exhausted = windows.filter(window => window.usedRatio >= 1);
@@ -231,15 +234,41 @@ export function providerExhaustion(state: CollaborationState, runtime: BotProvid
   return (marks as QuotaMark[]).reduce((first, mark) => mark.until < first.until ? mark : first);
 }
 
-/** How much of the account's quota is used for `provider` (0 when nothing is read), or undefined when it cannot take work. */
-function accountLoad(state: CollaborationState, provider: Provider, account: ProviderAccount, now: number): number | undefined {
-  const { key, template: { deviceId }, runtimeId } = provider;
-  if (accountMark(state, deviceId, key, account, now)) return undefined;
-  if (!usesSubscription(provider)) return 0;
-  const usage = state.providers?.usage?.[usageKey(deviceId, runtimeId, account)];
-  if (usage === undefined || usage.kind === 'reauth_required' || usage.kind === 'unavailable' || usage.kind === 'read_failed') return undefined;
+/** An unread subscription can run main after the read accounts. Executors require a read. */
+function accountLoad(provider: AccountTarget, usage: QuotaRead | undefined, now: number, role: 'main' | 'executor'): number | undefined {
+  if (usage === undefined) return role === 'main' ? Infinity : undefined;
+  if (usage.kind === 'reauth_required' || usage.kind === 'unavailable' || usage.kind === 'read_failed') return undefined;
   if (polledExhaustion(provider, usage, now) !== undefined) return undefined;
   return usage.kind === 'available' ? Math.max(0, ...matchingWindows(provider, usage).map(window => window.usedRatio)) : 0;
+}
+
+function rankedAccounts(state: CollaborationState, provider: AccountTarget, runtime: BotProviderRuntimeAccess | undefined,
+  now: number, role: 'main' | 'executor'): ProviderAccount[] {
+  const { key, template: { deviceId }, runtimeId } = provider;
+  const subscription = usesSubscription(provider, role);
+  const pool = subscription || role === 'main' ? accountPool(runtime, deviceId, runtimeId) : [null];
+  return pool.flatMap(account => {
+    if (accountMark(state, deviceId, key, account, now)) return [];
+    const load = subscription ? accountLoad(provider, state.providers?.usage?.[usageKey(deviceId, runtimeId, account)], now, role) : 0;
+    return load === undefined ? [] : [{ account, load }];
+  }).sort((a, b) => a.load - b.load).map(row => row.account);
+}
+
+function coordinatorTarget(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>): AccountTarget | undefined {
+  const key = coordinatorKey(state, botId);
+  if (key === undefined) return undefined;
+  const template = own(models, key);
+  const runtimeId = template && runtimeIdOf(template);
+  if (!template || !runtimeId) return undefined;
+  // The coordinator template chooses the harness. The Bot's home chooses the device.
+  return { key, runtimeId, template: { ...template, deviceId: state.team.bots[botId]!.execution.deviceId },
+    profile: profileFor(state, botId, key, template) };
+}
+
+export function coordinatorAccounts(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>,
+  runtime: BotProviderRuntimeAccess | undefined, now: number): ProviderAccount[] {
+  const provider = coordinatorTarget(state, botId, models);
+  return provider ? rankedAccounts(state, provider, runtime, now, 'main') : [];
 }
 
 export function availableProviderModels(state: CollaborationState, botId: string,
@@ -250,12 +279,7 @@ export function availableProviderModels(state: CollaborationState, botId: string
     if (!profile.enabled || profile.unavailable || !bound(deviceId) || !runtime?.turnAdmitted(provider.template)) return [];
     const descriptor = runtime.describe(deviceId, runtimeId);
     if (!descriptor?.readerResourceFolders || !descriptor.capabilities.resume || descriptor.capabilities.durableLane) return [];
-    // Usable only on an api key: one account. A subscription runs on each signed-in account, least used first.
-    const pool = usesSubscription(provider) ? accountPool(runtime, deviceId, runtimeId) : [null];
-    const accounts = pool.flatMap(account => {
-      const load = accountLoad(state, provider, account, now);
-      return load === undefined ? [] : [{ account, load }];
-    }).sort((a, b) => a.load - b.load).map(row => row.account);
+    const accounts = rankedAccounts(state, provider, runtime, now, 'executor');
     return accounts.length ? [{ ...provider, accounts }] : [];
   });
   return selected.sort((a, b) => (a.profile.priority ?? Number.MAX_SAFE_INTEGER) - (b.profile.priority ?? Number.MAX_SAFE_INTEGER));
@@ -299,12 +323,17 @@ export function assignThreadProviders(state: CollaborationState, providersFor: (
 
 export function resolveTurnExecution(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>,
   runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly AvailableProvider[]): ReturnType<ResolveTurnExecution<ExecutionTemplate>> {
+  return resolveTurnExecutionAt(state, turn, models, runtime, providersFor, Date.now());
+}
+
+export function resolveTurnExecutionAt(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>,
+  runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly AvailableProvider[], now: number): ReturnType<ResolveTurnExecution<ExecutionTemplate>> {
   const bot = state.team.bots[turn.botId]!;
   const main = isMainThread(state, bot.id, turn.threadId), reader = !main && executorTurn(turn);
   if (!main && !reader) {
     return own(models, bot.model) ? { execution: bot.execution } : { reason: `Unavailable model: ${bot.model}` };
   }
-  const thread = reader ? state.threads[turn.threadId!] : undefined;
+  const thread = state.threads[turn.threadId!];
   const key = reader ? thread?.provider : coordinatorKey(state, bot.id);
   const available = key === undefined || main ? undefined : providersFor(bot.id).find(provider => provider.key === key);
   const model = key === undefined ? undefined : main ? own(models, key) : available?.template;
@@ -329,10 +358,13 @@ export function resolveTurnExecution(state: CollaborationState, turn: Turn, mode
     delete execution.payload.homeAccess;
   }
   // ADR-066 D4: a thread stays on its account while that account can take work, else moves to the least used one.
-  const accounts = available?.accounts ?? [null];
-  const account = thread?.account !== undefined && accounts.includes(thread.account) ? thread.account : accounts[0]!;
-  if (account !== null && execution.payload.target.lane === 'harness') execution.payload.target.account = account;
-  if (!thread || turn.sealedRoutine) return { execution, provider: key, ...(thread ? { account } : {}) };
+  const accounts = main ? coordinatorAccounts(state, bot.id, models, runtime, now) : available!.accounts;
+  const account = thread?.account !== undefined && accounts.includes(thread.account) ? thread.account : accounts[0] ?? null;
+  if (execution.payload.target.lane === 'harness') {
+    if (account !== null) execution.payload.target.account = account;
+    else if (main) delete execution.payload.target.account;
+  }
+  if (main || !thread || turn.sealedRoutine) return { execution, provider: key, account };
   const prior = thread.session;
   const sessionReset = turn.sessionReset === 'resume_failed' ? 'resume_failed'
     : !prior ? undefined : prior.provider !== key ? 'retarget'
@@ -347,6 +379,12 @@ export function resolveTurnExecution(state: CollaborationState, turn: Turn, mode
 export function dueQuotaReads(state: CollaborationState, models: Readonly<Record<string, BotExecutionTemplate>>,
   runtime: BotProviderRuntimeAccess | undefined, now: number) {
   const reads = new Map<string, { deviceId: string; runtimeId: string; account: ProviderAccount }>();
+  function readPool(deviceId: string, runtimeId: string) {
+    for (const account of accountPool(runtime, deviceId, runtimeId)) {
+      const id = usageKey(deviceId, runtimeId, account), last = state.providers?.usage?.[id];
+      if (!last || nextHour(last.readAt) <= now) reads.set(id, { deviceId, runtimeId, account });
+    }
+  }
   for (const [key, template] of Object.entries(models)) {
     const runtimeId = runtimeIdOf(template);
     if (!runtimeId) continue;
@@ -354,13 +392,13 @@ export function dueQuotaReads(state: CollaborationState, models: Readonly<Record
     const users = [undefined, ...Object.keys(state.team.bots)];
     if (!users.some(botId => {
       const profile = profileFor(state, botId, key, template);
-      return profile.enabled && profile.status === 'classified' && usesSubscription({ key, template, runtimeId, profile });
+      return profile.enabled && profile.status === 'classified' && usesSubscription({ template, profile });
     })) continue;
-    // ADR-066 D4: each account's quota is read once an hour.
-    for (const account of accountPool(runtime, deviceId, runtimeId)) {
-      const id = usageKey(deviceId, runtimeId, account), last = state.providers?.usage?.[id];
-      if (!last || nextHour(last.readAt) <= now) reads.set(id, { deviceId, runtimeId, account });
-    }
+    readPool(deviceId, runtimeId);
+  }
+  for (const bot of Object.values(state.team.bots)) {
+    const provider = coordinatorTarget(state, bot.id, models);
+    if (provider && usesSubscription(provider, 'main')) readPool(provider.template.deviceId, provider.runtimeId);
   }
   return reads;
 }

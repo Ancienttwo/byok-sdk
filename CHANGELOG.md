@@ -14,6 +14,7 @@
 - **Changed (desktop example).** A Bot's memory and notes open in a tab of the right panel, rendered in the app, instead of an outside editor or Finder. The memory section says what the Bot remembers in plain words, without sizes or file names. `bot.memory` returns the memory text and the note list, and reads one note by `note`.
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 - **Breaking (protocol, client, core, bot-collaboration, #2885).** Several sign-ins per runtime (ADR-066). `daemon.accounts` adds Claude Code and Codex accounts by running each runtime's own login program in the account's own configuration directory, and removes them with their keychain items; the SDK stores no token. `task.offer` `target.account` (device flag `runtime-accounts`) runs a named account, and quota reads take an account. Bot threads run on the least used account of their AI, stay on it, and move to another account of the same AI when it runs out (`BotRuntimeAccess.accounts`, `Thread.account`, `sessionReset: 'account_changed'`). [Host steps](docs/releases/host-upgrade-next-minor.md#runtime-accounts-2885)
+- **Fixed (bot-collaboration, #2932).** A Bot's main conversation keeps its coordinator account while it has quota. If that account runs out, the Bot retries the same Turn on another account of the same AI and keeps the conversation history.
 
 ## 0.50.0 — 2026-12-08 (published)
 

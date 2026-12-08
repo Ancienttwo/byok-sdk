@@ -50,10 +50,11 @@ appliesTo:
 - `accounts.relogin({ runtime, accountId })`：在同一目录重跑登录，用于登录失效。
 - Desktop 桥接沿用「把整个 App 改成普通人能用」改版定下的 `agents.signInStart({ runtime, accountId? })` / `agents.signInCancel` / `agents.signInSubmitCode` 与 `agents.view`，Host 把它们接到上述控制方法；界面层 `accountId: null` 表示系统默认账号。
 
-**D4. 一个线程绑定一个账号，线程存续期间不变；换账号 = 新会话 + 线程摘要。**
+**D4. 主对话和执行线程各自绑定账号，账号可用就沿用。执行线程换号时用新会话加线程摘要继续。**
 
 - `task.offer` 的执行目标新增必填 `accountId`。daemon 按它设置 D2 的环境变量后启动 runtime；`accountId` 不在设备账号表里时以 `account_unavailable` 拒绝 offer，不回退到其他账号。
 - 线程会话文件写在账号目录里，所以 K8 把 `account` 写进 `Thread` 与 `ThreadSession`；账号变化与 provider 变化一样，下一 Turn 按 [ADR-057](./ADR-0057-bot-threads.md) D4 以新会话加线程摘要继续。不做跨账号共享会话历史（Orca 的软链接方案）。
+- Bot 主对话 `main` 在 Bot 所在设备上从协调者模型的账号池按 D5 选账号，已读额度的可用账号优先；尚未读取的账号排在其后，同分按池中顺序。Host 把选择记在主线程的 `Thread.account`，后续 Turn 只要该账号仍可用就沿用。主对话每个 Turn 都从 ContextPack 获取上下文，换号无需恢复会话或生成线程摘要。[#2932](https://github.com/Ancienttwo/byok-sdk/issues/2932)
 - Agent 任务使用 SDK 自有 home（`agentUserContext: 'excluded'`）时，登录与配置从所选账号目录链接，而不是从用户默认目录链接。
 
 **D5. `main` 只选 provider，Host 在 provider 的账号池里选账号。**（修订 ADR-064 D4）
@@ -65,9 +66,10 @@ appliesTo:
 
 **D6. 额度按账号读，按账号耗尽；耗尽时自动换同一 runtime 的另一个账号。**（修订 ADR-064 D5，owner 2026-12-07 决定）
 
-- 每小时读一次 `accountUsage()` 的规则不变，改为每个账号各读一次：`accountUsage({ accountId })`。不提高频率。
+- Host 每小时按设备、runtime、账号各读一次 `accountUsage({ accountId })`。订阅类协调者模型即使未分类或未启用为线程 provider，也读取 Bot 所在设备的账号；多个 Bot 或 provider 共用账号时共用这次读取。
 - `QuotaMark` 增加 `accountId`（与 `deviceId` 和模板的 runtime 一起定位账号）。`failure.scope === 'account'` 时只标该账号 `exhausted`（替换 ADR-064 中「同设备同 `quotaAccount` 类别一并标记」的近似做法）；`scope === 'model'` 或未知时仍标 provider 模板。
-- 线程 Turn 因额度失败时：池中还有可用账号，Host 直接把该线程改绑到 D5 选出的另一个账号，下一 Turn 以新会话加线程摘要继续，线程卡写明「已换到 <账号显示名>」，不进入 `needs_you`，也不打断 `main`；池中账号全部耗尽时，才按 ADR-064 D5 进入 `needs_you (provider_exhausted)` 并回报 `main`。
+- 执行线程 Turn 因额度失败时：池中还有可用账号，Host 直接把该线程改绑到 D5 选出的另一个账号，以新会话加线程摘要重提同一 Turn，线程卡写明「已换到 <账号显示名>」，不进入 `needs_you`，也不打断 `main`；池中账号全部耗尽时，才按 ADR-064 D5 进入 `needs_you (provider_exhausted)` 并回报 `main`。
+- 主对话 Turn 因额度失败时，Host 标记本次使用的账号，再按 D5 选同一协调者的另一个账号，以 `<turnId>:account-<n>` 重提同一 Turn。没有可用账号时，该 Turn 以额度失败结束。新 Turn 开始时若可用账号列表为空，仍用系统默认登录尝试一次。
 - 账号隐私沿用 ADR-064 D5：邮箱、套餐原文、凭据细节只留在设备与本地 Host 界面；ContextPack、账本与云端只见 opaque `accountId`、显示名和脱敏额度。
 
 **D7. 协议与界面。**
@@ -110,6 +112,7 @@ appliesTo:
 3. 两个线程同时用同一 provider 时，Host 选剩余额度多的账号；线程卡显示账号。
 4. 线程额度失败（`scope: 'account'`）后自动改绑同 runtime 的另一个账号并以新会话加摘要继续，不进入 `needs_you`；全部账号耗尽才进入 `needs_you (provider_exhausted)`。
 5. 每个账号每小时最多读一次额度；ContextPack、账本与云端不含邮箱。
+6. 主对话首个 Turn 选余量最多的账号，后续 Turn 沿用可用的当前账号。遇到额度失败，同一 Turn 在另一个账号上带着原有对话上下文继续，只交付一次回复；所有账号都不可用时，Turn 正常报告额度失败。
 
 ## 5. 不采用的方案
 

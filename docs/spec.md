@@ -3666,8 +3666,13 @@ its single default sign-in.
   account of its provider can take work is resubmitted there under intent key
   `<turnId>[:fresh]:account-<n>` (`Turn.accountRetries`); only when none can
   does the Turn fail and the thread show `needs_you (provider_exhausted)`
-  (owner decision on #2885). Main (coordinator) Turns run on the default
-  sign-in.
+  (owner decision on #2885). On the Bot's device, main uses its coordinator's
+  least used eligible account, with unread subscription accounts last. It
+  keeps that account while eligible. The Host reads subscription coordinator
+  accounts hourly even if the model is unclassified or disabled for threads.
+  On quota failure, main retries the same Turn on the next eligible account
+  with its ContextPack and fails when none remain. A new main Turn with no
+  eligible account tries the default sign-in (#2932).
 
 ## Task-scoped host MCP toolsets
 
