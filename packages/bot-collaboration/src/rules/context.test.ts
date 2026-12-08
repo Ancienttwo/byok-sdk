@@ -14,7 +14,7 @@ function authority(): ContextState {
     team: { bots: { main: { id: 'main', name: 'Main', role: 'Team owner', mainBot: true, archived: false, readyRevision: '1' } },
       rooms: {}, rounds: {}, seats: {}, notes: [{ id: 'n1', text: 'Note' }], homeOperations: [] },
     delegations: {}, replies: {}, turns: {},
-    threads: { thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 } },
+    threads: { thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 } },
   };
   return new Proxy(state, { get(target, key, receiver) {
     if (STORED_HISTORY.includes(String(key))) throw new Error(`Read stored ${String(key)}`);
@@ -22,7 +22,7 @@ function authority(): ContextState {
   } });
 }
 function turn(id: string, request: string, status: Turn['status'] = 'succeeded'): Turn {
-  return { id, root: id, botId: 'main', threadId: 'thread', source: 'user', request, hop: 0, status, authority: 'owner', ...(status === 'succeeded' ? { conclusion: 'succeeded' } : {}) };
+  return { id, root: id, botId: 'main', threadId: 'thread', source: 'user', origin: 'local' as const, request, hop: 0, status, authority: 'owner', ...(status === 'succeeded' ? { conclusion: 'succeeded' } : {}) };
 }
 const limits = { turnLimit: 100, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 };
 
@@ -47,17 +47,78 @@ it('#606 acceptance 4: freezes the ContextPack from injected history, and reads 
   expect(history).toEqual(injected);
 });
 
-it('informs only observing Bots that cross-Bot delegations will not be sent', () => {
+it('informs only observing Bots about observe mode; default autonomy is auto', () => {
   const current = turn('t1', 'Delegate this', 'queued');
   const history: ContextHistory = { turns: [current], cards: [], questions: [], rejected: [] };
   const state = authority();
   const instruction = (autonomy?: 'observe' | 'auto') => turnInstruction({ ...state, team: { ...state.team,
     bots: { ...state.team.bots, main: { ...state.team.bots.main!, ...(autonomy === undefined ? {} : { autonomy }) } } } },
   history, current, limits).instruction;
-  const notice = 'You are in observe mode. Cross-Bot delegate actions will not be sent; they are recorded as observations.';
+  const notice = 'You are in observe mode.';
   expect(instruction('observe')).toContain(notice);
-  expect(instruction()).toContain(notice);
+  expect(instruction('observe')).toContain('owner-input open_thread runs directly');
+  expect(instruction()).not.toContain(notice);
   expect(instruction('auto')).not.toContain(notice);
+});
+
+it('ADR-057 D2 / D7: adds threads overview and provider summaries to main ContextPack, omits on executor, and trims summaries first under budget', () => {
+  const state: ContextState = {
+    team: { bots: { main: { id: 'main', name: 'Main', role: 'Coordinator', mainBot: true, archived: false, readyRevision: '1' } },
+      rooms: {}, rounds: {}, seats: {}, notes: [], homeOperations: [] },
+    delegations: {}, replies: {},
+    threads: {
+      mainT: { id: 'mainT', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 1 },
+      urgent: { id: 'urgent', botId: 'main', title: 'Urgent', origin: 'bot', state: 'open', provider: 'deep', createdAt: 1, lastTurnOrdinal: 1 },
+      recent: { id: 'recent', botId: 'main', title: 'Recent', origin: 'bot', state: 'open', provider: 'fast', createdAt: 2, lastTurnOrdinal: 2 },
+    },
+    turns: {
+      u1: { id: 'u1', botId: 'main', threadId: 'urgent', request: 'Urgent opening ' + 'U'.repeat(250) },
+      r1: { id: 'r1', botId: 'main', threadId: 'recent', request: 'Recent opening ' + 'R'.repeat(250) },
+    },
+  };
+  const mainTurn: Turn = { id: 'm1', root: 'm1', botId: 'main', threadId: 'mainT', ordinal: 1, source: 'user', origin: 'local' as const, request: 'Status?', hop: 0, status: 'queued', authority: 'owner' };
+  const history: ContextHistory = { turns: [mainTurn], cards: [], questions: [], rejected: [] };
+  const coordinator = {
+    providers: [{ key: 'fast', tier: 'fast', bestFor: 'quick tasks' }, { key: 'deep', tier: 'deep', bestFor: 'complex work' }],
+    threadMeta: {
+      urgent: { status: 'needs_you' as const, reason: { kind: 'question' as const, questionId: 'q1' }, latestReportSummary: 'Needs input ' + 'A'.repeat(250) },
+      recent: { status: 'working' as const, latestReportSummary: 'Working ' + 'B'.repeat(250) },
+    },
+  };
+  const full = turnInstruction(state, history, mainTurn, limits, [], undefined, undefined, undefined, coordinator);
+  expect(full.instruction).toContain("You are the owner's coordinator (main thread)");
+  const fullCtx = full.context as { threads?: Array<Record<string, unknown>>; providers?: unknown[]; forwardTargets?: unknown };
+  expect(fullCtx.forwardTargets).toBeUndefined();
+  expect(fullCtx.providers).toEqual(coordinator.providers);
+  expect(fullCtx.threads).toEqual([
+    expect.objectContaining({ id: 'urgent', title: 'Urgent', status: 'needs_you', provider: 'deep', openingRequest: expect.any(String), latestReportSummary: expect.any(String) }),
+    expect.objectContaining({ id: 'recent', title: 'Recent', status: 'working', provider: 'fast', openingRequest: expect.any(String), latestReportSummary: expect.any(String) }),
+  ]);
+
+  // Executor Turn uses executor prompt and does not receive coordinator threads overview or providers
+  const execTurn: Turn = { id: 'e1', root: 'e1', botId: 'main', threadId: 'recent', ordinal: 2, source: 'user', origin: 'local' as const, request: 'Continue', hop: 0, status: 'queued', authority: 'owner' };
+  const exec = turnInstruction(state, { turns: [execTurn], cards: [], questions: [], rejected: [] }, execTurn, limits, [], undefined, undefined, undefined, coordinator);
+  expect(exec.instruction).toContain('You are an executor thread working on one task');
+  expect(exec.context).not.toHaveProperty('threads');
+  expect(exec.context).not.toHaveProperty('providers');
+
+  // Tight budget trims summaries first (least-urgent latestReportSummary before urgent / before dropping cards/questions)
+  const fullBytes = Buffer.byteLength(JSON.stringify(full.context), 'utf8');
+  const tightHistory: ContextHistory = {
+    turns: [mainTurn],
+    cards: [],
+    questions: [{ id: 'q-keep', turnId: 'm1', value: { question: 'Keep me?', answerKind: 'text' } }],
+    rejected: [],
+  };
+  const tight = turnInstruction(state, tightHistory, mainTurn, { ...limits, contextMaxBytes: fullBytes - 300 }, [], undefined, undefined, undefined, coordinator);
+  const tightCtx = tight.context as unknown as { threads: Array<{ id: string; title: string; status: string; provider?: string; openingRequest?: string; latestReportSummary?: string }>; questions: unknown[] };
+  // Question was preserved while recent thread's latestReportSummary was trimmed first
+  expect(tightCtx.questions).toHaveLength(1);
+  expect(tightCtx.threads.map(t => ({ id: t.id, title: t.title, status: t.status, provider: t.provider }))).toEqual([
+    { id: 'urgent', title: 'Urgent', status: 'needs_you', provider: 'deep' },
+    { id: 'recent', title: 'Recent', status: 'working', provider: 'fast' },
+  ]);
+  expect(tightCtx.threads[1]!.latestReportSummary).toBeUndefined();
 });
 
 it('selects the current Turn by id and keeps it out of the history rows', () => {
@@ -99,11 +160,11 @@ it('#1318: builds a history row from a bot-turn projection and its reply, which 
 });
 
 it('#2751: shows the Bot\'s own past reactions briefly on the history message line and current messageRefs, with no owner reactions section', () => {
-  const other = { id: 'other', botId: 'main', title: 'Other', origin: 'owner' as const, state: 'open' as const, createdAt: 0 };
-  const t1: Turn = { ...turn('t1', 'First message'), endSeq: 5 };
-  const t2: Turn = { ...turn('t2', 'Second message'), endSeq: 10 };
-  const tOther: Turn = { ...turn('to', 'Other thread message'), threadId: 'other', endSeq: 1 };
-  const current = turn('t3', 'Next question', 'queued');
+  const other = { id: 'other', botId: 'main', title: 'Other', origin: 'owner' as const, state: 'open' as const, createdAt: 0, lastTurnOrdinal: 1 };
+  const t1: Turn = { ...turn('t1', 'First message'), ordinal: 1, endSeq: 5 };
+  const t2: Turn = { ...turn('t2', 'Second message'), ordinal: 2, endSeq: 10 };
+  const tOther: Turn = { ...turn('to', 'Other thread message'), threadId: 'other', ordinal: 1, endSeq: 1 };
+  const current = { ...turn('t3', 'Next question', 'queued'), ordinal: 3 };
   const reactions: NonNullable<BotHistoryState['reactions']> = {
     [reactionMessageKey({ turnId: 't1', inputId: 't1' })]: ['👍', '🎉'],
     // Another thread's reaction must not leak.
@@ -111,7 +172,7 @@ it('#2751: shows the Bot\'s own past reactions briefly on the history message li
   };
   const state: ContextState & BotHistoryState = {
     team: authority().team, delegations: {}, replies: {},
-    threads: { ...authority().threads, other },
+    threads: { thread: { ...authority().threads.thread!, lastTurnOrdinal: 3 }, other },
     turns: { t1, t2, to: tOther, t3: current },
     cards: {}, questions: {}, rejected: [], reactions,
   };
@@ -171,8 +232,8 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
     },
     replies: {},
     threads: {
-      thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0 },
-      'del:del1': { id: 'del:del1', botId: 'peer', title: 'Check filings', origin: 'delegation', state: 'open', createdAt: 0 },
+      thread: { id: 'thread', botId: 'main', title: 'Main', origin: 'main', state: 'open', createdAt: 0, lastTurnOrdinal: 0 },
+      'del:del1': { id: 'del:del1', botId: 'peer', title: 'Check filings', origin: 'delegation', state: 'open', createdAt: 0, lastTurnOrdinal: 0 },
     },
     turns: {},
     cards: {},
@@ -198,7 +259,7 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
 
   // Cross-Bot delegation Turn (`bot_request`): default 'omit' hides main's workspace from peer; 'name-only' exposes only { name, kind } and action names.
   const delegationTurn: Turn = {
-    id: 'del1', root: 't-root', botId: 'peer', threadId: 'del:del1', source: 'bot_request', request: 'Check filings',
+    id: 'del1', root: 't-root', botId: 'peer', threadId: 'del:del1', source: 'bot_request', origin: 'local' as const, request: 'Check filings',
     hop: 1, status: 'queued', authority: 'bot', delegationId: 'del1',
   };
   const delOmit = botTurnInstruction(baseState, delegationTurn, limits);
@@ -221,7 +282,7 @@ it('#2707: prunes cross-Bot workspace resources/secrets across ordinary, bot_req
 
   // Room seat Turn (`room_slot`): enforces the same policy on roster.
   const seatTurn: Turn = {
-    id: 'seat1', root: 'r-root', botId: 'peer', source: 'room_slot', request: 'Discuss', hop: 0, status: 'queued', authority: 'owner',
+    id: 'seat1', root: 'r-root', botId: 'peer', source: 'room_slot', origin: 'local' as const, request: 'Discuss', hop: 0, status: 'queued', authority: 'owner',
   };
   const seatOmit = botTurnInstruction(baseState, seatTurn, limits);
   expect(seatOmit.context.roster.find(entry => entry.id === 'main')).toEqual({ id: 'main', name: 'Main', role: 'Coordinator', mainBot: true });

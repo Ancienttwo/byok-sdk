@@ -1,4 +1,4 @@
-import { formatElapsed, t } from "../../i18n.ts";
+import { formatElapsed, formatNumber, t } from "../../i18n.ts";
 import { failureText } from "../../statusCopy.ts";
 import { cleanup, Text, View } from "nsh";
 import type { ConversationItem } from "../../../../src/host/conversation/view.ts";
@@ -11,7 +11,7 @@ import { MarkdownView } from "../../components/index.ts";
 type WorkingItem = Extract<ConversationItem, { kind: "working" }>;
 
 /**
- * The running Turn (#2697 D4): "Working on it · <elapsed>", its latest steps in words, a line when it waits for an
+ * The running Turn (#2697 D4): "Working on it · <elapsed>" and the Turn's number in its thread (#2847), its latest steps in words, a line when it waits for an
  * approval, and the commands' own text behind "Show commands"; then one approval card per pending approval and the
  * streaming draft. The task id comes from the latest view on every read: K8 gives a Turn a new one when it runs it again.
  */
@@ -34,6 +34,7 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
     const startedAt = props.item().startedAt;
     return startedAt === undefined ? null : t("conversation.elapsed", { time: formatElapsed(clockNow() - startedAt) });
   };
+  const ordinal = () => card()?.turnOrdinal;
   const steps = () => stepLines(card());
   const commands = () => commandLines(card());
   const commandsKey = () => `commands:${props.item().turnId}`;
@@ -51,6 +52,13 @@ export function WorkingRow(props: { item: () => WorkingItem }) {
               {(text) => (
                 <Text testID={`${testID()}-elapsed`} class="text-sm text-muted-foreground tabular-nums">
                   {text()}
+                </Text>
+              )}
+            </If>
+            <If when={ordinal()}>
+              {(n) => (
+                <Text testID={`${testID()}-ordinal`} class="ml-auto text-xs text-muted-foreground tabular-nums">
+                  {t("conversation.turnOrdinal", { n: formatNumber(n()) })}
                 </Text>
               )}
             </If>

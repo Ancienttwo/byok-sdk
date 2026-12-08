@@ -40,8 +40,8 @@ export interface BotResourceView extends BotResource {
 }
 
 /**
- * A Bot's resources (#2713). `supported` is whether the Bot's model can take them: only a runtime that enforces a file
- * scope can (Pi), so on another model the list is shown but the Bot cannot use it and nothing can be added.
+ * A Bot's resources (#2713, ADR-043 revised). `supported` is whether the Bot's model runtime accepts reader resource
+ * folders, so on another model the list is shown but the Bot cannot use it and nothing can be added.
  */
 export interface BotResourcesView {
   readonly supported: boolean;

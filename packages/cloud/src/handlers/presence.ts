@@ -42,6 +42,7 @@ export function presencePublishHandler(deps: PresenceRouteDeps) {
             ? {}
             : { protocolVersions: parsed.data.protocolVersions }),
           ...(parsed.data.harnesses === undefined ? {} : { harnesses: parsed.data.harnesses }),
+          ...(parsed.data.runtimeUnavailable === undefined ? {} : { runtimeUnavailable: parsed.data.runtimeUnavailable }),
           ttlMs: deps.ttlMs,
           minimumIntervalMs: deps.minimumIntervalMs,
         }),

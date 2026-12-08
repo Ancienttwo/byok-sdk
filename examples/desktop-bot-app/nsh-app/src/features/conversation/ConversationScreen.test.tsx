@@ -6,6 +6,7 @@ import type { DeviceView, RuntimeView } from "../../../../src/host/settings/type
 import { GOLDEN, LIVE_UPDATES } from "../../../../src/widgets/fixtures.ts";
 import { bridge, createBridge } from "../../bridge.ts";
 import { actOnItem } from "../../store.ts";
+import { TEXT_SAVE_DELAY_MS } from "./BotSettingsPane.tsx";
 import en from "../../../locales/en.json";
 import { mainThread } from "../threads/testkit.ts";
 
@@ -263,7 +264,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.waitFor("text:Working on it");
     await app.press("id:conv-send-stop");
-    await app.waitFor("text:○ Turn cancelled", { timeout: 4000 });
+    await app.waitFor("text:○ Stopped", { timeout: 4000 });
     expect(app.shows("text:Working on it")).toBe(false);
   });
 
@@ -717,7 +718,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
                     kind: "question",
                     key: "qq1",
                     id: "q1",
-                    question: { question: "Which tone?", answerKind: "single_choice", options: [{ id: "warm", label: "Warm" }, { id: "dry", label: "Dry" }] },
+                    question: { question: "Which tone?", answerKind: "single_choice", options: [{ id: "warm", label: "Warm" }, { id: "dry", label: "Dry" }], recommended: "warm" },
                   },
                   { kind: "question", key: "qq2", id: "q2", question: { question: "Audience?", answerKind: "text" } },
                   { kind: "question", key: "qq3", id: "q3", question: { question: "Done?", answerKind: "text" }, answer: "yes" },
@@ -852,7 +853,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.waitUntil(() => views(calls).some((call) => call.params.botId === saved[0].id));
   });
 
-  test("Persona is optional: a Bot saves with an empty persona, and the field is not marked required (#2704)", async () => {
+  test("Persona is optional: an emptied persona saves once typing rests, and the field is not marked required (#2704)", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })),
@@ -860,19 +861,20 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.waitFor("id:conv-profile");
-    expect(app.value("id:conv-profile-persona")).toBe("Short.");
-    await app.clear("id:conv-profile-persona");
-    expect(app.value("id:conv-profile-persona")).toBe("");
-    expect(app.accessibility("id:conv-profile-save")?.disabled).not.toBe(true);
-    await app.press("id:conv-profile-save");
-    await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.waitFor("id:bot-settings");
+    expect(app.value("id:bot-settings-persona")).toBe("Short.");
+    await app.clear("id:bot-settings-persona");
+    expect(app.value("id:bot-settings-persona")).toBe("");
+    expect(app.shows(`text:${en["botSettings.required"]}`)).toBe(false);
+    // Typing rests before it is saved.
+    expect(calls.some((call) => call.method === "bot.save")).toBe(false);
+    await app.waitUntil(() => calls.some((call) => call.method === "bot.save"));
     const saved = calls.filter((call) => call.method === "bot.save").map((call) => call.params);
-    expect(saved.length).toBe(1);
-    expect(saved[0]).toMatchObject({ id: "a", persona: "" });
+    expect(saved).toEqual([{ id: "a", name: "Bot a", role: "Writes", persona: "", model: "zai-chat" }]);
+    await app.waitFor("id:bot-settings-state >> text:Saved.");
   });
 
-  test("Archive asks first: Escape and Keep Bot keep it, Archive permanently archives it", async () => {
+  test("Archive asks first: Escape and Keep Bot keep it, Archive permanently archives it and closes its settings", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: "a", items: [] })),
@@ -880,20 +882,20 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-archive");
-    await app.waitFor("id:conv-archive-dialog");
-    expect(app.accessibility("id:conv-archive-dialog")?.role).toBe("alertdialog");
+    await app.press("id:bot-settings-archive");
+    await app.waitFor("id:bot-settings-archive-dialog");
+    expect(app.accessibility("id:bot-settings-archive-dialog")?.role).toBe("alertdialog");
     await app.keyboard.press("escape");
-    await app.waitFor("id:conv-archive-dialog", { state: "gone" });
+    await app.waitFor("id:bot-settings-archive-dialog", { state: "gone" });
 
-    await app.press("id:conv-profile-archive");
-    await app.press("id:conv-archive-keep");
-    await app.waitFor("id:conv-archive-dialog", { state: "gone" });
+    await app.press("id:bot-settings-archive");
+    await app.press("id:bot-settings-archive-keep");
+    await app.waitFor("id:bot-settings-archive-dialog", { state: "gone" });
     expect(calls.some((call) => call.method === "bot.archive")).toBe(false);
 
-    await app.press("id:conv-profile-archive");
-    await app.press("id:conv-archive-confirm");
-    await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.press("id:bot-settings-archive");
+    await app.press("id:bot-settings-archive-confirm");
+    await app.waitFor("id:bot-settings", { state: "gone" });
     expect(calls.filter((call) => call.method === "bot.archive").map((call) => call.params)).toEqual([{ id: "a" }]);
   });
 
@@ -905,20 +907,20 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-archive");
-    await app.waitFor("id:conv-archive-dialog");
+    await app.press("id:bot-settings-archive");
+    await app.waitFor("id:bot-settings-archive-dialog");
 
     await app.keyboard.press("enter");
-    await app.waitFor("id:conv-archive-dialog", { state: "gone" });
+    await app.waitFor("id:bot-settings-archive-dialog", { state: "gone" });
     expect(calls.some((call) => call.method === "bot.archive")).toBe(false);
 
     await app.keyboard.press("enter");
-    await app.waitFor("id:conv-archive-dialog");
+    await app.waitFor("id:bot-settings-archive-dialog");
     await app.keyboard.press("escape");
-    await app.waitFor("id:conv-archive-dialog", { state: "gone" });
+    await app.waitFor("id:bot-settings-archive-dialog", { state: "gone" });
 
     await app.keyboard.press("enter");
-    await app.waitFor("id:conv-archive-dialog");
+    await app.waitFor("id:bot-settings-archive-dialog");
   });
 
   test("folded history opens per Bot and stays open across Bot switches", async () => {
@@ -1014,10 +1016,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.type("id:conv-composer-input", "你好，机器人");
     expect(app.value("id:conv-composer-input")).toBe("你好，机器人");
   });
-  test("Tools: offers admitted toolsets, flags collisions, and saves the selection with its registry revision", async () => {
+  test("Tools: offers every toolset, flags collisions without saving them, and saves the selection with its registry revision", async () => {
     const calls: Call[] = [];
     const toolsets: ToolsetView[] = ["docs", "copy", "private"].map((id) => ({
-      id, botAdmitted: id !== "private", lifecycle: "unobserved", exposure: "direct",
+      id, botAdmitted: false, lifecycle: "unobserved", exposure: "direct",
       definitionRevision: id, observedTools: null, usedByBots: id === "docs" ? [{ id: "a", name: "Bot a" }] : [],
       servers: [{ name: "shared", command: "/opt/mcp", args: [], approveTools: [] }],
     }));
@@ -1033,23 +1035,21 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
+    await app.waitFor("id:bot-settings");
     expect(calls.filter(({ method }) => method === "settings.toolsets")).toHaveLength(0);
-    await app.press("id:conv-profile-tab-tools");
+    await app.press("id:bot-settings-tab-tools");
     await app.waitFor("id:conv-toolset-docs");
     expect(app.accessibility("id:conv-toolset-docs")?.checked).toBe("true");
-    expect(app.accessibility("id:conv-toolset-private")?.disabled).toBe(true);
+    expect(app.accessibility("id:conv-toolset-private")?.disabled).toBe(false);
     await app.press("id:conv-toolset-copy");
     await app.waitFor("id:conv-tools-collision");
-    expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(true);
+    await app.wait(50);
+    expect(calls.some(({ method }) => method === "bot.save")).toBe(false);
     await app.press("id:conv-toolset-docs");
-    await app.press("id:conv-profile-save");
-    await app.waitUntil(() => !app.shows("id:conv-profile"));
-    expect(calls.find(({ method }) => method === "bot.save")?.params).toMatchObject({
-      id: "a", toolsets: ["copy"], toolsetsRevision: "host-revision",
-    });
-    await app.press("id:conv-more");
-    await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-tools");
+    await app.waitUntil(() => calls.some(({ method }) => method === "bot.save"));
+    expect(calls.filter(({ method }) => method === "bot.save").map(({ params }) => params)).toEqual([{
+      id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "zai-chat", toolsets: ["copy"], toolsetsRevision: "host-revision",
+    }]);
     await app.press("id:conv-tools-settings");
     await app.waitFor("id:settings-mcp-card");
     await app.waitFor("text:Selected by Bot a");
@@ -1064,8 +1064,8 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    expect(app.enabled("id:conv-profile-tab-tools")).toBe(true);
-    await app.press("id:conv-profile-tab-tools");
+    expect(app.enabled("id:bot-settings-tab-tools")).toBe(true);
+    await app.press("id:bot-settings-tab-tools");
     await app.waitFor("id:conv-profile-connectors");
     expect(app.shows("id:conv-profile-toolsets-unsupported")).toBe(true);
     expect(app.shows("id:conv-profile-skills-unsupported")).toBe(true);
@@ -1080,7 +1080,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-tools");
+    await app.press("id:bot-settings-tab-tools");
     await app.waitFor("id:conv-profile-toolsets-unsupported");
     expect(app.shows("text:This model does not support MCP toolsets.")).toBe(true);
     expect(app.shows("id:conv-profile-skills-unsupported")).toBe(false);
@@ -1103,17 +1103,19 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    expect(app.enabled("id:conv-profile-tab-tools")).toBe(true);
-    await app.press("id:conv-profile-tab-tools");
+    expect(app.enabled("id:bot-settings-tab-tools")).toBe(true);
+    await app.press("id:bot-settings-tab-tools");
     await app.waitFor("id:conv-skill-notes");
     expect(app.enabled("id:conv-skill-notes")).toBe(false);
     expect(app.shows("id:conv-profile-skills-unsupported")).toBe(true);
   });
 
-  test("Skills: a broken selected skill warns and can only be cleared; Save sends the selection with its library revision and shows each skill refusal", async () => {
+  test("Skills: a broken selected skill warns and can only be cleared; each change saves with its library revision and shows each skill refusal", async () => {
     const calls: Call[] = [];
     const saves: unknown[] = [
       { ok: false, code: "skill_not_verified", ids: ["review"], message: "Host text" },
+      null,
+      null,
       { ok: false, code: "skill_model_unsupported", message: "Host text" },
       { ok: false, code: "skill_library_revision_conflict", message: "Host text" },
       null,
@@ -1125,7 +1127,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-tools");
+    await app.press("id:bot-settings-tab-tools");
     await app.waitFor("id:conv-skill-review");
     expect(app.accessibility("id:conv-skill-review")?.checked).toBe("true");
     expect(app.shows("id:conv-skill-review-broken")).toBe(true);
@@ -1134,25 +1136,39 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows("id:conv-skill-tables-broken")).toBe(false);
 
     const saveParams = () => calls.filter(({ method }) => method === "bot.save").map(({ params }) => params);
-    const saveRefused = async (key: keyof typeof en) => {
-      await app.press("id:conv-profile-save");
-      await app.waitUntil(() => app.shows(`id:conv-profile-error >> text:${en[key]}`));
+    const refused = async (key: keyof typeof en) => {
+      await app.waitUntil(() => app.shows(`id:bot-settings-state >> text:Not saved: ${en[key]}`));
     };
-    // The saved selection still holds the broken skill, so a save without a skills change is refused too.
-    await saveRefused("profile.skillsNotVerified");
+    // The saved selection still holds the broken skill, so a save that leaves the skills alone is refused too.
+    await app.press("id:bot-settings-tab-profile");
+    await app.type("id:bot-settings-persona", " Kind.");
+    await refused("profile.skillsNotVerified");
     expect(saveParams().every((params) => !Object.hasOwn(params, "skills"))).toBe(true);
 
+    // Leaving Profile tries the typed persona once more (the Host takes it this time).
+    await app.press("id:bot-settings-tab-tools");
+    await app.waitUntil(() => saveParams().length === 2);
+    expect(saveParams()[1]).toMatchObject({ persona: "Short. Kind." });
+    await app.waitFor("id:conv-skill-review");
     await app.press("id:conv-skill-review");
+    await app.waitUntil(() => saveParams().length === 3);
+    await app.waitFor("id:bot-settings-state >> text:Saved.");
     expect(app.shows("id:conv-skill-review-broken")).toBe(false);
     await app.press("id:conv-skill-notes");
-    await saveRefused("profile.skillsUnsupported");
-    await saveRefused("profile.skillsConflict");
-    await app.press("id:conv-profile-save");
-    await app.waitUntil(() => !app.shows("id:conv-profile"));
+    await refused("profile.skillsUnsupported");
+    // A refused change shows the saved selection again.
+    await app.waitUntil(() => app.accessibility("id:conv-skill-notes")?.checked === "false");
+    await app.press("id:conv-skill-notes");
+    await refused("profile.skillsConflict");
+    await app.waitUntil(() => app.accessibility("id:conv-skill-notes")?.checked === "false");
+    await app.press("id:conv-skill-notes");
+    await app.waitUntil(() => saveParams().length === 6);
+    await app.waitFor("id:bot-settings-state >> text:Saved.");
+    expect(app.accessibility("id:conv-skill-notes")?.checked).toBe("true");
     const sent = saveParams().filter((params) => Object.hasOwn(params, "skills"))
       .map(({ skills, skillsRevision }) => ({ skills, skillsRevision }));
     const selection = { skills: ["notes"], skillsRevision: "skills-r1" };
-    expect(sent).toEqual([selection, selection, selection]);
+    expect(sent).toEqual([{ skills: [], skillsRevision: "skills-r1" }, selection, selection, selection]);
   });
 
   test("Memory: the Bot sheet's Memory tab reads bot.memory only once that Bot shows", async () => {
@@ -1168,7 +1184,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows("id:threads-memory-over-limit")).toBe(false);
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-memory");
+    await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-resident");
     for (const text of ["100 B of 8 KiB", "Files: 2 · 30 B", "Not scheduled"]) {
       expect(app.texts()).toContain(text);
@@ -1195,10 +1211,10 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-memory");
+    await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-next-dream-hint");
     expect(app.shows("text:Not scheduled")).toBe(false);
-    expect(app.shows("text:The Bot dreams then only if it worked since its last dream.")).toBe(true);
+    expect(app.shows("text:The Bot tidies then only if it did something since the last time.")).toBe(true);
 
     await app.press("id:conv-memory-open");
     expect(app.shows("id:conv-memory-reveal >> text:Show in Finder")).toBe(true);
@@ -1211,7 +1227,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-memory-open");
     await app.waitFor("id:conv-memory-open-error");
     expect(app.accessibility("id:conv-memory-open-error")?.role).toBe("alert");
-    expect(app.texts().some((text) => text.startsWith("Couldn’t open MEMORY.md: "))).toBe(true);
+    expect(app.texts().some((text) => text.startsWith("Couldn’t open the memory: "))).toBe(true);
   });
 
   test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
@@ -1225,7 +1241,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(memories(calls)).toEqual([]);
   });
 
-  test("Bot sheet: the footer stays inside the sheet on every tab, and Cancel, Escape and close leave without saving", async () => {
+  test("Bot settings: sections switch in place, an emptied name is not saved, and a typed name saves when the tab closes", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) => snapshot([bot("a")], params.botId === null ? undefined : { botId: params.botId, items: [] })),
@@ -1233,67 +1249,55 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.waitFor("id:conv-profile");
-    expect(app.shows("text:Edit Bot a")).toBe(true);
-    expect(app.value("id:conv-profile-persona")).toBe("Short.");
-    const sheet = app.layout("id:conv-profile")!;
-    const footerInside = () => {
-      const done = app.layout("id:conv-profile-save")!;
-      return done.y >= sheet.y && done.y + done.height <= sheet.y + sheet.height;
-    };
-    expect(footerInside()).toBe(true);
-    await app.press("id:conv-profile-tab-memory");
+    await app.waitFor("id:bot-settings");
+    expect(app.shows("id:inspector-tab-settings >> text:Bot a settings")).toBe(true);
+    expect(app.value("id:bot-settings-persona")).toBe("Short.");
+    await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-resident");
-    expect(app.shows("text:Done")).toBe(true);
-    expect(footerInside()).toBe(true);
-    expect(app.enabled("id:conv-profile-save")).toBe(true);
-    await app.press("id:conv-profile-tab-tools");
-    expect(footerInside()).toBe(true);
+    await app.press("id:bot-settings-tab-tools");
+    await app.waitFor("id:conv-profile-connectors");
+    await app.press("id:bot-settings-tab-profile");
 
-    await app.press("id:conv-profile-cancel");
-    await app.waitFor("id:conv-profile", { state: "gone" });
-    await app.press("id:conv-more");
-    await app.press("id:conv-edit-profile");
-    await app.waitFor("id:conv-profile");
-    await app.keyboard.press("escape");
-    await app.waitFor("id:conv-profile", { state: "gone" });
-    await app.press("id:conv-more");
-    await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-close");
-    await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.clear("id:bot-settings-name");
+    await app.waitFor(`text:${en["botSettings.required"]}`);
+    await app.wait(TEXT_SAVE_DELAY_MS + 100);
     expect(calls.some((call) => call.method === "bot.save")).toBe(false);
+    await app.type("id:bot-settings-name", "Bot z");
+    await app.press("id:inspector-tab-settings-close");
+    await app.waitFor("id:bot-settings", { state: "gone" });
+    await app.waitUntil(() => calls.some((call) => call.method === "bot.save"));
+    expect(calls.filter((call) => call.method === "bot.save").map((call) => call.params)).toEqual([
+      { id: "a", name: "Bot z", role: "Writes", persona: "Short.", model: "zai-chat" },
+    ]);
   });
 
-  test("Memory: the dreaming switch saves with the profile, and a save without a change of it sends nothing", async () => {
+  test("Memory: the dreaming switch saves at once with the profile", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) =>
         snapshot([bot("a"), bot("b", { dreaming: false })], params.botId === null ? undefined : { botId: params.botId, items: [] }),
       ),
     );
-    const toggleAndSave = async (id: string, from: string, to: string) => {
+    const saves = () => calls.filter(({ method }) => method === "bot.save").map(({ params }) => params);
+    const toggle = async (id: string, from: string, to: string) => {
       await app.press(`id:conv-bot-${id}`);
       await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
-      await app.press("id:conv-profile-tab-memory");
+      await app.press("id:bot-settings-tab-memory");
+      await app.waitFor("id:conv-memory-dreaming");
       expect(app.accessibility("id:conv-memory-dreaming")?.checked).toBe(from);
+      const before = saves().length;
       await app.press("id:conv-memory-dreaming");
       expect(app.accessibility("id:conv-memory-dreaming")?.checked).toBe(to);
-      await app.press("id:conv-profile-save");
-      await app.waitFor("id:conv-profile", { state: "gone" });
+      await app.waitUntil(() => saves().length === before + 1);
     };
     await app.waitFor("id:conv-bot-a");
-    await toggleAndSave("a", "true", "false");
-    await toggleAndSave("b", "false", "true");
-    await app.press("id:conv-more");
-    await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-save");
-    await app.waitFor("id:conv-profile", { state: "gone" });
+    await toggle("a", "true", "false");
+    await toggle("b", "false", "true");
     const b = { id: "b", name: "Bot b", role: "Writes", persona: "Short.", model: "zai-chat" };
-    expect(calls.filter(({ method }) => method === "bot.save").map(({ params }) => params)).toEqual([
+    expect(saves()).toEqual([
       { ...b, id: "a", name: "Bot a", dreaming: false },
       { ...b, dreaming: true },
-      b,
     ]);
   });
 
@@ -1324,7 +1328,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-memory");
+    await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-error");
     expect(app.accessibility("id:conv-memory-error")?.role).toBe("alert");
     expect(app.shows("text:Memory unavailable: The operation failed.")).toBe(true);
@@ -1345,14 +1349,14 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     // The Threads tab (View › Threads Tab) says so while it lasts.
     await app.keyboard.press("mod+alt+1");
     await app.press("id:conv-bot-a");
-    await app.waitFor("text:▲ Memory over limit: 8.8 KiB of 8 KiB, tasks fail before they start");
+    await app.waitFor("text:▲ Memory over its limit: 8.8 KiB of 8 KiB. The Bot can’t start work");
     expect(app.accessibility("id:threads-memory-over-limit")?.role).toBe("alert");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-memory");
+    await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-over-limit");
     expect(app.accessibility("id:conv-memory-over-limit")?.role).toBe("alert");
-    expect(app.shows("text:▲ MEMORY.md is over the 8 KiB limit (9,000 B): tasks fail before they start until it is back within the limit.")).toBe(true);
+    expect(app.shows("text:▲ Memory is over its 8 KiB limit (9,000 B). The Bot can’t start work until it’s shorter.")).toBe(true);
   });
 
   test("Memory: values the Host cannot read show as unavailable, never 0", async () => {
@@ -1368,7 +1372,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     await app.press("id:conv-bot-a");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-memory");
+    await app.press("id:bot-settings-tab-memory");
     await app.waitFor("id:conv-memory-resident");
     // MEMORY.md and notes/; without a slot the next dream says Not scheduled, and nothing offers to open a missing file.
     expect(app.texts().filter((text) => text === "Unavailable").length).toBe(2);
@@ -1413,7 +1417,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.shows("id:conv-profile-model-status")).toBe(false);
       await app.press("id:conv-profile-model");
       expect(app.shows("text:Uses your existing sign-in")).toBe(true);
-      expect(item(app, "Codex · ⊘ version blocked")?.disabled).toBe(true);
+      expect(item(app, "Codex · ⊘ version can’t be used")?.disabled).toBe(true);
       expect(item(app, "Claude Code · ▲ signed out")?.disabled).toBe(true);
       expect(item(app, "Pi · ? not checked")?.disabled).toBe(false);
       expect(app.shows("label:grok · – not installed")).toBe(false);
@@ -1423,7 +1427,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(calls.find((call) => call.method === "bot.save")?.params).toMatchObject({ model: "pi" });
     });
 
-    test("a saved Bot whose agent is signed out keeps it, shows the sign-in guidance, and saves", async () => {
+    test("a saved Bot whose agent is signed out keeps it and points to the one-button sign-in", async () => {
       const calls: Call[] = [];
       const app = await openConversation(
         conversationShell(
@@ -1437,13 +1441,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-bot-a");
       await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
-      await app.waitFor("id:conv-profile-model-signin");
+      await app.waitFor("id:bot-settings-model-signin");
       expect(app.shows("text:Claude Code · ▲ signed out")).toBe(true);
-      expect(app.accessibility("id:conv-profile-model-status-badge")?.label).toBe("signed out");
-      expect(app.shows("text:claude auth login: Run this command in a terminal, then press Check again.")).toBe(true);
-      await app.press("id:conv-profile-save");
-      await app.waitFor("id:conv-profile", { state: "gone" });
-      expect(calls.find((call) => call.method === "bot.save")?.params).toMatchObject({ model: "claude" });
+      expect(app.accessibility("id:bot-settings-model-status-badge")?.label).toBe("signed out");
+      expect(app.shows("text:Sign in with one button under Settings › AI accounts.")).toBe(true);
+      expect(calls.some((call) => call.method === "bot.save")).toBe(false);
     });
 
     test("with no selectable model a new Bot cannot save, and the picker offers Check again and the Pi key setup", async () => {
@@ -1465,7 +1467,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       expect(app.accessibility("id:settings-nav-agents")?.selected).toBe(true);
     });
 
-    test("a saved Bot whose runtime check timed out keeps its model and saves it; Check again recovers it without a new Bot", async () => {
+    test("a saved Bot whose runtime check timed out keeps its model; Check again recovers it without a save", async () => {
       const calls: Call[] = [];
       let timedOut = true;
       const app = await openConversation(
@@ -1486,21 +1488,81 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-bot-a");
       await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
-      await app.waitFor("id:conv-profile-model-status");
-      expect(app.accessibility("id:conv-profile-model-status-badge")?.label).toBe("check timed out");
+      await app.waitFor("id:bot-settings-model-status");
+      expect(app.accessibility("id:bot-settings-model-status-badge")?.label).toBe("check timed out");
       expect(app.shows("text:Codex · ◐ check timed out")).toBe(true);
-      expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(false);
       timedOut = false;
-      await app.press("id:conv-profile-check-again");
-      await app.waitFor("id:conv-profile-model-status", { state: "gone" });
+      await app.press("id:bot-settings-check-again");
+      await app.waitFor("id:bot-settings-model-status", { state: "gone" });
       // A signed-in choice shows the shared status symbol and text too.
       expect(app.shows("text:Codex · ✓ signed in")).toBe(true);
-      await app.press("id:conv-profile-save");
-      await app.waitFor("id:conv-profile", { state: "gone" });
-      expect(calls.filter((call) => call.method === "bot.save").map((call) => call.params)).toEqual([
-        { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "codex" },
-      ]);
+      expect(calls.some((call) => call.method === "bot.save")).toBe(false);
       expect(calls.filter((call) => call.method === "settings.device").map((call) => call.params ?? null)).toEqual([null, { checkAuth: true }]);
+    });
+
+    /** Opens the settings of Bot a on Claude Code, with Claude Code and Pi both ready; `save` answers each `bot.save`. */
+    const openSettingsOnClaude = async (calls: Call[], save: (params: any) => unknown = () => null) => {
+      const app = await openConversation(
+        conversationShell(
+          calls,
+          (params) => ({ ...pickerSnapshot([bot("a", { model: "claude" })]), ...(params.botId === null ? {} : { ...mainThread(params.botId) }) }),
+          (method, params) => (method === "bot.save" ? save(params) : null),
+          () => MEMORY,
+          () => device([{ id: "claude", present: true, outcome: "available", version: "2.0.0", verdict: "allow", authPresent: true }, PI_READY]),
+        ),
+      );
+      await app.press("id:conv-bot-a");
+      await app.press("id:conv-more");
+      await app.press("id:conv-edit-profile");
+      await app.waitFor("text:Claude Code · ✓ signed in");
+      return app;
+    };
+    const choosePi = async (app: Awaited<ReturnType<typeof openConversation>>) => {
+      await app.press("id:bot-settings-model");
+      await app.waitFor("role:option[Pi · ? not checked]");
+      await app.press("role:option[Pi · ? not checked]");
+      await app.waitUntil(() => !app.shows("role:option"));
+    };
+
+    test("a new AI picked while the name is empty saves with the last saved name", async () => {
+      const calls: Call[] = [];
+      const app = await openSettingsOnClaude(calls);
+      await app.clear("id:bot-settings-name");
+      await choosePi(app);
+      await app.waitUntil(() => calls.some((call) => call.method === "bot.save"));
+      expect(calls.filter((call) => call.method === "bot.save").map((call) => call.params)).toEqual([
+        { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "pi" },
+      ]);
+    });
+
+    test("typing saved while a slow AI change is still saving keeps the new AI", async () => {
+      const calls: Call[] = [];
+      const app = await openSettingsOnClaude(calls, (params) =>
+        params.model === "pi" && params.persona === "Short." ? new Promise((resolve) => setTimeout(() => resolve(null), TEXT_SAVE_DELAY_MS * 2)) : null);
+      await choosePi(app);
+      await app.type("id:bot-settings-persona", " Kind.");
+      await app.waitUntil(() => calls.filter((call) => call.method === "bot.save").length === 2, { timeout: 8000 });
+      await app.waitFor("id:bot-settings-state >> text:Saved.");
+      expect(calls.filter((call) => call.method === "bot.save").map((call) => call.params)).toEqual([
+        { id: "a", name: "Bot a", role: "Writes", persona: "Short.", model: "pi" },
+        { id: "a", name: "Bot a", role: "Writes", persona: "Short. Kind.", model: "pi" },
+      ]);
+    });
+
+    test("a name typed back while its first save is still running is saved once that save lands", async () => {
+      const calls: Call[] = [];
+      const app = await openSettingsOnClaude(calls, (params) =>
+        params.name === "Bot b" ? new Promise((resolve) => setTimeout(() => resolve(null), TEXT_SAVE_DELAY_MS * 2)) : null);
+      const names = () => calls.filter((call) => call.method === "bot.save").map((call) => call.params.name);
+      await app.clear("id:bot-settings-name");
+      await app.type("id:bot-settings-name", "Bot b");
+      await app.waitUntil(() => names().length === 1);
+      await app.clear("id:bot-settings-name");
+      await app.type("id:bot-settings-name", "Bot a");
+      await app.press("id:inspector-tab-settings-close");
+      await app.waitFor("id:bot-settings", { state: "gone" });
+      await app.waitUntil(() => names().length === 2, { timeout: 8000 });
+      expect(names()).toEqual(["Bot b", "Bot a"]);
     });
 
     const WORK_KEY = { id: "pi:work", label: "Work key", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true, resources: true };
@@ -1531,7 +1593,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await startNewBot(app);
       await app.waitFor("id:conv-profile-no-agent");
       await app.press("id:conv-profile-model");
-      expect(item(app, "Work key · ⊘ version blocked")?.disabled).toBe(true);
+      expect(item(app, "Work key · ⊘ version can’t be used")?.disabled).toBe(true);
     });
   });
 });
@@ -1556,7 +1618,7 @@ describe("Conversation pane (#2697)", () => {
 
   function working(
     taskId: string,
-    approvals: readonly { approvalId: string; summary?: string }[] = [],
+    approvals: readonly import("../../../../src/host/conversation/view.ts").InlineApproval[] = [],
     startedAt?: number,
   ): ConversationItem {
     return { kind: "working", key: "tt1", turnId: "t1", taskId, deviceId: "dev-1", approvals, ...(startedAt === undefined ? {} : { startedAt }) };
@@ -1582,6 +1644,7 @@ describe("Conversation pane (#2697)", () => {
       tool("task-1", 3, "read", "output-available", { path: "src/b.ts" }),
       tool("task-1", 4, "edit", "input-available", { path: "src/b.ts" }),
     ], "edit");
+    const numbered: Card = { ...steps, turnOrdinal: 12 };
     const app = await openAt(
       conversationShell(
         calls,
@@ -1596,7 +1659,7 @@ describe("Conversation pane (#2697)", () => {
                   working("task-1", [], START - 42_000),
                 ],
               }),
-        (method) => (method === "activity.card" ? steps : null),
+        (method) => (method === "activity.card" ? numbered : null),
       ),
     );
     await app.waitFor("text:Working on it");
@@ -1606,6 +1669,8 @@ describe("Conversation pane (#2697)", () => {
     expect(app.shows("text:×2")).toBe(true);
     expect(app.shows("text:Editing a file")).toBe(true);
     expect(app.shows("text:gh pr checks 2496")).toBe(false);
+    // The Turn's absolute number in its thread, from K8 through the activity card (#2847).
+    expect(app.shows("text:Turn 12")).toBe(true);
 
     const first = elapsedSeconds(app);
     expect(first !== null && first >= 42 && first < 60).toBe(true);
@@ -1630,7 +1695,7 @@ describe("Conversation pane (#2697)", () => {
             : snapshot([bot("a", { state: "working" })], {
                 botId: "a",
                 cancellable: ["t1"],
-                items: [working(taskId, [{ approvalId: "ap-1", summary: "gh pr merge 2496 --squash" }], START)],
+                items: [working(taskId, [{ approvalId: "ap-1", undoability: "unknown", summary: "gh pr merge 2496 --squash" }], START)],
               }),
         (method, params) => {
           if (method === "activity.card") {
@@ -1649,6 +1714,8 @@ describe("Conversation pane (#2697)", () => {
     expect(app.shows("text:Bot a wants to run a command on this computer.")).toBe(true);
     expect(app.shows("text:Waiting for you to approve")).toBe(true);
     expect(app.shows("text:gh pr merge 2496 --squash")).toBe(false);
+    // A runtime approval's undoability is unknown to the Host: the interim words stay (#2847).
+    expect(app.shows("text:Approving covers this one request only. It can’t be undone from here.")).toBe(true);
 
     // The reject button took the focus when the card appeared: Return refuses, it never approves.
     await app.keyboard.press("enter");
@@ -1664,6 +1731,26 @@ describe("Conversation pane (#2697)", () => {
     await app.press("id:conv-approval-ap-1-approve");
     await app.waitUntil(() => calls.some((call) => call.method === "activity.approve"));
     expect(calls.find((call) => call.method === "activity.approve")?.params).toEqual({ taskId: "task-2", approvalId: "ap-1" });
+  });
+
+  test("an approval card words the Host's undoability (#2847)", async () => {
+    const app = await openAt(
+      conversationShell(
+        [],
+        (params) =>
+          params.botId === null
+            ? snapshot([bot("a", { state: "working" })])
+            : snapshot([bot("a", { state: "working" })], {
+                botId: "a",
+                cancellable: ["t1"],
+                items: [working("task-1", [{ approvalId: "ap-1", undoability: "undoable" }, { approvalId: "ap-2", undoability: "not-undoable" }], START)],
+              }),
+        (method, params) => (method === "activity.card" ? card(params.taskId, []) : null),
+      ),
+    );
+    await app.waitFor("id:conv-approval-ap-2-scope");
+    expect(app.shows("text:Approving covers this one request only. It can be undone afterwards.")).toBe(true);
+    expect(app.shows("text:Approving covers this one request only. It can’t be undone.")).toBe(true);
   });
 
   test("Send turns into Stop while a Turn runs, and Stop cancels the oldest open Turn", async () => {
@@ -1699,7 +1786,7 @@ describe("Conversation pane (#2697)", () => {
     expect(app.enabled("id:conv-send-stop")).toBe(true);
     await app.press("id:conv-send-stop");
     await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Stop", { timeout: 4000 });
-    expect(app.shows("text:Return to send · ⇧Return for a new line · Esc stops the turn")).toBe(true);
+    expect(app.shows("text:Return to send · ⇧Return for a new line · Esc to stop")).toBe(true);
     expect(calls.filter((call) => call.method === "thread.send").map((call) => call.params.text)).toEqual(["Merge it if CI is green."]);
 
     await app.press("id:conv-send-stop");
@@ -1708,7 +1795,7 @@ describe("Conversation pane (#2697)", () => {
     await app.waitUntil(() => app.accessibility("id:conv-send-stop")?.label === "Send", { timeout: 4000 });
   });
 
-  test("Escape closes an open overlay (the Bot sheet, an alert dialog) before it stops the running Turn", async () => {
+  test("Escape closes an open overlay (an alert dialog) before it stops the running Turn; the settings tab is no overlay", async () => {
     const calls: Call[] = [];
     const app = await openConversation(
       conversationShell(calls, (params) =>
@@ -1722,11 +1809,7 @@ describe("Conversation pane (#2697)", () => {
     await app.waitFor("text:Working on it");
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.waitFor("id:conv-profile");
-    await app.keyboard.press("escape");
-    await app.waitFor("id:conv-profile", { state: "gone" });
-    await app.wait(50);
-    expect(calls.some((call) => call.method === "thread.cancel")).toBe(false);
+    await app.waitFor("id:bot-settings");
 
     await app.press("id:conv-more");
     await app.press("id:conv-more-archive");
@@ -1767,7 +1850,7 @@ describe("Conversation pane (#2697)", () => {
     const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
     expect(app.shows(`text:Context cleared · ${date}`)).toBe(true);
     expect(app.accessibility("id:conv-row-e1")?.label).toBe(`Context cleared ${date}. The Bot no longer sees the messages above.`);
-    expect(app.shows("text:✕ Turn failed")).toBe(true);
+    expect(app.shows("text:✕ Didn’t finish")).toBe(true);
     expect(app.viewStyle("id:conv-row-e2")?.backgroundColor).not.toBe(undefined);
     expect(app.viewStyle("id:conv-row-e3")?.backgroundColor).toBe(undefined);
   });

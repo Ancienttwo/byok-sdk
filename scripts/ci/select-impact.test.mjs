@@ -451,6 +451,8 @@ test('a platform family is selected only by a path it owns', () => {
     'nsh-app/assets/tray/trayTemplate.svg',
     'nsh-app/assets/icons/settings.svg',
     'nsh-app/assets/icons/LICENSE',
+    'nsh-app/assets/fonts/Geist-400.woff2',
+    'nsh-app/assets/fonts/OFL-Geist.txt',
     'nsh-app/ext/byok-nsh-adapter/Cargo.toml',
     'nsh-app/ext/byok-nsh-adapter/Cargo.lock',
     'nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml',
@@ -470,6 +472,7 @@ test('a platform family is selected only by a path it owns', () => {
     'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/build.rs',
     'examples/desktop-bot-app/nsh-app/assets/tray/other.svg',
     'examples/desktop-bot-app/nsh-app/assets/icons/Other.png',
+    'examples/desktop-bot-app/nsh-app/assets/fonts/Other.ttf',
     'examples/desktop-bot-app/nsh-app/other.json',
     'examples/desktop-bot-app/scripts/other.json',
   ]) {
@@ -614,6 +617,7 @@ const registeredJobInputs = {
   desktop: {
     'packages/keys/dist/index.js': 'keys build output that the #1803 D0 Secret Service probe imports',
     'examples/desktop-bot-app/dist/host/host.cjs': 'the build:host output that the #1811 Host bundle smoke starts',
+    'examples/desktop-bot-app/scripts/package/appimage-runtime-notice.txt': 'reviewed source pin and licenses read by the static runtime build and packaging',
     'packages/client/scripts/build-agent-memory-helper.mjs': 'build:agent-memory-helper stages the helper binaries this job packages; a change to it runs the helper and pack families',
     'packages/client/scripts/check-agent-memory-helper-build.mjs': 'build:agent-memory-helper stages the helper binaries this job packages; a change to it runs the helper and pack families',
   },

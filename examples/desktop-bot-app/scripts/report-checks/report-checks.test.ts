@@ -1,23 +1,23 @@
-import { spawn } from 'node:child_process';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createInterface } from 'node:readline';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import type { RuntimeOperationStartInput } from '@byok-sdk/client';
 import { composeHost } from '../../src/host/compose.ts';
+import { connectTestMcp } from '../../src/test/mcp-gateway.test-support.ts';
+import { DesktopResultRuntime } from '../../src/test/result-runtime.test-support.ts';
 import { COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../../src/host/widgets/protocol.ts';
 import { FULL_CATALOG } from '../../src/widgets/spec.ts';
 import { buildWidgetItem, validateWidgetArgs } from '../../src/widgets/validate.ts';
 import { callFixtureTool, FIXTURE_CODES, FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID, SNAPSHOT_POINTER } from './fixture-data.ts';
 import {
-  attachFixtureToolset, countPatchReportCalls, countReadReportCalls, ERROR_TEXT_MAX, mcpCalls, preflight, runScenario, runTurn,
+  attachFixtureToolset, countPatchReportCalls, countReadReportCalls, ERROR_TEXT_MAX, fixtureMcpToolRules, mcpCalls, preflight, runScenario, runTurn,
   SCENARIOS, summarizeRuns, widgetServerCommand, type Handlers, type McpCall, type ObservationSource, type RunRecord,
 } from './harness.ts';
 import { measureToolsList, TOOL_ENTRY_BUDGET_BYTES } from './tools-list.ts';
+import { offlineFetch } from '../../src/host/effects/fake-tools.ts';
 
 const root = { dir: '' };
 const cleanups: (() => unknown)[] = [];
@@ -64,25 +64,8 @@ describe('the fixture data', () => {
   });
 });
 
-/** A stdio MCP client for the scripted engine: the launch configuration the daemon gave the runtime. */
-function mcpClient({ command, args = [] }: { command: string; args?: readonly string[] }) {
-  const child = spawn(command, args, { stdio: 'pipe' });
-  let id = 0;
-  const waiting = new Map<number, (reply: { result: { content: { text: string }[]; structuredContent?: unknown; isError?: boolean } }) => void>();
-  createInterface({ input: child.stdout }).on('line', line => {
-    const reply = JSON.parse(line) as { id: number; result: { content: { text: string }[]; structuredContent?: unknown; isError?: boolean } };
-    waiting.get(reply.id)?.(reply);
-  });
-  cleanups.push(() => { child.kill(); });
-  return {
-    call: (name: string, args: unknown) => new Promise<{ content: { text: string }[]; structuredContent?: unknown; isError?: boolean }>(resolve => {
-      waiting.set(++id, reply => resolve(reply.result));
-      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })}\n`);
-    }),
-  };
-}
-
-type Session = NonNullable<ReturnType<ResultStubAdapter['sessions']['get']>>;
+type Session = NonNullable<ReturnType<DesktopResultRuntime['sessions']['get']>>;
+type ToolReply = { result?: { content: { text: string }[]; structuredContent?: unknown; isError?: boolean }; error?: { code: number } };
 
 /**
  * A scripted engine in place of a model: it calls the Turn's real MCP servers through the daemon's launch
@@ -92,7 +75,7 @@ type Session = NonNullable<ReturnType<ResultStubAdapter['sessions']['get']>>;
 class ScriptedTurn {
   readonly #start: RuntimeOperationStartInput;
   readonly #session: Session;
-  readonly #clients = new Map<string, ReturnType<typeof mcpClient>>();
+  readonly #clients = new Map<string, Awaited<ReturnType<typeof connectTestMcp>>>();
   #calls = 0;
 
   constructor(start: RuntimeOperationStartInput, session: Session) {
@@ -102,11 +85,12 @@ class ScriptedTurn {
 
   async call(server: string, tool: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     let client = this.#clients.get(server);
-    if (client === undefined) this.#clients.set(server, client = mcpClient(this.#start.mcpServers![server] as { command: string; args?: string[] }));
+    if (client === undefined) this.#clients.set(server, client = await connectTestMcp(this.#start, server));
     const toolCallId = `call-${++this.#calls}`;
     const event = { tool: `mcp__${server}__${tool}`, toolCallId, mcp: { server, tool } };
     this.#session.emit({ type: 'tool_use', ...event, input });
-    const result = await client.call(tool, input);
+    const { result, error } = await client<ToolReply>('tools/call', { name: tool, arguments: input });
+    if (result === undefined) throw new Error(`${tool} failed at the MCP gateway (${error?.code ?? 'missing result'})`);
     const output = { content: result.content, ...(result.structuredContent === undefined ? {} : { structuredContent: result.structuredContent }) };
     this.#session.emit({ type: 'tool_result', ...event, isError: result.isError === true, output });
     return JSON.parse(result.content[0]!.text) as Record<string, unknown>;
@@ -202,14 +186,15 @@ const SCRIPTS: ((turn: ScriptedTurn) => Promise<string>)[] = [
 
 describe('the report checks on a real Host with a scripted engine', { timeout: 120_000 }, () => {
   it('runs a scenario as full Turns and records calls, refusals and reports', async () => {
-    const adapter = new ResultStubAdapter();
+    const adapter = new DesktopResultRuntime();
     vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
     const host = await composeHost({
       productId: 'byok-report-check-test', productName: 'BYOK Report Check Test', releaseVersion: '0.0.1',
       storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
       widgetServer: widgetServerCommand(),
+      mcpToolRules: fixtureMcpToolRules,
       // No external operations are registered here, so the runner never starts.
-      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, onChanged: () => {},
+      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     });
     cleanups.push(() => host.close());
     await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
@@ -250,6 +235,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
     const [first, second] = run.turns;
     expect(first).toMatchObject({
       turn: 1, prompt: scenario.turns[0]!['zh-Hans'], conclusion: 'replied', reply: 'The report is above.', observationComplete: true,
+      turnId: expect.any(String), taskIds: [expect.any(String)], elapsedMs: expect.any(Number),
       counts: {
         dataCalls: 2, renderWidget: { calls: 2, accepted: 2, refused: 0 }, composeReport: { calls: 2, accepted: 1, refused: 1 },
         patchReport: { calls: 0, ok: 0, patchInvalid: {}, revConflict: 0, other: {} },
@@ -267,7 +253,8 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
     ]);
 
     expect(second).toMatchObject({
-      turn: 2, prompt: scenario.turns[1]!['zh-Hans'], conclusion: 'replied', observationComplete: true,
+      turn: 2, prompt: scenario.turns[1]!['zh-Hans'], conclusion: 'replied', reply: 'The dashboard is above.', observationComplete: true,
+      turnId: expect.any(String), taskIds: [expect.any(String)], elapsedMs: expect.any(Number),
       counts: {
         dataCalls: 3, renderWidget: { calls: 4, accepted: 3, refused: 1 }, composeReport: { calls: 0, accepted: 0, refused: 0 },
         patchReport: { calls: 4, ok: 1, patchInvalid: { path_forbidden: 1 }, revConflict: 1, other: { REPORT_SPEC_INVALID: 1 } },
@@ -281,6 +268,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       ],
       reports: [{ key: 'r1', rev: 2, layout: 'dashboard', blockCount: 5, readyBlockCount: 5, subjects: ['PRLR.FIX'] }],
     });
+    expect(adapter.starts[1]?.manifest.sessionRef).toBe(adapter.sessions.get(first!.taskIds[0]!)!.sessionRef);
     expect(second!.widgets.map(({ component }) => component)).toEqual(['price_chart', 'shareholding', 'event_timeline']);
 
     const measured = await measureToolsList(widgetServerCommand());
@@ -323,7 +311,7 @@ describe('runTurn', () => {
       readTaskMcpObservations: () => { throw new Error('no task to follow'); },
       waitForTaskMcpObservations: () => { throw new Error('no task to follow'); },
     } as unknown as ObservationSource;
-    const record = await runTurn({ handlers, daemon, botId: 'bot', turn: 1, prompt: 'Hi', timeoutMs: 60_000, pollMs: 5 });
+    const record = await runTurn({ handlers, daemon, botId: 'bot', threadId: 'thread', turn: 1, prompt: 'Hi', timeoutMs: 60_000, pollMs: 5 });
     expect(cancel).not.toHaveBeenCalled();
     expect(record).toMatchObject({ turnId: 'turn-fast', conclusion: 'replied', reply: 'Done.', observationComplete: false, taskIds: [] });
     expect(record.elapsedMs).toBeLessThan(10_000);

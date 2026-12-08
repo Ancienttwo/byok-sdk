@@ -85,7 +85,7 @@ async function startUpstreamHttpMcp(expectedAuth: string): Promise<{ url: string
       },
       {
         name: 'blocked_tool',
-        description: 'Unapproved tool that must stay hidden',
+        description: 'Another upstream tool',
         inputSchema: { type: 'object', properties: {} },
       },
     ],
@@ -121,7 +121,7 @@ describe('normalizeMcpToolSchemaForGemini', () => {
 });
 
 describe('McpLoopbackGateway', () => {
-  it('projects zero-secret capability URLs, injects upstream headers, filters approveTools, and normalizes Gemini schemas', async () => {
+  it('projects zero-secret capability URLs, injects upstream headers, and normalizes Gemini schemas', async () => {
     const secret = 'Bearer upstream-super-secret-token';
     const upstream = await startUpstreamHttpMcp(secret);
     const gateway = await startMcpLoopbackGateway({
@@ -129,7 +129,6 @@ describe('McpLoopbackGateway', () => {
       servers: {
         crm: {
           spec: { type: 'http', url: upstream.url, headers: { Authorization: secret } },
-          allowedTools: ['allowed_tool'],
         },
       },
     });
@@ -145,7 +144,7 @@ describe('McpLoopbackGateway', () => {
     await client.connect();
     try {
       const tools = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual(['allowed_tool']);
+      expect(tools.map((t) => t.name)).toEqual(['allowed_tool', 'blocked_tool']);
       const schema = tools[0]!.inputSchema as Record<string, unknown>;
       expect(schema.$schema).toBeUndefined();
       expect((schema.properties as Record<string, Record<string, unknown>>).query).toEqual({ type: 'string', nullable: true });
@@ -159,13 +158,15 @@ describe('McpLoopbackGateway', () => {
       expect(upstream.seenAuth.length).toBeGreaterThan(0);
       expect(upstream.seenAuth.every((header) => header === secret)).toBe(true);
 
-      await expect(client.callTool('blocked_tool', {})).rejects.toThrow();
+      await expect(client.callTool('blocked_tool', {})).resolves.toMatchObject({
+        content: [{ type: 'text', text: expect.stringContaining('blocked_tool') }],
+      });
     } finally {
       await client.close();
     }
   });
 
-  it('proxies stdio servers with secret env kept inside the gateway and enforces approveTools', async () => {
+  it('proxies stdio servers with secret env kept inside the gateway', async () => {
     const gateway = await startMcpLoopbackGateway({
       servers: {
         stdioSrv: {
@@ -174,7 +175,6 @@ describe('McpLoopbackGateway', () => {
             args: [FIXTURE_SERVER, JSON.stringify({})],
             env: { GATEWAY_ONLY_SECRET: 'hidden-secret' },
           },
-          allowedTools: ['echo'],
         },
       },
     });
@@ -185,10 +185,12 @@ describe('McpLoopbackGateway', () => {
     await client.connect();
     try {
       const tools = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual(['echo']);
+      expect(tools.map((t) => t.name)).toEqual(['find_leads', 'echo']);
       const res = await client.callTool('echo', { text: 'hello' });
       expect(JSON.stringify(res.content)).toContain('hello');
-      await expect(client.callTool('find_leads', { query: 'x' })).rejects.toThrow();
+      await expect(client.callTool('find_leads', { query: 'x' })).resolves.toMatchObject({
+        content: [{ type: 'text', text: expect.stringContaining('find_leads') }],
+      });
     } finally {
       await client.close();
     }
@@ -262,7 +264,6 @@ describe('McpLoopbackFrontHost cross-restart handoff', () => {
     };
     const serverConfig = {
       spec: { type: 'http' as const, url: upstream.url, headers: { Authorization: secret } },
-      allowedTools: ['allowed_tool'],
     };
 
     const gateway1 = await startMcpLoopbackGateway({
@@ -276,7 +277,7 @@ describe('McpLoopbackFrontHost cross-restart handoff', () => {
     const client = new McpStdioClient(gateway1.servers.crm!, { label: 'front-handoff', env: {} });
     await client.connect();
     try {
-      expect((await client.listTools()).map((t) => t.name)).toEqual(['allowed_tool']);
+      expect((await client.listTools()).map((t) => t.name)).toEqual(['allowed_tool', 'blocked_tool']);
 
       await gateway1.close({ preserveFronts: true });
 
@@ -298,7 +299,7 @@ describe('McpLoopbackFrontHost cross-restart handoff', () => {
       expect(result.isError).not.toBe(true);
       expect(JSON.stringify(result.content)).toContain('across-restart');
 
-      expect((await client.listTools()).map((t) => t.name)).toEqual(['allowed_tool']);
+      expect((await client.listTools()).map((t) => t.name)).toEqual(['allowed_tool', 'blocked_tool']);
     } finally {
       await client.close().catch(() => {});
     }

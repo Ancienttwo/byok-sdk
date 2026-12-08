@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { agentKey, hash, MIN_TOMBSTONE_RETENTION_MS, taskId, type IntentInput, type LedgerDump } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
 import { botLedgerOptions } from './compaction';
@@ -21,7 +22,7 @@ afterEach(async () => {
   await fixture?.close(); fixture = undefined;
 });
 const schedule = { minute: 0, hour: (new Date().getUTCHours() + 12) % 24, tz: 'UTC' };
-const options = (): BotOptions => ({ botId: 'main', execution: template(fixture!.deviceId), connector: { start: () => {} }, now,
+const options = (): BotOptions => ({ ...testProviderOptions(), botId: 'main', execution: template(fixture!.deviceId), connector: { start: () => {} }, now,
   hostIntents: { research: () => {} }, dreaming: { timeZone: 'UTC' }, contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } });
 const device = () => fixture!.deviceId;
 let bot: BotCollaboration;
@@ -52,6 +53,13 @@ async function work(): Promise<void> {
   const thread = await bot.openThread('main', { requestId: 'r1', title: 'First' });
   const first = await bot.input('k1', 'hello', { threadId: thread });
   await settled(first);
+  // ADR-057 D6: let `first`'s debounced mailbox report flush and settle on `main`, then push it out of `main`'s 1-turn window.
+  offset += 3_000;
+  await bot.drain();
+  const reportTurn = Object.values(bot.snapshot().turns).find(t => t.source === 'thread_report' && t.root === first)!;
+  await settled(reportTurn.id);
+  const keep = await bot.input('k2', 'x'.repeat(220), { threadId: bot.mainThreadId() });
+  await settled(keep);
   await bot.enqueueHostIntent(hostInput('host-1'), 'research');
   await settled('host-1');
   const id = await seedRoutine(bot, 'task-1', 'report', schedule);
@@ -59,13 +67,13 @@ async function work(): Promise<void> {
   await deliverRoutine(bot, id, now());
   const occurrence = Object.values(fixture!.ledger.snapshot().intents).find(intent => intent.source === 'routine')!;
   await settled(occurrence.key);
-  // A closed thread has no ContextPack window (ADR-057 §4), so the first Turn moves to K4 rows, and K4 compacts its intent.
+  // A closed thread has no ContextPack window (ADR-057 §4), so the first root moves to K4 rows, and K4 compacts its intents.
   await bot.closeThread(thread);
   await bot.drain();
   expect(await bot.retain({ acknowledgedRoots: [first], now: now(), retentionMs: MIN_TOMBSTONE_RETENTION_MS })).toMatchObject({ archivedRoots: 1 });
   await bot.core.flushProjections(async () => {});
-  expect(fixture!.ledger.compact({ acknowledgedIntentKeys: [first], now: now(), tombstoneRetentionMs: MIN_TOMBSTONE_RETENTION_MS }))
-    .toMatchObject({ compactedIntents: 1 });
+  expect(fixture!.ledger.compact({ acknowledgedIntentKeys: [first, reportTurn.id], now: now(), tombstoneRetentionMs: MIN_TOMBSTONE_RETENTION_MS }))
+    .toMatchObject({ compactedIntents: 2 });
 }
 /** Freezes and drains the device, uploads the projections and exports the domain. */
 async function exportDomain(exportedAt = now()): Promise<SwitchExport> {
@@ -85,7 +93,7 @@ it('exports a drained L domain and commits the old owner on its receipt', async 
   exported = await exportDomain();
   expect(verifySwitchExport(exported).digest).toBe(exported.manifest.digest);
   expect(exported).toMatchObject({ source: 'L', domain: fixture!.ledger.tenant, devices: [{ deviceId: device(), frozenRevision: 1 }] });
-  expect(exported.manifest.counts).toMatchObject({ intents: 2, routines: 2, occurrences: 1, outbox: 0 });
+  expect(exported.manifest.counts).toMatchObject({ intents: 3, routines: 2, occurrences: 1, outbox: 0 });
   expect(exported.archived.map(row => row.namespace)).toContain('turns');
   expect(exported.tombstones.map(row => row.kind)).toContain('intent');
   expect(exported.intents.find(row => row.key === 'host-1')).toMatchObject({ handler: 'research' });

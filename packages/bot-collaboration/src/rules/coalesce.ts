@@ -1,4 +1,4 @@
-import { InputImagesSchema, type InputImageBlobRef } from '@byok-sdk/protocol';
+import { InputImagesSchema, type InputImageBlobRef, type RequestOrigin } from '@byok-sdk/protocol';
 import { canonical, hash } from '@byok-sdk/server/execution-core/canonical';
 import { frame } from './frame.js';
 
@@ -27,7 +27,7 @@ export interface InputBatch {
 export const COALESCE_DEFAULTS = { windowMs: 10_000, maxItems: 8, maxBytes: 8192 } as const;
 export interface CoalescePolicy { windowMs: number; maxItems: number; maxBytes: number }
 export interface InputFields {
-  id: string; key: string; botId: string; threadId: string; request: string; images?: readonly InputImageBlobRef[]; sender: string; authority: Authority;
+  id: string; key: string; botId: string; threadId: string; request: string; images?: readonly InputImageBlobRef[]; sender: string; authority: Authority; origin: RequestOrigin;
 }
 /** Validate image refs at K8 ingress and pass the parsed value into the rules. */
 export function validateInputImages<T extends Pick<InputFields, 'images'>>(input: T): T {
@@ -37,14 +37,17 @@ export function validateInputImages<T extends Pick<InputFields, 'images'>>(input
 /** The input rows that the rules read and change. Both maps appear at the first coalesced input. */
 export interface CoalesceState { inputs?: Record<string, UserInput>; inputBatches?: Record<string, InputBatch> }
 /**
- * Facts of one Bot. `busy`: the Bot has a Turn that is neither concluded nor blocked.
+ * Facts of one (Bot, thread) for input coalescing (ADR-057 D3, D7).
+ * `busy`: this thread has a Turn that is neither concluded nor blocked.
  * `configKey`: the values that identify the Bot configuration; inputs merge only while they stay the same.
  * A Bot without facts counts as archived.
  */
 export interface BotFacts { busy: boolean; configKey: readonly string[]; archived: boolean }
+/** Per-(Bot, thread) coalescing facts lookup supplied by the Host. */
+export type ThreadCoalesceFacts = (botId: string, threadId: string) => BotFacts | undefined;
 /** A sealed batch becomes one user Turn with these fields. Neither changes after this. */
 export interface BatchTurn {
-  id: string; botId: string; threadId: string; request: string; images?: readonly InputImageBlobRef[]; authority: Authority; inputIds: string[];
+  id: string; botId: string; threadId: string; request: string; images?: readonly InputImageBlobRef[]; authority: Authority; origin: RequestOrigin; inputIds: string[];
 }
 /**
  * `id` is the Turn that answers the input. With `turn`, the Host adds the input's own Turn with this id,
@@ -64,9 +67,9 @@ export function coalescePolicy(options: Partial<CoalescePolicy>, contextMaxBytes
   check('maxBytes', 1024, Math.floor(contextMaxBytes / 4));
   return policy;
 }
-/** Inputs merge only when the Bot, thread, sender, authority and Bot configuration are the same (ADR-057 D4). */
-function coalesceKey(botId: string, threadId: string, sender: string, authority: Authority, bot: BotFacts): string {
-  return hash(['input-batch', botId, threadId, sender, authority, ...bot.configKey]);
+/** Inputs merge only when the Bot, thread, sender, authority, origin and Bot configuration are the same (ADR-057 D4). */
+function coalesceKey({ botId, threadId, sender, authority, origin }: InputFields, bot: BotFacts): string {
+  return hash(['input-batch', botId, threadId, sender, authority, origin, ...bot.configKey]);
 }
 /** A sealed batch is a queued Turn, so its Bot is busy after the seal. */
 function busyAfterSeal(bot: BotFacts | undefined): BotFacts | undefined {
@@ -87,31 +90,41 @@ function sealInputBatch(state: CoalesceState, batch: InputBatch, reason: SealRea
   const { request, images } = batch;
   if (batch.state !== 'open' || request === undefined) throw new Error('Input batch is already sealed');
   batch.state = 'sealed'; batch.sealReason = reason; delete batch.request; delete batch.images;
-  return { id: batch.id, botId: batch.botId, threadId: batch.threadId, request, authority: state.inputs![batch.id]!.authority, inputIds: [...batch.inputIds],
+  const { authority, origin } = state.inputs![batch.id]!;
+  return { id: batch.id, botId: batch.botId, threadId: batch.threadId, request, authority, origin, inputIds: [...batch.inputIds],
     ...(images === undefined ? {} : { images }) };
 }
 /**
- * Boundary rule: before any other new Turn of a Bot, seal each of its open batches in the order they opened, so the Bot's
- * one writer queue keeps arrival order across its threads.
+ * Boundary rule (ADR-057 D3, D7): before any other new Turn of a thread, seal that thread's open input batch so the
+ * thread keeps arrival order without disturbing other threads of the same Bot. When `threadId` is omitted (a Bot-wide
+ * `room_slot` Turn), seal every open batch of `botId` in the order they opened.
  */
-export function sealAtBoundary(state: CoalesceState, botId: string): BatchTurn[] {
-  return Object.values(state.inputBatches ?? {}).filter(batch => batch.botId === botId && batch.state === 'open')
+export function sealAtBoundary(state: CoalesceState, botId: string, threadId?: string): BatchTurn[] {
+  return Object.values(state.inputBatches ?? {})
+    .filter(batch => batch.botId === botId && (threadId === undefined || batch.threadId === threadId) && batch.state === 'open')
     .sort((a, b) => a.openedAt - b.openedAt).map(batch => sealInputBatch(state, batch, 'boundary'));
 }
 function sealIfDue(state: CoalesceState, batch: InputBatch, bot: BotFacts | undefined, policy: CoalescePolicy | undefined, now: number): BatchTurn | undefined {
   const first = state.inputs![batch.id]!;
   const reason: SealReason | undefined = !policy ? 'policy_off' : !bot || bot.archived ? 'archived'
-    : coalesceKey(batch.botId, batch.threadId, first.sender, first.authority, bot) !== batch.key ? 'key_changed'
+    : coalesceKey(first, bot) !== batch.key ? 'key_changed'
     : now >= batch.sealAt ? 'window' : !bot.busy ? 'idle' : undefined;
   return reason && sealInputBatch(state, batch, reason);
 }
-/** Runs first in each Host sync. The window counts from the first input; later inputs never extend it. */
-export function sealDueBatches(state: CoalesceState, bots: Readonly<Record<string, BotFacts>>, policy: CoalescePolicy | undefined, now: number): BatchTurn[] {
-  const facts: Record<string, BotFacts | undefined> = { ...bots }, sealed: BatchTurn[] = [];
+/**
+ * Runs first in each Host sync. The window counts from the first input; later inputs never extend it.
+ * `busy` is evaluated per `(botId, threadId)` (ADR-057 D3, D7).
+ */
+export function sealDueBatches(state: CoalesceState, factsOf: ThreadCoalesceFacts, policy: CoalescePolicy | undefined, now: number): BatchTurn[] {
+  const facts = new Map<string, BotFacts | undefined>();
+  const sealed: BatchTurn[] = [];
   for (const batch of Object.values(state.inputBatches ?? {})) {
     if (batch.state !== 'open') continue;
-    const turn = sealIfDue(state, batch, facts[batch.botId], policy, now);
-    if (turn) { sealed.push(turn); facts[batch.botId] = busyAfterSeal(facts[batch.botId]); }
+    const key = `${batch.botId}\0${batch.threadId}`;
+    const current = facts.has(key) ? facts.get(key) : factsOf(batch.botId, batch.threadId);
+    const turn = sealIfDue(state, batch, current, policy, now);
+    if (turn) { sealed.push(turn); facts.set(key, busyAfterSeal(current)); }
+    else facts.set(key, current);
   }
   return sealed;
 }
@@ -119,10 +132,10 @@ export function sealDueBatches(state: CoalesceState, bots: Readonly<Record<strin
  * Admit one user input before the Host queues it. `facts.turn` is a Turn that already has the input's id,
  * from a time without coalescing. Without a policy, or with such a Turn, the input keeps its own Turn.
  */
-export function admitUserInput(state: CoalesceState, input: InputFields, facts: { bot?: BotFacts; turn?: Pick<InputFields, 'request' | 'images'> },
+export function admitUserInput(state: CoalesceState, input: InputFields, facts: { bot?: BotFacts; turn?: Pick<InputFields, 'request' | 'images' | 'origin'> },
   policy: CoalescePolicy | undefined, now: number): Admission {
   const prior = state.inputs?.[input.id], original = prior ?? facts.turn;
-  if (original && (original.request !== input.request || canonical(original.images) !== canonical(input.images))) {
+  if (original && (original.request !== input.request || original.origin !== input.origin || canonical(original.images) !== canonical(input.images))) {
     throw new Error('Input identity conflict');
   }
   if (prior) return { id: prior.batchId, turn: false, sealed: [] };
@@ -132,7 +145,7 @@ export function admitUserInput(state: CoalesceState, input: InputFields, facts: 
   if (due) { sealed.push(due); bot = busyAfterSeal(bot); open = undefined; }
   if (!policy || facts.turn) return { id: input.id, turn: true, sealed };
   const row: UserInput = { ...input, bytes: Buffer.byteLength(input.request, 'utf8'), receivedAt: now, batchId: input.id };
-  const key = coalesceKey(input.botId, input.threadId, input.sender, input.authority, bot!);
+  const key = coalesceKey(input, bot!);
   if (open) {
     let reason: SealReason | undefined = open.key !== key ? 'key_changed' : open.inputIds.length >= policy.maxItems ? 'items' : undefined;
     if (!reason) {

@@ -8,8 +8,8 @@ import {
   AGENT_RESULT_MCP_SERVER_NAME,
 } from '../../sdk-reserved-mcp.js';
 import {
-  parseToolAuthorizationPolicy, toolAuthorizationMode,
-  type ToolAuthorizationMode, type ToolFileScope,
+  toolAuthorizationMode,
+  type ToolAuthorizationMode,
 } from '../../tool-authorization.js';
 import type { RuntimeAdapter, RuntimeVersionPolicy, SkillRegistryStatus } from '../../types.js';
 import { serviceLogDir } from '../host-layout.js';
@@ -148,7 +148,6 @@ export type DaemonEffectiveToolAuthorization = (
    * adds the listed roots (`write` implies `read`). Whether the selected
    * runtime/lane/platform can enforce it is per-offer admission.
    */
-  readonly fileScope?: ToolFileScope;
 };
 
 export interface EffectiveDaemonConfigInput {
@@ -218,10 +217,7 @@ function effectiveToolAuthorization(config: DaemonConfig, adapters: readonly Run
   const policy = config.toolAuthorization;
   if (policy === undefined) return { mode: 'all', localToolApproval };
   const byRuntime = Object.fromEntries(adapters.map((adapter) => [adapter.descriptor.id, toolAuthorizationMode(policy, adapter.descriptor.id)]));
-  // Re-parse so the report shows the normalized, frozen scope (duplicate
-  // paths merged, lexically absolute), not the raw config object.
-  const fileScope = parseToolAuthorizationPolicy(policy).fileScope;
-  return { mode: 'static', byRuntime, localToolApproval, ...(fileScope === undefined ? {} : { fileScope }) };
+  return { mode: 'static', byRuntime, localToolApproval };
 }
 
 export function describeEffectiveDaemonConfig(input: EffectiveDaemonConfigInput): DaemonEffectiveConfig {

@@ -1,5 +1,6 @@
 import { formatNumber, t, tCount } from "../../i18n.ts";
-import { effect, List, Text, View, type InputRef, type JSX } from "nsh";
+import { UsageButton } from "./UsageButton.tsx";
+import { effect, List, Scroll, signal, Text, View, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
 import type { BotState, BotView } from "../../../../src/host/conversation/view.ts";
 import { appMenuSections, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
@@ -22,12 +23,12 @@ import {
   route,
   selectedBotId,
   setBotQuery,
-  SETTINGS_PAGES,
+  SETTINGS_NAV,
   type SettingsPage,
 } from "../../store.ts";
 import { RoomList } from "../rooms/RoomList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
-import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
+import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Separator, type IconName } from "../../ui/index.ts";
 import { HostStatus } from "../../components/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
@@ -227,6 +228,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         )}
       </List>
       <RoomList />
+      <UsageButton />
       <StatusFooter>
         <Button
           variant="ghost"
@@ -296,18 +298,46 @@ function AppMenuButton(props: { items: () => readonly DesktopMenuItem[] }) {
 
 const PAGE_TEST_IDS: Readonly<Record<SettingsPage, string>> = {
   general: "settings-nav-general",
-  device: "settings-nav-device",
   agents: "settings-nav-agents",
   "agents/pi": "settings-nav-agents",
+  usage: "settings-nav-usage",
   skills: "settings-nav-skills",
-  mcp: "settings-nav-mcp",
   connectors: "settings-nav-connectors",
   effects: "settings-nav-effects",
+  permissions: "settings-nav-permissions",
   updates: "settings-nav-updates",
+  device: "settings-nav-device",
+  mcp: "settings-nav-mcp",
   recovery: "settings-nav-recovery",
 };
 
+/** Each page's icon in the navigation (Lucide, as the Claude app's settings list draws one per item). */
+const PAGE_ICONS: Readonly<Record<SettingsPage, IconName>> = {
+  general: "settings",
+  agents: "sparkles",
+  "agents/pi": "sparkles",
+  usage: "gauge",
+  skills: "blocks",
+  connectors: "plug",
+  effects: "globe",
+  permissions: "shield",
+  updates: "circle-arrow-up",
+  device: "activity",
+  mcp: "wrench",
+  recovery: "history",
+};
+
+/** The pages whose name holds `query` (case-folded), in their groups; an empty query lists them all. */
+export function settingsNavGroups(query: string): { advanced: boolean; pages: SettingsPage[] }[] {
+  const needle = query.trim().toLocaleLowerCase();
+  return SETTINGS_NAV.map((group) => ({
+    advanced: group.advanced,
+    pages: group.pages.filter((page) => needle === "" || t(`settings.page.${page}`).toLocaleLowerCase().includes(needle)),
+  })).filter((group) => group.pages.length > 0);
+}
+
 function SettingsNav() {
+  const query = signal("");
   const current = () => {
     const now = route();
     return now.mode === "settings" ? (now.page === "agents/pi" ? "agents" : now.page) : null;
@@ -328,24 +358,50 @@ function SettingsNav() {
           </ItemContent>
         </Item>
       </ColumnHeader>
-      <View class="flex-1 px-2 gap-0.5">
-        <Each of={SETTINGS_PAGES} key={(page) => page}>
-          {(page) => (
-            <Item
-              size="sm"
-              testID={PAGE_TEST_IDS[page()]}
-              selected={current() === page()}
-              onPress={() => openSettings(page())}
-              accessibilityLabel={t(`settings.page.${page()}`)}
-              class="px-3 py-2"
-            >
-              <ItemContent class="gap-0.5">
-                <ItemTitle>{t(`settings.page.${page()}`)}</ItemTitle>
-              </ItemContent>
-            </Item>
+      <View class="px-3 pb-2">
+        <Input
+          testID="settings-search"
+          size="sm"
+          placeholder={t("shell.search")}
+          accessibilityLabel={t("settings.search")}
+          value={query()}
+          onChange={(e) => query.set(e.value)}
+        />
+      </View>
+      <Scroll testID="settings-nav-scroll" class="flex-1" contentClass="px-2 gap-0.5">
+        <Each of={settingsNavGroups(query())} key={(group) => group.pages.join(" ")}>
+          {(group) => (
+            <View class="gap-0.5">
+              <If when={group().advanced}>
+                <Text testID="settings-nav-advanced" role="header" accessibilityLevel={3} class="px-3 pt-1 pb-0.5 text-xs font-medium text-muted-foreground">
+                  {t("settings.advanced")}
+                </Text>
+              </If>
+              <Each of={group().pages} key={(page) => page}>
+                {(page) => (
+                  <Item
+                    size="sm"
+                    testID={PAGE_TEST_IDS[page()]}
+                    selected={current() === page()}
+                    onPress={() => openSettings(page())}
+                    accessibilityLabel={t(`settings.page.${page()}`)}
+                    class="px-3 py-2"
+                  >
+                    <ItemMedia><Icon name={PAGE_ICONS[page()]} class="text-muted-foreground" /></ItemMedia>
+                    <ItemContent class="gap-0.5">
+                      <ItemTitle>{t(`settings.page.${page()}`)}</ItemTitle>
+                    </ItemContent>
+                  </Item>
+                )}
+              </Each>
+              <Separator class="my-1.5 mx-3" />
+            </View>
           )}
         </Each>
-      </View>
+        <If when={settingsNavGroups(query()).length === 0}>
+          <Text testID="settings-search-empty" class="px-3 py-2 text-xs text-muted-foreground">{t("settings.searchEmpty")}</Text>
+        </If>
+      </Scroll>
       <StatusFooter />
     </View>
   );

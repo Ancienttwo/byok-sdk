@@ -31,8 +31,8 @@ appliesTo:
 
 **D2. SDK 的单位是 Agent，即 `agentRef` 加它的 home。**
 
-- 执行调度按租户、设备和 Agent 分开处理：K4 对每个 Agent 只串行放行最早的 writer，同时放行全部 `memory-reader` Attempt（`packages/server/src/execution-core/transitions.ts:37-51`）。
-- 每个 Agent 的 home 是按 `agentId` 命名的目录（`packages/client/src/agent-home.ts:452`）；同一个 home 同一时刻最多只有一个 writer。
+- 执行调度按租户、设备和 Agent 分开处理：K4 对每个 Agent 只串行放行最早的 writer，同时放行全部 `memory-reader` Attempt（`fifoHeads`，见 `packages/server/src/execution-core/transitions.ts`）。
+- 每个 Agent 的 home 是按 `agentId` 命名的目录（`AgentHomeManager`，见 `packages/client/src/agent-home.ts`）；同一个 home 同一时刻最多只有一个 writer。
 - persona 是投影进 home 的文件，长期记忆（`MEMORY.md`、`notes/`）属于 home。
 - **同一 Agent home 下的不同执行可以使用不同的 runtime 和模型。** 在 K8 1:1 映射下，一个 Bot 对应一个 Agent——一个 home、一份 persona、一份记忆和一个 writer（协调者 `main`、dream 与 persona 投影）；该 Bot 的执行者线程作为 `memory-reader` 并行运行，共享这份 home 记忆，同时可按线程独立选择不同的 runtime 和模型（[ADR-057](./ADR-057-bot-threads.md)、[ADR-064](./ADR-064-model-profiles-and-provider-selection.md)）。
   - **保护的不变量与下游做法**：单 writer 限制保护 `MEMORY.md`、`notes/` 与 `.git` 不被并发写坏。执行者线程需要沉淀进长期记忆的内容写入回报，由唯一的日常 writer（`main`）调用 `memory_save` 或由 dream 统一写入。
@@ -63,7 +63,7 @@ appliesTo:
 ## 3. 后果
 
 - 下游现在就能用核心包实现任一种形态，不必等 SDK 内置。
-- 在 1:1 形态下，一个 Bot 需要同时用多个 runtime 或模型处理多件事时，不需要拆出多个 Agent 或分裂记忆；写记忆仍收口到唯一的 writer（协调者 `main`）和 dream，单 writer 不变量不被破坏。只有支持 `memory-reader` 与会话续接的 runtime 能作为执行者线程运行（[ADR-057](./ADR-057-bot-threads.md) D4、[ADR-064](./ADR-064-model-profiles-and-provider-selection.md)）。
+- 在 1:1 形态下，一个 Bot 需要同时用多个 runtime 或模型处理多件事时，不需要拆出多个 Agent 或分裂记忆；写记忆仍收口到唯一的 writer（协调者 `main`）和 dream，单 writer 不变量不被破坏。只有声明 `readerResourceFolders: true`、`capabilities.resume: true` 且 `!capabilities.durableLane` 的 adapter（非 durable Pi、Claude Code、Codex、agy）能作为执行者线程运行（[ADR-057](./ADR-057-bot-threads.md) D4、[ADR-064](./ADR-064-model-profiles-and-provider-selection.md) D4）。
 - Bot、线程、群与团队的状态和规则落在 K8 包或 Host 中，不放进核心包。核心包不 import K8 包，由 `check:release-graph` 保证。
 - 走 1:N 形态时还要处理下面这些问题，到时在对应的 issue 里定：
   1. **home 回收。** 会话多、寿命短，home 会越积越多。归档 Bot 目前不会删它的 home，回收规则需随保留策略一并确定。

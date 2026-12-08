@@ -6,7 +6,8 @@ the M1-2 (server) and M1-3 (client) implementers — the schemas in
 those schemas encode and why.
 
 This tree speaks wire major `9`. Releases 0.45.0 through 0.48.0 speak
-wire v8, and 0.49.0 is the first v9 release. The
+wire v8, 0.49.0 is the first v9 release, and the 0.50.0 candidate stays on
+v9. The
 [Freeze rule](#freeze-rule) governs changes within v9.
 
 **Wire major 9 (#2780).** Hello and presence share an optional version policy
@@ -282,7 +283,8 @@ token and reads it as `unknown`.
   `golden/v9.http.ndjson` cover the current schemas. The decoder round-trips
   the envelopes and checks the HTTP bodies against their committed values.
   `golden/v9.releases.json` registers the published 0.49.0, the first v9
-  release, with 538 envelope and 44 HTTP lines. Its decoder supplies the
+  release, with 538 envelope and 44 HTTP lines, and the 0.50.0 candidate
+  with 559 envelope and 45 HTTP lines. The published decoder supplies the
   same-major compatibility baseline.
 - **Published rejection oracle.** `byok-protocol-previous` pins the
   published 0.48.0 registry tarball. Its decoder rejects v9 envelopes,
@@ -596,6 +598,8 @@ unknown. See the
 
 **Landed additive minor: version policy and `runtime_unavailable` on hello/presence (#1103 B2b, updated #2772 and #2780).** `conn.hello.harnesses[]` and `PUT /byok/presence` `harnesses[]` can carry `versionPolicy: { state: 'allow' | 'block', minimumVersion }`. The projection is optional, and `minimumVersion` is required when it is present. Both surfaces can also carry a top-level `runtimeUnavailable[]` of `{ id, cause, retryable }`. Presence and hello use `HarnessId` for those entries (v6, #1573). The capability flag `runtime-unavailable-cause` announced the typed cause and was retired in v6. An omitted projection means unknown. See §11.4.1.
 
+**Landed additive minor: reader resource folders on the wire v9 harness inventory (#2856).** Each `conn.hello.harnesses[]` and `PUT /byok/presence` `harnesses[]` entry can carry `readerResourceFolders?: boolean` from the runtime descriptor. Hosted K8 provider selection requires an explicit `true`. Omission leaves the capability unknown.
+
 **Landed additive minor: `task.fail.failure` (#869).** `task.fail`, and so
 its sealed branch, gains an OPTIONAL strict `failure: { class, resetsAt? }`.
 `class` is a `RuntimeFailureClass` value: the vendored OAR
@@ -755,7 +759,7 @@ append/send; receipt and ack are delivery facts, not session authority.
 | Type | Dir | `task_id` | `seq` | Payload | Sent when |
 |---|---|---|---|---|---|
 | `conn.hello` | D→S | optional | optional | `protocolVersions[]`, `capabilities[]` (at most 64 device flags), `deviceId`, `productId`, `clientVersion?`, `harnesses`, `runtimeUnavailable?` (additive — §11.4.1), `configuredToolsets?`, `cursor?` | First message on an authenticated long-poll session (including after reconnect) |
-| `task.offer` | S→D | **required** | **required** | `agentRef`, `session` (§1.3), `instruction` (absent on a prepared offer; may move into `sealed`, §2.5), `preparation?` (§2.0), `agentMemory?` (§2.2), `agentMemoryCommit?` (§2.2), `nativeSessions?` (§2.2), `homeAccess?` (§2.2), `requiredToolsets?`, `requiredSkills?`, `target` (required; see below), `terminalProjection?`, `limits?` (`maxDurationMs?` only), `egressPolicy?` (§2.1), `messageEgress?`; sealed branch also `sealing`, `sealed?`, `routineRef?` (§2.5) | An Agent dispatch, execution or prepared Execution targets a device that advertises every flag its fields need (Freeze rule) |
+| `task.offer` | S→D | **required** | **required** | `agentRef`, `session` (§1.3), `instruction` (absent on a prepared offer; may move into `sealed`, §2.5), `preparation?` (§2.0), `agentMemory?` (§2.2), `agentMemoryCommit?` (§2.2), `nativeSessions?` (§2.2), `homeAccess?` (§2.2), `coordinator?: true` (wire v9, ordinary plaintext writer only), `requiredToolsets?`, `requiredSkills?`, `target` (required; see below), `terminalProjection?`, `limits?` (`maxDurationMs?` only), `egressPolicy?` (§2.1), `messageEgress?`; sealed branch also `sealing`, `sealed?`, `routineRef?` (§2.5) | An Agent dispatch, execution or prepared Execution targets a device that advertises every flag its fields need (Freeze rule) |
 | `agent.egress.ack` | S→D | optional | **required** | exact `agentRef`, `sessionRef`, `policyRevision`, `eventId`, `cursor`, `receiptId` | Cloud durably recorded one reliable Agent event |
 | `agent.content.read` | S→D | optional | **required** | `requestId`, surface, actor, exact Agent/session/runtime/cwd, policy revision, relative target, MIME, decode mode, bounded policy | An independently authorized explicit content read is requested |
 | `agent.home.projection` | S→D | forbidden | **required** | exact `requestId`, AgentRef/profile revision, SHA-256 projection identity, bounded opaque JSON | A durable task-free projection targets one exact capable device |
@@ -2756,6 +2760,7 @@ other known code.
 | **Agent home** | |
 | `agent_home_writer_busy` | The Agent home already has a writer Attempt, or its lease or initialization conflicts |
 | `agent_home_reader_busy` | The Agent home cannot admit another memory-reader Attempt |
+| `reader_session_unavailable` | A memory-reader resume cannot use its recorded handoff or run directory. The decline is non-retryable. |
 | **Sealed task input** (§2.5; plaintext branch only, `reason` is the code) | |
 | `sealed_key_unavailable` | The device holds no usable scope key, or cannot seal its output |
 | `sealed_open_failed` | The sealed offer or steer did not open |
@@ -2766,6 +2771,7 @@ other known code.
 | `agent_memory_selection_invalid` | The offer's memory selection needs a writer, and it is a memory-reader Attempt |
 | `native_sessions_selection_invalid` | A native-sessions offer is not a fresh memory-only Pi offer |
 | **Offer admission** | |
+| `coordinator_unsupported` | The runtime selected for a `coordinator: true` offer declares no coordinator mode. The decline is non-retryable. |
 | `invalid_request` | The model-bearing selection requires an explicit model ID |
 | `model_unavailable` | The executor cannot admit the requested model |
 | `runtime_unavailable` | No runtime that can run the target is available (with `runtimeUnavailable`, §3.2) |
@@ -3497,30 +3503,59 @@ outcome nodes, not by a measured timing.
 <a id="sdk-defined-contract-rules"></a>
 **SDK-defined contracts add rules.** Once the schema passes,
 `validateResultOutcome` runs the rules of the projection's contract when it is
-one the SDK defines (today only `bot-turn-outcome.v2`). A contract id that
-starts with `bot-turn-outcome.` but that this build does not implement
-(`unknownSdkResultContract`) fails as reason `contract-unknown` before any
-other check, and a device declines such an offer with
-`result_contract_unknown` before claim (#2712). Any other contract id gets the
-schema check only. A rule failure is reason `contract-mismatch`, with
+one the SDK defines (today only `bot-turn-outcome.v3`; older versions such as
+`bot-turn-outcome.v1` and `bot-turn-outcome.v2` are not accepted). A contract
+id that starts with `bot-turn-outcome.` but that this build does not implement
+(`unknownSdkResultContract`) fails closed as reason `contract-unknown` before
+any other check, and a device declines such an offer with
+`result_contract_unknown` before claim (#2712, #2856). Any other contract id
+gets the schema check only. A rule failure is reason `contract-mismatch`, with
 the same `bytes`, `issues` and `truncated` fields. The device calls it on
 `submit_result`, so the model corrects the outcome in the same Turn; a Host
-that checks the same outcome refuses it whole. The `bot-turn-outcome.v2` rules
-cover what the K7 subset cannot express:
+that checks the same outcome refuses it whole. The `bot-turn-outcome.v3` rules
+cover what the K7 subset cannot express (ADR-057 D5, ADR-064 D4):
 
-- `duplicate-option-id`: an `ask_user` option id repeats an earlier one in the
-  same `options`; the pointer is the later id.
 - `blank-text`: any string in the outcome is empty after `trim()`, except
   inside a `confirmable_action[*].draft`, whose schema the Host defines.
-- `duplicate-local-id`: an `open_thread` (or `create_bot`) `localId` repeats
-  an earlier one; `duplicate-forward`: a `forward_to_thread` item repeats the
-  `messageRef` and `threadId` of an earlier one; `invalid-emoji`: a `react`
-  `emoji` is not one RGI emoji grapheme of at most `REACTION_EMOJI_MAX_BYTES`
-  (32) UTF-8 bytes; `duplicate-reaction`: a `react` item repeats the
-  `messageRef` and `emoji` of an earlier one.
+- `duplicate-option-id`: an `ask_user` option `id` repeats an earlier one in
+  the same `options`; the pointer is the later id.
+- `recommended-not-option`: an `ask_user` `single_choice` `recommended` value
+  does not match any `options[].id`; the pointer is `/ask_user/recommended`.
+  (`single_choice` requires `recommended` and admits an optional non-blank
+  per-option `consequence` of at most 200 code points.)
+- `duplicate-target`: a `delegate` `to` repeats an earlier target in the same
+  list.
+- `duplicate-local-id`: an `open_thread` or `create_bot` `localId` repeats an
+  earlier one. (`open_thread` items carry `{ localId, title, request, provider,
+  reason }`, with `provider` from a Host-offered enum of at most
+  `PROVIDER_ENUM_MAX = 16` entries and non-blank `reason` ≤ 80 code points.)
+- `duplicate-thread-id`: a `threadId` repeats an earlier one within a single
+  `message_thread` (`{ threadId, text }`, 1–4 items, `text` ≤ 1 000),
+  `resolve_thread` (`{ threadId }`, 1–4 items), `retitle_thread`
+  (`{ threadId, title }`, 1–4 items, `title` ≤ 80), or `retarget_thread`
+  (`{ threadId, provider, reason }`, 1–4 items, `provider` ≤ 16, `reason` ≤ 80)
+  action list. All thread-targeting fragments (`forward_to_thread`,
+  `message_thread`, `resolve_thread`, `retitle_thread`, `retarget_thread`)
+  share one Host thread-overview enum cap of `threadTargetsMaxItems = 16`.
+- `duplicate-forward`: a `forward_to_thread` item repeats the
+  `(messageRef, threadId)` pair of an earlier one.
+- `invalid-emoji`: a `react` `emoji` is not one RGI emoji grapheme of at most
+  `REACTION_EMOJI_MAX_BYTES` (32) UTF-8 bytes; `duplicate-reaction`: a `react`
+  item repeats the `(messageRef, emoji)` pair of an earlier one.
+- `duplicate-id`: a `cancel_routine` `routineId` or `cancel_delegation`
+  `delegationId` repeats an earlier one.
+- `duplicate-member`: a member repeats within `room_call`, `create_room`, or
+  `update_room`; `admin-not-member`: a `create_room` `admin` is outside its
+  `members`.
+- `empty-update`: an `update_routine` item with neither `schedule` nor
+  `prompt`, or an `update_bot` / `update_room` item that changes no field.
+- `schedule-invalid`, `schedule-unreachable`, `schedule-beyond-horizon`,
+  `tz-invalid`: a `create_routine` or `update_routine` `schedule` refused by
+  `checkRoutineSchedule`.
 
-Messages never echo the value. The K7 subset, the composed schema bytes and the
-wire are unchanged ([#1374](https://github.com/Ancienttwo/byok-sdk/issues/1374)).
+Messages never echo the value. The K7 subset and the wire envelope are
+unchanged ([#1374](https://github.com/Ancienttwo/byok-sdk/issues/1374),
+[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)).
 
 Sending `terminalProjection` needs no device capability: v6 retired
 `terminal-projection-selection` (#1573). A

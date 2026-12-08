@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { HostExecutionCore, HostLedger, MIN_TOMBSTONE_RETENTION_MS, enqueue, type AgentMessageInput, type ExecutionServer } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
 import { stateOf } from './model';
-import { mainThreadId } from './rules/threads';
+import { addMainThread } from './rules/threads';
 const roots: string[] = [], ledgers: HostLedger[] = [];
 afterEach(() => { ledgers.splice(0).forEach(l => l.close()); roots.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 function fixture() {
@@ -18,7 +18,8 @@ function fixture() {
   const intent = ledger.transaction(s => {
     const intent = enqueue(s, ledger.tenant, { key: 'turn', source: 'user', execution, waitUntil: 5000 });
     const state = stateOf(s.application);
-    state.turns.turn = { id: 'turn', root: 'turn', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Hi', hop: 0, status: 'processing' };
+    const thread = addMainThread(state, 'main', 0);
+    state.turns.turn = { id: 'turn', root: 'turn', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Hi', hop: 0, status: 'processing' };
     state.replies[intent.taskId] = { turnId: 'turn', messageId: 'one', contentHash: 'hash', contentType: 'text/plain', acceptedAt: 1 };
     return intent;
   });

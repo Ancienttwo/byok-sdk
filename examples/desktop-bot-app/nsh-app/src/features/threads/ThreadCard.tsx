@@ -1,14 +1,14 @@
 import { Text, View } from "nsh";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { openThread } from "../../store.ts";
-import { statusLine, threadBotName, threadLabel, threadName } from "./copy.ts";
+import { statusLine, threadBotName, threadFacts, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
 import { Card, cn, focusRing, motion } from "../../ui/index.ts";
 
 /**
  * A thread this thread started (DESIGN.md §23, §27): one pressable card of fixed height, the status glyph (moving while
- * it works), the target Bot and the thread title, its todo progress, then its status and reason. Pressing it opens the target Bot's thread. A status
- * change swaps the glyph and the words in place.
+ * it works), the target Bot and the thread title, its todo progress, then its status and reason and which AI works on
+ * it. Pressing it opens the target Bot's thread. A status change swaps the glyph and the words in place.
  */
 export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
   return (
@@ -30,7 +30,7 @@ export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
           <ProgressCount progress={props.thread.progress} testID={`${props.testID}-progress`} />
         </View>
         <Text class="text-xs pl-6 text-muted-foreground truncate">
-          {statusLine(props.thread)}
+          {[statusLine(props.thread), ...threadFacts(props.thread)].join(" · ")}
         </Text>
       </Card>
     </View>

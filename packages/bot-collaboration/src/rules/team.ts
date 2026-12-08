@@ -10,12 +10,6 @@ export function activeBot<B extends { readonly archived: boolean }>(team: { read
 export function requireMain(team: { readonly bots: Readonly<Record<string, { readonly archived: boolean; readonly mainBot: boolean }>> }, actor: string): void {
   if (!activeBot(team, actor).mainBot) throw new Error('Main Bot role required');
 }
-/** A Bot execution may name only the connector toolsets that the Host declared read-only. */
-export function admitBotToolsets(execution: { readonly payload: { readonly requiredToolsets?: readonly string[] } }, readOnlyToolsets: readonly string[] = []): void {
-  for (const id of execution.payload.requiredToolsets ?? []) {
-    if (!readOnlyToolsets.includes(id)) throw new Error(`Bot executions cannot have connector toolsets not declared read-only by the Host: ${id}`);
-  }
-}
 
 /**
  * One Bot of an external team snapshot (#739 Q4c, T1). The Host maps `model` to its own execution template.
@@ -30,7 +24,7 @@ export interface TeamSnapshotBot {
   dreaming?: false;
   /** #2578: Host-owned logical skill ids merged into the Bot's execution template as `requiredSkills` (empty normalizes to omitted). */
   skills?: readonly SkillId[];
-  /** Host-owned read-only toolset IDs merged into the Bot's execution as `requiredToolsets` (empty normalizes to omitted). */
+  /** Host-owned enabled toolset IDs merged into the Bot's execution as `requiredToolsets` (empty normalizes to omitted). */
   toolsets?: readonly ToolsetId[];
 }
 /** One room of an external team snapshot in the external rooms mode (#1321). Its members are Bots of the same snapshot. */
@@ -140,6 +134,14 @@ export function withBotToolsets<E extends { readonly payload: { readonly require
   const parsed = RequiredToolsetsSchema.safeParse(merged);
   if (!parsed.success) throw new Error(`Bot execution requiredToolsets invalid: ${parsed.error.issues[0]?.message ?? parsed.error.message}`);
   return { ...execution, payload: { ...rest, requiredToolsets: parsed.data } } as E;
+}
+/** Admit only attachments allowed for this origin. The daemon still decides each tool call. */
+export function admitBotToolsets<E extends { readonly payload: { readonly requiredToolsets?: readonly ToolsetId[] } }>(
+  execution: E, allowed: readonly ToolsetId[], required?: readonly ToolsetId[],
+): E {
+  const { requiredToolsets, ...payload } = execution.payload;
+  const admitted = [...(requiredToolsets ?? []), ...(required ?? [])].filter(id => allowed.includes(id));
+  return withBotToolsets({ ...execution, payload }, admitted);
 }
 /** A validated copy, with the Bots sorted by id: the Bot order is not content. */
 export function teamSnapshot(value: unknown): TeamSnapshot {

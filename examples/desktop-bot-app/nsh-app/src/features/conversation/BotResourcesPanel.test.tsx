@@ -43,14 +43,14 @@ async function openProfile(modules: ReturnType<typeof profileShell>) {
   await app.press("id:conv-bot-writer");
   await app.press("id:conv-more");
   await app.press("id:conv-edit-profile");
-  await app.waitFor("id:conv-profile");
-  await app.press("id:conv-profile-tab-tools");
+  await app.waitFor("id:bot-settings");
+  await app.press("id:bot-settings-tab-files");
   return app;
 }
 
 const count = (calls: Call[], method: string) => calls.filter((entry) => entry.method === method).length;
 
-describe("Edit Bot › Tools: folders and files (#2713)", () => {
+describe("Bot settings › Files: folders and files (#2713)", () => {
   test("links a picked folder read-only, lets the Bot edit it, and unlinks it after a confirmation", async () => {
     const calls: Call[] = [];
     let resources: BotResourceView[] = [];

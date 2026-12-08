@@ -7,6 +7,7 @@ import type { CollaborationState } from '@byok-sdk/bot-collaboration/host-kit';
 import { DEVICE_NOT_BOUND } from '@byok-sdk/bot-collaboration/rules';
 import { seedCollaboration, SYNC_OPTIONS, VECTOR_NOW } from '@byok-sdk/bot-collaboration/testing';
 import { storedKey } from './layout';
+import { testHostConfig } from './memory-subject.test-support';
 import { openStore, POSTGRES_URL } from './postgres.test-support';
 import { HostedCollaborationStore } from './store';
 
@@ -21,13 +22,13 @@ describe.skipIf(POSTGRES_URL === undefined)('H device hold on real Postgres (#95
   beforeEach(async () => { opened = await openStore(); });
   afterEach(async () => { await opened?.close(); });
 
-  const hostStore = () => new HostedCollaborationStore(opened!.pool, opened!.store.schema, { host: async () => ({ models: MODELS, readOnlyToolsets: [], dreaming: false }) });
+  const hostStore = () => new HostedCollaborationStore(opened!.pool, opened!.store.schema, { host: async () => ({ ...testHostConfig(), models: MODELS }) });
   const intents = async (scope: string) => (await opened!.pool.query<{ key: string }>(`SELECT key FROM ${table('intent')} WHERE scope = $1 ORDER BY ordinal`,
     [storedKey(scope)])).rows.map(row => JSON.parse(row.key) as string);
   const dueAt = async (scope: string) => (await opened!.pool.query<{ due_at: string | null }>(`SELECT due_at::text FROM ${table('scope')} WHERE scope = $1`,
     [storedKey(scope)])).rows[0]!.due_at;
   const queued = (state: CollaborationState, id: string, botId: string) => {
-    state.turns[id] = { id, root: id, botId, threadId: mainThreadId(botId), source: 'user', request: 'Hello', hop: 0, status: 'queued', authority: 'owner' };
+    state.turns[id] = { id, root: id, botId, threadId: mainThreadId(botId), ordinal: ++state.threads[mainThreadId(botId)]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Hello', hop: 0, status: 'queued', authority: 'owner' };
   };
   /**
    * The seeded Main Bot on `other`, which has no binding, and a ready Bot `b2` on `device`, which is bound. Each has one

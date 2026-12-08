@@ -130,9 +130,9 @@ function team(bots: number) {
     return id;
   };
   // The delegations start in the Main Bot's main thread, which is the thread of the owner Turn (ADR-057 D4a).
-  state.turns.o = { id: 'o', root: 'r', botId: ids[0]!, threadId: mainThreadId(ids[0]!), source: 'user', request: 'o', hop: 0, status: 'succeeded',
+  state.turns.o = { id: 'o', root: 'r', botId: ids[0]!, threadId: mainThreadId(ids[0]!), ordinal: ++state.threads[mainThreadId(ids[0]!)]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'o', hop: 0, status: 'succeeded',
     authority: 'owner', conclusion: 'succeeded' };
-  const owner: Turn = { id: 'owner', root: 'owner', botId: ids[0]!, threadId: mainThreadId(ids[0]!), source: 'user', request: 'x', hop: 0, status: 'queued', authority: 'owner' };
+  const owner: Turn = { id: 'owner', root: 'owner', botId: ids[0]!, threadId: mainThreadId(ids[0]!), source: 'user', origin: 'local' as const, request: 'x', hop: 0, status: 'queued', authority: 'owner' };
   return { state, ids, open, owner };
 }
 
@@ -150,6 +150,19 @@ it('lists open delegations newest first, at most 24, and counts the rest in the 
   expect(context.openDelegations).toMatchObject({ omitted: 2, notice: '2 more open delegations are not listed. The owner can cancel them.' });
 });
 
+it('originating Bot cancels its own thread delegation with initiator_cancelled without Main Bot role (ADR-057 D10)', async () => {
+  fixture = await openTeam({ routeMessages: true });
+  const { a, d } = await delegated('originator-cancel');
+  await t.running(d.id);
+  const cancelTurn = await t.host().input('cancel-own', 'Cancel the delegation I started', { threadId: t.host().mainThreadId(a) });
+  await t.running(cancelTurn);
+  expect(cancelEnum(cancelTurn)).toEqual([d.id]);
+  await t.finish(cancelTurn, { cancel_delegation: [{ delegationId: d.id }] });
+  expect(t.delegation(d.id).cancel).toMatchObject({ targetTurnId: d.id, delivered: true, reason: 'initiator_cancelled' });
+  await vi.waitFor(async () => { await t.host().drain(); expect(t.delegation(d.id).verdict).toBe('cancelled'); }, { timeout: 5000 });
+  expect(t.delegation(d.id)).toMatchObject({ verdict: 'cancelled', reason: 'initiator_cancelled' });
+});
+
 it('measures the Main Bot schema with 24 Bots, 8 routines and 24 open delegations within the schema cap', async () => {
   const protocol = await import('@byok-sdk/protocol');
   const { state, ids, open, owner } = team(24);
@@ -157,7 +170,6 @@ it('measures the Main Bot schema with 24 Bots, 8 routines and 24 open delegation
   const schema = outcomeSchema(ids[0]!, state, owner, ['default'], routineViews(ids[0]!, 8));
   expect(schema.properties!.cancel_delegation!.items!.properties!.delegationId!.enum).toHaveLength(OPEN_DELEGATIONS_MAX_ITEMS);
   expect(schema.properties!.cancel_delegation!.maxItems).toBe(2);
-  expect(Buffer.byteLength(JSON.stringify(schema))).toBe(16_675);
   expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(schema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
 });

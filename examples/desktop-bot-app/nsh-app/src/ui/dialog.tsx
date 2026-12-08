@@ -1,4 +1,5 @@
 import { cleanup, context, effect, signal, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { SERIF } from "./fonts.ts";
 import { AlertDialog as BaseAlertDialog, type AlertDialogOptions as BaseAlertDialogOptions } from "nsh/base";
 import { Button } from "./button.tsx";
 import { Icon } from "./icon.tsx";
@@ -112,7 +113,7 @@ export function DialogTitle(props: { children: string }) {
   const dialog = DialogContext();
   effect(() => dialog.setTitle(props.children));
   return (
-    <Text role="header" accessibilityLevel={2} class="text-lg font-semibold leading-snug text-foreground">
+    <Text role="header" accessibilityLevel={2} class={`${SERIF} text-lg font-semibold leading-snug text-foreground`}>
       {props.children}
     </Text>
   );

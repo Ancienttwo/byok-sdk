@@ -28,7 +28,8 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 2. Visual Language, Alignment & Geometry
 
 - **One standard: shadcn/ui (owner 2026-12-05)**. Every control is a `src/ui` kit component with shadcn/ui's name,
-  props, variants and classes (new-york v4) on the zinc theme, with Lucide icons. `src/ui/README.md` is the kit's spec:
+  props, variants and classes (new-york v4) on the app's warm white + clay palette (palette A, Radix Colors Sand,
+  owner 2026-12-07), with Lucide icons and bundled fonts (§4). `src/ui/README.md` is the kit's spec:
   its layers, the shadcn/ui mapping, the deviations NSH forces, and how to add a component. This document no longer
   restates component metrics; it records screen-level rules and motion.
 - **Three layers**: `nsh/base` behavior → the kit in `src/ui/` (all color, radius, size and motion classes) → app
@@ -36,11 +37,11 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
   glyphs and copy are not tokens: a brand cannot change them, so a status stays legible after a recolor.
 - **One look on every platform**: macOS, Windows and Linux draw the same tokens and recipes. The earlier iOS grouped
   palette and the Windows (Fluent) set (ADR-054 interim) are retired; the only platform difference in the kit is the
-  Windows CJK text font (§4). Window chrome, menus and keycaps still follow the platform (`src/desktop.ts`, §20).
+  Windows editable-text font (§4). Window chrome, menus and keycaps still follow the platform (`src/desktop.ts`, §20).
 - **Cards**: the canvas is `bg-background`; grouped content sits on `Card` (`bg-card`, `border`, `rounded-xl`,
   `shadow-sm`); overlays (`Popover`, menus, `Select`, `Dialog`, `Sheet`, toasts) use `bg-popover` / `bg-background`
-  with `border` and `shadow-md` / `shadow-lg`. Dark mode separates layers by the zinc steps (`background` zinc-950,
-  `card` / `popover` zinc-900, `secondary` / `muted` / `accent` zinc-800) and the 10–15 % white borders.
+  with `border` and `shadow-md` / `shadow-lg`. Dark mode separates layers by the Sand steps (`background` `#191918`,
+  `card` / `popover` `#222221`, `secondary` / `muted` `#2a2a28`) and solid `border` `#3b3a37`.
 - **Radius**: shadcn/ui's scale from `--radius` `0.625rem`: `rounded-sm` `6`, `rounded-md` `8` (controls, menu rows,
   tabs), `rounded-lg` `10` (dialogs, popovers, tab list), `rounded-xl` `14` (cards, the settings group);
   `rounded-2xl` for the chat composer and message bubbles; `rounded-full` for switches, badges, avatars, progress and
@@ -64,7 +65,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 
 ## 3. Semantic Theme Tokens (`nsh.json` `"theme"`)
 
-`nsh.json` `theme.cssVars` holds shadcn/ui's v4 zinc theme verbatim, in oklch, plus the app's few extensions
+`nsh.json` `theme.cssVars` holds palette A under shadcn/ui's token names, plus the app's few extensions
 (`success`, `warning`, `bubble-user*`, `ai-narrative*`, `price-up` / `price-down`). The table and the reason for each
 extension are in `src/ui/README.md` § Tokens; a downstream brand overrides values there and nowhere else. Appearance
 defaults to `"system"` (`store.ts`) and switches only through `store.setAppearance` → NSH `setColorScheme(mode)`.
@@ -78,16 +79,19 @@ contract shared with downstream builds, which override only the values and meet 
 WCAG `4.5:1` (each surface's `-foreground` on it, `muted-foreground` on `background` / `card` / `popover` / `muted`, the
 filled `primary` / `secondary` / `accent` / `destructive` labels, the user bubble), when `success` / `warning` /
 `destructive` text drops below `4.5:1` on `background`, `card` and its own `/15` badge tint, or when a non-text mark
-(the AI rule on `ai-narrative` and `card`) drops below `3:1`. zinc needs no accepted trade-off: the earlier iOS
-exceptions (white on `systemBlue` / `systemRed`) are gone.
+(the AI rule on `ai-narrative` and `card`) drops below `3:1`. Palette A needs no accepted trade-off: dark `primary`
+carries dark labels (`#1a1310`) so the clay passes `4.5:1`.
 
 ---
 
 ## 4. Typography & CJK Invariant (ADR-052 D4)
 
-- **Default UI font**: Platform native sans (`font-sans` omitted/default). Sizes follow shadcn/ui: `text-sm` body and
-  controls, `text-xs` captions and badges, `text-base` / `text-lg` titles, `font-medium` labels, `font-semibold`
-  titles.
+- **Fonts (owner 2026-12-07, font B)**: bundled with the app (`src/ui/README.md` § Fonts). UI text is Geist
+  (`font-sans`), Chinese UI text the system's sans. Page, section, dialog and sheet titles take `SERIF` (`font-serif` =
+  Source Serif 4 + Noto Serif SC, 思源宋体), and the Bot's replies take `SERIF_READING` (serif, `15` pt, relaxed
+  leading) through `MarkdownView serif`, as Claude sets its answers. Serif comes in 500 and 600 only: no faux bold.
+  Sizes follow shadcn/ui: `text-sm` body and controls, `text-xs` captions and badges, `text-base` / `text-lg` titles,
+  `font-medium` labels, `font-semibold` titles.
 - **Monospace**: Used only for identifiers, bridge method names, shortcuts (`Kbd`), and `tabular-nums` aligned numbers
   (`font-mono`).
 - **Windows CJK invariant**:
@@ -175,7 +179,8 @@ Written before `src/features/conversation/` implementation. Every state change i
 | --- | --- | --- |
 | Bot rail selection & hover wash | `Item` `motion.color` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the selected Bot's conversation swaps in only once its own `board.view` read lands (no stale transcript under the new header) | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bot state badge changes (`Idle`, `Working`, `Waiting for you`, `Profile updating`, `Runtime unavailable`, `Archived`) | `Badge` pill swap: semantic tone plus symbol and label, so state never relies on color alone | Instant swap; symbol and label always shown |
-| New Bot / Edit profile | Opens the Bot sheet over the conversation, which stays mounted under it (§14) | See §14 |
+| New Bot | Opens the New Bot sheet over the conversation, which stays mounted under it (§14) | See §14 |
+| Edit Bot | Opens the Bot's settings tab in the right panel (§14a); the conversation stays as it is | Instant tab swap |
 | Streaming reply (`working` row draft) | `MarkdownView streaming` (`TextView` `options={{ streaming: true }}`): only changed blocks re-render, with a static `▍` caret after the last block; no fade or typewriter effect | Same: text appears as it arrives; the caret is static, never blinking |
 | New rows and row updates in the transcript | `List` keyed by the Host's stable item keys (`e<seq>` / `t<turnId>` / `q<questionId>` / `w<widgetId>`; a widget's new rev replaces its card in place under the same key), `alignment="bottom"`, `initialScrollAtEnd`, and `maintainVisibleContentPosition` so streaming text and new messages keep the reading position; rows insert without enter animation | No animation either way; scroll position rules are unchanged |
 | Folded history toggle (rows above the latest clear) | `Button` label swap (`Show N earlier messages` / `Hide N earlier messages`); the open state lives in the store per Bot, so switching Bots or sections keeps it; a Bot that leaves the Host's snapshot drops it | Instant show/hide of the folded rows |
@@ -260,7 +265,7 @@ Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` upd
 
 ## 14. Motion Inventory — Bot Sheet (`ProfileEditor.tsx`, `BotMemoryPanel.tsx`, `BotToolsPanel.tsx`, `BotSkillsPicker.tsx`, #2699)
 
-Written before the Bot sheet implementation. New Bot and Edit open one modal sheet through `store.ts` `openBotSheet({ mode: "new" } | { mode: "edit", botId })`: the sidebar's `+` (`conv-new-bot`), File › New Bot… `mod+n`, the header's More › Edit Bot… (`conv-edit-profile`), the inspector's Edit Bot… (`inspector-edit-bot`), Bot › Edit Bot… `mod+e`. A request while a sheet is open changes nothing. The sheet registers as an open overlay (`trackOverlay`, §16), so Escape closes it, or a popup over it, before Stop Turn sees the key. `src/ui/sheet.tsx` `Dialog` is a fixed-size (`w-140 h-170`, capped by the window) centered panel at the card radius (`radiusClass("card")`) on `bg-background`, holding grouped `Card`s (the skills-unsupported callout is `Card tone="warning"`): title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
+Written before the Bot sheet implementation. Since 2026-12-07 the sheet only creates Bots (editing moved to §14a). New Bot opens one modal sheet through `store.ts` `openBotSheet({ mode: "new" })`: the sidebar's `+` (`conv-new-bot`), File › New Bot… `mod+n`. A request while a sheet is open changes nothing. The sheet registers as an open overlay (`trackOverlay`, §16), so Escape closes it, or a popup over it, before Stop Turn sees the key. `src/ui/sheet.tsx` `Dialog` is a fixed-size (`w-140 h-170`, capped by the window) centered panel at the card radius (`radiusClass("card")`) on `bg-background`, holding grouped `Card`s (the skills-unsupported callout is `Card tone="warning"`): title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -278,6 +283,19 @@ Written before the Bot sheet implementation. New Bot and Edit open one modal she
 
 ---
 
+## 14a. Motion Inventory — Bot Settings Tab (`BotSettingsPane.tsx`, owner 2026-12-07)
+
+Edit Bot opens the Bot's settings as a closable right-panel tab (layout and save rules under the inspector's
+**<Bot> settings**, §23). It is a tab, not an overlay: Escape does not close it, so Stop Turn still hears the key.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Open / close the tab | Inspector tab swap (`TabsTrigger` chips, `motion.color`); ✕ shows Threads | Instant swap |
+| Sub-tab switch (资料 / 工具 / 记忆 / 文件) | `Tabs` segmented, `motion.color`; the body swaps via `<If>`, pending typing is saved first | Instant swap |
+| Save state line | `Text` swap in an `accessibilityLiveRegion="polite"` view; failure in `text-destructive` | Instant; the words carry the state |
+| Switches, picker, ticks | `Switch` `motion.thumb`, `Select` `motion.popup`; a refused change flips back to the saved value | `motion-reduce:transition-none` |
+| Archive Bot… | `ArchiveBotDialog` alertdialog (`ModalLayer`), focus starts on Keep and returns to Archive… | Instant |
+
 ## 15. Motion Inventory — Onboarding, Toolsets, Skills, Price Convention & Finance Views
 
 Covers post-Slice-5 screens and panels across `src/features/onboarding/OnboardingScreen.tsx`, `src/features/settings/McpPanel.tsx`, `src/features/conversation/BotToolsPanel.tsx`, `src/features/settings/SkillsSettings.tsx`, `src/features/settings/SkillsPanel.tsx`, `src/features/conversation/BotSkillsPicker.tsx`, `src/features/settings/PriceConventionSetting.tsx`, and `src/features/conversation/finance/{FinanceBody.tsx,charts.tsx,cards.tsx}`:
@@ -287,6 +305,7 @@ Covers post-Slice-5 screens and panels across `src/features/onboarding/Onboardin
 | First-run onboarding (`OnboardingScreen.tsx`) | See §18 | See §18 |
 | Settings › MCP page, editor, and list (`McpPanel.tsx`, `store.ts`) | Opening from `ProfileEditor` (`openMcpSettings`) routes to Settings › MCP, which mounts at the top of its own scroll (§16), so nothing scrolls into view; `mcp-reload`, `mcp-add`, `mcp-save`, and `mcp-pick-executable-<key>` use `Button` (`motion.press`, `loading` on `mcp-save` and `mcp-pick-executable-<key>`); `Spinner` shows during `registry.loading()`; draft editor (`Input`/`Textarea` `motion.color`, `Select` `exposure` `motion.popup` + `popupStarting`/`popupEnding`, `Switch` `mcp-bot-admitted` `motion.thumb`), `ToolsetRow` `Badge` pills, and `mcp-error` (`role="alert"`) swap via instant `<If>`/`<Each>` | The page swap is instant; `motion-reduce:transition-none` disables button, field, popup, and switch transitions; spinner stops while badges and disabled states stay explicit |
 | Settings › Skills list, add draft, and remove dialog (`SkillsSettings.tsx`, `SkillsPanel.tsx`) | `skills-reload`, `skills-add`, `skills-add-confirm`, and `skills-remove-confirm` (`Button` `motion.press`) show `loading` during `running` (`"reload"`, `"add"`, or `"remove"`); `Spinner` shows while `library === undefined` and `failure === null`; `skills-add-draft` (`Input` `skills-add-id`), `SkillRow` (`STATUS_BADGE` `verified` ✓ / `missing` ! / `invalid` ✕ `Badge`), `skills-agents` (`Badge`), and `skills-error` (`role="alert"`) mount via instant `<If>`/`<Each>`; `Dialog` (`testID="skills-remove-dialog"`, `role="alertdialog"`, `animation={dialogAnimation()}`) guards dismissal on `props.running !== "remove"` | `dialogAnimation()` resolves to `"none"`; button and input transitions and spinner stop under `motion-reduce:` while status symbols and alerts stay explicit |
+| Settings › Tools import banner (`ImportFromAgents.tsx`, #2896) | Shows only when `tools.scan` finds importable tools: one line with the count and up to three names, `settings-tools-import-view` (outline) toggles `settings-tools-import-list` (one `Row` per found tool that is not added: name, "From Claude/Codex · reason", an Import button only when importable), and `settings-tools-import-all` (primary) shows a `Spinner` while importing; the outcome line and `settings-tools-import-error` mount via instant `<If>` | No animation; the spinner stops under `motion-reduce:` |
 | Bot Tools & Skills checklists in the Bot sheet (`BotToolsPanel.tsx`, `BotSkillsPicker.tsx`) | See §14 | See §14 |
 | Settings › Price Convention (`PriceConventionSetting.tsx`) | `Select` (`testID="settings-price-convention"`) uses `motion.color` on trigger/items and `motion.popup` + `popupStarting` / `popupEnding` (`duration-150` fade/scale) on the popup; disables while `saving()` or while `priceConventionPreference() === undefined && !props.loadFailed`; load/save errors mount in-flow `role="alert"` text | `motion-reduce:transition-none` opens/closes the popup at once; preference updates in place with no added motion |
 | Finance widget cards, charts & sparklines (`finance/FinanceBody.tsx`, `charts.tsx`, `cards.tsx`) | All 11 components draw statically inside `WidgetShell`'s `<Scroll>` body using fixed heights (`FINANCE_BODY_HEIGHTS`: `h-36`..`h-72`) keyed by `${item.id}:${item.rev}`, redrawing in place without height shift or enter animation; `<Plot>` charts (`charts.tsx`) pass `interactive={false}`; `Sparkline` (`cards.tsx`) draws static lines on `<Canvas>` (`token("chart-1")`); `EventTimelineCard` `finance-more` (`Button` `variant="ghost" size="sm"`) opens `WidgetPanel` (`Sheet`) on `"data"`, `LinkRow` uses `LinkText` (`hover:opacity-80`), and `DeltaText` / `PriceTrendChart` `Rule`s pair `priceClass(...)` with explicit signs/symbols | Identical static plot/canvas rendering; `finance-more`, `LinkText`, and `WidgetPanel` `Sheet` follow their `src/ui/` reduced-motion behavior |
@@ -306,7 +325,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
   name, role and agent), the Bot rows (name on one line; then at most two lines, ending in an ellipsis, of the Host's preview of the latest row — `You: …`, the reply, Context
-  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
+  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), a usage line above the footer (`UsageButton`, P-Usage board: the two fullest AIs with their share, the warning colour from 80% and the words too; it opens a compact popover listing each AI's fullest window, when it resets and its share, a signed-out AI leading to AI accounts, and Usage details / Manage accounts at its foot; hidden when no AI reports; `usage.view` is read once the Host runs, hourly and on entering Settings › Usage), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu, each
   top-level menu (the app's, File, Bot, View, Debug) as a submenu as a menu bar's (`appMenuSections`), so it stays a
   handful of rows at any window height and display scale (150% on 1920×1080 cut a flat list off, win2 run #2516). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
@@ -315,9 +334,12 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   `1100` pt and can still be opened at any width. At `1100` pt and wider a widget's Expand shows its detail panel in
   a document tab of the inspector (§12, #2702 D11, §23), and a report's Open report its full view the same way (§22);
   `inspector()` then reads `document`. The All entry, threads, the activity pill and thread cards are §23.
-- **Settings mode**: the sidebar becomes the settings navigation (Back to Bots, then General · Device · Agents ·
-  Skills · MCP · Updates · Recovery, and the Host status); each page follows its Settings board (§21). Agents links to
-  `agents/pi` (the Pi API keys screen).
+- **Settings mode** (plain-app redesign, owner 2026-12-07, after the Claude app's settings): the sidebar becomes the
+  settings navigation: Back to Bots, a search field that filters the pages by name, then icon rows in groups split by
+  a hairline (`SETTINGS_NAV`): General · AI accounts · Usage | Skills · Connections · Browser and computer ·
+  Permissions | Updates | **Advanced**: Device status · Custom tools · Restore data, and the Host status. Connections
+  holds Connectors and Connect apps on one page. Each page follows its Settings board (§21). AI accounts links to
+  `agents/pi` (the API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
   app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, New
   Thread… `mod+t` (§25), Find Bot `mod+f`, Close Window; Bot Edit Bot… `mod+e`, Clear Context `mod+shift+k`, Stop Turn
@@ -457,12 +479,16 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   (`Intl.DateTimeFormat`, the app's language); an ended Turn is one quiet grey line, its glyph first (`✕` failed,
   `○` otherwise).
 - **Work card** (the `working` item): "Working on it · <elapsed>" from the item's `startedAt` (a store clock that ticks
-  once a second while a card shows; `Intl.NumberFormat` units), then the latest steps of `activity.card(taskId)`'s
+  once a second while a card shows; `Intl.NumberFormat` units) and, at the trailing end in `text-xs` muted, "Turn N":
+  `activity.card(taskId).turnOrdinal`, the Turn's absolute 1-based position in its thread from K8 (#2847), absent for a
+  room seat; then the latest steps of `activity.card(taskId)`'s
   timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
   a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Collapsible`)
   holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
 - **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
-  approving covers this one request and cannot be undone from here, a "Technical details" disclosure (the request's
+  approving covers this one request, then the entry's `undoability` from the Host (#2847): "It can be undone
+  afterwards." (`undoable`), "It can’t be undone." (`not-undoable`), or the interim "It can’t be undone from here."
+  (`unknown`, every runtime tool approval today), a "Technical details" disclosure (the request's
   own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
@@ -488,7 +514,7 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
 ## 20. Windows Platform Pass — chrome, shortcuts & motion inventory (#2703)
 
 Boards Win-Main, Win-BotDialog, Win-Settings and Win-HostState; the Bot names, dates and counts on them are sample
-data. **The Fluent set is retired (owner 2026-12-05)**: Windows draws the same shadcn/ui kit and zinc tokens as macOS
+data. **The Fluent set is retired (owner 2026-12-05)**: Windows draws the same shadcn/ui kit and tokens as macOS
 and Linux (§2, `src/ui/README.md`). What stays platform-specific is the window chrome, the menus and keycaps
 (`src/desktop.ts`) and the CJK text font (§4).
 
@@ -541,9 +567,9 @@ Written before the P5 settings pages (`src/features/settings/*`, `src/features/k
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
 command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
 updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: a page intro line with
-the page's actions (the window header above it shows the title), sections in the platform's settings look (§20:
-settings group (`settingsLook.group`) and `settingsLook.row`, one inset grouped card of divided rows on macOS and Linux, a card per row on
-Windows; a `Item` list or a form sits on one card), help text under the section, `Alert` for every callout and
+the page's actions (the window header above it shows the title), sections in the settings look (`settingsLook`,
+owner 2026-12-07: no boxes; a section is its title, then rows divided by hairlines with a hairline under the last,
+each row a title, one plain line and its control on the trailing side), help text under the section, `Alert` for every callout and
 "needs attention" item, and a `Technical details` `Collapsible` that holds every fact a person does not act on (ids,
 paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
 the app's name comes from `brand.productName` (`%{product}`).
@@ -588,13 +614,37 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never per Bot. One section per connector; Cloudflare holds the usage disclaimer under its title, then the connect card (or
   the connected Worker with the Editor token, Refresh, Rotate inbox key and Disconnect), Data keys, Cloudflare usage and
   Events and watches: every Bot's watches, each naming its Bot, with Pause/Resume and a two-step Remove. The page reads
-  `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot sheet, not the right
-  panel (owner 2026-12-05, 2026-12-06: the right panel holds no settings): Edit Bot › Tools › Connectors (`BotConnectorsPanel.tsx`, first section
-  of the tab) reads `bot.connectors` when Tools opens and shows each connector as one `Switch` with a line on what On and
-  Off mean. A switch is a draft like the toolset ticks: Save sends `bot.save`, then `bot.setConnector` for each changed
-  switch (so a new Bot exists first), from the Bot's next Turn. A connector that is not connected shows "Not connected"
-  and "Connect in Settings" (leaves the sheet) instead of a switch, and a switch that is off over existing watches says
+  `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot's settings (§14a):
+  its Tools section's Connectors (`BotConnectorsPanel.tsx`, first section) reads `bot.connectors` when Tools opens and
+  shows each connector as one `Switch` with a line on what On and Off mean. A flip sends `bot.setConnector` at once and
+  shows the Host's answer; a refusal puts the switch back and says why (the New Bot sheet sends it after `bot.save`, so
+  the Bot exists first). A connector that is not connected shows "Not connected" and "Connect in Settings" instead of
+  a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
+- **Connect apps** (ADR-065 D2, #2692): listed only when the build has a product account or inbound MCP
+  (`connect.view` is read while Settings shows, and on each Host state hint). The account card follows the adapter's
+  state: Sign in; while authorizing, the code (large, selectable, Copy), the https link the Host checked (selectable,
+  Copy, Open in browser) and the same link as a `QrCode` (kit, black on white in both themes) for a phone, with when the
+  code expires and Cancel (owner 2026-12-07: device approval, never a stored token); connected shows the account, the
+  relay `Badge`, Check again and Sign out (asks first); "sign in again" for `reauth_required`. Apps on this computer
+  (MCP): the enable `Switch`, the HTTP address and the stdio command (selectable, Copy; the key goes in the env var named
+  there, never in the command) and Test. Keys: one row per key with its scopes, created and last used, Revoke (asks
+  first; revoked keys stay listed, muted). New key is a `Dialog` (name, scope checkboxes with the provider's defaults
+  ticked); the key shows once in it, selectable with Copy, until Done. Recent calls: metadata only (tool or method, key,
+  HTTP or command, time, duration, outcome `Badge`), 20 a page with Show older.
+- **Usage** (ADR-065 D3): the product's plan first when the build has a meter (rows as `Progress` with "used of limit",
+  pending and reset; uncapped rows as a value), Manage plan opens the https billing page in the browser. Agent
+  subscriptions: one row per agent with its plan or "Limit reached" badge and one `Progress` per window (model windows
+  name the model), "Sign in" for a signed-out agent opens Settings › Agents on it (its own CLI login), and an agent that
+  reports no quota says why (own API keys, needs an update). Refresh in the intro calls `usage.refresh`; nothing else
+  rereads (the Host caches 60 s).
+- **Permissions** (ADR-065 D4): Built-in tools (the product's toolsets, each with a lock `Badge`, which Bots get it,
+  where requests may use it, its preapproved tools), On this computer (read-only summary: requests made in the app
+  follow each Bot's settings), and, only when the build has a product account, From the web: the user's MCP toolsets as
+  checkboxes (only toolsets a Bot uses can be ticked), Files read only or no access, and the locked rows (external
+  operations, confirmation cards, routine changes, memory) with a lock badge and no control. Each change sends
+  `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
+  page as its own section; there is no second permissions page.
 - **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
   snapshot note under it.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
@@ -799,12 +849,20 @@ threads, and the owner writing into any open thread.
     agent, centred, with Edit Bot… (`settings` icon button, `mod+e`) at the top right, then the Bot's artifacts (§29),
     with no sub-tabs (owner 2026-12-06: what the Bot does is the Threads tab's). `bot.library` is read only while it
     shows; a carousel's View all opens it. No setting sits here: role, persona, Act on its own,
-    toolsets, skills, folders and files, connectors and memory are the Bot sheet's (§14) only.
-  - **Bot settings live in Edit Bot only** (owner 2026-12-06): the sheet's Profile tab adds **Act on its own** (`Switch` with its
-    On/Off hint; read with `bot.autonomy` when the sheet opens on a saved Bot, a new Bot starts off; a draft sent with
-    `bot.setAutonomy` after `bot.save`), and Tools ends with **Folders and files**:
-    - **Folders and files** (`BotResourcesPanel.tsx`, `SheetSection`): applied at once, not with Done (the native
-      picker hands the Host a path); `bot.resources` is read while the sheet is open on a saved Bot; a new Bot shows one
+    toolsets, skills, folders and files, connectors and memory are the Bot's settings tab's (§14a) only.
+  - **<Bot> settings** (owner 2026-12-07, board P-EditBot; replaces 2026-12-06 "settings in the Edit Bot sheet only"):
+    a closable tab (`inspector-tab-settings`, `settings` icon, first of the closable tabs) that Edit Bot (More, the
+    Library's button, `mod+e`) opens for the selected Bot (`store.ts` `openBotSettings`); its ✕ goes back to Threads.
+    `BotSettingsPane.tsx` holds 资料 / 工具 / 记忆 / 文件 sub-tabs (`bot-settings-tab-*`) and no Done: switches,
+    pickers and ticks save at once; name, role and persona save once typing rests 800 ms, on a sub-tab switch and when
+    the tab closes; an emptied name or role is not saved and says so. One polite line at the end says Changes save as you
+    make them / Saving… / Saved. / Not saved: <reason>, and a refused change shows the saved value again. 资料 holds
+    name, role, persona, the AI picker (with Check again and its status), **Act on its own** (`bot.autonomy` read when
+    the tab shows, `bot.setAutonomy` at once) and Archive Bot… (asks once more, then closes the tab). 工具 holds
+    connectors, toolsets and skills, read when it first shows; a colliding toolset selection is flagged and not saved.
+    记忆 is the memory panel with the dreaming switch; 文件 is **Folders and files**:
+    - **Folders and files** (`BotResourcesPanel.tsx`, `SheetSection`): applied at once (the native
+      picker hands the Host a path); `bot.resources` is read while the settings tab is open; a new Bot shows one
       muted line that they come once it exists. One `Card` row per resource, oldest first: the name (truncated), a quiet Folder / File
       `Badge`, a warning Missing `Badge` when the folder or the Bot's copy is gone, and the path (muted, truncated). A
       folder row has a Bot can edit `Switch` (off: read only); a file row says Read only. Unlink / Remove asks through
@@ -920,7 +978,7 @@ through the thread shown (often `main`, the coordinator).
 | Back to Main, Previous / Next Thread, Show All | The centre swaps at once when the next `board.view` read lands (§23) | Identical |
 | Drag / swipe / throw | None | N/A |
 
-## 26. External operations — confirmation cards, Preview and Settings › External operations (#2714, ADR-058)
+## 26. External operations — confirmation cards, Preview and Settings › Browser and computer (#2714, #2882, ADR-058)
 
 Written before the page code (`ConfirmCard.tsx`, `EffectPreview.tsx`, `EffectShot.tsx`, `ExternalOperationsPage.tsx`,
 `copy.ts`, `store.ts`). A Bot never holds a browser, desktop or Cloudflare tool: it proposes a confirmation card (K8's
@@ -953,7 +1011,10 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
     the Bot."
   - **Another action**: its name and the draft as selectable `font-mono` JSON.
 - **Buttons.** Pending: Decline (`secondary`) then Confirm (`primary`), right-aligned; Decline takes the focus once per
-  card while the message field does not have it, so a held Return can only decline (§19). The expiry shows as "Expires
+  card while the message field does not have it, so a held Return can only decline (§19). Above the expiry, the card's
+  `undoability` from the Host (#2847) reads "This can be undone afterwards." (`undoable`, such as pausing or resuming a
+  watch) or "This can’t be undone." (`not-undoable`, such as removing a watch or writing a data key); `unknown` (creating or
+  changing a watch, another action) adds no line. The expiry shows as "Expires
   at 3:04 PM". Starting, Waiting for the browser and Running: Stop (`outline`, `thread.cancelCard`); Stop says what it
   means: a run that has started may already have changed something. A refusal (expired, already decided, no longer
   running) is `role="alert"` text in the card, in words chosen by its code.
@@ -973,13 +1034,23 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
   runner encoded, never a model, page or Markdown image. It loads on mount, keeps the image's aspect ratio in the
   panel's width (`w-full`, height from the PNG's size), and has the accessible label "Screenshot after step n". Loading
   shows a `Spinner`; a missing shot (dropped by the runner, or `previewUnavailable`) shows "No screenshot".
-- **Settings › External operations** (§21's page frame, a `SETTINGS_PAGES` entry after MCP): the intro line; a
-  **Browser** section (agent-browser and Chrome for Testing, each a read-only path field with Choose…, `shell.pickFile`)
-  and a **Desktop** section (agent-desktop), each with Save and Remove; the help lines say the app ships none of these
-  programs (D9), that on Windows the path is the native `.exe`, that each Bot has its own blank browser profile whose
-  sign-ins its threads share (D6), and that desktop operations act as you on your screen. A refusal names its field in
-  words (`effects_path_*`). Below, **Open sessions**: each Bot's browser session and the desktop session, with its state,
-  what it runs and how many wait, and Close. Settings › MCP's refusal of these servers points here (D6).
+- **Needs permission** (#2882, ADR-058 D7): a computer run macOS stopped because the app may not control the computer
+  yet (`needs_permission`) says so on the card in `text-warning` words, with **Open System Settings** (`outline`), which
+  lists the app in the Accessibility pane and opens it (`shell.requestComputerAccess`). In Preview, a computer step
+  without a screenshot while Screen Recording is off says why, with **Open Settings** for that pane.
+- **Settings › Browser and computer** (§21's page frame, the `effects` page; design canvas board P-Effects, page
+  普通人版 · 12-07): written for ordinary people, so no program names, paths or commands. The intro line, then one rows
+  section with two rows, each a bold title, one plain line and a trailing `Switch` (both on by default):
+  **Let Bots use a browser** (each Bot's own blank browser, never the owner's) and **Let Bots use apps on this
+  computer** (acts as you, asks before every action). Under a switched-on row its programs' state: Ready (`text-success`
+  check), Getting ready (`Spinner`, the first time downloads), Couldn't get ready with **Try again**
+  (`effects.retryInstall`), or not available on this computer. On macOS the computer row adds a small bordered list:
+  Accessibility (required) and Screen Recording (optional, Preview's screenshots), each Allowed (`success` badge) or
+  **Open Settings** (`default` for the required one, `outline` for the optional one) with Needs your OK (`warning`
+  badge) beside the required one, then one hint line that System Settings opens with the app already listed and this
+  page changes by itself; the list re-reads `shell.computerAccess` every 2 s while it shows. Turning computer use on
+  opens the Accessibility pane when it is still missing. Below, **In use now** (only while something is open): each
+  Bot's browser and the computer, with its state, what it runs and how many wait, and Close.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -987,7 +1058,7 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
 | Confirm / Decline / Stop running | Both buttons disabled, the pressed one `Button loading`; a refusal shows `role="alert"` text; the card swaps when the view reloads | Spinner static under `motion-reduce:`; states explicit in text |
 | Show in Preview | The right panel opens on Preview at once (§23) | Identical |
 | A screenshot loads | `Spinner` until `effects.shot` answers, then the `Image` with `fadeDuration={0}` | Identical |
-| Settings path chosen, saved or refused | Instant field update; Save `loading`; a refusal is `role="alert"` text under the section | Identical |
+| A switch flips, Try again, or a permission changes | The switch is disabled while `effects.setEnabled` runs; the state line is a polite live region and swaps in place; a permission badge swaps on the next 2 s read; a failure is `role="alert"` text under the row | Spinner static under `motion-reduce:`; states explicit in text |
 | A session opens, runs or closes | Rows swap at once on the next read | Identical |
 | Drag / swipe / throw | None | N/A |
 

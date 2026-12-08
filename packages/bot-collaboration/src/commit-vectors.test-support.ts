@@ -11,6 +11,7 @@ import { TeamModeError, type TeamSnapshotBot, type TeamSnapshotRoom } from './ru
 import { BOT_TURN_OUTCOME_CONTRACT } from '@byok-sdk/protocol';
 import { OFFER_WAIT_MS, syncTurn, type SyncFacts, type SyncOptions, type SyncStep } from './rules/sync.js';
 import type { Conclusion, DelegationTimers, ReplyReadback } from './rules/delegation.js';
+import { addTurn } from './rules/turn.js';
 import type { Json } from './rules/turn.js';
 import { wouldDoRows } from './rules/autonomy.js';
 import type { CoalescePolicy } from './rules/coalesce.js';
@@ -43,17 +44,16 @@ export type SeedTeam = 'local' | 'external' | 'rooms';
 export function seedCollaboration(state: CollaborationState, team: SeedTeam = 'local'): void {
   state.team.bots.main = { id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'default', mainBot: true, archived: false,
     revision: '1', readyRevision: '1', execution: template('device', 'main'),
-    // A new Bot starts in `observe` (#1229); the vectors that run autonomous actions seed the Main Bot as `auto`.
+    // ADR-057 §2a: DEFAULT_AUTONOMY is `auto`; seeded explicitly so vector state is self-documenting.
     autonomy: 'auto' }; addMainThread(state, 'main', 0);
-  state.turns.t1 = { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner' };
-  state.budgets.t1 = { continuation: 0, delegation: 0, thread: 0 };
-  state.schemas.t1 = outcomeSchema('main', state, state.turns.t1);
+  addTurn(state, { id: 't1', root: 't1', botId: 'main', threadId: mainThreadId('main'), source: 'user', origin: 'local' as const, request: 'Work', hop: 0, authority: 'owner' }).status = 'processing';
+  state.schemas.t1 = outcomeSchema('main', state, state.turns.t1, ['default'], [], undefined, undefined, undefined, undefined, ['default']);
   state.questions.q1 = { id: 'q1', turnId: 't1', value: { question: 'Go?', answerKind: 'text' } };
   state.cards.c1 = { id: 'c1', turnId: 't1', action: { action: 'send_message', summary: 'Send', draft: { text: 'hi' } }, state: 'pending', expiresAt: 0 };
   if (team === 'external') state.team.external = { revision: 1 };
   if (team === 'rooms') state.team.external = { revision: 1, rooms: true };
 }
-const input = (key: string, request = 'Hello'): Extract<Command, { kind: 'input' }> => ({ kind: 'input', threadId: mainThreadId('main'), key, request, sender: 'owner' });
+const input = (key: string, request = 'Hello'): Extract<Command, { kind: 'input' }> => ({ kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key, request, sender: 'owner' });
 
 /** Runs `work` so that a sync throw and a rejection both reject. */
 const settle = async <T>(work: () => T | Promise<T>): Promise<T> => work();
@@ -287,10 +287,10 @@ export function commitVectors({ describe, it, expect }: VectorTestApi, name: str
     });
 
     it('returns the outbox rows that the commit wrote', async () => {
-      const subject = await open(), card = hash(['task-1', 'confirmable_action', 0]);
+      const subject = await open(), question = hash(['task-1', 'ask_user']);
       const result = await subject.commit(request(subject, 'task-1', { kind: 'outcome', turnId: 't1', taskId: 'task-1',
-        document: { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] } }));
-      expect(result).toEqual({ revision: 1, disposition: { outcome: 'accepted' }, outbox: [{ kind: 'projection', id: `card:${card}` }] });
+        document: { ask_user: { question: 'Proceed?', answerKind: 'text' } } }));
+      expect(result).toEqual({ revision: 1, disposition: { outcome: 'accepted' }, outbox: [{ kind: 'projection', id: `question:${question}` }] });
     });
   });
 }
@@ -316,8 +316,8 @@ export interface SyncSubject extends CommitSubject {
   projection(id: string): Json[] | Promise<Json[]>;
 }
 export type SyncIntentRecord = Extract<SyncStep<unknown>, { kind: 'freeze' }>['input'];
-/** The sync options of the vectors. A Bot with an undeclared connector toolset cannot freeze. */
-export const SYNC_OPTIONS: SyncOptions<never> = { now: VECTOR_NOW, models: ['default'], readOnlyToolsets: [],
+/** The sync options of the vectors. */
+export const SYNC_OPTIONS: SyncOptions<never> = { now: VECTOR_NOW, models: ['default'], providers: ['default'],
   limits: { turnLimit: 12, contextMaxBytes: 32_768, instructionMaxBytes: 65_536 }, historyMode: false, routines: [] };
 /**
  * `t1` is concluded and reported. `q1` (a user Turn) and `q2` (a continuation) wait for an offer. Card `c1` stays pending,
@@ -326,17 +326,19 @@ export const SYNC_OPTIONS: SyncOptions<never> = { now: VECTOR_NOW, models: ['def
 function seedSync(state: CollaborationState): void {
   Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
   state.cards.c1!.expiresAt = Number.MAX_SAFE_INTEGER;
-  state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
-  state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'continuation', request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+  state.turns.q2 = { id: 'q2', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'continuation', origin: 'local' as const, request: 'Next', hop: 0, status: 'queued', authority: 'owner' };
 }
 const NO_FACTS: SyncFacts = { intent: () => undefined, executionStarted: () => false, retired: () => undefined };
-export function syncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>): void {
+export function syncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>,
+  providerSummaries?: SyncOptions<never>['providerSummaries']): void {
   describe(`sync contract: ${name}`, () => {
     const seeded = async () => { const subject = await open(); await subject.change(seedSync); return subject; };
 
     it('stores the frozen intent input as the rule returns it, with no command record and no revision change', async () => {
       const subject = await seeded(), before = await subject.state();
-      const expected = structuredClone(before), step = syncTurn(expected, expected.turns.q1!, NO_FACTS, SYNC_OPTIONS, () => {});
+      const expected = structuredClone(before);
+      const step = syncTurn(expected, expected.turns.q1!, NO_FACTS, { ...SYNC_OPTIONS, providerSummaries }, () => {});
       await subject.sync();
       const after = await subject.state();
       expect(step).toMatchObject({ kind: 'freeze' });
@@ -382,30 +384,6 @@ export function syncVectors({ describe, it, expect }: VectorTestApi, name: strin
   });
 }
 /**
- * The sync vector of a stored template that differs from the Host's (#1358): only L keeps such a template at freeze time,
- * since H re-projects the scope config's templates at each sync.
- */
-export function staleTemplateSyncVectors({ describe, it, expect }: VectorTestApi, name: string, open: () => SyncSubject | Promise<SyncSubject>): void {
-  describe(`sync contract, stored template: ${name}`, () => {
-    const seeded = async () => { const subject = await open(); await subject.change(seedSync); return subject; };
-
-    it('writes nothing when a later Turn of the same sync throws', async () => {
-      const subject = await seeded();
-      await subject.change(state => {
-        const base = template('device', 'b2');
-        state.team.bots.b2 = { ...state.team.bots.main!, id: 'b2', name: 'B2', mainBot: false,
-          execution: { ...base, payload: { ...base.payload, requiredToolsets: ['github'] } } }; addMainThread(state, 'b2', 0);
-        state.turns.q3 = { id: 'q3', root: 'q3', botId: 'b2', threadId: mainThreadId('b2'), source: 'user', request: 'Tools', hop: 0, status: 'queued', authority: 'owner' };
-      });
-      const before = await subject.stored();
-      await expect(settle(() => subject.sync())).rejects.toThrow('not declared read-only by the Host: github');
-      expect(await subject.stored()).toBe(before);
-      expect(await subject.intent('q1')).toBeUndefined();
-    });
-  });
-}
-
-/**
  * #793 D2f-5: the delegation settlement of the Host sync. `settle` is one Host sync: the per-Turn steps of the sync contract,
  * then K8 `settleDelegations` on the store's own intent facts, as L's sync runs it after the Turn steps. A store may run more
  * rounds in one sync, and it may deliver a cancel fact to K4 in it; these vectors sync until nothing changes, and they end a
@@ -442,7 +420,7 @@ function settlementSteps<Subject extends SettlementSubject>(expect: VectorTestAp
   };
   /** An owner Turn of the Main Bot that ends with `document` as its outcome. */
   const owner = async (subject: SettlementSubject, key: string, document: Json) => {
-    const turnId = await commit(subject, { kind: 'input', threadId: mainThreadId('main'), key, request: key, sender: 'owner' }) as string;
+    const turnId = await commit(subject, { kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key, request: key, sender: 'owner' }) as string;
     await settled(subject);
     await commit(subject, { kind: 'outcome', turnId, taskId: taskId(turnId, 0), document });
     await subject.terminal(turnId, 'task.complete', { document });
@@ -468,42 +446,47 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
   describe(`settlement contract: ${name}`, () => {
     const TIMERS: DelegationTimers = { cancelGraceMs: 1_000, uncertainAfterMs: 5_000 };
     const { settled, commit, owner, delegated } = settlementSteps(expect, open);
-    const unit = (state: CollaborationState, id: string) => state.units[hash([id, 'B'])]!.state;
+    const hasActive = (state: CollaborationState, root: string, turnId: string) =>
+      !!state.budgets[root]?.active?.[hash(['task', turnId, 0])] || Object.keys(state.budgets[root]?.active ?? {}).length > 0;
+    const settledRun = (state: CollaborationState, root: string, turnId: string) => {
+      const settled = state.budgets[root]?.settled;
+      return !!settled && Object.keys(settled).some(key => key === hash([turnId, 0]) || key === turnId);
+    };
 
-    const ends: Array<[string, (subject: SettlementSubject, id: string) => Promise<void>, { verdict: string; reason?: string }, 'spent' | 'released']> = [
-      ['a failed terminal', async (subject, id) => { await subject.terminal(id, 'task.fail', {}); await subject.conclude(id, 'failed'); }, { verdict: 'failed' }, 'spent'],
+    const ends: Array<[string, (subject: SettlementSubject, id: string) => Promise<void>, { verdict: string; reason?: string }, boolean]> = [
+      ['a failed terminal', async (subject, id) => { await subject.terminal(id, 'task.fail', {}); await subject.conclude(id, 'failed'); }, { verdict: 'failed' }, true],
       ['a busy decline', async (subject, id) => { await subject.terminal(id, 'task.decline', { code: 'agent_home_writer_busy' }); await subject.conclude(id, 'declined'); },
-        { verdict: 'failed', reason: 'busy' }, 'released'],
+        { verdict: 'failed', reason: 'busy' }, false],
       ['a decline with no code', async (subject, id) => { await subject.terminal(id, 'task.decline', {}); await subject.conclude(id, 'declined'); },
-        { verdict: 'failed', reason: 'busy' }, 'released'],
+        { verdict: 'failed', reason: 'busy' }, false],
       ['another decline', async (subject, id) => { await subject.terminal(id, 'task.decline', { code: 'model_unavailable' }); await subject.conclude(id, 'declined'); },
-        { verdict: 'failed', reason: 'model_unavailable' }, 'released'],
-      ['an expiry', async (subject, id) => { await subject.conclude(id, 'expired'); }, { verdict: 'expired' }, 'released'],
+        { verdict: 'failed', reason: 'model_unavailable' }, false],
+      ['an expiry', async (subject, id) => { await subject.conclude(id, 'expired'); }, { verdict: 'expired' }, false],
       ['a cancel that raced the wait deadline', async (subject, id) => { await subject.conclude(id, 'cancelled', 'expired'); },
-        { verdict: 'expired', reason: 'claim_raced_deadline' }, 'released'],
-      ['a cancel', async (subject, id) => { await subject.conclude(id, 'cancelled', 'cancelled'); }, { verdict: 'cancelled', reason: 'user_cancelled' }, 'released'],
+        { verdict: 'expired', reason: 'claim_raced_deadline' }, false],
+      ['a cancel', async (subject, id) => { await subject.conclude(id, 'cancelled', 'cancelled'); }, { verdict: 'cancelled', reason: 'user_cancelled' }, false],
     ];
-    for (const [end, conclude, verdict, units] of ends) {
-      it(`gives ${end} of the chain end its verdict, and spends or releases the unit`, async () => {
+    for (const [end, conclude, verdict, ran] of ends) {
+      it(`gives ${end} of the chain end its verdict, and tracks root budget start evidence`, async () => {
         const { subject, id, delegation } = await delegated();
         await conclude(subject, id);
         await settled(subject);
         const state = await subject.state(), d = await delegation();
         expect(d).toMatchObject({ ...verdict, status: 'resolved', replyTurnId: hash(['bot_reply', id]) });
         if (!verdict.reason) expect(d.reason).toBeUndefined();
-        expect(unit(state, id)).toBe(units);
+        expect(hasActive(state, d.root, id)).toBe(false);
+        expect(settledRun(state, d.root, id)).toBe(ran);
         expect(state.turns[d.replyTurnId!]).toMatchObject({ source: 'bot_reply', botId: 'main', replies: [expect.objectContaining(verdict)] });
       });
     }
 
-    it('spends the unit at the first claim, and the delegation runs', async () => {
+    it('reserves root budget at the first claim, and the delegation runs', async () => {
       const { subject, id, delegation, root: chain } = await delegated();
-      const root = (await delegation()).root, before = (await subject.state()).budgets[root]!;
+      const root = (await delegation()).root;
       await subject.claim(id);
       await settled(subject);
       const state = await subject.state();
-      expect(unit(state, id)).toBe('spent');
-      expect(state.budgets[root]).toMatchObject({ reserved: before.reserved! - 1, delegation: before.delegation + 1 });
+      expect(hasActive(state, root, id)).toBe(true);
       expect(await delegation()).toMatchObject({ status: 'running', claimed: { turnId: id, at: VECTOR_NOW } });
       expect(await subject.projection(`delegation:${id}:2`)).toEqual([expect.objectContaining({ root: chain, status: 'running' })]);
     });
@@ -512,12 +495,12 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       const declined = await delegated();
       await declined.subject.terminal(declined.id, 'task.decline', { code: 'model_unavailable' });
       await settled(declined.subject);
-      expect(unit(await declined.subject.state(), declined.id)).toBe('reserved');
+      expect(hasActive(await declined.subject.state(), (await declined.delegation()).root, declined.id)).toBe(false);
       expect((await declined.delegation()).status).not.toBe('running');
       const failed = await delegated();
       await failed.subject.terminal(failed.id, 'task.fail', {});
       await settled(failed.subject);
-      expect(unit(await failed.subject.state(), failed.id)).toBe('spent');
+      expect(hasActive(await failed.subject.state(), (await failed.delegation()).root, failed.id)).toBe(true);
       expect(await failed.delegation()).toMatchObject({ status: 'running' });
     });
 
@@ -536,13 +519,13 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       const snapshot = (revision: number, b: Partial<TeamSnapshotBot>): Command => ({ kind: 'team_snapshot', snapshot: { revision, bots: [
         { id: 'main', name: 'Main', role: 'Team owner', persona: '', model: 'default', mainBot: true },
         { id: 'b', name: 'B', role: 'Reviewer', persona: '', model: 'default', mainBot: false, ...b }] } });
-      const input = (botId: string, key: string): Command => ({ kind: 'input', threadId: mainThreadId(botId), key, request: key, sender: 'owner' });
+      const input = (botId: string, key: string): Command => ({ kind: 'input', origin: 'local' as const, threadId: mainThreadId(botId), key, request: key, sender: 'owner' });
       const targets = async (turnId: string) => ((await subject.state()).schemas[turnId] as {
-        properties: { delegate: { items: { properties: { to: { enum: string[] } } } } } }).properties.delegate.items.properties.to.enum;
+        properties: { delegate?: { items: { properties: { to: { enum: string[] } } } } } }).properties.delegate?.items.properties.to.enum;
       await subject.change(state => {
         state.team.external = { revision: 1 };
         state.team.bots.b!.autonomy = 'auto';
-        state.turns.qb = { id: 'qb', root: 'qb', botId: 'b', threadId: mainThreadId('b'), source: 'user', request: 'Later', hop: 0, status: 'queued', authority: 'owner' };
+        state.turns.qb = { id: 'qb', root: 'qb', botId: 'b', threadId: mainThreadId('b'), ordinal: ++state.threads[mainThreadId('b')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Later', hop: 0, status: 'queued', authority: 'owner' };
         state.questions.qb = { id: 'qb', turnId: id, value: { question: 'Go?', answerKind: 'text' } };
         state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: ['main', 'b'] }), messages: [] };
       });
@@ -562,14 +545,14 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       const own = await commit(subject, input('main', 'k2')) as string;
       const round = await commit(subject, { kind: 'room_input', key: 'm1', roomId: 'r', text: 'Hello', mentions: 'all' }) as string;
       await settled(subject);
-      expect(await targets(own)).toEqual(['main']);
+      expect(await targets(own)).toBeUndefined();
       const team = (await subject.state()).team, seat = team.rounds[round]!.seats[0]!;
       expect(team.rounds[round]!.seats.map(id => team.seats[id]!.botId)).toEqual(['main']);
       // A room_call that names the suspended Bot from a closed round (a late seat) is refused, and opens no round. The seat
       // Turn's schema froze before the suspension, so it still offers b.
       await subject.change(state => {
         state.team.rounds[round]!.closed = true; state.team.bots.main!.autonomy = 'auto';
-        const turn = state.turns[seat] = { id: seat, root: round, source: 'room_slot', botId: 'main', request: 'Hello', hop: 0,
+        const turn = state.turns[seat] = { id: seat, root: round, source: 'room_slot', origin: 'local' as const, botId: 'main', request: 'Hello', hop: 0,
           status: 'succeeded', conclusion: 'succeeded', reported: true, authority: 'bot' };
         const { participation: _, ...b } = state.team.bots.b!;
         state.schemas[seat] = outcomeSchema('main', { ...state, team: { ...state.team, bots: { ...state.team.bots, b } } }, turn);
@@ -586,7 +569,7 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
       const restored = await commit(subject, input('b', 'kb')) as string, next = await commit(subject, input('main', 'k3')) as string;
       await settled(subject);
       expect(await subject.intent(restored)).toMatchObject({ key: restored });
-      expect(await targets(next)).toEqual(['main', 'b']);
+      expect(await targets(next)).toEqual(['b']);
     });
 
     it('archives a room that a rooms-mode snapshot no longer lists: its seats are removed, a started seat\'s speech is audit only (#1321)', async () => {
@@ -661,11 +644,11 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
     });
 
     for (const tried of [false, true]) {
-      it(`resolves a Main Bot cancel of ${tried ? 'a tried' : 'an untried'} target from a later owner Turn's outcome once the target concluded`, async () => {
+      it(`resolves an originator cancel of ${tried ? 'a tried' : 'an untried'} target from a later Turn's outcome once the target concluded`, async () => {
         const { subject, id, delegation } = await delegated();
         if (tried) await subject.submit(id);
         await owner(subject, 'r2', { cancel_delegation: [{ delegationId: id }] });
-        expect(await delegation()).toMatchObject({ cancel: { reason: 'main_bot_cancelled', targetTurnId: id } });
+        expect(await delegation()).toMatchObject({ cancel: { reason: 'initiator_cancelled', targetTurnId: id } });
         if (tried) {
           const open = await delegation();
           expect(open).not.toHaveProperty('verdict');
@@ -673,7 +656,7 @@ export function settlementVectors({ describe, it, expect }: VectorTestApi, name:
         }
         await subject.conclude(id, 'cancelled', 'cancelled');
         await settled(subject);
-        expect(await delegation()).toMatchObject({ verdict: 'cancelled', reason: 'main_bot_cancelled', status: 'resolved' });
+        expect(await delegation()).toMatchObject({ verdict: 'cancelled', reason: 'initiator_cancelled', status: 'resolved' });
       });
     }
   });
@@ -791,7 +774,7 @@ export function coalesceVectors({ describe, it, expect }: VectorTestApi, name: s
       const subject = await open(policy);
       await subject.change(state => {
         Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'First', hop: 0, status: 'queued', authority: 'owner' };
       });
       await subject.sync(VECTOR_NOW);
       return subject;
@@ -901,7 +884,7 @@ export function cardVectors({ describe, it, expect }: VectorTestApi, name: strin
       expect((await subject.state()).cards.c1).toMatchObject({ state: 'pending' });
       expect(await subject.projection('card:c1:expired')).toEqual([]);
       await subject.change(state => {
-        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+        state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'First', hop: 0, status: 'queued', authority: 'owner' };
       });
       await subject.sync(VECTOR_NOW + 10);
       const state = await subject.state();
@@ -924,7 +907,7 @@ export function cardVectors({ describe, it, expect }: VectorTestApi, name: strin
       await subject.sync(VECTOR_NOW);
       const state = await subject.state();
       expect(await subject.projection('card:c1:rejected')).toEqual([expect.objectContaining({ id: 'c1', state: 'rejected' })]);
-      expect(state.turns[result]).toMatchObject({ id: result, root: 't1', source: 'action_result', botId: 'main', hop: 0, authority: 'owner',
+      expect(state.turns[result]).toMatchObject({ id: result, root: 't1', source: 'action_result', origin: 'local' as const, botId: 'main', hop: 0, authority: 'owner',
         request: JSON.stringify({ cardId: 'c1', state: 'rejected' }) });
       expect(await subject.intent(result)).toMatchObject({ key: result });
       const before = await subject.stored();
@@ -986,7 +969,7 @@ export function roomVectors({ describe, it, expect }: VectorTestApi, name: strin
       expect(await seats()).toMatchObject([{ botId: 'b', status: 'queued', released: false, deadline: VECTOR_NOW + ROOM_GRACE_MS },
         { botId: 'main', status: 'waiting', released: false }]);
       const state = await subject.state();
-      expect(state.turns[first]).toMatchObject({ id: first, root: first, source: 'room_slot', botId: 'b', hop: 0, authority: 'bot',
+      expect(state.turns[first]).toMatchObject({ id: first, root: first, source: 'room_slot', origin: 'local' as const, botId: 'b', hop: 0, authority: 'bot',
         request: JSON.stringify({ roomId: 'r', roundId: round.id, request: 'Hello', requestFrom: 'user' }) });
       expect(await subject.intent(first)).toMatchObject({ key: first, source: 'bot' });
       expect(state.turns[second]).toBeUndefined();
@@ -1059,7 +1042,7 @@ export function roomVectors({ describe, it, expect }: VectorTestApi, name: strin
       const { subject, second, seats } = await opened();
       // The second seat Turn exists without an intent: the room step has not queued it, so nothing froze it.
       await subject.change(state => {
-        state.turns[second] = { id: second, root: second, source: 'room_slot', request: '{}', botId: 'main', hop: 0, authority: 'bot', status: 'queued' };
+        state.turns[second] = { id: second, root: second, source: 'room_slot', origin: 'local' as const, request: '{}', botId: 'main', hop: 0, authority: 'bot', status: 'queued' };
         state.team.rooms.r!.members = ['b'];
       });
       await subject.sync(VECTOR_NOW);
@@ -1417,7 +1400,7 @@ export function homeVectors({ describe, it, expect }: VectorTestApi, name: strin
       const h = await opened();
       // Bot `b` runs at revision 2 already, so its Turn freezes; its operation for revision 2 is still pending.
       await h.subject.change(state => { state.team.bots.b!.readyRevision = '2'; });
-      const turn = await h.subject.commit({ scope: h.subject.scope, commandId: 'busy-b', command: { kind: 'input', threadId: mainThreadId('b'), key: 'busy', request: 'Work', sender: 'owner' } });
+      const turn = await h.subject.commit({ scope: h.subject.scope, commandId: 'busy-b', command: { kind: 'input', origin: 'local' as const, threadId: mainThreadId('b'), key: 'busy', request: 'Work', sender: 'owner' } });
       const turnId = (turn.disposition as { value: string }).value;
       await h.subject.sync();
       expect(await h.subject.intent(turnId)).toBeDefined();

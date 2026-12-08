@@ -16,6 +16,13 @@ export interface PushRoute {
  * promotes it to `pending`; a Turn whose intent concludes otherwise rejects it as `outcome_not_applied`.
  */
 export type DeliveryState = 'staged' | 'pending' | 'sending' | 'accepted' | 'rejected' | 'unknown';
+/** Structured `needs_you` IM notification payload for an executor thread (ADR-057 D10 R9). */
+export interface ThreadNeedsYouNotice {
+  readonly threadId: string;
+  readonly title: string;
+  readonly reason: string;
+  readonly link: string;
+}
 /** `turnId` is the Turn that queued the delivery. Retention keeps the delivery with that Turn's root. */
 export interface Delivery {
   id: string; taskId: string; turnId: string; messageId: string; body: string;
@@ -23,6 +30,8 @@ export interface Delivery {
   route: { kind: 'reply'; inboundId: string } | { kind: 'push'; pushRouteId: string };
   state: DeliveryState; attempts: number; nextAttemptAt?: number;
   platformMessageId?: string; code?: string; resendOf?: string;
+  /** Present on executor thread `needs_you` notifications (ADR-057 D10 R9). */
+  notice?: ThreadNeedsYouNotice;
 }
 /** A rejection is authoritative. An exception leaves delivery acceptance unknown. */
 export interface ChannelPort {
@@ -38,8 +47,9 @@ export interface ChannelOptions {
   /** Business send deadline. The default is 15 seconds. */
   sendTimeoutMs?: number;
   /**
-   * ADR-057 D4a: the app link of a thread. The channel carries only each Bot's `main` thread; a Turn of another thread sends
-   * one notice with the thread title and this link. Absent: such Turns send nothing to the channel.
+   * ADR-057 D10 R9: the app link of a thread. The IM channel carries only each Bot's `main` thread plus `needs_you`
+   * notifications (title, reason, link) for executor threads; normal per-Turn executor replies are never sent to IM.
+   * Absent: non-`main` threads send nothing to the channel.
    */
   threadLink?: (threadId: string) => string;
 }

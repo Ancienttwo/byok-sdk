@@ -219,7 +219,7 @@ export type WatchSourceBinding =
    - **`WatchHub` DO 写入期扇出校验、`#ingestPush` 与换代封存协同（ADR-059 D5）**：
      - **写入期扇出上限（`PUT /v1/watches/:id` → `409 watch_push_fanout_limit`）**：在 `WatchHub.#put`（`packages/watch-worker/src/worker/hub.ts:318-356`，紧邻既有 `WATCH_HUB_ROWS_MAX = 256` 的 `409 watch_limit` 检查 `:336-338`）中，对 `signed_vendor_push` Watch 统计同 `(sourceId, canonical params)` 的其他未移除行（排除正在更新的 `watchId` 自身）；若已达 **`WATCH_PUSH_FANOUT_MAX = 32`**，直接以 **`409 watch_push_fanout_limit`** 拒收（扩充 `WatchRouteErrorCode` `packages/protocol/src/watch.ts:895-897`，并同步在 K8 `proposeWatch` `packages/bot-collaboration/src/rules/watches.ts:155-179` 做前置校验）。这保证每条有效推送都能在 10 ms CPU 内完整评估全部匹配 Watch，**杜绝运行时静默截断第 33 条 Watch**。
      - 校验 `#current(deployment.generation)`（`hub.ts:127,428-441`）；退休代返回 `404`（旧代已封存且收件箱为空时，`#current` `:435` 同步执行 `DELETE FROM push_dedupe` 清理去重表）。
-     - **封存期严格拒收**：当 `meta.sealed === 1` 时，`#ingestPush` 立即返回 `503 generation_sealed`（附 `Retry-After: 5`），**不写 `push_dedupe`、不写 `inbox`**。这保证了 ADR-059 D5 的换代不变量：旧代封存后 `latestSeq` 绝对终结、不会在读空期间混入新的推送命中；供应商按标准 webhook 重试机制在切代完成后重投至新代。
+     - **封存期严格拒收**：旧代主动封存、新代（`generation > 1`）初始封存，均返回 `503 generation_sealed`（附 `Retry-After: 5`），**不写 `push_dedupe`、不写 `inbox`**。旧代的 `latestSeq` 在读空期间保持冻结；新代等账本中的 Watch 全部恢复后才评估供应商重试。同一封存状态也暂停拉取 alarm。第 1 代初始开放。
      - 单次 `transactionSync`：
        1. 查 `push_dedupe`（存在且 `expires_at >= receivedAt` 即返 `200 { accepted: true, duplicate: true }`，0 行写）；
        2. 扫描 `watches`（上限 `WATCH_HUB_ROWS_MAX = 256`，保持无二级索引以不增加每次检查的行写，`hub.ts:67-68`）找出 `state = 'active'`、`config.source.id === sourceId`、规范 `config.source.params` 完全相等且 `health !== 'inbox_full'` 的 Watch（写入期已锁定 ≤ `WATCH_PUSH_FANOUT_MAX = 32`）；
@@ -239,6 +239,8 @@ export type WatchSourceBinding =
 - **统一收件箱行**：拉取与推送命中写入完全相同的 `inbox (seq, watch_id, version, checked_at, as_of, value, previous)` 表（`packages/watch-worker/src/worker/hub.ts:77`），不新增通道专用列，不把供应商原始字段带入收件箱。推送命中的 `checked_at` 记录 Worker 接收并评估该推送的 epoch ms，`as_of` 记录已验签的数据时间。
 - **`watch-inbox.v1` 线协议零改动**：`WATCH_INBOX_PROTOCOL = 1`（`packages/protocol/src/watch.ts:30`）、`GET /v1/inbox`、`POST /v1/inbox/ack`、`GET /v1/status`（`nextCheckAt` 已允许 `null`，`:834,976`）、`GET /v1/doorbell` 以及换代接口 `POST /v1/generation/seal`、`/v1/generation/resume` 的请求/响应形状与 `parseWatch*` 校验器（`packages/protocol/src/watch.ts:930-996`）**逐字节不变**。推送评估计入 `status.usage.checks`，其 DO 行写计入 `status.usage.rowWrites`，`status.usage.alarms` 保持仅计 DO alarm（见 O5）。
 - **Host 出站拉取零改动**：`WatchInboxReader`（`packages/watch-worker/src/inbox.ts:93-103`，实现 `createWatchInboxReader` `:117-293`）继续纯出站读取 `/v1/inbox` 与 WebSocket 门铃，桌面 Host **不开任何入站端口、不启用 Tunnel**（守住 `docs/spec.md:36-58`）；K8 `recordWatchHits`（`packages/bot-collaboration/src/rules/watches.ts:319-341`）的先提交后 ack（`inbox.ts:162-165`）、按 `(bindingId, generation, seq)` 去重以及离线 `inbox_full = 16` 补送机制全部原样生效。
+
+- **新代恢复完成信号**：新代封存期间接受 `PUT /v1/watches/:id`。Host 在所有未移除的 Watch 恢复后调用现有 `POST /v1/generation/resume { generation }`；账本为空时也要调用。恢复失败时，在同一代重试剩余的写入；收到 resume 回执后才清除恢复记录。
 
 ### D4. 安全边界、红线、残余风险与零兼容切代
 
@@ -267,6 +269,7 @@ export type WatchSourceBinding =
 
 ### D5. 原则核对、版本影响与实施切片
 
+- **换代顺序**：封存并读空旧代、部署初始封存的新代、恢复全部 Watch、恢复推送与拉取求值。Host 持久化剩余 Watch ID；空的 `restoring` 表示恢复写入已完成，仍待确认 resume，重启后可以重试此幂等操作。
 - **唯一事实来源**：数值载荷与参数校验仅在 `@byok-sdk/protocol/watch`；条件状态机仅有一份实现；时区仅存顶层 `descriptor.tz`；可管理密钥列表（必填 `descriptor.secrets` + 可选 `previousSecret`）由 `@byok-sdk/protocol/watch` 单一辅助函数派生；推送防重放仅在 `WatchHub` DO `push_dedupe`；扇出上限 `WATCH_PUSH_FANOUT_MAX = 32` 权威在 `PUT /v1/watches/:id` 写入期（K8 `proposeWatch` 镜像前置校验）；命中送达去重仅在 K8 `recordWatchHits` 的 `(bindingId, generation, seq)`；验签密钥仅由 custody 进程经 `cf` 写入与删除。
 - **合约、线协议与存储版本影响（基于 `main@730c5a1d5`，当前发布 train `0.48.0`，`packages/protocol/package.json:3`）**：
 
@@ -279,7 +282,7 @@ export type WatchSourceBinding =
   | K8 账本格式 `K8_FORMAT`（`packages/bot-collaboration/src/compaction.ts:30`） | `8`（#2856 落地后为 `9`） | **在落地时的当前值上加 1**（#2856 先合入则为 `10`；无迁移器） | 持久化的 `Watch.config`（`watches.rows`、`watches.checks`、`Card.watch.config`）与 `WatchCard.preview` 形状变更；沿用 ADR-057 D9 / ADR-059 D12，旧账本以 `host_store_format_unsupported` 拒开 |
   | `WatchHub` DO 迁移标签 `WATCH_HUB_MIGRATION_TAG`（`packages/watch-worker/src/env.ts:13`） | `'v1'` | **不变** | `WatchHub` 已是 SQLite DO 类；`push_dedupe` 随新 `templateDigest` 在新一代实例 `<bindingId>:<generation+1>` 建表，走 ADR-059 D5 封存切代，不做 DO 迁移 |
   | 桌面 Host SQLite `SCHEMA_VERSION`（`examples/desktop-bot-app/src/host/store/store.ts:25`） | `12` | **不变** | `bot_connectors` 表（`:80-81`）只存每 Bot 连接开关，不存 Watch 配置或密钥 |
-  | 桌面绑定记录 `watch-binding.json` `schemaVersion`（`examples/desktop-bot-app/src/host/watch/binding.ts:58`） | `1` | **不变** | 验签密钥与轮换槽共用 `secretsInWorker` 字符串数组（`:35,70`），不新增持久化字段 |
+  | 桌面绑定记录 `watch-binding.json` `schemaVersion`（`examples/desktop-bot-app/src/host/watch/binding.ts:58`） | `1` | **保持 `1`** | 验签密钥与轮换槽共用 `secretsInWorker`；现有 `restoring` 数组允许为空，表示待确认新代 resume |
   | 桌面 Bridge `BRIDGE_VERSION`（`examples/desktop-bot-app/src/bridge/protocol.ts:28`） | `22`（#2856 落地后递增） | **在落地时的当前值上加 1** | `WatchView`（`examples/desktop-bot-app/src/host/watch/types.ts:44-65`）展示推送端点 URL、可选轮换槽与推送用量提示；`WatchMethods`（`examples/desktop-bot-app/src/bridge/domains/watch.ts:13-36`）新增 `watch.deleteSecret` 清除退役 `previousSecret` |
 
 - **签核后计划切片**：
@@ -296,7 +299,7 @@ export type WatchSourceBinding =
 | 供应商验签密钥与收件方绑定密钥只能由 custody 进程经 `cf` 写入或移除，且命名不得以 `BYOK_WATCH_` 开头；必填密钥列在 `descriptor.secrets`，可选 `previousSecret` 槽位独立声明在 `channel.auth`；密钥严禁流入 Host 内存、账本或模型 | Host 或模型受损时无法窃取供应商验签密钥伪造推送，也无法触碰模板系统密钥（ADR-058 D5）；`checkedConfig` 不会因未配置可选轮换旧槽而误拦正常建卡 | 下游在 `descriptor.secrets` 声明必填密钥名、在 `channel.auth.previousSecret` 声明可选轮换槽，由 Settings 页面的 custody 表单收集并下发；密钥轮换结束后调用 `deleteWatchSecret` 清除 `previousSecret` |
 | 推送去重必须在 `WatchHub` DO 进入 `stepCondition` 前通过确定性 `dedupeKey` 与有界 `push_dedupe` 表（`expires_at = Math.max(receivedAt, verifiedTs) + replayWindowSec * 1000`）完成，禁止修改 `watch-inbox.v1` 线协议或在 K8 层做推送去重 | 供应商 webhook 重试（含正向时钟偏斜下的重放）不会污染 `sustain`/`previous`/`cooldown` 状态机，且 `watch-inbox.v1` 与 Host `WatchInboxReader` 零破坏 | 下游在 `WatchPushChannel` 中为稳定事件 ID 供应商声明 `vendor_event_id` 并提取签过名的事件 ID；无稳定 ID 时声明 `canonical_payload_hash` 使用规范数值元组哈希 |
 | 同一 `(sourceId, params)` 的推送扇出上限 `WATCH_PUSH_FANOUT_MAX = 32` 必须在 `PUT /v1/watches/:id` 写入期以 `409 watch_push_fanout_limit` 强校验，禁止在推送求值期静默截断 | 单次推送恒在 10 ms CPU 与 ≤ 130 行写内评估全部匹配 Watch，且绝不静默漏报第 33 条 Watch | 下游在建卡期（K8 `proposeWatch`）与写入期（Worker `#put`）统一向上限对齐，超限时向 Owner 明确报错而非静默丢弃 |
-| `WatchHub` 在 `meta.sealed === 1` 时必须以 `503 generation_sealed` 拒收推送且不写 `push_dedupe`/`inbox` | 模板升级换代期间旧代 `latestSeq` 严格冻结，保证换代不丢命中、不产生双代并发写（ADR-059 D5） | 供应商按标准 webhook 5xx 重试策略在切代完成后重投至新代；下游测试需覆盖封存期推送拒收与切代后重试送达 |
+| `WatchHub` 在封存或等待恢复时必须以 `503 generation_sealed` 拒收推送且不写 `push_dedupe`/`inbox` | 旧代 `latestSeq` 严格冻结，新代恢复全量 Watch 后才接受事件（ADR-059 D5） | Host 写回全部 Watch 后调用 `resumeWatchGeneration`；供应商按 webhook 5xx 重试策略重投，下游测试覆盖封存、新代恢复和重试送达 |
 | 推送 Watch 仍必须通过 `stepCondition`、`cooldown >= 15m` 与 `WATCH_INBOX_PER_WATCH = 16`，命中 Turn 仅限回复与 `ask_user` | 每 Bot 模型调用速率与 DO 收件箱存储始终有界，外部推送无法直接触发效应动作（ADR-059 D7、D8） | 需要单次推送即提醒的下游把 `sustain` 设为 `1` 并设定适当阈值与 `cooldown`；命中后若需执行外部操作，由 Bot 通过 `ask_user` 请 Owner 确认后在 owner Turn 中执行 |
 | 不得为兼容 v1 而在 `WatchSourceDescriptor` 或 `WatchConfig` 保留顶层可选 `cadence`/`every`/`window` 或新增 `kind` 字段 | 单一配置权威，杜绝「推送 Watch 带无效轮询周期」或「拉取源缺日历」的非法混合状态 | 下游模板升级时一次性把 `jsonNumberSource(desc, spec)` 迁移为 `do_alarm_pull` 通道绑定，并随新 `templateDigest` 走标准封存切代 |
 

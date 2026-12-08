@@ -140,7 +140,7 @@ appliesTo:
   - **下游如何在此限制内完成同样的事**：命中后需要多步调查、交叉查证或整理报告时，模型在命中 Turn 直接 `open_thread` 开展分析；若分析结论需要执行外部修改，就在线程内由权限确认卡或 `ask_user` 请 owner 确认后执行。
 - **优先级。** `isAutonomous` 包含 `source === 'watch'`，命中 Turn 排在 owner 输入与 `main` 之后。
 - **过期版本和已移除的 Watch。** 命中的 `version` 不是当前版本，或者 Watch 已移除时：照常记 `WatchHit` 并 ack，但不触发 Turn；线程里显示「已被新配置取代」或「监察已移除」。
-- **状态。** 线程状态仍只由 `threadStatus` 算（ADR-057 D6）。命中 Turn 结束后为 `ready_for_review`；提出问题为 `needs_you`；空闲时为 `idle`，原因里显示最近一次读 `/v1/status` 得到的最后检查时间与下次检查时间（作为 facts 传入，不存账本）。暂停、`inbox_full` 和 `calendar_expired` 照原样显示。
+- **状态。** 线程状态仍只由 `threadStatus` 算（ADR-057 D9）。命中 Turn 结束后为 `ready_for_review`；提出问题为 `needs_you`；空闲时为 `idle`，原因里显示最近一次读 `/v1/status` 得到的最后检查时间与下次检查时间（作为 facts 传入，不存账本）。暂停、`inbox_full` 和 `calendar_expired` 照原样显示。
 
 **D8. 上限，不另设按小时运行上限。**
 
@@ -187,7 +187,7 @@ appliesTo:
 **D12. 版本、spec 与发布。**
 
 - `docs/spec.md` 明确区分：K4、daemon 和嵌入式服务器不解释周期日程；`@byok-sdk/watch-worker` 在用户 Worker 中按本 ADR 规则解释监察日历。
-- protocol（配置、条件、`checkWatchConfig`、目录类型、draft schema、`projectWatchUsage`）、bot-collaboration（`Watch`、`WatchHit`、`watch` 线程与 Turn、`open_thread` 放开、`ContextPack.watches`、`recordWatchHits`）和 watch-worker 在同一 train 发布，账本格式变更不写迁移器，旧格式拒绝打开（ADR-057 D9）。
+- protocol（配置、条件、`checkWatchConfig`、目录类型、draft schema、`projectWatchUsage`）、bot-collaboration（`Watch`、`WatchHit`、`watch` 线程与 Turn、`open_thread` 放开、`ContextPack.watches`、`recordWatchHits`）和 watch-worker 在同一 train 发布，账本格式变更不写迁移器，旧格式拒绝打开（ADR-057 D11）。
 
 **D13. 对下游的限制，以及下游如何在限制内完成同样的事。**
 

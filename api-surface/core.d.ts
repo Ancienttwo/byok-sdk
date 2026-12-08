@@ -112,6 +112,7 @@
 //   PresenceHintInput -> dist/presence.d.ts
 //   PresenceLevel -> dist/presence.d.ts
 //   PresenceRuntimeCapabilities -> dist/presence.d.ts
+//   PresenceRuntimeUnavailableFact -> dist/presence.d.ts
 //   PresenceStore -> dist/presence.d.ts
 //   Principal -> dist/principals.d.ts
 //   ProviderProvisioningExpectedProfile -> dist/sealed-provider-secret.d.ts
@@ -194,6 +195,7 @@
 //   deviceProofCanonicalClaims -> dist/attestation.d.ts
 //   deviceProofSigningInput -> dist/attestation.d.ts
 //   freezePresenceHarnessFact -> dist/presence.d.ts
+//   freezePresenceRuntimeUnavailable -> dist/presence.d.ts
 //   hasCapability -> dist/capabilities.d.ts
 //   isCanonicalTimestamp -> dist/time.d.ts
 //   isContentHash -> dist/blob.d.ts
@@ -989,8 +991,8 @@ export { BOARD_STATUSES, isLegalBoardTransition, } from './board.js';
 export type { BoardClaimInput, BoardItem, BoardItemInput, BoardListQuery, BoardPage, BoardStatus, BoardStatusUpdateInput, BoardStore, BoardUnclaimInput, } from './board.js';
 export { TRUTH_RECORD_KINDS } from './truth.js';
 export type { SnapshotWriteInput, TerminalWriteInput, TruthBodyRef, TruthManifestEntry, TruthManifestQuery, TruthRecord, TruthRecordKind, TruthRecordSelector, TruthStore, } from './truth.js';
-export { freezePresenceHarnessFact, PRESENCE_LEVELS } from './presence.js';
-export type { PresenceHint, PresenceHintInput, PresenceLevel, PresenceRuntimeCapabilities, PresenceHarnessFact, PresenceStore, TenantReadinessDevice, TenantReadinessPresence, TenantReadiness, } from './presence.js';
+export { freezePresenceHarnessFact, freezePresenceRuntimeUnavailable, PRESENCE_LEVELS } from './presence.js';
+export type { PresenceHint, PresenceHintInput, PresenceLevel, PresenceRuntimeCapabilities, PresenceHarnessFact, PresenceRuntimeUnavailableFact, PresenceStore, TenantReadinessDevice, TenantReadinessPresence, TenantReadiness, } from './presence.js';
 export { CONTENT_HASH_PATTERN, OBJECT_KEY_PREFIX_PATTERN, contentHash, isContentHash, isLegalObjectTransition, objectKeyPrefix, tenantObjectKey, } from './blob.js';
 export type { ContentHash, ObjectCommitInput, ObjectKeyPrefix, ObjectListQuery, ObjectManifestEntry, ObjectManifestInput, ObjectReference, ObjectReferenceInput, ObjectState, ObjectStore, } from './blob.js';
 export { STORAGE_ERROR_CODES, STORAGE_ERROR_HTTP_STATUS, } from './quota.js';
@@ -1165,6 +1167,7 @@ export interface PresenceHarnessFact {
     readonly id: string;
     readonly version?: string;
     readonly authPresent?: boolean;
+    readonly readerResourceFolders?: boolean;
     readonly capabilities: PresenceRuntimeCapabilities;
     readonly versionPolicy?: {
         readonly state: 'allow' | 'block';
@@ -1172,6 +1175,12 @@ export interface PresenceHarnessFact {
     };
 }
 export declare function freezePresenceHarnessFact(runtime: PresenceHarnessFact): PresenceHarnessFact;
+export interface PresenceRuntimeUnavailableFact {
+    readonly id: string;
+    readonly cause: string;
+    readonly retryable: boolean;
+}
+export declare function freezePresenceRuntimeUnavailable(entries: readonly PresenceRuntimeUnavailableFact[]): readonly PresenceRuntimeUnavailableFact[];
 export interface TenantReadinessPresence {
     readonly level: PresenceLevel;
     readonly detail?: string;
@@ -1179,6 +1188,7 @@ export interface TenantReadinessPresence {
     readonly clientVersion?: string;
     readonly protocolVersions?: readonly number[];
     readonly harnesses?: readonly PresenceHarnessFact[];
+    readonly runtimeUnavailable?: readonly PresenceRuntimeUnavailableFact[];
     readonly observedAt: string;
     readonly expiresAt: string;
 }
@@ -1206,6 +1216,7 @@ export interface PresenceHint {
     readonly clientVersion?: string;
     readonly protocolVersions?: readonly number[];
     readonly harnesses?: readonly PresenceHarnessFact[];
+    readonly runtimeUnavailable?: readonly PresenceRuntimeUnavailableFact[];
     readonly observedAt: string;
     readonly expiresAt: string;
 }
@@ -1217,6 +1228,7 @@ export interface PresenceHintInput {
     readonly clientVersion?: string;
     readonly protocolVersions?: readonly number[];
     readonly harnesses?: readonly PresenceHarnessFact[];
+    readonly runtimeUnavailable?: readonly PresenceRuntimeUnavailableFact[];
     readonly ttlMs: number;
     readonly minimumIntervalMs: number;
 }

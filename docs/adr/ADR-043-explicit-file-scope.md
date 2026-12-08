@@ -8,19 +8,19 @@ appliesTo:
 ---
 # ADR-043：#1061 显式授权的文件范围（设计 / 威胁模型）
 
-> **已取代**：已被 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 取代；Host 可配置的 `ToolAuthorizationPolicy.fileScope` 与 `Daemon.setAgentFileScope` 计划在 P1 删除。
-> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2b 及 Owner 2026-12-07 决定）废止本 ADR 的公开策略，删除按 Agent 的文件范围一节。
+> **已取代**：已被 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 取代；公开的 `ToolAuthorizationPolicy.fileScope`、`Daemon.setAgentFileScope` 与 `RuntimeAdapterDescriptor.fileScope` 已删除。
+> **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2b 及 Owner 2026-12-07 决定）废止本 ADR 的公开策略，删除公开按 Agent 的文件范围策略与 API。
 > **来源**：PR [#1204](https://github.com/Ancienttwo/byok-sdk/pull/1204)；issue [#1061](https://github.com/Ancienttwo/byok-sdk/issues/1061)。移入自已退役 plans 目录（#1291）。
 
 ## 取代说明（#2856）
 
-- **资源文件夹采用 Orca 模式（#2856 R2b）。** Bot 资源文件夹不依赖 `fileScope` 或 `Daemon.setAgentFileScope`，所有白名单 provider（Claude Code、Codex、agy、Pi）均可使用。资源文件夹作为线程的额外工作目录交给各 runtime；资源文件夹为 git 仓库时，每个线程在自己的 run 目录下建立独立 git worktree 隔离并行修改（线程关闭时清理）；写入由各 runtime 原生沙盒限制在「线程 run 目录 + 资源文件夹」，读取不设路径围栏。
-- **公开策略与 API 删除。** 核查本仓库 `packages/` 与 `examples/` 后，公开的 `ToolAuthorizationPolicy.fileScope` 与 `Daemon.setAgentFileScope` 除 `examples/desktop-bot-app` 的 Bot 资源路径（已由 R2b 取代）外没有下游消费方；`ToolAuthorizationPolicy.fileScope`、`Daemon.setAgentFileScope`、`daemon-config.schema.json` 的 `fileScope` 项与 `RuntimeAdapterDescriptor.fileScope` 能力门禁在 P1 删除（外部下游仓库若仍有引用，须在 P1 动工前确认）。
-- **仅保留 `packages/client` 内部的两处底层守卫复用（非公开策略）**：
-  1. **[ADR-050](./ADR-050-dream-native-session-input.md) 的做梦 `memory` lane（内部 `MemoryFileScope`）**：`packages/client/src/daemon/task-runner/offer-launch.ts` 与 `packages/client/src/bin/pi-memory-lane.ts` 使用内部 `mode: 'memory'` 守卫将 Pi 做梦会话限定在 `MEMORY.md` 与 `notes/`。
+- **资源文件夹采用按 offer 的 `resourceFolders` 与分离 worktree（#2856 R2b）。** Bot 资源文件夹通过 `DaemonOfferOptions.resourceFolders` 与 `RuntimeAdapterDescriptor.readerResourceFolders` 提供，覆盖声明 `readerResourceFolders: true` 的白名单 provider（Claude Code 经 `--add-dir`、Codex 经 `workspace-write` 可写根目录与 `additionalDirectories`、普通 Pi 经内部 reader 守卫、agy 按 Host 顺序取第一个 git 资源 worktree 为主 `cwd` 且对非 git 文件夹以 `resource_folder_requires_git_on_agy` 拒绝）。资源文件夹为 git 仓库时，每个线程在 `<runDir>/.byok-resource-worktrees/<sha256(source)>` 下使用独立分离 git worktree 隔离并行修改（取消固定后经 `reclaimReleasedReaderWorktrees` 清理）；写入由各 runtime 原生沙盒（或普通 Pi 内部 reader 守卫）限制在「线程 run 目录 + 资源文件夹」，读取不设路径围栏。
+- **公开策略与 API 已删除。** 公开的 `ToolAuthorizationPolicy.fileScope`、`Daemon.setAgentFileScope`、`RuntimeAdapterDescriptor.fileScope`、`FileScopePolicyError`、`ToolFileAccess`、`ToolFileScope`、`ToolFileScopeRoot`、`invalid_file_scope`、durable Pi 的 `fileScope` 以及 `daemon-config.schema.json` 的 `fileScope` 项已全部删除。
+- **仅保留 `packages/client` 内部的两处底层守卫（非公开策略）**：
+  1. **[ADR-050](./ADR-050-dream-native-session-input.md) 的做梦 `memory` lane（内部守卫）**：`packages/client/src/daemon/task-runner/offer-launch.ts` 与 `packages/client/src/bin/pi-memory-lane.ts` 使用内部 `mode: 'memory'` 守卫将 Pi 做梦会话限定在 `MEMORY.md` 与 `notes/`。
      - **保护的不变量**：做梦会话只能整理 Agent 记忆文件，不得触碰 `.byok` 内部状态或宿主任意路径。
      - **下游如何在此限制内完成同样的事**：下游通过启用做梦功能间接使用该内部 lane，不配置公开 `fileScope` 策略。
-  2. **#2856 R2 的 Pi `memory-reader` 线程 home 只读隔离**：若 Pi 作为并行 `memory-reader` 线程运行时缺少原生 OS 沙盒，Pi adapter 需要内部守卫把 Agent home 保持只读、把写入限在线程 run 目录与资源文件夹。
+  2. **#2856 R2 的普通 Pi `memory-reader` 线程 home 只读隔离**：`packages/client/src/daemon/task-runner/offer-launch.ts` 与 `packages/client/src/bin/file-scope-extension.ts` 为缺少原生 OS 沙盒的普通 Pi `memory-reader` 线程提供内部守卫，使 Agent home 保持只读，并把写入限在线程 run 目录与 Bot 资源文件夹（同时允许读取 `skills` 根目录）。
      - **保护的不变量**：并行执行线程不直接覆写 Bot 的 `MEMORY.md` 与 `notes/`，记忆写入仍由 `main` 唯一 writer 承担。
      - **下游如何在此限制内完成同样的事**：线程把需要记住的事实写进回报交由 `main` 决定是否调用 `memory_save`，不直接修改 Agent home 内的记忆文件。
 

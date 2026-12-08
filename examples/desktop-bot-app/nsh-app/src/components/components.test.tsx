@@ -37,7 +37,16 @@ describe("app components on the kit", () => {
       const hostPlatform = app.texts().find((text) => text.startsWith("Platform: "));
       expect(hostPlatform).toBeDefined();
       expect(app.spanStyle("id:cjk-markdown >> text:中文测试").fontFamily)
-        .toBe(hostPlatform === "Platform: windows" ? "Microsoft YaHei UI" : undefined);
+        .toBe(hostPlatform === "Platform: windows" ? "Microsoft YaHei UI" : "Geist");
+    }
+  });
+
+  test("sets the Bot's replies in the bundled serif, its Chinese face listed after the Latin one, on every OS", async () => {
+    for (const platform of ["windows", "macos"] as const) {
+      const app = await open("./components.fixture.tsx", { platform, width: 1000, height: 600, colorScheme: "light" });
+      const style = app.spanStyle("id:serif-markdown >> text:回复正文");
+      expect(style.fontFamily).toBe("Source Serif 4, Noto Serif SC");
+      expect(style.fontSize).toBe(15);
     }
   });
 });

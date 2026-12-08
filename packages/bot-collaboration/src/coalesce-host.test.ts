@@ -2,6 +2,7 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { deliverRoutine, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';
@@ -14,9 +15,10 @@ let bot: BotCollaboration;
 afterEach(async () => { await bot?.close(); await fixture?.close(); });
 /** Real embedded server, HTTP, daemon and submit_result helper, with input coalescing on by default. */
 async function setup(rest: Partial<BotOptions> = {}) {
-  const host = fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot.consume(wake, signal), agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
+  const host = fixture = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions,
+    consume: (wake, signal) => bot.consume(wake, signal), agentMessage: { consume: async () => ({ outcome: 'accepted' }) } });
   const base = template(host.deviceId);
-  bot = new BotCollaboration(host.server, host.ledger, { botId: 'main', execution: { ...base,
+  bot = new BotCollaboration(host.server, host.ledger, { ...testProviderOptions(), botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'coalesce' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } },
     connector: settlingConnector(() => bot), coalesce: {}, dreaming: false, ...rest });
@@ -81,6 +83,26 @@ it('runs three inputs sent while the Bot is busy as one more execution whose ins
   expect(projection(`bot-turn:${a}`)?.value).toMatchObject({ status: 'succeeded', source: 'user', inputIds: [a, b, c] });
 });
 
+it('persists the origin of each input and seals the batch before switching origins', async () => {
+  await setup();
+  const threadId = bot.mainThreadId();
+  const first = await bot.input('busy', 'Long task', { threadId });
+  await running(first);
+  const local = await bot.input('origin-local', 'One', { threadId });
+  const cloud = await bot.input('origin-cloud', 'Two', { threadId, origin: 'cloud' });
+  const cloudAgain = await bot.input('origin-cloud-next', 'Three', { threadId, origin: 'cloud' });
+  expect(cloudAgain).toBe(cloud);
+  const state = bot.snapshot();
+  expect(state.inputBatches?.[local]).toMatchObject({ state: 'sealed', sealReason: 'key_changed', inputIds: [local] });
+  expect(state.turns[local]?.origin).toBe('local');
+  expect(state.inputs?.[cloud]?.origin).toBe('cloud');
+  expect(state.inputBatches?.[cloud]?.inputIds).toHaveLength(2);
+  await bot.cancelTurn(cloud);
+  expect(bot.snapshot().turns[cloud]?.origin).toBe('cloud');
+  await finish(first);
+  await finish(local);
+});
+
 it('counts the window from the first input, puts later inputs in a new batch, and seals early when the Bot is idle (S4)', async () => {
   let now = Date.now();
   const host = await setup({ now: () => now });
@@ -107,34 +129,40 @@ it('counts the window from the first input, puts later inputs in a new batch, an
   expect(host.adapter.starts).toHaveLength(3);
 });
 
-it('seals the open batch before answer, action_result, routine and continuation Turns, in arrival order (S5)', async () => {
+it('seals before answer, action_result and continuation in their own thread while a routine runs separately (S5)', async () => {
   await setup();
-  const setupTurn = await bot.input('setup', 'Ask me and draft a message', { threadId: bot.mainThreadId() });
+  const work = await bot.openThread('main', { requestId: 'work', title: 'Work' });
+  const idInWork = (key: string) => hash(['user', work, key]);
+  const setupTurn = await bot.input('setup', 'Ask me and draft a message', { threadId: work });
   await finish(setupTurn, { ask_user: { question: 'Continue?', answerKind: 'text' },
     confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] });
   const question = Object.values(bot.snapshot().questions)[0]!, card = Object.values(bot.snapshot().cards)[0]!;
   const routineId = await seedRoutine(bot, 'seed', 'Daily report');
   await bot.drain();
-  const first = await bot.input('busy', 'Long task', { threadId: bot.mainThreadId() });
+  const first = await bot.input('busy', 'Long task', { threadId: work });
   await running(first);
-  const [u1, u2, u3, u4] = ['u1', 'u2', 'u3', 'u4'].map(key => idOf(key)) as [string, string, string, string];
-  await bot.input('u1', 'before the answer', { threadId: bot.mainThreadId() });
+  const [u1, u2, u3, u4] = ['u1', 'u2', 'u3', 'u4'].map(key => idInWork(key)) as [string, string, string, string];
+  await bot.input('u1', 'before the answer', { threadId: work });
   await bot.answer(question.id, 'Yes');
-  await bot.input('u2', 'before the decision', { threadId: bot.mainThreadId() });
+  await bot.input('u2', 'before the decision', { threadId: work });
   await bot.decide(card.id, 'rejected');
-  await bot.input('u3', 'before the routine', { threadId: bot.mainThreadId() });
+  await bot.input('u3', 'before the routine', { threadId: work });
   await deliverRoutine(bot, routineId, Date.now());
-  await bot.input('u4', 'before the continuation', { threadId: bot.mainThreadId() });
+  await bot.input('u4', 'before the continuation', { threadId: work });
   await finish(first, { delegate: [{ to: 'main', title: 'Task', request: 'Continue the long task' }] });
   const turns = Object.values(bot.snapshot().turns);
   const of = (source: string) => turns.find(turn => turn.source === source)!.id;
-  // The boundary seal keeps every non-autonomous Turn in arrival order. #1229 item 1 then puts the user input u4,
-  // frozen after the queued, never-submitted routine Turn, ahead of it. The continuation arrives later, so it stays
-  // after both. The routine Turn's own arrival order is unchanged; only a user intent moves ahead of it.
-  const order = [first, u1, of('answer'), u2, of('action_result'), u3, u4, of('routine'), of('continuation')];
-  expect(order.map(sequence)).toEqual([...order.map(sequence)].sort((x, y) => x - y));
-  expect(sequence(u4)).toBeLessThan(sequence(of('routine')));
-  for (const id of [u1, u2, u3, u4]) expect(bot.snapshot().inputBatches![id]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [id] });
+  // ADR-057 D3/D7: boundary sealing is per `(botId, threadId)`. `answer`, `action_result` and `continuation` live in
+  // `work` and seal `work`'s open batch (`u1`, `u2`, and merged `u3`+`u4`), while `routine` lives in its own routine
+  // thread so it does not prematurely seal `u3` in `work`.
+  expect(bot.snapshot().inputBatches![u1]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u1] });
+  expect(bot.snapshot().inputBatches![u2]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u2] });
+  expect(bot.snapshot().inputBatches![u3]).toMatchObject({ state: 'sealed', sealReason: 'boundary', inputIds: [u3, u4] });
+  const order = [first, u1, of('answer'), u2, of('action_result'), u3, of('continuation')];
+  expect(turns.filter(turn => turn.threadId === work && turn.id !== setupTurn).map(turn => turn.id)).toEqual(order);
+  expect(bot.core.intent(u1)?.phase).toBe('inflight');
+  for (const id of order.slice(2)) expect(bot.core.intent(id)).toBeUndefined();
+  expect(bot.core.intent(of('routine'))?.phase).toBe('inflight');
 });
 
 it('cancels a whole batch through a member id, before and after the batch reaches K4', async () => {

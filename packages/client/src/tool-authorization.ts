@@ -2,7 +2,6 @@ import { homedir } from 'node:os';
 import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import type { RequestOrigin } from '@byok-sdk/protocol';
-import { RESERVED_FILE_SCOPE_ROOT_IDS } from './file-scope-types.js';
 import type { AgentRef } from './agent-home.js';
 import type { McpHubGateAuthority } from './mcp/hub-authorization.js';
 
@@ -62,7 +61,7 @@ export interface ToolAuthorizationTask {
   readonly taskId: string;
   readonly runtimeId: string;
   readonly agentRef?: AgentRef;
-  /** Additive: the resolved lane, so a Host resolver can select a per-lane file scope. */
+  /** Additive: the resolved lane, for this offer. */
   readonly lane?: ToolAuthorizationLane;
   /** Additive: the resolved home access of this offer. */
   readonly homeAccess?: ToolAuthorizationHomeAccess;
@@ -98,26 +97,13 @@ export interface ToolAuthorizationPolicy {
   readonly default: ToolAuthorizationMode;
   /** Per-runtime override, keyed by runtime id. */
   readonly byRuntime?: Readonly<Record<string, ToolAuthorizationMode>>;
-  /** How an auto gate handles calls that require approval. Defaults to prompt. */
+  /**
+   * How a call that requires approval is handled: by the auto gate, a Host MCP rule that asks, or
+   * `Daemon.requestToolAuthorization`. Defaults to prompt; a cloud-origin task always refuses.
+   */
   readonly onAsk?: 'prompt' | 'refuse';
   /** User-defined rules that move single calls across the ask boundary. */
   readonly rules?: ToolAuthorizationRules;
-  /**
-   * Optional explicit file scope (#1061, D15). Absent means `inherit` and
-   * preserves the existing behavior exactly. Only legal when the offer's
-   * effective mode is `auto`; an `all` runtime with a scope is rejected
-   * before claim. An unsupported lane/adapter/platform is declined as
-   * `file_scope_unsupported` before claim; on an admitted platform every
-   * root is revalidated after claim, before runtime start, and again before
-   * the Pi session exists, and an unresolvable root fails the claimed task as
-   * `file_scope_unavailable`. A configured scope is never silently dropped.
-   * SDK-owned scoped read/write/edit/find/grep/ls tools enforce the admitted
-   * roots and shadow the native Pi tools of the same name. Every other tool
-   * (shell, MCP servers, SDK and user extension tools) is outside the boundary
-   * and asks on every call, regardless of the built-in risk level; only an
-   * explicit allowWithoutAsking rule can opt one out. It is not an OS sandbox.
-   */
-  readonly fileScope?: ToolFileScope;
 }
 
 /** Internal per-offer derivation; never part of the public config surface. */
@@ -142,40 +128,12 @@ export function toolAuthorizationResolver(policy: ToolAuthorizationPolicy): Tool
     ...(policy.byRuntime === undefined ? {} : { byRuntime: Object.freeze({ ...policy.byRuntime }) }),
     ...(policy.onAsk === undefined ? {} : { onAsk: policy.onAsk }),
     ...(policy.rules === undefined ? {} : { rules: policy.rules }),
-    ...(policy.fileScope === undefined ? {} : { fileScope: policy.fileScope }),
   });
   return (task) => Object.freeze({
     default: toolAuthorizationMode(snapshot, task.runtimeId),
     ...(snapshot.onAsk === undefined ? {} : { onAsk: snapshot.onAsk }),
     ...(snapshot.rules === undefined ? {} : { rules: snapshot.rules }),
-    ...(snapshot.fileScope === undefined ? {} : { fileScope: snapshot.fileScope }),
   });
-}
-
-/**
- * The daemon's per-offer resolver with per-Agent file scopes (#2713) layered
- * over the static policy. An offer whose Agent has a scope runs `auto` with
- * that scope in place of any static `fileScope`, keeping the static `rules`:
- * a scope can only be enforced by the `auto` gate, so setting one for an
- * Agent selects `auto` for that Agent's offers. Every other offer reads the
- * static policy, or `all` without one. `scopeOf` is read once per offer, so a
- * running task keeps the scope it was admitted with.
- */
-export function agentScopedToolAuthorizationResolver(
-  base: ToolAuthorizationResolver | undefined,
-  scopeOf: (agentId: string) => ToolFileScope | undefined,
-): ToolAuthorizationResolver {
-  return (task) => {
-    const policy = base === undefined ? Object.freeze<ToolAuthorizationPolicy>({ default: 'all' }) : base(task);
-    const scope = task.agentRef === undefined ? undefined : scopeOf(task.agentRef.agentId);
-    if (scope === undefined) return policy;
-    return Object.freeze({
-      default: 'auto',
-      ...(policy.onAsk === undefined ? {} : { onAsk: policy.onAsk }),
-      ...(policy.rules === undefined ? {} : { rules: policy.rules }),
-      fileScope: scope,
-    });
-  };
 }
 
 export function parseToolAuthorizationMode(value: unknown): ToolAuthorizationMode {
@@ -286,32 +244,6 @@ function parseByRuntime(value: unknown): Readonly<Record<string, ToolAuthorizati
   return Object.freeze(Object.fromEntries(modes));
 }
 
-const MAX_FILE_SCOPE_ROOTS = 32;
-const MAX_FILE_SCOPE_ID_CHARS = 128;
-const MAX_FILE_SCOPE_PATH_CHARS = 4_096;
-
-/**
- * A syntactically invalid file-scope policy. It is a `TypeError` like the
- * rest of admission, and its `code` lets `checkDaemonConfig` report the
- * typed `invalid_file_scope` issue instead of a generic value error.
- */
-export class FileScopePolicyError extends TypeError {
-  readonly code = 'invalid_file_scope' as const;
-
-  constructor(message: string) {
-    super(message);
-    this.name = 'FileScopePolicyError';
-  }
-}
-
-function fileScopeRecord(value: unknown, keys: readonly string[], label: string): Record<string, unknown> {
-  try {
-    return policyRecord(value, keys, label);
-  } catch (error) {
-    throw new FileScopePolicyError(error instanceof Error ? error.message : `invalid tool authorization ${label}`);
-  }
-}
-
 // Win32 device names, including the superscript-digit COM/LPT variants Win32
 // also maps, with or without an extension.
 const WIN32_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3]|CONIN\$|CONOUT\$)(?: *\..*)?$/iu;
@@ -340,95 +272,11 @@ export function win32FileScopePath(value: string, cwd?: string): string | undefi
   return resolved;
 }
 
-function fileScopeRootPath(value: unknown): string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_FILE_SCOPE_PATH_CHARS
-    || value.includes('\0') || value.includes('\n') || value.includes('\r')) {
-    throw new FileScopePolicyError(
-      `tool authorization fileScope root path must be a nonempty single-line string of at most ${MAX_FILE_SCOPE_PATH_CHARS} characters without NUL`,
-    );
-  }
-  if (value === '~' || value.startsWith('~/') || value.startsWith('~\\')) {
-    throw new FileScopePolicyError('tool authorization fileScope root path must not start with "~"; write the absolute path');
-  }
-  if (process.platform !== 'win32' && !isAbsolute(value)) {
-    throw new FileScopePolicyError('tool authorization fileScope root path must be absolute');
-  }
-  if (value.split(/[\\/]/).some(segment => segment === '.' || segment === '..')) {
-    throw new FileScopePolicyError('tool authorization fileScope root path must not contain "." or ".." segments');
-  }
-  // Pure lexical normalization; existence and identity are admission checks
-  // that read the filesystem, which this parser must never do.
-  if (process.platform === 'win32') {
-    const resolved = win32FileScopePath(value);
-    if (resolved === undefined) {
-      throw new FileScopePolicyError(
-        'tool authorization fileScope root path must be an absolute drive path (X:\\…) with no \\\\ prefix, stream, reserved device name, or trailing dot or space',
-      );
-    }
-    return resolved;
-  }
-  return resolve(value);
-}
-
-/** Copies, validates and freezes one file scope; throws {@link FileScopePolicyError}. */
-export function parseToolFileScope(value: unknown): ToolFileScope {
-  const raw = fileScopeRecord(value, ['mode', 'roots'], 'fileScope');
-  if (raw.mode !== 'home' && raw.mode !== 'workspaces') {
-    throw new FileScopePolicyError('tool authorization fileScope mode must be "home" or "workspaces"');
-  }
-  if (raw.mode === 'home') {
-    if (Object.hasOwn(raw, 'roots')) {
-      throw new FileScopePolicyError('tool authorization fileScope.roots is only valid with mode "workspaces"');
-    }
-    return Object.freeze({ mode: 'home' });
-  }
-  if (!Object.hasOwn(raw, 'roots')) {
-    throw new FileScopePolicyError('tool authorization fileScope with mode "workspaces" requires roots');
-  }
-  const entries = raw.roots;
-  if (!Array.isArray(entries) || entries.length === 0) {
-    throw new FileScopePolicyError('tool authorization fileScope roots must be a nonempty array');
-  }
-  if (entries.length > MAX_FILE_SCOPE_ROOTS) {
-    throw new FileScopePolicyError(`tool authorization fileScope must contain at most ${MAX_FILE_SCOPE_ROOTS} roots`);
-  }
-  const ids = new Set<string>();
-  // A repeated absolute path is one root, not two; write wins because it is
-  // the union of the configured access and never widens beyond the file.
-  const byPath = new Map<string, ToolFileScopeRoot>();
-  for (const entry of entries) {
-    const root = fileScopeRecord(entry, ['id', 'path', 'access'], 'fileScope root');
-    let id: string;
-    try {
-      id = ruleText(root.id, 'fileScope root id', MAX_FILE_SCOPE_ID_CHARS);
-    } catch (error) {
-      throw new FileScopePolicyError(error instanceof Error ? error.message : 'invalid tool authorization fileScope root id');
-    }
-    if (RESERVED_FILE_SCOPE_ROOT_IDS.includes(id)) {
-      throw new FileScopePolicyError(`tool authorization fileScope root id ${JSON.stringify(id)} is reserved`);
-    }
-    if (ids.has(id)) throw new FileScopePolicyError(`duplicate tool authorization fileScope root id: ${id}`);
-    ids.add(id);
-    const path = fileScopeRootPath(root.path);
-    if (root.access !== 'read' && root.access !== 'write') {
-      throw new FileScopePolicyError('tool authorization fileScope root access must be "read" or "write"');
-    }
-    const existing = byPath.get(path);
-    if (existing === undefined) {
-      byPath.set(path, Object.freeze({ id, path, access: root.access }));
-    } else if (existing.access === 'read' && root.access === 'write') {
-      byPath.set(path, Object.freeze({ id: existing.id, path, access: 'write' }));
-    }
-  }
-  return Object.freeze({ mode: 'workspaces', roots: Object.freeze([...byPath.values()]) });
-}
-
 /** The admission boundary: one copied, frozen policy for every source. */
 export function parseToolAuthorizationPolicy(value: unknown): ToolAuthorizationPolicy {
-  const raw = policyRecord(value, ['default', 'byRuntime', 'onAsk', 'rules', 'fileScope'], 'policy');
+  const raw = policyRecord(value, ['default', 'byRuntime', 'onAsk', 'rules'], 'policy');
   const defaultMode = parseToolAuthorizationMode(raw.default);
   const byRuntime = Object.hasOwn(raw, 'byRuntime') ? parseByRuntime(raw.byRuntime) : undefined;
-  const fileScope = Object.hasOwn(raw, 'fileScope') ? parseToolFileScope(raw.fileScope) : undefined;
   let onAsk: ToolAuthorizationPolicy['onAsk'];
   if (Object.hasOwn(raw, 'onAsk')) {
     if (raw.onAsk !== 'prompt' && raw.onAsk !== 'refuse') throw new TypeError('tool authorization onAsk must be prompt or refuse');
@@ -438,7 +286,6 @@ export function parseToolAuthorizationPolicy(value: unknown): ToolAuthorizationP
     default: defaultMode,
     ...(byRuntime === undefined ? {} : { byRuntime }),
     ...(onAsk === undefined ? {} : { onAsk }),
-    ...(fileScope === undefined ? {} : { fileScope }),
   };
   if (!Object.hasOwn(raw, 'rules')) return Object.freeze(base);
   const rawRules = policyRecord(raw.rules, ['alwaysAsk', 'allowWithoutAsking'], 'rules');
@@ -733,6 +580,17 @@ function classifySingleToolCall(
     : { level: 'high', reasons: Object.freeze([...reasons]), authorization: BUILT_IN_AUTHORIZATION };
 }
 
+/** ADR-065 D4c: the refusal a call that needs approval gets when its task cannot prompt (`onAsk: 'refuse'`). */
+export const NON_INTERACTIVE_REFUSAL = 'cloud_confirmation_unavailable: this tool call requires interactive approval';
+
+/** Exact Host-owned MCP identity and effect classification. Unclassified calls default to writes. */
+export interface HostMcpToolRule {
+  readonly server: string;
+  readonly tool: string;
+  readonly access?: 'read' | 'write' | 'high-risk';
+  readonly decision?: 'allow' | 'ask' | 'deny';
+}
+
 export type ToolAuthorizationDenialCode = 'tool_authorization_denied' | 'tool_authorization_unavailable';
 export type ToolAuthorizationVerdict =
   | { readonly decision: 'allow'; readonly authorization?: ToolAuthorizationReason }
@@ -862,6 +720,7 @@ export function createAutoToolAuthorizationGate(input: {
   readonly origin?: RequestOrigin;
   readonly rules?: ToolAuthorizationRules;
   readonly mcpIdentities?: ReadonlyMap<string, { readonly server: string; readonly tool: string }>;
+  readonly mediatedMcpServers?: ReadonlySet<string>;
   /** Called for every classified decision and for a denial that happened before classification. */
   readonly onDecision?: (decision: { readonly call: ToolCall; readonly risk?: ToolRisk; readonly verdict: ToolAuthorizationVerdict }) => void;
   /** Aborting `signal` must withdraw the request so a later decision cannot revive it. */
@@ -872,7 +731,7 @@ export function createAutoToolAuthorizationGate(input: {
     ...(input.onAsk === undefined ? {} : { onAsk: input.onAsk }),
     ...(input.rules === undefined ? {} : { rules: input.rules }),
   });
-  const needsMcpIdentity = [...(rules?.alwaysAsk ?? []), ...(rules?.allowWithoutAsking ?? [])]
+  const needsMcpIdentity = (input.mediatedMcpServers?.size ?? 0) > 0 || [...(rules?.alwaysAsk ?? []), ...(rules?.allowWithoutAsking ?? [])]
     .some(rule => rule.match.mcpServer !== undefined || rule.match.mcpTool !== undefined);
   const cloud = input.origin === 'cloud';
   // The reference is only used inside `authorize`, after the daemon has bound
@@ -934,6 +793,8 @@ export function createAutoToolAuthorizationGate(input: {
           if (needsMcpIdentity && nativeCall.toolName.startsWith('mcp__') && mcp === undefined) return identityUnavailable();
           if (mcp !== undefined) call = { ...nativeCall, mcp };
         }
+        // A task-scoped gateway owns the decision for these exact tools.
+        if (call.mcp !== undefined && input.mediatedMcpServers?.has(call.mcp.server)) return allow();
         risk = classifyToolCall(call, input.workspace, input.home, rules, { platform: input.platform });
         // #1061: in a file-scoped session every tool outside the SDK file
         // boundary asks on every call. Risk heuristics cannot auto-allow it;
@@ -949,8 +810,7 @@ export function createAutoToolAuthorizationGate(input: {
         }
         if (risk.level === 'normal') return allow();
         if (onAsk === 'refuse' || cloud) return finish({
-          decision: 'deny', code: 'tool_authorization_denied',
-          reason: 'cloud_confirmation_unavailable: this tool call requires interactive approval',
+          decision: 'deny', code: 'tool_authorization_denied', reason: NON_INTERACTIVE_REFUSAL,
         });
         if (hub?.dispatch?.canRequestApproval() === false) return finish({
           decision: 'deny', code: 'tool_authorization_unavailable', reason: 'tool approval is unavailable during runtime startup',

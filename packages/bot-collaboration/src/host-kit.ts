@@ -1,15 +1,17 @@
 // The `./host-kit` entry: the L modules a Host adapter composes (model, channel, delivery, routines, team,
 // migration, retention, dreaming, adapter steps). It does not load the L Host or @byok-sdk/client, so a Worker
 // can bundle it.
-import { botTurnInstruction as buildBotTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './rules/context.js';
-import { outcomeSchema, promptActions, type CheckedOffer, type ContextRoutine, type ContextState } from './rules/schema.js';
+import { botTurnInstruction as buildBotTurnInstruction, type BotHistoryState, type ContextTurn, type CoordinatorContext, type InstructionLimits } from './rules/context.js';
+import { outcomeSchema, promptActions, type CheckedOffer, type ContextRoutine, type ContextState, type ProviderSummary } from './rules/schema.js';
 import type { RoomMessage } from './rules/rooms.js';
 import type { Turn } from './rules/turn.js';
+import type { ThreadOverviewMeta } from './rules/threads.js';
 import type { CrossBotResourcePolicy } from './rules/context-scope.js';
 
 /** Inputs used by sync to freeze a Bot Turn's instruction. */
 export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRoutine> {
   state: ContextState & BotHistoryState; turn: Turn; limits: InstructionLimits; models: readonly string[];
+  providers?: readonly string[]; providerSummaries?: readonly ProviderSummary[]; threadOverviewMeta?: Readonly<Record<string, ThreadOverviewMeta>>;
   routines?: readonly R[]; injected?: readonly ContextTurn[]; room?: readonly RoomMessage[]; offer?: CheckedOffer;
   crossBotResourcePolicy?: CrossBotResourcePolicy;
 }
@@ -17,9 +19,13 @@ export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRou
 export function botTurnInstruction<R extends ContextRoutine>(options: BotTurnInstructionOptions<R>): { instruction: string } {
   const routines = options.routines ?? [];
   const historyTurnIds = options.injected ? new Set(options.injected.map(row => row.id)) : undefined;
-  const schema = outcomeSchema(options.turn.botId, options.state, options.turn, options.models, routines, options.offer, undefined, undefined, historyTurnIds);
-  const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected, options.room, promptActions(schema, options.offer),
-    undefined, undefined, options.crossBotResourcePolicy);
+  const schema = outcomeSchema(options.turn.botId, options.state, options.turn, options.models, routines, options.offer, undefined, undefined,
+    historyTurnIds, options.providers ?? [], options.threadOverviewMeta);
+  const coordinator: CoordinatorContext | undefined = options.providerSummaries || options.threadOverviewMeta
+    ? { ...(options.providerSummaries ? { providers: options.providerSummaries } : {}),
+      ...(options.threadOverviewMeta ? { threadMeta: options.threadOverviewMeta } : {}) } : undefined;
+  const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected, options.room,
+    promptActions(schema, options.offer, options.turn), undefined, undefined, options.crossBotResourcePolicy, coordinator);
   return { instruction };
 }
 export type { InstructionLimits } from './rules/context.js';
@@ -33,19 +39,20 @@ export type { DelegationCancelResult, TurnCancelResult } from './rules/delegatio
 export type { MessageDisposition } from './rules/message.js';
 export { contextTurns, historyRowFromTurn, type ContextTurn } from './rules/context.js';
 export { classifyInbound, inboundKey } from './channel.js';
-export type { ChannelOptions, ChannelPort, Conversation, Delivery, DeliveryState, InboundClass, InboundMessage, Principal, PushRoute, ReplyRoute } from './channel.js';
+export type { ChannelOptions, ChannelPort, Conversation, Delivery, DeliveryState, InboundClass, InboundMessage, Principal, PushRoute, ReplyRoute, ThreadNeedsYouNotice } from './channel.js';
 export { BOT_REPLY_MAX_BYTES, DEFAULT_INSTRUCTION_MAX_BYTES, minimumInstructionBytes } from './delegation.js';
-export { SYSTEM_PROMPT, applyDraftChoices, contextPack, outcomeOffer, outcomeSchema, runDeadlineOf, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT,
-  DEFAULT_HANDOFF_BUDGETS, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX } from './schema.js';
-export type { CheckedOffer, ConfirmableSpec, DraftChoices, MainAction, OutcomeOffer, TurnAction } from './schema.js';
-export type { Card, CollaborationState, Delegation, InputBatch, MessageRef, ReplyEntry, SealReason, Thread, ThreadOrigin, Turn, TurnSource, UserInput } from './model.js';
+export { COORDINATOR_SYSTEM_PROMPT, EXECUTOR_SYSTEM_PROMPT, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX, applyDraftChoices, contextPack, outcomeOffer, outcomeSchema,
+  runDeadlineOf, turnRole, DEFAULT_CONTEXT_MAX_BYTES, DEFAULT_CONTEXT_TURN_LIMIT, DEFAULT_HANDOFF_BUDGETS, DRAFT_CHOICE_MAX_LENGTH,
+  DRAFT_CHOICE_VALUES_MAX } from './schema.js';
+export type { CheckedOffer, ConfirmableSpec, CoordinatorContext, DraftChoices, MainAction, OutcomeOffer, PromptRole, ProviderSummary, TurnAction, TurnRole } from './schema.js';
+export type { Card, CollaborationState, Delegation, InputBatch, MessageRef, PermissionRefusal, PermissionRefusalCode, ReplyEntry, SealReason, Thread, ThreadOrigin, Turn, TurnSource, UserInput } from './model.js';
 export { threadFacts } from './thread-status.js';
-export { WATCH_RUN_DEADLINE_MS, WATCH_TOPOLOGY_UNSUPPORTED, WatchError, watchHitId, watchRequest, watchThreadId, type Watch, type WatchCard, type WatchCheck, type WatchConnection,
-  type WatchContext, type WatchErrorCode, type WatchFacts, type WatchHit, type WatchHitDisposition, type WatchSecretState, type WatchState, type WatchesState,
+export { WATCH_RUN_DEADLINE_MS, WATCH_TOPOLOGY_UNSUPPORTED, WatchError, watchHitId, watchRequest, watchThreadId, type Watch, type WatchCard, type WatchCardPreview, type WatchCheck, type WatchConnection,
+  type WatchContext, type WatchErrorCode, type WatchFacts, type WatchHit, type WatchHitDisposition, type WatchPullPreview, type WatchPushPreview, type WatchSecretState, type WatchState, type WatchesState,
   type WatchThreadFact } from './rules/watches.js';
 export { BOT_DREAM, BOT_ROUTINE, botRoutines } from './routines.js';
 export { DEFAULT_DREAM_MAX_DURATION_MS, DREAM_WAIT_MS, type DreamBot, type DreamingOptions, type DreamRecord, type DreamSkip, type DreamState, type OpenDream } from './dream.js';
-export { CommitConflict, commitInLedger, retainInLedger, revisionOf, type CardConnector, type CardStart } from './commit.js';
+export { CommitConflict, commitInLedger, retainInLedger, revisionOf, supersedeWaitingRoutine, type CardConnector, type CardStart } from './commit.js';
 export type { Command, CommandPorts, CommitRequest, CommitResult, Disposition, OutboxIntent } from './commit.js';
 export type { BotRoutine, BotRoutineInput, RoutineSummary } from './routines.js';
 export type { BotProfile, Room, Round, Seat, TeamState } from './team-model.js';
@@ -53,7 +60,7 @@ export { DEFAULT_MEMBER_MENTIONS, ROOM_GRACE_MS, ROOM_CONTEXT_BYTES, ROOM_CONTEX
 export { TEAM_NOTE_LIMIT } from './team.js';
 export { DEFAULT_AUTONOMY, autonomyOf, wouldDoRows, type Autonomy, type WouldDo, type WouldDoAction } from './rules/autonomy.js';
 export { inboundDisposition, inboundDispositions, type InboundDisposition, type InboundRow, type InboundState } from './rules/inbound.js';
-export { DEVICE_CONCURRENCY } from './rules/priority.js';
+export { BOT_THREAD_CONCURRENCY, DEVICE_CONCURRENCY, MAIN_RESERVED_SLOTS } from './rules/priority.js';
 export { DeviceModeError, type DeviceTopology, type SwitchWork } from './topology.js';
 export { SWITCH_EXPORT_VERSION, SWITCH_SECTIONS, SwitchExportError, sealSwitchExport, switchAttempts, verifySwitchExport, type ArchivedRecord, type ExecutionRecord, type IntentRecord, type MessageReceipt,
   type OccurrenceRecord, type OutboxRecord, type RoutineRecord, type SwitchContent, type SwitchDevice, type SwitchExport, type SwitchExportRefusal,
@@ -63,7 +70,7 @@ export { botOutcomePorts, outcomeFailure, routeTerminal, runHostIntentHandler, s
 export { isOwner, verified } from './channel.js';
 export { admitUserInput } from './coalesce.js';
 export { acceptDeliveryEcho, readbackDelivery, recoverDelivery, settleDelivery, startDelivery, supersededDeliveryIds, unknownDelivery } from './delivery.js';
-export { cleanReplyTokens, deliveryRoute, echoCandidates, enablePush, promoteStaged, queueDelivery, refuseRoute, rememberInbound, resendUnknown,
+export { cleanReplyTokens, deliveryRoute, echoCandidates, enablePush, promoteStaged, queueDelivery, queueNeedsYouNotice, refuseRoute, rememberInbound, resendUnknown,
   revokePush, type IntentConclusions } from './delivery-routing.js';
 export { checkDreamInstruction, dreamHolds, dreamIntentIds, dreamPolicy, dreamYield, reconcileDreamRoutines, recordDream, syncDreams, type DreamSync } from './dream.js';
 export { exportMarkOf, type SwitchExportMark, type SwitchHeader } from './migration.js';
@@ -74,3 +81,10 @@ export { concludeRoutineTurn, createDefinition, endable, owned, resealDefinition
 export { sealLedger } from './switch.js';
 export { applyHomeTerminal, applyManagement, applyModels, checkHomeReadback, failHomeFlush, homeEnqueued, homeHead, homeRequests, planHomeRetry,
   updateBot, writeSnapshotBot, type HomeReadback } from './team.js';
+
+export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume,
+  usageOfExecution } from './rules/terminal-facts.js';
+export { turnForIntent, turnIntentKey } from './rules/turn.js';
+export { assignThreadProviders, availableProviderModels, availableProviders, resolveTurnExecution, runtimeIdOf, threadChoices,
+  type BotProviderRuntimeAccess } from './providers.js';
+export { threadHead } from './thread-scheduling.js';

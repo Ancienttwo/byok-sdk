@@ -1,13 +1,17 @@
 import { Image, type ImageAsset } from "nsh";
 import { cn, Foreground } from "./utils.tsx";
+import activitySvg from "../../assets/icons/activity.svg";
 import archiveSvg from "../../assets/icons/archive.svg";
+import arrowDownSvg from "../../assets/icons/arrow-down.svg";
 import arrowUpSvg from "../../assets/icons/arrow-up.svg";
+import blocksSvg from "../../assets/icons/blocks.svg";
 import boldSvg from "../../assets/icons/bold.svg";
 import checkSvg from "../../assets/icons/check.svg";
 import chevronDownSvg from "../../assets/icons/chevron-down.svg";
 import chevronLeftSvg from "../../assets/icons/chevron-left.svg";
 import chevronRightSvg from "../../assets/icons/chevron-right.svg";
 import circleAlertSvg from "../../assets/icons/circle-alert.svg";
+import circleArrowUpSvg from "../../assets/icons/circle-arrow-up.svg";
 import circleCheckSvg from "../../assets/icons/circle-check.svg";
 import circleDashedSvg from "../../assets/icons/circle-dashed.svg";
 import circleDotSvg from "../../assets/icons/circle-dot.svg";
@@ -21,8 +25,11 @@ import eyeSvg from "../../assets/icons/eye.svg";
 import fileTextSvg from "../../assets/icons/file-text.svg";
 import folderOpenSvg from "../../assets/icons/folder-open.svg";
 import folderSearchSvg from "../../assets/icons/folder-search.svg";
+import gaugeSvg from "../../assets/icons/gauge.svg";
+import globeSvg from "../../assets/icons/globe.svg";
 import gripVerticalSvg from "../../assets/icons/grip-vertical.svg";
 import hashSvg from "../../assets/icons/hash.svg";
+import historySvg from "../../assets/icons/history.svg";
 import inboxSvg from "../../assets/icons/inbox.svg";
 import infoSvg from "../../assets/icons/info.svg";
 import italicSvg from "../../assets/icons/italic.svg";
@@ -32,6 +39,7 @@ import layoutGridSvg from "../../assets/icons/layout-grid.svg";
 import libraryBigSvg from "../../assets/icons/library-big.svg";
 import listChecksSvg from "../../assets/icons/list-checks.svg";
 import loaderCircleSvg from "../../assets/icons/loader-circle.svg";
+import lockSvg from "../../assets/icons/lock.svg";
 import maximize2Svg from "../../assets/icons/maximize-2.svg";
 import menuSvg from "../../assets/icons/menu.svg";
 import messageSquareSvg from "../../assets/icons/message-square.svg";
@@ -42,18 +50,22 @@ import moonSvg from "../../assets/icons/moon.svg";
 import panelLeftSvg from "../../assets/icons/panel-left.svg";
 import panelRightSvg from "../../assets/icons/panel-right.svg";
 import pencilSvg from "../../assets/icons/pencil.svg";
+import plugSvg from "../../assets/icons/plug.svg";
 import plusSvg from "../../assets/icons/plus.svg";
 import powerSvg from "../../assets/icons/power.svg";
 import refreshCwSvg from "../../assets/icons/refresh-cw.svg";
 import searchSvg from "../../assets/icons/search.svg";
 import settingsSvg from "../../assets/icons/settings.svg";
+import shieldSvg from "../../assets/icons/shield.svg";
 import smilePlusSvg from "../../assets/icons/smile-plus.svg";
+import sparklesSvg from "../../assets/icons/sparkles.svg";
 import squareSvg from "../../assets/icons/square.svg";
 import squarePenSvg from "../../assets/icons/square-pen.svg";
 import sunSvg from "../../assets/icons/sun.svg";
 import trash2Svg from "../../assets/icons/trash-2.svg";
 import triangleAlertSvg from "../../assets/icons/triangle-alert.svg";
 import userRoundSvg from "../../assets/icons/user-round.svg";
+import wrenchSvg from "../../assets/icons/wrench.svg";
 import xSvg from "../../assets/icons/x.svg";
 
 /**
@@ -61,14 +73,18 @@ import xSvg from "../../assets/icons/x.svg";
  * `scripts/sync-icons.mjs`), by their Lucide names. To add one, copy its SVG from `lucide-static/icons` and list it here.
  */
 export type IconName =
+  | "activity"
   | "archive"
+  | "arrow-down"
   | "arrow-up"
+  | "blocks"
   | "bold"
   | "check"
   | "chevron-down"
   | "chevron-left"
   | "chevron-right"
   | "circle-alert"
+  | "circle-arrow-up"
   | "circle-check"
   | "circle-dashed"
   | "circle-dot"
@@ -82,8 +98,11 @@ export type IconName =
   | "file-text"
   | "folder-open"
   | "folder-search"
+  | "gauge"
+  | "globe"
   | "grip-vertical"
   | "hash"
+  | "history"
   | "inbox"
   | "info"
   | "italic"
@@ -93,6 +112,7 @@ export type IconName =
   | "library-big"
   | "list-checks"
   | "loader-circle"
+  | "lock"
   | "maximize-2"
   | "menu"
   | "message-square"
@@ -103,29 +123,37 @@ export type IconName =
   | "panel-left"
   | "panel-right"
   | "pencil"
+  | "plug"
   | "plus"
   | "power"
   | "refresh-cw"
   | "search"
   | "settings"
+  | "shield"
   | "smile-plus"
+  | "sparkles"
   | "square"
   | "square-pen"
   | "sun"
   | "trash-2"
   | "triangle-alert"
   | "user-round"
+  | "wrench"
   | "x";
 
 const ICONS: Readonly<Record<IconName, ImageAsset>> = {
+  "activity": activitySvg,
   "archive": archiveSvg,
+  "arrow-down": arrowDownSvg,
   "arrow-up": arrowUpSvg,
+  "blocks": blocksSvg,
   "bold": boldSvg,
   "check": checkSvg,
   "chevron-down": chevronDownSvg,
   "chevron-left": chevronLeftSvg,
   "chevron-right": chevronRightSvg,
   "circle-alert": circleAlertSvg,
+  "circle-arrow-up": circleArrowUpSvg,
   "circle-check": circleCheckSvg,
   "circle-dashed": circleDashedSvg,
   "circle-dot": circleDotSvg,
@@ -139,8 +167,11 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "file-text": fileTextSvg,
   "folder-open": folderOpenSvg,
   "folder-search": folderSearchSvg,
+  "gauge": gaugeSvg,
+  "globe": globeSvg,
   "grip-vertical": gripVerticalSvg,
   "hash": hashSvg,
+  "history": historySvg,
   "inbox": inboxSvg,
   "info": infoSvg,
   "italic": italicSvg,
@@ -150,6 +181,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "library-big": libraryBigSvg,
   "list-checks": listChecksSvg,
   "loader-circle": loaderCircleSvg,
+  "lock": lockSvg,
   "maximize-2": maximize2Svg,
   "menu": menuSvg,
   "message-square": messageSquareSvg,
@@ -160,18 +192,22 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "panel-left": panelLeftSvg,
   "panel-right": panelRightSvg,
   "pencil": pencilSvg,
+  "plug": plugSvg,
   "plus": plusSvg,
   "power": powerSvg,
   "refresh-cw": refreshCwSvg,
   "search": searchSvg,
   "settings": settingsSvg,
+  "shield": shieldSvg,
   "smile-plus": smilePlusSvg,
+  "sparkles": sparklesSvg,
   "square": squareSvg,
   "square-pen": squarePenSvg,
   "sun": sunSvg,
   "trash-2": trash2Svg,
   "triangle-alert": triangleAlertSvg,
   "user-round": userRoundSvg,
+  "wrench": wrenchSvg,
   "x": xSvg,
 };
 

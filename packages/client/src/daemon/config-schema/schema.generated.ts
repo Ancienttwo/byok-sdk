@@ -11,6 +11,10 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
     "$schema": {
       "type": "string"
     },
+    "resolveOfferOptions": {
+      "x-byok-surface": "embedded-only",
+      "not": {}
+    },
     "nativeSessions": {
       "type": "boolean"
     },
@@ -125,47 +129,6 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
               }
             }
           },
-          "additionalProperties": false
-        },
-        "fileScope": {
-          "type": "object",
-          "properties": {
-            "mode": {
-              "enum": [
-                "home",
-                "workspaces"
-              ]
-            },
-            "roots": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  },
-                  "access": {
-                    "enum": [
-                      "read",
-                      "write"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "path",
-                  "access"
-                ],
-                "additionalProperties": false
-              }
-            }
-          },
-          "required": [
-            "mode"
-          ],
           "additionalProperties": false
         }
       },
@@ -1764,6 +1727,10 @@ export const DAEMON_CONFIG_SCHEMA: DaemonConfigJsonSchema = {
       }
     },
     "hostReservedToolsets": {
+      "x-byok-surface": "embedded-only",
+      "not": {}
+    },
+    "readerToolsetDefaults": {
       "x-byok-surface": "embedded-only",
       "not": {}
     },

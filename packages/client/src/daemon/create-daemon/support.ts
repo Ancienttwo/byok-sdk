@@ -150,6 +150,7 @@ export async function detectRuntimes(adapters: RuntimeAdapter[], allowlist?: rea
       id: HarnessIdSchema.parse(adapter.descriptor.id),
       ...(observation.version === undefined || observation.version.length === 0 ? {} : { version: observation.version.slice(0, 128) }),
       ...(detected.authPresent === undefined ? {} : { authPresent: detected.authPresent }),
+      ...(adapter.descriptor.readerResourceFolders === undefined ? {} : { readerResourceFolders: adapter.descriptor.readerResourceFolders }),
       capabilities: {
         ...capabilities,
         selectionModes: [...adapter.descriptor.selectionModes],

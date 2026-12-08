@@ -6,13 +6,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_HOME_PROJECTION_STATE_FILE,
   AgentHomeBusyError,
+  AgentHomeLayout,
+  AgentHomeLeaseManager,
   AgentHomeManager,
   createAgentHomeProjectionConsumer,
 } from '../agent-home';
 import { createDaemonWithAdapters, type Daemon } from '../daemon/create-daemon';
+import { DEFAULT_AGENT_EGRESS_POLICY } from '../daemon/agent-egress-policy';
 import { CursorStore } from '../daemon/cursor-store';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
-import { startRealServer, type RealServerHandle } from './fixtures/real-server';
+import { startRealServer, submitAgentTask, waitForTaskResult, waitForTaskState, type RealServerHandle } from './fixtures/real-server';
 
 const roots: string[] = [];
 const daemons: Daemon[] = [];
@@ -37,6 +40,7 @@ function desired(revision: string, projectionHash = HASH_A, requestId = '0000000
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await Promise.all(daemons.splice(0).map((daemon) => daemon.stop()));
   await Promise.all(servers.splice(0).map((server) => server.close()));
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })));
@@ -174,6 +178,71 @@ describe('task-free Agent-home projection', () => {
     await fs.rm(path.join(home, '.byok', AGENT_HOME_PROJECTION_STATE_FILE), { recursive: true });
     await expect(manager.project(desired('1'))).resolves.toBe('applied');
     expect(attempts).toBe(3);
+  });
+
+  it('waits for a finishing execution to release the home and refuses a live writer', async () => {
+    const productId = 'agent-home-projection-finalization';
+    const real = await startRealServer({ productId, longPollHoldMs: 100 });
+    servers.push(real);
+    const storeDir = await makeRoot();
+    const hostStorageRoot = await makeRoot();
+    const apply = vi.fn();
+    const adapter = new StubRuntimeAdapter();
+    const daemon = createDaemonWithAdapters({ storage: { scratchRoot: testScratchRoot() },
+      localAgentRelease: { version: '0.0.0-test' },
+      productName: 'Test', productId, serverUrl: real.url, storeDir,
+      agentHome: { hostStorageRoot, projection: createAgentHomeProjectionConsumer(apply) },
+      agentEgress: { policy: DEFAULT_AGENT_EGRESS_POLICY },
+    }, [adapter], { longPoll: { retryDelayMs: 20, idleDelayMs: 20 } });
+    daemons.push(daemon);
+    const { deviceId } = await daemon.pair((await real.createPairingCode()).code);
+    await daemon.start();
+    await vi.waitFor(() => expect(daemon.status().lifecycle).toEqual({ phase: 'running', connection: 'open' }));
+
+    const { promise: releaseGate, resolve: releaseHome } = Promise.withResolvers<void>();
+    const releaseEntered = vi.fn();
+    const acquire = AgentHomeLeaseManager.prototype.acquire;
+    vi.spyOn(AgentHomeLeaseManager.prototype, 'acquire').mockImplementationOnce(async function (this: AgentHomeLeaseManager, resolution) {
+      const lease = await acquire.call(this, resolution);
+      return { ...lease, release: async () => { releaseEntered(); await releaseGate; await lease.release(); } };
+    });
+    const canonicalHome = vi.spyOn(AgentHomeLayout.prototype, 'canonicalHomePath');
+    const project = vi.spyOn(AgentHomeManager.prototype, 'project');
+    const finishingProjection = desired('2');
+    try {
+      const taskId = await submitAgentTask(real, { deviceId, taskId: 'finishing-writer', instruction: 'Finish', agentRef: desired('1').agentRef });
+      await waitForTaskState(real, taskId, 'Running');
+      adapter.sessions[0]!.emit({ type: 'turn_end' });
+      await expect(waitForTaskResult(real, taskId)).resolves.toMatchObject({ state: 'Complete' });
+      await vi.waitFor(() => expect(releaseEntered).toHaveBeenCalled());
+
+      await real.byok.enqueueAgentHomeProjection({ deviceId, payload: finishingProjection });
+      // Observe admission while the base lease is still held. Include the acquire
+      // path so a missing wait is observed as an early projection attempt.
+      await vi.waitFor(() => expect(canonicalHome.mock.calls.some(([ref], index) =>
+        ref.profileRevision === '2' && canonicalHome.mock.settledResults[index]?.type === 'fulfilled')
+        || project.mock.calls.length > 0).toBe(true));
+      expect(project).not.toHaveBeenCalled();
+    } finally {
+      releaseHome();
+    }
+    const readProjection = (payload: ReturnType<typeof desired>) =>
+      real.byok.readAgentHomeProjection(deviceId, payload.agentRef, payload.requestId);
+    await vi.waitFor(async () => expect((await readProjection(finishingProjection))?.status).toBe('applied'));
+    expect(apply).toHaveBeenCalledTimes(1);
+
+    const taskId = await submitAgentTask(real, { deviceId, taskId: 'live-writer', instruction: 'Stay live', agentRef: finishingProjection.agentRef });
+    await waitForTaskState(real, taskId, 'Running');
+    const liveProjection = desired('3', HASH_B, '00000000-0000-4000-8000-000000000003');
+    await real.byok.enqueueAgentHomeProjection({ deviceId, payload: liveProjection });
+    const attemptIndex = await vi.waitFor(() => {
+      const index = project.mock.calls.findIndex(([payload]) => payload.requestId === liveProjection.requestId);
+      expect(index).toBeGreaterThanOrEqual(0);
+      return index;
+    });
+    await expect(project.mock.results[attemptIndex]!.value).rejects.toBeInstanceOf(AgentHomeBusyError);
+    expect((await readProjection(liveProjection))?.status).toBe('pending');
+    expect(apply).toHaveBeenCalledTimes(1);
   });
 
   // Step 4 regression: a rejected completion must leave the kernel ack behind

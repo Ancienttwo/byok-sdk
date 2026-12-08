@@ -1,4 +1,5 @@
 import { t } from "../../i18n.ts";
+import { AGENT_SIGN_IN_ORIGINS } from "../../../../src/bridge/domains/agents.ts";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import type { BadgeVariant } from "../../ui/index.ts";
 
@@ -75,32 +76,14 @@ export function runtimeStatus(
   return runtimeStatusMeta("not-checked");
 }
 
-export type RuntimeSignInGuidance =
-  | { readonly kind: "command"; readonly command: string; readonly note: string }
-  | { readonly kind: "byok"; readonly note: string }
-  | { readonly kind: "cli-unknown"; readonly note: string };
-
-const SIGN_IN_COMMANDS: Readonly<Record<string, string>> = {
-  claude: "claude auth login",
-  codex: "codex login",
-  // agy's only sign-in flag: Google sign-in in the terminal, then it exits (agy 1.5.25 `agy acp --help`).
-  agy: "agy acp --login",
-};
-
-/** Per-runtime sign-in guidance. Claude Code, Codex and Antigravity have known terminal login commands. */
-export function runtimeSignInGuidance(runtimeId: string): RuntimeSignInGuidance {
-  if (runtimeId === "pi") {
-    return { kind: "byok", note: t("runtime.signInKeys") };
-  }
-  const command = SIGN_IN_COMMANDS[runtimeId];
-  if (command !== undefined) {
-    return {
-      kind: "command",
-      command,
-      note: t("runtime.signInCommand"),
-    };
-  }
-  return { kind: "cli-unknown", note: t("runtime.signInUnknown") };
+/**
+ * Where a person signs in to `runtimeId`, in a line: Settings › AI accounts' one button for an AI the app can sign in
+ * to by itself (`AGENT_SIGN_IN_ORIGINS`), API keys for Pi, else the AI's own app. Never a command to type.
+ */
+export function runtimeSignInNote(runtimeId: string): string {
+  if (runtimeId === "pi") return t("runtime.signInKeys");
+  if (Object.hasOwn(AGENT_SIGN_IN_ORIGINS, runtimeId)) return t("runtime.signInApp");
+  return t("runtime.signInUnknown");
 }
 
 const RUNTIME_DISPLAY_NAMES: Readonly<Record<string, string>> = {

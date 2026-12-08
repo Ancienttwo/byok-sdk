@@ -237,7 +237,7 @@ export function applySpeech(team: RoomsState, seatId: string, document: Pick<Bot
   accept('speech', () => {
     if (!memberPresent(team, seat) || seat.status === 'busy' || seat.status === 'removed' || seat.status === 'blocked') throw new Error('Seat no longer has speech authority');
     const speech = document.speech;
-    // A blank post breaks the bot-turn-outcome.v2 contract rules, so it never reaches here (#1374).
+    // A blank post breaks the bot-turn-outcome.v3 contract rules, so it never reaches here (#1374).
     if (!speech) {
       seat.status = 'failed'; seat.released = true; throw new Error('A seat needs a post or explicit pass');
     }
@@ -317,7 +317,7 @@ export function roomMessageProjection(roomId: string, messageId: string): string
 }
 /** The fields of a seat Turn. Seats never manage or delegate (§5), so no seat Turn carries owner authority. */
 export function seatTurn(id: string, botId: string, request: string): TurnFields {
-  return { id, root: id, source: 'room_slot', request, botId, hop: 0, authority: 'bot' };
+  return { id, root: id, source: 'room_slot', origin: 'local', request, botId, hop: 0, authority: 'bot' };
 }
 /**
  * The room step of a Host sync (#793 S6): `advanceRooms` on the seat facts, then its results. A seat Turn whose work was not
@@ -325,7 +325,7 @@ export function seatTurn(id: string, botId: string, request: string): TurnFields
  * projections of the seats that became terminal (#1393). Returns the seats whose admitted work the Host must cancel, as K4
  * `cancel` of their intents.
  */
-export function advanceRoomSeats(state: { team: RoomsState } & Pick<TurnsState, 'turns'>, facts: Readonly<Record<string, SeatFacts>>,
+export function advanceRoomSeats(state: { team: RoomsState; sequence?: number } & Pick<TurnsState, 'turns'>, facts: Readonly<Record<string, SeatFacts>>,
   now: number, add: (id: string, botId: string, request: string) => void, publish: Publish): string[] {
   const { cancel, turns, settled } = advanceRooms(state.team, facts, now);
   publishSettled(state.team, settled, publish);
@@ -334,7 +334,12 @@ export function advanceRoomSeats(state: { team: RoomsState } & Pick<TurnsState, 
     const turn = state.turns[seatId];
     if (facts[seatId]?.admitted) admitted.push(seatId);
     // A Turn that a command already concluded keeps that conclusion, which it may have reported (#2247).
-    else if (turn && !turn.conclusion) { turn.status = 'failed'; turn.conclusion = conclusion; }
+    else if (turn && !turn.conclusion) {
+      turn.status = 'failed'; turn.conclusion = conclusion;
+      if (conclusion === 'cancelled') turn.cancelReason = 'cancelled';
+      if (turn.endSeq === undefined) turn.endSeq = (state.sequence = (state.sequence ?? 0) + 1);
+      if (turn.endedAt === undefined) turn.endedAt = now;
+    }
   }
   for (const turn of turns) add(turn.id, turn.botId, turn.request);
   return admitted;

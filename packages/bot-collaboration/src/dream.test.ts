@@ -4,6 +4,7 @@ import type { AgentExecutionInput } from '@byok-sdk/cloud';
 import { HostLedger, hash, occurrenceIntentKey, setLifecycle, type ExecutionTemplate, type Routine } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { botLedgerOptions } from './compaction';
 import { DEFAULT_DREAM_MAX_DURATION_MS, DREAM_WAIT_MS, dreamPolicy, reconcileDreamRoutines, syncDreams } from './dream';
 import { DEFAULT_INSTRUCTION_MAX_BYTES } from './delegation';
@@ -79,7 +80,7 @@ it('strips requiredSkills and requiredToolsets from both Bot-fallback and dedica
 async function open(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> {
   fixture ??= await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, consume: (wake, signal) => bot!.consume(wake, signal) });
   clock ||= Date.now();
-  bot = new BotCollaboration(fixture.server, fixture.ledger, { botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
+  bot = new BotCollaboration(fixture.server, fixture.ledger, { ...testProviderOptions(), botId: 'main', execution: template(fixture.deviceId), connector: { start: () => {} },
     now: () => clock, dreaming: { timeZone: ZONE }, ...rest });
   await bot.recover();
   return bot;
@@ -305,7 +306,7 @@ it('queues behind user Turns, and a newer slot supersedes a queued dream', async
 
 it('reads an external history with the dream key, fits the instruction limit, and skips a day whose read fails', async () => {
   const reads: string[] = [];
-  const row = { id: 'cloud-1', root: 'cloud-1', threadId: mainThreadId('main'), source: 'user' as const, request: `Injected fact ${'x'.repeat(100_000)}`, hop: 0, status: 'succeeded' as const, outcomeSummary: [] };
+  const row = { id: 'cloud-1', root: 'cloud-1', threadId: mainThreadId('main'), source: 'user' as const, origin: 'local' as const, request: `Injected fact ${'x'.repeat(100_000)}`, hop: 0, status: 'succeeded' as const, outcomeSummary: [] };
   let fail = false;
   await open({ history: async ({ turnId }) => {
     if (!turnId.startsWith('occurrence:')) return [];

@@ -15,38 +15,41 @@
  * The holiday table ends with 2027: from 2028 its watches stop with `calendar_expired` until an app update brings the
  * next table and the owner updates the Worker (D4). Nothing guesses holidays.
  */
-import { jsonNumberSource, type WatchSource } from '@byok-sdk/watch-worker';
-import type { WatchCatalog } from '@byok-sdk/protocol/watch';
+import { jsonNumberPullChannel, type WatchSourceBinding } from '@byok-sdk/watch-worker';
+import { watchManagedSecrets, type WatchCatalog } from '@byok-sdk/protocol/watch';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'] as const;
 
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'JPY', 'CNY', 'HKD', 'CHF', 'AUD', 'CAD', 'SGD'];
 
-const fxRate = jsonNumberSource(
-  {
+const fxRate: WatchSourceBinding = {
+  descriptor: {
     id: 'fx-rate', label: 'ECB reference exchange rate (Frankfurter)', unit: '',
     params: {
       base: { type: 'string', maxLength: 3, enum: CURRENCIES, description: 'Currency priced' },
       quote: { type: 'string', maxLength: 3, enum: CURRENCIES, description: 'Currency it is priced in' },
     },
-    cadence: 'daily', release: '16:30',
-    calendar: {
-      tz: 'Europe/Berlin', days: WEEKDAYS, sessions: [{ from: '00:00', to: '24:00' }],
-      holidays: {
-        through: 2027,
-        dates: ['2026-01-01', '2026-04-03', '2026-04-06', '2026-05-01', '2026-12-25', '2026-12-26', '2027-01-01', '2027-03-26', '2027-03-29', '2027-05-01', '2027-12-25', '2027-12-26'],
+    tz: 'Europe/Berlin',
+    channel: {
+      mode: 'do_alarm_pull', cadence: 'daily', release: '16:30',
+      calendar: {
+        days: WEEKDAYS, sessions: [{ from: '00:00', to: '24:00' }],
+        holidays: {
+          through: 2027,
+          dates: ['2026-01-01', '2026-04-03', '2026-04-06', '2026-05-01', '2026-12-25', '2026-12-26', '2027-01-01', '2027-03-26', '2027-03-29', '2027-05-01', '2027-12-25', '2027-12-26'],
+        },
       },
     },
     secrets: [],
   },
-  { url: 'https://api.frankfurter.dev/v2/rate/{base}/{quote}', pointer: '/rate', asOfPointer: '/date', asOfUnit: 'iso' },
-);
+  pull: jsonNumberPullChannel({ url: 'https://api.frankfurter.dev/v2/rate/{base}/{quote}', pointer: '/rate', asOfPointer: '/date', asOfUnit: 'iso' }),
+};
 
 /** The template's sources, in catalog order. */
-export const WATCH_SOURCES: readonly WatchSource[] = [fxRate];
+export const WATCH_SOURCES: readonly WatchSourceBinding[] = [fxRate];
 
 /** The catalog the Host loads: the descriptors of {@link WATCH_SOURCES}. */
 export const WATCH_CATALOG: WatchCatalog = WATCH_SOURCES.map(source => source.descriptor);
 
-/** Every data-source secret the catalog names, in catalog order. */
-export const WATCH_SOURCE_SECRETS: readonly string[] = [...new Set(WATCH_CATALOG.flatMap(source => source.secrets))];
+/** Every Worker secret custody may manage across the catalog (required secrets + optional rotation slots), in catalog order. */
+export const WATCH_SOURCE_SECRETS: readonly string[] = [...new Set(WATCH_CATALOG.flatMap(watchManagedSecrets))];

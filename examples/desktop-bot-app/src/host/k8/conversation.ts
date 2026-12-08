@@ -1,16 +1,26 @@
 import { createHash } from 'node:crypto';
-import { BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot, type AgentMessageInput, type BotOptions, type MessageServer,
-  type RoutineSummary, type TeamSnapshot, type WatchOptions } from '@byok-sdk/bot-collaboration';
-import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
+import {
+  BotCollaboration, botLedgerOptions, TeamModeError, teamSnapshot as checkTeamSnapshot,
+  type AgentMessageInput, type BotExecutionTemplate, type BotOptions, type BotRuntimeAccess, type MessageServer,
+  type ProviderConfiguration, type RoutineSummary, type TeamSnapshot, type WatchOptions,
+} from '@byok-sdk/bot-collaboration';
+import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, stateOf, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
   type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
+import { BOT_ACTIVE_THREADS_MAX } from '@byok-sdk/bot-collaboration/rules';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
-import { HostLedger, type ExecutionTemplate, type Json } from '@byok-sdk/server/execution-core';
-import type { CardPort } from '../effects/connector.ts';
-import type { EffectsOffer } from '../effects/offer.ts';
+import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
 import type { HostStore } from '../store/store.ts';
 import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
 import type { BotProfile, InputEntry, RoomMentions, RoomProfile, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
+
+/** K8's side of a card connector (watch and Cloudflare cards), bound after K8 exists. */
+export interface CardPort {
+  /** The Bot and Turn of a card, or undefined when K8 has no such card or its Bot is archived. */
+  owner(cardId: string): { readonly botId: string; readonly turnId: string } | undefined;
+  /** K8 `settleCard`. A refusal (`card_not_running`: cancelled, past its deadline) needs nothing more. */
+  settle(cardId: string, outcome: { result: Json } | { error: string }): Promise<unknown>;
+}
 
 type BotServer = ConstructorParameters<typeof BotCollaboration>[0] & MessageServer & {
   readonly tasks: MessageServer['tasks'] & Partial<Pick<ByokServer['tasks'], 'deviceTerminal'>>;
@@ -22,8 +32,11 @@ export const OWNER_PRINCIPAL = 'owner';
 /** The HostLedger tenant this Host opens its K8 ledger under. */
 export const k8LedgerTenant = (productId: string): string => `product:${productId}`;
 
-/** The routine actions every Bot Turn is offered (#2713): a Bot schedules, edits and cancels its own routines. */
-const ROUTINE_ACTIONS = ['create_routine', 'update_routine', 'cancel_routine'] as const;
+/** All Bot Turn actions except `confirmable_action`, which is offered only while watches are connected (ADR-059 D9). */
+const BASE_TURN_ACTIONS = [
+  'delegate', 'cancel_delegation', 'ask_user', 'create_routine', 'update_routine', 'cancel_routine',
+  'open_thread', 'message_thread', 'forward_to_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread', 'react',
+] as const satisfies readonly NonNullable<NonNullable<OutcomeOffer['actions']>['turn']>[number][];
 
 /**
  * The time zones a Bot may schedule in: the device's own zone first, then UTC. K8 offers them in the outcome schema,
@@ -51,17 +64,20 @@ export interface ConversationOptions {
   readonly ledgerFile: string;
   readonly store: HostStore;
   /** K8's base template. Its `agentRef.agentId` names K8's default Bot, which every call here overrides. */
-  readonly execution: ExecutionTemplate;
+  readonly execution: BotExecutionTemplate;
   /** The brand catalog as K8 `models`: a Bot's `model` is one of these keys. */
-  readonly models: Readonly<Record<string, ExecutionTemplate>>;
-  readonly readOnlyToolsets: readonly string[];
+  readonly models: Readonly<Record<string, BotExecutionTemplate>>;
+  /** Optional initial provider configuration; the K8 ledger owns subsequent edits (ADR-064 D3). */
+  readonly providers?: ProviderConfiguration;
+  /** Device runtime capabilities, K8 Turn admission, quota reads and reader session pinning (ADR-064 D5/D6, ADR-057 D4). */
+  readonly runtime?: BotRuntimeAccess;
+  /** Local resource folders granted to a Bot's executor reader Turns (ADR-043 revised). */
+  readonly resourceFolders?: NonNullable<BotOptions['resourceFolders']>;
+  readonly originPolicies?: BotOptions['originPolicies'];
+  /** Invoked synchronously after K8 is constructed, before `recover()`, so `DaemonConfig.resolveOfferOptions` can bind immediately. */
+  readonly onBotCreated?: (bot: BotCollaboration) => void;
   /** K8's `dreaming` from the user's settings (`dreamingOption`): `false` turns dreaming off and ends open dream routines. */
   readonly dreaming: { readonly models: readonly string[] } | false;
-  /**
-   * The Host's external operations (ADR-058): what K8 offers a Bot Turn, and the connector of its confirmed cards, given
-   * K8's side of it. K8 may start a card while it recovers, so the port answers from the moment K8 exists.
-   */
-  readonly effects: { readonly offer: EffectsOffer; connector(port: CardPort): BotOptions['connector'] };
   /** The IANA zones a Bot may schedule routines in ({@link routineTimeZones}). */
   readonly timeZones: readonly string[];
   /** Watches (ADR-059), when this Host ships a watch Worker template. Absent: K8 has no watch section or branch. */
@@ -99,21 +115,18 @@ function teamSnapshot(roster: Roster): TeamSnapshot {
 /**
  * What K8 offers every Bot Turn of this Host. A Bot splits work into its own threads, forwards owner input between
  * them (ADR-057 D3, D4b), reacts to human inputs of the thread (ADR-057 §7), and schedules its own routines in the
- * device's zones; each occurrence is a Turn in the routine's
- * own thread (#2713, ADR-057 D8). `confirmable_action` comes only with the external operations the settings register
- * (ADR-058 D1) or with connected watches (ADR-059 D9).
+ * device's zones; each occurrence is a Turn in the routine's own thread (#2713, ADR-057 D8). `confirmable_action`
+ * comes only with connected watches (ADR-059 D9); browser and desktop tools run as MCP tools on reader Turns (ADR-058 D1).
  */
-export function hostOffer(options: Pick<ConversationOptions, 'effects' | 'timeZones' | 'watches'>): OutcomeOffer {
+export function hostOffer(options: Pick<ConversationOptions, 'timeZones' | 'watches'>): OutcomeOffer {
   // ADR-059 D9: while watches are connected K8 adds its `watch_*` branches, so `confirmable_action` is offered even with
   // no Host branch of its own.
   const watching = options.watches?.connected() === true;
-  const confirmable = [...options.effects.offer.confirmable(), ...(watching ? options.watches!.confirmable() : [])];
-  const turn = ['delegate', 'ask_user', 'open_thread', 'forward_to_thread', 'react', ...ROUTINE_ACTIONS] as const;
+  const confirmable = watching ? [...options.watches!.confirmable()] : [];
   return confirmable.length || watching
-    ? { actions: { turn: [...turn, 'confirmable_action'] }, confirmable, timeZones: options.timeZones }
-    : { actions: { turn: [...turn] }, timeZones: options.timeZones };
+    ? { actions: { turn: [...BASE_TURN_ACTIONS, 'confirmable_action'] }, confirmable, timeZones: options.timeZones }
+    : { actions: { turn: [...BASE_TURN_ACTIONS] }, timeZones: options.timeZones };
 }
-const confirmableActions = (offer: OutcomeOffer): ReadonlySet<string> => new Set(offer.confirmable?.map(spec => spec.action));
 /** The Bot and Turn of a card, while its Bot is not archived. */
 function cardOwner(bot: BotCollaboration, cardId: string): { botId: string; turnId: string } | undefined {
   const { cards, turns, team } = bot.snapshot();
@@ -134,12 +147,7 @@ export class Conversation {
   private readonly options: ConversationOptions;
   readonly bot: BotCollaboration;
   /** K8's current `models`: `options.models` until {@link setModels} replaces them. */
-  private models: Readonly<Record<string, ExecutionTemplate>>;
-  /**
-   * The confirmable actions of the offer K8 holds. K8 refuses a draft choice for an action its offer lacks, and the
-   * settings change before the offer does, so the choices name only these.
-   */
-  private offered: ReadonlySet<string> = new Set();
+  private models: Readonly<Record<string, BotExecutionTemplate>>;
   private constructor(options: ConversationOptions, bot: BotCollaboration) {
     this.options = options;
     this.bot = bot;
@@ -159,26 +167,34 @@ export class Conversation {
     try {
       bot = new BotCollaboration(options.server, ledger, {
         botId: options.execution.payload.agentRef.agentId, owner: OWNER_PRINCIPAL, execution: options.execution, models: { ...options.models },
+        ...(options.providers === undefined ? {} : { providers: options.providers }),
+        ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
+        ...(options.resourceFolders === undefined ? {} : { resourceFolders: options.resourceFolders }),
+        originPolicies: options.originPolicies,
         // The store owns the rooms and their messages too (#2713): each snapshot carries the room list, and a seat reads
         // the messages its Bot can see from the store.
-        team: 'external', rooms: 'external', dreaming: options.dreaming, readOnlyToolsets: options.readOnlyToolsets,
+        team: 'external', rooms: 'external', dreaming: options.dreaming,
         outcome: offer,
-        draftChoices: botId => {
-          const offered = bound().offered;
-          return Object.fromEntries(Object.entries(options.effects.offer.choices(botId)).filter(([action]) => offered.has(action)));
-        },
-        connector: (() => {
-          const port: CardPort = {
-            owner: cardId => cardOwner(bound().bot, cardId),
-            settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
-          };
-          const effects = options.effects.connector(port);
-          const watches = options.watches?.connector(port);
-          return {
-            validateDraft: (action, draft) => effects.validateDraft?.(action, draft),
-            start: (card, signal) => (watches?.(card, signal) ? undefined : effects.start(card, signal)),
-          } satisfies BotOptions['connector'];
-        })(),
+        ...(options.watches ? {
+          connector: (() => {
+            const port: CardPort = {
+              owner: cardId => cardOwner(bound().bot, cardId),
+              settle: (cardId, outcome) => bound().bot.settleCard(cardId, outcome),
+            };
+            const watches = options.watches.connector(port);
+            return {
+              start: (card, signal) => {
+                if (!watches(card, signal)) throw new Error(`This Host has no connector for ${card.action}`);
+              },
+            } satisfies BotOptions['connector'];
+          })(),
+        } : {
+          connector: {
+            start: card => {
+              throw new Error(`This Host has no connector for ${card.action}`);
+            },
+          },
+        }),
         ...(options.watches ? { watches: options.watches.options } : {}),
         history: input => bound().history(input),
         roomHistory: input => bound().roomHistory(input),
@@ -190,7 +206,7 @@ export class Conversation {
       throw error;
     }
     conversation = new Conversation(options, bot);
-    conversation.offered = confirmableActions(offer);
+    options.onBotCreated?.(bot);
     try {
       await conversation.applyRoster(options.store.roster());
       await bot.recover();
@@ -241,7 +257,7 @@ export class Conversation {
   private async sendInput({ actionId, threadId, text, turnId: bound, refused }: InputEntry): Promise<string> {
     if (bound !== undefined) return bound;
     if (refused !== undefined) throw new ThreadError(refused as ThreadError['code'], 'K8 refused this input');
-    const target = { threadId };
+    const target = { threadId, origin: 'local' as const };
     let turnId: string;
     try {
       turnId = this.bot.inputRoot(actionId, target) ?? await this.bot.input(actionId, text, target);
@@ -256,13 +272,31 @@ export class Conversation {
   /** Advances one thread's context epoch. Frozen Turns, K8 cards and questions are untouched. */
   clear(actionId: string, botId: string, threadId: string): void { this.options.store.recordClear(actionId, botId, threadId); }
 
-  /** ADR-057 D7: opens an owner thread under the renderer's request id (reused on retry). It starts no Turn. */
-  openThread(botId: string, requestId: string, title: string): Promise<string> { return this.bot.openThread(botId, { requestId, title }); }
+  /** ADR-057 D7 / ADR-064 D4: opens an owner thread under the renderer's request id (reused on retry), optionally pinning a provider. It starts no Turn. */
+  openThread(botId: string, requestId: string, title: string, provider?: string): Promise<string> {
+    return this.bot.openThread(botId, { requestId, title, ...(provider === undefined ? {} : { provider }) });
+  }
 
-  /** ADR-057 D4a: K8 disposes of what is open in the thread. `main` and an open routine's thread refuse. */
-  closeThread(threadId: string): Promise<void> { return this.bot.closeThread(threadId); }
+  /** ADR-057 D4a / D7: K8 disposes of what is open in the thread and finishes any immediately ready session cleanups. */
+  async closeThread(threadId: string): Promise<void> {
+    await this.bot.closeThread(threadId);
+    await this.settleThreadCleanups();
+  }
 
   reopenThread(threadId: string): Promise<void> { return this.bot.reopenThread(threadId); }
+
+  /** ADR-057 D9: renames any non-`main` thread. */
+  renameThread(threadId: string, title: string): Promise<void> { return this.bot.renameThread(threadId, title); }
+
+  /** ADR-064 D3 / D6: persists App-level and Bot-level provider settings in the K8 ledger (single source of truth). */
+  setProviderConfiguration(configuration: ProviderConfiguration): Promise<void> {
+    return this.bot.setProviderConfiguration(configuration);
+  }
+
+  /** ADR-064 D5: clears a provider's runtime exhaustion mark on the named device. */
+  clearProviderExhaustion(deviceId: string, provider: string): Promise<void> {
+    return this.bot.clearProviderExhaustion(deviceId, provider);
+  }
 
   /** ADR-057 D6: the owner saw the thread up to now; its `ready_for_review` ends until another Turn ends. */
   markThreadViewed(threadId: string): Promise<number> { return this.bot.markThreadViewed(threadId); }
@@ -314,11 +348,14 @@ export class Conversation {
    * current execution generation's, so a Turn that K8 runs again gets a new task id and the earlier one has no owner here.
    */
   taskOwners(): Map<string, TaskOwner> {
-    const { turns } = this.bot.snapshot();
+    const ledger = this.bot.ledger.snapshot();
+    const { turns } = stateOf(ledger.application);
     const owners = new Map<string, TaskOwner>();
-    for (const intent of Object.values(this.bot.ledger.snapshot().intents)) {
+    for (const intent of Object.values(ledger.intents)) {
       const turn = turns[intent.key];
-      owners.set(intent.taskId, turn ? { botId: turn.botId, turnId: turn.id } : { botId: intent.execution.payload.agentRef.agentId });
+      owners.set(intent.taskId, turn
+        ? { botId: turn.botId, turnId: turn.id, ...(turn.ordinal === undefined ? {} : { turnOrdinal: turn.ordinal }) }
+        : { botId: intent.execution.payload.agentRef.agentId });
     }
     return owners;
   }
@@ -356,16 +393,15 @@ export class Conversation {
   }
 
   /** Replaces K8's catalog. K8 refuses a catalog it cannot take and changes nothing; a Bot whose model left keeps its Turns blocked. */
-  async setModels(models: Readonly<Record<string, ExecutionTemplate>>): Promise<void> {
+  async setModels(models: Readonly<Record<string, BotExecutionTemplate>>): Promise<void> {
     await this.bot.setModels(models);
     this.models = models;
   }
 
-  /** The Host's offer changed (external operations settings, the watch connection or its secrets): Turns frozen from now on take it. */
+  /** The Host's offer changed (the watch connection or its secrets): Turns frozen from now on take it. */
   async offerChanged(): Promise<void> {
     const offer = hostOffer(this.options);
     await this.bot.setOffer(offer);
-    this.offered = confirmableActions(offer);
   }
 
   /** The Bot's routines, each with its thread and next run (K8 `routines`). */
@@ -433,9 +469,10 @@ export class Conversation {
     return this.options.store.roomHistory(roomId, botId, ROOM_CONTEXT_MESSAGES).map(({ id, from, text, late }) => ({ id, from, text, late }));
   }
 
-  /** Drains the projections into the store, then retains every root whose Turns ended there. */
+  /** Drains projections, completes ready thread cleanups after daemon unpin, and retains ended roots. */
   private async settle(signal?: AbortSignal): Promise<void> {
     await this.bot.core.flushProjections((id, value) => this.deliver(id, value));
+    await this.settleThreadCleanups(signal);
     const retain = (root: string) => this.bot.retain({ acknowledgedRoots: [root], now: (this.options.now ?? Date.now)(), retentionMs: RETENTION_MS });
     for (const root of this.options.store.retainableRoots()) {
       if (signal?.aborted) return;
@@ -454,6 +491,39 @@ export class Conversation {
       }
       this.options.store.markRetained(root);
     }
+  }
+
+  /**
+   * ADR-057 D7: ensures the daemon has unpinned every closed thread's reader session before completing its durable
+   * cleanup intent in K8.
+   */
+  private async settleThreadCleanups(signal?: AbortSignal): Promise<void> {
+    for (const cleanup of this.bot.readyThreadCleanups()) {
+      if (signal?.aborted) return;
+      this.syncBotReaderPins(cleanup.botId);
+      await this.bot.completeThreadCleanup(cleanup.id);
+    }
+  }
+
+  /** Pushes the Bot's remaining active reader session pins to the daemon so closed sessions are unpinned and reclaimed. */
+  private syncBotReaderPins(botId: string): void {
+    const pin = this.options.runtime?.pinReaderSessions;
+    if (!pin) return;
+    const state = this.bot.snapshot();
+    const bot = state.team.bots[botId];
+    if (!bot) return;
+    const refs = new Set<string>();
+    for (const thread of Object.values(state.threads)) {
+      if (thread.botId === botId && thread.origin !== 'main' && thread.state === 'open' && thread.session) {
+        refs.add(thread.session.sessionRef);
+      }
+    }
+    for (const cleanup of Object.values(state.threadCleanups ?? {})) {
+      if (cleanup.botId === botId && cleanup.status === 'waiting_turn' && cleanup.session) {
+        refs.add(cleanup.session.sessionRef);
+      }
+    }
+    pin(bot.execution.deviceId, bot.execution.payload.agentRef, [...refs].slice(0, BOT_ACTIVE_THREADS_MAX));
   }
 
   /**
@@ -480,10 +550,9 @@ export class Conversation {
       if (!read) throw new Error('Turn usage requires the server device terminal reader');
       const terminal = (await read.call(this.options.server.tasks, intent.taskId))?.envelope;
       const usage = terminal && 'usage' in terminal.payload ? terminal.payload.usage ?? null : null;
-      // This Host has only local K8 ingress until Slice 2 supplies the persisted origin.
       await this.options.turnUsageSink.recordTurnUsage({
         botId: turn.botId, threadId: turn.threadId ?? null, turnId: turn.id, taskId: intent.taskId,
-        origin: 'local', terminalState, usage,
+        origin: turn.origin, terminalState, usage,
       });
     }
     const accepted = intent?.conclusion === 'succeeded' ? this.bot.snapshot().replies[intent.taskId] : undefined;

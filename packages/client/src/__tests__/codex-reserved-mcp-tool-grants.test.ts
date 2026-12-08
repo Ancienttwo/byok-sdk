@@ -109,6 +109,12 @@ describe('Codex reserved MCP tool grants (#1058)', () => {
     expect(params.config.mcp_servers.host).not.toHaveProperty('tools');
   });
 
+  it('lets the gateway list and authorize tools for a mediated Host server with approvals', () => {
+    const server = { url: 'http://127.0.0.1:1/mcp/fixture', enabled: true };
+    const params = { config: { mcp_servers: { host: server } } };
+    expect(withCodexMcpToolGrants(params, ['host'], { host: ['read'] }, new Set(['host']))).toEqual(params);
+  });
+
   it('refuses Host attempts to grant a reserved or uninjected server', () => {
     const params = { config: { mcp_servers: { byokagentresult: { command: 'helper' } } } };
     const rejectedApprovals: ReadonlyArray<Readonly<Record<string, readonly string[]>>> = [

@@ -29,6 +29,7 @@ describe('presence capability matrix', () => {
       .toEqualTypeOf<Readonly<Required<NonNullable<HarnessInfo['capabilities']['isolation']>>>>();
     expectTypeOf<PresenceHarnessFact['versionPolicy']>()
       .toEqualTypeOf<Readonly<NonNullable<HarnessInfo['versionPolicy']>> | undefined>();
+    expectTypeOf<PresenceHarnessFact['readerResourceFolders']>().toEqualTypeOf<HarnessInfo['readerResourceFolders']>();
   });
 
   it('stores only the wire v9 policy fields on direct presence publication', async () => {
@@ -49,23 +50,29 @@ describe('presence capability matrix', () => {
   it('stores and reads back every matrix field, drops unknown keys, and preserves each executor’s selection modes', async () => {
     const harness = createHarness({ presenceMinimumIntervalMs: 0 });
     const device = await harness.pairDevice(TENANT_A);
+    const runtimeUnavailable = [{ id: 'grok', cause: 'not_installed', retryable: true }];
     const response = await harness.request('/byok/presence', {
       method: 'PUT',
       headers: { ...device.authorization, 'content-type': 'application/json' },
       body: JSON.stringify({
         level: 'online',
         harnesses: [
-          { id: 'claude', version: '2.1.336', capabilities: { ...MATRIX, futureFlag: true, isolation: { ...MATRIX.isolation, futureSource: true } } },
+          { id: 'claude', version: '2.1.336', readerResourceFolders: true, capabilities: { ...MATRIX, futureFlag: true, isolation: { ...MATRIX.isolation, futureSource: true } } },
           { id: 'codex', version: '0.165.0', capabilities: { selectionModes: ['subscription'], effort: true } },
         ],
+        runtimeUnavailable,
       }),
     });
     expect(response.status).toBe(200);
     const hint = await harness.core.presence.read(TENANT_A, device.deviceId);
     expect(hint?.harnesses).toEqual([
-      { id: 'claude', version: '2.1.336', capabilities: MATRIX },
+      { id: 'claude', version: '2.1.336', readerResourceFolders: true, capabilities: MATRIX },
       { id: 'codex', version: '0.165.0', capabilities: { selectionModes: ['subscription'], effort: true } },
     ]);
+    expect(hint?.runtimeUnavailable).toEqual(runtimeUnavailable);
+    expect((await harness.cloud.readTenantReadiness(TENANT_A)).devices[0]?.presence).toMatchObject({
+      harnesses: hint?.harnesses, runtimeUnavailable,
+    });
     expect(Object.isFrozen(hint?.harnesses?.[0]?.capabilities?.isolation)).toBe(true);
   });
 });

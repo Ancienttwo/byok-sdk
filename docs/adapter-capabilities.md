@@ -53,7 +53,7 @@ checks the running model's image support before delivery.
 | Image input declared by descriptor | `images` | no | no | no | no | no | no | no | yes | no |
 | Display-only message draft | `messageDraft` | yes | yes | yes | no | yes | yes | no | yes | yes |
 | Task-scoped MCP toolsets | `mcpToolsets` | yes | yes | yes | yes | yes | yes | yes | yes | yes |
-| Task-scoped Host skills | `skills` | no | yes | no | no | no | no | no | yes | no |
+| Task-scoped Host skills | `skills` | yes | yes | yes | no | no | no | no | yes | no |
 | Interactive approval channel | `approvalInteractive` | no | no | no | no | no | no | no | no | no |
 | Tool authorization `auto` | `toolAuthorizationAuto` | no | yes | no | no | no | no | no | yes | yes |
 | Prepared lane | `preparedLane` | no | no | no | no | no | no | no | yes | no |
@@ -379,15 +379,29 @@ second registry.
   adapters (`pi`, `claude`, `codex`, `agy`, `cursor`, `grok`, `opencode`, and
   `dsh`) declare `mcpLoopbackGateway: true`. For ordinary tasks, the daemon
   wraps `McpHttpServerConfig` servers, `HostReservedToolsetConfig` stdio
-  servers with `env`, and servers carrying `approveTools` on runtimes without
-  native `mcpToolApprovals: true` behind a per-task `McpLoopbackGateway`
+  servers with `env`, servers carrying non-empty `approveTools` on runtimes
+  without native `mcpToolApprovals: true`, and servers under per-offer Host MCP
+  permission mediation (`readerAttempt`, `disableNativeWriteTools`, or
+  `DaemonOfferOptions.mcpToolRules` resolved per trusted `origin` via
+  `DaemonConfig.resolveOfferOptions`) behind a per-task `McpLoopbackGateway`
   (`127.0.0.1:0`, `/mcp/<256-bit-token>`). The CLI receives only zero-secret
   `{ type: 'http', url }` capability URLs. The gateway injects upstream `env`
-  and `headers` in-process, enforces `approveTools` on both `tools/list` and
-  `tools/call` (`-32602` on unapproved calls), applies bounded `<= 16 MiB`
-  Gemini JSON Schema normalization on `agy`, and aborts in-flight calls with
-  `CREDENTIAL_ENDED` on revocation or teardown. Custom adapters lacking
-  `mcpLoopbackGateway: true` decline HTTP MCP offers before claim.
+  and `headers` in-process, has no `allowedTools` filter (it does not hide tools
+  outside `approveTools` nor reject them with `-32602`), and instead mediates
+  tools through the single per-tool Host permission layer (`HostMcpToolRule`;
+  ADR-058 D1, ADR-065 D4a–D4b): on gateway-mediated direct servers every tool is
+  listed on local non-coordinator offers (while `disableNativeWriteTools`
+  exposes only `access: 'read'` tools, and cloud offers expose `access: 'read'`
+  tools plus unclassified tools on servers declaring `approveTools`),
+  `approveTools` entries become Host rules (`decision: 'allow'`) that run
+  without asking when per-offer `mcpToolRules` are not supplied, and an
+  unclassified call asks locally or is refused through `onAsk: 'refuse'` on a
+  cloud offer. On Codex, gateway-mediated
+  servers (`mediatedMcpServers`) skip native `mcpToolApprovals` grants so the
+  gateway lists and authorizes their tools. The gateway also applies bounded
+  `<= 16 MiB` Gemini JSON Schema normalization on `agy`, and aborts in-flight
+  calls with `CREDENTIAL_ENDED` on revocation or teardown. Custom adapters
+  lacking `mcpLoopbackGateway: true` decline HTTP MCP offers before claim.
 - Shared `AcpDialect`: `AcpProjection`, `AcpBaseSession`,
   `verifyAdapterDetection`, and `startSessionWithCleanup`
   (`packages/client/src/adapters/acp-dialect.ts`) unify ACP and OAR projection,
@@ -1906,19 +1920,50 @@ copy taken at start.
 
 ## Local admission declarations
 
-Three adapter declarations are local facts the daemon reads instead of the
+Four adapter declarations are local facts the daemon reads instead of the
 runtime id. None of them reaches the wire, and a custom adapter that shares a
 built-in runtime name does not inherit them.
 
-- `RuntimeAdapterDescriptor.fileScope: { lanes }`: the lanes on which the
-  adapter enforces an explicit `ToolAuthorizationPolicy.fileScope` (#1061).
-  A scoped offer on any other lane, or on an adapter without the declaration,
-  declines before claim with `file_scope_unsupported`. Platforms other than
-  darwin, linux and win32 still decline; the durable lane itself runs only on
-  darwin/linux. Writer and memory-reader offers are admitted
-  alike; a reader's grant makes the home read-only and adds its run directory
-  as a writable `run` root. `PiAdapter`
-  declares `['rpc', 'prepared']`, and `['durable']` with `durableLane: true`.
+- `RuntimeAdapterDescriptor.coordinator?: 'tools-off' | 'prompt-only'`:
+  declares whether and how the adapter serves coordinator (`main`) Turns
+  (ADR-057 D2, ADR-064 D6).
+  - `'tools-off'`: the daemon maps `coordinator: true` on the offer to
+    `disableNativeWriteTools: true`, forwarded on
+    `PreparedRuntimeOperation.resolveRuntimeLaunch` and
+    `RuntimeOperationStartInput`. The adapter enforces the restriction
+    natively while the daemon puts selected MCP servers behind a read-only
+    `McpLoopbackGateway`. `ClaudeAdapter` (`--disallowedTools` removing
+    `Write,Edit,MultiEdit,NotebookEdit,Bash,PowerShell,Task,Agent` plus
+    `--strict-mcp-config`), ordinary `PiAdapter` (`byok.pi.rpc-launch` v13
+    `disableNativeWriteTools: true`, excluding `write`/`edit`/`bash`/`powershell`,
+    subagents and user extensions) and `CodexAdapter`
+    (`sandbox_mode="read-only"` excluding user MCP servers) declare
+    `'tools-off'`.
+  - `'prompt-only'`: `AgyAdapter` (`agy`) declares `'prompt-only'`
+    (coordinator prompt, skills and post-run memory audit; runtime enforcement
+    tracked in `#2874`) and does not accept `disableNativeWriteTools: true`.
+  - Omitted (`undefined`): the daemon declines a `coordinator: true` offer
+    before claim with non-retryable `coordinator_unsupported`. This applies to
+    durable `PiAdapter`, `DshAdapter`, `GrokAdapter`, `CursorAdapter` and
+    `OpenCodeAdapter`.
+- `RuntimeAdapterDescriptor.readerResourceFolders: boolean`: declares whether
+  ordinary `memory-reader` offers on this adapter admit
+  `DaemonOfferOptions.resourceFolders` (up to 32 absolute paths outside the
+  Agent home; ADR-057 D2). Each Git repository in `resourceFolders` is
+  projected into a detached Git worktree at
+  `<runDir>/.byok-resource-worktrees/<sha256(source)>` (with `core.hooksPath`
+  disabled), reused on resume and reclaimed under the idle Agent-home lease
+  after unpinning (`reclaimReleasedReaderWorktrees`). `ClaudeAdapter`
+  (`--add-dir`), `CodexAdapter` (`workspace-write` writable roots excluding
+  tmpdir/`/tmp` plus `additionalDirectories`), `AgyAdapter` (first
+  projected Git worktree in Host order as primary `cwd` with no `--add-dir`;
+  non-Git folders decline before claim with `unsupported_input` /
+  `resource_folder_requires_git_on_agy`) and ordinary `PiAdapter` (writable
+  roots in its internal Pi reader home guard while keeping the Agent home
+  read-only) declare `true`. Durable `PiAdapter`, `DshAdapter`, `GrokAdapter`,
+  `CursorAdapter` and `OpenCodeAdapter` declare `false`. Non-empty
+  `resourceFolders` on a non-reader, prepared, or `readerResourceFolders: false`
+  offer declines before claim with `unsupported_input`.
 - `RuntimeAdapterDescriptor.providerProfileBinding: true`: the adapter runs an
   exact `byok-profile` dispatch selection. The daemon advertises
   `provider-profile-binding` only when such an adapter also opts into dispatch
@@ -1932,21 +1977,29 @@ built-in runtime name does not inherit them.
 ## Host-provided skills by runtime (#1846)
 
 Register local `SKILL.md` files or directories and installed pack names in
-`DaemonConfig.skills`. Select them for each Agent offer with `requiredSkills`.
-The daemon resolves the requested IDs from one snapshot and copies the
-verified files into the task's scratch directory before claim. Pi receives
-the selected directories as per-operation `additionalSkillPaths`; Claude
-receives an isolated per-session `--plugin-dir` staged inside the task's SDK
-scratch directory. When the
-offer has a file scope, the scoped file tools allow reads through the
-read-only `skills` root.
+`DaemonConfig.skills`. Select them for each Agent offer with `requiredSkills`
+(or locally for ordinary local `memory-reader` offers via the
+`cloudflareCli.skillId` a Host returns from `resolveOfferOptions`). The daemon resolves the requested IDs
+from one snapshot and copies the verified files into the task's scratch
+directory before claim:
+
+- Ordinary `PiAdapter`: receives the selected directories as per-operation
+  `additionalSkillPaths` (the internal Pi `memory-reader` home guard allows
+  reads through the read-only `skills` root).
+- `ClaudeAdapter`: receives an isolated per-session `--plugin-dir` staged
+  inside the task's SDK scratch directory.
+- `CodexAdapter` and `AgyAdapter` (`agy`): staged into
+  `<workspace>/.agents/skills/byok-<projectionId>-<basename>` via
+  `workspaceTaskSkills` and cleaned up when the execution scratch is released.
 
 | Runtime lane | `capabilities.skills` |
 | --- | --- |
 | Pi ordinary RPC | yes |
 | Claude | yes |
+| Codex | yes |
+| agy | yes |
 | Pi prepared, durable and memory-only | no |
-| Codex, dsh, agy, Grok, Cursor and OpenCode | no |
+| dsh, Grok, Cursor and OpenCode | no |
 
 The adapter declares `skills: true` after the
 [runtime contract suite](runtime-contract.md) proves that a selected Host skill

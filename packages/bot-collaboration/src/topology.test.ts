@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { hash, type IntentInput } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { addTurn, stateOf } from './model';
 import { CommitConflict } from './commit';
@@ -27,7 +28,7 @@ let extra: Partial<BotOptions> = {};
 /** The template can carry message egress, so a Bot outcome can offer a card (as in `acceptance.test.ts`). */
 function options(): BotOptions {
   const base = template(fixture!.deviceId);
-  return { botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'topology' },
+  return { ...testProviderOptions(), botId: 'main', execution: { ...base, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'topology' },
     payload: { ...base.payload, messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } },
   connector: { start: () => {} }, now, hostIntents: { research: () => {} }, dreaming: false, ...extra };
 }
@@ -48,7 +49,7 @@ async function setup(rest: Partial<BotOptions> = {}): Promise<BotCollaboration> 
 const device = () => fixture!.deviceId;
 /** A Turn that a path the freeze does not refuse adds, such as a Bot outcome that delegates. */
 const seedTurn = (id: string, botId = 'main') => fixture!.ledger.transaction(s => {
-  addTurn(stateOf(s.application), { id, root: id, source: 'user', request: 'work', botId, threadId: mainThreadId(botId), hop: 0, authority: 'owner' });
+  addTurn(stateOf(s.application), { id, root: id, source: 'user', origin: 'local' as const, request: 'work', botId, threadId: mainThreadId(botId), hop: 0, authority: 'owner' });
 });
 const hostInput = (key: string, deviceId: string): IntentInput => ({ key, source: 'user', execution: template(deviceId, 'research'), waitUntil: now() + 600_000 });
 const stored = () => JSON.stringify(fixture!.ledger.snapshot());
@@ -239,7 +240,8 @@ it('refuses to open a ledger with a malformed topology record', async () => {
 
 it('refuses an answer and a card decision for a Bot on the frozen device, and returns the first result of an exact replay', async () => {
   await setup();
-  const root = await bot!.input('ask', 'Prepare a draft', { threadId: bot!.mainThreadId() });
+  const work = await bot!.openThread('main', { requestId: 'work', title: 'Work' });
+  const root = await bot!.input('ask', 'Prepare a draft', { threadId: work });
   await finish(root, { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }],
     ask_user: { question: 'Continue?', answerKind: 'text' } });
   const card = Object.values(bot!.snapshot().cards)[0]!, question = Object.values(bot!.snapshot().questions)[0]!;

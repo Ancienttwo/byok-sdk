@@ -21,8 +21,10 @@ export interface ThreadMethods {
   'thread.send': { params: { actionId: string; botId: string; threadId: string; text: string }; result: { turnId: string } };
   /** Advances one thread's context epoch. */
   'thread.clear': { params: { actionId: string; botId: string; threadId: string }; result: null };
-  /** Opens an owner thread (1 to 80 code points of title) under the renderer's request id, reused on retry. It starts no Turn. */
-  'thread.open': { params: { requestId: string; botId: string; title: string }; result: { threadId: string } };
+  /** Opens an owner thread (1 to 80 code points of title) under the renderer's request id, reused on retry. Optionally pins a provider (ADR-064 D4). It starts no Turn. */
+  'thread.open': { params: { requestId: string; botId: string; title: string; provider?: string }; result: { threadId: string } };
+  /** Renames any non-`main` thread (1 to 80 code points of title, ADR-057 D9). */
+  'thread.rename': { params: { threadId: string; title: string }; result: null };
   /** Closes a thread; K8 disposes of what is open in it (ADR-057 D4a). `main` and an open routine's thread refuse. */
   'thread.close': { params: { threadId: string }; result: null };
   /** Reopens a closed thread; nothing its close disposed of comes back. */
@@ -68,7 +70,7 @@ export interface ThreadMethods {
 }
 
 export const THREAD_DOMAIN = {
-  renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward',
+  renderer: ['thread.send', 'thread.clear', 'thread.open', 'thread.rename', 'thread.close', 'thread.reopen', 'thread.markViewed', 'thread.forward',
     'thread.cancel', 'thread.decideCard', 'thread.cancelCard', 'thread.act', 'thread.report', 'thread.retryReportBlock'],
   main: [],
   shellToHost: [],

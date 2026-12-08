@@ -1,19 +1,19 @@
 import { type RoomFields } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { addBatchTurns, addTurn, json, type Json, type Turn } from './turn.js';
+import { addBatchTurns, addTurn, json, stampTurnEnded, type Json, type Turn } from './turn.js';
 import { activeBot, archiveBot, inactive, profileRevision, refuseExternalRooms, refuseExternalTeam, refuseSuspended, requireMain, roomId, teamSnapshot, TeamModeError,
   type ExternalTeam, type TeamSnapshot, type TeamSnapshotBot } from './team.js';
 import { applyRoomSnapshot, createRoom, publishSettled, roomInput, seatSettled, setMemberMentions, updateRoom, type MemberMentions,
   type Mentions } from './rooms.js';
 import { sealBatchForCancel, validateInputImages, type InputFields } from './coalesce.js';
-import { abandonDelegation, arbitrateCancel, type IntentFacts, type Publish } from './delegation.js';
+import { abandonDelegation, arbitrateCancel, releaseRootBudget, type IntentFacts, type Publish, type RootBudgetPolicy } from './delegation.js';
 import { applyTurnOutcome, type OutcomePorts, type OutcomeState } from './outcome.js';
 import { acceptMessage, type MessageDisposition, type MessageFields } from './message.js';
 import { cancelCardRun, expireCard } from './cards.js';
 import { admitWatchDecision, applyWatchWrite, WatchError } from './watches.js';
 import type { Autonomy } from './autonomy.js';
 import { mainThreadId, openThreadOf, ThreadError } from './threads.js';
-import { closeThread, markThreadViewed, openOwnerThread, ownerForward, reopenThread } from './thread-actions.js';
+import { closeThread, markThreadViewed, openOwnerThread, ownerForward, renameThread, reopenThread } from './thread-actions.js';
 import type { MessageRef } from './turn.js';
 import { commit, revisionOf, type CommandRecord, type CommitRequest, type CommitResult, type CommitState, type Disposition, type OutboxIntent } from './commit.js';
 
@@ -34,7 +34,7 @@ export { cancelCardRun, cardCallDue, cardRunning, CONNECTOR_OUTCOME_UNKNOWN, end
 /** Commands with a caller key or a K4 key. The store records them, so a retry replays the first result. */
 export type KeyedCommand =
   /** Owner input to a thread (ADR-057 D7). The thread names its Bot. The Turn id comes from the thread and the caller key. */
-  | ({ kind: 'input' } & Pick<InputFields, 'threadId' | 'key' | 'request' | 'images' | 'sender'>)
+  | ({ kind: 'input' } & Pick<InputFields, 'threadId' | 'key' | 'request' | 'images' | 'sender' | 'origin'>)
   /** A received IM message that the Host classified (docs/host-im-adapter.md §3). `key` is its inbound key. */
   | { kind: 'receive'; inbound: 'owner_input'; key: string; botId: string; request: string; sender: string }
   | { kind: 'receive'; inbound: 'room_input'; key: string; roomId: string; text: string; mentions: Mentions; from: string }
@@ -52,7 +52,7 @@ export type KeyedCommand =
   /** Owner room (#1321). The Host gives the room id, and the command id comes from it. */
   | { kind: 'create_room'; roomId: string; fields: RoomFields }
   /** ADR-057 D7: an owner thread of `botId` and its first Turn. `requestId` is the idempotency key. */
-  | { kind: 'open_thread'; botId: string; requestId: string; title: string }
+  | { kind: 'open_thread'; botId: string; requestId: string; title: string; provider?: string }
   /**
    * ADR-057 D4b: an owner forward of `ref` to `threadId` of `botId`. A Bot reply is not stored, so `body` carries it and the
    * rules check it against the reply's `contentHash`.
@@ -88,6 +88,8 @@ export type KeylessCommand =
   /** ADR-057 D4a: closes a thread and disposes of what is open in it. `main` refuses. */
   | { kind: 'close_thread'; threadId: string }
   | { kind: 'reopen_thread'; threadId: string }
+  /** ADR-057 D9 / D11: renames a non-`main` thread. */
+  | { kind: 'rename_thread'; threadId: string; title: string }
   /** ADR-057 D6: `viewer`'s last viewed position of the thread becomes the current `sequence` value. */
   | { kind: 'mark_thread_viewed'; threadId: string; viewer: string }
   /**
@@ -133,6 +135,7 @@ export function commandBots(state: CommandScopeState, command: Command): string[
   }
 }
 export interface CommandPorts {
+  threadProviders?(botId: string): readonly string[];
   /** The Host clock. A command reads it when it needs a time. */
   now(): number;
   /**
@@ -200,6 +203,8 @@ export interface CommandPorts {
    * Absent: `end_routine` is refused with `MissingPortError`.
    */
   routines?: { end(routineId: string): void };
+  /** User-adjustable per-root duration/cost budget policy (ADR-041 §6.2). Absent uses `DEFAULT_ROOT_BUDGET`. */
+  rootBudget?: RootBudgetPolicy;
 }
 /**
  * `recordCallbacks` is false when the caller deduplicates the K4 callbacks durably, as K4 does in L.
@@ -248,12 +253,12 @@ export interface CommandStore {
 const CALLBACKS = new Set<Command['kind']>(['outcome', 'message', 'occurrence']);
 const KEYLESS = new Set<Command['kind']>(['set_main_bot', 'update_room', 'set_room_member_mentions', 'retry_persona', 'persona_ready', 'enable_push_route', 'revoke_push_route',
   'resend_delivery', 'cancel_delegation', 'abandon_delegation', 'cancel_turn', 'cancel_card', 'end_routine', 'set_autonomy', 'close_thread', 'reopen_thread',
-  'mark_thread_viewed', 'set_watch_state']);
+  'rename_thread', 'mark_thread_viewed', 'set_watch_state']);
 export function isKeyless(command: Command): command is KeylessCommand { return KEYLESS.has(command.kind); }
 /** The fields that decide each command's effect: the fields that the existing identity checks compare. */
 export function commandEvidence(command: KeyedCommand): Json {
   switch (command.kind) {
-    case 'input': return { kind: command.kind, threadId: command.threadId, key: command.key, request: command.request,
+    case 'input': return { kind: command.kind, threadId: command.threadId, key: command.key, request: command.request, origin: command.origin,
       ...(command.images === undefined ? {} : { images: json(command.images) }) };
     case 'receive': return command.inbound === 'owner_input'
       ? { kind: command.kind, inbound: command.inbound, botId: command.botId, key: command.key, request: command.request }
@@ -269,7 +274,8 @@ export function commandEvidence(command: KeyedCommand): Json {
     case 'team_snapshot': return { kind: command.kind, snapshot: json(teamSnapshot(command.snapshot)) };
     case 'create_room': return { kind: command.kind, roomId: command.roomId, name: command.fields.name, members: [...command.fields.members],
       admin: command.fields.admin ?? null, announcement: command.fields.announcement ?? '' };
-    case 'open_thread': return { kind: command.kind, botId: command.botId, requestId: command.requestId, title: command.title };
+    case 'open_thread': return { kind: command.kind, botId: command.botId, requestId: command.requestId, title: command.title,
+      ...(command.provider === undefined ? {} : { provider: command.provider }) };
     case 'forward': return { kind: command.kind, ref: { turnId: command.ref.turnId, inputId: command.ref.inputId ?? null }, botId: command.botId,
       threadId: command.threadId, note: command.note ?? null, body: command.body ?? null };
   }
@@ -320,8 +326,8 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       const { botId } = openThreadOf(state, command.threadId);
       activeBot(state.team, botId);
       refuseSuspended(state.team, botId);
-      return accepted(need(ports.admitInput, command.kind)({ id: hash(['user', command.threadId, command.key]), key: command.key,
-        botId, threadId: command.threadId, request: command.request, sender: command.sender, authority: 'owner',
+      return accepted(need(ports.admitInput, command.kind)({ id: hash([command.origin === 'cloud' ? 'cloud-user' : 'user', command.threadId, command.key]), key: command.key,
+        botId, threadId: command.threadId, request: command.request, sender: command.sender, authority: 'owner', origin: command.origin,
         ...(command.images === undefined ? {} : { images: command.images }) }));
     }
     case 'receive': {
@@ -332,7 +338,7 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
         // D4a: the IM channel carries only the Bot's `main` thread.
         const threadId = mainThreadId(command.botId);
         root = need(ports.admitInput, command.kind)({ id: hash(['user', threadId, command.key]), key: command.key,
-          botId: command.botId, threadId, request: command.request, sender: command.sender, authority: 'owner' });
+          botId: command.botId, threadId, request: command.request, sender: command.sender, authority: 'owner', origin: 'local' });
       } else root = roomInput(state.team, command.key, command.roomId, command.text, command.mentions, publish, command.from);
       ports.remember?.(root);
       return accepted(root);
@@ -349,11 +355,11 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       if (!answer.trim() || question.value.answerKind === 'single_choice' && !question.value.options.some(o => o.id === answer)) throw new Error('Invalid answer');
       // D4a: a question of a closed thread takes no answer. The answer Turn joins the question's thread.
       if (question.closed) throw new ThreadError('thread_closed', 'The question\'s thread is closed');
-      const { botId, threadId } = state.turns[question.turnId]!;
+      const { botId, threadId, origin } = state.turns[question.turnId]!;
       refuseSuspended(state.team, botId);
       question.answer = answer;
       const turnId = hash(['answer', command.questionId]);
-      addTurn(state, { id: turnId, root: turnId, source: 'answer', request: JSON.stringify({ question: question.value, answer }),
+      addTurn(state, { id: turnId, root: turnId, source: 'answer', origin, request: JSON.stringify({ question: question.value, answer }),
         botId, threadId: threadId!, hop: 0, authority: 'owner' });
       return accepted();
     }
@@ -447,12 +453,15 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
       out({ kind: 'delivery', id });
       return accepted(id);
     }
-    case 'cancel_delegation':
+    case 'cancel_delegation': {
+      const d = state.delegations[command.delegationId];
+      if (!d) throw new Error('Delegation not found');
+      return accepted({ deliver: arbitrateCancel(state, need(ports.intents, command.kind), d, ports.now(), publish, undefined, ports.rootBudget) });
+    }
     case 'abandon_delegation': {
       const d = state.delegations[command.delegationId];
       if (!d) throw new Error('Delegation not found');
-      const settle = command.kind === 'cancel_delegation' ? arbitrateCancel : abandonDelegation;
-      return accepted({ deliver: settle(state, need(ports.intents, command.kind), d, ports.now(), publish) });
+      return accepted({ deliver: abandonDelegation(state, need(ports.intents, command.kind), d, ports.now(), publish, ports.rootBudget) });
     }
     case 'cancel_turn': return cancelTurn(state, command.turnId, ports, publish);
     case 'end_routine':
@@ -462,7 +471,12 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
     case 'open_thread': {
       activeBot(state.team, command.botId);
       refuseSuspended(state.team, command.botId);
-      return accepted(openOwnerThread(state, command.botId, command, ports.now()));
+      const available = ports.threadProviders?.(command.botId) ?? [];
+      if (command.provider !== undefined && !available.includes(command.provider)) {
+        throw new ThreadError('provider_unavailable', 'The selected provider is not available');
+      }
+      const provider = command.provider ?? available[0];
+      return accepted(openOwnerThread(state, command.botId, { ...command, provider }, ports.now()));
     }
     case 'forward': {
       activeBot(state.team, command.botId);
@@ -478,6 +492,9 @@ export function decideCommand(state: CommandState, command: Command, ports: Comm
     }
     case 'reopen_thread':
       reopenThread(state, command.threadId);
+      return accepted();
+    case 'rename_thread':
+      renameThread(state, command.threadId, command.title);
       return accepted();
     case 'mark_thread_viewed': return accepted(markThreadViewed(state, command.threadId, command.viewer));
     case 'set_watch_state': {
@@ -545,7 +562,7 @@ function applyTeamSnapshot(state: CommandState, snapshot: TeamSnapshot, ports: C
 function cancelTurn(state: CommandState, turnId: string, ports: CommandPorts, publish: Publish): Disposition {
   const intents = need(ports.intents, 'cancel_turn'), chain = state.turns[turnId]?.delegationId;
   if (chain && !state.delegations[chain]!.verdict) {
-    return accepted({ deliver: arbitrateCancel(state, intents, state.delegations[chain]!, ports.now(), publish) });
+    return accepted({ deliver: arbitrateCancel(state, intents, state.delegations[chain]!, ports.now(), publish, undefined, ports.rootBudget) });
   }
   const { id: target, sealed } = sealBatchForCancel(state, turnId);
   if (sealed) addBatchTurns(state, [sealed]);
@@ -553,7 +570,9 @@ function cancelTurn(state: CommandState, turnId: string, ports: CommandPorts, pu
   if (!turn) throw new Error('Turn not found');
   if (intents.intent(target)) return accepted({ target, admitted: true });
   if (!turn.conclusion) {
-    turn.status = 'failed'; turn.conclusion = 'cancelled';
+    turn.status = 'failed'; turn.conclusion = 'cancelled'; turn.cancelReason = 'cancelled';
+    stampTurnEnded(state, turn, ports.now());
+    releaseRootBudget(state, turn.root, target);
     delete turn.blockedReason;
     // Seat facts come only from intents, so a seat Turn without one settles its seat here, as `blockTurn` does (#2247).
     const seat = state.team.seats[target];
@@ -586,6 +605,7 @@ function commandRoot(state: CommandState, command: Command, disposition: Disposi
 /** One command through the commit contract. The caller runs it inside one store transaction. A keyless command gets no record. */
 export function commitCommand(state: CommandState, request: CommitRequest<Command>, store: CommandStore, ports: CommandPorts): CommitResult {
   const input = request.command;
+  if (input.kind === 'input' && input.origin !== 'local' && input.origin !== 'cloud') throw new TypeError('Invalid request origin');
   const command = input.kind === 'input' ? validateInputImages(input) : input;
   let root: string | undefined;
   const decide = (out: (intent: OutboxIntent) => void): Disposition => {

@@ -4,36 +4,29 @@
 // `// support` marks a declaration no entry exports; it is listed because an exported
 // signature reaches it, so changing it still changes the public surface.
 // entry @byok-sdk/watch-worker
-//   JsonNumberSourceSpec -> dist/worker/source.d.ts
+//   JsonNumberPullChannelSpec -> dist/worker/source.d.ts
 //   WatchCheckFailure -> dist/worker/source.d.ts
 //   WatchHubClass -> dist/worker/hub.d.ts
 //   WatchHubInstance -> dist/worker/hub.d.ts
-//   WatchSource -> dist/worker/source.d.ts
+//   WatchPullChannel -> dist/worker/source.d.ts
+//   WatchPushChannel -> dist/worker/push.d.ts
+//   WatchPushSignature -> dist/worker/push.d.ts
+//   WatchSourceBinding -> dist/worker/source.d.ts
 //   WatchSourceIo -> dist/worker/source.d.ts
 //   WatchSourceReading -> dist/worker/source.d.ts
 //   WatchWorker -> dist/worker/worker.d.ts
 //   WatchWorkerEnv -> dist/worker/cf-types.d.ts
 //   WatchWorkerHandler -> dist/worker/worker.d.ts
 //   createWatchWorker -> dist/index.d.ts
-//   jsonNumberSource -> dist/worker/source.d.ts
+//   jsonNumberPullChannel -> dist/worker/source.d.ts
 // entry @byok-sdk/watch-worker/custody
-//   CLOUDFLARE_DISCONNECT_LINKS -> dist/custody.d.ts
-//   CloudflareAccess -> dist/custody.d.ts
-//   CloudflareErrorDetail -> dist/custody/errors.d.ts
-//   WatchConnectReceipt -> dist/custody.d.ts
 //   WatchCustodyError -> dist/custody/errors.d.ts
 //   WatchCustodyErrorCode -> dist/custody/errors.d.ts
-//   WatchDeployReceipt -> dist/custody.d.ts
 //   WatchTemplate -> dist/custody.d.ts
 //   WatchWorkerAdmin -> dist/custody.d.ts
-//   connectWatchWorker -> dist/custody.d.ts
-//   putWatchSecret -> dist/custody.d.ts
 //   removeWatch -> dist/custody.d.ts
 //   resumeWatchGeneration -> dist/custody.d.ts
-//   rotateWatchInboxKey -> dist/custody.d.ts
 //   sealWatchGeneration -> dist/custody.d.ts
-//   upgradeWatchTemplate -> dist/custody.d.ts
-//   verifyWatchEditorToken -> dist/custody.d.ts
 //   watchScriptName -> dist/env.d.ts
 //   watchTemplateDigest -> dist/custody.d.ts
 //   writeWatch -> dist/custody.d.ts
@@ -53,75 +46,20 @@
 //   watchInboxKeyHash -> dist/inbox.d.ts
 // ==== @byok-sdk/watch-worker dist/custody.d.ts ====
 import { type WatchAdminPut, type WatchGenerationState, type WatchRunState } from '@byok-sdk/protocol/watch';
-export { WatchCustodyError, type CloudflareErrorDetail, type WatchCustodyErrorCode } from './custody/errors.js';
+export { WatchCustodyError, type WatchCustodyErrorCode } from './custody/errors.js';
 export { watchScriptName } from './env.js';
 export declare function watchTemplateDigest(bytes: Uint8Array): Promise<string>;
-export interface CloudflareAccess {
-    readonly accountId: string;
-    readonly apiToken: string;
-    readonly fetch?: typeof fetch;
-    readonly apiBase?: string;
-}
 export interface WatchTemplate {
     readonly bytes: Uint8Array;
     readonly compatibilityDate: string;
     readonly mainModule?: string;
 }
-export interface WatchDeployReceipt {
-    readonly scriptName: string;
-    readonly templateDigest: string;
-    readonly generation: number;
-    readonly deployedAt: string;
-}
-export interface WatchConnectReceipt extends WatchDeployReceipt {
-    readonly url: string;
-}
-export declare function connectWatchWorker(access: CloudflareAccess, input: {
-    bindingId: string;
-    template: WatchTemplate;
-    inboxKeyHash: string;
-}): Promise<{
-    receipt: WatchConnectReceipt;
-    adminKey: string;
-}>;
-export declare function upgradeWatchTemplate(access: CloudflareAccess, worker: WatchWorkerAdmin, input: {
-    bindingId: string;
-    template: WatchTemplate;
-    generation: number;
-}): Promise<WatchDeployReceipt>;
 export declare function sealWatchGeneration(worker: WatchWorkerAdmin, input: {
     generation: number;
 }): Promise<WatchGenerationState>;
 export declare function resumeWatchGeneration(worker: WatchWorkerAdmin, input: {
     generation: number;
 }): Promise<WatchGenerationState>;
-export declare function putWatchSecret(access: CloudflareAccess, input: {
-    bindingId: string;
-    name: string;
-    value: string;
-}): Promise<{
-    scriptName: string;
-    name: string;
-    writtenAt: string;
-}>;
-export declare function rotateWatchInboxKey(access: CloudflareAccess, input: {
-    bindingId: string;
-    inboxKeyHash: string;
-}): Promise<{
-    scriptName: string;
-    rotatedAt: string;
-}>;
-export declare function verifyWatchEditorToken(access: CloudflareAccess, input: {
-    bindingId: string;
-}): Promise<{
-    scriptName: string;
-    ok: true;
-}>;
-export declare const CLOUDFLARE_DISCONNECT_LINKS: Readonly<{
-    workers: "https://dash.cloudflare.com/?to=/:account/workers-and-pages";
-    userApiTokens: "https://dash.cloudflare.com/profile/api-tokens";
-    accountApiTokens: "https://dash.cloudflare.com/?to=/:account/api-tokens";
-}>;
 export interface WatchWorkerAdmin {
     readonly url: string;
     readonly adminKey: string;
@@ -138,29 +76,16 @@ export declare function removeWatch(worker: WatchWorkerAdmin, watchId: string): 
 }>;
 // ==== @byok-sdk/watch-worker dist/custody/errors.d.ts ====
 export type WatchCustodyErrorCode =
-'cloudflare_unauthorized'
- | 'cloudflare_api_error'
- | 'cloudflare_unreachable'
- | 'cloudflare_subdomain_missing'
- | 'connect_incomplete'
- | 'worker_route_error'
+'worker_route_error'
  | 'worker_unreachable'
  | 'generation_mismatch'
- | 'generation_not_drained'
- | 'secret_name_reserved'
  | 'input_invalid';
-export interface CloudflareErrorDetail {
-    readonly code: number;
-    readonly message: string;
-}
 export declare class WatchCustodyError extends Error {
     readonly code: WatchCustodyErrorCode;
     readonly status: number | undefined;
-    readonly cloudflareErrors: readonly CloudflareErrorDetail[];
     readonly routeError: string | undefined;
     constructor(code: WatchCustodyErrorCode, message: string, detail?: {
         status?: number;
-        cloudflareErrors?: readonly CloudflareErrorDetail[];
         routeError?: string;
     });
 }
@@ -223,15 +148,16 @@ export declare const WATCH_DOORBELL_BACKOFF_MIN_MS = 1000;
 export declare const WATCH_DOORBELL_BACKOFF_MAX_MS = 300000;
 export declare function createWatchInboxReader(options: WatchInboxReaderOptions): WatchInboxReader;
 // ==== @byok-sdk/watch-worker dist/index.d.ts ====
-import type { WatchSource } from './worker/source.js';
+import type { WatchSourceBinding } from './worker/source.js';
 import { type WatchWorker } from './worker/worker.js';
-export { WatchCheckFailure, jsonNumberSource } from './worker/source.js';
-export type { JsonNumberSourceSpec, WatchSource, WatchSourceIo, WatchSourceReading } from './worker/source.js';
+export { WatchCheckFailure, jsonNumberPullChannel } from './worker/source.js';
+export type { JsonNumberPullChannelSpec, WatchPullChannel, WatchSourceBinding, WatchSourceIo, WatchSourceReading } from './worker/source.js';
+export type { WatchPushChannel, WatchPushSignature } from './worker/push.js';
 export type { WatchWorker, WatchWorkerHandler } from './worker/worker.js';
 export type { WatchHubClass, WatchHubInstance } from './worker/hub.js';
 export type { WatchWorkerEnv } from './worker/cf-types.js';
 export declare function createWatchWorker(options: {
-    readonly sources: readonly WatchSource[];
+    readonly sources: readonly WatchSourceBinding[];
 }): WatchWorker;
 // ==== @byok-sdk/watch-worker dist/worker/cf-types.d.ts ====
 // support
@@ -278,8 +204,33 @@ export interface WatchHubInstance {
     webSocketError(socket: HubSocket, error: unknown): void;
 }
 export type WatchHubClass = new (ctx: DurableObjectState, env: WatchWorkerEnv) => WatchHubInstance;
+// ==== @byok-sdk/watch-worker dist/worker/push.d.ts ====
+import { type WatchSourceBinding } from './source.js';
+export interface WatchPushSignature {
+    readonly timestamp: number;
+    readonly signature: Uint8Array<ArrayBuffer>;
+    readonly keyId?: string;
+    readonly recipient?: string;
+    signingInput(body: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>;
+}
+export interface WatchPushChannel {
+    readSignature(headers: Headers): WatchPushSignature | undefined;
+    readonly publicKeys?: Readonly<Record<string, string>>;
+    recipient?(document: unknown, proof: WatchPushSignature): string | undefined;
+    extract(document: unknown, verifiedTs: number, descriptor: PushBinding['descriptor']): {
+        readonly params: unknown;
+        readonly value: unknown;
+        readonly asOf: unknown;
+        readonly vendorEventId?: unknown;
+    };
+}
+// support
+type PushBinding = Extract<WatchSourceBinding, {
+    push: WatchPushChannel;
+}>;
 // ==== @byok-sdk/watch-worker dist/worker/source.d.ts ====
-import { type WatchCheckError, type WatchSourceDescriptor } from '@byok-sdk/protocol/watch';
+import { type WatchCheckError, type WatchPullChannelDescriptor, type WatchPushChannelDescriptor, type WatchSourceDescriptor } from '@byok-sdk/protocol/watch';
+import type { WatchPushChannel } from './push.js';
 export interface WatchSourceReading {
     readonly value: number;
     readonly asOf: number;
@@ -291,15 +242,30 @@ export interface WatchSourceIo {
     readonly now: number;
     readonly maxBytes: number;
 }
-export interface WatchSource {
-    readonly descriptor: WatchSourceDescriptor;
-    read(params: Readonly<Record<string, string | number>>, io: WatchSourceIo): Promise<WatchSourceReading>;
+// support
+type PullDescriptor = WatchSourceDescriptor & {
+    readonly channel: WatchPullChannelDescriptor;
+};
+export interface WatchPullChannel {
+    validate?(descriptor: PullDescriptor): void;
+    read(params: Readonly<Record<string, string | number>>, io: WatchSourceIo, descriptor: PullDescriptor): Promise<WatchSourceReading>;
 }
+export type WatchSourceBinding = {
+    readonly descriptor: PullDescriptor;
+    readonly pull: WatchPullChannel;
+    readonly push?: never;
+} | {
+    readonly descriptor: WatchSourceDescriptor & {
+        readonly channel: WatchPushChannelDescriptor;
+    };
+    readonly push: WatchPushChannel;
+    readonly pull?: never;
+};
 export declare class WatchCheckFailure extends Error {
     readonly code: WatchCheckError;
     constructor(code: WatchCheckError, message: string);
 }
-export interface JsonNumberSourceSpec {
+export interface JsonNumberPullChannelSpec {
     readonly url: string;
     readonly pointer: string;
     readonly asOfPointer?: string;
@@ -309,7 +275,7 @@ export interface JsonNumberSourceSpec {
         readonly secret: string;
     };
 }
-export declare function jsonNumberSource(descriptor: WatchSourceDescriptor, spec: JsonNumberSourceSpec): WatchSource;
+export declare function jsonNumberPullChannel(spec: JsonNumberPullChannelSpec): WatchPullChannel;
 // ==== @byok-sdk/watch-worker dist/worker/worker.d.ts ====
 import type { WatchWorkerEnv } from './cf-types.js';
 import { type WatchHubClass } from './hub.js';

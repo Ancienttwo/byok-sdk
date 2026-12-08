@@ -1,35 +1,54 @@
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InMemorySecretStore } from '@byok-sdk/keys';
 import type { CardStart, Watch, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
-import { checkWatchCatalog, type WatchConfig, type WatchInboxHit } from '@byok-sdk/protocol/watch';
+import { checkWatchCatalog, watchManagedSecrets, type WatchConfig, type WatchInboxHit, type WatchSourceDescriptor } from '@byok-sdk/protocol/watch';
 import { watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { runCustody } from '../../custody/child.ts';
-import { credentialEntry, ADMIN_KEY_ENTRY, WATCH_CREDENTIAL_NAMESPACE, type CloudflareCustodyRequest } from '../../watch/custody/protocol.ts';
+import {
+  cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, cloudflareCliProvisioning, createCloudflareCliRunner, ensureCloudflareCli,
+  parseCloudflareWhoami, parseDeviceCodePrompt, requireCloudflareCli, type CfCommand, type CloudflareCliRunner,
+} from '../../watch/cf-cli.ts';
+import {
+  ADMIN_KEY_ENTRY, CloudflareCustodyError, credentialEntry, WATCH_CREDENTIAL_NAMESPACE,
+  type CloudflareCustodyRequest,
+} from '../../watch/custody/protocol.ts';
 import { parseCloudflareCustodyRequest, runCloudflareCustody, runCloudflareCustodyCommand } from '../../watch/custody/role.ts';
-import { jsonNumberSource } from '@byok-sdk/watch-worker';
 import { WATCH_CATALOG } from '../../watch/sources.ts';
-import { hostOffer, type ConversationWatches } from '../k8/conversation.ts';
 import { watchBindingFile, watchBindingStore, type ConnectedBinding } from './binding.ts';
 import type { AskCustody } from './custody-process.ts';
+import { createWatchDomain } from './domain.ts';
 import { CLOUDFLARE_PUT_SECRET, WatchService, type WatchK8Port } from './service.ts';
+import type { CloudflareLoginEvent } from './types.ts';
 
 const ACCOUNT = '0123456789abcdef0123456789abcdef';
-const ADMIN_TOKEN = 'cf-admin-token-value-0123456789';
-const EDITOR_TOKEN = 'cf-editor-token-value-0123456789';
 const DATA_KEY = 'data-key-value-0123456789';
 /** A keyed source beside the shipped keyless one: the data-key flow a fork's own sources use. */
 const DATA_SECRET = 'DATA_API_KEY';
-const KEYED = jsonNumberSource(
-  { id: 'keyed', label: 'Keyed quote', unit: 'USD', params: { symbol: { type: 'string', maxLength: 12, description: 'Symbol' } },
-    cadence: '1m', calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }], holidays: { through: 2027, dates: [] } },
-    secrets: [DATA_SECRET] },
-  { url: 'https://data.example.com/quote?symbol={symbol}', pointer: '/c', secretHeader: { header: 'X-Key', secret: DATA_SECRET } },
-);
-const CATALOG = [...WATCH_CATALOG, KEYED.descriptor];
+const PUSH_SECRET = 'PUSH_HMAC_KEY';
+const PUSH_SECRET_OLD = 'PUSH_HMAC_KEY_OLD';
+const KEYED: WatchSourceDescriptor = {
+  id: 'keyed', label: 'Keyed quote', unit: 'USD', params: { symbol: { type: 'string', maxLength: 12, description: 'Symbol' } },
+  tz: 'UTC', channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri'], sessions: [{ from: '00:00', to: '24:00' }], holidays: { through: 2027, dates: [] } } },
+  secrets: [DATA_SECRET],
+};
+const PUSH_SOURCE: WatchSourceDescriptor = {
+  id: 'vendor-hook', label: 'Vendor hook', unit: 'USD', tz: 'UTC',
+  params: { account: { type: 'string', maxLength: 24, description: 'Account' } },
+  channel: {
+    mode: 'signed_vendor_push',
+    vendor: 'acme',
+    auth: { scheme: 'hmac-sha256', currentSecret: PUSH_SECRET, previousSecret: PUSH_SECRET_OLD },
+    replayWindowSec: 300,
+    maxClockSkewSec: 60,
+    eventIdStrategy: 'vendor_event_id',
+  },
+  secrets: [PUSH_SECRET],
+};
+const CATALOG = [...WATCH_CATALOG, KEYED];
 const TEMPLATE: WatchTemplate = { bytes: new TextEncoder().encode('export default {};'), compatibilityDate: '2026-11-25' };
 const CONFIG: WatchConfig = {
   title: 'EUR/USD above 1.2', source: { id: 'fx-rate', params: { base: 'EUR', quote: 'USD' } }, condition: { op: 'gt', value: 1.2 },
@@ -39,11 +58,10 @@ const WATCH_ID = 'a'.repeat(64);
 
 const hex = async (text: string) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex');
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
-const envelope = (result: unknown) => json({ success: true, errors: [], messages: [], result });
 
 /**
- * The Cloudflare API and the deployed Worker in one `fetch`: the upload records the hashes the Worker checks keys against,
- * and the Worker serves `watch-inbox.v1`, status, dry runs and the admin routes.
+ * The `cf` CLI runner and the deployed Worker in one fake world: `cf` deploys the script and writes secrets without any
+ * stored Cloudflare API token, and `fetch` serves `watch-inbox.v1`, status, dry runs and the admin HTTP routes.
  */
 class World {
   digest = '';
@@ -55,50 +73,47 @@ class World {
   latestSeq = 0;
   events: string[] = [];
   watches = new Map<string, { version: number; state: string }>();
-  tokens: string[] = [];
   generation = 1;
   sealed = false;
-  /** Answers (or throws for) a Cloudflare API call before the fake does: a failure the test injects. */
-  cloudflare: ((method: string, route: string) => Response | undefined) | undefined;
+  /** Optional hook to inject a `cf` deploy or secret failure. */
+  onDeploy: ((scriptName: string, generation: number) => void | Promise<void>) | undefined;
+  onPutSecret: ((scriptName: string, name: string) => void | Promise<void>) | undefined;
+
+  readonly cf: CloudflareCliRunner = {
+    deployWorker: async input => {
+      this.events.push(`cf deploy ${input.scriptName}`);
+      await this.onDeploy?.(input.scriptName, input.generation);
+      this.bindingId = input.bindingId;
+      if (input.secrets) {
+        if (input.secrets.BYOK_WATCH_INBOX_KEY_SHA256) this.inboxKeyHash = input.secrets.BYOK_WATCH_INBOX_KEY_SHA256;
+        if (input.secrets.BYOK_WATCH_ADMIN_KEY_SHA256) this.adminKeyHash = input.secrets.BYOK_WATCH_ADMIN_KEY_SHA256;
+      }
+      if (input.generation !== this.generation) {
+        // A template switch: the next generation is a new, empty hub (ADR-059 D5).
+        this.generation = input.generation;
+        this.sealed = this.generation > 1;
+        this.watches.clear();
+        this.inbox = [];
+      }
+      this.digest = input.templateDigest;
+      return { url: `https://${input.scriptName}.acme.workers.dev` };
+    },
+    putSecret: async input => {
+      this.events.push(`cf secret ${input.scriptName} ${input.name}`);
+      await this.onPutSecret?.(input.scriptName, input.name);
+      if (input.name === 'BYOK_WATCH_INBOX_KEY_SHA256') this.inboxKeyHash = input.value;
+      else this.workerSecrets.set(input.name, input.value);
+    },
+    deleteSecret: async input => {
+      this.events.push(`cf delete secret ${input.scriptName} ${input.name}`);
+      this.workerSecrets.delete(input.name);
+    },
+  };
 
   readonly fetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
     const auth = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
-    if (url.hostname === 'api.cloudflare.com') {
-      this.tokens.push(auth);
-      const route = url.pathname.replace(`/client/v4/accounts/${ACCOUNT}`, '');
-      this.events.push(`${method} ${route}`);
-      const injected = this.cloudflare?.(method, route);
-      if (injected) return injected;
-      if (method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)) {
-        const metadata = JSON.parse((init!.body as FormData).get('metadata') as string) as { bindings: { type: string; name: string; text?: string }[] };
-        for (const binding of metadata.bindings) {
-          if (binding.name === 'BYOK_WATCH_INBOX_KEY_SHA256') this.inboxKeyHash = binding.text!;
-          if (binding.name === 'BYOK_WATCH_ADMIN_KEY_SHA256') this.adminKeyHash = binding.text!;
-          if (binding.name === 'BYOK_WATCH_BINDING_ID') this.bindingId = binding.text!;
-          if (binding.name === 'BYOK_WATCH_GENERATION' && Number(binding.text) !== this.generation) {
-            // A template switch: the next generation is a new, empty hub (ADR-059 D5).
-            this.generation = Number(binding.text);
-            this.sealed = false;
-            this.watches.clear();
-            this.inbox = [];
-          }
-        }
-        this.digest = await watchTemplateDigest(TEMPLATE.bytes);
-        return envelope({ id: route });
-      }
-      if (method === 'PUT' && route.endsWith('/secrets')) {
-        const body = JSON.parse(String(init!.body)) as { name: string; text: string };
-        if (body.name === 'BYOK_WATCH_INBOX_KEY_SHA256') this.inboxKeyHash = body.text;
-        else this.workerSecrets.set(body.name, body.text);
-        return envelope({ name: body.name });
-      }
-      if (method === 'POST' && route.endsWith('/subdomain')) return envelope({ enabled: true });
-      if (method === 'GET' && route === '/workers/subdomain') return envelope({ subdomain: 'acme' });
-      if (method === 'GET' && route.endsWith('/script-settings')) return envelope({});
-      return json({ success: false, errors: [{ code: 10000, message: 'unexpected' }], messages: [], result: null }, 404);
-    }
     const hash = await hex(auth);
     if (url.pathname.startsWith('/v1/generation/')) {
       if (hash !== this.adminKeyHash) return json({ error: 'unauthorized', message: 'no' }, 401);
@@ -150,24 +165,79 @@ class World {
   }
 }
 
+/** Creates a fake `cf` Node script for sign-in and Worker secret operations. */
+async function createFakeCf(dir: string, stateFile: string, options: { readonly initialSignedIn?: boolean; readonly loginDelayMs?: number } = {}): Promise<CfCommand> {
+  const script = path.join(dir, 'fake-cf.mjs');
+  const secretLog = path.join(dir, 'secret-stdin.log');
+  await writeFile(stateFile, JSON.stringify({ signedIn: options.initialSignedIn ?? false }), 'utf8');
+  await writeFile(script, `
+    import { readFileSync, writeFileSync } from 'node:fs';
+    const stateFile = ${JSON.stringify(stateFile)};
+    const secretLog = ${JSON.stringify(secretLog)};
+    const args = process.argv.slice(2);
+    const readState = () => JSON.parse(readFileSync(stateFile, 'utf8'));
+    if (args[0] === 'auth' && args[1] === 'whoami') {
+      const st = readState();
+      if (!st.signedIn) {
+        process.stderr.write('You are not logged in. Run \`cf auth login\` to authenticate.\\n');
+        process.exit(1);
+      }
+      process.stdout.write(JSON.stringify({
+        authenticated: true,
+        email: 'owner@example.com',
+        accounts: [{ id: ${JSON.stringify(ACCOUNT)}, name: 'Acme Workers' }],
+      }) + '\\n');
+      process.exit(0);
+    }
+    if (args[0] === 'auth' && args[1] === 'login') {
+      if (args.includes('--no-browser')) {
+        process.stdout.write('Open this URL to sign in: https://dash.cloudflare.com/oauth2/device\\nOne-time code: ABCD-EFGH\\n');
+      }
+      setTimeout(() => {
+        writeFileSync(stateFile, JSON.stringify({ signedIn: true }), 'utf8');
+        process.stdout.write('Successfully authenticated.\\n');
+        process.exit(0);
+      }, ${options.loginDelayMs ?? 120});
+    } else if (args[0] === 'auth' && args[1] === 'logout') {
+      writeFileSync(stateFile, JSON.stringify({ signedIn: false }), 'utf8');
+      process.stdout.write('Logged out.\\n');
+      process.exit(0);
+    } else if (args[0] === 'workers' && args[1] === 'secrets' && ['update', 'delete'].includes(args[2])) {
+      let body = '';
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', chunk => { body += chunk; });
+      process.stdin.on('end', () => {
+        writeFileSync(secretLog, JSON.stringify({ args, body, account: process.env.CLOUDFLARE_ACCOUNT_ID }), 'utf8');
+        process.exit(0);
+      });
+    } else {
+      process.stderr.write('Unexpected fake-cf args: ' + args.join(' ') + '\\n');
+      process.exit(2);
+    }
+  `, 'utf8');
+  return { command: process.execPath, args: [script] };
+}
+
 let root: string;
 let world: World;
 let secrets: InMemorySecretStore<string>;
 let requests: CloudflareCustodyRequest[];
+let fakeCf: CfCommand;
 beforeEach(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'byok-watch-'));
   world = new World();
   secrets = new InMemorySecretStore<string>();
   requests = [];
+  fakeCf = await createFakeCf(root, path.join(root, 'cf-auth-state.json'), { initialSignedIn: true });
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
-/** The custody role in process: the same request check and operations, the OS store replaced by memory. */
+/** The custody role in process: the same request check and operations, with OS store and `cf` runner injected. */
 const custody: AskCustody = async request => {
   const checked = parseCloudflareCustodyRequest(JSON.parse(JSON.stringify(request)));
   requests.push(checked);
   return runCloudflareCustody(checked, {
-    secrets: secrets.scope(WATCH_CREDENTIAL_NAMESPACE), template: TEMPLATE, sourceSecrets: [DATA_SECRET], fetch: world.fetch,
+    secrets: secrets.scope(WATCH_CREDENTIAL_NAMESPACE), template: TEMPLATE, sourceSecrets: [DATA_SECRET], cf: world.cf, fetch: world.fetch,
   }) as never;
 };
 const scoped = () => secrets.scope(WATCH_CREDENTIAL_NAMESPACE);
@@ -187,10 +257,12 @@ function fakeK8(rows: Watch[] = []) {
   return port;
 }
 
-async function service(k8 = fakeK8()) {
+async function service(k8 = fakeK8(), extra: { cf?: CfCommand; onAuthEvent?: (event: CloudflareLoginEvent) => void } = {}) {
   const store = watchBindingStore(watchBindingFile(root));
   const watches = await WatchService.create({
-    store, binding: await store.read(), template: TEMPLATE, catalog: CATALOG, custody, changed: () => {}, fetch: world.fetch,
+    store, binding: await store.read(), template: TEMPLATE, catalog: CATALOG, custody, cf: () => extra.cf ?? fakeCf,
+    ...(extra.onAuthEvent ? { onAuthEvent: extra.onAuthEvent } : {}),
+    changed: () => {}, fetch: world.fetch,
     // The doorbell never rings here: the reader drains when it starts and on `drain()`.
     openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),
   });
@@ -199,7 +271,6 @@ async function service(k8 = fakeK8()) {
 }
 
 async function connected(k8 = fakeK8()) {
-  await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
   const made = await service(k8);
   await made.watches.connect(ACCOUNT);
   return made;
@@ -214,27 +285,167 @@ describe('catalog', () => {
   });
 });
 
+describe('Cloudflare cf CLI native login, whoami, secret stdin, and preinstall (ADR-058 D5)', () => {
+  it('reports provisioning refusals through watch.login without starting a login flow', async () => {
+    let failInstall!: (error: Error) => void;
+    const pending = new Promise<never>((_, fail) => { failInstall = fail; });
+    const install = vi.fn(() => pending);
+    const provisioning = cloudflareCliProvisioning(install);
+    const signal = new AbortController().signal;
+    const onAuthEvent = vi.fn();
+    const store = watchBindingStore(watchBindingFile(root));
+    const watches = await WatchService.create({
+      store, binding: null, template: TEMPLATE, catalog: CATALOG, custody,
+      cf: () => { requireCloudflareCli(provisioning); return fakeCf; },
+      cfProvisioned: provisioning.settled, changed: () => {}, onAuthEvent,
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await watches.bind(fakeK8());
+      provisioning.start(signal);
+      const { handlers } = await createWatchDomain({ watches } as Parameters<typeof createWatchDomain>[0]);
+      await expect(handlers['watch.login'](undefined)).rejects.toMatchObject({
+        code: 'invalid_params', message: expect.stringMatching(/^cloudflare_cli_installing:/),
+      });
+      expect(watches.view().login).toEqual({ status: 'idle' });
+      const sentinel = 'provisioning subprocess output';
+      failInstall(new Error(sentinel));
+      await provisioning.settled;
+      provisioning.start(signal);
+      await expect(handlers['watch.login'](undefined)).rejects.toMatchObject({
+        code: 'invalid_params', message: expect.stringMatching(/^cloudflare_cli_unavailable:/),
+      });
+      expect(install).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledOnce();
+      expect(String(log.mock.calls[0]?.[0])).not.toContain(sentinel);
+      expect(onAuthEvent).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      await watches.close();
+    }
+  });
+
+  it('parses device-code verification URL + one-time code and whoami JSON/text outputs', () => {
+    expect(parseDeviceCodePrompt('Visit https://dash.cloudflare.com/oauth2/device\nEnter code: WXYZ-9876')).toEqual({
+      verificationUrl: 'https://dash.cloudflare.com/oauth2/device',
+      userCode: 'WXYZ-9876',
+    });
+    expect(parseDeviceCodePrompt('https://dash.cloudflare.com/oauth2/device?user_code=QWER-1234')).toEqual({
+      verificationUrl: 'https://dash.cloudflare.com/oauth2/device?user_code=QWER-1234',
+      userCode: 'QWER-1234',
+    });
+    expect(parseDeviceCodePrompt('No URL here, code: ABCD-1234')).toBeUndefined();
+    expect(parseCloudflareWhoami(`Email: dev@example.com\nAcme Corp | ${ACCOUNT}`, 42)).toEqual({
+      status: 'signed_in', email: 'dev@example.com', accounts: [{ id: ACCOUNT, name: 'Acme Corp' }], checkedAt: 42,
+    });
+    expect(parseCloudflareWhoami('You are not logged in.', 42)).toEqual({ status: 'signed_out', checkedAt: 42 });
+  });
+
+  it('runs cf auth login --no-browser, emits bridge challenge events, and updates whoami + logout state', async () => {
+    const stateFile = path.join(root, 'login-state.json');
+    const cf = await createFakeCf(root, stateFile, { initialSignedIn: false, loginDelayMs: 180 });
+    const events: CloudflareLoginEvent[] = [];
+    const { watches } = await service(fakeK8(), { cf, onAuthEvent: event => events.push(event) });
+
+    expect(watches.view().auth).toMatchObject({ status: 'signed_out' });
+    expect(watches.view().login).toEqual({ status: 'idle' });
+
+    await watches.login('device-code');
+    expect(watches.view().login).toMatchObject({
+      status: 'challenge',
+      mode: 'device-code',
+      verificationUrl: 'https://dash.cloudflare.com/oauth2/device',
+      userCode: 'ABCD-EFGH',
+    });
+    expect(events).toContainEqual({
+      state: 'challenge', mode: 'device-code',
+      verificationUrl: 'https://dash.cloudflare.com/oauth2/device', userCode: 'ABCD-EFGH',
+    });
+
+    await vi.waitFor(() => expect(watches.view().auth).toMatchObject({
+      status: 'signed_in',
+      email: 'owner@example.com',
+      accounts: [{ id: ACCOUNT, name: 'Acme Workers' }],
+    }));
+    expect(watches.view().login).toEqual({ status: 'idle' });
+    expect(events.at(-1)).toEqual({
+      state: 'succeeded', email: 'owner@example.com', accounts: [{ id: ACCOUNT, name: 'Acme Workers' }],
+    });
+    // ContextPack facts never leak email or account info.
+    expect(JSON.stringify(watches.facts())).not.toContain('owner@example.com');
+
+    await watches.logout();
+    expect(watches.view().auth).toMatchObject({ status: 'signed_out' });
+    await watches.close();
+  });
+
+  it('writes data-source secrets through fake cf on stdin without leaking the sentinel in argv or receipts', async () => {
+    const sentinel = 'SENTINEL-DATA-SECRET-9999';
+    await scoped().set(credentialEntry(`source:${DATA_SECRET}`), sentinel);
+    const runner = createCloudflareCliRunner(fakeCf);
+    const result = await runCloudflareCustody(
+      { op: 'put_secret', accountId: ACCOUNT, bindingId: 'abcd1234', name: DATA_SECRET },
+      { secrets: scoped(), template: TEMPLATE, sourceSecrets: [DATA_SECRET], cf: runner },
+    );
+    expect(JSON.stringify(result)).not.toContain(sentinel);
+    const written = JSON.parse(await readFile(path.join(root, 'secret-stdin.log'), 'utf8')) as { args: string[]; body: string; account: string };
+    expect(written.account).toBe(ACCOUNT);
+    expect(written.args.join(' ')).not.toContain(sentinel);
+    expect(written.body).toBe(sentinel);
+  });
+
+  it('deletes a Worker secret via cf with the bound account and no secret value', async () => {
+    const runner = createCloudflareCliRunner(fakeCf);
+    await runner.deleteSecret({ accountId: ACCOUNT, scriptName: 'byok-watch-abcd1234', name: PUSH_SECRET_OLD });
+    expect(JSON.parse(await readFile(path.join(root, 'secret-stdin.log'), 'utf8'))).toEqual({
+      args: ['workers', 'secrets', 'delete', PUSH_SECRET_OLD, '--worker', 'byok-watch-abcd1234', '--force'],
+      body: '',
+      account: ACCOUNT,
+    });
+  });
+
+  it('preinstalls cf into the Host-owned prefix with Node npm and writes the cloudflare-cli skill', async () => {
+    const layout = cfInstallLayout(root);
+    const calls: { command: string; args: readonly string[] }[] = [];
+    const installed = await ensureCloudflareCli(root, {
+      run: async (command, args) => {
+        calls.push({ command, args });
+        await writeFile(layout.executable, '#!/bin/sh\necho ok\n', { mode: 0o755 }).catch(async () => {
+          const { mkdir } = await import('node:fs/promises');
+          await mkdir(layout.binDir, { recursive: true });
+          await writeFile(layout.executable, '#!/bin/sh\necho ok\n');
+          if (process.platform !== 'win32') await chmod(layout.executable, 0o755);
+        });
+      },
+    });
+    expect(installed).toEqual({
+      binDir: layout.binDir, executable: layout.executable, skillId: CLOUDFLARE_CLI_SKILL_ID, skillDir: layout.skillDir,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.args).toEqual(expect.arrayContaining(['install', '--global', '--prefix', layout.prefix, 'cf']));
+    expect(await readFile(layout.skillFile, 'utf8')).toContain(`name: ${CLOUDFLARE_CLI_SKILL_ID}`);
+    // Second call skips npm install because the binary already exists.
+    await ensureCloudflareCli(root, { run: async () => { throw new Error('should not reinstall'); } });
+  });
+});
+
 describe('Cloudflare custody role', () => {
-  it('connects with the Admin token once, keeps the admin key and answers without a credential', async () => {
-    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
+  it('connects through cf without storing any Cloudflare token, keeps the admin key, and answers without a credential', async () => {
     const result = await custody({ op: 'connect', accountId: ACCOUNT, bindingId: 'abcd1234', inboxKeyHash: 'f'.repeat(64) });
     expect(result).toMatchObject({ scriptName: 'byok-watch-abcd1234', url: 'https://byok-watch-abcd1234.acme.workers.dev', generation: 1 });
-    expect(world.tokens.every(token => token === ADMIN_TOKEN)).toBe(true);
-    // ADR-058 D7: the Admin token is deleted; the admin key stays, and only its hash reached the Worker.
-    expect(await scoped().has(credentialEntry('cloudflare_admin_token'))).toBe(false);
     const adminKey = (await scoped().get(ADMIN_KEY_ENTRY))!;
     expect(world.adminKeyHash).toBe(await hex(adminKey));
     expect(JSON.stringify(result)).not.toContain(adminKey);
   });
 
   it('refuses to write a secret the catalog does not name, and one custody does not hold', async () => {
-    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
     await expect(custody({ op: 'put_secret', accountId: ACCOUNT, bindingId: 'abcd1234', name: 'OTHER_KEY' })).rejects.toMatchObject({ code: 'custody_request_invalid' });
     await expect(custody({ op: 'put_secret', accountId: ACCOUNT, bindingId: 'abcd1234', name: DATA_SECRET })).rejects.toMatchObject({ code: 'watch_secret_missing' });
   });
 
-  it('refuses requests with any field it does not know', () => {
+  it('refuses legacy token ops and requests with any field it does not know', () => {
     expect(() => parseCloudflareCustodyRequest({ op: 'disconnect', token: 'x' })).toThrow(/Cloudflare custody request/);
+    expect(() => parseCloudflareCustodyRequest({ op: 'verify_editor', accountId: ACCOUNT, bindingId: 'abcd1234' })).toThrow(/Cloudflare custody request/);
     expect(() => parseCloudflareCustodyRequest({ op: 'connect', accountId: 'nope', bindingId: 'abcd1234', inboxKeyHash: 'f'.repeat(64) })).toThrow();
   });
 
@@ -243,15 +454,17 @@ describe('Cloudflare custody role', () => {
     const output = new PassThrough();
     let text = '';
     output.on('data', chunk => { text += String(chunk); });
-    input.end(JSON.stringify({ op: 'verify_editor', accountId: ACCOUNT, bindingId: 'abcd1234' }));
-    const code = await runCloudflareCustodyCommand(input, output, () => ({ secrets: scoped(), template: TEMPLATE, sourceSecrets: [], fetch: world.fetch }));
+    input.end(JSON.stringify({ op: 'put_secret', accountId: ACCOUNT, bindingId: 'abcd1234', name: DATA_SECRET }));
+    const code = await runCloudflareCustodyCommand(input, output, () => ({
+      secrets: scoped(), template: TEMPLATE, sourceSecrets: [DATA_SECRET], cf: world.cf, fetch: world.fetch,
+    }));
     expect(code).toBe(1);
-    expect(JSON.parse(text)).toEqual({ ok: false, code: 'cloudflare_editor_token_missing', message: expect.any(String) });
+    expect(JSON.parse(text)).toEqual({ ok: false, code: 'watch_secret_missing', message: expect.any(String) });
   });
 });
 
 describe('keys custody child', () => {
-  it('stores a watch credential where the Cloudflare role reads it, and answers with its name only', async () => {
+  it('stores a data-source watch credential where the Cloudflare role reads it, and answers with its name only', async () => {
     const input = new PassThrough();
     input.end(JSON.stringify({ op: 'watch_credential', credential: `source:${DATA_SECRET}`, secret: ` ${DATA_KEY} ` }));
     const result = await runCustody(input, path.join(root, 'keys.db'), secrets as never);
@@ -259,10 +472,12 @@ describe('keys custody child', () => {
     expect(await scoped().get(credentialEntry(`source:${DATA_SECRET}`))).toBe(DATA_KEY);
   });
 
-  it('refuses a credential name outside the watch credentials', async () => {
-    const input = new PassThrough();
-    input.end(JSON.stringify({ op: 'watch_credential', credential: 'source:lower', secret: 'x' }));
-    await expect(runCustody(input, path.join(root, 'keys.db'), secrets as never)).rejects.toMatchObject({ code: 'custody_request_invalid' });
+  it('refuses legacy Cloudflare token credentials and names outside source:<CATALOG_SECRET>', async () => {
+    for (const credential of ['cloudflare_admin_token', 'cloudflare_editor_token', 'source:lower']) {
+      const input = new PassThrough();
+      input.end(JSON.stringify({ op: 'watch_credential', credential, secret: 'x' }));
+      await expect(runCustody(input, path.join(root, 'keys.db'), secrets as never)).rejects.toMatchObject({ code: 'custody_request_invalid' });
+    }
   });
 });
 
@@ -297,7 +512,6 @@ describe('WatchService', () => {
     const { watches } = await connected();
     expect(watches.facts().secrets[DATA_SECRET]).toBe('missing');
     await scoped().set(credentialEntry(`source:${DATA_SECRET}`), DATA_KEY);
-    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
     await watches.credentialsChanged();
     expect(watches.facts().secrets[DATA_SECRET]).toBe('in_custody');
     expect(watches.confirmable().map(spec => spec.action)).toEqual([CLOUDFLARE_PUT_SECRET]);
@@ -315,7 +529,7 @@ describe('WatchService', () => {
     const settled: unknown[] = [];
     const start = watches.connector({ owner: () => ({ botId: 'b', turnId: 't' }), settle: async (id, outcome) => { settled.push([id, outcome]); } });
     const card: CardStart = { id: 'card-1', action: 'watch_create', draft: {}, deadlineAt: Date.now() + 60_000 };
-    expect(start({ ...card, action: 'browser_run' }, new AbortController().signal)).toBe(false);
+    expect(start({ ...card, action: 'unknown_action' }, new AbortController().signal)).toBe(false);
     expect(start(card, new AbortController().signal)).toBe(true);
     await vi.waitFor(() => expect(settled).toEqual([['card-1', { result: { watchId: WATCH_ID, version: 1, state: 'active' } }]]));
     expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 1, state: 'active' });
@@ -340,12 +554,11 @@ describe('WatchService', () => {
     await watches.close();
   });
 
-  it('updates the template in D5 order: seal, final drain with commit before ack, deploy the next generation, rewrite the watches', async () => {
+  it('resumes the new generation after sealing, draining, switching, and restoring every ledger watch', async () => {
     const row: Watch = { id: WATCH_ID, botId: 'b', threadId: 'th', version: 3, config: CONFIG, state: 'paused', createdAt: 1 };
-    const k8 = fakeK8([row]);
+    const second = { ...row, id: 'b'.repeat(64), threadId: 'th2', state: 'active' } as const;
+    const k8 = fakeK8([row, second]);
     const { watches, store } = await connected(k8);
-    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
-    await watches.verifyEditor();
     world.watches.set(WATCH_ID, { version: 3, state: 'paused' });
     world.digest = 'e'.repeat(64);
     await watches.refresh();
@@ -355,7 +568,10 @@ describe('WatchService', () => {
 
     await watches.upgradeTemplate();
     // The deploy seals again and switches only from a sealed, drained generation; the watches follow on the new hub.
-    expect(world.events).toEqual(['seal 1', 'commit 7', 'ack 7', 'seal 1', `PUT /workers/scripts/byok-watch-${world.bindingId}`, `PUT watch ${WATCH_ID}`]);
+    expect(world.events).toEqual([
+      'seal 1', 'commit 7', 'ack 7', 'seal 1', `cf deploy byok-watch-${world.bindingId}`,
+      `PUT watch ${WATCH_ID}`, `PUT watch ${second.id}`, 'resume 2',
+    ]);
     expect(world.generation).toBe(2);
     expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 3, state: 'paused' });
     expect(((await store.read()) as ConnectedBinding).generation).toBe(2);
@@ -376,8 +592,6 @@ describe('WatchService', () => {
     ];
     const k8 = fakeK8(rows);
     const { watches, store } = await connected(k8);
-    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
-    await watches.verifyEditor();
     world.digest = 'e'.repeat(64);
     await watches.refresh();
     // The first watch's write back to the new hub fails once.
@@ -389,6 +603,8 @@ describe('WatchService', () => {
     }) as typeof fetch;
     await expect(watches.upgradeTemplate()).rejects.toMatchObject({ code: 'watch_restore_failed' });
     expect(world.generation).toBe(2);
+    expect(world.events).not.toContain('resume 2');
+    expect(world.sealed).toBe(true);
     expect(world.watches.has('b'.repeat(64))).toBe(true);
     expect(world.watches.has(WATCH_ID)).toBe(false);
     expect(((await store.read()) as ConnectedBinding)).toMatchObject({ generation: 2, restoring: [WATCH_ID] });
@@ -402,22 +618,45 @@ describe('WatchService', () => {
     const restarted = await service(k8);
     await vi.waitFor(async () => expect(((await store.read()) as ConnectedBinding).restoring).toBeUndefined());
     expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 1, state: 'active' });
-    expect(world.events.filter(event => !event.startsWith('commit') && !event.startsWith('ack'))).toEqual([`PUT watch ${WATCH_ID}`]);
+    expect(world.events.filter(event => !event.startsWith('commit') && !event.startsWith('ack'))).toEqual([`PUT watch ${WATCH_ID}`, 'resume 2']);
     expect(world.generation).toBe(2);
     // The store write resolves before the service adopts the binding, so the view can trail the store by a tick.
     await vi.waitFor(() => expect(restarted.watches.view().watches.every(watch => !watch.restoring)).toBe(true));
     await restarted.watches.close();
   });
 
-  it('resumes the old generation when the deploy is refused, and finishes a switch whose receipt was lost', async () => {
-    const { watches, store } = await connected();
-    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
-    await watches.verifyEditor();
+  it('retries an unconfirmed resume after restart without rewriting the restored watches', async () => {
+    const row: Watch = { id: WATCH_ID, botId: 'b', threadId: 'th', version: 1, config: CONFIG, state: 'active', createdAt: 1 };
+    const k8 = fakeK8([row]);
+    const { watches, store } = await connected(k8);
     world.digest = 'e'.repeat(64);
     await watches.refresh();
-    world.cloudflare = (method, route) => (method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)
-      ? json({ success: false, errors: [{ code: 10000, message: 'Authentication error' }], messages: [], result: null }, 403)
-      : undefined);
+    const realFetch = world.fetch;
+    let loseResumeReceipt = true;
+    (world as { fetch: typeof fetch }).fetch = (async (input, init) => {
+      const response = await realFetch(input, init);
+      if (loseResumeReceipt && String(input).endsWith('/v1/generation/resume')) throw new TypeError('socket hang up');
+      return response;
+    }) as typeof fetch;
+
+    await expect(watches.upgradeTemplate()).rejects.toMatchObject({ code: 'watch_restore_failed' });
+    expect(world.sealed).toBe(false);
+    expect(await store.read()).toMatchObject({ generation: 2, restoring: [] });
+    await watches.close();
+
+    loseResumeReceipt = false;
+    world.events.length = 0;
+    const restarted = await service(k8);
+    await vi.waitFor(async () => expect(((await store.read()) as ConnectedBinding).restoring).toBeUndefined());
+    expect(world.events).toEqual(['resume 2']);
+    await restarted.watches.close();
+  });
+
+  it('resumes the old generation when the deploy is refused, and finishes a switch whose receipt was lost', async () => {
+    const { watches, store } = await connected();
+    world.digest = 'e'.repeat(64);
+    await watches.refresh();
+    world.onDeploy = () => { throw new CloudflareCustodyError('cloudflare_unauthorized', 'Sign in with cf auth login first'); };
     await expect(watches.upgradeTemplate()).rejects.toMatchObject({ code: 'cloudflare_unauthorized' });
     expect(world.events).toContain('resume 1');
     expect(world.sealed).toBe(false);
@@ -426,25 +665,25 @@ describe('WatchService', () => {
 
     // The upload lands but its answer is lost: the Host still names generation 1, the Worker serves 2.
     let lost = true;
-    world.cloudflare = (method, route) => {
-      if (lost && method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)) {
+    world.onDeploy = () => {
+      if (lost) {
         lost = false;
-        world.generation = 2; world.sealed = false; world.watches.clear(); world.inbox = [];
+        world.generation = 2; world.sealed = true; world.watches.clear(); world.inbox = [];
         throw new TypeError('socket hang up');
       }
-      return undefined;
     };
     await watches.upgradeTemplate();
     expect(world.generation).toBe(2);
+    expect(world.events).toContain('resume 2');
+    expect(world.sealed).toBe(false);
     expect(((await store.read()) as ConnectedBinding).generation).toBe(2);
     await watches.refresh();
     expect(watches.view().connection).toMatchObject({ state: 'connected', generation: 2 });
     await watches.close();
   });
 
-  it('rotates the inbox key: the old key is refused and the reader goes on with the new one', async () => {
+  it('rotates the inbox key through cf: the old key is refused and the reader goes on with the new one', async () => {
     const { watches } = await connected();
-    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
     const before = ((await watchBindingStore(watchBindingFile(root)).read()) as ConnectedBinding).inboxKey;
     await watches.rotateInboxKey();
     const after = ((await watchBindingStore(watchBindingFile(root)).read()) as ConnectedBinding).inboxKey;
@@ -455,14 +694,12 @@ describe('WatchService', () => {
     await watches.close();
   });
 
-  it('disconnects: custody deletes the tokens and the admin key, the Host deletes its record and inbox key', async () => {
+  it('disconnects: custody deletes the admin key, the Host deletes its record and inbox key, data secrets stay', async () => {
     const { watches, k8 } = await connected();
-    await scoped().set(credentialEntry('cloudflare_editor_token'), EDITOR_TOKEN);
     await scoped().set(credentialEntry(`source:${DATA_SECRET}`), DATA_KEY);
     await watches.disconnect();
     await expect(readFile(watchBindingFile(root))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await scoped().has(ADMIN_KEY_ENTRY)).toBe(false);
-    expect(await scoped().has(credentialEntry('cloudflare_editor_token'))).toBe(false);
     // The owner's data secret stays theirs for the next connection.
     expect(await scoped().has(credentialEntry(`source:${DATA_SECRET}`))).toBe(true);
     expect(watches.facts().connection).toBe('none');
@@ -479,7 +716,6 @@ describe('WatchService', () => {
     await watches.disconnect();
     // The owner deleted the old Worker; the new one starts with an empty hub.
     world.watches.clear();
-    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
     await watches.connect(ACCOUNT);
     expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 3, state: 'active' });
     expect(world.watches.has('b'.repeat(64))).toBe(false);
@@ -501,54 +737,43 @@ describe('WatchService', () => {
   });
 
   it('keeps a refused connect from leaving a record, so the owner can retry', async () => {
+    world.onDeploy = () => { throw new CloudflareCustodyError('cloudflare_unauthorized', 'Sign in with cf auth login first'); };
     const { watches } = await service();
-    await expect(watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'cloudflare_admin_token_missing' });
+    await expect(watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'cloudflare_unauthorized' });
     expect(watches.view().connection).toEqual({ state: 'none' });
-    expect(watches.view().lastError).toMatchObject({ code: 'cloudflare_admin_token_missing' });
+    expect(watches.view().lastError).toMatchObject({ code: 'cloudflare_unauthorized' });
+    await watches.close();
   });
 
   it('keeps the binding id when the Worker was created but the connect failed after it, across a restart, and starts no second Worker', async () => {
-    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
-    world.cloudflare = (method, route) => {
-      if (method === 'POST' && route.endsWith('/subdomain')) throw new TypeError('socket hang up');
-      return undefined;
+    let createdScript = '';
+    world.onDeploy = scriptName => {
+      createdScript = scriptName;
+      throw new CloudflareCustodyError('connect_incomplete', `Worker ${scriptName} was deployed, but writing its credentials failed`);
     };
     const first = await service();
     await expect(first.watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'connect_incomplete' });
-    const uploads = () => world.events.filter(event => /^PUT \/workers\/scripts\/[^/]+$/.test(event));
+    const uploads = () => world.events.filter(event => event.startsWith('cf deploy '));
     expect(uploads()).toHaveLength(1);
-    const scriptName = `byok-watch-${world.bindingId}`;
-    expect(uploads()[0]).toBe(`PUT /workers/scripts/${scriptName}`);
-    expect(first.watches.view().connection).toEqual({ state: 'interrupted', accountId: ACCOUNT, scriptName });
-    expect(first.watches.view().lastError?.message).toContain(scriptName);
+    expect(uploads()[0]).toBe(`cf deploy ${createdScript}`);
+    expect(first.watches.view().connection).toEqual({ state: 'interrupted', accountId: ACCOUNT, scriptName: createdScript });
+    expect(first.watches.view().lastError?.message).toContain(createdScript);
     await first.watches.close();
 
     // The Host restarts: the record still names the Worker the owner has to find, and a connect is refused.
-    world.cloudflare = undefined;
+    world.onDeploy = undefined;
     const second = await service();
-    expect(second.watches.view().connection).toEqual({ state: 'interrupted', accountId: ACCOUNT, scriptName });
+    expect(second.watches.view().connection).toEqual({ state: 'interrupted', accountId: ACCOUNT, scriptName: createdScript });
     await expect(second.watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'watch_already_connected' });
     expect(uploads()).toHaveLength(1);
 
     // Once the owner deleted it, Disconnect clears the record and a new connect is a new binding.
     await second.watches.disconnect();
     expect(second.watches.view().connection).toEqual({ state: 'none' });
-    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
     await second.watches.connect(ACCOUNT);
     expect(uploads()).toHaveLength(2);
-    expect(uploads()[1]).not.toBe(`PUT /workers/scripts/${scriptName}`);
+    expect(uploads()[1]).not.toBe(`cf deploy ${createdScript}`);
     await second.watches.close();
-  });
-
-  it('clears the record when Cloudflare refused the upload, which created nothing', async () => {
-    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
-    world.cloudflare = (method, route) => (method === 'PUT' && /^\/workers\/scripts\/[^/]+$/.test(route)
-      ? new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }), { status: 403 })
-      : undefined);
-    const { watches } = await service();
-    await expect(watches.connect(ACCOUNT)).rejects.toMatchObject({ code: 'cloudflare_unauthorized' });
-    expect(watches.view().connection).toEqual({ state: 'none' });
-    await watches.close();
   });
 
   it('survives an active watch whose source was removed, projects remaining valid usage, and populates upgradeImpact only on upgrade_needed', async () => {
@@ -581,13 +806,13 @@ describe('WatchService', () => {
     ];
     const k8 = fakeK8(rows);
     const store = watchBindingStore(watchBindingFile(root));
-    await scoped().set(credentialEntry('cloudflare_admin_token'), ADMIN_TOKEN);
     const watches = await WatchService.create({
       store,
       binding: await store.read(),
       template: TEMPLATE,
       catalog: CATALOG,
       custody,
+      cf: () => fakeCf,
       changed: () => {},
       fetch: world.fetch,
       openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),
@@ -641,22 +866,57 @@ describe('WatchService', () => {
     });
     await watches.close();
   });
-});
 
-describe('hostOffer', () => {
-  const watches = (connectedNow: boolean): ConversationWatches => ({
-    options: undefined as never, connected: () => connectedNow, confirmable: () => [], connector: () => () => false,
-  });
-  it('offers confirmable_action with no Host branch while watches are connected, and not otherwise', () => {
-    const effects = { offer: { confirmable: () => [], choices: () => ({}) } as never, connector: () => ({ start: async () => {} }) as never };
-    const offer = (connectedNow: boolean | undefined) => hostOffer({ effects, timeZones: ['UTC'], ...(connectedNow === undefined ? {} : { watches: watches(connectedNow) }) });
-    for (const off of [offer(undefined), offer(false)]) {
-      expect(off.actions?.turn).not.toContain('confirmable_action');
-      expect(off.confirmable).toBeUndefined();
-    }
-    const on = offer(true);
-    expect(on.actions?.turn).toContain('confirmable_action');
-    expect(on.confirmable).toEqual([]);
-    expect(on.timeZones).toEqual(['UTC']);
+  it('exposes signed_vendor_push endpoint URLs, optional rotation secrets, and deleteSecret through custody (ADR-063 D2.3)', async () => {
+    const pushCatalog = [...CATALOG, PUSH_SOURCE];
+    const managedSecrets = [...new Set(pushCatalog.flatMap(watchManagedSecrets))];
+    const pushCustody: AskCustody = async request => {
+      const checked = parseCloudflareCustodyRequest(JSON.parse(JSON.stringify(request)));
+      requests.push(checked);
+      return runCloudflareCustody(checked, {
+        secrets: scoped(), template: TEMPLATE, sourceSecrets: managedSecrets, cf: world.cf, fetch: world.fetch,
+      }) as never;
+    };
+    const pushConfig: WatchConfig = {
+      title: 'Vendor payout above 500',
+      source: { id: 'vendor-hook', params: { account: 'acct_1' } },
+      condition: { op: 'gt', value: 500 },
+      sustain: 1,
+      cooldown: '1h',
+    };
+    const k8 = fakeK8([{ id: WATCH_ID, botId: 'b', threadId: 'th', version: 1, config: pushConfig, state: 'active', createdAt: 1 }]);
+    const store = watchBindingStore(watchBindingFile(root));
+    const watches = await WatchService.create({
+      store, binding: await store.read(), template: TEMPLATE, catalog: pushCatalog, custody: pushCustody,
+      cf: () => fakeCf, changed: () => {}, fetch: world.fetch, openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),
+    });
+    await watches.bind(k8);
+    expect(watches.view().pushEndpoints).toEqual([]);
+    expect(watches.view().usage.projected.pushWatchCount).toBe(1);
+
+    await watches.connect(ACCOUNT);
+    expect(watches.view().pushEndpoints).toEqual([{
+      sourceId: 'vendor-hook',
+      label: 'Vendor hook',
+      vendor: 'acme',
+      url: `https://byok-watch-${world.bindingId}.acme.workers.dev/v1/push/vendor-hook`,
+    }]);
+    expect(watches.view().secrets).toEqual([
+      { name: DATA_SECRET, state: 'missing' },
+      { name: PUSH_SECRET, state: 'missing' },
+      { name: PUSH_SECRET_OLD, state: 'missing', optional: true },
+    ]);
+
+    await scoped().set(credentialEntry(`source:${PUSH_SECRET_OLD}`), 'retired-secret-value');
+    await watches.credentialsChanged();
+    await watches.putSecret(PUSH_SECRET_OLD);
+    expect(world.workerSecrets.get(PUSH_SECRET_OLD)).toBe('retired-secret-value');
+    expect(watches.facts().secrets[PUSH_SECRET_OLD]).toBe('in_worker');
+
+    await watches.deleteSecret(PUSH_SECRET_OLD);
+    expect(world.workerSecrets.has(PUSH_SECRET_OLD)).toBe(false);
+    expect(await scoped().has(credentialEntry(`source:${PUSH_SECRET_OLD}`))).toBe(false);
+    expect(watches.facts().secrets[PUSH_SECRET_OLD]).toBe('missing');
+    await watches.close();
   });
 });

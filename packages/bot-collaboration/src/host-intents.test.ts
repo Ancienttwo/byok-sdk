@@ -4,12 +4,19 @@ import { join } from 'node:path';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { HostLedger, MIN_TOMBSTONE_RETENTION_MS, type AgentMessageInput, type ExecutionServer, type IntentInput } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
-import { BotCollaboration, type BotOptions, type HostIntentHandler } from './index';
+import { testProviderOptions } from './provider-options.test-support';
+import { BotCollaboration, type BotOptions, type HostIntentHandler } from './host';
 import { IntentOutcomeError } from './host-kit';
 import { botLedgerOptions } from './compaction';
-import type { HostIntentMessageHandler } from './index';
+import type { HostIntentMessageHandler } from './host';
 import type { MessageDisposition } from './host-kit';
 import { sealLedger } from './switch';
+import { addTurn, stateOf } from './model';
+import { addBot, updateBot } from './team';
+import { deliverRoutine, routineOf, seedRoutine } from './routines.test-support';
+import type { HomeServer } from './home-projections';
+import type { BotExecutionTemplate } from './providers';
+import type { ExecutionTarget } from '@byok-sdk/protocol';
 
 /**
  * #882: the Host's own K4 work on the Bot tenant's core. A fake server: a submitted task with the K4 test contract
@@ -21,11 +28,14 @@ let paused = false;
 const cancels: string[] = [];
 /** When set, a Bot Turn task completes with the result document that it returns for the task id. */
 let botDocument: ((taskId: string) => unknown) | undefined;
+const pendingApprovals = new Map<string, string>();
+const botTerminals = new Map<string, { type: 'task.fail' | 'task.decline'; payload: object }>();
 const server = {
   executions: { submit: async (input: { taskId: string; deviceId: string; payload: { agentRef: unknown; terminalProjection: { contract: string } } }) => {
     submitted.set(input.taskId, input); return {};
   } },
   tasks: {
+    get: async (taskId: string) => ({ pendingApprovalId: pendingApprovals.get(taskId) }),
     offer: async (taskId: string) => {
       const input = submitted.get(taskId);
       return input && { taskId, deviceId: input.deviceId, type: 'task.offer', payload: input.payload, delivered: true };
@@ -37,8 +47,10 @@ const server = {
       if (input.payload.terminalProjection.contract === 'host-core-test-v1') {
         return { envelope: { type: 'task.complete', task_id: taskId, payload: { document: { summary: 'host research done' } } } };
       }
+      const terminal = botTerminals.get(taskId);
+      if (terminal) return { envelope: { ...terminal, task_id: taskId } };
       const document = botDocument?.(taskId);
-      return document === undefined ? undefined : { envelope: { type: 'task.complete', task_id: taskId, payload: { document } } };
+      return document === undefined ? undefined : { envelope: { type: 'task.complete', task_id: taskId, payload: { document, executor: { id: 'pi' }, sessionRef: `session-${taskId}` } } };
     },
     attempt: async (taskId: string) => {
       const input = submitted.get(taskId);
@@ -54,12 +66,12 @@ afterEach(async () => {
   await bot?.close(); ledger?.close();
   if (root) rmSync(root, { recursive: true, force: true });
   root = ledger = bot = undefined; paused = false; botDocument = undefined;
-  submitted.clear(); cancels.length = 0;
+  submitted.clear(); botTerminals.clear(); pendingApprovals.clear(); cancels.length = 0;
 });
-function openBot(hostIntents: Record<string, HostIntentHandler>, extra: Partial<BotOptions> = {}): BotCollaboration {
+function openBot(hostIntents: Record<string, HostIntentHandler>, extra: Partial<BotOptions> = {}, homes?: HomeServer): BotCollaboration {
   root ??= mkdtempSync(join(tmpdir(), 'k8-host-intents-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  return new BotCollaboration(server as never, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, hostIntents, ...extra });
+  return new BotCollaboration({ ...server, ...homes }, ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} }, hostIntents, ...extra });
 }
 async function restart(hostIntents: Record<string, HostIntentHandler>, extra: Partial<BotOptions> = {}): Promise<BotCollaboration> {
   await bot!.close(); ledger!.close();
@@ -87,8 +99,6 @@ it('refuses a handler name, a key or an execution that the Host intent cannot ow
   paused = true;
   bot = openBot({ research: () => {}, other: () => {} });
   await expect(bot.enqueueHostIntent(input(), 'missing')).rejects.toThrow('Unknown Host intent handler: missing');
-  await expect(bot.enqueueHostIntent(input({ execution: { ...template('device', 'research'),
-    payload: { ...template('device', 'research').payload, requiredToolsets: ['market.write'] } } }), 'research')).rejects.toThrow('market.write');
   await bot.enqueueHostIntent(input(), 'research');
   await expect(bot.enqueueHostIntent(input(), 'other')).rejects.toThrow('Host intent identity conflict');
   await expect(bot.enqueueHostIntent(input({ waitUntil: WAIT_UNTIL + 1 }), 'research')).rejects.toThrow('Intent identity conflict');
@@ -318,11 +328,14 @@ it('cancels chosen queued Host intents atomically without a pass and replays aft
     .toEqual({ transactions: 1, drains: 0, submitted: count, phase: 'queued', handledKeys: [] });
   transaction.mockRestore(); drain.mockRestore();
   await bot.drain();
-  expect(bot.core.intent('a2')!.phase).toBe('inflight');
+  expect(bot.core.intent('a2')!.phase).toBe('queued');
   const replay = result.map(row => ({ ...row, result: 'already_settled' }));
   await expect(bot.cancelHostIntents(['a', 'b'])).resolves.toEqual(replay);
   bot = await restart(handlers, options);
   await expect(bot.cancelHostIntents(['a', 'b'])).resolves.toEqual(replay);
+  paused = false;
+  await bot.drain();
+  expect(bot.core.intent('a2')!.conclusion).toBe('succeeded');
 });
 
 it('reports every refused key in order and rolls back the whole set (#2003)', async () => {
@@ -503,4 +516,407 @@ it('exports a ledger with a Host intent reply, and the pass after K4 compacts th
   expect(bot.snapshot().replies[taskId]).toBeDefined();
   await bot.drain();
   expect({ hostIntents: bot.snapshot().hostIntents, replies: bot.snapshot().replies }).toEqual({ hostIntents: {}, replies: {} });
+});
+
+async function threadInput(host: BotCollaboration, botId: string, key: string) {
+  const threadId = await host.openThread(botId, { requestId: key, title: key });
+  return { threadId, turnId: await host.input(key, key, { threadId }) };
+}
+
+it('serializes Turns within one thread through terminal sync while readers in other threads and main run', async () => {
+  bot = openBot({});
+  const first = await threadInput(bot, 'main', 'first');
+  const next = await bot.input('next', 'next', { threadId: first.threadId });
+  const other = await threadInput(bot, 'main', 'other');
+  const main = await bot.input('main', 'main', { threadId: bot.mainThreadId() });
+  expect(bot.core.intent(first.turnId)?.execution.payload.homeAccess).toBe('memory-reader');
+  expect(bot.core.intent(first.turnId)?.execution.payload).not.toHaveProperty('coordinator');
+  expect(bot.core.intent(other.turnId)?.phase).toBe('inflight');
+  expect(bot.core.intent(main)).toMatchObject({ phase: 'inflight' });
+  expect(bot.core.intent(main)?.execution.payload.homeAccess).toBeUndefined();
+  expect(bot.core.intent(main)?.execution.payload).toHaveProperty('coordinator', true);
+  expect(bot.core.intent(next)).toBeUndefined();
+
+  const taskId = bot.core.intent(first.turnId)!.taskId;
+  botDocument = id => id === taskId ? {} : undefined;
+  await bot.drain();
+  expect(bot.snapshot().turns[first.turnId]?.conclusion).toBe('succeeded');
+  expect(bot.core.intent(next)?.phase).toBe('inflight');
+});
+
+it('caps one Bot at eight executor Turns and admits main when the device has fifteen readers', async () => {
+  bot = openBot({});
+  ledger!.transaction(s => {
+    const state = stateOf(s.application);
+    addBot(state, { ...state.team.bots.main!, id: 'other', execution: template('device', 'other'), mainBot: false }, Date.now());
+  });
+  for (let i = 0; i < 8; i++) await threadInput(bot, 'main', `main-reader-${i}`);
+  const cap = await threadInput(bot, 'main', 'bot-cap');
+  expect(bot.core.intent(cap.turnId)).toBeUndefined();
+  expect(bot.threadStatus(cap.threadId)).toMatchObject({ status: 'waiting', reason: { kind: 'concurrency_full', scope: 'bot' } });
+  for (let i = 0; i < 7; i++) await threadInput(bot, 'other', `other-reader-${i}`);
+  const device = await threadInput(bot, 'other', 'device-cap');
+  expect(bot.core.intent(device.turnId)).toBeUndefined();
+  expect(bot.threadStatus(device.threadId)).toMatchObject({ status: 'waiting', reason: { kind: 'concurrency_full', scope: 'device' } });
+
+  const main = 'executor-report';
+  ledger!.transaction(s => addTurn(stateOf(s.application), {
+    id: main, root: main, source: 'thread_report', origin: 'local' as const, request: 'Executor report', botId: 'main',
+    threadId: bot!.mainThreadId(), hop: 0, authority: 'bot',
+  }));
+  await bot.drain();
+  expect(bot.core.intent(main)?.phase).toBe('inflight');
+  expect(submitted.size).toBe(16);
+});
+
+it('drains running readers before a persona projection and freezes queued readers only at the new revision', async () => {
+  const sent = vi.fn<NonNullable<HomeServer['enqueueAgentHomeProjection']>>();
+  let applied = false;
+  bot = openBot({}, {}, {
+    enqueueAgentHomeProjection: sent,
+    readAgentHomeProjection: async (deviceId, agentRef, requestId) => {
+      if (!applied) return undefined;
+      return { deviceId, agentRef, requestId, status: 'applied',
+        projectionHash: bot!.snapshot().team.homeOperations[0]!.request.payload.projectionHash } as never;
+    },
+  });
+  const reader = await threadInput(bot, 'main', 'running-reader');
+  ledger!.transaction(s => updateBot(stateOf(s.application), { botId: 'main', persona: 'New persona' }, { default: template('device') }));
+  const queued = await threadInput(bot, 'main', 'later-reader');
+  expect(sent).not.toHaveBeenCalled();
+  expect(bot.core.intent(queued.turnId)).toBeUndefined();
+
+  const id = bot.core.intent(reader.turnId)!.taskId;
+  botDocument = taskId => taskId === id ? {} : undefined;
+  await bot.drain();
+  await bot.drain();
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({
+    agentRef: { agentId: 'main', profileRevision: '2' },
+  }) }));
+  expect(bot.core.intent(queued.turnId)).toBeUndefined();
+  applied = true;
+  await bot.drain();
+  expect(bot.core.intent(queued.turnId)?.execution.payload.agentRef.profileRevision).toBe('2');
+});
+
+it('audits a reader-capacity decline and settles it without queueing another attempt', async () => {
+  bot = openBot({});
+  const { turnId } = await threadInput(bot, 'main', 'reader-busy');
+  botTerminals.set(bot.core.intent(turnId)!.taskId, { type: 'task.decline', payload: { code: 'agent_home_reader_busy' } });
+  await bot.drain();
+  expect(bot.core.intent(turnId)).toMatchObject({ conclusion: 'declined', generation: 0 });
+  expect(bot.snapshot().audit.filter(row => row.includes(turnId))).toHaveLength(1);
+});
+
+it('pins successful reader sessions, keeps a closed running reader pinned until terminal, and clears the set on reopen', async () => {
+  const pinReaderSessions = vi.fn();
+  bot = openBot({}, { runtime: { ...testProviderOptions().runtime!, pinReaderSessions } });
+  const { threadId, turnId } = await threadInput(bot, 'main', 'pinned');
+  const first = bot.core.intent(turnId)!.taskId;
+  botDocument = id => id === first ? {} : undefined;
+  await bot.drain();
+  expect(bot.snapshot().threads[threadId]?.session).toEqual({ provider: 'default', runtimeId: 'pi', profileRevision: '1', sessionRef: `session-${first}` });
+  const refs = [`session-${first}`];
+  expect(pinReaderSessions).toHaveBeenLastCalledWith('device', expect.objectContaining({ agentId: 'main' }), refs);
+  const next = await bot.input('unfinished', 'unfinished', { threadId });
+  await bot.closeThread(threadId);
+  expect(pinReaderSessions).toHaveBeenLastCalledWith('device', expect.objectContaining({ agentId: 'main' }), refs);
+
+  const second = bot.core.intent(next)!.taskId;
+  botDocument = id => id === second ? {} : undefined;
+  await bot.drain();
+  expect(pinReaderSessions).toHaveBeenLastCalledWith('device', expect.objectContaining({ agentId: 'main' }), []);
+  expect(bot.readyThreadCleanups()).toEqual([expect.objectContaining({ threadId, status: 'ready' })]);
+  await bot.reopenThread(threadId);
+  expect(bot.snapshot().threads[threadId]?.session).toBeUndefined();
+});
+
+async function completeReader(host: BotCollaboration) {
+  const { threadId, turnId } = await threadInput(host, 'main', 'first-reader');
+  const taskId = host.core.intent(turnId)!.taskId;
+  botDocument = id => id === taskId ? { ask_user: { question: 'Which date?', answerKind: 'text' } } : undefined;
+  await host.drain();
+  expect(host.snapshot().turns[turnId]?.conclusion).toBe('succeeded');
+  return { threadId, turnId, sessionRef: `session-${taskId}` };
+}
+
+function offerContext(instruction: unknown) {
+  expect(typeof instruction).toBe('string');
+  return JSON.parse(String(instruction).split('\n\nContextPack:\n')[1]!);
+}
+
+it('resumes an unchanged reader with only incremental thread history', async () => {
+  bot = openBot({});
+  const { threadId, sessionRef } = await completeReader(bot);
+  const next = await bot.input('next-reader', 'New information', { threadId });
+  const { payload } = bot.core.intent(next)!.execution;
+  expect(payload.session).toEqual({ mode: 'resume', sessionRef });
+  expect(payload.instruction).toContain('New information');
+  const context = offerContext(payload.instruction!);
+  expect(context.history).toEqual({ omittedTurns: 0, earlier: [], recent: [] });
+  expect(context).not.toHaveProperty('threadDigest');
+  expect(bot.snapshot().turns[next]?.sessionReset).toBeUndefined();
+});
+
+it('starts the second routine occurrence fresh with the thread digest and no session reset', async () => {
+  let now = Date.now();
+  bot = openBot({}, { now: () => now, dreaming: false });
+  const routineId = await seedRoutine(bot, 'schedule-report', 'Prepare the daily report');
+  const { threadId } = bot.routines()[0]!;
+  now = routineOf(bot, routineId).next!.availableAt;
+  await deliverRoutine(bot, routineId, now);
+  const firstId = Object.values(bot.snapshot().turns).find(turn => turn.source === 'routine')!.id;
+  const taskId = bot.core.intent(firstId)!.taskId;
+  botDocument = id => id === taskId ? { ask_user: { question: 'Which date?', answerKind: 'text' } } : undefined;
+  await bot.drain();
+  expect(bot.snapshot().threads[threadId]?.session?.sessionRef).toBe(`session-${taskId}`);
+
+  now = routineOf(bot, routineId).next!.availableAt;
+  await deliverRoutine(bot, routineId, now);
+  const second = Object.values(bot.snapshot().turns).find(turn => turn.threadId === threadId && turn.source === 'routine' && turn.id !== firstId)!;
+  const { payload } = bot.core.intent(second.id)!.execution;
+  expect(payload.session).toEqual({ mode: 'fresh' });
+  expect(offerContext(payload.instruction).threadDigest).toMatchObject({
+    conclusions: [{ turnId: firstId, conclusion: 'succeeded' }], openItems: [{ kind: 'question', summary: 'Which date?' }],
+  });
+  expect(second.sessionReset).toBeUndefined();
+  expect(bot.threadStatus(threadId)).not.toHaveProperty('sessionReset');
+});
+
+it.each(['retarget', 'runtime_changed', 'profile_changed'] as const)('opens a fresh reader directly for %s', async reason => {
+  const options = testProviderOptions('default', ['default', 'spare']);
+  const models = { default: template('device'), spare: template('device') };
+  const descriptor = options.runtime!.describe('device', 'pi')!;
+  bot = openBot({}, { ...options, models, runtime: { ...options.runtime!, describe: (_device, id) => ({ ...descriptor, id }), turnAdmitted: () => true } });
+  const { threadId, turnId } = await completeReader(bot);
+  if (reason === 'retarget') {
+    const retarget = await bot.input('retarget', 'Switch providers', { threadId: bot.mainThreadId() });
+    const taskId = bot.core.intent(retarget)!.taskId;
+    botDocument = id => id === taskId ? { retarget_thread: [{ threadId, provider: 'spare', reason: 'Change provider' }] } : undefined;
+    await bot.drain();
+  } else if (reason === 'runtime_changed') {
+    const base = models.default;
+    await bot.setModels({ ...models, default: { ...base, payload: { ...base.payload,
+      target: { lane: 'harness', harnessId: 'codex', selection: { mode: 'device-default' } } } } });
+  } else {
+    ledger!.transaction(s => {
+      const bot = stateOf(s.application).team.bots.main!;
+      bot.revision = bot.readyRevision = '2';
+    });
+  }
+  const next = await bot.input('next-reader', 'Continue', { threadId });
+  const { payload } = bot.core.intent(next)!.execution;
+  expect(payload.session).toEqual({ mode: 'fresh' });
+  expect(bot.snapshot().turns[next]?.sessionReset).toBe(reason);
+  expect(offerContext(payload.instruction!).threadDigest).toMatchObject({ conclusions: [{ turnId, conclusion: 'succeeded' }],
+    openItems: [{ kind: 'question', summary: 'Which date?' }] });
+  expect(bot.core.intent(`${next}:fresh`)).toBeUndefined();
+});
+
+it.each(['succeeded', 'failed'] as const)('settles the same Turn once when the fresh replacement %s', async conclusion => {
+  const now = Date.now();
+  bot = openBot({}, { now: () => now });
+  const { threadId, turnId } = await completeReader(bot);
+  // Close the open question so thread status can show the live execution.
+  ledger!.transaction(s => { Object.values(stateOf(s.application).questions)[0]!.closed = true; });
+  const next = await bot.input('next-reader', 'Continue', { threadId });
+  const resume = bot.core.intent(next)!;
+  botTerminals.set(resume.taskId, { type: 'task.decline', payload: { code: 'reader_session_unavailable', retryable: false } });
+  await bot.drain();
+  const fresh = bot.core.intent(`${next}:fresh`)!;
+  expect(fresh.taskId).not.toBe(resume.taskId);
+  expect(fresh.execution.payload.session).toEqual({ mode: 'fresh' });
+  expect(offerContext(fresh.execution.payload.instruction!).threadDigest).toMatchObject({ conclusions: [{ turnId, conclusion: 'succeeded' }] });
+  expect(bot.snapshot().turns[next]).toMatchObject({ status: 'processing', sessionReset: 'resume_failed' });
+  expect(bot.snapshot().turns[next]?.conclusion).toBeUndefined();
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'working', reason: { kind: 'running', turnId: next },
+    sessionReset: { turnId: next, reason: 'resume_failed' } });
+  if (conclusion === 'succeeded') botDocument = id => id === fresh.taskId ? { status_note: 'Recovered' } : undefined;
+  else botTerminals.set(fresh.taskId, { type: 'task.fail', payload: { reason: 'Fresh run failed', retryable: false } });
+  await bot.drain();
+  expect(bot.snapshot().turns[next]).toMatchObject({ status: conclusion, conclusion, sessionReset: 'resume_failed' });
+  expect(bot.core.intent(resume.key)).toMatchObject({ conclusion: 'declined', generation: 0 });
+  expect(bot.core.intent(fresh.key)).toMatchObject({ conclusion, generation: 0 });
+  expect([...submitted.values()].filter(row => row.payload.terminalProjection.contract === 'bot-turn-outcome.v3')).toHaveLength(3);
+});
+
+it('cancels the fresh replacement through the original Turn id', async () => {
+  bot = openBot({});
+  const { threadId } = await completeReader(bot);
+  const id = await bot.input('to-cancel', 'Continue', { threadId });
+  const initial = bot.core.intent(id)!;
+  botTerminals.set(initial.taskId, { type: 'task.decline', payload: { code: 'reader_session_unavailable', retryable: false } });
+  await bot.drain();
+  const fresh = bot.core.intent(`${id}:fresh`)!;
+  expect(await bot.cancelTurn(id)).toEqual({ turnId: id, result: 'cancelled' });
+  expect(cancels).toContain(fresh.taskId);
+  expect(cancels).not.toContain(initial.taskId);
+  expect(bot.snapshot().turns[id]).toMatchObject({ conclusion: 'cancelled', sessionReset: 'resume_failed' });
+});
+
+it('rejects an unqualified coordinator write and blocks an offer when runtime qualification is lost', async () => {
+  const runtime = testProviderOptions().runtime!;
+  let qualified = true;
+  bot = openBot({}, { providers: undefined, runtime: { ...runtime, describe: (device, id) => qualified ? {
+    ...runtime.describe(device, id)!, coordinator: 'tools-off',
+  } : undefined } });
+  const first = await bot.input('qualified', 'qualified', { threadId: bot.mainThreadId() });
+  const intent = bot.core.intent(first)!;
+  expect(intent.execution.payload).toHaveProperty('coordinator', true);
+  expect(bot.resolveOfferOptions({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({ origin: 'local' });
+  botDocument = id => id === intent.taskId ? {} : undefined;
+  await bot.drain();
+  qualified = false;
+
+  await expect(bot.setProviderConfiguration({ coordinator: 'default' })).rejects.toThrow('Invalid coordinator model');
+  const blocked = await bot.input('unqualified', 'unqualified', { threadId: bot.mainThreadId() });
+  expect(bot.core.intent(blocked)).toBeUndefined();
+  expect(bot.snapshot().turns[blocked]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator runtime' });
+});
+
+it('records a device coordinator decline as a blocked Turn and settles the intent', async () => {
+  bot = openBot({});
+  const id = await bot.input('unsupported', 'First message', { threadId: bot.mainThreadId() });
+  const intent = bot.core.intent(id)!;
+  botTerminals.set(intent.taskId, { type: 'task.decline', payload: { code: 'coordinator_unsupported', retryable: false } });
+  await bot.drain();
+  expect(bot.snapshot().turns[id]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator runtime', conclusion: 'declined' });
+  expect(bot.core.intent(id)).toMatchObject({ conclusion: 'declined', generation: 0 });
+});
+
+it('rechecks a frozen provider choice and refuses an unavailable provider without substituting another', async () => {
+  const options = testProviderOptions('default', ['default', 'spare']);
+  bot = openBot({}, { ...options, models: { default: template('device'), spare: template('device') } });
+  const first = await bot.input('select', 'select', { threadId: bot.mainThreadId() });
+  const task = bot.core.intent(first)!;
+  expect(bot.snapshot().schemas[first]!.properties!.open_thread!.items!.properties!.provider!.enum).toEqual(['default', 'spare']);
+  await bot.setProviderConfiguration({ ...options.providers, overlays: {
+    ...options.providers?.overlays, default: { ...options.providers?.overlays?.default, unavailable: true },
+  } });
+  botDocument = id => id === task.taskId ? {
+    open_thread: [{ localId: 'new_thread_1', title: 'New thread', request: 'Do work', provider: 'default', reason: 'Test' }],
+  } : undefined;
+  await bot.drain();
+
+  expect(bot.threads('main').map(thread => thread.origin)).toEqual(['main']);
+  expect(bot.snapshot().rejected).toContainEqual(expect.objectContaining({ action: 'open_thread', reason: 'provider_unavailable' }));
+});
+
+it('uses the task approval timeline for needs_you and returns to working when the pending approval settles', async () => {
+  bot = openBot({});
+  const { threadId, turnId } = await threadInput(bot, 'main', 'tool-ask');
+  const { taskId } = bot.core.intent(turnId)!;
+  pendingApprovals.set(taskId, 'approval-1');
+  await bot.drain();
+  expect(bot.threadStatus(threadId)).toMatchObject({
+    status: 'needs_you', reason: { kind: 'tool_approval', taskId, approvalId: 'approval-1' },
+  });
+  pendingApprovals.delete(taskId);
+  await bot.drain();
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'working', reason: { kind: 'running', turnId } });
+});
+
+function model(logicalModelId: string, runtimeId = 'pi', deviceId = 'device'): BotExecutionTemplate {
+  const execution = template(deviceId);
+  const target: ExecutionTarget = { lane: 'harness', harnessId: runtimeId, selection: { mode: 'device-default' } };
+  return { ...execution, logicalModelId, payload: { ...execution.payload, target } };
+}
+
+it('freezes at most sixteen classified and available providers in Bot order and keeps account identity out of the ContextPack', async () => {
+  const options = testProviderOptions();
+  const adapter = options.runtime!.describe('device', 'pi')!;
+  const read = vi.fn(async (_device: string, runtimeId: string) => runtimeId === 'no-login'
+    ? { kind: 'reauth_required' as const }
+    : { kind: 'available' as const, rateLimited: false, displayName: 'Private Name', email: 'private-account@example.invalid', plan: 'private-plan',
+      windows: [{ label: 'private-window', usedRatio: 0.2, resetsAt: '2026-12-08T01:00:00Z' }] });
+  const models = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`model-${index}`, model('opus')]));
+  const now = () => Date.parse('2026-12-08T00:00:00Z');
+  bot = openBot({}, {
+    now,
+    models: { ...models, default: model('opus'), disabled: model('opus'), marked: model('opus'), unclassified: model('unknown'),
+      unqualified: model('opus', 'unqualified'), 'no-login': model('opus', 'no-login'), durable: model('opus', 'durable') },
+    runtime: {
+      describe: (_device, id) => ({ ...adapter, id, capabilities: { ...adapter.capabilities, durableLane: id === 'durable' } }),
+      turnAdmitted: entry => entry.payload.target.lane === 'harness' && entry.payload.target.harnessId !== 'unqualified',
+      accountUsage: read,
+    },
+    providers: {
+      coordinator: 'default',
+      overlays: { default: { enabled: false }, disabled: { enabled: false, priority: 0 }, marked: { unavailable: true, priority: 0 },
+        unclassified: { priority: 0 }, unqualified: { priority: 0 }, 'no-login': { priority: 0 }, durable: { priority: 0 }, 'model-18': { priority: 1 } },
+      bots: { main: { overlays: { 'model-19': { priority: 0, tier: 'fast', note: 'User preference' } } } },
+    },
+  });
+  const id = await bot.input('list', 'list', { threadId: bot.mainThreadId() });
+  const expected = ['model-19', 'model-18', ...Array.from({ length: 14 }, (_, index) => `model-${index}`)];
+  expect(bot.snapshot().schemas[id]!.properties!.open_thread!.items!.properties!.provider!.enum).toEqual(expected);
+  const instruction = bot.core.intent(id)!.execution.payload.instruction;
+  expect(instruction).toContain('fast (user)');
+  expect(instruction).toContain('User preference (user)');
+  expect(instruction).toContain('quotaReadAt');
+  expect(instruction).not.toMatch(/private-account|Private Name|private-plan|private-window/);
+  expect(JSON.stringify(bot.snapshot().providers)).not.toMatch(/private-account|Private Name|private-plan|private-window/);
+  expect(read.mock.calls.filter(([, runtime]) => runtime === 'pi')).toHaveLength(1);
+  const chosen = await bot.openThread('main', { requestId: 'by-order', title: 'By order' });
+  expect(bot.snapshot().threads[chosen]?.provider).toBe('model-19');
+  await expect(bot.openThread('main', { requestId: 'explicit', title: 'Explicit', provider: 'unqualified' })).rejects.toMatchObject({ code: 'provider_unavailable' });
+});
+
+it.each([
+  { scope: 'model', clockReset: true, marked: ['default'] },
+  { scope: 'account', clockReset: false, marked: ['default', 'same-account'] },
+] as const)('marks quota on $scope scope, reports exhaustion, and recovers at the reset boundary', async ({ scope, clockReset, marked }) => {
+  const start = Date.parse('2026-12-08T00:30:00Z'), explicitReset = '2026-12-08T00:45:00Z';
+  let current = start;
+  const runtime = testProviderOptions().runtime!;
+  const read = vi.fn(async () => ({ kind: 'unsupported' as const }));
+  bot = openBot({}, { now: () => current, providers: { coordinator: 'default' },
+    runtime: { ...runtime, accountUsage: read },
+    models: { default: model('opus'), 'same-account': model('haiku'), remote: model('opus', 'pi', 'other-device'), api: model('glm-5.4') },
+  });
+  const { threadId, turnId } = await threadInput(bot, 'main', 'exhausted');
+  botTerminals.set(bot.core.intent(turnId)!.taskId, { type: 'task.fail', payload: {
+    failure: { class: 'quota', scope, ...(clockReset ? { resetsAt: explicitReset } : {}) }, reason: 'Quota limit',
+  } });
+  await bot.drain();
+  expect(Object.values(bot.snapshot().providers!.exhausted!).map(row => row.provider)).toEqual(marked);
+  expect(bot.threadStatus(threadId)).toMatchObject({ status: 'needs_you', reason: { kind: 'provider_exhausted', provider: 'default', scope } });
+  expect(Object.values(bot.snapshot().mailbox!.reports)).toContainEqual(expect.objectContaining({ turnId, status: 'needs_you' }));
+  expect(read).toHaveBeenCalledTimes(2);
+
+  current = clockReset ? Date.parse(explicitReset) : Date.parse('2026-12-08T01:00:00Z');
+  const later = await bot.input('retry-after-reset', 'Try again', { threadId });
+  expect(bot.core.intent(later)?.phase).toBe('inflight');
+  expect(read).toHaveBeenCalledTimes(clockReset ? 2 : 4);
+});
+
+it('clears exhaustion from an API-key provider without an account usage read', async () => {
+  const read = vi.fn(async () => ({ kind: 'unsupported' as const }));
+  bot = openBot({}, { runtime: { ...testProviderOptions().runtime!, accountUsage: read },
+    models: { default: model('glm-5.4') } });
+  const { threadId, turnId } = await threadInput(bot, 'main', 'api-limit');
+  botTerminals.set(bot.core.intent(turnId)!.taskId, { type: 'task.fail', payload: { failure: { class: 'quota' } } });
+  await bot.drain();
+  const queued = await bot.input('pending', 'Pending', { threadId });
+  expect(bot.core.intent(queued)).toBeUndefined();
+
+  await bot.clearProviderExhaustion('device', 'default');
+  expect(bot.core.intent(queued)?.phase).toBe('inflight');
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('opens new threads on the owner\'s composer pick with its effort, and threads already open keep their provider (ADR-064 D6)', async () => {
+  const options = testProviderOptions('default', ['default', 'spare']);
+  const models = { default: template('device'), spare: template('device') };
+  const descriptor = options.runtime!.describe('device', 'pi')!;
+  bot = openBot({}, { ...options, models, runtime: { ...options.runtime!, describe: (_device, id) => ({ ...descriptor, id, supportsEffort: true }), turnAdmitted: () => true } });
+  const before = await threadInput(bot, 'main', 'before-pick');
+  expect(bot.snapshot().threads[before.threadId]?.provider).toBe('default');
+  await bot.setProviderConfiguration({ ...options.providers, bots: { main: { threadModel: { model: 'spare', effort: 'high' } } } });
+  const after = await threadInput(bot, 'main', 'after-pick');
+  expect(bot.snapshot().threads[after.threadId]?.provider).toBe('spare');
+  expect(bot.core.intent(after.turnId)?.execution.payload.target).toMatchObject({ effort: 'high' });
+  expect(bot.snapshot().threads[before.threadId]?.provider).toBe('default');
+  await expect(bot.setProviderConfiguration({ ...options.providers, bots: { main: { threadModel: { model: 'missing' } } } }))
+    .rejects.toThrow('Invalid thread model: missing');
 });

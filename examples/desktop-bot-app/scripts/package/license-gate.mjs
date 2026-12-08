@@ -5,6 +5,7 @@
 // the gate unless the caller names it as a reviewed file without a package
 // manifest. A reviewed file that carries third-party code names the package it
 // comes from, which joins the inventory; the others are first-party.
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
@@ -146,6 +147,14 @@ export function checkRustLicenses(crates) {
   if (refused.length > 0) {
     throw new Error(`License gate: refused Rust crates: ${refused.map(crate => `${crate.name}@${crate.version} ${JSON.stringify(crate.license)}`).join(', ')}`);
   }
+}
+
+// Review source revisions and complete license texts together when changing the static runtime.
+export const appImageRuntimeNotice = new URL('./appimage-runtime-notice.txt', import.meta.url);
+
+export function checkAppImageRuntimeNotice(text) {
+  const reviewed = readFileSync(appImageRuntimeNotice, 'utf8').trim();
+  assert.ok(text === reviewed, 'License gate: AppImage runtime notice must match the reviewed sources and complete license texts');
 }
 
 /** The nearest package.json above `file` that names a package (a bare `{ "type": "module" }` marker belongs to its enclosing package). */

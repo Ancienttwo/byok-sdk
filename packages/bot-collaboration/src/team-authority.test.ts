@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { BotTurnOutcome } from '@byok-sdk/protocol';
 import { HostLedger, type ExecutionServer, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration } from './host';
 import { botLedgerOptions } from './compaction';
 import { stateOf } from './model';
@@ -127,18 +128,19 @@ const FAKE = {
 } as unknown as ExecutionServer;
 const OLD = { ...template('device'), payload: { ...template('device').payload, requiredToolsets: [] } }, NEW = { ...template('other-device'), payload: { ...template('other-device').payload, requiredToolsets: ['docs'] } };
 const HOST_MAIN = { ...MAIN, profileRevision: '5' }, HELPER = bot('helper', { model: 'spare', profileRevision: '1' });
-function personaHost(models: Record<string, ExecutionTemplate>): BotCollaboration {
+function personaHost(models: Record<string, ExecutionTemplate>, useStoredProviders = false): BotCollaboration {
   if (!persona) {
     const root = mkdtempSync(join(tmpdir(), 'k8-models-'));
     persona = { root, ledger: new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions) };
   }
   persona.host = undefined;
-  return persona.host = new BotCollaboration(FAKE as never, persona.ledger, { botId: 'main', execution: OLD, connector: { start: () => {} },
-    team: 'external', persona: 'external', models, readOnlyToolsets: ['docs'] });
+  const { providers, runtime } = testProviderOptions();
+  return persona.host = new BotCollaboration(FAKE as never, persona.ledger, { runtime, ...(useStoredProviders ? {} : { providers }),
+    botId: 'main', execution: OLD, connector: { start: () => {} }, team: 'external', persona: 'external', models });
 }
 async function restart(models: Record<string, ExecutionTemplate>): Promise<BotCollaboration> {
   await persona!.host!.close();
-  return personaHost(models);
+  return personaHost(models, true);
 }
 const frozen = (host: BotCollaboration, turnId: string) => host.core.intent(turnId)?.execution;
 const profile = (host: BotCollaboration, id: string) => { const { execution: _, ...rest } = host.snapshot().team.bots[id]!; return rest; };
@@ -162,25 +164,12 @@ it('#1357: setModels re-projects the templates, a later freeze uses them, a froz
   expect(host.snapshot().team.homeOperations).toEqual([]);
 });
 
-it('#1357: refuses setModels with a template outside the read-only toolsets, and changes neither the state nor the models', async () => {
-  const host = personaHost({ default: OLD, spare: OLD });
-  await host.applyTeam(snapshot(1, HOST_MAIN, HELPER));
-  await host.personaReady('helper', '1');
-  const before = host.snapshot();
-  const bad = { ...OLD, payload: { ...OLD.payload, requiredToolsets: ['write'] } };
-  await expect(host.setModels({ default: NEW, other: bad })).rejects.toThrow('not declared read-only by the Host: write');
-  expect(host.snapshot()).toEqual(before);
-  // The models still name `spare`, so the helper freezes with its old template.
-  const turnId = await host.input('k1', 'Hello', { threadId: host.mainThreadId('helper') });
-  const execution = frozen(host, turnId);
-  expect(execution).toMatchObject({ deviceId: 'device', payload: { agentRef: { agentId: 'helper', profileRevision: '1' } } });
-  expect(execution?.payload).not.toHaveProperty('requiredToolsets');
-});
-
 it('#1357: a missing template holds only that Bot, a suspended one too, across setModels and a restart, until a call returns it', async () => {
   let host = personaHost({ default: OLD, spare: OLD });
   await host.applyTeam(snapshot(1, HOST_MAIN, HELPER));
   await host.personaReady('main', '5'); await host.personaReady('helper', '1');
+  // ADR-064 D6: a missing legacy Bot model cannot block the inherited App coordinator. Select spare explicitly.
+  await host.setProviderConfiguration({ coordinator: 'default', bots: { helper: { coordinator: 'spare' } } });
   // #1319: a suspended Bot with no template is no reason to refuse setModels or the construction.
   await host.applyTeam(snapshot(2, HOST_MAIN, { ...HELPER, participation: 'suspended' }));
   await host.setModels({ default: OLD });
@@ -191,7 +180,7 @@ it('#1357: a missing template holds only that Bot, a suspended one too, across s
   expect(previous.payload).not.toHaveProperty('requiredToolsets');
   await host.applyTeam(snapshot(3, HOST_MAIN, HELPER));
   const held = await host.input('k1', 'Hello', { threadId: host.mainThreadId('helper') }), other = await host.input('k2', 'Hello', { threadId: host.mainThreadId() });
-  expect(host.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: spare' });
+  expect(host.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model: spare' });
   expect(frozen(host, held)).toBeUndefined();
   expect(frozen(host, other)).toBeDefined();
   await host.setModels({ default: NEW, spare: NEW });

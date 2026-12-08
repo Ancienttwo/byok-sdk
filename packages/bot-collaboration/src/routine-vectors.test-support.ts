@@ -96,12 +96,6 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
     }
     /** The routine Turn of the newest occurrence of `id`. */
     const newest = async (subject: RoutineSubject, id: string) => routineTurn((await settle(() => subject.occurrences(id))).at(-1)!.key);
-    /** An owner Turn that runs, so later intents of Bot `main` wait behind it in the K4 FIFO, untried. */
-    async function blocker(subject: RoutineSubject, key = 'hold'): Promise<string> {
-      const turn = await subject.input(key, 'Hold the queue');
-      await subject.start(turn);
-      return turn;
-    }
     /** Bot `main` takes no new offer: its ready revision differs, so the sync leaves its Turns unpromoted. */
     const hold = (subject: RoutineSubject, held: boolean) => subject.change(state => { state.team.bots.main!.readyRevision = held ? 'held' : state.team.bots.main!.revision; });
 
@@ -126,17 +120,19 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
         { key: one, routineId: id, version: 1, trigger: { kind: 'scheduled', plannedAt: first }, recordedAt: firstAt, nextAt: second,
           executionSuperseded: false, promoted: true, conclusion: null },
         { key: two, routineId: id, version: 1, trigger: { kind: 'catch_up', plannedAt: second }, recordedAt: secondAt, nextAt: slotAfter(schedule, secondAt),
-          executionSuperseded: false, promoted: true, conclusion: null },
+          executionSuperseded: false, promoted: false, conclusion: null },
       ]);
-      expect((await subject.state()).turns[routineTurn(two)]).toMatchObject({ id: routineTurn(two), root: routineTurn(two), botId: 'main', source: 'routine',
-        request: PROMPT, hop: 0, authority: 'owner', status: 'processing' });
+      expect((await subject.state()).turns[routineTurn(two)]).toMatchObject({ id: routineTurn(two), root: routineTurn(two), botId: 'main', source: 'routine', origin: 'local' as const,
+        request: PROMPT, hop: 0, authority: 'owner', status: 'queued' });
+      expect(await subject.intent(routineTurn(two))).toBeUndefined();
+      await subject.finish(routineTurn(one), {});
       expect(await subject.intent(routineTurn(two))).toMatchObject({ key: routineTurn(two), source: 'routine', waitUntil: secondAt + ROUTINE_WAIT_MS,
         retryUntil: slotAfter(schedule, secondAt), conclusion: null });
       expect((await subject.intent(routineTurn(two)))!.instruction).toContain(PROMPT);
       expect(await subject.routine(id)).toMatchObject({ nextAt: slotAfter(schedule, secondAt), status: 'ok' });
     }, 60_000);
 
-    it('supersedes an untried promoted intent at a new slot, and keeps a running one with retry_until at the first later slot', async () => {
+    it('supersedes an unpromoted Turn at a new slot, and keeps a running one with retry_until at the first later slot', async () => {
       const subject = await open(), { id, schedule } = await created(subject);
       await due(subject, id);
       const running = await newest(subject, id);
@@ -145,19 +141,21 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
       const untried = await newest(subject, id), second = subject.now();
       // The first later slot ends the running occurrence's retries at its own time. A third slot keeps that bound.
       expect(await subject.intent(running)).toMatchObject({ tried: true, retryUntil: second, conclusion: null });
-      expect(await subject.intent(untried)).toMatchObject({ tried: false, conclusion: null });
+      expect(await subject.intent(untried)).toBeUndefined();
       await due(subject, id);
       const now = subject.now(), latest = await newest(subject, id);
       expect(await subject.intent(running)).toMatchObject({ tried: true, retryUntil: second, conclusion: null });
-      expect(await subject.intent(untried)).toMatchObject({ tried: false, conclusion: 'superseded' });
-      expect(await subject.intent(latest)).toMatchObject({ tried: false, retryUntil: slotAfter(schedule, now), conclusion: null });
+      expect(await subject.intent(untried)).toBeUndefined();
+      expect(await subject.intent(latest)).toBeUndefined();
       expect((await subject.occurrences(id)).map(row => row.conclusion)).toEqual([null, 'superseded', null]);
       const turns = (await subject.state()).turns;
       expect([running, untried, latest].map(turn => [turns[turn]!.status, turns[turn]!.conclusion])).toEqual([
-        ['processing', undefined], ['failed', 'superseded'], ['processing', undefined]]);
+        ['processing', undefined], ['failed', 'superseded'], ['queued', undefined]]);
+      await subject.finish(running, {});
+      expect(await subject.intent(latest)).toMatchObject({ retryUntil: slotAfter(schedule, now), conclusion: null });
     }, 60_000);
 
-    it('marks an unpromoted occurrence executionSuperseded at a new slot, and its later promotion settles superseded', async () => {
+    it('settles a superseded occurrence even while its Bot cannot promote Turns', async () => {
       const subject = await open(), { id, schedule } = await created(subject);
       await hold(subject, true);
       await due(subject, id);
@@ -165,13 +163,14 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
       await due(subject, id);
       const fresh = await newest(subject, id), now = subject.now();
       expect((await subject.occurrences(id)).map(row => [row.promoted, row.executionSuperseded, row.conclusion]))
-        .toEqual([[false, true, null], [false, false, null]]);
+        .toEqual([[false, true, 'superseded'], [false, false, null]]);
       expect(await subject.intent(stale)).toBeUndefined();
+      expect((await subject.state()).turns[stale]).toMatchObject({ status: 'failed', conclusion: 'superseded' });
       await hold(subject, false);
       await subject.sync();
-      expect(await subject.intent(stale)).toMatchObject({ source: 'routine', conclusion: 'superseded', tried: false });
+      expect(await subject.intent(stale)).toBeUndefined();
       expect(await subject.intent(fresh)).toMatchObject({ conclusion: null, retryUntil: slotAfter(schedule, now) });
-      expect((await subject.occurrences(id)).map(row => [row.promoted, row.conclusion])).toEqual([[true, 'superseded'], [true, null]]);
+      expect((await subject.occurrences(id)).map(row => [row.promoted, row.conclusion])).toEqual([[false, 'superseded'], [true, null]]);
       expect((await subject.state()).turns[stale]).toMatchObject({ status: 'failed', conclusion: 'superseded' });
     }, 60_000);
 
@@ -194,10 +193,18 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
       }, 60_000);
       it('after the owner cancels the queued routine Turn', async () => {
         const subject = await open(), { id, schedule } = await created(subject);
-        await blocker(subject);
         await due(subject, id);
-        expect(await subject.intent(await newest(subject, id))).toMatchObject({ tried: false, conclusion: null });
-        await switched(subject, id, schedule, turn => subject.cancelTurn(turn), 'cancelled');
+        const running = await newest(subject, id);
+        await subject.start(running);
+        await due(subject, id);
+        const queued = await newest(subject, id);
+        expect(await subject.intent(queued)).toBeUndefined();
+        await subject.update({ routineId: id, prompt: 'Version 2' });
+        await subject.cancelTurn(queued);
+        expect((await subject.occurrences(id)).at(-1)!.conclusion).toBe('cancelled');
+        expect(await subject.routine(id)).toMatchObject({ version: 1, pending: 2 });
+        await subject.finish(running, {});
+        expect(await subject.routine(id)).toMatchObject({ version: 2, pending: null, nextAt: slotAfter(schedule, subject.now()) });
       }, 60_000);
       it('after the owner cancels the routine Turn before its promotion', async () => {
         const subject = await open(), { id, schedule } = await created(subject);

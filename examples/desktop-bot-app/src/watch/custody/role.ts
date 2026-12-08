@@ -1,19 +1,28 @@
 /**
- * The `byok-cloudflare-custody` role (ADR-058 D5, D7). Only this process reads the Cloudflare tokens, the Worker admin
- * key and the data-source secrets from the OS credential store; the operations themselves are the pure functions of
+ * The `byok-cloudflare-custody` role (ADR-058 D5; ADR-059 D5, D6). Only this process reads the Worker admin key and
+ * data-source API secrets from the OS credential store. Worker deployments and secret changes go through the Host-installed
+ * `cf` CLI (using `cf`'s own native login; no Cloudflare token is stored). Worker admin HTTP routes reuse
  * `@byok-sdk/watch-worker/custody`. One request in, one receipt out, then the process exits.
  */
+import { createHash, randomBytes } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { z } from 'zod';
 import type { SecretStore } from '@byok-sdk/keys';
 import {
-  connectWatchWorker, putWatchSecret, removeWatch, resumeWatchGeneration, rotateWatchInboxKey, sealWatchGeneration, upgradeWatchTemplate,
-  verifyWatchEditorToken, WatchCustodyError, writeWatch, type CloudflareAccess, type WatchTemplate, type WatchWorkerAdmin,
+  parseWatchGenerationState, WATCH_ROUTES, WatchWireError, type WatchGenerationState,
+} from '@byok-sdk/protocol/watch';
+import {
+  removeWatch, resumeWatchGeneration, sealWatchGeneration, WatchCustodyError, watchScriptName, watchTemplateDigest,
+  writeWatch, type WatchTemplate, type WatchWorkerAdmin,
 } from '@byok-sdk/watch-worker/custody';
+import type { CloudflareCliRunner } from '../cf-cli.ts';
 import {
   ACCOUNT_ID, ADMIN_KEY_ENTRY, CloudflareCustodyError, credentialEntry,
-  type BindingRef, type CloudflareCustodyReceipt, type CloudflareCustodyRequest, type CloudflareCustodyResults,
+  type CloudflareCustodyReceipt, type CloudflareCustodyRequest, type CloudflareCustodyResults,
 } from './protocol.ts';
+
+const WATCH_INBOX_KEY_HASH_SECRET = 'BYOK_WATCH_INBOX_KEY_SHA256';
+const WATCH_ADMIN_KEY_HASH_SECRET = 'BYOK_WATCH_ADMIN_KEY_SHA256';
 
 const REQUEST_MAX_BYTES = 64 * 1024;
 const HASH = z.string().regex(/^[0-9a-f]{64}$/);
@@ -21,8 +30,8 @@ const binding = { accountId: z.string().regex(ACCOUNT_ID), bindingId: z.string()
 const requestSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('status'), sources: z.array(z.string().max(64)).max(32) }),
   z.strictObject({ op: z.literal('connect'), ...binding, inboxKeyHash: HASH }),
-  z.strictObject({ op: z.literal('verify_editor'), ...binding }),
   z.strictObject({ op: z.literal('put_secret'), ...binding, name: z.string().max(64) }),
+  z.strictObject({ op: z.literal('delete_secret'), ...binding, name: z.string().max(64) }),
   z.strictObject({ op: z.literal('rotate_inbox_key'), ...binding, inboxKeyHash: HASH }),
   z.strictObject({ op: z.literal('write_watch'), url: z.string().max(256), watchId: z.string().max(128),
     put: z.strictObject({ version: z.number().int().min(1), config: z.record(z.string(), z.unknown()), state: z.enum(['active', 'paused']) }) }),
@@ -44,12 +53,16 @@ export interface CloudflareCustodyDeps {
   readonly secrets: SecretStore<string>;
   /** The template this Host executable embeds; connect refuses without one. */
   readonly template: WatchTemplate | undefined;
-  /** The catalog's data-source secret names: `put_secret` writes no other. */
+  /** The catalog's managed secret names for `put_secret` and `delete_secret`. */
   readonly sourceSecrets: readonly string[];
-  /** Injected by the tests for the Cloudflare API and the Worker. */
+  /** Runner for Worker deploy and secret changes, using the Host-owned Cloudflare CLI. */
+  readonly cf: CloudflareCliRunner;
+  /** Injected by the tests for the deployed Worker's admin HTTP routes. */
   readonly fetch?: typeof fetch;
-  readonly apiBase?: string;
 }
+
+const sha256Hex = (text: string): string => createHash('sha256').update(text).digest('hex');
+const randomAdminKey = (): string => randomBytes(32).toString('base64url');
 
 async function required(secrets: SecretStore<string>, entry: string, code: string, message: string): Promise<string> {
   const value = await secrets.get(entry);
@@ -57,18 +70,47 @@ async function required(secrets: SecretStore<string>, entry: string, code: strin
   return value;
 }
 
-function access(deps: CloudflareCustodyDeps, ref: BindingRef, apiToken: string): CloudflareAccess {
-  return { accountId: ref.accountId, apiToken, ...(deps.fetch ? { fetch: deps.fetch } : {}), ...(deps.apiBase ? { apiBase: deps.apiBase } : {}) };
-}
-
-const editorToken = (deps: CloudflareCustodyDeps) => required(deps.secrets, credentialEntry('cloudflare_editor_token'), 'cloudflare_editor_token_missing',
-  'Add the Editor token for this Worker in Settings first');
 const adminKey = (deps: CloudflareCustodyDeps) => required(deps.secrets, ADMIN_KEY_ENTRY, 'watch_admin_key_missing',
   'This device holds no admin key for the Worker; disconnect Cloudflare and connect again');
 
 /** The deployed Worker's admin routes, with the admin key only this role reads. */
 async function worker(deps: CloudflareCustodyDeps, url: string): Promise<WatchWorkerAdmin> {
   return { url, adminKey: await adminKey(deps), ...(deps.fetch ? { fetch: deps.fetch } : {}) };
+}
+
+/** Reads `POST /v1/generation/seal` without rejecting when the Worker already serves the target generation (receipt-loss recovery, ADR-059 D5). */
+async function sealStateForUpgrade(admin: WatchWorkerAdmin, previous: number): Promise<WatchGenerationState> {
+  let origin: string;
+  try {
+    const parsed = new URL(admin.url);
+    if (parsed.protocol !== 'https:') throw new Error('Worker URL must use https:');
+    origin = parsed.origin;
+  } catch (error) {
+    throw new CloudflareCustodyError('input_invalid', error instanceof Error ? error.message : String(error));
+  }
+  let response: Response;
+  try {
+    response = await (admin.fetch ?? globalThis.fetch)(`${origin}${WATCH_ROUTES.seal}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${admin.adminKey}`, accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ generation: previous }),
+    });
+  } catch {
+    throw new CloudflareCustodyError('worker_unreachable', `POST ${WATCH_ROUTES.seal} is unreachable`);
+  }
+  let json: unknown;
+  try { json = await response.json(); } catch { json = undefined; }
+  if (!response.ok) {
+    const v = typeof json === 'object' && json !== null ? json as Record<string, unknown> : {};
+    const routeError = typeof v.error === 'string' && /^[a-z_]{1,64}$/.test(v.error) ? v.error : undefined;
+    throw new CloudflareCustodyError('worker_route_error', `POST ${WATCH_ROUTES.seal} failed with ${response.status}${routeError ? ` ${routeError}` : ''}`);
+  }
+  try {
+    return parseWatchGenerationState(json);
+  } catch (error) {
+    if (error instanceof WatchWireError) throw new CloudflareCustodyError('worker_route_error', `POST ${WATCH_ROUTES.seal} answered a malformed generation state`);
+    throw error;
+  }
 }
 
 /** Runs one request. Throws a coded error; never puts a credential in a result or a message. */
@@ -79,37 +121,51 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       const has = (entry: string) => secrets.has(entry);
       const sources: Record<string, boolean> = {};
       for (const name of request.sources) sources[name] = await has(credentialEntry(`source:${name}`));
-      return {
-        adminToken: await has(credentialEntry('cloudflare_admin_token')), editorToken: await has(credentialEntry('cloudflare_editor_token')),
-        adminKey: await has(ADMIN_KEY_ENTRY), sources,
-      };
+      return { adminKey: await has(ADMIN_KEY_ENTRY), sources };
     }
     case 'connect': {
       if (!deps.template) throw new CloudflareCustodyError('watch_template_missing', 'This app build carries no watch Worker template');
-      const token = await required(secrets, credentialEntry('cloudflare_admin_token'), 'cloudflare_admin_token_missing',
-        'Add the one-time Admin token in Settings first');
-      const { receipt, adminKey: key } = await connectWatchWorker(access(deps, request, token),
-        { bindingId: request.bindingId, template: deps.template, inboxKeyHash: request.inboxKeyHash });
+      const scriptName = watchScriptName(request.bindingId);
+      const templateDigest = await watchTemplateDigest(deps.template.bytes);
+      const key = randomAdminKey();
+      const adminKeyHash = sha256Hex(key);
+      const { url } = await deps.cf.deployWorker({
+        accountId: request.accountId,
+        scriptName,
+        bindingId: request.bindingId,
+        generation: 1,
+        templateDigest,
+        template: deps.template,
+        secrets: { [WATCH_INBOX_KEY_HASH_SECRET]: request.inboxKeyHash, [WATCH_ADMIN_KEY_HASH_SECRET]: adminKeyHash },
+      });
       try {
         await secrets.set(ADMIN_KEY_ENTRY, key);
-        // ADR-058 D7: the account-level Admin token is used once and never stays.
-        await secrets.delete(credentialEntry('cloudflare_admin_token'));
       } catch (error) {
         // The Worker exists; without its admin key on this device it cannot be used, so the owner deletes it.
         throw new CloudflareCustodyError('connect_incomplete',
-          `Worker ${receipt.scriptName} was created, but this device could not keep its key: ${error instanceof Error ? error.message : String(error)}`);
+          `Worker ${scriptName} was created, but this device could not keep its key: ${error instanceof Error ? error.message : String(error)}`);
       }
-      return receipt;
+      return { scriptName, url, templateDigest, generation: 1, deployedAt: new Date().toISOString() };
     }
-    case 'verify_editor':
-      return verifyWatchEditorToken(access(deps, request, await editorToken(deps)), { bindingId: request.bindingId });
     case 'put_secret': {
       if (!deps.sourceSecrets.includes(request.name)) throw new CloudflareCustodyError('custody_request_invalid', `${request.name} is not a data-source secret of this app`);
       const value = await required(secrets, credentialEntry(`source:${request.name}`), 'watch_secret_missing', `Add ${request.name} in Settings first`);
-      return putWatchSecret(access(deps, request, await editorToken(deps)), { bindingId: request.bindingId, name: request.name, value });
+      const scriptName = watchScriptName(request.bindingId);
+      await deps.cf.putSecret({ accountId: request.accountId, scriptName, name: request.name, value });
+      return { scriptName, name: request.name, writtenAt: new Date().toISOString() };
     }
-    case 'rotate_inbox_key':
-      return rotateWatchInboxKey(access(deps, request, await editorToken(deps)), { bindingId: request.bindingId, inboxKeyHash: request.inboxKeyHash });
+    case 'delete_secret': {
+      if (!deps.sourceSecrets.includes(request.name)) throw new CloudflareCustodyError('custody_request_invalid', `${request.name} is not a data-source secret of this app`);
+      const scriptName = watchScriptName(request.bindingId);
+      await deps.cf.deleteSecret({ accountId: request.accountId, scriptName, name: request.name });
+      await secrets.delete(credentialEntry(`source:${request.name}`));
+      return { scriptName, name: request.name, deletedAt: new Date().toISOString() };
+    }
+    case 'rotate_inbox_key': {
+      const scriptName = watchScriptName(request.bindingId);
+      await deps.cf.putSecret({ accountId: request.accountId, scriptName, name: WATCH_INBOX_KEY_HASH_SECRET, value: request.inboxKeyHash });
+      return { scriptName, rotatedAt: new Date().toISOString() };
+    }
     case 'write_watch':
       return writeWatch(await worker(deps, request.url), request.watchId, request.put as Parameters<typeof writeWatch>[2]);
     case 'remove_watch':
@@ -118,16 +174,34 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       return sealWatchGeneration(await worker(deps, request.url), { generation: request.generation });
     case 'upgrade_template': {
       if (!deps.template) throw new CloudflareCustodyError('watch_template_missing', 'This app build carries no watch Worker template');
-      return upgradeWatchTemplate(access(deps, request, await editorToken(deps)), await worker(deps, request.url),
-        { bindingId: request.bindingId, template: deps.template, generation: request.generation });
+      const previous = request.generation - 1;
+      const state = await sealStateForUpgrade(await worker(deps, request.url), previous);
+      if (state.generation === previous) {
+        if (!state.sealed || state.pending > 0) {
+          throw new CloudflareCustodyError('generation_not_drained',
+            `generation ${previous} still holds ${state.pending} unacknowledged hits through seq ${state.latestSeq}; the Host drains and acks them first`);
+        }
+      } else if (state.generation !== request.generation) {
+        throw new CloudflareCustodyError('generation_mismatch',
+          `the Worker serves generation ${state.generation}, not ${previous} or ${request.generation}`);
+      }
+      const scriptName = watchScriptName(request.bindingId);
+      const templateDigest = await watchTemplateDigest(deps.template.bytes);
+      await deps.cf.deployWorker({
+        accountId: request.accountId,
+        scriptName,
+        bindingId: request.bindingId,
+        generation: request.generation,
+        templateDigest,
+        template: deps.template,
+      });
+      return { scriptName, templateDigest, generation: request.generation, deployedAt: new Date().toISOString() };
     }
     case 'resume_generation':
       return resumeWatchGeneration(await worker(deps, request.url), { generation: request.generation });
     case 'disconnect': {
       const deleted: string[] = [];
-      for (const entry of [credentialEntry('cloudflare_admin_token'), credentialEntry('cloudflare_editor_token'), ADMIN_KEY_ENTRY]) {
-        if (await secrets.delete(entry)) deleted.push(entry);
-      }
+      if (await secrets.delete(ADMIN_KEY_ENTRY)) deleted.push(ADMIN_KEY_ENTRY);
       return { deleted };
     }
   }

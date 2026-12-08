@@ -1,12 +1,44 @@
 import { expect, it } from 'vitest';
-import type { WatchCatalog, WatchConfig } from '@byok-sdk/protocol/watch';
-import { applyWatchWrite, materializeWatchTurns, recordWatchHits, watchesOf, watchRequest, watchThreadId, type Watch, type WatchStateRows } from './watches.js';
+import { WATCH_PUSH_FANOUT_MAX, type WatchCatalog, type WatchConfig } from '@byok-sdk/protocol/watch';
+import {
+  admitWatchDecision,
+  applyWatchWrite,
+  materializeWatchTurns,
+  proposeWatch,
+  recordWatchHits,
+  watchContextPack,
+  watchesOf,
+  watchRequest,
+  watchThreadId,
+  type Watch,
+  type WatchContext,
+  type WatchStateRows,
+} from './watches.js';
 import { outcomeOffer, systemPrompt, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX } from './schema.js';
-import { addMainThread } from './threads.js';
+import { addMainThread, addThread, ownerThreadId } from './threads.js';
+import { json, type Turn } from './turn.js';
 
-const CATALOG: WatchCatalog = [{ id: 'fx', label: 'USD/HKD', unit: 'HKD', params: {}, cadence: '1m', secrets: [],
-  calendar: { tz: 'UTC', days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } }];
+const CATALOG: WatchCatalog = [
+  {
+    id: 'fx', label: 'USD/HKD', unit: 'HKD', tz: 'UTC', params: {}, secrets: [],
+    channel: { mode: 'do_alarm_pull', cadence: '1m', calendar: { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], sessions: [{ from: '00:00', to: '24:00' }] } },
+  },
+  {
+    id: 'push-fx', label: 'FX Alert', unit: 'HKD', tz: 'Asia/Hong_Kong',
+    params: { pair: { type: 'string', maxLength: 8 } },
+    secrets: ['FX_WEBHOOK_SECRET'],
+    channel: {
+      mode: 'signed_vendor_push',
+      vendor: 'acme-feed',
+      auth: { scheme: 'hmac-sha256', currentSecret: 'FX_WEBHOOK_SECRET', previousSecret: 'FX_WEBHOOK_SECRET_OLD' },
+      eventIdStrategy: 'vendor_event_id',
+      replayWindowSec: 300,
+      maxClockSkewSec: 60,
+    },
+  },
+];
 const CONFIG: WatchConfig = { title: 'Peg', source: { id: 'fx', params: {} }, condition: { op: 'gt', value: 7.85 }, every: '1m', window: 'source', sustain: 1, cooldown: '15m' };
+const PUSH_CONFIG: WatchConfig = { title: 'Push peg', source: { id: 'push-fx', params: { pair: 'USDHKD' } }, condition: { op: 'gt', value: 7.85 }, sustain: 1, cooldown: '15m' };
 
 function rows(): WatchStateRows {
   const state: WatchStateRows = { turns: {}, budgets: {}, threads: {}, threadViews: {}, reactions: {}, cards: {}, rejected: [], team: { bots: { b: { archived: false } } } };
@@ -85,7 +117,7 @@ it('D7: the hit request holds only confirmed config, catalog text and numbers, w
     'Hits, oldest first:',
     '- 7.86 HKD (previous check 7.84), data as of 2026-12-04 03:04 UTC, checked 2026-12-04 03:05 UTC',
     'Data as of 2026-12-04 03:04 UTC. State this data time in your reply.',
-    'This Turn can only reply and ask the owner. If something should be done about it, ask the owner with ask_user.',
+    'This Turn can reply, ask the owner with ask_user, or open an analysis thread with open_thread.',
   ].join('\n'));
 });
 
@@ -94,7 +126,79 @@ it('D9: K8 owns the watch branch names and the watch guidance; the longest promp
   expect(SYSTEM_PROMPT).not.toContain('watch');
   expect(systemPrompt(undefined, 'connected')).toContain('Propose watch_create');
   expect(systemPrompt(undefined, 'none')).toContain('With connection none');
-  for (const connection of ['connected', 'none', 'upgrade_needed'] as const) {
-    expect(Buffer.byteLength(SYSTEM_PROMPT_MAX)).toBeGreaterThanOrEqual(Buffer.byteLength(systemPrompt(undefined, connection)));
+  for (const role of ['coordinator', 'executor'] as const) {
+    for (const connection of ['connected', 'none', 'upgrade_needed'] as const) {
+      expect(Buffer.byteLength(SYSTEM_PROMPT_MAX)).toBeGreaterThanOrEqual(Buffer.byteLength(systemPrompt(undefined, connection, role)));
+    }
   }
+});
+
+it('an executor signed-push create opens a card immediately and refuses fanout above WATCH_PUSH_FANOUT_MAX', () => {
+  const state = rows();
+  for (let i = 0; i < WATCH_PUSH_FANOUT_MAX; i += 1) {
+    const botId = `bot-${i}`;
+    (state.team.bots as Record<string, { archived: boolean }>)[botId] = { archived: false };
+    addMainThread(state, botId, 0);
+  }
+  const thread = addThread(state, { id: ownerThreadId('b', 'push'), botId: 'b', title: 'Watch setup', origin: 'owner', createdAt: 0 });
+  const turn: Turn = { id: 't1', root: 't1', source: 'user', origin: 'local' as const, request: 'watch', botId: 'b', threadId: thread.id, hop: 0, status: 'processing', authority: 'owner' };
+  state.turns.t1 = turn;
+  const ctx: WatchContext = {
+    connection: 'connected',
+    bots: ['b', ...Array.from({ length: WATCH_PUSH_FANOUT_MAX }, (_, i) => `bot-${i}`)],
+    secrets: { FX_WEBHOOK_SECRET: 'in_worker' }, // optional FX_WEBHOOK_SECRET_OLD omitted on purpose
+    catalog: CATALOG,
+    hostBranches: [],
+  };
+
+  // Push watch_create opens card immediately with pushPath preview and 0 queued dry-run checks.
+  const card = proposeWatch(state, turn, 'task-1', 0, { action: 'watch_create', summary: 'Push watch', draft: json({ config: PUSH_CONFIG }) }, ctx, 100, publish);
+  expect(card).toBeDefined();
+  expect(state.cards[card!.id]).toMatchObject({ state: 'pending', turnId: turn.id });
+  expect(watchesOf(state).checks).toEqual({});
+  expect(card!.watch?.preview).toMatchObject({
+    pushPath: '/v1/push/push-fx',
+    vendor: 'acme-feed',
+    usage: { pushWatchCount: 1, checksPerDay: 0 },
+  });
+
+  // Settle 32 push watches across Bots on the same (sourceId, params) tuple -> 33rd proposal & decision fail with watch_push_fanout_limit.
+  delete state.cards[card!.id];
+  for (let i = 0; i < WATCH_PUSH_FANOUT_MAX; i += 1) {
+    applyWatchWrite(state, `bot-${i}`, { watchId: `pw-${i}`, version: 1, config: PUSH_CONFIG, state: 'active' }, 10 + i, publish, () => {});
+  }
+  expect(() => proposeWatch(state, turn, 'task-over', 0, { action: 'watch_create', summary: 'Over', draft: json({ config: PUSH_CONFIG }) }, ctx, 200, publish))
+    .toThrow(/watch_push_fanout_limit/);
+  // Updating an existing watch in the 32-watch tuple still passes; confirming a race card that would become #33 fails admitWatchDecision.
+  const t0: Turn = { id: 'tb0', root: 'tb0', source: 'user', origin: 'local' as const, request: 'upd', botId: 'bot-0', threadId: 'main:bot-0', hop: 0, status: 'processing', authority: 'owner' };
+  state.turns.tb0 = t0;
+  const updateCard = proposeWatch(state, t0, 'task-upd', 0, {
+    action: 'watch_update', summary: 'Update pw-0', draft: json({ watchId: 'pw-0', config: { ...PUSH_CONFIG, title: 'Updated' } }),
+  }, ctx, 200, publish);
+  expect(updateCard).toBeDefined();
+  expect(() => admitWatchDecision(state, updateCard!)).not.toThrow();
+  expect(() => admitWatchDecision(state, card!)).toThrow(/watch_push_fanout_limit/);
+
+  // ContextPack emits channel metadata and omits every/window on push watch rows.
+  applyWatchWrite(state, 'b', { watchId: 'pull-1', version: 1, config: CONFIG, state: 'active' }, 300, publish, () => {});
+  const pack = watchContextPack(state, 'bot-0', ctx);
+  expect(pack.sources).toEqual([
+    expect.objectContaining({ id: 'fx', tz: 'UTC', channel: expect.objectContaining({ mode: 'do_alarm_pull', cadence: '1m' }) }),
+    expect.objectContaining({ id: 'push-fx', tz: 'Asia/Hong_Kong', channel: { mode: 'signed_vendor_push', vendor: 'acme-feed' }, secrets: [{ name: 'FX_WEBHOOK_SECRET', state: 'in_worker' }] }),
+  ]);
+  expect(pack.watches[0]).not.toHaveProperty('every');
+  expect(pack.watches[0]).not.toHaveProperty('window');
+  expect(watchContextPack(state, 'b', ctx).watches[0]).toMatchObject({ every: '1m', window: 'source' });
+});
+
+it('an executor pull create waits for its dry run before opening a card', () => {
+  const state = rows();
+  const thread = addThread(state, { id: ownerThreadId('b', 'pull'), botId: 'b', title: 'Watch setup', origin: 'owner', createdAt: 0 });
+  const turn: Turn = { id: 't1', root: 't1', source: 'user', origin: 'local' as const, request: 'watch', botId: 'b', threadId: thread.id, hop: 0, status: 'processing', authority: 'owner' };
+  state.turns[turn.id] = turn;
+  const ctx: WatchContext = { connection: 'connected', bots: ['b'], catalog: CATALOG, secrets: {}, hostBranches: [] };
+
+  expect(proposeWatch(state, turn, 'task-1', 0, { action: 'watch_create', summary: 'Pull watch', draft: json({ config: CONFIG }) }, ctx, 100, publish)).toBeUndefined();
+  expect(Object.values(watchesOf(state).checks)).toEqual([expect.objectContaining({ turnId: turn.id, config: CONFIG })]);
+  expect(state.cards).toEqual({});
 });

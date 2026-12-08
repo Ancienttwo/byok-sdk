@@ -3,25 +3,31 @@ import path from 'node:path';
 import {
   createDaemonWithAdapters, DaemonConfigInvalidError, DaemonHaltError, EmbeddedPairingError, McpToolsetValidationError,
   resolveSdkHosting, SdkHostingAssetsMissingError,
-  type Daemon, type DaemonConfig, type DeviceCredentialBackend, type RuntimeEnvironmentPolicy, type SdkHosting, type SdkHostingOptions,
+  type Daemon, type DaemonConfig, type DeviceCredentialBackend, type RuntimeAdapter, type RuntimeEnvironmentPolicy,
+  type SdkHosting, type SdkHostingOptions,
 } from '@byok-sdk/client';
 import { createRuntimeAdapters } from '@byok-sdk/client/adapters';
-import { createBotPersonaProjection } from '@byok-sdk/bot-collaboration';
+import { createBotPersonaProjection, type BotRuntimeAccess } from '@byok-sdk/bot-collaboration';
+import { harnessSupportsTarget, type RequestOrigin } from '@byok-sdk/protocol';
 import { createByokServer, listenLoopback } from '@byok-sdk/server';
+import type { HostBridgeEvent } from '../bridge/protocol.ts';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
 import type { UsageOptions } from './usage/types.ts';
-import { permissionsFile, PermissionsDamagedError, readPermissions } from './permissions/domain.ts';
+import { permissionsFile, PermissionsDamagedError, permissionsStore, readPermissions } from './permissions/domain.ts';
 import { productToolsetPolicy } from './permissions/product-toolsets.ts';
+import { productToolRules, toolDecisionStore } from './permissions/tool-rules.ts';
 import type { ProductReservedToolsetSpec } from './permissions/types.ts';
 import type { ConnectOptions } from './connect/domain.ts';
 import { composeDomains, type ComposedDomains, type ServerConsumers } from './domains.ts';
+import { EFFECTS_READER_TOOLSET_IDS, EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
+import { effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endpoint.ts';
 import type { RunnerCommand } from './effects/runner-process.ts';
 import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
+import { EffectsTools } from './effects/tools.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
 import { precheckHostStores } from './precheck.ts';
-import { restoreBotFileScopes } from './resources/service.ts';
 import { defaultReportExtensions } from './reports/defaults.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import { McpToolsetsController, reservedToolsetConflict } from './settings/domain.ts';
@@ -29,13 +35,15 @@ import { externalEffectRefusal } from './settings/mcp-identify.ts';
 import { daemonToolsets, McpToolsetsDamagedError, mcpToolsetsFile, mcpToolsetsStore } from './settings/mcp-store.ts';
 import { DAMAGED_SKILLS_MESSAGE, readSkillsLibrary, SkillsController } from './settings/skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
-import { HostStore } from './store/store.ts';
 import type { WatchTemplate } from '@byok-sdk/watch-worker/custody';
+import { cfCommandOf, requireCloudflareCli, type CloudflareCliProvisioning } from '../watch/cf-cli.ts';
 import { WATCH_CATALOG } from '../watch/sources.ts';
 import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from './watch/binding.ts';
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
 import { WatchService } from './watch/service.ts';
-import { WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand } from './widgets/protocol.ts';
+import {
+  READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand,
+} from './widgets/protocol.ts';
 import { filePortStore } from './loopback-port.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
 
@@ -60,13 +68,22 @@ export interface HostCompositionOptions {
    * widget route does not exist.
    */
   readonly widgetServer?: WidgetServerCommand;
+  /** Rules for MCP tools supplied by an embedding Host, alongside the app's built-in tool rules. */
+  readonly mcpToolRules?: OfferMcpToolRules;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
   readonly effectsRunner: RunnerCommand;
+  /**
+   * How the Host downloads the browser and computer programs from the npm registry (ADR-058 D7): `fetch` in the app.
+   * The tests pass one that refuses, so no test reaches the network.
+   */
+  readonly effectsToolsFetch: typeof fetch;
   /**
    * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
    * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
    */
   readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
+  /** Readiness of the Host-installed Cloudflare CLI and its usage skill (ADR-058 D1, D5). */
+  readonly cloudflareCli?: CloudflareCliProvisioning;
   /**
    * The four report extension points (ADR-056 D12): block registry, number evidence, forbidden terms and storage
    * outlet. Omitted, the public app's defaults (`reports/defaults.ts`). A custom build replaces them here and changes no
@@ -77,6 +94,8 @@ export interface HostCompositionOptions {
   readonly deviceCredentials?: DeviceCredentialBackend;
   /** Called when a bridge domain's views changed (`HostContext.changed`). */
   readonly onChanged: () => void;
+  /** Called when a domain emits a structured Host bridge push event (e.g. `watch.auth`). */
+  readonly onEvent?: (event: HostBridgeEvent) => void;
   /** Aborted when Host shutdown begins, before in-flight bridge RPCs settle. */
   readonly shutdownSignal?: AbortSignal;
 }
@@ -121,7 +140,12 @@ const LOGIN_SHELL: RuntimeEnvironmentPolicy = { base: 'login-shell' };
 type ServerOptions = Parameters<typeof createByokServer>[0];
 
 /** The Host's watches over the binding record it keeps. A damaged record does not stop the Host: Settings › Connectors shows it and a disconnect clears it. */
-async function watchService(watches: NonNullable<HostCompositionOptions['watches']>, hostStorageRoot: string, changed: () => void): Promise<WatchService> {
+async function watchService(
+  watches: NonNullable<HostCompositionOptions['watches']>,
+  hostStorageRoot: string,
+  changed: () => void,
+  options: Pick<HostCompositionOptions, 'cloudflareCli' | 'onEvent'>,
+): Promise<WatchService> {
   const store = watchBindingStore(watchBindingFile(hostStorageRoot));
   let binding = null;
   let damaged: WatchBindingDamagedError | undefined;
@@ -132,9 +156,99 @@ async function watchService(watches: NonNullable<HostCompositionOptions['watches
     damaged = error;
   }
   return WatchService.create({
-    store, binding, template: watches.template, catalog: WATCH_CATALOG, custody: custodyProcess(watches.custody), changed,
+    store, binding, template: watches.template, catalog: WATCH_CATALOG,
+    custody: custodyProcess(watches.custody),
+    cf: () => cfCommandOf(requireCloudflareCli(options.cloudflareCli).binDir),
+    ...(options.cloudflareCli ? { cfProvisioned: options.cloudflareCli.settled } : {}),
+    onAuthEvent: auth => options.onEvent?.({ event: 'watch.auth', auth }),
+    changed,
     ...(damaged ? { damaged: damaged.message } : {}),
   });
+}
+
+type OfferOptionsResolver = NonNullable<DaemonConfig['resolveOfferOptions']>;
+type OfferMcpToolRules = NonNullable<NonNullable<ReturnType<OfferOptionsResolver>>['mcpToolRules']>;
+
+/**
+ * Single `DaemonConfig.resolveOfferOptions` hook merging K8's reader resource folders with the Host's
+ * widget and effects `mcpToolRules` (ADR-057 D2, ADR-058 D1).
+ */
+export function lateOfferOptions(mcpToolRules: (origin: RequestOrigin) => OfferMcpToolRules): {
+  readonly resolve: OfferOptionsResolver;
+  bind(resolver: OfferOptionsResolver): void;
+} {
+  let k8Resolver: OfferOptionsResolver | undefined;
+  return {
+    resolve: offer => {
+      if (k8Resolver === undefined) throw new Error('Offer options resolver is not bound yet');
+      const k8 = k8Resolver(offer);
+      // Read per offer and per origin (ADR-065 D4b), so the owner's per-tool decisions apply to the next Turn without a restart.
+      const rules = mcpToolRules(offer.origin === 'cloud' ? 'cloud' : k8?.origin ?? offer.origin ?? 'local');
+      return k8 === undefined ? { mcpToolRules: rules } : { ...k8, mcpToolRules: rules };
+    },
+    bind: resolver => {
+      if (k8Resolver !== undefined) throw new Error('Offer options resolver is already bound');
+      k8Resolver = resolver;
+    },
+  };
+}
+
+/**
+ * `BotRuntimeAccess` backed by the daemon and runtime adapters `composeHost` already holds (ADR-064 D5/D6, ADR-057 D4).
+ * Uses `adapter.accountUsage` directly on the same adapter instances the daemon's `runtime.usage` control handler calls.
+ */
+export function hostRuntimeAccess(
+  daemon: Pick<Daemon, 'status' | 'pinReaderSessions'>,
+  adapters: readonly RuntimeAdapter[],
+  shutdownSignal?: AbortSignal,
+): BotRuntimeAccess {
+  const byId = new Map(adapters.map(adapter => [adapter.descriptor.id, adapter] as const));
+  const localDeviceId = () => daemon.status().deviceId;
+  return {
+    describe(deviceId, runtimeId) {
+      if (deviceId !== localDeviceId()) return undefined;
+      return byId.get(runtimeId)?.descriptor;
+    },
+    turnAdmitted(template) {
+      const status = daemon.status();
+      if (template.deviceId !== status.deviceId) return false;
+      const { target } = template.payload;
+      if (target.lane !== 'harness') return false;
+      const adapter = byId.get(target.harnessId);
+      if (!adapter) return false;
+      const descriptor = adapter.descriptor;
+      if (!harnessSupportsTarget({
+        id: descriptor.id,
+        capabilities: {
+          selectionModes: descriptor.selectionModes,
+          defaultModelModes: descriptor.defaultModelModes,
+          effort: descriptor.supportsEffort === true,
+          serviceTier: descriptor.supportsServiceTier === true,
+          serviceTierFallback: descriptor.supportsServiceTierFallback === true,
+          byokProviderId: descriptor.byokProviderId,
+        },
+      }, target)) return false;
+      if (template.payload.requiredToolsets?.length && descriptor.capabilities.mcpToolsets !== true) return false;
+      if (template.payload.requiredSkills?.length && descriptor.capabilities.skills !== true) return false;
+      const observed = status.runtimes.find(runtime => runtime.id === target.harnessId);
+      if (!observed || !observed.present || observed.outcome !== 'available') return false;
+      if (observed.versionVerdict?.state === 'block') return false;
+      if (observed.authPresent === false && target.selection.mode !== 'byok-profile') return false;
+      return true;
+    },
+    async accountUsage(deviceId, runtimeId) {
+      if (deviceId !== localDeviceId()) throw new Error('device_mismatch');
+      const adapter = byId.get(runtimeId);
+      if (!adapter?.accountUsage) return { kind: 'unsupported', reason: 'capability_unavailable' };
+      const timeout = AbortSignal.timeout(10_000);
+      const signal = shutdownSignal ? AbortSignal.any([shutdownSignal, timeout]) : timeout;
+      return adapter.accountUsage({ signal });
+    },
+    pinReaderSessions(deviceId, agentRef, sessionRefs) {
+      if (deviceId !== localDeviceId()) return;
+      daemon.pinReaderSessions(agentRef, sessionRefs);
+    },
+  };
 }
 
 /**
@@ -190,8 +304,7 @@ const launcherOf = (hosting: SdkHosting | undefined, hostStorageRoot: string) =>
 /** The DaemonConfig the Host runs its daemon with; `serverUrl` is the embedded server's loopback URL. */
 function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'productName' | 'storeDir' | 'hostStorageRoot' | 'releaseVersion'>,
   hosting: SdkHosting | undefined, serverUrl: string,
-  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'skills'>,
-  productRules: NonNullable<NonNullable<DaemonConfig['toolAuthorization']>['rules']>['allowWithoutAsking'] = []): DaemonConfig {
+  registries?: Pick<DaemonConfig, 'mcpToolsets' | 'hostReservedToolsets' | 'readerToolsetDefaults' | 'resolveOfferOptions' | 'skills'>): DaemonConfig {
   return {
     productId: options.productId,
     productName: options.productName,
@@ -208,12 +321,10 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
       }),
     },
     agentEgress: { policy: AGENT_EGRESS_POLICY },
-    // Bots run `all` unless they have resources (#2713): then their file scope runs them `auto`, where every MCP call
-    // asks first. The Host's own widget toolset is trusted, so it never asks.
-    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [
-      { id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }, ...productRules,
-    ] } },
-    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE] },
+    // Per-MCP-tool authorization is enforced through `resolveOfferOptions().mcpToolRules` across all runtimes (ADR-058 D1).
+    // The Host's own widget toolset is trusted, so it never asks.
+    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [{ id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }] } },
+    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
     ...launcherOf(hosting, options.hostStorageRoot),
@@ -258,7 +369,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
-  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], WIDGET_TOOLSET_ID);
+  // Product toolsets may not take the id or server name of the Host's own widget and external-operations toolsets.
+  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], [WIDGET_TOOLSET_ID, ...EFFECTS_READER_TOOLSET_IDS]);
   const conflict = reservedToolsetConflict(toolsets, productToolsets.names);
   if (conflict !== undefined) {
     throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
@@ -267,6 +379,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof PermissionsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
+  const toolDecisions = toolDecisionStore(permissions.tools ?? {});
   // The Host starts only with a registry it would admit today (ADR-058 D6): one rule for a saved file and a new save.
   const externalEffect = await externalEffectRefusal(toolsets.toolsets);
   if (externalEffect) {
@@ -283,7 +396,25 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     throw error;
   });
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
-  const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, options.onChanged);
+  const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, options.onChanged, options);
+
+  const shutdown = new AbortController();
+  const forwardShutdown = () => shutdown.abort();
+  if (options.shutdownSignal?.aborted) {
+    shutdown.abort();
+  } else {
+    options.shutdownSignal?.addEventListener('abort', forwardShutdown, { once: true });
+  }
+  const effects = new EffectsService({
+    hostStorageRoot: options.hostStorageRoot,
+    runner: options.effectsRunner,
+    store: effectsStore,
+    settings: effectsSettings,
+    tools: new EffectsTools({ root: path.join(options.hostStorageRoot, 'tools'), changed: options.onChanged, fetch: options.effectsToolsFetch }),
+    changed: options.onChanged,
+    ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
+    shutdownSignal: shutdown.signal,
+  });
 
   const widgets = options.widgetServer && lateWidgetRoute();
   const late = lateServerConsumers();
@@ -294,26 +425,23 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   });
   const listener = await listenLoopback({
     portStore: filePortStore(path.join(hostDir, 'loopback-port'), message => new HostStoppedError(message)),
-    createHandler: () => request => widgets?.matches(request) ? widgets.handle(request) : server.hono.fetch(request),
+    createHandler: () => request =>
+      widgets?.matches(request) ? widgets.handle(request)
+        : effects.matchesRoute(request) ? effects.handleRoute(request)
+          : server.hono.fetch(request),
   }).catch(async (error: unknown) => {
     await server.close();
     throw error;
   });
   let daemon: Daemon | undefined;
   let domains: ComposedDomains | undefined;
-  const shutdown = new AbortController();
-  const forwardShutdown = () => shutdown.abort();
-  if (options.shutdownSignal?.aborted) {
-    shutdown.abort();
-  } else {
-    options.shutdownSignal?.addEventListener('abort', forwardShutdown, { once: true });
-  }
   const close = async () => {
     shutdown.abort();
     options.shutdownSignal?.removeEventListener('abort', forwardShutdown);
     late.refuse(new Error('The Host closed before the conversation opened'));
     try {
-      await domains?.close();
+      if (domains) await domains.close();
+      else await effects.close();
     } finally {
       await stopDaemon();
     }
@@ -338,12 +466,42 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         agy: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
-    const widget = options.widgetServer && widgetToolset(options.widgetServer, listener.serverUrl);
+    // ADR-057 D2: a local `main` answers with widgets, so render_widget counts as a read there (it only shows the
+    // reply in this conversation). Reports stay writes; cloud-origin offers keep render_widget a write (ADR-065 D4b).
+    const widgetRules = (origin: RequestOrigin) => options.widgetServer
+      ? Object.keys(WIDGET_TOOL_ROUTES).map(tool => ({
+          server: WIDGET_TOOLSET_ID,
+          tool,
+          access: tool === READ_REPORT_TOOL || (tool === RENDER_WIDGET_TOOL && origin === 'local') ? 'read' as const : 'write' as const,
+          decision: 'allow' as const,
+        }))
+      : [];
+    // Effects rules stay local: a cloud-origin offer gets no effect tools (ADR-065 O2).
+    const offerMcpToolRules = (origin: RequestOrigin) => {
+      const overrides = toolDecisions.current();
+      return Object.freeze([
+        ...widgetRules(origin), ...(origin === 'local' ? effectsMcpToolRules(overrides) : []),
+        ...productToolRules(productToolsets.mcpToolRules[origin], overrides), ...(options.mcpToolRules ?? []),
+      ]);
+    };
+    const offerOptions = lateOfferOptions(offerMcpToolRules);
     const daemonConfig = hostDaemonConfig(options, hosting, listener.serverUrl, {
       mcpToolsets: daemonToolsets(toolsets),
       skills: library.verified,
-      hostReservedToolsets: { ...productToolsets.configs, ...(widget ? { [WIDGET_TOOLSET_ID]: widget } : {}) },
-    }, productToolsets.allow);
+      hostReservedToolsets: {
+        ...productToolsets.configs,
+        ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
+        ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl),
+      },
+      readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS],
+      resolveOfferOptions: offer => {
+        const resolved = offerOptions.resolve(offer);
+        const cf = options.cloudflareCli?.state;
+        if (cf?.status !== 'ready') return resolved;
+        const { binDir, skillId, skillDir } = cf.installation;
+        return { ...resolved, cloudflareCli: { binDir, skillId, skillDir } };
+      },
+    });
     try {
       daemon = createDaemonWithAdapters(daemonConfig, adapters, options.deviceCredentials ? { deviceCredentials: options.deviceCredentials } : {});
     } catch (error) {
@@ -363,30 +521,21 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, options.onChanged,
-      widget ? [WIDGET_TOOLSET_ID, ...productToolsets.requiredIds] : productToolsets.requiredIds,
+      [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...EFFECTS_READER_TOOLSET_IDS, ...productToolsets.requiredIds],
       productToolsets.selectableIds, productToolsets.names);
     const skills = new SkillsController(started, skillStore, library, options.onChanged);
-    // #2713: Bot file scopes live in daemon memory; restore them before the daemon admits or resumes any Turn.
-    const hostStore = HostStore.open(hostStoreDb);
-    try {
-      restoreBotFileScopes(hostStore, started, options.hostStorageRoot);
-    } finally {
-      hostStore.close();
-    }
+    const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);
     await started.start();
     domains = await composeDomains({
-      daemon: started, daemonConfig, adapters, shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
+      daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
+      shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
       consumers: { bind: late.bind },
-      connect: options.connect, usage: options.usage, productToolsets, permissions, sdkHelperHost: options.sdkHosting?.helperHost,
+      connect: options.connect, usage: options.usage, productToolsets, permissions: permissionsStore(permissions), toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
-      effects: new EffectsService({
-        hostStorageRoot: options.hostStorageRoot, runner: options.effectsRunner, store: effectsStore, settings: effectsSettings,
-        changed: options.onChanged,
-        ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
-      }),
+      effects,
       ...(watches ? { watches } : {}),
       changed: options.onChanged,
     });

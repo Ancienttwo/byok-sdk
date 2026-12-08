@@ -317,20 +317,6 @@ function digestGrant(
 }
 
 /** A stable digest of the configured policy only; usable before roots resolve or in a denial audit. */
-export function fileScopePolicyDigest(fileScope: ToolFileScope): string {
-  return createHash('sha256').update(JSON.stringify({
-    version: 1,
-    mode: fileScope.mode,
-    roots: (fileScope.roots ?? []).map((root) => ({ id: root.id, path: root.path, access: root.access })),
-  })).digest('hex');
-}
-
-/**
- * Verify every configured root exists, is a real directory (not a symlink),
- * canonicalizes under its canonical parent and still has the expected identity.
- * The Agent home identity comes from the lease, never from cwd text; a memory
- * reader's run root is resolved by the same rules.
- */
 export async function resolveFileScopeGrant(input: ResolveFileScopeGrantInput): Promise<FileScopeGrant> {
   const platform = input.platform ?? process.platform;
   assertPlatform(platform);
@@ -476,10 +462,17 @@ function insideRoot(root: FileScopeRootGrant, absolute: string): boolean {
  * memory reader's `run` root: `run` then owns it, and only `run`'s own `.byok`
  * child is internal. Callers pass `run` only where `run` is the root that will
  * handle the path, so an alias that reaches the run directory through another
- * root stays internal.
+ * root stays internal. A path inside an explicitly granted root (`grant.roots`,
+ * such as a reader's resource worktree under the run directory) is owned by the
+ * deepest such root, so only that root's own `.byok` child is internal there.
  */
-function internalPath(roots: readonly FileScopeRootGrant[], absolute: string, run: FileScopeRootGrant | undefined): boolean {
-  const owners = run !== undefined && insideRoot(run, absolute) ? [run] : roots;
+function internalPath(roots: readonly FileScopeRootGrant[], absolute: string, run: FileScopeRootGrant | undefined,
+  granted: readonly FileScopeRootGrant[]): boolean {
+  const depth = (root: FileScopeRootGrant) => Math.max(...[root.path, root.lexicalPath]
+    .map(base => relativeInside(base, absolute) === undefined ? -1 : base.length));
+  const owner = [...granted, ...(run === undefined ? [] : [run])].filter(root => depth(root) >= 0)
+    .sort((a, b) => depth(b) - depth(a))[0];
+  const owners = owner !== undefined ? [owner] : roots;
   for (const root of owners) {
     for (const base of [root.path, root.lexicalPath]) {
       const relative = relativeInside(base, absolute);
@@ -573,8 +566,8 @@ export async function resolveFileScopeTarget(input: ResolveFileScopeTargetInput)
   // the longest root, and `run` is nested in home. On win32 the lexical path is
   // checked too, so `.BYOK\runs\<run>` stays internal although it
   // canonicalizes into the run root, as it does on darwin/linux.
-  if (internalPath(allRoots, absolute, runOwnsCanonical ? run : undefined)
-    || (lexical !== undefined && internalPath(allRoots, lexical, run))) {
+  if (internalPath(allRoots, absolute, runOwnsCanonical ? run : undefined, input.grant.roots)
+    || (lexical !== undefined && internalPath(allRoots, lexical, run, input.grant.roots))) {
     throw fail('internal_path');
   }
 
@@ -638,7 +631,7 @@ export async function resolveFileScopeTarget(input: ResolveFileScopeTargetInput)
   const canonicalTarget = path.join(canonicalExisting, ...segments.slice(existingCount));
   assertMemoryTarget(canonicalTarget);
   // Aliases that only canonicalization reveals (case variants, short names) land here.
-  if (internalPath(allRoots, canonicalTarget, root === run ? run : undefined)) throw fail('internal_path');
+  if (internalPath(allRoots, canonicalTarget, root === run ? run : undefined, input.grant.roots)) throw fail('internal_path');
   if (input.access === 'write' && skills !== undefined && insideRoot(skills, canonicalTarget)) {
     throw fail('read_only', skills.id, input.access);
   }

@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { CompactVetoError } from '@byok-sdk/server/execution-core';
 import type { CollaborationState } from '@byok-sdk/bot-collaboration/host-kit';
 import { compactVeto } from '@byok-sdk/bot-collaboration/rules';
+import { liveIntentKey } from './intents';
 import { storedKey } from './layout';
 import { intentIdentity, retire, retiredIntents } from './retention';
 
@@ -30,31 +31,30 @@ export function acknowledgedTurnIds(input: IntentCompactionInput): string[] {
 export async function decideCompaction(client: PoolClient, scopeKey: string, state: CollaborationState,
   input: IntentCompactionInput): Promise<IntentCompaction> {
   const turnIds = acknowledgedTurnIds(input);
+  const live = (id: string) => liveIntentKey(state.turns, id);
+  const keys = [...new Set(turnIds.flatMap(id => [id, live(id)]))];
   const found = await client.query<{ key: string; source: string; conclusion: string | null }>(
-    'SELECT key, source, conclusion FROM intent WHERE scope = $1 AND key = ANY($2::text[])', [scopeKey, turnIds.map(storedKey)]);
+    'SELECT key, source, conclusion FROM intent WHERE scope = $1 AND key = ANY($2::text[])', [scopeKey, keys.map(storedKey)]);
   const rows = new Map(found.rows.map(row => [row.key, row]));
-  const present = turnIds.filter(id => rows.has(storedKey(id)));
-  const retired = await retiredIntents(client, scopeKey, turnIds.filter(id => !rows.has(storedKey(id))));
-  // The K8 veto sees every acknowledged intent before anything is removed. H keeps one receipt per task,
-  // the accepted reply itself (messages.ts), so only a delegated reply body without its verdict can refuse on the receipt.
-  for (const turnId of present) {
-    const reason = compactVeto(state, turnId, { hasIntent: id => rows.has(storedKey(id)), receipt: taskId => state.replies[taskId] });
-    if (reason !== undefined) throw new CompactVetoError(turnId, reason);
+  const present = turnIds.filter(id => rows.has(storedKey(live(id))));
+  const retired = await retiredIntents(client, scopeKey, turnIds.filter(id => !rows.has(storedKey(live(id)))).map(live));
+  for (const id of turnIds) {
+    if (!rows.has(storedKey(live(id))) && !retired.has(live(id))) throw new Error('Acknowledged intent not found');
   }
-  for (const turnId of turnIds) {
-    const row = rows.get(storedKey(turnId));
-    if (!row) {
-      if (!retired.has(turnId)) throw new Error('Acknowledged intent not found');
-      continue;
-    }
+  // The K8 veto sees both the declined resume and its live replacement before either is removed.
+  const removals = keys.filter(key => rows.has(storedKey(key)));
+  for (const key of removals) {
+    const reason = compactVeto(state, key, { hasIntent: id => rows.has(storedKey(live(id))), receipt: taskId => state.replies[taskId] });
+    if (reason !== undefined) throw new CompactVetoError(key, reason);
+    const row = rows.get(storedKey(key))!;
     if (row.source === 'routine') throw new Error('H does not compact routine intents');
     if (row.conclusion === null) throw new Error('Only settled intents can be compacted');
   }
   // K4 compacts an intent with the execution of every generation (`ledger.ts` compact), so its earlier ones go with it (#975 D1).
-  for (const turnId of present) {
-    await client.query('DELETE FROM intent_execution WHERE scope = $1 AND key = $2', [scopeKey, storedKey(turnId)]);
-    await client.query('DELETE FROM intent WHERE scope = $1 AND key = $2', [scopeKey, storedKey(turnId)]);
+  for (const key of removals) {
+    await client.query('DELETE FROM intent_execution WHERE scope = $1 AND key = $2', [scopeKey, storedKey(key)]);
+    await client.query('DELETE FROM intent WHERE scope = $1 AND key = $2', [scopeKey, storedKey(key)]);
   }
-  await retire(client, scopeKey, 'intent', present.map(intentIdentity));
+  await retire(client, scopeKey, 'intent', removals.map(intentIdentity));
   return { compactedIntents: present.length, alreadyCompactedIntents: turnIds.length - present.length };
 }

@@ -112,7 +112,7 @@ function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) 
 function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding }) {
   return (
     <View class="gap-1">
-      <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable />
+      <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif />
       <If when={props.item().forwardable}>
         <View class="flex-row">
           <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
@@ -207,6 +207,11 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
     const current = question();
     return current.answerKind === "single_choice" ? current.options : [];
   };
+  /** The option the Bot recommends: drawn filled and named so, never preselected. */
+  const recommended = () => {
+    const current = question();
+    return current.answerKind === "single_choice" ? current.recommended : undefined;
+  };
   const submit = (value: string) => void actOnItem({ botId, itemKey: itemKey(), action: "answer", values: { answer: value } });
   return (
     <Card size="sm">
@@ -255,11 +260,11 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
               {(option) => (
                 <Button
                   testID={`conv-answer-${props.item().id}-${option().id}`}
-                  variant="outline"
+                  variant={option().id === recommended() ? "default" : "outline"}
                   disabled={busy()}
                   onPress={() => submit(option().id)}
                 >
-                  {option().label}
+                  {option().id === recommended() ? t("conversation.recommendedOption", { label: option().label }) : option().label}
                 </Button>
               )}
             </Each>

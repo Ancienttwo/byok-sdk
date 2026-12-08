@@ -4,17 +4,16 @@
  *
  * Why not `@modelcontextprotocol/client`: the runner needs exactly three methods, and it needs control the SDK does not
  * give — the spawn itself (no shell, a minimal environment, the runner's own process group), a byte cap on every
- * message before it is parsed, a per-call deadline that cancels the request, and a hard kill on close. Third-party
- * output stays inside this process (ADR-058 D5); a dependency would only add surface.
+ * message before it is parsed, a per-call deadline and abort signal that cancels the request, and a hard kill on close.
+ * Third-party output stays inside this process (ADR-058 D3); a dependency would only add surface.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
-/** The protocol both backends accept (agent-browser 0.45.0 and agent-desktop 1.4.0 list it as supported). */
+/** Protocol version accepted by `agent-browser` and `cua-driver`. */
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
 /**
- * The largest message the runner reads from a backend. A screenshot arrives base64 inline (agent-browser caps the file
- * at 10 MiB, agent-desktop sends the window as captured), so the cap is generous; a larger line is skipped unparsed
- * and fails the one call in flight.
+ * The largest message the runner reads from a backend. Screenshots arrive base64 inline, so the cap is generous; a
+ * larger line is skipped unparsed and fails the one call in flight.
  */
 export const MCP_MESSAGE_MAX_BYTES = 32 * 1024 * 1024;
 const TOOLS_LIST_MAX_PAGES = 16;
@@ -31,6 +30,8 @@ export interface McpToolResult {
 
 /** The backend did not answer a call in time; its effect is unknown. */
 export class McpTimeoutError extends Error {}
+/** The caller aborted the call before the backend answered. */
+export class McpAbortedError extends Error {}
 /** The backend answered with a JSON-RPC error or broke the protocol. */
 export class McpProtocolError extends Error {}
 /** The backend process is gone (did not start, or exited); every later request fails with it. */
@@ -76,7 +77,7 @@ export class McpStdioClient {
     });
     this.#child.stdin.on('error', () => {});
     this.#child.stdout.on('data', (chunk: Buffer) => this.#read(chunk));
-    // Drained, never forwarded: backend output stays in this process (ADR-058 D5), even as a diagnostic.
+    // Drained, never forwarded: backend output stays in this process (ADR-058 D3), even as a diagnostic.
     this.#child.stderr.resume();
   }
 
@@ -102,9 +103,14 @@ export class McpStdioClient {
     throw new McpProtocolError('tools/list did not end');
   }
 
-  /** One `tools/call`. A JSON-RPC error throws {@link McpProtocolError}; no answer in `timeoutMs` throws {@link McpTimeoutError}. */
-  async callTool(name: string, args: Readonly<Record<string, unknown>>, timeoutMs: number): Promise<McpToolResult> {
-    const result = await this.#request('tools/call', { name, arguments: args }, timeoutMs) as
+  /** One `tools/call`. Throws {@link McpProtocolError}, {@link McpTimeoutError}, or {@link McpAbortedError}. */
+  async callTool(
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<McpToolResult> {
+    const result = await this.#request('tools/call', { name, arguments: args }, timeoutMs, signal) as
       { content?: unknown; structuredContent?: unknown; isError?: unknown } | null;
     if (result === null || typeof result !== 'object' || !Array.isArray(result.content)) {
       throw new McpProtocolError(`${name} returned no content`);
@@ -127,20 +133,33 @@ export class McpStdioClient {
     }
   }
 
-  #request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
+  #request(method: string, params: unknown, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
     if (this.#exitError) return Promise.reject(this.#exitError);
+    if (signal?.aborted) return Promise.reject(new McpAbortedError(`${method} was aborted`));
     if (this.#pending) return Promise.reject(new McpProtocolError('a request is already in flight'));
     const id = this.#nextId++;
     return new Promise<unknown>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        cleanup();
+        this.#pending = undefined;
+        this.#notify('notifications/cancelled', { requestId: id, reason: 'aborted' });
+        reject(new McpAbortedError(`${method} was aborted`));
+      };
       const timer = setTimeout(() => {
+        cleanup();
         this.#pending = undefined;
         this.#notify('notifications/cancelled', { requestId: id, reason: 'timeout' });
         reject(new McpTimeoutError(`${method} timed out after ${timeoutMs} ms`));
       }, timeoutMs);
+      signal?.addEventListener('abort', onAbort, { once: true });
       this.#pending = {
         id,
-        resolve: value => { clearTimeout(timer); this.#pending = undefined; resolve(value); },
-        reject: error => { clearTimeout(timer); this.#pending = undefined; reject(error); },
+        resolve: value => { cleanup(); this.#pending = undefined; resolve(value); },
+        reject: error => { cleanup(); this.#pending = undefined; reject(error); },
       };
       this.#write({ jsonrpc: '2.0', id, method, params });
     });

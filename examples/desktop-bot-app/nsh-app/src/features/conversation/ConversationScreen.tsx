@@ -1,5 +1,5 @@
 import { t } from "../../i18n.ts";
-import { cleanup, effect, Scroll, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
@@ -16,8 +16,10 @@ import {
   inspector,
   boardView,
   closeThread,
+  effectsView,
   markThreadViewed,
   openThread,
+  renameThread,
   reopenThread,
   reloadBoardView,
   requestArchiveSelectedBot,
@@ -28,11 +30,14 @@ import {
   selectedBotThreads,
   selectedThread,
   selectedThreadId,
+  showEffectsPreview,
   toggleInspector,
 } from "../../store.ts";
 import type { BotView, ThreadView } from "../../../../src/host/conversation/view.ts";
 import { ProgressCount, StatusGlyph } from "../threads/StatusGlyph.tsx";
-import { progressLabel, progressText, statusLine, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
+import {
+  progressLabel, progressText, statusLine, statusText, threadBotName, threadErrorText, threadFacts, threadName,
+} from "../threads/copy.ts";
 import type { MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { Composer } from "./Composer.tsx";
@@ -42,7 +47,9 @@ import { Transcript } from "./Transcript.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { NewThreadDialog } from "../threads/NewThread.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
-import { Badge, Button, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, Icon, Spinner, cn, focusRing, motion } from "../../ui/index.ts";
+import {
+  Badge, Button, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, Icon, Input, Spinner, cn, focusRing, motion, SERIF,
+} from "../../ui/index.ts";
 
 /**
  * The centre pane (DESIGN.md §16, §23): the selected Bot's header (name, agent, activity pill, More, inspector toggle),
@@ -94,7 +101,6 @@ export function ConversationScreen() {
             {(entry) => (
               <ProfileEditor
                 initial={entry().profile}
-                creating={entry().creating}
                 roles={loaded().roles}
                 models={loaded().models}
                 onDone={(saved) => closeBotSheet(entry(), saved)}
@@ -245,7 +251,7 @@ function ConversationHeader() {
     <View class="shrink-0 border-b border-border">
       <ColumnHeader testID="conv-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
-          <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
+          <Text role="header" accessibilityLevel={1} class={`${SERIF} text-base font-semibold text-foreground`}>
             {selectedBot()?.name ?? ""}
           </Text>
           <Badge variant="secondary" testID="conv-header-agent">{selectedBot() ? botModelLabel(selectedBot()!) : ""}</Badge>
@@ -387,15 +393,34 @@ function markShownThreadViewed(): void {
   });
 }
 
+/** K8's limit of a thread title, in code points (ADR-057, `THREAD_TITLE_MAX_LENGTH`). */
+const TITLE_MAX = 80;
+
 /**
- * The thread row under the header for a thread other than `main` (DESIGN.md §23): back to Main, the title, the status
- * line, and Close or Reopen. A thread a Bot opened names the thread it was opened from, which pressing opens.
+ * The thread row under the header for a thread other than `main` (DESIGN.md §23): back to Main, the title (Rename edits
+ * it in place), the status line, and Close or Reopen. Under it, the facts beside the status: which AI works on it and
+ * why the Bot chose it, that it started over, that it changed the Bot's memory, and a link to its browser and computer
+ * steps in Preview. A thread a Bot opened names the thread it was opened from, which pressing opens.
  */
 function ThreadRow(props: { current: ThreadView }) {
   const command = createCommand(threadErrorText);
   const thread = () => props.current.thread;
   const closed = () => thread().state === "closed";
   const toggle = () => void command.run(() => (closed() ? reopenThread(thread().id) : closeThread(thread().id)));
+  const editing = signal<string | null>(null);
+  const saveTitle = () => {
+    const title = editing()?.trim() ?? "";
+    if (title === "" || command.busy()) return;
+    if (title === thread().title) {
+      editing.set(null);
+      return;
+    }
+    void command.run(() => renameThread(thread().id, title)).then(() => {
+      if (command.error() === null) editing.set(null);
+    });
+  };
+  const facts = () => threadFacts(thread());
+  const steps = () => (effectsView()?.threadPreviews[thread().id] ?? []).length;
   return (
     <View class="border-t border-border">
       <View testID="conv-thread-row" class="h-10 flex-row items-center gap-2 pl-2.5 pr-2.5">
@@ -409,9 +434,47 @@ function ThreadRow(props: { current: ThreadView }) {
           <Icon name="chevron-left" class="text-primary" />
           <Text class="text-xs font-medium text-foreground">{t("threads.main")}</Text>
         </Button>
-        <Text role="header" accessibilityLevel={2} class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
-          {threadName(thread())}
-        </Text>
+        <If
+          when={editing() !== null}
+          else={
+            <View class="min-w-0 flex-1 flex-row items-center gap-1">
+              <Text role="header" accessibilityLevel={2} class="min-w-0 shrink text-sm font-medium text-foreground truncate">
+                {threadName(thread())}
+              </Text>
+              <Button
+                testID="conv-thread-rename"
+                variant="ghost"
+                size="icon-sm"
+                accessibilityLabel={t("threads.rename")}
+                disabled={!hostReady() || closed()}
+                onPress={() => editing.set(thread().title ?? "")}
+              >
+                <Icon name="pencil" />
+              </Button>
+            </View>
+          }
+        >
+          <View class="min-w-0 flex-1 flex-row items-center gap-1">
+            <View class="min-w-0 flex-1">
+              <Input
+                testID="conv-thread-title-input"
+                size="sm"
+                autoFocus
+                value={editing() ?? ""}
+                maxLength={TITLE_MAX}
+                accessibilityLabel={t("threads.renameLabel")}
+                onChange={(e) => editing.set(e.value)}
+                onSubmit={saveTitle}
+              />
+            </View>
+            <Button testID="conv-thread-rename-save" variant="ghost" size="icon-sm" accessibilityLabel={t("common.save")} loading={command.busy()} onPress={saveTitle}>
+              <Icon name="check" />
+            </Button>
+            <Button testID="conv-thread-rename-cancel" variant="ghost" size="icon-sm" accessibilityLabel={t("common.cancel")} onPress={() => editing.set(null)}>
+              <Icon name="x" />
+            </Button>
+          </View>
+        </If>
         <StatusGlyph status={thread().status} testID="conv-thread-working" />
         <Text
           testID="conv-thread-status"
@@ -425,13 +488,32 @@ function ThreadRow(props: { current: ThreadView }) {
           testID={closed() ? "conv-thread-reopen" : "conv-thread-close"}
           variant="ghost"
           size="sm"
-          loading={command.busy()}
+          loading={command.busy() && editing() === null}
           disabled={!hostReady()}
           onPress={toggle}
         >
           {t(closed() ? "threads.reopen" : "threads.close")}
         </Button>
       </View>
+      <If when={facts().length > 0 || steps() > 0 || thread().providerReason !== undefined}>
+        <View testID="conv-thread-facts" class="flex-row flex-wrap items-center gap-x-3 gap-y-1 pl-5 pr-5 pb-2">
+          <If when={facts().length > 0}>
+            <Text testID="conv-thread-facts-text" class="text-xs text-muted-foreground">{facts().join(" · ")}</Text>
+          </If>
+          <If when={thread().providerReason}>
+            {(why) => (
+              <Text testID="conv-thread-provider-reason" class="text-xs text-muted-foreground">
+                {t("threads.fact.providerReason", { reason: why() })}
+              </Text>
+            )}
+          </If>
+          <If when={steps() > 0}>
+            <Button testID="conv-thread-preview" variant="link" size="sm" onPress={showEffectsPreview}>
+              {t("threads.showSteps")}
+            </Button>
+          </If>
+        </View>
+      </If>
       <If when={thread().parent}>
         {(parent) => (
           <View class="flex-row items-center gap-1 pl-5 pr-5 pb-2">

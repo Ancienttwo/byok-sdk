@@ -26,7 +26,7 @@ function setup(count = 3, admin?: string) {
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: Object.keys(state.team.bots), admin }), messages: [] };
   const rejected: string[] = [];
   const accept = (kind: string, work: () => void) => { try { work(); } catch (error) { rejected.push(`${kind}: ${(error as Error).message}`); } };
-  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', request, hop: 0, status: 'queued' }; };
+  const add = (id: string, botId: string, request: string) => { state.turns[id] = { id, root: id, botId, source: 'room_slot', origin: 'local' as const, request, hop: 0, status: 'queued' }; };
   const advance = (now = 0) => advanceRooms(ledger, state, now, add, noPublish);
   const speech = (id: string, members?: string[], now = 0, text?: string) => applySpeech(state, state.turns[id]!, {
     speech: text === undefined ? { kind: 'pass' } : { kind: 'post', text }, ...(members ? { room_call: { members } } : {}),
@@ -92,9 +92,9 @@ it('requires explicit speech, offers management only to Main Bots, and checks cu
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: group }, { speech: { kind: 'pass' } }).ok).toBe(true);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: group }, { room_call: { members: ['b0'] }, speech: { kind: 'pass' } }).ok).toBe(true);
   expect(group.properties).not.toHaveProperty('create_bot');
-  const ordinary = { ...turn, source: 'user', authority: 'owner' } as Turn;
-  expect(outcomeSchema('b1', state, ordinary).properties).not.toHaveProperty('speech');
-  const main = outcomeSchema('b0', state, ordinary);
+  const ordinary = (botId: string) => ({ ...turn, botId, threadId: mainThreadId(botId), source: 'user', authority: 'owner' } as Turn);
+  expect(outcomeSchema('b1', state, ordinary('b1')).properties).not.toHaveProperty('speech');
+  const main = outcomeSchema('b0', state, ordinary('b0'));
   expect(Object.keys(main.properties!)).toEqual(expect.arrayContaining(['create_bot', 'update_bot', 'delete_bot', 'create_room', 'team_note']));
   state.team.bots.b0!.mainBot = false;
   applyManagement(state, 'b0', 'stale-role', { team_note: { text: 'forbidden' } }, { default: template('device') }, accept, 0);
@@ -140,7 +140,7 @@ it('windows excess room history with a notice and keeps other Bots private turns
   roomInput(state, 'context', 'r', 'Discuss', ['b1'], noPublish); advance();
   const turn = Object.values(state.turns)[0]!;
   state.team.notes.push({ id: 'note', text: 'Shared rule' });
-  state.turns.secret = { ...turn, id: 'secret', source: 'user', botId: 'b0', threadId: mainThreadId('b0'), request: 'private owner message' };
+  state.turns.secret = { ...turn, id: 'secret', source: 'user', botId: 'b0', threadId: mainThreadId('b0'), ordinal: ++state.threads[mainThreadId('b0')]!.lastTurnOrdinal, request: 'private owner message' };
   expect(JSON.stringify(turnContext(state, turn))).not.toContain('private owner message');
   expect(JSON.stringify(turnContext(state, { ...turn, source: 'user' }))).not.toContain('private owner message');
   expect(turnContext(state, turn)).toHaveProperty('teamNotes', [{ id: 'note', text: 'Shared rule' }]);

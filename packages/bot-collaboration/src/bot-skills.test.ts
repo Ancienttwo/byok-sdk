@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import type { SkillId } from '@byok-sdk/protocol';
 import { HostLedger, type ExecutionServer, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
-import { botLedgerOptions, K8_FORMAT } from './compaction';
+import { botLedgerOptions } from './compaction';
 import { BotCollaboration, type BotOptions } from './host';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { stateOf } from './model';
 import { teamSnapshot, withBotSkills, type TeamSnapshotBot } from './rules/team';
 import { applyModels, updateBot } from './team';
@@ -40,7 +41,7 @@ function openHost(models: Record<string, ExecutionTemplate>, options: Partial<Bo
   root ??= mkdtempSync(join(tmpdir(), 'k8-bot-skills-'));
   ledger ??= new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
   host = new BotCollaboration(FAKE_SERVER, ledger, {
-    botId: 'main',
+    ...testProviderOptions(), botId: 'main',
     execution: models.default ?? template('device'),
     models,
     connector: { start: () => {} },
@@ -152,7 +153,7 @@ it('applyModels and setModels preserve Bot skills onto refreshed templates and r
       revision: '1', readyRevision: '1', skills: ['s1', 's2'], execution: withTemplateSkills(['old-b']),
     },
   };
-  expect(() => applyModels(state, { m1: withTemplateSkills(['new-a']), m2: withTemplateSkills(fifteen) }, [])).toThrow('requiredSkills');
+  expect(() => applyModels(state, { m1: withTemplateSkills(['new-a']), m2: withTemplateSkills(fifteen) })).toThrow('requiredSkills');
   expect(state.team.bots.a!.execution.payload.requiredSkills).toEqual(['old-a']);
   expect(state.team.bots.b!.execution.payload.requiredSkills).toEqual(['old-b']);
 });
@@ -217,7 +218,7 @@ it('updates skills in K8 persona mode and enforces newer profileRevision in Host
   expect(host!.snapshot().team.bots.main!.execution.payload.requiredSkills).toEqual(['base', 'lint']);
 });
 
-it('clearing Bot skills while its model template is temporarily missing keeps the unavailable-model gate and never leaks old Bot skills after restore', async () => {
+it('clearing Bot skills while its coordinator template is missing keeps main blocked and drops old skills after restore', async () => {
   openHost({ default: withTemplateSkills(), spare: withTemplateSkills(['base', 'shared']) });
   await host!.applyTeam({
     revision: 1,
@@ -229,6 +230,7 @@ it('clearing Bot skills while its model template is temporarily missing keeps th
   await host!.personaReady('helper', '1');
   expect(host!.snapshot().team.bots.helper!.execution.payload.requiredSkills).toEqual(['base', 'shared', 'extra']);
 
+  await host!.setProviderConfiguration({ coordinator: 'default', bots: { helper: { coordinator: 'spare' } } });
   // Temporarily remove the `spare` template.
   await host!.setModels({ default: withTemplateSkills() });
 
@@ -243,9 +245,9 @@ it('clearing Bot skills while its model template is temporarily missing keeps th
   await host!.personaReady('helper', '2');
   expect(host!.snapshot().team.bots.helper!.skills).toBeUndefined();
 
-  // Existing unavailable-model gate holds the Turn; nothing freezes while `spare` is absent.
+  // ADR-064 D6: main waits for the configured Bot coordinator template.
   const held = await host!.input('k-held', 'Wait for template', { threadId: host!.mainThreadId('helper') });
-  expect(host!.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: spare' });
+  expect(host!.snapshot().turns[held]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model: spare' });
   expect(host!.core.intent(held)).toBeUndefined();
 
   // Restoring `spare` rebuilds from the raw template and freezes without `extra`.
@@ -282,8 +284,7 @@ it('rejects invalid, non-array, duplicate, and >16 skill ids at teamSnapshot bef
   expect(() => withBotSkills(withTemplateSkills(ten), sevenDistinct)).toThrow('requiredSkills');
 });
 
-it('replays existing persisted Bot rows without skills cleanly at the same K8_FORMAT and preserves persisted skills across restart', async () => {
-  expect(K8_FORMAT).toBe(8);
+it('replays persisted Bot rows without skills and preserves persisted skills across restart', async () => {
   openHost({ default: withTemplateSkills(['base']) });
   await host!.applyTeam({
     revision: 1,
@@ -379,7 +380,7 @@ it('closes the startup execution core when reopen refuses >16 merged skills so i
   root = mkdtempSync(join(tmpdir(), 'k8-bot-skills-startup-'));
   ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
   const openWith = (models: Record<string, ExecutionTemplate>) => new BotCollaboration(eventServer as never, ledger!, {
-    botId: 'main',
+    ...testProviderOptions(), botId: 'main',
     execution: models.default!,
     models,
     connector: { start: () => {} },

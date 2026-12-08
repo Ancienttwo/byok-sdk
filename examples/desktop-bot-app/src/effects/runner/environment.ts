@@ -1,7 +1,7 @@
 /**
- * The environment of a backend process. It starts empty and takes only what the platform needs to run a program,
- * so nothing of the Host's environment (provider settings, proxies, `NODE_OPTIONS`, a user's `AGENT_BROWSER_*` or
- * `AGENT_DESKTOP_*` defaults) can reach or redirect a backend. Home and temp point into the session's state dir.
+ * The environment of a backend process (ADR-058 D3). It starts empty and takes only what the platform needs to run a
+ * program, so nothing of the Host's environment (provider settings, proxies, `NODE_OPTIONS`, a user's `AGENT_BROWSER_*`
+ * or `CUA_DRIVER_*` defaults) can reach or redirect a backend. Home and temp point into the session's state dir.
  */
 import path from 'node:path';
 
@@ -10,7 +10,7 @@ const PLATFORM_VARIABLES: Readonly<Partial<Record<NodeJS.Platform, readonly stri
   win32: ['SystemRoot', 'windir', 'PATHEXT', 'COMSPEC', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'OS'],
 };
 const COMMON_VARIABLES = ['PATH', 'LANG', 'LC_ALL', 'TZ'] as const;
-/** The desktop session agent-desktop reads the accessibility tree through on Linux (AT-SPI over D-Bus, X11 or Wayland). */
+/** The desktop session Cua Driver reads on Linux (AT-SPI over D-Bus, X11 or Wayland). */
 export const LINUX_DESKTOP_VARIABLES = ['DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE'] as const;
 
 export function backendEnvironment(options: {

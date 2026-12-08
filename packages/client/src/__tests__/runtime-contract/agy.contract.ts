@@ -9,6 +9,7 @@ import { MINIMUM_AGY_VERSION } from '../../adapters/antigravity/agy-version';
 import { agyEnvironment } from '../../adapters/antigravity/agy-profile';
 import { AGY_ABSENT_ISOLATION_SOURCES } from '../../adapters/antigravity/agy-capabilities';
 import type { Session } from '../../types';
+import { testExecutionScratch } from '../fixtures/execution-scratch';
 import { startPreparedOperation } from '../fixtures/prepared-operation';
 import {
   absent, baseEnv, check, contractTarget, createSandbox, credentialFiles, defineRuntimeCases, defineRuntimeContract, detectWith, draftText, egressCheck, expectAuth, expectDetectedVersion,
@@ -211,7 +212,28 @@ defineRuntimeContract(`agy runtime contract (${target.mode} ${target.expectedVer
     expectAuth(await detectWith(adapter, { ...baseEnv(box.home), GEMINI_API_KEY: REAL_KEY }), false);
   }),
   'detect.auth.login': skip('agy models verifies a live Google sign-in remotely and cannot be synthesized offline'),
-  skills: skip('runtime declares capabilities.skills: false'),
+  skills: check(async () => {
+    const box = await createSandbox('agy-host-skill');
+    const recorder = await fileEgress();
+    const scratch = await testExecutionScratch();
+    const dir = path.join(scratch.sdkDir, 'selected');
+    const marker = 'BYOK-AGY-HOST-SKILL-682c';
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir, 'SKILL.md'), `---\nname: selected\ndescription: ${marker}\n---\n\nSelected Host skill.\n`);
+    const provider = await startLoopbackProvider('gemini', () => ({ kind: 'text', chunks: CONTRACT_REPLY_CHUNKS }));
+    try {
+      const env = { ...baseEnv(box.home), ...recorder.env };
+      const runtime = agyAdapterWithEndpoint(new AgyAdapter({ home: await ownedHome(), resolveBin, resolveKey }), provider.origin);
+      await runTurn(runtime, 'Tell me which skill is available.', {
+        workspaceDir: box.workspace, env, scratch, skills: [{ id: 'selected', name: 'selected', description: marker, dir }],
+      }, AGY_TARGET);
+      expect(provider.saw(marker)).toBe(true);
+      expect(await fs.readdir(path.join(box.workspace, '.agents', 'skills'))).toEqual([]);
+    } finally {
+      await provider.close();
+      await scratch.release();
+    }
+  }),
   'mcp.submitResult': check(async () => {
     const { calls, events, provider } = await userTurn();
     expect(events.at(-1)?.type).toBe('turn_end');

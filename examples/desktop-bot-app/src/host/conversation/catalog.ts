@@ -1,6 +1,6 @@
-import type { AgentEgressPolicy, RuntimeAdapter } from '@byok-sdk/client';
+import type { BotExecutionTemplate } from '@byok-sdk/bot-collaboration';
+import type { AgentEgressPolicy, RuntimeAdapter, RuntimeAdapterDescriptor } from '@byok-sdk/client';
 import type { ModelProviderProfile } from '@byok-sdk/keys';
-import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { catalogEntryFor } from '../keys/catalog.ts';
 
 /**
@@ -52,8 +52,10 @@ export interface ModelChoice {
   readonly mcpToolsets: boolean;
   /** Whether the adapter can accept the skills selected for this Bot. */
   readonly skills: boolean;
-  /** Whether the adapter enforces a file scope (`descriptor.fileScope`), which a Bot needs to take resources (#2713). */
+  /** Whether the adapter can accept reader resource folders (`descriptor.readerResourceFolders`, ADR-043). */
   readonly resources: boolean;
+  /** Coordinator capability declared by the adapter (`tools-off` | `prompt-only`), absent if it cannot coordinate (ADR-064 D6). */
+  readonly coordinator?: RuntimeAdapterDescriptor['coordinator'];
   /** A `pi:<profile_ref>` entry: its keys profile is the credential, so the runtime's own login state does not apply. */
   readonly keyProfile: boolean;
 }
@@ -76,8 +78,8 @@ export function executionCatalog(
   adapters: readonly Pick<RuntimeAdapter, 'descriptor'>[], profiles: readonly ModelProviderProfile[],
   requiredToolsets: readonly string[] = [],
 ): {
-  readonly execution: ExecutionTemplate;
-  readonly models: Readonly<Record<string, ExecutionTemplate>>;
+  readonly execution: BotExecutionTemplate;
+  readonly models: Readonly<Record<string, BotExecutionTemplate>>;
   readonly choices: readonly ModelChoice[];
 } {
   const runnable = adapters.map(adapter => adapter.descriptor).filter(descriptor => descriptor.selectionModes.includes('device-default'));
@@ -89,7 +91,7 @@ export function executionCatalog(
   const ordered = runnable.sort((a, b) => rank(a.id) - rank(b.id));
   const first = ordered[0];
   if (first === undefined) throw new Error('The Host composed no runtime adapter that takes a device-default selection');
-  const template = (harnessId: string): ExecutionTemplate => ({
+  const template = (harnessId: string): BotExecutionTemplate => ({
     deviceId, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'desktop' },
     payload: {
       target: { lane: 'harness', harnessId, selection: { mode: 'device-default' } }, session: { mode: 'fresh' }, instruction: brand.instruction, agentRef: { agentId: 'host', profileRevision: '1' },
@@ -99,14 +101,16 @@ export function executionCatalog(
       ...(requiredToolsets.length === 0 ? {} : { requiredToolsets: [...requiredToolsets] }),
     },
   });
-  const models: Record<string, ExecutionTemplate> = {};
+  const models: Record<string, BotExecutionTemplate> = {};
   const choices: ModelChoice[] = [];
   for (const descriptor of ordered) {
     models[descriptor.id] = template(descriptor.id);
     choices.push({
       id: descriptor.id, label: brand.models[descriptor.id]?.label ?? descriptor.id, runtime: descriptor.id,
       mcpToolsets: descriptor.capabilities.mcpToolsets === true, skills: descriptor.capabilities.skills === true,
-      resources: descriptor.fileScope !== undefined, keyProfile: false,
+      resources: descriptor.readerResourceFolders === true,
+      ...(descriptor.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
+      keyProfile: false,
     });
   }
   // A profile entry runs on the Pi adapter: without it there is none.
@@ -120,7 +124,9 @@ export function executionCatalog(
     choices.push({
       id, label: profile.display_name, runtime: 'pi',
       mcpToolsets: pi?.capabilities.mcpToolsets === true, skills: pi?.capabilities.skills === true,
-      resources: pi?.fileScope !== undefined, keyProfile: true,
+      resources: pi?.readerResourceFolders === true,
+      ...(pi?.coordinator === undefined ? {} : { coordinator: pi.coordinator }),
+      keyProfile: true,
     });
   }
   return { execution: models[first.id]!, models, choices };

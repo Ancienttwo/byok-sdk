@@ -1,7 +1,30 @@
 import { expect, vi } from 'vitest';
 import { hash, type Json } from '@byok-sdk/server/execution-core';
-import { autoBots, type TestTeam } from './team.test-support.js';
-import type { Delegation } from '../model.js';
+import { autoBots, openTeam, type TestTeam } from './team.test-support.js';
+import { addTurn, stateOf, type Delegation } from '../model.js';
+
+/** Fill the reader's device slot after K8 freezes the reader and before K4 dispatches it (ADR-057 D3). */
+export async function openTeamWithQueuedDelegation() {
+  let next: { task: string; botId: string; turnId: string } | undefined;
+  const fixture: TestTeam = await openTeam({ routeMessages: true, bot: { deviceConcurrency: 2 }, wrapServer: server => ({ ...server,
+    tasks: { ...server.tasks, deviceTerminal: async taskId => {
+      const terminal = await server.tasks.deviceTerminal(taskId);
+      if (terminal && next?.task === taskId) {
+        const { botId, turnId } = next;
+        next = undefined;
+        // The owner Turn and the delegation become eligible in the same K8 pass. K4 dispatches the writer first.
+        fixture.ledger.transaction(s => addTurn(stateOf(s.application), { id: turnId, root: turnId, botId,
+          threadId: fixture.host.mainThreadId(botId), source: 'user', origin: 'local' as const, authority: 'owner', hop: 0, request: 'Own work' }));
+      }
+      return terminal;
+    } },
+  }) });
+  return { fixture, queueOwnTurnAfter(task: string, botId: string) {
+    const turnId = hash(['queued-delegation-fixture-own', task]);
+    next = { task, botId, turnId };
+    return turnId;
+  } };
+}
 
 /** Helpers over the real embedded server, daemon and submit_result helper. */
 export function crossBot(fixture: () => TestTeam) {

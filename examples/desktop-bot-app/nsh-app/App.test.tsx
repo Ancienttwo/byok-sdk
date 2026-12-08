@@ -290,7 +290,7 @@ describe("BYOK NSH Foundations Gallery", () => {
   });
 
   test("real ByokShell adapter enforces bridge contract allowlist and exposes Stop listeners", async () => {
-    expect(ByokShell.bridgeVersion()).toBe(23);
+    expect(ByokShell.bridgeVersion()).toBe(28);
 
     for (const forbidden of ["hello", "shutdown", "keys.profilesChanged", "unknown.op"]) {
       await expect(ByokShell.call(forbidden, null)).rejects.toMatchObject({ code: "unknown_method" });
@@ -302,6 +302,7 @@ describe("BYOK NSH Foundations Gallery", () => {
       ByokShell.onState(() => {}),
       ByokShell.onStateHint(() => {}),
       ByokShell.onPowerError(() => {}),
+      ByokShell.onHostEvent(() => {}),
       ByokShell.onQuitting(() => {}),
     ];
     for (const stop of stops) {
@@ -527,7 +528,7 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-tools");
+    await app.press("id:bot-settings-tab-tools");
     await app.press("id:conv-tools-settings");
     await app.waitFor("id:settings-mcp-card");
     expect(app.accessibility("id:settings-nav-mcp")?.selected).toBe(true);

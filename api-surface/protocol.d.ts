@@ -134,6 +134,7 @@
 //   AgentRef -> dist/messages.d.ts
 //   AgentRefSchema -> dist/messages.d.ts
 //   AskUserAction -> dist/bot-turn-outcome.d.ts
+//   AskUserOption -> dist/bot-turn-outcome.d.ts
 //   BOT_TURN_OUTCOME_CONTRACT -> dist/bot-turn-outcome-contract.d.ts
 //   BOT_TURN_OUTCOME_LIMITS -> dist/bot-turn-outcome.d.ts
 //   BYOK_AGENT_HOME_PROJECTION_COMPLETION_ROUTE -> dist/http-api.d.ts
@@ -182,6 +183,7 @@
 //   ChallengeResponseSchema -> dist/http-api.d.ts
 //   ClaimedExecutor -> dist/messages.d.ts
 //   ClaimedExecutorSchema -> dist/messages.d.ts
+//   ClassifiedModelProfile -> dist/model-profiles.d.ts
 //   ConfiguredToolsetsSchema -> dist/messages.d.ts
 //   ConfirmableAction -> dist/bot-turn-outcome.d.ts
 //   ConnHelloPayload -> dist/messages.d.ts
@@ -223,6 +225,7 @@
 //   E2eeScopeKeyPackage -> dist/e2ee-member.d.ts
 //   E2eeScopeKeyPackageSchema -> dist/e2ee-member.d.ts
 //   EXTENDED_TOOLSET_SELECTION_CAPABILITY -> dist/capability-constants.d.ts
+//   EffectiveModelProfile -> dist/model-profiles.d.ts
 //   Envelope -> dist/envelope.d.ts
 //   EnvelopeParseError -> dist/errors.d.ts
 //   EnvelopeSchema -> dist/envelope.d.ts
@@ -282,15 +285,33 @@
 //   InputPreparationSelectionSchema -> dist/input-preparation.d.ts
 //   InputPreparationSourceSchema -> dist/input-preparation.d.ts
 //   InputPreparationStatusQuerySchema -> dist/http-api.d.ts
+//   LOGICAL_MODEL_IDS -> dist/model-profiles.d.ts
+//   LogicalModelId -> dist/model-profiles.d.ts
 //   MAILBOX_READ_AHEAD_MAX_SEQS -> dist/version.d.ts
 //   MAX_MESSAGES_PER_BATCH -> dist/http-api.d.ts
 //   MESSAGES_SEND_MAX_BODY_BYTES -> dist/http-api.d.ts
 //   MESSAGE_PAYLOAD_SCHEMAS -> dist/messages.d.ts
 //   MESSAGE_TYPES -> dist/messages.d.ts
+//   MODEL_CAPABILITIES -> dist/model-profiles.d.ts
+//   MODEL_FAMILIES -> dist/model-profiles.d.ts
+//   MODEL_PROFILES -> dist/model-profiles.d.ts
+//   MODEL_RELATIVE_COSTS -> dist/model-profiles.d.ts
+//   MODEL_RELATIVE_SPEEDS -> dist/model-profiles.d.ts
+//   MODEL_TIERS -> dist/model-profiles.d.ts
+//   MessageThreadAction -> dist/bot-turn-outcome.d.ts
 //   MessageType -> dist/messages.d.ts
 //   MessagesSendRequestSchema -> dist/http-api.d.ts
 //   MessagesSendResponse -> dist/http-api.d.ts
 //   MessagesSendResponseSchema -> dist/http-api.d.ts
+//   ModelCapability -> dist/model-profiles.d.ts
+//   ModelClassification -> dist/model-profiles.d.ts
+//   ModelFamily -> dist/model-profiles.d.ts
+//   ModelProfile -> dist/model-profiles.d.ts
+//   ModelProfileOverlay -> dist/model-profiles.d.ts
+//   ModelRelativeCost -> dist/model-profiles.d.ts
+//   ModelRelativeSpeed -> dist/model-profiles.d.ts
+//   ModelRoute -> dist/model-profiles.d.ts
+//   ModelTier -> dist/model-profiles.d.ts
 //   NATIVE_SESSIONS_CAPABILITY -> dist/capability-constants.d.ts
 //   NonEmptyIds -> dist/bot-turn-outcome.d.ts
 //   OFFER_ADMISSION_MAX_DURATION_MS -> dist/messages.d.ts
@@ -307,6 +328,7 @@
 //   PREPARED_AGENT_MEMORY_MODES -> dist/capability-constants.d.ts
 //   PREPARED_OFFER_DECLINE_CODES -> dist/input-preparation.d.ts
 //   PROTOCOL_VERSION -> dist/version.d.ts
+//   PROVIDER_ENUM_MAX -> dist/bot-turn-outcome.d.ts
 //   PROVIDER_MODEL_CAPABILITIES -> dist/provider-profile-binding.d.ts
 //   PROVIDER_PROVISIONING_CAPABILITY -> dist/capability-constants.d.ts
 //   PROVIDER_PROVISIONING_HOST_TERMINAL_CODES -> dist/provider-provisioning.d.ts
@@ -329,6 +351,7 @@
 //   PreparedAgentMemoryModeSchema -> dist/input-preparation.d.ts
 //   PreparedOfferDeclineCode -> dist/input-preparation.d.ts
 //   PresencePublishRequestSchema -> dist/http-api.d.ts
+//   ProfileFieldSource -> dist/model-profiles.d.ts
 //   ProtocolError -> dist/errors.d.ts
 //   ProtocolNegotiationError -> dist/errors.d.ts
 //   ProtocolVersionNumberSchema -> dist/messages.d.ts
@@ -344,6 +367,8 @@
 //   ProviderProvisioningOperation -> dist/provider-provisioning.d.ts
 //   ProviderProvisioningReadback -> dist/provider-provisioning.d.ts
 //   ProviderProvisioningReadbackSchema -> dist/provider-provisioning.d.ts
+//   QUOTA_ACCOUNTS -> dist/model-profiles.d.ts
+//   QuotaAccount -> dist/model-profiles.d.ts
 //   REACTION_EMOJI_MAX_BYTES -> dist/reaction-emoji.d.ts
 //   RESIDENT_MEMORY_MAX_BYTES -> dist/constants.d.ts
 //   RESULT_DOCUMENT_MAX_BYTES -> dist/messages.d.ts
@@ -362,8 +387,11 @@
 //   RequestOrigin -> dist/messages.d.ts
 //   RequiredSkillsSchema -> dist/messages.d.ts
 //   RequiredToolsetsSchema -> dist/messages.d.ts
+//   ResolveThreadAction -> dist/bot-turn-outcome.d.ts
 //   ResultIssue -> dist/result-schema.d.ts
 //   ResultSchema -> dist/result-schema.d.ts
+//   RetargetThreadAction -> dist/bot-turn-outcome.d.ts
+//   RetitleThreadAction -> dist/bot-turn-outcome.d.ts
 //   RoomFields -> dist/bot-turn-outcome.d.ts
 //   RoutineDayOfWeek -> dist/routine-schedule.d.ts
 //   RoutineSchedule -> dist/routine-schedule.d.ts
@@ -405,6 +433,7 @@
 //   SessionSelectionSchema -> dist/messages.d.ts
 //   SkillId -> dist/messages.d.ts
 //   SkillIdSchema -> dist/messages.d.ts
+//   SourcedValue -> dist/model-profiles.d.ts
 //   SteerRefusalReason -> dist/messages.d.ts
 //   SteerRefusalReasonReading -> dist/messages.d.ts
 //   TASK_EXECUTION_OPTIONS_CAPABILITY -> dist/capability-constants.d.ts
@@ -464,6 +493,7 @@
 //   ToolsetId -> dist/messages.d.ts
 //   ToolsetIdSchema -> dist/messages.d.ts
 //   TruncateOptions -> dist/failure-reason.d.ts
+//   UnclassifiedModelProfile -> dist/model-profiles.d.ts
 //   UnknownMessageTypeError -> dist/errors.d.ts
 //   UpdateBotAction -> dist/bot-turn-outcome.d.ts
 //   UpdateRoutineAction -> dist/bot-turn-outcome.d.ts
@@ -493,6 +523,7 @@
 //   harnessSelectionNeedsModel -> dist/messages.d.ts
 //   harnessSupportsTarget -> dist/messages.d.ts
 //   isKnownAgentEvent -> dist/agent-event.d.ts
+//   isLogicalModelId -> dist/model-profiles.d.ts
 //   isPairingText -> dist/http-api.d.ts
 //   isPreparedAgentMemoryMode -> dist/capability-constants.d.ts
 //   isReactionEmoji -> dist/reaction-emoji.d.ts
@@ -500,6 +531,7 @@
 //   isSealedPayload -> dist/sealed-split-table.d.ts
 //   isSealedTaskPlainOutput -> dist/sealed-payload.d.ts
 //   isServerToDaemonType -> dist/envelope.d.ts
+//   mergeModelProfile -> dist/model-profiles.d.ts
 //   nextRoutineOccurrence -> dist/routine-schedule.d.ts
 //   offerSelectionViolation -> dist/messages.d.ts
 //   pairDeviceDigest -> dist/pair-device-digest.d.ts
@@ -692,6 +724,11 @@
 //   WATCH_INBOX_PROTOCOL -> dist/watch.d.ts
 //   WATCH_INTERVALS -> dist/watch.d.ts
 //   WATCH_PARAM_STRING_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_DEDUPE_CLEANUP_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_DEDUPE_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_FANOUT_MAX -> dist/watch.d.ts
+//   WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT -> dist/watch.d.ts
+//   WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT -> dist/watch.d.ts
 //   WATCH_RESERVED_SECRET_PREFIX -> dist/watch.d.ts
 //   WATCH_ROUTES -> dist/watch.d.ts
 //   WATCH_SOURCE_MAX_BYTES_DEFAULT -> dist/watch.d.ts
@@ -707,9 +744,12 @@
 //   WatchCatalog -> dist/watch.d.ts
 //   WatchCatalogError -> dist/watch.d.ts
 //   WatchCatalogIssueCode -> dist/watch.d.ts
+//   WatchChannelDescriptor -> dist/watch.d.ts
 //   WatchCheckError -> dist/watch.d.ts
 //   WatchCondition -> dist/watch.d.ts
 //   WatchConditionOp -> dist/watch.d.ts
+//   WatchConditionState -> dist/watch.d.ts
+//   WatchConditionStep -> dist/watch.d.ts
 //   WatchConfig -> dist/watch.d.ts
 //   WatchConfigCheck -> dist/watch.d.ts
 //   WatchConfigIssueCode -> dist/watch.d.ts
@@ -730,6 +770,11 @@
 //   WatchLocalWindow -> dist/watch.d.ts
 //   WatchNextCheck -> dist/watch.d.ts
 //   WatchParamSpec -> dist/watch.d.ts
+//   WatchPullChannelDescriptor -> dist/watch.d.ts
+//   WatchPullConfig -> dist/watch.d.ts
+//   WatchPushAuthDescriptor -> dist/watch.d.ts
+//   WatchPushChannelDescriptor -> dist/watch.d.ts
+//   WatchPushConfig -> dist/watch.d.ts
 //   WatchRouteError -> dist/watch.d.ts
 //   WatchRouteErrorCode -> dist/watch.d.ts
 //   WatchRunState -> dist/watch.d.ts
@@ -749,8 +794,11 @@
 //   analyzeWatchUpgradeImpact -> dist/watch.d.ts
 //   checkWatchCatalog -> dist/watch.d.ts
 //   checkWatchConfig -> dist/watch.d.ts
+//   checkWatchPushFanout -> dist/watch.d.ts
+//   initialConditionState -> dist/watch.d.ts
 //   isWatchId -> dist/watch.d.ts
 //   isWatchSecretName -> dist/watch.d.ts
+//   needsLocalDate -> dist/watch.d.ts
 //   nextWatchCheck -> dist/watch.d.ts
 //   parseWatchDoorbell -> dist/watch.d.ts
 //   parseWatchDryRunResult -> dist/watch.d.ts
@@ -759,11 +807,14 @@
 //   parseWatchInboxPage -> dist/watch.d.ts
 //   parseWatchStatus -> dist/watch.d.ts
 //   projectWatchUsage -> dist/watch.d.ts
+//   satisfiedOnce -> dist/watch.d.ts
+//   stepCondition -> dist/watch.d.ts
 //   watchCheckMinutes -> dist/watch.d.ts
 //   watchConfigSchema -> dist/watch.d.ts
 //   watchDraftSchemas -> dist/watch.d.ts
 //   watchDurationMinutes -> dist/watch.d.ts
 //   watchLocalDate -> dist/watch.d.ts
+//   watchManagedSecrets -> dist/watch.d.ts
 // ==== @byok-sdk/protocol dist/agent-egress.d.ts ====
 import { z } from 'zod';
 export declare const AGENT_MESSAGE_DRAFT_FRAME_MAX_BYTES: number;
@@ -2011,13 +2062,14 @@ export declare const BlobRefSchema: z.ZodObject<{
 }, z.core.$strip>;
 export type BlobRef = z.infer<typeof BlobRefSchema>;
 // ==== @byok-sdk/protocol dist/bot-turn-outcome-contract.d.ts ====
-export declare const BOT_TURN_OUTCOME_CONTRACT = "bot-turn-outcome.v2";
+export declare const BOT_TURN_OUTCOME_CONTRACT = "bot-turn-outcome.v3";
 export declare function unknownSdkResultContract(contract: string): boolean;
 // ==== @byok-sdk/protocol dist/bot-turn-outcome.d.ts ====
 import { type ResultSchema } from './result-schema.js';
 import { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract } from './bot-turn-outcome-contract.js';
 import { type RoutineDayOfWeek } from './routine-schedule.js';
 export { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract };
+export declare const PROVIDER_ENUM_MAX = 16;
 export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     delegateMaxItems: 2;
     delegateRequestMaxLength: 1000;
@@ -2025,8 +2077,15 @@ export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     openThreadMaxItems: 4;
     threadTitleMaxLength: 80;
     threadRequestMaxLength: 1000;
+    threadReasonMaxLength: 80;
+    providerEnumMaxItems: 16;
+    messageThreadMaxItems: 4;
+    messageThreadTextMaxLength: 1000;
+    resolveThreadMaxItems: 4;
+    retitleThreadMaxItems: 4;
+    retargetThreadMaxItems: 4;
     forwardToThreadMaxItems: 4;
-    forwardTargetsMaxItems: 8;
+    threadTargetsMaxItems: 16;
     forwardNoteMaxLength: 300;
     reactMaxItems: 3;
     reactTargetsMaxItems: 16;
@@ -2037,6 +2096,7 @@ export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     askUserOptionsMaxItems: 6;
     askUserOptionIdMaxLength: 24;
     askUserOptionLabelMaxLength: 80;
+    askUserOptionConsequenceMaxLength: 200;
     confirmableActionMaxItems: 1;
     confirmableSummaryMaxLength: 300;
     confirmableDraftMaxBytes: 16384;
@@ -2072,10 +2132,24 @@ export declare const botTurnOutcomeFragments: {
     }): ResultSchema;
     openThread(o: {
         localIds: NonEmptyIds;
+        providers: NonEmptyIds;
+    }): ResultSchema;
+    messageThread(o: {
+        threadIds: NonEmptyIds;
     }): ResultSchema;
     forwardToThread(o: {
         messageRefs: NonEmptyIds;
         threadIds: NonEmptyIds;
+    }): ResultSchema;
+    resolveThread(o: {
+        threadIds: NonEmptyIds;
+    }): ResultSchema;
+    retitleThread(o: {
+        threadIds: NonEmptyIds;
+    }): ResultSchema;
+    retargetThread(o: {
+        threadIds: NonEmptyIds;
+        providers: NonEmptyIds;
     }): ResultSchema;
     react(o: {
         messageRefs: NonEmptyIds;
@@ -2132,7 +2206,7 @@ export declare const botTurnOutcomeFragments: {
     teamNote(): ResultSchema;
 };
 // support
-export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note' | 'open_thread' | 'forward_to_thread' | 'react' | 'status_note';
+export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note' | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread' | 'react' | 'status_note';
 export declare function composeBotTurnOutcomeSchema(fragments: BotTurnOutcomeFragments, required?: readonly BotTurnOutcomeKind[]): ResultSchema;
 export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind, ResultSchema>>>;
 export interface DelegateAction {
@@ -2144,11 +2218,29 @@ export interface OpenThreadAction {
     readonly localId: string;
     readonly title: string;
     readonly request: string;
+    readonly provider: string;
+    readonly reason: string;
+}
+export interface MessageThreadAction {
+    readonly threadId: string;
+    readonly text: string;
 }
 export interface ForwardToThreadAction {
     readonly messageRef: string;
     readonly threadId: string;
     readonly note?: string;
+}
+export interface ResolveThreadAction {
+    readonly threadId: string;
+}
+export interface RetitleThreadAction {
+    readonly threadId: string;
+    readonly title: string;
+}
+export interface RetargetThreadAction {
+    readonly threadId: string;
+    readonly provider: string;
+    readonly reason: string;
 }
 export interface ReactAction {
     readonly messageRef: string;
@@ -2158,16 +2250,19 @@ export interface ReactAction {
 export interface CancelDelegationAction {
     readonly delegationId: string;
 }
+export interface AskUserOption {
+    readonly id: string;
+    readonly label: string;
+    readonly consequence?: string;
+}
 export type AskUserAction = {
     readonly question: string;
     readonly answerKind: 'text';
 } | {
     readonly question: string;
     readonly answerKind: 'single_choice';
-    readonly options: readonly {
-        readonly id: string;
-        readonly label: string;
-    }[];
+    readonly options: readonly AskUserOption[];
+    readonly recommended: string;
 };
 export interface ConfirmableAction<Draft = unknown> {
     readonly action: string;
@@ -2270,7 +2365,11 @@ export interface BotTurnOutcome {
     readonly update_room?: readonly UpdateRoomAction[];
     readonly team_note?: TeamNoteAction;
     readonly open_thread?: readonly OpenThreadAction[];
+    readonly message_thread?: readonly MessageThreadAction[];
     readonly forward_to_thread?: readonly ForwardToThreadAction[];
+    readonly resolve_thread?: readonly ResolveThreadAction[];
+    readonly retitle_thread?: readonly RetitleThreadAction[];
+    readonly retarget_thread?: readonly RetargetThreadAction[];
     readonly react?: readonly ReactAction[];
     readonly status_note?: string;
 }
@@ -2823,6 +2922,7 @@ export declare const HostOfferPlainPayloadSchema: z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
     agentMemoryCommit: z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<"on-success">, z.ZodLiteral<"on-success-if-advertised">]>>;
     nativeSessions: z.ZodOptional<z.ZodObject<{
         fromMs: z.ZodNumber;
@@ -3086,6 +3186,7 @@ export declare const PresencePublishRequestSchema: z.ZodObject<{
         id: z.ZodString;
         version: z.ZodOptional<z.ZodString>;
         authPresent: z.ZodOptional<z.ZodBoolean>;
+        readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
         capabilities: z.ZodObject<{
             steer: z.ZodOptional<z.ZodBoolean>;
             images: z.ZodOptional<z.ZodBoolean>;
@@ -3827,8 +3928,10 @@ export type { HarnessInfo, } from './messages.js';
 export { PreparedAgentMemoryModeSchema, type PreparedAgentMemoryMode } from './input-preparation.js';
 export { E2EE_MEMBER_CHAIN_APPEND_MAX_ENTRIES, E2EE_MEMBER_CHAIN_APPEND_OPERATION, E2EE_MEMBER_CHAIN_ENTRY_MAX_BYTES, E2EE_MEMBER_CHAIN_OPS, E2EE_MEMBER_CHAIN_READ_MAX_ENTRIES, E2EE_MEMBER_KEY_REGISTER_OPERATION, E2EE_SCOPE_ID_MAX_LENGTH, E2EE_SCOPE_KEY_PACKAGE_PAGE_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_OPERATION, E2eeClientPairingMacSchema, E2eeMemberChainEntrySchema, E2eeMemberKeyBundleSchema, E2eeMemberKeyRegisterRequestSchema, E2eeKeyPackageAvailablePayloadSchema, E2eeScopeKeyPackageSchema, } from './e2ee-member.js';
 export type { E2eeClientPairingMac, E2eeKeyPackageAvailablePayload, E2eeMemberChainEntry, E2eeMemberKeyBundle, E2eeScopeKeyPackage, } from './e2ee-member.js';
-export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
-export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, CreateBotAction, UpdateBotAction, RoomFields, BotTurnOutcome, DelegateAction, OpenThreadAction, ForwardToThreadAction, ReactAction, } from './bot-turn-outcome.js';
+export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, PROVIDER_ENUM_MAX, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
+export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserOption, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, CreateBotAction, UpdateBotAction, RoomFields, BotTurnOutcome, DelegateAction, OpenThreadAction, MessageThreadAction, ForwardToThreadAction, ResolveThreadAction, RetitleThreadAction, RetargetThreadAction, ReactAction, } from './bot-turn-outcome.js';
+export { MODEL_FAMILIES, QUOTA_ACCOUNTS, MODEL_TIERS, MODEL_CAPABILITIES, MODEL_RELATIVE_SPEEDS, MODEL_RELATIVE_COSTS, LOGICAL_MODEL_IDS, MODEL_PROFILES, isLogicalModelId, mergeModelProfile, } from './model-profiles.js';
+export type { ModelFamily, QuotaAccount, ModelTier, ModelCapability, ModelRelativeSpeed, ModelRelativeCost, LogicalModelId, ModelRoute, ModelProfile, ProfileFieldSource, SourcedValue, ModelClassification, ModelProfileOverlay, ClassifiedModelProfile, UnclassifiedModelProfile, EffectiveModelProfile, } from './model-profiles.js';
 export { REACTION_EMOJI_MAX_BYTES, isReactionEmoji, } from './reaction-emoji.js';
 export { ROUTINE_DAYS_OF_WEEK, ROUTINE_HORIZON_MS, checkRoutineSchedule, nextRoutineOccurrence, } from './routine-schedule.js';
 export type { RoutineDayOfWeek, RoutineSchedule, } from './routine-schedule.js';
@@ -4374,6 +4477,7 @@ export declare const HarnessInfoSchema: z.ZodObject<{
     id: z.ZodString;
     version: z.ZodOptional<z.ZodString>;
     authPresent: z.ZodOptional<z.ZodBoolean>;
+    readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
     capabilities: z.ZodObject<{
         steer: z.ZodOptional<z.ZodBoolean>;
         images: z.ZodOptional<z.ZodBoolean>;
@@ -4424,6 +4528,7 @@ export declare const HarnessInventorySchema: z.ZodArray<z.ZodObject<{
     id: z.ZodString;
     version: z.ZodOptional<z.ZodString>;
     authPresent: z.ZodOptional<z.ZodBoolean>;
+    readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
     capabilities: z.ZodObject<{
         steer: z.ZodOptional<z.ZodBoolean>;
         images: z.ZodOptional<z.ZodBoolean>;
@@ -4519,6 +4624,7 @@ export declare const ConnHelloPayloadSchema: z.ZodObject<{
         id: z.ZodString;
         version: z.ZodOptional<z.ZodString>;
         authPresent: z.ZodOptional<z.ZodBoolean>;
+        readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
         capabilities: z.ZodObject<{
             steer: z.ZodOptional<z.ZodBoolean>;
             images: z.ZodOptional<z.ZodBoolean>;
@@ -4890,6 +4996,7 @@ export declare const TaskOfferPlainPayloadSchema: z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
 }, z.core.$strict>;
 export type TaskOfferPlainPayload = z.infer<typeof TaskOfferPlainPayloadSchema>;
 export declare const TaskOfferSealedPayloadSchema: z.ZodObject<{
@@ -5202,6 +5309,7 @@ export declare const TaskOfferPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
 }, z.core.$strict>, z.ZodObject<{
     agentRef: z.ZodObject<{
         agentId: z.ZodString;
@@ -5921,7 +6029,7 @@ export declare const TaskClaimPayloadSchema: z.ZodObject<{
 export type TaskClaimPayload = z.infer<typeof TaskClaimPayloadSchema>;
 // support
 export declare const TaskStartedPayloadSchema: z.ZodObject<{}, z.core.$strip>;
-export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "cloud_runtime_enforcement_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[]];
+export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "cloud_runtime_enforcement_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[], "reader_session_unavailable", "coordinator_unsupported"];
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 export type TaskDeclineCodeReading = {
     readonly code: TaskDeclineCode;
@@ -6224,6 +6332,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
+        coordinator_unsupported: "coordinator_unsupported";
         counter_interrupted: "counter_interrupted";
         counter_unavailable: "counter_unavailable";
         deadline_elapsed: "deadline_elapsed";
@@ -6258,6 +6367,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         preparation_tool_binding_digest_mismatch: "preparation_tool_binding_digest_mismatch";
         preparation_tool_set_mismatch: "preparation_tool_set_mismatch";
         preparation_tool_surface_unfingerprintable: "preparation_tool_surface_unfingerprintable";
+        reader_session_unavailable: "reader_session_unavailable";
         request_conflict: "request_conflict";
         result_contract_unknown: "result_contract_unknown";
         rpc_frame_too_large: "rpc_frame_too_large";
@@ -6344,6 +6454,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
+        coordinator_unsupported: "coordinator_unsupported";
         counter_interrupted: "counter_interrupted";
         counter_unavailable: "counter_unavailable";
         deadline_elapsed: "deadline_elapsed";
@@ -6377,6 +6488,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         preparation_tool_binding_digest_mismatch: "preparation_tool_binding_digest_mismatch";
         preparation_tool_set_mismatch: "preparation_tool_set_mismatch";
         preparation_tool_surface_unfingerprintable: "preparation_tool_surface_unfingerprintable";
+        reader_session_unavailable: "reader_session_unavailable";
         request_conflict: "request_conflict";
         result_contract_unknown: "result_contract_unknown";
         rpc_frame_too_large: "rpc_frame_too_large";
@@ -7224,6 +7336,91 @@ export type MessageType = keyof typeof MESSAGE_PAYLOAD_SCHEMAS;
 export declare const MESSAGE_TYPES: MessageType[];
 export declare const SERVER_TO_DAEMON_TYPES: readonly ["task.offer", "agent.egress.ack", "agent.message.disposition", "agent.content.read", "agent.home.projection", "agent.input.preparation", "provider.provisioning.available", "agent.memory.intent.available", "task.approve", "task.reject", "task.cancel", "task.steer", "e2ee.key_package.available"];
 export declare const DAEMON_TO_SERVER_TYPES: readonly ["task.claim", "task.started", "task.decline", "task.progress", "task.artifact", "task.await_approval", "task.complete", "task.fail", "task.cancelled", "task.approval_resolved", "task.steer_refused", "agent.egress.reliable", "agent.message.draft", "agent.message.publish", "agent.content.receipt"];
+// ==== @byok-sdk/protocol dist/model-profiles.d.ts ====
+import type { ReasoningEffort, RuntimeId } from './messages.js';
+export declare const MODEL_FAMILIES: readonly ["anthropic", "google", "openai", "zhipu", "deepseek"];
+export type ModelFamily = (typeof MODEL_FAMILIES)[number];
+export declare const QUOTA_ACCOUNTS: readonly ["claude", "chatgpt", "agy_gemini", "agy_other", "antigravity_acp", "api_key"];
+export type QuotaAccount = (typeof QUOTA_ACCOUNTS)[number];
+export declare const MODEL_TIERS: readonly ["fast", "deep"];
+export type ModelTier = (typeof MODEL_TIERS)[number];
+export declare const MODEL_CAPABILITIES: readonly ["coding", "frontend", "vision", "long_context", "reasoning", "tool_reliability"];
+export type ModelCapability = (typeof MODEL_CAPABILITIES)[number];
+export declare const MODEL_RELATIVE_SPEEDS: readonly ["fast", "medium", "slow"];
+export type ModelRelativeSpeed = (typeof MODEL_RELATIVE_SPEEDS)[number];
+export declare const MODEL_RELATIVE_COSTS: readonly ["low", "medium", "high"];
+export type ModelRelativeCost = (typeof MODEL_RELATIVE_COSTS)[number];
+export declare const LOGICAL_MODEL_IDS: readonly ["opus", "agy-opus", "fable", "haiku", "carbon", "neon", "hydrogen", "astra", "sol", "luna", "glm-5.3-flash", "glm-5.4", "deepseek-v4.1-flash"];
+export type LogicalModelId = (typeof LOGICAL_MODEL_IDS)[number];
+export interface ModelRoute {
+    readonly runtimeId: RuntimeId;
+    readonly model: string;
+    readonly effort?: ReasoningEffort;
+}
+export interface ModelProfile {
+    readonly id: LogicalModelId;
+    readonly family: ModelFamily;
+    readonly quotaAccount: QuotaAccount;
+    readonly routes: readonly ModelRoute[];
+    readonly tier: ModelTier;
+    readonly capabilities: readonly ModelCapability[];
+    readonly relativeSpeed: ModelRelativeSpeed;
+    readonly relativeCost: ModelRelativeCost;
+    readonly bestFor: string;
+}
+export declare const MODEL_PROFILES: Readonly<Record<LogicalModelId, ModelProfile>>;
+export type ProfileFieldSource = 'sdk' | 'user';
+export interface SourcedValue<T> {
+    readonly value: T;
+    readonly source: ProfileFieldSource;
+}
+export interface ModelClassification {
+    readonly tier: ModelTier;
+    readonly capabilities: readonly ModelCapability[];
+    readonly bestFor?: string;
+    readonly family?: ModelFamily;
+    readonly quotaAccount?: QuotaAccount;
+    readonly relativeSpeed?: ModelRelativeSpeed;
+    readonly relativeCost?: ModelRelativeCost;
+}
+export interface ModelProfileOverlay {
+    readonly enabled?: boolean;
+    readonly priority?: number;
+    readonly tier?: ModelTier;
+    readonly addCapabilities?: readonly ModelCapability[];
+    readonly removeCapabilities?: readonly ModelCapability[];
+    readonly note?: string;
+    readonly classification?: ModelClassification;
+    readonly unavailable?: boolean;
+}
+export interface ClassifiedModelProfile {
+    readonly status: 'classified';
+    readonly logicalModelId?: string;
+    readonly baseSource: ProfileFieldSource;
+    readonly family?: SourcedValue<ModelFamily>;
+    readonly quotaAccount?: SourcedValue<QuotaAccount>;
+    readonly routes: readonly ModelRoute[];
+    readonly tier: SourcedValue<ModelTier>;
+    readonly capabilities: readonly SourcedValue<ModelCapability>[];
+    readonly relativeSpeed?: SourcedValue<ModelRelativeSpeed>;
+    readonly relativeCost?: SourcedValue<ModelRelativeCost>;
+    readonly bestFor?: SourcedValue<string>;
+    readonly note?: SourcedValue<string>;
+    readonly enabled: boolean;
+    readonly priority?: number;
+    readonly unavailable: boolean;
+}
+export interface UnclassifiedModelProfile {
+    readonly status: 'unclassified';
+    readonly logicalModelId?: string;
+    readonly enabled: boolean;
+    readonly priority?: number;
+    readonly unavailable: boolean;
+    readonly note?: SourcedValue<string>;
+}
+export type EffectiveModelProfile = ClassifiedModelProfile | UnclassifiedModelProfile;
+export declare function isLogicalModelId(id: string): id is LogicalModelId;
+export declare function mergeModelProfile(logicalModelId: string | undefined, overlay?: ModelProfileOverlay): EffectiveModelProfile;
 // ==== @byok-sdk/protocol dist/pair-device-digest.d.ts ====
 import { z } from 'zod';
 export declare const PAIR_DEVICE_DIGEST_NAMESPACE = "byok-pair-device-v1";
@@ -8618,6 +8815,11 @@ export declare const WATCH_SOURCE_MAX_BYTES_DEFAULT = 65536;
 export declare const WATCH_SOURCE_MAX_BYTES_LIMIT = 262144;
 export declare const WATCH_PARAM_STRING_MAX = 128;
 export declare const WATCH_SOURCE_PARAMS_MAX = 8;
+export declare const WATCH_PUSH_FANOUT_MAX = 32;
+export declare const WATCH_PUSH_REPLAY_WINDOW_SEC_DEFAULT = 300;
+export declare const WATCH_PUSH_MAX_CLOCK_SKEW_SEC_DEFAULT = 60;
+export declare const WATCH_PUSH_DEDUPE_MAX = 2048;
+export declare const WATCH_PUSH_DEDUPE_CLEANUP_MAX = 64;
 export declare const WATCH_RESERVED_SECRET_PREFIX = "BYOK_WATCH_";
 export declare function isWatchSecretName(name: unknown): name is string;
 export declare const WATCH_USAGE_WARN_SHARE = 0.8;
@@ -8659,7 +8861,8 @@ export interface WatchLocalWindow {
     readonly from: string;
     readonly to: string;
 }
-export interface WatchConfig {
+// support
+interface WatchConfigFields {
     readonly title: string;
     readonly source: {
         readonly id: string;
@@ -8668,11 +8871,18 @@ export interface WatchConfig {
         };
     };
     readonly condition: WatchCondition;
-    readonly every: WatchEvery;
-    readonly window: 'source' | WatchLocalWindow;
     readonly sustain: number;
     readonly cooldown: WatchCooldown;
 }
+export interface WatchPullConfig extends WatchConfigFields {
+    readonly every: WatchEvery;
+    readonly window: 'source' | WatchLocalWindow;
+}
+export interface WatchPushConfig extends WatchConfigFields {
+    readonly every?: never;
+    readonly window?: never;
+}
+export type WatchConfig = WatchPullConfig | WatchPushConfig;
 export type WatchParamSpec = {
     readonly type: 'string';
     readonly maxLength: number;
@@ -8685,7 +8895,6 @@ export type WatchParamSpec = {
     readonly description?: string;
 };
 export interface WatchSourceCalendar {
-    readonly tz: string;
     readonly days: readonly RoutineDayOfWeek[];
     readonly sessions: readonly WatchLocalWindow[];
     readonly holidays?: {
@@ -8693,20 +8902,51 @@ export interface WatchSourceCalendar {
         readonly dates: readonly string[];
     };
 }
+export type WatchPushAuthDescriptor = {
+    readonly scheme: 'hmac-sha256';
+    readonly currentSecret: string;
+    readonly previousSecret?: string;
+} | {
+    readonly scheme: 'ed25519' | 'ecdsa-p256';
+    readonly keyScope: 'per_endpoint';
+    readonly currentSecret: string;
+    readonly previousSecret?: string;
+} | {
+    readonly scheme: 'ed25519' | 'ecdsa-p256';
+    readonly keyScope: 'global';
+    readonly recipientBinding: 'signed_binding_url' | {
+        readonly secret: string;
+    };
+};
+export interface WatchPullChannelDescriptor {
+    readonly mode: 'do_alarm_pull';
+    readonly cadence: WatchCadence;
+    readonly calendar: WatchSourceCalendar;
+    readonly release?: string;
+}
+export interface WatchPushChannelDescriptor {
+    readonly mode: 'signed_vendor_push';
+    readonly vendor: string;
+    readonly auth: WatchPushAuthDescriptor;
+    readonly eventIdStrategy: 'vendor_event_id' | 'canonical_payload_hash';
+    readonly replayWindowSec: number;
+    readonly maxClockSkewSec: number;
+}
+export type WatchChannelDescriptor = WatchPullChannelDescriptor | WatchPushChannelDescriptor;
 export interface WatchSourceDescriptor {
     readonly id: string;
     readonly label: string;
     readonly unit: string;
+    readonly tz: string;
     readonly params: {
         readonly [name: string]: WatchParamSpec;
     };
-    readonly cadence: WatchCadence;
-    readonly calendar: WatchSourceCalendar;
-    readonly release?: string;
+    readonly channel: WatchChannelDescriptor;
     readonly secrets: readonly string[];
     readonly maxBytes?: number;
 }
 export type WatchCatalog = readonly WatchSourceDescriptor[];
+export declare function watchManagedSecrets(source: WatchSourceDescriptor): readonly string[];
 export type WatchCatalogIssueCode = 'watch_catalog_invalid';
 export declare class WatchCatalogError extends ProtocolError {
     readonly code: WatchCatalogIssueCode;
@@ -8724,6 +8964,27 @@ export type WatchConfigCheck = {
     readonly message: string;
 };
 export declare function checkWatchConfig(config: unknown, catalog: WatchCatalog): WatchConfigCheck;
+export declare function checkWatchPushFanout(config: Pick<WatchPushConfig, 'source'>, peers: Iterable<Pick<WatchConfig, 'source'>>): 'watch_push_fanout_limit' | null;
+export interface WatchConditionState {
+    readonly armed: boolean;
+    readonly streak: number;
+    readonly rearmStreak: number;
+    readonly cooldownUntil: number;
+    readonly last: number | null;
+    readonly dayKey: string | null;
+    readonly dayBase: number | null;
+}
+export declare function initialConditionState(condition: WatchCondition): WatchConditionState;
+export declare function needsLocalDate(condition: WatchCondition): boolean;
+export interface WatchConditionStep {
+    readonly state: WatchConditionState;
+    readonly hit: {
+        readonly value: number;
+        readonly previous: number | null;
+    } | null;
+}
+export declare function stepCondition(config: Pick<WatchConfig, 'condition' | 'sustain' | 'cooldown'>, state: WatchConditionState, value: number, now: number, localDate: string | null): WatchConditionStep;
+export declare function satisfiedOnce(condition: WatchCondition, value: number): boolean;
 export declare function watchCheckMinutes(config: WatchConfig, source: WatchSourceDescriptor): readonly number[];
 export type WatchNextCheck = {
     readonly at: number;
@@ -8738,6 +8999,7 @@ export declare function nextWatchCheck(config: WatchConfig, source: WatchSourceD
 export declare function watchLocalDate(source: WatchSourceDescriptor, instant: number): string;
 export interface WatchUsageProjection {
     readonly checksPerDay: number;
+    readonly pushWatchCount: number;
     readonly hitsPerDayMax: number;
     readonly alarmsPerDay: number;
     readonly rowWritesPerDay: number;
@@ -8795,6 +9057,7 @@ export declare const WATCH_ROUTES: Readonly<{
     status: "/v1/status";
     dryRun: "/v1/dry-run";
     doorbell: "/v1/doorbell";
+    push: "/v1/push";
     watches: "/v1/watches";
     seal: "/v1/generation/seal";
     resume: "/v1/generation/resume";
@@ -8891,7 +9154,7 @@ export interface WatchRouteError {
     readonly error: WatchRouteErrorCode;
     readonly message: string;
 }
-export type WatchRouteErrorCode = 'unauthorized' | 'not_found' | 'method_not_allowed' | 'bad_request' | 'version_stale' | 'watch_limit' | 'not_configured' | WatchConfigIssueCode;
+export type WatchRouteErrorCode = 'unauthorized' | 'not_found' | 'method_not_allowed' | 'bad_request' | 'version_stale' | 'watch_limit' | 'not_configured' | 'watch_push_fanout_limit' | 'watch_dry_run_unsupported' | 'generation_sealed' | 'push_dedupe_full' | 'payload_too_large' | 'timestamp_out_of_window' | 'invalid_signature' | 'recipient_mismatch' | 'secret_missing' | 'source_not_json' | 'source_not_number' | WatchConfigIssueCode;
 export declare class WatchWireError extends ProtocolError {
     readonly code = "watch_wire_invalid";
     constructor(message: string);

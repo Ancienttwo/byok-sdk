@@ -6,6 +6,7 @@ import { createByokServer } from '@byok-sdk/server';
 import type { ExecutionServer } from '@byok-sdk/server/execution-core';
 import { createRoutine, hash, HostExecutionCore, HostLedger, nextIntervalOccurrence, OutboxFullError, project, recordOccurrence } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import type { ChannelPort } from './channel';
 import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
@@ -29,7 +30,7 @@ async function setup(wrap: (server: ExecutionServer) => ExecutionServer, options
     projectionOutboxLimits: projectionLimit === undefined ? undefined : { maxCount: projectionLimit } });
   server = createByokServer({ productId: 'wake-retry', storage: { kind: 'sqlite', path: path.join(root, 'server.sqlite') },
     wake: { consume: async () => {} } });
-  bot = new BotCollaboration(wrap(server), ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, dreaming: false, ...options });
+  bot = new BotCollaboration(wrap(server), ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} }, dreaming: false, ...options });
 }
 const pending = async () => (await server.wakes.pending()).map(wake => wake.dedupKey).filter(key => !key.startsWith('host-scan:'));
 /** An SDK schedule that fails for the routine that `taskId` creates, and counts its calls. */

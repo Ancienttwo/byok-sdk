@@ -1,24 +1,38 @@
 import type { ResultSchema } from '@byok-sdk/protocol';
 import { emptyTeam, type TeamState } from './team-model.js';
-import type { Json } from '@byok-sdk/server/execution-core';
+import { hash, type LedgerState, type Json } from '@byok-sdk/server/execution-core';
 import type { ChannelState } from './delivery-routing.js';
 import type { InputBatch, UserInput } from './rules/coalesce.js';
-import { json, type Budget, type Card, type Question, type Rejection, type Turn } from './rules/turn.js';
-import type { AcceptedReply, Batch, Delegation, Unit } from './rules/delegation.js';
+import { json, turnIntentKey, type ActiveBudgetRun, type Budget, type Card, type Question, type Rejection, type Turn, type TurnFailure } from './rules/turn.js';
+import type { AcceptedReply, Batch, Delegation, RootBudgetPolicy } from './rules/delegation.js';
 import type { CommandRecord } from './rules/commit.js';
 import type { DeviceTopology } from './topology.js';
 import type { SwitchExportMark } from './migration.js';
 import type { SwitchImport } from './switch.js';
 import type { AutonomyState, WouldDo } from './rules/autonomy.js';
 import type { DreamState } from './dream.js';
+import type { MailboxState, ThreadReport } from './rules/mailbox.js';
 import type { ThreadsState } from './rules/threads.js';
+import type { ProviderLedger } from './providers.js';
 import type { WatchesState } from './rules/watches.js';
 
 export type { Authority, InputBatch, SealReason, UserInput } from './rules/coalesce.js';
 export { addBatchTurns, addTurn, json } from './rules/turn.js';
-export type { Budget, Card, MessageRef, Question, Rejection, ReplyEntry, Turn, TurnFields, TurnSource, Verdict } from './rules/turn.js';
-export type { Thread, ThreadOrigin } from './rules/threads.js';
-export type { AcceptedReply, Batch, Delegation, DelegationCancel, Unit } from './rules/delegation.js';
+export type { ActiveBudgetRun, Budget, Card, MessageRef, Question, PermissionRefusal, PermissionRefusalCode, Rejection, ReplyEntry, Turn, TurnFailure, TurnFields, TurnSource, Verdict } from './rules/turn.js';
+export type { Thread, ThreadCleanupIntent, ThreadOrigin } from './rules/threads.js';
+
+/** Read the live K4 intent for a K8 Turn, or the original key for a Host intent. */
+export function intentKeyFor(s: Pick<LedgerState, 'application'>, id: string): string {
+  const turns = (s.application.collaboration as unknown as CollaborationState | undefined)?.turns;
+  const turn = turns && Object.hasOwn(turns, id) ? turns[id] : undefined;
+  return turn ? turnIntentKey(turn) : id;
+}
+
+export function intentFor(s: Pick<LedgerState, 'application' | 'intents'>, id: string) {
+  return s.intents[hash(intentKeyFor(s, id))];
+}
+export type { AcceptedReply, Batch, Delegation, DelegationCancel, RootBudgetPolicy } from './rules/delegation.js';
+export type { MailboxState, ThreadReport } from './rules/mailbox.js';
 
 /**
  * The K8 state. A Host ledger keeps it in its application body, and the ledger's `k8` format row (`botLedgerOptions`) is
@@ -27,13 +41,16 @@ export type { AcceptedReply, Batch, Delegation, DelegationCancel, Unit } from '.
  * occurrence hook.
  */
 export interface CollaborationState extends AutonomyState, ThreadsState {
+  providers?: ProviderLedger;
   team: TeamState; turns: Record<string, Turn>; budgets: Record<string, Budget>;
-  delegations: Record<string, Delegation>; batches: Record<string, Batch>; units: Record<string, Unit>;
+  delegations: Record<string, Delegation>; batches: Record<string, Batch>;
   replies: Record<string, AcceptedReply>;
   schemas: Record<string, ResultSchema>; questions: Record<string, Question>; cards: Record<string, Card>;
   rejected: Rejection[]; audit: string[]; sequence: number;
   /** Input coalescing. Both appear at the first coalesced input. */
   inputs?: Record<string, UserInput>; inputBatches?: Record<string, InputBatch>;
+  /** ADR-057 D6: per-root executor-to-`main` mailbox reports. Appears at the first report. */
+  mailbox?: MailboxState;
   /** Host-only routes and final-content outbox. Never included in ContextPack or projections. */
   channel?: ChannelState;
   /**
@@ -76,7 +93,7 @@ export interface CollaborationState extends AutonomyState, ThreadsState {
 /** The K8 state of an application body, created empty at its first use. */
 export function stateOf(application: Record<string, Json>): CollaborationState {
   if (application.collaboration === undefined) application.collaboration = json({
-    team: emptyTeam(), threads: {}, threadViews: {}, reactions: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, units: {}, replies: {}, schemas: {}, questions: {}, cards: {},
+    team: emptyTeam(), threads: {}, threadViews: {}, reactions: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, schemas: {}, questions: {}, cards: {},
     rejected: [], audit: [], sequence: 0,
   });
   // SAFETY: The store that holds this body admitted its format when it opened (a Host ledger's `k8` row), so the value is

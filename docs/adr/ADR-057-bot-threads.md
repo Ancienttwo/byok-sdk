@@ -31,33 +31,33 @@ appliesTo:
 
 **D1. 线程是 K8 的记录，每个非 Room 席位的 Turn 属于一个线程。**
 
-- `Thread` 字段：`id`、`botId`、`title`（非空白，≤ 80 码位）、`origin`（`main` | `owner` | `bot` | `delegation` | `routine` | `watch`）、`state`（`open` | `closed`）、`provider?`（非 `main` 线程绑定的 Host `models` 模板键，见 [ADR-064](./ADR-064-model-profiles-and-provider-selection.md)）、`session?`（`{ provider, runtimeId, sessionRef }`，见 D4）、`parentThreadId?`（`bot` 线程的发起线程）、`createdAt`、`closedAt?`。
+- `Thread` 字段：`id`、`botId`、`title`（非空白，≤ 80 码位）、`origin`（`main` | `owner` | `bot` | `delegation` | `routine` | `watch`）、`state`（`open` | `closed`）、`provider?`（非 `main` 线程绑定的 Host `models` 模板键，见 [ADR-064](./ADR-064-model-profiles-and-provider-selection.md)）、`reason?`（`open_thread` / `retarget_thread` 的选型理由，≤ 80 码位）、`session?`（`{ provider, runtimeId, profileRevision, sessionRef }`，见 D4）、`parentThreadId?`（`bot` 线程的发起线程）、`createdAt`、`closedAt?`。
 - `Turn` 字段：每个非 Room 席位的 Turn 在插入时设定不可变 `threadId`；所有终止路径均写入账本提交序号 `endSeq` 与 Host 时钟时间戳 `endedAt`（终态 sync 时写入）。
 - **`root` 继承规则**：一次用户输入、回答或外部触发派生出的全部工作同属一个 root。
   - 新 root：`user`、`answer`、`routine`、`watch`、`bot_request`、owner 转发产生的 Turn。
-  - 继承 root：`continuation`、`bot_reply`、`action_result`、`thread_open`、`thread_report`（回报 Turn）、`thread_message`（`message_thread` 产生的 Turn）、Bot 转发产生的 Turn。多封来自不同 root 的回报并入 `main` 的同一封待派发回报 Turn 时，该回报 Turn 保留创建它的首封回报的 root。
+  - 继承 root：`continuation`、`bot_reply`、`action_result`、`thread_open`、`thread_report`（回报 Turn）、`thread_message`（`message_thread` 产生的 Turn）、Bot 转发产生的 Turn。每封回报保留其来源 root；3 秒去抖合并按 root 进行，只有同一 root 的回报会并入同一封待派发的 `thread_report` `main` Turn 并记在该 root 名下，不同 root 的回报分别生成各自的回报 Turn（由 `main` 依次处理）。
 - 每个 Bot 创建时即带 `main` 线程，不可关闭。没有缺省线程：每条输入与转发都必须显式写明 `threadId`。IM 适配器的入站由 Host 路由表显式写到 `main`，桌面端输入框显式带上当前线程。
 - Room 发言不进线程，Room 仍是群聊。
 
 **D2. 角色分工、可写面与提示词（R1、R2b、R2c）。**
 
 - **`main` Turn（协调者）**：
-  - outcome 仅包含调度与沟通动作：`open_thread`、`message_thread`、`forward_to_thread`、跨 Bot `delegate`（目标枚举不含本 Bot）、`cancel_delegation`、`ask_user`、routine 动作（`create_routine`、`update_routine`、`cancel_routine`）、`react`、`resolve_thread`、`retitle_thread`、`retarget_thread`、`status_note`；当该 Bot 是 Main Bot 且处于非 Room 的 owner 权限 Turn 时，同时提供团队管理动作（`create_bot`、`update_bot`、`delete_bot`、`create_room`、`update_room`、`team_note`、`room_call`）。
+  - outcome 仅包含调度与沟通动作：`open_thread`、`message_thread`、`forward_to_thread`、跨 Bot `delegate`（目标枚举不含本 Bot）、`cancel_delegation`、`ask_user`、routine 动作（`create_routine`、`update_routine`、`cancel_routine`）、`react`、`resolve_thread`、`retitle_thread`、`retarget_thread`、`status_note`；当该 Bot 是 Main Bot 且处于非 Room 的 owner 权限 Turn 时，同时提供团队管理动作（`create_bot`、`update_bot`、`delete_bot`、`create_room`、`update_room`、`team_note`）。
   - `main` 不提供自委派续跑，也不提供 `confirmable_action`。
-  - 工具面：只保留只读能力。原生写文件与 shell 在 offer 的工具授权里关闭；MCP / 连接器工具仅开放只读工具；长期记忆写入只经 `memory_save`。不能按 offer 关闭写文件和 shell 的 runtime 不能担任 `main`（[ADR-064](./ADR-064-model-profiles-and-provider-selection.md) D6）。
+  - 工具面：只保留只读能力；长期记忆写入只经 `memory_save`；MCP / 连接器工具仅开放只读工具。只读执行由 adapter 能力 `RuntimeAdapterDescriptor.coordinator: 'tools-off' | 'prompt-only'` 声明，在 runtime 能强制执行的位置强制关闭，在 agy 上走提示词约束（Owner 2026-12-07 决定）：Claude Code 与普通 Pi 声明 `tools-off`（在 `main` offer 关闭原生写文件和 shell 工具），Codex 声明 `tools-off`（对该 offer 启用只读沙盒），agy 声明 `prompt-only`（依靠协调者提示词、技能与事后记忆审计，运行时强制限制由 [#2874](https://github.com/Ancienttwo/byok-sdk/issues/2874) 跟踪）。未声明 `coordinator` 能力的 runtime 不能担任 `main`（[ADR-064](./ADR-064-model-profiles-and-provider-selection.md) D6）。
 - **执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`）**：
   - outcome 动作：支持自委派续跑（`delegate` 枚举仅含本 Bot）、`ask_user`、`confirmable_action`、`resolve_thread`（仅可结束自己，常驻 `routine` 与 `watch` 线程除外）、`cancel_delegation`（仅限本线程发起的未结委派）、`react`（仅对本线程存活的人类 `user` 输入）、`status_note`。`watch` 命中 Turn 允许 `open_thread`（开启只读分析线程，遵循 [ADR-059](./ADR-059-watch-triggers.md) 与 [ADR-064](./ADR-064-model-profiles-and-provider-selection.md)）。
   - 执行者线程不提供跨 Bot `delegate`、`message_thread`、`forward_to_thread`、`retitle_thread`、`retarget_thread`；需要跨线程或跨 Bot 协作时经回报交给 `main` 调度。
   - 可写面由三部分构成：
     1. **线程会话 run 目录**：`<home>/.byok/runs/<taskId>/` 作为 scratch 工作目录，随会话跨 Turn 保留，会话重置或线程关闭后由清理器回收；正式产出经回复、artifact 或回报带出。
-    2. **Bot 资源文件夹（R2b）**：所有白名单 provider 均可使用。资源文件夹作为线程的额外工作目录交给 runtime（Claude Code 附加目录、Codex 可写根目录、agy 与 Pi 对应设置）；写入范围由各 runtime 自带沙盒限在「线程 run 目录 + 资源文件夹」，读取不另设路径围栏。资源文件夹是 git 仓库时，每个线程在自己的 git worktree 中修改（建在线程 run 目录下，随会话保留、线程关闭时清理），产出经分支或回报交回；不是 git 仓库时，由 `main` 提示词要求同一时刻只派一个线程修改，不设硬锁。
-    3. **外部效应与工具（R2c）**：线程直接使用 Bot 启用的全部工具（MCP 连接器、`agent-browser`、`Cua Driver`、`cf` CLI、shell），权限统一为逐工具的「允许 / 询问 / 拒绝」，写操作默认「询问」，浏览器按站点首次授权、桌面按应用首次授权，花钱、不可撤销与以用户身份公开发布的动作每次问；「询问」走现有确认卡（细则见 [ADR-058](./ADR-058-external-effect-tools.md)）。
+    2. **Bot 资源文件夹（R2b）**：由 `DaemonOfferOptions.resourceFolders` 传入，所有声明 `RuntimeAdapterDescriptor.readerResourceFolders: true` 的白名单 provider（Claude Code、Codex、agy、普通 Pi）均可使用。Claude Code 通过 `--add-dir`、Codex 通过 `workspace-write` 可写根目录与 `additionalDirectories`、普通 Pi 通过内部 reader home 守卫接入；agy 按 Host 顺序取第一个资源文件夹的线程 git worktree 作为主 `cwd`（不传 `--add-dir`，含非 git 文件夹的 offer 在 claim 前以 `resource_folder_requires_git_on_agy` 拒绝）。写入范围由各 runtime 自带沙盒（或普通 Pi 内部 reader 守卫）限在「线程 run 目录 + 资源文件夹」，读取不另设路径围栏。资源文件夹是 git 仓库时，每个线程在 `<runDir>/.byok-resource-worktrees/<sha256(source)>` 下使用独立分离 git worktree 修改（随会话保留、线程关闭取消固定后在空闲 home 租约下经 `reclaimReleasedReaderWorktrees` 清理），产出经分支或回报交回；不是 git 仓库时，由 `main` 提示词要求同一时刻只派一个线程修改，不设硬锁。
+    3. **外部效应与工具（R2c）**：线程直接使用 Bot 启用的外部工具（MCP 连接器、`agent-browser`、`Cua Driver`、`cf` CLI、shell）。按 [ADR-058](./ADR-058-external-effect-tools.md) D1，Host 在所有 runtime 上对每个 MCP 工具和 Host 提供的工具执行统一的逐工具权限（`allow` / `ask` / `deny`：写操作默认 `ask`，浏览器按站点首次授权、桌面按应用首次授权，花钱、不可撤销与公开发布等高风险动作每次问，复用现有确认卡与实时审批）；原生 shell 和文件工具在 Claude Code 与 Pi 上由 Host 执行权限策略，在 Codex 与 agy 上由 runtime 自身的沙盒或模式约束（Codex、agy 经原生 shell 执行的 `cf` 写操作不经 Host `ask` 拦截）。
   - 技能按 runtime 装入各自的原生技能目录，所有白名单 runtime 均可使用。
 - **提示词**：系统提示按角色拆为「协调者（`main`）」与「执行者线程」两套。
 
 **D3. 同一 Bot 的线程并行执行：K8 控并发，K4 不认识线程（R2）。**
 
-- **执行身份与核心包边界**：一个 Bot 仍对一个 Agent，共用同一个 home、一份 persona 与一份记忆。`main`、dream 和 persona 投影作为 writer 运行；所有非 `main` 执行者线程一律以 `homeAccess: 'memory-reader'` 并行运行。K4 不认识线程：`fifoHeads`（`packages/server/src/execution-core/transitions.ts:37-51`）按 Agent 只放行最早的 writer 并放行全部 `memory-reader`；托管示例（`examples/hosted-bot-collaboration/src/intents.ts`）的串行锁同样只锁 writer，与 `fifoHeads` 一致。
+- **执行身份与核心包边界**：一个 Bot 仍对一个 Agent，共用同一个 home、一份 persona 与一份记忆。`main`、dream 和 persona 投影作为 writer 运行；所有非 `main` 执行者线程一律以 `homeAccess: 'memory-reader'` 并行运行。K4 不认识线程：`fifoHeads`（`packages/server/src/execution-core/transitions.ts`）按 Agent 只放行最早的 writer 并放行全部 `memory-reader`；托管示例（`examples/hosted-bot-collaboration/src/intents.ts`）的提交器（`HostedSubmitter.due()` 与 `claim()`）同样只串行 writer，与 `fifoHeads` 一致。
 - **单线程单活**：K8 只在一个线程的上一个 Turn 终态结算后才提交它的下一个 Turn。同一线程内的严格顺序由 K8 保证，不依赖 K4；同一个会话因此不会被两个 Turn 同时续接。
 - **并发上限与保留槽**：
   - 每个 Bot 同时运行的执行者线程 Turn 上限为 `BOT_THREAD_CONCURRENCY = 8`；
@@ -68,20 +68,17 @@ appliesTo:
   - 超出 Bot 并发或设备可用槽位的线程 Turn 暂不提交，`threadStatus` 返回 `waiting`（原因 `concurrency_full`）。daemon 拒绝 `agent_home_reader_busy` 会触发 K4 5 分钟退避并在超过 `OFFER_WAIT_MS` 后变成 `declined`，因此绝不把 daemon 上限当作队列；K8 控槽位后 `agent_home_reader_busy` 不应出现，出现即视为 Host 缺陷并记录审计。
 - **`busy` 与优先级**：输入合并的 `busy` 判定按线程计算（`main` 的忙只看 `main`）；每个 `(botId, threadId)` 最多一个 open `InputBatch`。`thread_open`、`thread_message`、`forward`、`routine`、`watch`、`bot_request` 均计入自治工作，同线程内 owner 输入优先于排队中的自治 Turn，不打断正在执行的 Turn。
 - **Writer 投影排空**：有 persona 投影待执行时，K8 暂停提交该 Bot 新的执行者线程 Turn，等当前在跑的 reader Turn 结束后执行投影，防止常驻并行 reader 饿死投影。
-- **记忆：事前隔离 + 事后审计**：reader offer 不提供 `memory_save`，并由各 runtime 沙盒限制写入范围（Pi 把 home 设只读，Codex 用 `workspace-write` 限在 run 目录与资源文件夹，Claude 拒写工作目录以外，agy 自带拦截）。`agentHomeMemoryChange` 仅作审计：`reader-attributed` 时不判 Turn 失败，在线程状态旁附 `memory_warning` 事实并向 `main` 发送回报。线程需要写入长期记忆的结论放进回报，由 `main` 决定是否调用 `memory_save`。
+- **记忆：事前隔离 + 事后审计**：reader offer 不提供 `memory_save`。Pi 把 home 设只读，Codex 用 `workspace-write` 限在 run 目录与资源文件夹，Claude 拒写工作目录以外。agy 经 ACP 以 `--dangerously-skip-permissions` 启动，本身不会阻止写入 home。跟进 issue 落地 ACP 权限请求或上游为 `agy acp` 支持 `--settings` 前，agy reader 依赖 `agentHomeMemoryChange` 事后审计。审计为 `reader-attributed` 时，Turn 照常结算，在线程状态旁附 `memory_warning` 并向 `main` 发送回报。线程需要写入长期记忆的结论放进回报，由 `main` 决定是否调用 `memory_save`。
 
 **D4. 线程跨 Turn 续接会话（R2a）。**
 
-- **会话记录与目录复用**：`Thread.session = { provider, runtimeId, sessionRef }` 在 Turn 终态 sync 时写入；首个 Turn 新开会话。后续 Turn 由 K8 把上一 Turn 返回的 `sessionRef` 带进 offer，daemon 复用现有 reader handoff 机制回到该会话记录的 run 目录（`packages/client/src/daemon/task-runner/offer-workspace.ts`），保持 `runs/<taskId>` 目录命名不变。
-- **增量 ContextPack**：每个 Turn 仍发送 ContextPack；续接时仅发送上一 Turn 之后的增量事件（`main` 发来的消息、owner 输入、相关回报）与当前记忆版本。线程读取的记忆文件始终是 home 里的实时文件。
-- **四类断点自动降级为新会话**：遇到以下任一不可续接断点时，自动降级为新会话，不算失败：
-  1. `retarget_thread` 更换了 provider 或 runtime（handoff 按 runtime 精确匹配，跨 runtime 不可续接）；
-  2. Bot 的 `profileRevision` 变更（persona、工具或模型模板变动，`sameAgentRef` 拒绝旧会话——设定变更后应开新会话）；
-  3. run 目录已被清理（`AgentHomeReaderRunMissingError`，不可重试的 decline）；
-  4. 其他 handoff 不匹配。
-  K8 收到上述 decline 后，立即以新会话重提同一个 Turn 一次，不进入 `needs_you`；仅当新会话重提仍失败时才按失败处理。降级时记录 `session_reset` 事实并在线程卡显示「新会话」及原因，同时向新会话提供一份线程摘要（最近若干 Turn 的结论、未完成事项、run 目录中留下的文件清单）。
+- **会话记录与目录复用**：K8 在 Turn 终态 sync 时写入 `Thread.session = { provider, runtimeId, profileRevision, sessionRef }`。首个 Turn 新开会话。仅当线程当前的 provider、runtime 与 Bot 的 `profileRevision` 均与记录一致时，K8 才发送 `session: { mode: 'resume', sessionRef }`。daemon 通过 reader handoff 复用该会话的 `runs/<taskId>` 目录。
+- **K8 可见断点**：`retarget_thread` 更换了 provider、当前模板的 runtime 改变，或 Bot 的 `profileRevision` 改变时，K8 直接发送 `fresh`，不先请求设备续接。Turn 分别记录 `sessionReset: 'retarget'`、`'runtime_changed'` 或 `'profile_changed'`。
+- **设备侧断点**：reader run 目录已被清理（`AgentHomeReaderRunMissingError`）或 handoff 不匹配时，daemon 用不可重试的 `reader_session_unavailable` 拒绝续接。K8 在同一 Turn 下用带固定后缀的派生 K4 intent key 重提一次 `fresh`，记录 `sessionReset: 'resume_failed'`。同步、取消与状态均追踪新的 intent；只有新 intent 失败时才按 Turn 失败处理。home 忙仍使用原有的可重试 decline。
+- **ContextPack**：续接时仅发送上一 Turn 之后的增量事件，例如 `main` 发来的消息、owner 输入与相关回报。已有线程新开会话时，K8 提供线程摘要，包含最近若干 Turn 的结论与未完成事项。线程读取 home 中的实时记忆文件。
+- **Routine 会话**：routine 模板按版本冻结，因此每个 routine occurrence Turn 都新开会话（`fresh`），已有会话记录时随附线程摘要，不记录 `session_reset`。
 - **固定保留（Pinning）**：新增 client API `Daemon.pinReaderSessions(agentRef, sessionRefs)`。K8 在线程开启、关闭、重开或切换会话时向 daemon 声明该 Bot 活线程的固定会话集合（上限 `BOT_ACTIVE_THREADS_MAX = 16`，包含全部未结工作线程及按最近活动补足的打开线程；`16 < 32`，不会挤爆每 home 32 个 / 7 天的 reader 清理窗口）。清理器跳过固定集合内的 run 目录，其余按既有策略清理。线程关闭或自动关闭后取消固定；重开线程从新会话开始。
-- **上下文压缩与 runtime 准入**：会话上下文变长交给各 runtime 原生压缩，Host 不另设轮数上限。不支持 reader 与续接的 runtime（durable Pi、Cursor、OpenCode v2）不进入执行者白名单；白名单内 runtime（非 durable Pi、Claude Code、Codex、agy）均须通过跨 Turn 续接与四类降级实测。
+- **上下文压缩与 runtime 准入**：会话上下文变长交给各 runtime 原生压缩，Host 不另设轮数上限。只有声明 `readerResourceFolders: true`、`capabilities.resume: true` 且 `!capabilities.durableLane` 的 adapter（非 durable Pi、Claude Code、Codex、agy）进入执行者白名单；durable Pi、dsh、Grok、Cursor、OpenCode v2 不进入执行者白名单。白名单内 runtime 均须通过跨 Turn 续接与四类降级实测。
 
 **D5. `bot-turn-outcome.v3` 动作契约与预算拆分（R1、R3、R4、R6、R8、#2751）。**
 
@@ -110,13 +107,13 @@ appliesTo:
 
 - **星形通信**：线程之间不直接通信，所有跨线程协同通过 `main` 中转。这条限制保护「协调者掌握全局进展且来回预算有界，不出现线程间无界互相触发」的不变量；线程需要其他线程配合时，经回报告知 `main`，由 `main` 决定是否调用 `message_thread` 或 `open_thread`。
 - **线程 → `main`（回报 inbox）**：
-  - 执行者线程的一个 Turn 结束时，若线程状态变为 `ready_for_review`、`needs_you`（含失败或 `provider_exhausted`），或本次执行触发 `memory_warning` 审计警告，K8 向 `main` 的 inbox 投入一封不可变回报：`{ threadId, status, reason, summary, turnId }`。
+  - 执行者线程的一个 Turn 结束时，若线程状态变为 `ready_for_review`、`needs_you`（含失败或 `provider_exhausted`），或本次执行触发 `memory_warning` 审计警告，K8 向 `main` 的 inbox 投入一封不可变回报：`{ threadId, status, reason, summary, turnId }`，并保留其来源 root（不新增 outcome schema 字段）。
   - `summary` 是回报生成时的文本快照（≤ 300 码位），独立保存，不依赖被引用 Turn 是否已被保留窗口回收。
   - `status_note` 不投入 inbox，也不起回报 Turn，只刷新 `main` 的线程总览。
-- **回报合并与消费**：
-  - inbox 去抖 3 秒；
-  - `main` 同时至多存在一个未派发的回报 Turn（`source: 'thread_report'`），去抖窗内或派发前到达的新回报并入它；
-  - owner 发往 `main` 的输入 Turn 顺带消费 inbox 中全部待处理回报，不再另起回报 Turn。
+- **回报合并与消费（按 root 隔离）**：
+  - inbox 按 root 去抖 3 秒；
+  - 对每个 root，`main` 同时至多存在一个未派发的回报 Turn（`source: 'thread_report'`），去抖窗内或派发前到达的同 root 新回报并入它，并在该 root 下运行与计费；不同 root 的回报分别生成各自的回报 Turn（由 `main` 依次处理）；
+  - owner 发往 `main` 的输入 Turn 只消费与自己同 root 的待处理回报，不再另起该 root 的回报 Turn；其他 root 的待处理回报在 `main` 的 `threads` 总览中作为只读上下文可见但不被消费，owner 输入 Turn 的动作只计在 owner 输入的 root 名下，其他 root 的回报仍各自按其 root 生成并执行自己的回报 Turn。
 - **`main` → 线程**：
   - 转达协调指令或补充上下文用 `message_thread`（`bot` authority，后台 Turn）；
   - 转交 owner 原话用 `forward_to_thread`（整条引用转发，可附 `note`，保持 owner authority）。
@@ -152,7 +149,7 @@ appliesTo:
   | 本线程发起、未结的委派 | 按 `cancel_delegation` 取消；后续到达的回复按 `delegation_cancelled` 拒绝 |
   | open `InputBatch` | 丢弃，输入记为被拒并显示原因 |
   | `action_result` | 记账，不再起 Turn |
-  | 会话固定与工作区 | 等正在执行的 Turn 结束并释放工作区后，再取消 `Daemon.pinReaderSessions` 固定并清理线程的 git worktree（若有）；没有执行中的 Turn 时立即清理 |
+  | 会话固定与工作区 | 记录持久 `ThreadCleanupIntent`（`waiting_turn` → `ready`，由 `readyThreadCleanups()` / `completeThreadCleanup()` 消费）：等正在执行的 Turn 结束并释放工作区后，再取消 `Daemon.pinReaderSessions` 固定并经 `reclaimReleasedReaderWorktrees` 清理线程的 git worktree（若有）；没有执行中的 Turn 时立即进入 `ready` |
 
   `reopenThread` 只把线程恢复为 `open`，不恢复上述任何一项，重开后的新 Turn 从新会话开始（D4）。
 
@@ -166,10 +163,10 @@ appliesTo:
 **D9. 线程状态纯函数与生命周期（R6）。**
 
 - `./rules` 导出纯函数 `threadStatus(thread, facts)`。状态永不存储、永不缓存，每次都由当前事实现算。
-- 返回状态优先序：`resolved` > `needs_you` > `working` > `waiting` > `ready_for_review` > `idle`，附结构化 `reason`，并在状态旁暴露并列事实（`memory_warning`、`session_reset`）。
+- 返回状态优先序：`resolved` > `needs_you` > `working` > `waiting` > `ready_for_review` > `idle`，附结构化 `reason`，并在非 `resolved` 状态旁暴露并列事实（`unread`、`memoryWarning`、`sessionReset`）。
 - 各状态判定与结构原因：
   - `resolved`：当且仅当 `Thread.state === 'closed'`；
-  - `needs_you`：未答 `ask_user`、待批卡片、`blocked` Turn、`failed`（最后结束的 Turn 失败且之后无成功；owner 主动取消的归 `idle`）、`provider_exhausted`（运行中遇额度耗尽等待更换 provider）；
+  - `needs_you`：未答 `ask_user`、待批卡片、运行中 reader Turn 的实时工具审批（`tool_approval`，`{ kind: 'tool_approval', taskId, approvalId }`）、`blocked` Turn、`provider_exhausted`（运行中遇额度耗尽等待更换 provider）、`failed`（最后结束的 Turn 失败且之后无成功；owner 主动取消的归 `idle`）；
   - `working`：正在执行的 Turn、正在执行的外部操作卡片；
   - `waiting`：排队中的 Turn、`concurrency_full`（因 Bot 并发或设备槽位已满暂未提交）、open batch、本线程未结委派；
   - `ready_for_review`：仅适用于非 `main` 线程；当线程最近一次结束的 Turn 的 `endSeq > lastViewedSeq` 时进入（所有终止路径均写 `endSeq`）。**`main` 永不进入 `ready_for_review`**，只使用未读标记；
@@ -188,7 +185,7 @@ appliesTo:
 - **IM 通知（R9）**：IM 渠道只承载 `main` 的对话与提问。不发送每 Turn 一条的线程通知；执行者线程的进展与结论经回报由 `main` 自然回复进 IM；只有当某个执行者线程进入 `needs_you` 时，向 IM 发送一条带线程标题、原因与打开链接的通知，回答、确认与后续操作在应用内完成。
 - **Main Bot 与 Captain（R10）**：
   - 保留 Main Bot 角色，`mainBot` 字段、`setMainBot`、`set_main_bot`、`requireMain` 与 `docs/spec.md` §8.8 的命名和语义保持不变。
-  - 每个 Bot 各有自己的性格、职责与线程；Main Bot 不是其他 Bot 的上级，只多一项在非 Room 的 owner 权限 Turn 下管理团队（新建、修改、删除其他 Bot 及为其他 Bot 建 routine）的权限。不另设「默认 Bot」字段。
+  - 每个 Bot 各有自己的性格、职责与线程；Main Bot 不是其他 Bot 的上级，只多一项在非 Room 的 owner 权限 `main` Turn 下管理团队（新建、修改、删除其他 Bot，创建与更新 Room，记录 `team_note` 与跨 Bot 取消委派）的权限。不另设「默认 Bot」字段。
   - 首次运行时 Host 创建的唯一初始 Bot 叫 **Captain**，它就是 Main Bot（配通用协调者 persona；名字可由用户修改），其余 Bot 由用户自行定义。
   - 委派取消权限：发起委派的 Bot 可在发起线程内通过 `cancel_delegation` 取消自己发起的委派；Main Bot 在 owner 权限的 `main` Turn 仍可取消其他 Bot 的委派；owner 随时可取消任意委派。
 
@@ -207,7 +204,7 @@ appliesTo:
   - K8 账本格式：`K8_FORMAT = 9`；
   - 托管示例存储：`STORE_VERSION = 8`；
   - owner 切换导出：`SWITCH_EXPORT_VERSION = 4`（仅接受版本 4）；
-  - 桌面端 store schema 与 bridge 版本随实现各递增 1。
+  - 桌面端 store schema 为 `SCHEMA_VERSION = 13`，bridge 版本为 `BRIDGE_VERSION = 23`。
 - `check:api-surface`、`check:version-authority`、`check:upgrade-manifest` 必须通过；升级清单写明旧格式账本与存储需新建。
 
 **D12. 对下游的限制、保护的不变量与合规做法。**
@@ -221,9 +218,9 @@ appliesTo:
 3. **Bot 表情回应（`react`）只能经 Turn outcome 在 Turn 末落地，不提供 owner 写入接口，也不在 Host 另存副本。**
    - 保护的不变量：回应作为账本单一事实，与模型上下文回显和保留窗口完全一致。
    - 下游做法：在 offer 中开放 `react` 片段，界面在人类输入消息行按 `ThreadsState.reactions` 与 `reactionMessageKey` 的顺序只读展示。
-4. **`main` Turn 不开放写文件、shell、`confirmable_action` 与自委派续跑。**
+4. **`main` Turn 不开放 `confirmable_action` 与自委派续跑，写文件与 shell 按 runtime 的 `coordinator` 能力限制。**
    - 保护的不变量：协调者保持只读、低风险、随时有槽响应用户；所有修改与外部效应都落在带独立工作区和权限边界的执行者线程内。
-   - 下游做法：需要修改文件或触发外部操作时，由 `main` 经 `open_thread` / `message_thread` 交给执行者线程执行，进展通过回报自动回到 `main`。
+   - 下游做法：依据 `RuntimeAdapterDescriptor.coordinator: 'tools-off' | 'prompt-only'` 选用协调者 runtime（Claude Code 与普通 Pi 关闭原生写文件与 shell；Codex 启用只读沙盒；agy 以协调者提示词、技能与事后记忆审计约束，运行时强制限制由 [#2874](https://github.com/Ancienttwo/byok-sdk/issues/2874) 跟踪）；需要修改文件或触发外部操作时，由 `main` 经 `open_thread` / `message_thread` 交给执行者线程执行，进展通过回报自动回到 `main`。
 5. **并发上限由 K8 槽位计数控制，不得把 daemon 的 `agent_home_reader_busy` 拒绝当排队机制。**
    - 保护的不变量：排队状态对用户可见（`waiting: concurrency_full`），且不会触发 K4 的 5 分钟退避与 offer 过期失败。
    - 下游做法：通过配置 `BOT_THREAD_CONCURRENCY` 与设备并发（同步配置 daemon 的 reader 上限与任务并发上限）调节并发度。
@@ -247,7 +244,7 @@ appliesTo:
 
 - 只支持 `bot-turn-outcome.v3`，daemon 对未知 `bot-turn-outcome.*` 合约名在 claim 前拒绝（D5）。
 - `K8_FORMAT = 9`、托管 `STORE_VERSION = 8`、`SWITCH_EXPORT_VERSION = 4` 与桌面端存储均不写迁移器，旧格式 fail-closed 拒绝（D11）。
-- 输入与转发一律显式携带 `threadId`，不设隐式缺省路由；不设「单对话模式」开关；IM 渠道不发逐 Turn 线程通知；执行者线程一律并行执行，默认自主度为 `act`。
+- 输入与转发一律显式携带 `threadId`，不设隐式缺省路由；不设「单对话模式」开关；IM 渠道不发逐 Turn 线程通知；执行者线程一律并行执行，默认自主度为 `auto`。
 
 **第一性原理。** 用户要在一个 Bot 内同时推进多件任务且互不串线，同时保持人格与长期记忆统一。最小且自洽的架构是：一个 Bot 仍对应一个 Agent home 和唯一 writer（协调者 `main`），所有任务线程作为 `memory-reader` 在各自固定 run 目录里并行执行并跨 Turn 续接，通过星形双向信箱与 `main` 汇总和路由，由 K8 统一掌控单线程单活、并发槽位、状态计算与生命周期。
 
