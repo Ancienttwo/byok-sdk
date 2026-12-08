@@ -550,7 +550,8 @@ jobs:
           $volume = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:TEMP))
           if ($volume.DriveFormat -ne 'NTFS') { throw 'fixture temp drive is not NTFS' }
           Write-Output "$Token Windows $([Environment]::OSVersion.Version), NTFS $($volume.Name)"
-          $flags = @('--nocapture', '--test-threads=1')
+          # Keep one result line per test and retain passing test output.
+          $flags = @('--show-output', '--test-threads=1')
           if ($Token -eq 'standard') { $flags += @('--skip', 'symlink') }
           foreach ($name in (Get-Content (Join-Path $work 'bin\tests.txt'))) {
             & (Join-Path $work "bin\$name") @flags
@@ -574,8 +575,23 @@ jobs:
               Get-Content -Path $stdout, $stderr
               if ($child.ExitCode -ne 0) { throw "$token Rust NTFS checks failed: $($child.ExitCode)" }
               $output = Get-Content -Raw $stdout
-              foreach ($test in 'version_and_open_protocol', 'windows_open_with_junction_fixtures', 'windows_reparse_parent_swap_cannot_touch_outside_sentinel', 'windows_memory_result_barrier_fails_closed_on_ntfs', 'windows_append_runs_real_barriers_on_ntfs', 'windows_process_kill_at_each_barrier_point_on_ntfs', 'windows_process_kill_at_random_times_on_ntfs', 'windows_open_admits_only_local_ntfs', 'windows_remote_volume_query_on_smb_loopback') {
-                if ($output -notmatch "(?m)^test (?:[^ ]+::)?$test \.\.\.[\s\S]*?\bok\r?$") { throw "$token did not pass $test" }
+              $required = @(
+                'version_and_open_protocol',
+                'windows_open_with_junction_fixtures',
+                'windows_reparse_parent_swap_cannot_touch_outside_sentinel',
+                'windows_link_count_follows_path_identity_check',
+                'windows_memory_result_barrier_fails_closed_on_ntfs',
+                'windows_append_runs_real_barriers_on_ntfs',
+                'windows_process_kill_at_each_barrier_point_on_ntfs',
+                'windows_process_kill_at_random_times_on_ntfs',
+                'windows_open_admits_only_local_ntfs',
+                'windows_remote_volume_query_on_smb_loopback'
+              )
+              foreach ($test in $required) {
+                $success = "(?m)^test (?:\S+::)?$test \.\.\. ok\r?$"
+                if ($output -cnotmatch $success) {
+                  throw "$token did not pass $test"
+                }
               }
             }
           } finally {
