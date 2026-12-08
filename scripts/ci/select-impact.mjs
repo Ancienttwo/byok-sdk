@@ -910,7 +910,7 @@ export function selectImpact(paths, context = {}) {
       dirs.add(dir); continue;
     }
     if (dir === 'examples/desktop-bot-app'
-      && /^nsh-app\/ext\/byok-nsh-adapter\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/.test(relative)) {
+      && /^nsh-app\/ext\/byok-nsh-adapter\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|build\.rs|(?:src|tests)\/.+\.rs)$/.test(relative)) {
       dirs.add(dir); continue;
     }
     if (dir === 'examples/desktop-bot-app'

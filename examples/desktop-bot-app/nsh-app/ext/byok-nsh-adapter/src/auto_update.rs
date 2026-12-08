@@ -3,7 +3,7 @@
 //! The shell keeps the choice in the app data folder, beside `updates/`, so it holds while the Host cannot start.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
 
 use nsh_core::element::JsError;
@@ -53,8 +53,11 @@ fn write(dir: &Path, automatic: bool) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let temp = dir.join(format!("{FILE}.tmp"));
     let bytes = serde_json::to_vec(&Preference { automatic }).map_err(io::Error::other)?;
-    fs::write(&temp, bytes)?;
-    fs::File::open(&temp)?.sync_all()?;
+    // Sync the handle that wrote: Windows `FlushFileBuffers` refuses a read-only one.
+    let mut file = fs::File::create(&temp)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    drop(file);
     fs::rename(&temp, dir.join(FILE))
 }
 

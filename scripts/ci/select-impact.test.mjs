@@ -457,6 +457,7 @@ test('a platform family is selected only by a path it owns', () => {
     'nsh-app/ext/byok-nsh-adapter/Cargo.lock',
     'nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml',
     'nsh-app/ext/byok-nsh-adapter/src/lib.rs',
+    'nsh-app/ext/byok-nsh-adapter/build.rs',
     'scripts/nsh-pin.json',
     'scripts/nsh.mjs',
     'scripts/nsh.test.mjs',
@@ -469,7 +470,7 @@ test('a platform family is selected only by a path it owns', () => {
   }
   for (const path of [
     'examples/desktop-bot-app/nsh-app/ext/other/x.rs',
-    'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/build.rs',
+    'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/other.rs',
     'examples/desktop-bot-app/nsh-app/assets/tray/other.svg',
     'examples/desktop-bot-app/nsh-app/assets/icons/Other.png',
     'examples/desktop-bot-app/nsh-app/assets/fonts/Other.ttf',
