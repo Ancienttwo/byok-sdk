@@ -1549,6 +1549,22 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       ]);
     });
 
+    test("a name typed back while its first save is still running is saved once that save lands", async () => {
+      const calls: Call[] = [];
+      const app = await openSettingsOnClaude(calls, (params) =>
+        params.name === "Bot b" ? new Promise((resolve) => setTimeout(() => resolve(null), TEXT_SAVE_DELAY_MS * 2)) : null);
+      const names = () => calls.filter((call) => call.method === "bot.save").map((call) => call.params.name);
+      await app.clear("id:bot-settings-name");
+      await app.type("id:bot-settings-name", "Bot b");
+      await app.waitUntil(() => names().length === 1);
+      await app.clear("id:bot-settings-name");
+      await app.type("id:bot-settings-name", "Bot a");
+      await app.press("id:inspector-tab-settings-close");
+      await app.waitFor("id:bot-settings", { state: "gone" });
+      await app.waitUntil(() => names().length === 2, { timeout: 8000 });
+      expect(names()).toEqual(["Bot b", "Bot a"]);
+    });
+
     const WORK_KEY = { id: "pi:work", label: "Work key", runtime: "pi", mcpToolsets: true, skills: true, keyProfile: true, resources: true };
     const profileShell = (calls: Call[], pi: RuntimeView) =>
       conversationShell(calls, () => ({ ...snapshot([]), models: [...PICKER_MODELS, WORK_KEY] }), () => null, () => MEMORY, () => device([pi]));

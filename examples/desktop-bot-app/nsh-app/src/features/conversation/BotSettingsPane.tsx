@@ -90,34 +90,55 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
 
   /**
    * Saves `patch` over the profile as last saved when the save runs, not when it was asked for, so a queued change never
-   * puts back a field that an earlier save in the queue changed. `selection` carries the library revision of a changed
-   * toolset or skill selection. Name and role in `saved` are always the last valid ones, so a switch or picker saves
-   * while a required field is being retyped.
+   * puts back a field that an earlier save in the queue changed, and a patch equal to what is saved by then sends nothing.
+   * `selection` carries the library revision of a changed toolset or skill selection. Name and role in `saved` are always
+   * the last valid ones, so a switch or picker saves while a required field is being retyped. `onFailed` runs when the
+   * Host refuses or the call fails.
    */
-  const saveProfile = (patch: Partial<Saved>, selection: { toolsets?: string; skills?: string } = {}) => enqueue(async () => {
+  const saveProfile = (
+    patch: Partial<Saved>,
+    selection: { toolsets?: string; skills?: string } = {},
+    onFailed?: () => void,
+  ) => enqueue(async () => {
     const last = untracked(saved);
     const next = { ...last, ...patch };
-    await saveBot({
-      id: botId,
-      name: next.name,
-      role: next.role,
-      persona: next.persona,
-      model: next.model,
-      ...(selection.toolsets === undefined ? {} : { toolsets: next.toolsets, toolsetsRevision: selection.toolsets }),
-      ...(selection.skills === undefined ? {} : { skills: next.skills, skillsRevision: selection.skills }),
-      ...(next.dreaming === last.dreaming ? {} : { dreaming: next.dreaming }),
-    });
+    const changed = (Object.keys(patch) as (keyof Saved)[])
+      .some((key) => JSON.stringify(next[key]) !== JSON.stringify(last[key]));
+    if (!changed) return;
+    try {
+      await saveBot({
+        id: botId,
+        name: next.name,
+        role: next.role,
+        persona: next.persona,
+        model: next.model,
+        ...(selection.toolsets === undefined ? {} : { toolsets: next.toolsets, toolsetsRevision: selection.toolsets }),
+        ...(selection.skills === undefined ? {} : { skills: next.skills, skillsRevision: selection.skills }),
+        ...(next.dreaming === last.dreaming ? {} : { dreaming: next.dreaming }),
+      });
+    } catch (error) {
+      onFailed?.();
+      throw error;
+    }
     saved.set(next);
   });
 
+  // The text last handed to the queue: typing is queued only when it differs, and whether it is sent is decided when
+  // the save runs (above). A failed text save forgets it, so the next flush tries the typed text again.
+  type TextFields = Pick<Saved, "name" | "role" | "persona">;
+  const textOf = (value: Saved): TextFields => ({ name: value.name, role: value.role, persona: value.persona });
+  let queuedText: TextFields = textOf(fromBot(props.bot));
   const flushText = () => {
     clearTimeout(textTimer);
     textTimer = undefined;
     const next = untracked(draft);
-    const last = untracked(saved);
     if (missing(next)) return;
-    if (next.name === last.name && next.role === last.role && next.persona === last.persona) return;
-    void saveProfile({ name: next.name, role: next.role, persona: next.persona });
+    const text = textOf(next);
+    if (text.name === queuedText.name && text.role === queuedText.role && text.persona === queuedText.persona) return;
+    queuedText = text;
+    void saveProfile(text, {}, () => {
+      queuedText = textOf(untracked(saved));
+    });
   };
   const editText = (patch: Partial<Pick<Saved, "name" | "role" | "persona">>) => {
     draft.update((current) => ({ ...current, ...patch }));
