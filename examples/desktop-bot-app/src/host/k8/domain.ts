@@ -190,23 +190,23 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       }));
     const exhaustedByKey = new Map(activeExhausted.filter(mark => mark.deviceId === deviceId).map(mark => [mark.provider, mark] as const));
     const models: ProviderModelView[] = [...catalog.choices, ...catalog.providers].map(choice => {
-      const template = catalog.models[choice.id];
-      const listed = choice.keyProfile ? undefined : modelLists.get(choice.runtime);
-      const target = template?.payload.target;
-      const selection = target?.lane === 'harness' ? target.selection : undefined;
-      // Match the Claude launcher's selector precedence: native id first, then resolved id; default only for that selection.
+      // `choices` and `providers` are the catalog's own rows: each has its template.
+      const template = catalog.models[choice.id]!;
+      const { target } = template.payload;
+      const selection = target.lane === 'harness' ? target.selection : undefined;
+      // The row's model in its runtime's list, matched as the Claude launcher pins one: native id first, then resolved
+      // id; the runtime's default for a device-default row. A key-profile row names no listed model.
+      const listed = selection?.mode === 'subscription' || selection?.mode === 'device-default' ? modelLists.get(choice.runtime) : undefined;
       const model = selection?.mode === 'subscription'
         ? listed?.find(entry => entry.id === selection.modelId) ?? listed?.find(entry => entry.resolvedId === selection.modelId)
-        : selection?.mode === 'device-default'
-          ? listed?.find(entry => entry.default === true || entry.id === 'default')
-          : undefined;
+        : listed?.find(entry => entry.default === true || entry.id === 'default');
       const modelUnavailable = listed === undefined ? undefined : model === undefined ? 'not_listed' : model.disabled?.reason;
       const descriptor = context.runtime.describe(deviceId, choice.runtime);
       const executor = descriptor?.readerResourceFolders === true
         && descriptor.capabilities.resume === true
         && descriptor.capabilities.durableLane !== true;
       const overlay = configuration.overlays && Object.hasOwn(configuration.overlays, choice.id) ? configuration.overlays[choice.id] : undefined;
-      const effective = mergeModelProfile(template?.logicalModelId, overlay);
+      const effective = mergeModelProfile(template.logicalModelId, overlay);
       const rawUsage = usage[hash([deviceId, choice.runtime])];
       const quota: ProviderQuotaSummary | undefined = rawUsage === undefined ? undefined : rawUsage.kind === 'available'
         ? {
@@ -225,14 +225,14 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         id: choice.id,
         label: choice.label,
         runtime: choice.runtime,
-        ...(template?.logicalModelId === undefined ? {} : { logicalModelId: template.logicalModelId }),
+        ...(template.logicalModelId === undefined ? {} : { logicalModelId: template.logicalModelId }),
         ...(descriptor?.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
         executor,
         effort: descriptor?.supportsEffort === true,
         ...(descriptor?.supportsEffort === true && model?.effortLevels?.length ? { effortLevels: model.effortLevels } : {}),
         ...(model?.displayName === undefined ? {} : { modelName: model.displayName }),
         ...(modelUnavailable === undefined ? {} : { modelUnavailable }),
-        admitted: template !== undefined && context.runtime.turnAdmitted(template),
+        admitted: context.runtime.turnAdmitted(template),
         keyProfile: choice.keyProfile,
         effective,
         ...(quota === undefined ? {} : { quota }),
