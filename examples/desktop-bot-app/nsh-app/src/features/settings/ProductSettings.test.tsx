@@ -328,8 +328,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:usage-popover-claude >> text:· Max")).toBe(true);
     expect(app.shows("id:usage-popover-codex-signed-out")).toBe(true);
     expect(app.accessibility("id:usage-popover-pi")?.label).toBe("Pi, —");
-    // Compact only: no account to add, no detail pane.
-    expect(app.shows("text:/Add another account/")).toBe(false);
+    expect(app.shows("id:usage-popover-add-account >> text:Add another account")).toBe(true);
 
     await app.press("id:usage-popover-refresh");
     await app.waitUntil(() => calls.some((call) => call.method === "usage.refresh"));
@@ -342,6 +341,11 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.press("id:usage-chip");
     await app.press("id:usage-popover-details");
     await app.waitFor("id:usage-page");
+    // Adding an account starts on AI accounts, where the person picks which AI.
+    await app.press("id:settings-back");
+    await app.press("id:usage-chip");
+    await app.press("id:usage-popover-add-account");
+    await app.waitFor("id:settings-page-agents");
   });
 
   test("moving between other pages reads no quota; entering Usage reads it once", async () => {

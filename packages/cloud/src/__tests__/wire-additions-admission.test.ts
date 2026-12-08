@@ -197,6 +197,7 @@ async function deviceWith(capabilities: readonly string[], payload?: Record<stri
       selectionModes: [selection.mode], effort: target.effort !== undefined,
       ...(target.serviceTier === undefined ? {} : { serviceTier: true }),
       ...(target.serviceTierFallback === undefined ? {} : { serviceTierFallback: true }),
+      ...(target.account === undefined ? {} : { accounts: true }),
       ...(selection.mode === 'byok' ? { byokProviderId: selection.providerId } : {}),
     };
     const executor = { id: harnessId, capabilities };

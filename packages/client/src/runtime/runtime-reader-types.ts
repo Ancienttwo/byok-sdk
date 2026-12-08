@@ -3,6 +3,16 @@ export interface RuntimeReadOptions {
   readonly signal?: AbortSignal;
 }
 
+/** An account quota read. */
+export interface RuntimeAccountUsageOptions extends RuntimeReadOptions {
+  /**
+   * Reads the sign-in kept in this configuration directory (ADR-066): the
+   * adapter's `descriptor.accounts.configDirEnv` is set to it. Absent: the
+   * runtime's own default sign-in.
+   */
+  readonly configDir?: string;
+}
+
 export interface RuntimeListModelsOptions extends RuntimeReadOptions {
   /** Re-read the catalog even when this adapter has a cached result for the installation. */
   readonly refresh?: boolean;
