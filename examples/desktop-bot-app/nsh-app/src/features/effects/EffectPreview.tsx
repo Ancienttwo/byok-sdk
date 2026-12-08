@@ -1,18 +1,19 @@
 import { Scroll, Text, View } from "nsh";
 import { formatDate, t } from "../../i18n.ts";
 import type { EffectPreviewRecord, EffectsSessionView } from "../../../../src/host/effects/types.ts";
-import { closeEffectsSession, computerAccess, effectsView, hostReady, requestComputerAccess, selectedThread } from "../../store.ts";
+import { closeEffectsSession, computerAccess, effectsView, hostReady, requestComputerAccess, focusThread } from "../../store.ts";
 import { createCommand } from "../conversation/command.ts";
 import { Button } from "../../ui/index.ts";
 import { EffectShot } from "./EffectShot.tsx";
 
 /**
- * Preview with no widget or report open (DESIGN.md §26, ADR-058 D6): what the shown thread did in the browser or on the
+ * Preview with no widget or report open (DESIGN.md §26, ADR-058 D6): what the thread in focus (the right panel's
+ * thread, else the Bot's `main`) did in the browser or on the
  * computer, newest first, each with its screenshot, and the sessions that serve this Bot with Close. Nothing is embedded
  * or streamed: the screenshots are the runner's canonical PNGs.
  */
 export function EffectPreview(props: { emptyText: string }) {
-  const thread = () => selectedThread();
+  const thread = () => focusThread();
   const records = () => {
     const id = thread()?.threadId;
     return id === undefined ? [] : [...(effectsView()?.threadPreviews[id] ?? [])].reverse();

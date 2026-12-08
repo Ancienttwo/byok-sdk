@@ -71,7 +71,6 @@ export interface ApplicationMenuBuildOptions extends TrayMenuBuildOptions {
   /** All (the board) shows in the centre. */
   readonly boardShown: boolean;
   /** A thread other than the selected Bot's `main` shows: Back to Main can act (DESIGN.md §25). */
-  readonly canOpenMain: boolean;
   /** The Threads tab lists a thread before / after the one shown: Previous Thread / Next Thread can act. */
   readonly canPreviousThread: boolean;
   readonly canNextThread: boolean;
@@ -86,7 +85,6 @@ export interface ApplicationMenuBuildOptions extends TrayMenuBuildOptions {
   readonly onToggleInspector: () => void;
   readonly onShowInspectorTab: (tab: InspectorTab) => void;
   readonly onShowAll: () => void;
-  readonly onMainThread: () => void;
   readonly onPreviousThread: () => void;
   readonly onNextThread: () => void;
   readonly onSelectBot: (id: string) => void;
@@ -217,13 +215,6 @@ export function buildApplicationMenuItems(options: ApplicationMenuBuildOptions):
         { type: "separator" },
         // Board > Bot > Thread (DESIGN.md §25): All, then the selected Bot's threads in its Threads tab's order.
         { label: t("menu.showAll"), shortcut: "mod+0", when: "auto", checked: options.boardShown, onSelect: options.onShowAll },
-        {
-          label: t("menu.mainThread"),
-          shortcut: "mod+[",
-          when: "auto",
-          disabled: !options.canOpenMain,
-          onSelect: options.onMainThread,
-        },
         {
           label: t("menu.previousThread"),
           shortcut: "mod+shift+[",

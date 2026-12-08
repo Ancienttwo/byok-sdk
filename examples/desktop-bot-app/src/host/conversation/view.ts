@@ -6,6 +6,7 @@ import type { HostItem } from '../../widgets/types.ts';
 import type { BotRow, ReportItemId, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 import type { InlineApproval } from '../task-links.ts';
 import { ARTIFACT_SLOT, newestFirst, type ArtifactKey } from '../threads/artifacts.ts';
+import type { ThreadReportPart } from '../threads/report.ts';
 import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/project.ts';
 import type { CardItem } from './card-types.ts';
 
@@ -101,6 +102,8 @@ export interface PromptItem {
   readonly text: string;
   /** A forward: who wrote the quoted message, the thread it was in, and the forwarder's note. */
   readonly forward?: { readonly author: 'owner' | 'bot'; readonly from?: { readonly botId: string; readonly threadId: string; readonly title: string | null }; readonly note?: string };
+  /** A `thread_report`: each thread's report in plain parts; `text` is then the summaries alone, never K8's framed request. */
+  readonly reports?: readonly ThreadReportPart[];
   readonly folded: boolean;
 }
 

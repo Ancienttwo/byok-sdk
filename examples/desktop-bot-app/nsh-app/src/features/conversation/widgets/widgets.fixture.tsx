@@ -127,7 +127,7 @@ function StageCard(props: { item: HostItem; allowedOrigins?: readonly string[] }
         item={props.item}
         tab={tab()}
         onTabChange={(next) => tab.set(next)}
-        onExpand={(restoreFocus, next) => openWidgetDetail(BOT, props.item.id, next, restoreFocus)}
+        onExpand={(restoreFocus, next) => openWidgetDetail(BOT, "fixture-thread", props.item.id, next, restoreFocus)}
         priceConvention={priceConvention()}
         allowedOrigins={props.allowedOrigins}
         draft={draft()}
