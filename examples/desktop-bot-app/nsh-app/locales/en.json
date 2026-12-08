@@ -1566,7 +1566,6 @@
   "usage.popover.title": "Usage",
   "usage.popover.details": "Usage details",
   "usage.popover.accounts": "Manage accounts…",
-  "usage.chip.share": "%{agent} %{share}",
   "usage.short.days": "%{days}d %{hours}h",
   "usage.short.hours": "%{hours}h %{minutes}m",
   "usage.short.minutes": "%{minutes}m",
