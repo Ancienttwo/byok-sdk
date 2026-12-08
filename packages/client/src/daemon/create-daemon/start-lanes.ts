@@ -6,7 +6,7 @@ import { createProviderProvisioningNoticeProcessor } from '../provider-provision
 import { createAgentMemoryIntentProcessor } from '../agent-memory-intent.js';
 import { InputPreparationCompletionClient } from '../input-preparation-completion-client.js';
 import { createRemoteInputPreparationHandler } from '../input-preparation-remote.js';
-import { HARNESS_SERVICE_TIER_CAPABILITY, INPUT_IMAGES_CAPABILITY } from '@byok-sdk/protocol/constants';
+import { HARNESS_SERVICE_TIER_CAPABILITY, INPUT_IMAGES_CAPABILITY, RUNTIME_ACCOUNTS_CAPABILITY } from '@byok-sdk/protocol/constants';
 import { BlobClient } from '../blob-client.js';
 import { SealedTasks } from '../sealed-task.js';
 import type { DaemonScope } from './scope.js';
@@ -42,6 +42,9 @@ export function composeStartLanes(daemonScope: DaemonScope, run: Pick<StartRun, 
   }
   if (run.harnesses.some(({ capabilities }) => capabilities.serviceTier === true)) {
     capabilities.push(HARNESS_SERVICE_TIER_CAPABILITY);
+  }
+  if (run.harnesses.some(({ capabilities }) => capabilities.accounts === true)) {
+    capabilities.push(RUNTIME_ACCOUNTS_CAPABILITY);
   }
   const agentHomeProjectionCompletion = agentHomeManager?.supportsTaskFreeProjection() === true
     ? new AgentHomeProjectionCompletionClient({

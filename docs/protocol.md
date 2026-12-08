@@ -312,6 +312,7 @@ with more items than the given threshold.
 | `session.mode: 'fresh'` | `agent-egress-fresh-session` |
 | `preparation` | `agent-input-preparation-v9` |
 | `target.serviceTier` or `target.serviceTierFallback` | `harness-service-tier` |
+| `target.account` | `runtime-accounts` |
 | `sealing` | `sealed-payload-v1` (generated from the split table, §2.5) |
 | `sealing.categories` includes `agent-message` or `memory-projection` | `sealed-payload-v2` |
 
@@ -818,6 +819,7 @@ type ExecutionTarget =
   | {
       lane: 'harness'; harnessId: string; selection: HarnessSelection;
       effort?: string; serviceTier?: string; serviceTierFallback?: 'default';
+      account?: string; // UUID of a device-managed sign-in (ADR-066)
     };
 ```
 
@@ -836,6 +838,14 @@ for the fields present. Each bit is optional in discovery. Within wire v8,
 receivers published before the service-tier addition stripped both bits. A
 queued offer whose device no longer advertises the required support is
 declined before claim.
+
+`account` names one device-managed sign-in of the harness (ADR-066). Plain
+and sealed offers check the device flag `runtime-accounts` and the named
+harness's `capabilities.accounts` bit, and refuse it with a `byok` or
+`byok-profile` selection. The device runs the account from its own
+configuration directory and declines an account it does not hold
+(`account_unavailable`); it never substitutes another sign-in. An absent
+`account` runs the harness's own default sign-in.
 
 Codex and Claude verify the effective tier before sending the first prompt. An
 explicit fallback permits an applied `default` report from the same runtime.
@@ -4709,7 +4719,7 @@ an already delivered identity is refused even after mailbox retention.
   descriptors. Each has an ID, optional version, and capabilities including
   supported selection modes. The authenticated hello replaces the previous
   device snapshot. It carries no credentials, environment values or paths.
-- `target: { lane: 'harness', harnessId, selection, effort?, serviceTier?, serviceTierFallback? }` identifies the
+- `target: { lane: 'harness', harnessId, selection, effort?, serviceTier?, serviceTierFallback?, account? }` identifies the
   requested harness and configuration. The Host checks the device’s advertised
   inventory before reserving an attempt. `auto` lets the device choose among
   advertised harnesses that support `device-default`.

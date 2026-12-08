@@ -172,6 +172,11 @@ export interface SyncOptions<R extends ContextRoutine> {
    * guidance and, while connected, the `watch_*` branches. Absent: the Host has no watches.
    */
   watch?: WatchContext;
+  /**
+   * Capability (ADR-066 D4): whether the Turn's provider can still run on another account of the same AI after its
+   * account ran out of quota. Absent: a quota failure ends the Turn.
+   */
+  anotherAccount?(turn: Turn): boolean;
 }
 /**
  * What the store writes for one Turn:
@@ -210,6 +215,8 @@ function blockTurn(state: Pick<SyncState<FreezeExecution>, 'team'>, turn: Turn, 
 /** Host-resolved execution after provider and coordinator admission. */
 export type ResolveTurnExecution<E extends FreezeExecution> = (turn: Turn) => {
   execution: E; provider?: string; session?: SessionSelection; sessionReset?: SessionResetReason;
+  /** ADR-066 D4: the account the thread's offer runs on (null: the runtime's default sign-in). */
+  account?: string | null;
 } | { reason: string };
 
 /** Syncs one Turn with its intent: freezes the offer of a Turn without an intent, or settles the Turn of a concluded intent. */
@@ -382,6 +389,9 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   }
   state.schemas[turn.id] = schema;
   if (selected?.provider !== undefined) turn.provider = selected.provider;
+  if (selected?.account !== undefined && turn.threadId !== undefined && state.threads[turn.threadId]) {
+    state.threads[turn.threadId]!.account = selected.account;
+  }
   if (!routineThread && selected?.sessionReset !== undefined) turn.sessionReset = selected.sessionReset;
   const base = executionBot.execution;
   const { coordinator: _templateCoordinator, ...payload } = base.payload;

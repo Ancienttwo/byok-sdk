@@ -1,6 +1,7 @@
 // `TaskRunner` members that select the runtime adapter and prepare its
 // operation for an offer (see ./support.ts for how a member module runs).
 import path from 'node:path';
+import { accountEnvironment } from '../../runtime/runtime-readers.js';
 import { projectResolvedSkills } from '../skill-projection.js';
 import { PathMutationGateBusyError } from '../../util/path-mutation-gate.js';
 import { awaitAdmission } from '../admission-wait.js';
@@ -154,9 +155,18 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   // admission, so the admission-time MCP probes below see exactly what the
   // runtime path sees. One computation, both phases. A failed login-shell
   // capture leaves no environment to run in: a scratch-free decline.
+  // ADR-066 D4: a named account runs from its own configuration directory; an account this device does not hold is
+  // refused, never replaced by another sign-in.
+  const account = target.lane === 'harness' ? target.account : undefined;
+  const accountConfigDir = account === undefined ? undefined : this['deps'].accountConfigDir?.(pick.descriptor.id, account);
+  if (account !== undefined && accountConfigDir === undefined) {
+    decline({ reason: `account_unavailable: runtime "${pick.descriptor.id}" has no account ${account} on this device`, retryable: false, code: 'bad_request' });
+    return undefined;
+  }
   let runtimeEnv: Record<string, string>;
   try {
     ({ env: runtimeEnv } = await pick.adapter.runtimeEnvironment());
+    runtimeEnv = accountEnvironment(pick.adapter, runtimeEnv, accountConfigDir);
   } catch (error) {
     if (!(error instanceof RuntimeEnvironmentUnavailableError)) throw error;
     decline({
@@ -496,6 +506,7 @@ function descriptorSupportsTarget(descriptor: RuntimeAdapterDescriptor, target: 
     effort: descriptor.supportsEffort === true,
     serviceTier: descriptor.supportsServiceTier === true,
     serviceTierFallback: descriptor.supportsServiceTierFallback === true,
+    accounts: descriptor.accounts !== undefined,
     byokProviderId: descriptor.byokProviderId,
   } }, target);
 }

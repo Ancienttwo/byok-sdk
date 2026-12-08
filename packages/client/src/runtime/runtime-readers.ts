@@ -6,7 +6,7 @@ import { sessionCredentialRedactor } from './claude-session-runtime.js';
 import { withQueryDeadline, type OwnQueryProcess } from './oar-process-tree.js';
 import { createOwnedLineProcessSpawn } from './owned-line-process.js';
 import type { ModelReader, OwnedReaderOptions, ReaderCommandOptions, ReaderCommandResult, UsageReader, VersionRefusal } from './oar-reader-contract.js';
-import type { RuntimeAccountUsage, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions } from './runtime-reader-types.js';
+import type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions } from './runtime-reader-types.js';
 
 export const RUNTIME_READ_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -62,13 +62,27 @@ type AuthenticatedModelReader = (
 ) => Promise<RuntimeModelCatalog>;
 
 /** Each adapter owns one cache entry for its current executable and version. */
+/**
+ * The runtime environment for one account's configuration directory (ADR-066).
+ * Refuses a directory for a runtime that declares no account variable, and a
+ * relative one: the runtime would resolve it against its working directory.
+ */
+export function accountEnvironment(adapter: RuntimeAdapter, env: Record<string, string>, configDir: string | undefined): Record<string, string> {
+  if (configDir === undefined) return env;
+  const variable = adapter.descriptor.accounts?.configDirEnv;
+  if (variable === undefined) throw new TypeError(`runtime "${adapter.descriptor.id}" does not run several accounts`);
+  if (!path.isAbsolute(configDir)) throw new TypeError('account configuration directory must be an absolute path');
+  return { ...env, [variable]: configDir };
+}
+
 export function createRuntimeReaders(adapter: RuntimeAdapter, config: ReaderConfig) {
   let cache: { key: string; catalog: RuntimeModelCatalog } | undefined;
-  const read = <T>(options: RuntimeReadOptions, query: (
+  const read = <T>(options: RuntimeAccountUsageOptions, query: (
     installation: Parameters<ModelReader>[0], reader: ActiveReader, key: string | undefined,
     redactValue: <Value>(value: Value) => Value, authenticate: AuthenticateReader,
   ) => Promise<T>, unsupported: (refusal?: VersionRefusal) => T) => boundRuntimeRead(options.signal, async (signal, stopped, own) => {
-    const { env: base } = await adapter.runtimeEnvironment();
+    const { env: runtimeEnv } = await adapter.runtimeEnvironment();
+    const base = accountEnvironment(adapter, runtimeEnv, options.configDir);
     signal.throwIfAborted();
     const { env, credentials, close } = await (config.environment?.(base) ?? { env: base });
     const children: { readonly exited: Promise<unknown> }[] = [];
@@ -163,7 +177,7 @@ export function createRuntimeReaders(adapter: RuntimeAdapter, config: ReaderConf
         return result;
       }, refusal => refusal ?? { kind: 'unsupported', reason: 'runtime installation unavailable' });
     },
-    accountUsage(options: RuntimeReadOptions, reader: UsageReader): Promise<RuntimeAccountUsage> {
+    accountUsage(options: RuntimeAccountUsageOptions, reader: UsageReader): Promise<RuntimeAccountUsage> {
       return read(options, async (installation, owned, _key, redactValue, authenticate) => {
         const run: OwnedReaderOptions['run'] = (command, args, commandOptions) => {
           const signal = commandOptions.signal === undefined || commandOptions.signal === owned.signal

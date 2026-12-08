@@ -103,7 +103,7 @@ export function directoryLayer(pkg, file) {
   if (pkg === 'client') {
     if (['bin', 'lifecycle', 'diagnostics', 'testing'].includes(dir)) return 3;
     if (dir === 'daemon') return 2;
-    if (['adapters', 'runtime', 'subagents', 'agent-memory', 'mcp', 'mcp-server'].includes(dir)) return 1;
+    if (['adapters', 'runtime', 'accounts', 'subagents', 'agent-memory', 'mcp', 'mcp-server'].includes(dir)) return 1;
     return 0;
   }
   if (pkg === 'cloud') {

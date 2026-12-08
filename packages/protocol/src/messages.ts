@@ -162,6 +162,8 @@ export const HarnessInfoSchema = z.object({
     effort: z.boolean(),
     serviceTier: z.boolean().optional(),
     serviceTierFallback: z.boolean().optional(),
+    /** Runs device-managed sign-ins named by `target.account` (ADR-066). */
+    accounts: z.boolean().optional(),
     byokProviderId: HarnessIdSchema.optional(),
   }).refine(caps => caps.selectionModes.includes('byok') === (caps.byokProviderId !== undefined),
     'byok requires one provider id')
@@ -383,6 +385,14 @@ export const HarnessSelectionSchema = z.discriminatedUnion('mode', [
 ]);
 export type HarnessSelection = z.infer<typeof HarnessSelectionSchema>;
 
+/**
+ * A device-managed sign-in of one harness (ADR-066): its own configuration
+ * directory on the device. Unique within the harness; an absent account names
+ * the harness's own default sign-in.
+ */
+export const RuntimeAccountIdSchema = z.uuid();
+export type RuntimeAccountId = z.infer<typeof RuntimeAccountIdSchema>;
+
 /** An offer uses device preference or explicitly names one advertised harness. */
 export const ExecutionTargetSchema = z.discriminatedUnion('lane', [
   z.strictObject({ lane: z.literal('auto') }),
@@ -393,6 +403,7 @@ export const ExecutionTargetSchema = z.discriminatedUnion('lane', [
     effort: ReasoningEffortSchema.optional(),
     serviceTier: ServiceTierSchema.optional(),
     serviceTierFallback: z.literal('default').optional(),
+    account: RuntimeAccountIdSchema.optional(),
   }).refine(target => target.serviceTierFallback === undefined || target.serviceTier !== undefined, {
     path: ['serviceTierFallback'], message: 'serviceTierFallback requires serviceTier',
   }),
@@ -408,6 +419,7 @@ export function harnessSupportsTarget(
     readonly serviceTier?: boolean;
     readonly serviceTierFallback?: boolean;
     readonly byokProviderId?: string;
+    readonly accounts?: boolean;
   } },
   target: ExecutionTarget,
 ): boolean {
@@ -418,6 +430,7 @@ export function harnessSupportsTarget(
     && (target.effort === undefined || capabilities.effort)
     && (target.serviceTier === undefined || capabilities.serviceTier === true)
     && (target.serviceTierFallback === undefined || capabilities.serviceTierFallback === true)
+    && (target.account === undefined || (capabilities.accounts === true && selection.mode !== 'byok' && selection.mode !== 'byok-profile'))
     && (selection.mode !== 'byok' || selection.providerId === capabilities.byokProviderId)
     && !harnessSelectionNeedsModel(selection, capabilities.defaultModelModes);
 }
