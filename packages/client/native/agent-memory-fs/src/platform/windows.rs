@@ -449,6 +449,10 @@ pub(crate) fn file_metadata(file: &File) -> io::Result<Metadata> {
     metadata(file.as_raw_handle())
 }
 
+pub(crate) fn file_link_count(file: &File, _: Metadata) -> io::Result<u64> {
+    Ok(information(file.as_raw_handle())?.nNumberOfLinks.into())
+}
+
 pub(crate) fn sync_file(file: &File) -> io::Result<()> {
     flush(file.as_raw_handle())
 }

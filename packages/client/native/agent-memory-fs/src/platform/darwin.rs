@@ -123,6 +123,10 @@ pub(crate) fn file_metadata(file: &File) -> io::Result<Metadata> {
     Ok(metadata_from_stat(fs::fstat(file)?))
 }
 
+pub(crate) fn file_link_count(_: &File, metadata: Metadata) -> io::Result<u64> {
+    Ok(metadata.links)
+}
+
 pub(crate) fn sync_file(file: &File) -> io::Result<()> {
     full_sync(file)
 }

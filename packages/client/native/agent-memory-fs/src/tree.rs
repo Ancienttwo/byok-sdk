@@ -107,16 +107,28 @@ thread_local! {
     pub(crate) static REFUSED_VOLUME_ENTRY: std::cell::Cell<Option<platform::Identity>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(all(test, windows))]
+type FilePathCheckHook = Box<dyn FnOnce()>;
+
+#[cfg(all(test, windows))]
+thread_local! {
+    pub(crate) static AFTER_FILE_PATH_CHECK: std::cell::Cell<Option<FilePathCheckHook>> = const { std::cell::Cell::new(None) };
+}
+
 fn verify_after_open(parent: &Directory, name: &OsStr, before: Metadata, after: std::io::Result<Metadata>) -> Result<Metadata, Failure> {
     let after = after.map_err(|_| Failure::unsafe_path())?;
     let post = parent.stat(name).map_err(|_| Failure::unsafe_path())?;
     if after.kind != before.kind || post.kind != before.kind || !before.same_file(after) || !before.same_file(post) {
         return Err(Failure::unsafe_path());
     }
+    #[cfg(all(test, windows))]
+    if before.kind == Kind::File && let Some(hook) = AFTER_FILE_PATH_CHECK.take() {
+        hook();
+    }
     Ok(after)
 }
 
-pub(crate) fn open_existing(parent: &Directory, name: &OsStr, access: Access) -> Result<Option<(File, Metadata)>, Failure> {
+fn open_existing(parent: &Directory, name: &OsStr, access: Access) -> Result<Option<(File, Metadata)>, Failure> {
     let Some(before) = platform::missing(parent.stat(name)).map_err(|_| Failure::io())? else { return Ok(None); };
     if before.kind != Kind::File {
         return Err(Failure::unsafe_path());
@@ -128,11 +140,14 @@ pub(crate) fn open_existing(parent: &Directory, name: &OsStr, access: Access) ->
 }
 
 pub(crate) fn open_single_link(parent: &Directory, name: &OsStr, access: Access) -> Result<Option<(File, Metadata)>, Failure> {
-    let file = open_existing(parent, name, access)?;
-    if file.as_ref().is_some_and(|(_, meta)| meta.links > 1) {
-        return Err(Failure::unsafe_path());
+    let opened = open_existing(parent, name, access)?;
+    if let Some((file, metadata)) = &opened {
+        let links = platform::file_link_count(file, *metadata).map_err(|_| Failure::unsafe_path())?;
+        if links > 1 {
+            return Err(Failure::unsafe_path());
+        }
     }
-    Ok(file)
+    Ok(opened)
 }
 
 #[derive(Default, Debug, Serialize)]
@@ -189,12 +204,13 @@ fn walk_pinned(directory: &Directory, prefix: &str, limit: usize, result: &mut W
                 walk_pinned(&child, &path, limit, result)?;
             }
             Kind::File => {
-                let (_, after) = open_existing(directory, &entry.name, Access::Read)
+                let (file, after) = open_existing(directory, &entry.name, Access::Read)
                     .map_err(|_| Failure::unsafe_path())?.ok_or_else(Failure::unsafe_path)?;
                 if !info.same_file(after) {
                     return Err(Failure::unsafe_path());
                 }
-                if after.links <= 1 {
+                let links = platform::file_link_count(&file, after).map_err(|_| Failure::io())?;
+                if links <= 1 {
                     result.paths.push(path.clone());
                 }
                 record(result, path, EntryKind::File);

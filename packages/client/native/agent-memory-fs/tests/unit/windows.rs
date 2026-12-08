@@ -3,7 +3,7 @@ use std::{cell::{Cell, RefCell}, fs, io, path::{Path, PathBuf}, process::Command
 use crate::barrier::{RELEASE, Steps};
 use crate::platform::{self, Directory};
 use crate::restore::cleanup;
-use crate::tree::walk;
+use crate::tree::{AFTER_FILE_PATH_CHECK, walk};
 
 use super::{Home, expect_error, identity, mutate, open, revision};
 
@@ -40,6 +40,31 @@ fn windows_root_identity_uses_native_handle_fields() {
     assert_eq!(expected.volume_serial, metadata.identity.volume.to_string());
     assert_eq!(expected.file_index, metadata.identity.index.to_string());
     assert_eq!(home.pin().filesystem().unwrap(), "NTFS");
+}
+
+#[test]
+fn windows_link_count_follows_path_identity_check() {
+    for append in [true, false] {
+        let home = Home::new();
+        let session = home.open(&RELEASE).unwrap();
+        let leaf = home.path.join("notes/entry.md");
+        let alias = home.path.join("alias.md");
+        fs::write(&leaf, b"original").unwrap();
+        let (source, link) = (leaf.clone(), alias.clone());
+        AFTER_FILE_PATH_CHECK.set(Some(Box::new(move || fs::hard_link(source, link).unwrap())));
+
+        if append {
+            expect_error(session.append("notes/entry.md", b"next", 1024), "unsafe_path");
+            assert_eq!(fs::read(&leaf).unwrap(), b"original");
+        } else {
+            let walked = walk(&home.pin(), "notes", 3).unwrap();
+            assert!(walked.paths.is_empty());
+            assert_eq!(walked.entries.len(), 1);
+            assert_eq!(walked.entries[0].path, "notes/entry.md");
+        }
+        assert_eq!(fs::read(alias).unwrap(), b"original");
+        session.close().unwrap();
+    }
 }
 
 #[test]
