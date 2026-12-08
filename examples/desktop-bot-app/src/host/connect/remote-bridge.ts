@@ -43,6 +43,7 @@ const LOCAL_SETUP_HINTS = {
   'shell.pickFile': 'desktop', 'shell.pickFolder': 'desktop', 'shell.openMemory': 'bot.memory', 'shell.saveFile': 'desktop',
   'shell.print': 'desktop', 'shell.computerAccess': 'settings.effects', 'shell.requestComputerAccess': 'settings.effects',
   'tools.scan': 'settings.tools', 'tools.import': 'settings.tools', 'tools.catalog': 'settings.tools', 'tools.add': 'settings.tools',
+  'tools.install': 'settings.tools', 'tools.installCancel': 'settings.tools', 'tools.installed': 'settings.tools', 'tools.uninstall': 'settings.tools',
   'usage.refresh': 'settings.usage',
   'watch.refresh': 'settings.connectors', 'watch.login': 'settings.connectors', 'watch.cancelLogin': 'settings.connectors',
   'watch.logout': 'settings.connectors', 'watch.connect': 'settings.connectors', 'watch.putSecret': 'settings.connectors',
