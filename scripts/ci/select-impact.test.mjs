@@ -787,7 +787,8 @@ test('reviewed release scripts select the tests and the jobs that run them', () 
     'scripts/ci/with-secret-service.sh',
     'scripts/docs/device-setup.mjs', 'scripts/docs/device-setup.test.mjs',
     'scripts/public-packages.mjs',
-    'scripts/release/beta-release.test.mjs', 'scripts/release/check-package-graph.mjs', 'scripts/release/check-retired-identities.mjs',
+    'scripts/release/beta-release.test.mjs', 'scripts/release/check-bridge-version.mjs', 'scripts/release/check-bridge-version.test.mjs',
+    'scripts/release/check-package-graph.mjs', 'scripts/release/check-retired-identities.mjs',
     'scripts/release/check-upgrade-manifest.mjs', 'scripts/release/check-upgrade-manifest.test.mjs',
     'scripts/release/execution-submit-smoke.mjs',
     'scripts/release/install-graph.mjs',
@@ -800,7 +801,7 @@ test('reviewed release scripts select the tests and the jobs that run them', () 
     'scripts/release/pi-runtime-identity.mjs',
     'scripts/release/publish-recovery.test.mjs', 'scripts/release/publish.mjs', 'scripts/release/publish.test.mjs', 'scripts/release/published-store-paths.mjs', 'scripts/release/registry-npm.test.mjs', 'scripts/release/registry-readback.mjs',
     'scripts/release/upgrade-manifest/dts-surface.mjs', 'scripts/release/upgrade-manifest/history.mjs', 'scripts/release/upgrade-manifest/manifest.mjs',
-    'scripts/release/upgrade-manifest/snapshot.mjs',
+    'scripts/release/upgrade-manifest/next.mjs', 'scripts/release/upgrade-manifest/snapshot.mjs',
   ]);
   for (const [path, { tests, families = [] }] of Object.entries(reviewedScripts)) {
     assert.ok(tracked.has(path), `reviewed path is not tracked: ${path}`);
@@ -855,6 +856,11 @@ test('upgrade-manifest data files select the script checks', () => {
     dirs: [], files: ['packages/client/upgrade-manifest.json'], families: ['npm-release-pack'], reason: 'impacted',
   });
   assert.throws(() => selectImpact(['scripts/release/upgrade-manifest/other.json']), /reviewed CI mapping required/i);
+  // #NEXT: next-release files select nothing; the Release bookkeeping gate reads them.
+  for (const path of ['docs/releases/next/2885.json', 'docs/releases/next/2885.md', 'docs/changelog.d/2885.breaking.md']) {
+    assert.deepEqual(selectImpact([path]), { dirs: [], files: [path], families: [], reason: 'docs-only' });
+  }
+  assert.throws(() => selectImpact(['docs/releases/next/Bad.json']), /reviewed CI mapping required/i);
   // #1316: each archived manifest is admitted by its exact path.
   assert.deepEqual(selectImpact(['packages/client/upgrade-history/0.49.0-0.50.0.json']), {
     dirs: [], files: ['packages/client/upgrade-history/0.49.0-0.50.0.json'], families: ['npm-release-pack'], reason: 'impacted',

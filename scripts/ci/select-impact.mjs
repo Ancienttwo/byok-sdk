@@ -479,12 +479,16 @@ export const reviewedScripts = Object.freeze({
   // #1102: the upgrade-manifest gate. Every targeted run also runs the gate itself.
   'scripts/release/check-upgrade-manifest.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
   'scripts/release/check-upgrade-manifest.test.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
+  // #NEXT: the desktop bridge version rule. Release bookkeeping runs it on every targeted run.
+  'scripts/release/check-bridge-version.mjs': { tests: ['scripts/release/check-bridge-version.test.mjs'] },
+  'scripts/release/check-bridge-version.test.mjs': { tests: ['scripts/release/check-bridge-version.test.mjs'] },
   // The api-surface golden renderer shares the declaration graph, so a change
   // here also needs its test and the build job that runs check:api-surface.
   'scripts/release/upgrade-manifest/dts-surface.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs', 'scripts/api-surface/check-api-surface.test.mjs'], install: true },
   'scripts/release/upgrade-manifest/history.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
   'scripts/release/upgrade-manifest/manifest.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
   'scripts/release/upgrade-manifest/snapshot.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
+  'scripts/release/upgrade-manifest/next.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
 });
 export const scriptChecksForPaths = paths => resolveScriptChecks(paths, reviewedScripts);
 
@@ -739,6 +743,9 @@ export function selectImpact(paths, context = {}) {
     // tarball ships. The targeted job's gate step reads both.
     if (path === 'scripts/release/upgrade-manifest/baseline.json') { scripts = true; continue; }
     if (path === 'packages/client/upgrade-manifest.json') { scripts = true; families.add('npm-release-pack'); continue; }
+    // #NEXT: a next-release manifest entry file. The gate in Release bookkeeping
+    // reads it on every targeted run; nothing builds or ships it.
+    if (/^docs\/releases\/next\/[a-z0-9][a-z0-9-]*\.json$/.test(path)) continue;
     // #1316: the released manifests the client tarball ships beside it.
     if (UPGRADE_HISTORY_FILES.has(path)) { scripts = true; families.add('npm-release-pack'); continue; }
     // #1102: the store precheck fixtures, their index and generator. The server,
