@@ -12,9 +12,10 @@ import {
 } from '../index';
 
 describe('MODEL_PROFILES built-in catalog (ADR-064 D2)', () => {
-  it('ships all 13 ADR-064 logical models, deeply frozen, with valid SDK runtime routes', () => {
+  it('ships all 14 ADR-064 logical models, deeply frozen, with valid SDK runtime routes', () => {
     expect(LOGICAL_MODEL_IDS).toEqual([
       'opus',
+      'sonnet',
       'agy-opus',
       'fable',
       'haiku',
@@ -53,6 +54,17 @@ describe('MODEL_PROFILES built-in catalog (ADR-064 D2)', () => {
       for (const cap of profile.capabilities) expect(capabilitySet.has(cap)).toBe(true);
     }
 
+    expect(MODEL_PROFILES.sonnet).toEqual({
+      id: 'sonnet',
+      family: 'anthropic',
+      quotaAccount: 'claude',
+      routes: [{ runtimeId: 'claude', model: 'sonnet', effort: 'high' }],
+      tier: 'deep',
+      capabilities: ['coding', 'frontend', 'vision', 'long_context', 'reasoning', 'tool_reliability'],
+      relativeSpeed: 'medium',
+      relativeCost: 'medium',
+      bestFor: 'Everyday coding, writing, and analysis at balanced speed and cost',
+    });
     // Spot-check ADR-064 settled details: glm-5.4 is fast + api_key; agy-opus uses agy_other; sol has codex + pi routes.
     expect(MODEL_PROFILES['glm-5.4']).toMatchObject({
       family: 'zhipu',

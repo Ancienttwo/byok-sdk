@@ -101,7 +101,7 @@ describe('custody child', () => {
     const subscribed = { descriptor: { ...claude.descriptor, selectionModes: ['device-default', 'subscription'] } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
     const withProviders = executionCatalog(brand, 'device', [subscribed], []);
     expect(withProviders.choices.map(choice => choice.id)).toEqual(['claude']);
-    expect(withProviders.providers.map(choice => choice.id)).toEqual(['claude:opus', 'claude:fable', 'claude:haiku']);
+    expect(withProviders.providers.map(choice => choice.id)).toEqual(['claude:opus', 'claude:sonnet', 'claude:fable', 'claude:haiku']);
     expect(withProviders.models['claude:opus']).toMatchObject({ logicalModelId: 'opus',
       payload: { target: { lane: 'harness', harnessId: 'claude', selection: { mode: 'subscription', modelId: 'opus' } } } });
     expect(withProviders.models.claude!.logicalModelId).toBeUndefined();
