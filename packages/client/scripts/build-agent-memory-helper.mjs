@@ -22,12 +22,14 @@ function cleanCargoEnv() {
 
 function reproduce(root, target, toolchain) {
   const env = cleanCargoEnv();
-  const cargo = realpathSync(env.CARGO_HOME ?? path.join(homedir(), '.cargo'));
+  const cargoHome = path.resolve(env.CARGO_HOME || path.join(homedir(), '.cargo'));
+  mkdirSync(cargoHome, { recursive: true });
+  env.CARGO_HOME = realpathSync(cargoHome);
   const settings = run('rustc', [`+${toolchain}`, '-vV'], { cwd: root, env });
   assert.equal(/^release: (.+)$/m.exec(settings)?.[1], toolchain, 'Agent memory helper rustc version differs from the pin');
   assert.equal(/^host: (.+)$/m.exec(settings)?.[1], target.triple, 'Agent memory helper must build on its native runner');
   const targetDir = path.join(root, 'target');
-  const prefixes = { source: root, target: targetDir, cargo };
+  const prefixes = { source: root, target: targetDir, cargo: env.CARGO_HOME };
   let linker;
   let flags;
   if (process.platform === 'darwin') {

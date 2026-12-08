@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { lstatSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
   agentMemoryHelperSourceDigest, agentMemoryHelperTargets, artifactName, helperFlags, helperInputVariable,
@@ -59,7 +58,7 @@ export function readVerifiedHelperInputs() {
   } };
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args[0] === '--write-pin' && args.length <= 2) {
     const { manifest } = readVerifiedHelperInputs();
