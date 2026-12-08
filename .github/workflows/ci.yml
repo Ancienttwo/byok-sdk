@@ -2707,19 +2707,19 @@ jobs:
       - name: Verify single pinned NSH crate provenance (adapter and generated runner)
         if: matrix.lane == 'package'
         run: node examples/desktop-bot-app/scripts/nsh.mjs verify-lock --all
-      # Saved after a failed test too, so the next push of a fix starts warm; never after a cancel.
-      - name: Save the NSH Rust target cache
-        if: ${{ !cancelled() && matrix.lane != 'app' && steps.nsh-target-cache.outputs.cache-primary-key != '' && steps.nsh-target-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: examples/desktop-bot-app/nsh-app/target
-          key: ${{ steps.nsh-target-cache.outputs.cache-primary-key }}
+      # Both target caches are saved after a failed test too, so the next push of a fix starts warm; never after a cancel.
       - name: Save the app Rust target cache
         if: ${{ !cancelled() && matrix.lane == 'app' && steps.rust-app-cache.outputs.cache-primary-key != '' && steps.rust-app-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *rust-app-targets
           key: ${{ steps.rust-app-cache.outputs.cache-primary-key }}
+      - name: Save the NSH Rust target cache
+        if: ${{ !cancelled() && matrix.lane != 'app' && steps.nsh-target-cache.outputs.cache-primary-key != '' && steps.nsh-target-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: examples/desktop-bot-app/nsh-app/target
+          key: ${{ steps.nsh-target-cache.outputs.cache-primary-key }}
 
   ci-required:
     name: CI required

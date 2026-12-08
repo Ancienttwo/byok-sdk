@@ -723,8 +723,19 @@ test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane
   const firstBuildIdx = stepSections.findIndex(section => /nsh\.mjs (?:check|test)\b/.test(section));
   assert.ok(targetRestoreIdx > ensureIdx && targetRestoreIdx < firstBuildIdx && targetSaveIdx === stepSections.length - 1,
     'the target cache is restored before the first NSH build and saved as the last step');
-  assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.image\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
+  assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*steps\.runner-image\.outputs\.image\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
   assert.match(stepSections[targetSaveIdx], /if:.*!cancelled\(\).*steps\.nsh-target-cache\.outputs\.cache-hit != 'true'/);
+  // The app lane caches its three cargo workspaces' targets: restored before the first cargo test, saved at the end.
+  const appRestoreIdx = indexOfStep('Restore the app Rust target cache');
+  const appSaveIdx = indexOfStep('Save the app Rust target cache');
+  const firstCargoIdx = stepSections.findIndex(section => /^Rust [^\n]*\(cargo test --locked\)\n/.test(section));
+  assert.ok(appRestoreIdx >= 0 && appRestoreIdx < firstCargoIdx && appSaveIdx === stepSections.length - 2,
+    'the app Rust target cache is restored before the first cargo test and saved just before the NSH target cache');
+  assert.match(stepSections[appSaveIdx], /if:.*!cancelled\(\).*matrix\.lane == 'app'.*steps\.rust-app-cache\.outputs\.cache-hit != 'true'/);
+  // PRs skip the macOS and Windows package lanes; main, nightly and release validation run them.
+  assert.match(desktop, /exclude: \$\{\{ github\.event_name == 'pull_request' && fromJSON\('\[\{"os":"macos-latest","lane":"package"\},\{"os":"windows-latest","lane":"package"\}\]'\)/);
+  // Windows lanes turn off Defender real-time scanning before anything else runs.
+  assert.match(stepSections[1], /^Disable Windows Defender real-time scanning\n\s+if: runner\.os == 'Windows'\n[\s\S]*Set-MpPreference -DisableRealtimeMonitoring \$true/);
   const laneOf = name => stepSections[indexOfStep(name)].match(/^\s*if: (?:\$\{\{ )?matrix\.lane == '([a-z-]+)'/m)?.[1];
   assert.equal(laneOf('NSH check, release build, and capability/bundle gates'), 'package');
   assert.equal(laneOf('NSH headless tests (QuickJS + Keys + 30-vector model-route parity)'), 'nsh-test');
