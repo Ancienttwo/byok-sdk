@@ -68,6 +68,10 @@ interface UpgradeManifest {
 
 const index = JSON.parse(readFileSync(join(FIXTURES, 'index.json'), 'utf8')) as FixtureIndex;
 const manifest = JSON.parse(readFileSync(join(REPO, 'packages/client/upgrade-manifest.json'), 'utf8')) as UpgradeManifest;
+// Between releases the entries are written for the next release, one file per change (docs/releases/next/*.json).
+const NEXT = join(REPO, 'docs/releases/next');
+const entries: UpgradeManifest['entries'] = [...manifest.entries, ...readdirSync(NEXT).filter((name) => name.endsWith('.json'))
+  .flatMap((name) => JSON.parse(readFileSync(join(NEXT, name), 'utf8')) as UpgradeManifest['entries'])];
 const ACCEPTANCE_VERDICT: Record<string, string> = { accept: 'accepted', migrate: 'migration-required', 'new-path-repair': 'new-path-repair', reject: 'rejected' };
 
 const scratch: string[] = [];
@@ -146,7 +150,7 @@ describeSqlite('inspectDaemonStores', () => {
     expect(index.fixtures[baseline], `generate the ${baseline} store fixture`).toBeDefined();
     const verdicts = byStore(await inspectDaemonStores({ storeDir: fixtureStoreDir(baseline) }));
     for (const store of DAEMON_STORES) {
-      const entry = manifest.entries.find((candidate) => candidate.items.includes(`store:${store}`));
+      const entry = entries.find((candidate) => candidate.items.includes(`store:${store}`));
       // An acceptance covers every older file; a baseline file may still be accepted.
       const allowed = entry === undefined ? ['accepted'] : ['accepted', ACCEPTANCE_VERDICT[entry.acceptance ?? '']];
       for (const verdict of verdicts[store] ?? []) expect(allowed).toContain(verdict);
@@ -166,7 +170,7 @@ describeSqlite('inspectDaemonStores', () => {
     database.close();
     const [journal] = await inspectDaemonStores({ storeDir });
     expect(journal).toMatchObject({ store: 'client-journal', verdict: 'rejected', code: 'JournalUnavailableError' });
-    expect(manifest.entries.find((entry) => entry.items.includes('store:client-journal'))?.acceptance ?? 'reject').toBe('reject');
+    expect(entries.find((entry) => entry.items.includes('store:client-journal'))?.acceptance ?? 'reject').toBe('reject');
   });
 
   it('rejects a damaged journal without quarantining the original', async () => {
