@@ -1,4 +1,4 @@
-import { formatDate, formatNumber, priceConventionOverride, t } from "../../i18n.ts";
+import { formatDate, formatNumber, priceConventionOverride, t, tCount } from "../../i18n.ts";
 import { errorText, failureText, turnConclusionText } from "../../statusCopy.ts";
 import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, ForwardTarget, PromptItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
@@ -6,8 +6,9 @@ import {
   actOnItem, forwardItem, hostReady, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
   widgetConfirmation,
 } from "../../store.ts";
-import { docTabs, openWidgetDetail, pruneDocTabs, widgetDetail, type DetailItem } from "../../store.ts";
+import { detailsShown, docTabs, openThread, openWidgetDetail, pruneDocTabs, setDetailsShown, widgetDetail, type DetailItem } from "../../store.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
+import type { ThreadReportPart } from "../../../../src/host/threads/report.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
@@ -16,11 +17,11 @@ import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
 import { ThreadCard } from "../threads/ThreadCard.tsx";
 import { ConfirmCard } from "../effects/ConfirmCard.tsx";
-import { refusalText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
+import { refusalText, STATUS_ICONS, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import { createCommand, type Command } from "./command.ts";
 import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
-import { Button, Card, DropdownMenu, DropdownMenuItem, Icon, Input, Separator } from "../../ui/index.ts";
+import { Button, Card, cn, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator } from "../../ui/index.ts";
 import { Bubble, MarkdownView } from "../../components/index.ts";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
@@ -132,11 +133,37 @@ function promptLabel(item: PromptItem): string {
     : t("conversation.prompt.forwardFromThread", { author, thread: threadName(forward.from) });
 }
 
+/** What one thread said to another (ADR-057): a Bot's opening request, a message from `main`, or threads' reports to `main`. */
+const BETWEEN_THREADS: ReadonlySet<PromptItem["origin"]> = new Set(["thread_open", "thread_message", "thread_report"]);
+
+/** The first line of a text with words in it, as one line of plain words. */
+const firstLine = (text: string): string => text.split("\n").map((line) => line.replace(/^[#>*\-\s]+/, "").trim()).find((line) => line !== "") ?? "";
+
+/** A collapsed prompt's one line: who said it and, after it, the first words. */
+function betweenThreadsLine(item: PromptItem): { label: string; preview: string } {
+  const reports = item.reports;
+  if (reports === undefined || reports.length === 0) return { label: promptLabel(item), preview: firstLine(item.text) };
+  const [only] = reports;
+  if (reports.length === 1 && only !== undefined) {
+    return { label: t("conversation.prompt.reportFrom", { thread: only.title, status: statusText(only.status) }), preview: firstLine(only.summary) };
+  }
+  return { label: tCount("conversation.prompt.reports", reports.length), preview: reports.map((report) => report.title).join(t("conversation.prompt.listSeparator")) };
+}
+
 /**
  * The request of a Turn no owner input of this thread wrote (ADR-057): a Bot's opening request, a forwarded message with
- * its note, another Bot's request, or a routine run. It is quoted, never shown as the owner's own bubble.
+ * its note, another Bot's request, or a routine run. It is quoted, never shown as the owner's own bubble. What threads
+ * say to each other starts folded to one line and opens on a press (DESIGN.md §24), so it never crowds the conversation.
  */
 function PromptRow(props: { item: () => PromptItem }) {
+  return (
+    <If when={BETWEEN_THREADS.has(props.item().origin)} else={<QuotedPrompt item={props.item} />}>
+      {() => <BetweenThreadsPrompt item={props.item} />}
+    </If>
+  );
+}
+
+function QuotedPrompt(props: { item: () => PromptItem }) {
   return (
     <View testID={`conv-row-${props.item().key}`} class="gap-1 border-l-2 border-border pl-3">
       <Text class="text-xs text-muted-foreground">{promptLabel(props.item())}</Text>
@@ -144,6 +171,68 @@ function PromptRow(props: { item: () => PromptItem }) {
       <If when={props.item().forward?.note}>
         {(note) => <Text class="text-xs text-muted-foreground">{t("conversation.prompt.note", { note: note() })}</Text>}
       </If>
+    </View>
+  );
+}
+
+function BetweenThreadsPrompt(props: { item: () => PromptItem }) {
+  const key = () => `prompt:${props.item().key}`;
+  const open = () => detailsShown(key());
+  const line = () => betweenThreadsLine(props.item());
+  return (
+    <View testID={`conv-row-${props.item().key}`} class="gap-2 border-l-2 border-border pl-1">
+      <View
+        testID={`conv-row-${props.item().key}-toggle`}
+        accessible
+        role="button"
+        focusable
+        accessibilityLabel={line().preview === "" ? line().label : `${line().label}: ${line().preview}`}
+        accessibilityState={{ expanded: open() }}
+        onPress={() => setDetailsShown(key(), !open())}
+        class={cn("min-h-8 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-accent/50 active:bg-accent", focusRing, motion.color)}
+      >
+        <Icon name="chevron-right" class={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200", open() && "rotate-90")} />
+        <Text class="min-w-0 shrink line-clamp-1 text-xs font-medium text-foreground">{line().label}</Text>
+        <If when={!open() && line().preview !== ""}>
+          {() => <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground">{line().preview}</Text>}
+        </If>
+      </View>
+      <If when={open()}>
+        {() => (
+          <View testID={`conv-row-${props.item().key}-body`} class="gap-3 pb-1 pl-2">
+            <If when={props.item().reports} else={<MarkdownView markdown={props.item().text} selectable />}>
+              {(reports) => <Each of={reports()} key={(report) => report.threadId}>{(report) => <ReportPart report={report()} />}</Each>}
+            </If>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+/** One thread's report, opened: the thread and where it stands, what it said, and a way to open the thread beside. */
+function ReportPart(props: { report: ThreadReportPart }) {
+  const status = () => STATUS_ICONS[props.report.status];
+  return (
+    <View class="gap-1">
+      <View class="flex-row items-center gap-1.5">
+        <Icon name={status().icon} class={cn("size-3.5 shrink-0", status().tone)} />
+        <Text class="min-w-0 shrink line-clamp-1 text-xs font-medium text-foreground">{props.report.title}</Text>
+        <Text class="shrink-0 text-xs text-muted-foreground">{statusText(props.report.status)}</Text>
+        <View class="flex-1" />
+        <Button
+          testID={`conv-report-open-${props.report.threadId}`}
+          variant="ghost"
+          size="xs"
+          onPress={() => {
+            const botId = selectedBotId();
+            if (botId !== null) openThread(botId, props.report.threadId);
+          }}
+        >
+          {t("conversation.prompt.openThread")}
+        </Button>
+      </View>
+      <MarkdownView markdown={props.report.summary} selectable />
     </View>
   );
 }

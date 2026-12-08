@@ -18,6 +18,7 @@ import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { memoryFilePath, readMemoryFiles, readMemoryNote } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
+import { threadReportParts } from '../threads/report.ts';
 import { cardActivity, cardItem } from './cards.ts';
 import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
@@ -648,7 +649,10 @@ function prompts(turns: readonly Turn[], index: ThreadIndex): Map<string, Omit<P
       });
     } else if (turn.source === 'thread_open' || turn.source === 'thread_message' || turn.source === 'thread_report'
       || turn.source === 'bot_request' || turn.source === 'routine' || turn.source === 'watch') {
-      result.set(turn.id, { kind: 'prompt', origin: turn.source, text: turn.request });
+      const reports = turn.source === 'thread_report' ? threadReportParts(turn.request) : undefined;
+      result.set(turn.id, reports === undefined
+        ? { kind: 'prompt', origin: turn.source, text: turn.request }
+        : { kind: 'prompt', origin: turn.source, text: reports.map(report => report.summary).join('\n\n'), reports });
     }
   }
   return result;

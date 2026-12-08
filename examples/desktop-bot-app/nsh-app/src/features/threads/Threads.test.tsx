@@ -476,6 +476,32 @@ describe("Owner threads (#2712, ADR-057 D4a, D7)", () => {
     ]);
     await app.waitUntil(() => threadRead(calls)?.threadId === target);
   });
+
+  test("what threads say to each other starts folded to one line and opens on a press (DESIGN.md §24)", async () => {
+    const calls: Call[] = [];
+    const report: ConversationItem = {
+      kind: "prompt", key: "pr1", origin: "thread_report", text: "Three makers compared.\n\nBYD leads on price.",
+      reports: [{ threadId: "owner:x", title: "EV market", status: "ready_for_review", summary: "Three makers compared.\n\nBYD leads on price." }],
+      folded: false,
+    };
+    const message: ConversationItem = { kind: "prompt", key: "pm1", origin: "thread_message", text: "Also add Tesla.", folded: false };
+    const app = await openWriter(calls, { items: { [mainId("w")]: [report, message] } });
+    await app.waitFor("id:conv-row-pr1-toggle");
+    expect(app.shows("id:conv-row-pr1 >> text:“EV market” reported · Ready for review")).toBe(true);
+    expect(app.shows("id:conv-row-pr1 >> text:Three makers compared.")).toBe(true);
+    expect(app.shows("id:conv-row-pr1 >> text:BYD leads on price.")).toBe(false);
+    expect(app.accessibility("id:conv-row-pr1-toggle")?.expanded).toBe(false);
+    expect(app.shows("id:conv-row-pm1 >> text:Message from the Bot")).toBe(true);
+    expect(app.texts().some((text) => text.includes("conversation.prompt") || text.includes("--- thread report"))).toBe(false);
+    await app.press("id:conv-row-pr1-toggle");
+    await app.waitFor("id:conv-row-pr1-body");
+    expect(app.accessibility("id:conv-row-pr1-toggle")?.expanded).toBe(true);
+    expect(app.shows("id:conv-row-pr1-body >> text:BYD leads on price.")).toBe(true);
+    await app.press("id:conv-report-open-owner:x");
+    await app.waitUntil(() => threadRead(calls)?.threadId === "owner:x");
+    await app.press("id:conv-row-pr1-toggle");
+    await app.waitUntil(() => !app.shows("id:conv-row-pr1-body"));
+  });
 });
 
 describe("Message reactions (#2751, DESIGN.md §28)", () => {
