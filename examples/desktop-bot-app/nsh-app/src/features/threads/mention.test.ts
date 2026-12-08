@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { matchThreads, threadQuery } from "./mention.ts";
+import { matchThreads, slashQuery, threadQuery } from "./mention.ts";
 
 const TARGETS = [
   { threadId: "t1", name: "Release notes" },
@@ -25,4 +25,15 @@ test("a query names the threads that start with it first, then those that contai
   expect(matchThreads(TARGETS, "release notes").map((target) => target.threadId)).toEqual(["t1", "t2"]);
   expect(matchThreads(TARGETS, "draft").map((target) => target.threadId)).toEqual(["t2"]);
   expect(matchThreads(TARGETS, "zzz")).toEqual([]);
+});
+
+test("a Chinese input method's ＠ and 、 (its / key) work like @ and / at the start of a word", () => {
+  expect(threadQuery("＠")).toEqual({ start: 0, query: "" });
+  expect(threadQuery("看一下 ＠美股")).toEqual({ start: 4, query: "美股" });
+  expect(slashQuery("/")).toEqual({ start: 0, query: "" });
+  expect(slashQuery("、周报")).toEqual({ start: 0, query: "周报" });
+  expect(slashQuery("帮我 ／ppt")).toEqual({ start: 3, query: "ppt" });
+  // An enumeration comma inside a sentence stays a comma.
+  expect(slashQuery("苹果、香蕉")).toBeNull();
+  expect(slashQuery("a/b")).toBeNull();
 });

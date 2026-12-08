@@ -198,6 +198,11 @@ export interface ProviderModelView {
   readonly executor: boolean;
   /** Whether this model's runtime takes a per-task reasoning effort (the composer pick's `effort`, ADR-064 D6). */
   readonly effort: boolean;
+  /**
+   * The efforts this runtime's default model takes, in the runtime's own order (its model list's `effortLevels`), for
+   * the composer's 思考深度. Absent until the Host has read the list, or when the runtime names none.
+   */
+  readonly effortLevels?: readonly string[];
   readonly keyProfile: boolean;
   /** App-level merged effective profile (`mergeModelProfile(logicalModelId, configuration.overlays?.[id])`). */
   readonly effective: EffectiveModelProfile;
