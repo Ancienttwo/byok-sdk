@@ -15,7 +15,7 @@ import { createAgentsDomain } from './agents/domain.ts';
 import { createToolsDomain } from './tools/domain.ts';
 import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
-import type { DraftUpdate } from './conversation/drafts.ts';
+import type { DraftUpdate } from './conversation/view.ts';
 import { createUsageDomain } from './usage/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { createPermissionsDomain, type PermissionsStore } from './permissions/domain.ts';

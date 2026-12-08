@@ -1,6 +1,6 @@
 import type { ByokServer } from '@byok-sdk/server';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
-import type { Draft } from './view.ts';
+import type { Draft, DraftUpdate } from './view.ts';
 
 export interface DraftTarget {
   readonly botId: string;
@@ -9,14 +9,6 @@ export interface DraftTarget {
   readonly taskId: string;
   readonly deviceId: string;
   readonly agentRef: ExecutionTemplate['payload']['agentRef'];
-}
-
-export interface DraftUpdate {
-  readonly botId: string;
-  readonly threadId: string;
-  readonly turnId: string;
-  readonly revision: number;
-  readonly draft: Draft;
 }
 
 /**

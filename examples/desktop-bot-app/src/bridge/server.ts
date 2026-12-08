@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import type { MethodHandlers, MethodTable } from './domain.ts';
-import { BRIDGE_VERSION, BridgeError, decodeMessage, encodeMessage, type BridgeResponse, type HostMethods } from './protocol.ts';
+import { BRIDGE_VERSION, BridgeError, bridgeCallFailure, decodeMessage, encodeMessage, type BridgeResponse, type HostMethods } from './protocol.ts';
 
 /** What a Host implements behind the bridge. Params are validated by each method handler, at the Host boundary. */
 export interface BridgeHandlers<M extends MethodTable<M> = HostMethods> {
@@ -12,11 +12,6 @@ export interface BridgeHandlers<M extends MethodTable<M> = HostMethods> {
   /** Stops the Host; the bridge replies, then stops reading. */
   shutdown(): Promise<void>;
 }
-
-/** A handler failure answers its call only; the bridge keeps serving. */
-export const bridgeCallFailure = (error: unknown): BridgeError => error instanceof BridgeError && error.code === 'invalid_params'
-  ? error
-  : new BridgeError('method_failed', error instanceof Error ? error.message : String(error));
 
 /**
  * The Host's end of the bridge. Resolves after `shutdown` or when main closes

@@ -1,7 +1,6 @@
 import type { MethodHandlers } from '../../bridge/domain.ts';
-import { BRIDGE_VERSION, type BridgeErrorCode, type BridgeMethods, type HostMethods, type HostState, type RendererMethod } from '../../bridge/protocol.ts';
-import { bridgeCallFailure } from '../../bridge/server.ts';
-import type { DraftUpdate } from '../conversation/drafts.ts';
+import { BRIDGE_VERSION, bridgeCallFailure, type BridgeErrorCode, type BridgeMethods, type HostMethods, type HostState, type RendererMethod } from '../../bridge/protocol.ts';
+import type { DraftUpdate } from '../conversation/view.ts';
 
 export const REMOTE_BRIDGE_METHODS = Object.freeze([
   'status', 'board.view',
@@ -82,8 +81,14 @@ export function createRemoteBridge(
   let seq = 0;
   signal.addEventListener('abort', () => listeners.clear(), { once: true });
 
+  // A subscriber is the product's transport: its failure drops that subscriber and never reaches the Host operation that emitted.
   const emit = (event: RemoteBridgeEvent) => {
-    for (const listener of [...listeners]) listener(event);
+    for (const listener of [...listeners]) {
+      try { listener(event); } catch (error) {
+        listeners.delete(listener);
+        console.error('Remote bridge subscriber failed', error);
+      }
+    }
   };
   const call = async (method: string, params: unknown): Promise<RemoteCallResult> => {
     if (!isRemoteMethod(method)) {

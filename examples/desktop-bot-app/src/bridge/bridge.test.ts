@@ -28,6 +28,20 @@ it('refuses every desktop-only method with a setup hint before dispatch', async 
   expect(call).not.toHaveBeenCalled();
 });
 
+it('drops a failing remote subscriber without failing the Host operation that emitted', () => {
+  const status = () => ({ state: 'running', pid: 1, activeWork: 0 } as const);
+  const bridge = createRemoteBridge({} as Parameters<typeof createRemoteBridge>[0], status, new AbortController().signal);
+  const seen: string[] = [];
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  bridge.host.subscribe(event => { if (event.kind === 'changed') throw new Error('socket closed'); });
+  bridge.host.subscribe(event => seen.push(event.kind));
+  expect(() => bridge.changed()).not.toThrow();
+  bridge.changed();
+  expect(seen).toEqual(['state', 'changed', 'changed']);
+  expect(error).toHaveBeenCalledOnce();
+  error.mockRestore();
+});
+
 /** A domain as a `src/bridge/domains/` module declares one. */
 interface TestMethods {
   'test.echo': { params: { text: string }; result: { text: string } };

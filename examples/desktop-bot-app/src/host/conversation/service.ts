@@ -15,7 +15,7 @@ import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord } from '../s
 import { compareNewestFirst, newestFirst, type ArtifactPlace } from '../threads/artifacts.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
-import { DraftFollowers, type DraftTarget, type DraftUpdate } from './drafts.ts';
+import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { memoryFilePath, readMemoryFiles, readMemoryNote } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
 import { threadReportParts } from '../threads/report.ts';
@@ -24,7 +24,7 @@ import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
   botPreview, botViews, conversationItems, showsEnd, turnEnd, type ArtifactItem, type BotLibrary, type BotPreview, type ForwardTarget, type PromptItem,
-  type ReportPlacement, type ThreadView, type WorkingTask,
+  type DraftUpdate, type ReportPlacement, type ThreadView, type WorkingTask,
 } from './view.ts';
 
 export type { BoardView };
