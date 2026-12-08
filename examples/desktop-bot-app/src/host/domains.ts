@@ -15,6 +15,7 @@ import { createAgentsDomain } from './agents/domain.ts';
 import { createToolsDomain } from './tools/domain.ts';
 import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
+import type { DraftUpdate } from './conversation/view.ts';
 import { createUsageDomain } from './usage/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { createPermissionsDomain, type PermissionsStore } from './permissions/domain.ts';
@@ -96,6 +97,8 @@ export interface HostContext {
   readonly reportExtensions: ReportExtensionsFactory;
   /** A domain's views changed: the Host pushes its state again, so main hints the renderer to pull. */
   changed(): void;
+  /** The live revision of a draft followed by the conversation view. */
+  onDraft?(draft: DraftUpdate): void;
   /** The keys store's profiles: the keys domain reports custody receipts, the k8 domain builds its catalog from them. */
   readonly profiles: ProviderProfiles;
   readonly mcpToolsets: McpToolsetsController;

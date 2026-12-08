@@ -165,6 +165,11 @@ export class BridgeError extends Error {
   }
 }
 
+/** A handler failure answers its call only; the bridge keeps serving. */
+export const bridgeCallFailure = (error: unknown): BridgeError => error instanceof BridgeError && error.code === 'invalid_params'
+  ? error
+  : new BridgeError('method_failed', error instanceof Error ? error.message : String(error));
+
 export interface BridgeRequest { readonly id: number; readonly method: string; readonly params?: unknown }
 export type BridgeResponse =
   | { readonly id: number; readonly result: unknown }

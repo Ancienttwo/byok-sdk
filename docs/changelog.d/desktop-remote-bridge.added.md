@@ -1,0 +1,1 @@
+- **Added (desktop Host).** Product account adapters can attach a remote owner UI to the desktop bridge. The UI can send messages, watch draft updates and answer approvals. Desktop-only setup calls return a hint pointing to the appropriate page on the computer.

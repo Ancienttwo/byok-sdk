@@ -6252,6 +6252,23 @@ product meter. Downstream Hosts supply those extensions through
 - Product account adapters own device authorization, relay protocol, and OS
   credential custody. Verification and billing links must use HTTPS and match
   an exact origin in the app's external-origin allowlist.
+- A paired product's remote UI acts as the desktop owner after the product
+  authenticates the account with 2FA and admits the client over its E2EE relay.
+  The desktop Host owns state and execution. The adapter's optional
+  `attachRemoteBridge(host, signal)` runs after the domains open. The Host
+  aborts the attachment and awaits its cleanup and in-flight calls before
+  closing the domains. Start fresh only calls the adapter to unpair.
+- `RemoteBridgeHost` dispatches allow-listed methods to the desktop's own
+  handlers. Calls use the Bot/thread's configured runtime and workspace under
+  the ordinary runtime sandbox. The remote UI can answer confirmation cards
+  and tool approvals, and select configured toolsets and skills through
+  `bot.save`. Setup for accounts, tools, connectors, permissions, effects and
+  local paths stays on the computer. A forbidden call returns
+  `remote_method_forbidden` with a `setupHint` naming the local destination.
+- Remote subscribers receive current Host state, change hints and live draft
+  revisions for threads followed through `board.view`. HostStore stays at
+  schema 14, K8 at format 9 and the
+  local shell/Host bridge at version 29.
 - Inbound MCP uses a dedicated loopback listener and per-key MCP sessions.
   The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.
   The Host returns a key once and stores a salted digest. Revocation closes
@@ -6266,11 +6283,12 @@ product meter. Downstream Hosts supply those extensions through
   the trusted `origin` so the Host returns MCP tool rules per origin (product
   toolsets contribute rules only to their allowed origins, while external-effect
   rules stay local, ADR-065 D4a–D4b).
-- K8 format 9 persists `RequestOrigin` on user inputs and Turns. Local desktop
-  sends and widget actions enter as `local`. Trusted product relay ingress
-  calls `BotCollaboration.input` with `{ threadId, origin: 'cloud' }`. Input
-  replay and batches are scoped by origin. Derived Turns stay cloud-origin
-  if any parent was cloud-origin, including a local answer or forward.
+- K8 format 9 persists `RequestOrigin` on user inputs and Turns. Both desktop
+  and paired remote owner input enter as `local`. `cloud` remains an explicit
+  restricted origin for SDK callers and stored K8 work. The desktop has no
+  production ingress that originates new `cloud` work by default. Input replay
+  and batches are scoped by origin. Derived Turns stay cloud-origin if any
+  parent was cloud-origin, including a local answer or forward.
 - Cloud Turns freeze with read-only Agent memory and only toolsets allowed for
   their origin. Product toolset declarations and the owner's
   `permissions.json` selection determine attachment. User toolsets start

@@ -131,6 +131,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   });
   const service = new ConversationService({
     conversation, store, server: context.server, brand, models: () => catalog.choices, changed: context.changed,
+    onDraft: context.onDraft,
     agentHomes: agentHomesDir(context), checkToolsets: (ids, revision) => toolsets.checkBotToolsets(ids, revision),
     pendingApprovals: () => context.tasks.approvals(), archived: botId => effects.botArchived(botId),
     desktopQueueReason: threadId => effects.desktopQueueReason({ threadId }),
