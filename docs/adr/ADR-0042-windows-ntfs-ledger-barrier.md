@@ -12,6 +12,8 @@ appliesTo:
 > **来源**：PR [#527](https://github.com/Ancienttwo/byok-sdk/pull/527)；跟踪 issue [#605](https://github.com/Ancienttwo/byok-sdk/issues/605)。决定：选 model S；§3 定义结果，§7 是可失败验收；`docs/spec.md` 和 `docs/protocol.md` 引用这两节。
 > **移入**：#1291 把本文从已退役的 plans 目录（`2026-10-19-windows-ntfs-ledger-barrier-decision.md`，原标题「WO-09a：Windows / NTFS strict ledger barrier 决策稿」）移到这里。正文未改；只把指向已移走或已删除文件的链接改为新位置或合入它的 PR。
 
+> **实现更新**：本文保留 2026-10-19 的 Go 原语观察和 model S 裁定。现行 SDK 通过 Rust helper 在本地 NTFS 上提供 recall、save、projection 和 export。Rust 原语和复验见 [ADR-0067](ADR-0067-agent-memory-filesystem-helper-rust.md)。
+
 日期：2026-10-19。本稿记录 spec 决策，不批准 Windows admission，也不修改现行契约。
 当前结论：Windows 的 `B` 保持 `false`。`agent-memory-intent.v1` 不开放。
 Aimpact 于 2026-10-19 选择 S。故障集合包括 process crash、OS crash 和断电。

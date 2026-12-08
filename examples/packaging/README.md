@@ -53,8 +53,11 @@ The `packaging-consistency` CI job runs each format on macOS, Linux and Windows.
 Every leg uses `node:sqlite` (server store and keys profile store). macOS and
 Windows also ship and admit the Agent memory helper, and Windows runs Pi under a
 Job Object through the shipped koffi addon. Linux memory needs no helper.
-The macOS and Windows legs build the helper first:
-`bun run --filter @byok-sdk/client build:agent-memory-helper`.
+The macOS and Windows legs stage the Rust helper from the verified CI target
+builds with `bun run --filter @byok-sdk/client build:agent-memory-helper`.
+Source builds supply the verified native target inputs through
+`BYOK_AGENT_MEMORY_HELPER_INPUT`. See the
+[source build instructions](../../docs/adr/ADR-0067-agent-memory-filesystem-helper-rust.md#source-releases).
 
 A SEA is made from `SEA_NODE` (default: the Node running the smoke). It must be an
 official Node build: some package-manager builds, such as Homebrew's, omit the

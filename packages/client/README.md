@@ -735,12 +735,11 @@ What the Host can do:
 
 ## Embedded Agent memory
 
-A product that embeds this SDK rather than running the daemon owns its own
-Agent home, its own lease, and — on macOS — the absolute signed and notarized
-helper binary. It still must not own the memory authority itself: the sha256
-compare-and-swap, the audit record, the platform gate, and the exact set of
-paths a model may name stay in the SDK. `@byok-sdk/client/agent-memory` is that
-authority without the daemon.
+A product that embeds this SDK owns its Agent home and writer lease. On macOS
+and Windows x64, use `resolveAgentMemoryFilesystemHelper(assetRoot?)` to resolve
+the verified SDK helper or its copied product asset. The SDK owns SHA-256
+compare-and-swap, the audit record, platform admission, and the paths a model
+may name. Use `@byok-sdk/client/agent-memory` to access them without a daemon.
 
 ```ts
 import {
@@ -758,10 +757,10 @@ const context = {
   taskId, tenantId, deviceId, agentRef, sessionRef, runtimeId, leaseId,
   canonicalHome: lease.canonicalHome,
   homeIdentity: lease.homeIdentity,
-  // macOS only: the host's own helper binary, admitted by absolute path.
   ...(helperBin === undefined ? {} : {
     filesystem: await openAgentMemoryFilesystemHelper({
-      helperBin, canonicalHome: lease.canonicalHome, homeIdentity: lease.homeIdentity,
+      helperBin, assetRoot, canonicalHome: lease.canonicalHome,
+      ancestorRoot: canonicalHostStorageRoot, homeIdentity: lease.homeIdentity,
     }),
   }),
 };
@@ -781,10 +780,13 @@ volume. Windows x64 uses the same helper (`pe-content-v1` digest, Authenticode
 re-signing allowed) on local NTFS only. Each Windows write flushes its file and its
 directory. The SDK does not claim that a write survives an OS crash or power
 loss on Windows, so a Windows daemon does not advertise memory intents. The
-ordinary `bun run build` needs no Go. Run `bun run build:release` with Go 1.26.5
-to build both macOS architectures and Windows x64 under
-`dist/native/agent-memory-fs` and verify their source and reproducibility.
-Without these verified assets, a macOS or Windows daemon does not offer memory tools.
+ordinary `bun run build` needs only the JavaScript toolchain. The SDK release
+includes all three native Rust helper builds. For a source release, set
+`BYOK_AGENT_MEMORY_HELPER_INPUT` to the absolute directory of verified native
+build inputs and run `bun run build:release`. It stages and verifies the
+binaries and manifest under `dist/native/agent-memory-fs`. Without those
+verified assets, a macOS or Windows daemon does not offer memory tools.
+See the [source build instructions](../../docs/adr/ADR-0067-agent-memory-filesystem-helper-rust.md#source-releases).
 
 On macOS the Agent home must be on a local volume. The helper reads the
 `fstatfs` flags of the pinned home handle. A volume without `MNT_LOCAL`, for

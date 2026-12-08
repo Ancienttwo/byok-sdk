@@ -1129,6 +1129,15 @@ socket-path budget. Invalid helper input throws `HostLayoutInputError` with
 `code: 'host_layout_input_invalid'` and the named `field`; fix that input before
 constructing the daemon.
 
+### Agent memory helper assets
+
+Installed SDK releases include the Rust filesystem helper for macOS arm64,
+macOS x64 and Windows x64. Single-file products ship the SDK-copied helper
+and manifest and set `agentMemoryHelperAssetRoot` to that installed directory.
+Linux uses the SDK's native descriptor backend. SDK source release builds
+require the verified native target inputs described in the
+[Rust helper source build instructions](adr/ADR-0067-agent-memory-filesystem-helper-rust.md#source-releases).
+
 ## Field tiers
 
 Generated from the schema: requiredness and CLI surface restrictions are
