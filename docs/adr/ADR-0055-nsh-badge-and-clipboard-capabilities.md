@@ -56,10 +56,10 @@ ADR-052 D2 把 `nsh.json` 的 `capabilities` 固定为 `application` 加只允�
 - `setBadge` 拒绝或平台不支持时静默忽略，不向用户显示错误：角标是辅助提示，同一个数始终显示在 Bot 列表和托盘里。
 - 不调用 `show`、`requestPermission`、`permission`、`close`、`closeAll`、`on`，不启用 `nsh-extra` `Push`，不打包通知音效。
 
-### D3. `clipboard` 只在用户按下复制按钮时写入，从不读取
+### D3. `clipboard` 只在用户自己选择复制时写入，从不读取
 
-- 只有 `nsh-app/src/ui/CopyButton.tsx` 使用 `Clipboard`，且只在按钮的 `onPress` 里调用 `writeText`；功能页通过 `<CopyButton text=…>` 复制，不直接 import `Clipboard`。
-- 被复制的文本是页面上同时显示出来的非机密文本（目前只有 Claude Code、Codex 的登录命令）。按钮旁保留可选中的原文本。
+- 只有 `nsh-app/src/components/copy-button.tsx` 使用 `Clipboard`，且只调用 `writeText`，包在它导出的 `copyText` 里。调用 `copyText` 的只有两处用户操作：复制按钮的 `onPress`，以及对话气泡右键菜单里的「复制」「复制为 Markdown」（2026-12-08 起，见 #2896）。功能页不直接 import `Clipboard`。
+- 被复制的文本是页面上同时显示出来的非机密文本：登录命令，或用户在对话里看到的那条消息。原文本保持可选中。
 - 只有结果为 `"written"` 时显示「已复制」；`"failed"` 或调用被拒绝时显示一行提示，请用户选中文本自行复制；`"requested"`（Linux）不显示确认，因为平台没有说写入是否成功。
 - 不调用 `readText`、`hasText`、`write`、`writeImage`、`readImage`、`hasImage`、`readFiles`。
 
