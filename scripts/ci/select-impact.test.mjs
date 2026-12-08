@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
@@ -426,6 +426,10 @@ test('a platform family is selected only by a path it owns', () => {
     assert.ok(impact.families.includes('desktop') && impact.dirs.includes('examples/desktop-bot-app'), path);
   }
   assert.throws(() => selectImpact(['examples/desktop-bot-app/native/nsh-kline/build.rs']), /mapping/i);
+  // Shared cargo-nextest config and installer select the desktop Rust test family; sibling .config paths stay unmapped.
+  assert.deepEqual(selectImpact(['.config/nextest.toml']).families, ['desktop']);
+  assert.ok(selectImpact(['scripts/ci/install-nextest.mjs']).families.includes('desktop'));
+  assert.throws(() => selectImpact(['.config/other.toml']), /mapping/i);
   // #2457 / #2461 Slice 1: NSH Mixed app, Rust adapter crate, and pinning scripts select desktop; docs and unmapped siblings fail closed cleanly.
   assert.deepEqual(selectImpact(['examples/desktop-bot-app/nsh-app/DESIGN.md']), {
     dirs: [], files: ['examples/desktop-bot-app/nsh-app/DESIGN.md'], families: [], reason: 'docs-only',
@@ -676,10 +680,13 @@ test('family owners cover every test file and script their CI job runs', () => {
       for (const [, path] of run.matchAll(/(?:node|bun) ((?:packages|examples|templates|scripts)\/[\w./-]+\.mjs)/g)) { inputs.push(path); captured.add(path); }
       for (const [, path] of run.matchAll(/(?:^|\bbash )((?:packages|examples|templates|scripts)\/(?:[\w./-]|\$\{\{[^}]*\}\})+\.sh)/g)) { inputs.push(path); captured.add(path); }
       for (const [, path] of run.matchAll(/\bpwsh\b[^\n]*? -File (\S+)/g)) inputs.push(path);
-      if (/\bcargo test\b/.test(run)) {
+      if (/\bcargo (?:test|nextest run)\b/.test(run)) {
         const directory = /^ {8}working-directory: (\S+)$/m.exec(step);
         assert.ok(directory, `${family}: a cargo test step names no working-directory`);
         inputs.push(`${directory[1]}/src/suite-probe.rs`);
+        for (const [, cfg] of run.matchAll(/--config-file\s+(\S+)/g)) {
+          inputs.push(posix.normalize(`${directory[1]}/${cfg}`));
+        }
       }
       for (const [, path] of run.matchAll(new RegExp(repoPath, 'g'))) {
         if (!captured.has(path)) named.push(path);

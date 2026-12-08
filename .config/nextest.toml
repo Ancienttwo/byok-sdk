@@ -1,0 +1,18 @@
+# Shared cargo-nextest configuration for the repository's independent Rust crates.
+# Pass `--config-file <path-to-repo-root>/.config/nextest.toml` when invoking nextest.
+
+[profile.default]
+# Warn on slow tests and terminate hung child-process or lock tests before a CI job timeout.
+slow-timeout = { period = "45s", terminate-after = 4 }
+
+# On Linux CI, the hosted D5 update test builds and unpacks two full debug-binary archives
+# across four phases (~107s on ubuntu-latest); keep a tighter 180s bound for all other tests.
+[[profile.default.overrides]]
+filter = 'test(=updater::install::tests::hosted_ci_update_swaps_and_reinstalled_old_build_restores_its_snapshot)'
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+status-level = "pass"
+final-status-level = "flaky"

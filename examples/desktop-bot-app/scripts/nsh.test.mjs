@@ -716,12 +716,15 @@ test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane
     'the target cache is restored before the first NSH build and saved as the last step');
   assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*steps\.runner-image\.outputs\.image\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
   assert.match(stepSections[targetSaveIdx], /if:.*!cancelled\(\).*steps\.nsh-target-cache\.outputs\.cache-hit != 'true'/);
-  // The app lane caches its three cargo workspaces' targets: restored before the first cargo test, saved at the end.
+  // The app lane restores its Rust target cache and installs verified cargo-nextest before the first Rust test step.
   const appRestoreIdx = indexOfStep('Restore the app Rust target cache');
+  const nextestInstallIdx = indexOfStep('Install verified cargo-nextest');
   const appSaveIdx = indexOfStep('Save the app Rust target cache');
-  const firstCargoIdx = stepSections.findIndex(section => /^Rust [^\n]*\(cargo test --locked\)\n/.test(section));
-  assert.ok(appRestoreIdx >= 0 && appRestoreIdx < firstCargoIdx && appSaveIdx === stepSections.length - 2,
-    'the app Rust target cache is restored before the first cargo test and saved just before the NSH target cache');
+  const firstCargoIdx = stepSections.findIndex(section => /^Rust [^\n]*\(cargo nextest run --locked\)\n/.test(section));
+  assert.ok(
+    appRestoreIdx >= 0 && appRestoreIdx < firstCargoIdx && nextestInstallIdx >= 0 && nextestInstallIdx < firstCargoIdx && appSaveIdx === stepSections.length - 2,
+    'the app Rust target cache and verified cargo-nextest must precede the first Rust test and the cache must save just before the NSH target cache',
+  );
   assert.match(stepSections[appSaveIdx], /if:.*!cancelled\(\).*matrix\.lane == 'app'.*steps\.rust-app-cache\.outputs\.cache-hit != 'true'/);
   // PRs skip the macOS and Windows package lanes; main, nightly and release validation run them.
   assert.match(desktop, /exclude: \$\{\{ github\.event_name == 'pull_request' && fromJSON\('\[\{"os":"macos-latest","lane":"package"\},\{"os":"windows-latest","lane":"package"\}\]'\)/);

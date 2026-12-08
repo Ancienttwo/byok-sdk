@@ -326,7 +326,12 @@ export const familyOwners = Object.freeze({
     /^packages\/keys\/src\/pi-provider-launcher-core\.ts$/,
   ],
   // #1804: the private desktop example; its lane builds the NSH Mixed app and runs its Host, bridge and package checks.
-  desktop: [/^examples\/desktop-bot-app\//, /^scripts\/ci\/nsh-appimage-smoke\.mjs$/],
+  desktop: [
+    /^examples\/desktop-bot-app\//,
+    /^scripts\/ci\/nsh-appimage-smoke\.mjs$/,
+    /^scripts\/ci\/install-nextest(?:\.test)?\.mjs$/,
+    /^\.config\/nextest\.toml$/,
+  ],
   'service-upgrade-smoke': [
     /^packages\/client\/src\/__tests__\/lifecycle-installation\.test\.ts$/,
     /^examples\/service-upgrade\//,
@@ -820,6 +825,8 @@ export function selectImpact(paths, context = {}) {
     if (path === 'docs/security.md') { families.add('dataplane'); continue; }
     // The dataplane job is the only one that brings this substrate up (`docker compose -f docker-compose.test.yml up`).
     if (path === 'docker-compose.test.yml') { families.add('dataplane'); continue; }
+    // Shared cargo-nextest config consumed by the desktop job's Rust crate test steps.
+    if (path === '.config/nextest.toml') { families.add('desktop'); continue; }
     // #654 E2c: `deploy/sql` is the only authored copy of the Postgres
     // migrations. cloud-dataplane builds it into `dist/sql`, its suites migrate
     // from it, and the packed tarball must carry it and migrate a database.
