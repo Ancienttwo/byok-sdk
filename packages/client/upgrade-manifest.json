@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "02789371610f4ec309da16edd009504ed22ecff3d7019ee2b98512e977ffd528"
+    "snapshotSha256": "e7ac735918dc563369eef7ea174f9884c8bb063ef116a561ebf3b71b974ddf28"
   },
   "configFields": {
     "status": "tracked",
@@ -96,6 +96,17 @@
         "export:@byok-sdk/protocol#harnessSupportsTarget",
         "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
         "export:@byok-sdk/protocol/constants#RUNTIME_ACCOUNTS_CAPABILITY"
+      ]
+    },
+    {
+      "id": "clear-other-store-enrollment",
+      "impact": "additive",
+      "summary": "After an operator explicitly chooses to discard another store's enrollment, pass replaceOtherStore: true to clearDeviceEnrollment and its read-only precheck. The clear removes the product's OS member entries, credential and any staged attempt. The store_not_bound error message names the option and the error code stays the same.",
+      "migration": "docs/device-setup.md#clearing-an-enrollment-without-running-the-daemon",
+      "items": [
+        "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
+        "export:@byok-sdk/client#clearDeviceEnrollment",
+        "export:@byok-sdk/client#inspectDeviceEnrollmentClear"
       ]
     },
     {
@@ -234,6 +245,11 @@
       "entry": "runtime-accounts"
     },
     {
+      "item": "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
       "item": "export:@byok-sdk/client#RuntimeAccount",
       "change": "added",
       "entry": "runtime-accounts"
@@ -327,6 +343,16 @@
       "item": "export:@byok-sdk/client#claudeKeychainService",
       "change": "added",
       "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#clearDeviceEnrollment",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
+      "item": "export:@byok-sdk/client#inspectDeviceEnrollmentClear",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
     },
     {
       "item": "export:@byok-sdk/client#signInUrl",

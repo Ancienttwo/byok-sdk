@@ -615,7 +615,7 @@ describe('#1094 a storeDir only uses the enrollment it paired', () => {
       await expect(inspect(config)).rejects.toMatchObject({ code: 'clear_failed', cause: providerError });
     });
 
-    it('refuses another store\'s staged first pairing with store_not_bound and leaves it (#1964)', async () => {
+    it('refuses another store\'s staged first pairing until an explicit clear (#1964, #2917)', async () => {
       await expect(daemonFor(unreachable(await storeConfig())).pair('pairing-code')).rejects.toThrow();
       const credentials = testDeviceCredentials(productId);
       const staged = await credentials.readPairingAttempt();
@@ -625,6 +625,13 @@ describe('#1094 a storeDir only uses the enrollment it paired', () => {
       await expect(clear(config)).rejects.toMatchObject({ code: 'store_not_bound' });
       expect(await credentials.readPairingAttempt()).toEqual(staged);
       expect(staged).toBeDefined();
+
+      const options = { productId, storeDir: config.storeDir! };
+      const overrides = { deviceCredentials: credentials, replaceOtherStore: true };
+      await expect(inspectDeviceEnrollmentClear(options, overrides)).resolves.toEqual({ ok: true });
+      expect(await credentials.readPairingAttempt()).toEqual(staged);
+      await clearDeviceEnrollment(options, overrides);
+      expect(await credentials.readPairingAttempt()).toBeUndefined();
     });
 
     it('an unpaired store clears the first pairing it staged (#1964, #1767)', async () => {
@@ -770,11 +777,39 @@ describe('#1094 a storeDir only uses the enrollment it paired', () => {
       expect(await refusal(daemonFor(config), embeddedServer([]))).toMatchObject({ reason: 're_pair_required' });
     });
 
-    it('an OS entry another storeDir paired refuses with store_not_bound', async () => {
-      const { deviceId } = await daemonFor(await storeConfig()).pair('pairing-code');
-      const server = embeddedServer([deviceId]);
-      expect(await refusal(daemonFor(await storeConfig()), server)).toMatchObject({ reason: 'store_not_bound' });
-      expect(server.codes).toBe(0);
+    it('a replacement store can pair after explicitly clearing a moved-aside store\'s OS enrollment (#2917)', async () => {
+      const config = await storeConfig();
+      const { storeDir } = config;
+      const { deviceId } = await daemonFor(config).pair('pairing-code');
+      const aside = `${storeDir}.aside`;
+      const projection = await fs.readFile(path.join(storeDir!, 'device.json'));
+      await fs.rename(storeDir!, aside);
+      await fs.mkdir(storeDir!);
+
+      const credentials = testDeviceCredentials(productId);
+      const members = testDeviceMemberCustody(productId);
+      for (const entry of ['pairing-verification', 'member-state', 'member-keys']) await members.replace(entry, 'test entry');
+
+      const previousServer = embeddedServer([deviceId]);
+      expect(await refusal(daemonFor(config), previousServer)).toMatchObject({ reason: 'store_not_bound' });
+      expect(previousServer.codes).toBe(0);
+      expect(await startRejection(daemonFor(config))).toMatchObject({ reason: 'store_not_bound' });
+
+      const options = { productId, storeDir: storeDir! };
+      await expect(clearDeviceEnrollment(options)).rejects.toMatchObject({ code: 'store_not_bound' });
+      await expect(inspectDeviceEnrollmentClear(options, { replaceOtherStore: true })).resolves.toEqual({ ok: true });
+      expect((await credentials.read())?.deviceId).toBe(deviceId);
+      expect(members.entries.size).toBe(3);
+
+      await clearDeviceEnrollment(options, { replaceOtherStore: true });
+      expect(await credentials.read()).toBeUndefined();
+      expect(members.entries.size).toBe(0);
+      expect(await fs.readFile(path.join(aside, 'device.json'))).toEqual(projection);
+
+      const nextServer = embeddedServer([]);
+      const replacement = await daemonFor(config).pairEmbedded(nextServer);
+      expect(replacement.deviceId).not.toBe(deviceId);
+      expect(nextServer.codes).toBe(1);
     });
   });
 });

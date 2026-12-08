@@ -116,11 +116,11 @@ restarting with its reason, stopped or failed. While the Host is stopped, the wi
 offers the recovery actions that `native/byok-shell/src/recovery.rs` runs (#1499 D3, D4):
 - diagnostics export;
 - restoring the complete update snapshot of this version (only while the Host is stopped);
-- start fresh, after a store the precheck refused or a device enrollment the embedded
-  server refused (any refusal but `store_not_bound`). Start fresh moves the SDK store,
+- start fresh, after a store precheck or embedded pairing refusal. Start fresh moves the SDK store,
   the Host stores with their snapshots, and the Agent homes aside. It then clears the
-  old device enrollment through the Host executable (`src/host/recovery.ts`). A
-  refused clear moves everything back.
+  old device enrollment through the Host executable (`src/host/recovery.ts`). After
+  `store_not_bound`, the action explicitly clears the other store's OS enrollment
+  so the next launch can pair. A refused clear moves everything back.
 
 The shell runs one action at a time. Each action stops the Host first and relaunches the app
 afterwards, after a failure too. Nothing deletes a store. A Host

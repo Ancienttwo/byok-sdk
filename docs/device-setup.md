@@ -853,10 +853,10 @@ await clearDeviceEnrollment({
   Windows Host and `deviceCredentials` when the daemon sets them); no
   `serverUrl`, no daemon and no network call. It never reads or deletes Host
   secrets and returns nothing secret.
-- It runs the same clear as `Daemon.unpair()` under the store's owner lease:
-  the member custody entries, then the device credential with a read-back, then
-  `device.json`. The one difference: it leaves the delivery cursor file, which no
-  later pairing reads because each pairing mints a new device id.
+- It uses the same clear path as `Daemon.unpair()` under the store's owner lease:
+  the member custody entries, then the device credential, then `device.json`.
+  It leaves the delivery cursor file, which no later pairing reads because
+  each pairing mints a new device id.
 - `DeviceEnrollmentClearError.code` is `store_owned` when another process holds
   the owner lease (nothing is read or cleared), `store_not_bound` when the OS
   entry holds an enrollment another `storeDir` paired or a pairing attempt
@@ -895,9 +895,13 @@ await clearDeviceEnrollment({
   backend must not put secrets in its errors.
 - It clears the OS credential set of the account it runs as. A Windows
   `LocalSystem` service's enrollment is out of an interactive user's reach.
-- The OS credential entry is shared by every store of one `productId`. A store
-  clears its own staged pairing attempt, never another store's, and pairs only
-  with a staged attempt it made (#1964, #2033). Under
+- The OS credential entry is shared by every store of one `productId`. After
+  the operator explicitly chooses to discard another store's enrollment, call
+  `clearDeviceEnrollment(options, { replaceOtherStore: true })` (#2917). This
+  discards the product's member entries, credential and any staged pairing
+  attempt. It leaves the other store's files untouched. Pass the same option
+  to `inspectDeviceEnrollmentClear` for a read-only precheck. The default clear
+  refuses another store's enrollment or staged attempt (#1964). Under
   the store's owner lease the clear takes a per-user `productId` lock and holds
   it from its validation through its deletion. A running daemon's token
   renewal takes the same lock only to check that the OS entry still holds its
@@ -1042,7 +1046,10 @@ missing or different `device.json` is `device_store_not_bound` (start halts as
 `store_not_bound`); nothing adopts the stored enrollment. If this store owns
 it, run `byok-agent doctor --repair restore-enrollment-metadata
 --expected-device-id <id> --expected-tenant-id <tenant> --yes`; the device id
-and mailbox are kept. Otherwise give this store its own productId. `byok-agent
+and mailbox are kept. To discard a stale enrollment, a Host can use
+`clearDeviceEnrollment(options, { replaceOtherStore: true })`. In the reference
+desktop app, choose **Start fresh** after this refusal. To keep both stores
+enrolled, give this store its own productId. `byok-agent
 pair --replace-other-store` stages a fresh key alongside the current enrollment
 in the same OS entry. A rejected request, network failure, or invalid response
 keeps the current enrollment usable; retrying after restart uses the staged key.

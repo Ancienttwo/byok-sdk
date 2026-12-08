@@ -14,10 +14,12 @@ The public `diagnoseDevice` API accepts the host's actual adapters.
 action) restores missing/valid-stale non-secret enrollment metadata from its
 existing OS authority, with confirmation, exact expected tenant/device and
 exclusive store ownership. It does not renew credentials or prove Agent readiness.
-It is the only recovery for `DeviceStoreBindingMismatchError`
-(`device_store_not_bound`) when this storeDir owns the enrollment: startup,
-status and pairing never adopt an OS enrollment that this storeDir's
-`device.json` does not name. Pairing over another store's enrollment needs
+Use it to repair `DeviceStoreBindingMismatchError` (`device_store_not_bound`)
+when this storeDir owns the enrollment. To deliberately discard another store's
+enrollment and any staged attempt, call
+`clearDeviceEnrollment(options, { replaceOtherStore: true })`. Pass the same
+flag to `inspectDeviceEnrollmentClear` for a read-only precheck. Pairing over
+another store's enrollment needs
 `byok-agent pair --replace-other-store` (`Daemon.pair(code, { replaceOtherStore: true })`).
 
 ### Service state for a store directory

@@ -31,6 +31,8 @@ pub enum HostState {
         reason: String,
         #[serde(rename = "storeRefused")]
         store_refused: bool,
+        #[serde(default, rename = "storeNotBound", skip_serializing_if = "std::ops::Not::not")]
+        store_not_bound: bool,
     },
 }
 
@@ -61,6 +63,8 @@ pub enum SupervisedHostState {
         reason: String,
         #[serde(rename = "storeRefused")]
         store_refused: bool,
+        #[serde(rename = "storeNotBound", skip_serializing_if = "std::ops::Not::not")]
+        store_not_bound: bool,
     },
     Restarting {
         #[serde(rename = "inMs")]
@@ -81,10 +85,12 @@ impl From<HostState> for SupervisedHostState {
                 pid,
                 reason,
                 store_refused,
+                store_not_bound,
             } => Self::Stopped {
                 pid,
                 reason,
                 store_refused,
+                store_not_bound,
             },
         }
     }

@@ -38,11 +38,13 @@ export const BRIDGE_VERSION = 30;
  * `storeRefused` marks stores the Host refused to open as they are: a store
  * its precheck refused, or a device enrollment the embedded server refused.
  * It is the one stop the window offers to start fresh from.
+ * `storeNotBound` identifies the refusal that allows Start fresh to discard
+ * a product-wide OS enrollment belonging to another store.
  */
 export type HostState =
   | { readonly state: 'starting'; readonly pid: number }
   | { readonly state: 'running'; readonly pid: number; readonly activeWork: number }
-  | { readonly state: 'stopped'; readonly pid: number; readonly reason: string; readonly storeRefused: boolean };
+  | { readonly state: 'stopped'; readonly pid: number; readonly reason: string; readonly storeRefused: boolean; readonly storeNotBound?: true };
 
 /** The Host's own state, or the shell's view while no Host answers: restarting after a crash, or failed for good. */
 export type SupervisedHostState =
