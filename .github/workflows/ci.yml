@@ -2750,6 +2750,7 @@ jobs:
     if: ${{ always() }}
     needs: ["select", "release-bookkeeping", "targeted", "build-test",
             "macos-client", "agent-memory-export-linux",
+            "agent-memory-helper-artifacts", "agent-memory-helper-pin",
             "agent-memory-helper-non-darwin", "agent-memory-helper",
             "execution-recovery-native", "adapter-lifecycle-smoke", "dataplane",
             "windows-client", "packageability-smoke", "packaging-consistency",

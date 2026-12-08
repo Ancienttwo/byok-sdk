@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { agentMemoryHelperSourceDigest, agentMemoryHelperSourceFiles } from '../../packages/client/scripts/agent-memory-helper-source.mjs';
-import { AGENT_MEMORY_HELPER_RELEASE } from '../../packages/client/src/util/agent-memory-helper-release-pin.ts';
 
 const sourcePath = 'packages/client/native/agent-memory-fs';
 const attributes = readFileSync(new URL('../../.gitattributes', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -29,9 +28,14 @@ function fixture(t, attrs) {
   return { cwd, source, git, base: git('rev-parse', 'HEAD').trim() };
 }
 
-test('real autocrlf checkout preserves the committed native helper source digest', t => {
+test('real autocrlf checkout preserves every native helper input', t => {
   const { source, git } = fixture(t, attributes);
+  const digest = agentMemoryHelperSourceDigest(source);
+  const inputs = agentMemoryHelperSourceFiles(source).map(name => [name, readFileSync(join(source, name))]);
   rmSync(source, { recursive: true });
   git('checkout-index', '--all', '--force');
-  assert.equal(agentMemoryHelperSourceDigest(source), AGENT_MEMORY_HELPER_RELEASE.sourceDigest);
+  for (const [name, bytes] of inputs) {
+    assert.ok(readFileSync(join(source, name)).equals(bytes), `autocrlf changed ${name}`);
+  }
+  assert.equal(agentMemoryHelperSourceDigest(source), digest);
 });

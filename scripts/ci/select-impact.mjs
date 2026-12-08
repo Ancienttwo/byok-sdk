@@ -553,6 +553,8 @@ const rootCi = new Set(['.github/workflows/ci.yml', '.github/workflows/release.y
   '.github/workflows/runtime-contract-nightly.yml', '.github/workflows/client-retention-soak.yml', '.github/workflows/host-toolset-qualification.yml']);
 const sorted = values => [...values].sort();
 const helperPackFamilies = ['packageability-smoke', 'packaging-consistency', 'npm-release-pack', 'dataplane', 'release-pack-migrate', 'desktop'];
+export const helperArtifactConsumers = Object.freeze(['agent-memory-helper', 'agent-memory-helper-non-darwin', ...helperPackFamilies]);
+export const helperArtifactJobs = Object.freeze(['agent-memory-helper-artifacts', 'agent-memory-helper-pin']);
 // An unmapped path is a selector gap. Fix it with a reviewed mapping; a
 // feature PR never falls back to the complete release matrix.
 function requireMapping(path) {

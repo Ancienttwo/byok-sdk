@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { selectImpact, knownFamilies } from './select-impact.mjs';
+import { helperArtifactJobs, selectImpact, knownFamilies } from './select-impact.mjs';
 import { planCi } from './plan-ci.mjs';
 import { requireCiPlan } from './require-ci-plan.mjs';
 const id = 'agent-memory-export-linux';
@@ -16,9 +16,9 @@ for (const file of [
     assert.deepEqual(selectImpact([file]).families, ['adapter-lifecycle-smoke', id, 'dataplane']);
     for (const event of ['push', 'pull_request']) {
       const plan = planCi({ event, sha, paths: [file] });
-      const needs = Object.fromEntries(['select', 'release-bookkeeping', 'targeted', ...knownFamilies].map(key => [key, {
-        result: ['select', 'release-bookkeeping', 'targeted', ...plan.families].includes(key) ? 'success' : 'skipped',
-      }]));
+      const required = ['select', 'release-bookkeeping', 'targeted', ...helperArtifactJobs, ...plan.families];
+      const needs = Object.fromEntries(['select', 'release-bookkeeping', 'targeted', ...helperArtifactJobs, ...knownFamilies]
+        .map(key => [key, { result: required.includes(key) ? 'success' : 'skipped' }]));
       assert.doesNotThrow(() => requireCiPlan(needs, plan, event, sha));
       for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
         assert.throws(() => requireCiPlan({ ...needs, [id]: { result } }, plan, event, sha));
