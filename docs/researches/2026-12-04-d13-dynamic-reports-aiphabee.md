@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-04
 - **Baseline**: byok-sdk `claude/hopeful-darwin-lo5l1n @ 4fc4895` (PR #2705). AiphaBee `main @ 2075fd1`.
-- **Tracking**: D13 on [#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) (parent [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)). Decision record: [ADR-056](../adr/ADR-056-desktop-dynamic-reports.md).
+- **Tracking**: D13 on [#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) (parent [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)). Decision record: [ADR-056](../adr/ADR-0056-desktop-dynamic-reports.md).
 - **Sources**, all from the AiphaBee coordination session `session_01A6GxnNXMCt6PcCjJGovqwH`, relayed into this repo's ignored `_ops/d13/`:
   1. AiphaBee's RFC v3 for its cloud product (`rfc-v3.md`, approved 2026-12-03). Not copied here; only the parts byok-sdk relies on are cited.
   2. AiphaBee's answer to byok-sdk (`aiphabee-reply.md`, 2026-12-04), based on AiphaBee `main @ 2075fd1` and its execution plan `docs/plans/dynamic-report-genui.md` in Ancienttwo/aiphabee#2448. Summary on #2704: [comment 7399539745](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399539745).
@@ -48,7 +48,7 @@
 
 Line numbers are at the baseline above, after this change's in-place edits to ADR-053.
 
-1. **A failed `render_widget` call cannot be cited under (D).** §3.5 has a first-attempt failure enter the report with its binding. In byok-sdk a refused `render_widget` writes no item and returns no id: ADR-053 D7.1 (`docs/adr/ADR-053-chat-dynamic-widgets.md:194`), D7.2 (`:222`), `examples/desktop-bot-app/src/widgets/types.ts:59-67` (`WidgetFailure` has no id), `src/host/store/store.ts:454-501` (a refusal writes nothing). The model also cannot copy a `toolCallId` (ADR-053 D5, `:82`), which AiphaBee's cloud can use to name a failed call.
+1. **A failed `render_widget` call cannot be cited under (D).** §3.5 has a first-attempt failure enter the report with its binding. In byok-sdk a refused `render_widget` writes no item and returns no id: ADR-053 D7.1 (`docs/adr/ADR-0053-chat-dynamic-widgets.md:194`), D7.2 (`:222`), `examples/desktop-bot-app/src/widgets/types.ts:59-67` (`WidgetFailure` has no id), `src/host/store/store.ts:454-501` (a refusal writes nothing). The model also cannot copy a `toolCallId` (ADR-053 D5, `:82`), which AiphaBee's cloud can use to name a failed call.
 2. **A binding cannot be re-run after the turn.** Finance bindings resolve only inside the calling task, from the in-process observation index, which teardown clears: ADR-053 D5 "记录位置" (`:123`), O3 (`:559`), `docs/spec.md:3007-3009`, `src/host/widgets/service.ts:112-121` (inactive task → `widget_task_inactive`; resolution reads `readTaskMcpObservations`). ADR-053 Q1 (`:406`) rejects Host-side refresh, and the Host never calls data tools itself. So "re-run the `render_widget` binding" only works while the originating task is alive, and a report is usually composed at the end of the turn. ADR-056 D4 records this and §5 O3 asks the Owner.
 3. **Missing values.** ADR-053 shows `—` for a null (D7.2 `:220`, D7.3 `:251`, D7.4 `:351`); the renderer does the same (`nsh-app/src/features/conversation/widgets/data.ts:34`, `nsh-app/src/features/conversation/finance/format.ts:25`, `nsh-app/src/features/conversation/finance/data.ts:17`). AiphaBee's invariant is blank. ADR-056 §5 O7.
 4. **Block failure codes.** ADR-053 D6 codes are lower snake case (`:145-151`; `src/widgets/types.ts:47-57`) and do not match L1's `/^[A-Z][A-Z0-9_]{2,63}$/`. ADR-056 D3 upper-cases them.

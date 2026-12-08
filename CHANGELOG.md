@@ -4,10 +4,11 @@
 
 - **Fixed (bot-collaboration).** A composer thread-model pick for a Bot with no coordinator override and no App default is checked against the Bot's own model, the one its `main` runs on, instead of being refused.
 - **Added (desktop).** The chat composer follows the plain-app design: + menu (file, folder, tools, skills), `/` skills, and a model chip with 思考深度 levels read from the runtime's model list (`ProviderModelView.effortLevels`).
+- **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
-## 0.50.0 — 2026-12-08 (candidate)
+## 0.50.0 — 2026-12-08 (published)
 
-[Candidate notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
+[Release notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
 
 0.50.0 keeps wire v9 and makes one K8 format switch (ledger format 9, hosted store version 8, switch export version 4) for the coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847) and request origin (ADR-065). K8 ledgers and hosted stores written by 0.49.x are refused and rebuilt, not migrated. The desktop bridge moves to version 28. The manifest has 26 breaking and 12 additive entries.
 
@@ -799,7 +800,7 @@ release does not say that 0.39.0, or a Host on it, is ready for production.
   `MEMORY.md` keeps resident facts and top-level pointers. When a writer Attempt leaves `MEMORY.md` over the
   limit, the device restores that one file to its content at the start of the
   Attempt; `notes/` stay, and the terminal still reports the size it wrote. See
-  [ADR-048](docs/adr/ADR-048-device-injects-resident-memory.md).
+  [ADR-048](docs/adr/ADR-0048-device-injects-resident-memory.md).
 
 - **Breaking (server; #1439)** — `HostExecutionCore` no longer adds memory to
   the instruction, so inline, blob and sealed instructions reach the device

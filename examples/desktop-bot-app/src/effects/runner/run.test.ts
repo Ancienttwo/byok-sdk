@@ -70,7 +70,7 @@ describe('observations & permissions', () => {
   });
 });
 
-describe('BrowserSession (Windows agent-browser 0.45.0 cold launch)', () => {
+describe('BrowserSession', () => {
   const tempDirs: string[] = [];
   const allowAll: ToolCallControl = {
     signal: new AbortController().signal,
@@ -132,5 +132,39 @@ describe('BrowserSession (Windows agent-browser 0.45.0 cold launch)', () => {
     const second = await session.call('c2', BROWSER_TOOLS.open, { url: 'https://example.com/a' }, ['https://example.com'], allowAll);
     expect(second.ok).toBe(true);
     expect(browserCalls[beforeSecond]!.name).toBe(BROWSER_TOOLS.open);
+  });
+
+  it.each([
+    { failure: 'an MCP tool error', isError: true, success: true, hasUrl: true },
+    { failure: 'success: false', isError: false, success: false, hasUrl: true },
+    { failure: 'a missing URL', isError: false, success: true, hasUrl: false },
+  ])('blocks a write after a cross-origin navigation when get_url returns $failure', async ({ isError, success, hasUrl }) => {
+    const grantedOrigin = 'https://example.com';
+    const redirectedUrl = 'https://example.org/redirected';
+    let currentUrl = 'about:blank';
+    const session = await openWindowsSession(({ name, args }) => {
+      if (name === BROWSER_TOOLS.open) currentUrl = String(args.url);
+      if (name === BROWSER_TOOLS.getUrl && currentUrl === redirectedUrl) {
+        return {
+          content: [],
+          isError,
+          structuredContent: { response: { success, data: hasUrl ? { url: currentUrl } : {} } },
+        };
+      }
+      return okResult({ url: currentUrl });
+    });
+    const grants = [grantedOrigin];
+    const opened = await session.call('open', BROWSER_TOOLS.open, { url: grantedOrigin }, grants, allowAll);
+    expect(opened).toMatchObject({ ok: true, target: grantedOrigin });
+
+    currentUrl = redirectedUrl;
+    const beforeClick = browserCalls.length;
+    const requestAuthorization = vi.fn(allowAll.requestAuthorization);
+    const report = await session.call('click', BROWSER_TOOLS.click, { selector: '#next' }, grants, { ...allowAll, requestAuthorization });
+
+    expect(report).toMatchObject({ callId: 'click', ok: false, code: 'tool_failed' });
+    expect(report).not.toHaveProperty('target');
+    expect(requestAuthorization).not.toHaveBeenCalled();
+    expect(browserCalls.slice(beforeClick).map(call => call.name)).toEqual([BROWSER_TOOLS.getUrl]);
   });
 });

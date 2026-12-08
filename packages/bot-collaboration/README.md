@@ -241,7 +241,7 @@ request text and images.
 
 ## Threads (#2712)
 
-[ADR-057](../../docs/adr/ADR-057-bot-threads.md) gives each Bot many threads.
+[ADR-057](../../docs/adr/ADR-0057-bot-threads.md) gives each Bot many threads.
 They share the Bot's Agent, home, memory and one writer queue, so a Bot runs
 one Turn at a time across its threads; parallel work goes to other Bots by
 delegation. The spec chapter is
@@ -1573,7 +1573,7 @@ also stays outside this history-window change.
 ## Cross-Bot delegation
 
 This section covers slices X1–X6 and X2M of the
-[approved plan](../../docs/adr/ADR-041-k8b-cross-bot.md).
+[approved plan](../../docs/adr/ADR-0041-k8b-cross-bot.md).
 See the [acceptance matrix](VALIDATION.md) for evidence and open rows.
 A Bot can delegate requests to other Bots of the same team. The `to` enum
 lists this Bot first, then each active team Bot after its first persona

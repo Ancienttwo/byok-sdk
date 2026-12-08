@@ -7,7 +7,7 @@
   - [NSH Mixed PoC 运行时证据](./2026-11-24-nsh-mixed-poc-evidence.md)（壳层-only 体积，不含 `resources/host/`）
   - [桌面打包探测（A7 Electron 基线）](./2026-11-11-desktop-packaging-probe.md)（Electron Unpacked / `resources/host` / installer 实测）
   - [Desktop Native UI Feasibility](./2026-11-23-desktop-native-ui-nsh-feasibility.md)
-  - [ADR-052](../adr/ADR-052-desktop-native-ui-nsh-mixed.md)（D2 能力清单）
+  - [ADR-052](../adr/ADR-0052-desktop-native-ui-nsh-mixed.md)（D2 能力清单）
 - **测量隔离** 本机脚手架、状态目录与打包产物均位于 `/tmp/byok-2462-3b2/`。Host 在临时 Keychain 中与内嵌回环服务自行配对。测量期间未读取现有登录 Keychain 的凭据、未配置提供商密钥、未调用付费 API、未上传包产物。
 
 > 说明：任务书写作"对照 `docs/researches/2026-11-10-605-a7-harness.md`"，但该文件是 #605 A7 的 **Windows VM 内存实验 runbook**，不含任何包体积/启动/内存数字。A7 的 Electron 打包基线数字实际记录在 [2026-11-11-desktop-packaging-probe.md](./2026-11-11-desktop-packaging-probe.md)（§A7 packaged results），本文按该文件对照，并在 §6 把"#605 runbook 无基线数字"记为对照来源缺口。

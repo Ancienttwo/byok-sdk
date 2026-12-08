@@ -3,7 +3,8 @@ schemaVersion: archcontext.adr/v1
 title: 本地桌面端原生 UI 采用 NSH Mixed + UI 无关 Rust 宿主底座（byok-shell），保留 gpui-kit 回退接缝
 decidedAt: 2026-11-24
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
 ---
 
 # ADR-052：本地桌面端原生 UI 采用 NSH Mixed + `byok-shell` 底座
@@ -44,7 +45,7 @@ appliesTo:
 - **凭据在 UI 中的生命周期（Owner 于 2026-11-25 选定方案 A）**：TSX `masked` 输入框的值是 QuickJS 字符串，保存在 signal 中，`@byok-sdk/keys/model-route` 也在 TSX 内校验它（[`isPortableSecretValue`](../../packages/keys/src/model-route.ts)、`secretFieldError`）。JS 字符串无法清零，清空 signal 不会抹掉已有副本；`byok-shell` 的 `SecretBytes` 清零只覆盖 Rust 侧。原 §3 写的「凭据不经 QuickJS 泄露」在这一架构下无法成立；Owner 已于 [PR #2472 书面签核](https://github.com/Ancienttwo/byok-sdk/pull/2472#issuecomment-7139209349) 选定 **方案 A**：
   - **方案 A（已选定）**：保留 TSX 输入框，不变量改为：key 在 QuickJS heap 中存在至被 GC；调用 `keys.submit` 前清空受控 signal；除 `keys.submit` 的参数外不序列化、不写日志、不持久化，Bridge 与日志中不回显。无需改动 `@byok-sdk/keys/model-route`。残余风险是同一进程内的内存泄露（crash dump、D2 已承接的 Markdown / TextView 解析攻击面），概率低；UI 与 shell 已按 D2 同处一个进程，方案 B 只能缩短 key 的驻留时间而不能增加隔离边界。
   - *（已否决）方案 B*：在接入层实现 Rust 原生 `SecretField` 组件使 key 不进入 QuickJS；因需把 secret 格式校验移出 `model-route`（破坏 §3 单一权威）并增加三端原生输入组件，Owner 未采用。
-- **TSX VM 权限边界与独立隔离验收**：`nsh.json` 的 `capabilities` 须与预期集合逐字一致。预期集合的唯一来源是 [ADR-055](./ADR-055-nsh-badge-and-clipboard-capabilities.md) §2 D1（2026-12-04 修订，[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704)，[Owner 决定](https://github.com/Ancienttwo/byok-sdk/issues/2694#issuecomment-7398988782)）：本条签核的 `application` 与 https `openUrl`，加上只用于应用图标角标的 `notifications` 与只在用户按下复制按钮时写入的 `clipboard`；两项新增能力的用途限制见 ADR-055。
+- **TSX VM 权限边界与独立隔离验收**：`nsh.json` 的 `capabilities` 须与预期集合逐字一致。预期集合的唯一来源是 [ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) §2 D1（2026-12-04 修订，[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704)，[Owner 决定](https://github.com/Ancienttwo/byok-sdk/issues/2694#issuecomment-7398988782)）：本条签核的 `application` 与 https `openUrl`，加上只用于应用图标角标的 `notifications` 与只在用户按下复制按钮时写入的 `clipboard`；两项新增能力的用途限制见 ADR-055。
 
   - `nsh build` 写出的 `capabilities.json` 是展开后的规范化形式（[PoC 证据 §3.1](../researches/2026-11-24-nsh-mixed-poc-evidence.md)：输入 `{}` 时输出逐项列出 `network`、`process`、`fs` 等禁用值，且没有 `application` 键），不能与上面的输入逐字比对。release 验收改为与生产 rev 实际构建出的 golden 文件比对，并断言 `process.execute`、`fs.read`、`fs.write`、`network.hosts` 为空，`openUrl` 只允许 `https`，`application` 已授予（ADR-055 另加 `notifications`、`clipboard` 已授予）；构建文件的具体键布局不在本 ADR 规定。
   - 确需第二个窗口时才加 `windows`（不含 `overlay`）。**永久禁止授予 `process`、`fs`、`network`、`webview`、`host`，并禁止以 signed package（`nsh publish` / `.nshpkg`）热更新 TSX**：package 只含 TSX，会让 TSX bundle 与 Rust 接入层、SEA Host 的 `BRIDGE_VERSION = 2` 脱节。
@@ -74,7 +75,7 @@ appliesTo:
 - **三端打包、嵌套签名与许可门禁**：由 [#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462) 补齐 `nsh package` 之外的 `resources/host/` 注入、macOS 从内向外嵌套 Developer ID 签名（含 SEA `allow-jit` 与 `agent-memory-fs`）及 DMG 公证、Windows MSVC Mixed 构建 + `signtool` + **`koffi.node` SHA-256 与 SDK pin 严格核验**、Linux `.deb`/`AppImage`（`GTK >= 4.14` / `glibc >= 2.39` / `libsecret-tools` 依赖声明）以及 Rust `Cargo.lock` 与系统动态库许可门禁。
 - **原生更新机制决定（单一机制，[#2479](https://github.com/Ancienttwo/byok-sdk/issues/2479)）**：采用 **NSH `nsh/updater` 整包更新，且严格由 Rust 接入层 `byok-nsh-adapter` 通过 `nsh-updater` crate（与 `nsh-core` 同一 `git + rev` 钉版，Apache-2.0）+ `sys.updater`（`UpdaterHost`）+ `byok-shell::MaintenanceLock` 独占编排**。
   - **为何选定该机制**：
-    1. 复用已钉版 NSH `2964346` 工作区自带的 `nsh-updater` 与平台原生 HTTP 栈（`UpdaterHost`），**不引入 `tokio` / `reqwest` / 第二套 TLS 栈**，且**不增加任何 `nsh.json` `capabilities`**（`capabilities` 保持 D2 预期集合，即 [ADR-055](./ADR-055-nsh-badge-and-clipboard-capabilities.md) §2 D1，不放行 `network`/`fs`/`process`）。
+    1. 复用已钉版 NSH `2964346` 工作区自带的 `nsh-updater` 与平台原生 HTTP 栈（`UpdaterHost`），**不引入 `tokio` / `reqwest` / 第二套 TLS 栈**，且**不增加任何 `nsh.json` `capabilities`**（`capabilities` 保持 D2 预期集合，即 [ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) §2 D1，不放行 `network`/`fs`/`process`）。
     2. 与 `resources/host/` 注入、macOS 嵌套签名公证（`Installation::stage()` 内置 `/usr/bin/codesign --verify --deep --strict` + `swap_directory` 两次 rename 交换）及 Windows 非管理员每用户目录安装（`swap_entries` 逐项 rename 交换 + 下次启动清理受控残留 + `NSH_RESTART_AFTER` 等待旧进程退出）天然契合，并把 `koffi.node` SHA-256 绑定在 Ed25519 签名的归档哈希内（注意：NSH `2964346` 的两次/逐项 rename **均非崩溃原子**，实际交换保障、完整性校验与异常恢复见下方交棒契约）。
     3. **更新配置、Feed URL 映射与新增公钥输入**：延续 `FORKING.md`「未配置 feed 则无更新器」的开关语义，但将 **`BYOK_UPDATE_PUBLIC_KEY` 明确登记为 NSH 新增打包输入**（现行 `FORKING.md` 的 Electron 路径仅声明 `BYOK_UPDATE_FEED_URL` 基址而无公钥变量；NSH 打包须成对提供 `BYOK_UPDATE_FEED_URL` 与 `BYOK_UPDATE_PUBLIC_KEY`，仅设其一在打包期 fail-closed 报错；均未设置时不写 `nsh.json` 的 `"updater"`，由 `nsh package` 跳过生成 `nsh-updater.json`，运行期无更新器）。因 `FORKING.md` 的 `BYOK_UPDATE_FEED_URL` 为通用 HTTPS feed 基础 URL，而 NSH `nsh.json` 的 `updater.url` 要求直指清单文件，打包脚本将其规范化映射为 `<BYOK_UPDATE_FEED_URL 去除尾部 />/latest.json`（已以 `/latest.json` 结尾则原样保留，拒绝非 `https://` 或含查询串/片段的值），连同 `publicKey` 与 `"features": ["updater"]`（因 TSX 不 import `nsh/updater`，`nsh-cli/src/native_features.rs:41` 需显式保留该 feature 以向运行期注入 `sys.updater`）写入构建期 `nsh.json`，并由 **`nsh package`（`nsh-cli/src/updater.rs:add_config`）自身生成并嵌入 `assets/nsh-updater.json`**。**强制要求 `publicKey`**（拒绝未签名清单）并**永久禁止配置 `updater.packages`**：不以 `UpdaterHost::runs_packages()` 作为禁用依据（`nsh-engine/src/lib.rs:932` 中该函数反映编译期引擎能力，桌面端恒为 `true`，与 `updater.packages` 无关），而是通过三层校验保障 `.nshpkg` OTA 永不开启——(a) 打包与 release 隔离门禁断言 `nsh.json` 与 `nsh package` 生成的 `nsh-updater.json` 均无 `updater.packages` 且 `Config::package_roots().is_empty()`（`nsh-engine/src/updates.rs:185` 据此跳过全部 OTA 加载）；(b) 静态禁止 TSX import `nsh/updater`；(c) Rust 检查清单时拒绝任何携带 `package` 字段的清单。
     4. **静态禁止 TSX 直接 `import "nsh/updater"`**（包括禁止 TSX 调用 `installAndRestart()` / `installOnQuit()`）：NSH JS 侧 `installAndRestart()` 会绕过 `MaintenanceLock`、Host 停止与 S1 snapshot，且其内部 `desktop::restart()` 后返回 `pending()` 会在持锁时令 `on_app_quit` → `drain_for_quit` → `begin_quit()` 死锁；改由 Rust 接入层拆分调用 `Installation::stage()` 与 `Staged::finish()`，即可把 `MaintenanceLock`、S1 snapshot 与替换前后完整性校验精确包在目录交换边界外。
@@ -129,7 +130,7 @@ appliesTo:
 
 | 约束 | 保护的不变量 | 下游怎么在约束内做同一件事 |
 |---|---|---|
-| `nsh.json` 的 `capabilities` 必须等于 D2 预期集合（[ADR-055](./ADR-055-nsh-badge-and-clipboard-capabilities.md) §2 D1：`application`、https `openUrl`、只用于角标的 `notifications`、只在复制按钮中写入的 `clipboard`）；禁止放行 `process` / `fs` / `network` / `webview` / `host`；禁止以 signed package（`.nshpkg` / `updater.packages`）热更新 TSX，禁止 TSX 直接 import `nsh/updater` 或在 `on_app_quit` / `installOnQuit` 中执行更新交棒；禁止在 `TextView` 使用 `links="open"` 或在 `nsh-app/src/links.ts` 外直接调用 `openUrl`（不新增 Rust URL broker） | Host / Custody 独立 OS 进程边界与 Shell 进程内 QuickJS VM 最小权限边界（不再具备原 Electron 独立 OS renderer 进程隔离，见 D2）、`BRIDGE_VERSION = 2` 前后端强一致、凭据在 QuickJS 中的驻留受 D2「凭据在 UI 中的生命周期」约束、更新准备与交棒始终受安装级串行锁 + `MaintenanceLock` + Host 停止 + S1 snapshot + 旧包完整性校验保护且不受 Windows/Linux `on_app_quit` `200ms` 硬上限截断、外链受 HTTPS-only 能力层 + TSX origin 白名单双重约束 | 通过 `byok-shell` 接入层的 `call` transport 转发 `bridge-contract.json` 声明的 Bridge RPC 与 Host argv 命令；外链与不支持应用内替换时的手动下载发布页统一经 `nsh-app/src/links.ts`（`brand.externalOrigins`）放行；release 隔离验收按 golden 文件与字段断言检查 `capabilities.json`、`nsh-updater.json` 无 `updater.packages`（`Config::package_roots().is_empty()`），并验证 Bridge 白名单拒止与各平台 quit 路径；整包更新统一走 D5 由 Rust 接入层编排的 `nsh/updater` 交棒契约（安装锁串行准备与归档布局预检 → 显式用户命令 → `MaintenanceLock` → Host 10 s 停止 → S1 snapshot → `Staged::finish()` 交换并校验 `program_path()` 接管信号确认 → `desktop::restart()`；未确认前在持 `MaintenanceGuard` 窗口内按三态结果处理：无退出竞态且验得旧包完整时恢复旧 Host 至 `hello/ready`，旧包受损报 `update_install_corrupted` 不重启旧 Host；升级后数据回滚须先重装旧版再由旧版执行 `shell.restore`） |
+| `nsh.json` 的 `capabilities` 必须等于 D2 预期集合（[ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) §2 D1：`application`、https `openUrl`、只用于角标的 `notifications`、只在复制按钮中写入的 `clipboard`）；禁止放行 `process` / `fs` / `network` / `webview` / `host`；禁止以 signed package（`.nshpkg` / `updater.packages`）热更新 TSX，禁止 TSX 直接 import `nsh/updater` 或在 `on_app_quit` / `installOnQuit` 中执行更新交棒；禁止在 `TextView` 使用 `links="open"` 或在 `nsh-app/src/links.ts` 外直接调用 `openUrl`（不新增 Rust URL broker） | Host / Custody 独立 OS 进程边界与 Shell 进程内 QuickJS VM 最小权限边界（不再具备原 Electron 独立 OS renderer 进程隔离，见 D2）、`BRIDGE_VERSION = 2` 前后端强一致、凭据在 QuickJS 中的驻留受 D2「凭据在 UI 中的生命周期」约束、更新准备与交棒始终受安装级串行锁 + `MaintenanceLock` + Host 停止 + S1 snapshot + 旧包完整性校验保护且不受 Windows/Linux `on_app_quit` `200ms` 硬上限截断、外链受 HTTPS-only 能力层 + TSX origin 白名单双重约束 | 通过 `byok-shell` 接入层的 `call` transport 转发 `bridge-contract.json` 声明的 Bridge RPC 与 Host argv 命令；外链与不支持应用内替换时的手动下载发布页统一经 `nsh-app/src/links.ts`（`brand.externalOrigins`）放行；release 隔离验收按 golden 文件与字段断言检查 `capabilities.json`、`nsh-updater.json` 无 `updater.packages`（`Config::package_roots().is_empty()`），并验证 Bridge 白名单拒止与各平台 quit 路径；整包更新统一走 D5 由 Rust 接入层编排的 `nsh/updater` 交棒契约（安装锁串行准备与归档布局预检 → 显式用户命令 → `MaintenanceLock` → Host 10 s 停止 → S1 snapshot → `Staged::finish()` 交换并校验 `program_path()` 接管信号确认 → `desktop::restart()`；未确认前在持 `MaintenanceGuard` 窗口内按三态结果处理：无退出竞态且验得旧包完整时恢复旧 Host 至 `hello/ready`，旧包受损报 `update_install_corrupted` 不重启旧 Host；升级后数据回滚须先重装旧版再由旧版执行 `shell.restore`） |
 | 开发与 CI 只经 `scripts/nsh.mjs` 调用钉版 `nsh`；nightly rev 下 `ext/byok-nsh-adapter/Cargo.toml` 的 `nsh-*` 依赖直接钉死 `git` + `rev`（正式发版 tag 写 `=x.y.z`），禁止 `path+` 与多来源分裂 | gate 证据与出货物同源；独立 `cargo test --locked` 不会落回 crates.io，CLI retarget 与本地 `path` 混用（`E0308`）不会隐式换掉或分裂 `nsh_core` | 升级 pin 时在同一 PR 内同步更新 `scripts/nsh-pin.json`、`Cargo.toml` 与 `Cargo.lock`，运行 `node examples/desktop-bot-app/scripts/nsh.mjs verify-lock`（生成 `.nsh/rust/Cargo.toml` 后附带 `--all`）经 `cargo metadata --locked` 断言全部 `nsh-*` 来源唯一且无 `path+`，并按 D1 重跑 [#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458) 验签、P1 fixture 与隔离验收 |
 | 不得以 `#[class]` 或 TSX 模块级实例持有 Host supervisor | 每个 storage root 只有一个 Host；Host 生命周期不依赖 QuickJS GC 与 TSX 热更新 | 经 Rust 持有的进程内唯一 supervisor 访问：`#[module]` 方法与返回 `Stop` 的 `on_*` 监听；生命周期确由 TSX 持有的其他对象照常用 `#[class]` |
 | QuickJS 侧禁止运行时 import `@byok-sdk/ui-runtime`，且禁止依赖 `globalThis.structuredClone` | QuickJS bundle 保持轻量零云端依赖，并在 `Policy::harden` 下稳定通过全部 fixture | 仅在 Node Host 侧引入 `@byok-sdk/ui-runtime` 计算时间线并发送纯 JSON；TSX 侧只引入 `packages/ui-runtime` 的纯 TypeScript 类型与 `@byok-sdk/keys/model-route` |
@@ -141,7 +142,7 @@ appliesTo:
 ## 4. 不在本 ADR 内
 
 - 消除或重构 `resources/host/` 约 `144–173 MiB` Node SEA 体积地板与解除 `pi_background_unavailable`（归属独立的 `templates/packaging/bun` 或 Host 打包工作流）。
-- 向 `packages/*` 放入任何 UI 或渲染代码，包括 NSH / GPUI UI 框架的公共 npm 包（所有桌面壳、`byok-shell` 与 nsh-app 保持为私有示例资产，遵守 `#1499` 所有权边界）。不含 UI 的 schema 或校验器不属于此列：有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径，否则留在唯一的消费者里（2026-12-04 修订，[ADR-056](./ADR-056-desktop-dynamic-reports.md) D2）。
+- 向 `packages/*` 放入任何 UI 或渲染代码，包括 NSH / GPUI UI 框架的公共 npm 包（所有桌面壳、`byok-shell` 与 nsh-app 保持为私有示例资产，遵守 `#1499` 所有权边界）。不含 UI 的 schema 或校验器不属于此列：有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径，否则留在唯一的消费者里（2026-12-04 修订，[ADR-056](./ADR-0056-desktop-dynamic-reports.md) D2）。
 - 移动端（iOS / Android）应用方案与远程云端部署模型调整。
 - Electron renderer 到 NSH 页面的逐项移植对照（属实现设计，写入 [#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461) 正文）。
 
@@ -168,19 +169,19 @@ appliesTo:
 
 ## 修订（2026-12-04，[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 角标与复制按钮）
 
-依据：Owner 2026-12-04 书面决定（[#2694 决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2694#issuecomment-7398988782)）第 1、2 项与 [ADR-055](./ADR-055-nsh-badge-and-clipboard-capabilities.md)。
+依据：Owner 2026-12-04 书面决定（[#2694 决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2694#issuecomment-7398988782)）第 1、2 项与 [ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md)。
 
 - D2「TSX VM 权限边界」、§3：`capabilities` 预期集合移到 ADR-055 §2 D1 作为唯一来源，新增 `notifications`（只用于应用图标角标 `Notifications.setBadge`）与 `clipboard`（只在 `src/ui/CopyButton.tsx` 的按下处理中 `Clipboard.writeText`，从不读取；NSH 的 `clipboard` 能力同时放行读取且无法细分，见 ADR-055 §1）。本 ADR 其余 D2 条款（永久禁止 `process` / `fs` / `network` / `webview` / `host`、signed package、release 隔离验收）不变。
 
 ## 修订（2026-12-04，[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) `packages/*` 归属规则）
 
-依据：Owner 2026-12-04 对 D13 与 L1 归属的决定（[D13 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)、[D8 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399718666)）与 [ADR-056](./ADR-056-desktop-dynamic-reports.md) D2。
+依据：Owner 2026-12-04 对 D13 与 L1 归属的决定（[D13 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399706040)、[D8 决议](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399718666)）与 [ADR-056](./ADR-0056-desktop-dynamic-reports.md) D2。
 
 - §4 第二条：原文只排除「NSH / GPUI UI 框架公共 npm 包」。改为写出它保护的不变量：UI 与渲染代码不进 `packages/*`；不含 UI 的 schema 或校验器，有不止一个消费者时放进 `@byok-sdk/protocol` 的子路径（第一例是 ADR-056 的研报布局层 `@byok-sdk/protocol/report-layout`）。桌面壳、`byok-shell` 与 nsh-app 仍是私有示例资产。
 
 ## 修订（2026-12-04，[#2709](https://github.com/Ancienttwo/byok-sdk/issues/2709) 外部操作截图）
 
-依据：Owner 2026-12-04 签核 [ADR-058](./ADR-058-external-effect-tools.md) D8（[决议记录](https://github.com/Ancienttwo/byok-sdk/pull/2718#issuecomment-7412075351)）。
+依据：Owner 2026-12-04 签核 [ADR-058](./ADR-0058-external-effect-tools.md) D8（[决议记录](https://github.com/Ancienttwo/byok-sdk/pull/2718#issuecomment-7412075351)）。
 
 - D2 的 Shell 进程内解析面在文本（Markdown / TextView）之外加一项：外部操作执行进程编码的规范 PNG（8 位 RGBA、不带辅助块、不超过 1280×800、单张不超过 2 MiB），只经 `EffectShot` 组件、由 Host 经 Bridge 按 id 交来的字节显示。
 - 保护的不变量不变：Shell 不解析模型、网页或第三方二进制产生的容器格式。页面能控制的只有像素，PNG 结构由我们的编码器生成。SVG、模型产生的图片和 markdown 图片仍到不了 Shell（ADR-053 D8、ADR-056 `images: false` 不变）。

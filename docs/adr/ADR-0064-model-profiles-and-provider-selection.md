@@ -3,19 +3,21 @@ schemaVersion: archcontext.adr/v1
 title: 模型档案与 provider 选择：SDK 内置逻辑模型档案、Host 模板白名单与差异偏好、每小时额度读取、协调者动态选型与复核
 decidedAt: 2026-12-07
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.keys
+  - module.sdk.bot-collaboration
 ---
 
 # ADR-064：模型档案与 provider 选择
 
 > **来源与追踪**：[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（Bot 线程重构方案 v2.1 R3，Owner 2026-12-07 决定）。
-> **承接与关联**：[ADR-046](./ADR-046-bot-shape-agent-unit.md)（同一 Bot 的执行者线程可按线程选 runtime 与模型）、[ADR-057](./ADR-057-bot-threads.md)（协调者 `main`、并行执行者线程、`open_thread`、`retarget_thread`、会话降级与不设账号级并发上限）。
+> **承接与关联**：[ADR-046](./ADR-0046-bot-shape-agent-unit.md)（同一 Bot 的执行者线程可按线程选 runtime 与模型）、[ADR-057](./ADR-0057-bot-threads.md)（协调者 `main`、并行执行者线程、`open_thread`、`retarget_thread`、会话降级与不设账号级并发上限）。
 > **推进范围**：本 ADR 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 的 P0 文档 PR（#2858）合入，在同一 train 的 P1 实现与发布，并同步更新 `docs/spec.md`。
-> **后续修订**：[ADR-066](./ADR-066-multiple-accounts-per-runtime.md) 修订 D4（provider 可用性按账号池判定，Host 在池中按剩余额度选账号）与 D5（额度按账号读、按 `accountId` 精确耗尽，耗尽时自动换同 runtime 的另一个账号）。
+> **后续修订**：[ADR-066](./ADR-0066-multiple-accounts-per-runtime.md) 修订 D4（provider 可用性按账号池判定，Host 在池中按剩余额度选账号）与 D5（额度按账号读、按 `accountId` 精确耗尽，耗尽时自动换同 runtime 的另一个账号）。
 
 ## 1. 背景
 
-在「协调者 `main` + 并行执行者线程」模型下（[ADR-057](./ADR-057-bot-threads.md)），同一个 Bot 会同时处理轻重不一的多个任务：有的只需要快速查资料或简单整理，有的需要深度推理、长上下文或前端/代码实现。同时，用户往往同时接入了多个订阅账号与 API provider，各账号的速率窗口、额度余量和当前在跑数随时变化。
+在「协调者 `main` + 并行执行者线程」模型下（[ADR-057](./ADR-0057-bot-threads.md)），同一个 Bot 会同时处理轻重不一的多个任务：有的只需要快速查资料或简单整理，有的需要深度推理、长上下文或前端/代码实现。同时，用户往往同时接入了多个订阅账号与 API provider，各账号的速率窗口、额度余量和当前在跑数随时变化。
 
 需要解决五个具体问题：
 
@@ -98,7 +100,7 @@ appliesTo:
 - **ContextPack 提示**：Host 向 `main` 的 ContextPack 提供每个可用枚举项的紧凑摘要：模板键、逻辑模型 id、合并后的 `tier` / 能力标签 / `bestFor` / 用户备注（带出处）、额度状态与最近读取时间（及已知 `resetsAt`）、该模板当前在跑的线程数、用户排序位置。
 - **`main` 决策**：
   - `open_thread` 与 `retarget_thread` 每项必填 `provider`（取自上述枚举）与 `reason`（非空白，≤ 80 码位）。
-  - 系统提示给出按任务复杂度匹配 `fast`/`deep` 与能力标签的准则，并说明用户排序只是参考；`main` 结合任务需求、额度余量与当前在跑数自行平衡，不设账号级并发上限（[ADR-057](./ADR-057-bot-threads.md) D3）。
+  - 系统提示给出按任务复杂度匹配 `fast`/`deep` 与能力标签的准则，并说明用户排序只是参考；`main` 结合任务需求、额度余量与当前在跑数自行平衡，不设账号级并发上限（[ADR-057](./ADR-0057-bot-threads.md) D3）。
   - 界面在线程卡上展示该线程选用的 `provider` 与 `reason`。
 - **Host 应用时复核**：`applyOutcome` 应用 `open_thread` 或 `retarget_thread` 时，Host 重新核查所选 `provider` 此刻是否仍满足全部可用条件；不符即以 `provider_unavailable` 拒绝该动作，记入被拒动作反馈给 `main`，**不静默替换成其他 provider**。
 - **非 `open_thread` 创建的线程**：`owner` 线程允许 owner 在 `openThread` 中显式指定 `provider`；未指定时，以及 `delegation`、`routine`、`watch` 线程创建时，由 Host 按该 Bot 有效可用枚举的用户优先顺序选定首项（仍不写死任何 provider），后续可由 `main` 通过 `retarget_thread` 调整。
@@ -117,8 +119,8 @@ appliesTo:
   - 线程 Turn 因 `failure.class === 'quota'` 失败时：
     - Host 立即将该线程使用的 `provider` 标为 `exhausted`；当 `failure.scope === 'account'` 且该模板关联了非 `api_key` 的 `quotaAccount` 时，只把同一设备上、同一 runtime 登录账号下（`quotaAccount` 相同且设备相同）的模板一并标为 `exhausted`；`quotaAccount` 只是类别，不同设备上的同类订阅可能是不同账号，互不连带；当 `failure.scope === 'model'` 或未报告 `scope` 时，仅标该 `provider` 模板为 `exhausted`。
     - `exhausted` 状态持续至 `failure.resetsAt`（若存在且在未来）；否则持续到下一个每小时刷新时刻。该时刻对所有被标记的 provider 生效，包括不轮询 `accountUsage()` 的 `unsupported` / `api_key` 模板：到点即恢复为可用，再次失败再重新标记。用户也可以在设置里随时手动恢复。
-    - 该线程进入 `needs_you`（原因 `provider_exhausted`）并向 `main` 投递回报（[ADR-057](./ADR-057-bot-threads.md) D6、D9）。
-    - `main` 通过 `retarget_thread` 为该线程更换其他可用 `provider` 后，下一个 Turn 按 [ADR-057](./ADR-057-bot-threads.md) D4 自动以新会话加线程摘要继续运行。
+    - 该线程进入 `needs_you`（原因 `provider_exhausted`）并向 `main` 投递回报（[ADR-057](./ADR-0057-bot-threads.md) D6、D9）。
+    - `main` 通过 `retarget_thread` 为该线程更换其他可用 `provider` 后，下一个 Turn 按 [ADR-057](./ADR-0057-bot-threads.md) D4 自动以新会话加线程摘要继续运行。
 
 **D6. 协调者（`main`）的模型单独设置。**
 
