@@ -3,6 +3,7 @@ import { cleanup, effect, keymap, resource, signal, Text, untracked, View, type 
 import { shortcutLabel } from "../../desktop.ts";
 import { headerCommand, openSettings, openThread, readSkills, sendMessage, setComposerFocused, stopSelectedTurn } from "../../store.ts";
 import { threadErrorText } from "../threads/copy.ts";
+import { clearReply, quoteSnippet, replyDraft, replyRequests, withQuote } from "./messageActions.ts";
 import { matchSkills, matchThreads, slashQuery, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { ComposerModelPicker, ComposerPlusMenu, type SkillOption } from "./ComposerTools.tsx";
@@ -68,6 +69,11 @@ export function Composer(props: ComposerProps) {
   });
   const disabled = () => props.archived || !props.hostRunning;
   const running = () => props.cancellable.length > 0 && !props.archived;
+  // A bubble's Reply quotes its message above this thread's field and puts the caret here.
+  const reply = () => replyDraft(props.botId, props.threadId);
+  effect(() => {
+    if (replyRequests() > 0 && reply() !== null) untracked(() => field?.focus());
+  });
   const stopping = () => headerCommand().running === "stop";
 
   // The Bot's skills, read the first time `/` or the + menu asks for them, and again when the library changes.
@@ -143,13 +149,16 @@ export function Composer(props: ComposerProps) {
 
   const send = async () => {
     const to = target();
+    const quoted = reply();
     const revision = draftRevision;
     const threadId = to?.threadId ?? props.threadId;
+    const typed = text();
+    const outgoing = quoted === null ? typed : withQuote(quoted, typed);
     const current = pending();
     const action =
-      current !== null && current.text === text() && current.threadId === threadId
+      current !== null && current.text === outgoing && current.threadId === threadId
         ? current
-        : { actionId: crypto.randomUUID(), text: text(), threadId };
+        : { actionId: crypto.randomUUID(), text: outgoing, threadId };
     pending.set(action);
     const sent = await command.run(() =>
       sendMessage({ actionId: action.actionId, botId: props.botId, threadId: action.threadId, text: action.text }),
@@ -157,9 +166,10 @@ export function Composer(props: ComposerProps) {
     if (sent) {
       pending.set(null);
       // The field stays editable during a slow send: text typed since then is a new message, not the one sent.
-      if (text() === action.text) {
+      if (text() === typed) {
         text.set("");
       }
+      if (quoted !== null) clearReply(quoted);
       // Only the draft that was sent loses its target: one chosen since then keeps it.
       if (to !== null && draftRevision === revision) {
         target.set(null);
@@ -247,6 +257,29 @@ export function Composer(props: ComposerProps) {
             </If>
           </View>
         </View>
+      </If>
+      <If when={reply()}>
+        {(quoted) => (
+          <View testID="conv-composer-reply" class="mx-2 flex-row items-center gap-2 rounded-lg border-l-2 border-primary bg-muted px-3 py-1.5">
+            <Icon name="reply" class="text-muted-foreground" />
+            <View class="min-w-0 flex-1">
+              <Text class="text-xs font-medium text-foreground">{t("message.replyingTo")}</Text>
+              <Text class="text-xs text-muted-foreground line-clamp-1">{quoteSnippet(quoted().text)}</Text>
+            </View>
+            <Button
+              variant="ghost"
+              testID="conv-composer-reply-clear"
+              size="icon-sm"
+              accessibilityLabel={t("message.replyClear")}
+              onPress={() => {
+                clearReply(quoted());
+                field?.focus();
+              }}
+            >
+              <Icon name="x" />
+            </Button>
+          </View>
+        )}
       </If>
       <If when={target()}>
         {(to) => (

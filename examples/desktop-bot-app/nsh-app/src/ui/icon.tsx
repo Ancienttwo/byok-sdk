@@ -62,6 +62,7 @@ import sparklesSvg from "../../assets/icons/sparkles.svg";
 import squareSvg from "../../assets/icons/square.svg";
 import squarePenSvg from "../../assets/icons/square-pen.svg";
 import sunSvg from "../../assets/icons/sun.svg";
+import replySvg from "../../assets/icons/reply.svg";
 import trash2Svg from "../../assets/icons/trash-2.svg";
 import triangleAlertSvg from "../../assets/icons/triangle-alert.svg";
 import userRoundSvg from "../../assets/icons/user-round.svg";
@@ -135,6 +136,7 @@ export type IconName =
   | "square"
   | "square-pen"
   | "sun"
+  | "reply"
   | "trash-2"
   | "triangle-alert"
   | "user-round"
@@ -204,6 +206,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "square": squareSvg,
   "square-pen": squarePenSvg,
   "sun": sunSvg,
+  "reply": replySvg,
   "trash-2": trash2Svg,
   "triangle-alert": triangleAlertSvg,
   "user-round": userRoundSvg,

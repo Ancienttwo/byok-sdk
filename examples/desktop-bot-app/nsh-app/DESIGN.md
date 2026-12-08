@@ -478,6 +478,14 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   `MarkdownView` on the canvas, with no surface; a clear is a separator line with "Context cleared · <date, time>"
   (`Intl.DateTimeFormat`, the app's language); an ended Turn is one quiet grey line, its glyph first (`✕` failed,
   `○` otherwise).
+- **Message menu** (owner 2026-12-08, `MessageMenu.tsx`): a right click (Ctrl-click, Shift+F10, the Menu key, a held
+  finger) on the owner's bubble or a reply opens a `ContextMenu`: 回复 (quotes the message in a chip above this
+  thread's composer, `conv-composer-reply`, with ✕; the send carries it as Markdown `>` lines, cut at 400 characters,
+  then the typed text), 复制 (plain text: a reply's Markdown marks go), 复制为 Markdown (replies only), a line, and
+  删除消息 in `destructive`. Copy says 已复制 or how to copy by hand in one polite line (`conv-copy-notice`); the app's
+  one clipboard write stays `copyText` (ADR-055 D3). Delete asks once (`conv-delete-dialog`) and hides the message
+  from this app's view of the thread (kept in app storage, `messageActions.ts`): the Bot has read it and keeps it, and
+  the dialog says so. The owner's bubble text is not selectable, because a selection takes the right click.
 - **Work card** (the `working` item): "Working on it · <elapsed>" from the item's `startedAt` (a store clock that ticks
   once a second while a card shows; `Intl.NumberFormat` units) and, at the trailing end in `text-xs` muted, "Turn N":
   `activity.card(taskId).turnOrdinal`, the Turn's absolute 1-based position in its thread from K8 (#2847), absent for a

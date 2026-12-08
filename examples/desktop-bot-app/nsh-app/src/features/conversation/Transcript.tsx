@@ -20,8 +20,10 @@ import { refusalText, threadBotName, threadErrorText, threadName } from "../thre
 import { createCommand, type Command } from "./command.ts";
 import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
-import { Button, Card, DropdownMenu, DropdownMenuItem, Icon, Input, Separator } from "../../ui/index.ts";
-import { Bubble, MarkdownView } from "../../components/index.ts";
+import { Button, Card, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, Icon, Input, Separator } from "../../ui/index.ts";
+import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
+import { hideMessage, isHidden, loadHiddenMessages } from "./messageActions.ts";
+import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -88,14 +90,21 @@ function ForwardMenu(props: { itemKey: string; forwarding: Forwarding }) {
   );
 }
 
-function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) {
+function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding; menu: MessageMenuOwner }) {
   return (
     <View class="items-end gap-1">
       <View class="flex-row items-start gap-1 max-w-[80%]">
         <If when={props.item().forwardable}>
           <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
         </If>
-        <Bubble testID={`conv-row-${props.item().key}`} class="shrink min-w-0">{props.item().text}</Bubble>
+        <View class="shrink min-w-0">
+          <MessageMenu itemKey={props.item().key} text={props.item().text} markdown={false} owner={props.menu}>
+            {/* Not selectable: a selection would take the right click, and the menu's Copy copies the whole message. */}
+            <Bubble testID={`conv-row-${props.item().key}`} class="min-w-0">
+              <Text class="text-sm text-bubble-user-foreground">{props.item().text}</Text>
+            </Bubble>
+          </MessageMenu>
+        </View>
       </View>
       <BotReactions itemKey={props.item().key} reactions={props.item().reactions} />
       <If when={props.item().refused}>
@@ -109,10 +118,12 @@ function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) 
   );
 }
 
-function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding }) {
+function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding; menu: MessageMenuOwner }) {
   return (
     <View class="gap-1">
-      <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif />
+      <MessageMenu itemKey={props.item().key} text={props.item().text} markdown owner={props.menu}>
+        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif />
+      </MessageMenu>
       <If when={props.item().forwardable}>
         <View class="flex-row">
           <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
@@ -329,12 +340,12 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding }) {
+function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
   switch (props.item().kind) {
     case "input":
-      return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} />;
+      return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} menu={props.menu} />;
     case "reply":
-      return <ReplyRow item={props.item as () => Item<"reply">} forwarding={props.forwarding} />;
+      return <ReplyRow item={props.item as () => Item<"reply">} forwarding={props.forwarding} menu={props.menu} />;
     case "prompt":
       return <PromptRow item={props.item as () => PromptItem} />;
     case "clear":
@@ -377,9 +388,43 @@ export function Transcript(props: TranscriptProps) {
     get targets() { return props.forwardTargets; },
     command: createCommand(threadErrorText),
   };
-  const folded = () => props.items.filter(isFolded).length;
+  void loadHiddenMessages();
+  /** What a bubble's Copy said: shown a moment as one polite line, a failure until the next copy. */
+  const copyNotice = signal<"copied" | "failed" | null>(null);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  const deleting = signal<string | null>(null);
+  const deleteFailed = signal(false);
+  cleanup(() => {
+    if (copyTimer !== undefined) clearTimeout(copyTimer);
+  });
+  const menu: MessageMenuOwner = {
+    get botId() { return props.botId; },
+    get threadId() { return props.threadId; },
+    copy: (text) => {
+      if (copyTimer !== undefined) clearTimeout(copyTimer);
+      copyNotice.set(null);
+      void copyText(text).then((result) => {
+        copyNotice.set(result === "failed" ? "failed" : "copied");
+        if (result !== "failed") copyTimer = setTimeout(() => copyNotice.set(null), 2000);
+      });
+    },
+    remove: (itemKey) => {
+      deleteFailed.set(false);
+      deleting.set(itemKey);
+    },
+  };
+  const confirmDelete = () => {
+    const itemKey = deleting();
+    if (itemKey === null) return;
+    void hideMessage(props.botId, props.threadId, itemKey).then(
+      () => deleting.set(null),
+      () => deleteFailed.set(true),
+    );
+  };
+  const shown = () => props.items.filter((item) => !((item.kind === "input" || item.kind === "reply") && isHidden(props.botId, props.threadId, item.key)));
+  const folded = () => shown().filter(isFolded).length;
   const unfolded = () => historyUnfolded(props.botId);
-  const visible = () => (unfolded() ? props.items : props.items.filter((item) => !isFolded(item)));
+  const visible = () => (unfolded() ? shown() : shown().filter((item) => !isFolded(item)));
   const widget = (id: string) =>
     visible().find((item): item is Item<"widget"> => item.kind === "widget" && item.id === id) ?? null;
   const detailItem = (itemKey: string) =>
@@ -453,6 +498,15 @@ export function Transcript(props: TranscriptProps) {
           </View>
         )}
       </If>
+      <If when={copyNotice()}>
+        {(notice) => (
+          <View testID="conv-copy-notice" role={notice() === "failed" ? "alert" : undefined} accessibilityLiveRegion="polite">
+            <Text class={notice() === "failed" ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+              {t(notice() === "failed" ? "message.copyFailed" : "message.copied")}
+            </Text>
+          </View>
+        )}
+      </If>
       <List
         testID="conv-transcript"
         role="list"
@@ -471,7 +525,7 @@ export function Transcript(props: TranscriptProps) {
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a
           // working Turn ends. Mounting per key and kind gives each row its own renderer and local state.
           <Each of={[item()]} key={(current) => `${current.key}:${current.kind}`}>
-            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} />}
+            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} menu={menu} />}
           </Each>
         )}
       </List>
@@ -492,6 +546,34 @@ export function Transcript(props: TranscriptProps) {
         }}
       </Each>
       <If when={expandedItem()}>{(item) => <WidgetDetailSheet item={item()} />}</If>
+      <Dialog
+        testID="conv-delete-dialog"
+        role="alertdialog"
+        open={deleting() !== null}
+        onOpenChange={(open) => {
+          if (!open) deleting.set(null);
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{t("message.deleteTitle")}</DialogTitle>
+          <DialogDescription>{t("message.deleteDescription")}</DialogDescription>
+        </DialogHeader>
+        <If when={deleteFailed()}>
+          <View role="alert" testID="conv-delete-error">
+            <Text class="text-xs text-destructive">{t("message.deleteFailed")}</Text>
+          </View>
+        </If>
+        <DialogFooter>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Button testID="conv-delete-cancel" variant="outline" onPress={() => deleting.set(null)}>
+              {t("common.cancel")}
+            </Button>
+            <Button testID="conv-delete-confirm" variant="destructive" onPress={confirmDelete}>
+              {t("message.deleteConfirm")}
+            </Button>
+          </View>
+        </DialogFooter>
+      </Dialog>
     </View>
   );
 }
