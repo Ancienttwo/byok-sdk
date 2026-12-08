@@ -1602,7 +1602,6 @@
   "usage.popover.title": "用量",
   "usage.popover.details": "用量明细",
   "usage.popover.accounts": "管理账号…",
-  "usage.chip.share": "%{agent} %{share}",
   "usage.short.days": "%{days}天%{hours}时",
   "usage.short.hours": "%{hours}时%{minutes}分",
   "usage.short.minutes": "%{minutes}分",
