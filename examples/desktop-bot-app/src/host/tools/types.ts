@@ -56,12 +56,36 @@ export type CatalogMissing =
   | { readonly kind: 'program'; readonly name: CatalogProgram }
   | { readonly kind: 'python'; readonly name: string };
 
+export type CatalogInstallKind = 'files' | 'libreoffice';
+
+export interface CatalogInstallItem {
+  readonly kind: CatalogInstallKind;
+  readonly bytes: number;
+}
+
+export interface CatalogInstallPlan {
+  readonly items: readonly CatalogInstallItem[];
+  readonly supported: boolean;
+}
+
+export type CatalogInstallErrorCode = 'network' | 'checksum' | 'disk_full' | 'unsupported_platform' | 'cancelled' | 'install_failed';
+
+export interface CatalogInstallProgress {
+  readonly state: 'queued' | 'downloading' | 'installing' | 'failed';
+  /** What the running step installs; absent while queued and while the skill itself is being added. */
+  readonly kind?: CatalogInstallKind;
+  readonly step: number;
+  readonly steps: number;
+  readonly fraction?: number;
+  readonly error?: CatalogInstallErrorCode;
+}
+
 /**
  * One entry of the Tools catalog that this repository maintains (`src/host/tools/catalog.ts`). Titles and descriptions
  * live in the renderer's locale files under `tools.catalog.item.<id>.*`.
  * - `added`: this app has the skill from this entry.
  * - `addable`: one button downloads it (checked against the catalog) and adds it.
- * - `needs_program`: this computer lacks something the skill runs (`missing`), so it cannot be added yet.
+ * - `needs_program`: this computer lacks something the skill runs (`missing`); `install` describes what the Host can do.
  */
 export interface CatalogEntryView {
   readonly id: string;
@@ -77,6 +101,8 @@ export interface CatalogEntryView {
   readonly status: 'added' | 'addable' | 'needs_program';
   /** What this computer still lacks for the skill; empty unless `needs_program`. */
   readonly missing: readonly CatalogMissing[];
+  readonly install?: CatalogInstallPlan;
+  readonly progress?: CatalogInstallProgress;
 }
 
 export interface ToolsCatalogView {

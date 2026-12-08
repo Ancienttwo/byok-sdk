@@ -10,8 +10,8 @@ export interface PythonPackage {
 
 /**
  * What a catalog skill runs on this computer, beyond the files it carries (#2896, owner review on #2901): the programs
- * its own steps call on `PATH`, and the Python packages its scripts import. The app installs none of them; a card whose
- * needs are not met says what is missing and cannot be added, so "Added" always means the skill can run here.
+ * its own steps call on `PATH`, and the Python packages its scripts import. The Host checks these against the
+ * runtime's environment before adding the skill.
  */
 export interface CatalogNeeds {
   readonly programs?: readonly CatalogProgram[];

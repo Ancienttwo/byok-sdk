@@ -6,7 +6,7 @@ import {
   type Daemon, type DaemonConfig, type DeviceCredentialBackend, type RuntimeAdapter, type RuntimeEnvironmentPolicy,
   type SdkHosting, type SdkHostingOptions,
 } from '@byok-sdk/client';
-import { createRuntimeAdapters } from '@byok-sdk/client/adapters';
+import { createRuntimeAdapters, delegateAdmissionDetection } from '@byok-sdk/client/adapters';
 import { createBotPersonaProjection, type BotRuntimeAccess } from '@byok-sdk/bot-collaboration';
 import { harnessSupportsTarget } from '@byok-sdk/protocol';
 import { createByokServer, listenLoopback } from '@byok-sdk/server';
@@ -47,6 +47,7 @@ import {
 } from './widgets/protocol.ts';
 import { filePortStore } from './loopback-port.ts';
 import { lateWidgetRoute } from './widgets/service.ts';
+import { catalogRuntimePath, catalogToolsRoot } from './tools/dependency-plan.ts';
 
 export interface HostCompositionOptions {
   readonly productId: string;
@@ -152,6 +153,23 @@ export class HostEnrollmentRefusedError extends HostStoppedError {
  * the SDK sets that from `runtimes.pi.packageDir` (the asset root's) alone.
  */
 const LOGIN_SHELL: RuntimeEnvironmentPolicy = { base: 'login-shell' };
+
+function withCatalogTools(adapter: RuntimeAdapter, toolsRoot: string): RuntimeAdapter {
+  const runtime: RuntimeAdapter = {
+    descriptor: adapter.descriptor,
+    detect: adapter.detect.bind(adapter),
+    prepare: adapter.prepare.bind(adapter),
+    ...(adapter.listModels === undefined ? {} : { listModels: adapter.listModels.bind(adapter) }),
+    ...(adapter.accountUsage === undefined ? {} : { accountUsage: adapter.accountUsage.bind(adapter) }),
+    ...(adapter.projectMcpEnvironment === undefined ? {} : { projectMcpEnvironment: adapter.projectMcpEnvironment.bind(adapter) }),
+    async runtimeEnvironment() {
+      const environment = await adapter.runtimeEnvironment();
+      return { ...environment, env: await catalogRuntimePath(toolsRoot, environment.env) };
+    },
+  };
+  delegateAdmissionDetection(runtime, adapter);
+  return runtime;
+}
 
 type ServerOptions = Parameters<typeof createByokServer>[0];
 
@@ -484,6 +502,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   };
   try {
     const launcher = launcherOf(hosting, options.hostStorageRoot);
+    const toolsRoot = catalogToolsRoot(options.hostStorageRoot);
     const adapters = createRuntimeAdapters({
       ...hosting?.adapters,
       ...launcher,
@@ -493,7 +512,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         codex: { runtimeEnvironment: LOGIN_SHELL },
         agy: { runtimeEnvironment: LOGIN_SHELL },
       },
-    });
+    }).map(adapter => withCatalogTools(adapter, toolsRoot));
     // ADR-057 D2: `main` answers with widgets, so render_widget counts as a read there (it only shows the
     // reply in this conversation). Report mutations stay writes.
     const widgetRules = options.widgetServer

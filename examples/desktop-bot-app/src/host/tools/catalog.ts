@@ -365,10 +365,11 @@ async function exists(folder: string): Promise<boolean> {
   }
 }
 
-async function download(fetchImpl: typeof fetch, url: string, file: CatalogFile): Promise<Buffer> {
+async function download(fetchImpl: typeof fetch, url: string, file: CatalogFile, signal?: AbortSignal): Promise<Buffer> {
   let response: Response;
   try {
-    response = await fetchImpl(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS), redirect: 'follow' });
+    const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+    response = await fetchImpl(url, { signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]), redirect: 'follow' });
   } catch (error) {
     throw new CatalogInstallError('catalog_download_failed', `Could not download ${file.path}: ${(error as Error).message}`);
   }
@@ -385,14 +386,15 @@ async function download(fetchImpl: typeof fetch, url: string, file: CatalogFile)
  * every file is fetched (or taken from the Host) and checked first, written to a fresh folder, then renamed into place,
  * so the library never sees a half-written skill.
  */
-export async function materializeCatalogEntry(root: string, entry: CatalogEntry, fetchImpl: typeof fetch): Promise<string> {
+export async function materializeCatalogEntry(root: string, entry: CatalogEntry, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<string> {
+  signal?.throwIfAborted();
   const folder = catalogEntryFolder(root, entry);
   if (await exists(folder)) return folder;
   const contents = new Map<string, Buffer>();
   if (entry.source.kind === 'github') {
     const { repo, commit, folder: inside } = entry.source;
     for (const file of entry.source.files) {
-      contents.set(file.path, await download(fetchImpl, `https://raw.githubusercontent.com/${repo}/${commit}/${inside}/${file.path}`, file));
+      contents.set(file.path, await download(fetchImpl, `https://raw.githubusercontent.com/${repo}/${commit}/${inside}/${file.path}`, file, signal));
     }
   } else {
     for (const [file, text] of Object.entries(entry.source.files)) contents.set(file, Buffer.from(text, 'utf8'));
@@ -405,6 +407,7 @@ export async function materializeCatalogEntry(root: string, entry: CatalogEntry,
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, bytes, { mode: 0o644 });
     }
+    signal?.throwIfAborted();
     await rename(staging, folder);
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
@@ -429,16 +432,15 @@ function allNeeds(entries: readonly CatalogEntry[]): { programs: CatalogProgram[
 }
 
 /**
- * The renderer's view of each entry, given the folders the skill library holds and this computer's programs. An entry
- * already added stays added; one whose needs are not met is `needs_program` with what is missing.
+ * The renderer's view of each entry, given the folders the skill library holds and this computer's programs.
+ * A registered skill can need a program again if that program is uninstalled.
  */
-export async function catalogView(root: string, skillPaths: ReadonlySet<string>, check: NeedsCheck): Promise<CatalogEntryView[]> {
-  const wanted = allNeeds(CATALOG);
+export async function catalogView(root: string, skillPaths: ReadonlySet<string>, check: NeedsCheck, entries = CATALOG): Promise<CatalogEntryView[]> {
+  const wanted = allNeeds(entries);
   const found = await check(wanted.programs, wanted.modules);
-  return CATALOG.map((entry) => {
-    const prefix = catalogEntryRoot(root, entry) + path.sep;
-    const added = [...skillPaths].some(folder => folder.startsWith(prefix));
-    const missing = added ? [] : missingFor(entry.needs, found);
+  return entries.map((entry) => {
+    const added = catalogEntryIsAdded(root, entry, skillPaths);
+    const missing = missingFor(entry.needs, found);
     return {
       id: entry.id,
       kind: 'skill',
@@ -447,8 +449,13 @@ export async function catalogView(root: string, skillPaths: ReadonlySet<string>,
       verified: entry.verified,
       featured: entry.featured,
       addedOn: entry.addedOn,
-      status: added ? 'added' : missing.length > 0 ? 'needs_program' : 'addable',
+      status: missing.length > 0 ? 'needs_program' : added ? 'added' : 'addable',
       missing,
     };
   });
+}
+
+export function catalogEntryIsAdded(root: string, entry: CatalogEntry, skillPaths: ReadonlySet<string>): boolean {
+  const prefix = catalogEntryRoot(root, entry) + path.sep;
+  return [...skillPaths].some(folder => folder.startsWith(prefix));
 }

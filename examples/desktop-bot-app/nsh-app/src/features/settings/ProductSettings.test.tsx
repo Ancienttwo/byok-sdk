@@ -316,10 +316,12 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
       }),
     });
     await app.waitFor("id:usage-chip");
-    // The fullest first; the one near its limit is said in words too, never by colour alone.
-    expect(app.shows("id:usage-chip-codex-2 >> text:ChatGPT 82%")).toBe(true);
-    expect(app.shows("id:usage-chip-claude >> text:Claude Code 42%")).toBe(true);
-    expect(app.layout("id:usage-chip-codex-2")!.x < app.layout("id:usage-chip-claude")!.x).toBe(true);
+    // The fullest first, one line each; the one near its limit is said in words too, never by colour alone.
+    expect(app.shows("id:usage-chip-codex-2 >> text:82%")).toBe(true);
+    expect(app.shows("id:usage-chip-codex-2 >> text:ChatGPT")).toBe(true);
+    expect(app.shows("id:usage-chip-claude >> text:42%")).toBe(true);
+    expect(app.shows("id:usage-chip-claude >> text:Claude Code")).toBe(true);
+    expect(app.layout("id:usage-chip-codex-2")!.y < app.layout("id:usage-chip-claude")!.y).toBe(true);
     expect(calls.filter((call) => call.method === "usage.view")).toHaveLength(1);
 
     await app.press("id:usage-chip");

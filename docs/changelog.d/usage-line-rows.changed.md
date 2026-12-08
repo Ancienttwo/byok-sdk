@@ -1,0 +1,1 @@
+- **Changed (desktop).** The sidebar usage line shows one row per AI, with its name, a bar and the full share, matching the usage popover; the share is never the part that gets cut off, and the colour no longer reads as a warning below the alert level.
