@@ -39,7 +39,7 @@ pub(crate) fn open_chain(home: &Path, ancestor: &Path, pinned: &Directory, steps
     sync_chain(&chain, pinned, steps).map_err(failed)
 }
 
-fn selected_chain(home: &Path, ancestor: &Path) -> Result<Vec<PathBuf>, Failure> {
+pub(crate) fn selected_chain(home: &Path, ancestor: &Path) -> Result<Vec<PathBuf>, Failure> {
     if !home.is_absolute() || !ancestor.is_absolute() || home.strip_prefix(ancestor).is_err() {
         return Err(Failure::ancestor());
     }
@@ -53,7 +53,7 @@ fn selected_chain(home: &Path, ancestor: &Path) -> Result<Vec<PathBuf>, Failure>
     Err(Failure::ancestor())
 }
 
-fn volume_chain(home: &Path, pinned: &Directory) -> io::Result<Vec<PathBuf>> {
+pub(crate) fn volume_chain(home: &Path, pinned: &Directory) -> io::Result<Vec<PathBuf>> {
     let volume = pinned.metadata()?.identity.volume;
     let mut chain = Vec::new();
     for cursor in home.ancestors() {
@@ -67,7 +67,7 @@ fn volume_chain(home: &Path, pinned: &Directory) -> io::Result<Vec<PathBuf>> {
 
 // Keep each parent and child pinned while checking and flushing their
 // relationship. Re-flush child before parent after the final name checks.
-fn sync_chain(chain: &[PathBuf], expected: &Directory, steps: &Steps<'_>) -> io::Result<()> {
+pub(crate) fn sync_chain(chain: &[PathBuf], expected: &Directory, steps: &Steps<'_>) -> io::Result<()> {
     let wanted = expected.metadata()?;
     let anchor = chain.last().ok_or_else(unsafe_entry)?;
     let before = platform::absolute_stat(anchor, false)?;

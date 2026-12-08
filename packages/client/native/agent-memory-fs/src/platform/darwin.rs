@@ -21,7 +21,7 @@ fn kind(file_type: FileType) -> Kind {
     }
 }
 
-fn metadata(stat: Stat) -> Metadata {
+pub(crate) fn metadata_from_stat(stat: Stat) -> Metadata {
     Metadata {
         identity: Identity { volume: stat.st_dev as u64, index: stat.st_ino },
         kind: kind(FileType::from_raw_mode(stat.st_mode.into())),
@@ -41,11 +41,11 @@ impl Directory {
     }
 
     pub fn metadata(&self) -> io::Result<Metadata> {
-        Ok(metadata(fs::fstat(&self.0)?))
+        Ok(metadata_from_stat(fs::fstat(&self.0)?))
     }
 
     pub fn stat(&self, name: &OsStr) -> io::Result<Metadata> {
-        Ok(metadata(fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)?))
+        Ok(metadata_from_stat(fs::statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW)?))
     }
 
     pub fn file(&self, name: &OsStr, access: Access) -> io::Result<File> {
@@ -106,7 +106,7 @@ impl Directory {
 }
 
 pub(crate) fn absolute_stat(path: &Path, follow: bool) -> io::Result<Metadata> {
-    Ok(metadata(if follow { fs::stat(path)? } else { fs::lstat(path)? }))
+    Ok(metadata_from_stat(if follow { fs::stat(path)? } else { fs::lstat(path)? }))
 }
 
 pub(crate) fn final_paths(home: &Path, ancestor: &Path, _: &Directory) -> Result<(PathBuf, PathBuf), super::super::protocol::Failure> {
@@ -120,7 +120,7 @@ pub(crate) fn canonical_barrier_root(path: &Path) -> io::Result<PathBuf> {
 }
 
 pub(crate) fn file_metadata(file: &File) -> io::Result<Metadata> {
-    Ok(metadata(fs::fstat(file)?))
+    Ok(metadata_from_stat(fs::fstat(file)?))
 }
 
 pub(crate) fn sync_file(file: &File) -> io::Result<()> {
@@ -140,7 +140,7 @@ fn full_sync(fd: &impl std::os::fd::AsFd) -> io::Result<()> {
     full_sync_with(|| fs::fcntl_fullfsync(fd))
 }
 
-fn full_sync_with(mut sync: impl FnMut() -> rustix::io::Result<()>) -> io::Result<()> {
+pub(crate) fn full_sync_with(mut sync: impl FnMut() -> rustix::io::Result<()>) -> io::Result<()> {
     loop {
         match sync() {
             Err(Errno::INTR) => continue,

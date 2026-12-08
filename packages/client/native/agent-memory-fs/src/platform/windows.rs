@@ -279,10 +279,18 @@ impl Directory {
     }
 
     pub fn verify_volume(&self) -> io::Result<()> {
-        if is_remote(&self.0)? || filesystem(&self.0)? != "NTFS" {
+        if self.is_remote()? || self.filesystem()? != "NTFS" {
             return Err(unsafe_entry());
         }
         Ok(())
+    }
+
+    pub(crate) fn is_remote(&self) -> io::Result<bool> {
+        is_remote(&self.0)
+    }
+
+    pub(crate) fn filesystem(&self) -> io::Result<String> {
+        filesystem(&self.0)
     }
 }
 
@@ -387,7 +395,7 @@ fn final_name(handle: &OwnedHandle) -> Result<PathBuf, Failure> {
     normalize_final_name(&String::from_utf16_lossy(&name[..written as usize]))
 }
 
-fn normalize_final_name(name: &str) -> Result<PathBuf, Failure> {
+pub(crate) fn normalize_final_name(name: &str) -> Result<PathBuf, Failure> {
     let normalized = if let Some(unc) = name.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")
     } else if let Some(dos) = name.strip_prefix(r"\\?\") {

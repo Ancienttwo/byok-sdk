@@ -6,6 +6,10 @@ mod session;
 mod temporary;
 mod tree;
 
+#[cfg(test)]
+#[path = "../tests/unit/mod.rs"]
+mod tests;
+
 use std::io::{self, BufRead, Write};
 
 /// Return the stable stderr code for a failed invocation.
