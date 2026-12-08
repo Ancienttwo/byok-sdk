@@ -193,10 +193,9 @@ function modelsOnDevice(state: CollaborationState, botId: string, models: Readon
 const usageKey = (deviceId: string, runtimeId: string, account: ProviderAccount) => hash([deviceId, runtimeId, account]);
 const markKey = (deviceId: string, provider: string, account: ProviderAccount) => hash([deviceId, provider, account]);
 
-function usesSubscription({ profile, template }: Pick<AccountTarget, 'profile' | 'template'>, role: 'main' | 'executor' = 'executor'): boolean {
+function usesSubscription({ profile, template }: Pick<AccountTarget, 'profile' | 'template'>): boolean {
   const { target } = template.payload;
   const subscription = target.lane === 'harness' && target.selection.mode === 'subscription';
-  if (role === 'main' && subscription) return true;
   const quotaAccount = profile.status === 'classified' ? profile.quotaAccount?.value : undefined;
   return quotaAccount === undefined ? subscription : quotaAccount !== 'api_key';
 }
@@ -245,8 +244,8 @@ function accountLoad(provider: AccountTarget, usage: QuotaRead | undefined, now:
 function rankedAccounts(state: CollaborationState, provider: AccountTarget, runtime: BotProviderRuntimeAccess | undefined,
   now: number, role: 'main' | 'executor'): ProviderAccount[] {
   const { key, template: { deviceId }, runtimeId } = provider;
-  const subscription = usesSubscription(provider, role);
-  const pool = subscription || role === 'main' ? accountPool(runtime, deviceId, runtimeId) : [null];
+  const subscription = usesSubscription(provider);
+  const pool = subscription ? accountPool(runtime, deviceId, runtimeId) : [null];
   return pool.flatMap(account => {
     if (accountMark(state, deviceId, key, account, now)) return [];
     const load = subscription ? accountLoad(provider, state.providers?.usage?.[usageKey(deviceId, runtimeId, account)], now, role) : 0;
@@ -398,7 +397,7 @@ export function dueQuotaReads(state: CollaborationState, models: Readonly<Record
   }
   for (const bot of Object.values(state.team.bots)) {
     const provider = coordinatorTarget(state, bot.id, models);
-    if (provider && usesSubscription(provider, 'main')) readPool(provider.template.deviceId, provider.runtimeId);
+    if (provider && usesSubscription(provider)) readPool(provider.template.deviceId, provider.runtimeId);
   }
   return reads;
 }

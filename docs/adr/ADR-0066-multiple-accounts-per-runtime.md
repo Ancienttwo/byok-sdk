@@ -60,7 +60,7 @@ appliesTo:
 **D5. `main` 只选 provider，Host 在 provider 的账号池里选账号。**（修订 ADR-064 D4）
 
 - ADR-064 的 provider 模板键不变，不为每个账号复制模板；`main` 的 provider 枚举不因账号数增长，账号身份不进入模型。
-- 账号池 = 模板所在设备上、该模板 runtime 的全部未暂停账号（含系统默认）。provider「可用」= 池中至少一个账号可用（已登录、未 `exhausted`、未被用户暂停）。
+- 订阅模型的账号池包含执行设备上该 runtime 的全部未暂停账号（含系统默认）；其他模型只用系统默认账号。主对话和执行线程都按已分类档案的 `quotaAccount` 判断是否使用订阅，缺少该值时才看目标的 `selection.mode` 是否为 `subscription`。provider「可用」= 池中至少一个账号可用（已登录、未 `exhausted`、未被用户暂停）。
 - Host 在 `applyOutcome` 应用 `open_thread` / `retarget_thread`（以及 ADR-064 D4 中由 Host 选首项的线程）时，从池中选**剩余额度最多**的可用账号：比较各账号最紧窗口的剩余比例，相同按用户排序；无额度窗口的账号排在有余量的账号之后。选中结果写入 `Thread.account`，线程卡显示账号显示名。
 - Host 选账号不需要 `main` 参与，也不写入 outcome schema。
 
