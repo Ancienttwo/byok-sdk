@@ -549,6 +549,80 @@ describe("Message reactions (#2751, DESIGN.md §28)", () => {
   });
 });
 
+describe("Message menu (owner 2026-12-08)", () => {
+  const items = {
+    [mainId("w")]: [
+      { kind: "input", key: "i1", text: "Ship it", at: 1, folded: false, forwardable: true, reactions: [] },
+      { kind: "reply", key: "e2", text: "**Shipped** on [Friday](https://example.com)", at: 2, folded: false, forwardable: true },
+    ] as ConversationItem[],
+  };
+
+  test("a right click offers Reply, Copy, Copy as Markdown for a reply, and Delete in red; Copy says how it went", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { items });
+    await app.waitFor("id:conv-row-e2");
+    await app.rightClick("id:conv-row-e2");
+    await app.waitFor("id:conv-message-e2-reply");
+    for (const part of ["copy", "copy-markdown", "delete"]) expect(app.shows(`id:conv-message-e2-${part}`)).toBe(true);
+    expect(app.shows("id:conv-message-e2-copy-markdown >> text:Copy as Markdown")).toBe(true);
+    await app.press("id:conv-message-e2-copy");
+    // Copied. shows only when the system confirms the write; a `requested` write (the headless clipboard) shows nothing.
+    await app.wait(300);
+    if (app.shows("id:conv-copy-notice")) {
+      expect(["Copied.", "Couldn’t copy. Select the text and copy it yourself."].some((text) => app.shows(`id:conv-copy-notice >> text:${text}`))).toBe(true);
+    }
+
+    // The owner's own message is plain text: one Copy.
+    await app.rightClick("id:conv-row-i1");
+    await app.waitFor("id:conv-message-i1-reply");
+    expect(app.shows("id:conv-message-i1-copy")).toBe(true);
+    expect(app.shows("id:conv-message-i1-copy-markdown")).toBe(false);
+  });
+
+  test("Reply quotes the message above the field and sends it as a quote with the answer", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { items });
+    await app.waitFor("id:conv-row-e2");
+    await app.rightClick("id:conv-row-e2");
+    await app.press("id:conv-message-e2-reply");
+    await app.waitFor("id:conv-composer-reply");
+    expect(app.shows("id:conv-composer-reply >> text:Shipped on Friday")).toBe(true);
+    await app.type("id:conv-composer-input", "Great, tell the team");
+    await app.submit("id:conv-composer-input");
+    await app.waitUntil(() => commands(calls, "thread.send").length === 1);
+    expect(commands(calls, "thread.send")[0].text).toBe("> Shipped on Friday\n\nGreat, tell the team");
+    await app.waitFor("id:conv-composer-reply", { state: "gone" });
+
+    // Its ✕ takes the quote away.
+    await app.rightClick("id:conv-row-i1");
+    await app.press("id:conv-message-i1-reply");
+    await app.waitFor("id:conv-composer-reply >> text:Ship it");
+    await app.press("id:conv-composer-reply-clear");
+    await app.waitFor("id:conv-composer-reply", { state: "gone" });
+  });
+
+  test("Delete asks once, says the Bot won't forget, and takes the message out of the conversation", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { items });
+    await app.waitFor("id:conv-row-i1");
+    await app.rightClick("id:conv-row-i1");
+    await app.press("id:conv-message-i1-delete");
+    await app.waitFor("id:conv-delete-dialog");
+    expect(app.shows("text:It goes from this conversation. The Bot has already read it and won’t forget it.")).toBe(true);
+    await app.press("id:conv-delete-cancel");
+    await app.waitFor("id:conv-delete-dialog", { state: "gone" });
+    expect(app.shows("id:conv-row-i1")).toBe(true);
+
+    await app.rightClick("id:conv-row-i1");
+    await app.press("id:conv-message-i1-delete");
+    await app.press("id:conv-delete-confirm");
+    await app.waitFor("id:conv-row-i1", { state: "gone" });
+    expect(app.shows("id:conv-row-e2")).toBe(true);
+    // Only the view changes: nothing goes to the Host.
+    expect(calls.some((call) => /delete|remove|hide/iu.test(call.method))).toBe(false);
+  });
+});
+
 /** An open owner thread of Writer, idle. */
 const owner = (key: string, title: string): ThreadSummary => ({
   id: `owner:${key}`, botId: "w", origin: "owner", title, state: "open", status: "idle", approvals: 0, at: 8,
