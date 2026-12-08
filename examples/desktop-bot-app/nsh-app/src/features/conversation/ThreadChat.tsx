@@ -63,6 +63,7 @@ export function ThreadChat(props: { bot: BotView; current: ThreadView; testID: s
             cancellable={current().cancellable}
             archived={props.bot.archived}
             hostRunning={hostReady()}
+            bot={props.bot}
           />
         </If>
       </View>

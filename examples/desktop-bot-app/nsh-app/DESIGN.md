@@ -274,7 +274,7 @@ Written before the Bot sheet implementation. Since 2026-12-07 the sheet only cre
 | Body scrolling vs. footer (`conv-profile-body`, `conv-profile-footer`) | Only the `Scroll` body moves; the footer (New: `conv-profile-later` note, Cancel, Create Bot; Edit: `conv-profile-archive` "Archive Bot…" (`dangerGhost`), Cancel, Done) and a save error (`conv-profile-error`, `role="alert"`) stay in place on every tab | No animation either way |
 | Start from (`conv-profile-start`) and Agent (`conv-profile-model`) pickers | `Select` popup with `motion.popup` + `popupStarting` / `popupEnding` (`duration-150` fade/scale); the Agent list has two muted section headers (`groupClass`): "Uses your existing sign-in" then "Uses your API keys"; each item reads `label · glyph status` from `runtimeStatus.ts`; signed-out, blocked, can't-run and unchecked-by-the-last-read items are disabled (`disabled:opacity-40`), not-installed ones are left out. A preset fills Role and Persona at once | `motion-reduce:transition-none`: the popup opens and closes immediately; status stays explicit in text and glyph |
 | Agent check (`conv-profile-check-again`) and notices (`conv-profile-model-status`, `conv-profile-model-signin`, `conv-profile-no-agent`) | `Button loading` while `settings.device` reads; status `Badge` (tone + glyph + label) and guidance swap in via instant `<If>` | Spinner stops under `motion-reduce:`; text and glyph stay |
-| Memory read states (`conv-memory`: loading, `conv-memory-error`, ready, `conv-memory-new` for a new Bot) | Instant `<If>` swaps: `Spinner` (`accessibilityState={{ busy: true }}`), `role="alert"` error with Retry, or one card with two rows: 一直记得 (`conv-memory-resident`: how many things and its first headings, a small `Progress` and 已用 N%, or the `role="alert"` `conv-memory-over-limit` when full) and 笔记 (`conv-memory-notes`: N 篇), each with 查看 (`-view`) that opens the memory tab (§14a); then the tidy-up switch with the last / next tidy. No sizes, folders or file names | Spinner stops under `motion-reduce:`; the bar takes its width at once; loading, error and over-limit text appear at once |
+| Memory read states (`conv-memory`: loading, `conv-memory-error`, ready, `conv-memory-new` for a new Bot) | Instant `<If>` swaps: `Spinner` (`accessibilityState={{ busy: true }}`), `role="alert"` error with Retry, or the grouped sections: `MEMORY.md` `Progress` (`conv-memory-resident`, value in words) with `role="alert"` `conv-memory-over-limit`, Open MEMORY.md (`conv-memory-open`) and Show in Finder / File Explorer (`conv-memory-reveal`) with a `role="alert"` failure line, notes, last / next dream (the slot, or Not scheduled, with its condition) | Spinner stops under `motion-reduce:`; the bar takes its width at once; loading, error and over-limit text appear at once |
 | Per-Bot dreaming switch (`conv-memory-dreaming`) | `Switch` track color (`motion.color`) and thumb (`motion.thumb`: `duration-200 ease-in-out`); saved with the sheet's Create Bot / Done | `motion-reduce:transition-none`: the thumb jumps to the end state |
 | Toolsets and Skills checklists (`conv-toolset-<id>`, `conv-skill-<id>`) | `Checkbox` tick wash; a toolset's lifecycle shows as muted text, or as a tinted `Badge` with a glyph only when it needs the user; collision and broken-skill alerts and the skills-unsupported callout swap in via instant `<If>` | `motion-reduce:transition-none`; ticks, glyphs and alerts stay explicit |
 | Leaving for Settings (`conv-tools-settings` "Manage MCP", `conv-skills-library`, `conv-memory-dreaming-settings`, `conv-profile-setup-pi`) | `Button variant="link"` (`hover:opacity-80`); the sheet closes without saving, then Settings mode opens on its page (`openSettings`: MCP, Skills, General for dreaming, Agents › Pi for Set up Pi) | Instant |
@@ -496,11 +496,20 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
-- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) with one round button inside its frame at the
-  trailing bottom corner (the Textarea's `action`, #2704): the frame is a view around the borderless text and the
-  button, and rings (`focus-within:`) while either has the keyboard focus. The button is Send (filled
-  `primary`, `↑`) while no Turn runs and Stop (`secondary`, `■`) while one does; Return sends (also while a Turn runs:
-  the message queues), Shift-Return adds a line; a hint line under the field names the keys. Stop and Escape both cancel
+- **Composer** (owner 2026-12-07, boards P-Chat / P-ComposerPlus / P-ComposerSlash / P-ComposerAt): a wide surface
+  (`rounded-3xl`, `card` fill, faint border and shadow, no focus ring: the caret shows the focus) holding the field
+  (placeholder "Reply to <Bot>…") and one row under it: a ghost `+` at the left (upload a file or add a folder to the
+  Bot's files, open the Bot's Tools tab, pick one of its skills), the model chip at the right
+  ("Auto", or the picked model and its 思考深度; its popover lists Auto and only the models of the AI the Bot's main runs
+  on, ADR-064 D6, then the efforts that model's runtime lists), and a 32 pt rounded-square button: Send (`primary` once
+  there is text or a skill, `secondary` while empty, `↑`) while no Turn runs and Stop (`■`) while one does. `/` (or a Chinese input
+  method's `、` / `／`) at the start of a word lists the Bot's own skills and `@` (or `＠`) its other open threads, in one
+  list over the field with ↑ ↓ / Return hints. A chosen thread or skill shows as a pill inside the field, above the text
+  (owner 2026-12-08: a pill is a chosen option, like an activated skill), with ✕ to drop it; Backspace in an empty field
+  drops the last one. The message goes to the chosen thread, and a chosen skill leads it as `/<skill name>` (a skill alone
+  can be sent).
+  Return sends (also while a Turn runs: the message queues), Shift-Return adds a line; the keys are the field's
+  accessibility hint, not a line under it. Stop and Escape both cancel
   the oldest open Turn through the store's `stopSelectedTurn`; Escape first closes the topmost overlay (§16).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
@@ -878,12 +887,7 @@ threads, and the owner writing into any open thread.
     name, role, persona, the AI picker (with Check again and its status), **Act on its own** (`bot.autonomy` read when
     the tab shows, `bot.setAutonomy` at once) and Archive Bot… (asks once more, then closes the tab). 工具 holds
     connectors, toolsets and skills, read when it first shows; a colliding toolset selection is flagged and not saved.
-    记忆 is the memory panel with the dreaming switch. Its 查看 opens a closable **memory tab** beside the settings tab
-    (`inspector-tab-memory`, owner 2026-12-08, board P-EditBotMemory): 一直记得 renders `MEMORY.md` as Markdown with
-    its count and last change and 编辑 (`memory-tab-edit`, the system's editor through `shell.openMemory`; the Bot owns
-    the file, so the app does not write it); 笔记 lists the notes newest first (`memory-note-<name>`, the name without
-    folder or `.md`), and a note reads in the same tab (`bot.memory` with `note`, a name the list holds) with 全部笔记
-    to go back. A file over 256 KiB shows a line instead of its text. 文件 is **Folders and files**:
+    记忆 is the memory panel with the dreaming switch; 文件 is **Folders and files**:
     - **Folders and files** (`BotResourcesPanel.tsx`, `SheetSection`): applied at once (the native
       picker hands the Host a path); `bot.resources` is read while the settings tab is open; a new Bot shows one
       muted line that they come once it exists. One `Card` row per resource, oldest first: the name (truncated), a quiet Folder / File
