@@ -6160,7 +6160,7 @@ every supported runtime (Claude Code, Codex, agy and Pi).
 
 ## Desktop one-button AI sign-in
 
-Desktop Host bridge version 30 adds `agents.*`. The person signs in to an AI
+Desktop Host bridge version 29 adds `agents.*`. The person signs in to an AI
 with one button; the app never asks them to run a command.
 
 - `agents.signInStart({ runtime })` runs that AI's own login program from the
@@ -6182,7 +6182,7 @@ with one button; the app never asks them to run a command.
 
 ## Desktop Tools: import from the person's AIs
 
-Desktop Host bridge version 30 adds `tools.scan` and `tools.import` (#2896).
+Desktop Host bridge version 29 adds `tools.scan` and `tools.import` (#2896).
 Settings › Tools offers the skills and MCP servers the person already set up in
 their own Claude and Codex, with one button.
 
@@ -6205,7 +6205,7 @@ their own Claude and Codex, with one button.
 
 ## Desktop Tools: the catalog
 
-Desktop Host bridge version 30 adds `tools.catalog` and `tools.add` (#2896).
+Desktop Host bridge version 29 adds `tools.catalog` and `tools.add` (#2896).
 Settings › Tools shows a catalog this repository maintains
 (`src/host/tools/catalog.ts`), with Featured and New shelves, All / Added / Not
 added, search and categories. The catalog shows no usage counts: it has none to
@@ -6234,7 +6234,7 @@ show.
 
 ## Desktop Host connection, usage, and permissions bridge (ADR-065)
 
-Desktop Host bridge version 30 includes `connect.*`, `usage.*`, and `permissions.*`.
+Desktop Host bridge version 29 includes `connect.*`, `usage.*`, and `permissions.*`.
 Activity cards expose `turnOrdinal` for threaded Turns. The Host reports
 `undoability` on inline approvals and confirmation cards (#2847).
 The public desktop Host has no product account adapter, inbound MCP catalog, or

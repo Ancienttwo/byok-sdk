@@ -1,6 +1,7 @@
 import { ByokShell } from "byok-nsh-adapter";
 import { describe, expect, open, test, type App } from "nsh/test";
 import config from "./nsh.json";
+import bridgeContract from "../src/bridge/bridge-contract.json";
 import { createBridge, submitSecret } from "./src/bridge.ts";
 import { parseAllowedExternalUrl } from "./src/links.ts";
 import { mainThread } from "./src/features/threads/testkit.ts";
@@ -290,7 +291,7 @@ describe("BYOK NSH Foundations Gallery", () => {
   });
 
   test("real ByokShell adapter enforces bridge contract allowlist and exposes Stop listeners", async () => {
-    expect(ByokShell.bridgeVersion()).toBe(30);
+    expect(ByokShell.bridgeVersion()).toBe(bridgeContract.bridgeVersion);
 
     for (const forbidden of ["hello", "shutdown", "keys.profilesChanged", "unknown.op"]) {
       await expect(ByokShell.call(forbidden, null)).rejects.toMatchObject({ code: "unknown_method" });

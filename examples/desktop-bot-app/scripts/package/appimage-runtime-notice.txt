@@ -4,7 +4,7 @@ libfuse 3.15.0 source: https://github.com/libfuse/libfuse/releases/download/fuse
 libfuse mount patch: https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/patches/libfuse/mount.c.diff
 Squashfuse 0.5.2 source: https://github.com/vasi/squashfuse/tree/0.5.2
 Zstandard 1.6.0 source: https://github.com/facebook/zstd/tree/v1.6.0
-zlib 1.4 source: https://zlib.net/fossils/zlib-1.4.tar.gz
+zlib 1.4 source: https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
 musl 1.2.5 source: https://musl.libc.org/releases/musl-1.2.5.tar.gz
 
 The libfuse library is linked into the AppImage Type 2 runtime. To rebuild
