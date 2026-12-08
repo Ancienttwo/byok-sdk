@@ -126,6 +126,7 @@
 //   SKILL_PACK_FORBIDDEN_FIELDS -> dist/skill-pack.d.ts
 //   SKILL_PACK_MANIFEST_SCHEMA_ID -> dist/skill-pack.d.ts
 //   SKILL_PACK_MAX_BYTES -> dist/skill-pack.d.ts
+//   SKILL_PACK_MAX_FILES -> dist/skill-pack.d.ts
 //   STORAGE_ERROR_CODES -> dist/quota.d.ts
 //   STORAGE_ERROR_HTTP_STATUS -> dist/quota.d.ts
 //   SealingPublicJwk -> dist/sealed-provider-secret.d.ts
@@ -999,7 +1000,7 @@ export { STORAGE_ERROR_CODES, STORAGE_ERROR_HTTP_STATUS, } from './quota.js';
 export type { QuotaStore, StorageErrorCode, StorageFinalizeInput, StorageFinalizeResult, StorageReservation, StorageReservationInput, StorageReservationState, StorageStatus, StorageWriteKind, StorageWritePosture, TenantStorageEntitlement, TenantStorageEntitlementInput, TenantStorageUsage, } from './quota.js';
 export { CAPABILITY_NAME_PATTERN, CapabilityDeclarationSchema, assertCapability, hasCapability, parseCapabilityDeclaration, } from './capabilities.js';
 export type { CapabilityDeclaration } from './capabilities.js';
-export { SKILL_PACK_ENTRY_PATH, SKILL_PACK_FILE_MAX_BYTES, SKILL_PACK_FILE_PATH_PATTERN, SKILL_PACK_FORBIDDEN_FIELDS, SKILL_PACK_MANIFEST_SCHEMA_ID, SKILL_PACK_MAX_BYTES, checkSkillPackEntry, checkSkillPackFileContent, checkSkillPackManifest, isSkillPackPathSafe, parseSkillFrontmatter, parseSkillPackManifest, skillPackContentHashInput, } from './skill-pack.js';
+export { SKILL_PACK_ENTRY_PATH, SKILL_PACK_FILE_MAX_BYTES, SKILL_PACK_FILE_PATH_PATTERN, SKILL_PACK_FORBIDDEN_FIELDS, SKILL_PACK_MANIFEST_SCHEMA_ID, SKILL_PACK_MAX_BYTES, SKILL_PACK_MAX_FILES, checkSkillPackEntry, checkSkillPackFileContent, checkSkillPackManifest, isSkillPackPathSafe, parseSkillFrontmatter, parseSkillPackManifest, skillPackContentHashInput, } from './skill-pack.js';
 export type { SkillPackCheck, SkillPackFile, SkillPackFileContent, SkillPackListQuery, SkillPackManifest, SkillPackPublishInput, SkillPackStore, } from './skill-pack.js';
 export { CORE_STORE_NAMES } from './stores.js';
 export type { Clock, CoreStoreName, CoreStores, MutableClock } from './stores.js';
@@ -1925,7 +1926,8 @@ export declare const SKILL_PACK_MANIFEST_SCHEMA_ID = "byok-skill-pack-v1";
 export declare const SKILL_PACK_FILE_PATH_PATTERN: RegExp;
 export declare const SKILL_PACK_ENTRY_PATH = "SKILL.md";
 export declare const SKILL_PACK_FILE_MAX_BYTES = 262144;
-export declare const SKILL_PACK_MAX_BYTES = 1048576;
+export declare const SKILL_PACK_MAX_BYTES = 4194304;
+export declare const SKILL_PACK_MAX_FILES = 128;
 export declare const SKILL_PACK_FORBIDDEN_FIELDS: readonly ['exec', 'command', 'entrypoint', 'run', 'script', 'shell', 'env', 'environment', 'credential', 'credentials', 'secret', 'secrets', 'token', 'apiKey', 'api_key', 'allowedTools', 'allowed-tools', 'hooks', 'preinstall', 'postinstall'];
 // support
 export declare const SkillPackFileSchema: z.ZodObject<{

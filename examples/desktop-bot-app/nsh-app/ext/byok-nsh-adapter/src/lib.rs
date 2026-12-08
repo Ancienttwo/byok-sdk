@@ -1,5 +1,6 @@
 //! NSH Mixed adapter crate connecting TSX UI to the UI-agnostic `byok-shell` Host supervisor.
 
+mod auto_update;
 mod bridge;
 mod computer_access;
 mod quit;
@@ -58,6 +59,16 @@ impl ByokShell {
     /// Hands over to a staged update on an explicit user action.
     pub async fn install_update() -> Result<(), JsError> {
         updater::install().await
+    }
+
+    /// Returns whether the app checks for and downloads updates by itself; on unless the user turned it off.
+    pub fn auto_update(sys: System) -> bool {
+        auto_update::automatic(sys.data_dir.as_deref())
+    }
+
+    /// Stores whether the app checks for and downloads updates by itself, and returns the stored choice.
+    pub fn set_auto_update(enabled: bool, sys: System) -> Result<bool, JsError> {
+        auto_update::set_automatic(sys.data_dir.as_deref(), enabled)
     }
 
     /// Returns whether the process-wide `HostSupervisor` singleton has been started.
@@ -236,6 +247,8 @@ mod tests {
             "installQuitHooks(): () => void;",
             "requestQuit(): void;",
             "bridgeVersion(): number;",
+            "autoUpdate(): boolean;",
+            "setAutoUpdate(enabled: boolean): boolean;",
         ] {
             assert!(dts.contains(expected), "missing `{expected}` in:\n{dts}");
         }
