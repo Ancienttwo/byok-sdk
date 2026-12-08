@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "410e72de1e43c70ebdb7a7e5682e344f4a7ed91e2a9ebe38d20eeaded128bef6"
+    "snapshotSha256": "46f5cc87136857ae8678a17ce095712f345707771a2dc8b97d39a152017729f7"
   },
   "configFields": {
     "status": "tracked",
@@ -195,6 +195,16 @@
       "migration": "docs/spec.md#skill-pack-delivery",
       "items": [
         "export:@byok-sdk/core#parseSkillFrontmatter"
+      ]
+    },
+    {
+      "id": "skill-pack-limits-office",
+      "impact": "additive",
+      "summary": "Skill packs and skill folders may hold 128 files and 4 MiB (was 64 and 1 MiB), path segments may start with an underscore, and double-quoted frontmatter values may escape quotes. A deployment that publishes a pack past the old limits needs devices on this release; older devices refuse it.",
+      "migration": "docs/spec.md#skill-pack-delivery",
+      "items": [
+        "export:@byok-sdk/core#SKILL_PACK_MAX_BYTES",
+        "export:@byok-sdk/core#SKILL_PACK_MAX_FILES"
       ]
     },
     {
@@ -1645,6 +1655,16 @@
       "item": "export:@byok-sdk/core#PresenceRuntimeUnavailableFact",
       "change": "added",
       "entry": "runtime-presence-reader-resource-folders"
+    },
+    {
+      "item": "export:@byok-sdk/core#SKILL_PACK_MAX_BYTES",
+      "change": "changed",
+      "entry": "skill-pack-limits-office"
+    },
+    {
+      "item": "export:@byok-sdk/core#SKILL_PACK_MAX_FILES",
+      "change": "added",
+      "entry": "skill-pack-limits-office"
     },
     {
       "item": "export:@byok-sdk/core#TenantReadinessPresence",

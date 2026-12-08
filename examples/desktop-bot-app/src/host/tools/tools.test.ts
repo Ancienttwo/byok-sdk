@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { isSkillPackPathSafe, SKILL_PACK_FILE_MAX_BYTES, SKILL_PACK_MAX_BYTES, SKILL_PACK_MAX_FILES } from '@byok-sdk/core';
 import { describe, expect, it } from 'vitest';
 import { CATALOG, catalogEntryFolder, materializeCatalogEntry, type CatalogEntry } from './catalog.ts';
 import { toolsDomain } from './domain.ts';
@@ -172,9 +173,12 @@ describe('Settings › Tools: the catalog (#2896)', () => {
         ? entry.source.files.map(file => ({ path: file.path, bytes: file.bytes }))
         : Object.entries(entry.source.files).map(([file, text]) => ({ path: file, bytes: Buffer.byteLength(text) }));
       expect(files.map(file => file.path)).toContain('SKILL.md');
-      expect(files.length).toBeLessThanOrEqual(64);
-      expect(files.reduce((sum, file) => sum + file.bytes, 0)).toBeLessThanOrEqual(1_048_576);
-      for (const file of files) expect(file.path).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/);
+      expect(files.length).toBeLessThanOrEqual(SKILL_PACK_MAX_FILES);
+      expect(files.reduce((sum, file) => sum + file.bytes, 0)).toBeLessThanOrEqual(SKILL_PACK_MAX_BYTES);
+      for (const file of files) {
+        expect(isSkillPackPathSafe(file.path)).toBe(true);
+        expect(file.bytes).toBeLessThanOrEqual(SKILL_PACK_FILE_MAX_BYTES);
+      }
       if (entry.source.kind === 'bundled') expect(entry.source.files['SKILL.md']).toMatch(new RegExp(`^---\nname: ${entry.id}\n`));
     }
   });

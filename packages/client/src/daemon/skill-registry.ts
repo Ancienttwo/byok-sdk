@@ -18,6 +18,7 @@ import {
   SKILL_PACK_FORBIDDEN_FIELDS,
   SKILL_PACK_MANIFEST_SCHEMA_ID,
   SKILL_PACK_MAX_BYTES,
+  SKILL_PACK_MAX_FILES,
   checkSkillPackEntry,
   checkSkillPackFileContent,
   checkSkillPackManifest,
@@ -51,7 +52,6 @@ import {
 
 const MAX_SKILL_PATH_BYTES = 4096;
 const C0_CONTROL_PATTERN = /[\u0000-\u001f]/u;
-const SKILL_PACK_MAX_FILES = 64;
 const SKILL_PACK_NAME_MAX_LENGTH = 64;
 const SKILL_PACK_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 const REVISION_PATTERN = /^sha256:[0-9a-f]{64}$/;

@@ -181,6 +181,7 @@ export {
   SKILL_PACK_FORBIDDEN_FIELDS,
   SKILL_PACK_MANIFEST_SCHEMA_ID,
   SKILL_PACK_MAX_BYTES,
+  SKILL_PACK_MAX_FILES,
   checkSkillPackEntry,
   checkSkillPackFileContent,
   checkSkillPackManifest,
