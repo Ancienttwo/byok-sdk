@@ -129,9 +129,7 @@ export class McpStdioClient {
   async kill(): Promise<void> {
     this.#fail(new McpBackendGoneError('backend was stopped'));
     this.#child.stdin.destroy();
-    if (this.#child.exitCode === null && this.#child.signalCode === null) {
-      try { this.#child.kill('SIGKILL'); } catch {}
-    }
+    if (this.#child.exitCode === null && this.#child.signalCode === null) this.#child.kill('SIGKILL');
     await this.#exited;
   }
 

@@ -125,8 +125,6 @@ class DesktopSession implements EffectSession {
 
     const validationError = this.#validateArgs(tool, filtered);
     if (validationError !== undefined) return failureReport(callId, 'invalid_arguments', validationError);
-    if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`);
-
     const ready = await this.#ensureClient();
     if (!ready.ok) return failureReport(callId, ready.refusal.code, ready.refusal.message);
     const client = ready.client;

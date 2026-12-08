@@ -178,8 +178,6 @@ class BrowserSession implements EffectSession {
 
     const validated = this.#validateToolArgs(tool, filtered);
     if (validated !== undefined) return failureReport(callId, 'invalid_arguments', validated);
-    if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`);
-
     const ready = await this.#ensureClient();
     if (!ready.ok) return failureReport(callId, ready.refusal.code, ready.refusal.message);
     const client = ready.client;
