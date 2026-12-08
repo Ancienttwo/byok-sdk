@@ -36,11 +36,109 @@ at EOF in each image. The raw SHA-256 changed on both targets and each
 
 ## Consumer evidence
 
-| CI job | Coverage | Status |
-| --- | --- | --- |
-| `agent-memory-helper-non-darwin` | Windows Server 2025 and 2022 under administrator and standard-user tokens, NTFS writable directory reopen and barrier results, remote-volume and reparse refusal, 63 deterministic kill points and 150 timed kills per measured token. | Pending run on the head with this pin. |
-| `agent-memory-helper` | Released binary with Node and Bun on all three targets, real Darwin `F_FULLFSYNC` and non-local refusal, process-crash recovery, and the Darwin stopped-child lease test. | Pending run on the head with this pin. |
-| `npm-release-pack` | Installed SDK assets and PE Authenticode re-signing. | Pending run on the head with this pin. |
+The consumer jobs below ran against PR head
+`0e235a6382b2544fba6b544da928a12c455ff23f`.
+[CI run](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201)
+
+### Windows NTFS and both user tokens
+
+Both jobs identify the scratch volume as `NTFS D:\`. Each prints `admin` and
+`standard` results. The logged harness checks for the Administrators SID under
+`admin` and for the `byokntfs` account without that SID under `standard`.
+The raw token inspection is not printed in the log.
+
+| Runner and OS | Token | Rust tests passed | Recovered barrier-point kills | Timed kills (`before_ready`) | Job |
+| --- | --- | --- | ---: | ---: | --- |
+| `windows-latest`, Windows Server 2025 Datacenter `10.0.26100.0`, image `windows-2025-vs2026` `20261129.326.1` | `admin` | 41 unit, 14 wire | 63 | 150 (12) | [NTFS 2025](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863154) |
+| Same Windows Server 2025 runner | `standard` | 39 unit, 14 wire, 2 unit tests filtered | 63 | 150 (13) | [NTFS 2025](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863154) |
+| `windows-2022`, Windows Server 2022 Datacenter `10.0.20348.0`, image `windows-2022` `20261129.381.1` | `admin` | 41 unit, 14 wire | 63 | 150 (16) | [NTFS 2022](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863218) |
+| Same Windows Server 2022 runner | `standard` | 39 unit, 14 wire, 2 unit tests filtered | 63 | 150 (18) | [NTFS 2022](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863218) |
+
+Every token passed `windows_memory_result_barrier_fails_closed_on_ntfs` and
+`windows_append_runs_real_barriers_on_ntfs`. The former printed one directory
+barrier each for create and replace and two for delete. The diagnostic
+`windows_home_chain_probe_diagnostics_only` printed `flush=Ok(())` at depths
+0 through 3. `windows_root_identity_uses_native_handle_fields` and
+`windows_pinned_home_swap_cannot_redirect_writes` passed. A separate
+same-object writable reopen verdict and its before/after handle identities are
+not printed in the log.
+
+`windows_open_admits_only_local_ntfs`, `windows_open_with_junction_fixtures`,
+`windows_reparse_parent_swap_cannot_touch_outside_sentinel`, and
+`windows_reparse_leaf_swap_cannot_touch_outside_sentinel` passed under both
+tokens on both runners. `windows_remote_volume_query_on_smb_loopback` printed
+`SMB loopback reports NTFS and fails pinned-handle volume admission` and passed.
+The kill records come from `windows_process_kill_at_each_barrier_point_on_ntfs`
+and `windows_process_kill_at_random_times_on_ntfs`. Each timed run printed the
+phases `acked`, `applied`, `applying`, and `uncertain`.
+
+### Darwin filesystem and stopped-child lease
+
+| Runner and OS | Stopped-child test | W5 cut windows | Job |
+| --- | ---: | --- | --- |
+| `macos-latest`, arm64, macOS 26.7.2 (`25G332`), image `macos-26-arm64` `20261130.0538.1` | 11,131 ms | `no-record` 6, `receipt-without-ack` 4, `acked` 2, `terminal-without-receipt` 1, `applying` 1 | [Darwin arm64](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863226) |
+| `macos-15-intel`, x64, macOS 15.7.9 (`24G830`), image `macos-15` `20260824.0482.1` | 11,294 ms | `no-record` 4, `receipt-without-ack` 5, `acked` 2, `terminal-without-receipt` 1, `applying` 2 | [Darwin x64](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863244) |
+
+Both jobs printed APFS for the runner temp volume. The
+`cargo test --locked -- --nocapture` run passed 39 unit and 14 wire tests per
+runner. The `cargo test --locked --lib cleanup_` run on case-sensitive APFS
+passed 11 tests per runner. `darwin_strict_sync_primitive` passed and both jobs printed
+`F_FULLFSYNC accepted on the native fixture file and directory`.
+`root_barrier_refuses_noncanonical_root_symlink`,
+`root_barrier_reports_platform_result_and_flush_failures`,
+`explicit_root_barrier_every_flush_is_required`,
+`darwin_open_refuses_real_nonlocal_mount`, and
+`darwin_real_nested_mount_and_ancestor_refusal` passed. Both jobs printed
+`BYOK_REQUIRE_DARWIN_NONLOCAL_VOLUME: 1`. The non-local mount source and the
+execution token are not printed in the log.
+
+The SDK helper suite reported 301 passed and 34 skipped on each runner. All
+seven `SDK helper process-crash boundaries` cases passed, including
+“holds the writer lease through timeout until the real stopped helper exits,”
+“refuses acknowledgement after real helper death before the applying ledger barrier,”
+“refuses acknowledgement after real helper death before the terminal ledger barrier,”
+and “refuses acknowledgement after real helper death before the acked ledger barrier.”
+The W5 test “kills the device
+tree at Host points and random times; every invariant holds” passed on both
+runners. Each W5 suite reported 25 passed. Node and Bun each ran
+`agent-memory-runtime-smoke.mjs` and printed `identity=accepted` and
+`strictBarrier=passed`.
+
+### Windows SDK helper and packaging
+
+The `windows-latest` Windows x64 helper job ran on Windows Server 2025
+Datacenter `10.0.26100`, image `windows-2025-vs2026` `20261129.326.1`. The
+execution token is not printed in the log. The SDK helper suite reported
+247 passed and 88 skipped, including 48 tests in
+`agent-memory-helper-protocol-four.test.ts` and five in
+`agent-memory-fs-helper.test.ts`. `agent-memory-helper-crash.test.ts` printed
+seven skipped. `agent-memory-powercut.test.ts` reported 22 passed and three
+skipped. Its “kills the device tree at Host points and random times; every
+invariant holds” case printed W5 cuts `no-record` 5, `receipt-without-ack` 4,
+and `acked` 5, with 6 of 14 cuts hitting a live helper.
+`agent-memory-export.test.ts` passed 10 tests.
+[Windows helper job](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863233)
+
+On that job Node 24.22.3 and Bun 1.4.4 each ran
+`agent-memory-runtime-smoke.mjs` and printed `identity=accepted` and
+`strictBarrier=not-claimed`. Each ran
+`agent-memory-windows-junction-smoke.mjs` with five placements. Ordinary and
+ancestor-junction writes succeeded, root-junction open returned `unsafe_root`,
+and notes- and state-junction writes returned `unsafe_path`. Every placement
+printed `sentinel=unchanged`. The separate runtime directory sync observation
+printed `EPERM` for both runtimes.
+[Windows helper job](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863233)
+
+The Windows pack/install job printed Windows Server 2025 Datacenter
+`10.0.26100`, image `windows-2025-vs2026` `20261129.326.1`, and Node `v24.22.3`
+on `win32` x64. `node scripts/release/pack-and-smoke.mjs --out-dir
+.ci-artifacts/release-pack` installed 10 packages at exact versions. Its output
+included “Authenticode-signed SDK helper keeps its digest; changed code
+rejected” and “every SDK helper artifact matches the release manifest.” The
+job printed membership in `BUILTIN\Users`, release pack completion under a
+non-administrator token, and standard-user child exit code 0. The signer
+certificate and the individual re-signed digest are not printed in the log.
+[Windows pack/install job](https://github.com/Ancienttwo/byok-sdk/actions/runs/48051910201/job/147434863122)
 
 The Darwin lease test observes a second writer refusal while a stopped helper
 is alive, then checks that a new lease is available after the helper exits.
