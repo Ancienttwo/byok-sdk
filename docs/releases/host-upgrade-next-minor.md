@@ -52,3 +52,7 @@ sign-in per runtime needs only the host-kit type changes in the last bullet.
   `resolveTurnExecution`'s `providersFor` returns `AvailableProvider` (a
   provider with its `accounts` pool, as `availableProviders` returns it); an
   exhaustive switch over `SessionResetReason` adds `account_changed`.
+
+## main sees direct thread messages (#2856)
+
+No action is required. `ThreadOverviewEntry` gains the optional `latestOwnerInput`: the owner's latest message written directly in that open thread after its opening request (forwards excluded). A Host that renders or serializes `threadOverview` entries itself should allow the new field. The desktop example also now offers classified harness thread providers (`<runtime>:<logical id>`, such as `claude:opus`) built from the SDK model profiles, so `main` can open threads on a fresh install.

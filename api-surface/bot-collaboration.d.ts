@@ -3325,9 +3325,10 @@ export interface ThreadOverviewEntry {
     readonly provider?: string;
     openingRequest?: string;
     latestReportSummary?: string;
+    latestOwnerInput?: string;
 }
 // support
-type OverviewTurnRow = Pick<Turn, 'botId' | 'threadId'> & Partial<Pick<Turn, 'id' | 'status' | 'conclusion' | 'cancelReason' | 'blockedReason' | 'request' | 'endSeq' | 'failure'>>;
+type OverviewTurnRow = Pick<Turn, 'botId' | 'threadId'> & Partial<Pick<Turn, 'id' | 'source' | 'authority' | 'forwardedFrom' | 'status' | 'conclusion' | 'cancelReason' | 'blockedReason' | 'request' | 'endSeq' | 'failure'>>;
 export declare function threadOverview(state: Pick<ThreadsState, 'threads'> & {
     readonly turns: Readonly<Record<string, OverviewTurnRow>>;
 }, botId: string, meta?: Readonly<Record<string, ThreadOverviewMeta>>): ThreadOverviewEntry[];
