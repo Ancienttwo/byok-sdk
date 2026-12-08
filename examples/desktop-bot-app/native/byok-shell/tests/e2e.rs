@@ -1319,22 +1319,23 @@ rl.on('line', line => {{
         .expect_err("renderer must never ask for a MEMORY.md path");
     assert_eq!(memory.code, "unknown_method");
     assert_eq!(
-        router.memory_file(&json!({ "botId": "b1", "reveal": true })).unwrap(),
-        (tmp.path().join("b1").join("MEMORY.md"), true)
+        router.memory_file(&json!({ "botId": "b1" })).unwrap(),
+        tmp.path().join("b1").join("MEMORY.md")
     );
     for params in [
-        json!({ "botId": "b1" }),
-        json!({ "botId": "", "reveal": false }),
-        json!({ "botId": "b1", "reveal": "yes" }),
-        json!({ "botId": "b1", "reveal": false, "path": "/etc/passwd" }),
+        json!({}),
+        json!({ "botId": "" }),
+        json!({ "botId": 1 }),
+        json!({ "botId": "b1", "reveal": true }),
+        json!({ "botId": "b1", "path": "/etc/passwd" }),
         Value::Null,
     ] {
         assert_eq!(router.memory_file(&params).unwrap_err().code, "invalid_params", "{params}");
     }
-    let unknown = router.memory_file(&json!({ "botId": "nobody", "reveal": false }));
+    let unknown = router.memory_file(&json!({ "botId": "nobody" }));
     assert_eq!(unknown.unwrap_err().code, "method_failed");
     for bot in ["rel", "other"] {
-        let refused = router.memory_file(&json!({ "botId": bot, "reveal": false })).unwrap_err();
+        let refused = router.memory_file(&json!({ "botId": bot })).unwrap_err();
         assert_eq!(refused.code, "method_failed", "{bot}: {}", refused.message);
     }
 

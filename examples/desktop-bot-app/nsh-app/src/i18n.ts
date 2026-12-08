@@ -122,10 +122,10 @@ export function t(key: string, args?: Record<string, string>): string {
 /**
  * The text of `key.one` for a count of 1, else of `key.other`, its `%{count}` the formatted count. NSH ships no
  * `Intl.PluralRules` (its `website/modules/globals.md`); the app's languages need only these two forms (CLDR: English
- * one / other, Chinese other alone), so every locale carries both keys.
+ * one / other, Chinese other alone), so every locale carries both keys. `args` fills the text's other placeholders.
  */
-export function tCount(key: string, count: number): string {
-  return t(`${key}.${count === 1 ? "one" : "other"}`, { count: formatNumber(count) });
+export function tCount(key: string, count: number, args?: Record<string, string>): string {
+  return t(`${key}.${count === 1 ? "one" : "other"}`, { ...args, count: formatNumber(count) });
 }
 
 export function formattingLocale(): string {

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Fixed (client and desktop Host, #2917).** Start fresh can explicitly clear the stale OS enrollment of a moved-aside store after `store_not_bound`. Hosts can pass `replaceOtherStore: true` to `clearDeviceEnrollment` and its read-only precheck. Launch still refuses to pair over another store's enrollment.
+- **Changed (desktop example).** A Bot's memory and notes open in a tab of the right panel, rendered in the app, instead of an outside editor or Finder. The memory section says what the Bot remembers in plain words, without sizes or file names. `bot.memory` returns the memory text and the note list, and reads one note by `note`.
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
 ## 0.50.0 — 2026-12-08 (published)
