@@ -169,10 +169,13 @@ function refusalText(code: string, message: string): string {
  * made-up user counts). All / Added / Not added, a search over titles, descriptions and publishers, and category chips
  * for the categories the catalog has. With no filter it shows the 精选 shelf and the 新上架 shelf (entries from the last
  * {@link NEW_FOR_DAYS} days that are not featured); any filter shows one grid of what matches. Add downloads the entry,
- * checks it against the catalog and adds it to the skill library; a Bot then turns it on in its own settings.
+ * checks it against the catalog and adds it to the skill library; a Bot then turns it on in its own settings. The owner
+ * passes the library's revision, so a change made in the library below reads the catalog again.
  */
-export function ToolsCatalog(props: { onAdded?: () => void; now?: () => number }) {
-  const catalog = resource(() => readToolsCatalog());
+export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => void; now?: () => number }) {
+  // Read once the skill library is read, and again whenever it changes (a remove or a locate on this page), so Added
+  // follows the library.
+  const catalog = resource(() => props.libraryRevision ?? false, async () => await readToolsCatalog());
   const filter = signal<Filter>("all");
   const category = signal<CatalogCategory | null>(null);
   const query = signal("");

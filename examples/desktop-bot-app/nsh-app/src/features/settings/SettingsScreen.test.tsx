@@ -580,6 +580,30 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:tools-catalog-filter-added >> text:Added · 2")).toBe(true);
   });
 
+  test("removing a catalog skill from the library reads the catalog again, so its card can be added again", async () => {
+    const calls: Call[] = [];
+    const skill = {
+      id: "weekly-report", source: { path: "/host/tools/catalog/weekly-report/abc" }, name: "weekly-report", description: "",
+      contentHash: `sha256:${"a".repeat(64)}`, status: "verified", usedByBots: [],
+    };
+    let library: { revision: string; skills: unknown[] } = { revision: "r1", skills: [skill] };
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return library;
+      if (method === "tools.catalog") {
+        return { entries: [catalogEntry("weekly-report", "writing", { featured: true, status: library.skills.length > 0 ? "added" : "addable" })] };
+      }
+      if (method !== "settings.removeSkill") return null;
+      library = { revision: "r2", skills: [] };
+      return { ok: true, library };
+    });
+    await app.waitFor("id:tools-catalog-weekly-report-added");
+    await app.press("id:skill-weekly-report-remove");
+    await app.waitFor("id:skills-remove-dialog");
+    await app.press("id:skills-remove-confirm");
+    await app.waitFor("id:tools-catalog-weekly-report-add");
+    expect(count(calls, "tools.catalog")).toBe(2);
+  });
+
   test("a catalog add that fails says why on its card and leaves it addable", async () => {
     const calls: Call[] = [];
     const entries = [catalogEntry("pdf", "docs", { publisher: "anthropic", featured: true })];

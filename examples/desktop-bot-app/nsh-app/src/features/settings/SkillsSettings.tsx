@@ -110,7 +110,7 @@ export function SkillsSettings() {
       discover={
         <View class="gap-6">
           <ImportFromAgents onImported={() => library.refetch()} />
-          <ToolsCatalog onAdded={() => library.refetch()} />
+          <ToolsCatalog libraryRevision={library()?.revision} onAdded={() => library.refetch()} />
         </View>
       }
       library={library()}
