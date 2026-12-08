@@ -455,7 +455,7 @@ export async function createSettingsDomain(context: HostContext): Promise<HostDo
       'settings.device': async params => device.device(deviceParams(params)),
       'settings.get': () => store.read(),
       'settings.setDreaming': async params => store.setDreaming(dreamingParams(params)),
-      'settings.exportDiagnostics': () => exportDiagnostics(context.hostStorageRoot, context.daemonConfig),
+      'settings.exportDiagnostics': () => exportDiagnostics(context.hostStorageRoot, context.daemonConfig, { reportsDir: context.reportsDir, host: { state: 'running' } }),
       'settings.toolsets': () => context.mcpToolsets.toolsets(),
       'settings.saveToolset': async params => context.mcpToolsets.saveToolset(saveToolsetParams(params)),
       'settings.removeToolset': async params => context.mcpToolsets.removeToolset(removeToolsetParams(params)),

@@ -2298,8 +2298,8 @@ export async function runShellStartFresh(): Promise<{ moved: readonly unknown[] 
   return await withRecoveryLock(() => bridge.call("shell.startFresh", undefined));
 }
 
-/** Exports diagnostics bundle under the Host's diagnostics directory (`settings.exportDiagnostics`). */
-export async function exportDiagnostics(): Promise<{ path: string }> {
+/** Export problem report (`settings.exportDiagnostics`): to the user's Downloads when it exists, else the Host's folder. */
+export async function exportDiagnostics(): Promise<{ path: string; inReports: boolean }> {
   return await bridge.call("settings.exportDiagnostics", undefined);
 }
 

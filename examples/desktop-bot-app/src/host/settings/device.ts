@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as scheduleTimeout, clearTimeout as cancelTimeout } from 'node:timers';
 import {
@@ -157,16 +157,44 @@ export function deviceSettings(
   };
 }
 
+/** The Host's own state in a problem report: what the stopped screen no longer shows (its reason and store check). */
+export type ReportHostState =
+  | { readonly state: 'running' }
+  | { readonly state: 'stopped'; readonly reason: string; readonly storeRefused: boolean };
+
+/** Where Export problem report put its file: `inReports` when it went to the reports folder (the user's Downloads). */
+export interface ProblemReport {
+  readonly path: string;
+  readonly inReports: boolean;
+}
+
 /**
- * Writes the SDK's allowlisted support bundle for `config` to a new file under
- * `<hostStorageRoot>/host/diagnostics` and returns its path; the renderer never
- * names the path. A running Host passes its daemon's config, a stopped one the
- * config it would have run with.
+ * Export problem report (`settings.exportDiagnostics`): the SDK's allowlisted support bundle for `config` with the
+ * Host's own state beside it, in one new file. It goes to `reportsDir` (the user's Downloads) when that folder exists,
+ * so people can find it and send it, else to `<hostStorageRoot>/host/diagnostics`; the renderer never names the path.
+ * A running Host passes its daemon's config, a stopped one the config it would have run with and why it stopped.
  */
-export async function exportDiagnostics(hostStorageRoot: string, config: DaemonConfig): Promise<{ path: string }> {
+export async function exportDiagnostics(
+  hostStorageRoot: string, config: DaemonConfig, report: { readonly reportsDir?: string | undefined; readonly host: ReportHostState },
+): Promise<ProblemReport> {
   const directory = path.join(hostStorageRoot, 'host', 'diagnostics');
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const file = path.join(directory, `support-bundle-${new Date().toISOString().replaceAll(':', '-')}.json`);
-  await exportDeviceSupportBundle(config, { outputPath: file });
-  return { path: file };
+  const stamp = new Date().toISOString().replaceAll(':', '-');
+  const bundleFile = path.join(directory, `support-bundle-${stamp}.json`);
+  await exportDeviceSupportBundle(config, { outputPath: bundleFile });
+  const supportBundle: unknown = JSON.parse(await readFile(bundleFile, 'utf8'));
+  await rm(bundleFile, { force: true });
+  const inReports = report.reportsDir !== undefined && await isDirectory(report.reportsDir);
+  const file = path.join(inReports ? report.reportsDir! : directory, `${config.productName}-problem-report-${stamp}.json`);
+  const body = { generatedAt: new Date().toISOString(), host: report.host, supportBundle };
+  await writeFile(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  return { path: file, inReports };
+}
+
+async function isDirectory(directory: string): Promise<boolean> {
+  try {
+    return (await stat(directory)).isDirectory();
+  } catch {
+    return false;
+  }
 }

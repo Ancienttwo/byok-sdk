@@ -1392,7 +1392,9 @@ describe('desktop Host composition', () => {
       states.push(message.state);
       if (message.state.state === 'stopped') resolve();
     }));
-    const host = superviseHost(options(), { input, output });
+    const downloads = path.join(root, 'Downloads');
+    await mkdir(downloads);
+    const host = superviseHost({ ...options(), reportsDir: downloads }, { input, output });
 
     input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
     await stopped;
@@ -1404,9 +1406,14 @@ describe('desktop Host composition', () => {
     const lines = createInterface({ input: output });
     const exported = once(lines, 'line');
     input.write(encodeMessage({ id: 2, method: 'settings.exportDiagnostics' }));
-    const bundle = JSON.parse((await exported)[0] as string) as { id: number; result: { path: string } };
+    const bundle = JSON.parse((await exported)[0] as string) as { id: number; result: { path: string; inReports: boolean } };
     expect(bundle.id).toBe(2);
-    expect((await stat(bundle.result.path)).isFile()).toBe(true);
+    // The problem report lands in the reports folder (the user's Downloads), with the stop reason in it.
+    expect(bundle.result.inReports).toBe(true);
+    expect(path.dirname(bundle.result.path)).toBe(downloads);
+    const report = JSON.parse(await readFile(bundle.result.path, 'utf8')) as { host: { state: string; reason: string; storeRefused: boolean }; supportBundle: unknown };
+    expect(report.host).toMatchObject({ state: 'stopped', storeRefused: true, reason: expect.stringMatching(/^Store server-sqlite at /) });
+    expect(report.supportBundle).toBeTypeOf('object');
 
     const reply = once(lines, 'line');
     input.write(encodeMessage({ id: 3, method: 'shutdown' }));
