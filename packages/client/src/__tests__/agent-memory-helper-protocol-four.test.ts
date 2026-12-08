@@ -75,6 +75,14 @@ vi.mock('node:child_process', () => ({
           else queueMicrotask(reply);
           done();
         },
+        final(done) {
+          // A helper that reaches EOF before a protocol close exits with failure.
+          if (!wire.hangExit && child.exitCode === null && child.signalCode === null) {
+            child.exitCode = 1;
+            child.emit('exit', 1, null);
+          }
+          done();
+        },
       }),
     });
     return child;
