@@ -599,7 +599,7 @@ describe("Composer @thread completion (#2716, DESIGN.md §25)", () => {
     expect(commands(calls, "thread.send")).toEqual([]);
     expect(app.shows("id:conv-mention-list")).toBe(false);
     expect(app.value("id:conv-composer-input")).toBe("");
-    expect(app.shows("id:conv-composer-target >> text:To Draft budget")).toBe(true);
+    expect(app.shows("id:conv-composer-target >> text:Draft budget")).toBe(true);
     expect(app.shows("text:Message “Draft budget”")).toBe(true);
 
     await app.type("id:conv-composer-input", "Cut travel by 10%");
@@ -635,7 +635,7 @@ describe("Composer @thread completion (#2716, DESIGN.md §25)", () => {
     await app.type("id:conv-composer-input", "r");
     await app.waitFor("id:conv-mention-list");
     await app.keyboard.press("tab");
-    await app.waitFor("id:conv-composer-target >> text:To Release notes");
+    await app.waitFor("id:conv-composer-target >> text:Release notes");
     expect(app.value("id:conv-composer-input")).toBe("");
 
     await app.keyboard.press("backspace");
@@ -683,7 +683,7 @@ describe("Composer: / skills, + menu, model and 思考深度 (owner 2026-12-07, 
     ],
   };
 
-  test("/ lists the Bot's own skills; choosing one puts its name in the message", async () => {
+  test("/ lists the Bot's own skills; a chosen one is a pill and leads the message as /name", async () => {
     const calls: Call[] = [];
     const app = await openWriter(calls, { skills: SKILLS });
     await app.type("id:conv-composer-input", "/");
@@ -694,7 +694,8 @@ describe("Composer: / skills, + menu, model and 思考深度 (owner 2026-12-07, 
     await app.type("id:conv-composer-input", "deck");
     await app.waitUntil(() => !app.shows("id:conv-skill-weekly"));
     await app.keyboard.press("enter");
-    await app.waitUntil(() => app.value("id:conv-composer-input") === "/make-slides ");
+    await app.waitFor("id:conv-composer-skill >> text:make-slides");
+    expect(app.value("id:conv-composer-input")).toBe("");
     expect(commands(calls, "thread.send")).toEqual([]);
     expect(app.shows("id:conv-skill-list")).toBe(false);
     // A path typed mid-word is no skill query.
@@ -703,6 +704,31 @@ describe("Composer: / skills, + menu, model and 思考深度 (owner 2026-12-07, 
     await app.submit("id:conv-composer-input");
     await app.waitUntil(() => commands(calls, "thread.send").length === 1);
     expect(commands(calls, "thread.send")[0].text).toBe("/make-slides from notes/q3");
+    await app.waitUntil(() => !app.shows("id:conv-composer-skill"));
+  });
+
+  test("a skill pill alone can be sent, and ✕ or Backspace in an empty field drops it", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { skills: SKILLS });
+    await app.type("id:conv-composer-input", "/");
+    await app.waitFor("id:conv-skill-weekly");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-composer-skill");
+    await app.press("id:conv-composer-skill-clear");
+    await app.waitUntil(() => !app.shows("id:conv-composer-skill"));
+    await app.type("id:conv-composer-input", "/");
+    await app.waitFor("id:conv-skill-weekly");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-composer-skill");
+    await app.keyboard.press("backspace");
+    await app.waitUntil(() => !app.shows("id:conv-composer-skill"));
+    await app.type("id:conv-composer-input", "/");
+    await app.waitFor("id:conv-skill-weekly");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:conv-composer-skill");
+    await app.press("id:conv-send-stop");
+    await app.waitUntil(() => commands(calls, "thread.send").length === 1);
+    expect(commands(calls, "thread.send")[0].text).toBe("/weekly-report");
   });
 
   test("+ adds a file to the Bot and offers its skills", async () => {
@@ -715,7 +741,7 @@ describe("Composer: / skills, + menu, model and 思考深度 (owner 2026-12-07, 
     await app.press("id:conv-plus-skills");
     await app.waitFor("id:conv-plus-skill-weekly");
     await app.press("id:conv-plus-skill-weekly");
-    await app.waitUntil(() => app.value("id:conv-composer-input") === "/weekly-report ");
+    await app.waitFor("id:conv-composer-skill >> text:weekly-report");
   });
 
   test("the model chip lists Auto and the models of the Bot's own AI, and sets 思考深度 for a picked one", async () => {

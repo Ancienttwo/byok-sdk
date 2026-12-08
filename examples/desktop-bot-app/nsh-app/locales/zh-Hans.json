@@ -1524,6 +1524,7 @@
   "composer.skills.title": "技能",
   "composer.skills.list": "这个 Bot 的技能",
   "composer.skills.option": "用技能“%{skill}”",
+  "composer.skills.clear": "不用技能“%{skill}”",
   "composer.skills.hint": "%{up} 和 %{down} 移动，%{choose} 选定技能",
   "composer.skills.loading": "正在读取技能…",
   "composer.skills.none": "这个 Bot 还没有对得上的技能。",

@@ -12,7 +12,6 @@ import chevronLeftSvg from "../../assets/icons/chevron-left.svg";
 import chevronRightSvg from "../../assets/icons/chevron-right.svg";
 import circleAlertSvg from "../../assets/icons/circle-alert.svg";
 import circleArrowUpSvg from "../../assets/icons/circle-arrow-up.svg";
-import cornerDownLeftSvg from "../../assets/icons/corner-down-left.svg";
 import circleCheckSvg from "../../assets/icons/circle-check.svg";
 import circleDashedSvg from "../../assets/icons/circle-dashed.svg";
 import circleDotSvg from "../../assets/icons/circle-dot.svg";
@@ -87,7 +86,6 @@ export type IconName =
   | "chevron-right"
   | "circle-alert"
   | "circle-arrow-up"
-  | "corner-down-left"
   | "circle-check"
   | "circle-dashed"
   | "circle-dot"
@@ -158,7 +156,6 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "chevron-right": chevronRightSvg,
   "circle-alert": circleAlertSvg,
   "circle-arrow-up": circleArrowUpSvg,
-  "corner-down-left": cornerDownLeftSvg,
   "circle-check": circleCheckSvg,
   "circle-dashed": circleDashedSvg,
   "circle-dot": circleDotSvg,

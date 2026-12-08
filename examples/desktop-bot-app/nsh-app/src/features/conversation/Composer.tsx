@@ -7,7 +7,7 @@ import { clearReply, quoteSnippet, replyDraft, replyRequests, withQuote } from "
 import { matchSkills, matchThreads, slashQuery, threadQuery, type MentionTarget } from "../threads/mention.ts";
 import { createCommand } from "./command.ts";
 import { ComposerModelPicker, ComposerPlusMenu, type SkillOption } from "./ComposerTools.tsx";
-import { Badge, Button, Icon, InputGroupTextarea, Kbd, trackOverlay } from "../../ui/index.ts";
+import { Button, Icon, InputGroupTextarea, Kbd, trackOverlay, type IconName } from "../../ui/index.ts";
 import { cn } from "../../ui/utils.tsx";
 
 export interface ComposerProps {
@@ -43,14 +43,16 @@ const COMPLETION_KEYS = ["up", "down", "enter", "tab", "escape"] as const;
  * text to the same thread is the same command to the Host; editing the text or the target starts a new one.
  *
  * `@` completes the Bot's other open threads (DESIGN.md §25): choosing one makes it the message's target, shown above the
- * field, and the message goes straight to that thread while the centre stays where it is. `/` completes the Bot's skills:
- * choosing one starts the word with the skill's name, which the AI reads as "use this skill".
+ * field as a pill, and the message goes straight to that thread while the centre stays where it is. `/` (or the + menu)
+ * picks one of the Bot's skills: it shows as a pill too, and the message is sent starting with `/<skill name>`, which the AI
+ * reads as "use this skill".
  */
 export function Composer(props: ComposerProps) {
   let field: InputRef | undefined;
   const text = signal("");
   const focused = signal(false);
   const target = signal<MentionTarget | null>(null);
+  const skill = signal<SkillOption | null>(null);
   const sentTo = signal<MentionTarget | null>(null);
   const highlight = signal(0);
   /** The text an Escape closed the list at: it stays closed until the text changes. */
@@ -61,6 +63,10 @@ export function Composer(props: ComposerProps) {
   const setDraftTarget = (next: MentionTarget | null) => {
     draftRevision += 1;
     target.set(next);
+  };
+  const setDraftSkill = (next: SkillOption | null) => {
+    draftRevision += 1;
+    skill.set(next);
   };
   const command = createCommand(threadErrorText);
   cleanup(() => {
@@ -121,16 +127,10 @@ export function Composer(props: ComposerProps) {
       sentTo.set(null);
       text.set(text().slice(0, current.start));
     } else {
-      insertSkill(current.items[index]!, current.start);
+      // The `/query` becomes the pill; the rest of the text stays.
+      setDraftSkill(current.items[index]!);
+      text.set(text().slice(0, current.start).trimEnd());
     }
-    field?.focus();
-  };
-  /** Puts `/name ` where the `/` query starts, or at the end of the text (the + menu). */
-  const insertSkill = (skill: SkillOption, at = text().length) => {
-    const before = text().slice(0, at);
-    const gap = before === "" || /\s$/u.test(before) ? "" : " ";
-    draftRevision += 1;
-    text.set(`${before}${gap}/${skill.name} `);
     field?.focus();
   };
   const move = (step: number) => {
@@ -157,13 +157,19 @@ export function Composer(props: ComposerProps) {
     cleanup(unbind);
   });
 
+  /** The message as sent: a chosen skill leads it as `/<name>`. */
+  const message = () => {
+    const picked = skill();
+    if (picked === null) return text();
+    return text() === "" ? `/${picked.name}` : `/${picked.name} ${text()}`;
+  };
   const send = async () => {
     const to = target();
     const quoted = reply();
     const revision = draftRevision;
     const threadId = to?.threadId ?? props.threadId;
     const typed = text();
-    const outgoing = quoted === null ? typed : withQuote(quoted, typed);
+    const outgoing = quoted === null ? message() : withQuote(quoted, message());
     const current = pending();
     const action =
       current !== null && current.text === outgoing && current.threadId === threadId
@@ -180,16 +186,17 @@ export function Composer(props: ComposerProps) {
         text.set("");
       }
       if (quoted !== null) clearReply(quoted);
-      // Only the draft that was sent loses its target: one chosen since then keeps it.
-      if (to !== null && draftRevision === revision) {
+      // Only the draft that was sent loses its pills: ones chosen since then stay.
+      if (draftRevision === revision) {
         target.set(null);
+        skill.set(null);
       }
       if (to !== null) sentTo.set(to);
     }
   };
   const trySend = () => {
     if (completing()) return;
-    if (text() !== "" && !command.busy() && !disabled()) {
+    if (sendable() && !command.busy() && !disabled()) {
       void send();
     }
   };
@@ -209,7 +216,7 @@ export function Composer(props: ComposerProps) {
     }
     return running() ? t("conversation.composerHintRunning", keys()) : t("conversation.composerHint", keys());
   };
-  const typed = () => text() !== "";
+  const sendable = () => text() !== "" || skill() !== null;
   return (
     <View class="gap-1.5">
       <If when={focused() && (completing() || slashing() || mentioning())}>
@@ -302,37 +309,49 @@ export function Composer(props: ComposerProps) {
           </View>
         )}
       </If>
-      <If when={target()}>
-        {(to) => (
-          <View testID="conv-composer-target" class="flex-row items-center gap-1 px-2">
-            <Badge variant="default">{t("conversation.mention.to", { thread: to().name })}</Badge>
-            <Button
-              variant="ghost"
-              testID="conv-composer-target-clear"
-              size="icon-sm"
-              accessibilityLabel={t("conversation.mention.clear", { thread: to().name })}
-              onPress={() => {
-                setDraftTarget(null);
-                field?.focus();
-              }}
-            >
-              <Icon name="x" />
-            </Button>
-          </View>
-        )}
-      </If>
-      {/* Owner 2026-12-08 (the Claude app's composer): one rounded field with the send key inside on its right, and the
-          + menu and the model under the field. */}
       <View
         testID="conv-composer"
-        class={cn("min-w-0 flex-row items-end rounded-3xl border border-border bg-card pr-2 shadow-sm", disabled() && "opacity-60")}
+        class={cn("min-w-0 rounded-3xl border border-border bg-card pb-2 shadow-sm", disabled() && "opacity-60")}
       >
+        {/* What @ and / chose are pills inside the field (owner 2026-12-08: a pill is a chosen option). */}
+        <If when={target() !== null || skill() !== null}>
+          <View class="flex-row flex-wrap gap-1.5 px-3 pt-3">
+            <If when={target()}>
+              {(to) => (
+                <ComposerPill
+                  testID="conv-composer-target"
+                  icon="message-square"
+                  label={to().name}
+                  clearLabel={t("conversation.mention.clear", { thread: to().name })}
+                  onClear={() => {
+                    setDraftTarget(null);
+                    field?.focus();
+                  }}
+                />
+              )}
+            </If>
+            <If when={skill()}>
+              {(picked) => (
+                <ComposerPill
+                  testID="conv-composer-skill"
+                  icon="sparkles"
+                  label={picked().name}
+                  clearLabel={t("composer.skills.clear", { skill: picked().name })}
+                  onClear={() => {
+                    setDraftSkill(null);
+                    field?.focus();
+                  }}
+                />
+              )}
+            </If>
+          </View>
+        </If>
         <InputGroupTextarea
           testID="conv-composer-input"
           ref={(node) => {
             field = node;
           }}
-          class="min-w-0 flex-1 py-3 pl-4 text-base"
+          class="px-4 pt-3.5 text-base"
           accessibilityLabel={target() === null ? t("conversation.message") : t("conversation.messageThread", { thread: target()!.name })}
           accessibilityHint={fieldHint()}
           placeholder={placeholder()}
@@ -349,8 +368,10 @@ export function Composer(props: ComposerProps) {
           }}
           onSubmit={trySend}
           onKeyPress={(e) => {
-            // Backspace in an empty field takes the target away, as it would a character before the caret.
-            if (e.key === "Backspace" && text() === "" && target() !== null) setDraftTarget(null);
+            // Backspace in an empty field takes the last pill away, as it would a character before the caret.
+            if (e.key !== "Backspace" || text() !== "") return;
+            if (skill() !== null) setDraftSkill(null);
+            else if (target() !== null) setDraftTarget(null);
           }}
           onFocus={() => {
             focused.set(true);
@@ -361,33 +382,36 @@ export function Composer(props: ComposerProps) {
             setComposerFocused(false);
           }}
         />
-        {/* One button whose role follows the Turn, so a keyboard focus on it stays across the swap. */}
-        <Button
-          testID="conv-send-stop"
-          variant={running() ? "secondary" : "ghost"}
-          size="icon-sm"
-          accessibilityLabel={running() ? t("conversation.stop") : t("conversation.send")}
-          accessibilityHint={running() ? keys().stop : keys().send}
-          loading={running() ? stopping() : command.busy()}
-          disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || !typed()}
-          onPress={() => (running() ? void stopSelectedTurn() : trySend())}
-          class="mb-2 rounded-xl"
-        >
-          <Icon name={running() ? "square" : "corner-down-left"} class={running() || typed() ? "text-foreground" : "text-muted-foreground"} />
-        </Button>
-      </View>
-      <View class="flex-row items-center gap-1 px-1">
-        <ComposerPlusMenu
-          botId={props.botId}
-          disabled={disabled()}
-          skills={skills()}
-          onOpen={() => skillsWanted.set(true)}
-          onSkill={(skill) => insertSkill(skill)}
-          onAdded={(kind) => notice.set({ text: t(kind === "file" ? "composer.plus.fileAdded" : "composer.plus.folderAdded"), error: false })}
-          onError={(message) => notice.set({ text: message, error: true })}
-        />
-        <View class="flex-1" />
-        <ComposerModelPicker botId={props.botId} botName={props.bot.name} botModel={props.bot.model} disabled={disabled()} />
+        <View class="flex-row items-center gap-1 px-2.5">
+          <ComposerPlusMenu
+            botId={props.botId}
+            disabled={disabled()}
+            skills={skills()}
+            onOpen={() => skillsWanted.set(true)}
+            onSkill={(picked) => {
+              setDraftSkill(picked);
+              field?.focus();
+            }}
+            onAdded={(kind) => notice.set({ text: t(kind === "file" ? "composer.plus.fileAdded" : "composer.plus.folderAdded"), error: false })}
+            onError={(message) => notice.set({ text: message, error: true })}
+          />
+          <View class="flex-1" />
+          <ComposerModelPicker botId={props.botId} botName={props.bot.name} botModel={props.bot.model} disabled={disabled()} />
+          {/* One button whose role follows the Turn, so a keyboard focus on it stays across the swap. */}
+          <Button
+            testID="conv-send-stop"
+            variant={running() || sendable() ? "default" : "secondary"}
+            size="icon-sm"
+            accessibilityLabel={running() ? t("conversation.stop") : t("conversation.send")}
+            accessibilityHint={running() ? keys().stop : keys().send}
+            loading={running() ? stopping() : command.busy()}
+            disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || !sendable()}
+            onPress={() => (running() ? void stopSelectedTurn() : trySend())}
+            class="rounded-xl ml-1"
+          >
+            <Icon name={running() ? "square" : "arrow-up"} />
+          </Button>
+        </View>
       </View>
       <If when={command.error()}>
         <View role="alert" testID="conv-composer-error" class="px-4">
@@ -418,6 +442,19 @@ export function Composer(props: ComposerProps) {
           )}
         </If>
       </View>
+    </View>
+  );
+}
+
+/** A chosen option inside the field: its icon, its name and ✕ to drop it. */
+function ComposerPill(props: { testID: string; icon: IconName; label: string; clearLabel: string; onClear: () => void }) {
+  return (
+    <View testID={props.testID} class="flex-row items-center gap-1.5 rounded-full border border-border bg-background py-1 pl-3 pr-1">
+      <Icon name={props.icon} class="text-muted-foreground" />
+      <Text class="text-sm text-foreground line-clamp-1">{props.label}</Text>
+      <Button variant="ghost" testID={`${props.testID}-clear`} size="icon-xs" class="rounded-full" accessibilityLabel={props.clearLabel} onPress={props.onClear}>
+        <Icon name="x" />
+      </Button>
     </View>
   );
 }
