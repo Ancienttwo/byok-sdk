@@ -15,7 +15,10 @@ const ENTRY = path.join(here, 'entry.ts');
 const FAKE = path.join(here, 'fake-backend.mjs');
 
 export interface LogEntry {
-  readonly kind: 'start' | 'message' | 'eof';
+  readonly kind: 'start' | 'message' | 'effect' | 'eof';
+  readonly pid?: number;
+  readonly tool?: string;
+  readonly index?: number;
   readonly argv?: readonly string[];
   readonly cwd?: string;
   readonly env?: Record<string, string>;

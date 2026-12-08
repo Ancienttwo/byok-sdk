@@ -120,16 +120,34 @@ export class McpStdioClient {
     return { content, structuredContent: result.structuredContent, isError: result.isError === true };
   }
 
+  /** True once the backend child has exited or been stopped. */
+  get closed(): boolean {
+    return this.#exitError !== undefined;
+  }
+
+  /** Force-terminates the backend child immediately and waits for the OS to reap it. */
+  async kill(): Promise<void> {
+    this.#fail(new McpBackendGoneError('backend was stopped'));
+    this.#child.stdin.destroy();
+    if (this.#child.exitCode === null && this.#child.signalCode === null) {
+      try { this.#child.kill('SIGKILL'); } catch {}
+    }
+    await this.#exited;
+  }
+
   /** Ends stdin, waits a moment for the backend to exit on EOF, then kills it. */
   async close(): Promise<void> {
+    if (this.#exitError !== undefined) {
+      await this.#exited;
+      return;
+    }
     this.#child.stdin.end();
     const graceful = await Promise.race([
       this.#exited.then(() => true),
       new Promise<false>(resolve => setTimeout(resolve, CLOSE_GRACE_MS, false).unref()),
     ]);
     if (!graceful) {
-      this.#child.kill('SIGKILL');
-      await this.#exited;
+      await this.kill();
     }
   }
 
@@ -143,18 +161,16 @@ export class McpStdioClient {
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
       };
-      const onAbort = () => {
+      // MCP `notifications/cancelled` carries no wire acknowledgement and `cua-driver mcp` runs requests
+      // sequentially without reading stdin while a call is in flight, so leaving the child alive lets actions
+      // such as `type_text` keep mutating the target. Force-stop the child and wait for exit before rejecting.
+      const stop = (error: Error) => {
         cleanup();
         this.#pending = undefined;
-        this.#notify('notifications/cancelled', { requestId: id, reason: 'aborted' });
-        reject(new McpAbortedError(`${method} was aborted`));
+        void this.kill().finally(() => reject(error));
       };
-      const timer = setTimeout(() => {
-        cleanup();
-        this.#pending = undefined;
-        this.#notify('notifications/cancelled', { requestId: id, reason: 'timeout' });
-        reject(new McpTimeoutError(`${method} timed out after ${timeoutMs} ms`));
-      }, timeoutMs);
+      const onAbort = () => stop(new McpAbortedError(`${method} was aborted`));
+      const timer = setTimeout(() => stop(new McpTimeoutError(`${method} timed out after ${timeoutMs} ms`)), timeoutMs);
       signal?.addEventListener('abort', onAbort, { once: true });
       this.#pending = {
         id,

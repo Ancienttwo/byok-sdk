@@ -10,7 +10,9 @@ import { serveMcpOverStdio } from '@byok-sdk/client/mcp-server';
 import { TASK_ASSERTION_SCHEMA_ID } from '@byok-sdk/core';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { DESKTOP_SESSION, DESKTOP_TOOLSET_ID, EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE, OBSERVATION_MAX_BYTES } from '../protocol.ts';
+import { startDesktopSession } from './desktop.ts';
 import { runEffectsMcpProxy } from './mcp-proxy.ts';
+import { TOOL_TIMEOUT_MS, type ToolCallControl } from './session.ts';
 import { browserConfig, desktopConfig, fakeBackend, HOST_SECRET, removeFakeBackends, Runner, type FakeBackend } from './test/harness.ts';
 
 vi.mock('@byok-sdk/client/assertion-client', () => ({ requestTaskAssertion: vi.fn() }));
@@ -340,5 +342,141 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner (cua-driver M
     expect(state.report.ok).toBe(true);
     expect(state.report.shot).toBeUndefined();
     expect(state.report.text).toContain('New Note');
+  });
+
+  it('stops cua-driver before reporting outcome_unknown on type_text timeout and recovers on the next inspection call', async () => {
+    const backend = fakeBackend(cuaScenario({
+      streamEffects: { type_text: { intervalMs: 15, count: 150 } },
+    }));
+    const session = await startDesktopSession(desktopConfig(backend));
+    if ('code' in session) throw new Error(`startDesktopSession refused: ${session.code}: ${session.message}`);
+    const realSetTimeout = globalThis.setTimeout;
+    const waitReal = (ms: number) => new Promise<void>(resolve => { realSetTimeout(resolve, ms); });
+    const control: ToolCallControl = {
+      signal: new AbortController().signal,
+      requestAuthorization: async () => ({ approved: true }),
+    };
+    try {
+      const initial = await session.call('state-1', 'get_window_state', { pid: 101, window_id: 1 }, ['Notes'], control);
+      expect(initial.ok).toBe(true);
+      const firstPid = backend.log().find(entry => entry.kind === 'start')!.pid!;
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      let report;
+      try {
+        const typing = session.call('type-1', 'type_text', { pid: 101, text: 'The quiet street held its usual rhythm...', delay_ms: 15 }, ['Notes'], control);
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          if (backend.log().filter(entry => entry.kind === 'effect' && entry.tool === 'type_text').length >= 2) break;
+          await waitReal(10);
+        }
+        expect(backend.log().filter(entry => entry.kind === 'effect' && entry.tool === 'type_text').length).toBeGreaterThanOrEqual(2);
+
+        await vi.advanceTimersByTimeAsync(TOOL_TIMEOUT_MS);
+        report = await typing;
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const effectsAtReport = backend.log().filter(entry => entry.kind === 'effect' && entry.tool === 'type_text').length;
+      await waitReal(150);
+      const effectsAfterWait = backend.log().filter(entry => entry.kind === 'effect' && entry.tool === 'type_text').length;
+
+      expect(report).toMatchObject({
+        callId: 'type-1',
+        ok: false,
+        code: 'outcome_unknown',
+        target: 'Notes',
+        untrusted: false,
+      });
+      expect(report.text).toMatch(/partly|partially/i);
+      expect(report.text).toMatch(/inspect.*before retrying/i);
+      expect(effectsAfterWait).toBe(effectsAtReport);
+      expect(() => process.kill(firstPid, 0)).toThrow();
+
+      // A follow-up inspection call restarts cua-driver cleanly so the model can inspect the target.
+      const inspect = await session.call('state-2', 'get_window_state', { pid: 101, window_id: 1 }, ['Notes'], control);
+      expect(inspect.ok).toBe(true);
+      const starts = backend.log().filter(entry => entry.kind === 'start');
+      expect(starts).toHaveLength(2);
+      expect(starts[1]!.pid).not.toBe(firstPid);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('stops cua-driver before reporting aborted when a running type_text call is cancelled', async () => {
+    const backend = fakeBackend(cuaScenario({
+      streamEffects: { type_text: { intervalMs: 15, count: 150 } },
+    }));
+    const session = await startDesktopSession(desktopConfig(backend));
+    if ('code' in session) throw new Error(`startDesktopSession refused: ${session.code}: ${session.message}`);
+    const wait = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms); });
+    const allow = async () => ({ approved: true });
+    try {
+      expect((await session.call('state-1', 'get_window_state', { pid: 101, window_id: 1 }, ['Notes'], {
+        signal: new AbortController().signal, requestAuthorization: allow,
+      })).ok).toBe(true);
+      const firstPid = backend.log().find(entry => entry.kind === 'start')!.pid!;
+
+      const controller = new AbortController();
+      const typing = session.call('type-abort', 'type_text', { pid: 101, text: 'hello world', delay_ms: 15 }, ['Notes'], {
+        signal: controller.signal, requestAuthorization: allow,
+      });
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        if (backend.log().filter(entry => entry.kind === 'effect' && entry.tool === 'type_text').length >= 2) break;
+        await wait(10);
+      }
+      controller.abort();
+      const report = await typing;
+
+      const effectsAtReport = backend.log().filter(entry => entry.kind === 'effect' && entry.tool === 'type_text').length;
+      await wait(150);
+      expect(backend.log().filter(entry => entry.kind === 'effect' && entry.tool === 'type_text').length).toBe(effectsAtReport);
+      expect(report).toMatchObject({ callId: 'type-abort', ok: false, code: 'aborted', target: 'Notes' });
+      expect(() => process.kill(firstPid, 0)).toThrow();
+
+      const inspect = await session.call('state-2', 'get_window_state', { pid: 101, window_id: 1 }, ['Notes'], {
+        signal: new AbortController().signal, requestAuthorization: allow,
+      });
+      expect(inspect.ok).toBe(true);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('reports tool_failed (not outcome_unknown) when pre-flight target resolution times out before type_text runs', async () => {
+    const backend = fakeBackend(cuaScenario({
+      delayMs: { list_windows: 60_000 },
+    }));
+    const session = await startDesktopSession(desktopConfig(backend));
+    if ('code' in session) throw new Error(`startDesktopSession refused: ${session.code}: ${session.message}`);
+    const realSetTimeout = globalThis.setTimeout;
+    const waitReal = (ms: number) => new Promise<void>(resolve => { realSetTimeout(resolve, ms); });
+    const control: ToolCallControl = {
+      signal: new AbortController().signal,
+      requestAuthorization: async () => ({ approved: true }),
+    };
+    try {
+      const firstPid = backend.log().find(entry => entry.kind === 'start')!.pid!;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      let report;
+      try {
+        const call = session.call('type-preflight', 'type_text', { pid: 101, text: 'never typed' }, ['Notes'], control);
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          if (callNames(backend).includes('list_windows')) break;
+          await waitReal(10);
+        }
+        expect(callNames(backend)).toContain('list_windows');
+        await vi.advanceTimersByTimeAsync(TOOL_TIMEOUT_MS);
+        report = await call;
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(report).toMatchObject({ callId: 'type-preflight', ok: false, code: 'tool_failed' });
+      expect(callNames(backend)).not.toContain('type_text');
+      expect(() => process.kill(firstPid, 0)).toThrow();
+    } finally {
+      await session.close();
+    }
   });
 });

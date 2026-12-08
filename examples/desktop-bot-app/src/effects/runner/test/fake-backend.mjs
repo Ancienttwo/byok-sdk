@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 const [scenarioPath, logPath, ...argv] = process.argv.slice(2);
 const scenario = JSON.parse(readFileSync(scenarioPath, 'utf8'));
 const log = entry => appendFileSync(logPath, `${JSON.stringify(entry)}\n`);
-log({ kind: 'start', argv, cwd: process.cwd(), env: process.env });
+log({ kind: 'start', pid: process.pid, argv, cwd: process.cwd(), env: process.env });
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>').toString('base64');
@@ -203,6 +203,13 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (!allowed || unknown.length > 0) {
       write({ jsonrpc: '2.0', id: message.id, error: { code: -32602, message: `Unknown argument(s) for ${name}: ${unknown.join(', ')}` } });
       continue;
+    }
+    const stream = scenario.streamEffects?.[name];
+    if (stream) {
+      for (let index = 0; index < stream.count; index += 1) {
+        log({ kind: 'effect', tool: name, index, pid: process.pid });
+        await sleep(stream.intervalMs);
+      }
     }
     const delay = scenario.delayMs?.[name];
     if (delay) await sleep(delay);

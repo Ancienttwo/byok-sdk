@@ -594,6 +594,7 @@ export const EFFECT_ERROR_CODES = [
   'tools_mismatch',
   'backend_failed',
   'tool_failed',
+  'outcome_unknown',
   'aborted',
   'effects_not_configured',
   'needs_permission',

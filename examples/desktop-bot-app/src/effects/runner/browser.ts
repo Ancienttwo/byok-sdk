@@ -18,7 +18,10 @@ import {
 } from '../protocol.ts';
 import { browserRuntimePaths, ensurePrivateDir } from '../private-dir.ts';
 import { backendEnvironment, stateDirectories } from './environment.ts';
-import { McpAbortedError, McpBackendGoneError, McpTimeoutError, type McpStdioClient, type McpToolResult } from './mcp-client.ts';
+import {
+  McpAbortedError, McpBackendGoneError, McpTimeoutError,
+  type McpSpawn, type McpStdioClient, type McpToolResult,
+} from './mcp-client.ts';
 import { findBrowserSnapshotTarget, truncateUtf8 } from './observations.ts';
 import {
   canonicalOrigin, detectIrreversibleAction, formatSiteGrantSummary, formatSiteHighRiskSummary, hasGrant,
@@ -118,7 +121,7 @@ export async function startBrowserSession(
     idleTimeout: DAEMON_IDLE_TIMEOUT,
     screenshotFormat: 'png',
   }, null, 2)}\n`, { mode: 0o600 });
-  const started = await startBackend({
+  const spec: McpSpawn = {
     command: config.executable,
     args: ['mcp', '--config', configFile],
     cwd: config.stateDir,
@@ -127,26 +130,35 @@ export async function startBrowserSession(
       platform,
       set: { AGENT_BROWSER_SOCKET_DIR: socketDir, ...(platform === 'win32' ? {} : { TMPDIR: tmpDir }) },
     }),
-  }, { name: 'agent-browser', tools: BROWSER_REQUIRED_BACKEND_TOOLS });
+  };
+  const open = () => startBackend(spec, { name: 'agent-browser', tools: BROWSER_REQUIRED_BACKEND_TOOLS });
+  const started = await open();
   if ('code' in started) return started;
-  return new BrowserSession(started.client, started.version, path.join(config.stateDir, 'shot.png'));
+  return new BrowserSession(started.client, started.version, path.join(config.stateDir, 'shot.png'), open);
 }
 
 class BrowserSession implements EffectSession {
   readonly backend = 'agent-browser';
   readonly backendVersion: string;
-  readonly #client: McpStdioClient;
+  #client: McpStdioClient | undefined;
   readonly #shotPath: string;
+  readonly #open: () => ReturnType<typeof startBackend>;
   #launched = false;
   #currentUrl = '';
   #currentOrigin: string | undefined;
   #latestSnapshot = '';
   #lastFillHighRisk = false;
 
-  constructor(client: McpStdioClient, backendVersion: string, shotPath: string) {
+  constructor(
+    client: McpStdioClient,
+    backendVersion: string,
+    shotPath: string,
+    open: () => ReturnType<typeof startBackend>,
+  ) {
     this.#client = client;
     this.backendVersion = backendVersion;
     this.#shotPath = shotPath;
+    this.#open = open;
   }
 
   async call(
@@ -166,11 +178,17 @@ class BrowserSession implements EffectSession {
 
     const validated = this.#validateToolArgs(tool, filtered);
     if (validated !== undefined) return failureReport(callId, 'invalid_arguments', validated);
+    if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`);
+
+    const ready = await this.#ensureClient();
+    if (!ready.ok) return failureReport(callId, ready.refusal.code, ready.refusal.message);
+    const client = ready.client;
+    if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`);
 
     // Resolve target origin and enforce per-site first-use + irreversible high-risk authorization before write calls.
     let targetOrigin: string | undefined;
     if (spec.access !== 'read') {
-      const resolved = await this.#resolveWriteOrigin(callId, tool, filtered, control.signal);
+      const resolved = await this.#resolveWriteOrigin(client, callId, tool, filtered, control.signal);
       if ('report' in resolved) return resolved.report;
       targetOrigin = resolved.origin;
 
@@ -201,18 +219,40 @@ class BrowserSession implements EffectSession {
     if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`, targetOrigin);
 
     try {
-      return await this.#dispatch(callId, tool, filtered, targetOrigin, spec.untrustedOutput, control.signal);
+      return await this.#dispatch(client, callId, tool, filtered, targetOrigin, spec.untrustedOutput, control.signal);
     } catch (error) {
-      if (error instanceof McpAbortedError || error instanceof McpTimeoutError || error instanceof McpBackendGoneError) {
+      if (client.closed || error instanceof McpAbortedError || error instanceof McpTimeoutError || error instanceof McpBackendGoneError) {
         this.#launched = false;
+        if (client.closed) this.#resetClient();
       }
       return mapMcpError(callId, tool, error, targetOrigin ?? this.#currentOrigin);
     }
   }
 
   async close(): Promise<void> {
-    await this.#callBackend(BROWSER_TOOLS.close, {}, BACKEND_TIMEOUT_MS).catch(() => undefined);
-    await this.#client.close();
+    const client = this.#client;
+    this.#resetClient();
+    if (client === undefined) return;
+    if (!client.closed) {
+      await this.#callBackend(client, BROWSER_TOOLS.close, {}, BACKEND_TIMEOUT_MS).catch(() => undefined);
+    }
+    await client.close();
+  }
+
+  async #ensureClient(): Promise<{ readonly ok: true; readonly client: McpStdioClient } | { readonly ok: false; readonly refusal: StartRefusal }> {
+    if (this.#client !== undefined && !this.#client.closed) {
+      return { ok: true, client: this.#client };
+    }
+    this.#resetClient();
+    const started = await this.#open();
+    if ('code' in started) return { ok: false, refusal: started };
+    this.#client = started.client;
+    return { ok: true, client: started.client };
+  }
+
+  #resetClient(): void {
+    this.#client = undefined;
+    this.#launched = false;
   }
 
   #validateToolArgs(tool: string, args: Record<string, unknown>): string | undefined {
@@ -256,6 +296,7 @@ class BrowserSession implements EffectSession {
   }
 
   async #resolveWriteOrigin(
+    client: McpStdioClient,
     callId: string,
     tool: string,
     args: Record<string, unknown>,
@@ -270,13 +311,18 @@ class BrowserSession implements EffectSession {
     }
     // Re-read live URL before every non-open write so a page redirect cannot sneak past a per-site grant.
     try {
-      const current = await this.#callBackend(BROWSER_TOOLS.getUrl, {}, BACKEND_TIMEOUT_MS, signal);
+      const current = await this.#callBackend(client, BROWSER_TOOLS.getUrl, {}, BACKEND_TIMEOUT_MS, signal);
       const url = !current.isError && responseOf(current)?.success !== false ? responseData(current)?.url : undefined;
       if (typeof url !== 'string') {
         return { report: failureReport(callId, 'tool_failed', `Could not read the live page URL before ${tool}`) };
       }
       this.#noteUrl(url);
     } catch (error) {
+      if (client.closed) this.#resetClient();
+      if (error instanceof McpTimeoutError) {
+        this.#launched = false;
+        return { report: failureReport(callId, 'tool_failed', `Could not read the live page URL before ${tool}`) };
+      }
       return { report: mapMcpError(callId, tool, error, this.#currentOrigin) };
     }
     if (this.#currentOrigin === undefined) {
@@ -304,6 +350,7 @@ class BrowserSession implements EffectSession {
   }
 
   async #dispatch(
+    client: McpStdioClient,
     callId: string,
     tool: string,
     args: Record<string, unknown>,
@@ -311,7 +358,7 @@ class BrowserSession implements EffectSession {
     untrusted: boolean,
     signal: AbortSignal,
   ): Promise<ToolCallReport> {
-    if (tool === BROWSER_TOOLS.open) await this.#ensureLaunched(signal);
+    if (tool === BROWSER_TOOLS.open) await this.#ensureLaunched(client, signal);
 
     const backendArgs: Record<string, unknown> = tool === BROWSER_TOOLS.screenshot
       ? { path: this.#shotPath }
@@ -319,10 +366,18 @@ class BrowserSession implements EffectSession {
         ? { interactive: args.interactive ?? true, compact: args.compact ?? true }
         : { ...args };
 
-    const result = await this.#callBackend(tool, backendArgs, BACKEND_TIMEOUT_MS, signal);
+    const result = await this.#callBackend(client, tool, backendArgs, BACKEND_TIMEOUT_MS, signal);
     if (result.isError || responseOf(result)?.success === false) {
-      if (isUnknownOutcome(result)) this.#launched = false;
       const message = truncateUtf8(responseError(result), 512).text;
+      if (isUnknownOutcome(result)) {
+        this.#launched = false;
+        return failureReport(
+          callId,
+          'outcome_unknown',
+          `${tool} outcome is unknown (${message}); the action may have partly applied. Inspect the target before retrying.`,
+          targetOrigin ?? this.#currentOrigin,
+        );
+      }
       return failureReport(callId, 'tool_failed', message, targetOrigin ?? this.#currentOrigin);
     }
 
@@ -388,9 +443,18 @@ class BrowserSession implements EffectSession {
    * Separates cold daemon + Chrome startup from the first page navigation so slow launches keep their own timeout
    * budget without colliding with `open`.
    */
-  async #ensureLaunched(signal: AbortSignal): Promise<void> {
+  async #ensureLaunched(client: McpStdioClient, signal: AbortSignal): Promise<void> {
     if (this.#launched) return;
-    const result = await this.#callBackend(BROWSER_TOOLS.getUrl, {}, LAUNCH_BACKEND_TIMEOUT_MS, signal);
+    let result: McpToolResult;
+    try {
+      result = await this.#callBackend(client, BROWSER_TOOLS.getUrl, {}, LAUNCH_BACKEND_TIMEOUT_MS, signal);
+    } catch (error) {
+      if (error instanceof McpTimeoutError) {
+        diagnostic('browser cold launch get_url timed out');
+        throw new Error('browser failed to launch in time');
+      }
+      throw error;
+    }
     if (!result.isError && responseOf(result)?.success !== false) {
       const url = responseData(result)?.url;
       if (typeof url === 'string') this.#noteUrl(url);
@@ -407,11 +471,12 @@ class BrowserSession implements EffectSession {
   }
 
   #callBackend(
+    client: McpStdioClient,
     tool: string,
     args: Record<string, unknown>,
     backendTimeoutMs: number,
     signal?: AbortSignal,
   ): Promise<McpToolResult> {
-    return this.#client.callTool(tool, { ...args, timeoutMs: backendTimeoutMs }, backendTimeoutMs + CALL_TIMEOUT_MARGIN_MS, signal);
+    return client.callTool(tool, { ...args, timeoutMs: backendTimeoutMs }, backendTimeoutMs + CALL_TIMEOUT_MARGIN_MS, signal);
   }
 }

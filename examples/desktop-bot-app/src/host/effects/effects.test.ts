@@ -15,7 +15,7 @@ import { createEnvelope, PROTOCOL_VERSION, type Envelope, type ToolsetId } from 
 import { createByokServer, type ByokServer } from '@byok-sdk/server';
 import {
   BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID, EFFECTS_BROWSER_ROUTE,
-  EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE,
+  EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE, runnerToHostSchema,
 } from '../../effects/protocol.ts';
 import { browserRuntimePaths, browserSessionName, ensurePrivateDir } from '../../effects/private-dir.ts';
 import type { HostContext } from '../domains.ts';
@@ -24,7 +24,7 @@ import { cleanupLeftoverBrowserSessions } from './browser-cleanup.ts';
 import { installTools, offlineFetch } from './fake-tools.ts';
 import { createEffectsDomain } from './domain.ts';
 import { effectsMcpToolRules, effectsReservedToolsets } from './mcp-endpoint.ts';
-import { UNTRUSTED_NOTICE } from './report.ts';
+import { formatMcpCallResult, UNTRUSTED_NOTICE } from './report.ts';
 import { RunnerProcess, runnerEnvironment } from './runner-process.ts';
 import { EffectsService, effectsLayout, type EffectsBinding, type EffectsServiceOptions } from './service.ts';
 import { DESKTOP_QUEUE_REASON, EffectSessions } from './sessions.ts';
@@ -1342,4 +1342,30 @@ it.skipIf(process.platform === 'win32')('on POSIX, kill treats EPERM as quiesced
   });
   await snapshotFailed.exited;
   await expect(snapshotFailed.kill()).rejects.toMatchObject({ code: 'EPERM' });
+});
+
+it('preserves outcome_unknown across the runner wire and Host MCP call result formatting', () => {
+  const wire = runnerToHostSchema.parse({
+    type: 'result',
+    result: {
+      callId: 'fx-timeout',
+      ok: false,
+      code: 'outcome_unknown',
+      text: 'type_text timed out and was stopped; the action may have partly applied. Inspect the target before retrying.',
+      untrusted: false,
+      target: 'Notepad',
+    },
+  });
+  expect(wire.type).toBe('result');
+  if (wire.type !== 'result') return;
+  expect(formatMcpCallResult(wire.result)).toEqual({
+    ok: false,
+    code: 'outcome_unknown',
+    text: 'outcome_unknown: type_text timed out and was stopped; the action may have partly applied. Inspect the target before retrying.',
+    structuredContent: {
+      code: 'outcome_unknown',
+      reason: 'type_text timed out and was stopped; the action may have partly applied. Inspect the target before retrying.',
+      target: 'Notepad',
+    },
+  });
 });

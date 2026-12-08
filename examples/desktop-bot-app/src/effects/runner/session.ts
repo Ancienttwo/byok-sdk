@@ -120,7 +120,14 @@ export function failureReport(
 export function mapMcpError(callId: string, tool: string, error: unknown, target?: string): ToolCallReport {
   if (error instanceof McpAbortedError) return failureReport(callId, 'aborted', `${tool} was cancelled`, target);
   if (error instanceof McpBackendGoneError) return failureReport(callId, 'backend_failed', 'the backend process exited', target);
-  if (error instanceof McpTimeoutError) return failureReport(callId, 'tool_failed', `${tool} did not answer in time`, target);
+  if (error instanceof McpTimeoutError) {
+    return failureReport(
+      callId,
+      'outcome_unknown',
+      `${tool} timed out and was stopped; the action may have partly applied. Inspect the target before retrying.`,
+      target,
+    );
+  }
   if (error instanceof McpProtocolError) return failureReport(callId, 'tool_failed', `${tool} was refused by the backend`, target);
   diagnostic(`${tool}: unexpected failure: ${error instanceof Error ? error.message : String(error)}`);
   return failureReport(callId, 'tool_failed', `${tool} failed in the runner`, target);

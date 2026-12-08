@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserSessionConfig } from '../protocol.ts';
-import type { McpToolResult } from './mcp-client.ts';
+import { McpTimeoutError, type McpToolResult } from './mcp-client.ts';
 import { BROWSER_TOOLS, startBrowserSession } from './browser.ts';
 import { findBrowserSnapshotTarget, truncateUtf8 } from './observations.ts';
 import {
@@ -166,5 +166,43 @@ describe('BrowserSession', () => {
     expect(report).not.toHaveProperty('target');
     expect(requestAuthorization).not.toHaveBeenCalled();
     expect(browserCalls.slice(beforeClick).map(call => call.name)).toEqual([BROWSER_TOOLS.getUrl]);
+  });
+
+  it('reports outcome_unknown on browser write timeout or backend outcome_unknown, and tool_failed when pre-flight get_url times out', async () => {
+    const grantedOrigin = 'https://example.com';
+    let mode: 'ok' | 'timeout-fill' | 'backend-unknown' | 'timeout-get-url' = 'ok';
+    const session = await openWindowsSession(({ name }) => {
+      if (name === BROWSER_TOOLS.getUrl && mode === 'timeout-get-url') {
+        throw new McpTimeoutError('tools/call timed out after 40000 ms');
+      }
+      if (name === BROWSER_TOOLS.fill && mode === 'timeout-fill') {
+        throw new McpTimeoutError('tools/call timed out after 40000 ms');
+      }
+      if (name === BROWSER_TOOLS.fill && mode === 'backend-unknown') {
+        return {
+          content: [{ type: 'text', text: 'daemon reply lost' }],
+          structuredContent: { exitCode: null, stderr: '', response: { success: false, code: 'outcome_unknown', error: 'daemon reply lost' } },
+          isError: true,
+        };
+      }
+      return okResult({ url: grantedOrigin });
+    });
+    const grants = [grantedOrigin];
+    expect((await session.call('open', BROWSER_TOOLS.open, { url: grantedOrigin }, grants, allowAll)).ok).toBe(true);
+
+    mode = 'timeout-fill';
+    const timedOut = await session.call('fill-1', BROWSER_TOOLS.fill, { selector: '#body', text: 'hello' }, grants, allowAll);
+    expect(timedOut).toMatchObject({ callId: 'fill-1', ok: false, code: 'outcome_unknown', target: grantedOrigin });
+    expect(timedOut.text).toMatch(/inspect.*before retrying/i);
+
+    mode = 'backend-unknown';
+    const backendUnknown = await session.call('fill-2', BROWSER_TOOLS.fill, { selector: '#body', text: 'hello' }, grants, allowAll);
+    expect(backendUnknown).toMatchObject({ callId: 'fill-2', ok: false, code: 'outcome_unknown', target: grantedOrigin });
+    expect(backendUnknown.text).toMatch(/inspect.*before retrying/i);
+
+    mode = 'timeout-get-url';
+    const preflight = await session.call('fill-3', BROWSER_TOOLS.fill, { selector: '#body', text: 'hello' }, grants, allowAll);
+    expect(preflight).toMatchObject({ callId: 'fill-3', ok: false, code: 'tool_failed' });
+    expect(preflight).not.toHaveProperty('target');
   });
 });

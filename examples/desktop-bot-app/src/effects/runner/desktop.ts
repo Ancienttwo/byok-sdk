@@ -17,7 +17,7 @@ import {
   OBSERVATION_MAX_BYTES, type DesktopSessionConfig, type ToolCallReport,
 } from '../protocol.ts';
 import { backendEnvironment, LINUX_DESKTOP_VARIABLES, stateDirectories } from './environment.ts';
-import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
+import { McpTimeoutError, type McpSpawn, type McpStdioClient, type McpToolResult } from './mcp-client.ts';
 import { truncateUtf8 } from './observations.ts';
 import {
   detectIrreversibleAction, formatAppGrantSummary, formatAppHighRiskSummary, hasGrant, isHighRiskDesktopHotkey,
@@ -70,7 +70,7 @@ export async function startDesktopSession(
   for (const dir of [config.stateDir, ...stateDirectories(config.stateDir, platform)]) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
-  const started = await startBackend({
+  const spec: McpSpawn = {
     command: config.executable,
     // Bare MCP on macOS proxies to the standalone app. Direct mode keeps the backend inside the runner's process tree.
     args: platform === 'darwin' ? ['mcp', '--direct'] : ['mcp'],
@@ -80,23 +80,32 @@ export async function startDesktopSession(
       platform,
       inherit: platform === 'linux' ? LINUX_DESKTOP_VARIABLES : [],
     }),
-  }, { name: 'cua-driver', tools: DESKTOP_REQUIRED_BACKEND_TOOLS });
+  };
+  const open = () => startBackend(spec, { name: 'cua-driver', tools: DESKTOP_REQUIRED_BACKEND_TOOLS });
+  const started = await open();
   if ('code' in started) return started;
-  return new DesktopSession(started.client, started.version, platform);
+  return new DesktopSession(started.client, started.version, platform, open);
 }
 
 class DesktopSession implements EffectSession {
   readonly backend = 'cua-driver';
   readonly backendVersion: string;
-  readonly #client: McpStdioClient;
+  #client: McpStdioClient | undefined;
   readonly #platform: NodeJS.Platform;
+  readonly #open: () => ReturnType<typeof startBackend>;
   readonly #appsByPid = new Map<number, string>();
   readonly #elementsByToken = new Map<string, CachedElement>();
 
-  constructor(client: McpStdioClient, backendVersion: string, platform: NodeJS.Platform) {
+  constructor(
+    client: McpStdioClient,
+    backendVersion: string,
+    platform: NodeJS.Platform,
+    open: () => ReturnType<typeof startBackend>,
+  ) {
     this.#client = client;
     this.backendVersion = backendVersion;
     this.#platform = platform;
+    this.#open = open;
   }
 
   async call(
@@ -116,10 +125,16 @@ class DesktopSession implements EffectSession {
 
     const validationError = this.#validateArgs(tool, filtered);
     if (validationError !== undefined) return failureReport(callId, 'invalid_arguments', validationError);
+    if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`);
+
+    const ready = await this.#ensureClient();
+    if (!ready.ok) return failureReport(callId, ready.refusal.code, ready.refusal.message);
+    const client = ready.client;
+    if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`);
 
     if (this.#platform === 'darwin' && tool !== 'check_permissions') {
       try {
-        const result = await this.#client.callTool('check_permissions', { session: DESKTOP_SESSION, prompt: false }, TOOL_TIMEOUT_MS, control.signal);
+        const result = await client.callTool('check_permissions', { session: DESKTOP_SESSION, prompt: false }, TOOL_TIMEOUT_MS, control.signal);
         const status = parseResultPayload(result);
         if (result.isError || typeof status?.accessibility !== 'boolean' || typeof status.screen_recording !== 'boolean') {
           return failureReport(callId, 'backend_failed', 'Could not read macOS computer access permissions');
@@ -128,6 +143,10 @@ class DesktopSession implements EffectSession {
           return failureReport(callId, 'needs_permission', 'Enable Accessibility and Screen Recording in System Settings to use the computer');
         }
       } catch (error) {
+        if (client.closed) this.#resetClient();
+        if (error instanceof McpTimeoutError) {
+          return failureReport(callId, 'tool_failed', `Could not check macOS permissions before ${tool}`);
+        }
         return mapMcpError(callId, tool, error);
       }
     }
@@ -135,8 +154,12 @@ class DesktopSession implements EffectSession {
     let targetApp: string | undefined;
     if (spec.access !== 'read') {
       try {
-        targetApp = await this.#resolveTargetApp(tool, filtered, control.signal);
+        targetApp = await this.#resolveTargetApp(client, tool, filtered, control.signal);
       } catch (error) {
+        if (client.closed) this.#resetClient();
+        if (error instanceof McpTimeoutError) {
+          return failureReport(callId, 'tool_failed', `Could not resolve target app before ${tool}`);
+        }
         return mapMcpError(callId, tool, error);
       }
 
@@ -172,7 +195,7 @@ class DesktopSession implements EffectSession {
     };
 
     try {
-      const result = await this.#client.callTool(tool, backendArgs, TOOL_TIMEOUT_MS, control.signal);
+      const result = await client.callTool(tool, backendArgs, TOOL_TIMEOUT_MS, control.signal);
       const payload = parseResultPayload(result);
       if (payload !== undefined) {
         this.#indexResponse(tool, filtered, payload);
@@ -195,12 +218,33 @@ class DesktopSession implements EffectSession {
         ...(shot === undefined ? {} : { shot }),
       };
     } catch (error) {
+      if (client.closed) this.#resetClient();
       return mapMcpError(callId, tool, error, targetApp);
     }
   }
 
   async close(): Promise<void> {
-    await this.#client.close();
+    const client = this.#client;
+    this.#resetClient();
+    await client?.close();
+  }
+
+  async #ensureClient(): Promise<{ readonly ok: true; readonly client: McpStdioClient } | { readonly ok: false; readonly refusal: StartRefusal }> {
+    if (this.#client !== undefined && !this.#client.closed) {
+      return { ok: true, client: this.#client };
+    }
+    this.#resetClient();
+    const started = await this.#open();
+    if ('code' in started) return { ok: false, refusal: started };
+    this.#client = started.client;
+    return { ok: true, client: started.client };
+  }
+
+  #resetClient(): void {
+    this.#client = undefined;
+    // Element tokens live in cua-driver's in-memory snapshot store and are invalid once the process exits.
+    this.#elementsByToken.clear();
+    this.#appsByPid.clear();
   }
 
   #validateArgs(tool: string, args: Record<string, unknown>): string | undefined {
@@ -227,7 +271,7 @@ class DesktopSession implements EffectSession {
     return undefined;
   }
 
-  async #resolveTargetApp(tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+  async #resolveTargetApp(client: McpStdioClient, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
     if (tool === 'launch_app') {
       const bundleId = typeof args.bundle_id === 'string' && args.bundle_id.trim() !== '' ? args.bundle_id.trim() : undefined;
       const name = typeof args.name === 'string' && args.name.trim() !== '' ? args.name.trim() : undefined;
@@ -241,7 +285,7 @@ class DesktopSession implements EffectSession {
     if (pid !== undefined) {
       const cached = this.#appsByPid.get(pid);
       if (cached !== undefined) return cached;
-      await this.#lookupPid(pid, signal);
+      await this.#lookupPid(client, pid, signal);
       return this.#appsByPid.get(pid) ?? `pid ${pid}`;
     }
     return 'the desktop';
@@ -262,12 +306,12 @@ class DesktopSession implements EffectSession {
     return undefined;
   }
 
-  async #lookupPid(pid: number, signal: AbortSignal): Promise<void> {
-    const windows = await this.#client.callTool('list_windows', { pid, session: DESKTOP_SESSION }, TOOL_TIMEOUT_MS, signal);
+  async #lookupPid(client: McpStdioClient, pid: number, signal: AbortSignal): Promise<void> {
+    const windows = await client.callTool('list_windows', { pid, session: DESKTOP_SESSION }, TOOL_TIMEOUT_MS, signal);
     const windowPayload = parseResultPayload(windows);
     if (windowPayload !== undefined) this.#indexWindows(windowPayload);
     if (this.#appsByPid.has(pid)) return;
-    const apps = await this.#client.callTool('list_apps', { session: DESKTOP_SESSION }, TOOL_TIMEOUT_MS, signal);
+    const apps = await client.callTool('list_apps', { session: DESKTOP_SESSION }, TOOL_TIMEOUT_MS, signal);
     const appPayload = parseResultPayload(apps);
     if (appPayload !== undefined) this.#indexApps(appPayload);
   }
