@@ -1,1 +1,0 @@
-- **Changed (keys and desktop).** Adding a model provider in Settings › Pi API keys asks only for the provider, the model and the key: the profile id is generated from the provider (`zai`, then `zai-2`), and a new route's thinking level defaults to the level Pi itself would run the model at (`@byok-sdk/keys/model-route` clamps Pi's default to the model's levels, as pi-ai does).

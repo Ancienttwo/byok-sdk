@@ -1,1 +1,0 @@
-- **Added (desktop).** A right click on a chat message offers Reply (quotes it in the composer), Copy, Copy as Markdown and Delete message. Delete hides the message from the app's conversation; the Bot keeps what it already read.
