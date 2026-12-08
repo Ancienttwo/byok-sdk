@@ -140,8 +140,8 @@ export const UNAVAILABLE = report("r3", 4, payload("r3", [
 ]), [copy(COMPARE), copy(STATEMENT)]);
 
 /**
- * r4: the watchlist copy is one whose drawing throws: its rows have no `series`. The Host refuses such an item; it
- * stands for a renderer that cannot draw a valid one (the drawing failure of ADR-056 D8 invariant 4).
+ * r4: the watchlist's rows omit `series`, so fin-ui rejects the snapshot at its prop boundary. This exercises the
+ * report's drawing error boundary (ADR-056 D8 invariant 4).
  */
 const BROKEN_WATCHLIST = {
   ...WATCHLIST,

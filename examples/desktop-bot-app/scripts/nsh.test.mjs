@@ -20,7 +20,6 @@ import {
   verifyBundleSpecifiers,
   verifyCapabilitiesAgainstGolden,
   verifyCargoMetadataNshProvenance,
-  OWN_NSHM_MANIFESTS,
   verifyFileSha256,
   verifyNoUpdaterPackages,
   verifyPackagedBundle,
@@ -127,20 +126,12 @@ test('verifyCargoMetadataNshProvenance enforces a single pinned git source', () 
           source: null,
           manifest_path: '/tmp/repo/examples/desktop-bot-app/nsh-app/.nsh/rust/macos-host/Cargo.toml',
         },
-        { name: 'nsh-kline', version: '0.1.0', source: null, manifest_path: OWN_NSHM_MANIFESTS[0] },
+        { name: 'fin-ui', version: '0.0.0', source: null },
         { name: 'nsh-core', version: '0.6.0', source },
         { name: 'nsh-base', version: '0.6.0', source },
       ],
     }, nightlyPin),
     { count: 2, source },
-  );
-
-  // Only the repo's own nshm checkout is exempt: the same name from another path is an NSH crate.
-  assert.throws(
-    () => verifyCargoMetadataNshProvenance({
-      packages: [{ name: 'nsh-kline', version: '0.1.0', source: null, manifest_path: '/elsewhere/nsh-kline/Cargo.toml' }],
-    }, nightlyPin),
-    /unpinned path dependency/i,
   );
 
   assert.throws(

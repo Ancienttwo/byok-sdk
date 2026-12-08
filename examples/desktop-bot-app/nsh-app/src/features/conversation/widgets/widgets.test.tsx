@@ -166,7 +166,7 @@ describe("read-only widget cards (ADR-053)", () => {
 
   test("the user's price colors replace the locale's on a finance card", async () => {
     const app = await launch();
-    const up = "id:finance-change-0 >> text:▲ +2.31%";
+    const up = "id:widget-w14 >> text:▲ +2.31%";
     await show(app, "w14");
     expect(app.spanStyle(up).color).toBe(color("price-up"));
     await app.press("id:set-red_up");

@@ -8,6 +8,8 @@ appliesTo:
 ---
 # ADR-061：自研 K 线图 `nsh-kline`，作为公开 NSH 插件（nshm）发布
 
+> K 线图 crate 已在 [#2927](https://github.com/Ancienttwo/byok-sdk/issues/2927) 迁至 [github.com/aimpact-inc/fin-ui](https://github.com/aimpact-inc/fin-ui)（`charts::kline`）。
+
 > **来源**：issue [#2788](https://github.com/Ancienttwo/byok-sdk/issues/2788)；owner 决定于 2026-12-05。
 
 ## 1. 背景
@@ -21,7 +23,7 @@ NSH 0.8.1 不需要任何改动就能支撑一个自研组件：Rust nshm 可以
 ### D1：自研 `nsh-kline`，以公开 nshm 的形式发布
 
 - crate 名为 `nsh-kline`，采用 MIT 许可，不依赖 byok-sdk 的任何代码，按可以直接 `cargo publish` 的标准编写（keywords 包含 `nshm`）。
-- v1 阶段放在 `examples/desktop-bot-app/native/nsh-kline/`，作为独立的 Cargo workspace，CI 跑 `cargo test --locked`。以后迁到独立仓库时，只需要改 app 的 `nsh.json` 依赖。
+- v1 在本仓库内开发。迁移后，`examples/desktop-bot-app/nsh-app/nsh.json` 固定 fin-ui 的 Git revision，K 线实现和 Rust 测试由 fin-ui 仓库维护。
 - 发布到 crates.io 属于对外操作，每次发布都要先经 owner 确认。
 - `nsh-core` 依赖写成版本下限（`"0.8"`），不锁死具体版本。
 
@@ -37,7 +39,7 @@ NSH 0.8.1 不需要任何改动就能支撑一个自研组件：Rust nshm 可以
 
 ### D4：指标算法只有一份
 
-指标的算法和默认参数在 `nsh-kline` 的 `core` 里定义，并附带 golden 数据（输入 bar 序列与期望输出）。AiphaBee web 继续使用 KLineChart，在下游 issue 里用同一份 golden 数据核对结果。
+指标的算法和默认参数在 fin-ui 的 `core::kline` 里定义，并附带 golden 数据（输入 bar 序列与期望输出）。AiphaBee web 继续使用 KLineChart，在下游 issue 里用同一份 golden 数据核对结果。
 
 ### D5：widget spec 随之收窄（#2788 第 4 步）
 

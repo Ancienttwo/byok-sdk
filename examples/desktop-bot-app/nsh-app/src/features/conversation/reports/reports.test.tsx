@@ -363,9 +363,13 @@ describe("the report's full view (ADR-056 D8)", () => {
     await show(app, "ready");
     await app.press("id:report-r1-open");
     await app.waitFor("id:widget-sheet-details");
-    // The last tile's earlier value of the primary block, and the last line of the compact statement block.
-    for (const [block, text] of [["b_compare", "FY 2024-12-31: 6.11B"], ["b_statement", "Operating cash flow"]] as const) {
-      const shown = app.layout(`id:report-block-${block} >> text:${text}`)!;
+    const bodies = [
+      ["b_compare", "text:FY 2024-12-31: 6.11B"],
+      ["b_statement", "role:image[Statement lines, FY2025 vs FY2024]"],
+      ["b_statement", "text:Operating cash flow"],
+    ] as const;
+    for (const [block, content] of bodies) {
+      const shown = app.layout(`id:report-block-${block} >> ${content}`)!;
       const source = app.layout(`id:report-block-${block}-source`)!;
       expect(shown.y + shown.height).toBeLessThanOrEqual(source.y);
     }

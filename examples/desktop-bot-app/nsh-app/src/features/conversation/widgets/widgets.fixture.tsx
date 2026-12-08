@@ -89,8 +89,8 @@ const FOREIGN_BLOCK = {
   ...envelope, id: "w93", component: "tabs",
   props: { tabs: [{ label: "Only", blocks: [{ component: "choice", props: {} }, { component: "status", props: { label: "Kept", variant: "positive" } }] }] },
 } as unknown as HostItem;
-// The Host refuses a change_list row without `series` too. It stands for a valid item whose drawing throws: the card
-// reads each row's `series`, and the Data table does not (ADR-053 D7.8 `failed`).
+// fin-ui requires `series` at its prop boundary. The Data table can still use the other fields when drawing fails
+// (ADR-053 D7.8 `failed`).
 const WATCHLIST = golden("w14") as Extract<FinanceItem, { component: "change_list" }>;
 const BROKEN_CHANGES = {
   ...WATCHLIST, id: "w96",

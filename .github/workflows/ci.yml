@@ -2404,13 +2404,6 @@ jobs:
         env:
           RUSTFLAGS: '-D warnings'
         run: cargo test --locked
-      # #2788: the nsh-kline nshm, plain Rust core and its NSH component.
-      - name: Rust nsh-kline tests (cargo test --locked)
-        if: matrix.lane == 'app'
-        working-directory: examples/desktop-bot-app/native/nsh-kline
-        env:
-          RUSTFLAGS: '-D warnings'
-        run: cargo test --locked
       - name: Install Linux libclang for NSH QuickJS test runner
         if: matrix.lane != 'app' && runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libclang-dev pkg-config

@@ -5,6 +5,7 @@ import { FINANCE_FIXTURES } from "./goldens.ts";
 const launch = () => open("./finance.fixture.tsx", { platform: "macos", width: 1200, height: 900 });
 
 const show = (app: App, name: string) => app.press(`id:show-${name}`);
+const body = "id:finance-body";
 
 /** A theme color as `spanStyle` reports it. */
 const color = (scheme: "light" | "dark", name: "price-up" | "price-down") => RESOLVED_TOKENS[scheme][name];
@@ -60,8 +61,8 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
 
   test("each delta has its symbol and sign, and its color follows the locale or the user's override", async () => {
     const app = await launch();
-    const up = "id:finance-change-0 >> text:▲ +2.31%";
-    const down = "id:finance-change-1 >> text:▼ −1.84%";
+    const up = `${body} >> text:▲ +2.31%`;
+    const down = `${body} >> text:▼ −1.84%`;
     await show(app, "w14");
     expect(app.spanStyle(up).color).toBe(color("light", "price-up"));
     expect(app.spanStyle(down).color).toBe(color("light", "price-down"));
@@ -81,16 +82,15 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
     expect(app.spanStyle(up).color).toBe(color("dark", "price-up"));
   });
 
-  test("a watchlist row without a series has no sparkline", async () => {
+  test("the watchlist draws rows with and without sparkline data", async () => {
     const app = await launch();
     await show(app, "w14");
-    for (const row of [0, 1, 2]) expect(app.shows(`id:finance-sparkline-${row}`)).toBe(true);
-    // The last rows are below the fixed-height body.
-    await app.scroll("id:finance-body", 400);
-    for (const row of [3, 4]) expect(app.shows(`id:finance-sparkline-${row}`)).toBe(true);
+    for (const code of ["HBLH", "KWNE", "PRLR"]) expect(app.shows(`${body} >> text:${code}`)).toBe(true);
+    await app.scroll(body, 400);
+    for (const code of ["TMSQ", "LNTU"]) expect(app.shows(`${body} >> text:${code}`)).toBe(true);
     await show(app, "watchlist row without a sparkline");
-    expect(app.shows("id:finance-change-0")).toBe(true);
-    expect(app.shows("id:finance-sparkline-0")).toBe(false);
+    expect(app.shows(`${body} >> text:HBLH`)).toBe(true);
+    expect(app.shows("id:finance-failed")).toBe(false);
   });
 
   test("the event card shows three events, and +N more opens the Data tab", async () => {
@@ -106,29 +106,29 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
     expect(app.shows("id:finance-more")).toBe(false);
   });
 
-  test("an event link is plain text unless links.ts allows its URL", async () => {
+  test("an event link opens only when links.ts allows its origin", async () => {
     const app = await launch();
+    const link = `${body} >> role:link[Announcement on HKEXnews]`;
     await show(app, "w11");
-    expect(app.count("id:finance-body >> role:link")).toBe(0);
-    expect(app.shows("id:finance-body >> text:https://www.hkexnews.hk/index.htm")).toBe(true);
+    await app.press(link);
+    expect(app.openedUrls()).toEqual([]);
 
     await app.press("id:links-allowed");
-    expect(app.count("id:finance-body >> role:link")).toBe(1);
-    await app.press("role:link[Announcement on HKEXnews]");
+    await app.press(link);
     expect(app.openedUrls()).toEqual(["https://www.hkexnews.hk/index.htm"]);
   });
 
   test("key figures show each value with its change and what it compares with, and a missing value blank (ADR-056 D15)", async () => {
     const app = await launch();
     await show(app, "key figures");
-    for (const shown of ["Last close", "41.85", "▲ +1.23%", "vs Previous close", "124.56B", "▼ −1.24B", "14.2×", "4.6%", "▲ +0.3 pp"]) {
+    for (const shown of ["Last close", "41.85", "▲ +1.23%", "Previous close", "124.56B", "▼ −1.24B", "14.2×", "4.6%", "▲ +0.3 pp"]) {
       expect(app.shows(`id:finance-body >> text:${shown}`)).toBe(true);
     }
     // ROE has no value and no change: the tile is blank after its label and a screen reader hears No value.
-    expect(app.count("id:finance-kpi-4 >> label:No value")).toBe(1);
+    expect(app.count("id:finance-body >> label:No value")).toBe(1);
     expect(app.spanStyle("id:finance-body >> text:▲ +1.23%").color).toBe(color("light", "price-up"));
     await app.press("id:locale-zh-Hans");
-    expect(app.shows("id:finance-body >> text:较Previous close")).toBe(true);
+    expect(app.shows("id:finance-body >> text:Previous close")).toBe(true);
     expect(app.spanStyle("id:finance-body >> text:▲ +1.23%").color).toBe(color("light", "price-down"));
   });
 
@@ -136,33 +136,34 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
     const app = await launch();
     await show(app, "valuation sensitivity");
     expect(app.shows("id:finance-body >> text:DCF value per share HKD · Last close: 41.85")).toBe(true);
-    expect(app.shows("id:finance-sensitivity-base >> text:45.5")).toBe(true);
     expect(app.shows("label:WACC 8% · Terminal growth 2%: 45.5, ▲ +8.722% vs Last close: Base case")).toBe(true);
     // Below the reference reads as a fall, above it as a rise; a missing cell is blank and has no change.
-    expect(app.spanStyle("id:finance-sensitivity-row-4 >> text:37.2").color).toBe(color("light", "price-down"));
-    expect(app.spanStyle("id:finance-sensitivity-row-0 >> text:51.2").color).toBe(color("light", "price-up"));
+    expect(app.spanStyle("id:finance-body >> text:37.2").color).toBe(color("light", "price-down"));
+    expect(app.spanStyle("id:finance-body >> text:51.2").color).toBe(color("light", "price-up"));
     expect(app.shows("label:WACC 9% · Terminal growth 2.5%: No value")).toBe(true);
 
     await show(app, "a sensitivity grid without a base or reference");
-    expect(app.shows("id:finance-sensitivity-base")).toBe(false);
+    expect(app.shows(`${body} >> label:/Base case/`)).toBe(false);
     expect(app.shows("id:finance-body >> text:8.4×")).toBe(true);
   });
 
-  test("the K-line menu starts at the Bot's indicators and switches the main chart and the lower pane (ADR-061)", async () => {
+  test("the K-line switches start at the Bot's indicators and let the reader change both panes", async () => {
     const app = await launch();
+    const overlay = `${body} >> role:tablist >> nth=0`;
+    const pane = `${body} >> role:tablist >> nth=1`;
     await show(app, "price_trend with bollinger and macd");
-    expect(app.shows("label:Indicators: BOLL · MACD")).toBe(true);
-    await app.press("id:kline-indicators-button");
-    expect(app.accessibility("id:kline-overlay-boll")?.checked).toBe("true");
-    await app.press("id:kline-pane-none");
-    expect(app.shows("label:Indicators: BOLL")).toBe(true);
-    await app.press("id:kline-indicators-button");
-    await app.press("id:kline-overlay-none");
-    expect(app.shows("label:Indicators: None")).toBe(true);
-    expect(app.shows("id:kline-indicators-button >> text:Indicators")).toBe(true);
-    // The default card: MA over the candles and no lower pane, in the reader's language.
+    expect(app.accessibility(`${overlay} >> role:tab[BOLL]`)?.selected).toBe(true);
+    expect(app.accessibility(`${pane} >> role:tab[MACD]`)?.selected).toBe(true);
+    await app.press(`${pane} >> role:tab[None]`);
+    expect(app.accessibility(`${pane} >> role:tab[None]`)?.selected).toBe(true);
+    expect(app.accessibility(`${overlay} >> role:tab[BOLL]`)?.selected).toBe(true);
+    await app.press(`${overlay} >> role:tab[None]`);
+    expect(app.accessibility(`${overlay} >> role:tab[None]`)?.selected).toBe(true);
+
     await app.press("id:locale-zh-Hans");
     await show(app, "w04");
-    expect(app.shows("label:指标: MA")).toBe(true);
+    expect(app.shows(`${body} >> text:主图`)).toBe(true);
+    expect(app.accessibility(`${overlay} >> role:tab[MA]`)?.selected).toBe(true);
+    expect(app.accessibility(`${pane} >> role:tab[无]`)?.selected).toBe(true);
   });
 });

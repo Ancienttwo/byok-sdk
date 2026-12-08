@@ -114,20 +114,18 @@ test("a metric label stays as the data tool wrote it in every locale, and the ch
   }
 });
 
-test("a metric_table cell shows its own as-of date only when it differs from its company's latest", () => {
+test("a metric_table row carries its usual date and a cell only its own, never the snapshot's", () => {
   const dated = (value: string, date: string) => L.qualified(value, L.cellAsOf(date));
   const rows = lines("w09").slice(2);
-  // HBLH's latest date is 2026-11-27 and TMSQ's is 2026-11-20, both on market_cap.
-  expect(rows[0]).toBe(row("Market capitalization", "152.8B", "64.3B", "38.9B", "11.2B"));
-  expect(rows[1]).toBe(row(
-    "Revenue", dated("48.21B", "2025-12-31"), dated("22.65B", "2025-12-31"), dated("17.48B", "2025-12-31"), dated("6.93B", "2025-06-30"),
-  ));
+  // market_cap is on the snapshot's date except TMSQ's (2026-11-20); the statements are FY2025 except TMSQ's half year.
+  expect(rows[0]).toBe(row("Market capitalization", "152.8B", "64.3B", "38.9B", dated("11.2B", "2026-11-20")));
+  expect(rows[1]).toBe(row(dated("Revenue", "2025-12-31"), "48.21B", "22.65B", "17.48B", dated("6.93B", "2025-06-30")));
   expect(rows[5]).toBe(row("P/E (TTM)", "11.4×", "16.9×", "13.2×", ""));
   // For CSV: an undated cell holds its unscaled number, a dated one stays text, a missing one has none.
   const values = financeTables(financeFixture("w09"), "en")[0]!.rows.map((cells) => cells.map((cell) => cell.value));
   expect(values[5]).toEqual([undefined, 11.4, 16.9, 13.2, undefined]);
-  expect(values[1]!.slice(1)).toEqual([undefined, undefined, undefined, undefined]);
-  expect(typeof values[0]![1]).toBe("number");
+  expect(values[1]!.slice(1).map((value) => typeof value)).toEqual(["number", "number", "number", "undefined"]);
+  expect(values[0]![4]).toBeUndefined();
 });
 
 test("the gap count of price_trend counts its null open, high, low and volume, and the other rules stay", () => {
