@@ -1538,5 +1538,6 @@
   "memory.tidySwitch": "Tidy memory when idle",
   "memory.used": "%{percent}% used",
   "memory.view": "View",
-  "memory.viewHint": "The Bot writes its memory itself. View it here; use Edit to change it."
+  "memory.viewHint": "The Bot writes its memory itself. View it here; use Edit to change it.",
+  "memory.notesUnavailable": "The notes can’t be read right now."
 }

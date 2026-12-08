@@ -1256,6 +1256,40 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.shows("id:bot-settings")).toBe(true);
   });
 
+  test("Memory: the memory tab says when a read fails, with Retry, and when the notes can't be read", async () => {
+    const calls: Call[] = [];
+    let failB = true;
+    const app = await openConversation(conversationShell(
+      calls,
+      (params) => snapshot([bot("a"), bot("b")], params.botId === null ? undefined : { botId: params.botId, items: [] }),
+      () => null,
+      (params) => {
+        if (params.botId !== "b") return MEMORY;
+        if (failB) {
+          failB = false;
+          throw Object.assign(new Error("memory read failed"), { code: "method_failed" });
+        }
+        return { ...MEMORY, notes: null };
+      },
+    ));
+    await app.press("id:conv-bot-a");
+    await app.press("id:conv-more");
+    await app.press("id:conv-edit-profile");
+    await app.press("id:bot-settings-tab-memory");
+    await app.press("id:conv-memory-notes-view");
+    await app.waitFor("id:memory-note-ideas.md");
+
+    // Another Bot's read fails: the tab says so with Retry instead of loading for ever.
+    await app.press("id:conv-bot-b");
+    await app.waitFor("id:memory-tab-error");
+    expect(app.accessibility("id:memory-tab-error")?.role).toBe("alert");
+    expect(app.shows("id:memory-note-ideas.md")).toBe(false);
+    await app.press("id:memory-tab-retry");
+    await app.waitFor("id:memory-tab-notes-unavailable");
+    expect(app.shows("id:memory-tab-error")).toBe(false);
+    expect(app.shows(`text:${en["memory.notesUnavailable"]}`)).toBe(true);
+  });
+
   test("Memory: a new Bot's Memory tab reads nothing and says memory starts once it exists", async () => {
     const calls: Call[] = [];
     const app = await openConversation(conversationShell(calls, () => snapshot([])));

@@ -266,9 +266,14 @@ function TabHeader(props: { title: string; line?: string; action?: unknown }) {
  * system's editor: the Bot owns the file, and the app does not write it.
  */
 export function BotMemoryTab(props: { bot: BotView; view: MemoryTabView }) {
+  const read = () => memoryRead(props.bot.id);
   const memory = () => {
-    const current = memoryRead(props.bot.id);
+    const current = read();
     return current.state === "ready" ? current.memory : undefined;
+  };
+  const failure = () => {
+    const current = read();
+    return current.state === "failed" ? current.message : null;
   };
   const note = () => {
     const value = botMemoryNote();
@@ -279,8 +284,21 @@ export function BotMemoryTab(props: { bot: BotView; view: MemoryTabView }) {
   };
   return (
     <Scroll testID="memory-tab" class="flex-1" contentClass="p-5 gap-4">
+      <If when={props.view.kind === "note" ? null : failure()}>
+        {(message) => (
+          <View role="alert" testID="memory-tab-error" class="flex-row items-center gap-3">
+            <Text class="text-sm text-destructive flex-1">{t("memory.error", { error: message() })}</Text>
+            <Button testID="memory-tab-retry" variant="outline" size="sm" onPress={reloadBotMemory}>
+              {t("common.retry")}
+            </Button>
+          </View>
+        )}
+      </If>
+      <If when={props.view.kind !== "note" && read().state === "loading"}>
+        <Spinner label={t("memory.loading")} />
+      </If>
       <If when={props.view.kind === "resident"}>
-        <If when={memory()} else={<Spinner label={t("memory.loading")} />}>
+        <If when={memory()}>
           {(current) => (
             <If when={current().resident} else={<Text class="text-sm text-muted-foreground">{t("memory.summaryNone")}</Text>}>
               {(resident) => (
@@ -303,7 +321,10 @@ export function BotMemoryTab(props: { bot: BotView; view: MemoryTabView }) {
         </If>
       </If>
       <If when={props.view.kind === "notes"}>
-        <If when={memory()?.notes} else={<Spinner label={t("memory.loading")} />}>
+        <If
+          when={memory()?.notes}
+          else={<If when={memory()}><Text testID="memory-tab-notes-unavailable" class="text-sm text-muted-foreground">{t("memory.notesUnavailable")}</Text></If>}
+        >
           {(notes) => (
             <View class="gap-3">
               <TabHeader title={t("memory.notesTitle", { bot: props.bot.name })} line={tCount("memory.notesCount", notes().count)} />

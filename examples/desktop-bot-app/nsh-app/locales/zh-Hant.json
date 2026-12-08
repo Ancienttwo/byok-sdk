@@ -1538,5 +1538,6 @@
   "memory.tidySwitch": "空閒時整理記憶",
   "memory.used": "已用 %{percent}%",
   "memory.view": "查看",
-  "memory.viewHint": "記憶由 Bot 自己寫。在這裡查看，要改就點「編輯」。"
+  "memory.viewHint": "記憶由 Bot 自己寫。在這裡查看，要改就點「編輯」。",
+  "memory.notesUnavailable": "現在讀不到筆記。"
 }
