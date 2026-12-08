@@ -3029,7 +3029,7 @@ export type DaemonRecord = Extract<DaemonEvent, {
 } | {
     kind: 'runtimes-detected';
     ts: string;
-    runtimes: Array<Omit<RuntimeObservation, 'version' | 'versionVerdict' | 'versionChange' | 'executablePath' | 'executableSource' | 'unsupportedVersion' | 'upgrade'>>;
+    runtimes: Array<Omit<RuntimeObservation, 'version' | 'versionVerdict' | 'versionChange' | 'executablePath' | 'executableSource' | 'unsupportedVersion' | 'upgrade' | 'subscriptionAuth'>>;
 } | {
     kind: 'shutdown-requested';
     ts: string;
@@ -6040,6 +6040,7 @@ export interface RuntimeObservation {
     executablePath?: string;
     executableSource?: RuntimeExecutableSource;
     authPresent?: boolean;
+    subscriptionAuth?: boolean;
     steer: boolean;
     resume: boolean;
     images?: boolean;
@@ -6707,6 +6708,7 @@ export type RuntimeDetectResult = {
     readonly rawVersion?: string;
     readonly authPresent?: boolean;
     readonly versionVerdict?: RuntimeVersionVerdict;
+    readonly subscriptionAuth?: boolean;
     readonly executablePath?: string;
     readonly executableSource?: RuntimeExecutableSource;
 } | {

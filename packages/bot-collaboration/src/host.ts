@@ -1518,7 +1518,8 @@ export class BotCollaboration {
   private schedulerFacts(s: LedgerState, thread: Thread): ThreadRuntimeFacts {
     const state = stateOf(s.application), turn = threadHead(s, state, thread.id);
     const deviceId = state.team.bots[thread.botId]?.execution.deviceId;
-    const exhausted = deviceId && thread.provider ? providerExhaustion(state, this.options.runtime, this.models(), deviceId, thread.provider, this.now()) : undefined;
+    const exhausted = deviceId && thread.provider
+      ? providerExhaustion(state, this.options.runtime, this.models(), thread.botId, deviceId, thread.provider, this.now()) : undefined;
     const providerExhausted = exhausted ? { turnId: exhausted.turnId, provider: exhausted.provider,
       resetsAt: new Date(exhausted.until).toISOString(), scope: exhausted.scope } : null;
     const scope = turn && deviceId && !intentFor(s, turn.id) ? capacityHold(s, state, turn, deviceId, this.deviceConcurrency) : undefined;
@@ -1533,7 +1534,7 @@ export class BotCollaboration {
     if (state.team.homeOperations.some(op => op.botId === turn.botId && op.status === 'pending')) return false;
     const deviceId = state.team.bots[turn.botId]?.execution.deviceId;
     const key = turn.threadId && state.threads[turn.threadId]?.provider;
-    if (deviceId && key && providerExhaustion(state, this.options.runtime, this.models(), deviceId, key, this.now())) return false;
+    if (deviceId && key && providerExhaustion(state, this.options.runtime, this.models(), turn.botId, deviceId, key, this.now())) return false;
     return deviceId === undefined || capacityHold(s, state, turn, deviceId, this.deviceConcurrency) === undefined;
   }
   private observeThreadTerminal(s: LedgerState, state: CollaborationState, turn: Turn, now: number): void {
@@ -1547,7 +1548,7 @@ export class BotCollaboration {
     const failure = terminalFailure(s, turn.id);
     if (intent.conclusion === 'failed' && failure?.class === 'quota') {
       markQuotaFailure(state, this.models(), { id: turn.id, botId: turn.botId, provider: turn.provider },
-        intent.execution.deviceId, accountOf(intent.execution), failure, now);
+        intent.execution.deviceId, accountOf(intent.execution), failure, now, this.options.runtime);
     }
     if (!executorTurn(turn)) return;
     const thread = state.threads[turn.threadId!];

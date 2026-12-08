@@ -356,13 +356,16 @@ export class ClaudeAdapter implements RuntimeAdapter {
       const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
       if (floorRefusal !== undefined) return floorRefusal;
       let authPresent: boolean | undefined;
+      let subscriptionAuth: boolean | undefined;
       if (checkAuth) {
         const auth = await this.#readAuthStatus(invocation, env, undefined, signal);
         if (auth.kind === 'timeout') return { kind: 'timeout' };
         authPresent = auth.kind === 'ok' && auth.status.loggedIn === true;
+        if (auth.kind === 'ok' && authPresent) subscriptionAuth = claudeHasSubscription(auth.status);
       }
       return bindVerifiedDetection(this, {
         kind: 'available', version, ...(authPresent === undefined ? {} : { authPresent }),
+        ...(subscriptionAuth === undefined ? {} : { subscriptionAuth }),
         sessionCapabilities: { ...claudeSessionCapabilities(), steer: this.descriptor.capabilities.steer },
         ...runtimeExecutableFields(resolved, invocation.executable),
         ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, token),

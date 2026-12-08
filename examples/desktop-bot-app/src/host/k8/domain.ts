@@ -189,13 +189,14 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     const exhaustedByKey = new Map(activeExhausted.filter(mark => mark.deviceId === deviceId).map(mark => [mark.provider, mark] as const));
     const models: ProviderModelView[] = [...catalog.choices, ...catalog.providers].map(choice => {
       const template = catalog.models[choice.id];
+      const nativeDefault = choice.id === choice.runtime && context.runtime.defaultAccountSubscription?.(deviceId, choice.runtime) === false;
       const descriptor = context.runtime.describe(deviceId, choice.runtime);
       const executor = descriptor?.readerResourceFolders === true
         && descriptor.capabilities.resume === true
         && descriptor.capabilities.durableLane !== true;
       const overlay = configuration.overlays && Object.hasOwn(configuration.overlays, choice.id) ? configuration.overlays[choice.id] : undefined;
       const effective = mergeModelProfile(template?.logicalModelId, overlay);
-      const rawUsage = usage[hash([deviceId, choice.runtime])];
+      const rawUsage = nativeDefault ? undefined : usage[hash([deviceId, choice.runtime])];
       const quota: ProviderQuotaSummary | undefined = rawUsage === undefined ? undefined : rawUsage.kind === 'available'
         ? {
           kind: 'available',
@@ -216,8 +217,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         ...(template?.logicalModelId === undefined ? {} : { logicalModelId: template.logicalModelId }),
         ...(descriptor?.coordinator === undefined ? {} : { coordinator: descriptor.coordinator }),
         executor,
-        effort: descriptor?.supportsEffort === true,
-        ...(descriptor?.supportsEffort === true && !choice.keyProfile && effortLevels.has(choice.runtime) ? { effortLevels: effortLevels.get(choice.runtime)! } : {}),
+        effort: !nativeDefault && descriptor?.supportsEffort === true,
+        ...(!nativeDefault && descriptor?.supportsEffort === true && !choice.keyProfile && effortLevels.has(choice.runtime) ? { effortLevels: effortLevels.get(choice.runtime)! } : {}),
         keyProfile: choice.keyProfile,
         effective,
         ...(quota === undefined ? {} : { quota }),

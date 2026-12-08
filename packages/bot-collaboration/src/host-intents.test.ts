@@ -822,6 +822,36 @@ function model(logicalModelId: string, runtimeId = 'pi', deviceId = 'device'): B
   return { ...execution, logicalModelId, payload: { ...execution.payload, target } };
 }
 
+it('offers the native default with unknown quota and reserves subscription routes for managed accounts', async () => {
+  const descriptor = testProviderOptions().runtime!.describe('device', 'pi')!;
+  const work = '00000000-0000-4000-8000-000000000a01';
+  const base = template('device');
+  const read = vi.fn(async () => ({ kind: 'available' as const, rateLimited: false, windows: [] }));
+  const models: Record<string, BotExecutionTemplate> = {
+    pi: base,
+    'pi:opus': { ...base, logicalModelId: 'opus', payload: { ...base.payload,
+      target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'subscription', modelId: 'opus' }, effort: 'high' } } },
+  };
+  bot = openBot({}, {
+    models, providers: { coordinator: 'pi' },
+    runtime: { turnAdmitted: () => true, defaultAccountSubscription: () => false,
+      describe: () => ({ ...descriptor, accounts: { configDirEnv: 'PI_HOME' } }),
+      accounts: () => [{ id: work, paused: false }], accountUsage: read },
+  });
+  const main = await bot.input('list', 'list', { threadId: bot.mainThreadId() });
+  expect(bot.snapshot().schemas[main]!.properties!.open_thread!.items!.properties!.provider!.enum).toEqual(['pi', 'pi:opus']);
+  const instruction = String(bot.core.intent(main)!.execution.payload.instruction);
+  const context = JSON.parse(instruction.split('\nContextPack:\n')[1]!);
+  expect(context.providers[0]).toMatchObject({ key: 'pi', quota: 'unsupported' });
+  expect(context.providers[0]).not.toHaveProperty('tier');
+  expect(read).toHaveBeenCalledExactlyOnceWith('device', 'pi', work);
+
+  const { turnId } = await threadInput(bot, 'main', 'native-default');
+  expect(bot.core.intent(turnId)!.execution.payload.target).toEqual({
+    lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' },
+  });
+});
+
 it('freezes at most sixteen classified and available providers in Bot order and keeps account identity out of the ContextPack', async () => {
   const options = testProviderOptions();
   const adapter = options.runtime!.describe('device', 'pi')!;

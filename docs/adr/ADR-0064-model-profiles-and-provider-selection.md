@@ -89,6 +89,8 @@ appliesTo:
 
 **D4. Host 枚举当前可用 provider，`main` 决策并写理由，Host 应用时复核。**
 
+[#2930](https://github.com/Ancienttwo/byok-sdk/issues/2930) 的 owner 裁定补充：桌面端的原生默认登录已确认可用但不支持订阅选型时，Host 枚举该 runtime 已有的 `device-default` 模板。CLI 自行决定模型和推理强度，该模板不携带预设模型画像或订阅额度窗口，仍受白名单、Turn 门禁和运行期额度限制。
+
 - **枚举筛选**：`main` 每个 Turn 冻结 offer 时，Host 从该 Bot 有效白名单中筛选**此刻可用**的模板，最多输出 `PROVIDER_ENUM_MAX = 16` 项，以保证与 16 个线程总览并存时仍稳在 `RESULT_SCHEMA_MAX_BYTES = 32 KiB` 预算内。超出 16 项时按用户优先顺序取前 16 项。
 - 满足下列任一条件的模板一律排除出本次枚举：
   1. 未启用；

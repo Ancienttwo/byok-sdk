@@ -160,6 +160,7 @@ export interface CodexAdapterOptions {
 const READER_PROJECT_ROOT_ARGS = Object.freeze(['-c', 'project_root_markers=[".byok"]']);
 const DISABLE_PLUGINS_ARGS = ['-c', 'features.plugins=false'] as const;
 const DISABLE_MEMORIES_ARGS = ['-c', 'features.memories=false'] as const;
+const ACCOUNT_READ_ARGS = [...DISABLE_PLUGINS_ARGS, ...DISABLE_MEMORIES_ARGS];
 const NATIVE_INTERACTIONS_MINIMUM_VERSION = '0.107.0';
 const DEFAULT_MODE_USER_INPUT_ARGS = ['-c', 'features.default_mode_request_user_input=true'] as const;
 const ENABLE_UPDATE_PLAN_ARGS = ['-c', 'tools.update_plan.enabled=true'] as const;
@@ -293,6 +294,7 @@ export class CodexAdapter implements RuntimeAdapter {
         if (!linksAvailable) return { detected: { kind: 'refused', reason: 'agent_user_context_unavailable' } };
       }
       let authPresent: boolean | undefined;
+      let subscriptionAuth: boolean | undefined;
       if (checkAuth) {
         const login = await runDetectCommand(command, [...args, 'login', 'status'], { timeoutMs: timeouts.authStatus, env, signal });
         if (login.kind === 'aborted') throw login.reason;
@@ -300,6 +302,14 @@ export class CodexAdapter implements RuntimeAdapter {
         // Codex reports configured credentials with exit 0; its display text is not a contract.
         // Any other end, such as an unreadable credential store, leaves auth presence unconfirmed.
         authPresent = login.kind === 'ok';
+        if (authPresent) {
+          try {
+            subscriptionAuth = await this.#readSubscription(invocation, env, undefined, ACCOUNT_READ_ARGS, signal);
+          } catch {
+            // The CLI confirmed sign-in. An unsuccessful account read does not establish its type.
+            signal?.throwIfAborted();
+          }
+        }
       }
       const verified: VerifiedCodexInstallation = { invocation, version: text };
       return { ...verified, detected: bindVerifiedDetection(this, {
@@ -307,6 +317,7 @@ export class CodexAdapter implements RuntimeAdapter {
         sessionCapabilities: codexRuntime.codexSessionCapabilities(),
         version: text,
         ...(authPresent === undefined ? {} : { authPresent }),
+        ...(subscriptionAuth === undefined ? {} : { subscriptionAuth }),
         ...runtimeExecutableFields(resolved, host.platform === 'win32' ? executable : named),
         ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, token),
       }, verified) };
@@ -372,8 +383,15 @@ export class CodexAdapter implements RuntimeAdapter {
           const signal = resources.signal ?? input.signal;
           signal?.throwIfAborted();
           const launch = await this.#appServerLaunch(resources);
-          let subscribed: boolean;
-          try { subscribed = await this.#readSubscription(invocation, launch, signal); }
+          let subscribed: boolean | undefined;
+          try {
+            subscribed = await this.#readSubscription(invocation, launch.env, launch.cwd, [
+              ...(launch.sandbox === 'inherit' ? [] : ['-c', `sandbox_mode=${JSON.stringify(launch.sandbox)}`]),
+              ...launch.launchArgs,
+              ...(launch.excludeUserMcp || launch.excludeUserContext ? [] : DISABLE_PLUGINS_ARGS),
+              ...(launch.excludeUserContext ? [] : DISABLE_MEMORIES_ARGS),
+            ], signal);
+          }
           catch {
             signal?.throwIfAborted();
             throw retryable('Codex could not confirm the CLI account type');
@@ -407,25 +425,19 @@ export class CodexAdapter implements RuntimeAdapter {
       env: Object.freeze(env), sandbox, launchArgs: Object.freeze(launchArgs), excludeUserMcp, excludeUserContext, release: () => scratch.release() });
   }
 
-  async #readSubscription(invocation: RuntimeInvocation, launch: CodexAppServerLaunch, signal?: AbortSignal): Promise<boolean> {
+  async #readSubscription(invocation: RuntimeInvocation, env: Readonly<Record<string, string>>, cwd: string | undefined,
+    launchArgs: readonly string[], signal?: AbortSignal): Promise<boolean | undefined> {
     const timeout = AbortSignal.timeout(codexProbeTimeouts.of(this).authStatus);
     const deadline = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
     deadline.throwIfAborted();
-    const redactor = sessionCredentialRedactor({ env: launch.env });
+    const redactor = sessionCredentialRedactor({ env });
     const spawn = createOwnedLineProcessSpawn({ nativeAssetRoot: this.options.nativeAssetRoot, spawnFn: this.options.spawnFn, label: 'codex account read', stderrRedactor: redactor });
     let child: ReturnType<typeof spawn> | undefined;
-    // account/read needs neither feature. Suppress their startup work even when the task inherits it.
-    const launchArgs = [
-      ...(launch.sandbox === 'inherit' ? [] : ['-c', `sandbox_mode=${JSON.stringify(launch.sandbox)}`]),
-      ...launch.launchArgs,
-      ...(launch.excludeUserMcp || launch.excludeUserContext ? [] : DISABLE_PLUGINS_ARGS),
-      ...(launch.excludeUserContext ? [] : DISABLE_MEMORIES_ARGS),
-    ];
     try {
       const client = codexRuntime.startAppServerClient((bin, args, options) => {
         child = spawn(bin, [...invocation.args, ...args], options);
         return child;
-      }, invocation.command, launch.env, {}, launch.cwd, { launchArgs, redact: redactor.redact });
+      }, invocation.command, env, {}, cwd, { launchArgs, redact: redactor.redact });
       client.handle({ onNotification() {}, onServerRequest() {} });
       const stop = () => client.kill();
       deadline.addEventListener('abort', stop, { once: true });
@@ -436,7 +448,7 @@ export class CodexAdapter implements RuntimeAdapter {
         await client.request('initialize', { clientInfo: { name: 'byok-sdk', version: '0.0.0' } });
         deadline.throwIfAborted();
         client.notify('initialized', {});
-        return codexHasSubscription(await client.request('account/read', {}));
+        return subscriptionAuthOf(await client.request('account/read', {}));
       } finally {
         deadline.removeEventListener('abort', stop);
       }
@@ -555,7 +567,7 @@ export class CodexAdapter implements RuntimeAdapter {
           beforeOpen: async (request, params) => {
             const inspectUserMcp = excludeUserMcp || taskServers.length > 0;
             const effective = inspectUserMcp || excludeUserContext ? await request('config/read', { cwd, includeLayers: false }) : undefined;
-            if (model !== undefined && !codexHasSubscription(await request('account/read', {}))) {
+            if (model !== undefined && subscriptionAuthOf(await request('account/read', {})) !== true) {
               throw codexSubscriptionRequired();
             }
             if (excludeUserContext) assertCodexFileCredentials(effective!);
@@ -638,10 +650,10 @@ function codexSubscriptionRequired(): RuntimeExecutionFailure {
     failure: { class: 'invalid_request' } });
 }
 
-function codexHasSubscription(result: Readonly<Record<string, unknown>>): boolean {
-  const account = result.account;
-  return account !== null && typeof account === 'object' && 'type' in account
-    && account.type === 'chatgpt' && result.requiresOpenaiAuth !== false;
+function subscriptionAuthOf(result: Readonly<Record<string, unknown>>): boolean | undefined {
+  const type = recordOf(result.account)?.type;
+  if (result.requiresOpenaiAuth === false || type === 'apiKey' || type === 'amazonBedrock') return false;
+  return type === 'chatgpt' ? true : undefined;
 }
 
 const authority = (reason: string) =>

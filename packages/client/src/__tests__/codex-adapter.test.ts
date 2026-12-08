@@ -103,6 +103,7 @@ describe('Codex persistent app-server adapter', () => {
       kind: 'available',
       version: 'codex-cli 0.174.0',
       authPresent: true,
+      subscriptionAuth: true,
       sessionCapabilities: { images: true, steer: true },
       executablePath: fixture,
       executableSource: 'config',
@@ -786,6 +787,20 @@ describe('Codex persistent app-server adapter', () => {
     expect(methods).toEqual(['initialize', 'initialized', 'account/read']);
     expect(owned.pids).toHaveLength(1);
     expectProcessNotLive(owned.pids[0]!);
+  });
+
+  it('detects a native API-key login and starts device-default without pinning a model or effort', async () => {
+    vi.stubEnv('FAKE_CODEX_ACCOUNT_TYPE', 'apiKey');
+    const runtime = adapter();
+    await expect(runtime.detect()).resolves.toMatchObject({ kind: 'available', authPresent: true, subscriptionAuth: false });
+    const resources = await ctx({ FAKE_CODEX_ACCOUNT_TYPE: 'apiKey' });
+    const receipt = path.join(resources.workspaceDir, 'native-default.jsonl');
+    resources.env.FAKE_CODEX_RPC_RECEIPT = receipt;
+    expect((await turn(await open(runtime, task, resources))).at(-1)).toEqual({ type: 'turn_end' });
+    const frames = (await fs.readFile(receipt, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    const start = frames.find(frame => frame.method === 'thread/start')!.params;
+    expect(start).not.toHaveProperty('model');
+    expect(start.config ?? {}).not.toHaveProperty('model_reasoning_effort');
   });
 
   it('refuses a changed Codex account before opening a subscription thread', async () => {
