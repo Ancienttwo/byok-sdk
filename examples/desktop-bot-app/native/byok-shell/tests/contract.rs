@@ -12,7 +12,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 29);
+    assert_eq!(contract.bridge_version, 30);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFile"));
@@ -84,7 +84,7 @@ fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
         })
     );
 
-    for version in [28, EXPECTED_BRIDGE_VERSION + 1] {
+    for version in [29, EXPECTED_BRIDGE_VERSION + 1] {
         let wrong_bridge = valid.replace(
             &format!("\"bridgeVersion\": {}", EXPECTED_BRIDGE_VERSION),
             &format!("\"bridgeVersion\": {version}"),

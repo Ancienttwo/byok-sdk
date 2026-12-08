@@ -22,7 +22,7 @@ import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
 import type { AgentAccountChange, AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
-import type { ToolsImportResult, ToolsScanView } from "../../src/bridge/domains/tools.ts";
+import type { ToolsAddResult, ToolsCatalogView, ToolsImportResult, ToolsScanView } from "../../src/bridge/domains/tools.ts";
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
@@ -2522,6 +2522,16 @@ export function scanAgentTools(): Promise<ToolsScanView | null> {
 
 export function importAgentTools(keys: readonly string[]): Promise<ToolsImportResult> {
   return bridge.call("tools.import", { keys });
+}
+
+/** #2896: the Tools catalog this repository maintains, with what this app already has. Null from an older Host. */
+export function readToolsCatalog(): Promise<ToolsCatalogView | null> {
+  return bridge.call("tools.catalog", undefined);
+}
+
+/** Downloads (checked against the catalog) and adds one catalog entry's skill. */
+export function addCatalogTool(id: string): Promise<ToolsAddResult> {
+  return bridge.call("tools.add", { id });
 }
 
 /** Reads the saved library from disk and checks every entry again. */
