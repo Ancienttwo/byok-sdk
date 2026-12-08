@@ -1685,6 +1685,18 @@ than `maxRetainedBytes` of frame payload arrives between a failed
 falls back to text classification and can be less specific than
 `input_too_large`.
 
+## Runtime accounts (ADR-066)
+
+Claude declares `accounts: { configDirEnv: 'CLAUDE_CONFIG_DIR' }` and Codex
+`accounts: { configDirEnv: 'CODEX_HOME' }`: each variable moves the runtime's
+whole configuration and sign-in to another directory. The daemon publishes the
+`accounts` bit on those harnesses and the `runtime-accounts` device flag, sets
+the variable to a managed account's directory for an offer's `target.account`,
+and passes `configDir` to `accountUsage` for that account's quota. Claude Code
+2.1+ keeps a non-default directory's macOS keychain item under
+`Claude Code-credentials-<first 8 hex of sha256(NFC(dir))>`. Other adapters run
+one sign-in. agy reads its sign-in only below the OS home, so it has none.
+
 ## Codex and Claude service tiers
 
 Both adapters declare `supportsServiceTier` and `supportsServiceTierFallback`.

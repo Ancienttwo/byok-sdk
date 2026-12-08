@@ -63,7 +63,7 @@ import { liveWatches, materializeWatchTurns, recordWatchHits, settleWatchCheck, 
 import { CLOUD_SYSTEM_PROMPT_BOUND, SYSTEM_PROMPT_MAX } from './rules/schema.js';
 import type { WatchInboxHit } from '@byok-sdk/protocol/watch';
 import type { DaemonConfig, DaemonOfferOptions } from '@byok-sdk/client';
-import { assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, dueQuotaReads, markQuotaFailure,
+import { accountOf, assignThreadProviders, availableProviderModels, availableProviders, clearQuotaFailure, dueQuotaReads, markQuotaFailure,
   providerExhaustion, quotaDue, recordQuotaRead, resolveTurnExecution, threadChoices, validateProviderConfiguration, type BotExecutionTemplate, type BotRuntimeAccess,
   type ProviderConfiguration } from './providers.js';
 import type { InboundDisposition } from './rules/inbound.js';
@@ -1499,7 +1499,7 @@ export class BotCollaboration {
   private schedulerFacts(s: LedgerState, thread: Thread): ThreadRuntimeFacts {
     const state = stateOf(s.application), turn = threadHead(s, state, thread.id);
     const deviceId = state.team.bots[thread.botId]?.execution.deviceId;
-    const exhausted = deviceId && thread.provider ? providerExhaustion(state, deviceId, thread.provider, this.now()) : undefined;
+    const exhausted = deviceId && thread.provider ? providerExhaustion(state, this.options.runtime, this.models(), deviceId, thread.provider, this.now()) : undefined;
     const providerExhausted = exhausted ? { turnId: exhausted.turnId, provider: exhausted.provider,
       resetsAt: new Date(exhausted.until).toISOString(), scope: exhausted.scope } : null;
     const scope = turn && deviceId && !intentFor(s, turn.id) ? capacityHold(s, state, turn, deviceId, this.deviceConcurrency) : undefined;
@@ -1514,7 +1514,7 @@ export class BotCollaboration {
     if (state.team.homeOperations.some(op => op.botId === turn.botId && op.status === 'pending')) return false;
     const deviceId = state.team.bots[turn.botId]?.execution.deviceId;
     const key = turn.threadId && state.threads[turn.threadId]?.provider;
-    if (deviceId && key && providerExhaustion(state, deviceId, key, this.now())) return false;
+    if (deviceId && key && providerExhaustion(state, this.options.runtime, this.models(), deviceId, key, this.now())) return false;
     return deviceId === undefined || capacityHold(s, state, turn, deviceId, this.deviceConcurrency) === undefined;
   }
   private observeThreadTerminal(s: LedgerState, state: CollaborationState, turn: Turn, now: number): void {
@@ -1528,13 +1528,14 @@ export class BotCollaboration {
     const failure = terminalFailure(s, turn.id);
     if (intent.conclusion === 'failed' && failure?.class === 'quota') {
       markQuotaFailure(state, this.models(), { id: turn.id, botId: turn.botId, provider: turn.provider },
-        intent.execution.deviceId, failure, now);
+        intent.execution.deviceId, accountOf(intent.execution), failure, now);
     }
     if (!executorTurn(turn)) return;
     const thread = state.threads[turn.threadId!];
     if (!thread || terminal?.type !== 'task.complete' || terminal.payload.sealed !== undefined) return;
     const { executor, sessionRef } = terminal.payload;
-    if (sessionRef) thread.session = { provider: turn.provider, runtimeId: executor.id,
+    const account = accountOf(intent.execution);
+    if (sessionRef) thread.session = { provider: turn.provider, runtimeId: executor.id, ...(account === null ? {} : { account }),
       profileRevision: intent.execution.payload.agentRef.profileRevision, sessionRef };
   }
 
@@ -1555,9 +1556,9 @@ export class BotCollaboration {
     const runtime = this.options.runtime;
     if (!runtime?.accountUsage) return;
     const now = this.now(), state = this.snapshot();
-    const requests = [...dueQuotaReads(state, this.models(), now)].filter(([, target]) => deviceRefusal(state, target.deviceId) === undefined);
-    const readings = await Promise.all(requests.map(async ([id, { deviceId, runtimeId }]) => ({
-      id, usage: await runtime.accountUsage!(deviceId, runtimeId).catch(() => undefined),
+    const requests = [...dueQuotaReads(state, this.models(), runtime, now)].filter(([, target]) => deviceRefusal(state, target.deviceId) === undefined);
+    const readings = await Promise.all(requests.map(async ([id, { deviceId, runtimeId, account }]) => ({
+      id, usage: await runtime.accountUsage!(deviceId, runtimeId, account).catch(() => undefined),
     })));
     if (readings.length) this.write(s => {
       const state = stateOf(s.application);
@@ -1664,6 +1665,7 @@ export class BotCollaboration {
         limits, historyMode: !!this.options.history,
         history: injected?.turns.get(turn.id), roomHistoryMode: !!this.options.roomHistory, roomHistory: injected?.rooms.get(turn.id), routines,
         offer: this.offer, originPolicies: this.options.originPolicies, draftChoices: this.options.draftChoices, ...(watch ? { watch } : {}),
+        anotherAccount: failed => failed.provider !== undefined && providersFor(failed.botId).some(provider => provider.key === failed.provider),
       }, candidate => resolveTurnExecution(state, candidate, models, runtime, providersFor));
     }, emit);
     // After the Turns of this pass, so a dream queues behind them.

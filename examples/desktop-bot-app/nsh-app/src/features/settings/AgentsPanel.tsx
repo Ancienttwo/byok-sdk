@@ -1,10 +1,10 @@
 import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import { effect, signal, Text, View } from "nsh";
-import { AGENT_SIGN_IN_ORIGINS, type SignInView } from "../../../../src/bridge/domains/agents.ts";
+import { AGENT_SIGN_IN_ORIGINS, type AgentAccountView, type AgentRuntimeAccounts, type SignInView } from "../../../../src/bridge/domains/agents.ts";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import { openAllowedExternalUrl } from "../../links.ts";
-import { agentsView, openSettings, signInAgent } from "../../store.ts";
+import { agentsView, changeAgentAccount, openSettings, signInAgent } from "../../store.ts";
 import {
   runtimeDisplayName,
   runtimeOutcomeText,
@@ -13,7 +13,9 @@ import {
   type RuntimeStatusMeta,
 } from "./runtimeStatus.ts";
 import { Row, SettingsGroup, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Avatar, Badge, Button, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Input, QrCode } from "../../ui/index.ts";
+import {
+  Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Empty, EmptyDescription, EmptyHeader, EmptyTitle, Icon, Input, QrCode, showAlertDialog,
+} from "../../ui/index.ts";
 
 export interface AgentsPanelProps {
   /** The last device read's runtimes; undefined before the first read, so only the API keys row shows. */
@@ -26,10 +28,18 @@ export interface AgentsPanelProps {
 
 const ACTIVE: ReadonlySet<SignInView["phase"]> = new Set(["starting", "waiting", "verifying"]);
 
+/** The Host's accounts of `runtime`; undefined without the agents domain. */
+function accountsOf(runtime: string): AgentRuntimeAccounts | undefined {
+  return agentsView()?.runtimes.find((entry) => entry.runtime === runtime);
+}
+
 /** The sign-in the Host runs or last ran for `runtime` (account `null`, the AI's own); null without the agents domain. */
 function signInOf(runtime: string): SignInView | null {
-  return agentsView()?.runtimes.find((entry) => entry.runtime === runtime)?.accounts[0]?.signIn ?? null;
+  return accountsOf(runtime)?.accounts[0]?.signIn ?? null;
 }
+
+const running = (signIn: SignInView | null | undefined): SignInView | null =>
+  signIn !== null && signIn !== undefined && ACTIVE.has(signIn.phase) ? signIn : null;
 
 /** Whether the app can sign in to `runtime` by itself: the Host lists it. */
 function canSignIn(runtime: string): boolean {
@@ -78,7 +88,7 @@ function technicalFacts(runtimes: readonly RuntimeView[]): readonly DetailFact[]
  * link as a QR code for a phone, the one-time code, the link itself, and where the program asks for it, a field for the
  * code the browser shows.
  */
-function SignInPanel(props: { signIn: SignInView }) {
+function SignInPanel(props: { signIn: SignInView; testPrefix: string }) {
   const id = () => props.signIn.runtime;
   const opened = signal<boolean | null>(null);
   const code = signal("");
@@ -95,11 +105,11 @@ function SignInPanel(props: { signIn: SignInView }) {
     }
   };
   return (
-    <View testID={`settings-agent-${id()}-signin`} class="flex-row flex-wrap items-start gap-4 pb-3 pl-11">
+    <View testID={`${props.testPrefix}-signin`} class="flex-row flex-wrap items-start gap-4 pb-3 pl-11">
       <If when={props.signIn.url}>
         {(url) => (
           <View class="items-center gap-1.5">
-            <QrCode testID={`settings-agent-${id()}-signin-qr`} text={url()} moduleSize={3} accessibilityLabel={t("connect.auth.qr")} />
+            <QrCode testID={`${props.testPrefix}-signin-qr`} text={url()} moduleSize={3} accessibilityLabel={t("connect.auth.qr")} />
           </View>
         )}
       </If>
@@ -111,7 +121,7 @@ function SignInPanel(props: { signIn: SignInView }) {
               <If when={props.signIn.userCode}>
                 {(userCode) => (
                   <View selectable>
-                    <Text testID={`settings-agent-${id()}-signin-code`} class="text-2xl font-mono font-semibold text-foreground">{userCode()}</Text>
+                    <Text testID={`${props.testPrefix}-signin-code`} class="text-2xl font-mono font-semibold text-foreground">{userCode()}</Text>
                   </View>
                 )}
               </If>
@@ -124,14 +134,14 @@ function SignInPanel(props: { signIn: SignInView }) {
         <View class="flex-row flex-wrap gap-2">
           <If when={props.signIn.url}>
             {(url) => (
-              <Button testID={`settings-agent-${id()}-signin-open`} size="sm" onPress={() => void open(url())}>
+              <Button testID={`${props.testPrefix}-signin-open`} size="sm" onPress={() => void open(url())}>
                 <Icon name="external-link" />
                 {t("connect.auth.open")}
               </Button>
             )}
           </If>
           <Button
-            testID={`settings-agent-${id()}-signin-cancel`}
+            testID={`${props.testPrefix}-signin-cancel`}
             variant="ghost"
             size="sm"
             onPress={() => void signInAgent({ cancel: props.signIn.sessionId })}
@@ -145,7 +155,7 @@ function SignInPanel(props: { signIn: SignInView }) {
             <View class="flex-row items-center gap-2">
               <View class="flex-1 min-w-40">
                 <Input
-                  testID={`settings-agent-${id()}-signin-input`}
+                  testID={`${props.testPrefix}-signin-input`}
                   size="sm"
                   placeholder={t("agents.signInPanel.pastePlaceholder")}
                   accessibilityLabel={t("agents.signInPanel.pastePlaceholder")}
@@ -155,7 +165,7 @@ function SignInPanel(props: { signIn: SignInView }) {
                 />
               </View>
               <Button
-                testID={`settings-agent-${id()}-signin-submit`}
+                testID={`${props.testPrefix}-signin-submit`}
                 size="sm"
                 variant="outline"
                 loading={sending()}
@@ -246,7 +256,159 @@ function AgentRow(props: { runtime: RuntimeView } & Pick<AgentsPanelProps, "onCh
           </If>
         </View>
       </Row>
-      <If when={active()}>{(current) => <SignInPanel signIn={current()} />}</If>
+      <If when={active()}>{(current) => <SignInPanel signIn={current()} testPrefix={`settings-agent-${id()}`} />}</If>
+      <If when={accountsOf(id())?.multiple === true && props.runtime.outcome === "available" ? accountsOf(id()) : undefined}>
+        {(entry) => <OtherAccounts entry={entry()} />}
+      </If>
+    </View>
+  );
+}
+
+/** An AI's other accounts (#2885): one row each, then "add another account" with its sign-in. */
+function OtherAccounts(props: { entry: AgentRuntimeAccounts }) {
+  const id = () => props.entry.runtime;
+  const others = () => props.entry.accounts.filter((account) => account.accountId !== null);
+  const adding = () => running(props.entry.adding);
+  const addFailed = () => (props.entry.adding?.phase === "failed" ? props.entry.adding : null);
+  const starting = signal(false);
+  const add = async () => {
+    starting.set(true);
+    try {
+      await signInAgent({ add: id() });
+    } finally {
+      starting.set(false);
+    }
+  };
+  return (
+    <View testID={`settings-agent-${id()}-accounts`} class="pb-3 pl-11 gap-1">
+      <Each of={others()} key={(account) => account.accountId!}>
+        {(account) => <AccountRow runtime={id()} account={account()} number={others().indexOf(account()) + 2} />}
+      </Each>
+      <If when={adding()} else={
+        <View class="flex-row flex-wrap items-center gap-3 pt-1">
+          <Button testID={`settings-agent-${id()}-add`} variant="ghost" size="sm" loading={starting()} onPress={() => void add()}>
+            <Icon name="plus" />
+            {t("agents.account.add")}
+          </Button>
+          <If when={addFailed()}>
+            {(failed) => (
+              <Text testID={`settings-agent-${id()}-add-failed`} role="alert" class="text-xs text-destructive">
+                {t(`agents.row.failed.${failed().error ?? "exited"}`)}
+              </Text>
+            )}
+          </If>
+        </View>
+      }>
+        {(current) => (
+          <View class="gap-1 pt-1">
+            <Text class="text-xs text-muted-foreground">{t("agents.account.adding")}</Text>
+            <View class="-ml-11">
+              <SignInPanel signIn={current()} testPrefix={`settings-agent-${id()}-add`} />
+            </View>
+          </View>
+        )}
+      </If>
+      <If when={others().length > 0}>
+        <Text class="text-xs text-muted-foreground">{t("agents.account.switchHint")}</Text>
+      </If>
+    </View>
+  );
+}
+
+/** One other account of an AI: its name and email, paused or not, and a menu to sign in again, rename, pause or remove. */
+function AccountRow(props: { runtime: string; account: AgentAccountView; number: number }) {
+  const accountId = () => props.account.accountId!;
+  const prefix = () => `settings-agent-${props.runtime}-account-${props.number}`;
+  const name = () => props.account.label || t("agents.account.unnamed", { n: String(props.number) });
+  const active = () => running(props.account.signIn);
+  const editing = signal(false);
+  const draft = signal("");
+  const line = () => {
+    const signIn = props.account.signIn;
+    if (active() !== null) return signIn?.phase === "verifying" ? t("agents.row.verifying") : t("agents.row.signingIn");
+    if (signIn?.phase === "failed") return t(`agents.row.failed.${signIn.error ?? "exited"}`);
+    if (props.account.paused) return t("agents.account.pausedLine");
+    return t("agents.row.ready");
+  };
+  const saveName = async () => {
+    await changeAgentAccount(props.runtime, accountId(), { label: draft() });
+    editing.set(false);
+  };
+  const remove = async () => {
+    const answer = await showAlertDialog({
+      title: t("agents.account.confirmRemove", { name: name() }),
+      description: t("agents.account.confirmRemoveDetail"),
+      actions: [
+        { label: t("common.cancel"), role: "cancel", id: "cancel" },
+        { label: t("agents.account.remove"), role: "destructive", id: "remove" },
+      ],
+      closeOnEscape: true,
+    });
+    if (answer.action === "remove") await changeAgentAccount(props.runtime, accountId(), { remove: true });
+  };
+  return (
+    <View testID={prefix()} class="gap-1">
+      <View class="flex-row items-center gap-3 py-1.5">
+        <Icon name="user-round" />
+        <If when={editing()} else={
+          <View class="flex-1 min-w-0 gap-0.5">
+            <View testID={`${prefix()}-name`}>
+              <Text class="text-sm text-foreground">{name()}</Text>
+            </View>
+            <Text class="text-xs text-muted-foreground">
+              {props.account.email === undefined ? line() : `${props.account.email} · ${line()}`}
+            </Text>
+          </View>
+        }>
+          <View class="flex-1 min-w-40 flex-row items-center gap-2">
+            <View class="flex-1">
+              <Input
+                testID={`${prefix()}-name-input`}
+                size="sm"
+                placeholder={t("agents.account.renamePlaceholder")}
+                accessibilityLabel={t("agents.account.renamePlaceholder")}
+                value={draft()}
+                onChange={(e) => draft.set(e.value)}
+                onSubmit={() => void saveName()}
+              />
+            </View>
+            <Button testID={`${prefix()}-name-save`} size="sm" onPress={() => void saveName()}>{t("common.save")}</Button>
+            <Button variant="ghost" size="sm" onPress={() => editing.set(false)}>{t("common.cancel")}</Button>
+          </View>
+        </If>
+        <If when={props.account.paused && !editing()}>
+          <Badge testID={`${prefix()}-paused`} variant="secondary">{t("agents.account.paused")}</Badge>
+        </If>
+        <If when={!editing()}>
+          <DropdownMenu
+            testID={`${prefix()}-menu`}
+            align="end"
+            trigger={<Button variant="ghost" testID={`${prefix()}-more`} size="icon-sm" accessibilityLabel={t("shell.moreActions")}><Icon name="ellipsis" /></Button>}
+          >
+            <DropdownMenuItem testID={`${prefix()}-sign-in`} icon="refresh-cw" disabled={active() !== null}
+              onSelect={() => void signInAgent({ start: props.runtime, accountId: accountId() })}>
+              {t("agents.account.signInAgain")}
+            </DropdownMenuItem>
+            <DropdownMenuItem testID={`${prefix()}-rename`} icon="pencil" onSelect={() => { draft.set(props.account.label); editing.set(true); }}>
+              {t("agents.account.rename")}
+            </DropdownMenuItem>
+            <DropdownMenuItem testID={`${prefix()}-pause`} icon={props.account.paused ? "power" : "circle-pause"}
+              onSelect={() => void changeAgentAccount(props.runtime, accountId(), { paused: !props.account.paused })}>
+              {props.account.paused ? t("agents.account.resume") : t("agents.account.pause")}
+            </DropdownMenuItem>
+            <DropdownMenuItem testID={`${prefix()}-remove`} icon="trash-2" variant="destructive" onSelect={() => void remove()}>
+              {t("agents.account.remove")}
+            </DropdownMenuItem>
+          </DropdownMenu>
+        </If>
+      </View>
+      <If when={active()}>
+        {(current) => (
+          <View class="-ml-11">
+            <SignInPanel signIn={current()} testPrefix={prefix()} />
+          </View>
+        )}
+      </If>
     </View>
   );
 }

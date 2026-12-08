@@ -30,6 +30,7 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
   const deps: TaskRunnerDeps = {
     adapters,
     advertisedHarnesses: () => daemonState.connection?.advertisedHarnesses() ?? [],
+    accountConfigDir: (runtime, accountId) => daemonScope.runtimeAccounts.configDir(runtime, accountId),
     ...(run.capabilities.includes('native-sessions') ? { nativeSessions: { sessionDir: config.piByokLauncher!.sessionDir! } } : {}),
     runtimeAllowlist: config.runtimeAllowlist,
     // M5 batch-3: see `DaemonConfig.runtimePreference`'s own doc comment above.

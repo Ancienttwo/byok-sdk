@@ -13,6 +13,8 @@ export async function runShutdownSequence(daemonScope: DaemonScope, reason: stri
   // All teardown paths close assertion issuance before their first await.
   // A later start can reopen it once its own lifecycle slot and lease are held.
   armDaemonShutdown(daemonScope);
+  // A login program still waiting for the browser ends with this run (ADR-066).
+  daemonScope.runtimeAccounts.close();
   // Release status waits before service/connection drain. Their mailbox rows
   // remain unacknowledged for a fresh lifecycle to recover authoritatively.
   daemonState.inputPreparationStatusAbort?.abort();

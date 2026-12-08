@@ -265,6 +265,7 @@
 //   retainRoots -> dist/retention.d.ts
 //   retiredIdentity -> dist/rules/commands.d.ts
 //   retryDeclinedResume -> dist/rules/terminal-facts.d.ts
+//   retryOnAnotherAccount -> dist/rules/terminal-facts.d.ts
 //   revisionOf -> dist/rules/commit.d.ts
 //   revokePush -> dist/delivery-routing.d.ts
 //   routeTerminal -> dist/adapter-steps.d.ts
@@ -982,7 +983,7 @@ export { stateOf } from './model.js';
 export { concludeRoutineTurn, createDefinition, endable, owned, resealDefinition, ROUTINE_LATE_AFTER_MS, ROUTINE_WAIT_MS, routineCalendar, routineOccurrence, routineTurn, sealedDefinition, sealedTemplate, SealedRoutineVersionError, updateDefinition, type SealedRoutineAction } from './routines.js';
 export { sealLedger } from './switch.js';
 export { applyHomeTerminal, applyManagement, applyModels, checkHomeReadback, failHomeFlush, homeEnqueued, homeHead, homeRequests, planHomeRetry, updateBot, writeSnapshotBot, type HomeReadback } from './team.js';
-export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume, usageOfExecution } from './rules/terminal-facts.js';
+export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume, retryOnAnotherAccount, usageOfExecution } from './rules/terminal-facts.js';
 export { turnForIntent, turnIntentKey } from './rules/turn.js';
 export { assignThreadProviders, availableProviderModels, availableProviders, resolveTurnExecution, runtimeIdOf, threadChoices, type BotProviderRuntimeAccess } from './providers.js';
 export { threadHead } from './thread-scheduling.js';
@@ -1584,15 +1585,24 @@ export interface ProviderConfiguration extends ProviderSettings {
 }
 // support
 type AccountUsage = Awaited<ReturnType<NonNullable<RuntimeAdapter['accountUsage']>>>;
+// support
+export interface RuntimeAccountRow {
+    readonly id: string;
+    readonly paused: boolean;
+}
+// support
+export type ProviderAccount = string | null;
 export interface BotRuntimeAccess {
     describe(deviceId: string, runtimeId: string): RuntimeAdapterDescriptor | undefined;
     turnAdmitted(template: BotExecutionTemplate): boolean;
-    accountUsage?(deviceId: string, runtimeId: string): Promise<AccountUsage>;
+    accounts?(deviceId: string, runtimeId: string): readonly RuntimeAccountRow[];
+    accountUsage?(deviceId: string, runtimeId: string, account: ProviderAccount): Promise<AccountUsage>;
     pinReaderSessions?(deviceId: string, ...args: Parameters<Daemon['pinReaderSessions']>): void;
 }
-export interface BotProviderRuntimeAccess extends Pick<BotRuntimeAccess, 'turnAdmitted'> {
+export interface BotProviderRuntimeAccess extends Pick<BotRuntimeAccess, 'turnAdmitted' | 'accounts'> {
     describe(deviceId: string, runtimeId: string): {
         readonly readerResourceFolders?: boolean;
+        readonly accounts?: unknown;
         readonly capabilities: Readonly<Pick<RuntimeCapabilities, 'resume' | 'durableLane'>>;
     } | undefined;
 }
@@ -1614,6 +1624,7 @@ type QuotaRead = {
 interface QuotaMark {
     deviceId: string;
     provider: string;
+    account: ProviderAccount;
     until: number;
     turnId: string;
     scope?: TurnFailure['scope'];
@@ -1631,16 +1642,20 @@ interface Provider {
     runtimeId: string;
     profile: ClassifiedModelProfile;
 }
+// support
+export interface AvailableProvider extends Provider {
+    accounts: readonly ProviderAccount[];
+}
 export declare function runtimeIdOf(template: BotExecutionTemplate): string | undefined;
 export declare function threadChoices<P extends {
     key: string;
 }>(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, providers: readonly P[]): P[];
-export declare function availableProviderModels(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number, bound: (deviceId: string) => boolean): Provider[];
-export declare function availableProviders(ledger: LedgerState, state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number, bound: (deviceId: string) => boolean, limit?: number): Array<Provider & {
+export declare function availableProviderModels(state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number, bound: (deviceId: string) => boolean): AvailableProvider[];
+export declare function availableProviders(ledger: LedgerState, state: CollaborationState, botId: string, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotProviderRuntimeAccess | undefined, now: number, bound: (deviceId: string) => boolean, limit?: number): Array<AvailableProvider & {
     summary: ProviderSummary;
 }>;
 export declare function assignThreadProviders(state: CollaborationState, providersFor: (botId: string) => readonly Provider[]): void;
-export declare function resolveTurnExecution(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly Provider[]): ReturnType<ResolveTurnExecution<ExecutionTemplate>>;
+export declare function resolveTurnExecution(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly AvailableProvider[]): ReturnType<ResolveTurnExecution<ExecutionTemplate>>;
 // ==== @byok-sdk/bot-collaboration dist/retention-vectors.test-support.d.ts ====
 import type { VectorTestApi } from './vector-test-api.js';
 import { type Json } from '@byok-sdk/server/execution-core';
@@ -3073,6 +3088,7 @@ export interface SyncOptions<R extends ContextRoutine> {
     draftChoices?(botId: string): DraftChoices;
     sealedTemplate?(routine: SealedRoutineRef): SealedRoutineTemplate | undefined;
     watch?: WatchContext;
+    anotherAccount?(turn: Turn): boolean;
 }
 export type SyncStep<E> = {
     kind: 'freeze';
@@ -3096,6 +3112,7 @@ export type ResolveTurnExecution<E extends FreezeExecution> = (turn: Turn) => {
     provider?: string;
     session?: SessionSelection;
     sessionReset?: SessionResetReason;
+    account?: string | null;
 } | {
     reason: string;
 };
@@ -3183,6 +3200,7 @@ export declare function failureOfTerminal(envelope: TerminalEnvelope | undefined
 export declare function memoryWarningOfTerminal(envelope: TerminalEnvelope | undefined): readonly string[] | undefined;
 export declare function usageOfExecution(taskId: string, started: boolean, attempt: AttemptTimes | undefined, envelope: TerminalEnvelope | undefined): ExecutionUsageFact | undefined;
 export declare function retryDeclinedResume(state: ResumeState, turn: Turn, conclusion: string | undefined, sessionMode: string | undefined, envelope: TerminalEnvelope | undefined): boolean;
+export declare function retryOnAnotherAccount(state: ResumeState, turn: Turn, conclusion: string | undefined, failure: TurnFailure | undefined, anotherAccount: ((turn: Turn) => boolean) | undefined): boolean;
 export declare function clearFreshReaderSession(state: SessionState, turn: Turn, offer: {
     readonly payload: {
         readonly homeAccess?: string;
@@ -3232,6 +3250,7 @@ export type ThreadOrigin = 'main' | 'owner' | 'bot' | 'delegation' | 'routine' |
 export interface ThreadSession {
     readonly provider: string;
     readonly runtimeId: string;
+    readonly account?: string;
     readonly profileRevision: string;
     readonly sessionRef: string;
 }
@@ -3243,13 +3262,14 @@ export interface Thread {
     state: 'open' | 'closed';
     lastTurnOrdinal: number;
     provider?: string;
+    account?: string | null;
     reason?: string;
     session?: ThreadSession;
     parentThreadId?: string;
     createdAt: number;
     closedAt?: number;
 }
-export type SessionResetReason = 'retarget' | 'reopen' | 'resume_failed' | 'runtime_changed' | 'profile_changed';
+export type SessionResetReason = 'retarget' | 'reopen' | 'resume_failed' | 'runtime_changed' | 'account_changed' | 'profile_changed';
 export interface ThreadCleanupIntent {
     readonly id: string;
     readonly botId: string;
@@ -3539,6 +3559,7 @@ export interface Turn {
     failure?: TurnFailure;
     memoryWarning?: readonly string[];
     sessionReset?: SessionResetReason;
+    accountRetries?: number;
     historyDigest?: string;
     sealedRoutine?: SealedRoutineRef;
     held?: 'device_not_bound' | 'device_switching';
@@ -3558,8 +3579,10 @@ export interface SealedRoutineRef {
     routineId: string;
     definitionVersion: number;
 }
-export declare function turnIntentKey(turn: Pick<Turn, 'id' | 'sessionReset'>): string;
-export declare function turnForIntent<T extends Pick<Turn, 'id' | 'sessionReset'>>(turns: Readonly<Record<string, T>>, key: string): T | undefined;
+// support
+type IntentKeyed = Pick<Turn, 'id' | 'sessionReset' | 'accountRetries'>;
+export declare function turnIntentKey(turn: IntentKeyed): string;
+export declare function turnForIntent<T extends IntentKeyed>(turns: Readonly<Record<string, T>>, key: string): T | undefined;
 // support
 export type Verdict = 'answered' | 'failed' | 'cancelled' | 'refused' | 'expired' | 'abandoned';
 export interface ReplyEntry {
