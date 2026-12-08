@@ -4,6 +4,7 @@
 
 - **Breaking (desktop Host, #2896).** The private native bridge moves to version 29 and adds `tools.catalog` and `tools.add`: Settings › Tools shows a catalog this repository maintains (Featured and New shelves, filters, search and categories) and adds an entry with one button after checking every pinned file's size and SHA-256. An entry that needs a program or Python package this computer lacks shows `needs_program` with what is `missing` and cannot be added. `tools.scan` reports a local MCP server whose program is not on `PATH` as `needs_program`, and an imported server keeps its program's absolute path. [Host steps](docs/releases/host-upgrade-next-minor.md#desktop-bridge-version-29-2896)
 - **Changed (core, #2896).** `SKILL.md` frontmatter may also declare `license`, the terms a published skill is shared under. It asks nothing of a runtime; every other key is still refused.
+- **Changed (desktop example).** A Bot's memory and notes open in a tab of the right panel, rendered in the app, instead of an outside editor or Finder. The memory section says what the Bot remembers in plain words, without sizes or file names. `bot.memory` returns the memory text and the note list, and reads one note by `note`.
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
 ## 0.50.0 — 2026-12-08 (published)
