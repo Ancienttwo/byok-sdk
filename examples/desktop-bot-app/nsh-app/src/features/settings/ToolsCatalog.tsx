@@ -1,5 +1,5 @@
 import { cleanup, computed, type JSX, resource, signal, Text, View } from "nsh";
-import type { CatalogCategory, CatalogEntryView, ToolsCatalogView } from "../../../../src/bridge/domains/tools.ts";
+import type { CatalogCategory, CatalogEntryView, CatalogMissing, ToolsCatalogView } from "../../../../src/bridge/domains/tools.ts";
 import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { addCatalogTool, readToolsCatalog } from "../../store.ts";
@@ -27,6 +27,13 @@ const CATEGORY_ORDER: readonly CatalogCategory[] = ["docs", "data", "design", "w
 const title = (entry: CatalogEntryView) => t(`tools.catalog.item.${entry.id}.title`);
 const description = (entry: CatalogEntryView) => t(`tools.catalog.item.${entry.id}.description`);
 const publisher = (entry: CatalogEntryView) => t(`tools.catalog.publisher.${entry.publisher}`);
+
+/** What a card still needs, in words: "LibreOffice、Python 组件 pypdf". */
+function missingText(missing: readonly CatalogMissing[]): string {
+  return missing
+    .map((item) => (item.kind === "program" ? t(`tools.catalog.program.${item.name}`) : t("tools.catalog.pythonPackage", { name: item.name })))
+    .join(t("tools.import.separator"));
+}
 
 /** An entry the catalog took in within {@link NEW_FOR_DAYS} days of `now`. */
 export function isNew(entry: CatalogEntryView, now: number): boolean {
@@ -122,7 +129,7 @@ function EntryCard(props: {
           </Badge>
           <If
             when={props.entry.status === "added"}
-            else={
+            else={props.entry.status === "needs_program" ? undefined : (
               <Button
                 testID={`tools-catalog-${id()}-add`}
                 variant="outline"
@@ -136,7 +143,7 @@ function EntryCard(props: {
                 </If>
                 {t("tools.catalog.add")}
               </Button>
-            }
+            )}
           >
             <View testID={`tools-catalog-${id()}-added`}>
               <Badge variant="success">
@@ -146,6 +153,11 @@ function EntryCard(props: {
             </View>
           </If>
         </View>
+        <If when={props.entry.status === "needs_program"}>
+          <View testID={`tools-catalog-${id()}-needs`}>
+            <Text class="text-xs text-muted-foreground">{t("tools.catalog.needs", { items: missingText(props.entry.missing) })}</Text>
+          </View>
+        </If>
         <If when={props.error}>
           {(error) => (
             <View role="alert" testID={`tools-catalog-${id()}-error`}>
@@ -172,7 +184,7 @@ function Shelf(props: { testID: string; title: string; note: string; children: J
 
 /** Why an add did not happen, in words: the catalog's own refusals, then the skill library's. */
 function refusalText(code: string, message: string): string {
-  if (code === "catalog_download_failed" || code === "catalog_content_mismatch" || code === "tool_already_added") {
+  if (code === "catalog_download_failed" || code === "catalog_content_mismatch" || code === "catalog_needs_program" || code === "tool_already_added") {
     return t(`tools.catalog.refusal.${code}`);
   }
   return t("tools.catalog.refusal.other", { reason: message });

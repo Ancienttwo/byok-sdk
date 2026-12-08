@@ -6,6 +6,7 @@ import { isSkillPackPathSafe, SKILL_PACK_FILE_MAX_BYTES, SKILL_PACK_MAX_BYTES, S
 import { describe, expect, it } from 'vitest';
 import { CATALOG, catalogEntryFolder, materializeCatalogEntry, type CatalogEntry } from './catalog.ts';
 import { toolsDomain } from './domain.ts';
+import { missingFor, needsCheck, type NeedsCheck } from './needs.ts';
 import { logicalId, programResolver, scanAgentTools, type ScanPlaces } from './scan.ts';
 
 function skill(root: string, name: string, description = 'Does a thing'): string {
@@ -163,6 +164,8 @@ describe('Settings › Tools: the catalog (#2896)', () => {
     return file === undefined ? new Response('missing', { status: 404 }) : new Response(files[file]);
   }) as typeof fetch;
 
+  const allFound: NeedsCheck = async () => ({ programs: new Set(), modules: new Set() });
+
   it('every entry has a unique id that the skill library takes, and files that fit its pack rules', () => {
     const ids = CATALOG.map(entry => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -208,6 +211,56 @@ describe('Settings › Tools: the catalog (#2896)', () => {
     expect(existsSync(catalogEntryFolder(root, pinned(files)))).toBe(false);
   });
 
+  it('says what a skill still needs on this computer, and refuses to add it until then', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'catalog-needs-'));
+    const context = {
+      changed: () => {},
+      skills: { list: async () => ({ revision: 's0', skills: [] }) },
+      mcpToolsets: { toolsets: async () => ({ revision: 't0', toolsets: [] }) },
+    } as unknown as Parameters<typeof toolsDomain>[0];
+    let found: Awaited<ReturnType<NeedsCheck>> = { programs: new Set(), modules: new Set(['pdfplumber']) };
+    const asked: unknown[] = [];
+    const needs: NeedsCheck = async (programs, modules) => {
+      asked.push({ programs, modules });
+      return found;
+    };
+    const domain = toolsDomain(context, { places: async () => at(dir), catalogRoot: path.join(dir, 'catalog'), fetch: serve({}), needs });
+    const pdf = async () => (await domain.handlers['tools.catalog'](undefined)).entries.find(entry => entry.id === 'pdf')!;
+    expect(await pdf()).toMatchObject({ status: 'needs_program', missing: [{ kind: 'python', name: 'pdfplumber' }] });
+    expect(asked[0]).toMatchObject({ programs: expect.arrayContaining(['python3']), modules: expect.arrayContaining(['pypdf', 'pdfplumber']) });
+    expect(await domain.handlers['tools.add']({ id: 'pdf' })).toMatchObject({ ok: false, code: 'catalog_needs_program' });
+
+    // Without Python the program line says so, and the packages wait for it.
+    found = { programs: new Set(['python3']), modules: new Set() };
+    expect((await pdf()).missing).toEqual([{ kind: 'program', name: 'python3' }]);
+    // A skill that needs nothing is addable either way.
+    const weekly = (await domain.handlers['tools.catalog'](undefined)).entries.find(entry => entry.id === 'weekly-report');
+    expect(weekly).toMatchObject({ status: 'addable', missing: [] });
+  });
+
+  it('lists missing programs first, then Python packages by install name', () => {
+    const needs = { programs: ['soffice', 'node'] as const, python: [{ module: 'pptx', package: 'python-pptx' }, { module: 'lxml', package: 'lxml' }] };
+    expect(missingFor(needs, { programs: new Set(['soffice']), modules: new Set(['pptx']) })).toEqual([
+      { kind: 'program', name: 'soffice' },
+      { kind: 'python', name: 'python-pptx' },
+    ]);
+  });
+
+  it.skipIf(process.platform === 'win32')('asks the Python on PATH which modules it lacks, and finds programs on PATH', async () => {
+    const bin = mkdtempSync(path.join(tmpdir(), 'catalog-bin-'));
+    writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\necho \'["pdfplumber"]\'\n');
+    chmodSync(path.join(bin, 'python3'), 0o755);
+    writeFileSync(path.join(bin, 'pandoc'), '#!/bin/sh\n');
+    chmodSync(path.join(bin, 'pandoc'), 0o755);
+    const check = needsCheck({ PATH: bin }, 'linux');
+    const found = await check(['python3', 'pandoc', 'soffice'], ['pypdf', 'pdfplumber']);
+    expect([...found.programs]).toEqual(['soffice']);
+    expect([...found.modules]).toEqual(['pdfplumber']);
+    // A Python that fails to answer counts every module as missing.
+    writeFileSync(path.join(bin, 'python3'), '#!/bin/sh\nexit 1\n');
+    expect([...(await check([], ['pypdf'])).modules]).toEqual(['pypdf']);
+  });
+
   it('adds a bundled entry through the skill library, under a free id, and marks it added', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'catalog-domain-'));
     const skills: { id: string; source: { path: string } }[] = [{ id: 'weekly-report', source: { path: '/elsewhere' } }];
@@ -223,7 +276,7 @@ describe('Settings › Tools: the catalog (#2896)', () => {
       },
       mcpToolsets: { toolsets: async () => ({ revision: 't0', toolsets: [] }) },
     } as unknown as Parameters<typeof toolsDomain>[0];
-    const domain = toolsDomain(context, { places: async () => at(dir), catalogRoot: path.join(dir, 'catalog'), fetch: serve({}) });
+    const domain = toolsDomain(context, { places: async () => at(dir), catalogRoot: path.join(dir, 'catalog'), fetch: serve({}), needs: allFound });
 
     const before = await domain.handlers['tools.catalog'](undefined);
     expect(before.entries.map(entry => entry.id)).toEqual(CATALOG.map(entry => entry.id));

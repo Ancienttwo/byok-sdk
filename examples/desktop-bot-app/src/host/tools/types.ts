@@ -48,11 +48,20 @@ export type CatalogCategory = 'docs' | 'data' | 'design' | 'web' | 'finance' | '
 /** Who made a catalog entry: Anthropic's open skills, or this app's own. */
 export type CatalogPublisher = 'anthropic' | 'app';
 
+/** A program a catalog skill runs from `PATH`; the renderer names each one. */
+export type CatalogProgram = 'python3' | 'node' | 'soffice' | 'pandoc' | 'pdftoppm';
+
+/** Something a catalog skill needs that this computer does not have: a program, or a Python package by install name. */
+export type CatalogMissing =
+  | { readonly kind: 'program'; readonly name: CatalogProgram }
+  | { readonly kind: 'python'; readonly name: string };
+
 /**
  * One entry of the Tools catalog that this repository maintains (`src/host/tools/catalog.ts`). Titles and descriptions
  * live in the renderer's locale files under `tools.catalog.item.<id>.*`.
  * - `added`: this app has the skill from this entry.
  * - `addable`: one button downloads it (checked against the catalog) and adds it.
+ * - `needs_program`: this computer lacks something the skill runs (`missing`), so it cannot be added yet.
  */
 export interface CatalogEntryView {
   readonly id: string;
@@ -65,7 +74,9 @@ export interface CatalogEntryView {
   readonly featured: boolean;
   /** When the catalog took it in (YYYY-MM-DD); 新上架 lists the ones from the last 30 days. */
   readonly addedOn: string;
-  readonly status: 'added' | 'addable';
+  readonly status: 'added' | 'addable' | 'needs_program';
+  /** What this computer still lacks for the skill; empty unless `needs_program`. */
+  readonly missing: readonly CatalogMissing[];
 }
 
 export interface ToolsCatalogView {
