@@ -182,12 +182,12 @@ Follow the [K8 ledger precheck](#k8-ledger-format-9-2856),
 [hosted store setup](#hosted-collaboration-store-version-8-2856) and
 [switch bundle steps](#k8-switch-export-version-4-2856).
 
-- In Inspector › Activity, read `turnOrdinal` from `activity.card` or
-  `activity.cards` and render “Turn N” when present. Room seats and tasks
-  without a threaded K8 Turn have no ordinal.
+- On the conversation's work card, read `turnOrdinal` from `activity.card`
+  and render “Turn N” when present (the Inspector's Activity tab is retired).
+  Room seats and tasks without a threaded K8 Turn have no ordinal.
 - Read `undoability` on the `board.view` working row's inline approvals and
-  confirmation cards. Keep the current interim copy for `unknown`. Use the
-  Host's `undoable` or `not-undoable` value when present.
+  confirmation cards. Both always carry it. Keep the interim copy for
+  `unknown`; word `undoable` and `not-undoable` as the Host reports them.
 
 ## Desktop Host bridge and storage (#2692)
 

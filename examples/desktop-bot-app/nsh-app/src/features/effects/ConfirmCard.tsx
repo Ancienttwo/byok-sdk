@@ -62,6 +62,9 @@ export function ConfirmCard(props: { item: () => CardItem }) {
           <Text testID={`${testID()}-phase`} class="text-xs text-muted-foreground">
             {`${phaseGlyph(item())} ${phaseText(item())}`}
           </Text>
+          <If when={pending() ? undoText(item()) : undefined}>
+            {(text) => <Text testID={`${testID()}-undo`} class="text-xs text-muted-foreground">{text()}</Text>}
+          </If>
           <If when={pending()}>
             <Text testID={`${testID()}-expires`} class="text-xs text-muted-foreground">{expiresText(item().expiresAt)}</Text>
           </If>
@@ -133,6 +136,15 @@ export function ConfirmCard(props: { item: () => CardItem }) {
       </View>
     </Card>
   );
+}
+
+/** The Host's undoability while the card waits (#2847): nothing when the Host does not know. */
+function undoText(item: CardItem): string | undefined {
+  switch (item.undoability) {
+    case "undoable": return t("effects.card.undoable");
+    case "not-undoable": return t("effects.card.notUndoable");
+    case "unknown": return undefined;
+  }
 }
 
 /** The subject in words: what the card would do, from the Host's parsed draft. */

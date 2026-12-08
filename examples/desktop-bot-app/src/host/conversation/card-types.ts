@@ -42,7 +42,7 @@ export interface CardItem {
   readonly folded: boolean;
   readonly subject: CardSubject;
   /** Whether the Host knows an inverse for the approved effect. */
-  readonly undoability?: Undoability;
+  readonly undoability: Undoability;
   /** The model's one-line summary of the card. The Bot's words, never the Host's: the subject is what runs. */
   readonly summary: string;
   readonly phase: CardPhase;
