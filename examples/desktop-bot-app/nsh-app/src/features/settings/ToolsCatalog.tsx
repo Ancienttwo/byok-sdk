@@ -52,11 +52,10 @@ const totalBytes = (plan: CatalogInstallPlan) => plan.items.reduce((sum, item) =
 export const installRunning = (entry: CatalogEntryView) => entry.progress !== undefined && entry.progress.state !== "failed";
 
 /** What the bar under a card says while the Host installs for it: which item, how far, and the add at the end. */
-export function progressText(plan: CatalogInstallPlan | undefined, progress: CatalogInstallProgress): string {
+export function progressText(progress: CatalogInstallProgress): string {
   if (progress.state === "queued" || progress.steps === 0) return t("tools.install.queued");
-  const item = plan?.items[progress.step - 1];
-  if (item === undefined) return t("tools.install.adding");
-  const name = t(`tools.install.kindShort.${item.kind}`);
+  if (progress.kind === undefined) return t("tools.install.adding");
+  const name = t(`tools.install.kindShort.${progress.kind}`);
   const step = { step: formatNumber(progress.step), steps: formatNumber(progress.steps) };
   return progress.state === "downloading" ? t("tools.install.downloading", { name, ...step }) : t("tools.install.installing", { name, ...step });
 }
@@ -113,37 +112,33 @@ function InstallDetails(props: { entry: CatalogEntryView; plan: CatalogInstallPl
   );
 }
 
-/** The install line of a card the Host can install for: size and details, or progress, or why the last try failed. */
-function InstallLine(props: { entry: CatalogEntryView; plan: CatalogInstallPlan; busy: boolean; onInstall: () => void }) {
-  const id = () => props.entry.id;
-  const progress = () => props.entry.progress;
+/** What a card the Host can install for still needs: how many things and how big, with the details behind a link. */
+function InstallNeeds(props: { entry: CatalogEntryView; plan: CatalogInstallPlan; busy: boolean; onInstall: () => void }) {
   return (
-    <If
-      when={progress() !== undefined && progress()!.state !== "failed" ? progress() : undefined}
-      else={
-        <View testID={`tools-catalog-${id()}-needs`} class="flex-row flex-wrap items-center gap-x-1">
-          <Text class="text-xs text-muted-foreground">
-            {t("tools.install.needs", { count: formatNumber(props.plan.items.length), size: sizeText(totalBytes(props.plan)) })}
-          </Text>
-          <Text class="text-xs text-muted-foreground">·</Text>
-          <InstallDetails entry={props.entry} plan={props.plan} busy={props.busy} onInstall={props.onInstall} />
-        </View>
-      }
-    >
-      {(running) => (
-        <Progress
-          testID={`tools-catalog-${id()}-progress`}
-          size="sm"
-          value={running().state === "downloading" && running().fraction !== undefined ? Math.round(running().fraction! * 100) : undefined}
-          label={progressText(props.plan, running())}
-          valueText={running().state === "downloading" && running().fraction !== undefined
-            ? t("tools.install.percent", { value: formatNumber(Math.round(running().fraction! * 100)) })
-            : ""}
-          accessibilityLabel={t("tools.install.progressNamed", { name: title(props.entry) })}
-          class="mt-1"
-        />
-      )}
-    </If>
+    <View testID={`tools-catalog-${props.entry.id}-needs`} class="flex-row flex-wrap items-center gap-x-1">
+      <Text class="text-xs text-muted-foreground">
+        {t("tools.install.needs", { count: formatNumber(props.plan.items.length), size: sizeText(totalBytes(props.plan)) })}
+      </Text>
+      <Text class="text-xs text-muted-foreground">·</Text>
+      <InstallDetails entry={props.entry} plan={props.plan} busy={props.busy} onInstall={props.onInstall} />
+    </View>
+  );
+}
+
+/** A running install's bar: which item, how far, then the add at the end. Shown until the job ends, whatever the status. */
+function InstallProgress(props: { entry: CatalogEntryView; progress: CatalogInstallProgress }) {
+  const percent = () => (props.progress.state === "downloading" && props.progress.fraction !== undefined
+    ? Math.round(props.progress.fraction * 100) : undefined);
+  return (
+    <Progress
+      testID={`tools-catalog-${props.entry.id}-progress`}
+      size="sm"
+      value={percent()}
+      label={progressText(props.progress)}
+      valueText={percent() === undefined ? "" : t("tools.install.percent", { value: formatNumber(percent()!) })}
+      accessibilityLabel={t("tools.install.progressNamed", { name: title(props.entry) })}
+      class="mt-1"
+    />
   );
 }
 
@@ -224,6 +219,7 @@ function EntryCard(props: {
 }) {
   const id = () => props.entry.id;
   const plan = () => (props.entry.status === "needs_program" && props.entry.install?.supported === true ? props.entry.install : undefined);
+  const running = () => (installRunning(props.entry) ? props.entry.progress : undefined);
   const failed = () => (props.entry.progress?.state === "failed" && props.entry.progress.error !== "cancelled" ? props.entry.progress.error : undefined);
   return (
     <View testID={`tools-catalog-${id()}`} class="w-56 overflow-hidden rounded-xl border border-border bg-card">
@@ -245,54 +241,57 @@ function EntryCard(props: {
             {t(`tools.catalog.category.${props.entry.category}`)}
           </Badge>
           <If
-            when={props.entry.status === "added"}
-            else={props.entry.status === "needs_program" ? (
-              <If when={plan() !== undefined}>
-                <If
-                  when={installRunning(props.entry)}
-                  else={
-                    <Button
-                      testID={`tools-catalog-${id()}-install`}
-                      variant={failed() === undefined ? "default" : "outline"}
-                      size="sm"
-                      disabled={props.busy}
-                      accessibilityLabel={t("tools.install.buttonNamed", { name: title(props.entry) })}
-                      onPress={props.onInstall}
-                    >
-                      {failed() === undefined ? t("tools.install.button") : t("common.retry")}
-                    </Button>
-                  }
-                >
-                  <Button testID={`tools-catalog-${id()}-cancel`} variant="ghost" size="sm" onPress={props.onCancel}>
-                    {t("common.cancel")}
+            when={!running()}
+            else={
+              <Button testID={`tools-catalog-${id()}-cancel`} variant="ghost" size="sm" onPress={props.onCancel}>
+                {t("common.cancel")}
+              </Button>
+            }
+          >
+            <If
+              when={props.entry.status === "added"}
+              else={props.entry.status === "needs_program" ? (
+                <If when={plan() !== undefined}>
+                  <Button
+                    testID={`tools-catalog-${id()}-install`}
+                    variant={failed() === undefined ? "default" : "outline"}
+                    size="sm"
+                    disabled={props.busy}
+                    accessibilityLabel={t("tools.install.buttonNamed", { name: title(props.entry) })}
+                    onPress={props.onInstall}
+                  >
+                    {failed() === undefined ? t("tools.install.button") : t("common.retry")}
                   </Button>
                 </If>
-              </If>
-            ) : (
-              <Button
-                testID={`tools-catalog-${id()}-add`}
-                variant="outline"
-                size="sm"
-                disabled={props.busy}
-                accessibilityLabel={t("tools.catalog.addNamed", { name: title(props.entry) })}
-                onPress={props.onAdd}
-              >
-                <If when={props.adding}>
-                  <Spinner />
-                </If>
-                {t("tools.catalog.add")}
-              </Button>
-            )}
-          >
-            <View testID={`tools-catalog-${id()}-added`}>
-              <Badge variant="success">
-                <Icon name="check" />
-                {t("tools.catalog.added")}
-              </Badge>
-            </View>
+              ) : (
+                <Button
+                  testID={`tools-catalog-${id()}-add`}
+                  variant="outline"
+                  size="sm"
+                  disabled={props.busy}
+                  accessibilityLabel={t("tools.catalog.addNamed", { name: title(props.entry) })}
+                  onPress={props.onAdd}
+                >
+                  <If when={props.adding}>
+                    <Spinner />
+                  </If>
+                  {t("tools.catalog.add")}
+                </Button>
+              )}
+            >
+              <View testID={`tools-catalog-${id()}-added`}>
+                <Badge variant="success">
+                  <Icon name="check" />
+                  {t("tools.catalog.added")}
+                </Badge>
+              </View>
+            </If>
           </If>
         </View>
-        <If when={props.entry.status === "needs_program"}>
+        <If when={running()}>
+          {(progress) => <InstallProgress entry={props.entry} progress={progress()} />}
+        </If>
+        <If when={props.entry.status === "needs_program" && running() === undefined}>
           <If
             when={plan()}
             else={
@@ -304,7 +303,7 @@ function EntryCard(props: {
               </View>
             }
           >
-            {(supported) => <InstallLine entry={props.entry} plan={supported()} busy={props.busy} onInstall={props.onInstall} />}
+            {(supported) => <InstallNeeds entry={props.entry} plan={supported()} busy={props.busy} onInstall={props.onInstall} />}
           </If>
         </If>
         <If when={failed()}>

@@ -72,6 +72,8 @@ export type CatalogInstallErrorCode = 'network' | 'checksum' | 'disk_full' | 'un
 
 export interface CatalogInstallProgress {
   readonly state: 'queued' | 'downloading' | 'installing' | 'failed';
+  /** What the running step installs; absent while queued and while the skill itself is being added. */
+  readonly kind?: CatalogInstallKind;
   readonly step: number;
   readonly steps: number;
   readonly fraction?: number;

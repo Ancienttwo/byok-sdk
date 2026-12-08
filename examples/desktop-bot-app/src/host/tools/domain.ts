@@ -207,7 +207,7 @@ export function toolsDomain(
           }
           transfer = { controller: new AbortController(), consumers };
           await dependencies.install(kind, specs ?? [], (state, fraction) => {
-            setProgress(id, { state, step, steps, ...(fraction === undefined ? {} : { fraction }) });
+            setProgress(id, { state, kind, step, steps, ...(fraction === undefined ? {} : { fraction }) });
           }, transfer.controller.signal);
           transfer = undefined;
         }

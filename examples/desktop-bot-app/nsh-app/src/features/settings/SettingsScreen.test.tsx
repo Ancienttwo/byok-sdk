@@ -637,7 +637,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       if (method === "settings.skills") return { revision: "r1", skills: [] };
       if (method === "tools.catalog") return { entries };
       if (method !== "tools.install") return null;
-      entries = entries.map((entry) => ({ ...entry, progress: { state: "downloading", step: 2, steps: 3, fraction: 0.42 } }));
+      entries = entries.map((entry) => ({ ...entry, progress: { state: "downloading", kind: "libreoffice", step: 2, steps: 3, fraction: 0.42 } }));
       return { queued: true };
     });
     await app.waitFor("id:tools-catalog-pdf-needs");
@@ -656,8 +656,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:tools-catalog-pdf-progress >> text:42%")).toBe(true);
     expect(app.shows("id:tools-catalog-pdf-install")).toBe(false);
 
+    // Everything installed, the skill itself still being added: the card is addable but keeps its bar and Cancel.
+    entries = entries.map(({ install: _plan, ...entry }) => ({ ...entry, status: "addable", missing: [], progress: { state: "installing", step: 3, steps: 3 } }));
+    await app.waitUntil(() => app.shows("id:tools-catalog-pdf-progress >> text:Installed, adding…"));
+    expect(app.shows("id:tools-catalog-pdf-cancel")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-add")).toBe(false);
+
     const skillReads = count(calls, "settings.skills");
-    entries = entries.map(({ progress: _done, install: _plan, ...entry }) => ({ ...entry, status: "added", missing: [] }));
+    entries = entries.map(({ progress: _done, ...entry }) => ({ ...entry, status: "added" }));
     // The card reads its progress every second while it installs.
     await app.waitFor("id:tools-catalog-pdf-installed");
     expect(app.shows("id:tools-catalog-pdf-added")).toBe(true);
