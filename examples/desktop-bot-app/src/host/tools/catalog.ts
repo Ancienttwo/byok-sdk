@@ -16,8 +16,9 @@ import type { CatalogCategory, CatalogEntryView, CatalogProgram, CatalogPublishe
  *
  * Only skills that need no key and no sign-in are listed: the SDK's user toolsets cannot take a key yet. Every skill
  * must fit the SDK's skill pack rules (128 files, 4 MiB, 256 KiB a file, safe relative names); the limits were raised
- * for Anthropic's Excel, Word and PowerPoint skills (owner 2026-12-08). Their helper scripts run with whatever the AI
- * already uses (Python and its libraries); the app installs nothing for them.
+ * for Anthropic's Excel, Word and PowerPoint skills (owner 2026-12-08). An entry lists the programs and Python packages
+ * it runs (`needs`); the Host checks this computer and a card that lacks one says so and cannot be added. The app
+ * installs none of them.
  */
 export interface CatalogFile {
   readonly path: string;
@@ -70,6 +71,8 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: 'xlsx', category: 'data', publisher: 'anthropic', verified: true, featured: true, addedOn: '2026-12-08',
+    // SKILL.md › Dependencies: openpyxl and pandas, and LibreOffice for the mandatory formula recalculation.
+    needs: { programs: ['soffice'], python: [{ module: 'openpyxl', package: 'openpyxl' }, { module: 'pandas', package: 'pandas' }] },
     source: {
       ...ANTHROPIC_SKILLS,
       folder: 'skills/xlsx',
@@ -132,6 +135,12 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: 'docx', category: 'docs', publisher: 'anthropic', verified: true, featured: true, addedOn: '2026-12-08',
+    // SKILL.md › Dependencies: the docx npm package (installed by the AI on first use), pandoc, LibreOffice and Poppler;
+    // its editing scripts import defusedxml and lxml.
+    needs: {
+      programs: ['node', 'pandoc', 'soffice', 'pdftoppm'],
+      python: [{ module: 'defusedxml', package: 'defusedxml' }, { module: 'lxml', package: 'lxml' }],
+    },
     source: {
       ...ANTHROPIC_SKILLS,
       folder: 'skills/docx',
@@ -202,6 +211,17 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   {
     id: 'pptx', category: 'design', publisher: 'anthropic', verified: true, featured: true, addedOn: '2026-12-08',
+    // SKILL.md › Dependencies: pptxgenjs (npm, installed by the AI on first use), LibreOffice and Poppler for the
+    // required visual check; python-pptx, Pillow, defusedxml and lxml for its scripts.
+    needs: {
+      programs: ['node', 'soffice', 'pdftoppm'],
+      python: [
+        { module: 'pptx', package: 'python-pptx' },
+        { module: 'PIL', package: 'Pillow' },
+        { module: 'defusedxml', package: 'defusedxml' },
+        { module: 'lxml', package: 'lxml' },
+      ],
+    },
     source: {
       ...ANTHROPIC_SKILLS,
       folder: 'skills/pptx',
