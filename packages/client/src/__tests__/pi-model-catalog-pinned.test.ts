@@ -4,7 +4,7 @@ import os from 'node:os';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
+import { clampThinkingLevel, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all';
 import { CompatSchemasByApi } from '@earendil-works/pi-ai/providers/compat-schema';
 import { MODEL_THINKING_LEVELS } from '@earendil-works/pi-ai/providers/model-schema';
@@ -16,7 +16,7 @@ import { PI_MODEL_CATALOG_FILE, pinnedPiAi, renderPiModelCatalog } from '../../.
 import { PI_MODEL_CATALOG, PI_MODEL_CATALOG_PI_AI_VERSION } from '../../../keys/src/pi-model-catalog.generated';
 import { piModelConfigFromPinnedCatalog } from '../../../keys/src/pi-model-catalog';
 import {
-  PI_COMPAT_KEYS_BY_API, PI_MODEL_APIS, PI_THINKING_LEVELS, piSupportedThinkingLevels, type PiModelApi,
+  PI_COMPAT_KEYS_BY_API, PI_MODEL_APIS, PI_THINKING_LEVELS, piClampThinkingLevel, piSupportedThinkingLevels, type PiModelApi,
 } from '../../../keys/src/pi-model-config';
 import { buildPiProviderProjection } from '../../../keys/src/pi-provider-projection';
 import { MODEL_PROVIDER_VENDORS, type ModelProviderVendorId } from '../../../keys/src/provider-catalog';
@@ -150,6 +150,21 @@ describe('keys Pi model catalog against the pinned pi-ai', () => {
         const config = { reasoning, ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }) };
         expect([config, piSupportedThinkingLevels(config as never)])
           .toEqual([config, getSupportedThinkingLevels(config as never)]);
+      }
+    }
+  });
+
+  it("restates Pi's clamp rule for every requested level and offered set", () => {
+    // Every subset of the levels, as a bitmask; the empty set is outside the
+    // restatement, where Pi answers `off` and keys answers `null`.
+    for (let mask = 1; mask < 1 << PI_THINKING_LEVELS.length; mask += 1) {
+      const available = PI_THINKING_LEVELS.filter((_, index) => (mask >> index) & 1);
+      const thinkingLevelMap = Object.fromEntries(PI_THINKING_LEVELS.map((level) => [level, available.includes(level) ? level : null]));
+      const model = { reasoning: true, thinkingLevelMap };
+      expect(getSupportedThinkingLevels(model as never)).toEqual(available);
+      for (const level of PI_THINKING_LEVELS) {
+        expect([available, level, piClampThinkingLevel(available, level)])
+          .toEqual([available, level, clampThinkingLevel(model as never, level)]);
       }
     }
   });

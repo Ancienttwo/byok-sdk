@@ -5,6 +5,7 @@ import {
   PI_MODEL_APIS,
   PI_OPENAI_COMPATIBLE_APIS,
   PiModelConfigSchema,
+  piClampThinkingLevel,
   piSupportedThinkingLevels,
   type PiModelApi,
   type PiModelConfig,
@@ -477,18 +478,17 @@ function modelAllowed(draft: ModelRouteDraft, model: string, policy: ModelRouteP
 }
 
 /**
- * `off` when it is the model's only level, as the schema then requires; Pi's
- * own default level when the model supports it; otherwise no level, so the
- * user chooses one. `keep` retains a current level the model supports; a Host
- * entry's `declared` level comes next, before those rules.
+ * The level Pi itself would run the model at: its default level, clamped to
+ * the model's levels as Pi clamps it, so `off` for a model whose only level is
+ * `off`. No level only when the model offers none. `keep` retains a current
+ * level the model supports; a Host entry's `declared` level comes next.
  */
 function withDefaultThinking(
   draft: ModelRouteDraft, levels: readonly PiThinkingLevel[], keep: boolean, declared?: PiThinkingLevel,
 ): ModelRouteDraft {
   if (keep && draft.thinking_level !== null && levels.includes(draft.thinking_level)) return draft;
   if (declared !== undefined) return { ...draft, thinking_level: declared };
-  if (levels.length === 1 && levels[0] === 'off') return { ...draft, thinking_level: 'off' };
-  return { ...draft, thinking_level: levels.includes(PI_DEFAULT_THINKING_LEVEL) ? PI_DEFAULT_THINKING_LEVEL : null };
+  return { ...draft, thinking_level: piClampThinkingLevel(levels, PI_DEFAULT_THINKING_LEVEL) };
 }
 
 function visibleFields(draft: ModelRouteDraft): Set<ModelRouteField> {
