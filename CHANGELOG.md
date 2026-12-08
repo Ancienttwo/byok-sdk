@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
+
 ## 0.50.0 — 2026-12-08 (candidate)
 
 [Candidate notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
