@@ -1524,6 +1524,7 @@
   "composer.skills.title": "Skills",
   "composer.skills.list": "This Bot's skills",
   "composer.skills.option": "Use the skill “%{skill}”",
+  "composer.skills.clear": "Drop the skill “%{skill}”",
   "composer.skills.hint": "%{up} and %{down} move, %{choose} picks a skill",
   "composer.skills.loading": "Loading skills…",
   "composer.skills.none": "This Bot has no matching skill.",
