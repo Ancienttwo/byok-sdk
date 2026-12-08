@@ -18,13 +18,13 @@ import {
 } from '../protocol.ts';
 import { browserRuntimePaths, ensurePrivateDir } from '../private-dir.ts';
 import { backendEnvironment, stateDirectories } from './environment.ts';
-import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
+import { McpAbortedError, McpBackendGoneError, McpTimeoutError, type McpStdioClient, type McpToolResult } from './mcp-client.ts';
 import { findBrowserSnapshotTarget, truncateUtf8 } from './observations.ts';
 import {
   canonicalOrigin, detectIrreversibleAction, formatSiteGrantSummary, formatSiteHighRiskSummary, hasGrant,
 } from './permissions.ts';
 import {
-  diagnostic, failureReport, filterAllowedArgs, mapActionError, mapMcpError, normalizedShotOf, startBackend,
+  diagnostic, failureReport, filterAllowedArgs, mapMcpError, normalizedShotOf, outcomeUnknownReport, startBackend,
   type EffectSession, type StartRefusal, type ToolCallControl,
 } from './session.ts';
 
@@ -156,10 +156,6 @@ class BrowserSession implements EffectSession {
     this.#callTimeoutMs = callTimeoutMs;
   }
 
-  get alive(): boolean {
-    return this.#client.alive;
-  }
-
   async call(
     callId: string,
     tool: string,
@@ -214,13 +210,15 @@ class BrowserSession implements EffectSession {
     try {
       return await this.#dispatch(callId, tool, filtered, targetOrigin, spec, control.signal);
     } catch (error) {
+      if (error instanceof McpAbortedError || error instanceof McpTimeoutError || error instanceof McpBackendGoneError) {
+        this.#launched = false;
+      }
       return mapMcpError(callId, tool, error, targetOrigin ?? this.#currentOrigin);
     }
   }
 
   async close(): Promise<void> {
-    // A backend that is gone cannot be asked; the Host's session cleanup ends the browser daemon.
-    if (this.#client.alive) await this.#callBackend(BROWSER_TOOLS.close, {}, BACKEND_TIMEOUT_MS).catch(() => undefined);
+    await this.#callBackend(BROWSER_TOOLS.close, {}, BACKEND_TIMEOUT_MS).catch(() => undefined);
     await this.#client.close();
   }
 
@@ -332,7 +330,10 @@ class BrowserSession implements EffectSession {
     try {
       result = await this.#callBackend(tool, backendArgs, BACKEND_TIMEOUT_MS, signal);
     } catch (error) {
-      return mapActionError(callId, tool, spec.access, error, targetOrigin ?? this.#currentOrigin);
+      // Every other failure, including a read's timeout, is mapped by `call`.
+      if (!(error instanceof McpTimeoutError) || spec.access === 'read') throw error;
+      this.#launched = false;
+      return outcomeUnknownReport(callId, tool, targetOrigin ?? this.#currentOrigin);
     }
     if (result.isError || responseOf(result)?.success === false) {
       if (isUnknownOutcome(result)) this.#launched = false;

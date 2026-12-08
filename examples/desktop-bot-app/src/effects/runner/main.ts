@@ -3,8 +3,6 @@
  * 1. With no arguments: runs one isolated browser (`agent-browser`) or desktop (`cua-driver`) session process.
  *    Speaks JSON lines on stdin/stdout: `open` -> `ready` | `refused`; `call` -> optional `authorize` / `authorization`
  *    round-trip -> `result`; `abort` cancels an in-flight call; `close` or stdin EOF closes the backend cleanly.
- *    A call that leaves the backend gone (stopped after a timeout or abort, or exited) ends with
- *    `result` + `sessionEnds: true`, and the runner exits.
  * 2. With `mcp <browser|desktop> <serverUrl> [contextFile]`: serves the controlled stdio MCP proxy mounted via
  *    `DaemonConfig.hostReservedToolsets` and `readerToolsetDefaults`.
  */
@@ -125,8 +123,6 @@ export async function runEffectsRunner(args: readonly string[], options: RunnerO
 
   let current: ActiveCall | undefined;
   let exitCode = 0;
-  let endSession!: () => void;
-  const sessionEnded = new Promise<'ended'>(resolve => { endSession = () => resolve('ended'); });
 
   const cancelCurrent = (reason: string) => {
     if (current === undefined) return;
@@ -137,8 +133,7 @@ export async function runEffectsRunner(args: readonly string[], options: RunnerO
   };
 
   for (;;) {
-    const message = await Promise.race([sessionEnded, next()]);
-    if (message === 'ended') break;
+    const message = await next();
     if (message === 'eof' || message === 'invalid' || message.type === 'close') {
       if (message === 'invalid') {
         diagnostic('the Host sent an invalid message; closing the session');
@@ -188,14 +183,7 @@ export async function runEffectsRunner(args: readonly string[], options: RunnerO
       signal: controller.signal,
       requestAuthorization,
     })
-      .then(result => {
-        if (session.alive) {
-          send({ type: 'result', result });
-          return;
-        }
-        send({ type: 'result', result, sessionEnds: true });
-        endSession();
-      })
+      .then(result => send({ type: 'result', result }))
       .catch((error: Error) => diagnostic(`call ${active.callId} produced no result: ${error.message}`))
       .finally(() => {
         if (current === active) current = undefined;

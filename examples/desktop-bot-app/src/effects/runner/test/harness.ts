@@ -15,8 +15,9 @@ const ENTRY = path.join(here, 'entry.ts');
 const FAKE = path.join(here, 'fake-backend.mjs');
 
 export interface LogEntry {
-  readonly kind: 'start' | 'message' | 'eof';
+  readonly kind: 'start' | 'message' | 'reply' | 'eof';
   readonly pid?: number;
+  readonly name?: string;
   readonly argv?: readonly string[];
   readonly cwd?: string;
   readonly env?: Record<string, string>;
@@ -139,7 +140,7 @@ export class Runner {
       readonly grants?: readonly string[];
       readonly onAuthorize?: (prompt: AuthorizePrompt) => { readonly approved: boolean; readonly reason?: string };
     } = {},
-  ): Promise<{ readonly report: ToolCallReport; readonly prompts: readonly AuthorizePrompt[]; readonly sessionEnds: boolean }> {
+  ): Promise<{ readonly report: ToolCallReport; readonly prompts: readonly AuthorizePrompt[] }> {
     const callId = options.callId ?? `call-${Math.random().toString(36).slice(2)}`;
     const prompts: AuthorizePrompt[] = [];
     this.send({ type: 'call', callId, tool, arguments: args, grants: [...(options.grants ?? [])] });
@@ -157,7 +158,7 @@ export class Runner {
         continue;
       }
       if (message.type !== 'result') throw new Error(`expected result, got ${message.type}`);
-      return { report: message.result, prompts, sessionEnds: message.sessionEnds === true };
+      return { report: message.result, prompts };
     }
   }
 

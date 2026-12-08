@@ -63,14 +63,14 @@ async function openDesktop(scenario = cuaScenario(), toolTimeoutMs?: number): Pr
 
 const callNames = (backend: FakeBackend) => backend.calls().map(call => call.name);
 
-/** A runner-side deadline the fake backend's `delayMs` overruns; the fake ignores `notifications/cancelled`. */
+/** A runner-side deadline that the fake backend's `delayMs` overruns; the fake ignores `notifications/cancelled`. */
 const SHORT_TIMEOUT_MS = 300;
-const STUCK = 60_000;
-/** True once the backend process is gone; the runner reaps it before answering. */
-const backendGone = (backend: FakeBackend) => {
-  try { process.kill(backend.log().find(entry => entry.kind === 'start')!.pid!, 0); } catch { return true; }
-  return false;
+const LATE_MS = 1_000;
+const backendAlive = (backend: FakeBackend) => {
+  try { process.kill(backend.log().find(entry => entry.kind === 'start')!.pid!, 0); } catch { return false; }
+  return true;
 };
+const repliedTo = (backend: FakeBackend, tool: string) => backend.log().some(entry => entry.kind === 'reply' && entry.name === tool);
 
 it('sends a fresh task assertion with each effects MCP call', async () => {
   const issuer = 'http://127.0.0.1:43123';
@@ -243,15 +243,12 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner (agent-browse
     expect(svgShot.report.shot).toBeUndefined();
   });
 
-  it('stops a backend whose write timed out, reports outcome_unknown, and exits', { timeout: 15_000 }, async () => {
-    const { runner: started, backend } = await openBrowser(browserScenario({ delayMs: { agent_browser_click: STUCK } }), SHORT_TIMEOUT_MS);
+  it('reports outcome_unknown for a write that timed out', async () => {
+    const { runner: started } = await openBrowser(browserScenario({ delayMs: { agent_browser_click: LATE_MS } }), SHORT_TIMEOUT_MS);
     await started.call('agent_browser_open', { url: `${A}/` }, { grants: [A] });
-    const { report, sessionEnds } = await started.call('agent_browser_click', { selector: '@e1' }, { grants: [A] });
-    expect(backendGone(backend)).toBe(true);
+    const { report } = await started.call('agent_browser_click', { selector: '@e1' }, { grants: [A] });
     expect(report).toMatchObject({ ok: false, code: 'outcome_unknown', target: A });
     expect(report.text).toContain('Do not retry blindly');
-    expect(sessionEnds).toBe(true);
-    expect(await started.exited).toBe(0);
   });
 
   it('closes the browser session explicitly via agent_browser_close on close and stdin EOF', async () => {
@@ -354,32 +351,34 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner (cua-driver M
     expect(callNames(backend).filter(name => name !== 'check_permissions')).toEqual(['get_window_state']);
   });
 
-  it('stops a backend whose write timed out, reports outcome_unknown, and exits', { timeout: 15_000 }, async () => {
-    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { type_text: STUCK } }), SHORT_TIMEOUT_MS);
-    const { report, sessionEnds } = await started.call('type_text', { pid: 101, text: 'hello' }, { grants: ['Notes'] });
-    expect(backendGone(backend)).toBe(true);
+  it('reports outcome_unknown for a write that timed out, leaves the backend running, and ignores its late reply', async () => {
+    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { type_text: LATE_MS } }), SHORT_TIMEOUT_MS);
+    const { report } = await started.call('type_text', { pid: 101, text: 'hello' }, { grants: ['Notes'] });
     expect(report).toMatchObject({ ok: false, code: 'outcome_unknown', target: 'Notes' });
     expect(report.text).toContain('Do not retry blindly');
-    expect(sessionEnds).toBe(true);
-    expect(await started.exited).toBe(0);
+    expect(backendAlive(backend)).toBe(true);
+
+    await vi.waitFor(() => expect(repliedTo(backend, 'type_text')).toBe(true), { timeout: 3_000 });
+    const after = await started.call('list_apps');
+    expect(after.report).toMatchObject({ ok: true });
+    expect(after.report.text).toContain('Calculator');
+    // The backend read the cancellation only once it finished, as cua-driver does.
+    expect(backend.log().some(entry => entry.message?.method === 'notifications/cancelled')).toBe(true);
   });
 
-  it('stops a backend whose read timed out and keeps tool_failed', { timeout: 15_000 }, async () => {
-    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { list_windows: STUCK } }), SHORT_TIMEOUT_MS);
-    const { report, sessionEnds } = await started.call('list_windows');
-    expect(backendGone(backend)).toBe(true);
+  it('keeps tool_failed for a read that timed out', async () => {
+    const { runner: started } = await openDesktop(cuaScenario({ delayMs: { list_windows: LATE_MS } }), SHORT_TIMEOUT_MS);
+    const { report } = await started.call('list_windows');
     expect(report).toMatchObject({ ok: false, code: 'tool_failed', text: 'list_windows did not answer in time' });
-    expect(sessionEnds).toBe(true);
   });
 
-  it('stops the backend of an aborted in-flight write before answering aborted', { timeout: 15_000 }, async () => {
-    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { type_text: STUCK } }));
+  it('answers aborted for a write cancelled in flight and leaves the backend running', async () => {
+    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { type_text: LATE_MS } }));
     started.send({ type: 'call', callId: 'typing', tool: 'type_text', arguments: { pid: 101, text: 'hello' }, grants: ['Notes'] });
     await vi.waitFor(() => expect(callNames(backend)).toContain('type_text'));
     started.send({ type: 'abort', callId: 'typing' });
-    const answer = await started.next();
-    expect(backendGone(backend)).toBe(true);
-    expect(answer).toMatchObject({ type: 'result', sessionEnds: true, result: { ok: false, code: 'aborted' } });
+    expect(await started.next()).toMatchObject({ type: 'result', result: { ok: false, code: 'aborted' } });
+    expect(backendAlive(backend)).toBe(true);
   });
 
   it('drops SVG screenshots from cua-driver while keeping accessibility text', async () => {

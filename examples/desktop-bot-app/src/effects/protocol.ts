@@ -653,12 +653,7 @@ export type RunnerToHost =
       readonly highRisk: boolean;
       readonly summary: string;
     }
-  | {
-      readonly type: 'result';
-      readonly result: ToolCallReport;
-      /** The backend is gone and the runner exits after this message; the Host opens a fresh session for later calls. */
-      readonly sessionEnds?: true;
-    };
+  | { readonly type: 'result'; readonly result: ToolCallReport };
 
 const effectErrorCodeSchema = z.enum(EFFECT_ERROR_CODES);
 
@@ -688,7 +683,7 @@ export const runnerToHostSchema = z.discriminatedUnion('type', [
     highRisk: z.boolean(),
     summary: z.string().min(1).max(1000),
   }),
-  z.strictObject({ type: z.literal('result'), result: toolCallReportSchema, sessionEnds: z.literal(true).optional() }),
+  z.strictObject({ type: z.literal('result'), result: toolCallReportSchema }),
 ]);
 
 /** Longest stdout line the Host accepts from a runner: one canonical PNG plus bounded text and framing. */

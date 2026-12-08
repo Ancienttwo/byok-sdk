@@ -18,7 +18,6 @@
 //   setsid-daemon       `open` starts a detached (setsid) fake agent-browser daemon + fake Chrome with its Unix socket
 //   setsid-daemon-hang  like setsid-daemon, but the daemon ignores socket `close`
 //   touch-runtime       `open` writes a runtime marker file inside `config.runtimeDir/t` before sending `ready`
-//   ends-session=<tool> a call of <tool> answers `outcome_unknown` with `sessionEnds: true`, then the runner exits
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -28,7 +27,6 @@ const [log, ...modes] = process.argv.slice(2);
 const has = mode => modes.includes(mode);
 const delayMs = Number(modes.find(mode => mode.startsWith('delay='))?.slice(6) ?? 0);
 const readyDelayMs = Number(modes.find(mode => mode.startsWith('ready-delay='))?.slice(12) ?? 0);
-const endsSessionTool = modes.find(mode => mode.startsWith('ends-session='))?.slice(13);
 const note = event => appendFileSync(log, `${JSON.stringify({ pid: process.pid, at: Date.now(), ...event })}\n`);
 const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
 
@@ -72,13 +70,6 @@ function executeCall(message) {
   note({ event: 'backend-call', callId, tool, arguments: args });
   const target = sessionBackend === 'agent-browser' ? originOf(args) : appOf(args);
   const finish = () => {
-    if (tool === endsSessionTool) {
-      current = undefined;
-      note({ event: 'call-end', callId, ok: false, code: 'outcome_unknown' });
-      send({ type: 'result', result: { callId, ok: false, code: 'outcome_unknown', text: `${tool} timed out after starting`, untrusted: false }, sessionEnds: true });
-      process.stdout.write('', () => process.exit(0));
-      return;
-    }
     const shot = has('bad-shot')
       ? { png: Buffer.from('GIF89a-not-a-png-at-all-padding-xx').toString('base64'), width: 2, height: 1 }
       : (has('shot') || tool === 'agent_browser_screenshot' || tool === 'get_desktop_state')

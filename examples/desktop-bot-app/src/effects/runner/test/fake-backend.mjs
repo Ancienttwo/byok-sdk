@@ -208,6 +208,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (delay) await sleep(delay);
     if (scenario.exitOn === name) process.exit(3);
     reply(browser ? browserCall(name, args) : cuaCall(name, args));
+    log({ kind: 'reply', name });
   }
 }
 log({ kind: 'eof' });

@@ -17,13 +17,13 @@ import {
   OBSERVATION_MAX_BYTES, type DesktopSessionConfig, type ToolCallReport,
 } from '../protocol.ts';
 import { backendEnvironment, LINUX_DESKTOP_VARIABLES, stateDirectories } from './environment.ts';
-import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
+import { McpTimeoutError, type McpStdioClient, type McpToolResult } from './mcp-client.ts';
 import { truncateUtf8 } from './observations.ts';
 import {
   detectIrreversibleAction, formatAppGrantSummary, formatAppHighRiskSummary, hasGrant, isHighRiskDesktopHotkey,
 } from './permissions.ts';
 import {
-  failureReport, filterAllowedArgs, mapActionError, mapMcpError, normalizedShotOf, startBackend, TOOL_TIMEOUT_MS,
+  failureReport, filterAllowedArgs, mapMcpError, normalizedShotOf, outcomeUnknownReport, startBackend, TOOL_TIMEOUT_MS,
   type EffectSession, type StartRefusal, type ToolCallControl,
 } from './session.ts';
 
@@ -100,10 +100,6 @@ class DesktopSession implements EffectSession {
     this.backendVersion = backendVersion;
     this.#platform = platform;
     this.#toolTimeoutMs = toolTimeoutMs;
-  }
-
-  get alive(): boolean {
-    return this.#client.alive;
   }
 
   async call(
@@ -202,7 +198,8 @@ class DesktopSession implements EffectSession {
         ...(shot === undefined ? {} : { shot }),
       };
     } catch (error) {
-      return mapActionError(callId, tool, spec.access, error, targetApp);
+      if (error instanceof McpTimeoutError && spec.access !== 'read') return outcomeUnknownReport(callId, tool, targetApp);
+      return mapMcpError(callId, tool, error, targetApp);
     }
   }
 

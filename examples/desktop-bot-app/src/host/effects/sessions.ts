@@ -5,8 +5,7 @@
  * parallel); desktop calls serialize Host-wide with a visible queue reason for waiting threads.
  *
  * A session ends SESSION_IDLE_MS after its last call finished, when the owner closes it, when its Bot is archived,
- * when its backend settings change, when the runner reports its backend gone, or when the Host closes. Nothing here
- * outlives the Host.
+ * when its backend settings change, or when the Host closes. Nothing here outlives the Host.
  */
 import { mkdir } from 'node:fs/promises';
 import { ensurePrivateDir } from '../../effects/private-dir.ts';
@@ -90,8 +89,6 @@ export interface EffectSessionsOptions {
 
 interface QueuedCall {
   readonly call: CallJob;
-  /** The session the call waits on; a call queued on a session whose backend is gone moves to its successor. */
-  session: Session;
   readonly done: (outcome: CallOutcome) => void;
   readonly outcome: Promise<CallOutcome>;
   authController?: AbortController;
@@ -144,10 +141,9 @@ export class EffectSessions {
     let resolve!: (outcome: CallOutcome) => void;
     const outcome = new Promise<CallOutcome>(settle => { resolve = settle; });
     let settled = false;
-    const onAbort = () => this.#abort(job.session, job);
+    const onAbort = () => this.#abort(session, job);
     const job: QueuedCall = {
       call,
-      session,
       outcome,
       done: result => {
         if (settled) return;
@@ -424,23 +420,7 @@ export class EffectSessions {
       return;
     }
     session.current = undefined;
-    // Closing before `done` keeps the pump from sending the next queued call to a runner that is exiting.
-    if (message.sessionEnds) this.#replace(session, 'The runner ended its session because its backend stopped');
     job.done({ kind: 'result', report: message.result });
-  }
-
-  /**
-   * Ends a session whose backend is gone and moves its queued calls, none of which ran, to a fresh session. A session
-   * already closing for another reason keeps its queue, which that close refuses.
-   */
-  #replace(session: Session, reason: string): void {
-    const queued = session.state === 'ready' && !this.#closed ? session.queue.splice(0) : [];
-    void this.#close(session, reason);
-    if (!queued.length) return;
-    const successor = this.#lease(session.key);
-    for (const job of queued) job.session = successor;
-    successor.queue.push(...queued);
-    void this.#pump(successor);
   }
 
   #abort(session: Session, job: QueuedCall): void {
