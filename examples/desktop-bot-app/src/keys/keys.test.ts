@@ -83,7 +83,7 @@ describe('keys form submission', () => {
     expect(outcome).toEqual({ receipt: { profile_ref: 'zai-main', secret_configured: true } });
   });
 
-  it('holds the section lock through the reload after a receipt and releases it after a refusal or a thrown error', async () => {
+  it('holds the section lock through the reload after a receipt or a refusal and releases it after a thrown error', async () => {
     const receipt = { receipt: { profile_ref: 'a' } as ProviderStatus };
     const trace: string[] = [];
     const setBusy = (busy: boolean) => trace.push(`busy:${busy}`);
@@ -92,7 +92,7 @@ describe('keys form submission', () => {
     expect(trace).toEqual(['busy:true', 'outcome', 'reload', 'busy:false']);
     trace.length = 0;
     await runLocked(setBusy, async () => ({ refusal: { message: 'no' } }), () => trace.push('outcome'), reload);
-    expect(trace).toEqual(['busy:true', 'outcome', 'busy:false']);
+    expect(trace).toEqual(['busy:true', 'outcome', 'reload', 'busy:false']);
     trace.length = 0;
     await expect(runLocked(setBusy, async () => { throw new Error('bridge'); }, () => trace.push('outcome'), reload)).rejects.toThrow('bridge');
     expect(trace).toEqual(['busy:true', 'busy:false']);
