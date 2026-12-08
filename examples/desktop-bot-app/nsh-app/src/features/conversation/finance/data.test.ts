@@ -114,7 +114,7 @@ test("a metric label stays as the data tool wrote it in every locale, and the ch
   }
 });
 
-test("a metric_table row carries its usual date and a cell only its own, never the snapshot's", () => {
+test("a metric_table row carries its usual date, unless it is the snapshot's, and an odd cell its own", () => {
   const dated = (value: string, date: string) => L.qualified(value, L.cellAsOf(date));
   const rows = lines("w09").slice(2);
   // market_cap is on the snapshot's date except TMSQ's (2026-11-20); the statements are FY2025 except TMSQ's half year.
@@ -126,6 +126,15 @@ test("a metric_table row carries its usual date and a cell only its own, never t
   expect(values[5]).toEqual([undefined, 11.4, 16.9, 13.2, undefined]);
   expect(values[1]!.slice(1).map((value) => typeof value)).toEqual(["number", "number", "number", "undefined"]);
   expect(values[0]![4]).toBeUndefined();
+});
+
+test("a metric_table cell on the snapshot's date is still dated in a row of another date", () => {
+  const item = financeFixture("w09");
+  if (item.component !== "metric_table") throw new Error("w09 is a metric_table");
+  const revenue = item.snapshot.cells.revenue!;
+  const odd = { ...item, snapshot: { ...item.snapshot, cells: { ...item.snapshot.cells, revenue: { ...revenue, TMSQ: { value: 6930, asOf: item.snapshot.asOf } } } } };
+  const cells = financeTables(odd, "en")[0]!.rows[1]!;
+  expect(cells[4]!.text).toBe(L.qualified("6.93B", L.cellAsOf(item.snapshot.asOf)));
 });
 
 test("the gap count of price_trend counts its null open, high, low and volume, and the other rules stay", () => {

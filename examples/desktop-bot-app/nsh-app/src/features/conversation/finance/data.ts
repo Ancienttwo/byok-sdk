@@ -119,7 +119,7 @@ function usualAsOf(cells: readonly ({ readonly asOf: string } | null | undefined
 
 /**
  * The metric_table rows as text, dated as fin-ui's metric table is (Q14): a row's usual date follows its label, a cell
- * shows its own date only when it differs from its row's, and neither repeats the snapshot's `asOf`.
+ * shows its own date only when it differs from its row's, and a row's label never repeats the snapshot's `asOf`.
  */
 function metricTableModel(item: Extract<FinanceItem, { component: "metric_table" }>, locale: RoleLocale): DataTableModel {
   const labels = LABELS[locale];
@@ -140,8 +140,9 @@ function metricTableModel(item: Extract<FinanceItem, { component: "metric_table"
         ...cells.map((cell) => {
           const shown = figureCell(metricFigure(metric, snapshot.unit, cell?.value), locale);
           if (!cell || cell.asOf === usual) return shown;
-          // A cell with its own date stays text, so the date goes with the number into a CSV.
-          return dated(typeof shown === "string" ? shown : shown.text, cell.asOf);
+          // A cell with its own date stays text, so the date goes with the number into a CSV. It is dated even on the
+          // snapshot's own date: what sets it apart is its row's date, which the label carries.
+          return labels.qualified(typeof shown === "string" ? shown : shown.text, labels.cellAsOf(cell.asOf));
         }),
       ];
     }),

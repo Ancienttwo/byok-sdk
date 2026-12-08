@@ -106,12 +106,12 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
     expect(app.shows("id:finance-more")).toBe(false);
   });
 
-  test("an event link opens only when links.ts allows its origin", async () => {
+  test("an event link opens only when links.ts allows its origin, and reads as plain text otherwise", async () => {
     const app = await launch();
     const link = `${body} >> role:link[Announcement on HKEXnews]`;
     await show(app, "w11");
-    await app.press(link);
-    expect(app.openedUrls()).toEqual([]);
+    expect(app.count(link)).toBe(0);
+    expect(app.shows(`${body} >> text:https://www.hkexnews.hk/index.htm`)).toBe(true);
 
     await app.press("id:links-allowed");
     await app.press(link);
@@ -121,14 +121,14 @@ describe("finance widget bodies (ADR-053 D1, D7.4, D7.7)", () => {
   test("key figures show each value with its change and what it compares with, and a missing value blank (ADR-056 D15)", async () => {
     const app = await launch();
     await show(app, "key figures");
-    for (const shown of ["Last close", "41.85", "▲ +1.23%", "Previous close", "124.56B", "▼ −1.24B", "14.2×", "4.6%", "▲ +0.3 pp"]) {
+    for (const shown of ["Last close", "41.85", "▲ +1.23%", "vs Previous close", "124.56B", "▼ −1.24B", "14.2×", "4.6%", "▲ +0.3 pp"]) {
       expect(app.shows(`id:finance-body >> text:${shown}`)).toBe(true);
     }
     // ROE has no value and no change: the tile is blank after its label and a screen reader hears No value.
     expect(app.count("id:finance-body >> label:No value")).toBe(1);
     expect(app.spanStyle("id:finance-body >> text:▲ +1.23%").color).toBe(color("light", "price-up"));
     await app.press("id:locale-zh-Hans");
-    expect(app.shows("id:finance-body >> text:Previous close")).toBe(true);
+    expect(app.shows("id:finance-body >> text:较Previous close")).toBe(true);
     expect(app.spanStyle("id:finance-body >> text:▲ +1.23%").color).toBe(color("light", "price-down"));
   });
 

@@ -10,9 +10,9 @@
     {
       "name": "fin-ui",
       "version": "0.0.0",
-      "source": "git+https://github.com/aimpact-inc/fin-ui?rev=d90fe172b5fe4c23ae5beb029d3262fcd9490eb5",
-      "commit": "d90fe172b5fe4c23ae5beb029d3262fcd9490eb5",
-      "dir": "github.com/aimpact-inc/fin-ui/d90fe172b5fe",
+      "source": "git+https://github.com/aimpact-inc/fin-ui?rev=75555bfb746a16b8116bc552bc1d236a150c6dfa",
+      "commit": "75555bfb746a16b8116bc552bc1d236a150c6dfa",
+      "dir": "github.com/aimpact-inc/fin-ui/0.0.0",
       "module": "fin-ui"
     }
   ]
