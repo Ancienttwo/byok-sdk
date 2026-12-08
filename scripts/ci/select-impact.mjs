@@ -552,6 +552,7 @@ const rootDocs = new Set(['README.md', 'CHANGELOG.md', 'AGENTS.md', 'CLAUDE.md',
 const rootCi = new Set(['.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/workflows/w5-runner-probe.yml', '.github/workflows/security-advisories.yml',
   '.github/workflows/runtime-contract-nightly.yml', '.github/workflows/client-retention-soak.yml', '.github/workflows/host-toolset-qualification.yml']);
 const sorted = values => [...values].sort();
+const helperPackFamilies = ['packageability-smoke', 'packaging-consistency', 'npm-release-pack', 'dataplane', 'release-pack-migrate', 'desktop'];
 // An unmapped path is a selector gap. Fix it with a reviewed mapping; a
 // feature PR never falls back to the complete release matrix.
 function requireMapping(path) {
@@ -893,8 +894,19 @@ export function selectImpact(paths, context = {}) {
     if (path === 'examples/desktop-bot-app/nsh-app/DESIGN.md') continue;
     if (path === 'examples/desktop-bot-app/nsh-app/src/ui/README.md') continue;
     if (/^(?:tsconfig(?:\.[a-z-]+)?\.json|vitest\.config\.[cm]?ts)$/.test(relative)) { dirs.add(dir); continue; }
-    if (dir === 'packages/client' && /^native\/agent-memory-fs\/.+\.(?:go|mod|sum)$/.test(relative)) {
-      dirs.add(dir); families.add('npm-release-pack'); continue;
+    if (dir === 'packages/client' && /^native\/agent-memory-fs\//.test(relative)) {
+      const rustSource = /^native\/agent-memory-fs\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/;
+      if (!rustSource.test(relative)) {
+        // The selector receives deleted paths on the cutover diff.
+        const cwd = context.cwd ?? process.cwd();
+        const retired = /^native\/agent-memory-fs\/(?:[a-z0-9_]+\.go|go\.mod)$/.test(relative);
+        const base = context.base;
+        if (!retired || !/^[a-f0-9]{40}$/.test(base ?? '') || existsSync(resolve(cwd, path))
+          || !execFileSync('git', ['ls-tree', '--name-only', base, '--', path], { cwd, encoding: 'utf8' }).trim()) requireMapping(path);
+      }
+      dirs.add(dir);
+      for (const family of helperPackFamilies) families.add(family);
+      continue;
     }
     if (dir === 'examples/desktop-bot-app'
       && /^native\/byok-shell\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/.test(relative)) {
@@ -918,7 +930,9 @@ export function selectImpact(paths, context = {}) {
       dirs.add(dir); continue;
     }
     if (dir === 'packages/client' && /^scripts\/(?:(?:build|check|verify|copy)-agent-memory-helper[^/]*|agent-memory-helper-source)\.[cm]?[jt]s$/.test(relative)) {
-      dirs.add(dir); families.add('npm-release-pack'); continue;
+      dirs.add(dir);
+      for (const family of helperPackFamilies) families.add(family);
+      continue;
     }
     // A workspace smoke script is accepted only when a platform family owns it.
     if (owned && /^scripts\/[a-z0-9-]+\.mjs$/.test(relative)) {

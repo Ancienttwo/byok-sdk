@@ -363,7 +363,7 @@ test('the two-user CI evidence gate refuses missing, skipped or failed cases (#2
 test('a platform family is selected only by a path it owns', () => {
   const owned = {
     'agent-memory-export-linux': 'packages/client/src/daemon/agent-memory-export.ts',
-    'agent-memory-helper-non-darwin': 'packages/client/native/agent-memory-fs/main.go',
+    'agent-memory-helper-non-darwin': 'packages/client/native/agent-memory-fs/src/main.rs',
     'agent-memory-helper': 'packages/client/src/daemon/agent-memory-intent.ts',
     'execution-recovery-native': 'packages/client/src/daemon/journal/sqlite-journal.ts',
     'adapter-lifecycle-smoke': 'packages/client/src/adapters/codex/codex-adapter.ts',
@@ -611,7 +611,6 @@ const suiteFamilies = new Set(['build-test', 'macos-client', 'dataplane']);
 // with its reason. Each entry must still occur in its job.
 const registeredJobInputs = {
   'agent-memory-helper': {
-    'packages/client/dist/native/agent-memory-fs/darwin-': 'build output that the macOS step compares with its own helper build',
     'packages/client/dist/native/agent-memory-fs/win32-x64.exe': 'build output that the Windows junction smoke runs',
   },
   desktop: {
@@ -676,11 +675,6 @@ test('family owners cover every test file and script their CI job runs', () => {
       for (const [, path] of run.matchAll(/(?:node|bun) ((?:packages|examples|templates|scripts)\/[\w./-]+\.mjs)/g)) { inputs.push(path); captured.add(path); }
       for (const [, path] of run.matchAll(/(?:^|\bbash )((?:packages|examples|templates|scripts)\/(?:[\w./-]|\$\{\{[^}]*\}\})+\.sh)/g)) { inputs.push(path); captured.add(path); }
       for (const [, path] of run.matchAll(/\bpwsh\b[^\n]*? -File (\S+)/g)) inputs.push(path);
-      if (/\bgo test\b/.test(run)) {
-        const directory = /^ {8}working-directory: (\S+)$/m.exec(step);
-        assert.ok(directory, `${family}: a go test step names no working-directory`);
-        inputs.push(`${directory[1]}/suite-probe.go`);
-      }
       if (/\bcargo test\b/.test(run)) {
         const directory = /^ {8}working-directory: (\S+)$/m.exec(step);
         assert.ok(directory, `${family}: a cargo test step names no working-directory`);
@@ -729,7 +723,7 @@ test('schema, native memory and SEA changes retain relevant qualification', () =
   const schema = selectImpact(['packages/cloud-dataplane/migrations/0010.sql']);
   assert.ok(schema.families.includes('dataplane'));
   assert.ok(schema.families.includes('release-pack-migrate'));
-  for (const path of ['packages/client/native/agent-memory-fs/main.go', 'templates/packaging/sea/build.sh', 'examples/packaging/src/index.ts']) {
+  for (const path of ['packages/client/native/agent-memory-fs/src/main.rs', 'templates/packaging/sea/build.sh', 'examples/packaging/src/index.ts']) {
     const impact = selectImpact([path]);
     assert.ok(impact.families.includes('packageability-smoke'));
     assert.ok(impact.families.includes('npm-release-pack'));

@@ -34,9 +34,10 @@ export const scriptTestInputs = Object.freeze({
   'scripts/release/agent-memory-helper-source.test.mjs': { inputs: [
     /^(?:package\.json|packages\/client\/package\.json)$/,
     /^scripts\/release\/(?:publish|pack-and-smoke)\.mjs$/,
-    /^packages\/client\/scripts\/(?:check-agent-memory-helper-build|agent-memory-helper-source)\.mjs$/,
-    /^packages\/client\/src\/util\/agent-memory-helper-release-pin\.ts$/,
-    /^packages\/client\/native\/agent-memory-fs\//,
+    /^packages\/client\/scripts\/(?:build-agent-memory-helper|check-agent-memory-helper-build|agent-memory-helper-source)\.mjs$/,
+    /^packages\/client\/src\/util\/agent-memory-helper-(?:digest|release-pin)\.ts$/,
+    /^packages\/client\/native\/agent-memory-fs\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|src\/.+\.rs)$/,
+    /^\.gitattributes$/,
   ] },
   'scripts/release/registry-contract.test.mjs': { inputs: [/^scripts\/release\/registry-expectations\.json$/] },
   'scripts/release/publish.test.mjs': { inputs: [/^scripts\/release\/publish\.mjs$/] },
