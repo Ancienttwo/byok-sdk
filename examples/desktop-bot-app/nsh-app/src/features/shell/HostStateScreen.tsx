@@ -13,6 +13,21 @@ import { HostStateMark } from "../../components/index.ts";
 /** The screen's copy: a refused store and a daemon halt are both a stopped Host, told apart for the user. */
 type HostScreenKind = "starting" | "restarting" | "refused" | "halted" | "failed";
 
+/**
+ * A stop the user can be told more about, read from the Host's reason (its codes are the SDK's, not words for people):
+ * another copy of the app's data holds this computer's sign-in (`store_not_bound`), or the device was removed from the
+ * account (`device_revoked`). Any other reason gets the screen's general line; the reason itself goes only into the
+ * problem report.
+ */
+export type StopCause = "otherCopy" | "removed";
+
+export function stopCause(host: SupervisedHostState | null): StopCause | null {
+  if (host?.state !== "stopped") return null;
+  if (/\bstore_not_bound\b/u.test(host.reason)) return "otherCopy";
+  if (/\bdevice_revoked\b/u.test(host.reason)) return "removed";
+  return null;
+}
+
 function screenKind(gate: HostGate, host: SupervisedHostState | null): HostScreenKind {
   if (gate !== "stopped") {
     return gate;
@@ -57,7 +72,9 @@ export function HostStateScreen(props: { gate: HostGate; host: SupervisedHostSta
           <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
             {copy("title")}
           </Text>
-          <Text class="text-sm text-muted-foreground text-center">{copy("body")}</Text>
+          <Text class="text-sm text-muted-foreground text-center">
+            {stopCause(props.host) === null ? copy("body") : t(`startup.cause.${stopCause(props.host)!}`, { product: brand.productName })}
+          </Text>
         </View>
         <If when={updateFailure()}>
           {(failure) => <UpdateFailureText failure={failure()} centered />}

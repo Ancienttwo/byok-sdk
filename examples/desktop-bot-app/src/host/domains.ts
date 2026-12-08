@@ -86,6 +86,8 @@ export interface HostContext {
   readonly server: ByokServer;
   readonly storeDir: string;
   readonly hostStorageRoot: string;
+  /** `HostCompositionOptions.reportsDir`: where Export problem report saves its file. */
+  readonly reportsDir?: string;
   /** The server exists before any domain, so its deliveries wait until the k8 domain binds the consumers, once. */
   readonly consumers: { bind(consumers: ServerConsumers): void };
   /** The widget toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
