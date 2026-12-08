@@ -145,10 +145,17 @@ export function turnContext<R extends ContextRoutine>(state: ContextState, histo
     result.historyWindow.omittedRejections = ownRejections.length - shared.rejectedActions.length;
     return fitHistory(result, result.room.messages, turn.request);
   }
-  // ADR-057 D7: when over budget, trim `main` thread-overview summaries first (latestReportSummary then openingRequest,
-  // least-urgent entries first), keeping thread id/title/status/reason/provider intact.
+  // ADR-057 D7: when over budget, trim `main` thread-overview summaries first (latestOwnerInput, latestReportSummary, then
+  // openingRequest, least-urgent entries first), keeping thread id/title/status/reason/provider intact.
   const trimFirst: Array<() => boolean> = [];
   if (overview.length) {
+    for (let i = overview.length - 1; i >= 0; i--) {
+      trimFirst.push(() => {
+        if (overview[i]!.latestOwnerInput === undefined) return false;
+        delete overview[i]!.latestOwnerInput;
+        return true;
+      });
+    }
     for (let i = overview.length - 1; i >= 0; i--) {
       trimFirst.push(() => {
         if (overview[i]!.latestReportSummary === undefined) return false;

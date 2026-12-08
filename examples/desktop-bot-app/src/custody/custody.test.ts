@@ -95,6 +95,19 @@ describe('custody child', () => {
     expect(catalog.choices).toEqual([{ id: 'pi', label: 'Pi', runtime: 'pi', mcpToolsets: true, skills: false, resources: false, keyProfile: false }, { id: 'pi:writer', label: 'Writer model', runtime: 'pi', mcpToolsets: true, skills: false, resources: false, keyProfile: true }]);
     expect(catalog.models['pi:writer']).toEqual(catalogEntryFor(profile!, catalog.models.pi!));
     expect(executionCatalog(brand, 'device', [claude], [profile!]).choices.map(choice => choice.id)).toEqual(['claude']);
+    // ADR-064 D2: a harness taking `subscription` selections adds one classified thread provider per built-in route on it,
+    // outside the Bot picker, so main can open threads on a fresh install.
+    const subscribed = { descriptor: { ...claude.descriptor, selectionModes: ['device-default', 'subscription'] } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
+    const withProviders = executionCatalog(brand, 'device', [subscribed], []);
+    expect(withProviders.choices.map(choice => choice.id)).toEqual(['claude']);
+    expect(withProviders.providers.map(choice => choice.id)).toEqual(['claude:opus', 'claude:fable', 'claude:haiku']);
+    expect(withProviders.models['claude:opus']).toMatchObject({ logicalModelId: 'opus',
+      payload: { target: { lane: 'harness', harnessId: 'claude', selection: { mode: 'subscription', modelId: 'opus' } } } });
+    expect(withProviders.models.claude!.logicalModelId).toBeUndefined();
+    expect((withProviders.models['claude:opus']!.payload.target as { effort?: string }).effort).toBeUndefined();
+    const effortful = { descriptor: { ...subscribed.descriptor, supportsEffort: true } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
+    expect(executionCatalog(brand, 'device', [effortful], []).models['claude:opus']!.payload.target).toMatchObject({ effort: 'high' });
+    expect(executionCatalog(brand, 'device', [claude], []).providers).toEqual([]);
     const colliding = { descriptor: { ...pi.descriptor, id: 'pi:writer' } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
     expect(() => executionCatalog(brand, 'device', [pi, colliding], [profile!])).toThrow('Runtime pi:writer collides with the keys profile writer');
     // A store that is neither absent nor accepted refuses with the store's own reason.
