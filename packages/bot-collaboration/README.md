@@ -519,6 +519,13 @@ these and when the Host closes. A settle after any of them is refused with
 starts a card at most once; no exactly-once external effect is claimed.
 
 The system rules are in `src/rules/schema.ts`. K4 carries them in the instruction.
+The instruction of the Bot's execution template is the Host's base instruction:
+K8 puts it after the role prompt of every frozen Bot Turn, before `Request:` and
+`ContextPack:` (`withHostInstruction`), so a Host can say how its product
+presents answers on every runtime. It must be text, and construction and
+`setModels` refuse one that leaves a Cross-Bot Turn over `instructionMaxBytes`.
+A sealed routine passes the same text to `host-kit` `botTurnInstruction` as
+`hostInstruction`.
 They require an acknowledgement and self delegation for long work. Final text
 uses messageEgress. Progress uses messageDraft or typed activity. A failed,
 cancelled, or missing-outcome continuation has a failed owner projection.

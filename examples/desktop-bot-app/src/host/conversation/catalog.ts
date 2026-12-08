@@ -3,6 +3,7 @@ import type { AgentEgressPolicy, RuntimeAdapter, RuntimeAdapterDescriptor } from
 import type { ModelProviderProfile } from '@byok-sdk/keys';
 import { MODEL_PROFILES } from '@byok-sdk/protocol';
 import { catalogEntryFor } from '../keys/catalog.ts';
+import { WIDGET_GUIDANCE, WIDGET_TOOLSET_ID } from '../widgets/protocol.ts';
 
 /**
  * The Agent egress policy of this Host. The daemon consumes only an offer carrying exactly its configured policy, so
@@ -33,7 +34,10 @@ export interface RolePresetCopy {
 }
 /** What the Host reads from the brand config for conversations. */
 export interface ConversationBrand {
-  /** The base instruction of every Turn; K8 adds the Bot persona context and its ContextPack. */
+  /**
+   * The brand's part of the base instruction of every Bot Turn. K8 puts the base instruction after its role prompt, before
+   * the request and ContextPack (`withHostInstruction`); the Host adds its widget guidance when it has widgets.
+   */
   readonly instruction: string;
   readonly roles: readonly RolePreset[];
   /**
@@ -71,8 +75,9 @@ export const profileModelId = (profileRef: string): string => `pi:${profileRef}`
  * has none, and the enabled profile is not read as a default. Detection never removes a template: a Bot keeps its model
  * while its runtime is missing, signed out or version-blocked, and the picker shows why. A brand label for a runtime the
  * Host did not compose is unused. All run on this device and reply through `messageEgress`. K8 sets each Bot's
- * `agentRef`, its instruction and its outcome projection when it freezes a Turn; the values here are the base. Every
- * template requires `requiredToolsets`, the Host's own toolsets.
+ * `agentRef` and its outcome projection when it freezes a Turn, and puts the template's instruction (the brand's, plus the
+ * widget guidance when the widget toolset is required) after its role prompt. Every template requires `requiredToolsets`,
+ * the Host's own toolsets.
  */
 export function executionCatalog(
   brand: Pick<ConversationBrand, 'instruction' | 'models'>, deviceId: string,
@@ -94,10 +99,11 @@ export function executionCatalog(
   const ordered = runnable.sort((a, b) => rank(a.id) - rank(b.id));
   const first = ordered[0];
   if (first === undefined) throw new Error('The Host composed no runtime adapter that takes a device-default selection');
+  const instruction = requiredToolsets.includes(WIDGET_TOOLSET_ID) ? `${brand.instruction}\n\n${WIDGET_GUIDANCE}` : brand.instruction;
   const template = (harnessId: string): BotExecutionTemplate => ({
     deviceId, agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'desktop' },
     payload: {
-      target: { lane: 'harness', harnessId, selection: { mode: 'device-default' } }, session: { mode: 'fresh' }, instruction: brand.instruction, agentRef: { agentId: 'host', profileRevision: '1' },
+      target: { lane: 'harness', harnessId, selection: { mode: 'device-default' } }, session: { mode: 'fresh' }, instruction, agentRef: { agentId: 'host', profileRevision: '1' },
       egressPolicy: AGENT_EGRESS_POLICY,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 },
       terminalProjection: { mode: 'result-document', contract: 'desktop-turn-v1', schema: { type: 'object' } },

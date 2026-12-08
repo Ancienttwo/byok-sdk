@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "e7ac735918dc563369eef7ea174f9884c8bb063ef116a561ebf3b71b974ddf28"
+    "snapshotSha256": "7de6796d6376dc1e642fb30a71b1b985375e606bee893f889d9b24d6b8bc81b6"
   },
   "configFields": {
     "status": "tracked",
@@ -128,6 +128,25 @@
       ]
     },
     {
+      "id": "k8-host-instruction",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration BotCollaboration (BotOptions.execution, BotOptions.models, setModels): the instruction of each Bot execution template is now the Host's base instruction and follows K8's role prompt in every frozen Bot Turn instruction, on every runtime; before, K8 dropped it. Construction and setModels refuse a template whose instruction is not text, or whose instruction leaves a Cross-Bot Turn over instructionMaxBytes. Host action: put product guidance (or nothing) in the template instruction, and raise instructionMaxBytes when it is longer than a few hundred bytes. Host-kit botTurnInstruction takes hostInstruction so a sealed routine computes the same frame.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#host-base-instruction-2922",
+      "items": [
+        "behavior:k8-host-instruction"
+      ]
+    },
+    {
+      "id": "k8-host-instruction-surface",
+      "impact": "additive",
+      "summary": "host-kit BotTurnInstructionOptions gains hostInstruction (the Bot template's instruction, as sync uses it); BotCollaboration checks template instructions at construction and setModels.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#host-base-instruction-2922",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotCollaboration",
+        "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions"
+      ]
+    },
+    {
       "id": "skill-pack-limits-office",
       "impact": "additive",
       "summary": "Skill packs and skill folders may hold 128 files and 4 MiB (was 64 and 1 MiB), path segments may start with an underscore, and double-quoted frontmatter values may escape quotes. A deployment that publishes a pack past the old limits needs devices on this release; older devices refuse it.",
@@ -140,6 +159,11 @@
   ],
   "changes": [
     {
+      "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",
+      "change": "changed",
+      "entry": "k8-host-instruction-surface"
+    },
+    {
       "item": "export:@byok-sdk/bot-collaboration#BotRuntimeAccess",
       "change": "changed",
       "entry": "runtime-accounts"
@@ -148,6 +172,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProviderRuntimeAccess",
       "change": "changed",
       "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
+      "change": "changed",
+      "entry": "k8-host-instruction-surface"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",

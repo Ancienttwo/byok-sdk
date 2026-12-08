@@ -936,6 +936,7 @@ export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRou
     room?: readonly RoomMessage[];
     offer?: CheckedOffer;
     crossBotResourcePolicy?: CrossBotResourcePolicy;
+    hostInstruction?: string;
 }
 export declare function botTurnInstruction<R extends ContextRoutine>(options: BotTurnInstructionOptions<R>): {
     instruction: string;
@@ -1096,6 +1097,7 @@ export declare class BotCollaboration {
     private readonly handoff;
     private readonly dreaming;
     private readonly instructionMaxBytes;
+    private readonly promptBound;
     private readonly deviceConcurrency;
     private readonly timers;
     private rootBudget;
@@ -1113,6 +1115,7 @@ export declare class BotCollaboration {
     private approvals;
     constructor(server: ExecutionServer & HomeServer & MessageServer & Partial<Pick<ByokServer, 'machines'>>, ledger: HostLedger, options: BotOptions);
     private models;
+    private checkHostInstructions;
     setModels(models: Readonly<Record<string, BotExecutionTemplate>>): Promise<void>;
     setProviderConfiguration(configuration: ProviderConfiguration, ...by: PrincipalArg): Promise<void>;
     clearProviderExhaustion(deviceId: string, provider: string, ...by: PrincipalArg): Promise<void>;
@@ -2993,6 +2996,7 @@ export interface FreezeExecution {
         readonly agentMemoryCommit?: HostOfferPlainPayload['agentMemoryCommit'];
         readonly coordinator?: true;
         readonly preparation?: unknown;
+        readonly instruction?: unknown;
         readonly agentRef?: {
             readonly agentId: string;
             readonly profileRevision: string;
