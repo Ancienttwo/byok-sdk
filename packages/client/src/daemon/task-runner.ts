@@ -139,6 +139,8 @@ export interface TaskRunnerDeps {
   readonly nativeSessions?: { readonly sessionDir: string };
   adapters: RuntimeAdapter[];
   advertisedHarnesses: () => readonly HarnessInfo[];
+  /** The configuration directory of a managed runtime account (ADR-066); undefined when this device has no such account. */
+  accountConfigDir?: (runtime: string, accountId: string) => string | undefined;
   runtimeAllowlist?: string[];
   /**
    * M5 batch-3 (workstream 1): auto-select priority order for `pickAdapter`'s

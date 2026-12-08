@@ -14,7 +14,7 @@ import type { CommandRecord, CommitRequest, CommitResult } from './rules/commit.
 import { botDeviceRefusal } from './topology.js';
 import { retainRoots, type RetentionInput, type RetentionLimits, type RetentionResult } from './retention.js';
 import { refuseExported, refuseImported } from './switch.js';
-import { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume,
+import { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume, retryOnAnotherAccount,
   usageOfExecution } from './rules/terminal-facts.js';
 import { json, stampTurnEnded } from './rules/turn.js';
 
@@ -105,7 +105,8 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
   refuseImported(state);
   const prior = intentFor(s, turn.id);
   const terminal = prior && s.executions[prior.taskId]?.terminal?.envelope;
-  if (retryDeclinedResume(state, turn, prior?.conclusion, prior?.execution.payload.session.mode, terminal)) {
+  if (retryDeclinedResume(state, turn, prior?.conclusion, prior?.execution.payload.session.mode, terminal)
+    || retryOnAnotherAccount(state, turn, prior?.conclusion, failureOfTerminal(terminal), options.anotherAccount)) {
     refuseExported(state);
     return true;
   }

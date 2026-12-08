@@ -4,6 +4,7 @@
 // `// support` marks a declaration no entry exports; it is listed because an exported
 // signature reaches it, so changing it still changes the public surface.
 // entry @byok-sdk/client
+//   ACCOUNT_LABEL_MAX -> dist/accounts/account-store.d.ts
 //   AGENT_CONTENT_READ_CAPABILITIES -> dist/daemon/agent-content-read.d.ts
 //   AGENT_HOME_PROJECTION_STATE_FILE -> dist/agent-home.d.ts
 //   AGENT_MEMORY_AUDIT_FILENAME -> dist/daemon/agent-memory.d.ts
@@ -400,6 +401,12 @@
 //   ResolvedSdkReservedHelperBin -> dist/sdk-reserved-helper-host.d.ts
 //   ResolvedSkillSnapshot -> dist/daemon/skill-registry.d.ts
 //   RetentionClassId -> dist/daemon/retention/registry.d.ts
+//   RuntimeAccount -> dist/accounts/account-store.d.ts
+//   RuntimeAccountIdentity -> dist/accounts/account-store.d.ts
+//   RuntimeAccountStoreError -> dist/accounts/account-store.d.ts
+//   RuntimeAccounts -> dist/accounts/runtime-accounts.d.ts
+//   RuntimeAccountsOptions -> dist/accounts/runtime-accounts.d.ts
+//   RuntimeAccountsView -> dist/accounts/runtime-accounts.d.ts
 //   RuntimeAdapter -> dist/types.d.ts
 //   RuntimeAdapterDescriptor -> dist/types.d.ts
 //   RuntimeAdapterPrepareInput -> dist/types.d.ts
@@ -446,6 +453,9 @@
 //   SENSITIVE_HOME_PATHS -> dist/tool-authorization.d.ts
 //   SERVICE_PAYLOAD_MANIFEST -> dist/service-payload-manifest.d.ts
 //   SERVICE_REDIRECT_LIMITS -> dist/lifecycle/service-log.d.ts
+//   SIGN_IN_ARGS -> dist/accounts/account-sign-in.d.ts
+//   SIGN_IN_ORIGINS -> dist/accounts/account-sign-in.d.ts
+//   SIGN_IN_TIMEOUT_MS -> dist/accounts/account-sign-in.d.ts
 //   SKILL_PACKS_CAPABILITY -> dist/daemon/skill-pack-installer.d.ts
 //   SKILL_PACKS_DIRNAME -> dist/daemon/skill-pack-installer.d.ts
 //   SKILL_PACK_AUDIT_FILENAME -> dist/daemon/skill-pack-installer.d.ts
@@ -494,6 +504,13 @@
 //   ServiceWindowsOptions -> dist/lifecycle/service-types.d.ts
 //   Session -> dist/types.d.ts
 //   SessionEvidence -> dist/types.d.ts
+//   SignInChange -> dist/accounts/account-sign-in.d.ts
+//   SignInError -> dist/accounts/account-sign-in.d.ts
+//   SignInPhase -> dist/accounts/account-sign-in.d.ts
+//   SignInProcess -> dist/accounts/account-sign-in.d.ts
+//   SignInSpawn -> dist/accounts/account-sign-in.d.ts
+//   SignInTarget -> dist/accounts/runtime-accounts.d.ts
+//   SignInView -> dist/accounts/account-sign-in.d.ts
 //   SkillConfigInput -> dist/daemon/skill-registry.d.ts
 //   SkillEntryStatus -> dist/types.d.ts
 //   SkillPackInstallError -> dist/daemon/skill-pack-installer.d.ts
@@ -581,6 +598,7 @@
 //   checkUpgradeFrom -> dist/lifecycle/upgrade-from.d.ts
 //   claimServiceLifecycleOwner -> dist/lifecycle/service-unit.d.ts
 //   classifyToolCall -> dist/tool-authorization.d.ts
+//   claudeKeychainService -> dist/accounts/runtime-accounts.d.ts
 //   clearDeviceEnrollment -> dist/daemon/enrollment-clear.d.ts
 //   copyAgentMemoryHelperAssets -> dist/util/agent-memory-helper-release.d.ts
 //   copyPiRuntimeAssets -> dist/adapters/pi/runtime-assets.d.ts
@@ -655,6 +673,7 @@
 //   sdkPackagingFormats -> dist/sdk-native-assets.d.ts
 //   sealRuntimeOperationManifest -> dist/types.d.ts
 //   serviceEnvironmentStatus -> dist/login-shell-environment.d.ts
+//   signInUrl -> dist/accounts/account-sign-in.d.ts
 //   skillPacksRoot -> dist/daemon/skill-pack-installer.d.ts
 //   stableAgentHomeOwnerId -> dist/agent-home.d.ts
 //   startMcpLoopbackFrontHost -> dist/mcp/loopback-fronts.d.ts
@@ -709,6 +728,7 @@
 //   PiRuntimeConfig -> dist/adapters/runtime-adapters.d.ts
 //   PreparedRuntimeOperation -> dist/types.d.ts
 //   RuntimeAccountUsage -> dist/runtime/runtime-reader-types.d.ts
+//   RuntimeAccountUsageOptions -> dist/runtime/runtime-reader-types.d.ts
 //   RuntimeAccountUsageUnsupportedReason -> dist/runtime/runtime-reader-types.d.ts
 //   RuntimeAccountUsageWindow -> dist/runtime/runtime-reader-types.d.ts
 //   RuntimeAdapter -> dist/types.d.ts
@@ -848,6 +868,117 @@
 //   setLoginShellSnapshotSource -> dist/login-shell-environment.d.ts
 //   setWindowsLogonRegistrySource -> dist/login-shell-environment.d.ts
 //   stubRuntimeDescriptor -> dist/testing/stub-runtime-descriptor.d.ts
+// ==== @byok-sdk/client dist/accounts/account-identity.d.ts ====
+import type { RuntimeAccountIdentity } from './account-store.js';
+// support
+export type AccountIdentityReader = (configDir: string | undefined, home?: string) => Promise<RuntimeAccountIdentity | undefined>;
+// ==== @byok-sdk/client dist/accounts/account-sign-in.d.ts ====
+import type { Readable, Writable } from 'node:stream';
+export declare const SIGN_IN_ARGS: Readonly<Record<string, readonly string[]>>;
+export declare const SIGN_IN_ORIGINS: Readonly<Record<string, readonly string[]>>;
+export declare const SIGN_IN_TIMEOUT_MS: number;
+export declare function signInUrl(target: string, origins: readonly string[]): string | null;
+export type SignInPhase = 'starting' | 'waiting' | 'verifying' | 'signedIn' | 'failed' | 'cancelled';
+export type SignInError = 'not_installed' | 'timeout' | 'exited' | 'no_link' | 'duplicate' | 'no_identity';
+export interface SignInView {
+    readonly sessionId: string;
+    readonly runtime: string;
+    readonly accountId?: string | null;
+    readonly phase: SignInPhase;
+    readonly url?: string;
+    readonly userCode?: string;
+    readonly needsCode?: boolean;
+    readonly expiresAt: string;
+    readonly error?: SignInError;
+}
+export type SignInChange = ({
+    readonly ok: true;
+} & SignInView) | {
+    readonly ok: false;
+    readonly code: 'not_installed' | 'unsupported' | 'no_session' | 'busy' | 'account_not_found';
+    readonly message: string;
+};
+export interface SignInProcess {
+    readonly stdout: Readable | null;
+    readonly stderr: Readable | null;
+    readonly stdin: Writable | null;
+    once(event: 'exit', listener: (code: number | null) => void): unknown;
+    once(event: 'error', listener: (error: Error) => void): unknown;
+    kill(signal?: NodeJS.Signals): boolean;
+}
+export type SignInSpawn = (command: string, args: readonly string[], env: Readonly<Record<string, string>>) => SignInProcess;
+// ==== @byok-sdk/client dist/accounts/account-store.d.ts ====
+export interface RuntimeAccountIdentity {
+    readonly email?: string;
+    readonly organization?: string;
+    readonly organizationName?: string;
+}
+export interface RuntimeAccount {
+    readonly id: string;
+    readonly runtime: string;
+    readonly label: string;
+    readonly identity: RuntimeAccountIdentity;
+    readonly paused: boolean;
+    readonly createdAt: string;
+}
+export declare const ACCOUNT_LABEL_MAX = 64;
+export declare class RuntimeAccountStoreError extends Error {
+    readonly code: 'account_store_invalid' | 'account_not_found';
+    constructor(code: 'account_store_invalid' | 'account_not_found', message: string);
+}
+// ==== @byok-sdk/client dist/accounts/runtime-accounts.d.ts ====
+import type { RuntimeAdapter } from '../types.js';
+import type { RuntimeAccountUsage } from '../runtime/runtime-reader-types.js';
+import { type AccountIdentityReader } from './account-identity.js';
+import { type RuntimeAccount } from './account-store.js';
+import { type SignInChange, type SignInSpawn, type SignInView } from './account-sign-in.js';
+export interface RuntimeAccountsView {
+    readonly runtime: string;
+    readonly multiple: boolean;
+    readonly default: {
+        readonly signIn: SignInView | null;
+    };
+    readonly accounts: readonly (RuntimeAccount & {
+        readonly signIn: SignInView | null;
+    })[];
+    readonly adding: SignInView | null;
+}
+export type SignInTarget = {
+    readonly kind: 'default';
+} | {
+    readonly kind: 'new';
+} | {
+    readonly kind: 'account';
+    readonly id: string;
+};
+export interface RuntimeAccountsOptions {
+    readonly root: string;
+    readonly adapters: readonly RuntimeAdapter[];
+    executable(runtime: string): string | undefined;
+    readonly spawn?: SignInSpawn;
+    readonly timeoutMs?: number;
+    readonly identityReaders?: Readonly<Record<string, AccountIdentityReader>>;
+    readonly removeKeychainItems?: (runtime: string, configDir: string) => Promise<void>;
+}
+export declare function claudeKeychainService(configDir: string): string;
+export declare class RuntimeAccounts {
+    #private;
+    constructor(options: RuntimeAccountsOptions);
+    load(): Promise<void>;
+    subscribe(listener: () => void): () => void;
+    list(runtime?: string): readonly RuntimeAccount[];
+    configDir(runtime: string, accountId: string): string | undefined;
+    view(): readonly RuntimeAccountsView[];
+    signIn(runtime: string, target: SignInTarget): Promise<SignInChange>;
+    cancelSignIn(sessionId: string): SignInChange;
+    submitSignInCode(sessionId: string, code: string): SignInChange;
+    rename(runtime: string, id: string, label: string): Promise<RuntimeAccount>;
+    setPaused(runtime: string, id: string, paused: boolean): Promise<RuntimeAccount>;
+    reorder(runtime: string, ids: readonly string[]): Promise<void>;
+    remove(runtime: string, id: string): Promise<void>;
+    usage(runtime: string, accountId: string | null, signal?: AbortSignal): Promise<RuntimeAccountUsage>;
+    close(): void;
+}
 // ==== @byok-sdk/client dist/adapters/antigravity/agy-adapter.d.ts ====
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
 import type { spawn as nodeSpawn } from 'node:child_process';
@@ -890,7 +1021,7 @@ export declare class AgyAdapter implements RuntimeAdapter {
 // support
 export declare function agyVersionToken(output: string): string;
 // ==== @byok-sdk/client dist/adapters/claude/claude-adapter.d.ts ====
-import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
+import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeAccountUsage, RuntimeAccountUsageOptions } from '../../runtime/runtime-reader-types.js';
 import { type RuntimeAdapter, type RuntimeDetectResult, type RuntimeVersionPolicy, type RuntimeAdapterPrepareInput, type RuntimeAdapterPrepareResult } from '../../types.js';
 import { type RuntimeEnvironment, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
 import { type ResolvedBin } from './resolve-bin.js';
@@ -920,7 +1051,7 @@ export declare class ClaudeAdapter implements RuntimeAdapter {
     private readonly options;
     private get readers();
     listModels(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
-    accountUsage(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
+    accountUsage(options?: RuntimeAccountUsageOptions): Promise<RuntimeAccountUsage>;
     readonly descriptor: import("../index.js").RuntimeAdapterDescriptor;
     private readonly byok?;
     private readonly nativeOptions?;
@@ -943,7 +1074,7 @@ export interface ResolvedBin {
     source: 'env' | 'path';
 }
 // ==== @byok-sdk/client dist/adapters/codex/codex-adapter.d.ts ====
-import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
+import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeAccountUsage, RuntimeAccountUsageOptions } from '../../runtime/runtime-reader-types.js';
 import { type NativeInteractionHostOptions } from '../../native-interactions.js';
 import { type spawn as nodeSpawn } from 'node:child_process';
 import { type RuntimeAdapter, type RuntimeDetectResult, type RuntimeVersionPolicy, type RuntimeAdapterPrepareInput, type RuntimeAdapterPrepareResult } from '../../types.js';
@@ -970,7 +1101,7 @@ export declare class CodexAdapter implements RuntimeAdapter {
     private readonly options;
     private get readers();
     listModels(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
-    accountUsage(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
+    accountUsage(options?: RuntimeAccountUsageOptions): Promise<RuntimeAccountUsage>;
     get descriptor(): import("../index.js").RuntimeAdapterDescriptor;
     private readonly environmentPolicy;
     private readonly effectiveVersionPolicy;
@@ -1110,7 +1241,7 @@ export declare class GrokAdapter implements RuntimeAdapter {
 export declare function grokVersionToken(output: string): string;
 // ==== @byok-sdk/client dist/adapters/index.d.ts ====
 export type { RuntimeAdapter, RuntimeAdapterDescriptor, RuntimeAdapterPrepareInput, RuntimeAdapterPrepareResult, RuntimeAdapterRejectedOperation, RuntimeAdapterPreparedOperation, PreparedRuntimeOperation, RuntimeSessionLease, RuntimeOperationManifest, RuntimeOperationStartInput, RuntimeLaunchResources, RuntimeCapabilities, RuntimeDetectResult, RuntimeDetectionRefusalReason, } from '../types.js';
-export type { RuntimeAccountUsage, RuntimeAccountUsageUnsupportedReason, RuntimeAccountUsageWindow, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeModelEntry, RuntimeReadOptions, RuntimeUnsupportedVersion, } from '../runtime/runtime-reader-types.js';
+export type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeAccountUsageUnsupportedReason, RuntimeAccountUsageWindow, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeModelEntry, RuntimeReadOptions, RuntimeUnsupportedVersion, } from '../runtime/runtime-reader-types.js';
 export { delegateAdmissionDetection, isWireRuntimeId, observeRuntimeDetection, taskRuntimeTarget, validateRuntimeDetectResult } from '../runtime-detection.js';
 export { projectRuntimeObservationWithUpgrade as projectRuntimeObservation } from '../runtime/runtime-releases.js';
 export type { RuntimeObservation } from '../runtime-detection.js';
@@ -2467,6 +2598,7 @@ export declare function parseInputPreparationRequestParams(value: unknown): Inpu
 export declare function parseInputPreparationLookupParams(value: unknown): InputPreparationLookupParamsV1 | undefined;
 export declare function parseInputPreparationCancelParams(value: unknown): InputPreparationCancelParamsV1 | undefined;
 // ==== @byok-sdk/client dist/daemon/create-daemon.d.ts ====
+import { RuntimeAccounts } from '../accounts/runtime-accounts.js';
 import type { OutboundStatus } from './outbound-settlement.js';
 import { type DaemonTaskSettlement } from './task-settlement.js';
 import { type RuntimeObservation } from '../runtime-detection.js';
@@ -2682,6 +2814,7 @@ export interface Daemon {
     reportMcpToolsetObservation(toolsetId: string, expectedDefinitionRevision: string, observation: McpToolsetObservation): void;
     reloadSkills(skills: Record<string, SkillSource> | undefined, expectedRevision: string): SkillReloadReceipt;
     pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void;
+    readonly accounts: RuntimeAccounts;
     subscribe(listener: DaemonEventListener): Unsubscribe;
     tasks(): DaemonTaskInfo[];
     unpair(): Promise<void>;
@@ -4755,6 +4888,9 @@ export type { RequestOrigin } from '@byok-sdk/protocol';
 export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolReminder, ToolRisk, ToolRiskReason, HostMcpToolRule, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
+export { RuntimeAccounts, claudeKeychainService, type RuntimeAccountsOptions, type RuntimeAccountsView, type SignInTarget, } from './accounts/runtime-accounts.js';
+export { RuntimeAccountStoreError, ACCOUNT_LABEL_MAX, type RuntimeAccount, type RuntimeAccountIdentity } from './accounts/account-store.js';
+export { SIGN_IN_ARGS, SIGN_IN_ORIGINS, SIGN_IN_TIMEOUT_MS, signInUrl, type SignInChange, type SignInError, type SignInPhase, type SignInProcess, type SignInSpawn, type SignInView, } from './accounts/account-sign-in.js';
 // ==== @byok-sdk/client dist/input-preparation.d.ts ====
 import type { PreparedAgentMemoryMode, TerminalProjectionSelection } from '@byok-sdk/protocol';
 export declare const INPUT_PREPARATION_REQUEST_FORMAT = "byok.input-preparation.request";
@@ -6022,6 +6158,9 @@ export declare function parseSuggestedRuntimeVersions(raw: unknown): SuggestedRu
 export interface RuntimeReadOptions {
     readonly signal?: AbortSignal;
 }
+export interface RuntimeAccountUsageOptions extends RuntimeReadOptions {
+    readonly configDir?: string;
+}
 export interface RuntimeListModelsOptions extends RuntimeReadOptions {
     readonly refresh?: boolean;
 }
@@ -6507,7 +6646,7 @@ export interface ToolReminder {
 // ==== @byok-sdk/client dist/types.d.ts ====
 import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 import type { RuntimeEnvironment } from './runtime/environment.js';
-import type { RuntimeAccountUsage, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
+import type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
 import type { ExecutionScratch } from './daemon/retention/scratch.js';
 import type { NativeInteractionCapabilities, NativeInteractionChannel } from './native-interactions.js';
 import type { ToolAuthorizationGate } from './tool-authorization.js';
@@ -6765,6 +6904,9 @@ export interface RuntimeAdapterDescriptor {
     readonly mcpToolApprovals?: boolean;
     readonly coordinator?: 'tools-off' | 'prompt-only';
     readonly readerResourceFolders?: boolean;
+    readonly accounts?: {
+        readonly configDirEnv: string;
+    };
     readonly mcpLoopbackGateway?: boolean;
     readonly progressMessageBoundary?: 'event' | 'session';
     readonly trajectoryEvidence?: 'event-stream';
@@ -6921,7 +7063,7 @@ export interface RuntimeAdapter {
     readonly descriptor: RuntimeAdapterDescriptor;
     detect(signal?: AbortSignal): Promise<RuntimeDetectResult>;
     listModels?(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
-    accountUsage?(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
+    accountUsage?(options?: RuntimeAccountUsageOptions): Promise<RuntimeAccountUsage>;
     prepare(input: RuntimeAdapterPrepareInput): Promise<RuntimeAdapterPrepareResult>;
     runtimeEnvironment(): Promise<RuntimeEnvironment>;
     projectMcpEnvironment?(env: Readonly<Record<string, string>>): Readonly<Record<string, string>>;

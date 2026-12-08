@@ -20,6 +20,7 @@ import { RUNTIMES_MODELS_METHOD, RUNTIMES_USAGE_METHOD, parseRuntimeReadParams }
 import { boundRuntimeRead } from '../../runtime/runtime-readers.js';
 import { RuntimeEnvironmentUnavailableError } from '../../login-shell-environment.js';
 import type { RuntimeAdapter } from '../../types.js';
+import type { RuntimeAccounts } from '../../accounts/runtime-accounts.js';
 import { MCP_HUB_CONTEXT_ACTIVE_METHOD } from '../../sdk-reserved-helper-context.js';
 
 /** The control-socket methods of one daemon (#926). */
@@ -32,7 +33,7 @@ export function createControlMethods(daemonScope: DaemonScope): ControlMethods {
       ...deviceAssertionControlMethods(daemonScope),
       ...taskAssertionControlMethods(daemonScope),
       [RUNTIMES_ENVIRONMENT_METHOD]: () => describeRuntimeEnvironments(daemonScope.adapters),
-      ...runtimeReaderMethods(daemonScope.adapters),
+      ...runtimeReaderMethods(daemonScope.adapters, daemonScope.runtimeAccounts),
       shutdown: (params) => {
         // Close assertion issuance and cancel older auth requests before
         // the server dispatches another RPC from the same batch.
@@ -64,7 +65,7 @@ export function createControlMethods(daemonScope: DaemonScope): ControlMethods {
   };
 }
 
-function runtimeReaderMethods(adapters: readonly RuntimeAdapter[]): ControlMethods['unary'] {
+function runtimeReaderMethods(adapters: readonly RuntimeAdapter[], accounts: RuntimeAccounts): ControlMethods['unary'] {
   function adapterFor(runtimeId: string): RuntimeAdapter {
     const adapter = adapters.find(candidate => candidate.descriptor.id === runtimeId);
     if (adapter === undefined) throw new ControlError('bad_request', 'runtime is not configured');
@@ -79,11 +80,13 @@ function runtimeReaderMethods(adapters: readonly RuntimeAdapter[]): ControlMetho
       return boundRuntimeRead(signal, readSignal => listModels({ signal: readSignal, ...(refresh === undefined ? {} : { refresh }) }));
     },
     [RUNTIMES_USAGE_METHOD]: (params, signal) => {
-      const { runtimeId } = parseRuntimeReadParams(params, false);
+      const { runtimeId, accountId } = parseRuntimeReadParams(params, false);
       const adapter = adapterFor(runtimeId);
       if (!adapter.accountUsage) return { kind: 'unsupported', reason: 'capability_unavailable' };
+      const configDir = accountId === undefined ? undefined : accounts.configDir(runtimeId, accountId);
+      if (accountId !== undefined && configDir === undefined) throw new ControlError('bad_request', 'no such account on this device');
       const accountUsage = adapter.accountUsage.bind(adapter);
-      return boundRuntimeRead(signal, readSignal => accountUsage({ signal: readSignal }));
+      return boundRuntimeRead(signal, readSignal => accountUsage({ signal: readSignal, ...(configDir === undefined ? {} : { configDir }) }));
     },
   };
 }

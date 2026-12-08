@@ -1,7 +1,7 @@
 import { resolveInterruptTimeoutMs, resolveMaxRetainedBytes } from '../session-limits.js';
 import { requireRuntimeApiKey } from '../resolve-runtime-api-key.js';
 import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
-import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
+import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage, RuntimeAccountUsageOptions } from '../../runtime/runtime-reader-types.js';
 import { offerSelection, type RuntimeTaskInput } from '../../types.js';
 import { createClaudeMcpIdentityResolver } from './mcp-identity.js';
 import { CLAUDE_RUNTIME_CAPABILITIES } from './claude-capabilities.js';
@@ -261,7 +261,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
     });
   }
 
-  accountUsage(options: RuntimeReadOptions = {}): Promise<RuntimeAccountUsage> {
+  accountUsage(options: RuntimeAccountUsageOptions = {}): Promise<RuntimeAccountUsage> {
     return this.readers.accountUsage(options, async (installation, reader) => {
       const { claudeAccountUsage } = await import('#byok-oar-readers');
       return claudeAccountUsage(installation, reader);
@@ -308,6 +308,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
       progressMessageBoundary: 'session',
       mcpLoopbackGateway: true,
       coordinator: 'tools-off',
+      accounts: { configDirEnv: 'CLAUDE_CONFIG_DIR' },
       readerResourceFolders: true,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: {

@@ -742,6 +742,7 @@ export declare const AgentExecutionInputSchema: z.ZodObject<{
             effort: z.ZodOptional<z.ZodString>;
             serviceTier: z.ZodOptional<z.ZodString>;
             serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+            account: z.ZodOptional<z.ZodUUID>;
         }, z.core.$strict>], "lane">;
         terminalProjection: z.ZodNonOptional<z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
             mode: z.ZodLiteral<"none">;
@@ -885,6 +886,7 @@ export declare const SealedAgentExecutionInputSchema: z.ZodObject<{
             effort: z.ZodOptional<z.ZodString>;
             serviceTier: z.ZodOptional<z.ZodString>;
             serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+            account: z.ZodOptional<z.ZodUUID>;
         }, z.core.$strict>], "lane">;
         terminalProjection: z.ZodNonOptional<z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
             mode: z.ZodLiteral<"none">;

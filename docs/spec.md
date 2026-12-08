@@ -3397,15 +3397,15 @@ parallel as `memory-reader` workers:
   decides whether to call `memory_save`.
 - **Cross-Turn session resume and pinning.** `Thread.session` is written at Turn
   terminal sync; subsequent Turns on non-routine threads compare
-  `Thread.session` (`provider`, `runtimeId`, `profileRevision`) against the next
+  `Thread.session` (`provider`, `runtimeId`, `account`, `profileRevision`) against the next
   offer before freezing. Resumed Turns pass `sessionRef` so the daemon reuses
   the reader handoff and `<home>/.byok/runs/<taskId>/` run directory, and send
   an incremental ContextPack (new turns, cards and questions since the previous
   ended Turn; home memory files are always read live). Breakpoints split into
   two paths (ADR-057 D4):
   1. **K8-visible breakpoints go straight to `fresh`**: when provider
-     (`retarget`), runtime (`runtime_changed`) or Bot `profileRevision`
-     (`profile_changed`) changed, K8 offers `session: { mode: 'fresh' }`
+     (`retarget`), runtime (`runtime_changed`), account (`account_changed`,
+     ADR-066) or Bot `profileRevision` (`profile_changed`) changed, K8 offers `session: { mode: 'fresh' }`
      directly and records `sessionReset` (`reopenThread` clears `Thread.session`
      and sets `reopen`).
   2. **Device-side resume decline (`reader_session_unavailable`)**: when the
@@ -3612,6 +3612,52 @@ parallel as `memory-reader` workers:
   schema is `SCHEMA_VERSION = 14` and desktop bridge is `BRIDGE_VERSION = 24`
   with no migrators. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
   for provider selection and quota rules.
+
+## Runtime accounts (ADR-066)
+
+A device can hold several sign-ins of one runtime. Claude Code and Codex
+declare `accounts` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`); every other runtime runs
+its single default sign-in.
+
+- A managed account is a configuration directory the daemon owns at
+  `<storeDir>/accounts/<runtime>/<id>/home`, listed in
+  `<storeDir>/accounts/accounts.json` (version 1) with its label, paused flag
+  and identity (email and organization, read from the runtime's own
+  `.claude.json` or `auth.json` id token). The default sign-in is the runtime's
+  own directory and is not listed. The SDK stores no token.
+- `daemon.accounts.signIn` runs the runtime's own login program (`claude auth
+  login --claudeai`, `codex login`, `agy acp --login` for agy's default) with the
+  account's directory, reports its https link on the runtime's sign-in origins,
+  device code and phase, and accepts a pasted code. A new account is recorded
+  only after the program exits 0 and its identity differs from every other
+  account of the runtime, including the default; otherwise its directory is
+  deleted. Removing an account deletes its directory and, for Claude Code on
+  macOS, its `Claude Code-credentials-<hash>` keychain items.
+- `task.offer` `target.account` (device flag `runtime-accounts`, harness bit
+  `accounts`) runs that account's directory. A device declines an account it
+  does not hold and never substitutes another sign-in. No `target.account`
+  means the default sign-in.
+- Quota reads take an account: `accountUsage({ configDir })`,
+  `daemon.accounts.usage(runtime, accountId)` and the `runtimes.usage` control
+  method's `accountId`.
+- Bot threads (K8): main still picks only the provider. A subscription
+  provider's account pool is the default sign-in, then each managed account that
+  is not paused (`BotRuntimeAccess.accounts`). At a thread's first offer the Host
+  picks the pool's least used account (lowest highest-window `usedRatio` among
+  accounts that can take work, ties in pool order), records it as
+  `Thread.account` (null = default sign-in) and sends it as `target.account`;
+  later Turns stay on it while it can take work, else move to the least used
+  one. `ThreadSession.account` records where a session ran, so a move starts
+  `fresh` with `sessionReset: 'account_changed'` and the thread digest. Quota is
+  read hourly per account and quota marks are per (provider, account); an
+  account-scope failure marks that account for every subscription model of the
+  same runtime. A provider is exhausted only when every account in its pool is.
+  An executor Turn that fails with `failure.class === 'quota'` while another
+  account of its provider can take work is resubmitted there under intent key
+  `<turnId>[:fresh]:account-<n>` (`Turn.accountRetries`); only when none can
+  does the Turn fail and the thread show `needs_you (provider_exhausted)`
+  (owner decision on #2885). Main (coordinator) Turns run on the default
+  sign-in.
 
 ## Task-scoped host MCP toolsets
 
@@ -6099,7 +6145,7 @@ every supported runtime (Claude Code, Codex, agy and Pi).
 
 ## Desktop one-button AI sign-in
 
-Desktop Host bridge version 28 adds `agents.*`. The person signs in to an AI
+Desktop Host bridge version 29 adds `agents.*`. The person signs in to an AI
 with one button; the app never asks them to run a command.
 
 - `agents.signInStart({ runtime })` runs that AI's own login program from the
@@ -6121,7 +6167,7 @@ with one button; the app never asks them to run a command.
 
 ## Desktop Tools: import from the person's AIs
 
-Desktop Host bridge version 28 adds `tools.scan` and `tools.import` (#2896).
+Desktop Host bridge version 29 adds `tools.scan` and `tools.import` (#2896).
 Settings › Tools offers the skills and MCP servers the person already set up in
 their own Claude and Codex, with one button.
 
@@ -6142,7 +6188,7 @@ their own Claude and Codex, with one button.
 
 ## Desktop Host connection, usage, and permissions bridge (ADR-065)
 
-Desktop Host bridge version 28 includes `connect.*`, `usage.*`, and `permissions.*`.
+Desktop Host bridge version 29 includes `connect.*`, `usage.*`, and `permissions.*`.
 Activity cards expose `turnOrdinal` for threaded Turns. The Host reports
 `undoability` on inline approvals and confirmation cards (#2847).
 The public desktop Host has no product account adapter, inbound MCP catalog, or
@@ -6224,7 +6270,7 @@ provider selection without hardcoding any provider in the SDK or Host.
   templates (truncated by user priority order above 16 so 16 providers plus 16
   thread summaries fit within `RESULT_SCHEMA_MAX_BYTES = 32 KiB`). Runtime
   introspection comes through `BotRuntimeAccess` (`describe`, `turnAdmitted`,
-  optional `accountUsage`, optional `pinReaderSessions`). Templates are
+  optional `accounts`, optional `accountUsage`, optional `pinReaderSessions`). Templates are
   excluded when disabled, `unclassified`, unauthenticated/unpaired
   (`reauth_required` / `unavailable`), `exhausted`, manually marked unavailable,
   failing `turnAdmitted(template)`, or backed by an adapter without
@@ -6241,8 +6287,9 @@ provider selection without hardcoding any provider in the SDK or Host.
   (`delegation`, `routine`, `watch`, and `owner` when `provider` is omitted)
   select the first entry of the Bot's effective available enum by user priority
   order and can be changed later with `retarget_thread`.
-- **Hourly quota tracking and runtime exhaustion.** Host polls each enabled
-  subscription runtime once per hour through `BotRuntimeAccess.accountUsage`
+- **Hourly quota tracking and runtime exhaustion.** Host polls each account of
+  each enabled subscription runtime once per hour through
+  `BotRuntimeAccess.accountUsage` (per-account pools: see Runtime accounts)
   (calling `RuntimeAdapter.accountUsage()` directly or over the daemon
   `runtime.usage` / `requestRuntimeUsage` control path; no separate quota
   reader). Only sanitized quota summaries (availability/exhaustion, window
@@ -6253,9 +6300,10 @@ provider selection without hardcoding any provider in the SDK or Host.
   excludes the template; `unsupported` (API-key models) stays eligible without a
   quota window. K8 `SyncFacts` carries structured
   `failure: { class, resetsAt?, scope? }`: a Turn failing with
-  `failure.class === 'quota'` immediately marks that provider `exhausted` (and
-  same-device templates sharing its non-`api_key` `quotaAccount` when
-  `scope === 'account'`) until `resetsAt` or the next clock hour (also for
+  `failure.class === 'quota'` immediately marks that provider `exhausted` on the
+  account it ran on (and every same-device subscription template of the same
+  runtime on that account when `scope === 'account'`) until `resetsAt` or the
+  next clock hour (also for
   unpolled `api_key`/`unsupported` templates; clearable via
   `BotCollaboration.clearProviderExhaustion`), puts the thread into
   `needs_you (provider_exhausted)` and reports to `main`, which can call
