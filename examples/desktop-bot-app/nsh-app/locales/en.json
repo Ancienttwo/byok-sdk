@@ -1582,5 +1582,8 @@
   "composer.effort.medium": "Standard",
   "composer.effort.high": "Deep",
   "composer.effort.xhigh": "Deeper",
-  "composer.effort.max": "Deepest"
+  "composer.effort.max": "Deepest",
+  "composer.threads.none": "Nothing in progress yet. Once the Bot hands a task to a thread, you can @ it here.",
+  "composer.threads.noMatch": "No thread by that name.",
+  "composer.list.close": "Close"
 }

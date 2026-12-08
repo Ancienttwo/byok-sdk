@@ -94,6 +94,10 @@ export function Composer(props: ComposerProps) {
   };
   const matches = () => completion()?.items ?? [];
   const slashing = () => focused() && completion()?.kind === "skill";
+  // `@` always answers, even with nothing to pick, so the user sees what `@` is for (owner 2026-12-08). With no thread
+  // to offer, only a bare `@` does: typing on means the `@` was just text.
+  const mentioning = () => focused() && completion()?.kind === "thread"
+    && (props.mentionTargets.length > 0 || threadQuery(text())?.query === "");
   const completing = () => focused() && matches().length > 0;
   const notice = signal<{ text: string; error: boolean } | null>(null);
   trackOverlay(completing);
@@ -138,6 +142,12 @@ export function Composer(props: ComposerProps) {
       escape: () => dismissedAt.set(text()),
     };
     const unbind = keymap.bind(handlers, { when: "always", overFocused: true });
+    cleanup(unbind);
+  });
+  // A list with nothing to pick still closes with Escape; Return sends as usual.
+  effect(() => {
+    if (completing() || !(slashing() || mentioning())) return;
+    const unbind = keymap.bind({ escape: () => dismissedAt.set(text()) }, { when: "always", overFocused: true });
     cleanup(unbind);
   });
 
@@ -192,7 +202,7 @@ export function Composer(props: ComposerProps) {
   const typed = () => text() !== "";
   return (
     <View class="gap-1.5">
-      <If when={focused() && (completing() || slashing())}>
+      <If when={focused() && (completing() || slashing() || mentioning())}>
         <View
           testID={completion()?.kind === "skill" ? "conv-skill-list" : "conv-mention-list"}
           role="list"
@@ -229,17 +239,28 @@ export function Composer(props: ComposerProps) {
               );
             }}
           </Each>
+          <If when={completion()?.kind === "thread" && matches().length === 0}>
+            <Text testID="conv-mention-empty" class="px-2.5 py-1.5 text-sm text-muted-foreground">
+              {props.mentionTargets.length === 0 ? t("composer.threads.none") : t("composer.threads.noMatch")}
+            </Text>
+          </If>
           <If when={completion()?.kind === "skill" && matches().length === 0}>
             <Text testID="conv-skill-empty" class="px-2.5 py-1.5 text-sm text-muted-foreground">
               {skills() === undefined ? t("composer.skills.loading") : t("composer.skills.none")}
             </Text>
           </If>
           <View class="flex-row items-center gap-1.5 border-t border-border mt-1 px-2.5 pt-2 pb-1">
-            <Kbd>{shortcutLabel("up")}</Kbd>
-            <Kbd>{shortcutLabel("down")}</Kbd>
-            <Text class="text-xs text-muted-foreground">{t("composer.list.move")}</Text>
-            <Kbd>{shortcutLabel("enter")}</Kbd>
-            <Text class="text-xs text-muted-foreground">{t("composer.list.choose")}</Text>
+            <If when={matches().length > 0}>
+              <Kbd>{shortcutLabel("up")}</Kbd>
+              <Kbd>{shortcutLabel("down")}</Kbd>
+              <Text class="text-xs text-muted-foreground">{t("composer.list.move")}</Text>
+              <Kbd>{shortcutLabel("enter")}</Kbd>
+              <Text class="text-xs text-muted-foreground">{t("composer.list.choose")}</Text>
+            </If>
+            <If when={matches().length === 0}>
+              <Kbd>{shortcutLabel("escape")}</Kbd>
+              <Text class="text-xs text-muted-foreground">{t("composer.list.close")}</Text>
+            </If>
             <If when={completion()?.kind === "skill"}>
               <Button testID="conv-skill-library" variant="link" size="xs" onPress={() => openSettings("skills")}>
                 {t("composer.skills.more")}

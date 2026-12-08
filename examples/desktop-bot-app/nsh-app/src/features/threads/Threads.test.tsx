@@ -574,13 +574,28 @@ describe("Composer @thread completion (#2716, DESIGN.md §25)", () => {
     expect(commands(calls, "thread.send")[0].threadId).toBe(mainId("w"));
   });
 
-  test("a Bot with no other open thread offers no completion", async () => {
+  test("a Bot with no other open thread says what @ is for; Escape closes it and Return still sends", async () => {
     const calls: Call[] = [];
     const app = await openWriter(calls);
     expect(app.shows("text:Reply to Writer…")).toBe(true);
     await app.type("id:conv-composer-input", "@");
-    await app.wait(100);
+    await app.waitFor("id:conv-mention-empty");
+    expect(app.shows("text:Nothing in progress yet. Once the Bot hands a task to a thread, you can @ it here.")).toBe(true);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:conv-mention-list"));
+    await app.type("id:conv-composer-input", " hi");
     expect(app.shows("id:conv-mention-list")).toBe(false);
+    await app.submit("id:conv-composer-input");
+    await app.waitUntil(() => commands(calls, "thread.send").length === 1);
+    expect(commands(calls, "thread.send")[0]).toMatchObject({ threadId: mainId("w"), text: "@ hi" });
+  });
+
+  test("@ with a name no thread has says so", async () => {
+    const calls: Call[] = [];
+    const app = await openWriter(calls, { threads: [RELEASE, BUDGET] });
+    await app.type("id:conv-composer-input", "@zzz");
+    await app.waitFor("id:conv-mention-empty");
+    expect(app.shows("text:No thread by that name.")).toBe(true);
   });
 });
 

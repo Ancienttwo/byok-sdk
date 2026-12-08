@@ -1582,5 +1582,8 @@
   "composer.effort.medium": "标准",
   "composer.effort.high": "深入",
   "composer.effort.xhigh": "更深",
-  "composer.effort.max": "最深"
+  "composer.effort.max": "最深",
+  "composer.threads.none": "还没有进行中的事。Bot 把任务交给线程后，可以在这里 @ 它。",
+  "composer.threads.noMatch": "没有叫这个名字的事。",
+  "composer.list.close": "关闭"
 }
