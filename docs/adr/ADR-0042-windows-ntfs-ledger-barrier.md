@@ -1,3 +1,12 @@
+---
+schemaVersion: archcontext.adr/v1
+title: "Windows / NTFS strict ledger barrier（WO-09a 决策稿）"
+decidedAt: 2026-10-19
+appliesTo:
+  - capability.sdk.sdk-root
+  - component.sdk.client-session
+  - module.sdk.protocol
+---
 # ADR-042：Windows / NTFS strict ledger barrier（WO-09a 决策稿）
 
 > **来源**：PR [#527](https://github.com/Ancienttwo/byok-sdk/pull/527)；跟踪 issue [#605](https://github.com/Ancienttwo/byok-sdk/issues/605)。决定：选 model S；§3 定义结果，§7 是可失败验收；`docs/spec.md` 和 `docs/protocol.md` 引用这两节。
@@ -254,7 +263,7 @@ Q14 原文要求三端证明进入 v1；它没有接受上述弱化风险。
 当前 wire capability 只有 `agent-memory-intent.v1`，没有 failure-model 字段。
 不能让已按强契约接入的 Host 静默接受较弱设备。
 WO-09 开始前须确定 Host 的明确 opt-in 和兼容边界；仅本地布尔配置不足。
-依据：`docs/adr/ADR-039-bot-mode-product-prd.md:443`、`docs/protocol.md:978`。
+依据：`docs/adr/ADR-0039-bot-mode-product-prd.md:443`、`docs/protocol.md:978`。
 
 裁定记录：Aimpact 于 2026-10-19 选择 S。故障集合、支持域和 storage 假设见开头。
 WO-09 可继续矩阵和原语实验，但完成 §7 证明前保持 BLOCKED，不能开放 Windows intent。

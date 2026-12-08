@@ -3,13 +3,15 @@ schemaVersion: archcontext.adr/v1
 title: 动态研报增量补丁（patch_report）：受限 RFC 6902 子集、复用 L1 单一校验器、统一 rev 乐观并发与物化存储
 decidedAt: 2026-12-06
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - module.sdk.ui-runtime
+  - module.sdk.protocol
 ---
 
 # ADR-062：动态研报增量补丁（`patch_report`）
 
 > **来源与追踪**：[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798)（「Deferred by ADR-056 §4」第一项：`patch_report` 与通用 RFC 6902 补丁，对应 AiphaBee Phase 2），承接 [#2722](https://github.com/Ancienttwo/byok-sdk/issues/2722)、[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 与总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。背景证据见 [D13 调研记录](../researches/2026-12-04-d13-dynamic-reports-aiphabee.md) 与 [D13 真实模型检查](../researches/2026-12-04-d13-real-model-checks.md)（§12–§13 的 `dashboard-extension` 两轮扩展场景）。
-> **承接**：[ADR-056](./ADR-056-desktop-dynamic-reports.md)（L1 归属 `@byok-sdk/protocol/report-layout`、D3 `compose_report` 校验顺序、D4 块身份与单块重试、D5 存储与信封、D6 上限、D12 四个扩展点）、[ADR-053](./ADR-053-chat-dynamic-widgets.md)（widget `replaces` 与 `rev`、D6 拒绝正文与 `WIDGET_LIMITS`、D8 安全边界）、[ADR-057](./ADR-057-bot-threads.md)（线程归属与 D9 无迁移器原则），以及 [`docs/spec.md`](../spec.md#dynamic-report-layout-2704)「Dynamic report layout (#2704)」。
+> **承接**：[ADR-056](./ADR-0056-desktop-dynamic-reports.md)（L1 归属 `@byok-sdk/protocol/report-layout`、D3 `compose_report` 校验顺序、D4 块身份与单块重试、D5 存储与信封、D6 上限、D12 四个扩展点）、[ADR-053](./ADR-0053-chat-dynamic-widgets.md)（widget `replaces` 与 `rev`、D6 拒绝正文与 `WIDGET_LIMITS`、D8 安全边界）、[ADR-057](./ADR-0057-bot-threads.md)（线程归属与 D9 无迁移器原则），以及 [`docs/spec.md`](../spec.md#dynamic-report-layout-2704)「Dynamic report layout (#2704)」。
 > **签核记录**：Owner 于 2026-12-06 批准 §6 全部建议（O1–O7 均按「建议」列裁定），按 D8 分片实施。本 ADR 中所有关于当前实现的陈述均以 `origin/main` 为基线并标出 `file:line`。
 
 ## 1. 背景与现状
@@ -177,7 +179,7 @@ ADR-056 交付了多块动态研报 v1（`dynamic_report.v1`），在 `main` 上
 | **单块重试将 `failed` 块变为 `ready` 后，模型后续调 `patch_report`** | 保留块取 `currentReadyAttempt` 与已存 `items` 副本，该块数字即刻进入 `hooks.evidence(blockId)`，后续补丁可直接补写引用该块的 `narrative`/`callout` 并通过白名单 |
 | **块仍为 `failed`/`unavailable` 时，模型调 `patch_report`** | 允许删除该块（同步摘除 `data_block` 与 `citations`，且至少余 1 个 `ready` 块）；保留该块但试图在引用它的文字里写数字会被 `REPORT_NARRATIVE_UNSUPPORTED_NUMBER` 拒绝（`currentReadyAttempt` 为 `null`，无证据） |
 | **补丁新增块（`add /blocks/-`）** | 默认注册表只接受本 Turn 成功的 finance `render_widget`，新块以 `[a1(ready)]` 入报；支持失败块入报的定制注册表允许新块以 `[a1(failed|unavailable)]` 入报（只要整份研报仍有至少 1 个 `ready` 块），之后可走常规 D4 单块重试 |
-| **`rev` 上限变化（修订 ADR-056 D4 前提）** | ADR-056 D4 指出「每块至多 4 次尝试、至多 8 块，故 `rev` 自然有界（≤ 25），不另设上限」（`docs/adr/ADR-056-desktop-dynamic-reports.md:115`）。允许跨 Turn `patch_report` 后 `rev` 不再自然有界，因此为 `patch_report` 引入 `WIDGET_LIMITS.revsPerReport = 100`（平行于 `revsPerWidget = 100`，`examples/desktop-bot-app/src/widgets/limits.ts:11`）；**仅约束 `patch_report`，绝不阻塞 D4 单块重试**（单块重试仍由 `maxAttemptsPerBlock = 4` 自限） |
+| **`rev` 上限变化（修订 ADR-056 D4 前提）** | ADR-056 D4 指出「每块至多 4 次尝试、至多 8 块，故 `rev` 自然有界（≤ 25），不另设上限」（`docs/adr/ADR-0056-desktop-dynamic-reports.md:115`）。允许跨 Turn `patch_report` 后 `rev` 不再自然有界，因此为 `patch_report` 引入 `WIDGET_LIMITS.revsPerReport = 100`（平行于 `revsPerWidget = 100`，`examples/desktop-bot-app/src/widgets/limits.ts:11`）；**仅约束 `patch_report`，绝不阻塞 D4 单块重试**（单块重试仍由 `maxAttemptsPerBlock = 4` 自限） |
 
 ### D5. 上限：复用 `REPORT_LIMITS` / `reportEnvelopeFits` 与 Host 配额
 
@@ -293,7 +295,7 @@ Host 在 `reports` 表中**只保存最新物化修订**（原地原子更新 `r
 ## 修订（2026-12-07，[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 路径文法增补 `/elements/<idx>/visibleWhen`）
 
 > **修订记录**：Owner 于 2026-12-07 按建议批准（`add`、`replace`、`remove` 三种 op 都放开，`maxOpsPerPatch` 保持 16）。实现时同步更新 D2.3 路径表、§3、§5、`docs/spec.md` 与 `packages/protocol/src/report-layout.ts`。
-> **来源与依据**：[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 第二项；基于 `origin/main`（`a610506d3`）已交付的 `patch_report` 实现（#2806、#2809、#2825）与 `filter_bar` / `visibleWhen` 语义（#2813，[ADR-056](./ADR-056-desktop-dynamic-reports.md) D16）。下文沿用 D2.3 记号 `<idx>` 表示规范非负整数下标 `/^(?:0|[1-9][0-9]*)$/`，对应 #2846 中的 `/elements/<i>/visibleWhen`。
+> **来源与依据**：[#2846](https://github.com/Ancienttwo/byok-sdk/issues/2846) 第二项；基于 `origin/main`（`a610506d3`）已交付的 `patch_report` 实现（#2806、#2809、#2825）与 `filter_bar` / `visibleWhen` 语义（#2813，[ADR-056](./ADR-0056-desktop-dynamic-reports.md) D16）。下文沿用 D2.3 记号 `<idx>` 表示规范非负整数下标 `/^(?:0|[1-9][0-9]*)$/`，对应 #2846 中的 `/elements/<i>/visibleWhen`。
 
 ### 1. 背景与数据模型缺口
 

@@ -1,6 +1,6 @@
 # Host browser and desktop toolsets
 
-A Bot in the desktop app operates a browser with [agent-browser](https://github.com/vercel-labs/agent-browser) (driving Chrome for Testing) and the desktop with [Cua Driver](https://github.com/trycua/cua) (`cua-driver mcp`, MIT core only) on worker-thread (`homeAccess: 'memory-reader'`) Turns across Claude Code, Codex, agy and Pi. Both backends are exposed as Host-reserved MCP toolsets behind an isolated `byok-effects-runner` process and governed by Host-owned per-tool permissions, per-Bot site/app grants and live approval prompts. [ADR-058](adr/ADR-058-external-effect-tools.md) D1, D3, D4, D6
+A Bot in the desktop app operates a browser with [agent-browser](https://github.com/vercel-labs/agent-browser) (driving Chrome for Testing) and the desktop with [Cua Driver](https://github.com/trycua/cua) (`cua-driver mcp`, MIT core only) on worker-thread (`homeAccess: 'memory-reader'`) Turns across Claude Code, Codex, agy and Pi. Both backends are exposed as Host-reserved MCP toolsets behind an isolated `byok-effects-runner` process and governed by Host-owned per-tool permissions, per-Bot site/app grants and live approval prompts. [ADR-058](adr/ADR-0058-external-effect-tools.md) D1, D3, D4, D6
 
 ## Architecture and task-scoped authentication
 

@@ -3,7 +3,8 @@ schemaVersion: archcontext.adr/v1
 title: runtime 协议驱动来自 OAR fork，BYOK 改动是 fork 分支上的 commit 序列
 decidedAt: 2026-11-11
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
+  - component.sdk.client-execution
 ---
 
 # ADR-051：OAR fork 作为 runtime 协议驱动的来源

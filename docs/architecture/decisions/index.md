@@ -1,5 +1,31 @@
-<!-- BEGIN ARCHCONTEXT:generated target="projection_target.decision.index" sourceDigest="sha256:2cd62242ce412b870563ddf9b283ff287abf32f92a3b1aa065a78c4a289da691" rendererVersion="archcontext.docs-renderer/v4" outputDigest="sha256:34055a2aa0fbe868ce5dea7df5354de5da63830e5972ff683d9647f97374ec26" -->
+<!-- BEGIN ARCHCONTEXT:generated target="projection_target.decision.index" rendererVersion="archcontext.docs-renderer/v6" outputDigest="sha256:8b95a92e27e99b443d8b1bbc578e4c816bdcb2f7674df34d2e8e1ca68207707b" -->
 # Architecture Decision Index
 
-- No ADRs selected for this projection.
+- [SDK Bot 模式产品方案（PRD）](../../adr/ADR-0039-bot-mode-product-prd.md)
+- [byok MCP server for external Bots (beta)](../../adr/ADR-0040-byok-mcp-server-external-bot-beta.md)
+- [K8b Cross-Bot: Bot↔Bot delegation in Bot mode](../../adr/ADR-0041-k8b-cross-bot.md)
+- [Windows / NTFS strict ledger barrier（WO-09a 决策稿）](../../adr/ADR-0042-windows-ntfs-ledger-barrier.md)
+- [显式授权的文件范围（设计 / 威胁模型，公开策略已于 #2856 废止）](../../adr/ADR-0043-explicit-file-scope.md)
+- [版本策略与 runtime_unavailable 设计包](../../adr/ADR-0044-version-policy-and-runtime-unavailable.md)
+- [托管 wire 按数据类别端到端加密（#654）](../../adr/ADR-0045-hosted-wire-e2ee.md)
+- [核心包不内置 Bot 产品形态，Agent 是核心包的单位](../../adr/ADR-0046-bot-shape-agent-unit.md)
+- [main 的合并方式：直接进 main 的 PR 用 squash，train 用 merge commit](../../adr/ADR-0047-merge-policy.md)
+- [设备在 fresh task 开头注入有上限的 MEMORY.md，不加第二个常驻文件，Host 不再拼记忆](../../adr/ADR-0048-device-injects-resident-memory.md)
+- [做梦归 Host 层，K8 Bot 默认开启，SDK 只提供指令构建函数](../../adr/ADR-0049-host-owned-bot-dreaming.md)
+- [设备读取 Pi 原生会话的工具调用摘要，在 memory-only Pi RPC lane 做梦](../../adr/ADR-0050-dream-native-session-input.md)
+- [runtime 协议驱动来自 OAR fork，BYOK 改动是 fork 分支上的 commit 序列](../../adr/ADR-0051-oar-fork-driver-source.md)
+- [本地桌面端原生 UI 采用 NSH Mixed + UI 无关 Rust 宿主底座（byok-shell），保留 gpui-kit 回退接缝](../../adr/ADR-0052-desktop-native-ui-nsh-mixed.md)
+- [NSH 桌面对话的动态 widget：纯数据规格、Host 校验与解析、nsh/base/plot 渲染、k8.act 交互](../../adr/ADR-0053-chat-dynamic-widgets.md)
+- [nsh-app 增加 notifications（只用于应用图标角标）与 clipboard（只在用户按下复制按钮时写入）两项 capabilities，修订 ADR-052 D2](../../adr/ADR-0055-nsh-badge-and-clipboard-capabilities.md)
+- [BYOK Bots 桌面多块动态研报：上游布局层 L1、compose_report 只带布局、块身份与单块重试、四个扩展点](../../adr/ADR-0056-desktop-dynamic-reports.md)
+- [K8 Bot 线程：协调者 main + 并行执行者线程（memory-reader、跨 Turn 会话续接、双向信箱、自动归类与生命周期）](../../adr/ADR-0057-bot-threads.md)
+- [外部操作工具：agent-browser、Cua Driver 与 cf 默认接入各运行时，统一按工具权限与确认卡治理，保留 Bot 浏览器 profile 与执行进程隔离](../../adr/ADR-0058-external-effect-tools.md)
+- [监察触发：数值型 watch 只在用户 Cloudflare 的 Worker 里检查，Host 出站读收件箱，命中 Turn 可回复、提问与 open_thread](../../adr/ADR-0059-watch-triggers.md)
+- [运行时版本改为最低版本下限（>= X）而非固定限定版本](../../adr/ADR-0060-runtime-minimum-versions.md)
+- [自研 K 线图 nsh-kline，作为公开 NSH 插件（nshm）发布](../../adr/ADR-0061-nsh-kline-chart.md)
+- [动态研报增量补丁（patch_report）：受限 RFC 6902 子集、复用 L1 单一校验器、统一 rev 乐观并发与物化存储](../../adr/ADR-0062-report-patches.md)
+- [WatchSource 数值载荷契约与 Worker 推/拉入站通道正交解耦：统一 WatchHit 收件箱、保持 watch-inbox.v1 出站拉取与零兼容切代](../../adr/ADR-0063-watch-source-channel-decoupling.md)
+- [模型档案与 provider 选择：SDK 内置逻辑模型档案、Host 模板白名单与差异偏好、每小时额度读取、协调者动态选型与复核](../../adr/ADR-0064-model-profiles-and-provider-selection.md)
+- [Desktop Host Bridge Domains for Connect Apps, Usage, and Origin-Scoped Permission Rules](../../adr/ADR-0065-desktop-bridge-domains-connect-usage-permissions.md)
+- [每个 runtime 多账号：设备托管的 CLI 配置目录、线程绑定账号、Host 按剩余额度选账号与额度耗尽自动换号](../../adr/ADR-0066-multiple-accounts-per-runtime.md)
 <!-- END ARCHCONTEXT:generated target="projection_target.decision.index" -->

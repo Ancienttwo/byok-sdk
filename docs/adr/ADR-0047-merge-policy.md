@@ -3,7 +3,7 @@ schemaVersion: archcontext.adr/v1
 title: main 的合并方式：直接进 main 的 PR 用 squash，train 用 merge commit
 decidedAt: 2026-11-03
 appliesTo:
-  - sdk-root
+  - capability.sdk.sdk-root
 ---
 
 # ADR-047：main 的合并方式
