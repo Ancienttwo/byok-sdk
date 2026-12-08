@@ -7,7 +7,7 @@
   },
   "to": {
     "version": "0.50.0",
-    "snapshotSha256": "af30289c717018fdcf12c709a8774a6b76f3a75e948407bfc8208205915c96ea"
+    "snapshotSha256": "24f466d7be6124d647575bf5a0303bd86ce3af4f08a14117769d9ad16d92cda8"
   },
   "configFields": {
     "status": "tracked",
@@ -126,9 +126,33 @@
       "items": [
         "export:@byok-sdk/core#parseSkillFrontmatter"
       ]
+    },
+    {
+      "id": "k8-host-instruction",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration BotCollaboration (BotOptions.execution, BotOptions.models, setModels): the instruction of each Bot execution template is now the Host's base instruction and follows K8's role prompt in every frozen Bot Turn instruction, on every runtime; before, K8 dropped it. Construction and setModels refuse a template whose instruction is not text, or whose instruction leaves a Cross-Bot Turn over instructionMaxBytes. Host action: put product guidance (or nothing) in the template instruction, and raise instructionMaxBytes when it is longer than a few hundred bytes. Host-kit botTurnInstruction takes hostInstruction so a sealed routine computes the same frame.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#host-base-instruction-2922",
+      "items": [
+        "behavior:k8-host-instruction"
+      ]
+    },
+    {
+      "id": "k8-host-instruction-surface",
+      "impact": "additive",
+      "summary": "host-kit BotTurnInstructionOptions gains hostInstruction (the Bot template's instruction, as sync uses it); BotCollaboration checks template instructions at construction and setModels.",
+      "migration": "docs/releases/host-upgrade-next-minor.md#host-base-instruction-2922",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotCollaboration",
+        "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions"
+      ]
     }
   ],
   "changes": [
+    {
+      "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",
+      "change": "changed",
+      "entry": "k8-host-instruction-surface"
+    },
     {
       "item": "export:@byok-sdk/bot-collaboration#BotRuntimeAccess",
       "change": "changed",
@@ -138,6 +162,11 @@
       "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProviderRuntimeAccess",
       "change": "changed",
       "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
+      "change": "changed",
+      "entry": "k8-host-instruction-surface"
     },
     {
       "item": "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",

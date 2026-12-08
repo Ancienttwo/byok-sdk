@@ -4,7 +4,7 @@ import {
   type AgentMessageInput, type BotExecutionTemplate, type BotOptions, type BotRuntimeAccess, type MessageServer,
   type ProviderConfiguration, type RoutineSummary, type TeamSnapshot, type WatchOptions,
 } from '@byok-sdk/bot-collaboration';
-import { historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, stateOf, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
+import { DEFAULT_INSTRUCTION_MAX_BYTES, historyRowFromTurn, RetentionRefused, ROOM_CONTEXT_MESSAGES, stateOf, ThreadError, type CardStart, type ConfirmableSpec, type ContextTurn,
   type MessageRef, type OutcomeOffer, type RoomMessage } from '@byok-sdk/bot-collaboration/host-kit';
 import { BOT_ACTIVE_THREADS_MAX } from '@byok-sdk/bot-collaboration/rules';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
@@ -14,6 +14,8 @@ import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
 import type { BotProfile, InputEntry, RoomMentions, RoomProfile, Roster, TurnProjection, WidgetActionSubmission, WidgetCaller } from '../store/types.ts';
 
+/** Room for the templates' base instruction above K8's default `instructionMaxBytes` (#2922). */
+export const HOST_INSTRUCTION_ALLOWANCE_BYTES = 8 * 1024;
 /** K8's side of a card connector (watch and Cloudflare cards), bound after K8 exists. */
 export interface CardPort {
   /** The Bot and Turn of a card, or undefined when K8 has no such card or its Bot is archived. */
@@ -174,6 +176,9 @@ export class Conversation {
         // The store owns the rooms and their messages too (#2713): each snapshot carries the room list, and a seat reads
         // the messages its Bot can see from the store.
         team: 'external', rooms: 'external', dreaming: options.dreaming,
+        // The templates' base instruction (brand plus widget guidance, #2922) rides on every Bot Turn, so a Cross-Bot Turn
+        // needs room for it on top of K8's default bound.
+        instructionMaxBytes: DEFAULT_INSTRUCTION_MAX_BYTES + HOST_INSTRUCTION_ALLOWANCE_BYTES,
         outcome: offer,
         ...(options.watches ? {
           connector: (() => {
