@@ -1,12 +1,12 @@
 import { appLocale, t } from "../../i18n.ts";
-import { cleanup, computed, resource, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { computed, resource, Scroll, signal, Text, View } from "nsh";
 import { collidingMcpToolsetServerName } from "@byok-sdk/protocol/constants";
 import { rolePreset } from "../../../../brand.config.ts";
 import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/catalog.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
-  archiveBot, hostReady, openMcpSettings, readBotAutonomy, readBotConnectors, readDevice, readSkills, readToolsets, saveBot,
+  hostReady, openMcpSettings, readBotConnectors, readDevice, readSkills, readToolsets, saveBot,
   openSettings, setBotAutonomy, setBotConnector,
 } from "../../store.ts";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
@@ -17,18 +17,16 @@ import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
 import { BotResourcesPanel } from "./BotResourcesPanel.tsx";
 import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
-import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { createCommand } from "./command.ts";
 import { Badge, Button, Dialog, DialogHeader, DialogTitle, Field, FieldDescription, FieldLabel, Input, Select, type SelectOption, Spinner, Switch, Tabs, TabsList, TabsTrigger, Textarea } from "../../ui/index.ts";
 
 export interface ProfileEditorProps {
   initial: BotProfile;
-  creating: boolean;
   /** The brand's role presets a new Bot can start from. */
   roles: readonly RolePreset[];
   /** Every model the Host offers; the picker marks each with its runtime's availability. */
   models: readonly ModelChoice[];
-  /** The saved or archived Bot's id; undefined when closed without a change. */
+  /** The new Bot's id once created; undefined when closed without creating it. */
   onDone: (saved: string | undefined) => void;
 }
 
@@ -36,22 +34,19 @@ export interface ProfileEditorProps {
 const CUSTOM = "(custom)";
 
 /**
- * The Bot sheet: creates or edits a Bot in a modal sheet with Profile, Memory and Tools tabs over one fixed footer, so
- * Create Bot / Done stay visible on every tab. The id comes with `initial` and stays, so a retried save is the same
- * command to the Host. Archive is irreversible (K8 never takes an archived Bot back), so it asks once more and says so;
- * the Bot's home and transcript stay. A new Bot starts from Custom or a brand role preset, which fills its role and
- * persona; it has no home yet, so its Memory tab only holds the dreaming switch.
+ * The New Bot sheet: creates a Bot in a modal sheet with Profile, Memory and Tools tabs over one fixed footer, so
+ * Create Bot stays visible on every tab. The id comes with `initial` and stays, so a retried save is the same command
+ * to the Host. A new Bot starts from Custom or a brand role preset, which fills its role and persona; it has no home
+ * yet, so its Memory tab only holds the dreaming switch. An existing Bot is edited in its settings tab in the right
+ * panel (`BotSettingsPane.tsx`, owner 2026-12-07), never here.
  *
- * The sheet is the Bot's one settings place (owner 2026-12-06): the right panel shows what the Bot does and made, never
- * how it is set up. Profile also holds Act on its own (#1229), a draft sent after `bot.save`, read when the sheet opens
- * on a saved Bot; a new Bot starts by observing. Tools holds the Bot's connector switches (ADR-059 D14), toolsets,
- * skills, and its folders and files (#2713, applied at once); it opens for every agent, and a section the agent cannot
- * take says so. A changed connector switch is sent after `bot.save`, so a new Bot exists before it.
+ * Profile also holds Act on its own (#1229), sent after `bot.save`; a new Bot starts by observing. Tools holds the
+ * Bot's connector switches (ADR-059 D14), toolsets and skills; it opens for every agent, and a section the agent
+ * cannot take says so. A connector switched on is sent after `bot.save`, so the Bot exists before it.
  *
  * The Agent picker reads `settings.device` when the sheet opens and on Check again (`checkAuth`). It lists the agents
  * that use the user's own sign-in, then the Pi keys profiles, each with its status; a runtime that is not installed is
- * not listed. A new Bot or a re-pointed one takes only a selectable agent, and a new Bot starts on the first one; an
- * existing Bot keeps its agent while its runtime is unavailable and shows why.
+ * not listed. A new Bot takes only a selectable agent and starts on the first one.
  */
 export function ProfileEditor(props: ProfileEditorProps) {
   const profile = signal<BotProfile>(props.initial);
@@ -111,25 +106,16 @@ export function ProfileEditor(props: ProfileEditorProps) {
     connectorReads.update(count => count + 1);
   };
   // Act on its own (#1229): K8 starts every Bot observing; a saved Bot's switch is read once, a draft is sent after `bot.save`.
-  const savedAutonomy = resource(
-    () => (hostReady() && !props.creating ? props.initial.id : false),
-    async (botId) => (await readBotAutonomy(botId)).autonomy,
-  );
   const autonomyDraft = signal<"observe" | "auto" | null>(null);
-  const autonomy = () => autonomyDraft() ?? (props.creating ? "observe" : savedAutonomy());
+  const autonomy = () => autonomyDraft() ?? "observe";
   const toggleAutonomy = (checked: boolean) => {
     const next = checked ? "auto" : "observe";
-    autonomyDraft.set(next === (props.creating ? "observe" : savedAutonomy()) ? null : next);
+    autonomyDraft.set(next === "observe" ? null : next);
   };
   const savedDreaming = props.initial.dreaming !== false;
   const dreamingDraft = signal<boolean | null>(null);
   const dreaming = () => dreamingDraft() ?? savedDreaming;
   const toggleDreaming = (checked: boolean) => dreamingDraft.set(checked === savedDreaming ? null : checked);
-  const confirmArchive = signal(false);
-  let archiveButton: ViewRef | undefined;
-  cleanup(() => {
-    archiveButton = undefined;
-  });
   // The Host refuses a connector switched on while the device is not connected (another window disconnected meanwhile).
   const command = createCommand((error) =>
     error.message.startsWith("connector_not_connected") ? t("connectors.notConnectedError") : errorText(error.code));
@@ -167,7 +153,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
       pendingCheckAuth = false;
       const view = await readDevice(checkAuth ? { checkAuth: true } : undefined);
       const first = props.models.find((model) => choiceAvailability(model, view.runtimes).selectable);
-      if (props.creating && profile().model === "" && first !== undefined) {
+      if (profile().model === "" && first !== undefined) {
         edit({ model: first.id });
       }
       return view;
@@ -228,7 +214,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
     }
     // An existing Bot keeps its agent whatever its runtime's state; a new or changed one needs a selectable agent.
     const model = selected();
-    return (!props.creating && current.model === props.initial.model) || (model !== undefined && availability(model).selectable);
+    return model !== undefined && availability(model).selectable;
   };
   const openTools = () => {
     tab.set("tools");
@@ -265,13 +251,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
       props.onDone(current.id);
     }
   };
-  const archive = async () => {
-    const id = profile().id;
-    if (await command.run(() => archiveBot(id))) {
-      confirmArchive.set(false);
-      props.onDone(id);
-    }
-  };
+
   return (
     <Dialog
       testID="conv-profile"
@@ -284,7 +264,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
       class="w-140 h-170 p-0 gap-0"
     >
       <DialogHeader class="pl-6 pr-14 pt-6 pb-3">
-        <DialogTitle>{props.creating ? t("profile.new") : t("profile.edit", { name: props.initial.name })}</DialogTitle>
+        <DialogTitle>{t("profile.new")}</DialogTitle>
       </DialogHeader>
       <View class="px-6 pb-3">
         <Tabs
@@ -318,22 +298,18 @@ export function ProfileEditor(props: ProfileEditorProps) {
                   onChange={(e) => edit({ name: e.value })}
                 />
               </Field>
-              <If when={props.creating}>
-                <Field class="flex-1 min-w-0">
-                  <FieldLabel>{t("profile.startFrom")}</FieldLabel>
-                  <Select
-                    testID="conv-profile-start"
-                    accessibilityLabel={t("profile.startFrom")}
-                    items={startItems()}
-                    value={startFrom()}
-                    onValueChange={pickStart}
-                  />
-                </Field>
-              </If>
+              <Field class="flex-1 min-w-0">
+                <FieldLabel>{t("profile.startFrom")}</FieldLabel>
+                <Select
+                  testID="conv-profile-start"
+                  accessibilityLabel={t("profile.startFrom")}
+                  items={startItems()}
+                  value={startFrom()}
+                  onValueChange={pickStart}
+                />
+              </Field>
             </View>
-            <If when={props.creating}>
-              <Text class="text-xs text-muted-foreground">{t("profile.startFromHint")}</Text>
-            </If>
+            <Text class="text-xs text-muted-foreground">{t("profile.startFromHint")}</Text>
             <Field>
               <FieldLabel required>{t("profile.role")}</FieldLabel>
               <Input
@@ -433,24 +409,17 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 testID="conv-profile-autonomy-switch"
                 label={t("autonomy.label")}
                 checked={autonomy() === "auto"}
-                disabled={autonomy() === undefined || command.busy()}
+                disabled={command.busy()}
                 onChange={toggleAutonomy}
               />
               <FieldDescription>{t(autonomy() === "auto" ? "autonomy.autoHint" : "autonomy.observeHint")}</FieldDescription>
-              <If when={savedAutonomy.error()}>
-                {(error) => (
-                  <View role="alert" testID="conv-profile-autonomy-error">
-                    <Text class="text-xs text-destructive">{t("autonomy.unavailable", { error: bridgeErrorText(error()) })}</Text>
-                  </View>
-                )}
-              </If>
             </Field>
           </View>
         </If>
         <If when={tab() === "memory"}>
           <BotMemoryPanel
             botId={props.initial.id}
-            creating={props.creating}
+            creating
             dreaming={dreaming()}
             disabled={command.busy()}
             onDreamingChange={toggleDreaming}
@@ -492,58 +461,32 @@ export function ProfileEditor(props: ProfileEditorProps) {
               onRetry={refreshSkills}
               onLibrary={() => leave(() => openSettings("skills"))}
             />
-            <BotResourcesPanel botId={props.initial.id} creating={props.creating} disabled={command.busy()} />
+            <BotResourcesPanel botId={props.initial.id} creating disabled={command.busy()} />
           </View>
         </If>
       </Scroll>
       <View testID="conv-profile-footer" class="gap-2 border-t border-border px-6 py-3">
-        <If when={command.error() !== null && !confirmArchive()}>
+        <If when={command.error() !== null}>
           <View role="alert" testID="conv-profile-error">
             <Text class="text-xs text-destructive">{command.error()}</Text>
           </View>
         </If>
         <View class="flex-row flex-wrap items-center gap-2">
           <View class="flex-1 min-w-0 flex-row items-center">
-            <If
-              when={props.creating}
-              else={
-                <Button
-                  testID="conv-profile-archive"
-                  variant="ghost"
-                  disabled={command.busy()}
-                  ref={(node) => {
-                    archiveButton = node;
-                  }}
-                  onPress={() => confirmArchive.set(true)}
-                >
-                  {t("profile.archiveAction")}
-                </Button>
-              }
-            >
-              <Text testID="conv-profile-later" class="text-xs flex-1 min-w-0 text-muted-foreground">{t("profile.later")}</Text>
-            </If>
+            <Text testID="conv-profile-later" class="text-xs flex-1 min-w-0 text-muted-foreground">{t("profile.later")}</Text>
           </View>
           <Button testID="conv-profile-cancel" variant="secondary" disabled={command.busy()} onPress={close}>
             {t("common.cancel")}
           </Button>
           <Button
             testID="conv-profile-save"
-            loading={command.busy() && !confirmArchive()}
+            loading={command.busy()}
             disabled={command.busy() || !complete()}
             onPress={() => void save()}
           >
-            {props.creating ? t("profile.create") : t("profile.done")}
+            {t("profile.create")}
           </Button>
         </View>
-        <ArchiveBotDialog
-          idPrefix="conv-archive"
-          open={confirmArchive()}
-          busy={command.busy()}
-          error={command.error()}
-          onKeep={() => confirmArchive.set(false)}
-          onConfirm={() => void archive()}
-          returnFocus={() => archiveButton}
-        />
       </View>
     </Dialog>
   );

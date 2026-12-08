@@ -101,7 +101,7 @@ function canRestartFromMenu(options: TrayMenuBuildOptions): boolean {
   return !options.quitting && !options.recoveryBusy && options.host !== null && options.host.state !== "starting";
 }
 
-const INSPECTOR_TAB_LABELS: Readonly<Record<InspectorTab, string>> = {
+const INSPECTOR_TAB_LABELS: Readonly<Record<(typeof INSPECTOR_TABS)[number], string>> = {
   threads: "menu.threadsTab",
   library: "menu.libraryTab",
   preview: "menu.previewTab",

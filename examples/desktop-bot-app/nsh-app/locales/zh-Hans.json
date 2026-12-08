@@ -1532,5 +1532,16 @@
   "usage.chip.share": "%{agent} %{share}",
   "usage.short.days": "%{days}天%{hours}时",
   "usage.short.hours": "%{hours}时%{minutes}分",
-  "usage.short.minutes": "%{minutes}分"
+  "usage.short.minutes": "%{minutes}分",
+  "botSettings.tab": "%{name} 设置",
+  "botSettings.sections": "Bot 设置分页",
+  "botSettings.profile": "资料",
+  "botSettings.tools": "工具",
+  "botSettings.memory": "记忆",
+  "botSettings.files": "文件",
+  "botSettings.required": "不能空着；先保留上次保存的。",
+  "botSettings.autosave": "改动自动保存。",
+  "botSettings.saving": "正在保存…",
+  "botSettings.saved": "已保存。",
+  "botSettings.failed": "没保存上：%{error}"
 }

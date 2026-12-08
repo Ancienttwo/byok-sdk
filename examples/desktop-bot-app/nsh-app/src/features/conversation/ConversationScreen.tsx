@@ -101,7 +101,6 @@ export function ConversationScreen() {
             {(entry) => (
               <ProfileEditor
                 initial={entry().profile}
-                creating={entry().creating}
                 roles={loaded().roles}
                 models={loaded().models}
                 onDone={(saved) => closeBotSheet(entry(), saved)}
