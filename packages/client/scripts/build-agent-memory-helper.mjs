@@ -67,6 +67,41 @@ function describeMachO(bytes) {
   return { ...result, sha256: sha256(bytes) };
 }
 
+function peSectionAt(bytes, offset) {
+  if (offset >= bytes.length) return 'EOF';
+  if (bytes.length < 64 || bytes.readUInt16LE(0) !== 0x5a4d) return 'unknown PE region';
+  const coff = bytes.readUInt32LE(0x3c) + 4;
+  if (coff + 20 > bytes.length || bytes.readUInt32LE(coff - 4) !== 0x4550) return 'unknown PE region';
+  const count = bytes.readUInt16LE(coff + 2);
+  const table = coff + 20 + bytes.readUInt16LE(coff + 16);
+  const end = table + count * 40;
+  if (end > bytes.length) return 'unknown PE region';
+  if (offset < end) return 'PE headers';
+  for (let section = table; section < end; section += 40) {
+    const start = bytes.readUInt32LE(section + 20);
+    const size = bytes.readUInt32LE(section + 16);
+    if (offset >= start && offset < start + size) {
+      return bytes.toString('ascii', section, section + 8).split('\0', 1)[0];
+    }
+  }
+  return 'outside PE sections';
+}
+
+function describeDifferences(left, right, isPe) {
+  const offsets = [];
+  const end = Math.max(left.length, right.length);
+  for (let offset = 0; offset < end && offsets.length < 12; offset += 1) {
+    if (left[offset] === right[offset]) continue;
+    const position = `0x${offset.toString(16)}`;
+    if (isPe) {
+      offsets.push(`${position} (${peSectionAt(left, offset)} / ${peSectionAt(right, offset)})`);
+    } else {
+      offsets.push(position);
+    }
+  }
+  return `${left.length} / ${right.length} bytes, first differences at ${offsets.join(', ')}`;
+}
+
 function produce(outDir) {
   assert.ok(path.isAbsolute(outDir), 'Use an absolute native helper output directory');
   const target = agentMemoryHelperTargets.find(target => target.name === `${process.platform}-${process.arch}`);
@@ -77,7 +112,8 @@ function produce(outDir) {
   const inputs = agentMemoryHelperSourceFiles(helperSource);
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'byok-helper-build-')));
   try {
-    const builds = ['checkout', 'first build path', 'second build path'].map(label => {
+    const buildPaths = ['checkout', 'first build path', 'second build path'];
+    const builds = buildPaths.map(label => {
       const root = path.join(scratch, label);
       for (const input of inputs) {
         const destination = path.join(root, input);
@@ -87,7 +123,11 @@ function produce(outDir) {
       return reproduce(root, target, toolchain);
     });
     const [asset, first, second] = builds;
-    assert.ok(asset.bytes.equals(first.bytes) && first.bytes.equals(second.bytes), `${target.name}: independent native build paths changed executable bytes`);
+    const different = builds.findIndex(build => !asset.bytes.equals(build.bytes));
+    if (different !== -1) {
+      const details = describeDifferences(asset.bytes, builds[different].bytes, target.name === 'win32-x64');
+      assert.fail(`${target.name}: independent native build paths changed executable bytes (checkout / ${buildPaths[different]}). ${details}`);
+    }
     assert.ok(/^\d+$/.test(asset.helperVersion), 'Agent memory helper --version is invalid');
     assert.equal(first.helperVersion, asset.helperVersion);
     assert.equal(second.helperVersion, asset.helperVersion);

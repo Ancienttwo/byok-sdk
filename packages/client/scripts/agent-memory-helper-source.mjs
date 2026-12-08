@@ -20,7 +20,8 @@ export const cargoFlags = ['--locked', '--release'];
 export const deploymentTarget = '11.0';
 export const xcodeVersion = '16.4';
 export const darwinLinkFlags = ['-C', 'link-arg=-Wl,-adhoc_codesign'];
-export const windowsLinkFlags = ['-C', 'linker-flavor=lld-link', '-C', 'link-arg=/Brepro'];
+// Rust's MSVC linker can request a PDB even with release debuginfo disabled.
+export const windowsLinkFlags = ['-C', 'linker-flavor=lld-link', '-C', 'link-arg=/Brepro', '-C', 'link-arg=/DEBUG:NONE'];
 export const remapDirectories = [['source', '/byok/agent-memory-fs'], ['target', '/byok/target'], ['cargo', '/byok/cargo']];
 export const helperFlags = {
   cargo: cargoFlags,
@@ -56,7 +57,7 @@ export function agentMemoryHelperSourceDigest(source = helperSource) {
 }
 
 export function verifyAgentMemoryHelperSourceDigest(source, manifest) {
-  assert.equal(manifest.sourceDigest, agentMemoryHelperSourceDigest(source), 'Agent memory helper source digest mismatch');
+  assert.equal(agentMemoryHelperSourceDigest(source), manifest.sourceDigest, 'Agent memory helper source digest mismatch');
 }
 
 export function helperPinText(manifest) {
