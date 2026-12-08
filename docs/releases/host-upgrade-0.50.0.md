@@ -1,7 +1,7 @@
 # Host upgrade to 0.50.0
 
-This checklist covers the upgrade from the published 0.49.0 release to the
-0.50.0 candidate. Hosts on an earlier release first follow the
+This checklist covers the upgrade from 0.49.0 to the published 0.50.0
+release. Hosts on an earlier release first follow the
 [0.49.0 checklist](host-upgrade-0.49.0.md) and its predecessors.
 
 0.50.0 keeps wire v9. Its one format switch moves the K8 ledger to format 9,
@@ -11,7 +11,7 @@ executor threads (#2856), every thread Turn carries its ordinal (#2847) and
 K8 records the request origin (ADR-065, #2692). K8 ledgers and hosted stores
 written by 0.49.x are refused and rebuilt, not migrated. The desktop Host
 bridge moves to version 28 and its store stays at schema 14. The 0.49.0 →
-0.50.0 [upgrade manifest](../../packages/client/upgrade-manifest.json)
+0.50.0 [archived upgrade manifest](../../packages/client/upgrade-history/0.49.0-0.50.0.json)
 records 26 breaking and 12 additive entries. All ten public `@byok-sdk/*`
 packages move to 0.50.0 together.
 

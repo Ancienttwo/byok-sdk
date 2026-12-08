@@ -6,7 +6,7 @@ the M1-2 (server) and M1-3 (client) implementers — the schemas in
 those schemas encode and why.
 
 This tree speaks wire major `9`. Releases 0.45.0 through 0.48.0 speak
-wire v8, 0.49.0 is the first v9 release, and the 0.50.0 candidate stays on
+wire v8, 0.49.0 is the first v9 release, and 0.50.0 stays on
 v9. The
 [Freeze rule](#freeze-rule) governs changes within v9.
 
@@ -283,8 +283,8 @@ token and reads it as `unknown`.
   `golden/v9.http.ndjson` cover the current schemas. The decoder round-trips
   the envelopes and checks the HTTP bodies against their committed values.
   `golden/v9.releases.json` registers the published 0.49.0, the first v9
-  release, with 538 envelope and 44 HTTP lines, and the 0.50.0 candidate
-  with 559 envelope and 45 HTTP lines. The published decoder supplies the
+  release, with 538 envelope and 44 HTTP lines, and the published 0.50.0
+  with 559 envelope and 45 HTTP lines. The published decoders supply the
   same-major compatibility baseline.
 - **Published rejection oracle.** `byok-protocol-previous` pins the
   published 0.48.0 registry tarball. Its decoder rejects v9 envelopes,
