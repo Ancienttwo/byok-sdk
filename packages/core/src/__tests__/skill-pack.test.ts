@@ -27,6 +27,7 @@ import {
 } from '../index';
 import {
   SKILL_PACK_DESCRIPTION_MAX_LENGTH,
+  SKILL_PACK_MAX_BYTES,
   SKILL_PACK_MAX_FILES,
   SKILL_PACK_NAME_MAX_LENGTH,
   SkillPackManifestSchema,
@@ -141,6 +142,8 @@ describe('path safety', () => {
     ['a trailing slash', 'docs/'],
     ['a dotfile', '.env'],
     ['a nested dotfile', 'docs/.env'],
+    ['an option-like segment', '-rf'],
+    ['a nested option-like segment', 'scripts/--help'],
     ['a NUL byte', 'docs/guide\u0000.md'],
     ['a newline', 'docs/guide\n.md'],
   ])('refuses %s', (_label, path) => {
@@ -156,6 +159,11 @@ describe('path safety', () => {
   it('accepts an ordinary relative path and the entry file', () => {
     expect(isSkillPackPathSafe(SKILL_PACK_ENTRY_PATH)).toBe(true);
     expect(isSkillPackPathSafe('references/git-ledger.md')).toBe(true);
+  });
+
+  it('accepts a Python package file whose name starts with an underscore (#2896)', () => {
+    expect(isSkillPackPathSafe('scripts/office/helpers/__init__.py')).toBe(true);
+    expect(isSkillPackPathSafe('_shared/notes.md')).toBe(true);
   });
 
   it('refuses a traversal path at the byte gate too, not only at parse time', () => {
@@ -189,7 +197,7 @@ describe('manifest-level limits', () => {
 
   it('refuses a pack whose declared bytes exceed the pack cap', () => {
     const files: SkillPackFile[] = [file(SKILL_PACK_ENTRY_PATH, ENTRY_TEXT)];
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index <= SKILL_PACK_MAX_BYTES / SKILL_PACK_FILE_MAX_BYTES; index += 1) {
       files.push({
         path: `docs/part${index}.md`,
         contentHash: hashOf(`d${index}`),
@@ -304,6 +312,13 @@ describe('SKILL.md frontmatter', () => {
     expect(parseSkillFrontmatter(text)).toEqual({ name: 'pack-a', description: 'It does a thing.' });
   });
 
+  it('reads YAML quote escapes inside a quoted value (#2896)', () => {
+    const doubled = ['---', 'name: xlsx', 'description: "Like \\"the xlsx in my downloads\\" or C:\\\\data"', '---'].join('\n');
+    expect(parseSkillFrontmatter(doubled).description).toBe('Like "the xlsx in my downloads" or C:\\data');
+    const single = ['---', 'name: xlsx', "description: 'It''s a sheet.'", '---'].join('\n');
+    expect(parseSkillFrontmatter(single).description).toBe("It's a sheet.");
+  });
+
   it.each([
     ['no opening delimiter', 'name: pack-a\ndescription: x\n'],
     ['no closing delimiter', '---\nname: pack-a\ndescription: x\n'],
@@ -314,6 +329,9 @@ describe('SKILL.md frontmatter', () => {
     ['a non key: value line', '---\nname: pack-a\ndescription: x\n- listy\n---\n'],
     ['a nested map', '---\nname: pack-a\ndescription: x\nmetadata:\n  a: b\n---\n'],
     ['an invalid name', '---\nname: Pack A\ndescription: x\n---\n'],
+    ['an unescaped quote inside double quotes', '---\nname: pack-a\ndescription: "a "b" c"\n---\n'],
+    ['an unknown escape inside double quotes', '---\nname: pack-a\ndescription: "line\\nbreak"\n---\n'],
+    ['a lone quote inside single quotes', "---\nname: pack-a\ndescription: 'it's'\n---\n"],
   ])('refuses frontmatter with %s', (_label, text) => {
     expect(() => parseSkillFrontmatter(text)).toThrowError(
       expect.objectContaining({ code: 'skill_pack_frontmatter_invalid' }),
