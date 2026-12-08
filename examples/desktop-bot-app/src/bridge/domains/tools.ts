@@ -21,7 +21,7 @@ export interface ToolsMethods {
   'tools.install': { params: ToolsAddParams; result: { queued: true } };
   'tools.installCancel': { params: ToolsAddParams; result: { cancelled: boolean } };
   'tools.installed': { params: undefined; result: { items: readonly CatalogInstallItem[] } };
-  'tools.uninstall': { params: { kind: CatalogInstallKind }; result: { ok: true } | { ok: false; code: 'busy' | 'uninstall_failed' } };
+  'tools.uninstall': { params: { kind: CatalogInstallKind }; result: { ok: true } | { ok: false; code: 'busy' | 'in_use' | 'uninstall_failed' } };
 }
 
 export const TOOLS_DOMAIN = {

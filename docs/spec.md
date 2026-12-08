@@ -6254,7 +6254,10 @@ show.
   Linux the Host can use `soffice` already on `PATH`. Installing LibreOffice
   from the catalog on Linux is unsupported.
 - `tools.installed` lists app-managed kinds and their bytes on disk.
-  `tools.uninstall({ kind })` removes that kind from the Host's storage. Saved
+  `tools.uninstall({ kind })` removes that kind from the Host's storage. It
+  answers `busy` while a catalog install or add runs and `in_use` while any
+  Bot task runs, because a running task found those programs on its `PATH`
+  when it started. Saved
   skills that depend on it stay in the library and their cards show missing
   programs if the computer has no other copy. These operations need no
   administrator password and leave the user's software installations alone.

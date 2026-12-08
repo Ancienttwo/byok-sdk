@@ -1579,6 +1579,7 @@
   "tools.installed.mb": "%{value} MB",
   "tools.installed.remove": "Remove",
   "tools.installed.refusal.busy": "An install is running. Remove it when that finishes.",
+  "tools.installed.refusal.in_use": "A Bot is working with it. Remove it once its tasks finish.",
   "tools.installed.refusal.uninstall_failed": "Couldn't remove it. Try again.",
   "tools.catalog.item.pdf.title": "PDF",
   "tools.catalog.item.pdf.description": "Read PDFs, pull out text and tables, fill in forms, merge and split files.",

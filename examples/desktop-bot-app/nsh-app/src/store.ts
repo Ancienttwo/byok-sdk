@@ -2551,8 +2551,8 @@ export function readCatalogInstalls(): Promise<{ items: readonly CatalogInstallI
   return bridge.call("tools.installed", undefined);
 }
 
-/** Removes one thing the Tools catalog installed; refused while an install runs. */
-export function removeCatalogInstall(kind: CatalogInstallKind): Promise<{ ok: true } | { ok: false; code: "busy" | "uninstall_failed" }> {
+/** Removes one thing the Tools catalog installed; refused while an install or any Bot task runs. */
+export function removeCatalogInstall(kind: CatalogInstallKind): Promise<{ ok: true } | { ok: false; code: "busy" | "in_use" | "uninstall_failed" }> {
   return bridge.call("tools.uninstall", { kind });
 }
 

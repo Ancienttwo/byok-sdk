@@ -16,7 +16,7 @@ const importParams = z.strictObject({ keys: z.array(z.string().min(1).max(300)).
 const addParams = z.strictObject({ id: z.string().min(1).max(128) });
 const uninstallParams = z.strictObject({ kind: z.enum(catalogInstallKinds) });
 
-type ToolsContext = Pick<HostContext, 'mcpToolsets' | 'skills' | 'changed'>;
+type ToolsContext = Pick<HostContext, 'mcpToolsets' | 'skills' | 'changed' | 'daemon'>;
 
 async function savedTools(context: ToolsContext): Promise<SavedTools> {
   const [library, registry] = await Promise.all([context.skills.list(), context.mcpToolsets.toolsets()]);
@@ -278,6 +278,8 @@ export function toolsDomain(
         const parsed = uninstallParams.safeParse(raw);
         if (!parsed.success) throw new BridgeError('invalid_params', 'Invalid catalog install kind');
         if (uninstalling || jobs.size > 0 || adding !== undefined) return { ok: false, code: 'busy' };
+        // A running Turn found these programs on its PATH when it started; removing them would break it mid-task.
+        if (context.daemon.status().activeTaskCount > 0) return { ok: false, code: 'in_use' };
         uninstalling = true;
         try {
           await dependencies.uninstall(parsed.data.kind);

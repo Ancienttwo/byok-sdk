@@ -153,8 +153,10 @@ function installFixture(entries: readonly CatalogEntry[], options: NonNullable<P
   const root = mkdtempSync(path.join(tmpdir(), 'catalog-install-'));
   const skills: { id: string; source: { path: string } }[] = [];
   const changed = vi.fn();
+  const daemon = { activeTaskCount: 0 };
   const context = {
     changed,
+    daemon: { status: () => daemon },
     skills: {
       list: async () => ({ revision: `s${skills.length}`, skills }),
       add: async ({ id, path: folder }: { id: string; path: string }) => {
@@ -169,7 +171,7 @@ function installFixture(entries: readonly CatalogEntry[], options: NonNullable<P
     dependencies: { platform: 'darwin', arch: 'x64', ...options }, ...(needs === undefined ? {} : { needs }),
   });
   const card = async (id: string) => (await domain.handlers['tools.catalog'](undefined)).entries.find(entry => entry.id === id)!;
-  return { root, domain, skills, changed, card };
+  return { root, domain, skills, changed, card, daemon };
 }
 
 function testCard(id: string, needs: CatalogEntry['needs']): CatalogEntry {
@@ -243,7 +245,7 @@ describe('Settings › Tools: install catalog dependencies (#2903)', () => {
       mkdirSync(bin, { recursive: true });
       writeFileSync(path.join(bin, 'soffice'), '', { mode: 0o755 });
     });
-    const { root, domain, card, skills } = installFixture(['word', 'slides'].map(id => testCard(id, { programs: ['soffice'] })),
+    const { root, domain, card, skills, daemon } = installFixture(['word', 'slides'].map(id => testCard(id, { programs: ['soffice'] })),
       { fetch: fetch as typeof globalThis.fetch, run }, async () => ({
         programs: new Set(existsSync(path.join(root, 'libreoffice', 'installed.json')) ? [] : ['soffice']), modules: new Set(),
       }));
@@ -260,6 +262,11 @@ describe('Settings › Tools: install catalog dependencies (#2903)', () => {
         ['/usr/bin/hdiutil', 'attach'], ['/usr/bin/ditto', expect.any(String)], ['/usr/bin/hdiutil', 'detach'],
       ]);
       expect(await domain.handlers['tools.installed'](undefined)).toEqual({ items: [{ kind: 'libreoffice', bytes: expect.any(Number) }] });
+      // A Bot task that started with LibreOffice on its PATH keeps it until it ends.
+      daemon.activeTaskCount = 1;
+      expect(await domain.handlers['tools.uninstall']({ kind: 'libreoffice' })).toEqual({ ok: false, code: 'in_use' });
+      expect((await domain.handlers['tools.installed'](undefined)).items).toHaveLength(1);
+      daemon.activeTaskCount = 0;
       expect(await domain.handlers['tools.uninstall']({ kind: 'libreoffice' })).toEqual({ ok: true });
       expect(await domain.handlers['tools.installed'](undefined)).toEqual({ items: [] });
       expect((await card('slides')).status).toBe('needs_program');

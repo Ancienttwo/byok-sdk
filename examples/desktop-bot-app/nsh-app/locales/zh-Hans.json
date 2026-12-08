@@ -1579,6 +1579,7 @@
   "tools.installed.mb": "%{value} MB",
   "tools.installed.remove": "删除",
   "tools.installed.refusal.busy": "正在安装，装完再删。",
+  "tools.installed.refusal.in_use": "Bot 正在用它干活，等手上的任务做完再删。",
   "tools.installed.refusal.uninstall_failed": "没删掉，再试一次。",
   "tools.catalog.item.pdf.title": "PDF",
   "tools.catalog.item.pdf.description": "读 PDF，提取文字和表格，填表，合并和拆分文件。",
