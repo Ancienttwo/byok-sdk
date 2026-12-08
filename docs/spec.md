@@ -3351,6 +3351,14 @@ parallel as `memory-reader` workers:
     threads; cross-Bot work uses `delegate` (opening a `delegation` worker
     thread on Bot B and returning `bot_reply` to Bot A's initiating thread).
     Room chat stays outside threads.
+- **Host base instruction (#2922).** Every frozen Bot Turn instruction is the
+  role prompt, then the `instruction` of the Bot's execution template (the
+  Host's base instruction, such as how its product presents answers), then
+  `Request:` and `ContextPack:`. It applies to `main`, worker threads, watch
+  hits and room seats on every runtime. The Host admits only text there, and
+  construction and `setModels` refuse a template whose instruction would leave a
+  Cross-Bot Turn over `instructionMaxBytes`. `host-kit` `botTurnInstruction`
+  takes the same `hostInstruction`.
 - **Thread record and root inheritance.**
   `Thread { id, botId, title, origin, state, lastTurnOrdinal, provider?, reason?, session?, parentThreadId?, createdAt, closedAt? }`,
   with non-blank `title` (≤ 80 code points), `origin` one of `main`, `owner`,
