@@ -22,6 +22,8 @@ const scanRoots = [
   'bun.lock',
   'README.md',
   'CHANGELOG.md',
+  'docs/changelog.d',
+  'docs/releases/next',
 ];
 const textExtensions = new Set(['.ts', '.mts', '.cts', '.js', '.mjs', '.cjs', '.json', '.md', '.yml', '.yaml']);
 
