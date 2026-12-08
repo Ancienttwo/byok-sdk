@@ -53,6 +53,10 @@ interface UpgradeManifest {
 
 const index = JSON.parse(readFileSync(join(FIXTURES, 'index.json'), 'utf8')) as FixtureIndex;
 const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8')) as UpgradeManifest;
+// Between releases the entries are written for the next release, one file per change (docs/releases/next/*.json).
+const NEXT = fileURLToPath(new URL('../../../docs/releases/next/', import.meta.url));
+const entries: UpgradeManifest['entries'] = [...manifest.entries, ...readdirSync(NEXT).filter((name) => name.endsWith('.json'))
+  .flatMap((name) => JSON.parse(readFileSync(join(NEXT, name), 'utf8')) as UpgradeManifest['entries'])];
 const ACCEPTANCE_VERDICT: Record<string, string> = { accept: 'accepted', migrate: 'migration-required', 'new-path-repair': 'new-path-repair', reject: 'rejected' };
 
 const scratch: string[] = [];
@@ -106,7 +110,7 @@ describeSqlite('inspectProviderProfileStore', () => {
   it('agrees with the upgrade manifest on a store the baseline release wrote', async () => {
     const baseline = manifest.from.version;
     expect(index.fixtures[baseline], `generate the ${baseline} store fixture`).toBeDefined();
-    const entry = manifest.entries.find((candidate) => candidate.items.includes('store:keys-profile-store'));
+    const entry = entries.find((candidate) => candidate.items.includes('store:keys-profile-store'));
     const allowed = entry === undefined ? ['accepted'] : ['accepted', ACCEPTANCE_VERDICT[entry.acceptance ?? '']];
     expect(allowed).toContain((await inspectProviderProfileStore(fixtureCopy(baseline))).verdict);
   });

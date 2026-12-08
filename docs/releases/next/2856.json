@@ -1,0 +1,12 @@
+[
+  {
+    "id": "thread-overview-owner-input",
+    "impact": "additive",
+    "summary": "main's threads overview entries (ThreadOverviewEntry, threadOverview) carry latestOwnerInput: the owner's latest message written directly in that open thread after its opening request, excluding forwards. It is trimmed first when the ContextPack is over budget.",
+    "migration": "docs/releases/next/2856.md#main-sees-direct-thread-messages-2856",
+    "items": [
+      "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
+      "export:@byok-sdk/bot-collaboration/rules#threadOverview"
+    ]
+  }
+]
