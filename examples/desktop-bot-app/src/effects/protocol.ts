@@ -597,6 +597,8 @@ export const EFFECT_ERROR_CODES = [
   'aborted',
   'effects_not_configured',
   'needs_permission',
+  /** A write or high-risk action timed out after it reached the backend; part of it may have happened. */
+  'outcome_unknown',
 ] as const;
 export type EffectErrorCode = (typeof EFFECT_ERROR_CODES)[number];
 
@@ -651,7 +653,12 @@ export type RunnerToHost =
       readonly highRisk: boolean;
       readonly summary: string;
     }
-  | { readonly type: 'result'; readonly result: ToolCallReport };
+  | {
+      readonly type: 'result';
+      readonly result: ToolCallReport;
+      /** The backend is gone and the runner exits after this message; the Host opens a fresh session for later calls. */
+      readonly sessionEnds?: true;
+    };
 
 const effectErrorCodeSchema = z.enum(EFFECT_ERROR_CODES);
 
@@ -681,7 +688,7 @@ export const runnerToHostSchema = z.discriminatedUnion('type', [
     highRisk: z.boolean(),
     summary: z.string().min(1).max(1000),
   }),
-  z.strictObject({ type: z.literal('result'), result: toolCallReportSchema }),
+  z.strictObject({ type: z.literal('result'), result: toolCallReportSchema, sessionEnds: z.literal(true).optional() }),
 ]);
 
 /** Longest stdout line the Host accepts from a runner: one canonical PNG plus bounded text and framing. */

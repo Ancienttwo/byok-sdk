@@ -3,7 +3,7 @@
  * Each backend (`browser.ts`, `desktop.ts`) owns its stdio MCP client, enforces its argument allowlist and
  * per-site/per-app/high-risk permission policy, and normalizes screenshots in-process.
  */
-import type { EffectErrorCode, EffectToolSpec, NormalizedShotPayload, ToolCallReport } from '../protocol.ts';
+import type { EffectErrorCode, EffectToolAccess, EffectToolSpec, NormalizedShotPayload, ToolCallReport } from '../protocol.ts';
 import { normalizeShot } from './image/normalize.ts';
 import {
   McpAbortedError, McpBackendGoneError, McpProtocolError, McpStdioClient, McpTimeoutError,
@@ -34,6 +34,11 @@ export interface ToolCallControl {
 export interface EffectSession {
   readonly backend: string;
   readonly backendVersion: string;
+  /**
+   * False once the backend process is gone: stopped after a call it did not finish (timeout or abort), or exited on
+   * its own. The runner then ends the session, and the Host opens a fresh one for the next call.
+   */
+  readonly alive: boolean;
   call(
     callId: string,
     tool: string,
@@ -124,6 +129,23 @@ export function mapMcpError(callId: string, tool: string, error: unknown, target
   if (error instanceof McpProtocolError) return failureReport(callId, 'tool_failed', `${tool} was refused by the backend`, target);
   diagnostic(`${tool}: unexpected failure: ${error instanceof Error ? error.message : String(error)}`);
   return failureReport(callId, 'tool_failed', `${tool} failed in the runner`, target);
+}
+
+/**
+ * Maps a failure of the action's own backend call. A write that timed out had reached the backend, which may have
+ * applied part of it before it was stopped, so the model must look before acting again.
+ */
+export function mapActionError(
+  callId: string,
+  tool: string,
+  access: EffectToolAccess,
+  error: unknown,
+  target?: string,
+): ToolCallReport {
+  if (error instanceof McpTimeoutError && access !== 'read') {
+    return failureReport(callId, 'outcome_unknown', `${tool} timed out after starting; the outcome is unknown and partial changes may already have been applied. Do not retry blindly — inspect the current state or confirm with the user first.`, target);
+  }
+  return mapMcpError(callId, tool, error, target);
 }
 
 /** Extracts the first inline image block from a tool result. */

@@ -165,7 +165,8 @@ export class RunnerProcess {
         resolve();
       };
       child.once('error', error => done(`The runner did not start: ${error.message}`));
-      child.once('exit', (code, signal) => done(signal ? `The runner ended on ${signal}` : `The runner exited with code ${code}`));
+      // `close`, not `exit`: every stdout line the runner wrote before it exited reaches `onMessage` first.
+      child.once('close', (code, signal) => done(signal ? `The runner ended on ${signal}` : `The runner exited with code ${code}`));
     });
   }
 

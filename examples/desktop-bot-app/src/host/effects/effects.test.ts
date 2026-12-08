@@ -595,6 +595,24 @@ it('ends an idle session and opens a fresh runner on the next call', async () =>
   expect(opens[1]).not.toBe(first);
 });
 
+it('moves queued calls to a fresh runner and opens one for later calls once a runner reports its backend gone', async () => {
+  const f = await open(['delay=150', 'ends-session=type_text']);
+  const typed = callDesktop(f, 'writer', 'type_text', { text: 'hello' }, { taskId: 'd1' });
+  const queued = callDesktop(f, 'critic', 'list_windows', {}, { taskId: 'd2' });
+  expect(await typed).toMatchObject({ ok: false, code: 'outcome_unknown' });
+  expect((await queued).ok).toBe(true);
+  expect((await callDesktop(f, 'writer', 'list_apps')).ok).toBe(true);
+
+  const log = await events(f);
+  const opens = log.filter(event => event.event === 'open').map(event => event.pid);
+  const ranOn = (tool: string) => log.find(event => event.event === 'call-start' && event.tool === tool)!.pid;
+  expect(opens).toHaveLength(2);
+  expect(ranOn('type_text')).toBe(opens[0]);
+  expect(ranOn('list_windows')).toBe(opens[1]);
+  expect(ranOn('list_apps')).toBe(opens[1]);
+  expect(log.filter(event => event.event === 'call-start' && event.pid === opens[0])).toHaveLength(1);
+});
+
 it('owner close ends a session; Bot archive deletes profile, screenshots, thread previews, and persisted grants', async () => {
   const f = await open(['shot', 'ask-site']);
   const res = await callBrowser(f, 'writer', 'agent_browser_open', { url: 'https://example.com/' }, { threadId: 'th-w' });

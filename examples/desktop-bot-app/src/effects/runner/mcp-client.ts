@@ -28,9 +28,9 @@ export interface McpToolResult {
   readonly isError: boolean;
 }
 
-/** The backend did not answer a call in time; its effect is unknown. */
+/** The backend did not answer a call in time; its effect is unknown, and the client has stopped the backend. */
 export class McpTimeoutError extends Error {}
-/** The caller aborted the call before the backend answered. */
+/** The caller aborted the call before the backend answered; a call already sent has stopped the backend. */
 export class McpAbortedError extends Error {}
 /** The backend answered with a JSON-RPC error or broke the protocol. */
 export class McpProtocolError extends Error {}
@@ -103,6 +103,11 @@ export class McpStdioClient {
     throw new McpProtocolError('tools/list did not end');
   }
 
+  /** False once the backend process exited or did not start; every later request fails with {@link McpBackendGoneError}. */
+  get alive(): boolean {
+    return this.#exitError === undefined;
+  }
+
   /** One `tools/call`. Throws {@link McpProtocolError}, {@link McpTimeoutError}, or {@link McpAbortedError}. */
   async callTool(
     name: string,
@@ -143,18 +148,16 @@ export class McpStdioClient {
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
       };
-      const onAbort = () => {
+      // A backend may ignore `notifications/cancelled` and keep acting, and a late reply would land on the next
+      // request: the abandoned request stops the backend before the caller hears of it.
+      const abandon = (reason: 'aborted' | 'timeout', error: Error) => {
         cleanup();
         this.#pending = undefined;
-        this.#notify('notifications/cancelled', { requestId: id, reason: 'aborted' });
-        reject(new McpAbortedError(`${method} was aborted`));
+        this.#notify('notifications/cancelled', { requestId: id, reason });
+        void this.close().finally(() => reject(error));
       };
-      const timer = setTimeout(() => {
-        cleanup();
-        this.#pending = undefined;
-        this.#notify('notifications/cancelled', { requestId: id, reason: 'timeout' });
-        reject(new McpTimeoutError(`${method} timed out after ${timeoutMs} ms`));
-      }, timeoutMs);
+      const onAbort = () => abandon('aborted', new McpAbortedError(`${method} was aborted`));
+      const timer = setTimeout(() => abandon('timeout', new McpTimeoutError(`${method} timed out after ${timeoutMs} ms`)), timeoutMs);
       signal?.addEventListener('abort', onAbort, { once: true });
       this.#pending = {
         id,

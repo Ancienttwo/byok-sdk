@@ -3,6 +3,8 @@
  * 1. With no arguments: runs one isolated browser (`agent-browser`) or desktop (`cua-driver`) session process.
  *    Speaks JSON lines on stdin/stdout: `open` -> `ready` | `refused`; `call` -> optional `authorize` / `authorization`
  *    round-trip -> `result`; `abort` cancels an in-flight call; `close` or stdin EOF closes the backend cleanly.
+ *    A call that leaves the backend gone (stopped after a timeout or abort, or exited) ends with
+ *    `result` + `sessionEnds: true`, and the runner exits.
  * 2. With `mcp <browser|desktop> <serverUrl> [contextFile]`: serves the controlled stdio MCP proxy mounted via
  *    `DaemonConfig.hostReservedToolsets` and `readerToolsetDefaults`.
  */
@@ -57,8 +59,15 @@ const hostToRunnerSchema = z.discriminatedUnion('type', [
 ]);
 type Incoming = z.infer<typeof hostToRunnerSchema>;
 
-async function openSession(config: SessionConfig): Promise<EffectSession | StartRefusal> {
-  return config.backend === 'agent-browser' ? startBrowserSession(config) : startDesktopSession(config);
+export interface RunnerOptions {
+  /** Replaces every backend call's deadline; tests use it to reach a timeout without waiting the production budget. */
+  readonly toolTimeoutMs?: number;
+}
+
+async function openSession(config: SessionConfig, options: RunnerOptions): Promise<EffectSession | StartRefusal> {
+  return config.backend === 'agent-browser'
+    ? startBrowserSession(config, process.platform, options.toolTimeoutMs)
+    : startDesktopSession(config, process.platform, options.toolTimeoutMs);
 }
 
 function send(message: RunnerToHost): void {
@@ -73,7 +82,7 @@ interface ActiveCall {
 }
 
 /** Runs either the controlled MCP proxy (`mcp ...`) or one isolated session (no arguments). */
-export async function runEffectsRunner(args: readonly string[]): Promise<number> {
+export async function runEffectsRunner(args: readonly string[], options: RunnerOptions = {}): Promise<number> {
   if (args[0] === EFFECTS_MCP_SUBCOMMAND) {
     // Loaded lazily so the isolated session runner never imports client-package MCP helpers.
     const { runEffectsMcpProxy } = await import('./mcp-proxy.ts');
@@ -104,7 +113,7 @@ export async function runEffectsRunner(args: readonly string[]): Promise<number>
     return 1;
   }
 
-  const session = await openSession(first.config).catch((error: Error): StartRefusal => {
+  const session = await openSession(first.config, options).catch((error: Error): StartRefusal => {
     diagnostic(`backend start failed: ${error.message}`);
     return { code: 'backend_failed', message: 'the backend could not be started' };
   });
@@ -116,6 +125,8 @@ export async function runEffectsRunner(args: readonly string[]): Promise<number>
 
   let current: ActiveCall | undefined;
   let exitCode = 0;
+  let endSession!: () => void;
+  const sessionEnded = new Promise<'ended'>(resolve => { endSession = () => resolve('ended'); });
 
   const cancelCurrent = (reason: string) => {
     if (current === undefined) return;
@@ -126,7 +137,8 @@ export async function runEffectsRunner(args: readonly string[]): Promise<number>
   };
 
   for (;;) {
-    const message = await next();
+    const message = await Promise.race([sessionEnded, next()]);
+    if (message === 'ended') break;
     if (message === 'eof' || message === 'invalid' || message.type === 'close') {
       if (message === 'invalid') {
         diagnostic('the Host sent an invalid message; closing the session');
@@ -176,7 +188,14 @@ export async function runEffectsRunner(args: readonly string[]): Promise<number>
       signal: controller.signal,
       requestAuthorization,
     })
-      .then(result => send({ type: 'result', result }))
+      .then(result => {
+        if (session.alive) {
+          send({ type: 'result', result });
+          return;
+        }
+        send({ type: 'result', result, sessionEnds: true });
+        endSession();
+      })
       .catch((error: Error) => diagnostic(`call ${active.callId} produced no result: ${error.message}`))
       .finally(() => {
         if (current === active) current = undefined;

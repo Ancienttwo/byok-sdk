@@ -34,8 +34,8 @@ const browserScenario = (extra: Record<string, unknown> = {}) => ({ server: 'age
 const cuaScenario = (extra: Record<string, unknown> = {}) => ({ server: 'cua-driver', version: '0.73.0', ...extra });
 
 const runners: Runner[] = [];
-function spawnRunner(args: readonly string[] = []): Runner {
-  const started = new Runner(args);
+function spawnRunner(args: readonly string[] = [], toolTimeoutMs?: number): Runner {
+  const started = new Runner(args, toolTimeoutMs === undefined ? {} : { toolTimeoutMs });
   runners.push(started);
   return started;
 }
@@ -47,21 +47,30 @@ afterEach(async () => {
 });
 afterAll(() => removeFakeBackends());
 
-async function openBrowser(scenario = browserScenario()): Promise<{ runner: Runner; backend: FakeBackend }> {
+async function openBrowser(scenario = browserScenario(), toolTimeoutMs?: number): Promise<{ runner: Runner; backend: FakeBackend }> {
   const backend = fakeBackend(scenario);
-  const started = spawnRunner();
+  const started = spawnRunner([], toolTimeoutMs);
   expect(await started.open(browserConfig(backend))).toEqual({ type: 'ready', backend: 'agent-browser', backendVersion: '0.45.0' });
   return { runner: started, backend };
 }
 
-async function openDesktop(scenario = cuaScenario()): Promise<{ runner: Runner; backend: FakeBackend }> {
+async function openDesktop(scenario = cuaScenario(), toolTimeoutMs?: number): Promise<{ runner: Runner; backend: FakeBackend }> {
   const backend = fakeBackend(scenario);
-  const started = spawnRunner();
+  const started = spawnRunner([], toolTimeoutMs);
   expect(await started.open(desktopConfig(backend))).toEqual({ type: 'ready', backend: 'cua-driver', backendVersion: '0.73.0' });
   return { runner: started, backend };
 }
 
 const callNames = (backend: FakeBackend) => backend.calls().map(call => call.name);
+
+/** A runner-side deadline the fake backend's `delayMs` overruns; the fake ignores `notifications/cancelled`. */
+const SHORT_TIMEOUT_MS = 300;
+const STUCK = 60_000;
+/** True once the backend process is gone; the runner reaps it before answering. */
+const backendGone = (backend: FakeBackend) => {
+  try { process.kill(backend.log().find(entry => entry.kind === 'start')!.pid!, 0); } catch { return true; }
+  return false;
+};
 
 it('sends a fresh task assertion with each effects MCP call', async () => {
   const issuer = 'http://127.0.0.1:43123';
@@ -234,6 +243,17 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner (agent-browse
     expect(svgShot.report.shot).toBeUndefined();
   });
 
+  it('stops a backend whose write timed out, reports outcome_unknown, and exits', { timeout: 15_000 }, async () => {
+    const { runner: started, backend } = await openBrowser(browserScenario({ delayMs: { agent_browser_click: STUCK } }), SHORT_TIMEOUT_MS);
+    await started.call('agent_browser_open', { url: `${A}/` }, { grants: [A] });
+    const { report, sessionEnds } = await started.call('agent_browser_click', { selector: '@e1' }, { grants: [A] });
+    expect(backendGone(backend)).toBe(true);
+    expect(report).toMatchObject({ ok: false, code: 'outcome_unknown', target: A });
+    expect(report.text).toContain('Do not retry blindly');
+    expect(sessionEnds).toBe(true);
+    expect(await started.exited).toBe(0);
+  });
+
   it('closes the browser session explicitly via agent_browser_close on close and stdin EOF', async () => {
     const { runner: r1, backend: b1 } = await openBrowser();
     await r1.call('agent_browser_open', { url: `${A}/` }, { grants: [A] });
@@ -332,6 +352,34 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner (cua-driver M
       expect(denied.report).toMatchObject({ ok: false, code: 'tool_authorization_denied' });
     }
     expect(callNames(backend).filter(name => name !== 'check_permissions')).toEqual(['get_window_state']);
+  });
+
+  it('stops a backend whose write timed out, reports outcome_unknown, and exits', { timeout: 15_000 }, async () => {
+    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { type_text: STUCK } }), SHORT_TIMEOUT_MS);
+    const { report, sessionEnds } = await started.call('type_text', { pid: 101, text: 'hello' }, { grants: ['Notes'] });
+    expect(backendGone(backend)).toBe(true);
+    expect(report).toMatchObject({ ok: false, code: 'outcome_unknown', target: 'Notes' });
+    expect(report.text).toContain('Do not retry blindly');
+    expect(sessionEnds).toBe(true);
+    expect(await started.exited).toBe(0);
+  });
+
+  it('stops a backend whose read timed out and keeps tool_failed', { timeout: 15_000 }, async () => {
+    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { list_windows: STUCK } }), SHORT_TIMEOUT_MS);
+    const { report, sessionEnds } = await started.call('list_windows');
+    expect(backendGone(backend)).toBe(true);
+    expect(report).toMatchObject({ ok: false, code: 'tool_failed', text: 'list_windows did not answer in time' });
+    expect(sessionEnds).toBe(true);
+  });
+
+  it('stops the backend of an aborted in-flight write before answering aborted', { timeout: 15_000 }, async () => {
+    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { type_text: STUCK } }));
+    started.send({ type: 'call', callId: 'typing', tool: 'type_text', arguments: { pid: 101, text: 'hello' }, grants: ['Notes'] });
+    await vi.waitFor(() => expect(callNames(backend)).toContain('type_text'));
+    started.send({ type: 'abort', callId: 'typing' });
+    const answer = await started.next();
+    expect(backendGone(backend)).toBe(true);
+    expect(answer).toMatchObject({ type: 'result', sessionEnds: true, result: { ok: false, code: 'aborted' } });
   });
 
   it('drops SVG screenshots from cua-driver while keeping accessibility text', async () => {
