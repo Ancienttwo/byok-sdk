@@ -127,7 +127,15 @@ validation. It fails when:
   (Q8). Before 1.0 a breaking entry needs a MINOR, from 1.0 a MAJOR. While the
   tree version still equals the baseline, the gate prints the bump the next
   release needs;
-- the generated fields differ from what the tree produces;
+- between releases (the tree version equals the baseline), the shipped
+  `packages/client/upgrade-manifest.json` differs from the empty manifest the
+  last release left, a next-release file does not follow its form
+  ([docs/releases/next](releases/next/README.md),
+  [docs/changelog.d](changelog.d/README.md)), two Host-step files share a
+  heading, or `CHANGELOG.md` has a section above the newest release;
+- in the release preparation (the tree version is past the baseline), a
+  next-release file is left, or the generated fields differ from what the
+  tree produces;
 - the history (`packages/client/upgrade-history/`, #1316) does not chain from
   0.31.0 to the manifest's `from` (each `<to>` is the next `<from>`), or an
   archive differs from `packages/client/upgrade-manifest.json` at tag
@@ -136,11 +144,18 @@ validation. It fails when:
 
 ## Workflow
 
+Each PR writes its entries in a file of its own,
+`docs/releases/next/<issue or slug>.json` (an array of entries), and its Host
+steps in `docs/releases/next/<issue or slug>.md`, so merging one PR never makes
+another conflict. The shipped manifest changes only in the release preparation.
+
 1. Change the code, regenerate the api-surface goldens, then run
-   `node scripts/release/check-upgrade-manifest.mjs --write`. It rewrites the
-   generated fields and lists each changed item that has no entry.
-2. Add or extend an entry for those items, with a Host-facing summary and a
-   migration link, and run `--write` again until it passes.
+   `node scripts/release/check-upgrade-manifest.mjs`. It lists each changed
+   item that has no entry.
+2. Add or extend an entry for those items in your next-release file, with a
+   Host-facing summary and a migration link (a section of your
+   `docs/releases/next/<name>.md`, a doc heading or an issue), and run the gate
+   again until it passes.
 3. Review behavior changes even when `--write` reports no changed items:
    - [ ] Every behavior-only breaking change has its own `behavior:<entry-id>` entry.
    - [ ] Its summary identifies the public entrypoint/API or config field,
@@ -154,15 +169,21 @@ validation. It fails when:
 
 1. Release preparation bumps the version. The gate then checks the bump
    against the entries: a breaking entry needs a MINOR.
-2. Point every entry at its final migration notes, for example the release
-   record instead of `CHANGELOG.md#unreleased`.
+2. Run `node scripts/release/check-upgrade-manifest.mjs --assemble <x.y.z> --date <YYYY-MM-DD>`.
+   It writes the `## <x.y.z>` CHANGELOG section from `docs/changelog.d`, the
+   `docs/releases/host-upgrade-<x.y.z>.md` checklist from the Host steps and
+   the shipped manifest's entries from the entry files, points every
+   `docs/releases/next/<name>.md#…` link at the checklist, deletes the
+   fragments and rewrites the generated fields. Then write the section's
+   summary and the checklist's introduction by hand.
 3. After the release is tagged and published, make the release the new
    baseline from a checkout of its tag:
    `node scripts/release/check-upgrade-manifest.mjs --rebaseline <tag checkout>`.
    It first archives the tag's `packages/client/upgrade-manifest.json`, byte
    for byte, as `packages/client/upgrade-history/<from>-<to>.json`, then writes
    `scripts/release/upgrade-manifest/baseline.json` and starts an empty
-   manifest from that version. It refuses a version that is not newer than the
+   manifest from that version, which stays as it is until the next release
+   preparation. It refuses a version that is not newer than the
    current baseline, and a tag manifest that does not span the release
    (`from < to`, `to` equal to the tag's version). CI admits each archive by
    its exact path, so the same PR adds `<from>-<to>` to
