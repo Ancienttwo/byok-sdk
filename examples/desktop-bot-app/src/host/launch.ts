@@ -4,6 +4,7 @@
  * and as the packaged SEA. stdout carries only bridge lines, so diagnostics go
  * to stderr.
  */
+import { homedir } from 'node:os';
 import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { bundledSdkHelperHost, resolveSdkHosting, runSdkReservedHelperCommand, sdkPackagingAssetLayout, type SdkHostingOptions } from '@byok-sdk/client';
@@ -84,13 +85,14 @@ export async function superviseHost(
     } catch (error) {
       if (!(error instanceof HostStoreRefusedError || error instanceof HostStoppedError)) throw error;
       // A stopped Host still exports diagnostics, with the config it would have run its daemon with.
-      if (!closing) methods = { status, 'settings.exportDiagnostics': track(async () => exportDiagnostics(options.hostStorageRoot, await stoppedDaemonConfig(options))) };
       const enrollmentRefused = error instanceof HostEnrollmentRefusedError;
-      push({
+      const stopped = {
         state: 'stopped', pid: process.pid, reason: error.message,
         storeRefused: error instanceof HostStoreRefusedError || enrollmentRefused,
-        ...(enrollmentRefused && error.reason === 'store_not_bound' ? { storeNotBound: true } : {}),
-      });
+        ...(enrollmentRefused && error.reason === 'store_not_bound' ? { storeNotBound: true as const } : {}),
+      } as const;
+      if (!closing) methods = { status, 'settings.exportDiagnostics': track(async () => exportDiagnostics(options.hostStorageRoot, await stoppedDaemonConfig(options), { reportsDir: options.reportsDir, host: { state: 'stopped', reason: stopped.reason, storeRefused: stopped.storeRefused } })) };
+      push(stopped);
       return undefined;
     }
     const observe = () => {
@@ -229,6 +231,7 @@ export async function runDesktopHost(exit: (code: number) => void,
     releaseVersion: manifest.version,
     storeDir: layout.storeDir,
     hostStorageRoot: layout.hostStorageRoot,
+    reportsDir: path.join(homedir(), 'Downloads'),
     sdkHosting,
     widgetServer: { command: executable, args: [...(entry === undefined ? [] : [entry]), WIDGET_MCP_COMMAND] },
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
