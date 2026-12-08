@@ -47,6 +47,8 @@ export interface PiRpcClientOptions {
 
 /** Bound on retained stderr lines (see `onStderr`/`buildExitError`) — enough to show a real crash reason without an unbounded footprint for a long-lived process that's merely chatty on stderr. */
 const STDERR_RING_CAPACITY = 20;
+// Allow close to deliver the exit reason, even when stdin fails first, but bound the wait if pi stays alive.
+const WRITE_ERROR_GRACE_MS = 2_000;
 
 /**
  * pi's 4 blocking "dialog" extension-UI methods (rpc.md's "Extension UI
@@ -82,6 +84,7 @@ export class PiRpcClient {
     string,
     { resolve: (msg: PiRpcMessage) => void; reject: (err: Error) => void; framesBefore?: (count: number, response: PiRpcMessage) => void }
   >();
+  private readonly failedWrites = new Set<(error: Error) => void>();
   private readonly eventQueue = new AsyncQueue<PiRpcMessage>();
   /** Frames handed to `events` so far, counted in stdout order. */
   private eventFrames = 0;
@@ -122,6 +125,8 @@ export class PiRpcClient {
     // constructed and then abandoned from raising an unhandled rejection.
     this.adopted.catch(() => {});
 
+    // Write callbacks and close carry the outcome; headless UI replies can also emit a stream error.
+    this.child.stdin.on('error', () => {});
     this.child.stdout.on('data', (chunk: Buffer | string) => this.lines.push(chunk));
 
     this.child.stderr.setEncoding('utf8');
@@ -165,15 +170,16 @@ export class PiRpcClient {
       for (const image of command.images) this.inputRedactor.addImage(image.data);
     }
     const full = { ...command, id };
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, ...(framesBefore === undefined ? {} : { framesBefore }) });
+    const waiter = Promise.withResolvers<PiRpcMessage>();
+    this.pending.set(id, { resolve: waiter.resolve, reject: waiter.reject, framesBefore });
+    try {
       this.child.stdin.write(`${JSON.stringify(full)}\n`, (err) => {
-        if (err) {
-          this.pending.delete(id);
-          reject(err);
-        }
+        if (err) this.rejectAfterWriteError(err, waiter);
       });
-    });
+      return await waiter.promise;
+    } finally {
+      if (this.pending.get(id)?.reject === waiter.reject) this.pending.delete(id);
+    }
   }
 
   /** Every non-response, non-`extension_ui_request` line — the latter is answered directly by this client (see `respondToExtensionUiRequest`) and never enqueued. */
@@ -328,8 +334,27 @@ export class PiRpcClient {
   async respondExtensionUi(response: { id: string; cancelled?: true; confirmed?: boolean; value?: string }): Promise<void> {
     if (this.options.extensionUi?.mode !== 'hold') throw new Error('Pi interactions are not host-owned');
     await this.adopted;
-    if (this.closed) throw new Error('Pi process is closed');
-    await new Promise<void>((resolve, reject) => this.child.stdin.write(`${JSON.stringify({ type: 'extension_ui_response', ...response })}\n`, error => error ? reject(error) : resolve()));
+    if (this.exitError) throw this.exitError;
+    const receipt = Promise.withResolvers<void>();
+    this.child.stdin.write(`${JSON.stringify({ type: 'extension_ui_response', ...response })}\n`, error => {
+      if (error) this.rejectAfterWriteError(error, receipt);
+      else receipt.resolve();
+    });
+    return receipt.promise;
+  }
+
+  private rejectAfterWriteError<T>(error: Error, waiter: PromiseWithResolvers<T>): void {
+    if (this.exitError) {
+      waiter.reject(this.exitError);
+      return;
+    }
+    this.failedWrites.add(waiter.reject);
+    const timer = setTimeout(() => waiter.reject(error), WRITE_ERROR_GRACE_MS);
+    const clear = () => {
+      clearTimeout(timer);
+      this.failedWrites.delete(waiter.reject);
+    };
+    void waiter.promise.then(clear, clear);
   }
 
   /**
@@ -402,6 +427,7 @@ export class PiRpcClient {
     this.resolveClosed();
     for (const [, waiter] of this.pending) waiter.reject(terminal);
     this.pending.clear();
+    for (const reject of this.failedWrites) reject(terminal);
     closePiRpcSettlement(this, terminal);
     this.eventQueue.end();
   }

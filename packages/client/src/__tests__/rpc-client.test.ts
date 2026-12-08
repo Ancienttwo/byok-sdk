@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { promises as fs } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PiRpcClient } from '../adapters/pi/rpc-client';
+import { PiRpcClient, type SpawnFn } from '../adapters/pi/rpc-client';
 
 const FIXTURE_PATH = fileURLToPath(new URL('./fixtures/fake-pi.mjs', import.meta.url));
 
@@ -14,6 +16,59 @@ async function tmpWorkspace(): Promise<string> {
 function makeClient(env: NodeJS.ProcessEnv, cwd: string): PiRpcClient {
   return new PiRpcClient({ command: FIXTURE_PATH, args: ['--mode', 'rpc'], cwd, env });
 }
+
+function makeBrokenPipeClient() {
+  const error = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+  const failed = Promise.withResolvers<void>();
+  const stdin = Object.assign(new EventEmitter(), {
+    write(_chunk: string, callback: (error: Error) => void) {
+      callback(error);
+      stdin.emit('error', error);
+      failed.resolve();
+      return false;
+    },
+  });
+  // No pid: process-tree adoption returns before consulting the host.
+  const child = Object.assign(new EventEmitter(), { stdin, stdout: new PassThrough(), stderr: new PassThrough() });
+  const client = new PiRpcClient({
+    command: 'pi', args: [], cwd: process.cwd(), env: {},
+    spawnFn: (() => child) as unknown as SpawnFn,
+    extensionUi: { mode: 'hold', onRequest: () => {} },
+  });
+  return { child, client, error, writeFailed: failed.promise };
+}
+
+describe.each([
+  { method: 'send', write: (client: PiRpcClient) => client.send({ type: 'get_state' }) },
+  { method: 'respondExtensionUi', write: (client: PiRpcClient) => client.respondExtensionUi({ id: 'dialog', cancelled: true }) },
+])('PiRpcClient.$method after a stdin write failure', ({ write }) => {
+  it('reports the exit code and stderr when pi closes', async () => {
+    const { child, client, writeFailed } = makeBrokenPipeClient();
+    const result = write(client);
+    await writeFailed;
+    child.stderr.write('Unknown option: --bogus\n');
+    child.emit('close', 1, null);
+    await expect(result).rejects.toThrow(/code=1.*Unknown option: --bogus/);
+    await expect(result).rejects.not.toThrow(/EPIPE/);
+  });
+
+  it('reports the write error after the grace period if pi stays alive', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, error, writeFailed } = makeBrokenPipeClient();
+      const rejected = vi.fn();
+      const result = write(client).catch(rejected);
+      await writeFailed;
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(rejected).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await result;
+      expect(rejected).toHaveBeenCalledWith(error);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 /** Drain events from a client until `predicate` matches one, or the iterable ends. Returns every event seen (including the matching one), for shape assertions. */
 async function collectUntil(
