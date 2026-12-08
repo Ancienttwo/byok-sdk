@@ -1,4 +1,5 @@
 import { formatNumber, t, tCount } from "../../i18n.ts";
+import { UpdateReadyNotice } from "./UpdateReadyNotice.tsx";
 import { UsageButton } from "./UsageButton.tsx";
 import { effect, List, Scroll, signal, Text, View, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
@@ -228,6 +229,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         )}
       </List>
       <RoomList />
+      <UpdateReadyNotice />
       <UsageButton />
       <StatusFooter>
         <Button

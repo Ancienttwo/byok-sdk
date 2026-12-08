@@ -166,6 +166,20 @@ function Preview(props: { category: CatalogCategory }) {
             <View class="size-6 rounded-full bg-warning" />
             <View class="size-6 rounded-full bg-muted-foreground/40" />
           </View>
+        ) : props.category === "data" ? (
+          <View class="gap-1 pt-0.5">
+            <Each of={[0, 1, 2]} key={(row) => row}>
+              {(row) => (
+                <View class="flex-row gap-1">
+                  <Each of={[0, 1, 2, 3]} key={(cell) => cell}>
+                    {(cell) => (
+                      <View class={cn("h-3 flex-1 rounded-sm", row() === 0 ? "bg-primary/40" : cell() === 3 ? "bg-success/40" : "bg-muted-foreground/20")} />
+                    )}
+                  </Each>
+                </View>
+              )}
+            </Each>
+          </View>
         ) : props.category === "writing" ? (
           <View class="gap-2">
             <View class="h-2 w-3/5 rounded-full bg-foreground/60" />

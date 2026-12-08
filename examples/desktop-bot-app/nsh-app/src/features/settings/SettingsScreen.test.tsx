@@ -1654,6 +1654,99 @@ describe("in-app updates (#2462)", () => {
   });
 });
 
+describe("automatic updates (#2929)", () => {
+  const INSTALLABLE = { canInstall: true, version: "2.0.0", notes: "Notes", releasePageUrl: null };
+
+  /** App.tsx with the stored choice `automatic`; the switch's saves and every updater call land in the returned lists. */
+  async function openApp(automatic: boolean, update: unknown) {
+    const updates: string[] = [];
+    const saves: boolean[] = [];
+    const answer = (name: string, result: unknown) => () => {
+      updates.push(name);
+      return result;
+    };
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 1400, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...settingsShell([])["byok-nsh-adapter"],
+          "ByokShell.autoUpdate": automatic,
+          "ByokShell.setAutoUpdate": (enabled: boolean) => {
+            saves.push(enabled);
+            return enabled;
+          },
+          "ByokShell.checkUpdate": answer("check", update),
+          "ByokShell.stageUpdate": answer("stage", null),
+          "ByokShell.discardUpdate": answer("discard", null),
+          "ByokShell.installUpdate": answer("install", null),
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-updates");
+    await app.waitFor("id:update-auto-switch");
+    return { app, updates, saves };
+  }
+
+  test("the switch shows the stored choice, and turning it off stores off and runs nothing", async () => {
+    const { app, updates, saves } = await openApp(true, INSTALLABLE);
+    expect(app.shows("text:The app also checks by itself every few hours.")).toBe(true);
+    await app.press("id:update-auto-switch");
+    await app.waitUntil(() => saves.length === 1);
+    expect(saves).toEqual([false]);
+    await app.waitFor("text:The app checks for updates only when you ask.");
+    expect(updates).toEqual([]);
+  });
+
+  test("turning it on checks and downloads at once, and the sidebar's one press installs", async () => {
+    const { app, updates, saves } = await openApp(false, INSTALLABLE);
+    expect(app.shows("id:update-ready")).toBe(false);
+    await app.press("id:update-auto-switch");
+    await app.waitUntil(() => updates.length === 3);
+    expect(saves).toEqual([true]);
+    expect(updates).toEqual(["discard", "check", "stage"]);
+    await app.waitFor("id:update-install");
+
+    await app.press("id:settings-back");
+    await app.waitFor("id:update-ready");
+    expect(app.shows("text:Version 2.0.0 is ready")).toBe(true);
+    await app.press("id:update-ready-install");
+    await app.waitUntil(() => updates.length === 4);
+    expect(updates).toEqual(["discard", "check", "stage", "install"]);
+  });
+
+  test("an update the app cannot install is not downloaded; the sidebar points to the download page", async () => {
+    const { app, updates } = await openApp(false, { canInstall: false, version: "2.0.0", notes: null, releasePageUrl: null });
+    await app.press("id:update-auto-switch");
+    await app.waitUntil(() => updates.length === 2);
+    await app.press("id:settings-back");
+    await app.waitFor("id:update-ready");
+    expect(app.shows("text:Version 2.0.0 is available")).toBe(true);
+    expect(app.shows("id:update-ready-install")).toBe(false);
+    expect(updates).toEqual(["discard", "check"]);
+  });
+
+  test("a choice that cannot be saved keeps the switch as it was and says so", async () => {
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 1400, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...settingsShell([])["byok-nsh-adapter"],
+          "ByokShell.autoUpdate": true,
+          "ByokShell.setAutoUpdate": () => {
+            throw Object.assign(new Error("disk full"), { code: "update_preference_failed" });
+          },
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-updates");
+    await app.press("id:update-auto-switch");
+    await app.waitFor("id:update-auto-error");
+    expect(app.shows("text:The app also checks by itself every few hours.")).toBe(true);
+  });
+});
+
 describe("runtimeStatus shared vocabulary (#2543)", () => {
   test("maps every runtime state to its unique vocabulary entry with symbol and label", () => {
     const GLYPHS: Readonly<Record<string, readonly [symbol: string, attention: boolean]>> = {

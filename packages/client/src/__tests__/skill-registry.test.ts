@@ -8,6 +8,7 @@ import {
   SKILL_PACK_FILE_MAX_BYTES,
   SKILL_PACK_MANIFEST_SCHEMA_ID,
   SKILL_PACK_MAX_BYTES,
+  SKILL_PACK_MAX_FILES,
   contentHash,
   skillPackContentHashInput,
 } from '@byok-sdk/core';
@@ -421,16 +422,16 @@ describe('SkillRegistry: frontmatter, path, link, cap, and config rejections', (
     expectRegistryError(() => new SkillRegistry({ overfile: { path: overFileDir } }), 'file_over_cap');
 
     const overTotalFiles: Record<string, string> = { [SKILL_PACK_ENTRY_PATH]: entry };
-    // 5 files of 250 KiB each > 1 MiB total while each stays under 256 KiB.
-    for (let i = 0; i < 5; i++) {
+    // 17 files of 250 KB each > 4 MiB total while each stays under 256 KiB.
+    for (let i = 0; i < 17; i++) {
       overTotalFiles[`chunk-${i}.md`] = 'b'.repeat(250_000);
     }
-    expect(5 * 250_000).toBeGreaterThan(SKILL_PACK_MAX_BYTES);
+    expect(17 * 250_000).toBeGreaterThan(SKILL_PACK_MAX_BYTES);
     const overTotalDir = await writeLocalSkillDir(overTotalFiles);
     expectRegistryError(() => new SkillRegistry({ overtotal: { path: overTotalDir } }), 'pack_over_cap');
 
     const overCountFiles: Record<string, string> = { [SKILL_PACK_ENTRY_PATH]: entry };
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < SKILL_PACK_MAX_FILES; i++) {
       overCountFiles[`f-${i}.md`] = 'x\n';
     }
     const overCountDir = await writeLocalSkillDir(overCountFiles);

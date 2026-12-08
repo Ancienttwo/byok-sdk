@@ -1582,6 +1582,12 @@
   "tools.installed.refusal.uninstall_failed": "没删掉，再试一次。",
   "tools.catalog.item.pdf.title": "PDF",
   "tools.catalog.item.pdf.description": "读 PDF，提取文字和表格，填表，合并和拆分文件。",
+  "tools.catalog.item.xlsx.title": "Excel 表格",
+  "tools.catalog.item.xlsx.description": "打开、整理和制作表格：公式、格式、图表、CSV。",
+  "tools.catalog.item.docx.title": "Word 文档",
+  "tools.catalog.item.docx.description": "写和改 Word 文件：标题、表格、目录、修订和批注。",
+  "tools.catalog.item.pptx.title": "PPT 幻灯片",
+  "tools.catalog.item.pptx.description": "做、读、改幻灯片：版式、模板和演讲者备注。",
   "tools.catalog.item.xiaohongshu-writing.title": "小红书文案",
   "tools.catalog.item.xiaohongshu-writing.description": "按小红书的风格写笔记：吸引人的标题、口语化正文、表情和话题标签。",
   "tools.catalog.item.weekly-report.title": "周报",
@@ -1699,5 +1705,13 @@
   "recovery.exportedReports": "问题报告已保存到“下载”文件夹。需要帮忙时，把它发给我们。",
   "recovery.exportedApp": "问题报告已保存。",
   "startup.cause.otherCopy": "这台电脑上另有一份 %{product} 的数据在用同一个登录，所以这一份打不开。导出问题报告发给我们，我们帮你处理。",
-  "startup.cause.removed": "这台电脑已经从你的账户里移除了，所以 %{product} 停了下来。"
+  "startup.cause.removed": "这台电脑已经从你的账户里移除了，所以 %{product} 停了下来。",
+  "update.auto": "自动更新",
+  "update.autoDetail": "有新版本时在后台下载，什么时候重启由你决定。",
+  "update.autoSaveFailed": "没能保存这个设置，请再试一次。",
+  "update.checkHintAuto": "App 每隔几小时也会自己检查一次。",
+  "update.readyTitle": "新版本 %{version} 已准备好",
+  "update.readyDetail": "重启一下就能用上，正在做的事会停下。",
+  "update.manualTitle": "新版本 %{version} 可以下载了",
+  "update.manualDetail": "下载并安装后，%{product} 就是新版本了。"
 }

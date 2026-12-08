@@ -29,6 +29,7 @@ import {
   chooseBot,
   clearSelectedContext,
   connectShell,
+  startAutoUpdates,
   editSelectedBot,
   exportDiagnostics,
   filteredBots,
@@ -122,6 +123,10 @@ export function App() {
     const disconnect = connectShell();
     cleanup(disconnect);
     void startShell();
+  });
+
+  effect(() => {
+    cleanup(startAutoUpdates());
   });
 
   effect(() => {

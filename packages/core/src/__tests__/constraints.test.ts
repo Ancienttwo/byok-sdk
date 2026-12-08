@@ -266,6 +266,7 @@ describe('public API surface', () => {
       'SKILL_PACK_FORBIDDEN_FIELDS',
       'SKILL_PACK_MANIFEST_SCHEMA_ID',
       'SKILL_PACK_MAX_BYTES',
+      'SKILL_PACK_MAX_FILES',
       'STORAGE_ERROR_CODES',
       'STORAGE_ERROR_HTTP_STATUS',
       'SealingPublicJwkSchema',

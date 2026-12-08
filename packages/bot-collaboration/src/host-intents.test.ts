@@ -15,7 +15,7 @@ import { addTurn, stateOf } from './model';
 import { addBot, updateBot } from './team';
 import { deliverRoutine, routineOf, seedRoutine } from './routines.test-support';
 import type { HomeServer } from './home-projections';
-import type { BotExecutionTemplate } from './providers';
+import { coordinatorAccounts, dueQuotaReads, recordQuotaRead, type BotExecutionTemplate, type BotRuntimeAccess } from './providers';
 import type { ExecutionTarget } from '@byok-sdk/protocol';
 
 /**
@@ -424,9 +424,10 @@ const base = template('device', 'research');
 const chat = { ...base, agentMessageContext: { destinationBinding: 'conversation' }, payload: { ...base.payload,
   messageEgress: { mode: 'required' as const, contract: 'conversation-turn/v1', contentType: 'text/markdown' as const, maxBytes: 1024 } } };
 const chatInput = () => input({ execution: chat });
-function message(messageId = 'm1', contentHash = 'h1'): AgentMessageInput {
-  return { tenant: 'tenant', taskId: bot!.core.intent(KEY)!.taskId, deviceId: 'device', context: chat.agentMessageContext,
-    payload: { agentRef: chat.payload.agentRef, messageId, contentHash, contentType: 'text/markdown', body: 'Here is the answer.' } } as unknown as AgentMessageInput;
+function message(messageId = 'm1', contentHash = 'h1', intentKey = KEY): AgentMessageInput {
+  const intent = bot!.core.intent(intentKey)!;
+  return { tenant: 'tenant', taskId: intent.taskId, deviceId: 'device', context: chat.agentMessageContext,
+    payload: { agentRef: intent.execution.payload.agentRef, messageId, contentHash, contentType: 'text/markdown', body: 'Here is the answer.' } } as unknown as AgentMessageInput;
 }
 /** A message handler that records each call's message id and returns `decide()`. */
 function chatBot(decide: () => unknown, calls: string[] = []): { calls: string[]; handler: HostIntentMessageHandler } {
@@ -955,6 +956,109 @@ it('keeps a thread on its account and resumes there, and starts fresh when that 
   const moved = await bot.input('moved', 'Continue', { threadId });
   expect(bot.core.intent(moved)!.execution.payload).toMatchObject({ target: { account: spare }, session: { mode: 'fresh' } });
   expect(bot.snapshot().turns[moved]?.sessionReset).toBe('account_changed');
+});
+
+const managedAccount = '00000000-0000-4000-8000-000000000c01';
+function coordinatorRuntime(accountUsage?: BotRuntimeAccess['accountUsage']): BotRuntimeAccess {
+  const runtime = testProviderOptions().runtime!;
+  const descriptor = runtime.describe('device', 'pi')!;
+  return { ...runtime, describe: () => ({ ...descriptor, accounts: { configDirEnv: 'PI_HOME' } }),
+    accounts: () => [{ id: managedAccount, paused: false }], accountUsage };
+}
+
+it('reads a disabled coordinator on the Bot device once each hour, picks the least used account and keeps it across Turns', async () => {
+  let now = Date.parse('2026-12-08T00:00:00Z');
+  let defaultLoad = 0.8;
+  const usage = vi.fn(async (_device: string, _runtime: string, account: string | null) => ({
+    kind: 'available' as const, rateLimited: false, windows: [
+      { label: 'hour', usedRatio: 0.1 }, { label: 'week', usedRatio: account === null ? defaultLoad : 0.4 },
+    ],
+  }));
+  bot = openBot({}, { now: () => now, runtime: coordinatorRuntime(usage), models: { coord: model('opus', 'pi', 'other-device') },
+    providers: { bots: { main: { coordinator: 'coord' } }, overlays: { coord: { enabled: false } } } });
+  const threadId = bot.mainThreadId();
+  const first = await bot.input('pick', 'First question', { threadId });
+  expect(bot.core.intent(first)!.execution).toMatchObject({ deviceId: 'device', payload: { target: { account: managedAccount } } });
+  expect(bot.snapshot().threads[threadId]?.account).toBe(managedAccount);
+  const reads = [['device', 'pi', null], ['device', 'pi', managedAccount]];
+  now += 3_599_999;
+  botDocument = () => ({});
+  await bot.drain();
+  expect(usage.mock.calls).toEqual(reads);
+
+  now += 1;
+  defaultLoad = 0;
+  const next = await bot.input('keep', 'Second question', { threadId });
+  expect(usage.mock.calls).toEqual([...reads, ...reads]);
+  expect(bot.core.intent(next)!.execution.payload.target).toMatchObject({ account: managedAccount });
+});
+
+it('ranks unread coordinator accounts after read accounts for an unclassified subscription', () => {
+  const runtime = coordinatorRuntime();
+  const coord = model('unknown');
+  coord.payload.target = { lane: 'harness', harnessId: 'pi', selection: { mode: 'subscription', modelId: 'chosen' } };
+  const models = { coord };
+  bot = openBot({}, { runtime, models, providers: { coordinator: 'coord' } });
+  const state = bot.snapshot(), now = Date.now();
+  const reads = dueQuotaReads(state, models, runtime, now);
+  expect([...reads.values()].map(row => row.account)).toEqual([null, managedAccount]);
+  for (const [id, row] of reads) if (row.account === managedAccount) {
+    recordQuotaRead(state, id, { kind: 'available', rateLimited: false, windows: [{ label: 'week', usedRatio: 0.9 }] }, now);
+  }
+  expect(coordinatorAccounts(state, 'main', models, runtime, now)).toEqual([managedAccount, null]);
+});
+
+it('retries a main quota failure with its conversation intact and delivers one reply for the same Turn', async () => {
+  const send = vi.fn(async () => ({ result: 'accepted' as const, platformMessageId: 'sent' }));
+  const coord = { ...chat, logicalModelId: 'opus' };
+  bot = openBot({}, { runtime: coordinatorRuntime(), models: { coord }, providers: { coordinator: 'coord', overlays: { coord: { enabled: false } } },
+    channel: { port: { send } } });
+  const threadId = bot.mainThreadId();
+  botDocument = () => ({});
+  await bot.input('prior', 'Remember the blue folder', { threadId });
+  botDocument = undefined;
+  const turnId = (await bot.receive({ channel: 'fake', platformMessageId: 'follow-up', conversation: { kind: 'direct', id: 'main' },
+    sender: { kind: 'human', id: 'owner' }, text: 'Which folder?', mentions: [],
+    replyRoute: { kind: 'reply', channel: 'fake', inboundId: 'follow-up', token: 'reply-token', expiresAt: Date.now() + 600_000 } })).id!;
+  const first = bot.core.intent(turnId)!;
+  expect(first.execution.payload.target).not.toHaveProperty('account');
+  expect(first.execution.payload.instruction).toContain('Remember the blue folder');
+  const draft = message('draft', 'draft-hash', turnId);
+  expect(await bot.consumeMessage({ ...draft, payload: { ...draft.payload, body: 'Partial reply' } })).toEqual({ outcome: 'accepted' });
+  botTerminals.set(first.taskId, { type: 'task.fail', payload: { failure: { class: 'quota', scope: 'account' } } });
+  await bot.drain();
+  const retryKey = `${turnId}:account-1`;
+  const retry = bot.core.intent(retryKey)!;
+  expect(retry.execution.payload.target).toMatchObject({ account: managedAccount });
+  expect(retry.execution.payload.instruction).toBe(first.execution.payload.instruction);
+  expect(bot.snapshot().turns[turnId]).toMatchObject({ status: 'processing', accountRetries: 1 });
+  expect(bot.snapshot().turns[turnId]?.failure).toBeUndefined();
+  expect(bot.snapshot().turns[turnId]?.sessionReset).toBeUndefined();
+  expect(send).not.toHaveBeenCalled();
+
+  const reply = message('answer', 'answer-hash', retryKey);
+  expect(await bot.consumeMessage(reply)).toEqual({ outcome: 'accepted' });
+  botDocument = () => ({});
+  await bot.drain();
+  await bot.drain();
+  expect(bot.snapshot().turns[turnId]?.conclusion).toBe('succeeded');
+  expect(bot.snapshot().threads[threadId]?.session).toBeUndefined();
+  expect(send.mock.calls).toHaveLength(1);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ body: reply.payload.body, route: expect.objectContaining({ inboundId: 'follow-up' }) }), expect.anything());
+});
+
+it('tries the default sign-in and ends the main Turn on quota when every coordinator account is out', async () => {
+  const runtime = coordinatorRuntime(async (_device, _runtime, account) => account === null ? { kind: 'reauth_required' }
+    : { kind: 'available', rateLimited: false, windows: [{ label: 'week', usedRatio: 1 }] });
+  bot = openBot({}, { runtime, models: { default: model('opus') } });
+  const threadId = bot.mainThreadId(), turnId = await bot.input('exhausted', 'Question', { threadId });
+  const intent = bot.core.intent(turnId)!;
+  expect(intent.execution.payload.target).not.toHaveProperty('account');
+  expect(bot.snapshot().threads[threadId]?.account).toBeNull();
+  botTerminals.set(intent.taskId, { type: 'task.fail', payload: { failure: { class: 'quota' } } });
+  await bot.drain();
+  expect(bot.snapshot().turns[turnId]).toMatchObject({ conclusion: 'failed', failure: { class: 'quota' } });
+  expect(bot.core.intent(`${turnId}:account-1`)).toBeUndefined();
 });
 
 it('clears exhaustion from an API-key provider without an account usage read', async () => {
