@@ -134,7 +134,7 @@ export const serialize = (manifest) => `${JSON.stringify(manifest, null, 2)}\n`;
  * outside the snapshot; its summary names the public entrypoint and behavior,
  * and its migration tells the Host what to do. It must be the entry's only item.
  */
-export function checkManifest({ root, baseline, current, manifestText }) {
+export function checkManifest({ root, baseline, current, manifestText, pending = [] }) {
   const errors = [];
   const notes = [];
   let manifest;
@@ -143,8 +143,9 @@ export function checkManifest({ root, baseline, current, manifestText }) {
   } catch (error) {
     return { errors: [`${MANIFEST_PATH}: not JSON (${error.message})`], notes };
   }
-  const entries = Array.isArray(manifest.entries) ? manifest.entries : [];
+  const shipped = Array.isArray(manifest.entries) ? manifest.entries : [];
   if (!Array.isArray(manifest.entries)) errors.push(`${MANIFEST_PATH}: entries must be an array`);
+  const entries = [...shipped, ...pending];
 
   const changes = diffSnapshots(baseline, current);
   const changeOf = new Map(changes.map((row) => [row.item, row.change]));
@@ -218,7 +219,10 @@ export function checkManifest({ root, baseline, current, manifestText }) {
     errors.push(error.message);
   }
 
-  if (errors.length === 0 && manifestText !== serialize(renderManifest(baseline, current, entries))) {
+  // Between releases the entries live in docs/releases/next/*.json and the
+  // shipped file stays as the last release left it (#2928); the release
+  // preparation assembles the entries and writes the generated fields.
+  if (errors.length === 0 && pending.length === 0 && manifestText !== serialize(renderManifest(baseline, current, entries))) {
     errors.push(`${MANIFEST_PATH}: generated fields are stale; run node scripts/release/check-upgrade-manifest.mjs --write`);
   }
   return { errors, notes };
