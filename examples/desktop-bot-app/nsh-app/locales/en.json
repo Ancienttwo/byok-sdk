@@ -808,6 +808,7 @@
   "recovery.freshTitle": "Start fresh",
   "recovery.keepsDirectories": "Nothing is deleted: your current data is kept to one side.",
   "recovery.keepsKeys": "Keys you entered before are not deleted, but you enter them again when you set things up.",
+  "recovery.otherCopyKeepsFiles": "The other copy of the app’s data keeps its files, but it has to sign in and pair again the next time it opens.",
   "recovery.moveAndRestart": "Start over",
   "recovery.noSnapshot": "No snapshot yet. One is saved before each update.",
   "recovery.restore": "Snapshot",
@@ -1602,6 +1603,6 @@
   "memory.notesUnavailable": "The notes can’t be read right now.",
   "recovery.exportedReports": "The problem report is in your Downloads folder. Send it to us if you need help.",
   "recovery.exportedApp": "The problem report is saved.",
-  "startup.cause.otherCopy": "%{product} can’t open because another copy of its data on this computer is using the same sign-in. Export a problem report and send it to us, and we’ll sort it out.",
+  "startup.cause.otherCopy": "%{product} can’t open because another copy of its data on this computer is using the same sign-in. Start over to set this copy up like new; it then takes over the sign-in.",
   "startup.cause.removed": "This computer was removed from your account, so %{product} stopped."
 }

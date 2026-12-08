@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Changed (desktop, #2917).** When another copy of the app's data holds this computer's sign-in (`storeNotBound`), the stopped screen says so and offers only Start over…; its confirmation adds that the other copy keeps its files but signs in and pairs again on its next launch.
 - **Fixed (client and desktop Host, #2917).** Start fresh can explicitly clear the stale OS enrollment of a moved-aside store after `store_not_bound`. Hosts can pass `replaceOtherStore: true` to `clearDeviceEnrollment` and its read-only precheck. Launch still refuses to pair over another store's enrollment.
 - **Added (desktop).** A right click on a chat message offers Reply (quotes it in the composer), Copy, Copy as Markdown and Delete message. Delete hides the message from the app's conversation; the Bot keeps what it already read.
 - **Fixed (bot-collaboration).** A composer thread-model pick for a Bot with no coordinator override and no App default is checked against the Bot's own model, the one its `main` runs on, instead of being refused.

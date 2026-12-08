@@ -808,6 +808,7 @@
   "recovery.freshTitle": "重新開始",
   "recovery.keepsDirectories": "不會刪除任何東西：現在的資料會放在一邊保存好。",
   "recovery.keepsKeys": "之前填過的金鑰不會刪除，但重新設定時要再填一次。",
+  "recovery.otherCopyKeepsFiles": "另一份資料裡的檔案都會保留，但它下次打開時需要重新登入、重新配對。",
   "recovery.moveAndRestart": "重新開始",
   "recovery.noSnapshot": "尚無快照。每次更新前都會儲存一份快照。",
   "recovery.restore": "快照",
@@ -1602,6 +1603,6 @@
   "memory.notesUnavailable": "現在讀不到筆記。",
   "recovery.exportedReports": "問題報告已儲存到「下載」資料夾。需要協助時，把它傳給我們。",
   "recovery.exportedApp": "問題報告已儲存。",
-  "startup.cause.otherCopy": "這台電腦上另有一份 %{product} 的資料在用同一個登入，所以這一份打不開。匯出問題報告傳給我們，我們幫你處理。",
+  "startup.cause.otherCopy": "這台電腦上另有一份 %{product} 的資料在用同一個登入，所以這一份打不開。按「重新開始」，這一份會像剛裝好一樣打開，並接管這個登入。",
   "startup.cause.removed": "這台電腦已經從你的帳戶裡移除了，所以 %{product} 停了下來。"
 }

@@ -808,6 +808,7 @@
   "recovery.freshTitle": "重新开始",
   "recovery.keepsDirectories": "不会删除任何东西：现在的数据会放在一边保存好。",
   "recovery.keepsKeys": "之前填过的密钥不会删除，但重新设置时要再填一次。",
+  "recovery.otherCopyKeepsFiles": "另一份数据里的文件都会保留，但它下次打开时需要重新登录、重新配对。",
   "recovery.moveAndRestart": "重新开始",
   "recovery.noSnapshot": "尚无快照。每次更新前都会保存一份快照。",
   "recovery.restore": "快照",
@@ -1602,6 +1603,6 @@
   "memory.notesUnavailable": "现在读不到笔记。",
   "recovery.exportedReports": "问题报告已保存到“下载”文件夹。需要帮忙时，把它发给我们。",
   "recovery.exportedApp": "问题报告已保存。",
-  "startup.cause.otherCopy": "这台电脑上另有一份 %{product} 的数据在用同一个登录，所以这一份打不开。导出问题报告发给我们，我们帮你处理。",
+  "startup.cause.otherCopy": "这台电脑上另有一份 %{product} 的数据在用同一个登录，所以这一份打不开。点“重新开始”，这一份会像刚装好一样打开，并接管这个登录。",
   "startup.cause.removed": "这台电脑已经从你的账户里移除了，所以 %{product} 停了下来。"
 }

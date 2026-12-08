@@ -779,6 +779,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.press("id:recovery-start-fresh");
     await app.waitFor("id:recovery-start-fresh-dialog");
     expect(app.accessibility("id:recovery-start-fresh-dialog")?.role).toBe("alertdialog");
+    expect(app.shows("id:recovery-start-fresh-other-copy")).toBe(false);
     await app.press("id:recovery-start-fresh-confirm");
     await app.waitUntil(() => calls.includes("shell.startFresh"));
     expect(calls.filter((entry) => entry === "shell.startFresh")).toHaveLength(1);
@@ -845,12 +846,13 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:recovery-restart")).toBe(false);
   });
 
-  test("a stop whose cause the app knows says it in plain words, never the code or the path", async () => {
+  test("another copy holding the sign-in is said in plain words, never the code or the path, and only Start over… fixes it", async () => {
     const stoppedHost: SupervisedHostState = {
       state: "stopped",
       pid: 4100,
       reason: "Pairing with the embedded server refused: store_not_bound (/Users/me/.byok/byok-desktop-bots)",
-      storeRefused: false,
+      storeRefused: true,
+      storeNotBound: true,
     };
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -861,17 +863,49 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       ),
     });
     await app.waitFor("id:recovery-actions");
-    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
+    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
     expect(
       app.shows(
-        "text:BYOK Bots can’t open because another copy of its data on this computer is using the same sign-in. Export a problem report and send it to us, and we’ll sort it out.",
+        "text:BYOK Bots can’t open because another copy of its data on this computer is using the same sign-in. Start over to set this copy up like new; it then takes over the sign-in.",
       ),
     ).toBe(true);
     const visible = app.texts().join(" ");
     for (const word of ["store_not_bound", "Pairing", "embedded server", ".byok", "Host"]) {
       expect(visible).not.toContain(word);
     }
-    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again", "Export problem report"]);
+    // A snapshot of this copy would be refused the same way, so going back is not offered even with one kept.
+    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Start over…", "Export problem report"]);
+  });
+
+  test("Start over… after another copy held the sign-in says that copy keeps its files but signs in again; Cancel resets nothing", async () => {
+    const calls: string[] = [];
+    const stoppedHost: SupervisedHostState = {
+      state: "stopped", pid: 4100, reason: "Pairing with the embedded server refused: store_not_bound", storeRefused: true, storeNotBound: true,
+    };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: shellModules(stoppedHost, (method) => {
+        calls.push(method);
+        if (method === "shell.state") return { host: stoppedHost, restore: { version: "0.49.0", at: "2026-12-01T00:00:00.000Z" }, restoreError: null };
+        if (method === "shell.startFresh") return { moved: [] };
+        return null;
+      }),
+    });
+    await app.waitFor("id:recovery-start-fresh");
+    expect(app.shows("id:recovery-restore")).toBe(false);
+    await app.press("id:recovery-start-fresh");
+    await app.waitFor("id:recovery-start-fresh-dialog");
+    expect(app.shows("id:recovery-start-fresh-other-copy")).toBe(true);
+    expect(app.shows("text:The other copy of the app’s data keeps its files, but it has to sign in and pair again the next time it opens.")).toBe(true);
+    await app.press("id:recovery-start-fresh-cancel");
+    await app.waitUntil(() => !app.shows("id:recovery-start-fresh-dialog"));
+    expect(calls.includes("shell.startFresh")).toBe(false);
+    await app.press("id:recovery-start-fresh");
+    await app.waitFor("id:recovery-start-fresh-dialog");
+    await app.press("id:recovery-start-fresh-confirm");
+    await app.waitUntil(() => calls.includes("shell.startFresh"));
   });
 
   test("a daemon halt offers Try again first, going back as a link, and no Start over", async () => {
