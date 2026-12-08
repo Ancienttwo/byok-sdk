@@ -139,20 +139,6 @@ export const UNAVAILABLE = report("r3", 4, payload("r3", [
   { blockId: "b_watch", attempts: [unavailable("a1"), unavailable("a2"), unavailable("a3"), unavailable("a4")] },
 ]), [copy(COMPARE), copy(STATEMENT)]);
 
-/**
- * r4: the watchlist's rows omit `series`, so fin-ui rejects the snapshot at its prop boundary. This exercises the
- * report's drawing error boundary (ADR-056 D8 invariant 4).
- */
-const BROKEN_WATCHLIST = {
-  ...WATCHLIST,
-  snapshot: { ...WATCHLIST.snapshot, items: WATCHLIST.snapshot.items.map(({ code, name, changePercent, note }) => ({ code, name, changePercent, note })) },
-} as unknown as FinanceItem;
-export const NOT_DRAWN = report("r4", 1, payload("r4", [
-  { blockId: "b_compare", attempts: [ready(COMPARE)] },
-  { blockId: "b_statement", attempts: [ready(STATEMENT)] },
-  { blockId: "b_watch", attempts: [ready(BROKEN_WATCHLIST)] },
-]), [copy(COMPARE), copy(STATEMENT), copy(BROKEN_WATCHLIST)]);
-
 /** r5: a newer L1 node type in the tree; the whole view is `upgrade_required` (ADR-056 D10). */
 const NEWER_NODE_SPEC = {
   ...SPEC,
@@ -265,7 +251,7 @@ export const FILTERED = report("r11", 1, payload("r11", [
 ], FILTERED_SPEC), [copy(KPIS), copy(GRID)]);
 
 /** Every report the full view reads, by key and rev. */
-export const REPORTS: readonly ReportFixture[] = [READY, ...FAILED, UNAVAILABLE, NOT_DRAWN, NEWER_NODE, NEWER_KIND, NEWER_SCHEMA, BLANKS, FILTERED];
+export const REPORTS: readonly ReportFixture[] = [READY, ...FAILED, UNAVAILABLE, NEWER_NODE, NEWER_KIND, NEWER_SCHEMA, BLANKS, FILTERED];
 
 /** What `thread.report` answers for `itemKey` at `rev`. */
 export const readOf = (itemKey: string, rev: number): ReportRead | undefined =>

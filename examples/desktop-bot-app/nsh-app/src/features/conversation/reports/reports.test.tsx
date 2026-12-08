@@ -7,7 +7,7 @@ import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
 import { markdownHtml, PRINT_SCRIPT, PRINT_SCRIPT_HASH, reportPrintHtml } from "./print.ts";
 import { chartHtml, escapeHtml } from "./print-charts.ts";
-import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, NOT_DRAWN, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
+import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
 type Call = {
@@ -85,7 +85,7 @@ const token = (scheme: "light" | "dark", name: string) => RESOLVED_TOKENS[scheme
 describe("the report fixtures are reports that L1 accepts", () => {
   test("each spec but the newer node's validates, each payload parses, and each envelope is the one L1 builds", async () => {
     expect(validateReportLayout(SPEC, { evidence: () => [], subjectCodes: SUBJECTS }).ok).toBe(true);
-    for (const fixture of [READY, ...FAILED, UNAVAILABLE, NOT_DRAWN, NEWER_KIND, BLANKS]) {
+    for (const fixture of [READY, ...FAILED, UNAVAILABLE, NEWER_KIND, BLANKS]) {
       const read = fixture.read!;
       expect(validateReportLayout(read.payload.spec, { evidence: () => [], subjectCodes: SUBJECTS }).ok).toBe(true);
       expect(reportPayload.safeParse(read.payload).success).toBe(true);
@@ -658,13 +658,15 @@ describe("the four visual invariants (ADR-056 D8), light and dark", () => {
       expect(app.viewStyle("id:report-block-b_compare")?.backgroundColor ?? null).not.toBe(token(scheme, "ai-narrative"));
     });
 
-    test(`4. a failed, unavailable or undrawn block is muted, never destructive (${scheme})`, async () => {
+    // An undrawn block has no report fixture: fin-ui draws any snapshot that arrives (a malformed one only warns at its
+    // prop boundary), and a read reaches the view as plain data, so no data makes it throw. The report keeps its drawing
+    // boundary for a renderer that throws; the chat card's boundary is covered in widgets.test.tsx.
+    test(`4. a failed or unavailable block is muted, never destructive (${scheme})`, async () => {
       const app = await launch({ colorScheme: scheme });
       const muted = () => app.spanStyle(`id:inspector >> text:${TEXT.subtitle}`).color;
       const cases = [
         ["failed", "r2", "b_statement", "✕ This block could not be loaded."],
         ["unavailable", "r3", "b_watch", "○ No data for this block."],
-        ["not drawn", "r4", "b_watch", "✕ This block could not be drawn."],
       ] as const;
       for (const [name, key, blockId, text] of cases) {
         await show(app, name);
