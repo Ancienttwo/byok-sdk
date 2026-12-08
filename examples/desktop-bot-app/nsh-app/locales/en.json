@@ -1594,5 +1594,8 @@
   "message.deleteConfirm": "Delete",
   "message.deleteFailed": "Couldn’t delete it. Try again.",
   "message.replyingTo": "Replying to",
-  "message.replyClear": "Don’t reply to this"
+  "message.replyClear": "Don’t reply to this",
+  "composer.threads.none": "Nothing in progress yet. Once the Bot hands a task to a thread, you can @ it here.",
+  "composer.threads.noMatch": "No thread by that name.",
+  "composer.list.close": "Close"
 }

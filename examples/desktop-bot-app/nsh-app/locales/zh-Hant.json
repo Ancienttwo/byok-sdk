@@ -1594,5 +1594,8 @@
   "message.deleteConfirm": "刪除",
   "message.deleteFailed": "沒刪掉，再試一次。",
   "message.replyingTo": "回覆",
-  "message.replyClear": "不回覆這則了"
+  "message.replyClear": "不回覆這則了",
+  "composer.threads.none": "還沒有進行中的事。Bot 把任務交給線程後，可以在這裡 @ 它。",
+  "composer.threads.noMatch": "沒有叫這個名字的事。",
+  "composer.list.close": "關閉"
 }

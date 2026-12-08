@@ -728,8 +728,10 @@ describe('desktop Host composition', () => {
       ...pi.descriptor, id: 'pi', coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
       capabilities: { ...pi.descriptor.capabilities, resume: true }, supportsEffort: true,
     } });
-    Object.defineProperty(pi, 'listModels', { value: async () => ({
-      kind: 'ok', models: [{ id: 'other', effortLevels: ['max'] }, { id: 'main', default: true, effortLevels: ['low', 'medium', 'high'] }],
+    // The first read finds the runtime signed out; a later one lists its default the way Claude does, as the `default` alias.
+    let listCalls = 0;
+    Object.defineProperty(pi, 'listModels', { value: async () => (++listCalls === 1 ? { kind: 'unauthenticated' } : {
+      kind: 'ok', models: [{ id: 'other', effortLevels: ['max'] }, { id: 'default', effortLevels: ['low', 'medium', 'high'] }],
     }) });
     const plain = new ResultStubAdapter();
     Object.defineProperty(plain, 'descriptor', { value: {
@@ -745,9 +747,21 @@ describe('desktop Host composition', () => {
         const initial = await handlers['settings.providers'](undefined);
         expect(initial.models.find(model => model.id === 'pi')).toMatchObject({ coordinator: 'prompt-only', executor: true });
         expect(initial.models.find(model => model.id === 'codex')?.coordinator).toBeUndefined();
-        // The composer's 思考深度: the default model's efforts, read from the runtime's list in the background.
-        await vi.waitFor(async () => expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'pi'))
-          .toMatchObject({ effort: true, effortLevels: ['low', 'medium', 'high'] }));
+        // The composer's 思考深度: the default model's efforts, read from the runtime's list in the background. A failed
+        // read leaves none and is tried again a minute later, on the next view.
+        await vi.waitFor(() => expect(listCalls).toBe(1));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'pi')?.effortLevels).toBeUndefined();
+        expect(listCalls).toBe(1);
+        const realNow = Date.now;
+        const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
+        try {
+          await vi.waitFor(async () => expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'pi'))
+            .toMatchObject({ effort: true, effortLevels: ['low', 'medium', 'high'] }));
+        } finally {
+          now.mockRestore();
+        }
+        expect(listCalls).toBe(2);
         expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'codex')?.effortLevels).toBeUndefined();
         await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'codex' } }))
           .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_coordinator_model:/) });
