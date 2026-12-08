@@ -22,7 +22,9 @@ import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
 import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
 import type { AgentAccountChange, AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
-import type { ToolsAddResult, ToolsCatalogView, ToolsImportResult, ToolsScanView } from "../../src/bridge/domains/tools.ts";
+import type {
+  CatalogInstallItem, CatalogInstallKind, ToolsAddResult, ToolsCatalogView, ToolsImportResult, ToolsScanView,
+} from "../../src/bridge/domains/tools.ts";
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
@@ -2532,6 +2534,26 @@ export function readToolsCatalog(): Promise<ToolsCatalogView | null> {
 /** Downloads (checked against the catalog) and adds one catalog entry's skill. */
 export function addCatalogTool(id: string): Promise<ToolsAddResult> {
   return bridge.call("tools.add", { id });
+}
+
+/** #2903: installs what a catalog entry needs into the app's own folder, then adds it. Returns once queued. */
+export function installCatalogTool(id: string): Promise<{ queued: true }> {
+  return bridge.call("tools.install", { id });
+}
+
+/** Stops a queued or running install for one catalog entry. */
+export function cancelCatalogInstall(id: string): Promise<{ cancelled: boolean }> {
+  return bridge.call("tools.installCancel", { id });
+}
+
+/** What the Tools catalog installed for Bots, with the space each takes on disk. */
+export function readCatalogInstalls(): Promise<{ items: readonly CatalogInstallItem[] }> {
+  return bridge.call("tools.installed", undefined);
+}
+
+/** Removes one thing the Tools catalog installed; refused while an install or any Bot task runs. */
+export function removeCatalogInstall(kind: CatalogInstallKind): Promise<{ ok: true } | { ok: false; code: "busy" | "in_use" | "uninstall_failed" }> {
+  return bridge.call("tools.uninstall", { kind });
 }
 
 /** Reads the saved library from disk and checks every entry again. */

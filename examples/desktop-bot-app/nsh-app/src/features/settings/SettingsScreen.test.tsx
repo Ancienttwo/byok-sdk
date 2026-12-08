@@ -379,7 +379,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
 
   const SKILL_METHODS = new Set([
     "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "shell.pickFolder", "tools.scan", "tools.import",
-    "tools.catalog", "tools.add",
+    "tools.catalog", "tools.add", "tools.install", "tools.installCancel", "tools.installed", "tools.uninstall",
   ]);
 
   /** App.tsx on Settings, with `answer` taking the skills methods; every call lands in `calls`. */
@@ -621,6 +621,101 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs LibreOffice, Python package pdfplumber on this computer first")).toBe(true);
     expect(app.shows("id:tools-catalog-pdf-add")).toBe(false);
     expect(app.shows("id:tools-catalog-pdf-added")).toBe(false);
+  });
+
+  const MiB = 1024 * 1024;
+  const xlsxNeeds = {
+    publisher: "anthropic", featured: true, status: "needs_program",
+    missing: [{ kind: "program", name: "soffice" }, { kind: "python", name: "openpyxl" }],
+    install: { items: [{ kind: "files", bytes: 60 * MiB }, { kind: "libreoffice", bytes: 330 * MiB }], supported: true },
+  };
+
+  test("Install and add installs what a card needs, shows progress, and adds it once installed", async () => {
+    const calls: Call[] = [];
+    let entries: any[] = [catalogEntry("pdf", "data", xlsxNeeds)];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      if (method !== "tools.install") return null;
+      entries = entries.map((entry) => ({ ...entry, progress: { state: "downloading", kind: "libreoffice", step: 2, steps: 3, fraction: 0.42 } }));
+      return { queued: true };
+    });
+    await app.waitFor("id:tools-catalog-pdf-needs");
+    expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs 2 more things first, about 390 MB to download")).toBe(true);
+    expect(app.accessibility("id:tools-catalog-pdf-install")?.label).toBe("Install and add PDF");
+
+    await app.press("id:tools-catalog-pdf-what");
+    await app.waitFor("id:tools-catalog-pdf-item-libreoffice");
+    expect(app.shows("id:tools-catalog-pdf-item-libreoffice >> text:about 330 MB to download")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-item-files >> text:File tools")).toBe(true);
+    await app.press("id:tools-catalog-pdf-details-install");
+
+    await app.waitFor("id:tools-catalog-pdf-progress");
+    expect(skillParams(calls, "tools.install")).toEqual([{ id: "pdf" }]);
+    expect(app.shows("id:tools-catalog-pdf-progress >> text:Downloading LibreOffice · 2/3")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-progress >> text:42%")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-install")).toBe(false);
+
+    // Everything installed, the skill itself still being added: the card is addable but keeps its bar and Cancel.
+    entries = entries.map(({ install: _plan, ...entry }) => ({ ...entry, status: "addable", missing: [], progress: { state: "installing", step: 3, steps: 3 } }));
+    await app.waitUntil(() => app.shows("id:tools-catalog-pdf-progress >> text:Installed, adding…"));
+    expect(app.shows("id:tools-catalog-pdf-cancel")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-add")).toBe(false);
+
+    const skillReads = count(calls, "settings.skills");
+    entries = entries.map(({ progress: _done, ...entry }) => ({ ...entry, status: "added" }));
+    // The card reads its progress every second while it installs.
+    await app.waitFor("id:tools-catalog-pdf-installed");
+    expect(app.shows("id:tools-catalog-pdf-added")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-installed >> text:Installed and added. Every Bot can use it.")).toBe(true);
+    await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
+  });
+
+  test("an install that failed says why in plain words and offers Retry; Cancel stops a running one", async () => {
+    const calls: Call[] = [];
+    let entries: any[] = [
+      catalogEntry("pdf", "docs", { ...xlsxNeeds, progress: { state: "failed", step: 1, steps: 3, error: "network" } }),
+      catalogEntry("weekly-report", "writing", { ...xlsxNeeds, progress: { state: "queued", step: 0, steps: 0 } }),
+    ];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      if (method === "tools.installCancel") {
+        entries = entries.map((entry) => (entry.id === params.id ? { ...entry, progress: { state: "failed", step: 0, steps: 0, error: "cancelled" } } : entry));
+        return { cancelled: true };
+      }
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-pdf-install-error");
+    expect(app.shows("id:tools-catalog-pdf-install-error >> text:Didn't install: the network dropped. Check your connection and try again.")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-install >> text:Retry")).toBe(true);
+    expect(app.shows("id:tools-catalog-weekly-report-progress >> text:Waiting: starts when the one before it finishes")).toBe(true);
+
+    await app.press("id:tools-catalog-weekly-report-cancel");
+    await app.waitFor("id:tools-catalog-weekly-report-install");
+    expect(skillParams(calls, "tools.installCancel")).toEqual([{ id: "weekly-report" }]);
+    // A cancelled install is no failure: the card offers the install again with no error.
+    expect(app.shows("id:tools-catalog-weekly-report-install >> text:Install and add")).toBe(true);
+    expect(app.shows("id:tools-catalog-weekly-report-install-error")).toBe(false);
+  });
+
+  test("Device status lists what the Tools library installed for Bots, with its size, and Remove takes it away", async () => {
+    const calls: Call[] = [];
+    let items = [{ kind: "files", bytes: 380 * MiB }, { kind: "libreoffice", bytes: 1.3 * 1024 * MiB }];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "tools.installed") return { items };
+      if (method !== "tools.uninstall") return null;
+      items = items.filter((item) => item.kind !== params.kind);
+      return { ok: true };
+    });
+    await app.press("id:settings-nav-device");
+    await app.waitFor("id:settings-bot-components");
+    expect(app.shows("id:settings-bot-components-files >> text:Uses 380 MB")).toBe(true);
+    expect(app.shows("id:settings-bot-components-libreoffice >> text:Uses 1.3 GB")).toBe(true);
+    await app.press("id:settings-bot-components-libreoffice-remove");
+    await app.waitUntil(() => !app.shows("id:settings-bot-components-libreoffice"));
+    expect(skillParams(calls, "tools.uninstall")).toEqual([{ kind: "libreoffice" }]);
+    expect(app.shows("id:settings-bot-components-files")).toBe(true);
   });
 
   test("a catalog add that fails says why on its card and leaves it addable", async () => {
