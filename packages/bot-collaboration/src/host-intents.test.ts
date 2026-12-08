@@ -562,7 +562,7 @@ it('caps one Bot at eight executor Turns and admits main when the device has fif
 
   const main = 'executor-report';
   ledger!.transaction(s => addTurn(stateOf(s.application), {
-    id: main, root: main, source: 'thread_report', origin: 'local' as const, request: 'Executor report', botId: 'main',
+    id: main, root: main, source: 'thread_report', request: 'Executor report', botId: 'main',
     threadId: bot!.mainThreadId(), hop: 0, authority: 'bot',
   }));
   await bot.drain();
@@ -764,7 +764,7 @@ it('rejects an unqualified coordinator write and blocks an offer when runtime qu
   const first = await bot.input('qualified', 'qualified', { threadId: bot.mainThreadId() });
   const intent = bot.core.intent(first)!;
   expect(intent.execution.payload).toHaveProperty('coordinator', true);
-  expect(bot.resolveOfferOptions({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({ origin: 'local' });
+  expect(bot.resolveOfferOptions({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toBeUndefined();
   botDocument = id => id === intent.taskId ? {} : undefined;
   await bot.drain();
   qualified = false;

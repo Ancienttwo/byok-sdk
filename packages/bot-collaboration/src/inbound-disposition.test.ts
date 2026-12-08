@@ -13,10 +13,10 @@ it.each([
   state.channel = { inbounds: { message: { id: 'message', root: 'round', conversation: { kind: 'group', id: 'room' },
     channel: 'fake', sequence: 1 } }, deliveries: {}, pushRoutes: {} };
   state.team.rounds.round = { id: 'round', root: 'round', roomId: 'room', input: '', seats: ['a', 'b'], limit: 2, counts: {}, closed: true };
-  state.turns.a = { id: 'a', root: 'a', botId: 'a', source: 'room_slot', origin: 'local' as const, request: '', hop: 0,
+  state.turns.a = { id: 'a', root: 'a', botId: 'a', source: 'room_slot', request: '', hop: 0,
     status: conclusion === 'succeeded' ? 'succeeded' : 'failed', conclusion };
   expect(inboundDispositionsOf(state)[0]).toMatchObject({ disposition: expected === 'cancelled' ? 'answered' : expected });
-  state.turns.b = { id: 'b', root: 'b', botId: 'b', source: 'room_slot', origin: 'local' as const, request: '', hop: 0, status: 'failed', conclusion: 'cancelled' };
+  state.turns.b = { id: 'b', root: 'b', botId: 'b', source: 'room_slot', request: '', hop: 0, status: 'failed', conclusion: 'cancelled' };
   if (cancelledRoot) state.turns.round = { ...state.turns.b, id: 'round', root: 'round' };
   expect(inboundDispositionsOf(state)).toEqual([{ id: 'message', disposition: expected, turnId: 'round' }]);
 });

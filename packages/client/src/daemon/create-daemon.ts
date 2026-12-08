@@ -9,7 +9,6 @@ import { serviceEnvironmentStatus, type ServiceEnvironmentStatus } from '../logi
 import type {
   AgentEgressPolicy,
   Envelope,
-  RequestOrigin,
   RuntimeId,
 } from '@byok-sdk/protocol';
 import type {
@@ -110,8 +109,6 @@ export interface DaemonBranding {
 
 /** Local offer settings frozen before the runtime starts. No field is accepted from the wire. */
 export interface DaemonOfferOptions {
-  /** Trusted origin from the Host ledger, never from an offer payload. */
-  readonly origin?: RequestOrigin;
   /** Absolute paths outside the Agent home with the Host's per-folder access grant. */
   readonly resourceFolders?: readonly { readonly path: string; readonly access: 'read' | 'write' }[];
   readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
@@ -125,7 +122,6 @@ export interface DaemonConfig {
     readonly taskId: string;
     readonly agentRef: AgentRef;
     /** Origin supplied by trusted Host ingress. */
-    readonly origin?: RequestOrigin;
   }) => DaemonOfferOptions | undefined;
   /** Opt in to sanitized Pi session input sent to the device BYOK model. Default false. macOS/Linux only. */
   nativeSessions?: boolean;

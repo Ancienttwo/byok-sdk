@@ -113,7 +113,7 @@ async function writeStores(dirs, out, seedMainTurn = false) {
           ledger.transaction(({ application }) => {
             const state = stateOf(application);
             const turn = addTurn(state, { id: 'fixture-turn', root: 'fixture-turn', botId: 'main', threadId,
-              source: 'user', origin: 'local', request: 'Fixture request.', hop: 0, authority: 'owner' });
+              source: 'user', request: 'Fixture request.', hop: 0, authority: 'owner' });
             Object.assign(turn, { status: 'succeeded', conclusion: 'succeeded', reported: true });
             stampTurnEnded(state, turn, 1_000_000);
           });

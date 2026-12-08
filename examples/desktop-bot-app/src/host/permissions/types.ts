@@ -1,8 +1,5 @@
 import type { HostReservedToolsetConfig } from '@byok-sdk/client';
 
-export type { RequestOrigin } from '@byok-sdk/protocol';
-import type { RequestOrigin } from '@byok-sdk/protocol';
-
 /** The owner's per-tool decision (ADR-058 D1 as revised by #2856): run, ask each time, or never. */
 export type ToolDecision = 'allow' | 'ask' | 'deny';
 
@@ -27,7 +24,6 @@ export interface ProductReservedToolsetSpec {
   readonly config: HostReservedToolsetConfig;
   readonly attachment: 'all_bots' | 'selectable';
   readonly allowWithoutAsking?: boolean;
-  readonly allowedOrigins?: readonly RequestOrigin[];
 }
 
 export interface LockedToolsetView {
@@ -39,48 +35,13 @@ export interface LockedToolsetView {
   readonly readOnly: true;
   readonly attachment: ProductReservedToolsetSpec['attachment'];
   readonly servers: readonly { name: string; transport: 'stdio' | 'http'; approveTools: readonly string[] }[];
-  readonly allowedOrigins: readonly RequestOrigin[];
-}
-
-export interface CloudPermissions {
-  readonly userToolsets: readonly string[];
-  readonly workspaceAccess: 'read_only' | 'disabled';
-  readonly effectTools: 'refuse';
-  readonly confirmationMode: 'refuse_typed';
-  readonly routineMutations: 'refuse';
-  readonly memoryMode: 'read_only';
 }
 
 export interface PermissionRulesView {
   readonly revision: number;
   readonly productToolsets: readonly LockedToolsetView[];
-  readonly userToolsets: readonly { id: string }[];
-  readonly effects: { browser: boolean; desktop: boolean; cloudflare: boolean; watch: boolean };
-  /**
-   * Every Host-known MCP tool (browser, computer and product toolsets) with its default and the owner's decision. Local
-   * offers follow it; a cloud-origin offer stays read-only whatever it says.
-   */
+  /** Every Host-known MCP tool with its default and the owner's decision. */
   readonly tools: readonly HostToolView[];
-  readonly rules: {
-    readonly local: {
-      readonly userToolsets: 'bot_selection';
-      readonly workspaceAccess: 'bot_resources';
-      readonly effectTools: 'allow';
-      readonly confirmationMode: 'prompt';
-      readonly routineMutations: 'allow';
-      readonly memoryMode: 'inherit';
-    };
-    readonly cloud: CloudPermissions;
-  };
-}
-
-export interface UpdateOriginPermissionsParams {
-  readonly origin: RequestOrigin;
-  readonly expectedRevision: number;
-  readonly userToolsets?: readonly string[];
-  readonly workspaceAccess?: CloudPermissions['workspaceAccess'];
-  readonly effectTools?: 'allow' | 'refuse';
-  readonly confirmationMode?: 'prompt' | 'refuse_typed';
 }
 
 /** Sets one tool's decision; `null` puts it back to its default. */
@@ -93,6 +54,5 @@ export interface SetToolDecisionParams {
 
 export type PermissionMutationResult =
   | { readonly ok: true; readonly view: PermissionRulesView }
-  | { readonly ok: false; readonly code: 'permission_toolset_locked' | 'permission_origin_invariant'
-    | 'permission_revision_conflict' | 'permission_store_failed' | 'permission_tool_unknown';
+  | { readonly ok: false; readonly code: 'permission_revision_conflict' | 'permission_store_failed' | 'permission_tool_unknown';
     readonly message: string };

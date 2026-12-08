@@ -35,7 +35,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   const { taskId, decline, admissionWithdrawn } = phase;
   const {
     payload, agentRef, preparation, preparedMemorySelected, ordinaryMemoryMode, ordinaryMemoryMcp, messageRequirement, terminalProjection,
-    readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, localOptions, blobAbort, origin,
+    readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, localOptions, blobAbort,
   } = input;
   const offered = runtimeTaskInput(payload);
   // `auto` leaves the pick to device preference. A native-sessions offer
@@ -112,10 +112,9 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       }
       const rules = localOptions.mcpToolRules ?? Object.entries(gatewayApprovals ?? {}).flatMap(([server, tools]) =>
         tools.map(tool => ({ server, tool, decision: 'allow' as const })));
-      // ADR-065 D4b: only Host-classified read tools can dispatch on cloud offers.
-      hostMcpPermissions = createHostMcpPermissions(rules, disableNativeWriteTools || origin === 'cloud',
-        (summary, signal) => this.requestApproval(taskId, summary, signal, 'tool-authorization'), readerDefaultContextServers,
-        origin === 'cloud' ? mcpToolApprovals : undefined);
+      // Coordinator offers expose only Host-classified read tools.
+      hostMcpPermissions = createHostMcpPermissions(rules, disableNativeWriteTools,
+        (summary, signal) => this.requestApproval(taskId, summary, signal, 'tool-authorization'), readerDefaultContextServers);
     } catch {
       decline({ reason: 'Host MCP tool rules are invalid', retryable: false, code: 'invalid_request' });
       return undefined;

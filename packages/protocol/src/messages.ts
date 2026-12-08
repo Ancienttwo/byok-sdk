@@ -68,9 +68,6 @@ function isWithinInlineByteLimit(value: string): boolean {
 export const RuntimeIdSchema = z.enum(RUNTIME_IDS);
 export type RuntimeId = z.infer<typeof RuntimeIdSchema>;
 
-/** Trusted Host ingress classification, carried outside task wire payloads. */
-export type RequestOrigin = 'local' | 'cloud';
-
 /**
  * The append-only pre-claim runtime-unavailable cause (#1103 D6). An unknown
  * well-formed token is accepted and kept verbatim, so a newer device can add
@@ -1240,7 +1237,6 @@ const OFFER_ADMISSION_DECLINE_CODES = [
   'agent_memory_commit_unavailable',
   'agent_memory_unavailable',
   'tool_authorization_unsupported',
-  'cloud_runtime_enforcement_unsupported',
   'file_scope_conflicts_with_all',
   'file_scope_unsupported',
   /** The offer names a `bot-turn-outcome.*` result contract that this build does not implement (`unknownSdkResultContract`). */
@@ -1251,7 +1247,7 @@ const OFFER_ADMISSION_DECLINE_CODES = [
  * preparation rejections and the prepared-offer refusals are referenced from
  * their own vocabularies. A code names device state: on a sealed task it
  * stays plaintext while `reason` is sealed, so no code is ever derived from
- * user content. Append-only.
+ * user content.
  *
  * The wire code is open (#1121): a well-formed code this version does not
  * know is accepted and kept verbatim, so the decline is still recorded.

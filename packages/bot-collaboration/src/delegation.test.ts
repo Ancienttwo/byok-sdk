@@ -15,7 +15,7 @@ function setup() {
   const state = stateOf({});
   for (const id of ['a', 'b']) { state.team.bots[id] = { id, name: id, role: 'Member', persona: '', model: 'default',
     mainBot: false, archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
-  const turn = addTurn(state, { id: 'root', root: 'root', source: 'user', origin: 'local' as const, request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
+  const turn = addTurn(state, { id: 'root', root: 'root', source: 'user', request: 'Ask b', botId: 'a', threadId: mainThreadId('a'), hop: 0, authority: 'owner' });
   const events: string[] = [];
   const emit = (id: string, _value: Json) => { events.push(id); };
   const apply = () => applyDelegate(state, turn, 'task', { delegate: [{ to: 'b', title: 'Task', request: 'Check' }] },
@@ -160,7 +160,7 @@ it('arms the claim timer only for the current chain Turn, so a queued successor 
   expect(delegationDue(state, timers)).toEqual([REPLY_UNCERTAIN_AFTER_MS]);
   // T1 succeeded with a self continuation T2 that has no intent yet.
   intent.conclusion = 'succeeded';
-  addTurn(state, { id: 'successor', root: 'root', source: 'bot_request', origin: 'local' as const, request: 'Continue', botId: 'b', threadId: mainThreadId('b'), hop: 1, authority: 'bot', delegationId: d.id });
+  addTurn(state, { id: 'successor', root: 'root', source: 'bot_request', request: 'Continue', botId: 'b', threadId: mainThreadId('b'), hop: 1, authority: 'bot', delegationId: d.id });
   d.chainTurnIds.push('successor');
   settleDelegations(s, state, REPLY_UNCERTAIN_AFTER_MS * 2, emit);
   expect(d.status).toBe('running');

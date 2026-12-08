@@ -449,7 +449,7 @@ export function materializeWatchTurns(state: WatchStateRows, facts: WatchHitFact
     if (state.threads[watch.threadId]?.state !== 'open') { for (const hit of sorted) delete watches.hits[hit.id]; continue; }
     const id = hash(['watch', watchId, sorted[0]!.id]);
     for (const hit of sorted) hit.turnId = id;
-    addTurn(state, { id, root: id, source: 'watch', origin: 'local', request: watchRequest(watch, source, sorted), botId: watch.botId, threadId: watch.threadId, hop: 0,
+    addTurn(state, { id, root: id, source: 'watch', request: watchRequest(watch, source, sorted), botId: watch.botId, threadId: watch.threadId, hop: 0,
       authority: 'bot' });
   }
 }

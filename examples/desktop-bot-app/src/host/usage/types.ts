@@ -1,5 +1,5 @@
 import type { RuntimeAdapter } from '@byok-sdk/client';
-import type { RequestOrigin, TerminalInferenceUsage } from '@byok-sdk/protocol';
+import type { TerminalInferenceUsage } from '@byok-sdk/protocol';
 
 type RuntimeAccountUsage = Awaited<ReturnType<NonNullable<RuntimeAdapter['accountUsage']>>>;
 
@@ -35,7 +35,6 @@ export interface TurnUsageReport {
   readonly threadId: string | null;
   readonly turnId: string;
   readonly taskId: string;
-  readonly origin: RequestOrigin;
   readonly terminalState: 'complete' | 'failed' | 'cancelled';
   readonly usage: TerminalInferenceUsage | null;
 }

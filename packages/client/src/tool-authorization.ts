@@ -1,7 +1,6 @@
 import { homedir } from 'node:os';
 import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
-import type { RequestOrigin } from '@byok-sdk/protocol';
 import type { AgentRef } from './agent-home.js';
 import type { McpHubGateAuthority } from './mcp/hub-authorization.js';
 
@@ -65,8 +64,6 @@ export interface ToolAuthorizationTask {
   readonly lane?: ToolAuthorizationLane;
   /** Additive: the resolved home access of this offer. */
   readonly homeAccess?: ToolAuthorizationHomeAccess;
-  /** Trusted origin of the Host request, when supplied by local ingress. */
-  readonly origin?: RequestOrigin;
 }
 export interface ToolRule {
   readonly id: string;
@@ -99,7 +96,7 @@ export interface ToolAuthorizationPolicy {
   readonly byRuntime?: Readonly<Record<string, ToolAuthorizationMode>>;
   /**
    * How a call that requires approval is handled: by the auto gate, a Host MCP rule that asks, or
-   * `Daemon.requestToolAuthorization`. Defaults to prompt; a cloud-origin task always refuses.
+   * `Daemon.requestToolAuthorization`. Defaults to prompt.
    */
   readonly onAsk?: 'prompt' | 'refuse';
   /** User-defined rules that move single calls across the ask boundary. */
@@ -580,8 +577,8 @@ function classifySingleToolCall(
     : { level: 'high', reasons: Object.freeze([...reasons]), authorization: BUILT_IN_AUTHORIZATION };
 }
 
-/** ADR-065 D4c: the refusal a call that needs approval gets when its task cannot prompt (`onAsk: 'refuse'`). */
-export const NON_INTERACTIVE_REFUSAL = 'cloud_confirmation_unavailable: this tool call requires interactive approval';
+/** ADR-065 D4b: the refusal a call that needs approval gets when its task cannot prompt (`onAsk: 'refuse'`). */
+export const NON_INTERACTIVE_REFUSAL = 'This tool call requires interactive approval';
 
 /** Exact Host-owned MCP identity and effect classification. Unclassified calls default to writes. */
 export interface HostMcpToolRule {
@@ -717,7 +714,6 @@ export function createAutoToolAuthorizationGate(input: {
   readonly platform?: NodeJS.Platform;
   readonly timeoutMs: number;
   readonly onAsk?: ToolAuthorizationPolicy['onAsk'];
-  readonly origin?: RequestOrigin;
   readonly rules?: ToolAuthorizationRules;
   readonly mcpIdentities?: ReadonlyMap<string, { readonly server: string; readonly tool: string }>;
   readonly mediatedMcpServers?: ReadonlySet<string>;
@@ -733,7 +729,6 @@ export function createAutoToolAuthorizationGate(input: {
   });
   const needsMcpIdentity = (input.mediatedMcpServers?.size ?? 0) > 0 || [...(rules?.alwaysAsk ?? []), ...(rules?.allowWithoutAsking ?? [])]
     .some(rule => rule.match.mcpServer !== undefined || rule.match.mcpTool !== undefined);
-  const cloud = input.origin === 'cloud';
   // The reference is only used inside `authorize`, after the daemon has bound
   // (or not bound) this attempt's file-scope grant; it is never called before
   // the object exists.
@@ -768,7 +763,7 @@ export function createAutoToolAuthorizationGate(input: {
         const hub = boundHub?.outerToolName === nativeCall.toolName ? boundHub : undefined;
         let mcp: ToolCall['mcp'] | 'expired';
         if (resolveMcpIdentity === undefined) mcp = input.mcpIdentities?.get(nativeCall.toolName);
-        else if (needsMcpIdentity || cloud || hub !== undefined) mcp = await Promise.race([resolveMcpIdentity(), expired]);
+        else if (needsMcpIdentity || hub !== undefined) mcp = await Promise.race([resolveMcpIdentity(), expired]);
         const identityUnavailable = (): ToolAuthorizationVerdict => finish({
           decision: 'deny', code: 'tool_authorization_unavailable', reason: 'trusted MCP tool identity is unavailable',
         });
@@ -799,17 +794,16 @@ export function createAutoToolAuthorizationGate(input: {
         // #1061: in a file-scoped session every tool outside the SDK file
         // boundary asks on every call. Risk heuristics cannot auto-allow it;
         // only an explicit allowWithoutAsking rule can, because that is the
-        // Host deliberately naming the tool/command it trusts. Cloud turns
-        // can only use that exemption for known MCP tools the Host admitted.
+        // Host deliberately naming the tool/command it trusts.
         // The six SDK file tools enforce the grant themselves.
         const scopedTools = scopedFileToolNames(gate);
-        if ((cloud || scopedTools !== undefined) && risk.level === 'normal'
-          && !scopedTools?.includes(call.toolName)
-          && (risk.authorization.source !== 'rule' || (cloud && call.mcp === undefined))) {
+        if (scopedTools !== undefined && risk.level === 'normal'
+          && !scopedTools.includes(call.toolName)
+          && risk.authorization.source !== 'rule') {
           risk = { level: 'high', reasons: Object.freeze(['outside-file-scope']), authorization: FLOOR_AUTHORIZATION };
         }
         if (risk.level === 'normal') return allow();
-        if (onAsk === 'refuse' || cloud) return finish({
+        if (onAsk === 'refuse') return finish({
           decision: 'deny', code: 'tool_authorization_denied', reason: NON_INTERACTIVE_REFUSAL,
         });
         if (hub?.dispatch?.canRequestApproval() === false) return finish({

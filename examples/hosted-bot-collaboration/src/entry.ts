@@ -62,7 +62,7 @@ export class HostedCommandEntry<C> {
   /** Owner input to thread `threadId` of a Bot (ADR-057 D1). Returns the Turn id, or with coalescing the batch id. */
   async input(credential: C, threadId: string, key: string, request: string): Promise<string> {
     const { scope, principal } = await this.owned(credential, 'input', threadId);
-    return turnOf(await this.commit(scope, hash(['input', threadId, key]), { kind: 'input', origin: 'local', threadId, key, request, sender: principal.id }));
+    return turnOf(await this.commit(scope, hash(['input', threadId, key]), { kind: 'input', threadId, key, request, sender: principal.id }));
   }
   /** Any verified principal posts in a room. A bot principal's mentions select no seat (R5). Returns the room input id. */
   async roomInput(credential: C, roomId: string, key: string, text: string, mentions: RoomInputCommand['mentions'] = []): Promise<string> {

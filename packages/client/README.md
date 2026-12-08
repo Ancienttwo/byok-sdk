@@ -574,8 +574,7 @@ offer policy. On a runtime declaring `readerResourceFolders`, reader offers acce
 up to 32 `resourceFolders` entries with `{ path, access: 'read' | 'write' }`.
 Each `path` is an absolute directory outside the Agent home. Only `'write'`
 entries grant writes, and writable Git checkouts get a detached worktree in the
-reader's run directory. `'read'` entries use the source directory. Cloud-origin
-readers receive read access to every resource. Resume reuses the worktree, and
+reader's run directory. `'read'` entries use the source directory. Resume reuses the worktree, and
 unpinning the session schedules cleanup after the home is idle. agy requires all
 resource folders to be Git checkouts and uses the first writable resource
 worktree as its cwd when one exists. The other runtimes accept ordinary directories.

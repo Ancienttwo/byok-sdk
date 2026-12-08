@@ -245,17 +245,16 @@ export function turnInstruction<R extends ContextRoutine>(state: ContextState, h
   routines: readonly R[] = [], actions?: readonly string[], watch?: WatchContext,
   crossBotResourcePolicy: CrossBotResourcePolicy = DEFAULT_CROSS_BOT_RESOURCE_POLICY, coordinator?: CoordinatorContext, hostInstruction?: string) {
   const role = turnRole(state, turn.botId, turn);
-  const cloud = turn.origin === 'cloud';
   const basePrompt = role === 'room_slot' ? ROOM_SYSTEM_PROMPT
-    : systemPrompt(actions, role === 'watch_hit' ? undefined : watch?.connection, role === 'coordinator' ? 'coordinator' : 'executor', turn.origin);
+    : systemPrompt(actions, role === 'watch_hit' ? undefined : watch?.connection, role === 'coordinator' ? 'coordinator' : 'executor');
   const modePrompt = autonomyOf(state.team.bots[turn.botId]) === 'observe'
-    ? `${basePrompt}\n\nYou are in observe mode. Autonomous actions (autonomous open_thread, cross-Bot delegate${cloud ? '' : ', create_routine'}, room_call) are recorded as observations instead of executed; owner-input open_thread runs directly.`
+    ? `${basePrompt}\n\nYou are in observe mode. Autonomous actions (autonomous open_thread, cross-Bot delegate, create_routine, room_call) are recorded as observations instead of executed; owner-input open_thread runs directly.`
     : basePrompt;
   const prompt = withHostInstruction(modePrompt, hostInstruction);
   const cross = isCrossBot(turn);
   const request = cross ? crossBotRequest(state, turn) : turn.request;
   const context = turnContext(state, history, turn, limits.turnLimit,
-    cross ? limits.instructionMaxBytes - instructionOverhead(prompt) : limits.contextMaxBytes, cross ? request : undefined, cloud ? [] : routines, limits.handoff, cloud ? undefined : watch, crossBotResourcePolicy, coordinator);
+    cross ? limits.instructionMaxBytes - instructionOverhead(prompt) : limits.contextMaxBytes, cross ? request : undefined, routines, limits.handoff, watch, crossBotResourcePolicy, coordinator);
   return { context, instruction: `${prompt}\n\nRequest:\n${request}\n\nContextPack:\n${JSON.stringify(context)}` };
 }
 /**

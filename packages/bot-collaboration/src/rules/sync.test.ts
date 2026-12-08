@@ -24,7 +24,7 @@ function state(archived = false, rejected: Rejection[] = []): SyncState<FreezeEx
 function turn(s: SyncState<FreezeExecution>, fields: Partial<Turn> = {}): Turn {
   const { threadId = mainThreadId('main'), ...rest } = fields;
   const thread = s.threads[threadId]!;
-  const row: Turn = { id: 't1', root: 't1', botId: 'main', source: 'user', origin: 'local' as const, request: 'Work', hop: 0, status: 'processing', authority: 'owner', ...rest,
+  const row: Turn = { id: 't1', root: 't1', botId: 'main', source: 'user', request: 'Work', hop: 0, status: 'processing', authority: 'owner', ...rest,
     ...(fields.source === 'room_slot' ? {} : { threadId, ordinal: ++thread.lastTurnOrdinal }) };
   (s.turns as Record<string, Turn>)[row.id] = row;
   return row;
