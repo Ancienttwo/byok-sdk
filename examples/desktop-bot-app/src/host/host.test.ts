@@ -10,6 +10,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BotCollaboration, botLedgerOptions } from '@byok-sdk/bot-collaboration';
+import { stateOf } from '@byok-sdk/bot-collaboration/host-kit';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
@@ -44,7 +45,8 @@ import { cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, type CloudflareCliInstallatio
 
 import { inboundMcpPost } from './connect/endpoint.ts';
 import { runInboundMcpStdio } from './connect/stdio.ts';
-import { INBOUND_MCP_KEY_ENV, type InboundMcpProvider } from './connect/types.ts';
+import { INBOUND_MCP_KEY_ENV, type InboundMcpProvider, type ProductAccountAdapter } from './connect/types.ts';
+import type { RemoteBridgeEvent, RemoteBridgeHost } from './connect/remote-bridge.ts';
 import type { ProductMeterView } from './usage/types.ts';
 import { offlineFetch } from './effects/fake-tools.ts';
 
@@ -113,6 +115,12 @@ const PI_PROVIDER_CONFIG = {
     overlays: { pi: { classification: { tier: 'fast' as const, capabilities: ['coding' as const] } } },
   },
 };
+
+const pairedAccount = (attachRemoteBridge: ProductAccountAdapter['attachRemoteBridge']): ProductAccountAdapter => ({
+  label: 'Test account', status: () => ({ state: 'connected', pairedAt: '2026-12-08T00:00:00.000Z', relayState: 'connected' }),
+  subscribe: () => () => {}, startAuth: async () => {}, cancelAuth: async () => {}, refresh: async () => {},
+  unpair: vi.fn(async () => {}), attachRemoteBridge,
+});
 
 /** The real bridge client and Host RPC handlers connected in process. */
 async function openHostBridge(config: HostCompositionOptions) {
@@ -190,6 +198,101 @@ async function createKeysStore041(file: string): Promise<void> {
 }
 
 describe('desktop Host composition', () => {
+  it('runs remote owner sends and answers cards and tool approvals through the desktop domains', { timeout: 30_000 }, async () => {
+    await makeRoot();
+    const runtime = new DesktopResultRuntime('codex');
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const input = vi.spyOn(BotCollaboration.prototype, 'input');
+    onTestFinished(() => { adapters.mockRestore(); input.mockRestore(); });
+    let remote!: RemoteBridgeHost;
+    const host = await composeHost({ ...options(), connect: { productAccount: pairedAccount(bridge => { remote = bridge; }) } });
+    try {
+      await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+      const { handlers } = host.domains;
+      await handlers['settings.setProviders']({ configuration: { coordinator: 'codex',
+        overlays: { codex: { classification: { tier: 'fast', capabilities: ['coding'] } } } } });
+      const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex' };
+      expect(await remote.call('bot.save', bot)).toEqual({ ok: true, result: null });
+      const threadId = mainThreadId(bot.id);
+      const params = { actionId: 'remote-send', botId: bot.id, threadId, text: 'Hello', source: 'local', origin: 'cloud' };
+      const sent = await remote.call('thread.send', params);
+      if (!sent.ok) throw new Error(sent.message);
+      expect(await handlers['thread.send'](params)).toEqual(sent.result);
+      const { turnId } = sent.result;
+      const k8 = input.mock.contexts[0];
+      if (!(k8 instanceof BotCollaboration)) throw new Error('The remote send did not reach K8');
+      expect(k8.snapshot().turns[turnId]?.origin).toBe('local');
+      const taskId = await vi.waitFor(() => {
+        const taskId = runtime.starts[0]?.manifest.taskId;
+        if (!taskId || !host.daemon.tasks().some(task => task.taskId === taskId && task.state === 'Running' && task.claimedRuntime === 'codex')) {
+          throw new Error('The Codex task has not started');
+        }
+        return taskId;
+      }, { timeout: 10_000 });
+
+      const approval = host.daemon.requestToolAuthorization(taskId, 'Write in this workspace?', AbortSignal.timeout(5000));
+      void approval.catch(() => {});
+      const approvalId = await vi.waitFor(async () => {
+        const card = await remote.call('activity.card', { taskId });
+        const pending = card.ok && card.result.approvals?.items.find(item => item.status === 'pending')?.approvalId;
+        if (!pending) throw new Error('Approval has not reached the view');
+        return pending;
+      }, { timeout: 5000 });
+      await expect(remote.call('activity.approve', { taskId, approvalId })).resolves.toMatchObject({ ok: true });
+      await expect(approval).resolves.toEqual({ approved: true });
+
+      const cardId = 'pending-card';
+      k8.ledger.transaction(snapshot => {
+        stateOf(snapshot.application).cards[cardId] = { id: cardId, turnId, state: 'pending', expiresAt: Date.now() + 60_000,
+          action: { action: 'send_message', summary: 'Confirm this action', draft: { text: 'Draft' } } };
+      });
+      const decision = { cardId, decision: 'rejected' as const };
+      expect(await remote.call('thread.decideCard', decision)).toEqual({ ok: true, result: null });
+      expect(k8.snapshot().cards[cardId]?.state).toBe('rejected');
+    } finally {
+      await host.close();
+    }
+  });
+
+  it('attaches after the domains open and aborts and awaits the attachment before closing them', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const events: RemoteBridgeEvent[] = [];
+    const detached: RemoteBridgeEvent[] = [];
+    const storeClose = vi.spyOn(HostStore.prototype, 'close');
+    onTestFinished(() => storeClose.mockRestore());
+    let remote!: RemoteBridgeHost;
+    let release!: () => void;
+    const cleaning = new Promise<void>(resolve => { release = resolve; });
+    const attached = vi.fn(async (bridge: RemoteBridgeHost, signal: AbortSignal) => {
+      remote = bridge;
+      remote.subscribe(event => events.push(event));
+      remote.subscribe(event => detached.push(event))();
+      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+      await cleaning;
+    });
+    const config = { ...options(), connect: { productAccount: pairedAccount(attached) } };
+    const host = await composeHost(config);
+    const closesAfterOpen = storeClose.mock.calls.length;
+    let closing: Promise<void> | undefined;
+    try {
+      expect(attached).toHaveBeenCalledOnce();
+      expect(events[0]).toMatchObject({ kind: 'state', state: { state: 'running' } });
+      await expect(remote.call('board.view', { botId: null, threadId: null })).resolves.toMatchObject({ ok: true });
+      await host.domains.handlers['bot.save']({ id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi' });
+      expect(events).toContainEqual({ kind: 'changed', seq: expect.any(Number) });
+      expect(detached).toHaveLength(1);
+      closing = host.close();
+      expect(attached.mock.calls[0]![1].aborted).toBe(true);
+      await expect(remote.call('status', undefined)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
+      expect(storeClose).toHaveBeenCalledTimes(closesAfterOpen);
+    } finally {
+      release();
+      await (closing ?? host.close());
+    }
+    expect(storeClose.mock.calls.length).toBeGreaterThan(closesAfterOpen);
+  });
+
   it('answers hello and runs the Host while cf is still installing', async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
@@ -721,6 +824,79 @@ describe('desktop Host composition', () => {
     }
   });
 
+  it('projects each provider model from its own runtime entry and current template admission', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const claude = new DesktopResultRuntime('claude');
+    Object.defineProperty(claude, 'descriptor', { value: {
+      ...claude.descriptor, selectionModes: ['device-default', 'subscription'], supportsEffort: true,
+    } });
+    let release!: (catalog: runtimeAdapters.RuntimeModelCatalog) => void;
+    const listModels = vi.fn(() => new Promise<runtimeAdapters.RuntimeModelCatalog>(resolve => { release = resolve; }));
+    Object.defineProperty(claude, 'listModels', { value: listModels });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([claude]);
+    try {
+      const host = await composeHost(options());
+      try {
+        const view = () => host.domains.handlers['settings.providers'](undefined);
+        // Admission waits for the daemon's first runtime detection.
+        await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:opus')).toMatchObject({ admitted: true }));
+        const initial = await view();
+        for (const model of initial.models) {
+          expect(model.effortLevels).toBeUndefined();
+          expect(model.modelName).toBeUndefined();
+          expect(model.modelUnavailable).toBeUndefined();
+        }
+        await view();
+        expect(listModels).toHaveBeenCalledOnce();
+        release({ kind: 'ok', models: [
+          { id: 'default', resolvedId: 'opus', displayName: 'Default', effortLevels: ['low', 'medium', 'high'] },
+          { id: 'opus', displayName: 'Opus', effortLevels: ['low', 'medium', 'high', 'max'] },
+          { id: 'sonnet-native', resolvedId: 'sonnet', displayName: 'Sonnet', effortLevels: ['low', 'medium', 'high'] },
+          { id: 'haiku', displayName: 'Haiku' },
+          { id: 'fable', displayName: 'Fable', disabled: { reason: 'plan_required' } },
+        ] });
+        await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:opus'))
+          .toMatchObject({ modelName: 'Opus', effortLevels: ['low', 'medium', 'high', 'max'] }));
+        const rows = (await view()).models;
+        expect(rows.find(model => model.id === 'claude')).toMatchObject({ effortLevels: ['low', 'medium', 'high'] });
+        expect(rows.find(model => model.id === 'claude:sonnet'))
+          .toMatchObject({ modelName: 'Sonnet', effortLevels: ['low', 'medium', 'high'] });
+        expect(rows.find(model => model.id === 'claude:haiku')).toMatchObject({ modelName: 'Haiku' });
+        expect(rows.find(model => model.id === 'claude:haiku')?.effortLevels).toBeUndefined();
+        expect(rows.find(model => model.id === 'claude:opus')?.modelUnavailable).toBeUndefined();
+        expect(rows.find(model => model.id === 'claude:fable')).toMatchObject({ modelUnavailable: 'plan_required' });
+        expect(listModels).toHaveBeenCalledOnce();
+        // A list read once is read again after 5 minutes: a model enabled later (a CLI upgrade) comes back.
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000);
+        try {
+          await view();
+          expect(listModels).toHaveBeenCalledTimes(2);
+          release({ kind: 'ok', models: [
+            { id: 'default', resolvedId: 'opus', displayName: 'Default', effortLevels: ['low', 'medium', 'high'] },
+            { id: 'fable', displayName: 'Fable', effortLevels: ['low', 'high'] },
+          ] });
+          await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:fable'))
+            .toMatchObject({ modelName: 'Fable', effortLevels: ['low', 'high'] }));
+          expect((await view()).models.find(model => model.id === 'claude:fable')?.modelUnavailable).toBeUndefined();
+          expect(listModels).toHaveBeenCalledTimes(2);
+        } finally {
+          clock.mockRestore();
+        }
+        const status = host.daemon.status();
+        const unavailable = vi.spyOn(host.daemon, 'status').mockReturnValue({ ...status, runtimes: [] });
+        try {
+          expect((await view()).models.every(model => model.admitted === false)).toBe(true);
+        } finally {
+          unavailable.mockRestore();
+        }
+      } finally {
+        await host.close();
+      }
+    } finally {
+      adapters.mockRestore();
+    }
+  });
+
   it('persists provider configuration through the settings bridge, refuses an unqualified coordinator, and clears exhaustion (ADR-064 D3/D5/D6)', { timeout: 60_000 }, async () => {
     await makeRoot();
     const pi = new ResultStubAdapter();
@@ -736,8 +912,13 @@ describe('desktop Host composition', () => {
     const plain = new ResultStubAdapter();
     Object.defineProperty(plain, 'descriptor', { value: {
       ...plain.descriptor, id: 'codex', coordinator: undefined, requiresMcpToolsetToolObservation: false,
+      selectionModes: ['device-default', 'subscription'],
       capabilities: { ...plain.descriptor.capabilities, resume: true },
     } });
+    const plainListModels = vi.fn(async () => ({ kind: 'ok', models: [
+      { id: 'plain-model', default: true, displayName: 'Plain model', effortLevels: ['high'] },
+    ] } as const));
+    Object.defineProperty(plain, 'listModels', { value: plainListModels });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([pi, plain]);
     try {
       const config = options();
@@ -762,7 +943,11 @@ describe('desktop Host composition', () => {
           now.mockRestore();
         }
         expect(listCalls).toBe(2);
-        expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'codex')?.effortLevels).toBeUndefined();
+        const listed = (await handlers['settings.providers'](undefined)).models;
+        expect(listed.find(model => model.id === 'codex')).toMatchObject({ modelName: 'Plain model', effort: false });
+        expect(listed.find(model => model.id === 'codex')?.effortLevels).toBeUndefined();
+        expect(listed.find(model => model.id === 'codex:sol')).toMatchObject({ modelUnavailable: 'not_listed' });
+        expect(plainListModels).toHaveBeenCalledOnce();
         await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'codex' } }))
           .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_coordinator_model:/) });
         const saved = await handlers['settings.setProviders']({
@@ -1480,8 +1665,13 @@ describe('desktop Host composition', () => {
     await mkdir(path.join(root, 'home', 'host'), { recursive: true });
     await writeFile(path.join(root, 'home', 'host', 'settings.json'), '{}');
     const layout = { storeDir: path.join(root, 'store'), scratchRoot: { path: path.join(root, 'store', 'tmp') }, hostStorageRoot: path.join(root, 'home') };
-    const moved = await startFresh({ layout, productId: 'byok-desktop-test', stamp: 'c', deviceCredentials: new InMemoryDeviceCredentialBackend() });
+    const attach = vi.fn();
+    const productAccount = pairedAccount(attach);
+    const moved = await startFresh({ layout, productId: 'byok-desktop-test', stamp: 'c',
+      deviceCredentials: new InMemoryDeviceCredentialBackend(), productAccount });
     expect(moved.map(move => path.relative(root, move.to))).toEqual([path.join('home', 'host.aside-c')]);
+    expect(productAccount.unpair).toHaveBeenCalledOnce();
+    expect(attach).not.toHaveBeenCalled();
   });
 
   it('runs the Host again after Start fresh resolves a store_not_bound refusal (#2917)', { timeout: 120_000 }, async () => {

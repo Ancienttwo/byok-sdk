@@ -4,10 +4,43 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createRemoteBridge } from '../host/connect/remote-bridge.ts';
 import { BridgeClient, type HostChild } from './client.ts';
 import { BRIDGE_VERSION, BridgeError, buildBridgeContract, decodeHostMessage, encodeMessage, type HostBridgeEvent } from './protocol.ts';
 import { serveBridge } from './server.ts';
+
+it('refuses every desktop-only method with a setup hint before dispatch', async () => {
+  const call = vi.fn();
+  const status = () => ({ state: 'running', pid: 1, activeWork: 0 } as const);
+  const handlers = new Proxy({}, { get: () => call }) as Parameters<typeof createRemoteBridge>[0];
+  const { host } = createRemoteBridge(handlers, status, new AbortController().signal);
+  const { coreMethods, mainMethods, hostMethods } = buildBridgeContract();
+  const allowed = new Set<string>(host.allowedMethods);
+  for (const method of [...new Set([...coreMethods, ...mainMethods, ...hostMethods])]) {
+    if (!allowed.has(method)) await expect(host.call(method, undefined)).resolves.toMatchObject({
+      ok: false, code: 'remote_method_forbidden', setupHint: expect.stringMatching(/^(desktop|settings|bot)\b/),
+    });
+  }
+  await expect(host.call('agents.signInStart', {})).resolves.toMatchObject({ setupHint: 'settings.accounts' });
+  await expect(host.call('bot.linkFolder', {})).resolves.toMatchObject({ setupHint: 'bot.resources' });
+  await expect(host.call('constructor', undefined)).resolves.toMatchObject({ ok: false, code: 'unknown_method' });
+  expect(call).not.toHaveBeenCalled();
+});
+
+it('drops a failing remote subscriber without failing the Host operation that emitted', () => {
+  const status = () => ({ state: 'running', pid: 1, activeWork: 0 } as const);
+  const bridge = createRemoteBridge({} as Parameters<typeof createRemoteBridge>[0], status, new AbortController().signal);
+  const seen: string[] = [];
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  bridge.host.subscribe(event => { if (event.kind === 'changed') throw new Error('socket closed'); });
+  bridge.host.subscribe(event => seen.push(event.kind));
+  expect(() => bridge.changed()).not.toThrow();
+  bridge.changed();
+  expect(seen).toEqual(['state', 'changed', 'changed']);
+  expect(error).toHaveBeenCalledOnce();
+  error.mockRestore();
+});
 
 /** A domain as a `src/bridge/domains/` module declares one. */
 interface TestMethods {
@@ -99,12 +132,13 @@ describe('desktop bridge', () => {
       'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
       'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.deleteSecret',
       'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode', 'agents.rename', 'agents.setPaused', 'agents.remove',
-      'tools.scan', 'tools.import', 'tools.catalog', 'tools.add',
+      'tools.scan', 'tools.import', 'tools.catalog', 'tools.add', 'tools.install', 'tools.installCancel', 'tools.installed', 'tools.uninstall',
     ]));
     expect(contract.hostMethods).toEqual(expect.arrayContaining([
       'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
       'thread.rename', 'watch.login', 'watch.cancelLogin', 'watch.logout', 'watch.deleteSecret',
       'agents.view', 'agents.signInStart', 'agents.signInCancel', 'agents.signInSubmitCode', 'tools.scan', 'tools.import', 'tools.catalog', 'tools.add',
+      'tools.install', 'tools.installCancel', 'tools.installed', 'tools.uninstall',
     ]));
     expect(contract.rendererMethods).not.toContain('watch.verifyEditor');
     expect(contract.hostMethods).not.toContain('watch.verifyEditor');

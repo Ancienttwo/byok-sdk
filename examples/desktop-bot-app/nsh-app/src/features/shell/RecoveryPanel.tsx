@@ -115,7 +115,9 @@ export type RecoveryAction = "restore" | "startFresh" | "restart";
 
 /**
  * The actions in the order the screen shows them (and Tab reaches them). A refused store is fixed by the snapshot
- * of this version when there is one, else by starting fresh; a daemon halt is first tried again. A failed Host has
+ * of this version when there is one, else by starting fresh; a store another copy of the data holds the sign-in of
+ * (`storeNotBound`) only by starting fresh, since a snapshot of this copy is still refused; a daemon halt is first tried
+ * again. A failed Host has
  * exited after its restarts, and main offers restore and start fresh only while a Host is stopped.
  */
 export function recoveryActions(host: SupervisedHostState, snapshot: { readonly version: string; readonly at: string } | null): readonly RecoveryAction[] {
@@ -124,6 +126,9 @@ export function recoveryActions(host: SupervisedHostState, snapshot: { readonly 
   }
   if (host.state !== "stopped") {
     return [];
+  }
+  if (host.storeNotBound) {
+    return ["startFresh"];
   }
   if (host.storeRefused) {
     return snapshot !== null ? ["restore", "startFresh"] : ["startFresh"];
@@ -370,6 +375,11 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
               <DialogTitle>{t("recovery.confirmFresh")}</DialogTitle>
               <DialogDescription>{t("recovery.confirmFreshDetail")}</DialogDescription>
             </DialogHeader>
+            <If when={props.host?.state === "stopped" && props.host.storeNotBound === true}>
+              <Text testID="recovery-start-fresh-other-copy" class="text-xs text-muted-foreground">
+                {t("recovery.otherCopyKeepsFiles")}
+              </Text>
+            </If>
             <Text class="text-xs text-muted-foreground">{t("recovery.keepsKeys")}</Text>
             <DialogFooter>
               <Button

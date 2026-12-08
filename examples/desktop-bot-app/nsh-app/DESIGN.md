@@ -421,9 +421,11 @@ HostState, Win-HostState, FirstRun.
   restart countdown is the bar's value text. No action: the app comes back by itself.
 - **Stopped / failed**: mark, label, title, what happened ("Nothing was changed or deleted"), the "Your data is safe"
   note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start over… → Export
-  problem report. When the stop reason carries a code the app knows (`HostStateScreen.tsx` `stopCause`:
-  `store_not_bound` = another copy of the app's data holds this computer's sign-in, `device_revoked` = this computer
-  was removed from the account), the body says that cause in plain words instead of the general line. The primary is
+  problem report. When the app knows the cause (`HostStateScreen.tsx` `stopCause`: the Host's `storeNotBound` = another
+  copy of the app's data holds this computer's sign-in, `device_revoked` in its reason = this computer was removed from
+  the account), the body says that cause in plain words instead of the general line. Another copy holding the sign-in
+  offers only Start over… (a snapshot of this copy would be refused the same way); its confirmation adds that the other
+  copy keeps its files but signs in and pairs again on its next launch (the shell passes `--replace-other-store`). The primary is
   Go back to how it was before the `<date>` update when the Host refused its
   store (its precheck, or the embedded server refusing the device enrollment) and a snapshot of this version exists (the date is when the update kept it, `complete.json` `at`), else Start fresh… on a
   refused store, else Try again (`restartHost()`); a daemon halt offers Try again first and the snapshot as a link.

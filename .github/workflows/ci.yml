@@ -2303,13 +2303,19 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         lane: [app, package, nsh-test]
-        # #2928: macOS runners are capped at five per account, and PRs queued
-        # 13-33 min for them. A PR skips the macOS package lane, the longest
-        # (11-17 min); main pushes, nightly and release validation still run it.
-        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-latest","lane":"package"}]') || fromJSON('[]') }}
+        # #2928: PRs skip macOS packaging to reduce queues for capped runners.
+        # Windows packaging is the longest PR job (13-17 min warm, about 33 min cold).
+        # Main pushes, nightly and release validation still run both package lanes.
+        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-latest","lane":"package"},{"os":"windows-latest","lane":"package"}]') || fromJSON('[]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Disable Windows Defender real-time scanning
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true
+          Write-Output (Get-MpComputerStatus).RealTimeProtectionEnabled
       - name: Setup fixed Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -2384,6 +2390,32 @@ jobs:
       - name: Build the desktop Host bundle (build:host)
         if: matrix.lane != 'package'
         run: bun run --filter @byok-sdk/example-desktop-bot-app build:host
+      # The runner image keys the caches because binaries built against a newer
+      # glibc do not run on an older image.
+      - name: Read runner image for Rust caches
+        id: runner-image
+        shell: bash
+        run: echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+      - name: Restore the app Rust target cache
+        if: matrix.lane == 'app'
+        id: rust-app-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &rust-app-targets |
+            examples/desktop-bot-app/native/byok-shell/target
+            examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/target
+            examples/desktop-bot-app/native/nsh-kline/target
+          key: >-
+            rust-app-${{ runner.os }}-${{ steps.runner-image.outputs.image }}-${{ runner.arch }}-${{ hashFiles(
+            'examples/desktop-bot-app/native/byok-shell/Cargo.lock',
+            'examples/desktop-bot-app/native/byok-shell/Cargo.toml',
+            'examples/desktop-bot-app/native/byok-shell/rust-toolchain.toml',
+            'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.lock',
+            'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.toml',
+            'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml',
+            'examples/desktop-bot-app/native/nsh-kline/Cargo.lock',
+            'examples/desktop-bot-app/native/nsh-kline/Cargo.toml',
+            'examples/desktop-bot-app/native/nsh-kline/rust-toolchain.toml') }}
       - name: Rust byok-shell tests (cargo test --locked)
         if: matrix.lane == 'app'
         working-directory: examples/desktop-bot-app/native/byok-shell
@@ -2421,16 +2453,13 @@ jobs:
           commit="$(node -e "import('./examples/desktop-bot-app/scripts/nsh.mjs').then(m => console.log(m.loadPin().commit))")"
           test -n "$commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          # The runner image (ubuntu24, ubuntu26, ...) keys the caches: binaries built
-          # against a newer glibc do not run on an older image.
-          echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
       - name: Restore pinned NSH CLI cache
         if: matrix.lane != 'app'
         id: nsh-cli-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: _ops/nsh-pinned/${{ steps.nsh-pin.outputs.commit }}
-          key: nsh-cli-${{ runner.os }}-${{ steps.nsh-pin.outputs.image }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/scripts/nsh.mjs') }}
+          key: nsh-cli-${{ runner.os }}-${{ steps.runner-image.outputs.image }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/scripts/nsh.mjs') }}
       - name: Ensure pinned NSH CLI
         if: matrix.lane != 'app'
         shell: bash
@@ -2452,15 +2481,16 @@ jobs:
           key: ${{ steps.nsh-cli-cache.outputs.cache-primary-key }}
       # The lane's NSH target directory (the generated workspace builds in nsh-app/target),
       # keyed by everything that resolves its crates: the NSH pin, the adapter manifest and
-      # lock, the Rust toolchain and nsh.json. A changed key builds cold once, so no stale
-      # crates pile up. The app's own crates rebuild from source on every run.
+      # lock, the Rust toolchain and nsh.json. A partial hit can carry stale crates until
+      # the NSH pin changes. This is acceptable in exchange for a warm rebuild.
       - name: Restore the NSH Rust target cache
         if: matrix.lane != 'app'
         id: nsh-target-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: examples/desktop-bot-app/nsh-app/target
-          key: nsh-target-${{ matrix.lane }}-${{ runner.os }}-${{ steps.nsh-pin.outputs.image }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/nsh-app/nsh.json', 'examples/desktop-bot-app/nsh-app/nsh.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.toml', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml') }}
+          key: nsh-target-${{ matrix.lane }}-${{ runner.os }}-${{ steps.runner-image.outputs.image }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-${{ hashFiles('examples/desktop-bot-app/nsh-app/nsh.json', 'examples/desktop-bot-app/nsh-app/nsh.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.toml', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/Cargo.lock', 'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml') }}
+          restore-keys: nsh-target-${{ matrix.lane }}-${{ runner.os }}-${{ steps.runner-image.outputs.image }}-${{ runner.arch }}-${{ steps.nsh-pin.outputs.commit }}-
       - name: NSH check, release build, and capability/bundle gates
         if: matrix.lane == 'package'
         shell: bash
@@ -2670,7 +2700,13 @@ jobs:
       - name: Verify single pinned NSH crate provenance (adapter and generated runner)
         if: matrix.lane == 'package'
         run: node examples/desktop-bot-app/scripts/nsh.mjs verify-lock --all
-      # Saved after a failed test too, so the next push of a fix starts warm; never after a cancel.
+      # Both target caches are saved after a failed test too, so the next push of a fix starts warm; never after a cancel.
+      - name: Save the app Rust target cache
+        if: ${{ !cancelled() && matrix.lane == 'app' && steps.rust-app-cache.outputs.cache-primary-key != '' && steps.rust-app-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *rust-app-targets
+          key: ${{ steps.rust-app-cache.outputs.cache-primary-key }}
       - name: Save the NSH Rust target cache
         if: ${{ !cancelled() && matrix.lane != 'app' && steps.nsh-target-cache.outputs.cache-primary-key != '' && steps.nsh-target-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

@@ -26,15 +26,40 @@ export function effortLabel(level: string): string {
 /**
  * The models the composer may pick for `botId`'s new threads (ADR-064 D6): those of the harness the Bot's `main` runs on
  * (its coordinator override, else the App default, else the Bot's own model, as K8's `coordinatorKey`) that can run a
- * thread. A model in another harness would move main's session and cache, so it is never offered here.
+ * thread. A model in another harness would move main's session and cache, so it is never offered here. Only a model K8
+ * can open a thread on is listed: a classified profile (an unclassified one is no thread provider, so picking it would
+ * mean auto), switched on for the App and this Bot, admitted on this device now (a Claude.ai tier on an API-key login is
+ * not), and not disabled or missing in the AI's own model list.
  */
 export function composerChoices(botId: string, botModel: string): { main: ProviderModelView | undefined; models: readonly ProviderModelView[] } {
   const view = providersView();
   if (!view) return { main: undefined, models: [] };
   const configuration = view.configuration;
-  const coordinator = configuration.bots?.[botId]?.coordinator ?? configuration.coordinator ?? botModel;
+  const bot = configuration.bots?.[botId];
+  const coordinator = bot?.coordinator ?? configuration.coordinator ?? botModel;
   const main = view.models.find((model) => model.id === coordinator);
-  return { main, models: main === undefined ? [] : view.models.filter((model) => model.runtime === main.runtime && model.executor) };
+  if (main === undefined) return { main, models: [] };
+  const models = view.models.filter((model) => {
+    if (model.runtime !== main.runtime || !model.executor || !model.admitted || model.modelUnavailable !== undefined) return false;
+    // As K8's `profileFor`: the Bot's overlay over the App's, field by field.
+    const overlay = { ...configuration.overlays?.[model.id], ...bot?.overlays?.[model.id] };
+    return (model.effective.status === "classified" || overlay.classification !== undefined)
+      && overlay.enabled !== false && overlay.unavailable !== true;
+  });
+  return { main, models };
+}
+
+/** A model's name in the picker: the AI's own name for it (e.g. "Opus 5.5"), else its profile id, else the catalog label. */
+export function modelName(model: ProviderModelView): string {
+  if (model.modelName !== undefined) return model.modelName;
+  const id = model.logicalModelId;
+  return id === undefined ? model.label : id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+/** The plain word beside a model (最强 / 均衡 / 最快), from its profile's relative speed. */
+function modelHint(model: ProviderModelView): string | undefined {
+  const speed = model.effective.status === "classified" ? model.effective.relativeSpeed?.value : undefined;
+  return speed === undefined ? undefined : t(`composer.model.speed.${speed}`);
 }
 
 /**
@@ -60,7 +85,7 @@ export function ComposerModelPicker(props: { botId: string; botName: string; bot
     const model = picked();
     if (model === undefined) return t("composer.model.auto");
     const effort = pick()?.effort;
-    return effort === undefined ? model.label : t("composer.model.chip", { model: model.label, effort: effortLabel(effort) });
+    return effort === undefined ? modelName(model) : t("composer.model.chip", { model: modelName(model), effort: effortLabel(effort) });
   };
   const save = async (next: { model: string; effort?: string } | null) => {
     if (busy()) return;
@@ -129,7 +154,8 @@ export function ComposerModelPicker(props: { botId: string; botName: string; bot
           {(model) => (
             <Row
               testID={`conv-model-${model().id}`}
-              label={model().label}
+              label={modelName(model())}
+              hint={modelHint(model())}
               selected={picked()?.id === model().id}
               onPress={() => void save({ model: model().id })}
             />
