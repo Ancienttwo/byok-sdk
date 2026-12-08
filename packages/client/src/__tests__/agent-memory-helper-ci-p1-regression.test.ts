@@ -18,28 +18,33 @@ function ciJob(workflow: string, name: string): string {
 describe('Agent memory filesystem helper CI P1 regression', () => {
   const workflow = repoFile('.github/workflows/ci.yml');
 
-  it('builds and tests the Go helper on the macOS admission platform', () => {
+  it('builds each Rust helper on its native platform and runs the SDK qualification against those assets', () => {
+    const producers = ciJob(workflow, 'agent-memory-helper-artifacts');
+    for (const target of ['aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msvc']) {
+      expect(producers).toContain(`triple: ${target}`);
+    }
+    expect(producers).toContain('rustup toolchain install');
+    expect(producers).toContain('scripts/build-agent-memory-helper.mjs --produce');
+    expect(ciJob(workflow, 'agent-memory-helper-pin')).toContain('scripts/check-agent-memory-helper-build.mjs --write-pin');
     const helperJob = ciJob(workflow, 'agent-memory-helper');
     expect(helperJob).toContain('runs-on: ${{ matrix.os }}');
     expect(helperJob).toContain('os: macos-latest');
     expect(helperJob).toContain('os: macos-15-intel');
-    expect(helperJob.match(/^    needs:.*$/gm)).toEqual(['    needs: select']);
+    expect(helperJob.match(/^    needs:.*$/gm)).toEqual(['    needs: [select, agent-memory-helper-pin]']);
     expect(helperJob).toContain("if: ${{ contains(fromJSON(needs.select.outputs.families), 'agent-memory-helper') }}");
     expect(helperJob).toMatch(/^        uses: actions\/checkout@[0-9a-f]{40} # v7\.\d+\.\d+$/m);
     expect(helperJob).toMatch(/^        uses: actions\/setup-node@[0-9a-f]{40} # v7\.\d+\.\d+$/m);
     expect(helperJob).toContain('node-version-file: .node-version');
     expect(helperJob).toMatch(/^        uses: oven-sh\/setup-bun@[0-9a-f]{40} # v2\.\d+\.\d+$/m);
-    expect(helperJob).toMatch(/^        uses: actions\/setup-go@[0-9a-f]{40} # v6\.\d+\.\d+$/m);
-    expect(helperJob).toContain('go-version-file: packages/client/native/agent-memory-fs/go.mod');
+    expect(helperJob).toContain('- *download-helper-inputs');
     expect(helperJob).toContain('run: bun ci');
     expect(helperJob).toContain('run: bun run build');
     expect(helperJob).toContain('run: bun run --filter @byok-sdk/client build:agent-memory-helper');
     expect(helperJob).toContain('working-directory: packages/client/native/agent-memory-fs');
-    expect(helperJob).toContain('GOTOOLCHAIN=go1.26.5 go test -race -v ./...');
-    expect(helperJob).toContain('go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/byok-agent-memory-fs" .');
+    expect(helperJob).toContain('cargo test --locked -- --nocapture');
   });
 
-  it('executes the TypeScript-to-Go helper contract with the built helper binary', () => {
+  it('executes the TypeScript-to-Rust helper contract with the built helper binary', () => {
     const helperJob = ciJob(workflow, 'agent-memory-helper');
     expect(helperJob).toContain('agent-memory-intent.test.ts');
     expect(helperJob).toContain('daemon-conn-hello-capabilities.test.ts');

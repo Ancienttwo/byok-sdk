@@ -4673,15 +4673,25 @@ of any size, on both backends. See
 [protocol.md §2.2](protocol.md#22-task-free-agent-home-projection) for the repair
 after a crash.
 
-The client release carries Darwin arm64 and x64 helpers. The SDK resolves its
-own path and checks the build manifest before each helper open. Arbitrary
-`agentMemoryFilesystem.helperBin` configuration is removed. The ordinary build
-needs no Go. `bun run build:release` builds and verifies native release assets.
-The native reproducibility check rejects release-pin drift. After changing
-native sources, maintainers explicitly regenerate the pin by running
-`node packages/client/scripts/build-agent-memory-helper.mjs` then
-`node packages/client/scripts/check-agent-memory-helper-build.mjs --write-pin`;
-the latter verifies two clean source-path builds before writing the pin.
+The client release carries the Rust Agent memory helper for Darwin arm64 and
+x64 and Windows x64. The SDK resolves its own path and checks the build
+manifest before each helper open. The private stdio protocol is version 4.
+The helper version identifies the executable and is checked during open.
+An ordinary SDK build needs only the JavaScript toolchain.
+
+Native release builds use the Rust toolchain and checksummed lockfile in
+`packages/client/native/agent-memory-fs/`. Each target is built on its own
+platform with `cargo build --locked --release --target <triple>` and
+`--remap-path-prefix`. Independent builds from different absolute paths must
+produce identical bytes. Release CI supplies the three verified binaries and
+their build receipts from one workflow. A source release sets
+`BYOK_AGENT_MEMORY_HELPER_INPUT` to an absolute directory containing those
+three verified target inputs, then runs `bun run build:release`. That command
+checks the inputs against the generated pin and stages the same binaries and
+manifest in the client package. After changing native sources, maintainers
+project the pin from a complete verified input set with
+`node packages/client/scripts/check-agent-memory-helper-build.mjs --write-pin`.
+See the [Rust helper decision](adr/ADR-0067-agent-memory-filesystem-helper-rust.md).
 Single-file products copy these SDK-owned release assets at build time using
 `copyAgentMemoryHelperAssets({ outDir })` from `@byok-sdk/client`. The destination
 must be new or empty; copying verifies both target binaries and their manifest
@@ -4712,14 +4722,13 @@ helper or walking `notes/`. The default `full` scope also checks the commit
 start record and uses the platform's secure filesystem. Both verdicts are
 advisory.
 
-Helper builds use Go
-1.26.5, `CGO_ENABLED=0`, `-buildvcs=false` and `-trimpath`. Product re-signing is
-allowed. The `mach-o-content-v1` digest covers the Mach-O header, load commands
-and file content. It excludes the `LC_CODE_SIGNATURE` blob and command. It
-normalizes the header command counts and `__LINKEDIT` file and VM sizes. It
-accounts for the zero-filled command slot in unsigned Go x64 output. The
-signature must end at EOF. Wrong architecture, format, code or manifest fails
-closed. This check detects deployment errors. It does not verify signer trust.
+Both Darwin helper builds carry ld64 ad-hoc signatures. A product can re-sign
+its copy. The `mach-o-content-v1` digest covers the Mach-O header, load commands,
+padding and file content. It excludes the `LC_CODE_SIGNATURE` blob and command,
+normalizes the header command counts and `__LINKEDIT` file and VM sizes, and
+requires the nonempty signature to end at EOF. Wrong architecture, format,
+code or manifest fails closed. Signing and trust validation belong to the
+product distribution.
 
 The release also has a Windows x64 helper, `win32-x64.exe`. Its
 `pe-content-v1` digest covers the PE32+ file except the optional-header
@@ -4741,7 +4750,9 @@ also fails the open with `unsafe_root`; another file system fails the same way.
 The platform gate reads the process architecture: x64 Node under emulation on
 Windows arm64 runs the x64 helper and is admitted. Each write flushes its own
 file and directory, so one file stays atomic under a process crash. Windows
-runs no home-chain barrier and makes no OS-crash or power-loss claim. The
+flushes the pinned home chain up to the explicit ancestor during `open`.
+The standalone `root-barrier` command is admitted on Darwin. Windows evidence
+covers process termination while the OS and storage keep running. The
 Windows helper intent backend therefore has `conflictProvesNoRename: true` and
 `strictLedgerBarrier: false`, and the daemon does not advertise
 `agent-memory-intent.v1` on Windows.

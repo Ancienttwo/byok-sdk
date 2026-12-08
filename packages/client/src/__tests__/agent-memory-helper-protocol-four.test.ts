@@ -5,7 +5,7 @@ import path from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const wire = vi.hoisted(() => ({ protocol: 4, helperVersion: '4', requests: [] as Record<string, unknown>[],
+const wire = vi.hoisted(() => ({ protocol: 4, helperVersion: '', requests: [] as Record<string, unknown>[],
   barriers: [] as Record<string, unknown>[], commands: [] as string[], deferBarrier: false,
   finishBarrier: undefined as (() => void) | undefined, barrierError: null as Error | null, barrierStderr: '',
   error: undefined as { code: string; message: string } | undefined, hangOpen: false,
@@ -75,6 +75,14 @@ vi.mock('node:child_process', () => ({
           else queueMicrotask(reply);
           done();
         },
+        final(done) {
+          // A helper that reaches EOF before a protocol close exits with failure.
+          if (!wire.hangExit && child.exitCode === null && child.signalCode === null) {
+            child.exitCode = 1;
+            child.emit('exit', 1, null);
+          }
+          done();
+        },
       }),
     });
     return child;
@@ -99,7 +107,10 @@ import { AGENT_MEMORY_INTENT_CAPABILITY, AGENT_MEMORY_COMMIT_ON_SUCCESS_CAPABILI
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 const arch = Object.getOwnPropertyDescriptor(process, 'arch')!;
 const roots: string[] = [];
-beforeEach(() => { vi.spyOn(fs, 'access').mockResolvedValue(); });
+beforeEach(() => {
+  wire.helperVersion = helperInternal.AGENT_MEMORY_FILESYSTEM_HELPER_VERSION;
+  vi.spyOn(fs, 'access').mockResolvedValue();
+});
 afterEach(async () => {
   Object.defineProperty(process, 'platform', platform);
   Object.defineProperty(process, 'arch', arch);
@@ -121,7 +132,6 @@ afterEach(async () => {
   wire.barrierError = null;
   wire.barrierStderr = '';
   wire.protocol = 4;
-  wire.helperVersion = '4';
   wire.error = undefined;
   wire.requests.length = 0;
 });
@@ -228,7 +238,9 @@ describe('protocol 4 transport contract (#605)', () => {
     await expect(openAgentMemoryFilesystemHelper(input())).rejects.toThrow('invalid response');
     expect(wire.requests.map(request => request.op)).toEqual(['open']);
   });
-  it.each(['3', '5'])('rejects helper version %s even in a protocol-4 response', async version => {
+  const helperVersion = Number(helperInternal.AGENT_MEMORY_FILESYSTEM_HELPER_VERSION);
+  const otherHelperVersions = [helperVersion - 2, helperVersion - 1, helperVersion + 1].map(String);
+  it.each(otherHelperVersions)('rejects helper version %s even in a protocol-4 response', async version => {
     wire.helperVersion = version;
     await expect(openAgentMemoryFilesystemHelper(input())).rejects.toThrow('version mismatch');
     expect(wire.requests.map(request => request.op)).toEqual(['open', 'close']);

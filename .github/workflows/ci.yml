@@ -393,140 +393,227 @@ jobs:
           BYOK_REQUIRE_MEMORY_RESTORE_LINUX: '1'
         run: bun run --filter @byok-sdk/example-host-execution-core test -- src/memory-restore.test.ts src/memory-linux.test.ts
 
-  agent-memory-helper-non-darwin:
+  agent-memory-helper-artifacts:
     needs: select
-    if: ${{ contains(fromJSON(needs.select.outputs.families), 'agent-memory-helper-non-darwin') }}
-    name: agent memory helper non-Darwin volume checks (${{ matrix.os }}, fixed Go)
+    if: >-
+      ${{ contains(fromJSON(needs.select.outputs.families), 'agent-memory-helper') ||
+          contains(fromJSON(needs.select.outputs.families), 'agent-memory-helper-non-darwin') ||
+          contains(fromJSON(needs.select.outputs.families), 'dataplane') ||
+          contains(fromJSON(needs.select.outputs.families), 'packageability-smoke') ||
+          contains(fromJSON(needs.select.outputs.families), 'packaging-consistency') ||
+          contains(fromJSON(needs.select.outputs.families), 'npm-release-pack') ||
+          contains(fromJSON(needs.select.outputs.families), 'release-pack-migrate') ||
+          contains(fromJSON(needs.select.outputs.families), 'desktop') }}
+    name: Reproduce Agent memory helper (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
-    # Each Windows leg runs the Go tests on NTFS twice: as the runner's
-    # administrator, and as a new standard user. Node and Bun also check the
-    # root identity that the TS caller sends to open. windows-latest is
-    # Server 2025 and windows-2022 is Server 2022, so the evidence covers two
-    # Windows builds. The TS gate admits Windows x64 recall and save, and B
-    # stays false. See docs/researches/2026-10-22-605-windows-memory.md.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, windows-2022]
+        include:
+          - os: macos-15
+            target: darwin-arm64
+            triple: aarch64-apple-darwin
+          - os: macos-15-intel
+            target: darwin-x64
+            triple: x86_64-apple-darwin
+          - os: windows-latest
+            target: win32-x64
+            triple: x86_64-pc-windows-msvc
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: packages/client/native/agent-memory-fs/go.mod
-
-      - name: Setup fixed Node
-        if: runner.os == 'Windows'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-
-      - name: Verify pinned Bun archive
-        if: runner.os == 'Windows'
-        shell: node {0}
-        run: *verify-bun
-      - name: Setup Bun
-        if: runner.os == 'Windows'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-
-      - name: Install dependencies
-        if: runner.os == 'Windows'
-        run: bun ci
-
-      - name: Test Go helper and non-Darwin volume identity
-        working-directory: packages/client/native/agent-memory-fs
-        run: go test -v ./... 2>&1 | tee "$RUNNER_TEMP/go-admin.txt"
-        # An explicit bash shell sets pipefail, so a test failure fails the step.
-        shell: bash
-        env:
-          GOTOOLCHAIN: go1.26.5
-          # The Windows remote-volume refusal must run against the SMB loopback share.
-          BYOK_REQUIRE_SMB_LOOPBACK_TEST: '1'
-
-      - name: Check the administrator run passed the Windows tests
-        if: runner.os == 'Windows'
+      - name: Install the pinned Rust toolchain for the native target
         shell: bash
         run: |
-          # A skip or a renamed test also exits 0.
-          for name in TestVersionAndOpenProtocol TestWindowsOpenWithJunctionFixtures TestWindowsReparseParentSwapCannotTouchOutsideSentinel TestWindowsMemoryResultBarrierFailsClosedOnNTFS TestWindowsProcessKillAtEachBarrierPointOnNTFS TestWindowsProcessKillAtRandomTimesOnNTFS TestWindowsOpenRefusesRemoteVolume TestWindowsRemoteVolumeQueryOnSMBLoopback; do
-            grep -qF -- "--- PASS: $name (" "$RUNNER_TEMP/go-admin.txt" || { echo "administrator run did not pass $name" >&2; exit 1; }
-          done
+          toolchain="$(node --input-type=module -e 'import { helperToolchain } from "./packages/client/scripts/agent-memory-helper-source.mjs"; console.log(helperToolchain())')"
+          rustup toolchain install "$toolchain" --profile minimal --target '${{ matrix.triple }}'
+      - name: Restore Cargo source cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+          key: helper-cargo-${{ matrix.os }}-${{ matrix.triple }}-${{ hashFiles('packages/client/native/agent-memory-fs/rust-toolchain.toml', 'packages/client/native/agent-memory-fs/Cargo.lock') }}
+      - name: Reproduce the release executable and verify its content digest
+        shell: bash
+        env:
+          BYOK_HELPER_TARGET: ${{ matrix.target }}
+          BYOK_HELPER_ARTIFACT_OUT: ${{ runner.temp }}/byok-helper-outputs
+        run: node packages/client/scripts/build-agent-memory-helper.mjs --produce "$BYOK_HELPER_ARTIFACT_OUT"
+      - name: Retain the native build and evidence for this workflow
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: byok-memory-helper-${{ matrix.target }}
+          path: ${{ runner.temp }}/byok-helper-outputs/byok-memory-helper-${{ matrix.target }}
+          if-no-files-found: error
+          overwrite: true
 
-      - name: Check Node and Bun root identity against the helper handle
-        if: runner.os == 'Windows'
+  agent-memory-helper-pin:
+    needs: agent-memory-helper-artifacts
+    name: Verify native Agent memory helper inputs and project the pin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - &download-helper-inputs
+        name: Download verified native Agent memory helper inputs
+        uses: &download-helper-action actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: &download-helper-paths
+          pattern: byok-memory-helper-*
+          path: ${{ runner.temp }}/byok-memory-helper-input
+      - name: Generate a candidate pin from the three native build receipts
+        env: &helper-input
+          BYOK_AGENT_MEMORY_HELPER_INPUT: ${{ runner.temp }}/byok-memory-helper-input
+        run: node packages/client/scripts/check-agent-memory-helper-build.mjs --write-pin "$RUNNER_TEMP/agent-memory-helper-release-pin.ts"
+      - name: Retain the generated pin for comparison with the committed authority
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: byok-helper-release-pin
+          path: ${{ runner.temp }}/agent-memory-helper-release-pin.ts
+          if-no-files-found: error
+          overwrite: true
+
+  agent-memory-helper-non-darwin:
+    needs: [select, agent-memory-helper-pin]
+    if: ${{ contains(fromJSON(needs.select.outputs.families), 'agent-memory-helper-non-darwin') }}
+    name: agent memory helper NTFS (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - *download-helper-inputs
+      - name: Build native Rust test executables
         working-directory: packages/client/native/agent-memory-fs
         shell: pwsh
-        env:
-          GOTOOLCHAIN: go1.26.5
         run: |
-          foreach ($runtime in 'node', 'bun') {
-            $env:BYOK_TEST_AGENT_MEMORY_JS_RUNTIME = (Get-Command $runtime).Source
-            $output = go test -v -count=1 -run '^TestWindowsRuntimeIdentityMatchesNativeHandle$' . 2>&1 | Out-String
-            Write-Output $output
-            if ($LASTEXITCODE -ne 0) { throw "$runtime identity check failed" }
-            # A skip or a renamed test also exits 0.
-            if ($output -notmatch '--- PASS: TestWindowsRuntimeIdentityMatchesNativeHandle \(') { throw "$runtime identity check did not pass" }
-          }
-
-      - name: Test Go helper as a standard user
-        if: runner.os == 'Windows'
-        working-directory: packages/client/native/agent-memory-fs
+          $toolchain = (Select-String '^channel = "([0-9.]+)"$' rust-toolchain.toml).Matches[0].Groups[1].Value
+          rustup toolchain install $toolchain --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain setup failed' }
+          $exe = cargo test --locked --target x86_64-pc-windows-msvc --no-run --message-format=json |
+            ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.reason -eq 'compiler-artifact' -and $_.profile.test -and $_.executable } |
+            ForEach-Object { $_.executable }
+          if ($LASTEXITCODE -ne 0 -or @($exe).Count -lt 2) { throw 'Rust test executable discovery failed' }
+          $work = Join-Path $env:RUNNER_TEMP 'byok-ntfs-evidence'
+          $bin = Join-Path $work 'bin'
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          $exe | ForEach-Object { Copy-Item -LiteralPath $_ -Destination $bin }
+          $exe | ForEach-Object { Split-Path $_ -Leaf } | Set-Content (Join-Path $bin 'tests.txt')
+          Copy-Item '${{ runner.temp }}/byok-memory-helper-input/byok-memory-helper-win32-x64/win32-x64.exe' (Join-Path $bin 'win32-x64.exe')
+      - name: Run the same NTFS tests as administrator and standard user
         shell: pwsh
-        env:
-          GOTOOLCHAIN: go1.26.5
         run: |
-          go test -c -o "$env:RUNNER_TEMP/agent-memory-fs-tests.exe" .
-          if ($LASTEXITCODE -ne 0) { throw 'test binary build failed' }
-          # The runner token is an administrator. A new local account in Users
-          # runs the same test binary. A standard user can create symlinks only
-          # when Developer Mode is on, so the symlink subtests run only in the
-          # administrator step. Their names end in -symlink, and -test.skip
-          # leaves them out here. Junctions need no privilege and stay in this run.
-          $user = 'byokntfs'
-          # net user prompts for confirmation above 14 characters.
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'byok-ntfs-evidence'
+          $account = 'byokntfs'
           $password = 'Aa1!' + [guid]::NewGuid().ToString('N').Substring(0, 10)
-          net user $user $password /add | Out-Null
+          $standard = [pscredential]::new($account, (ConvertTo-SecureString $password -AsPlainText -Force))
+          $user = "$env:COMPUTERNAME\$account"
+          $admin = (whoami).Trim()
+          $shared = Join-Path $work 'shared'
+          $share = "byokntfs-$env:GITHUB_RUN_ID"
+          $script = Join-Path $work 'test.ps1'
+          $nativePowerShell = Join-Path $PSHOME 'pwsh.exe'
+          net user $account $password /add | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'standard user creation failed' }
-          $work = Join-Path $env:RUNNER_TEMP 'standard-user'
-          New-Item -ItemType Directory -Force (Join-Path $work 'tmp') | Out-Null
-          Copy-Item "$env:RUNNER_TEMP/agent-memory-fs-tests.exe" $work
-          icacls $work /grant "${user}:(OI)(CI)F" | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'work directory grant failed' }
-          @(
-            '@echo off'
-            "set TMP=$work\tmp"
-            "set TEMP=$work\tmp"
-            'set BYOK_REQUIRE_SMB_LOOPBACK_TEST=1'
-            "whoami /all > `"$work\token.txt`""
-            "`"$work\agent-memory-fs-tests.exe`" -test.v -test.count=1 -test.skip `"/-symlink`$`" > `"$work\go.txt`" 2>&1"
-            'exit /b %ERRORLEVEL%'
-          ) | Set-Content -Encoding ascii (Join-Path $work 'run.cmd')
-          $credential = [pscredential]::new($user, (ConvertTo-SecureString $password -AsPlainText -Force))
-          # -LoadUserProfile gives the account a real profile, so the W2 home
-          # chain probe also walks a user-owned LOCALAPPDATA chain.
-          $process = Start-Process -FilePath (Join-Path $work 'run.cmd') -Credential $credential -WorkingDirectory $work -LoadUserProfile -Wait -PassThru
-          Get-Content (Join-Path $work 'token.txt')
-          Get-Content (Join-Path $work 'go.txt')
-          $token = Get-Content -Raw (Join-Path $work 'token.txt')
-          if ($token -notmatch "\\$user\b") { throw 'tests did not run as the standard user' }
-          if ($token -match 'S-1-5-32-544') { throw 'standard user token holds Administrators' }
-          if ($process.ExitCode -ne 0) { throw "standard-user tests failed: exit $($process.ExitCode)" }
-          $output = Get-Content -Raw (Join-Path $work 'go.txt')
-          if ($output -match '--- FAIL') { throw 'standard-user tests reported a failure' }
-          # A renamed test would match nothing and still exit 0.
-          foreach ($name in 'TestVersionAndOpenProtocol', 'TestWindowsOpenWithJunctionFixtures', 'TestWindowsReparseParentSwapCannotTouchOutsideSentinel', 'TestWindowsMemoryResultBarrierFailsClosedOnNTFS', 'TestWindowsProcessKillAtEachBarrierPointOnNTFS', 'TestWindowsProcessKillAtRandomTimesOnNTFS', 'TestWindowsOpenRefusesRemoteVolume', 'TestWindowsRemoteVolumeQueryOnSMBLoopback') {
-            if ($output -notmatch "--- PASS: $name \(") { throw "standard-user run did not pass $name" }
+          try {
+            New-Item -ItemType Directory -Force $shared | Out-Null
+            icacls $work /grant "${user}:(OI)(CI)M" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'NTFS fixture ACL grant failed' }
+            New-SmbShare -Name $share -Path $shared -ReadAccess $user,$admin | Out-Null
+            @'
+          param([string]$Token, [string]$Share)
+          $ErrorActionPreference = 'Stop'
+          $work = $PSScriptRoot
+          $env:TEMP = Join-Path $work "$Token-temp"
+          $env:TMP = $env:TEMP
+          New-Item -ItemType Directory -Force $env:TEMP | Out-Null
+          $env:BYOK_NATIVE_TEST_BINARY = Join-Path $work 'bin\win32-x64.exe'
+          $env:BYOK_REQUIRE_SMB_LOOPBACK_TEST = '1'
+          $env:BYOK_NTFS_SMB_LOCAL = Join-Path $work 'shared'
+          $env:BYOK_NTFS_SMB_SHARE = "\\localhost\$Share"
+          $details = (whoami /all) -join "`n"
+          $details | Set-Content (Join-Path $work "$Token-token.txt")
+          if ($Token -eq 'standard' -and ($details -notmatch '\\byokntfs\b' -or $details -match 'S-1-5-32-544')) { throw 'invalid standard-user token' }
+          if ($Token -eq 'admin' -and $details -notmatch 'S-1-5-32-544') { throw 'invalid administrator token' }
+          $volume = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:TEMP))
+          if ($volume.DriveFormat -ne 'NTFS') { throw 'fixture temp drive is not NTFS' }
+          Write-Output "$Token Windows $([Environment]::OSVersion.Version), NTFS $($volume.Name)"
+          # Keep one result line per test and retain passing test output.
+          $flags = @('--show-output', '--test-threads=1')
+          if ($Token -eq 'standard') { $flags += @('--skip', 'symlink') }
+          foreach ($name in (Get-Content (Join-Path $work 'bin\tests.txt'))) {
+            & (Join-Path $work "bin\$name") @flags
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          '@ | Set-Content -Path $script -Encoding utf8
+            foreach ($token in 'admin', 'standard') {
+              $stdout = Join-Path $work "$token-tests.txt"
+              $stderr = Join-Path $work "$token-stderr.txt"
+              $parameters = @{
+                FilePath = $nativePowerShell
+                ArgumentList = ('-NoProfile -NonInteractive -File "{0}" {1} {2}' -f $script, $token, $share)
+                WorkingDirectory = $work
+                Wait = $true
+                PassThru = $true
+                RedirectStandardOutput = $stdout
+                RedirectStandardError = $stderr
+              }
+              if ($token -eq 'standard') { $parameters.Credential = $standard; $parameters.LoadUserProfile = $true }
+              $child = Start-Process @parameters
+              Get-Content -Path $stdout, $stderr
+              if ($child.ExitCode -ne 0) { throw "$token Rust NTFS checks failed: $($child.ExitCode)" }
+              $output = Get-Content -Raw $stdout
+              $required = @(
+                'version_and_open_protocol',
+                'windows_open_with_junction_fixtures',
+                'windows_reparse_parent_swap_cannot_touch_outside_sentinel',
+                'windows_link_count_follows_path_identity_check',
+                'windows_memory_result_barrier_fails_closed_on_ntfs',
+                'windows_append_runs_real_barriers_on_ntfs',
+                'windows_process_kill_at_each_barrier_point_on_ntfs',
+                'windows_process_kill_at_random_times_on_ntfs',
+                'windows_open_admits_only_local_ntfs',
+                'windows_remote_volume_query_on_smb_loopback'
+              )
+              foreach ($test in $required) {
+                $success = "(?m)^test (?:\S+::)?$test \.\.\. ok\r?$"
+                if ($output -cnotmatch $success) {
+                  throw "$token did not pass $test"
+                }
+              }
+            }
+          } finally {
+            Remove-SmbShare -Name $share -Force -ErrorAction SilentlyContinue
+            net user $account /delete | Out-Null
+          }
+      - name: Retain NTFS token and helper evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: byok-helper-ntfs-${{ matrix.os }}
+          path: '${{ runner.temp }}/byok-ntfs-evidence/*.txt'
+          if-no-files-found: warn
+          overwrite: true
 
-  # The Go helper is admitted on macOS and on Windows x64. Keep its toolchain
-  # and the TypeScript-to-Go integration test in one independent job so the
-  # admission path cannot be hidden behind the Linux full-suite skips.
+  # Keep SDK helper qualification independent of the Linux descriptor backend.
   agent-memory-helper:
-    needs: select
+    needs: [select, agent-memory-helper-pin]
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'agent-memory-helper') }}
-    name: agent memory filesystem helper (${{ matrix.os }}, fixed Node/Bun/Go)
+    name: agent memory filesystem helper (${{ matrix.os }}, fixed Node/Bun/Rust)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -534,14 +621,14 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            goarch: arm64
+            target: darwin-arm64
           - os: macos-15-intel
-            goarch: amd64
+            target: darwin-x64
           # Windows x64 admits recall and save without B (#605 W3b).
           - os: windows-latest
-            goarch: amd64
+            target: win32-x64
     env:
-      BYOK_EXPECT_GOARCH: ${{ matrix.goarch }}
+      BYOK_HELPER_TARGET: ${{ matrix.target }}
     defaults:
       run:
         shell: bash
@@ -574,10 +661,7 @@ jobs:
           Add-Content -Encoding utf8 -Path $env:GITHUB_ENV -Value "BYOK_TEST_BUN_BIN=$bun"
           Add-Content -Encoding utf8 -Path $env:GITHUB_ENV -Value 'BYOK_REQUIRE_BUN=1'
 
-      - name: Setup Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: packages/client/native/agent-memory-fs/go.mod
+      - *download-helper-inputs
 
       - name: Install dependencies
         run: bun ci
@@ -585,37 +669,36 @@ jobs:
       - name: Build needed packages
         run: bun run build
 
-      - name: Build and verify SDK helper release assets
-        run: bun run --filter @byok-sdk/client build:agent-memory-helper
-
-      # The non-Darwin volume job runs the Windows Go tests.
-      - name: Test Go helper
+      - name: Test native Rust helper on macOS
         if: runner.os == 'macOS'
         working-directory: packages/client/native/agent-memory-fs
         env:
           BYOK_REQUIRE_DARWIN_NONLOCAL_VOLUME: '1'
-        run: GOTOOLCHAIN=go1.26.5 go test -race -v ./...
-
-      - name: Build Go helper
-        if: runner.os == 'macOS'
-        working-directory: packages/client/native/agent-memory-fs
-        run: CGO_ENABLED=0 GOTOOLCHAIN=go1.26.5 go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/byok-agent-memory-fs" .
-
-      - name: Check reproducible release bytes
-        run: node packages/client/scripts/check-agent-memory-helper-build.mjs
-
-      - name: Check native architecture and filesystem
-        if: runner.os == 'macOS'
         run: |
-          test "$(go env GOARCH)" = "$BYOK_EXPECT_GOARCH"
-          cmp "$RUNNER_TEMP/byok-agent-memory-fs" "packages/client/dist/native/agent-memory-fs/darwin-$(node -p 'process.arch')"
-          diskutil info "$(df -P "$RUNNER_TEMP" | awk 'NR==2 {print $1}')" | grep 'File System Personality'
+          toolchain="$(awk -F'"' '/^channel = / {print $2}' rust-toolchain.toml)"
+          rustup toolchain install "$toolchain" --profile minimal
+          cargo test --locked -- --nocapture
+          image="$RUNNER_TEMP/byok-helper-case"
+          mount="$RUNNER_TEMP/byok-helper-mount"
+          hdiutil create -size 512m -type SPARSE -fs 'Case-sensitive APFS' "$image"
+          hdiutil attach -nobrowse -mountpoint "$mount" "$image.sparseimage"
+          trap 'hdiutil detach "$mount"' EXIT
+          BYOK_HELPER_FIXTURES="$mount" cargo test --locked --lib cleanup_
+          BYOK_HELPER_FIXTURES="$mount" cargo test --locked --lib \
+            tests::names::names_that_differ_only_in_case_are_refused -- --exact
 
-      - name: Check native architecture and NTFS temp volume
+      - name: Build and verify SDK helper release assets
+        env: *helper-input
+        run: bun run --filter @byok-sdk/client build:agent-memory-helper
+
+      - name: Check macOS temp volume
+        if: runner.os == 'macOS'
+        run: diskutil info "$(df -P "$RUNNER_TEMP" | awk 'NR==2 {print $1}')" | grep 'File System Personality'
+
+      - name: Check NTFS temp volume
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          if ((go env GOARCH) -ne $env:BYOK_EXPECT_GOARCH) { throw "GOARCH is not $env:BYOK_EXPECT_GOARCH" }
           $volume = Get-Volume -DriveLetter ([IO.Path]::GetTempPath()[0])
           if ($volume.FileSystemType -ne 'NTFS') { throw "temp volume is $($volume.FileSystemType)" }
           "temp volume $($volume.DriveLetter): $($volume.FileSystemType)"
@@ -623,7 +706,7 @@ jobs:
       - name: Run SDK helper, intent and capability contracts
         timeout-minutes: 10
         run: |
-          bun run --filter @byok-sdk/client test -- src/__tests__/agent-memory-fs-helper.test.ts src/__tests__/agent-memory-commit.test.ts src/__tests__/agent-memory-helper-release.test.ts src/__tests__/agent-memory-helper-assets.test.ts src/__tests__/agent-memory-helper-asset-root-daemon.test.ts src/__tests__/agent-memory-helper-release-errors.test.ts src/__tests__/agent-memory-helper-admission.test.ts src/__tests__/agent-memory-mcp-admission.test.ts src/__tests__/agent-memory-helper-crash.test.ts src/__tests__/agent-memory-intent.test.ts src/__tests__/daemon-conn-hello-capabilities.test.ts src/__tests__/agent-home-directory-barrier.test.ts src/__tests__/agent-memory-helper-identity.test.ts src/__tests__/agent-memory-windows-gate.test.ts
+          bun run --filter @byok-sdk/client test -- src/__tests__/agent-memory-fs-helper.test.ts src/__tests__/agent-memory-commit.test.ts src/__tests__/agent-memory-helper-release.test.ts src/__tests__/agent-memory-helper-assets.test.ts src/__tests__/agent-memory-helper-asset-root-daemon.test.ts src/__tests__/agent-memory-helper-release-errors.test.ts src/__tests__/agent-memory-helper-admission.test.ts src/__tests__/agent-memory-mcp-admission.test.ts src/__tests__/agent-memory-helper-crash.test.ts src/__tests__/agent-memory-intent.test.ts src/__tests__/daemon-conn-hello-capabilities.test.ts src/__tests__/agent-home-directory-barrier.test.ts src/__tests__/agent-memory-helper-identity.test.ts src/__tests__/agent-memory-windows-gate.test.ts src/__tests__/agent-memory-helper-protocol-four.test.ts src/__tests__/agent-memory-helper-p1-regressions.test.ts
 
       # The W5 power-cut harness (#605) kills and restarts device processes.
       # Its own time limit ends a hang with the log so far; the sampler and
@@ -679,6 +762,7 @@ jobs:
       # npm-release-pack verifies the Windows pack.
       - name: Verify the installed release artifacts and re-signing policy
         if: runner.os == 'macOS'
+        env: *helper-input
         run: bun run check:release-pack -- --out-dir .ci-artifacts/mac-helper-pack
 
   execution-recovery-native:
@@ -863,7 +947,7 @@ jobs:
   # Deliberately independent of build-test (no `needs:`): its own install +
   # build, so a docker flake here cannot mask unit coverage there.
   dataplane:
-    needs: select
+    needs: [select, agent-memory-helper-pin]
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'dataplane') }}
     name: dataplane suites against real Postgres (fixed Node)
     runs-on: ubuntu-latest
@@ -899,10 +983,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
-      - name: Setup release helper Go toolchain
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: packages/client/native/agent-memory-fs/go.mod
+      - *download-helper-inputs
 
       - name: Install dependencies
         run: bun ci
@@ -964,6 +1045,7 @@ jobs:
       # release-manifest.json (printed to the log) carries the source SHA and
       # per-tarball hashes the smoke evidence refers to.
       - name: Recurring smoke durable restart leg from packed tarballs
+        env: *helper-input
         run: bash scripts/ci/with-secret-service.sh bun run check:release-pack -- --out-dir .ci-artifacts/release-pack
 
       # repo-harness stays outside the dependency graph and is fetched at the
@@ -1109,7 +1191,7 @@ jobs:
   # Windows box available). If a windows-latest leg goes red, that is
   # exactly this job's purpose: catch it here, not in a product downstream.
   packageability-smoke:
-    needs: select
+    needs: [select, agent-memory-helper-pin]
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'packageability-smoke') }}
     name: packageability smoke (${{ matrix.recipe }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -1144,14 +1226,14 @@ jobs:
 
       # copySdkNativeAssets for win32 also copies the Agent memory helper, so
       # the legs that copy Windows assets build the helper release first.
-      - name: Setup Go for the Agent memory helper
+      - name: Download verified native Agent memory helper inputs
         if: matrix.recipe == 'sea' && matrix.os != 'ubuntu-latest'
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: packages/client/native/agent-memory-fs/go.mod
+        uses: *download-helper-action
+        with: *download-helper-paths
 
       - name: Build the Agent memory helper release assets
         if: matrix.recipe == 'sea' && matrix.os != 'ubuntu-latest'
+        env: *helper-input
         run: bun run --filter @byok-sdk/client build:agent-memory-helper
 
       - name: Cross-build pinned Windows native assets on macOS
@@ -1188,7 +1270,7 @@ jobs:
   # Windows) and koffi process ownership (Windows). Selected by the packaging
   # and bundle paths it qualifies; nightly and release validation run it too.
   packaging-consistency:
-    needs: select
+    needs: [select, agent-memory-helper-pin]
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'packaging-consistency') }}
     name: packaging consistency (${{ matrix.format }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -1222,14 +1304,14 @@ jobs:
         run: bun run build
 
       # The shipped asset root holds the Agent memory helper on macOS and Windows.
-      - name: Setup Go for the Agent memory helper
+      - name: Download verified native Agent memory helper inputs
         if: matrix.os != 'ubuntu-latest'
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: packages/client/native/agent-memory-fs/go.mod
+        uses: *download-helper-action
+        with: *download-helper-paths
 
       - name: Build the Agent memory helper release assets
         if: matrix.os != 'ubuntu-latest'
+        env: *helper-input
         run: bun run --filter @byok-sdk/client build:agent-memory-helper
 
       - name: Bundle, ship and run the embedded Host
@@ -1243,7 +1325,7 @@ jobs:
   # those prove the host can bundle the daemon; this proves registry consumers
   # can install the library graph itself.
   npm-release-pack:
-    needs: select
+    needs: [select, agent-memory-helper-pin]
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'npm-release-pack') }}
     name: npm release pack/install (${{ matrix.os }}, fixed Node)
     runs-on: ${{ matrix.os }}
@@ -1266,10 +1348,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
-      - name: Setup release helper Go toolchain
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: packages/client/native/agent-memory-fs/go.mod
+      - *download-helper-inputs
 
       - name: Install dependencies
         run: bun ci
@@ -1282,10 +1361,12 @@ jobs:
 
       - name: Check graph, pack exact tarballs, and import from an isolated npm install
         if: runner.os == 'macOS'
+        env: *helper-input
         run: bun run check:release-pack -- --out-dir .ci-artifacts/release-pack
 
       - name: Check packed CLI with an ephemeral Secret Service on Linux
         if: runner.os == 'Linux'
+        env: *helper-input
         run: bash scripts/ci/with-secret-service.sh bun run check:release-pack -- --out-dir .ci-artifacts/release-pack
 
       # The hosted windows-latest runner is an ADMINISTRATOR. This leg runs the
@@ -1306,6 +1387,7 @@ jobs:
       - name: Check graph, pack, and install as a freshly created NON-administrator local user
         if: matrix.os == 'windows-latest'
         shell: pwsh
+        env: *helper-input
         run: |
           # This one script runs twice: once as the runner's administrator (parent),
           # and once as the synthetic standard user, which runs a byte-identical copy
@@ -1549,8 +1631,10 @@ jobs:
             Copy-Item -LiteralPath $bunSrc -Destination "$scratch\tools\bun.exe"
             $childScript = Join-Path $scratch 'run-lowpriv.ps1'
             Copy-Item -LiteralPath $selfScript -Destination $childScript
+            $nativeInputs = Join-Path $scratch 'agent-memory-helper-input'
+            Copy-Item -LiteralPath $env:BYOK_AGENT_MEMORY_HELPER_INPUT -Recurse -Destination $nativeInputs
 
-            # The launcher carries no logic: it sets the four variables and invokes the
+            # The launcher sets the child inputs and invokes the
             # byte-identical copy in its own process, then propagates its exit code.
             $q = { param([string]$v) "'" + $v.Replace("'", "''") + "'" }
             $launcher = Join-Path $scratch 'launch-lowpriv.ps1'
@@ -1559,6 +1643,7 @@ jobs:
               ('$env:BYOK_LOWPRIV_SCRATCH = ' + (& $q $scratch)),
               ('$env:BYOK_LOWPRIV_WORKSPACE = ' + (& $q $checkout)),
               ('$env:BYOK_LOWPRIV_NODEDIR = ' + (& $q $nodeHome)),
+              ('$env:BYOK_AGENT_MEMORY_HELPER_INPUT = ' + (& $q $nativeInputs)),
               ('& ' + (& $q $childScript)),
               'exit $LASTEXITCODE'
             )
@@ -1750,7 +1835,7 @@ jobs:
   # assertion "every shipped migration was applied" mean something, and the
   # second run pins idempotence plus the runner's checksum verification.
   release-pack-migrate:
-    needs: select
+    needs: [select, agent-memory-helper-pin]
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'release-pack-migrate') }}
     name: migrate empty and v0.4.2 Postgres fixtures from packed tarballs (fixed Node)
     runs-on: ubuntu-latest
@@ -1789,10 +1874,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
-      - name: Setup release helper Go toolchain
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: packages/client/native/agent-memory-fs/go.mod
+      - *download-helper-inputs
 
       - name: Install dependencies
         run: bun ci
@@ -1803,6 +1885,7 @@ jobs:
           sudo apt-get install --yes --no-install-recommends dbus-x11 gnome-keyring libsecret-tools
 
       - name: Pack the exact tarballs a consumer would install
+        env: *helper-input
         run: bash scripts/ci/with-secret-service.sh bun run check:release-pack -- --out-dir .ci-artifacts/release-pack
 
       - name: Prove empty install and v0.4.2-to-candidate upgrade from packed tarballs
@@ -2282,7 +2365,7 @@ jobs:
 
   # #1804: the private desktop example: the NSH Mixed shell (byok-shell) and its Host.
   desktop:
-    needs: select
+    needs: [select, agent-memory-helper-pin]
     if: ${{ contains(fromJSON(needs.select.outputs.families), 'desktop') }}
     # #1811: the desktop lanes run on all three platforms, in parallel. app holds
     # the Vitest suite, the D0 rows, the Host bundle and the byok-shell and adapter
@@ -2330,14 +2413,15 @@ jobs:
       - name: Build
         run: bun run build
       # The Host asset root holds the Agent memory helper on macOS and Windows.
-      - name: Setup Go for the Agent memory helper
+      - name: Download verified native Agent memory helper inputs
         if: runner.os != 'Linux'
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: packages/client/native/agent-memory-fs/go.mod
+        uses: *download-helper-action
+        with: *download-helper-paths
+
       - name: Build the Agent memory helper release assets
         if: runner.os != 'Linux'
         shell: bash
+        env: *helper-input
         run: bun run --filter @byok-sdk/client build:agent-memory-helper
       - name: Desktop Vitest suite
         if: matrix.lane == 'app' && runner.os == 'Linux'
@@ -2719,6 +2803,7 @@ jobs:
     if: ${{ always() }}
     needs: ["select", "release-bookkeeping", "targeted", "build-test",
             "macos-client", "agent-memory-export-linux",
+            "agent-memory-helper-artifacts", "agent-memory-helper-pin",
             "agent-memory-helper-non-darwin", "agent-memory-helper",
             "execution-recovery-native", "adapter-lifecycle-smoke", "dataplane",
             "windows-client", "packageability-smoke", "packaging-consistency",

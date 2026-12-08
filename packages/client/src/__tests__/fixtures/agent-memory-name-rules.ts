@@ -22,7 +22,7 @@ const sha256 = (value: string): string => `sha256:${createHash('sha256').update(
  * One home with a Windows device name, a case pair or alias, and hard links.
  * Recall and save refuse each of them with `refusal`, the snapshot leaves them
  * out, and the outside file does not change. The same steps run against the
- * native Linux backend and the Go helper.
+ * native Linux backend and the SDK helper.
  */
 export async function expectAgentMemoryNameRules(context: AgentMemoryTaskContext, outside: string, refusal: { readonly caseAlias: string; readonly hardLink: string }): Promise<void> {
   const notes = path.join(context.canonicalHome, 'notes');
@@ -61,7 +61,7 @@ const present = (file: string | Buffer): Promise<boolean> => fs.lstat(file).then
 /**
  * A compare hashes raw bytes: a file the read path refuses can be replaced or
  * deleted with its revision, and with no other. The expected value is the
- * sha256 of the bytes, so the native backend and the Go helper agree on it. A
+ * sha256 of the bytes, so the native backend and the SDK helper agree on it. A
  * symlink, a FIFO and a hard link stay refused.
  */
 export async function expectAgentMemoryRawByteCompare(context: AgentMemoryTaskContext, outside: string): Promise<void> {

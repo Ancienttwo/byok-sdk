@@ -34,12 +34,19 @@ test('existing bundler versions may upgrade while new dependency edges fail clos
   assert.throws(() => selectImpact(['bun.lock'], context), /differs from manifest/);
 });
 
-test('helper smoke and source contract select client and packaging without accepting sibling scripts', () => {
+test('helper smoke, Rust sources and source contract select their consumers', () => {
   for (const path of ['packages/client/scripts/packed-agent-memory-helper-smoke.mjs', 'scripts/release/agent-memory-helper-source.test.mjs']) {
     const plan = selectImpact([path]);
     assert.ok(plan.dirs.includes('packages/client'));
     for (const family of ['agent-memory-helper', 'agent-memory-helper-non-darwin', 'npm-release-pack']) assert.ok(plan.families.includes(family));
   }
+  for (const path of ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'src/platform/windows.rs', 'tests/wire.rs']) {
+    const selected = selectImpact([`packages/client/native/agent-memory-fs/${path}`]);
+    for (const family of ['agent-memory-helper', 'agent-memory-helper-non-darwin', 'packageability-smoke', 'packaging-consistency', 'npm-release-pack', 'dataplane', 'release-pack-migrate', 'desktop']) {
+      assert.ok(selected.families.includes(family), `${path} -> ${family}`);
+    }
+  }
+  assert.throws(() => selectImpact(['packages/client/native/agent-memory-fs/unreviewed.txt']));
   assert.throws(() => selectImpact(['packages/client/scripts/packed-other-smoke.mjs']));
   assert.throws(() => selectImpact(['scripts/release/unreviewed.test.mjs']));
 });

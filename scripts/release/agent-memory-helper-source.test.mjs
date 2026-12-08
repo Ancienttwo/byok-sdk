@@ -10,8 +10,11 @@ import { agentMemoryHelperSourceDigest, verifyAgentMemoryHelperSourceDigest } fr
 function fixture(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'byok-helper-source-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(path.join(root, 'go.mod'), 'module example/helper\n\ngo 1.26.5\n');
-  writeFileSync(path.join(root, 'main.go'), 'package main\nfunc main() {}\n');
+  mkdirSync(path.join(root, 'src'));
+  writeFileSync(path.join(root, 'rust-toolchain.toml'), '[toolchain]\nchannel = "1.98.1"\n');
+  writeFileSync(path.join(root, 'Cargo.toml'), '[package]\nname = "fixture"\n');
+  writeFileSync(path.join(root, 'Cargo.lock'), 'version = 4\n');
+  writeFileSync(path.join(root, 'src/main.rs'), 'fn main() {}\n');
   return root;
 }
 
@@ -19,25 +22,29 @@ test('source verification rejects changed native code and accepts test-only chan
   const root = fixture(t);
   const manifest = { sourceDigest: agentMemoryHelperSourceDigest(root) };
   verifyAgentMemoryHelperSourceDigest(root, manifest);
-  writeFileSync(path.join(root, 'main_test.go'), 'package main\n');
+  mkdirSync(path.join(root, 'tests'));
+  writeFileSync(path.join(root, 'tests/wire.rs'), 'fn main() {}\n');
   verifyAgentMemoryHelperSourceDigest(root, manifest);
-  writeFileSync(path.join(root, 'main.go'), 'package main\nfunc main() { panic("changed") }\n');
+  writeFileSync(path.join(root, 'src/main.rs'), 'fn main() { panic!("changed"); }\n');
   assert.throws(() => verifyAgentMemoryHelperSourceDigest(root, manifest), /source digest mismatch/);
 });
 
-test('the reproducibility command refuses a wrong manifest sourceDigest before invoking Go', t => {
+test('the reproducibility command refuses a wrong manifest sourceDigest before checking artifacts', t => {
   const root = fixture(t);
   const source = path.join(root, 'native/agent-memory-fs');
   const scripts = path.join(root, 'scripts');
   const output = path.join(root, 'dist/native/agent-memory-fs');
-  for (const dir of [source, scripts, output]) mkdirSync(dir, { recursive: true });
-  for (const name of ['go.mod', 'main.go']) copyFileSync(path.join(root, name), path.join(source, name));
+  const util = path.join(root, 'src/util');
+  for (const dir of [path.join(source, 'src'), scripts, output, util]) mkdirSync(dir, { recursive: true });
+  for (const name of ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml']) copyFileSync(path.join(root, name), path.join(source, name));
+  copyFileSync(path.join(root, 'src/main.rs'), path.join(source, 'src/main.rs'));
+  copyFileSync(new URL('../../packages/client/src/util/agent-memory-helper-digest.ts', import.meta.url), path.join(util, 'agent-memory-helper-digest.ts'));
   for (const name of ['check-agent-memory-helper-build.mjs', 'agent-memory-helper-source.mjs']) copyFileSync(new URL(`../../packages/client/scripts/${name}`, import.meta.url), path.join(scripts, name));
   writeFileSync(path.join(output, 'manifest.json'), JSON.stringify({ sourceDigest: '0'.repeat(64) }));
   const result = spawnSync(process.execPath, [path.join(scripts, 'check-agent-memory-helper-build.mjs')], { encoding: 'utf8', env: { ...process.env, PATH: '' } });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Agent memory helper source digest mismatch/);
-  assert.doesNotMatch(result.stderr, /spawnSync go/);
+  assert.doesNotMatch(result.stderr, /Set BYOK_AGENT_MEMORY_HELPER_INPUT/);
 });
 
 test('both release builders run verified native builds before packing', () => {
@@ -52,7 +59,7 @@ test('both release builders run verified native builds before packing', () => {
   }
 });
 
-test('committed helper identity matches the current native sources without a Go build', async () => {
+test('committed helper identity matches the current native sources without a Rust build', async () => {
   const { AGENT_MEMORY_HELPER_RELEASE } = await import('../../packages/client/src/util/agent-memory-helper-release-pin.ts');
   verifyAgentMemoryHelperSourceDigest(fileURLToPath(new URL('../../packages/client/native/agent-memory-fs/', import.meta.url)), AGENT_MEMORY_HELPER_RELEASE);
 });

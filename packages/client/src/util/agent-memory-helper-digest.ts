@@ -49,22 +49,20 @@ export function agentMemoryHelperDigest(bytes: Buffer, arch: string): string {
     }
     offset += size;
   }
-  if (offset !== 32 + commandBytes || linkedit === undefined || linkeditStart > signatureStart) fail();
-  // amd64 Go output has a zero-filled reserved load-command slot. codesign
-  // consumes that slot. Require the exact zeros rather than skip data.
-  const bodyStart = 32 + commandBytes + (signatureSize === 0 ? 16 : 0);
-  if (signatureSize === 0 && (bodyStart > bytes.length || bytes.subarray(32 + commandBytes, bodyStart).some(byte => byte !== 0))) fail();
-  if (signatureStart % 16 !== 0) fail();
+  // Both native builds reserve the command by shipping an ad-hoc signature.
+  // Bytes between the command table and the first segment remain bound.
+  const bodyStart = 32 + commandBytes;
+  if (offset !== bodyStart || linkedit === undefined || linkeditStart > signatureStart || signatureSize === 0 || signatureStart % 16 !== 0) fail();
   const originalLinkeditSize = Number(linkedit!.readBigUInt64LE(48));
   const originalLinkeditVMSize = Number(linkedit!.readBigUInt64LE(32));
-  // Go uses the byte size. Apple codesign may round to a 4 or 16 KiB page.
+  // The linker and product signer may round to different page sizes.
   if (linkeditStart + originalLinkeditSize !== bytes.length
     || ![originalLinkeditSize, Math.ceil(originalLinkeditSize / 4096) * 4096,
       Math.ceil(originalLinkeditSize / 16384) * 16384].includes(originalLinkeditVMSize)) fail();
   linkedit!.writeBigUInt64LE(BigInt(signatureStart - linkeditStart), 32);
   linkedit!.writeBigUInt64LE(BigInt(signatureStart - linkeditStart), 48);
-  header.writeUInt32LE(count - (signatureSize === 0 ? 0 : 1), 16);
-  header.writeUInt32LE(commandBytes - (signatureSize === 0 ? 0 : 16), 20);
+  header.writeUInt32LE(count - 1, 16);
+  header.writeUInt32LE(commandBytes - 16, 20);
   return createHash('sha256').update('mach-o-content-v1\0').update(header)
     .update(Buffer.concat(commands)).update(bytes.subarray(bodyStart, signatureStart)).digest('hex');
 }

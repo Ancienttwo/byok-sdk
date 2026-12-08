@@ -6,13 +6,16 @@ import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync } from 'node:
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { requireCiPlan } from './require-ci-plan.mjs';
-import { knownFamilies, reviewedScripts } from './select-impact.mjs';
+import { helperArtifactConsumers, helperArtifactJobs, knownFamilies, reviewedScripts } from './select-impact.mjs';
 const sha = 'a'.repeat(40);
 const ref = 'refs/heads/main';
 const targetedJobs = ['release-bookkeeping', 'targeted'];
-const results = plan => Object.fromEntries(['select', ...targetedJobs, ...knownFamilies].map(id => [id, {
-  result: id === 'select' || (targetedJobs.includes(id) && plan.mode === 'targeted') || plan.families.includes(id) ? 'success' : 'skipped',
-}]));
+function results(plan) {
+  const helperJobs = plan.families.some(id => helperArtifactConsumers.includes(id)) ? helperArtifactJobs : [];
+  const required = ['select', ...(plan.mode === 'targeted' ? targetedJobs : []), ...plan.families, ...helperJobs];
+  return Object.fromEntries(['select', ...targetedJobs, ...knownFamilies, ...helperArtifactJobs]
+    .map(id => [id, { result: required.includes(id) ? 'success' : 'skipped' }]));
+}
 test('only exact approved dispatch selects the complete release matrix', () => {
   const plan = planCi({ event: 'workflow_dispatch', sha, approvedSha: sha, ref });
   assert.deepEqual(plan.families, knownFamilies);

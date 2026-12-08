@@ -415,7 +415,14 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
   const beforeText = execFileSync('git', ['show', `${base}:${path}`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const afterText = readFileSync(resolve(cwd, path), 'utf8');
   if (path === '.gitattributes') {
-    throw new Error('Reviewed CI mapping required: .gitattributes changes need a new reviewed mapping');
+    const helperRoot = 'packages/client/native/agent-memory-fs/';
+    const rules = files => files.map(file => `${helperRoot}${file} text eol=lf\n`).join('');
+    const before = rules(['*.go', 'go.mod']);
+    const after = rules(['**/*.rs', '*.toml', 'Cargo.lock']);
+    if (!beforeText.includes(before) || beforeText.replace(before, after) !== afterText) {
+      throw new Error('Reviewed CI mapping required: .gitattributes changes need a new reviewed mapping');
+    }
+    return { dirs: [] };
   }
   if (path === '.node-version') {
     // #702: every CI and release setup-node step reads this pin. Admit only one

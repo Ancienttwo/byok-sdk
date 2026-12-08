@@ -8,8 +8,7 @@ import { openAgentMemoryFilesystemHelper } from '../dist/agent-memory/index.js';
 
 // The helper release targets: darwin-arm64, darwin-x64 and win32-x64.
 assert.ok(process.platform === 'darwin' || (process.platform === 'win32' && process.arch === 'x64'));
-const goarch = process.arch === 'arm64' ? 'arm64' : 'amd64';
-if (process.env.BYOK_EXPECT_GOARCH) assert.equal(goarch, process.env.BYOK_EXPECT_GOARCH);
+if (process.env.BYOK_HELPER_TARGET) assert.equal(`${process.platform}-${process.arch}`, process.env.BYOK_HELPER_TARGET);
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'byok-helper-runtime-')));
 const binding = await new AgentHomeManager({ hostStorageRoot: root }).prepare({ agentId: 'runtime', profileRevision: 'p1' });
 try {
@@ -24,4 +23,4 @@ try {
 } finally { await binding.lease.release(); rmSync(root, { recursive: true, force: true }); }
 // The explicit-root chain flush runs on Windows too; OS/power recovery B is not claimed.
 const strictBarrier = process.platform === 'win32' ? 'not-claimed' : 'passed';
-console.log(JSON.stringify({ runtime: process.versions.bun ? 'bun' : 'node', platform: process.platform, arch: process.arch, goarch, identity: 'accepted', strictBarrier }));
+console.log(JSON.stringify({ runtime: process.versions.bun ? 'bun' : 'node', platform: process.platform, arch: process.arch, identity: 'accepted', strictBarrier }));

@@ -13,6 +13,8 @@ appliesTo:
 
 > **部分取代**：① 本文有关常驻档案进入 ContextPack 和超限阻塞的条款已被 [ADR-048 §5](ADR-0048-device-injects-resident-memory.md#5-取代) 取代；② 单会话 Bot 模式与 `bot-turn-outcome.v1` 已被多线性线程与 `bot-turn-outcome.v2` 取代，见 [ADR-057](ADR-0057-bot-threads.md)。
 
+> **实现更新**：下文的 Go helper、macOS 部署与 Windows admission 记录属于 v3 快照。当前发布物和 Rust 实现由 [产品规范](../spec.md)和 [ADR-0067](ADR-0067-agent-memory-filesystem-helper-rust.md)记录。
+
 > 版本：v3，2026-10-19。v1、v2 为 2026-10-18。v3 写入第一批 WO-01..05 的事实修正和 Aimpact 裁定。修订依据见 §13。上限表仍是 v1 提议值。
 > 依据：byok-sdk `origin/main@becc9f57`（0.27.0，2026-10-18）。上游 OAR `c264f17`（0.67.0）。Aiphabee 核验基线为 `main@2eae75c7`（2026-10-18；WO-04）。本文记录该快照，不声称它是当前部署状态。
 > 权威关系：[docs/spec.md](../spec.md) 是产品权威。[ADR-036](../architecture/adr-2026-10-03-cloud-generic-agent.md) D1 定义 Bot 模式的执行语义。[ADR-038](../architecture/adr-2026-10-13-bot-platform.md) 和 [Bot 平台 PRD](../researches/2026-10-13_bot-platform-prd.md)（下文称"平台 PRD"）定义 routine、Bot 协作和 K1–K9。本文不重写它们的契约，只引用，并在 §5.2 和 §5.5 记录对平台 PRD 的两处修订。记忆 apply 边的依据：[docs/protocol.md §2.4](../protocol.md#24-task-free-agent-memory-intent-notice)、spec「Durable Agent homes」倒数第二段、[v0.24.0 release notes](../releases/v0.24.0.md)、device memory CAS 契约（git 历史 `e46df7630^` 下的 `docs/researches/2026-09-28-hermes-device-memory-cas-contract.md`，#390 后不再跟踪）。
