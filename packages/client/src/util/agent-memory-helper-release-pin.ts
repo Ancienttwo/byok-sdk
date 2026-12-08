@@ -31,26 +31,31 @@ export const AGENT_MEMORY_HELPER_RELEASE = {
         "link-arg=/Brepro",
         "-C",
         "link-arg=/DEBUG:NONE"
-      ]
+      ],
+      "libraryVersions": {
+        "msvcToolsetVersion": "14.52.37025",
+        "windowsSdkVersion": "10.0.26100.0",
+        "ucrtSdkVersion": "10.0.26100.0"
+      }
     }
   },
-  "sourceDigest": "e0c038521b9a9811a696b3c485c4d50f3051c4798422a053d9ecfd963fbdfc37",
+  "sourceDigest": "467d69e142b4b0ec22dbce4683e4f011ff9ba3e78145db2a8331113205ee2414",
   "signingPolicy": "product-resigning-allowed",
   "entries": {
     "darwin-arm64": {
       "file": "darwin-arm64",
       "digestAlgorithm": "mach-o-content-v1",
-      "digest": "d3e46bccbd1a571190e8385c2aebc4cf12735c4416a67d742931181fd00c97c5"
+      "digest": "0771253bb0b150108241b6fb7097fbf6b316c98ed493d8d6502884f0d10360c1"
     },
     "darwin-x64": {
       "file": "darwin-x64",
       "digestAlgorithm": "mach-o-content-v1",
-      "digest": "c017c2942c145e52765e9e47a8fd301a973449dfefb4cead43bd026a6913c98b"
+      "digest": "5e87e0d060e27180d5312612fe6d9d21687526bc198e8a025d605592053ae902"
     },
     "win32-x64": {
       "file": "win32-x64.exe",
       "digestAlgorithm": "pe-content-v1",
-      "digest": "1cae5612e4f843a5400961757d82d18b72c627c76c64f9a12e5e788c81e37bd9"
+      "digest": "51a59ffda915c403b94a5e3457327ff130d9ae26f32711be5af6ff675ec6fa33"
     }
   }
 } as const;

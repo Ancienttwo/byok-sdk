@@ -2,24 +2,25 @@
 
 ## Native release inputs
 
-The producer receipts for run `48023544653` all record checkout
-`4405435543256ab6a2687e3be0162505ad3fb391` for candidate `09aca753a`.
+The producer receipts for run `48097397081` all record checkout
+`825cc8c98d1e3d54bbea01f55722ae816e257332` for review candidate `9ea27e5cb`.
 Each target produced byte-identical executables from the three independent
 build paths. The pin projection passed for helper version 5, protocol 4,
-and source digest `e0c038521b9a9811a696b3c485c4d50f3051c4798422a053d9ecfd963fbdfc37`.
-[CI run](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653)
-[Pin projection](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653/job/147335976944)
+and source digest `467d69e142b4b0ec22dbce4683e4f011ff9ba3e78145db2a8331113205ee2414`.
+[Producer and pin projection run](https://github.com/Ancienttwo/byok-sdk/actions/runs/48097397081)
 
 All three receipts report Rust 1.98.1 with LLVM 22.1.8 and a locked release
 build with source, target and Cargo path remapping. Both Darwin runners used
 Xcode 16.4 (16F6), `MacOSX15.5.sdk`, ld64 1167.5 and deployment target 11.0.
-Windows used LLD 22.1.8 with `/Brepro` and `/DEBUG:NONE`.
+Windows used LLD 22.1.8 with `/Brepro` and `/DEBUG:NONE`. The Windows
+receipt and projected recipe record MSVC toolset `14.52.37025`, Windows SDK
+`10.0.26100.0`, and UCRT SDK `10.0.26100.0`.
 
-| Target | Raw SHA-256 | Pinned content digest | Producer job |
-| --- | --- | --- | --- |
-| Darwin arm64 | `7536224685add6fd592131e21dbe8c0f46d267fc0b2c5101745aac7e2de13be4` | `mach-o-content-v1` `d3e46bccbd1a571190e8385c2aebc4cf12735c4416a67d742931181fd00c97c5` | [Passed](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653/job/147330536605) |
-| Darwin x64 | `298d10c4ab247fc3fab88c2fb35769dd269dbe147e184b9f7a1c7e8752d58242` | `mach-o-content-v1` `c017c2942c145e52765e9e47a8fd301a973449dfefb4cead43bd026a6913c98b` | [Passed](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653/job/147330536750) |
-| Windows x64 | `d8d8b19a1b293327a8be60367833de941b91d760fa8b40667488bcde6b4bc502` | `pe-content-v1` `1cae5612e4f843a5400961757d82d18b72c627c76c64f9a12e5e788c81e37bd9` | [Passed](https://github.com/Ancienttwo/byok-sdk/actions/runs/48023544653/job/147330536588) |
+| Target | Raw SHA-256 | Pinned content digest |
+| --- | --- | --- |
+| Darwin arm64 | `5804b70d456abeffbb5ba2535f1c7e24446443200ce47d2a6cfa7a1a0c51ce69` | `mach-o-content-v1` `0771253bb0b150108241b6fb7097fbf6b316c98ed493d8d6502884f0d10360c1` |
+| Darwin x64 | `dafa1718134e64bcee4fd82077f34d59740c0d4b9233bb2027e5fd8ae2855457` | `mach-o-content-v1` `5e87e0d060e27180d5312612fe6d9d21687526bc198e8a025d605592053ae902` |
+| Windows x64 | `697cd55243829a6123c873e817406196ccff27096412426926056226506de698` | `pe-content-v1` `51a59ffda915c403b94a5e3457327ff130d9ae26f32711be5af6ff675ec6fa33` |
 
 ## Darwin re-signing
 
@@ -31,8 +32,8 @@ at EOF in each image. The raw SHA-256 changed on both targets and each
 
 | Target | Signature offset | Signature bytes, original to re-signed | `__LINKEDIT` file bytes, original to re-signed | `__LINKEDIT` virtual bytes, original to re-signed | Re-signed SHA-256 |
 | --- | ---: | ---: | ---: | ---: | --- |
-| Darwin arm64 | 884,624 | 7,072 → 25,152 | 252,720 → 270,800 | 262,144 → 278,528 | `240a785cbd5c5fac5d7f01bc28182be8e4f5ff364b8dfc81a6585c2a1a026fe1` |
-| Darwin x64 | 914,864 | 7,328 → 25,408 | 254,544 → 272,624 | 258,048 → 278,528 | `608af0b1e21099ad4762ffeb8f834280314a5fa8e2bd05c5420e4e7a1ccdc3c1` |
+| Darwin arm64 | 884,624 | 7,072 → 25,152 | 252,720 → 270,800 | 262,144 → 278,528 | `16fdedf3dfccb340ec6c858685d7908069d359d3ed4d19df380d5b5915c4d503` |
+| Darwin x64 | 914,864 | 7,328 → 25,408 | 254,544 → 272,624 | 258,048 → 278,528 | `4124b38d0247e3d06f1977d686466d77c2e8bcc42cab0ccb4858be7c434f9829` |
 
 ## Consumer evidence
 
