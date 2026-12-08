@@ -4,9 +4,9 @@
 
 - **Fixed (desktop, #2905).** Browser writes fail closed when the runner cannot read the live page URL before applying a site grant.
 
-## 0.50.0 — 2026-12-08 (candidate)
+## 0.50.0 — 2026-12-08 (published)
 
-[Candidate notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
+[Release notes](docs/releases/v0.50.0.md) · [Host upgrade checklist](docs/releases/host-upgrade-0.50.0.md)
 
 0.50.0 keeps wire v9 and makes one K8 format switch (ledger format 9, hosted store version 8, switch export version 4) for the coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847) and request origin (ADR-065). K8 ledgers and hosted stores written by 0.49.x are refused and rebuilt, not migrated. The desktop bridge moves to version 28. The manifest has 26 breaking and 12 additive entries.
 
