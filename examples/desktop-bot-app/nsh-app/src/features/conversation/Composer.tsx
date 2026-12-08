@@ -269,14 +269,14 @@ export function Composer(props: ComposerProps) {
       </If>
       <View
         testID="conv-composer"
-        class={cn("min-w-0 rounded-[20px] border border-border bg-card pb-2 shadow-sm dark:border-white/10", disabled() && "opacity-60")}
+        class={cn("min-w-0 rounded-3xl border border-border bg-card pb-2 shadow-sm", disabled() && "opacity-60")}
       >
         <InputGroupTextarea
           testID="conv-composer-input"
           ref={(node) => {
             field = node;
           }}
-          class="px-4 pt-3.5 text-[15px] leading-[22px]"
+          class="px-4 pt-3.5 text-base"
           accessibilityLabel={target() === null ? t("conversation.message") : t("conversation.messageThread", { thread: target()!.name })}
           accessibilityHint={fieldHint()}
           placeholder={placeholder()}
@@ -327,7 +327,7 @@ export function Composer(props: ComposerProps) {
             loading={running() ? stopping() : command.busy()}
             disabled={running() ? !props.hostRunning || headerCommand().running !== null : disabled() || !typed()}
             onPress={() => (running() ? void stopSelectedTurn() : trySend())}
-            class="rounded-[10px] ml-1"
+            class="rounded-xl ml-1"
           >
             <Icon name={running() ? "square" : "arrow-up"} />
           </Button>

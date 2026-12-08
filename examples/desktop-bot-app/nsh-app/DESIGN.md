@@ -493,7 +493,7 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
 - **Composer** (owner 2026-12-07, boards P-Chat / P-ComposerPlus / P-ComposerSlash / P-ComposerAt): a wide surface
-  (20 pt radius, `card` fill, faint border and shadow, no focus ring: the caret shows the focus) holding the field
+  (`rounded-3xl`, `card` fill, faint border and shadow, no focus ring: the caret shows the focus) holding the field
   (placeholder "Reply to <Bot>…") and one row under it: a ghost `+` at the left (upload a file or add a folder to the
   Bot's files, open the Bot's Tools tab, start the message with one of its skills), the model chip at the right
   ("Auto", or the picked model and its 思考深度; its popover lists Auto and only the models of the AI the Bot's main runs
