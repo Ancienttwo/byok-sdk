@@ -630,7 +630,7 @@ export class HostedCollaborationStore {
           options.now, boundFor(botId));
         assignThreadProviders(providerState, botId => threadChoices(providerState, botId, config.models, providersFor(botId)));
         // ADR-064 D6: hosted coordinator capability is enforced by the device on the writer offer.
-        const resolveExecution = (turn: Turn) => resolveTurnExecution(providerState, turn, config.models, undefined, providersFor);
+        const resolveExecution = (turn: Turn) => resolveTurnExecution(providerState, turn, config.models, undefined, providersFor, options.now);
         const openBefore = new Set(Object.values(state.turns).filter(turn => !turn.conclusion).map(turn => turn.id));
         const blockedBefore = new Set(Object.values(state.turns).filter(turn => turn.status === 'blocked').map(turn => turn.id));
         const steps: Array<[Turn, SyncStep<ExecutionTemplate>]> = [];

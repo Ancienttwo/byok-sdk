@@ -1658,7 +1658,7 @@ export declare function availableProviders(ledger: LedgerState, state: Collabora
     summary: ProviderSummary;
 }>;
 export declare function assignThreadProviders(state: CollaborationState, providersFor: (botId: string) => readonly Provider[]): void;
-export declare function resolveTurnExecution(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly AvailableProvider[]): ReturnType<ResolveTurnExecution<ExecutionTemplate>>;
+export declare function resolveTurnExecution(state: CollaborationState, turn: Turn, models: Readonly<Record<string, BotExecutionTemplate>>, runtime: BotRuntimeAccess | undefined, providersFor: (botId: string) => readonly AvailableProvider[], now: number): ReturnType<ResolveTurnExecution<ExecutionTemplate>>;
 // ==== @byok-sdk/bot-collaboration dist/retention-vectors.test-support.d.ts ====
 import type { VectorTestApi } from './vector-test-api.js';
 import { type Json } from '@byok-sdk/server/execution-core';
