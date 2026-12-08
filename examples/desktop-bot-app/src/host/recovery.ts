@@ -31,6 +31,8 @@ export interface StartFreshOptions {
   readonly nativeAssetRoot?: string;
   /** Tests inject the device credential backend, as the daemon takes one. */
   readonly deviceCredentials?: DeviceCredentialBackend;
+  /** The user chose Start fresh after a store_not_bound refusal. */
+  readonly replaceOtherStore?: true;
   /** Product builds supply their custody-owning adapter to the Start fresh role. */
   readonly productAccount?: Pick<ProductAccountAdapter, 'unpair'>;
 }
@@ -87,8 +89,8 @@ async function assertKeysConfigurationIdle(hostStorageRoot: string): Promise<voi
  * Host pairs a new device. The moves come first because they can be undone and
  * the clear cannot: a failed move, or a clear the SDK refuses, moves everything
  * back. The SDK binds an enrollment to the content of `device.json`, not to the
- * directory, so the moved store clears as the original would. Nothing is deleted
- * but the enrollment: its `device.json` and its OS credential.
+ * directory, so the moved store clears as the original would. After a
+ * store_not_bound refusal, Start fresh can also discard another store's OS entry.
  */
 export async function startFresh(options: StartFreshOptions): Promise<readonly Move[]> {
   const done = await moveAll(startFreshMoves(options.layout, options.stamp));
@@ -98,10 +100,15 @@ export async function startFresh(options: StartFreshOptions): Promise<readonly M
       try { await options.productAccount.unpair(AbortSignal.timeout(30_000)); }
       catch { throw new Error('Could not clear product account custody'); }
     }
-    if (store !== undefined) await clearDeviceEnrollment(
-      { productId: options.productId, storeDir: store.to, ...(options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }) },
-      options.deviceCredentials === undefined ? undefined : { deviceCredentials: options.deviceCredentials },
-    );
+    if (store !== undefined) {
+      await clearDeviceEnrollment(
+        { productId: options.productId, storeDir: store.to, ...(options.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: options.nativeAssetRoot }) },
+        {
+          ...(options.deviceCredentials === undefined ? {} : { deviceCredentials: options.deviceCredentials }),
+          ...(options.replaceOtherStore ? { replaceOtherStore: true } : {}),
+        },
+      );
+    }
   } catch (error) {
     await moveBack(done, error);
   }
@@ -109,13 +116,16 @@ export async function startFresh(options: StartFreshOptions): Promise<readonly M
 }
 
 /** The re-entered command: one receipt line on stdout; exit 0 only when the stores moved and the enrollment cleared. */
-export async function runStartFreshCommand(args: readonly string[], options: Omit<StartFreshOptions, 'stamp'>): Promise<number> {
-  if (args.length !== 2) throw new Error(`${START_FRESH_COMMAND} takes one argument: the aside stamp`);
+export async function runStartFreshCommand(args: readonly string[], options: Omit<StartFreshOptions, 'stamp' | 'replaceOtherStore'>): Promise<number> {
+  const replaceOtherStore = args.length === 3 && args[2] === '--replace-other-store';
+  if (args.length !== 2 && !replaceOtherStore) {
+    throw new Error(`${START_FRESH_COMMAND} requires the aside stamp and accepts --replace-other-store after a store_not_bound refusal`);
+  }
   const stamp = requireStamp(args, 1, START_FRESH_COMMAND);
   let receipt: StartFreshReceipt;
   try {
     await assertKeysConfigurationIdle(options.layout.hostStorageRoot);
-    receipt = { ok: true, moved: await startFresh({ ...options, stamp }) };
+    receipt = { ok: true, moved: await startFresh({ ...options, stamp, ...(replaceOtherStore ? { replaceOtherStore } : {}) }) };
   } catch (error) {
     const failure = error instanceof MoveBackError ? error.cause : error;
     const code = failure instanceof ByokKeysError || failure instanceof DeviceEnrollmentClearError ? failure.code : 'start_fresh_failed';
