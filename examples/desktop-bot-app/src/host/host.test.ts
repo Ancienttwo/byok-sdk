@@ -763,6 +763,22 @@ describe('desktop Host composition', () => {
         expect(rows.find(model => model.id === 'claude:opus')?.modelUnavailable).toBeUndefined();
         expect(rows.find(model => model.id === 'claude:fable')).toMatchObject({ modelUnavailable: 'plan_required' });
         expect(listModels).toHaveBeenCalledOnce();
+        // A list read once is read again after 5 minutes: a model enabled later (a CLI upgrade) comes back.
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000);
+        try {
+          await view();
+          expect(listModels).toHaveBeenCalledTimes(2);
+          release({ kind: 'ok', models: [
+            { id: 'default', resolvedId: 'opus', displayName: 'Default', effortLevels: ['low', 'medium', 'high'] },
+            { id: 'fable', displayName: 'Fable', effortLevels: ['low', 'high'] },
+          ] });
+          await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:fable'))
+            .toMatchObject({ modelName: 'Fable', effortLevels: ['low', 'high'] }));
+          expect((await view()).models.find(model => model.id === 'claude:fable')?.modelUnavailable).toBeUndefined();
+          expect(listModels).toHaveBeenCalledTimes(2);
+        } finally {
+          clock.mockRestore();
+        }
         const status = host.daemon.status();
         const unavailable = vi.spyOn(host.daemon, 'status').mockReturnValue({ ...status, runtimes: [] });
         try {

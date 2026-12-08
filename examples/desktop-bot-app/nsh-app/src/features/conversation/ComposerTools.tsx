@@ -39,9 +39,13 @@ export function composerChoices(botId: string, botModel: string): { main: Provid
   const coordinator = bot?.coordinator ?? configuration.coordinator ?? botModel;
   const main = view.models.find((model) => model.id === coordinator);
   if (main === undefined) return { main, models: [] };
-  const models = view.models.filter((model) => model.runtime === main.runtime && model.executor && model.admitted
-    && model.effective.status === "classified" && model.effective.enabled && !model.effective.unavailable
-    && bot?.overlays?.[model.id]?.enabled !== false && model.modelUnavailable === undefined);
+  const models = view.models.filter((model) => {
+    if (model.runtime !== main.runtime || !model.executor || !model.admitted || model.modelUnavailable !== undefined) return false;
+    // As K8's `profileFor`: the Bot's overlay over the App's, field by field.
+    const overlay = { ...configuration.overlays?.[model.id], ...bot?.overlays?.[model.id] };
+    return (model.effective.status === "classified" || overlay.classification !== undefined)
+      && overlay.enabled !== false && overlay.unavailable !== true;
+  });
   return { main, models };
 }
 

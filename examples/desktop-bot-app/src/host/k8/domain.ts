@@ -139,32 +139,37 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     watchFacts: watchOptions ? () => watchOptions.facts() : undefined,
   });
   // ADR-064 D6: each composer's model gets its facts from the runtime's own model list, read in the background
-  // (the adapter caches it); until then a model shows no listed facts. A read
-  // that fails or finds the runtime signed out is tried again on a later view, at most once a minute, so signing in
-  // brings the choices without a Host restart.
+  // (the adapter caches it); until then a model shows no listed facts. A read that fails or finds the runtime signed
+  // out is tried again on a later view, at most once a minute, so signing in brings the choices without a Host
+  // restart. A list that was read is read again on a view at most every 5 minutes, so a model the runtime enables
+  // later (after a CLI upgrade, a plan change) comes back without a restart; the old list serves meanwhile.
   const modelLists = new Map<string, readonly RuntimeModelEntry[]>();
-  const modelReads = new Map<string, { pending: boolean; failedAt?: number }>();
+  const modelReads = new Map<string, { pending: boolean; failedAt?: number; readAt?: number }>();
   const MODEL_RETRY_MS = 60_000;
+  const MODEL_REFRESH_MS = 300_000;
   const readModelLists = () => {
     for (const adapter of context.adapters) {
       const runtime = adapter.descriptor.id;
-      if (!adapter.listModels || modelLists.has(runtime)) continue;
+      if (!adapter.listModels) continue;
       const read = modelReads.get(runtime);
-      if (read?.pending === true || (read?.failedAt !== undefined && Date.now() - read.failedAt < MODEL_RETRY_MS)) continue;
-      modelReads.set(runtime, { pending: true });
+      const now = Date.now();
+      if (read?.pending === true || (read?.failedAt !== undefined && now - read.failedAt < MODEL_RETRY_MS)
+        || (read?.readAt !== undefined && now - read.readAt < MODEL_REFRESH_MS)) continue;
+      modelReads.set(runtime, { ...read, pending: true });
       void (async () => {
         try {
           const listed = await adapter.listModels!({ signal: AbortSignal.timeout(30_000) });
           if (listed.kind === 'ok') {
+            const changed = JSON.stringify(modelLists.get(runtime)) !== JSON.stringify(listed.models);
             modelLists.set(runtime, listed.models);
-            modelReads.set(runtime, { pending: false });
-            context.changed();
+            modelReads.set(runtime, { pending: false, readAt: Date.now() });
+            if (changed) context.changed();
             return;
           }
         } catch {
-          // An unreadable list leaves the runtime without listed model facts until the next try.
+          // An unreadable list keeps the last one read (or none) until the next try.
         }
-        modelReads.set(runtime, { pending: false, failedAt: Date.now() });
+        modelReads.set(runtime, { ...modelReads.get(runtime), pending: false, failedAt: Date.now() });
       })();
     }
   };

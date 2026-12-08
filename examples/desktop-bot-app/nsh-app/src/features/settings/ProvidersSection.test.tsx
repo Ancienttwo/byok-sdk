@@ -24,6 +24,7 @@ function model(id: string, label: string, overrides: Partial<ProviderModelView> 
     executor: true,
     effort: false,
     keyProfile: false,
+    admitted: true,
     effective: {
       status: "classified",
       baseSource: "sdk",
