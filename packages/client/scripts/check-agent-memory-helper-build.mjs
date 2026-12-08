@@ -5,7 +5,7 @@ import path from 'node:path';
 import {
   agentMemoryHelperSourceDigest, agentMemoryHelperTargets, artifactName, helperFlags, helperInputVariable,
   helperOutput, helperPin, helperPinText, helperSource, helperToolchain, sha256,
-  verifyAgentMemoryHelperSourceDigest, verifyCommittedHelperPin,
+  verifyAgentMemoryHelperSourceDigest, verifyCommittedHelperPin, windowsLibraryVersions,
 } from './agent-memory-helper-source.mjs';
 import { agentMemoryHelperTargetDigest } from '../src/util/agent-memory-helper-digest.ts';
 
@@ -24,6 +24,7 @@ export function readVerifiedHelperInputs() {
   const entries = {};
   let helperVersion;
   let provenance;
+  let windowsLibraries;
   for (const target of agentMemoryHelperTargets) {
     const directory = path.join(input, artifactName(target.name));
     assert.ok(lstatSync(directory).isDirectory(), `${target.name}: helper input must be a directory`);
@@ -36,6 +37,7 @@ export function readVerifiedHelperInputs() {
     assert.equal(receipt.target, target.name);
     assert.equal(receipt.triple, target.triple);
     assert.equal(receipt.threeBuildsIdentical, true);
+    if (target.name === 'win32-x64') windowsLibraries = windowsLibraryVersions(receipt.linker?.libraryVersions);
     assert.ok(typeof receipt.helperVersion === 'string' && /^\d+$/.test(receipt.helperVersion));
     helperVersion ??= receipt.helperVersion;
     assert.equal(receipt.helperVersion, helperVersion, 'Agent memory helper versions differ among native targets');
@@ -52,8 +54,9 @@ export function readVerifiedHelperInputs() {
     assets.set(target.file, bytes);
     entries[target.name] = entry;
   }
+  const flags = { ...helperFlags, windows: { ...helperFlags.windows, libraryVersions: windowsLibraries } };
   return { assets, manifest: {
-    version: 2, helperVersion, protocol: 4, rustToolchain, flags: helperFlags,
+    version: 2, helperVersion, protocol: 4, rustToolchain, flags,
     sourceDigest, signingPolicy: 'product-resigning-allowed', entries,
   } };
 }

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 
 import {
   agentMemoryHelperSourceDigest, agentMemoryHelperSourceFiles, agentMemoryHelperTargets, artifactName,
   cargoFlags, darwinLinkFlags, deploymentTarget, helperFlags, helperOutput, helperSource, helperToolchain,
-  remapDirectories, sha256, verifyCommittedHelperPin, windowsLinkFlags, xcodeVersion,
+  remapDirectories, sha256, verifyCommittedHelperPin, windowsLibraryVersions, windowsLinkFlags, xcodeVersion,
 } from './agent-memory-helper-source.mjs';
 import { readVerifiedHelperInputs } from './check-agent-memory-helper-build.mjs';
 import { agentMemoryHelperTargetDigest } from '../src/util/agent-memory-helper-digest.ts';
@@ -17,10 +17,50 @@ function run(binary, args, options = {}) {
 }
 
 function cleanCargoEnv() {
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:RUST(?:C|FLAGS|UP_TOOLCHAIN)|CARGO_(?:BUILD_|TARGET_|PROFILE_|ENCODED_RUSTFLAGS|INCREMENTAL)|MACOSX_DEPLOYMENT_TARGET|SDKROOT)/.test(key)));
+  const build = /^(?:RUST(?:C|FLAGS|UP_TOOLCHAIN)|CARGO_(?:BUILD_|TARGET_|PROFILE_|ENCODED_RUSTFLAGS|INCREMENTAL)|MACOSX_DEPLOYMENT_TARGET|SDKROOT)/;
+  const msvc = /^(?:LIB(?:PATH)?$|LINK$|_LINK_$|V(?:C|S)INSTALLDIR$|(?:__)?VSCMD_|VCTools|WindowsSDK|UniversalCRTSdkDir$|UCRTVersion$)/i;
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !build.test(key) && (process.platform !== 'win32' || !msvc.test(key))));
 }
 
-function reproduce(root, target, toolchain) {
+function selectWindowsLibraries() {
+  const programFiles = process.env['ProgramFiles(x86)'];
+  assert.ok(programFiles && path.isAbsolute(programFiles), 'Missing the Visual Studio Installer root');
+  const vswhere = path.join(programFiles, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+  const env = cleanCargoEnv();
+  const installation = run(vswhere, [
+    '-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+    '-property', 'installationPath',
+  ], { env }).trim();
+  assert.ok(path.isAbsolute(installation), 'Visual Studio x64 C++ toolset is unavailable');
+
+  const keys = ['VSCMD_ARG_TGT_ARCH', 'VCToolsInstallDir', 'VCToolsVersion', 'WindowsSdkDir', 'WindowsSDKLibVersion', 'UniversalCRTSdkDir', 'UCRTVersion'];
+  // Read only the values that vcvars64 selected for the native linker search.
+  const command = ['call vcvars64.bat >nul', ...keys.map(key => `set ${key}`)].join(' && ');
+  const output = run('cmd.exe', ['/d', '/s', '/c', command], { cwd: path.join(installation, 'VC', 'Auxiliary', 'Build'), env });
+  const values = Object.fromEntries(keys.map(key => [key, new RegExp(`^${key}=([^\\r\\n]+)`, 'im').exec(output)?.[1].trim()]));
+  assert.equal(values.VSCMD_ARG_TGT_ARCH, 'x64', 'Visual Studio did not select x64 libraries');
+  const versions = windowsLibraryVersions({
+    msvcToolsetVersion: values.VCToolsVersion,
+    windowsSdkVersion: values.WindowsSDKLibVersion?.replace(/[\\/]+$/, ''),
+    ucrtSdkVersion: values.UCRTVersion,
+  });
+  for (const key of ['VCToolsInstallDir', 'WindowsSdkDir', 'UniversalCRTSdkDir']) {
+    assert.ok(values[key] && path.isAbsolute(values[key]), `Visual Studio did not select ${key}`);
+  }
+  assert.equal(path.basename(path.resolve(values.VCToolsInstallDir)), versions.msvcToolsetVersion, 'MSVC library directory does not match the reported toolset');
+  const candidates = [
+    [path.join(values.VCToolsInstallDir, 'lib', 'x64'), 'msvcrt.lib'],
+    [path.join(values.WindowsSdkDir, 'Lib', versions.windowsSdkVersion, 'um', 'x64'), 'kernel32.lib'],
+    [path.join(values.UniversalCRTSdkDir, 'Lib', versions.ucrtSdkVersion, 'ucrt', 'x64'), 'ucrt.lib'],
+  ];
+  const directories = candidates.map(([directory, library]) => {
+    assert.ok(statSync(path.join(directory, library)).isFile(), `Missing ${library} in the selected x64 library directory`);
+    return realpathSync(directory);
+  });
+  return { versions, directories };
+}
+
+function reproduce(root, target, toolchain, windowsLibraries) {
   const env = cleanCargoEnv();
   const cargoHome = path.resolve(env.CARGO_HOME || path.join(homedir(), '.cargo'));
   mkdirSync(cargoHome, { recursive: true });
@@ -45,8 +85,10 @@ function reproduce(root, target, toolchain) {
   } else {
     const sysroot = run('rustc', [`+${toolchain}`, '--print', 'sysroot'], { cwd: root, env }).trim();
     const lld = path.join(sysroot, 'lib', 'rustlib', target.triple, 'bin', 'rust-lld.exe');
-    linker = { lld: run(lld, ['-flavor', 'link', '--version'], { env }).trim() };
-    flags = [...windowsLinkFlags, '-C', `linker=${lld}`];
+    const { versions, directories } = windowsLibraries;
+    env.LIB = directories.join(path.delimiter);
+    linker = { lld: run(lld, ['-flavor', 'link', '--version'], { env }).trim(), libraryVersions: versions };
+    flags = [...windowsLinkFlags, '-C', `linker=${lld}`, ...directories.flatMap(directory => ['-C', `link-arg=/LIBPATH:${directory}`])];
   }
   env.CARGO_ENCODED_RUSTFLAGS = [...remapDirectories.map(([key, destination]) => `--remap-path-prefix=${prefixes[key]}=${destination}`), ...flags].join('\x1f');
   env.CARGO_TARGET_DIR = targetDir;
@@ -110,6 +152,8 @@ function produce(outDir) {
   const toolchain = helperToolchain();
   const sourceDigest = agentMemoryHelperSourceDigest();
   const inputs = agentMemoryHelperSourceFiles(helperSource);
+  const windowsLibraries = process.platform === 'win32' ? selectWindowsLibraries() : undefined;
+  if (windowsLibraries) console.log(`Windows x64 import libraries ${JSON.stringify(windowsLibraries.versions)}`);
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'byok-helper-build-')));
   try {
     const buildPaths = ['checkout', 'first build path', 'second build path'];
@@ -120,7 +164,7 @@ function produce(outDir) {
         mkdirSync(path.dirname(destination), { recursive: true });
         copyFileSync(path.join(helperSource, input), destination);
       }
-      return reproduce(root, target, toolchain);
+      return reproduce(root, target, toolchain, windowsLibraries);
     });
     const [asset, first, second] = builds;
     const different = builds.findIndex(build => !asset.bytes.equals(build.bytes));

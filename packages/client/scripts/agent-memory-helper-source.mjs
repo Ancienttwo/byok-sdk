@@ -30,6 +30,15 @@ export const helperFlags = {
   windows: { linker: 'toolchain rust-lld', rustflags: windowsLinkFlags },
 };
 
+export function windowsLibraryVersions(libraries) {
+  const { msvcToolsetVersion, windowsSdkVersion, ucrtSdkVersion } = libraries ?? {};
+  const sdkVersion = /^\d+\.\d+\.\d+\.\d+$/;
+  assert.ok(typeof msvcToolsetVersion === 'string' && /^\d+\.\d+\.\d+$/.test(msvcToolsetVersion), 'Expected an exact MSVC toolset version');
+  assert.ok(typeof windowsSdkVersion === 'string' && sdkVersion.test(windowsSdkVersion), 'Expected an exact Windows SDK library version');
+  assert.ok(typeof ucrtSdkVersion === 'string' && sdkVersion.test(ucrtSdkVersion), 'Expected an exact UCRT SDK library version');
+  return { msvcToolsetVersion, windowsSdkVersion, ucrtSdkVersion };
+}
+
 export function helperToolchain(source = helperSource) {
   const text = readFileSync(path.join(source, 'rust-toolchain.toml'), 'utf8');
   const version = /^channel = "(\d+\.\d+\.\d+)"$/m.exec(text)?.[1];
