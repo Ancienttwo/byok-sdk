@@ -308,7 +308,6 @@ export {
 export type {
   MessageType,
   RuntimeId,
-  RequestOrigin,
   HarnessSelection,
   SelectionMode,
   RuntimeCapabilities,

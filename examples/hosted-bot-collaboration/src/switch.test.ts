@@ -42,7 +42,7 @@ const dueAt = async (scope: string) => (await opened!.pool.query<{ due_at: strin
   [storedKey(scope)])).rows[0]!.due_at;
 const queued = (state: CollaborationState, id: string) => {
   const thread = state.threads[mainThreadId('main')]!;
-  state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: id, hop: 0, status: 'queued', authority: 'owner' };
+  state.turns[id] = { id, root: id, botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: id, hop: 0, status: 'queued', authority: 'owner' };
 };
 /** The seeded Main Bot runs on `device`, bound to H. `turns` are its queued Turns. */
 async function bound(...turns: string[]): Promise<string> {
@@ -114,7 +114,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H owner switch on real Postgres (#9
     const scope = await bound();
     await store().beginSwitch(scope, 'device', 'L', 1);
     const frozen = await store().dump(scope);
-    const input = { kind: 'input' as const, origin: 'local' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' as const };
+    const input = { kind: 'input' as const, threadId: mainThreadId('main'), key: 'k', request: 'Work', sender: 'owner' as const };
     await expect(store().commit(scope, { scope, commandId: randomUUID(), command: input }, clock, { requireBinding: true }))
       .rejects.toEqual(switching('L', 2));
     const owner: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conversation: { kind: 'direct', id: 'main' },

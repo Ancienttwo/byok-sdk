@@ -61,20 +61,19 @@ const declineReason = (sent: Envelope[]): string | undefined => {
 };
 
 describe('fileScope for memory-reader attempts (#1422)', () => {
-  it('admits a cloud reader under the read-only guard, refuses native shell and keeps the trusted MCP allow rule', async () => {
+  it('refuses an unapproved shell call and honors an explicit MCP allow for a non-interactive reader', async () => {
     const adapter = new GateCapturingAdapter();
     const sent: Envelope[] = [];
     const runner = makeRunner(adapter, sent, { toolAuthorization: () => ({
-      default: 'auto', onAsk: 'prompt',
+      default: 'auto', onAsk: 'refuse',
       rules: { allowWithoutAsking: [
-        { id: 'local-shell', match: { toolName: 'bash' } },
         { id: 'read-feed', match: { mcpServer: 'feed', mcpTool: 'read' } },
       ] },
     }) });
     await runner.handleEnvelope(createEnvelope('task.offer', {
       target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER,
       instruction: 'read memory', homeAccess: 'memory-reader',
-    }, { taskId: 'cloud-reader', seq: 1 }), 'cloud');
+    }, { taskId: 'non-interactive-reader', seq: 1 }));
 
     const started = adapter.inputs[0]!;
     const gate = started.toolAuthorization!;

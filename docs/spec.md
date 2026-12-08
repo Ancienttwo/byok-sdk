@@ -3298,8 +3298,7 @@ D2), while keeping runtime-contract verification that selected skills reach the
 model. When a Host's `resolveOfferOptions` returns `cloudflareCli`
 (`{ binDir, skillId, skillDir }`) for an offer, the daemon validates it once,
 prepends `binDir` to task `PATH` and stages the `skillDir` skill as `skillId`
-on ordinary local `memory-reader` offers; cloud-origin offers get neither
-(ADR-058 D1, ADR-065 O2).
+on ordinary `memory-reader` offers (ADR-058 D1).
 
 There is no compatibility path for the older skill seams:
 `runtimes.pi.agentSkillPaths` and `PiAdapterOptions.agentSkillPaths` are
@@ -3619,16 +3618,11 @@ parallel as `memory-reader` workers:
     owner-authority `main` Turns. On first run, the Host creates one initial Bot
     named **Captain**, which is the Main Bot (with a general coordinator
     persona; renameable by the user), and the user defines any additional Bots.
-- **Format and versions.** Outcome contract `bot-turn-outcome.v3`; K8 ledger
-  format `K8_FORMAT = 9` (shipping #2856 and #2847 together, incorporating
-  parallel threads, the two-way mailbox,
-  reactions of #2751, [K8 watches](#k8-watches-adr-059),
-  [card connector](#k8-confirmation-card-connector-adr-058-d2) runs and
-  per-root cost/time budgets); hosted example store `STORE_VERSION = 8`; owner
-  switch export `SWITCH_EXPORT_VERSION = 4`. Older ledger, store and export
-  formats fail closed (`HostStoreFormatError`) with no migrators. Desktop store
-  schema is `SCHEMA_VERSION = 14` and desktop bridge is `BRIDGE_VERSION = 24`
-  with no migrators. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
+- **Format and versions.** Outcome contract `bot-turn-outcome.v3`. Removing
+  request origin (#2938) sets the K8 ledger to format 10, the hosted example
+  store to version 9, and the owner switch export to version 5. Older formats
+  fail closed without migrators. Desktop store schema is 14 and the shell/Host
+  bridge is version 29. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
   for provider selection and quota rules.
 
 ## Runtime accounts (ADR-066)
@@ -3712,12 +3706,8 @@ toolset status and reload results cover only `mcpToolsets`. CLI config files
 refuse `hostReservedToolsets` and `readerToolsetDefaults`. An embedded Host
 that owns the server names reserved ids explicitly in `requiredToolsets`, or
 lists them in `DaemonConfig.readerToolsetDefaults` (each id must exist in
-`hostReservedToolsets`) to attach them to local ordinary `memory-reader`
-offers without adding them to wire `requiredToolsets`. Cloud-origin offers get
-no `readerToolsetDefaults` (no `agent-browser`, no `cua-driver`, read tools
-included) and decline an explicit `requiredToolsets` request for any
-`readerToolsetDefaults` id before claim with `tool_authorization_unsupported`
-(ADR-065 O2). Admission resolves both from the same registry snapshot as user
+`hostReservedToolsets`) to attach them to ordinary `memory-reader`
+offers without adding them to wire `requiredToolsets`. Admission resolves both from the same registry snapshot as user
 toolsets, wraps HTTP, `env`-bearing, `approveTools`-mediated, and per-offer
 permission-mediated servers behind the per-task `McpLoopbackGateway`, and
 records their selected servers in the live task's MCP observation index.
@@ -3867,13 +3857,12 @@ toolset observation and `adapter.prepare()`.
   never hides tools outside `approveTools` nor rejects them with JSON-RPC
   `-32602`. Instead, every gateway-mediated server runs through the single
   per-tool Host permission layer (`HostMcpToolRule { server, tool, access?,
-  decision? }`), using `DaemonOfferOptions.mcpToolRules` returned per trusted
-  `origin` by `DaemonConfig.resolveOfferOptions` when per-offer mediation is
+  decision? }`), using `DaemonOfferOptions.mcpToolRules` returned for each offer by `DaemonConfig.resolveOfferOptions` when per-offer mediation is
   active, or turning non-empty `approveTools` entries into `decision: 'allow'`
   Host rules when mediating a direct server without per-offer mediation:
-  - On gateway-mediated direct servers under local offers outside
+  - On gateway-mediated direct servers outside
     `'tools-off'` coordinator mode, `tools/list` lists every upstream tool.
-    `decision: 'deny'` denies before dispatch. For local controlled
+    `decision: 'deny'` denies before dispatch. For controlled
     `readerToolsetDefaults` servers declaring `taskContext: true` that have
     rules registered on that server, undeclared tools deny fail-closed while
     explicit `decision: 'allow'` non-`high-risk` calls pass directly to the
@@ -3889,17 +3878,6 @@ toolset observation and `adapter.prepare()`.
   - Under `'tools-off'` coordinator offers,
     `tools/list` exposes only tools declared `access: 'read'` and `tools/call`
     denies non-read or high-risk calls before dispatch.
-  - Under cloud-origin offers (`origin: 'cloud'`, read-only mode with
-    `onAsk: 'refuse'`), `tools/list` exposes tools declared `access: 'read'` and
-    leaves unclassified tools on gateway-mediated direct servers declaring
-    `approveTools` listed (hiding non-read tools and unclassified tools on
-    servers without `approveTools`).
-    Normal-risk `access: 'read'` tools (not set to `decision: 'ask'`) run
-    without asking; classified non-read or high-risk calls are denied before
-    dispatch; and any unclassified call or `decision: 'ask'` call enters the
-    `ask` path and is immediately refused through `onAsk: 'refuse'`
-    (`tool_authorization_denied`, `cloud_confirmation_unavailable`, zero
-    approval waits).
 - **Bounded Gemini schema normalization.** For `agy`, `TaskRunner` selects
   `schemaDialect: 'gemini'`, running `normalizeMcpToolSchemaForGemini`
   (`packages/client/src/mcp/schema-normalizer.ts`) on `inputSchema` and
@@ -4205,8 +4183,7 @@ direct servers carrying non-empty `approveTools` without an `allowedTools`
 filter or `-32602` rejections: every tool is listed (apart from tools classified
 non-read on read-only offers), `approveTools` entries become Host rules
 (`decision: 'allow'`) that run without asking when per-offer `mcpToolRules` are
-not supplied, and unclassified tools ask locally or refuse through
-`onAsk: 'refuse'` on cloud offers (ADR-058 D1, ADR-065 D4a–D4b). Codex
+not supplied, and unclassified tools follow the Host's `onAsk` policy (ADR-058 D1, ADR-065 D4a–D4b). Codex
 checks the CLI version during admission for an offer carrying toolsets.
 
 **A CLI tool is an MCP stdio toolset.** The wire carries a logical id and
@@ -6103,11 +6080,8 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     `<hostStorageRoot>/tools/<kind>` for enabled backends. On macOS the shell
     checks Accessibility and Screen Recording access for computer use (#2883).
   - `agent-browser` and Cua Driver are registered in
-    `DaemonConfig.hostReservedToolsets` and attached to local ordinary
-    `memory-reader` offers via `DaemonConfig.readerToolsetDefaults` (cloud-origin
-    offers receive no `readerToolsetDefaults`, read tools included, and decline
-    explicit requests for them with `tool_authorization_unsupported`; ADR-065
-    O2) behind the isolated `byok-effects-runner` process (separate process group
+    `DaemonConfig.hostReservedToolsets` and attached to ordinary
+    `memory-reader` offers via `DaemonConfig.readerToolsetDefaults` behind the isolated `byok-effects-runner` process (separate process group
     on POSIX,
     kill-on-close Job Object on Windows, filtered environment, no secrets). The
     runner verifies required tool names via `tools/list`, enforces per-tool
@@ -6129,10 +6103,10 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     (requiring Node because `cloudflare.config.ts` does not support Bun) and
     in the background after the Host has opened its stores, so start never
     waits on it. Once it is ready, `resolveOfferOptions` returns
-    `cloudflareCli` (`{ binDir, skillId, skillDir }`) and ordinary local
+    `cloudflareCli` (`{ binDir, skillId, skillDir }`) and ordinary
     `memory-reader` offers get `binDir` prepended to `PATH` and `skillId`
     (`cloudflare-cli`) staged into each runtime's native skill directory;
-    offers made before that, and cloud-origin offers, get neither.
+    offers made before provisioning completes get neither.
   - Built-in MCP tools remain governed by the Host per-tool `allow` / `ask` /
     `deny` policy, and `cf` writes follow Host `ask` on custody/card paths and
     Claude Code/Pi native shells (or runtime sandbox/mode on Codex/agy).
@@ -6266,9 +6240,8 @@ product meter. Downstream Hosts supply those extensions through
   local paths stays on the computer. A forbidden call returns
   `remote_method_forbidden` with a `setupHint` naming the local destination.
 - Remote subscribers receive current Host state, change hints and live draft
-  revisions for threads followed through `board.view`. HostStore stays at
-  schema 14, K8 at format 9 and the
-  local shell/Host bridge at version 29.
+  revisions for threads followed through `board.view`. The local shell/Host bridge
+  uses version 29.
 - Inbound MCP uses a dedicated loopback listener and per-key MCP sessions.
   The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.
   The Host returns a key once and stores a salted digest. Revocation closes
@@ -6277,31 +6250,16 @@ product meter. Downstream Hosts supply those extensions through
 - Usage reads quota through the runtime adapter and passes validated product
   meter rows to the renderer. The Turn sink reads SDK device terminal evidence
   during K8 projection delivery. Sinks deduplicate retries by task ID.
-- Reserved product toolsets are read-only bridge rows. `permissions.json`
-  stores mutable cloud-origin rule overrides. Cloud effects and confirmation
-  stay locked off (ADR-065 O2), and `DaemonConfig.resolveOfferOptions` receives
-  the trusted `origin` so the Host returns MCP tool rules per origin (product
-  toolsets contribute rules only to their allowed origins, while external-effect
-  rules stay local, ADR-065 D4a–D4b).
-- K8 format 9 persists `RequestOrigin` on user inputs and Turns. Both desktop
-  and paired remote owner input enter as `local`. `cloud` remains an explicit
-  restricted origin for SDK callers and stored K8 work. The desktop has no
-  production ingress that originates new `cloud` work by default. Input replay
-  and batches are scoped by origin. Derived Turns stay cloud-origin if any
-  parent was cloud-origin, including a local answer or forward.
-- Cloud Turns freeze with read-only Agent memory and only toolsets allowed for
-  their origin. Product toolset declarations and the owner's
-  `permissions.json` selection determine attachment. User toolsets start
-  disabled for cloud. Cloud outcomes and prompts omit confirmation and
-  routine mutations. If a frozen schema still admits a confirmable action,
-  K8 publishes `Turn.refusal` with code `cloud_confirmation_unavailable`
-  without creating a card. The usage sink receives the stored Turn origin.
-- The Desktop Host resolves origin from the K8 task and Agent identities
-  before the daemon selects MCP tools or applies the reader guard. Cloud
-  resources obey the owner's workspace setting and mount read-only. The
-  daemon declines cloud work outside the ordinary Pi reader guard before
-  claim. Hosts that cannot supply trusted origin to daemon admission refuse
-  cloud Turns before submitting them.
+- Reserved product toolsets are read-only bridge rows. `permissions.view`
+  returns the revision, locked product toolsets and current per-tool decisions.
+  `permissions.setToolDecision` atomically stores owner overrides in
+  `host/permissions.json` (schema 2). The daemon resolves MCP tool rules for
+  each offer using those decisions and the Bot's selected toolsets. Tool
+  approvals use the ordinary owner approval path.
+- [#2938](https://github.com/Ancienttwo/byok-sdk/issues/2938) removed request
+  origin from K8 input, batching, Turn projections, offer admission and usage
+  reports. K8 ledger format 10, hosted scope version 9 and switch export
+  version 5 reject previous formats under ADR-057's zero-migrator policy.
 
 ## K8 model profiles and provider selection (ADR-064)
 
@@ -6430,8 +6388,8 @@ never holds the K8 pass ([ADR-058](adr/ADR-0058-external-effect-tools.md) D2, #2
 - A card starts at most once; no exactly-once external effect is claimed. The
   synchronous `connector(id, action, draft, signal)` contract and
   `connectorTimeoutMs` are removed in the local Host and the hosted example.
-- Card run records persist under the current K8 ledger format (`K8_FORMAT = 9`)
-  and hosted example store (`STORE_VERSION = 8`); earlier formats fail closed at
+- Card run records persist under the current K8 ledger format (`K8_FORMAT = 10`)
+  and hosted example store (`STORE_VERSION = 9`); earlier formats fail closed at
   open with no migrator.
 - The local Host replaces its outcome offer at run time with
   `setOffer(offer)` (#2714), for example when the owner connects or disconnects
@@ -6897,8 +6855,7 @@ reached through the existing gate.
   tool call executes, the adapter asks the daemon gate. Ordinary calls run
   without asking. Rules can upgrade an ordinary call or allow an otherwise
   high-risk call. With `onAsk: 'refuse'`, a call that still requires approval
-  returns `tool_authorization_denied` with reason prefix
-  `cloud_confirmation_unavailable` and emits the regular decision audit. The
+  returns `tool_authorization_denied` and emits the regular decision audit. The
   same refusal answers a Host MCP rule that asks and
   `Daemon.requestToolAuthorization` for that task, so the disposition creates
   zero approval waits. The default `onAsk: 'prompt'`
@@ -6932,30 +6889,9 @@ it never runs ungated, and no third mode exists. Current coverage:
 | dsh | Declined before claim | No pre-execution hook; the native bridge has no approval channel, so dsh refuses every approval request and returns it to the model as a tool error |
 | agy | Declined before claim | No pre-execution hook; a permission request covers only files outside the workspace |
 
-The local ingress can attach `RequestOrigin` (`local` or `cloud`) to the task
-facts seen by the daemon's policy resolver and passes that trusted `origin` to
-`DaemonConfig.resolveOfferOptions` so the Host can return per-origin
-`DaemonOfferOptions` such as MCP tool rules (for example, scoping product
-toolset rules to allowed origins and keeping external-effect rules local;
-ADR-065 D4a–D4b). A cloud-origin offer always runs with `onAsk: 'refuse'` and
-only under the daemon's internal reader guard: an ordinary Pi `memory-reader`
-attempt on the RPC lane, where the Agent home and every Host resource folder are
-read-only and writes stay in the attempt's run directory. Any other offer
-declines before claim with `cloud_runtime_enforcement_unsupported`. Cloud-origin
-offers receive no `DaemonConfig.readerToolsetDefaults` (no `agent-browser`, no
-`cua-driver`, read tools included) and decline an explicit `requiredToolsets`
-request for a `readerToolsetDefaults` id before claim with
-`tool_authorization_unsupported` (ADR-065 O2). Cloud gates refuse calls that
-need approval and allow only explicitly trusted MCP rules to admit tools outside
-the scoped file-tool boundary: on Host-mediated MCP servers, tools a
-`HostMcpToolRule` classifies as `read` run without asking (unless marked
-`decision: 'ask'` or high-risk), tools classified non-read stay hidden and
-denied, and on gateway-mediated direct servers declaring `approveTools`,
-unclassified tools remain listed rather than hidden or rejected with `-32602`
-and are refused through `onAsk: 'refuse'` (`tool_authorization_denied`,
-`cloud_confirmation_unavailable`, zero approval waits; ADR-058 D1, ADR-065
-D4a–D4b). The Host supplies the trusted origin independently of the task
-payload.
+An embedded Host can use `DaemonConfig.resolveOfferOptions` to supply MCP
+rules and resource folders for a task. The resolver receives the task and
+Agent identities.
 
 Classification is one function (`classifyToolCall`) used by both modes. The
 precedence is **Always Ask > sensitive-path floor > Allow without Asking >
@@ -7085,8 +7021,7 @@ still reach any file, network or local resource the OS user can.
   `--add-dir`; non-Git folders decline before claim on agy with
   `unsupported_input` / `resource_folder_requires_git_on_agy`, and non-reader,
   prepared or non-supporting adapters decline before claim with
-  `unsupported_input`). Read-only entries use the source directory. Cloud-origin
-  reader offers give every resource read access. When a writable resource folder
+  `unsupported_input`). Read-only entries use the source directory. When a writable resource folder
   is a Git repository, each thread operates in a detached Git worktree inside its run
   directory at `<runDir>/.byok-resource-worktrees/<sha256(source)>` (reclaimed
   under the idle home lease after unpinning via
@@ -7111,11 +7046,9 @@ bundled-runtime isolation options; `createDaemonWithAdapters` configures
 injected adapters directly. Host-only options (`hostReservedToolsets`,
 `readerToolsetDefaults`, `resolveOfferOptions`) are accepted
 only in embedded Hosts and refused in CLI config files: `readerToolsetDefaults`
-attaches only to local ordinary `memory-reader` offers (cloud-origin offers
-never attach them and decline explicit requests with
-`tool_authorization_unsupported`; ADR-065 O2), and `resolveOfferOptions`
-receives the trusted `origin` alongside `taskId` and `agentRef` so the Host can
-return MCP tool rules per origin (ADR-065 D4a–D4b). Default concurrency
+attaches only to ordinary `memory-reader` offers. `resolveOfferOptions`
+receives `taskId` and `agentRef` and can return per-offer MCP tool rules
+(ADR-065 D4a–D4b). Default concurrency
 limits are `DEFAULT_MAX_CONCURRENT_TASKS = 16` (`DEVICE_CONCURRENCY = 16`) per
 daemon and `DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8` per Agent
 home (matching `BOT_THREAD_CONCURRENCY = 8`; ADR-057 D3). An embedded Host pins

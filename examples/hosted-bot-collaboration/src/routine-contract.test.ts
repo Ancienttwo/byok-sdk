@@ -80,7 +80,7 @@ async function hostedSubject(): Promise<RoutineSubject> {
     },
     input: async (key, request) => {
       const result = await store().commit(scope, { scope, commandId: hash(['input', mainThreadId('main'), key]),
-        command: { kind: 'input', origin: 'local' as const, threadId: mainThreadId('main'), key, request, sender: 'owner' } }, hostClock);
+        command: { kind: 'input', threadId: mainThreadId('main'), key, request, sender: 'owner' } }, hostClock);
       await run();
       return turnOf(result);
     },

@@ -37,7 +37,7 @@ async function setup(options: Partial<BotOptions> = {}) {
 it('selects a declared recent window, summarizes outcomes and includes only current routine definitions', () => {
   const state = stateOf({});
   const thread = addMainThread(state, 'main', 0);
-  for (let n = 0; n < 20; n++) state.turns[`turn-${n}`] = { id: `turn-${n}`, root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: `request-${n}`,
+  for (let n = 0; n < 20; n++) state.turns[`turn-${n}`] = { id: `turn-${n}`, root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: `request-${n}`,
     hop: 0, status: 'succeeded', outcome: { delegate: [{ to: 'main', title: 'Task', request: 'full-document-must-stay-out' }] } };
   state.rejected.push({ botId: 'main', threadId: mainThreadId('main'), taskId: 'old', action: 'delegate', reason: 'seen', consumedBy: 'old-turn' }, { botId: 'main', threadId: mainThreadId('main'), taskId: 'new', action: 'delegate', reason: 'unseen' });
   // An idle routine switches to its update at once, so the K4 row holds only the current definition.
@@ -103,7 +103,7 @@ it('reserves rejected feedback in frozen input and releases it when the executio
 it('reduces older history with an explicit notice when the current request fits', () => {
   const state = stateOf({});
   const thread = addMainThread(state, 'main', 0);
-  for (let n = 0; n < 2; n++) state.turns[`large-${n}`] = { id: `large-${n}`, root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const,
+  for (let n = 0; n < 2; n++) state.turns[`large-${n}`] = { id: `large-${n}`, root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user',
     request: 'x'.repeat(18_000), hop: 0, status: 'succeeded' };
   const handoff = { recentBytes: 20_000, earlyBytes: 0, totalBytes: 24_000 };
   const context = contextPack(state, 12, undefined, undefined, undefined, undefined, undefined, undefined, handoff);
@@ -112,9 +112,9 @@ it('reduces older history with an explicit notice when the current request fits'
   expect(context.historyWindow.notice).toBe('Earlier history was omitted.');
   expect(context.history.recent.map(row => row.meta)).toEqual([expect.objectContaining({ id: 'large-1' })]);
   // #1446: the notice that `history` adds stays inside the budget, or the window reports that it does not.
-  const old = contextTurns(Array.from({ length: 30 }, (_, n) => ({ id: `old-${n}`, root: 'root', threadId: 'thread', source: 'user', origin: 'local' as const, request: 'x'.repeat(100), hop: 0, status: 'succeeded', outcomeSummary: [] })), 'thread');
+  const old = contextTurns(Array.from({ length: 30 }, (_, n) => ({ id: `old-${n}`, root: 'root', threadId: 'thread', source: 'user', request: 'x'.repeat(100), hop: 0, status: 'succeeded', outcomeSummary: [] })), 'thread');
   for (let size = 3700; size < 3830; size++) {
-    const current = { id: 'now', root: 'now', threadId: 'thread', source: 'user' as const, origin: 'local' as const, request: 'x'.repeat(size), hop: 0, status: 'queued' as const, outcomeSummary: [] };
+    const current = { id: 'now', root: 'now', threadId: 'thread', source: 'user' as const, request: 'x'.repeat(size), hop: 0, status: 'queued' as const, outcomeSummary: [] };
     const { history, ...rest } = historyPack({ turns: [...old, current], cards: [], questions: [], rejected: [{ botId: 'main', threadId: mainThreadId('main'), taskId: 'task', action: 'delegate', reason: 'hop_limit' }] },
       12, 'now', 4096, true, {}, {}, [], { recentBytes: 1024, earlyBytes: 0, totalBytes: 2048 });
     expect(history.omittedTurns).toBeGreaterThan(0);
@@ -122,7 +122,7 @@ it('reduces older history with an explicit notice when the current request fits'
     expect(Buffer.byteLength(JSON.stringify(rest)) + size <= 4096 || rest.historyWindow.metadataOverBudget).toBe(true);
   }
   // #1318: an injected reply counts in the same budget. The oldest whole row goes; no reply is cut.
-  const rows = contextTurns(['r0', 'r1'].map(id => ({ id, root: id, threadId: 'thread', source: 'user', origin: 'local' as const, request: 'short', hop: 0, status: 'succeeded', outcomeSummary: [],
+  const rows = contextTurns(['r0', 'r1'].map(id => ({ id, root: id, threadId: 'thread', source: 'user', request: 'short', hop: 0, status: 'succeeded', outcomeSummary: [],
     reply: 'y'.repeat(18_000) })), 'thread');
   const injected = historyPack({ turns: rows, cards: [], questions: [], rejected: [] }, 12, undefined, undefined, undefined, undefined, undefined, undefined, handoff);
   expect(Buffer.byteLength(JSON.stringify(injected))).toBeLessThanOrEqual(32 * 1024);
@@ -144,9 +144,9 @@ it('admits a new turn after large settled cards and questions fill the history',
     state.questions.pending = { id: 'pending', turnId: 'old-0', value: { question: 'answer this', answerKind: 'text' } };
     for (let n = 0; n < 40; n++) {
       const id = `old-${n}`;
-      state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'old request', hop: 0, status: 'succeeded', conclusion: 'succeeded' };
+      state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'old request', hop: 0, status: 'succeeded', conclusion: 'succeeded' };
       const reply = hash(['action_result', id]);
-      state.turns[reply] = { id: reply, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'action_result', origin: 'local' as const, request: 'old result', hop: 0, status: 'succeeded', conclusion: 'succeeded' };
+      state.turns[reply] = { id: reply, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'action_result', request: 'old result', hop: 0, status: 'succeeded', conclusion: 'succeeded' };
       state.cards[id] = { id, turnId: id, state: 'confirmed', expiresAt: Date.now() + 86_400_000,
         action: { action: 'send_message', summary: 'Send', draft: { text: '😀'.repeat(1000) } }, result: { sent: true }, decisionReported: true };
       state.questions[id] = { id, turnId: id, value: { question: 'x'.repeat(1000), answerKind: 'text' }, answer: 'x'.repeat(1000) };
@@ -177,7 +177,7 @@ it('admits a new turn after large settled cards and questions fill the history',
 it('bounds pending context too and counts pending omissions without hiding the current request', () => {
   const state = stateOf({});
   const thread = addMainThread(state, 'main', 0);
-  state.turns.current = { id: 'current', root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'small request', hop: 0, status: 'queued' };
+  state.turns.current = { id: 'current', root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: 'small request', hop: 0, status: 'queued' };
   for (let n = 0; n < 20; n++) {
     const id = `pending-${n}`;
     state.cards[id] = { id, turnId: 'old', state: 'pending', expiresAt: Date.now() + 86_400_000,
@@ -283,7 +283,7 @@ it('keeps a released blocked room seat unadmitted after a restart with a larger 
 it('leaves a turn with a missing Bot unadmitted without a fixed-point spin', async () => {
   await setup();
   ledger!.transaction(s => {
-    stateOf(s.application).turns.orphan = { id: 'orphan', root: 'orphan', botId: 'missing', source: 'user', origin: 'local' as const,
+    stateOf(s.application).turns.orphan = { id: 'orphan', root: 'orphan', botId: 'missing', source: 'user',
       request: 'Unadmitted', hop: 0, status: 'queued' };
   });
   await bot!.drain();

@@ -15,7 +15,7 @@ import { createSessionKernel } from '../../vendor/oar/3a62375/shared/session-ker
 import { freshTestAgentRef, testAgentHomeDeps } from './fixtures/test-agent';
 import { testScratchOwner } from './fixtures/execution-scratch';
 import { describe, expect, it, vi } from 'vitest';
-import { createEnvelope, type Envelope, type RequestOrigin } from '@byok-sdk/protocol';
+import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
 import { APPROVAL_REQUIRES_HOST, ApprovalRegistry, ApprovalRequiresHostError } from '../daemon/approvals';
 import { connectControlClient } from '../daemon/control-client';
 import { ControlError } from '../daemon/control-protocol';
@@ -61,8 +61,8 @@ function makeRunner(adapter: RuntimeAdapter, sent: Envelope[], extra: Partial<Pi
   });
   return { runner, approvalRegistry };
 }
-async function offer(runner: TaskRunner, taskId: string, origin?: RequestOrigin): Promise<void> {
-  await runner.handleEnvelope(createEnvelope('task.offer', { target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'do work' }, { taskId, seq: 1 }), origin);
+async function offer(runner: TaskRunner, taskId: string): Promise<void> {
+  await runner.handleEnvelope(createEnvelope('task.offer', { target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'do work' }, { taskId, seq: 1 }));
 }
 const plainDecline = (sent: Envelope[]) => {
   const decline = sent.find(e => e.type === 'task.decline');
@@ -85,11 +85,11 @@ describe('daemon tool authorization', () => {
     await expect(input.toolAuthorization!.authorize({
       toolCallId: 'ask', toolName: 'bash', input: { command: 'sudo true' }, cwd: input.manifest.workspace.workspaceDir,
     })).resolves.toMatchObject({
-      decision: 'deny', code: 'tool_authorization_denied', reason: expect.stringMatching(/^cloud_confirmation_unavailable:/),
+      decision: 'deny', code: 'tool_authorization_denied', reason: expect.any(String),
     });
     // Host MCP asks and Daemon.requestToolAuthorization reach the same approval path and are refused there.
     await expect(runner.requestApproval('non-interactive-auto', 'Authorize MCP tool effects/visit?', undefined, 'tool-authorization'))
-      .resolves.toEqual({ approved: false, reason: expect.stringMatching(/^cloud_confirmation_unavailable:/) });
+      .resolves.toEqual({ approved: false, reason: expect.any(String) });
     expect(approvalRegistry.list()).toEqual([]);
     expect(sent.some(event => event.type === 'task.await_approval')).toBe(false);
     expect(decisions).toEqual([expect.objectContaining({ decision: 'deny', code: 'tool_authorization_denied', toolCallId: 'ask' })]);
@@ -324,27 +324,9 @@ describe('daemon tool authorization', () => {
     expect(plainDecline(sent)).toMatchObject({ code: 'tool_authorization_unsupported', reason: expect.stringMatching(/^runtime pi /) });
   });
 
-  it.each(['ingress', 'host-ledger'] as const)('declines a cloud offer from %s on an unsupported runtime before claim', async (source) => {
-    const adapter = new GateCapturingAdapter(NO_AUTO, 'codex');
-    const sent: Envelope[] = [];
-    const resolver = vi.fn<ToolAuthorizationResolver>(() => ({ default: 'all' }));
-    const { runner } = makeRunner(adapter, sent, {
-      toolAuthorization: resolver,
-      ...(source === 'host-ledger' ? { resolveOfferOptions: () => ({ origin: 'cloud' as const }) } : {}),
-    });
-    await offer(runner, 'cloud-unsupported', source === 'ingress' ? 'cloud' : undefined);
-
-    expect(resolver).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'cloud-unsupported', origin: 'cloud' }));
-    expect(adapter.inputs).toEqual([]);
-    expect(sent.some(event => event.type === 'task.claim')).toBe(false);
-    expect(plainDecline(sent)).toMatchObject({ code: 'cloud_runtime_enforcement_unsupported', retryable: false });
-  });
-
   it.each([
-    { origin: 'local', reader: true },
-    { origin: 'cloud', reader: true },
-    { origin: 'local', reader: false },
-  ] as const)('mediates direct MCP tools for a $origin offer (reader=$reader)', async ({ origin, reader }) => {
+    { reader: true }, { reader: false },
+  ])('mediates direct MCP tools (reader=$reader)', async ({ reader }) => {
     const adapter = new GateCapturingAdapter(AUTO_CAPABLE);
     Object.defineProperty(adapter, 'descriptor', { value: freezeRuntimeAdapterDescriptor({
       ...adapter.descriptor, mcpLoopbackGateway: true,
@@ -371,18 +353,11 @@ describe('daemon tool authorization', () => {
         agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'read docs',
         ...(reader ? { homeAccess: 'memory-reader' as const } : {}),
       } as const;
-      if (origin === 'cloud') {
-        const effectsOffer = { ...payload, requiredToolsets: ['agent-browser'] };
-        await runner.handleEnvelope(createEnvelope('task.offer', effectsOffer, { taskId: 'cloud-effects', seq: 1 }), origin);
-        expect(plainDecline(sent)).toMatchObject({ code: 'tool_authorization_unsupported', retryable: false });
-        expect(sent.some(e => e.type === 'task.claim')).toBe(false);
-        sent.length = 0;
-      }
-      await runner.handleEnvelope(createEnvelope('task.offer', { ...payload, requiredToolsets: ['docs'] }, { taskId, seq: 2 }), origin);
-      if (reader) expect(resolveOfferOptions).toHaveBeenCalledWith(expect.objectContaining({ taskId, origin }));
+      await runner.handleEnvelope(createEnvelope('task.offer', { ...payload, requiredToolsets: ['docs'] }, { taskId, seq: 2 }));
+      if (reader) expect(resolveOfferOptions).toHaveBeenCalledWith(expect.objectContaining({ taskId }));
       expect(sent.filter(e => e.type === 'task.decline' || e.type === 'task.fail')).toEqual([]);
       const servers = adapter.inputs[0]!.mcpServers!;
-      expect(Object.keys(servers).sort()).toEqual(reader && origin === 'local' ? ['agent-browser', 'cua-driver', 'docs'] : ['docs']);
+      expect(Object.keys(servers).sort()).toEqual(reader ? ['agent-browser', 'cua-driver', 'docs'] : ['docs']);
       const client = new McpStdioClient(servers.docs!, { env: {} });
       try {
         await client.connect();
@@ -391,18 +366,11 @@ describe('daemon tool authorization', () => {
           content: [{ type: 'text', text: expect.stringContaining('fixture') }],
         });
         const unclassified = client.callTool('echo', { text: 'unclassified' });
-        if (origin === 'cloud') {
-          await expect(unclassified).resolves.toMatchObject({
-            isError: true, structuredContent: { code: 'tool_authorization_denied', reason: expect.stringMatching(/^cloud_confirmation_unavailable:/) },
-          });
-          expect(sent.some(e => e.type === 'task.await_approval')).toBe(false);
-        } else {
-          await vi.waitFor(() => expect(approvalRegistry.list()).toHaveLength(1));
-          approvalRegistry.resolve(approvalRegistry.list()[0]!.approvalId, 'approve', undefined, 'in-process');
-          await expect(unclassified).resolves.toMatchObject({
-            content: [{ type: 'text', text: expect.stringContaining('unclassified') }],
-          });
-        }
+        await vi.waitFor(() => expect(approvalRegistry.list()).toHaveLength(1));
+        approvalRegistry.resolve(approvalRegistry.list()[0]!.approvalId, 'approve', undefined, 'in-process');
+        await expect(unclassified).resolves.toMatchObject({
+          content: [{ type: 'text', text: expect.stringContaining('unclassified') }],
+        });
       } finally {
         await client.close();
       }

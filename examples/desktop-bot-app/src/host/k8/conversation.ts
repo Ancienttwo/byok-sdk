@@ -75,7 +75,6 @@ export interface ConversationOptions {
   readonly runtime?: BotRuntimeAccess;
   /** Local resource folders granted to a Bot's executor reader Turns (ADR-043 revised). */
   readonly resourceFolders?: NonNullable<BotOptions['resourceFolders']>;
-  readonly originPolicies?: BotOptions['originPolicies'];
   /** Invoked synchronously after K8 is constructed, before `recover()`, so `DaemonConfig.resolveOfferOptions` can bind immediately. */
   readonly onBotCreated?: (bot: BotCollaboration) => void;
   /** K8's `dreaming` from the user's settings (`dreamingOption`): `false` turns dreaming off and ends open dream routines. */
@@ -172,7 +171,6 @@ export class Conversation {
         ...(options.providers === undefined ? {} : { providers: options.providers }),
         ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
         ...(options.resourceFolders === undefined ? {} : { resourceFolders: options.resourceFolders }),
-        originPolicies: options.originPolicies,
         // The store owns the rooms and their messages too (#2713): each snapshot carries the room list, and a seat reads
         // the messages its Bot can see from the store.
         team: 'external', rooms: 'external', dreaming: options.dreaming,
@@ -262,7 +260,7 @@ export class Conversation {
   private async sendInput({ actionId, threadId, text, turnId: bound, refused }: InputEntry): Promise<string> {
     if (bound !== undefined) return bound;
     if (refused !== undefined) throw new ThreadError(refused as ThreadError['code'], 'K8 refused this input');
-    const target = { threadId, origin: 'local' as const };
+    const target = { threadId };
     let turnId: string;
     try {
       turnId = this.bot.inputRoot(actionId, target) ?? await this.bot.input(actionId, text, target);
@@ -557,7 +555,7 @@ export class Conversation {
       const usage = terminal && 'usage' in terminal.payload ? terminal.payload.usage ?? null : null;
       await this.options.turnUsageSink.recordTurnUsage({
         botId: turn.botId, threadId: turn.threadId ?? null, turnId: turn.id, taskId: intent.taskId,
-        origin: turn.origin, terminalState, usage,
+        terminalState, usage,
       });
     }
     const accepted = intent?.conclusion === 'succeeded' ? this.bot.snapshot().replies[intent.taskId] : undefined;

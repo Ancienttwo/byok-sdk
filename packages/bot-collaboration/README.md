@@ -377,7 +377,7 @@ example when the daemon stops before its outcome commits.
 
 ## Ledger compatibility
 
-The K8 ledger is format 9 (`K8_FORMAT`): every Bot has its `main` thread and
+The K8 ledger is format 10 (`K8_FORMAT`). #2938 removes request origin from persisted inputs, Turns and thread reports. Every Bot has its `main` thread and
 every Turn its `threadId` (#2712), collaboration state holds Bot message
 reactions (#2751, ADR-057 §7) and may hold pull or signed-push numeric watches
 (ADR-059, ADR-063), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with

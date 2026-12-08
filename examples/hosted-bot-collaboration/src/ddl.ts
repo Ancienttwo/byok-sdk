@@ -10,9 +10,10 @@ import { LISTS, MAPS, ROOM_MESSAGE } from './layout';
  * Version 7 (#2751): `reactions` rows hold each human input message's Bot emoji list (`string[]`).
  * Version 8 (ADR-057, ADR-064, ADR-041 §6.2): removes `units`, persists `mailbox` reports, `threadCleanups`, `Thread.session`,
  * `providers` state and duration/cost root budgets. Each thread also keeps its Turn counter and each threaded Turn has an
- * ordinal (#2847). Scopes written by older versions fail closed.
+ * ordinal (#2847). Version 9 (#2938) removes request origin from K8 inputs, Turns and mailbox reports.
+ * Scopes written by older versions fail closed.
  */
-export const STORE_VERSION = 8;
+export const STORE_VERSION = 9;
 
 const names = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 

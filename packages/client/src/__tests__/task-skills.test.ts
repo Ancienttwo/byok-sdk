@@ -4,7 +4,7 @@ import { promises as fs, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contentHash, skillPackContentHashInput } from '@byok-sdk/core';
-import { createEnvelope, decodeEnvelope, type Envelope, type ExecutionTarget, type RequestOrigin } from '@byok-sdk/protocol';
+import { createEnvelope, decodeEnvelope, type Envelope, type ExecutionTarget } from '@byok-sdk/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { PiAdapter } from '../adapters/pi/pi-adapter';
 import type { PiRpcHostConfig } from '../bin/pi-rpc-host';
@@ -48,12 +48,12 @@ function runnerFor(adapters: RuntimeAdapter[], registry: SkillRegistry, extra: P
   });
   const claims = () => sent.filter(e => e.type === 'task.claim');
   const decline = () => sent.find(e => e.type === 'task.decline')?.payload;
-  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[], reader = false, wireSkill = true, origin?: RequestOrigin) => runner.handleEnvelope(createEnvelope('task.offer', {
+  const offer = (target: ExecutionTarget = { lane: 'auto' }, requiredToolsets?: string[], reader = false, wireSkill = true) => runner.handleEnvelope(createEnvelope('task.offer', {
     target, ...FRESH_OFFER, agentRef: freshTestAgentRef(), instruction: 'Review.',
     ...(wireSkill ? { requiredSkills: [SKILL_ID] } : {}),
     ...(reader ? { homeAccess: 'memory-reader' as const } : {}),
     ...(requiredToolsets === undefined ? {} : { requiredToolsets }),
-  }, { taskId: TASK_ID, seq: 1 }), origin);
+  }, { taskId: TASK_ID, seq: 1 }));
   const cancel = () => runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId: TASK_ID, seq: 2 }));
   return { snapshots, scratchRoot, claims, decline, offer, cancel };
 }
@@ -115,10 +115,10 @@ function capturingPi(launches: PiLaunch[]) {
 
 describe('TaskRunner task-scoped skills', () => {
   it.each([
-    { origin: 'local', ready: true, binds: true },
-    { origin: 'local', ready: false, binds: false },
-    { origin: 'cloud', ready: true, binds: false },
-  ] as const)('projects the Host cf binding for origin=$origin and ready=$ready (binds=$binds)', async ({ origin, ready, binds }) => {
+    { reader: true, ready: true, binds: true },
+    { reader: true, ready: false, binds: false },
+    { reader: false, ready: true, binds: false },
+  ] as const)('projects the Host cf binding for reader=$reader and ready=$ready (binds=$binds)', async ({ reader, ready, binds }) => {
     const binDir = path.join(testScratchRoot(), 'cf-bin');
     const { entry } = await fileSkill();
     const launches: PiLaunch[] = [];
@@ -126,8 +126,8 @@ describe('TaskRunner task-scoped skills', () => {
     const resolveOfferOptions = vi.fn(() => ready ? { cloudflareCli } : {});
     const fixture = runnerFor([capturingPi(launches)], new SkillRegistry(), { resolveOfferOptions });
     try {
-      await fixture.offer(undefined, undefined, true, false, origin);
-      expect(resolveOfferOptions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId: TASK_ID, origin }));
+      await fixture.offer(undefined, undefined, reader, false);
+      expect(resolveOfferOptions).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ taskId: TASK_ID }));
       expect(fixture.claims()).toHaveLength(1);
       expect(launches).toHaveLength(1);
       const [launch] = launches;
@@ -152,7 +152,7 @@ describe('TaskRunner task-scoped skills', () => {
     const fixture = runnerFor([capturingPi([])], new SkillRegistry(), {
       resolveOfferOptions: () => ({ cloudflareCli: { binDir, skillId: SKILL_ID, skillDir } }),
     });
-    await fixture.offer(undefined, undefined, true, false, 'local');
+    await fixture.offer(undefined, undefined, true, false);
     expect(fixture.decline()).toMatchObject({ code: 'invalid_request', retryable: false });
     expect(fixture.claims()).toHaveLength(0);
   });

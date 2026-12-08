@@ -8,7 +8,7 @@ import {
 } from '@byok-sdk/client';
 import { createRuntimeAdapters } from '@byok-sdk/client/adapters';
 import { createBotPersonaProjection, type BotRuntimeAccess } from '@byok-sdk/bot-collaboration';
-import { harnessSupportsTarget, type RequestOrigin } from '@byok-sdk/protocol';
+import { harnessSupportsTarget } from '@byok-sdk/protocol';
 import { createByokServer, listenLoopback } from '@byok-sdk/server';
 import type { HostBridgeEvent, HostState } from '../bridge/protocol.ts';
 import { AGENT_EGRESS_POLICY } from './conversation/catalog.ts';
@@ -189,7 +189,7 @@ type OfferMcpToolRules = NonNullable<NonNullable<ReturnType<OfferOptionsResolver
  * Single `DaemonConfig.resolveOfferOptions` hook merging K8's reader resource folders with the Host's
  * widget and effects `mcpToolRules` (ADR-057 D2, ADR-058 D1).
  */
-export function lateOfferOptions(mcpToolRules: (origin: RequestOrigin) => OfferMcpToolRules): {
+export function lateOfferOptions(mcpToolRules: () => OfferMcpToolRules): {
   readonly resolve: OfferOptionsResolver;
   bind(resolver: OfferOptionsResolver): void;
 } {
@@ -198,8 +198,8 @@ export function lateOfferOptions(mcpToolRules: (origin: RequestOrigin) => OfferM
     resolve: offer => {
       if (k8Resolver === undefined) throw new Error('Offer options resolver is not bound yet');
       const k8 = k8Resolver(offer);
-      // Read per offer and per origin (ADR-065 D4b), so the owner's per-tool decisions apply to the next Turn without a restart.
-      const rules = mcpToolRules(offer.origin === 'cloud' ? 'cloud' : k8?.origin ?? offer.origin ?? 'local');
+      // Read per offer so the owner's per-tool decisions apply to the next Turn without a restart.
+      const rules = mcpToolRules();
       return k8 === undefined ? { mcpToolRules: rules } : { ...k8, mcpToolRules: rules };
     },
     bind: resolver => {
@@ -494,22 +494,21 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
         agy: { runtimeEnvironment: LOGIN_SHELL },
       },
     });
-    // ADR-057 D2: a local `main` answers with widgets, so render_widget counts as a read there (it only shows the
-    // reply in this conversation). Reports stay writes; cloud-origin offers keep render_widget a write (ADR-065 D4b).
-    const widgetRules = (origin: RequestOrigin) => options.widgetServer
+    // ADR-057 D2: `main` answers with widgets, so render_widget counts as a read there (it only shows the
+    // reply in this conversation). Report mutations stay writes.
+    const widgetRules = options.widgetServer
       ? Object.keys(WIDGET_TOOL_ROUTES).map(tool => ({
           server: WIDGET_TOOLSET_ID,
           tool,
-          access: tool === READ_REPORT_TOOL || (tool === RENDER_WIDGET_TOOL && origin === 'local') ? 'read' as const : 'write' as const,
+          access: tool === READ_REPORT_TOOL || tool === RENDER_WIDGET_TOOL ? 'read' as const : 'write' as const,
           decision: 'allow' as const,
         }))
       : [];
-    // Effects rules stay local: a cloud-origin offer gets no effect tools (ADR-065 O2).
-    const offerMcpToolRules = (origin: RequestOrigin) => {
+    const offerMcpToolRules = () => {
       const overrides = toolDecisions.current();
       return Object.freeze([
-        ...widgetRules(origin), ...(origin === 'local' ? effectsMcpToolRules(overrides) : []),
-        ...productToolRules(productToolsets.mcpToolRules[origin], overrides), ...(options.mcpToolRules ?? []),
+        ...widgetRules, ...effectsMcpToolRules(overrides),
+        ...productToolRules(productToolsets.mcpToolRules, overrides), ...(options.mcpToolRules ?? []),
       ]);
     };
     const offerOptions = lateOfferOptions(offerMcpToolRules);

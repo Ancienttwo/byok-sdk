@@ -21,7 +21,7 @@ function setup(members = ['b0', 'b1', 'b2']) {
     mainBot: id === 'b0', archived: false, revision: '1', readyRevision: '1', execution: template('device', id) }; addMainThread(state, id, 0); }
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members }), messages: [] };
   const advance = () => advanceRooms(ledger, state, 0, (id, botId, request) => {
-    state.turns[id] = { id, root: id, botId, request, source: 'room_slot', origin: 'local' as const, hop: 0, status: 'queued' };
+    state.turns[id] = { id, root: id, botId, request, source: 'room_slot', hop: 0, status: 'queued' };
   }, noPublish);
   const membersAs = (next: string[], taskId: string) => applyManagement(state, 'b0', taskId,
     { update_room: [{ roomId: 'r', members: next }] }, { default: template('device') }, (_kind, work) => work(), 0);
@@ -53,8 +53,8 @@ it('uses actual UTF-8 JSON bytes and keeps a suffix of complete messages without
 it('windows only this Bot private history and leaves the current request for the frozen Request section', () => {
   const { state } = setup();
   for (let i = 0; i < 150; i++) state.turns[`old-${i}`] = { id: `old-${i}`, root: `old-${i}`, botId: 'b1', threadId: mainThreadId('b1'), ordinal: ++state.threads[mainThreadId('b1')]!.lastTurnOrdinal,
-    source: 'user', origin: 'local' as const, request: 'History-'.repeat(400), hop: 0, status: 'succeeded' };
-  const turn: Turn = { id: 'current', root: 'current', botId: 'b1', threadId: mainThreadId('b1'), ordinal: ++state.threads[mainThreadId('b1')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'CURRENT-' + '😀'.repeat(4096), hop: 0, status: 'queued' };
+    source: 'user', request: 'History-'.repeat(400), hop: 0, status: 'succeeded' };
+  const turn: Turn = { id: 'current', root: 'current', botId: 'b1', threadId: mainThreadId('b1'), ordinal: ++state.threads[mainThreadId('b1')]!.lastTurnOrdinal, source: 'user', request: 'CURRENT-' + '😀'.repeat(4096), hop: 0, status: 'queued' };
   state.turns[turn.id] = turn;
   state.turns.private = { ...turn, id: 'other', botId: 'b0', threadId: mainThreadId('b0'), ordinal: ++state.threads[mainThreadId('b0')]!.lastTurnOrdinal, request: 'Other Bot secret' };
   const context = turnContext(state, turn);
@@ -137,8 +137,8 @@ it('reports required metadata overflow without pruning authority or hard blockin
 it('takes small private turns by bytes, past the turn limit', () => {
   const { state } = setup();
   for (let i = 0; i < 150; i++) state.turns[`old-${i}`] = { id: `old-${i}`, root: `old-${i}`, botId: 'b1', threadId: mainThreadId('b1'), ordinal: ++state.threads[mainThreadId('b1')]!.lastTurnOrdinal,
-    source: 'user', origin: 'local' as const, request: 'Small', hop: 0, status: 'succeeded' };
-  const turn: Turn = { id: 'current', root: 'current', botId: 'b1', threadId: mainThreadId('b1'), ordinal: ++state.threads[mainThreadId('b1')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const, request: 'Current', hop: 0, status: 'queued' };
+    source: 'user', request: 'Small', hop: 0, status: 'succeeded' };
+  const turn: Turn = { id: 'current', root: 'current', botId: 'b1', threadId: mainThreadId('b1'), ordinal: ++state.threads[mainThreadId('b1')]!.lastTurnOrdinal, source: 'user', request: 'Current', hop: 0, status: 'queued' };
   const context = turnContext(state, turn);
   if (!('history' in context)) throw new Error('Expected private context');
   expect(context.history.recent).toHaveLength(150);
@@ -204,7 +204,7 @@ it('inherits the visible caller post when an intermediate member passes and call
 
 it('admits a current Request at the UTF-8 limit and refuses one extra emoji without changing history', () => {
   const { state } = setup();
-  const turn: Turn = { id: 'boundary', root: 'boundary', botId: 'b1', threadId: mainThreadId('b1'), ordinal: ++state.threads[mainThreadId('b1')]!.lastTurnOrdinal, source: 'user', origin: 'local' as const,
+  const turn: Turn = { id: 'boundary', root: 'boundary', botId: 'b1', threadId: mainThreadId('b1'), ordinal: ++state.threads[mainThreadId('b1')]!.lastTurnOrdinal, source: 'user',
     request: '😀'.repeat(HISTORY_MAX_BYTES / 4), hop: 0, status: 'queued' };
   state.turns[turn.id] = turn;
   const saved = structuredClone(state);

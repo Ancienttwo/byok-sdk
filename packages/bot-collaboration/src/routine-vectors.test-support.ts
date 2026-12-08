@@ -122,7 +122,7 @@ export function routineVectors({ describe, it, expect }: VectorTestApi, name: st
         { key: two, routineId: id, version: 1, trigger: { kind: 'catch_up', plannedAt: second }, recordedAt: secondAt, nextAt: slotAfter(schedule, secondAt),
           executionSuperseded: false, promoted: false, conclusion: null },
       ]);
-      expect((await subject.state()).turns[routineTurn(two)]).toMatchObject({ id: routineTurn(two), root: routineTurn(two), botId: 'main', source: 'routine', origin: 'local' as const,
+      expect((await subject.state()).turns[routineTurn(two)]).toMatchObject({ id: routineTurn(two), root: routineTurn(two), botId: 'main', source: 'routine',
         request: PROMPT, hop: 0, authority: 'owner', status: 'queued' });
       expect(await subject.intent(routineTurn(two))).toBeUndefined();
       await subject.finish(routineTurn(one), {});

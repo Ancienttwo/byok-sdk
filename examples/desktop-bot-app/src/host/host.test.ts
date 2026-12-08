@@ -89,7 +89,7 @@ function seedStore(file: string, writerToolsets?: readonly string[]): void {
     const threadId = mainThreadId('writer');
     store.recordInput('seeded-input', 'writer', threadId, 'A question from the seeded transcript.');
     store.bindInput('seeded-input', 'seeded-turn');
-    store.recordTurn({ id: 'seeded-turn', root: 'seeded-turn', botId: 'writer', threadId, owner: 'writer', source: 'user', origin: 'local' as const,
+    store.recordTurn({ id: 'seeded-turn', root: 'seeded-turn', botId: 'writer', threadId, owner: 'writer', source: 'user',
       request: 'A question from the seeded transcript.', hop: 0, status: 'succeeded', conclusion: 'succeeded' }, { taskId: 'seeded-task', text: 'An answer from the seeded transcript.' });
     store.markRetained('seeded-turn');
   } finally { store.close(); }
@@ -221,7 +221,7 @@ describe('desktop Host composition', () => {
       const { turnId } = sent.result;
       const k8 = input.mock.contexts[0];
       if (!(k8 instanceof BotCollaboration)) throw new Error('The remote send did not reach K8');
-      expect(k8.snapshot().turns[turnId]?.origin).toBe('local');
+      expect(k8.snapshot().turns[turnId]).toMatchObject({ authority: 'owner', threadId, request: 'Hello' });
       const taskId = await vi.waitFor(() => {
         const taskId = runtime.starts[0]?.manifest.taskId;
         if (!taskId || !host.daemon.tasks().some(task => task.taskId === taskId && task.state === 'Running' && task.claimedRuntime === 'codex')) {
@@ -787,7 +787,6 @@ describe('desktop Host composition', () => {
         const resolveOfferOptions = daemons.mock.calls[0]?.[0].resolveOfferOptions;
         expect(resolveOfferOptions).toBeDefined();
         expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({
-          origin: 'local',
           resourceFolders: [{ path: notes, access: 'write' }],
           mcpToolRules: effectsMcpToolRules(),
         });
@@ -1018,21 +1017,6 @@ describe('desktop Host composition', () => {
         expect(servers).toEqual(expect.arrayContaining([WIDGET_TOOLSET_ID, ...ids]));
         expect(k8.core.intent(turnId)?.execution.payload.requiredToolsets).toEqual([WIDGET_TOOLSET_ID, ...ids]);
         expect(k8.snapshot().schemas[turnId]?.properties?.react?.items?.properties?.messageRef?.enum).toEqual([turnId]);
-        const cloudToolsets = async (key: string) => {
-          const { threadId } = await handlers['thread.open']({ requestId: key, botId: 'writer', title: 'Cloud read', provider: 'pi' });
-          const id = await k8.input(key, 'Read', { threadId, origin: 'cloud' });
-          return vi.waitFor(() => {
-            const intent = k8.core.intent(id);
-            if (!intent) throw new Error('Cloud Turn has not frozen');
-            return intent.execution.payload.requiredToolsets;
-          }, { timeout: 10_000 });
-        };
-        expect(await cloudToolsets('cloud-default')).toEqual([WIDGET_TOOLSET_ID]);
-        const { revision } = await handlers['permissions.view'](undefined);
-        const optedIn = ids[0]!;
-        await expect(handlers['permissions.updateOrigin']({ origin: 'cloud', expectedRevision: revision, userToolsets: [optedIn] }))
-          .resolves.toMatchObject({ ok: true });
-        expect(await cloudToolsets('cloud-opt-in')).toEqual([WIDGET_TOOLSET_ID, optedIn]);
       } finally {
         await host.close();
       }
@@ -1414,15 +1398,12 @@ describe('desktop Host composition', () => {
 
   it('merges K8 offer options with effectsMcpToolRules in lateOfferOptions and refuses calls before binding', () => {
     const rules = Object.freeze([...effectsMcpToolRules()]);
-    const offerOptions = lateOfferOptions(origin => origin === 'local' ? rules : []);
+    const offerOptions = lateOfferOptions(() => rules);
     expect(() => offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } }))
       .toThrow('Offer options resolver is not bound yet');
-    offerOptions.bind(({ taskId, agentRef }) => agentRef.agentId === 'writer'
-      ? { resourceFolders: [{ path: '/tmp/notes', access: 'read' as const }], ...(taskId === 'cloud-turn' ? { origin: 'cloud' as const } : {}) }
+    offerOptions.bind(({ agentRef }) => agentRef.agentId === 'writer'
+      ? { resourceFolders: [{ path: '/tmp/notes', access: 'read' as const }] }
       : undefined);
-    expect(offerOptions.resolve({ taskId: 'cloud-turn', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
-      origin: 'cloud', resourceFolders: [{ path: '/tmp/notes', access: 'read' }], mcpToolRules: [],
-    });
     expect(offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
       resourceFolders: [{ path: '/tmp/notes', access: 'read' }],
       mcpToolRules: rules,
@@ -2033,7 +2014,7 @@ describe('ADR-065 Host bridge', () => {
         { id, label: 'Product data', attachment: 'selectable', allowWithoutAsking: true, config: { mcpServers: {
           'product-data': { ...exitingServer, env: { PRODUCT_FIXTURE: 'configuration-fixture' }, approveTools: ['read_fixture'] },
         } } },
-        { id: 'local-read', label: 'Local data', attachment: 'selectable', allowedOrigins: ['local'], config: { mcpServers: {
+        { id: 'local-read', label: 'Local data', attachment: 'selectable', config: { mcpServers: {
           'local-data': { ...exitingServer, approveTools: ['read_local'] },
         } } },
       ],
@@ -2045,7 +2026,7 @@ describe('ADR-065 Host bridge', () => {
       const rules = await handlers['permissions.view'](undefined);
       expect(rules.productToolsets[0]).toEqual({
         id, label: 'Product data', source: 'product', attachment: 'selectable', locked: true, readOnly: true,
-        servers: [{ name: 'product-data', transport: 'stdio', approveTools: ['read_fixture'] }], allowedOrigins: ['local', 'cloud'],
+        servers: [{ name: 'product-data', transport: 'stdio', approveTools: ['read_fixture'] }],
       });
       expect(rules.tools.filter(row => row.family === 'product')).toEqual([{
         server: 'product-data', tool: 'read_fixture', family: 'product', toolsetId: id, access: 'read', defaultDecision: 'allow', decision: 'allow',
@@ -2053,25 +2034,16 @@ describe('ADR-065 Host bridge', () => {
         server: 'local-data', tool: 'read_local', family: 'product', toolsetId: 'local-read', access: 'read', defaultDecision: 'ask', decision: 'ask',
       }]);
       const resolve = daemons.mock.lastCall![0].resolveOfferOptions!;
-      const offer = { taskId: 'origin-rules', agentRef: { agentId: 'reader', profileRevision: '1' } };
+      const offer = { taskId: 'tool-rules', agentRef: { agentId: 'reader', profileRevision: '1' } };
       const productRead = { server: 'product-data', tool: 'read_fixture', access: 'read', decision: 'allow' };
-      expect(resolve({ ...offer, origin: 'local' })?.mcpToolRules).toEqual([
+      expect(resolve(offer)?.mcpToolRules).toEqual([
         ...effectsMcpToolRules(), productRead, { server: 'local-data', tool: 'read_local', access: 'read', decision: 'ask' },
       ]);
-      expect(resolve({ ...offer, origin: 'cloud' })?.mcpToolRules).toEqual([productRead]);
       await expect(handlers['settings.saveToolset']({
         id, config: { mcpServers: { 'user-tool': exitingServer } }, expectedRevision: registry.revision,
       })).resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
       await expect(handlers['settings.removeToolset']({ id, expectedRevision: registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
-      await expect(handlers['permissions.updateOrigin']({ origin: 'cloud', expectedRevision: rules.revision, userToolsets: [id] }))
-        .resolves.toMatchObject({ ok: false, code: 'permission_toolset_locked' });
-      await expect(handlers['settings.saveToolset']({
-        id: 'user-read', config: { mcpServers: { 'user-tool': exitingServer } }, expectedRevision: registry.revision,
-      })).resolves.toMatchObject({ ok: true });
-      expect((await handlers['permissions.view'](undefined)).rules.cloud.userToolsets).toEqual([]);
-      await expect(handlers['permissions.updateOrigin']({ origin: 'cloud', expectedRevision: rules.revision, userToolsets: ['user-read'] }))
-        .resolves.toMatchObject({ ok: true, view: { userToolsets: [{ id: 'user-read' }], rules: { cloud: { userToolsets: ['user-read'] } } } });
       await expect(handlers['bot.save']({ id: 'reader', name: 'Reader', role: 'Reads', persona: 'Read data', model: 'pi',
         toolsets: [id], toolsetsRevision: (await handlers['settings.toolsets'](undefined)).revision })).resolves.toBeNull();
     } finally {
@@ -2080,33 +2052,17 @@ describe('ADR-065 Host bridge', () => {
     }
   });
 
-  it('hard-locks cloud effects and confirmations across updates, reset and restart', async () => {
+  it('refuses a version 1 permissions file without writing to it', async () => {
     await makeRoot();
-    useFakeRuntimeAdapters();
     const config = options();
-    const host = await composeHost(config);
-    try {
-      const handlers = host.domains.handlers;
-      const expectedRevision = (await handlers['permissions.view'](null)).revision;
-      const input = { origin: 'cloud', expectedRevision };
-      for (const patch of [{ effectTools: 'allow' }, { confirmationMode: 'prompt' }]) {
-        await expect(handlers['permissions.updateOrigin']({ ...input, ...patch }))
-          .resolves.toMatchObject({ ok: false, code: 'permission_origin_invariant' });
-      }
-      await expect(handlers['permissions.updateOrigin']({ ...input, workspaceAccess: 'disabled' }))
-        .resolves.toMatchObject({ ok: true, view: { rules: { cloud: { workspaceAccess: 'disabled' } } } });
-      await expect(handlers['permissions.resetOrigin'](input))
-        .resolves.toMatchObject({ ok: false, code: 'permission_revision_conflict' });
-    } finally { await host.close(); }
-    const reopened = await composeHost(config);
-    try {
-      const handlers = reopened.domains.handlers;
-      const view = await handlers['permissions.view'](undefined);
-      expect(view.rules.cloud).toMatchObject({ workspaceAccess: 'disabled', effectTools: 'refuse', confirmationMode: 'refuse_typed' });
-      await expect(handlers['permissions.resetOrigin']({ origin: 'cloud', expectedRevision: view.revision })).resolves.toMatchObject({
-        ok: true, view: { rules: { cloud: { workspaceAccess: 'read_only', effectTools: 'refuse', confirmationMode: 'refuse_typed' } } },
-      });
-    } finally { await reopened.close(); }
+    const file = path.join(config.hostStorageRoot, 'host', 'permissions.json');
+    const previous = JSON.stringify({ schemaVersion: 1, revision: 0, cloud: { userToolsets: [], workspaceAccess: 'read_only' } });
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, previous);
+    await expect(composeHost(config)).rejects.toMatchObject({
+      name: 'HostStoppedError', message: expect.stringContaining('unsupported format'),
+    });
+    expect(await readFile(file, 'utf8')).toBe(previous);
   });
 
   it('passes product meter rows through and deduplicates concurrent reads', async () => {

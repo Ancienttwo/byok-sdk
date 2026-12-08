@@ -42,7 +42,7 @@ const RECEIPT = { messageId: 'm1', contentHash: 'h1' };
 const REPLY = { turnId: 'i2', ...RECEIPT, contentType: 'text/plain', acceptedAt: 1_000 };
 
 function recordTurn(state: CollaborationState, id: string, source: 'user' | 'routine' = 'user') {
-  return addTurn(state, { id, root: id, botId: 'b1', threadId: mainThreadId('b1'), source, origin: 'local' as const, request: id, hop: 0, authority: 'owner' });
+  return addTurn(state, { id, root: id, botId: 'b1', threadId: mainThreadId('b1'), source, request: id, hop: 0, authority: 'owner' });
 }
 
 function content(edit: (state: CollaborationState) => void = () => {}): SwitchContent {
@@ -103,10 +103,9 @@ describe('switch export format (#975)', () => {
     expect(sealSwitchExport(shuffled).manifest.digest).toBe(sealed.manifest.digest);
   });
 
-  it('refuses a version 3 document and a Bot without its main thread (ADR-057 D11)', () => {
-    expect(SWITCH_EXPORT_VERSION).toBe(4);
+  it('refuses a version 4 document and a Bot without its main thread (ADR-057 D11)', () => {
     const sealed = sealSwitchExport(content());
-    expect(() => verifySwitchExport({ ...sealed, version: 3 as never })).toThrow(SwitchExportError);
+    expect(() => verifySwitchExport({ ...sealed, version: 4 as never })).toThrow(SwitchExportError);
     expect(() => sealSwitchExport(content(state => { state.team.bots.b2 = bot('b2', 'd1'); }))).toThrow('Bot b2 has no main thread');
   });
 

@@ -393,7 +393,6 @@
 //   RequestDeviceAssertionErrorCode -> dist/daemon/assertion-client.d.ts
 //   RequestDeviceAssertionOptions -> dist/daemon/assertion-client.d.ts
 //   RequestDeviceAssertionResult -> dist/daemon/assertion-client.d.ts
-//   RequestOrigin -> @byok-sdk/protocol#RequestOrigin
 //   RequestTaskAssertionErrorCode -> dist/daemon/assertion-client.d.ts
 //   RequestTaskAssertionOptions -> dist/daemon/assertion-client.d.ts
 //   RequestTaskAssertionResult -> dist/daemon/assertion-client.d.ts
@@ -2603,7 +2602,7 @@ import type { OutboundStatus } from './outbound-settlement.js';
 import { type DaemonTaskSettlement } from './task-settlement.js';
 import { type RuntimeObservation } from '../runtime-detection.js';
 import { type ServiceEnvironmentStatus } from '../login-shell-environment.js';
-import type { AgentEgressPolicy, RequestOrigin, RuntimeId } from '@byok-sdk/protocol';
+import type { AgentEgressPolicy, RuntimeId } from '@byok-sdk/protocol';
 import type { RuntimeAdapter, HostReservedToolsetConfig, McpToolsetConfig, McpToolsetObservation, McpToolsetRegistryStatus, McpToolsetReloadReceipt, SkillSource, SkillRegistryStatus, SkillReloadReceipt } from '../types.js';
 import { type AgentHomeExecutionStatus, type AgentHomeProjection } from '../agent-home.js';
 import type { AgentRef } from '../agent-home.js';
@@ -2638,7 +2637,6 @@ export interface DaemonBranding {
     accent?: string;
 }
 export interface DaemonOfferOptions {
-    readonly origin?: RequestOrigin;
     readonly resourceFolders?: readonly {
         readonly path: string;
         readonly access: 'read' | 'write';
@@ -2654,7 +2652,6 @@ export interface DaemonConfig {
     resolveOfferOptions?: (offer: {
         readonly taskId: string;
         readonly agentRef: AgentRef;
-        readonly origin?: RequestOrigin;
     }) => DaemonOfferOptions | undefined;
     nativeSessions?: boolean;
     nativeAssetRoot?: string;
@@ -4884,7 +4881,6 @@ export { copySdkNativeAssets, sdkNativeAssetTargets, sdkDistributionManifest, sd
 export { resolveSdkHosting, SdkHostingAssetsMissingError, type SdkHosting, type SdkHostingOptions } from './sdk-hosting.js';
 export type { AgentMemoryExportOptions } from './daemon/agent-memory-export.js';
 export { classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode, parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS, } from './tool-authorization.js';
-export type { RequestOrigin } from '@byok-sdk/protocol';
 export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolReminder, ToolRisk, ToolRiskReason, HostMcpToolRule, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
@@ -6510,7 +6506,6 @@ export type { WindowsLogonRegistry } from '../windows-logon-registry.js';
 import type { RuntimeAdapterDescriptor } from '../types.js';
 export declare const stubRuntimeDescriptor: RuntimeAdapterDescriptor;
 // ==== @byok-sdk/client dist/tool-authorization.d.ts ====
-import type { RequestOrigin } from '@byok-sdk/protocol';
 import type { AgentRef } from './agent-home.js';
 export type ToolAuthorizationMode = 'auto' | 'all';
 // support
@@ -6523,7 +6518,6 @@ export interface ToolAuthorizationTask {
     readonly agentRef?: AgentRef;
     readonly lane?: ToolAuthorizationLane;
     readonly homeAccess?: ToolAuthorizationHomeAccess;
-    readonly origin?: RequestOrigin;
 }
 export interface ToolRule {
     readonly id: string;
@@ -6617,7 +6611,6 @@ export declare function createAutoToolAuthorizationGate(input: {
     readonly platform?: NodeJS.Platform;
     readonly timeoutMs: number;
     readonly onAsk?: ToolAuthorizationPolicy['onAsk'];
-    readonly origin?: RequestOrigin;
     readonly rules?: ToolAuthorizationRules;
     readonly mcpIdentities?: ReadonlyMap<string, {
         readonly server: string;
