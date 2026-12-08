@@ -129,7 +129,9 @@ export function executionCatalog(
       const base = template(descriptor.id);
       models[id] = {
         ...base, logicalModelId: profile.id,
-        payload: { ...base.payload, target: { lane: 'harness', harnessId: descriptor.id, selection: { mode: 'subscription', modelId: route.model } } },
+        payload: { ...base.payload, target: { lane: 'harness', harnessId: descriptor.id, selection: { mode: 'subscription', modelId: route.model },
+          // The profile's route effort, where the runtime takes one (offers with an unsupported effort are refused).
+          ...(route.effort !== undefined && descriptor.supportsEffort === true ? { effort: route.effort } : {}) } },
       };
       providers.push({
         id, label: `${profile.id} · ${brand.models[descriptor.id]?.label ?? descriptor.id}`, runtime: descriptor.id,

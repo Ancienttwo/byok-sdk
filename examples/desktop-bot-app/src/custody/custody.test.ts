@@ -104,6 +104,9 @@ describe('custody child', () => {
     expect(withProviders.models['claude:opus']).toMatchObject({ logicalModelId: 'opus',
       payload: { target: { lane: 'harness', harnessId: 'claude', selection: { mode: 'subscription', modelId: 'opus' } } } });
     expect(withProviders.models.claude!.logicalModelId).toBeUndefined();
+    expect((withProviders.models['claude:opus']!.payload.target as { effort?: string }).effort).toBeUndefined();
+    const effortful = { descriptor: { ...subscribed.descriptor, supportsEffort: true } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
+    expect(executionCatalog(brand, 'device', [effortful], []).models['claude:opus']!.payload.target).toMatchObject({ effort: 'high' });
     expect(executionCatalog(brand, 'device', [claude], []).providers).toEqual([]);
     const colliding = { descriptor: { ...pi.descriptor, id: 'pi:writer' } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
     expect(() => executionCatalog(brand, 'device', [pi, colliding], [profile!])).toThrow('Runtime pi:writer collides with the keys profile writer');
