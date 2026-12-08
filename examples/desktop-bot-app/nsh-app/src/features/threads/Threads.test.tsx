@@ -514,8 +514,11 @@ describe("Message menu (owner 2026-12-08)", () => {
     for (const part of ["copy", "copy-markdown", "delete"]) expect(app.shows(`id:conv-message-e2-${part}`)).toBe(true);
     expect(app.shows("id:conv-message-e2-copy-markdown >> text:Copy as Markdown")).toBe(true);
     await app.press("id:conv-message-e2-copy");
-    await app.waitFor("id:conv-copy-notice");
-    expect(["Copied.", "Couldn’t copy. Select the text and copy it yourself."].some((text) => app.shows(`id:conv-copy-notice >> text:${text}`))).toBe(true);
+    // Copied. shows only when the system confirms the write; a `requested` write (the headless clipboard) shows nothing.
+    await app.wait(300);
+    if (app.shows("id:conv-copy-notice")) {
+      expect(["Copied.", "Couldn’t copy. Select the text and copy it yourself."].some((text) => app.shows(`id:conv-copy-notice >> text:${text}`))).toBe(true);
+    }
 
     // The owner's own message is plain text: one Copy.
     await app.rightClick("id:conv-row-i1");

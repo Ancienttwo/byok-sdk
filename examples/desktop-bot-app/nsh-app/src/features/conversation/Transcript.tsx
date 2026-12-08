@@ -404,8 +404,10 @@ export function Transcript(props: TranscriptProps) {
       if (copyTimer !== undefined) clearTimeout(copyTimer);
       copyNotice.set(null);
       void copyText(text).then((result) => {
+        // `requested`: the platform has not confirmed the clipboard took it, so no "Copied." (ADR-0055 D3).
+        if (result === "requested") return;
         copyNotice.set(result === "failed" ? "failed" : "copied");
-        if (result !== "failed") copyTimer = setTimeout(() => copyNotice.set(null), 2000);
+        if (result === "written") copyTimer = setTimeout(() => copyNotice.set(null), 2000);
       });
     },
     remove: (itemKey) => {

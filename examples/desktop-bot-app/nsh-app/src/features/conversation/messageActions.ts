@@ -54,10 +54,15 @@ export function quoteSnippet(text: string): string {
 
 /**
  * Markdown as plain text, for Copy message: headings, quote marks, emphasis, code marks and link targets go, list
- * bullets and the words stay. Copy as Markdown copies the text as written.
+ * bullets and the words stay. Code (fenced blocks and inline spans) keeps its text exactly as written, only without
+ * its fences and backticks. Copy as Markdown copies the text as written.
  */
 export function plainText(markdown: string): string {
+  const code: string[] = [];
+  const keep = (text: string) => `\u0000${code.push(text) - 1}\u0000`;
   return markdown
+    .replace(/^```[^\n]*\n([\s\S]*?)^```[^\n]*$/gmu, (_, body: string) => keep(body.replace(/\n$/u, "")))
+    .replace(/`([^`\n]+)`/gu, (_, span: string) => keep(span))
     .replace(/^```[^\n]*\n?/gmu, "")
     .replace(/!\[([^\]]*)\]\([^)]*\)/gu, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
@@ -66,8 +71,8 @@ export function plainText(markdown: string): string {
     .replace(/^(\s*)[*+-]\s+/gmu, "$1• ")
     .replace(/(\*\*|__)(.+?)\1/gu, "$2")
     .replace(/(^|[^\w*])[*_](\S(?:.*?\S)?)[*_](?=[^\w*]|$)/gu, "$1$2")
-    .replace(/`([^`]+)`/gu, "$1")
     .replace(/\n{3,}/gu, "\n\n")
+    .replace(/\u0000(\d+)\u0000/gu, (_, index: string) => code[Number(index)]!)
     .trim();
 }
 
@@ -104,13 +109,16 @@ export function isHidden(botId: string, threadId: string, itemKey: string): bool
   return hiddenSignal().get(threadKey(botId, threadId))?.includes(itemKey) ?? false;
 }
 
-/** Delete: hides the message from now on and saves that, after the saved list has been read so none is lost. */
+/**
+ * Delete: hides the message from now on and saves that, after the saved list has been read so none is lost. The
+ * message leaves the conversation only once the save succeeded, so a failed save leaves it shown and Delete retryable.
+ */
 export async function hideMessage(botId: string, threadId: string, itemKey: string): Promise<void> {
   await loadHiddenMessages();
   const key = threadKey(botId, threadId);
   const current = hiddenSignal().get(key) ?? [];
   if (current.includes(itemKey)) return;
   const next = new Map(hiddenSignal()).set(key, [...current, itemKey].slice(-HIDDEN_PER_THREAD_MAX));
-  hiddenSignal.set(next);
   await Storage.setItem(HIDDEN_KEY, JSON.stringify(Object.fromEntries(next)));
+  hiddenSignal.set(next);
 }
