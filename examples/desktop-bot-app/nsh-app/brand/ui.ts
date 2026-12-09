@@ -21,6 +21,9 @@ export interface BrandMark {
   readonly dark?: ImageAsset;
 }
 
+/** Brand-owned Bot avatar images keyed by role preset id from `brand.config.ts`. */
+export type BrandAvatars = Readonly<Record<string, ImageAsset>>;
+
 /** UI-only brand configuration (fork-owned, mirroring `brand.config.ts`). */
 export interface BrandUi {
   /**
@@ -31,6 +34,8 @@ export interface BrandUi {
   readonly fonts: BrandFonts;
   /** Optional brand mark drawn with `productName` at the start of the sidebar's top row (omitted in the default brand). */
   readonly mark?: BrandMark;
+  /** Optional Bot avatars keyed by role preset id from `brand.config.ts` (omitted in the default brand). Every key must name a role preset. */
+  readonly avatars?: BrandAvatars;
 }
 
 const brandUi: BrandUi = {

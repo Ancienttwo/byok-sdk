@@ -858,8 +858,30 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     const saved = calls.filter((call) => call.method === "bot.save").map((call) => call.params);
     expect(saved.length).toBe(2);
     expect(saved[1]).toEqual(saved[0]);
-    expect(saved[0]).toMatchObject({ name: "Writer", role: "Writes and edits text", persona: "Clear, short sentences. Ask when the audience is unclear.", model: "zai-chat" });
+    expect(saved[0]).toMatchObject({
+      name: "Writer",
+      role: "Writes and edits text",
+      persona: "Clear, short sentences. Ask when the audience is unclear.",
+      model: "zai-chat",
+      preset: "writer",
+    });
     await app.waitUntil(() => views(calls).some((call) => call.params.botId === saved[0].id));
+
+    // A Bot created from Custom (even after picking a preset and switching back) carries no preset (#2983).
+    await app.press("id:conv-new-bot");
+    await app.waitFor("id:conv-profile");
+    await app.waitFor("text:ZAI Chat · ? not checked");
+    await app.press("id:conv-profile-start");
+    await app.press("label:Writer");
+    await app.press("id:conv-profile-start");
+    await app.press("label:Custom");
+    await app.type("id:conv-profile-name", "Helper");
+    await app.type("id:conv-profile-role", "Helps out");
+    await app.press("id:conv-profile-save");
+    await app.waitFor("id:conv-profile", { state: "gone" });
+    const customSaved = calls.filter((call) => call.method === "bot.save").at(-1)!.params;
+    expect(customSaved).toMatchObject({ name: "Helper", role: "Helps out", model: "zai-chat" });
+    expect("preset" in customSaved).toBe(false);
   });
 
   test("Persona is optional: an emptied persona saves once typing rests, and the field is not marked required (#2704)", async () => {

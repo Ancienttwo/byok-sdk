@@ -1091,10 +1091,10 @@ it('round-trips BotProfile.preset through save, rename and reopen while leaving 
 
 it('carries preset through bot.save and board.view across rename and reopen without passing preset to K8 (#2983)', async () => {
   const fx = await open();
-  const makeService = () => new ConversationService({
+  const makeService = (roles: readonly { id: string }[] = [{ id: 'writer' }]) => new ConversationService({
     deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive,
     checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
-    brand: { roles: [{ id: 'writer' }] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
+    brand: { roles }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
     models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }],
     changed: vi.fn(),
   });
@@ -1113,15 +1113,23 @@ it('carries preset through bot.save and board.view across rename and reopen with
     expect(view1.bots.find(bot => bot.id === WRITER.id)?.preset).toBe('writer');
     expect('preset' in view1.bots.find(bot => bot.id === custom.id)!).toBe(false);
 
-    // Invalid preset values fail closed with invalid_params without touching the store.
+    // Invalid, unknown, or lone-surrogate preset values fail closed with invalid_params without touching the store.
     const beforeBad = fx.store.roster();
-    for (const bad of ['', null, 42, ['writer']]) {
+    for (const bad of ['', null, 42, ['writer'], 'unknown-preset', '\uD800', 'writer\uDC00']) {
       await expect(service.saveBot({ ...WRITER, preset: bad }, checkSkills)).rejects.toMatchObject({ code: 'invalid_params' });
     }
+    // Even if a role entry carried a lone surrogate, bot.save still refuses strings that cannot round-trip through SQLite TEXT.
+    const surrogateService = makeService([{ id: 'bad\uD800id' }]);
+    try {
+      await expect(surrogateService.saveBot({ ...WRITER, preset: 'bad\uD800id' }, checkSkills)).rejects.toMatchObject({ code: 'invalid_params' });
+    } finally { surrogateService.close(); }
     expect(fx.store.roster()).toEqual(beforeBad);
 
-    // Rename without passing preset keeps preset across board.view and Host reopen.
+    // Rename without passing preset keeps preset across board.view and Host reopen, even when the preset is later removed from the catalog.
+    service.close();
+    service = makeService([]);
     expect(await service.saveBot({ ...WRITER, name: 'Renamed Writer' }, checkSkills)).toBeNull();
+    await expect(service.saveBot({ ...WRITER, name: 'Renamed Writer', preset: 'writer' }, checkSkills)).rejects.toMatchObject({ code: 'invalid_params' });
     service.close();
     await reopen(fx);
     service = makeService();

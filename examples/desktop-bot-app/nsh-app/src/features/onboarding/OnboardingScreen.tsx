@@ -222,6 +222,7 @@ export function OnboardingScreen() {
         role: preset.role,
         persona: preset.persona,
         model: entry.choice.id,
+        preset: roleId,
       };
     });
   };

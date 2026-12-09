@@ -231,12 +231,14 @@ export function ProfileEditor(props: ProfileEditorProps) {
     go();
   };
   const save = async () => {
-    const { toolsets: _toolsets, skills: _skills, dreaming: _dreaming, ...current } = profile();
+    const { toolsets: _toolsets, skills: _skills, dreaming: _dreaming, preset: _preset, ...current } = profile();
+    const preset = startFrom() === CUSTOM ? undefined : startFrom();
     const selection = toolsetDraft();
     const skillSelection = skillDraft();
     const dreamingSelection = dreamingDraft();
     const params = {
       ...current,
+      ...(preset === undefined ? {} : { preset }),
       ...(selection ? { toolsets: selection.ids, toolsetsRevision: selection.revision } : {}),
       ...(skillSelection ? { skills: skillSelection.ids, skillsRevision: skillSelection.revision } : {}),
       ...(dreamingSelection === null ? {} : { dreaming: dreamingSelection }),
