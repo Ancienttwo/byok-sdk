@@ -1171,7 +1171,8 @@ function packageShellAt({ bin, pin, project, target, out, receipt, icon }) {
     });
   });
   const workspace = join(project, '.nsh', 'rust');
-  const metadata = readCargoMetadata(join(workspace, 'Cargo.toml'), { cargoBin: env.CARGO?.trim() || 'cargo', env, locked: true });
+  const cargoBin = env.CARGO?.trim() || 'cargo';
+  const metadata = readCargoMetadata(join(workspace, 'Cargo.toml'), { cargoBin, env, locked: true });
   verifyCargoMetadataNshProvenance(metadata, pin);
   const ownLicense = join(REPO_ROOT, 'LICENSE');
   const localLicenses = new Map(
@@ -1179,7 +1180,8 @@ function packageShellAt({ bin, pin, project, target, out, receipt, icon }) {
       .map(manifest => [realpathSync(manifest), ownLicense]),
   );
   return rustLicenseInventory({ metadata, artifactIds: JSON.parse(readFileSync(receipt, 'utf8')), localLicenses,
-    runnerManifest: join(workspace, `${target}-app`, 'Cargo.toml') });
+    runnerManifest: join(workspace, `${target}-app`, 'Cargo.toml'),
+    readOrigin: manifestPath => readCargoMetadata(manifestPath, { cargoBin, env, noDeps: true }) });
 }
 
 async function runPackage(args, pin) {

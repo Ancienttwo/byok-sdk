@@ -165,6 +165,34 @@ describe('license gate', () => {
     assert.throws(() => notices(inventory([...allowed, 'missing'])), /no source license text for Rust crate missing/);
   });
 
+  it('uses the source license of an NSH-retargeted crate with matching Cargo targets', () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'byok-retargeted-notices-')));
+    roots.push(root);
+    const runnerManifest = write(root, 'rust/macos-app/Cargo.toml', '');
+    const manifest = write(root, 'fin-ui/Cargo.toml', '');
+    const target = { src_path: write(root, 'fin-ui/src/lib.rs', '') };
+    write(root, 'fin-ui/LICENSE', 'Finance module license');
+    const generated = write(root, 'rust/app-crates/fin-ui/Cargo.toml', '');
+    write(root, 'rust/app-crates/fin-ui/nsh-source-dir', path.dirname(manifest));
+    const pkg = { id: 'fin-ui', name: 'fin-ui', version: '0.1.0', source: null,
+      manifest_path: generated, targets: [target], authors: [] };
+    const original = { ...pkg, manifest_path: manifest, license: 'MIT' };
+    const inventory = sourcePkg => rustLicenseInventory({
+      metadata: { packages: [{ id: 'runner', source: null, manifest_path: runnerManifest }, pkg] },
+      artifactIds: ['runner', pkg.id], runnerManifest,
+      readOrigin: file => {
+        assert.equal(file, manifest);
+        return { packages: [sourcePkg] };
+      },
+    });
+    const crates = inventory(original);
+    checkRustLicenses(crates);
+    const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node license') };
+    assert.match(noticesText({ root, packages: [], node, firstParty: [], nsh: { crates, systemLibraries: [], embedded: [] } }),
+      /Finance module license/);
+    assert.throws(() => inventory({ ...original, targets: [] }), /does not match its source package/);
+  });
+
   it('ships embedded crate notices, Cargo attribution variants, and fails closed if required text disappears', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'byok-embedded-notices-'));
     roots.push(root);

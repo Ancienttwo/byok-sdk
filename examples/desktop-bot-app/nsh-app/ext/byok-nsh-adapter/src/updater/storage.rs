@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -367,20 +368,55 @@ fn reserved_pid<'a>(name: &'a str, prefix: &str) -> Option<(u32, &'a str)> {
     Some((pid.parse().ok()?, suffix))
 }
 
+fn staged_owner(name: &OsStr, app: &OsStr) -> Option<(u32, Option<u64>)> {
+    let suffix = name.as_encoded_bytes().strip_prefix(STAGED.as_bytes())?;
+    let mut parts = suffix.splitn(2, |byte| *byte == b'-');
+    let owner = std::str::from_utf8(parts.next()?).ok()?;
+    if parts.next()? != app.as_encoded_bytes() {
+        return None;
+    }
+    match owner.split_once('.') {
+        Some((pid, sequence)) => Some((pid.parse().ok()?, Some(sequence.parse().ok()?))),
+        // A crashed v0.8.1 installation can leave an unsequenced stage to clean up.
+        None => Some((owner.parse().ok()?, None)),
+    }
+}
+
+pub(super) fn current_stage_directory(root: &Path) -> io::Result<Option<PathBuf>> {
+    let app = root.file_name().expect("installation root has a name");
+    let parent = root.parent().expect("installation root has a parent");
+    let mut stage = None;
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        if staged_owner(&entry.file_name(), app)
+            .is_some_and(|(pid, sequence)| pid == std::process::id() && sequence.is_some())
+        {
+            if stage.is_some() {
+                return Err(io::Error::other(
+                    "NSH staging directory is ambiguous for this installation",
+                ));
+            }
+            stage = Some(entry.path());
+        }
+    }
+    Ok(stage)
+}
+
 pub(super) fn cleanup_install(root: &Path) -> io::Result<()> {
-    let Some(root_name) = root.file_name().and_then(|name| name.to_str()) else {
-        return Ok(());
-    };
+    let root_name = root.file_name().expect("installation root has a name");
     let parent = root.parent().expect("installation root has a parent");
     for entry in fs::read_dir(parent)? {
         let entry = entry?;
         let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        let stale_stage = reserved_pid(name, STAGED)
-            .is_some_and(|(pid, suffix)| suffix == root_name && process_is_gone(pid));
+        let stale_stage =
+            staged_owner(&name, root_name).is_some_and(|(pid, _)| process_is_gone(pid));
         let stale_backup = !cfg!(windows)
-            && reserved_pid(name, OLD)
-                .is_some_and(|(pid, suffix)| suffix == root_name && process_is_gone(pid));
+            && name
+                .to_str()
+                .and_then(|name| reserved_pid(name, OLD))
+                .is_some_and(|(pid, suffix)| {
+                    OsStr::new(suffix) == root_name && process_is_gone(pid)
+                });
         if !stale_stage && !stale_backup {
             continue;
         }

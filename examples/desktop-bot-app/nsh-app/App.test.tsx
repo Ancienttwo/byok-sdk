@@ -430,10 +430,10 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.clock!.runFor(300);
     expect(app.shows("text:Primary action")).toBe(false);
 
-    await app.press("label:Dismiss Bridge unavailable in preview");
-    await app.press("label:Dismiss Selected Writer Bot");
-    await app.press("label:Dismiss Preview refreshed");
-    await app.clock!.runFor(300);
+    for (const title of ["Bridge unavailable in preview", "Selected Writer Bot", "Preview refreshed"]) {
+      await app.press(`label:Dismiss ${title}`);
+      await app.clock!.runFor(300);
+    }
     await app.waitFor("id:toast-stack", { state: "gone" });
 
     await app.press("id:toast-trigger-btn");

@@ -220,3 +220,11 @@ appliesTo:
 - **安装仍须按下**：D5「Quit 路径规则」不变。交棒只由「重启并更新」的按下触发（侧栏的就绪提示或 Settings › Updates），不在 quit、`on_app_quit` 或计时器中执行。保护的不变量是 Host 10 s 优雅停机、S1 快照与替换失败时的交互式恢复都需要一个活着的、等得起的进程；下游要更早装上新版本，就让提示更显眼，而不是在退出时交棒。
 - **开关由 Shell 保存**：选择写在应用数据目录的 `update-preference.json`（`byok-nsh-adapter` `auto_update.rs`，临时文件 + rename），文件缺失或不可读即为开启。不进 Host 的设置存储，因为 Host 无法启动时自动更新也要照常判断。`ByokShell.autoUpdate` / `setAutoUpdate` 是 `#[module]` 导出，不是 Bridge 方法，`BRIDGE_VERSION` 不变。
 - **app id 单一来源**：`updater.rs` 不再手写 `APP_ID`，由 `build.rs` 在编译期读取 `nsh-app/nsh.json` 的 `id`。下游改 `nsh.json` `id`、`BYOK_UPDATE_FEED_URL` 与 `BYOK_UPDATE_PUBLIC_KEY` 即得到自己的自动更新，无需改 Rust。byok-sdk 自身仍不发布更新源（#2879 已撤销）。
+
+## 修订（2026-12-09，NSH 生产 rev 升至正式版 v0.9.0）
+
+- D1、§3 的生产 pin 升至 [v0.9.0](https://github.com/longbridge/nsh/releases/tag/v0.9.0)。`scripts/nsh-pin.json` 记录 stable tag commit `24aaed6cad66d4456cbaae5145694dd9c1aafae0`，六个平台的 CLI 归档 SHA-256 均与上游对应的 `.sha256` 文件一致。接入层及其测试使用 crates.io 上的精确版本 `=0.9.0`。
+- crates.io 发布的 NSH crate 的 `.cargo_vcs_info.json` 指向 tag 的父 commit [`82eb033`](https://github.com/longbridge/nsh/commit/82eb033376f57ece6285371e779718a2fc0be2a5)。两处的 `LICENSE-APACHE` 完全一致，现有 `longbridge-nsh.txt` 保留原文，`notices.mjs` 按实际 crate 元数据绑定已复核的 commit。
+- NSH 将 `fin-ui@0.1.0` 的 NSH 依赖重定向至 0.9.0，并为两个应用 crate 生成 Cargo manifest。接入层从 `build.rs` 的源码位置读取 `nsh.json`。打包用生成 manifest 的编译回执确定实际构建的 crate，再查原始 manifest 和许可文件。
+- D5 的更新暂存目录改为 `.nsh-updater-staged-<pid>.<seq>-<app>`。接入层持有安装锁，调用 NSH 前拒绝本进程和本应用已有的同类目录，调用后只接受一个匹配目录，再执行原暂存校验。清理仅删除已退出进程留下且超过保留期的暂存目录。
+- 按 §3 的升级规则，#2458 的 Windows 实机验签、P1 fixture 和隔离验收需要使用 v0.9.0 重新验证。
