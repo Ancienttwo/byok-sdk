@@ -5,6 +5,7 @@
 //   bun run build      # once: the workspace packages the Host imports
 //   node scripts/report-checks/run.mjs --engine pi                      # compose the Host, check the engine, stop
 //   node scripts/report-checks/run.mjs --engine claude --execute --out <dir> [--locale zh-Hans] [--scenario <id>]
+//   node scripts/report-checks/run.mjs --mode surface --engine all --locale en --locale zh-Hans --rounds 2 --execute --out <dir>
 //
 // Node 24 or later. The Host sources have parameter properties, which type
 // stripping cannot erase, so this loader transforms .ts files with esbuild, as

@@ -11,10 +11,12 @@ import { DesktopResultRuntime } from '../../src/test/result-runtime.test-support
 import { COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../../src/host/widgets/protocol.ts';
 import { FULL_CATALOG } from '../../src/widgets/spec.ts';
 import { buildWidgetItem, validateWidgetArgs } from '../../src/widgets/validate.ts';
+import { parseCliOptions } from './cli.ts';
 import { callFixtureTool, FIXTURE_CODES, FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID, SNAPSHOT_POINTER } from './fixture-data.ts';
 import {
-  attachFixtureToolset, countPatchReportCalls, countReadReportCalls, ERROR_TEXT_MAX, fixtureMcpToolRules, mcpCalls, preflight, runScenario, runTurn,
-  SCENARIOS, summarizeRuns, widgetServerCommand, type Handlers, type McpCall, type ObservationSource, type RunRecord,
+  attachFixtureToolset, countPatchReportCalls, countReadReportCalls, ERROR_TEXT_MAX, fixtureMcpToolRules, mcpCalls, preflight, redactArchive,
+  runScenario, runTurn, SCENARIOS, SECTION_13_BASELINES, summarizeRuns, summarizeSurfaceRuns, SURFACE_TOOLS, SURFACE_TOOLSET_ID,
+  surfaceProductToolset, surfaceServerCommand, widgetServerCommand, type Handlers, type McpCall, type ObservationSource, type RunRecord,
 } from './harness.ts';
 import { measureToolsList, TOOL_ENTRY_BUDGET_BYTES } from './tools-list.ts';
 import { offlineFetch } from '../../src/host/effects/fake-tools.ts';
@@ -131,6 +133,21 @@ class ScriptedTurn {
 
   patchReport(reportId: string, baseRev: number, ops: readonly Record<string, unknown>[]) {
     return this.call(WIDGET_TOOLSET_ID, PATCH_REPORT_TOOL, { reportId, baseRev, ops });
+  }
+
+  async listTools(server: string): Promise<readonly Record<string, unknown>[]> {
+    let client = this.#clients.get(server);
+    if (client === undefined) this.#clients.set(server, client = await connectTestMcp(this.#start, server));
+    const response = await client<{ result?: { tools?: Record<string, unknown>[] } }>('tools/list', {});
+    return response.result?.tools ?? [];
+  }
+
+  /** Emits an engine-side tool error directly (e.g. client-side inputSchema rejection before calling the MCP server). */
+  emitEngineError(server: string, tool: string, input: Record<string, unknown>, errorText: string): void {
+    const toolCallId = `call-${++this.#calls}`;
+    const event = { tool: `mcp__${server}__${tool}`, toolCallId, mcp: { server, tool } };
+    this.#session.emit({ type: 'tool_use', ...event, input });
+    this.#session.emit({ type: 'tool_result', ...event, isError: true, output: { content: [{ type: 'text', text: errorText }] } });
   }
 }
 
@@ -292,6 +309,154 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
           [READ_REPORT_TOOL]: { toolBytes: expect.any(Number), inputSchemaBytes: expect.any(Number), descriptionBytes: expect.any(Number) },
         },
       },
+    });
+  });
+
+  it('runs surface mode with the S0b stub server (one valid call, one catalog refusal, one engine-side error) and proves summary math', async () => {
+    const adapter = new DesktopResultRuntime();
+    vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
+    const stateFile = path.join(root.dir, 'surface-state.json');
+    const host = await composeHost({
+      productId: 'byok-surface-smoke-test', productName: 'BYOK Surface Smoke Test', releaseVersion: '0.0.1',
+      storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
+      productToolsets: [surfaceProductToolset(stateFile)],
+      mcpToolRules: fixtureMcpToolRules,
+      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
+    });
+    cleanups.push(() => host.close());
+    await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+    const { handlers } = host.domains;
+
+    const engineErrorText = 'MCP error -32602: Invalid arguments for tool edit_surface: must have required property baseRev';
+    const observedServers: string[] = [];
+    let advertisedSurfaceTools: readonly Record<string, unknown>[] = [];
+    const played = new Set<string>();
+    const failures: unknown[] = [];
+    const engine = setInterval(() => {
+      for (const start of adapter.starts) {
+        const { taskId } = start.manifest;
+        const session = adapter.sessions.get(taskId);
+        if (played.has(taskId) || session === undefined || host.daemon.readTaskMcpObservations(taskId).status !== 'active') continue;
+        played.add(taskId);
+        observedServers.push(...Object.keys(start.mcpServers ?? {}));
+        void (async () => {
+          const turn = new ScriptedTurn(start, session);
+          advertisedSurfaceTools = await turn.listTools(SURFACE_TOOLSET_ID);
+          await turn.call(FIXTURE_TOOLSET_ID, 'get_financial_summary', { code: 'HBLH.FIX' });
+          // 1) Valid create_surface call (first surface-tool call of the Turn)
+          const validCall = {
+            presentation: 'report',
+            components: [
+              { id: 'root', component: 'ReportRoot', title: 'HBLH.FIX research', subtitle: null, layout: 'report', children: ['kpi_1'] },
+              { id: 'kpi_1', component: 'MetricCompare', snapshot: { '@path': '/bindings/b_sum' }, metrics: ['revenue', 'parent_net_income'], title: 'Summary', size: null, layout: null, emphasis: 'primary', visibleWhen: null },
+            ],
+            bindings: [
+              { name: 'b_sum', server: FIXTURE_TOOLSET_ID, tool: 'get_financial_summary', inputJson: JSON.stringify({ code: 'HBLH.FIX' }), pointer: SNAPSHOT_POINTER },
+            ],
+          };
+          const created = await turn.call(SURFACE_TOOLSET_ID, 'create_surface', validCall);
+          if (created.surfaceId !== 's1' || created.rev !== 1) throw new Error(`Unexpected create_surface result: ${JSON.stringify(created)}`);
+          // 2) Catalog refusal judged solely by validate-catalog.ts (unknown extra property on component)
+          const badCall = {
+            ...validCall,
+            components: [{ ...validCall.components[0]!, bogus: 1 }, validCall.components[1]!],
+          };
+          await turn.call(SURFACE_TOOLSET_ID, 'create_surface', badCall);
+          // 3) Engine-side inputSchema error (never reaches MCP server)
+          turn.emitEngineError(SURFACE_TOOLSET_ID, 'edit_surface', { surfaceId: 's1' }, engineErrorText);
+          return 'Surface smoke completed.';
+        })().then(reply => session.finish({}, true, reply), error => { failures.push(error); return session.finish({}, true, 'failed'); });
+      }
+    }, 25);
+    cleanups.push(() => clearInterval(engine));
+
+    const toolsetsRevision = await attachFixtureToolset(handlers);
+    // Surface mode fails closed when login cannot be verified (`authPresent === undefined`).
+    const strictPreflight = await preflight(handlers, 'pi', { requireVerifiedAuth: true });
+    expect(strictPreflight.ok).toBe(false);
+    expect(strictPreflight.problems.some(problem => problem.includes('login'))).toBe(true);
+
+    const checked = await preflight(handlers, 'pi');
+    expect(checked).toMatchObject({ ok: true, runtime: { id: 'pi', present: true } });
+
+    const scenario = SCENARIOS.find(({ id }) => id === 'single-subject')!;
+    const run = await runScenario({
+      handlers, daemon: host.daemon, engine: 'pi', runtime: checked.runtime!, toolsetsRevision, scenario, locale: 'en',
+      mode: 'surface', round: 1, surfaceStateFile: stateFile, timeoutMs: 60_000, pollMs: 50,
+      labels: { model: SECTION_13_BASELINES.pi.model },
+    });
+    expect(failures).toEqual([]);
+    expect(observedServers).toContain(SURFACE_TOOLSET_ID);
+    expect(observedServers).not.toContain(WIDGET_TOOLSET_ID);
+    expect(advertisedSurfaceTools.map(tool => tool.name)).toEqual([...SURFACE_TOOLS]);
+    for (const tool of advertisedSurfaceTools) expect('strict' in tool).toBe(false);
+
+    const [turn] = run.turns;
+    expect(turn?.surfaceCalls).toEqual([
+      expect.objectContaining({ tool: 'create_surface', outcome: 'ok', firstOfTurn: true, validationFailure: false, excludedRefusal: false }),
+      expect.objectContaining({
+        tool: 'create_surface', outcome: 'refused', firstOfTurn: false, validationFailure: true, excludedRefusal: false,
+        refusal: expect.objectContaining({ code: 'SURFACE_INVALID', rule: 'additionalProperties', pointer: '/components/0/bogus' }),
+      }),
+      expect.objectContaining({ tool: 'edit_surface', outcome: 'error', firstOfTurn: false, errorText: engineErrorText, validationFailure: true, excludedRefusal: false }),
+    ]);
+
+    const measured = await measureToolsList(surfaceServerCommand());
+    const summary = summarizeSurfaceRuns('pi', [run], measured);
+    expect(summary).toMatchObject({
+      format: 'byok-surface-smoke-summary/v1', mode: 'surface', engine: 'pi', model: SECTION_13_BASELINES.pi.model,
+      rounds: 1, runs: 1, turns: 1, verdict: 'FAIL', validationPassRate: 0.3333, incompleteObservations: 0,
+      calls: { total: 3, ok: 1, refused: 1, catalogRefusals: 1, excludedRefusals: 0, engineErrors: 1, incomplete: 0, validationFailures: 2 },
+      byTool: {
+        create_surface: { calls: 2, ok: 1, refused: 1, error: 0, validationFailures: 1 },
+        edit_surface: { calls: 1, ok: 0, refused: 0, error: 1, validationFailures: 1 },
+        read_surface: { calls: 0, ok: 0, refused: 0, error: 0, validationFailures: 0 },
+        list_surfaces: { calls: 0, ok: 0, refused: 0, error: 0, validationFailures: 0 },
+      },
+      baseline: { model: 'magpie/group/deepseek-v4.1-flash', calls: 59, failures: 15, passRate: 0.75, exactPassRate: 0.7458 },
+      firstCall: {
+        turns: 1, turnsWithSurfaceCall: 1, passed: 1, passRate: 1,
+        perTurn: [{ round: 1, scenario: 'single-subject', locale: 'en', turn: 1, tool: 'create_surface', outcome: 'ok', passed: true }],
+      },
+      refusals: [{ tool: 'create_surface', code: 'SURFACE_INVALID', count: 1, rate: 0.5, rules: { additionalProperties: 1 }, pointers: { '/components/0/bogus': 1 } }],
+      toolsList: {
+        responseBytes: measured.responseBytes,
+        tools: {
+          create_surface: { toolBytes: 15_162 }, edit_surface: { toolBytes: 15_040 },
+          read_surface: { toolBytes: 444 }, list_surfaces: { toolBytes: 446 },
+        },
+      },
+    });
+
+    // Excluded content/snapshot-reference refusals do not count as validation failures, and passing rate yields PASS.
+    const passRun: RunRecord = {
+      ...run,
+      engine: { id: 'codex', version: '0.174.0' },
+      labels: { model: SECTION_13_BASELINES.codex.model },
+      turns: [{
+        ...turn!,
+        surfaceCalls: [
+          ...Array.from({ length: 12 }, (_, idx) => ({ tool: 'create_surface', outcome: 'ok' as const, firstOfTurn: idx === 0, validationFailure: false, excludedRefusal: false })),
+          { tool: 'create_surface', outcome: 'refused', firstOfTurn: false, refusal: { code: 'SNAPSHOT_REF_UNRESOLVED', rule: 'unresolved', pointer: '/bindings/0' }, validationFailure: false, excludedRefusal: true },
+          { tool: 'create_surface', outcome: 'refused', firstOfTurn: false, refusal: { code: 'REPORT_NARRATIVE_UNSUPPORTED_NUMBER', rule: 'unsupported_number', pointer: '/components/1/markdown' }, validationFailure: false, excludedRefusal: true },
+          { tool: 'edit_surface', outcome: 'refused', firstOfTurn: false, refusal: { code: 'SURFACE_INVALID', rule: 'required', pointer: '/baseRev' }, validationFailure: true, excludedRefusal: false },
+        ],
+      }],
+    };
+    const codexSummary = summarizeSurfaceRuns('codex', [passRun]);
+    expect(codexSummary).toMatchObject({
+      engine: 'codex', engineVersions: ['0.174.0'], verdict: 'PASS', validationPassRate: 0.9333,
+      calls: { total: 15, ok: 12, refused: 3, catalogRefusals: 1, excludedRefusals: 2, engineErrors: 0, validationFailures: 1 },
+      baseline: { model: 'gpt-6.2-sol', calls: 67, failures: 5, passRate: 0.93, exactPassRate: 0.9254 },
+    });
+
+    // Redaction strips credential shapes and home paths before archiving, and CLI defaults surface mode to all 3 §13 engines & both locales.
+    const redacted = redactArchive({ reply: 'Bearer sk-ant-secret1234567890abcdef at /Users/alice/work', nested: ['sk-proj-abcdefgh1234567890'] }, '/Users/alice');
+    expect(redacted.reply).not.toContain('sk-ant-secret1234567890abcdef');
+    expect(redacted.reply).toContain('~/work');
+    expect(redacted.nested[0]).toBe('[redacted]');
+    expect(parseCliOptions(['--mode', 'surface', '--rounds', '2'])).toMatchObject({
+      mode: 'surface', engines: ['claude', 'codex', 'pi'], locales: ['en', 'zh-Hans'], rounds: 2, execute: false,
     });
   });
 });

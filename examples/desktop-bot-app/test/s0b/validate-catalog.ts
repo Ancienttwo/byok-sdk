@@ -317,7 +317,15 @@ function evaluateSchema(
       }
       if (!matchedHere && 'additionalProperties' in schema) {
         evaluatedProps.add(key);
-        issues.push(...evaluateSchema(propVal, schema.additionalProperties, baseUri, joinPointer(pointer, key)).issues);
+        if (schema.additionalProperties === false) {
+          issues.push({
+            pointer: joinPointer(pointer, key),
+            keyword: 'additionalProperties',
+            message: `Additional property "${key}" is not allowed`,
+          });
+        } else {
+          issues.push(...evaluateSchema(propVal, schema.additionalProperties, baseUri, joinPointer(pointer, key)).issues);
+        }
       }
     }
   }
@@ -331,13 +339,52 @@ function evaluateSchema(
   }
 
   if (Array.isArray(schema.anyOf)) {
-    const passing = schema.anyOf
-      .map(branch => evaluateSchema(value, branch, baseUri, pointer))
-      .filter(res => res.issues.length === 0);
+    const branchResults = schema.anyOf.map(branch => ({
+      branch,
+      res: evaluateSchema(value, branch, baseUri, pointer),
+    }));
+    const passing = branchResults.filter(({ res }) => res.issues.length === 0);
     if (passing.length === 0) {
-      issues.push({ pointer, keyword: 'anyOf', message: 'Value did not match any branch of anyOf' });
+      const isNullBranch = (node: unknown): boolean => isPlainObject(node) && node.type === 'null' && Object.keys(node).length === 1;
+      const unwrapBranch = (node: unknown): JsonObject | null => {
+        if (!isPlainObject(node)) return null;
+        if (typeof node.$ref === 'string') {
+          const resolved = resolveSchemaRef(node.$ref, baseUri);
+          return resolved && 'schema' in resolved && isPlainObject(resolved.schema) ? resolved.schema : null;
+        }
+        return node;
+      };
+      let surfaced: readonly ValidationIssue[] | undefined;
+      if (branchResults.length === 2 && value !== null) {
+        const [first, second] = branchResults;
+        if (first && second) {
+          if (isNullBranch(first.branch) && !isNullBranch(second.branch)) surfaced = second.res.issues;
+          else if (isNullBranch(second.branch) && !isNullBranch(first.branch)) surfaced = first.res.issues;
+        }
+      }
+      if (surfaced === undefined && isPlainObject(value)) {
+        for (const disc of ['component', 'type'] as const) {
+          const discVal = value[disc];
+          if (typeof discVal !== 'string') continue;
+          const matched = branchResults.filter(({ branch }) => {
+            const target = unwrapBranch(branch);
+            const prop = target && isPlainObject(target.properties) ? target.properties[disc] : undefined;
+            if (!isPlainObject(prop)) return false;
+            return prop.const === discVal || (Array.isArray(prop.enum) && prop.enum.includes(discVal));
+          });
+          if (matched.length === 1) {
+            surfaced = matched[0]!.res.issues;
+            break;
+          }
+        }
+      }
+      if (surfaced !== undefined && surfaced.length > 0) {
+        issues.push(...surfaced);
+      } else {
+        issues.push({ pointer, keyword: 'anyOf', message: 'Value did not match any branch of anyOf' });
+      }
     } else {
-      for (const res of passing) for (const p of res.evaluatedProps) evaluatedProps.add(p);
+      for (const { res } of passing) for (const p of res.evaluatedProps) evaluatedProps.add(p);
     }
   }
 

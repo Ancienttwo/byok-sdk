@@ -9,11 +9,15 @@
  * and login state. Nothing here reads a credential.
  */
 import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Daemon, DaemonTaskMcpObservation, HostMcpToolRule, McpToolsetConfig } from '@byok-sdk/client';
+import { redactSecrets } from '@byok-sdk/protocol';
 import type { ReportPayload } from '@byok-sdk/protocol/report-layout';
 import type { ComposedDomains } from '../../src/host/domains.ts';
 import type { ConversationItem } from '../../src/host/conversation/view.ts';
+import type { ProductReservedToolsetSpec } from '../../src/host/permissions/types.ts';
 import type { RuntimeView } from '../../src/host/settings/types.ts';
 import {
   COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID,
@@ -27,6 +31,44 @@ export type Handlers = ComposedDomains['handlers'];
 export type ObservationSource = Pick<Daemon, 'readTaskMcpObservations' | 'waitForTaskMcpObservations'>;
 export type Locale = 'en' | 'zh-Hans';
 export const LOCALES: readonly Locale[] = ['en', 'zh-Hans'];
+export type CheckMode = 'widget' | 'surface';
+export const CHECK_MODES: readonly CheckMode[] = ['widget', 'surface'];
+export const isCheckMode = (value: string): value is CheckMode => (CHECK_MODES as readonly string[]).includes(value);
+
+/** Reserved toolset and server id for ADR-068 S0b surface smoke mode (replaces `byok-desktop-widgets`). */
+export const SURFACE_TOOLSET_ID = 'byok-desktop-surfaces';
+export const SURFACE_TOOLS = ['create_surface', 'edit_surface', 'read_surface', 'list_surfaces'] as const;
+export type SurfaceToolName = (typeof SURFACE_TOOLS)[number];
+
+export interface Section13Baseline {
+  readonly source: 'docs/researches/2026-12-04-d13-real-model-checks.md#13.1';
+  readonly model: string;
+  readonly calls: number;
+  readonly failures: number;
+  /** Published 2-decimal §13 gate rate (`#2973#issuecomment-7553024297`). */
+  readonly passRate: number;
+}
+
+/**
+ * Authoritative D14 §13 per-call validation pass-rate baselines (`origin/main @ fb52fc6ea`,
+ * recomputed in `#2973#issuecomment-7553024297` over `render_widget` + `compose_report`,
+ * excluding allow-list number refusals and snapshot-reference refusals).
+ */
+export const SECTION_13_BASELINES: Readonly<Record<EngineId, Section13Baseline>> = {
+  claude: { source: 'docs/researches/2026-12-04-d13-real-model-checks.md#13.1', model: 'opus', calls: 44, failures: 0, passRate: 1.0 },
+  codex: { source: 'docs/researches/2026-12-04-d13-real-model-checks.md#13.1', model: 'gpt-6.2-sol', calls: 67, failures: 5, passRate: 0.93 },
+  pi: { source: 'docs/researches/2026-12-04-d13-real-model-checks.md#13.1', model: 'magpie/group/deepseek-v4.1-flash', calls: 59, failures: 15, passRate: 0.75 },
+};
+
+/** Content and snapshot-reference refusal codes excluded from validation failure counts on both sides. */
+export const EXCLUDED_VALIDATION_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'REPORT_NARRATIVE_UNSUPPORTED_NUMBER',
+  'SNAPSHOT_REF_UNRESOLVED',
+  'SNAPSHOT_REF_AMBIGUOUS',
+  'BINDING_UNRESOLVED',
+  'BINDING_AMBIGUOUS',
+  'NARRATIVE_UNSUPPORTED_NUMBER',
+]);
 
 export interface Scenario {
   readonly id: string;
@@ -72,6 +114,33 @@ export function widgetServerCommand(): WidgetServerCommand {
   };
 }
 
+/** The S0b stub surface MCP server: plain Node on `test/s0b/stub-mcp-server.ts` (no strict mode, `validate-catalog.ts` only). */
+export function surfaceServerCommand(stateFile?: string): WidgetServerCommand {
+  return {
+    command: process.execPath,
+    args: [here('../../test/s0b/stub-mcp-server.ts'), ...(stateFile === undefined ? [] : ['--state', stateFile])],
+  };
+}
+
+/** Reserved product toolset attaching the S0b surface stub server to every Bot in place of `byok-desktop-widgets`. */
+export function surfaceProductToolset(stateFile?: string): ProductReservedToolsetSpec {
+  return {
+    id: SURFACE_TOOLSET_ID,
+    label: 'Surface tools (S0b)',
+    attachment: 'all_bots',
+    allowWithoutAsking: true,
+    config: {
+      exposure: 'direct',
+      mcpServers: {
+        [SURFACE_TOOLSET_ID]: {
+          ...surfaceServerCommand(stateFile),
+          approveTools: [...SURFACE_TOOLS],
+        },
+      },
+    },
+  };
+}
+
 /** The fixture data toolset. Codex exposes only the tools that `approveTools` lists, so it lists all of them. */
 export function fixtureToolset(): McpToolsetConfig {
   return {
@@ -96,8 +165,13 @@ export interface Preflight {
   readonly unverified: readonly string[];
 }
 
+export interface PreflightOptions {
+  /** When true, treat an unprobed login (`authPresent === undefined`) as a hard failure rather than a warning. */
+  readonly requireVerifiedAuth?: boolean;
+}
+
 /** The engine's detection, with its login probe (`settings.device` with `checkAuth`), and its k8 catalog entry. */
-export async function preflight(handlers: Handlers, engine: EngineId): Promise<Preflight> {
+export async function preflight(handlers: Handlers, engine: EngineId, options: PreflightOptions = {}): Promise<Preflight> {
   const spec = ENGINES[engine];
   const device = await handlers['settings.device']({ checkAuth: true });
   const runtime = device.runtimes.find(({ id }) => id === engine);
@@ -112,7 +186,11 @@ export async function preflight(handlers: Handlers, engine: EngineId): Promise<P
   } else {
     if (runtime.verdict === 'block') problems.push(`The ${engine} version ${runtime.version ?? 'unknown'} is blocked by the SDK version policy`);
     if (runtime.authPresent === false) problems.push(`Missing credential for ${engine}: ${spec.credential}`);
-    if (runtime.authPresent === undefined) unverified.push(`The Host does not probe the ${engine} login; a Turn fails without ${spec.credential}`);
+    if (runtime.authPresent === undefined) {
+      const message = `The Host did not verify the ${engine} login; provide ${spec.credential}`;
+      if (options.requireVerifiedAuth) problems.push(message);
+      else unverified.push(`The Host does not probe the ${engine} login; a Turn fails without ${spec.credential}`);
+    }
   }
   return { ok: problems.length === 0, ...(runtime === undefined ? {} : { runtime }), problems, unverified };
 }
@@ -258,13 +336,54 @@ export function mcpCalls(entries: readonly DaemonTaskMcpObservation[]): McpCall[
     if (result === undefined) return [{ ...base, outcome: 'no_result' }];
     if (result.payloadOmitted) return [{ ...base, outcome: 'payload_omitted' }];
     const body = decodeOutput(result.output);
-    if (server === WIDGET_TOOLSET_ID) {
+    if (server === WIDGET_TOOLSET_ID || server === SURFACE_TOOLSET_ID) {
       const refusal = result.isError === true ? refusalOf(tool, body) : undefined;
       if (refusal) return [{ ...base, outcome: 'refused', refusal }];
       if (result.isError === true) return [{ ...base, ...errorFields(result.output, body) }];
       return [{ ...base, outcome: 'ok', ...(body === undefined ? {} : { value: body }) }];
     }
     return [result.isError === true ? { ...base, ...errorFields(result.output, undefined) } : { ...base, outcome: 'ok' }];
+  });
+}
+
+export interface SurfaceCallRecord {
+  readonly tool: string;
+  readonly toolCallId?: string;
+  readonly outcome: McpCall['outcome'];
+  readonly firstOfTurn: boolean;
+  readonly refusal?: Pick<Refusal, 'code' | 'rule' | 'pointer' | 'message'>;
+  readonly errorText?: string;
+  /** Counts as a validation failure under `#2973#issuecomment-7553024297` (catalog/schema refusal or engine-side error). */
+  readonly validationFailure: boolean;
+  /** Excluded content or snapshot-reference refusal (not a schema/catalog validation failure). */
+  readonly excludedRefusal: boolean;
+}
+
+/** Projects surface-tool MCP calls of one Turn into per-call validation records with `firstOfTurn`. */
+export function extractSurfaceCalls(calls: readonly McpCall[]): SurfaceCallRecord[] {
+  const surface = calls.filter(call => call.server === SURFACE_TOOLSET_ID);
+  return surface.map((call, index) => {
+    const excludedRefusal = call.outcome === 'refused'
+      && call.refusal !== undefined
+      && EXCLUDED_VALIDATION_REFUSAL_CODES.has(call.refusal.code);
+    const validationFailure = call.outcome === 'error' || (call.outcome === 'refused' && !excludedRefusal);
+    return {
+      tool: call.tool,
+      ...(call.toolCallId === undefined ? {} : { toolCallId: call.toolCallId }),
+      outcome: call.outcome,
+      firstOfTurn: index === 0,
+      ...(call.refusal === undefined ? {} : {
+        refusal: {
+          code: call.refusal.code,
+          rule: call.refusal.rule,
+          ...(call.refusal.pointer === undefined ? {} : { pointer: call.refusal.pointer }),
+          ...(call.refusal.message === undefined ? {} : { message: call.refusal.message }),
+        },
+      }),
+      ...(call.errorText === undefined ? {} : { errorText: call.errorText }),
+      validationFailure,
+      excludedRefusal,
+    };
   });
 }
 
@@ -342,6 +461,8 @@ export interface TurnRecord {
   /** Whether a follower saw each task's index active and then closed, without an overflow. */
   readonly observationComplete: boolean;
   readonly mcpCalls: readonly McpCall[];
+  /** Per-call surface-tool records in surface mode (tool, outcome, refusal code/pointer or errorText, firstOfTurn). */
+  readonly surfaceCalls?: readonly SurfaceCallRecord[];
   readonly counts: {
     readonly dataCalls: number;
     readonly renderWidget: { readonly calls: number; readonly accepted: number; readonly refused: number };
@@ -379,6 +500,7 @@ export interface TurnOptions {
   readonly turn: number;
   readonly prompt: string;
   readonly timeoutMs: number;
+  readonly mode?: CheckMode;
   /** How often to read `board.view` while the Turn runs. */
   readonly pollMs?: number;
 }
@@ -387,7 +509,7 @@ const workingOf = (items: readonly ConversationItem[], turnId: string) =>
   items.find((item): item is Extract<ConversationItem, { kind: 'working' }> => item.kind === 'working' && item.turnId === turnId);
 
 /** Sends one prompt and waits until K8 ends its Turn, or cancels it at the deadline; then records it. */
-export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt, timeoutMs, pollMs = 250 }: TurnOptions): Promise<TurnRecord> {
+export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt, timeoutMs, mode, pollMs = 250 }: TurnOptions): Promise<TurnRecord> {
   const itemsOf = async () => (await handlers['board.view']({ botId, threadId })).thread?.items ?? [];
   const before = new Map((await itemsOf()).map(item => [item.key, item]));
   const started = Date.now();
@@ -428,6 +550,7 @@ export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt,
 
   const entries = [...followers.values()].flatMap(({ state }) => state.entries);
   const calls = mcpCalls(entries);
+  const surfaceCalls = extractSurfaceCalls(calls);
   const of = (tool: string) => calls.filter(call => call.server === WIDGET_TOOLSET_ID && call.tool === tool);
   const tally = (list: readonly McpCall[]) => ({
     calls: list.length, accepted: list.filter(({ outcome }) => outcome === 'ok').length, refused: list.filter(({ outcome }) => outcome === 'refused').length,
@@ -451,6 +574,7 @@ export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt,
     ...(reply === '' ? {} : { reply }),
     observationComplete: followers.size > 0 && [...followers.values()].every(({ state }) => state.active && state.closed && !state.incomplete),
     mcpCalls: calls,
+    ...(mode === 'surface' || surfaceCalls.length > 0 ? { surfaceCalls } : {}),
     counts: {
       dataCalls: calls.filter(call => call.server === FIXTURE_TOOLSET_ID).length,
       renderWidget: tally(of(RENDER_WIDGET_TOOL)),
@@ -467,6 +591,8 @@ export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt,
 
 export interface RunRecord {
   readonly format: 'byok-report-check/v1';
+  readonly mode?: CheckMode;
+  readonly round?: number;
   readonly dataset: typeof FIXTURE_DATASET;
   readonly engine: { readonly id: string; readonly version?: string; readonly verdict?: string; readonly executableSource?: string };
   readonly labels: Readonly<Record<string, string>>;
@@ -487,6 +613,10 @@ export interface ScenarioOptions {
   readonly scenario: Scenario;
   readonly locale: Locale;
   readonly timeoutMs: number;
+  readonly mode?: CheckMode;
+  readonly round?: number;
+  /** Optional throwaway state file shared across Turns of one scenario in surface mode; cleared before Turn 1. */
+  readonly surfaceStateFile?: string;
   readonly labels?: Readonly<Record<string, string>>;
   readonly pollMs?: number;
   /** Called with each Turn's record as soon as it ends. */
@@ -495,7 +625,8 @@ export interface ScenarioOptions {
 
 /** Runs one scenario's Turns, in order, in a new Bot. A Turn that ends without any MCP call stops the scenario. */
 export async function runScenario(options: ScenarioOptions): Promise<RunRecord> {
-  const { handlers, daemon, engine, runtime, scenario, locale, timeoutMs } = options;
+  const { handlers, daemon, engine, runtime, scenario, locale, timeoutMs, mode, round } = options;
+  if (options.surfaceStateFile !== undefined) await rm(options.surfaceStateFile, { force: true });
   const startedAt = new Date();
   const botId = await createCheckBot(handlers, engine, options.toolsetsRevision, `${scenario.id} ${locale}`);
   const provider = ENGINES[engine].model;
@@ -509,13 +640,20 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
   const turns: TurnRecord[] = [];
   for (const [index, prompts] of scenario.turns.entries()) {
     const prompt = prompts[locale];
-    const record = await runTurn({ handlers, daemon, botId, threadId, turn: index + 1, prompt, timeoutMs, ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }) });
+    const record = await runTurn({
+      handlers, daemon, botId, threadId, turn: index + 1, prompt, timeoutMs,
+      ...(mode === undefined ? {} : { mode }),
+      ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
+    });
     turns.push(record);
     options.onTurn?.(record);
     if (record.mcpCalls.length === 0 && record.conclusion !== 'replied') break;
   }
   return {
-    format: 'byok-report-check/v1', dataset: FIXTURE_DATASET,
+    format: 'byok-report-check/v1',
+    ...(mode === undefined ? {} : { mode }),
+    ...(round === undefined ? {} : { round }),
+    dataset: FIXTURE_DATASET,
     engine: {
       id: engine, ...(runtime?.version === undefined ? {} : { version: runtime.version }), ...(runtime?.verdict === undefined ? {} : { verdict: runtime.verdict }),
       ...(runtime?.executableSource === undefined ? {} : { executableSource: runtime.executableSource }),
@@ -625,4 +763,237 @@ export function summarizeRuns(engine: string, runs: readonly RunRecord[], toolsL
       },
     }),
   };
+}
+
+export interface SurfaceToolCounts {
+  readonly calls: number;
+  readonly ok: number;
+  readonly refused: number;
+  readonly error: number;
+  readonly validationFailures: number;
+}
+
+export interface SurfaceFirstCallTurn {
+  readonly round: number;
+  readonly scenario: string;
+  readonly locale: Locale;
+  readonly turn: number;
+  readonly tool: string | null;
+  readonly outcome: McpCall['outcome'] | 'none';
+  readonly passed: boolean;
+  readonly refusalCode?: string;
+  readonly pointer?: string;
+  readonly errorText?: string;
+}
+
+export interface SurfaceEngineSummary {
+  readonly format: 'byok-surface-smoke-summary/v1';
+  readonly mode: 'surface';
+  readonly engine: EngineId;
+  readonly model: string;
+  readonly engineVersions: readonly string[];
+  readonly rounds: number;
+  readonly runs: number;
+  readonly turns: number;
+  readonly calls: {
+    readonly total: number;
+    readonly ok: number;
+    readonly refused: number;
+    readonly catalogRefusals: number;
+    readonly excludedRefusals: number;
+    readonly engineErrors: number;
+    readonly incomplete: number;
+    readonly validationFailures: number;
+  };
+  readonly byTool: Readonly<Record<SurfaceToolName, SurfaceToolCounts>>;
+  /** `(total - validationFailures - incomplete) / total` rounded to 4 decimals; `null` when `total === 0`. */
+  readonly validationPassRate: number | null;
+  readonly baseline: Section13Baseline & { readonly exactPassRate: number };
+  readonly verdict: 'PASS' | 'FAIL';
+  readonly firstCall: {
+    readonly turns: number;
+    readonly turnsWithSurfaceCall: number;
+    readonly passed: number;
+    readonly passRate: number | null;
+    readonly perTurn: readonly SurfaceFirstCallTurn[];
+  };
+  readonly refusals: readonly {
+    readonly tool: string;
+    readonly code: string;
+    readonly count: number;
+    readonly rate: number;
+    readonly rules: Readonly<Record<string, number>>;
+    readonly pointers: Readonly<Record<string, number>>;
+  }[];
+  readonly conclusions: Readonly<Record<string, number>>;
+  readonly incompleteObservations: number;
+  readonly toolsList?: ToolsListSummary;
+}
+
+const round4 = (part: number, whole: number) => whole === 0 ? null : Math.round((part / whole) * 10_000) / 10_000;
+
+/**
+ * Summarizes one engine's surface-mode runs against its ADR-068 D14 §13 validation baseline
+ * (`#2973#issuecomment-7553024297`). Allow-list and snapshot-reference refusals are excluded from
+ * validation failures; engine-side `inputSchema` errors and catalog/schema refusals count as failures.
+ */
+export function summarizeSurfaceRuns(
+  engine: EngineId,
+  runs: readonly RunRecord[],
+  toolsList?: ToolsListMeasurement,
+): SurfaceEngineSummary {
+  const baseline = SECTION_13_BASELINES[engine];
+  const baselineExact = (baseline.calls - baseline.failures) / baseline.calls;
+  const model = runs.find(run => typeof run.labels.model === 'string' && run.labels.model.length > 0)?.labels.model ?? baseline.model;
+  const engineVersions = [...new Set(runs.flatMap(run => run.engine.version === undefined || run.engine.version === '' ? [] : [run.engine.version]))].sort();
+  const roundNumbers = new Set(runs.map(run => run.round ?? 1));
+  const rounds = runs.length === 0 ? 0 : roundNumbers.size;
+
+  const byToolMutable: Record<SurfaceToolName, { calls: number; ok: number; refused: number; error: number; validationFailures: number }> = {
+    create_surface: { calls: 0, ok: 0, refused: 0, error: 0, validationFailures: 0 },
+    edit_surface: { calls: 0, ok: 0, refused: 0, error: 0, validationFailures: 0 },
+    read_surface: { calls: 0, ok: 0, refused: 0, error: 0, validationFailures: 0 },
+    list_surfaces: { calls: 0, ok: 0, refused: 0, error: 0, validationFailures: 0 },
+  };
+  const toolTotals: Record<string, number> = {};
+  const refusalGroups = new Map<string, { tool: string; code: string; count: number; rules: Record<string, number>; pointers: Record<string, number> }>();
+  const conclusions: Record<string, number> = {};
+  const firstCallPerTurn: SurfaceFirstCallTurn[] = [];
+
+  let turnsCount = 0;
+  let incompleteObservations = 0;
+  let total = 0;
+  let ok = 0;
+  let refused = 0;
+  let catalogRefusals = 0;
+  let excludedRefusals = 0;
+  let engineErrors = 0;
+  let incomplete = 0;
+  let validationFailures = 0;
+
+  for (const run of runs) {
+    const round = run.round ?? 1;
+    for (const turn of run.turns) {
+      turnsCount += 1;
+      increment(conclusions, turn.conclusion);
+      if (!turn.observationComplete) incompleteObservations += 1;
+
+      const surfaceCalls = turn.surfaceCalls ?? extractSurfaceCalls(turn.mcpCalls);
+      const first = surfaceCalls[0];
+      if (first === undefined) {
+        firstCallPerTurn.push({
+          round, scenario: run.scenario.id, locale: run.locale, turn: turn.turn,
+          tool: null, outcome: 'none', passed: false,
+        });
+      } else {
+        const firstIncomplete = first.outcome === 'no_result' || first.outcome === 'payload_omitted';
+        firstCallPerTurn.push({
+          round, scenario: run.scenario.id, locale: run.locale, turn: turn.turn,
+          tool: first.tool, outcome: first.outcome,
+          passed: !first.validationFailure && !firstIncomplete,
+          ...(first.refusal === undefined ? {} : {
+            refusalCode: first.refusal.code,
+            ...(first.refusal.pointer === undefined ? {} : { pointer: first.refusal.pointer }),
+          }),
+          ...(first.errorText === undefined ? {} : { errorText: first.errorText }),
+        });
+      }
+
+      for (const call of surfaceCalls) {
+        total += 1;
+        increment(toolTotals, call.tool);
+        const bucket = (SURFACE_TOOLS as readonly string[]).includes(call.tool)
+          ? byToolMutable[call.tool as SurfaceToolName]
+          : undefined;
+        if (bucket !== undefined) bucket.calls += 1;
+
+        if (call.outcome === 'ok') {
+          ok += 1;
+          if (bucket !== undefined) bucket.ok += 1;
+        } else if (call.outcome === 'refused') {
+          refused += 1;
+          if (bucket !== undefined) bucket.refused += 1;
+          if (call.excludedRefusal) excludedRefusals += 1;
+          else catalogRefusals += 1;
+          if (call.refusal !== undefined) {
+            const key = `${call.tool}\u0000${call.refusal.code}`;
+            const group = refusalGroups.get(key) ?? { tool: call.tool, code: call.refusal.code, count: 0, rules: {}, pointers: {} };
+            group.count += 1;
+            increment(group.rules, call.refusal.rule || 'unknown');
+            if (call.refusal.pointer !== undefined) increment(group.pointers, call.refusal.pointer);
+            refusalGroups.set(key, group);
+          }
+        } else if (call.outcome === 'error') {
+          engineErrors += 1;
+          if (bucket !== undefined) bucket.error += 1;
+        } else {
+          incomplete += 1;
+        }
+
+        if (call.validationFailure) {
+          validationFailures += 1;
+          if (bucket !== undefined) bucket.validationFailures += 1;
+        }
+      }
+    }
+  }
+
+  const passedCalls = total - validationFailures - incomplete;
+  const rawRate = total === 0 ? null : passedCalls / total;
+  const validationPassRate = round4(passedCalls, total);
+  const verdict: 'PASS' | 'FAIL' = rawRate !== null && rawRate >= baselineExact ? 'PASS' : 'FAIL';
+
+  const turnsWithSurfaceCall = firstCallPerTurn.filter(entry => entry.tool !== null).length;
+  const firstCallPassed = firstCallPerTurn.filter(entry => entry.passed).length;
+
+  return {
+    format: 'byok-surface-smoke-summary/v1',
+    mode: 'surface',
+    engine,
+    model,
+    engineVersions,
+    rounds,
+    runs: runs.length,
+    turns: turnsCount,
+    calls: { total, ok, refused, catalogRefusals, excludedRefusals, engineErrors, incomplete, validationFailures },
+    byTool: byToolMutable,
+    validationPassRate,
+    baseline: { ...baseline, exactPassRate: Math.round(baselineExact * 10_000) / 10_000 },
+    verdict,
+    firstCall: {
+      turns: turnsCount,
+      turnsWithSurfaceCall,
+      passed: firstCallPassed,
+      passRate: round4(firstCallPassed, turnsWithSurfaceCall),
+      perTurn: firstCallPerTurn,
+    },
+    refusals: [...refusalGroups.values()].map(group => ({
+      ...group,
+      rate: round4(group.count, toolTotals[group.tool] ?? 0) ?? 0,
+    })),
+    conclusions,
+    incompleteObservations,
+    ...(toolsList === undefined ? {} : {
+      toolsList: {
+        responseBytes: toolsList.responseBytes,
+        tools: Object.fromEntries(toolsList.tools.map(({ name, toolBytes, inputSchemaBytes, descriptionBytes }) => [name, { toolBytes, inputSchemaBytes, descriptionBytes }])),
+      },
+    }),
+  };
+}
+
+/** Recursively redacts credential shapes (via `@byok-sdk/protocol`'s `redactSecrets`) and local home paths before archiving. */
+export function redactArchive<T>(value: T, homeDir = os.homedir()): T {
+  const replaceHome = (text: string) => homeDir.length > 1 ? text.replaceAll(homeDir, '~') : text;
+  const walk = (node: unknown): unknown => {
+    if (typeof node === 'string') return replaceHome(redactSecrets(node));
+    if (Array.isArray(node)) return node.map(walk);
+    if (typeof node === 'object' && node !== null) {
+      const out: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(node)) out[key] = walk(val);
+      return out;
+    }
+    return node;
+  };
+  return walk(value) as T;
 }
