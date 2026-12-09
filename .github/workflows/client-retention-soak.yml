@@ -46,7 +46,7 @@ jobs:
           (async () => {
             // setup-bun executes existing/cached binaries without checking their digest.
             // Seed its pinned install path only from a verified release archive.
-            const version = '1.4.4';
+            const version = '1.4.5';
             if (JSON.parse(readFileSync('package.json', 'utf8')).packageManager !== 'bun@' + version) {
               throw new Error('Update the pinned Bun archive checksums with packageManager');
             }
@@ -54,13 +54,13 @@ jobs:
             const arch = { x64: 'x64', arm64: 'aarch64' }[process.arch];
             const baseline = platform === 'linux' && arch === 'x64' && !readFileSync('/proc/cpuinfo', 'utf8').includes('avx2');
             const asset = 'bun-' + platform + '-' + arch + (baseline ? '-baseline' : '');
-            // oven-sh/bun bun-v1.4.4 release asset SHA256 values.
+            // oven-sh/bun bun-v1.4.5 release asset SHA256 values.
             const checksums = {
-              'bun-linux-x64': 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c',
-              'bun-linux-x64-baseline': 'e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946eedd76',
-              'bun-darwin-aarch64': 'c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510',
-              'bun-darwin-x64': '50a3491f73abc2fe81673171a85762d3bc2cc1680ccecadd983de99adf77977e',
-              'bun-windows-x64': 'cd2c0fccc78f3ede1f50ca827a15f063eda13d4d150a3d0674f4f6e323d864a5',
+              'bun-linux-x64': '94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb',
+              'bun-linux-x64-baseline': 'dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463',
+              'bun-darwin-aarch64': 'b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10',
+              'bun-darwin-x64': 'a4972e778cce4b6a194d7d289f326aa61576d71d80b7a53e9da2f3739566e5fd',
+              'bun-windows-x64': '815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30',
             };
             if (!checksums[asset]) throw new Error('No pinned Bun checksum for ' + asset);
             const url = 'https://github.com/oven-sh/bun/releases/download/bun-v' + version + '/' + asset + '.zip';
