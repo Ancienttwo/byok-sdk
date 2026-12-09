@@ -1,7 +1,7 @@
 import { Text } from "nsh";
 import { TextView } from "nsh/base";
 import { openAllowedExternalUrl } from "../links.ts";
-import { cn, SERIF_READING, textFont } from "../ui/index.ts";
+import { cn, SERIF, SERIF_READING, textFont } from "../ui/index.ts";
 import { AiNarrative } from "../components/index.ts";
 
 export interface MarkdownViewProps {
@@ -48,7 +48,7 @@ export function MarkdownView(props: MarkdownViewProps) {
           void openAllowedExternalUrl(event.url);
         }
       }}
-      class={cn(props.serif ? SERIF_READING : textFont(), props.class)}
+      class={cn(props.serif ? (SERIF ? SERIF_READING : cn(SERIF_READING, textFont())) : textFont(), props.class)}
     />
   );
 }

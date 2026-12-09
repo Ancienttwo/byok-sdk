@@ -8,7 +8,7 @@ export interface LinkTextProps {
   onOpen: (href: string) => void;
 }
 
-/** An external URL (the only control with `cursor-pointer`, NSH Design Guides): underlined `primary` text and its icon. */
+/** An external URL (the only control with `cursor-pointer`, NSH Design Guides): underlined `link` text and its icon. */
 export function LinkText(props: LinkTextProps) {
   return (
     <View
@@ -21,8 +21,8 @@ export function LinkText(props: LinkTextProps) {
       onPress={() => props.onOpen(props.href)}
       class={cn("flex-row items-center gap-1 self-start rounded-sm cursor-pointer hover:opacity-80", focusRing)}
     >
-      <Text class="text-sm font-medium text-primary underline">{props.label}</Text>
-      <Icon name="external-link" class="size-3.5 text-primary" />
+      <Text class="text-sm font-medium text-link underline">{props.label}</Text>
+      <Icon name="external-link" class="size-3.5 text-link" />
     </View>
   );
 }

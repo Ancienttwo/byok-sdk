@@ -66,7 +66,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 3. Semantic Theme Tokens (`nsh.json` `"theme"`)
 
 `nsh.json` `theme.cssVars` holds palette A under shadcn/ui's token names, plus the app's few extensions
-(`success`, `warning`, `bubble-user*`, `ai-narrative*`, `price-up` / `price-down`). The table and the reason for each
+(`link`, `progress`, `success`, `warning`, `bubble-user*`, `ai-narrative*`, `price-up` / `price-down`). The table and the reason for each
 extension are in `src/ui/README.md` § Tokens; a downstream brand overrides values there and nowhere else. Appearance
 defaults to `"system"` (`store.ts`) and switches only through `store.setAppearance` → NSH `setColorScheme(mode)`.
 State never relies on color alone: every status pairs its color with a text label and a distinct glyph.
@@ -76,7 +76,7 @@ contract shared with downstream builds, which override only the values and meet 
 `src/components/ai-narrative.tsx` is the only file that names it.
 
 **Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when body text drops below
-WCAG `4.5:1` (each surface's `-foreground` on it, `muted-foreground` on `background` / `card` / `popover` / `muted`, the
+WCAG `4.5:1` (each surface's `-foreground` on it, `muted-foreground` on `background` / `card` / `popover` / `muted`, `link` on `background` / `card` / `popover`, the
 filled `primary` / `secondary` / `accent` / `destructive` labels, the user bubble), when `success` / `warning` /
 `destructive` text drops below `4.5:1` on `background`, `card` and its own `/15` badge tint, or when a non-text mark
 (the AI rule on `ai-narrative` and `card`) drops below `3:1`. Palette A needs no accepted trade-off: dark `primary`
@@ -95,10 +95,10 @@ carries dark labels (`#1a1310`) so the clay passes `4.5:1`.
 - **Monospace**: Used only for identifiers, bridge method names, shortcuts (`Kbd`), and `tabular-nums` aligned numbers
   (`font-mono`).
 - **Windows CJK invariant**:
-  - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk": "Microsoft YaHei UI" } }`.
+  - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk-hans": "Microsoft YaHei UI", "cjk-hant": "Microsoft JhengHei UI" } }`.
   - `Input`, `Textarea`, `InputGroupTextarea` and `MarkdownView` apply `textFont()` from `src/ui/utils.tsx`
-    (`font-cjk` whenever `platform.os === "windows"`) so Chinese characters never fall back to Windows `"Segoe UI"`
-    tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families
+    (`font-cjk-hant` when `appLocale() === "zh-Hant"`, else `font-cjk-hans`, whenever `platform.os === "windows"`) so Chinese characters never fall back to Windows `"Segoe UI"`
+    tofu (`□□□□`) and `zh-Hant` draws Traditional glyph forms. Feature screens never import raw `"nsh/base"` `Input` and never specify font families
     individually.
   - `src/ui/theme.test.tsx` holds the invariant: on `platform: "windows"` CJK typed into `Input` round-trips in the
     `"Microsoft YaHei UI"` family; on macOS no family is forced. Headless tests cannot render at 150 % DPI or show
@@ -216,7 +216,7 @@ Settings › General uses the shared Select. The current choice remains selected
 with the native Select focus and keyboard behavior. The change has no added motion. Language names use their own
 scripts so the setting remains usable in every locale. Status rows retain glyphs and use translated labels. The
 sidebar and fact columns size proportionally, and action rows can wrap. Windows Inputs and Textareas retain
-`font-cjk` for every selected language.
+`font-cjk-hans` / `font-cjk-hant` for every selected language.
 
 ---
 

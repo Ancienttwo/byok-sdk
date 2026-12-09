@@ -16,7 +16,8 @@
   },
   "tailwind": {
     "fontFamily": {
-      "cjk": "Microsoft YaHei UI",
+      "cjk-hans": "Microsoft YaHei UI",
+      "cjk-hant": "Microsoft JhengHei UI",
       "serif": "Source Serif 4, Noto Serif SC"
     },
     "radius": {
@@ -41,6 +42,8 @@
         "popover-foreground": "var(--foreground)",
         "primary": "#b5532f",
         "primary-foreground": "#ffffff",
+        "link": "#b5532f",
+        "progress": "#b5532f",
         "secondary": "#efede6",
         "secondary-foreground": "var(--foreground)",
         "muted": "#efede6",
@@ -88,6 +91,8 @@
         "popover-foreground": "var(--foreground)",
         "primary": "#d97757",
         "primary-foreground": "#1a1310",
+        "link": "#d97757",
+        "progress": "#d97757",
         "secondary": "#2a2a28",
         "secondary-foreground": "var(--foreground)",
         "muted": "#2a2a28",

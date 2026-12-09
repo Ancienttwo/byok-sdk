@@ -110,6 +110,7 @@ const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; 
   error: null,
 });
 const onboardingDismissedSignal = signal(false);
+const onboardingHeldSignal = signal(false);
 const shellStartSignal = signal<ShellStart>({ status: "pending" });
 const selectedBotIdSignal = signal<string | null>(null);
 /**
@@ -483,14 +484,24 @@ export const watchView = resource(
 );
 
 /**
- * Settings › Connect apps (ADR-065 D2): the one `connect.view` load while any Settings page shows (the navigation lists
- * Connect apps only when this build has a product account or inbound MCP), and again on each Host state hint, so a
- * device approval, a relay change or a new inbound call shows without a reload.
+ * Settings › Connect apps (ADR-065 D2) and first run (#2984): the one `connect.view` load while any Settings page or
+ * first run shows, and again on each Host state hint, so a device approval, a relay change or a new inbound call shows
+ * without a reload.
  */
 export const connectView = resource(
-  () => (hostReady() && routeSignal().mode === "settings" ? { tick: stateHintCount() + connectReloadSignal() } : false),
+  () =>
+    hostReady() && (routeSignal().mode === "settings" || showOnboarding())
+      ? { tick: stateHintCount() + connectReloadSignal() }
+      : false,
   async (): Promise<ConnectView> => await bridge.call("connect.view", undefined),
 );
+
+/** Reads `connect.view` once and updates `connectView`, for first run when deciding whether to show the account step. */
+export async function readConnectView(): Promise<ConnectView> {
+  const view = await bridge.call("connect.view", undefined);
+  connectView.mutate(view);
+  return view;
+}
 
 /**
  * Settings › AI accounts' one-button sign-ins (`agents.view`): read while the page shows and again on each Host state
@@ -1609,9 +1620,17 @@ function leaveWidgetDetailInInspector(end: Exclude<WidgetDetailEnd, "close">): v
   endWidgetDetail(end);
 }
 
+/** Keeps first run mounted across a multi-Bot save batch (and any retry or account step) even after the first Bot saves. */
+export function setOnboardingHeld(held: boolean): void {
+  onboardingHeldSignal.set(held);
+}
+
 /** Dismisses the first-run agent picker for the rest of the current session. */
 export function dismissOnboarding(): void {
-  onboardingDismissedSignal.set(true);
+  batch(() => {
+    onboardingHeldSignal.set(false);
+    onboardingDismissedSignal.set(true);
+  });
 }
 
 /** True while the first `board.view` is in flight so first launch does not flash Keys or read `keys.list` prematurely. */
@@ -1620,7 +1639,13 @@ export const onboardingPending = () =>
 
 /** True on a first launch (no Bots ever created and no Pi key profile configured) until dismissed or settled. */
 export const showOnboarding = () => {
-  if (!hostReady() || onboardingDismissedSignal() || boardView.error() !== undefined) {
+  if (!hostReady() || onboardingDismissedSignal()) {
+    return false;
+  }
+  if (onboardingHeldSignal()) {
+    return true;
+  }
+  if (boardView.error() !== undefined) {
     return false;
   }
   const view = boardView();
@@ -1640,6 +1665,7 @@ const isUsagePage = (route: Route) => route.mode === "settings" && route.page ==
 
 function navigate(next: Route): void {
   batch(() => {
+    onboardingHeldSignal.set(false);
     onboardingDismissedSignal.set(true);
     if (next.mode !== "bots") {
       botSheetSignal.set(null);

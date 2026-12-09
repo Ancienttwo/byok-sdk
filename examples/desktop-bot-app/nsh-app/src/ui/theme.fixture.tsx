@@ -10,6 +10,9 @@ import {
   CardHeader,
   CardTitle,
   Input,
+  Progress,
+  RadioGroup,
+  RadioGroupItem,
   Switch,
   Tabs,
   TabsList,
@@ -30,6 +33,8 @@ const SNAPSHOT_TOKENS = [
   "popover-foreground",
   "primary",
   "primary-foreground",
+  "link",
+  "progress",
   "secondary",
   "secondary-foreground",
   "muted",
@@ -71,6 +76,7 @@ function tokenSnapshot(): string {
 
 const switchOn = signal(false);
 const tab = signal("a");
+const radio = signal("a");
 
 mount(() => (
   <View testID="theme-root" class="flex-1 gap-3 bg-background p-4">
@@ -106,6 +112,13 @@ mount(() => (
     <Switch testID="switch" checked={switchOn()} accessibilityLabel="Switch" onChange={(next) => switchOn.set(next)} />
     <Badge testID="badge-live">{switchOn() ? "Badge on" : "Badge off"}</Badge>
     <Button testID="btn-live" variant="outline">{switchOn() ? "Button on" : "Button off"}</Button>
+
+    <RadioGroup testID="radio-group" accessibilityLabel="Choices" value={radio()} onValueChange={(next) => radio.set(next)}>
+      <RadioGroupItem testID="radio-a" value="a" label="Option A" />
+      <RadioGroupItem testID="radio-b" value="b" label="Option B" />
+    </RadioGroup>
+
+    <Progress testID="progress-bar" value={60} label="Progress" valueText="60%" />
 
     <Card testID="card">
       <CardHeader>

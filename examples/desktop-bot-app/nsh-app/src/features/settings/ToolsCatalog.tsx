@@ -230,7 +230,7 @@ function EntryCard(props: {
             {title(props.entry)}
           </Text>
           <If when={props.entry.verified}>
-            <Icon name="badge-check" class="size-4 text-primary" accessibilityLabel={t("tools.catalog.verified")} />
+            <Icon name="badge-check" class="size-4 text-link" accessibilityLabel={t("tools.catalog.verified")} />
           </If>
         </View>
         <Text class="text-xs text-muted-foreground">{publisher(props.entry)}</Text>

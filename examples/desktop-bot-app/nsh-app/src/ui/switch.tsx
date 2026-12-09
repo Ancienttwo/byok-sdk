@@ -30,7 +30,7 @@ export function Switch(props: SwitchProps) {
         motion.color,
       )}
       thumbClass={cn(
-        "size-4 rounded-full bg-background dark:bg-foreground checked:translate-x-3.5 dark:checked:bg-primary-foreground",
+        "size-4 rounded-full bg-background dark:bg-foreground checked:translate-x-3.5 checked:bg-primary-foreground dark:checked:bg-primary-foreground",
         motion.thumb,
       )}
     >
