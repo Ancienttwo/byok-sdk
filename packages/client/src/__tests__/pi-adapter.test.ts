@@ -837,6 +837,23 @@ const __executionScratch = await testExecutionScratch();
     });
   });
 
+  it('surfaces a pi_subagents_tool_conflict startup refusal as a non-retryable conflict error rather than a transport error (#2990)', async () => {
+    const conflict = 'pi_subagents_tool_conflict: BYOK owns subagent tools to enforce authorization and file-scope rules, but /tmp/custom-subagent.ts registers tool(s) subagent — remove or disable /tmp/custom-subagent.ts in your Pi extensions/settings';
+    const stderr = `byok-pi-rpc: Error: byok-pi-rpc: ${conflict}\n    at fail (file:///app/pi-runtime-host.js:1:1)`;
+    const failure = await startAdapter(
+      fakePiAdapter(),
+      baseTask,
+      await makeCtx({ ...process.env, FAKE_PI_CRASH_WITH_STDERR: stderr }),
+    ).then(() => undefined, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(RuntimeExecutionFailure);
+    expect(failure).toMatchObject({
+      phase: 'start',
+      retry: 'non-retryable',
+      message: conflict,
+      failure: { class: 'unknown' },
+    });
+  });
+
   it('a task.offer carrying a known sessionRef resumes it via the real `--session <id>` flag', async () => {
     const adapter = fakePiAdapter();
     const ctx = await makeCtx({ ...process.env, FAKE_PI_SESSION_ID: 'resume-me-123' });

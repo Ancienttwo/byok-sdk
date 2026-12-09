@@ -4,7 +4,7 @@
  *
  * Invariants:
  * - No Cloudflare API token is ever accepted, stored, or forwarded by this module. `cf` owns its own login state.
- * - `cf` requires Node (`npm install --global cf`), never Bun.
+ * - `cf` requires Node (`npm install --global cf@<pinned>`), never Bun.
  * - Secret values passed to `putSecret` travel only on child stdin (never argv) and are scrubbed from every error message.
  */
 import { execFile, spawn } from 'node:child_process';
@@ -15,9 +15,13 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import type { CloudflareAccountInfo, CloudflareAuthState } from '../host/watch/types.ts';
+import cfPin from './cf-pin.json' with { type: 'json' };
 import { ACCOUNT_ID, CloudflareCustodyError } from './custody/protocol.ts';
 
 const runFile = promisify(execFile);
+
+/** Pinned npm package and exact version for the Host-installed `cf` CLI (`src/watch/cf-pin.json`). */
+export const CF_CLI_PIN: { readonly package: string; readonly version: string } = cfPin;
 
 /** Reserved skill id for the Host's per-offer Cloudflare CLI binding (ADR-058 D1). */
 export const CLOUDFLARE_CLI_SKILL_ID = 'cloudflare-cli';
@@ -50,6 +54,7 @@ export interface CfInstallLayout {
   readonly prefix: string;
   readonly binDir: string;
   readonly executable: string;
+  readonly packageJson: string;
   readonly skillDir: string;
   readonly skillFile: string;
 }
@@ -58,8 +63,11 @@ export function cfInstallLayout(hostStorageRoot: string, platform: NodeJS.Platfo
   const prefix = path.join(hostStorageRoot, 'host', 'tools', 'cf');
   const binDir = platform === 'win32' ? prefix : path.join(prefix, 'bin');
   const executable = path.join(binDir, platform === 'win32' ? 'cf.cmd' : 'cf');
+  const packageJson = platform === 'win32'
+    ? path.join(prefix, 'node_modules', CF_CLI_PIN.package, 'package.json')
+    : path.join(prefix, 'lib', 'node_modules', CF_CLI_PIN.package, 'package.json');
   const skillDir = path.join(hostStorageRoot, 'host', 'skills', CLOUDFLARE_CLI_SKILL_ID);
-  return { prefix, binDir, executable, skillDir, skillFile: path.join(skillDir, 'SKILL.md') };
+  return { prefix, binDir, executable, packageJson, skillDir, skillFile: path.join(skillDir, 'SKILL.md') };
 }
 
 /** Ensures the Host-owned `cloudflare-cli` skill directory and `SKILL.md` exist with safe permissions. */
@@ -106,9 +114,15 @@ export function npmNodeInvocation(
   return { command: node, args: [entry] };
 }
 
+async function readInstalledPackageVersion(packageJsonPath: string): Promise<string | undefined> {
+  const manifest = await readFile(packageJsonPath, 'utf8').then(text => JSON.parse(text) as { version: string }, () => undefined);
+  return manifest?.version;
+}
+
 /**
- * Provisions `cf` via `npm install --global --prefix <prefix> cf` into the Host-owned prefix if not already installed,
- * and writes the `cloudflare-cli` skill note. Needs Node `npm`, never Bun (ADR-058 D5).
+ * Provisions the pinned `cf` (`CF_CLI_PIN`) via `npm install --global --prefix <prefix> cf@<version>` into the
+ * Host-owned prefix if missing or at a different version, and writes the `cloudflare-cli` skill note. Needs Node
+ * `npm`, never Bun (ADR-058 D5).
  */
 export async function ensureCloudflareCli(
   hostStorageRoot: string,
@@ -126,14 +140,16 @@ export async function ensureCloudflareCli(
   await ensureCloudflareSkill(layout.skillDir);
   const mode = platform === 'win32' ? constants.F_OK : constants.X_OK;
   const present = await access(layout.executable, mode).then(() => true, () => false);
-  if (!present) {
+  const installedVersion = present ? await readInstalledPackageVersion(layout.packageJson) : undefined;
+  if (!present || installedVersion !== CF_CLI_PIN.version) {
     await mkdir(layout.prefix, { recursive: true, mode: 0o700 });
     const npm = npmNodeInvocation(env, platform);
     const runner = options.run ?? ((cmd, args, opts) => runFile(cmd, [...args], { ...opts, windowsHide: true }));
     options.signal?.throwIfAborted();
+    const spec = `${CF_CLI_PIN.package}@${CF_CLI_PIN.version}`;
     await runner(
       npm.command,
-      [...npm.args, 'install', '--global', '--prefix', layout.prefix, '--no-audit', '--no-fund', '--no-progress', 'cf'],
+      [...npm.args, 'install', '--global', '--prefix', layout.prefix, '--no-audit', '--no-fund', '--no-progress', spec],
       { env, timeout: 180_000, ...(options.signal === undefined ? {} : { signal: options.signal }) },
     );
     await access(layout.executable, mode);
@@ -469,18 +485,25 @@ export function startCloudflareLogin(
   };
 }
 
+/** Shared deployment inputs for uploading a prebuilt watch Worker via `cf deploy --prebuilt`. */
+export interface WatchWorkerDeployInput {
+  readonly accountId: string;
+  readonly scriptName: string;
+  readonly bindingId: string;
+  readonly generation: number;
+  readonly templateDigest: string;
+  readonly template: WatchTemplate;
+}
+
 /** Worker deploy and secret operations executed inside the `byok-cloudflare-custody` role via `cf` (ADR-058 D5). */
 export interface CloudflareCliRunner {
-  deployWorker(input: {
-    readonly accountId: string;
-    readonly scriptName: string;
-    readonly bindingId: string;
-    readonly generation: number;
-    readonly templateDigest: string;
-    readonly template: WatchTemplate;
-    /** Initial secret values to write into the Worker (only on initial connect, generation 1). */
-    readonly secrets?: Readonly<Record<string, string>>;
+  /** Initial connect deploy: uploads the prebuilt Worker, writes initial secrets, and requires its `workers.dev` URL. */
+  connectWorker(input: WatchWorkerDeployInput & {
+    /** Initial secret values to write into the Worker on first connect (generation 1). */
+    readonly secrets: Readonly<Record<string, string>>;
   }): Promise<{ readonly url: string }>;
+  /** Upgrade deploy of an existing Worker: uploads the prebuilt Worker and keeps its already-verified URL and secrets. */
+  upgradeWorker(input: WatchWorkerDeployInput): Promise<void>;
   putSecret(input: {
     readonly accountId: string;
     readonly scriptName: string;
@@ -495,7 +518,12 @@ export interface CloudflareCliRunner {
 }
 
 const UNAUTHORIZED_PATTERN = /not\s+(?:logged\s+in|authenticated)|unauthenticated|unauthorized|authentication\s+error|\b401\b|\b403\b|\b10000\b/i;
-const WORKERS_DEV_URL = /https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev/i;
+
+function parseWorkersDevUrl(output: string, scriptName: string): string | undefined {
+  const escaped = scriptName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = new RegExp(`https://${escaped}\\.[a-z0-9-]+\\.workers\\.dev\\b`, 'i').exec(stripAnsi(output));
+  return match?.[0].toLowerCase();
+}
 
 function classifyCfError(error: unknown, secrets: readonly string[], action: string): CloudflareCustodyError {
   const err = error as NodeJS.ErrnoException & { stdout?: string; stderr?: string };
@@ -549,33 +577,53 @@ function runCfWithInput(
   });
 }
 
-function workerConfigSource(input: {
-  readonly scriptName: string;
-  readonly mainModule: string;
-  readonly compatibilityDate: string;
-  readonly bindingId: string;
-  readonly generation: number;
-  readonly templateDigest: string;
-}): string {
-  const migration = input.generation === 1
-    ? `\n    migrations: [{ tag: 'v1', new_sqlite_classes: ['WatchHub'] }],`
-    : '';
-  return `import { defineConfig } from 'cf/config';
-export default defineConfig({
-  worker: {
-    name: ${JSON.stringify(input.scriptName)},
-    main: ${JSON.stringify(`./${input.mainModule}`)},
-    compatibilityDate: ${JSON.stringify(input.compatibilityDate)},
-    workersDev: true,
-    vars: {
-      BYOK_WATCH_BINDING_ID: ${JSON.stringify(input.bindingId)},
-      BYOK_WATCH_GENERATION: ${JSON.stringify(String(input.generation))},
-      BYOK_WATCH_TEMPLATE_DIGEST: ${JSON.stringify(input.templateDigest)},
-    },
-    durableObjects: [{ name: 'WATCH_HUB', className: 'WatchHub' }],${migration}
-  },
-});
-`;
+/** Durable Object binding and class names expected by `@byok-sdk/watch-worker` (`packages/watch-worker/src/env.ts`). */
+const WATCH_HUB_BINDING = 'BYOK_WATCH_HUB';
+const WATCH_HUB_CLASS = 'WatchHub';
+
+/**
+ * Writes Build Output Specification v1 for an already-bundled watch Worker so `cf deploy --prebuilt`
+ * uploads it directly without invoking a dev-server build. Uses the `cf` 1.0 schema: `env` bindings,
+ * declarative `exports` for the SQLite Durable Object class, and a `complete` bundle manifest.
+ */
+export async function writePrebuiltWatchWorker(
+  workDir: string,
+  input: Pick<WatchWorkerDeployInput, 'scriptName' | 'bindingId' | 'generation' | 'templateDigest' | 'template'>,
+): Promise<void> {
+  const mainModule = input.template.mainModule ?? 'worker.js';
+  const outputRoot = path.join(workDir, '.cloudflare', 'output', 'v1');
+  const workerDir = path.join(outputRoot, 'workers', 'default');
+  const bundleFile = path.join(workerDir, 'bundle', mainModule);
+  await mkdir(path.dirname(bundleFile), { recursive: true, mode: 0o700 });
+  await writeFile(bundleFile, input.template.bytes, { mode: 0o600 });
+  await writeFile(
+    path.join(outputRoot, 'config.json'),
+    JSON.stringify({ buildContext: { isPreview: false } }),
+    { mode: 0o600 },
+  );
+  await writeFile(
+    path.join(workerDir, 'worker.config.json'),
+    JSON.stringify({
+      name: input.scriptName,
+      compatibilityDate: input.template.compatibilityDate,
+      workersDev: true,
+      env: {
+        BYOK_WATCH_BINDING_ID: { type: 'text', value: input.bindingId },
+        BYOK_WATCH_GENERATION: { type: 'text', value: String(input.generation) },
+        BYOK_WATCH_TEMPLATE_DIGEST: { type: 'text', value: input.templateDigest },
+        [WATCH_HUB_BINDING]: { type: 'durable-object', worker: input.scriptName, exportName: WATCH_HUB_CLASS },
+      },
+      exports: {
+        [WATCH_HUB_CLASS]: { type: 'durable-object', storage: 'sqlite' },
+      },
+      manifest: {
+        type: 'complete',
+        mainModule,
+        modules: { [mainModule]: { type: 'esm' } },
+      },
+    }),
+    { mode: 0o600 },
+  );
 }
 
 /**
@@ -616,69 +664,43 @@ export function createCloudflareCliRunner(
     }
   };
 
-  const deployWorker: CloudflareCliRunner['deployWorker'] = async input => {
-    const mainModule = input.template.mainModule ?? 'worker.js';
+  const runPrebuiltDeploy = async (
+    input: WatchWorkerDeployInput,
+    secretsToScrub: readonly string[],
+  ): Promise<{ readonly stdout: string; readonly stderr: string }> => {
     const work = await mkdtemp(path.join(os.tmpdir(), 'byok-cf-deploy-'));
     try {
-      await writeFile(path.join(work, mainModule), input.template.bytes, { mode: 0o600 });
-      await writeFile(
-        path.join(work, 'cloudflare.config.ts'),
-        workerConfigSource({
-          scriptName: input.scriptName,
-          mainModule,
-          compatibilityDate: input.template.compatibilityDate,
-          bindingId: input.bindingId,
-          generation: input.generation,
-          templateDigest: input.templateDigest,
-        }),
-        { mode: 0o600 },
-      );
-      let stdout = '';
-      let stderr = '';
-      try {
-        ({ stdout, stderr } = await runCfWithInput(cf, ['deploy'], { cwd: work, env: envFor(input.accountId), timeoutMs }));
-      } catch (error) {
-        throw classifyCfError(error, Object.values(input.secrets ?? {}), 'cf deploy');
-      }
-      if (input.secrets) {
-        try {
-          for (const [name, value] of Object.entries(input.secrets)) {
-            await putSecret({ accountId: input.accountId, scriptName: input.scriptName, name, value });
-          }
-        } catch (error) {
-          const detail = error instanceof CloudflareCustodyError ? `${error.code}: ${error.message}` : String(error);
-          throw new CloudflareCustodyError('connect_incomplete',
-            `Worker ${input.scriptName} was deployed, but writing its credentials failed: ${detail}`);
-        }
-      }
-      const combined = stripAnsi(`${stdout}\n${stderr}`);
-      const urlMatch = WORKERS_DEV_URL.exec(combined);
-      if (urlMatch) return { url: urlMatch[0].toLowerCase() };
-      // If `cf deploy` did not echo the workers.dev URL, query the account subdomain through `cf`.
-      try {
-        const sub = await runCfWithInput(cf, ['workers', 'subdomains', 'get'], { env: envFor(input.accountId), timeoutMs });
-        const subText = stripAnsi(sub.stdout).trim();
-        let subdomain: string | undefined;
-        if (subText.startsWith('{')) {
-          const parsed = JSON.parse(subText) as { subdomain?: unknown; result?: { subdomain?: unknown } };
-          const raw = parsed.subdomain ?? parsed.result?.subdomain;
-          if (typeof raw === 'string' && raw.length > 0) subdomain = raw;
-        } else {
-          const match = /subdomain\s*[:=]\s*([a-z0-9-]+)/i.exec(subText);
-          if (match?.[1]) subdomain = match[1];
-        }
-        if (subdomain) return { url: `https://${input.scriptName}.${subdomain}.workers.dev` };
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        throw new CloudflareCustodyError('connect_incomplete',
-          `Worker ${input.scriptName} was deployed, but reading its workers.dev URL failed: ${detail}`);
-      }
-      throw new CloudflareCustodyError('connect_incomplete',
-        `Worker ${input.scriptName} was deployed, but its workers.dev URL was not reported`);
+      await writePrebuiltWatchWorker(work, input);
+      return await runCfWithInput(cf, ['deploy', '--prebuilt'], { cwd: work, env: envFor(input.accountId), timeoutMs });
+    } catch (error) {
+      throw classifyCfError(error, secretsToScrub, 'cf deploy --prebuilt');
     } finally {
       await rm(work, { recursive: true, force: true });
     }
   };
 
-  return { deployWorker, putSecret, deleteSecret };
+  const connectWorker: CloudflareCliRunner['connectWorker'] = async input => {
+    const { stdout, stderr } = await runPrebuiltDeploy(input, Object.values(input.secrets));
+    const url = parseWorkersDevUrl(`${stdout}\n${stderr}`, input.scriptName);
+    if (url === undefined) {
+      throw new CloudflareCustodyError('connect_incomplete',
+        `Worker ${input.scriptName} was deployed, but its workers.dev URL was not reported`);
+    }
+    try {
+      for (const [name, value] of Object.entries(input.secrets)) {
+        await putSecret({ accountId: input.accountId, scriptName: input.scriptName, name, value });
+      }
+    } catch (error) {
+      const detail = error instanceof CloudflareCustodyError ? `${error.code}: ${error.message}` : String(error);
+      throw new CloudflareCustodyError('connect_incomplete',
+        `Worker ${input.scriptName} was deployed, but writing its credentials failed: ${detail}`);
+    }
+    return { url };
+  };
+
+  const upgradeWorker: CloudflareCliRunner['upgradeWorker'] = async input => {
+    await runPrebuiltDeploy(input, []);
+  };
+
+  return { connectWorker, upgradeWorker, putSecret, deleteSecret };
 }

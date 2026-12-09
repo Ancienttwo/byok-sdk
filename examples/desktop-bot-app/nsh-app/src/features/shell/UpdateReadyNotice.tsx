@@ -26,7 +26,7 @@ export function UpdateReadyNotice() {
             class="gap-2 rounded-lg border border-sidebar-border bg-background p-3"
           >
             <View class="flex-row items-start gap-2">
-              <Icon name="circle-arrow-up" class="text-primary" />
+              <Icon name="circle-arrow-up" class="text-link" />
               <View class="flex-1 min-w-0 gap-0.5">
                 <Text testID="update-ready-title" class="text-sm font-medium text-foreground">
                   {t(staged() ? "update.readyTitle" : "update.manualTitle", { version: ready().version })}

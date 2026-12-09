@@ -1,5 +1,5 @@
 import { mount, platform, Text, token, View } from "nsh";
-import { Bubble, HostStatus, MarkdownView } from "./index.ts";
+import { Bubble, HostStatus, LinkText, MarkdownView } from "./index.ts";
 
 /** The app components the components test measures, on the app's canvas. */
 mount(() => (
@@ -16,8 +16,11 @@ mount(() => (
     <View class="items-end">
       <Bubble testID="user-bubble">User message</Bubble>
     </View>
-    <Text testID="tokens">{JSON.stringify({ secondary: token("secondary"), secondaryForeground: token("secondary-foreground") })}</Text>
+    <Text testID="tokens">
+      {JSON.stringify({ secondary: token("secondary"), secondaryForeground: token("secondary-foreground"), link: token("link") })}
+    </Text>
     <Text>{`Platform: ${platform.os}`}</Text>
+    <LinkText testID="link-text" label="Docs" href="https://example.test" onOpen={() => {}} />
     <MarkdownView testID="cjk-markdown" markdown="中文测试" />
     <MarkdownView testID="serif-markdown" markdown="回复正文" serif />
   </View>

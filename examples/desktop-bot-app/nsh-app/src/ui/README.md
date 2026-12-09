@@ -12,12 +12,12 @@ of its own.
 | Layer | Where | What it may import | Rule |
 | --- | --- | --- | --- |
 | Behavior | `nsh/base` (NSH) | — | Focus, keyboard, accessibility, overlays, anchoring. Unstyled. |
-| Kit | `src/ui/` | `nsh`, `nsh/base`, its own files, `assets/icons`, `assets/fonts` | Every color, radius, size and motion class. No app import, no i18n, no `store`. |
+| Kit | `src/ui/` | `nsh`, `nsh/base`, its own files, `assets/icons`, `brand/ui.ts`, `i18n.ts` (`appLocale` for Windows CJK) | Every color, radius, size and motion class. No `store` import. |
 | App components | `src/components/` | the kit, `nsh`, the app | App-only pieces composed from the kit: `Bubble`, `MarkdownView`, `AiNarrative`, `CopyButton`, `HostStatus`, `WindowTitleBar`, price formatting. |
 | Screens | `src/features/`, `App.tsx` | the kit, app components, `nsh` layout (`View`, `Text`, `Scroll`, `List`) | Layout classes only (`flex-*`, `gap-*`, `p-*`, `w-*`) and the semantic text colors. No `nsh/base` control, no hex or palette class, no arbitrary radius or font size (`scripts/nsh.test.mjs` guards the literals). |
 
 The kit is self-contained so it can be lifted out whole (a community NSH kit upstream). It reads `platform.os` once:
-`textFont()` puts CJK text in `font-cjk` on Windows (ADR-052 D4). There is no per-platform look: one set of tokens and
+`textFont()` puts CJK text in `font-cjk-hans` or `font-cjk-hant` on Windows (ADR-052 D4). There is no per-platform look: one set of tokens and
 recipes on macOS, Windows and Linux.
 
 ## Tokens
@@ -35,6 +35,8 @@ The app adds only what shadcn/ui has no token for:
 
 | Token | Light | Dark | Used by |
 | --- | --- | --- | --- |
+| `link` | `#b5532f` | `#d97757` | `Button variant="link"`, `LinkText`, the Back chevron in `ShellSidebar`, and accent icons on `background`/`card` (`UpdateReadyNotice`, `ToolsCatalog`) |
+| `progress` | `#b5532f` | `#d97757` | `Progress` rail (`progress/20`) and run (`progress`), separate from `primary` so a light brand accent can stay out of data |
 | `success` | `#22712f` | `#71d083` | `Badge` / `Alert` `success`, runtime and Host "running" |
 | `warning` | `#975700` | `#ffca16` | `Badge` / `Alert` `warning`, "needs you" |
 | `status-review` | `#2a7e3b` | `var(--success)` | thread done / ready for review (`circle-dot`, `circle-check`) |
@@ -47,8 +49,8 @@ The app adds only what shadcn/ui has no token for:
 
 ### Fonts
 
-The app bundles its fonts (`assets/fonts`, SIL OFL 1.1, licenses beside them); `fonts.ts` imports them, which
-registers them before the first frame. Static instances only (NSH draws a variable font at its default weight); the
+The app bundles its brand-owned fonts under `brand/assets/fonts` (SIL OFL 1.1, licenses beside them); `brand/ui.ts` imports them, which
+registers them before the first frame, and `fonts.ts` derives `SERIF` / `SERIF_READING` from `brand/ui.ts` (`serif: null` drops serif everywhere and bundles no serif files). Static instances only (NSH draws a variable font at its default weight); the
 Chinese serif is subset to the 10,000 most used characters.
 
 | Where | Families | Weights | Used by |
@@ -59,7 +61,7 @@ Chinese serif is subset to the 10,000 most used characters.
 NSH keeps only the first family of a theme font token, so `font-sans` names Geist alone and Chinese UI text takes the
 system's sans (PingFang SC, Microsoft YaHei, Noto Sans CJK). A `tailwind.fontFamily` class keeps its whole list, which
 is why the serif lives there: a character Source Serif 4 lacks comes from Noto Serif SC, then from the system.
-Editable text on Windows keeps `textFont()` (`font-cjk`, ADR-052 D4).
+Editable text on Windows keeps `textFont()` (`font-cjk-hant` for `zh-Hant`, `font-cjk-hans` otherwise; ADR-052 D4).
 
 A document the app writes for a browser (a report's print document, ADR-056 D18) reads the same light values as CSS
 custom properties through `paperTokensCss()` (`paper.ts`), never literals.

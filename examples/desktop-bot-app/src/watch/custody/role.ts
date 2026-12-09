@@ -129,7 +129,7 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       const templateDigest = await watchTemplateDigest(deps.template.bytes);
       const key = randomAdminKey();
       const adminKeyHash = sha256Hex(key);
-      const { url } = await deps.cf.deployWorker({
+      const { url } = await deps.cf.connectWorker({
         accountId: request.accountId,
         scriptName,
         bindingId: request.bindingId,
@@ -187,7 +187,7 @@ export async function runCloudflareCustody(request: CloudflareCustodyRequest, de
       }
       const scriptName = watchScriptName(request.bindingId);
       const templateDigest = await watchTemplateDigest(deps.template.bytes);
-      await deps.cf.deployWorker({
+      await deps.cf.upgradeWorker({
         accountId: request.accountId,
         scriptName,
         bindingId: request.bindingId,
