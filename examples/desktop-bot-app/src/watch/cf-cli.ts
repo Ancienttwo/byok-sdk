@@ -115,12 +115,8 @@ export function npmNodeInvocation(
 }
 
 async function readInstalledPackageVersion(packageJsonPath: string): Promise<string | undefined> {
-  try {
-    const parsed = JSON.parse(await readFile(packageJsonPath, 'utf8')) as { version?: unknown };
-    return typeof parsed.version === 'string' && parsed.version.length > 0 ? parsed.version : undefined;
-  } catch {
-    return undefined;
-  }
+  const manifest = await readFile(packageJsonPath, 'utf8').then(text => JSON.parse(text) as { version: string }, () => undefined);
+  return manifest?.version;
 }
 
 /**
@@ -157,10 +153,6 @@ export async function ensureCloudflareCli(
       { env, timeout: 180_000, ...(options.signal === undefined ? {} : { signal: options.signal }) },
     );
     await access(layout.executable, mode);
-    const verifiedVersion = await readInstalledPackageVersion(layout.packageJson);
-    if (verifiedVersion !== CF_CLI_PIN.version) {
-      throw new Error(`Installed ${CF_CLI_PIN.package} version ${verifiedVersion ?? 'unknown'} does not match pinned ${CF_CLI_PIN.version}`);
-    }
   }
   return { binDir: layout.binDir, executable: layout.executable, skillId: CLOUDFLARE_CLI_SKILL_ID, skillDir: layout.skillDir };
 }

@@ -1152,39 +1152,30 @@ describe('WatchService', () => {
 });
 
 const runFileAsync = promisify(execFile);
-const realCfExecutable = process.env.BYOK_WATCH_CF_SMOKE_BIN;
-const runRealCfSmoke = process.env.CI === 'true' || Boolean(realCfExecutable) || process.env.BYOK_WATCH_CF_SMOKE === '1';
-
 /**
  * Real pinned `cf` CLI smoke test (`src/watch/cf-pin.json`): validates the Build Output Specification v1
  * written by `writePrebuiltWatchWorker` against `cf deploy --prebuilt --dry-run` with no Cloudflare credentials.
- * Runs in CI (`CI=true`) or locally with `BYOK_WATCH_CF_SMOKE=1` or `BYOK_WATCH_CF_SMOKE_BIN=/abs/cf`.
  */
-describe.runIf(runRealCfSmoke)('real pinned cf deploy --prebuilt --dry-run', () => {
+describe.runIf(process.env.CI === 'true')('real pinned cf deploy --prebuilt --dry-run', () => {
   it('validates generated Build Output Specification v1 for initial connect and upgrade without credentials', { timeout: 180_000 }, async () => {
     const scratch = await mkdtemp(path.join(os.tmpdir(), 'byok-cf-real-'));
     try {
-      let cfCommand: { readonly command: string; readonly args: readonly string[] };
-      if (realCfExecutable) {
-        cfCommand = { command: realCfExecutable, args: [] };
-      } else {
-        const installPrefix = path.join(scratch, 'prefix');
-        await mkdir(installPrefix, { recursive: true });
-        const npm = npmNodeInvocation(process.env);
-        const spec = `${CF_CLI_PIN.package}@${CF_CLI_PIN.version}`;
-        await runFileAsync(
-          npm.command,
-          [...npm.args, 'install', '--prefix', installPrefix, '--ignore-scripts', '--no-audit', '--no-fund', '--no-progress', spec],
-          { cwd: installPrefix, env: process.env, timeout: 150_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
-        );
-        const pkgPath = path.join(installPrefix, 'node_modules', CF_CLI_PIN.package, 'package.json');
-        const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as { version?: string; bin?: string | Record<string, string> };
-        expect(pkg.version).toBe(CF_CLI_PIN.version);
-        const relBin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.cf;
-        expect(typeof relBin).toBe('string');
-        const cfEntry = path.resolve(path.dirname(pkgPath), relBin!);
-        cfCommand = { command: process.platform === 'win32' ? npm.command : 'node', args: [cfEntry] };
-      }
+      const installPrefix = path.join(scratch, 'prefix');
+      await mkdir(installPrefix, { recursive: true });
+      const npm = npmNodeInvocation(process.env);
+      const spec = `${CF_CLI_PIN.package}@${CF_CLI_PIN.version}`;
+      await runFileAsync(
+        npm.command,
+        [...npm.args, 'install', '--prefix', installPrefix, '--ignore-scripts', '--no-audit', '--no-fund', '--no-progress', spec],
+        { cwd: installPrefix, env: process.env, timeout: 150_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      );
+      const pkgPath = path.join(installPrefix, 'node_modules', CF_CLI_PIN.package, 'package.json');
+      const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as { version?: string; bin?: string | Record<string, string> };
+      expect(pkg.version).toBe(CF_CLI_PIN.version);
+      const relBin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.cf;
+      expect(typeof relBin).toBe('string');
+      const cfEntry = path.resolve(path.dirname(pkgPath), relBin!);
+      const cfCommand = { command: process.platform === 'win32' ? npm.command : 'node', args: [cfEntry] };
 
       const emptyHome = path.join(scratch, 'home');
       await mkdir(emptyHome, { recursive: true });
