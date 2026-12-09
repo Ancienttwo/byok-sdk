@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { InMemoryDeviceCredentialBackend } from '@byok-sdk/client/testing';
 import manifest from '../../package.json' with { type: 'json' };
-import { composeHost, type ComposedHost } from '../../src/host/compose.ts';
+import { composeHost, type ComposedHost, type HostCompositionOptions } from '../../src/host/compose.ts';
 import { EFFECTS_RUNNER_COMMAND } from '../../src/effects/protocol.ts';
 import {
   attachFixtureToolset, CHECK_MODES, ENGINES, failedRunRecord, fixtureMcpToolRules, isCheckMode, isEngine, LOCALES, preflight,
@@ -138,6 +138,16 @@ function formatSurfaceSummaryLine(summary: SurfaceEngineSummary): string {
   return `  ${summary.engine} (${summary.model}, v=${versions}): passRate=${rate} vs §13 ${summary.baseline.passRate.toFixed(2)} (${summary.baseline.calls - summary.baseline.failures}/${summary.baseline.calls}) -> ${summary.verdict} | calls=${summary.calls.total} (ok=${summary.calls.ok}, catalogRefusals=${summary.calls.catalogRefusals}, engineErrors=${summary.calls.engineErrors}, excluded=${summary.calls.excludedRefusals}) | firstCall=${firstRate}`;
 }
 
+/** Mode-specific `composeHost` options: surface mode replaces widgets, drops effects toolsets, and excludes user Pi extensions. */
+export function hostModeOptions(
+  mode: CheckMode,
+  surfaceStateFile: string,
+): Pick<HostCompositionOptions, 'widgetServer' | 'productToolsets' | 'attachEffectsToolsets' | 'piAgentUserContext'> {
+  return mode === 'widget'
+    ? { widgetServer: widgetServerCommand() }
+    : { productToolsets: [surfaceProductToolset(surfaceStateFile)], attachEffectsToolsets: false, piAgentUserContext: 'excluded' };
+}
+
 /** Exit codes: 0 done (and all engines PASS in surface mode), 1 a failure or gate FAIL, 2 usage, 3 an engine or login is not ready. */
 export async function main(argv: readonly string[]): Promise<number> {
   let options: CliOptions;
@@ -160,9 +170,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       storeDir: path.join(root, 'store'), hostStorageRoot: path.join(root, 'home'),
       // The Host pairs only with its own embedded server; in-memory custody keeps this throwaway enrollment out of the OS store.
       deviceCredentials: new InMemoryDeviceCredentialBackend(),
-      ...(options.mode === 'widget'
-        ? { widgetServer: widgetServerCommand() }
-        : { productToolsets: [surfaceProductToolset(surfaceStateFile)], attachEffectsToolsets: false }),
+      ...hostModeOptions(options.mode, surfaceStateFile),
       mcpToolRules: fixtureMcpToolRules,
       effectsToolsFetch: offlineFetch,
       effectsRunner: { command: process.execPath, args: [fileURLToPath(new URL('../../src/host/supervise.ts', import.meta.url)), EFFECTS_RUNNER_COMMAND] },

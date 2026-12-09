@@ -6,7 +6,7 @@ import {
   type Daemon, type DaemonConfig, type DeviceCredentialBackend, type RuntimeAdapter, type RuntimeEnvironmentPolicy,
   type SdkHosting, type SdkHostingOptions,
 } from '@byok-sdk/client';
-import { createRuntimeAdapters, delegateAdmissionDetection } from '@byok-sdk/client/adapters';
+import { createRuntimeAdapters, delegateAdmissionDetection, type PiAdapterOptions } from '@byok-sdk/client/adapters';
 import { createBotPersonaProjection, type BotRuntimeAccess } from '@byok-sdk/bot-collaboration';
 import { harnessSupportsTarget } from '@byok-sdk/protocol';
 import { createByokServer, listenLoopback } from '@byok-sdk/server';
@@ -89,6 +89,11 @@ export interface HostCompositionOptions {
    * and prepare effect tools at startup (default `true`). Set `false` for offline smoke harnesses.
    */
   readonly attachEffectsToolsets?: boolean;
+  /**
+   * Optional `PiAdapterOptions.agentUserContext` passed through to the `pi` runtime adapter (omitted keeps the adapter
+   * default `'inherit'`). `'excluded'` keeps user global Pi extensions and resources out of a Turn.
+   */
+  readonly piAgentUserContext?: PiAdapterOptions['agentUserContext'];
   /**
    * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
    * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
@@ -520,7 +525,11 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       ...hosting?.adapters,
       ...launcher,
       runtimes: {
-        pi: { ...hosting?.adapters.runtimes.pi, runtimeEnvironment: LOGIN_SHELL },
+        pi: {
+          ...hosting?.adapters.runtimes.pi,
+          runtimeEnvironment: LOGIN_SHELL,
+          ...(options.piAgentUserContext === undefined ? {} : { agentUserContext: options.piAgentUserContext }),
+        },
         claude: { runtimeEnvironment: LOGIN_SHELL },
         codex: { runtimeEnvironment: LOGIN_SHELL },
         agy: { runtimeEnvironment: LOGIN_SHELL },

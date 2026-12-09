@@ -12,12 +12,12 @@ import { BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID } from '../../src/effects/protoc
 import { COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../../src/host/widgets/protocol.ts';
 import { FULL_CATALOG } from '../../src/widgets/spec.ts';
 import { buildWidgetItem, validateWidgetArgs } from '../../src/widgets/validate.ts';
-import { parseCliOptions } from './cli.ts';
+import { hostModeOptions, parseCliOptions } from './cli.ts';
 import { callFixtureTool, FIXTURE_CODES, FIXTURE_DATASET, FIXTURE_TOOLS, FIXTURE_TOOLSET_ID, SNAPSHOT_POINTER } from './fixture-data.ts';
 import {
   attachFixtureToolset, countPatchReportCalls, countReadReportCalls, ERROR_TEXT_MAX, fixtureMcpToolRules, mcpCalls, preflight, redactArchive,
   runScenario, runTurn, SCENARIOS, SECTION_13_BASELINES, summarizeRuns, summarizeSurfaceRuns, SURFACE_TOOLS, SURFACE_TOOLSET_ID,
-  surfaceProductToolset, surfaceServerCommand, widgetServerCommand, type Handlers, type McpCall, type ObservationSource, type RunRecord,
+  surfaceServerCommand, widgetServerCommand, type Handlers, type McpCall, type ObservationSource, type RunRecord,
 } from './harness.ts';
 import { measureToolsList, TOOL_ENTRY_BUDGET_BYTES } from './tools-list.ts';
 import { offlineFetch } from '../../src/host/effects/fake-tools.ts';
@@ -205,15 +205,16 @@ const SCRIPTS: ((turn: ScriptedTurn) => Promise<string>)[] = [
 describe('the report checks on a real Host with a scripted engine', { timeout: 120_000 }, () => {
   it('runs a scenario as full Turns and records calls, refusals and reports', async () => {
     const adapter = new DesktopResultRuntime();
-    vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
+    const adaptersSpy = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
     const host = await composeHost({
       productId: 'byok-report-check-test', productName: 'BYOK Report Check Test', releaseVersion: '0.0.1',
       storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
-      widgetServer: widgetServerCommand(),
+      ...hostModeOptions('widget', path.join(root.dir, 'unused-surface-state.json')),
       mcpToolRules: fixtureMcpToolRules,
       // No external operations are registered here, so the runner never starts.
       effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     });
+    expect(adaptersSpy.mock.calls[0]?.[0]?.runtimes?.pi?.agentUserContext).toBeUndefined();
     cleanups.push(() => host.close());
     await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
     const { handlers } = host.domains;
@@ -315,16 +316,21 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
 
   it('runs surface mode with the S0b stub server (one valid call, one catalog refusal, one engine-side error) and proves summary math', async () => {
     const adapter = new DesktopResultRuntime();
-    vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
+    const adaptersSpy = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
     const stateFile = path.join(root.dir, 'surface-state.json');
+    const surfaceOptions = hostModeOptions('surface', stateFile);
+    expect(surfaceOptions.piAgentUserContext).toBe('excluded');
+    expect(hostModeOptions('widget', stateFile).piAgentUserContext).toBeUndefined();
     const host = await composeHost({
       productId: 'byok-surface-smoke-test', productName: 'BYOK Surface Smoke Test', releaseVersion: '0.0.1',
       storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
-      productToolsets: [surfaceProductToolset(stateFile)],
-      attachEffectsToolsets: false,
+      ...surfaceOptions,
       mcpToolRules: fixtureMcpToolRules,
       effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     });
+    expect(adaptersSpy).toHaveBeenCalledWith(expect.objectContaining({
+      runtimes: expect.objectContaining({ pi: expect.objectContaining({ agentUserContext: 'excluded' }) }),
+    }));
     cleanups.push(() => host.close());
     await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
     const { handlers } = host.domains;
@@ -475,8 +481,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
     const host = await composeHost({
       productId: 'byok-surface-two-turn-test', productName: 'BYOK Surface Two-Turn Test', releaseVersion: '0.0.1',
       storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
-      productToolsets: [surfaceProductToolset(stateFile)],
-      attachEffectsToolsets: false,
+      ...hostModeOptions('surface', stateFile),
       mcpToolRules: fixtureMcpToolRules,
       effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     });
