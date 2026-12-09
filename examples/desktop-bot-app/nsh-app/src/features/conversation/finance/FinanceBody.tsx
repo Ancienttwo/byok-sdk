@@ -1,5 +1,5 @@
 import {
-  ChangeListCard, EventTimelineCard, FinancialTrendChart, KpiStrip, MetricCompareCard, MetricTableCard,
+  ChangeListCard, EventTimelineCard, financeLabels, FinancialTrendChart, KpiStrip, MetricCompareCard, MetricTableCard,
   PeerComparisonChart, PriceChart, PriceTrendChart, RelativeTrendChart, ShareholdingCard, StatementChart,
   ValuationSensitivityCard,
 } from "fin-ui";
@@ -8,7 +8,6 @@ import type { FinanceComponent } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import type { PriceConvention } from "../../../components/price.ts";
 import { openAllowedExternalUrl } from "../../../links.ts";
-import { LABELS } from "./labels.ts";
 
 /**
  * One body height per finance component for every state and rev: the List moves the rows below a visible card whose
@@ -43,7 +42,7 @@ export interface FinanceBodyProps {
 /** The drawing of one finance item. The component never changes while it is mounted, so the branch is chosen once. */
 export function FinanceBody(props: FinanceBodyProps) {
   // The two locale and price convention unions use the same wire values in fin-ui.
-  const label = () => props.item.props.title || LABELS[props.locale].components[props.item.component];
+  const label = () => props.item.props.title || financeLabels(props.locale).components[props.item.component];
   switch (props.item.component) {
     case "metric_compare":
       return <MetricCompareCard snapshot={props.item.snapshot} props={props.item.props} locale={props.locale} convention={props.priceConvention} />;

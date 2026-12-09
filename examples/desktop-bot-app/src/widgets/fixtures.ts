@@ -665,6 +665,18 @@ export const ADDED: readonly AcceptedFixture[] = [
     columns: { label: 'Margin', kind: 'percent', values: [18, 20, 22] },
     values: [[6.1, 6.8, 7.4], [7.6, 8.4, 9.2]],
   }, 'w63'),
+  fromSnapshot('trailing and nine-month comparison in trillions', compareArgs, {
+    ...compare,
+    unit: 'trillion',
+    current: { periodEnd: '2025-09-30', periodType: 'TTM' },
+    previous: { periodEnd: '2025-09-30', periodType: '9M' },
+    values: {
+      revenue: { current: 1.5, previous: 1.1 },
+      parent_net_income: { current: 0.24, previous: 0.18 },
+      gross_margin: { current: 39.29, previous: 37.93 },
+      operating_cash_flow: { current: 0.31, previous: 0.25 },
+    },
+  }, 'w64'),
 ];
 
 function invalidSnapshot(name: string, args: FinanceModelArgs, payload: unknown, ...pointers: string[]): RefusedFixture {

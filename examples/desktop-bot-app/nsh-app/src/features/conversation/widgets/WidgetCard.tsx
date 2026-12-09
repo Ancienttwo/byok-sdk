@@ -1,3 +1,4 @@
+import { financeTables } from "fin-ui";
 import { cleanup, ErrorBoundary, Scroll, Text, View } from "nsh";
 import brand from "../../../../../brand.config.ts";
 import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
@@ -13,7 +14,6 @@ import {
   widgetDetail,
   widgetDetailInInspector,
 } from "../../../store.ts";
-import { financeTables } from "../finance/data.ts";
 import { FinanceBody } from "../finance/FinanceBody.tsx";
 import { REPORT_TABS } from "../reports/model.ts";
 import { ReportDetails } from "../reports/ReportDetails.tsx";

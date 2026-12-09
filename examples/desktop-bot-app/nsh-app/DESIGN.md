@@ -748,7 +748,7 @@ tokens, and reduced motion.
 - **Missing values** (ADR-056 O7): a missing number shows as nothing, in reports and in widget cards, and its
   `accessibilityLabel` reads "No value"; stale data shows as usual, with its date. A value that has a label of its own
   shows label first, in one format whether it is blank or not: a `metric_compare` tile's earlier value is
-  "FY 2024-12-31: 37.93%", or "Previous:" with nothing after it, read "Previous: No value" (`finance/labels.ts`
+  "FY 2024-12-31: 37.93%", or "Previous:" with nothing after it, read "Previous: No value" (fin-ui
   `labelled`, a full-width colon in Chinese).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
@@ -788,7 +788,7 @@ tokens, and reduced motion.
   above its tables as inline SVG (`reports/print-charts.ts`) in the shape it has on screen: lines with a gap at each
   missing value for `price_chart` and `relative_trend`, bars for `financial_trend`, `statement_chart` and
   `peer_comparison`, candles and volume for `price_trend` (its moving averages and indicators are computed in Rust
-  only, so paper omits them). The values come from the same `finance/data.ts` helpers as on screen; series take the
+  only, so paper omits them). The values come from the same fin-ui helpers as on screen; series take the
   light `chart-1..5` tokens, each named in a legend, the benchmark dashed, and up and down follow the reader's price
   colors. Model text is escaped, Markdown keeps no HTML, images or links, and the page loads nothing and runs only its
   print script.

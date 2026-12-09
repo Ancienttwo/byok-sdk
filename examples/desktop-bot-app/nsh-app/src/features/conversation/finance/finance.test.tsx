@@ -1,6 +1,10 @@
 import { describe, expect, open, test, type App } from "nsh/test";
+import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures.ts";
 import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
-import { FINANCE_FIXTURES } from "./goldens.ts";
+
+const FINANCE_FIXTURES = [...GOLDEN, ...LIVE_UPDATES, ...ADDED]
+  .filter(({ item }) => item.snapshot !== null)
+  .map(({ name }) => name);
 
 const launch = () => open("./finance.fixture.tsx", { platform: "macos", width: 1200, height: 900 });
 

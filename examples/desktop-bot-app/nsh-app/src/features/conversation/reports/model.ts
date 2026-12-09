@@ -9,11 +9,11 @@ import {
   type ReportLayoutElementType,
   type ReportPayload,
 } from "@byok-sdk/protocol/report-layout";
+import { financeTables } from "fin-ui";
 import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import type { ReportRead } from "../../../../../src/host/store/types.ts";
 import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
 import { appLocale, t, tCount } from "../../../i18n.ts";
-import { financeTables } from "../finance/data.ts";
 import { componentName, isAction, isDrawn, isFinance, type ActionItem, type DrawnItem, type PanelTab } from "../widgets/catalog.ts";
 import { dataTables, type DataTableModel } from "../widgets/data.ts";
 

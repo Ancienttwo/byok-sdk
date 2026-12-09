@@ -1,11 +1,10 @@
+import { financeLabels, financeMissingValues } from "fin-ui";
 import { addTranslations } from "nsh/i18n";
 import type { BasePropsMap, Block, BlockComponent, FinanceComponent, Variant } from "../../../../../src/widgets/spec.ts";
 import type { FinanceItem, HostItem } from "../../../../../src/widgets/types.ts";
 import { appLocale, formatNumber, t } from "../../../i18n.ts";
 import type { BadgeVariant } from "../../../ui/index.ts";
-import { financeMissingValues } from "../finance/data.ts";
 import { FINANCE_BODY_HEIGHTS } from "../finance/FinanceBody.tsx";
-import { LABELS } from "../finance/labels.ts";
 import { translations } from "./translations.ts";
 
 /** The newest spec version this renderer draws. */
@@ -103,7 +102,7 @@ export const toned = (text: string, variant: Variant) => [TONES[variant].symbol,
 
 /** A finance component's name is the one its Data table title uses. */
 export function componentName(component: string): string {
-  if (isFinanceComponent(component)) return LABELS[appLocale()].components[component];
+  if (isFinanceComponent(component)) return financeLabels(appLocale()).components[component];
   return isDrawnComponent(component) ? t(`widget.component.${component}`) : component;
 }
 

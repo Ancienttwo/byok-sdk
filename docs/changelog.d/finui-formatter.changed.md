@@ -1,0 +1,1 @@
+- **Changed (desktop example).** Finance formatting, labels, and Data table helpers now come from fin-ui instead of TypeScript copies; widget periods accept Q1–Q4, 9M, and TTM, and amounts accept trillion.

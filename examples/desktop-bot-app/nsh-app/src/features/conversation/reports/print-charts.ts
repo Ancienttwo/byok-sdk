@@ -1,10 +1,11 @@
+import {
+  countText, currencyText, financeLabels, formatFigure, metricFigure, percentText, periodText, priceText,
+  qualifiedLabel, rebased, relativeChange,
+} from "fin-ui";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
 import type { FinanceSnapshotMap } from "../../../../../src/widgets/spec.ts";
 import { appLocale, priceConventionOverride } from "../../../i18n.ts";
 import { priceClass, type PriceDirection } from "../../../components/price.ts";
-import { countText, currencyText, metricFigure, percentText, periodText, priceText, rebased, relativeChange } from "../finance/data.ts";
-import { formatFigure } from "../finance/format.ts";
-import { LABELS } from "../finance/labels.ts";
 import type { BlockItem } from "./model.ts";
 
 const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -15,7 +16,7 @@ export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => E
 /**
  * The chart of a ready block as static inline SVG for the print document (ADR-056 D18), or blank for a block that is
  * not a chart. NSH cannot capture the fin-ui drawing, so this renders the chart in SVG from the snapshot and uses
- * the app's `finance/data.ts` helpers for values and text.
+ * fin-ui's helpers for values and text.
  * Colors are the paper's light tokens, read through `var(--…)`; up and down follow the reader's price convention. The
  * `price_trend` indicators are computed by fin-ui in Rust, so paper shows its candles and volume only.
  */
@@ -170,7 +171,7 @@ function priceChart(snapshot: FinanceSnapshotMap["price_chart"], label: string, 
   const bottom = LINE_TOP + LINE_HEIGHT;
   return chart(
     caption(snapshot.currency),
-    legend([{ label: LABELS[locale].columns.close, color: series(0) }]),
+    legend([{ label: financeLabels(locale).columns.close, color: series(0) }]),
     svg(label, bottom + DATES, [
       valueAxis(y, (value) => priceText(value, locale)),
       gappedLine(closes, across(closes.length), y.map, series(0)),
@@ -180,7 +181,7 @@ function priceChart(snapshot: FinanceSnapshotMap["price_chart"], label: string, 
 }
 
 function relativeTrend(snapshot: FinanceSnapshotMap["relative_trend"], label: string, locale: RoleLocale): string {
-  const labels = LABELS[locale];
+  const labels = financeLabels(locale);
   const last = snapshot.dates.length - 1;
   const changes = snapshot.series.map(({ values }) => values.map((_, index) => rebased(values, index).value));
   const y = vertical(changes.flat().filter((value): value is number => value !== null), LINE_TOP, LINE_HEIGHT, true);
@@ -189,7 +190,7 @@ function relativeTrend(snapshot: FinanceSnapshotMap["relative_trend"], label: st
     legend(snapshot.series.map(({ name, role, values }, index) => {
       const delta = relativeChange(values, last, locale);
       return {
-        label: role === "benchmark" ? labels.qualified(name, labels.benchmark) : name,
+        label: role === "benchmark" ? qualifiedLabel(name, labels.benchmark, locale) : name,
         color: series(index),
         dashed: role === "benchmark",
         delta: { text: delta.text, color: delta.direction ? priceColor(delta.direction, locale) : "var(--muted-foreground)" },
@@ -221,7 +222,7 @@ function bands(count: number, width: number, max: number) {
 }
 
 function financialTrend(snapshot: FinanceSnapshotMap["financial_trend"], label: string, locale: RoleLocale): string {
-  const columns = LABELS[locale].columns;
+  const columns = financeLabels(locale).columns;
   const { periods } = snapshot;
   const keys = ["revenue", "parentNetIncome"] as const;
   const values = periods.flatMap((period) => keys.map((key) => period[key])).filter((value): value is number => value !== null);
@@ -274,7 +275,7 @@ function statementChart(snapshot: FinanceSnapshotMap["statement_chart"], label: 
   });
   const zero = `<line x1="${at(xOf(0))}" y1="0" x2="${at(xOf(0))}" y2="${height}" style="stroke:var(--muted-foreground)"/>`;
   return chart(
-    caption(`${LABELS[locale].reports[snapshot.reportKind]} · ${snapshot.currency}`),
+    caption(`${financeLabels(locale).reports[snapshot.reportKind]} · ${snapshot.currency}`),
     legend(periods.map((period, index) => ({ label: periodText(period, locale), color: periodColor(index) }))),
     svg(label, height, zero + rows.join("")),
   );
@@ -285,7 +286,6 @@ const PEER_HEIGHT = 64;
 
 /** One bar chart per metric across the companies: the subject in the first chart color and starred, the peers muted. */
 function peerComparison(snapshot: FinanceSnapshotMap["peer_comparison"], label: string, locale: RoleLocale): string {
-  const labels = LABELS[locale];
   // A metric read in a currency has one currency for every company (D7.4).
   const currency = snapshot.companies[0]?.currency;
   const { band, left } = bands(snapshot.companies.length, WIDTH, 48);
@@ -293,7 +293,7 @@ function peerComparison(snapshot: FinanceSnapshotMap["peer_comparison"], label: 
     const values = snapshot.companies.map(({ code }) => snapshot.values[metric.id]?.[code] ?? null);
     const y = vertical(values.filter((value): value is number => value !== null), PEER_TOP, PEER_HEIGHT, true);
     const bottom = PEER_TOP + PEER_HEIGHT;
-    const heading = currency !== undefined && (metric.kind === "amount" || metric.kind === "per_share") ? labels.qualified(metric.label, currency) : metric.label;
+    const heading = currency !== undefined && (metric.kind === "amount" || metric.kind === "per_share") ? qualifiedLabel(metric.label, currency, locale) : metric.label;
     const columns = snapshot.companies.map(({ code }, index) => {
       const value = values[index]!;
       const subject = code === snapshot.subject;
@@ -356,7 +356,7 @@ function priceTrend(snapshot: FinanceSnapshotMap["price_trend"], label: string, 
     svg(label, bottom + DATES, [
       valueAxis(y, (value) => priceText(value, locale)),
       hLine(bottom, 0, PLOT, "var(--border)"),
-      text(0, volumeTop - 4, LABELS[locale].columns.volume),
+      text(0, volumeTop - 4, financeLabels(locale).columns.volume),
       text(PLOT + 6, volumeTop + 8, countText(maxVolume, locale)),
       ...marks,
       dateAxis(bars.map((bar) => bar.date), bottom + 14),

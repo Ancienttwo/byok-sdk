@@ -1,7 +1,8 @@
 import { ErrorBoundary, mount, Scroll, signal, Text, View } from "nsh";
 import type { RoleLocale } from "../../../../../src/host/conversation/catalog.ts";
+import { ADDED, GOLDEN, LIVE_UPDATES } from "../../../../../src/widgets/fixtures.ts";
+import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import { FINANCE_BODY_HEIGHTS, FinanceBody } from "./FinanceBody.tsx";
-import { FINANCE_FIXTURES, financeFixture } from "./goldens.ts";
 import { Button } from "../../../ui/index.ts";
 import { type PriceConvention } from "../../../components/index.ts";
 
@@ -9,6 +10,12 @@ import { type PriceConvention } from "../../../components/index.ts";
 const ALLOWED = ["https://www.hkexnews.hk"];
 const LOCALES: readonly RoleLocale[] = ["en", "zh-Hans", "zh-Hant"];
 const CONVENTIONS: readonly (PriceConvention | "locale")[] = ["locale", "green_up", "red_up"];
+const FINANCE_ITEMS = new Map<string, FinanceItem>(
+  [...GOLDEN, ...LIVE_UPDATES, ...ADDED]
+    .filter((fixture): fixture is typeof fixture & { item: FinanceItem } => fixture.item.snapshot !== null)
+    .map(({ name, item }) => [name, item]),
+);
+const FINANCE_FIXTURES = [...FINANCE_ITEMS.keys()];
 
 const selected = signal("");
 const locale = signal<RoleLocale>("en");
@@ -18,7 +25,7 @@ const expanded = signal(0);
 
 /** Remounted for each choice, as a new rev remounts a card's body. */
 function Stage(props: { name: string }) {
-  const item = financeFixture(props.name);
+  const item = FINANCE_ITEMS.get(props.name)!;
   const override = convention();
   return (
     <ErrorBoundary fallback={<Text testID="finance-failed">The drawing failed.</Text>}>
