@@ -133,4 +133,4 @@ assertion about what your application does with a paired device.
 
 ## License
 
-MIT
+Apache-2.0

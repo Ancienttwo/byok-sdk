@@ -4,7 +4,7 @@
   "private": true,
   "description": "Private Salesko-style connector broker with desktop Google OAuth, read-only Gmail metadata, local policy, and stdio MCP",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=24.15.0"
   },

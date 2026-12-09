@@ -75,7 +75,7 @@ export function verifyShellMetadata(nsh, { id, name, version }) {
     `NSH package metadata differs from nsh.json at ${nsh}`);
 }
 
-export async function runDesktopPackage(args, { root, readConfig, packageShell, verifyPackagedNsh, assemblePackage = assemble }) {
+export async function runDesktopPackage(args, { root, readConfig, packageShell, verifyPackagedNsh, localLicenses, assemblePackage = assemble }) {
   const { values } = parseArgs({ args, options: {
     out: { type: 'string' }, sign: { type: 'boolean' }, 'smoke-sign': { type: 'boolean' },
     'runtime-file': { type: 'string' }, 'runtime-notice': { type: 'string' },
@@ -103,7 +103,7 @@ export async function runDesktopPackage(args, { root, readConfig, packageShell, 
     const project = config.updater ? mkdtempSync(path.join(root, '.nsh-package-project-')) : undefined;
     try {
       await assemblePackage({ root, config, target, platform, signing, runtime, runtimeNotice, work, output,
-        packageShell: options => packageShell({ ...options, project }), verifyPackagedNsh });
+        packageShell: options => packageShell({ ...options, project }), verifyPackagedNsh, localLicenses });
     } finally {
       if (project) rmSync(project, { recursive: true, force: true });
     }
@@ -113,7 +113,7 @@ export async function runDesktopPackage(args, { root, readConfig, packageShell, 
   console.log(`NSH Mixed ${target}-${arch} package: ${output}`);
 }
 
-async function assemble({ root, config, target, platform, signing, runtime, runtimeNotice, work, output, packageShell, verifyPackagedNsh }) {
+async function assemble({ root, config, target, platform, signing, runtime, runtimeNotice, work, output, packageShell, verifyPackagedNsh, localLicenses }) {
   const shellDir = path.join(work, 'shell');
   const deliverables = path.join(work, 'out');
   const stage = path.join(work, 'host');
@@ -140,7 +140,7 @@ async function assemble({ root, config, target, platform, signing, runtime, runt
   const hostDir = path.relative(root, stage).split(path.sep).join('/');
   const notices = noticesText({ root, packages: inventory.packages, node: seaNodeLicense(),
     firstParty: inventory.reviewed.filter(entry => !entry.package).map(entry => path.posix.relative(hostDir, entry.file)),
-    nsh: { crates, systemLibraries, embedded } });
+    nsh: { crates, systemLibraries, embedded }, localLicenses });
   const host = injectHost({ stage, resources, notices, verify: platform === 'win32' ? verifyKoffi : undefined });
 
   mkdirSync(deliverables);

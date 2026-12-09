@@ -1,8 +1,8 @@
 // The third-party notices file of the packaged app (#1923), written from the
 // license gate's inventory (license-gate.mjs): for each package its name,
 // version, declared license, the text of each license file, and a NOTICE file
-// when it has one. A package without a license file needs a declared license
-// whose standard text this script holds; otherwise the build fails.
+// when it has one. A package without a license file needs an explicit local
+// license path or a declared license whose standard text this script holds.
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { RUST_LICENSE_TEXTS } from './rust-license-texts.mjs';
@@ -106,15 +106,18 @@ function authorOf(pkg) {
 /**
  * One section per inventoried package (`licenseInventory(...).packages`, `where` relative to `root`), the Host SEA's
  * Node runtime (`node`: `seaNodeLicense()`), then the first-party files of resources/host/ that need none; throws
- * naming each package that has no license text.
+ * naming each package that has no license text. The localLicenses map supplies license paths keyed by package `where`.
  */
-export function noticesText({ root, packages, node, firstParty, nsh }) {
+export function noticesText({ root, packages, node, firstParty, nsh, localLicenses = new Map() }) {
   const missing = [];
   const sections = packages.map(entry => {
     const dir = path.join(root, entry.where);
     const names = readdirSync(dir).sort();
     const read = name => `--- ${name} ---\n${readFileSync(path.join(dir, name), 'utf8').trimEnd()}`;
     const licenses = names.filter(name => LICENSE_FILE.test(name)).map(read);
+    if (licenses.length === 0 && localLicenses.has(entry.where)) {
+      licenses.push(licenseText(localLicenses.get(entry.where)));
+    }
     if (licenses.length === 0) {
       const held = HELD_TEXTS[entry.license];
       if (held === undefined) {

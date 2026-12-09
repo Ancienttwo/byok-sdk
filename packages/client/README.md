@@ -1140,7 +1140,7 @@ retry. Budget exhaustion drains accepted Pi work for up to 120 seconds; explicit
 stop or stdin EOF terminates it. Neither pause nor a new dialog recalls already
 admitted work. Runtime/grants remain separate from the native Codex session.
 
-MIT licensed. Node.js 24.22.3 or newer.
+Apache-2.0 licensed. Node.js 24.22.3 or newer.
 
 ### Direct adapter environments
 

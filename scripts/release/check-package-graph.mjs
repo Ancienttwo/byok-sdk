@@ -174,7 +174,7 @@ for (const [directory, expectedName] of publicPackages) {
   manifests.set(manifest.name, manifest);
   if (manifest.name !== expectedName) errors.push(`${manifestPath}: expected name ${expectedName}, got ${manifest.name}`);
   if (manifest.version !== releaseVersion) errors.push(`${manifestPath}: expected version ${releaseVersion}, got ${manifest.version}`);
-  if (manifest.license !== 'MIT') errors.push(`${manifestPath}: license must be MIT`);
+  if (manifest.license !== 'Apache-2.0') errors.push(`${manifestPath}: license must be Apache-2.0`);
   if (manifest.publishConfig?.access !== 'public') errors.push(`${manifestPath}: publishConfig.access must be public`);
   const expectedEngine = '>=24.22.3';
   if (manifest.engines?.node !== expectedEngine) errors.push(`${manifestPath}: engines.node must be ${expectedEngine}`);

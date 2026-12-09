@@ -4,7 +4,7 @@
 
 [English](README.md) | 简体中文
 
-`v0.51.0` · `Wire v9` · `Node.js >= 24.22.3` · [MIT 许可证](LICENSE)
+`v0.51.0` · `Wire v9` · `Node.js >= 24.22.3` · [Apache-2.0 许可证](LICENSE)
 
 ## 概览
 
