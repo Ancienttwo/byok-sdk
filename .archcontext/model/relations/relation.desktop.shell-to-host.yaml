@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "archcontext.relation/v1",
+  "id": "relation.desktop.shell-to-host",
+  "kind": "calls",
+  "source": "component.desktop.shell",
+  "target": "component.desktop.host",
+  "synchrony": "asynchronous",
+  "intent": "Start and supervise the Host child and forward the contract rendererMethods to it over stdio, one JSON message per line."
+}

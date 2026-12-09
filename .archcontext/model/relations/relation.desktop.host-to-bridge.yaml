@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "archcontext.relation/v1",
+  "id": "relation.desktop.host-to-bridge",
+  "kind": "depends-on",
+  "source": "component.desktop.host",
+  "target": "component.desktop.bridge",
+  "synchrony": "synchronous",
+  "intent": "Serve the bridge protocol, join the domain method handlers and push state events."
+}

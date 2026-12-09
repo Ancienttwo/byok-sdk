@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "archcontext.node/v2",
+  "status": "active",
+  "id": "component.desktop.host",
+  "kind": "component",
+  "name": "Host child process",
+  "parent": "capability.desktop.desktop-bot-app",
+  "layer": "composition",
+  "summary": "The Node Host child: composes the SDK daemon, server and Bot collaboration, owns the Host domains, and serves the bridge on stdin and stdout with diagnostics on stderr.",
+  "source": {
+    "include": [
+      "examples/desktop-bot-app/src/**"
+    ],
+    "exclude": [
+      "examples/desktop-bot-app/src/bridge/**"
+    ],
+    "entrypoints": [
+      {
+        "id": "host.supervise",
+        "path": "examples/desktop-bot-app/src/host/launch.ts",
+        "symbols": [
+          {
+            "name": "superviseHost",
+            "sinks": [
+              {
+                "id": "bridge.serve",
+                "path": "examples/desktop-bot-app/src/bridge/server.ts",
+                "symbol": "serveBridge"
+              }
+            ]
+          },
+          {
+            "name": "compose",
+            "sinks": [
+              {
+                "id": "bridge.join-handlers",
+                "path": "examples/desktop-bot-app/src/bridge/domain.ts",
+                "symbol": "joinHandlers"
+              }
+            ]
+          },
+          {
+            "name": "emit",
+            "sinks": [
+              {
+                "id": "bridge.encode-message",
+                "path": "examples/desktop-bot-app/src/bridge/protocol.ts",
+                "symbol": "encodeMessage"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "archcontext.flow/v1",
+  "id": "flow.desktop.host-bridge-session",
+  "capabilityId": "capability.desktop.desktop-bot-app",
+  "name": "Host child bridge session",
+  "applicability": "required",
+  "participants": [
+    {
+      "id": "host",
+      "nodeId": "component.desktop.host"
+    },
+    {
+      "id": "bridge",
+      "nodeId": "component.desktop.bridge"
+    }
+  ],
+  "steps": [
+    {
+      "id": "serve",
+      "from": "host",
+      "to": "bridge",
+      "label": "Serve the stdio bridge; the first call must be hello with the same bridge version",
+      "evidence": {
+        "entrypointId": "host.supervise",
+        "sourceSymbol": "superviseHost",
+        "sinkId": "bridge.serve"
+      }
+    }
+  ],
+  "outcomes": [
+    {
+      "id": "running",
+      "kind": "success",
+      "label": "After hello the Host composes and its stores open",
+      "steps": [
+        {
+          "id": "join",
+          "from": "host",
+          "to": "bridge",
+          "label": "Join the domain handlers into the bridge method table",
+          "evidence": {
+            "entrypointId": "host.supervise",
+            "sourceSymbol": "compose",
+            "sinkId": "bridge.join-handlers"
+          }
+        }
+      ],
+      "terminal": {
+        "participant": "host",
+        "label": "Push the running state; domain methods answer until shutdown"
+      }
+    },
+    {
+      "id": "stopped",
+      "kind": "error",
+      "label": "The Host store or enrollment is refused",
+      "steps": [
+        {
+          "id": "push-stopped",
+          "from": "host",
+          "to": "bridge",
+          "label": "Push the stopped state with its reason as one JSON line",
+          "evidence": {
+            "entrypointId": "host.supervise",
+            "sourceSymbol": "emit",
+            "sinkId": "bridge.encode-message"
+          }
+        }
+      ],
+      "terminal": {
+        "participant": "host",
+        "label": "Only status and settings.exportDiagnostics stay callable"
+      }
+    }
+  ]
+}

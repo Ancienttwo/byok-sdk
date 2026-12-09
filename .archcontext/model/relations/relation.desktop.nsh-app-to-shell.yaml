@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "archcontext.relation/v1",
+  "id": "relation.desktop.nsh-app-to-shell",
+  "kind": "calls",
+  "source": "component.desktop.nsh-app",
+  "target": "component.desktop.shell",
+  "synchrony": "asynchronous",
+  "intent": "Call ByokShell for bridge methods and read the views again after each bare state hint."
+}

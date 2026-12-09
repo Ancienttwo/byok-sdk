@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "archcontext.node/v2",
+  "status": "active",
+  "id": "capability.desktop.desktop-bot-app",
+  "kind": "capability",
+  "name": "Desktop Bot app",
+  "summary": "The private desktop reference app that SaaS teams fork: a native NSH shell that supervises a BYOK Host child process and talks to it over a versioned stdio bridge.",
+  "responsibilities": [
+    "Run the Host child on the SDK packages and expose its domains only through the bridge method table.",
+    "Declare the shell–Host bridge once in TypeScript and generate the contract the Rust shell reads; shell and Host versions must match exactly.",
+    "Supervise, restart and recover the Host from a UI-agnostic Rust shell that also owns key custody, the maintenance lock and keep-awake.",
+    "Render the UI as NSH TSX under a hardened capability policy, with no SDK code loaded in the UI.",
+    "Package the app per platform with a pinned NSH CLI."
+  ],
+  "source": {
+    "include": [
+      "examples/desktop-bot-app/**"
+    ]
+  },
+  "extensions": {
+    "contractFiles": {
+      "agents": "examples/desktop-bot-app/AGENTS.md",
+      "claude": "examples/desktop-bot-app/CLAUDE.md"
+    },
+    "lspProfile": "typescript-lsp",
+    "verification": [
+      "bun run --filter @byok-sdk/example-desktop-bot-app typecheck",
+      "bun run --filter @byok-sdk/example-desktop-bot-app test",
+      "node examples/desktop-bot-app/scripts/nsh.test.mjs"
+    ]
+  },
+  "notes": [
+    "Private example, never published. Design: #1499 and #2457; the native NSH shell follows ADR-052."
+  ]
+}
