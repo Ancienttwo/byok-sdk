@@ -1,4 +1,5 @@
 import { t } from "../../i18n.ts";
+import { NoBotsHero, QuietEmpty } from "../shell/EmptyStates.tsx";
 import { cleanup, Scroll, Text, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
@@ -36,7 +37,7 @@ import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { NewThreadDialog } from "../threads/NewThread.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 import {
-  Badge, Button, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, Icon, Spinner, cn, focusRing, motion, SERIF,
+  Badge, Button, DropdownMenu, DropdownMenuItem, DropdownMenuSeparator, Icon, Spinner, cn, focusRing, motion,
 } from "../../ui/index.ts";
 
 /**
@@ -110,9 +111,12 @@ export function ConversationScreen() {
                 <If
                   when={selectedBot()}
                   else={
-                    <Text class="text-sm text-muted-foreground">
-                      {loaded().bots.length === 0 ? t("conversation.empty") : t("conversation.select")}
-                    </Text>
+                    <If
+                      when={loaded().bots.length > 0}
+                      else={<NoBotsHero testID="conversation-empty" />}
+                    >
+                      <QuietEmpty icon="message-square" title={t("conversation.select")} />
+                    </If>
                   }
                 >
                   {(selected) => (
@@ -173,10 +177,10 @@ function ConversationHeader() {
     }
   };
   return (
-    <View class="shrink-0 border-b border-border">
+    <View class="shrink-0">
       <ColumnHeader testID="conv-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
-          <Text role="header" accessibilityLevel={1} class={`${SERIF} text-base font-semibold text-foreground`}>
+          <Text role="header" accessibilityLevel={1} class="min-w-0 shrink line-clamp-1 text-sm font-medium text-foreground">
             {selectedBot()?.name ?? ""}
           </Text>
           <Badge variant="secondary" testID="conv-header-agent">{selectedBot() ? botModelLabel(selectedBot()!) : ""}</Badge>

@@ -1,4 +1,5 @@
 import { formatNumber, t, tCount } from "../../i18n.ts";
+import { QuietEmpty } from "./EmptyStates.tsx";
 import { cleanup, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import {
@@ -145,7 +146,7 @@ export function Inspector() {
         <EffectPreview emptyText={t("preview.empty")} />
       </If>
       <If when={inspector() === "settings"}>
-        <If when={settingsBot()} else={<Text class="p-4 text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
+        <If when={settingsBot()} else={<QuietEmpty icon="panel-right" title={t("shell.noBot")} />}>
           {(bot) => (
             // One pane per Bot: switching Bots saves the last one's typing and reads the next one's settings.
             <Each of={[bot().id]} key={(id) => id}>
@@ -155,7 +156,7 @@ export function Inspector() {
         </If>
       </If>
       <If when={inspector() === "memory"}>
-        <If when={settingsBot()} else={<Text class="p-4 text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
+        <If when={settingsBot()} else={<QuietEmpty icon="panel-right" title={t("shell.noBot")} />}>
           {(bot) => (
             <If when={memoryTab()}>{(view) => <BotMemoryTab bot={bot()} view={view()} />}</If>
           )}
@@ -163,7 +164,7 @@ export function Inspector() {
       </If>
       <If when={(inspector() === "threads" && panelThreadId() === null) || inspector() === "library"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
-          <If when={selectedBot()} else={<Text class="text-xs text-muted-foreground">{t("shell.noBot")}</Text>}>
+          <If when={selectedBot()} else={<QuietEmpty icon="panel-right" title={t("shell.noBot")} />}>
             {(bot) => (
               <View class="gap-4">
                 <If when={inspector() === "threads"}>

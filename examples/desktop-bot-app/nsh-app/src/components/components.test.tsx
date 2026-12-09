@@ -30,14 +30,10 @@ describe("app components on the kit", () => {
     expect(app.spanStyle("id:user-bubble >> text:User message").color).toBe(tokens.secondaryForeground);
   });
 
-  test("keeps CJK Markdown on the YaHei family on Windows only (ADR-052 D4)", async () => {
+  test("sets plain Markdown in the root's UI type, its Chinese sans after Geist, on every OS (uiFont)", async () => {
     for (const platform of ["windows", "macos"] as const) {
       const app = await open("./components.fixture.tsx", { platform, width: 1000, height: 600, colorScheme: "light" });
-      // Headless runs honor both overrides. A native host reports its own OS.
-      const hostPlatform = app.texts().find((text) => text.startsWith("Platform: "));
-      expect(hostPlatform).toBeDefined();
-      expect(app.spanStyle("id:cjk-markdown >> text:中文测试").fontFamily)
-        .toBe(hostPlatform === "Platform: windows" ? "Microsoft YaHei UI" : "Geist");
+      expect(app.spanStyle("id:cjk-markdown >> text:中文测试").fontFamily).toBe("Geist, PingFang SC, Microsoft YaHei UI, Noto Sans CJK SC");
     }
   });
 

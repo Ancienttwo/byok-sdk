@@ -199,7 +199,7 @@ function ThreadRow(props: { current: ThreadView }) {
   const facts = () => threadFacts(thread());
   const steps = () => (effectsView()?.threadPreviews[thread().id] ?? []).length;
   return (
-    <View class="shrink-0 border-b border-border">
+    <View class="shrink-0">
       <View testID="conv-thread-row" class="gap-0.5 pl-2 pr-2 pt-2 pb-2">
         <View class="min-h-8 flex-row items-center gap-1">
           <BackButton />

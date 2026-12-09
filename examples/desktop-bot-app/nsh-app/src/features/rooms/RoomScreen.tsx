@@ -17,7 +17,7 @@ import type { RoomMessageView, RoomView } from "../../../../src/host/rooms/view.
 import { createCommand } from "../conversation/command.ts";
 import { roomMentions, withMention, type RoomMember } from "./mentions.ts";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
-import { Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Spinner, showAlertDialog, SERIF } from "../../ui/index.ts";
+import { Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Spinner, showAlertDialog } from "../../ui/index.ts";
 import { Bubble, MarkdownView } from "../../components/index.ts";
 
 const nameOf = (id: string) => botName(id) ?? id;
@@ -87,10 +87,10 @@ function RoomHeader(props: { view: RoomView }) {
     if (answer.action === "archive") await archiving.run(() => archiveRoom(props.view.room.id));
   };
   return (
-    <View class="shrink-0 border-b border-border">
+    <View class="shrink-0">
       <ColumnHeader testID="room-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
-          <Text role="header" accessibilityLevel={1} class={`${SERIF} text-base font-semibold text-foreground`}>
+          <Text role="header" accessibilityLevel={1} class="min-w-0 shrink line-clamp-1 text-sm font-medium text-foreground">
             {props.view.room.name}
           </Text>
           <Badge

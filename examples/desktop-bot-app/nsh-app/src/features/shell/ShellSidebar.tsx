@@ -29,7 +29,7 @@ import {
 } from "../../store.ts";
 import { RoomList } from "../rooms/RoomList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
-import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Separator, type IconName } from "../../ui/index.ts";
+import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, Icon, InputGroup, InputGroupAddon, InputGroupInput, Item, Kbd, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Separator, type IconName } from "../../ui/index.ts";
 import { HostStatus } from "../../components/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
@@ -100,7 +100,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   const needsYou = () => boardView()?.needsYou ?? 0;
   const emptyText = () => {
     const query = botQuery().trim();
-    return query === "" ? t("conversation.empty") : t("shell.noMatch", { query });
+    return query === "" ? t("shell.noBots") : t("shell.noMatch", { query });
   };
   const view = (
     <View role="navigation" accessibilityLabel={t("shell.bots")} class="flex-1">
@@ -119,21 +119,27 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           <Icon name="plus" />
         </Button>
       </ColumnHeader>
-      <View class="px-3 pb-2 flex-row items-center gap-2">
-        <View class="flex-1">
-          <Input
+      <View class="px-3 pb-2">
+        <InputGroup class="h-8 flex-row items-center">
+          <InputGroupAddon align="inline-start">
+            <Icon name="search" class="size-4 text-muted-foreground" />
+          </InputGroupAddon>
+          <InputGroupInput
             ref={(node) => {
               search = node;
             }}
             testID="bot-search"
-            size="sm"
             placeholder={t("shell.search")}
             accessibilityLabel={t("shell.searchBots")}
             value={botQuery()}
             onChange={(e) => setBotQuery(e.value)}
           />
-        </View>
-        <Text class="text-xs font-mono text-muted-foreground">{shortcutLabel("mod+f")}</Text>
+          <If when={botQuery() === ""}>
+            <InputGroupAddon align="inline-end">
+              <Kbd>{shortcutLabel("mod+f")}</Kbd>
+            </InputGroupAddon>
+          </If>
+        </InputGroup>
       </View>
       <View class="px-2">
         <Item
@@ -142,9 +148,9 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           selected={boardShown()}
           accessibilityLabel={needsYou() > 0 ? `${t("shell.all")}, ${tCount("shell.needYou", needsYou())}` : t("shell.all")}
           onPress={openBoard}
-          class="px-3 py-2"
+          class="px-3 py-1.5"
         >
-          <ItemMedia><Icon name="layout-grid" class="size-5 text-muted-foreground" /></ItemMedia>
+          <ItemMedia><Icon name="layout-grid" class="size-4 text-muted-foreground" /></ItemMedia>
           <ItemContent class="gap-0.5">
             <ItemTitle>{t("shell.all")}</ItemTitle>
           </ItemContent>
@@ -174,7 +180,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
         each={bots()}
         keyExtractor={(bot) => bot.id}
         estimatedItemSize={52}
-        empty={<Text class="text-xs px-2 py-2 text-muted-foreground">{emptyText()}</Text>}
+        empty={<Text class="text-xs px-2 py-1 text-muted-foreground">{emptyText()}</Text>}
       >
         {(bot) => (
           <Item
@@ -362,14 +368,18 @@ function SettingsNav() {
         </Item>
       </ColumnHeader>
       <View class="px-3 pb-2">
-        <Input
-          testID="settings-search"
-          size="sm"
-          placeholder={t("shell.search")}
-          accessibilityLabel={t("settings.search")}
-          value={query()}
-          onChange={(e) => query.set(e.value)}
-        />
+        <InputGroup class="h-8 flex-row items-center">
+          <InputGroupAddon align="inline-start">
+            <Icon name="search" class="size-4 text-muted-foreground" />
+          </InputGroupAddon>
+          <InputGroupInput
+            testID="settings-search"
+            placeholder={t("shell.search")}
+            accessibilityLabel={t("settings.search")}
+            value={query()}
+            onChange={(e) => query.set(e.value)}
+          />
+        </InputGroup>
       </View>
       <Scroll testID="settings-nav-scroll" class="flex-1" contentClass="px-2 gap-0.5">
         <Each of={settingsNavGroups(query())} key={(group) => group.pages.join(" ")}>

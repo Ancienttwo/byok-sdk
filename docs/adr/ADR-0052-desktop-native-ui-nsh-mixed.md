@@ -68,7 +68,7 @@ appliesTo:
 
 ### D4. Windows 可编辑文本字体不变量与 `ui` 层封装
 
-- 基于 PoC 在 `v0.6.1` 与 `nightly (f577c51)` 的 A/B 实测证据（默认 `"Segoe UI"` 导致 Win32 RichEdit `<Input>` 输入中文渲染为 `□□□□`），桌面 UI 的可编辑文本控件只在 app 的 `ui` 层实现（`ui/Input`，含 `masked` 变体；`ui/Textarea`），功能页面不直接使用 NSH 原生 `<Input>`。Windows 字体 `"Microsoft YaHei UI"` 作为平台排版 token 由这两个组件读取，直至生产 rev 的上游 NSH 从底层修复 RichEdit CJK font-link 并通过同等视觉回归为止。
+- 基于 PoC 在 `v0.6.1` 与 `nightly (f577c51)` 的 A/B 实测证据（默认 `"Segoe UI"` 导致 Win32 RichEdit `<Input>` 输入中文渲染为 `□□□□`），桌面 UI 的可编辑文本控件只在 app 的 `ui` 层实现（`ui/Input`，含 `masked` 变体；`ui/Textarea`），功能页面不直接使用 NSH 原生 `<Input>`。中文字体由窗口根视图的 `uiFont(appLocale())` 一次给出（`nsh.json` `tailwind.fontFamily.ui-hans` / `ui-hant`：Geist 之后按界面语言列 PingFang / Microsoft YaHei UI 或 JhengHei UI / Noto Sans CJK），输入框与全部界面文字经 NSH 0.9 的文字样式继承取得同一列表；2026-12-09 起取代只给输入框的 `font-cjk`（win2 繁中系统上同一标签混用正黑体与雅黑，owner 批准此修订，见 desktop `DESIGN.md` §4）。
 - `2964346` 150% DPI 实测补齐了多行 RichEdit A/B 验证（[#2457 实测评论](https://github.com/Ancienttwo/byok-sdk/issues/2457#issuecomment-7139014589)，本地截图 `_ops/nsh-poc/win-dpi-ime/nightly-2964346-150dpi-cjk.png`）：`2964346` 下多行默认字体（`cjk-default`）与多行 `font-cjk` token（`cjk-multiline` -> `"Microsoft YaHei UI"`）中文均清晰渲染无豆腐块；仍继续保留平台排版 token 与 `nsh test --target windows` 截图检查作为防御性不变量，防止后续字体回退或字符串断言掩盖视觉回归（[PoC 证据 §4.3](../researches/2026-11-24-nsh-mixed-poc-evidence.md)）。
 - `masked` 密码输入框在调用 `keys.submit` 前必须清空 UI 受控信号（与现行 Electron 实现及 `keys-submit.browser.mjs` 的断言一致），且不在 Bridge/日志中保留回显，key 的驻留按 D2「凭据在 UI 中的生命周期」；跨平台需补齐 `App.tsx` 针对 Linux 桌面托盘与窗口关闭退出的验证。
 

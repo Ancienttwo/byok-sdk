@@ -5,7 +5,8 @@ import { boardView, hostReady, reloadBoardView } from "../../store.ts";
 import { ThreadList } from "./ThreadList.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
-import { Badge, Button, Spinner, SERIF } from "../../ui/index.ts";
+import { NoBotsHero, QuietEmpty } from "../shell/EmptyStates.tsx";
+import { Badge, Button, Spinner } from "../../ui/index.ts";
 
 /**
  * All (DESIGN.md §23): every listed Bot's threads that are not idle, in the Host's status groups. A row opens its
@@ -19,9 +20,9 @@ export function BoardScreen() {
   const needsYou = () => boardView()?.needsYou ?? 0;
   return (
     <View testID="board-section" class="flex-1">
-      <ColumnHeader testID="board-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5" frameClass="border-b border-border">
+      <ColumnHeader testID="board-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
-          <Text role="header" accessibilityLevel={1} class={`${SERIF} text-base font-semibold text-foreground`}>
+          <Text role="header" accessibilityLevel={1} class="text-sm font-medium text-foreground">
             {t("shell.all")}
           </Text>
           <If when={needsYou() > 0}>
@@ -56,9 +57,12 @@ export function BoardScreen() {
             <If
               when={loaded().groups.length > 0}
               else={
-                <Text testID="board-empty" class="text-sm text-muted-foreground">
-                  {loaded().bots.length === 0 ? t("conversation.empty") : t("threads.empty")}
-                </Text>
+                <If
+                  when={loaded().bots.length > 0}
+                  else={<NoBotsHero testID="board-empty" />}
+                >
+                  <QuietEmpty testID="board-empty" icon="circle-check" title={t("threads.emptyTitle")} description={t("threads.empty")} />
+                </If>
               }
             >
               <ThreadList testID="board-threads" groups={loaded().groups} listKey="board" withBot />

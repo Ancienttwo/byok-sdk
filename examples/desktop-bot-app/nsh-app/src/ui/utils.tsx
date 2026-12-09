@@ -1,4 +1,4 @@
-import { context, platform, reduceMotion, signal, Text, type JSX } from "nsh";
+import { context, reduceMotion, signal, Text, type JSX } from "nsh";
 
 /** Joins the truthy class strings (shadcn/ui's `cn`, without tailwind-merge: a kit component's classes never collide). */
 export function cn(...parts: (string | false | null | undefined)[]): string {
@@ -26,14 +26,6 @@ export const motion = {
 /** How a `Dialog` or a `Sheet` comes in: its layer (backdrop and panel) fades, none under reduced motion. */
 export function dialogAnimation(): "fade" | "none" {
   return reduceMotion() ? "none" : "fade";
-}
-
-/**
- * Editable and selectable text on Windows uses the `font-cjk` family (`nsh.json` `tailwind.fontFamily.cjk`), so CJK
- * never renders as tofu in Segoe UI. Follows the real OS: the fallback it prevents is the OS's.
- */
-export function textFont(): string {
-  return platform.os === "windows" ? "font-cjk" : "";
 }
 
 /**

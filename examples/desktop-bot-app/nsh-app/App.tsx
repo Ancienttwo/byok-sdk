@@ -1,4 +1,4 @@
-import { loadLanguagePreference, loadPriceConventionPreference, t } from "./src/i18n.ts";
+import { appLocale, loadLanguagePreference, loadPriceConventionPreference, t } from "./src/i18n.ts";
 import { cleanup, effect, mount, resource, Scroll, signal, Text, View, windowSize } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, ToastManager } from "nsh/base";
 import { currentWindow, isAvailable } from "nsh/desktop";
@@ -75,7 +75,7 @@ import {
   type Route,
 } from "./src/store.ts";
 import { toBridgeCallError } from "./src/bridge.ts";
-import { overlayOpen, setUiStrings, Spinner, Toaster, type ToastData, type ToastNotify } from "./src/ui/index.ts";
+import { cn, overlayOpen, setUiStrings, Spinner, Toaster, uiFont, type ToastData, type ToastNotify } from "./src/ui/index.ts";
 import { WindowTitleBar } from "./src/components/index.ts";
 
 function routeTitle(current: Route): string {
@@ -287,7 +287,7 @@ export function App() {
     return current.mode === "settings" ? current.page : null;
   };
   return (
-    <View testID="app-root" class={drawsWindowBackdrop() ? "flex-1 bg-background/50" : "flex-1 bg-background"}>
+    <View testID="app-root" class={cn("flex-1", drawsWindowBackdrop() ? "bg-background/50" : "bg-background", uiFont(appLocale()))}>
       {/*
         The app draws the window's title bar (macOS, Windows; DESIGN.md §20): over the shell its column tops are that bar
         (`ColumnHeader`); a whole-window screen (Host state, onboarding) keeps one title row of its own.
@@ -354,7 +354,7 @@ export function App() {
                 <Each of={[page()]} key={(current) => current}>
                   {(current) => (
                     <View class="flex-1">
-                      <ColumnHeader column="page" class="h-13 flex-row items-center px-8" frameClass="border-b border-border">
+                      <ColumnHeader column="page" class="h-13 flex-row items-center px-8">
                         <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
                           {t(`settings.page.${current()}`)}
                         </Text>
@@ -376,7 +376,7 @@ export function App() {
             {process.env.NODE_ENV !== "production" ? (
               <If when={route().mode === "gallery"}>
                 <View class="flex-1">
-                  <ColumnHeader column="page" class="h-13 flex-row items-center px-8" frameClass="border-b border-border">
+                  <ColumnHeader column="page" class="h-13 flex-row items-center px-8">
                     <Text role="header" accessibilityLevel={1} class="text-sm font-semibold text-foreground">
                       {t("gallery.title")}
                     </Text>

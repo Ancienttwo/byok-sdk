@@ -86,23 +86,26 @@ carries dark labels (`#1a1310`) so the clay passes `4.5:1`.
 
 ## 4. Typography & CJK Invariant (ADR-052 D4)
 
-- **Fonts (owner 2026-12-07, font B)**: bundled with the app (`src/ui/README.md` § Fonts). UI text is Geist
-  (`font-sans`), Chinese UI text the system's sans. Page, section, dialog and sheet titles take `SERIF` (`font-serif` =
-  Source Serif 4 + Noto Serif SC, 思源宋体), and the Bot's replies take `SERIF_READING` (serif, `15` pt, relaxed
-  leading) through `MarkdownView serif`, as Claude sets its answers. Serif comes in 500 and 600 only: no faux bold.
-  Sizes follow shadcn/ui: `text-sm` body and controls, `text-xs` captions and badges, `text-base` / `text-lg` titles,
-  `font-medium` labels, `font-semibold` titles.
+- **Fonts (owner 2026-12-07, font B; 2026-12-09 "close to the Claude app")**: bundled with the app (`src/ui/README.md`
+  § Fonts). UI text is Geist, then the Chinese sans of the app language's script, set once on the window root by
+  `uiFont(appLocale())` and inherited. Display titles (dialogs, sheets, whole-window screens, the first-Bot page) take
+  `SERIF` (`font-serif` = Source Serif 4 + Noto Serif SC, 思源宋体), and the Bot's replies take `SERIF_READING`
+  (serif, `15` pt, relaxed leading) through `MarkdownView serif`, as Claude sets its answers. Title-bar headers and
+  section heads stay in the sans, as the Claude app's chat title does. Serif comes in 500 and 600 only: no faux bold.
+  Sizes follow shadcn/ui: `text-sm` body, controls and title-bar headers, `text-xs` captions and badges, `text-lg` and
+  up display titles, `font-medium` labels, `font-semibold` section heads.
 - **Monospace**: Used only for identifiers, bridge method names, shortcuts (`Kbd`), and `tabular-nums` aligned numbers
   (`font-mono`).
 - **Windows CJK invariant**:
-  - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk": "Microsoft YaHei UI" } }`.
-  - `Input`, `Textarea`, `InputGroupTextarea` and `MarkdownView` apply `textFont()` from `src/ui/utils.tsx`
-    (`font-cjk` whenever `platform.os === "windows"`) so Chinese characters never fall back to Windows `"Segoe UI"`
-    tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families
-    individually.
-  - `src/ui/theme.test.tsx` holds the invariant: on `platform: "windows"` CJK typed into `Input` round-trips in the
-    `"Microsoft YaHei UI"` family; on macOS no family is forced. Headless tests cannot render at 150 % DPI or show
-    glyphs, so tofu itself is checked only on a real Windows machine (`nsh test --target windows` screenshots).
+  - `nsh.json` `tailwind.fontFamily` defines `ui-hans` (Geist, PingFang SC, Microsoft YaHei UI, Noto Sans CJK SC) and
+    `ui-hant` (the TC / JhengHei UI counterparts). `App.tsx` puts `uiFont(appLocale())` on the window root, and every
+    text, `Input`, `Textarea` and `MarkdownView` inherits it, so Chinese never falls back to Windows `"Segoe UI"` tofu
+    (`□□□□`) nor mixes JhengHei and YaHei inside one label. Feature screens never import raw `"nsh/base"` `Input` and
+    never specify font families individually.
+  - `src/ui/theme.test.tsx` holds the invariant: on Windows and macOS a text under each root class resolves to its
+    list, CJK typed into `Input` round-trips, and `overlays.test.tsx` checks a dialog inherits the root's list.
+    Headless tests cannot render at 150 % DPI or show glyphs, so tofu itself is checked only on a real Windows machine
+    (`nsh test --target windows` screenshots).
 - **No uppercase or expanded tracking on CJK labels**.
 
 ---

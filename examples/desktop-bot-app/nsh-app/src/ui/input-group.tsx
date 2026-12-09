@@ -1,5 +1,7 @@
 import { View, type JSX } from "nsh";
 import { Button, type ButtonProps } from "./button.tsx";
+import { Input as BaseInput } from "nsh/base";
+import { fieldText, type InputProps } from "./input.tsx";
 import { TextareaBase, type TextareaProps } from "./textarea.tsx";
 import { cn, focusWithinRing, motion } from "./utils.tsx";
 
@@ -39,9 +41,40 @@ export function InputGroupTextarea(props: TextareaProps) {
   return <TextareaBase {...props} frame="min-h-12 max-h-60 self-stretch bg-transparent px-3 pt-3 pb-1" />;
 }
 
+/**
+ * The group's borderless one-line input (shadcn/ui's `InputGroupInput`): the search field with its icon and shortcut
+ * inside the frame. The group's `class` sets its height (`h-8`, `h-9`).
+ */
+export function InputGroupInput(props: Omit<InputProps, "size" | "invalid" | "type">) {
+  return (
+    <BaseInput
+      ref={props.ref}
+      value={props.value}
+      defaultValue={props.defaultValue}
+      placeholder={props.placeholder}
+      readonly={Boolean(props.readonly || props.disabled)}
+      disabled={Boolean(props.disabled)}
+      autoFocus={props.autoFocus}
+      maxLength={props.maxLength}
+      accessibilityLabel={props.accessibilityLabel}
+      accessibilityDescribedBy={props.accessibilityDescribedBy}
+      accessibilityState={{ disabled: Boolean(props.disabled) }}
+      testID={props.testID}
+      onChange={props.onChange}
+      onSubmit={props.onSubmit}
+      onFocus={props.onFocus}
+      onBlur={props.onBlur}
+      class={cn("flex-1 self-stretch min-w-0 bg-transparent px-2", fieldText(), props.class)}
+    />
+  );
+}
+
 export interface InputGroupAddonProps {
-  /** `block-end`: a row under the control (shadcn/ui's chat composer); `inline-end`: at the control's end. */
-  align?: "block-end" | "inline-end";
+  /**
+   * `block-end`: a row under the control (shadcn/ui's chat composer); `inline-start` / `inline-end`: before or after
+   * an `InputGroupInput` (a search icon, a shortcut).
+   */
+  align?: "block-end" | "inline-start" | "inline-end";
   class?: string;
   children?: JSX.Element;
 }
@@ -51,7 +84,7 @@ export function InputGroupAddon(props: InputGroupAddonProps) {
     <View
       class={cn(
         "flex-row items-center gap-2",
-        props.align === "inline-end" ? "pr-2" : "min-h-11 px-3 pb-2",
+        props.align === "inline-end" ? "pr-2" : props.align === "inline-start" ? "pl-2.5" : "min-h-11 px-3 pb-2",
         props.class,
       )}
     >

@@ -1,7 +1,7 @@
 import { Text, View, type JSX } from "nsh";
 import { t } from "../../i18n.ts";
 import { setSettingsDetailsOpen, settingsDetailsOpen } from "../../store.ts";
-import { Card, Collapsible, CollapsibleTrigger, cn, SERIF } from "../../ui/index.ts";
+import { Card, Collapsible, CollapsibleTrigger, cn } from "../../ui/index.ts";
 
 /**
  * The pieces every settings page is built from (DESIGN.md §21): the intro line with the page's actions, titled sections
@@ -52,7 +52,7 @@ export function Section(props: {
   return (
     <View testID={props.testID} class="gap-2">
       <View class="min-h-6 flex-row items-center justify-between gap-2">
-        <Text role="header" accessibilityLevel={2} class={`${SERIF} flex-1 min-w-0 text-sm font-semibold text-foreground`}>
+        <Text role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-sm font-semibold text-foreground">
           {props.title}
         </Text>
         <If when={Boolean(props.trailing)}>{props.trailing}</If>

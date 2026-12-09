@@ -140,7 +140,7 @@
     "gallery.validationError": "Workspace name cannot contain path separators.",
     "gallery.warning": "Warning",
     "gallery.withIcon": "New Bot",
-    "gallery.workspaceFont": "Uses font-cjk on Windows automatically inside src/ui/input.tsx.",
+    "gallery.workspaceFont": "Takes the window root's uiFont: Geist, then the app language's Chinese sans.",
     "gallery.workspaceLabel": "Workspace Label (CJK & Latin)",
     "gallery.workspaceName": "Workspace label",
     "gallery.workspacePlaceholder": "Type label or 中文..."
@@ -286,7 +286,7 @@
     "gallery.validationError": "工作区名称不能包含路径分隔符。",
     "gallery.warning": "警告",
     "gallery.withIcon": "新建 Bot",
-    "gallery.workspaceFont": "src/ui/input.tsx 在 Windows 上自动使用 font-cjk。",
+    "gallery.workspaceFont": "沿用窗口根部的 uiFont：先 Geist，再按界面语言选中文黑体。",
     "gallery.workspaceLabel": "工作区标签（CJK 与拉丁字母）",
     "gallery.workspaceName": "工作区标签",
     "gallery.workspacePlaceholder": "输入标签或 English…"
@@ -432,7 +432,7 @@
     "gallery.validationError": "工作區名稱不能包含路徑分隔符號。",
     "gallery.warning": "警告",
     "gallery.withIcon": "新增 Bot",
-    "gallery.workspaceFont": "src/ui/input.tsx 在 Windows 上自動使用 font-cjk。",
+    "gallery.workspaceFont": "沿用視窗根部的 uiFont：先 Geist，再按介面語言選中文黑體。",
     "gallery.workspaceLabel": "工作區標籤（CJK 與拉丁字母）",
     "gallery.workspaceName": "工作區標籤",
     "gallery.workspacePlaceholder": "輸入標籤或 English…"

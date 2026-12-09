@@ -125,7 +125,7 @@ describe("Rooms (#2713)", () => {
     const rooms: RoomSummary[] = [];
     const app = await openApp(roomShell(calls, rooms, (roomId) => roomView(rooms.find((room) => room.id === roomId)!, { messages: [] })));
     await app.waitFor("id:room-new");
-    expect(app.shows("id:room-list >> text:No rooms yet.")).toBe(true);
+    expect(app.shows("id:room-list >> text:No rooms yet")).toBe(true);
 
     await app.press("id:room-new");
     await app.waitFor("id:room-dialog");
