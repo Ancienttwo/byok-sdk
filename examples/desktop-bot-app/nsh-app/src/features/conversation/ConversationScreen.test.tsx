@@ -870,7 +870,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     // A Bot created from Custom (even after picking a preset and switching back) carries no preset (#2983).
     await app.press("id:conv-new-bot");
     await app.waitFor("id:conv-profile");
-    await app.waitFor("text:ZAI Chat · ? not checked");
+    await app.waitFor("text:Pi › Default model · ? not checked");
     await app.press("id:conv-profile-start");
     await app.press("label:Writer");
     await app.press("id:conv-profile-start");
