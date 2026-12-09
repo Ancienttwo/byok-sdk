@@ -31,8 +31,8 @@ import {
 } from "../../store.ts";
 import { RoomList } from "../rooms/RoomList.tsx";
 import { ColumnHeader } from "./ColumnHeader.tsx";
-import { Avatar, Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Separator, type IconName } from "../../ui/index.ts";
-import { HostStatus } from "../../components/index.ts";
+import { Badge, Button, DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuItem, DropdownMenuSub, Icon, Input, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Separator, type IconName } from "../../ui/index.ts";
+import { BotAvatar, HostStatus } from "../../components/index.ts";
 
 type RowGlyph = { symbol: string; tone: string; label: string };
 
@@ -230,7 +230,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
             onPress={() => chooseBot(bot().id)}
             class="px-3 py-2"
           >
-            <ItemMedia><Avatar name={bot().name} accessibilityLabel="" /></ItemMedia>
+            <ItemMedia><BotAvatar bot={bot()} testID={`conv-bot-${bot().id}-avatar`} /></ItemMedia>
             <ItemContent class="gap-0.5">
               <View class="flex-row items-center gap-2">
                 <View class="min-w-0 flex-1">

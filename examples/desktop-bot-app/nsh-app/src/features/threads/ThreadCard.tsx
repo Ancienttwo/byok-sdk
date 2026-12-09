@@ -1,8 +1,9 @@
 import { Text, View } from "nsh";
 import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
-import { openThread } from "../../store.ts";
+import { botById, openThread } from "../../store.ts";
 import { statusLine, threadBotName, threadFacts, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
+import { BotAvatar } from "../../components/index.ts";
 import { Card, cn, focusRing, motion } from "../../ui/index.ts";
 
 /**
@@ -24,6 +25,7 @@ export function ThreadCard(props: { thread: ThreadSummary; testID: string }) {
       <Card size="sm" class="h-14 justify-center gap-0.5 hover:bg-accent">
         <View class="flex-row items-center gap-2">
           <StatusGlyph status={props.thread.status} testID={`${props.testID}-working`} />
+          <BotAvatar bot={botById(props.thread.botId) ?? { name: props.thread.botId }} testID={`${props.testID}-avatar`} size="xs" />
           <Text class="min-w-0 flex-1 text-sm font-medium text-foreground truncate">
             {`${threadBotName(props.thread.botId)} · ${threadName(props.thread)}`}
           </Text>

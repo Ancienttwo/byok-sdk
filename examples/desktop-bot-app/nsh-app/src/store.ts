@@ -1898,9 +1898,14 @@ export function consumeBotSearchRequest(request: number): boolean {
   return true;
 }
 
+/** A Bot's row, from the current snapshot's rail; undefined for a Bot it does not list. */
+export function botById(id: string): BotView | undefined {
+  return boardView()?.bots.find((bot) => bot.id === id);
+}
+
 /** A Bot's name, from the current snapshot's rail; undefined for a Bot it does not list. */
 export function botName(id: string): string | undefined {
-  return boardView()?.bots.find((bot) => bot.id === id)?.name;
+  return botById(id)?.name;
 }
 
 /** The selected Bot's row, when the current snapshot lists it. */

@@ -44,7 +44,6 @@ import { inspectorWide, toggleInspectorWide } from "./paneWidths.ts";
 import { fitClosables } from "./stripFit.ts";
 import { WorkspaceContract } from "./WorkspaceContract.tsx";
 import {
-  Avatar,
   Badge,
   Button,
   DropdownMenu,
@@ -56,6 +55,7 @@ import {
   TabsTrigger,
   Tooltip,
 } from "../../ui/index.ts";
+import { BotAvatar } from "../../components/index.ts";
 
 /**
  * The right panel (DESIGN.md §16, §23), a browser-like tab strip (owner 2026-12-05): Threads and Library of the selected
@@ -410,7 +410,7 @@ function LibraryTab(props: { bot: BotView }) {
   return (
     <View testID="inspector-library-tab" class="gap-4">
       <View class="relative items-center gap-1 pt-1">
-        <Avatar name={props.bot.name} accessibilityLabel="" class="size-12" />
+        <BotAvatar bot={props.bot} testID="inspector-library-avatar" class="size-12" />
         <Text role="header" accessibilityLevel={2} class="text-base font-semibold text-foreground text-center line-clamp-1">
           {props.bot.name}
         </Text>

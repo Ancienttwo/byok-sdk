@@ -137,6 +137,7 @@ describe("OnboardingScreen (#2547)", () => {
       role: "Writes and edits text",
       persona: "Clear, short sentences. Ask when the audience is unclear.",
       model: "claude",
+      preset: "writer",
     });
     expect(typeof savePayloads[0].id).toBe("string");
     expect(savePayloads[0].id.length).toBeGreaterThan(0);
@@ -423,7 +424,7 @@ describe("OnboardingScreen (#2547)", () => {
     await app.waitFor("id:onboarding-screen", { state: "gone" });
     await app.waitFor("id:conversation-section");
 
-    const saves = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; name: string });
+    const saves = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; name: string; preset?: string });
     const writerSaves = saves.filter((entry) => entry.name === "Writer");
     const researcherSaves = saves.filter((entry) => entry.name === "Researcher");
     expect(writerSaves).toHaveLength(2);
@@ -431,6 +432,10 @@ describe("OnboardingScreen (#2547)", () => {
     expect(writerSaves[0]!.id).toBe(writerSaves[1]!.id);
     expect(researcherSaves[0]!.id).toBe(researcherSaves[1]!.id);
     expect(writerSaves[0]!.id).not.toBe(researcherSaves[0]!.id);
+    expect(writerSaves[0]!.preset).toBe("writer");
+    expect(writerSaves[1]!.preset).toBe("writer");
+    expect(researcherSaves[0]!.preset).toBe("researcher");
+    expect(researcherSaves[1]!.preset).toBe("researcher");
     expect(savedBots().map((bot) => bot.name)).toEqual(["Writer", "Researcher"]);
     expect(app.shows(`id:conv-bot-${writerSaves[0]!.id}`)).toBe(true);
     expect(app.shows(`id:conv-bot-${researcherSaves[0]!.id}`)).toBe(true);
@@ -673,13 +678,15 @@ describe("OnboardingScreen (#2547)", () => {
     await app.waitFor("id:onboarding-screen", { state: "gone" });
     await app.waitFor("id:conversation-section");
 
-    const saves = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; name: string });
+    const saves = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; name: string; preset?: string });
     const writerSaves = saves.filter((entry) => entry.name === "Writer");
     const researcherSaves = saves.filter((entry) => entry.name === "Researcher");
     expect(writerSaves).toHaveLength(2);
     expect(researcherSaves).toHaveLength(2);
     expect(writerSaves[0]!.id).toBe(writerSaves[1]!.id);
     expect(researcherSaves[0]!.id).toBe(researcherSaves[1]!.id);
+    expect(writerSaves[0]!.preset).toBe("writer");
+    expect(researcherSaves[0]!.preset).toBe("researcher");
     expect(savedBots().map((bot) => bot.name)).toEqual(["Writer", "Researcher"]);
     expect(app.shows(`id:conv-bot-${writerSaves[0]!.id}`)).toBe(true);
     expect(app.shows(`id:conv-bot-${researcherSaves[0]!.id}`)).toBe(true);

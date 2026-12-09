@@ -1,5 +1,6 @@
 // The app's own components, composed from the kit (`../ui`): what only BYOK Bots needs.
 export * from "./ai-narrative.tsx";
+export * from "./bot-avatar.tsx";
 export * from "./bubble.tsx";
 export * from "./copy-button.tsx";
 export * from "./host-state.tsx";
