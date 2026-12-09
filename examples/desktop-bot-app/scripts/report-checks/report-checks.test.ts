@@ -459,6 +459,124 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       mode: 'surface', engines: ['claude', 'codex', 'pi'], locales: ['en', 'zh-Hans'], rounds: 2, execute: false,
     });
   });
+
+  it('continues a two-Turn surface scenario in the same thread after Turn 1 resolves it, and records Turn exceptions without throwing', async () => {
+    const adapter = new DesktopResultRuntime();
+    vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
+    const stateFile = path.join(root.dir, 'surface-two-turn-state.json');
+    const host = await composeHost({
+      productId: 'byok-surface-two-turn-test', productName: 'BYOK Surface Two-Turn Test', releaseVersion: '0.0.1',
+      storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
+      productToolsets: [surfaceProductToolset(stateFile)],
+      mcpToolRules: fixtureMcpToolRules,
+      effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
+    });
+    cleanups.push(() => host.close());
+    await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+    const { handlers } = host.domains;
+
+    let openedThreadId = '';
+    const origOpen = handlers['thread.open'];
+    const openSpy = vi.spyOn(handlers, 'thread.open').mockImplementation(async params => {
+      const opened = await origOpen(params);
+      openedThreadId = opened.threadId;
+      return opened;
+    });
+    const reopenSpy = vi.spyOn(handlers, 'thread.reopen');
+
+    const played = new Set<string>();
+    const failures: unknown[] = [];
+    const engine = setInterval(() => {
+      for (const start of adapter.starts) {
+        const { taskId } = start.manifest;
+        const session = adapter.sessions.get(taskId);
+        if (played.has(taskId) || session === undefined || host.daemon.readTaskMcpObservations(taskId).status !== 'active') continue;
+        const turnIndex = played.size;
+        played.add(taskId);
+        const turn = new ScriptedTurn(start, session);
+        if (turnIndex === 0) {
+          void (async () => {
+            await turn.call(FIXTURE_TOOLSET_ID, 'get_financial_summary', { code: 'PRLR.FIX' });
+            const created = await turn.call(SURFACE_TOOLSET_ID, 'create_surface', {
+              presentation: 'report',
+              components: [
+                { id: 'root', component: 'ReportRoot', title: 'PRLR.FIX research', subtitle: null, layout: 'report', children: ['kpi_1'] },
+                { id: 'kpi_1', component: 'MetricCompare', snapshot: { '@path': '/bindings/b_sum' }, metrics: ['revenue', 'parent_net_income'], title: 'Summary', size: null, layout: null, emphasis: 'primary', visibleWhen: null },
+              ],
+              bindings: [
+                { name: 'b_sum', server: FIXTURE_TOOLSET_ID, tool: 'get_financial_summary', inputJson: JSON.stringify({ code: 'PRLR.FIX' }), pointer: SNAPSHOT_POINTER },
+              ],
+            });
+            if (created.surfaceId !== 's1' || created.rev !== 1) throw new Error(`Turn 1 create_surface unexpected: ${JSON.stringify(created)}`);
+            // Reproduce a real model resolving its own executor thread after Turn 1.
+            await session.finish({ resolve_thread: [{ threadId: openedThreadId }] }, true, 'Turn 1 report created.');
+          })().catch(error => { failures.push(error); return session.finish({}, true, 'failed'); });
+        } else if (turnIndex === 1) {
+          void (async () => {
+            const listed = await turn.call(SURFACE_TOOLSET_ID, 'list_surfaces', { presentation: 'report' }) as { surfaces: { surfaceId: string; rev: number }[] };
+            if (listed.surfaces[0]?.surfaceId !== 's1' || listed.surfaces[0]?.rev !== 1) throw new Error(`Turn 2 list_surfaces missed Turn 1 surface: ${JSON.stringify(listed)}`);
+            const read = await turn.call(SURFACE_TOOLSET_ID, 'read_surface', { surfaceId: 's1' });
+            if (read.rev !== 1) throw new Error(`Turn 2 read_surface unexpected rev: ${JSON.stringify(read)}`);
+            const edited = await turn.call(SURFACE_TOOLSET_ID, 'edit_surface', {
+              surfaceId: 's1', baseRev: 1,
+              upsertComponents: [
+                { id: 'root', component: 'ReportRoot', title: 'PRLR.FIX dashboard', subtitle: null, layout: 'dashboard', children: ['kpi_1'] },
+              ],
+              deleteComponentIds: [], addBindings: [], deleteBindingNames: [],
+            });
+            if (edited.surfaceId !== 's1' || edited.rev !== 2) throw new Error(`Turn 2 edit_surface unexpected: ${JSON.stringify(edited)}`);
+            await session.finish({}, true, 'Turn 2 dashboard updated.');
+          })().catch(error => { failures.push(error); return session.finish({}, true, 'failed'); });
+        } else {
+          failures.push(new Error(`Unexpected Turn ${turnIndex + 1}`));
+        }
+      }
+    }, 25);
+    cleanups.push(() => clearInterval(engine));
+
+    const toolsetsRevision = await attachFixtureToolset(handlers);
+    const checked = await preflight(handlers, 'pi');
+    const scenario = SCENARIOS.find(({ id }) => id === 'dashboard-extension')!;
+    const run = await runScenario({
+      handlers, daemon: host.daemon, engine: 'pi', runtime: checked.runtime!, toolsetsRevision, scenario, locale: 'en',
+      mode: 'surface', round: 1, surfaceStateFile: stateFile, timeoutMs: 60_000, pollMs: 50,
+      labels: { model: SECTION_13_BASELINES.pi.model },
+    });
+
+    expect(failures).toEqual([]);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(reopenSpy).toHaveBeenCalledTimes(1);
+    expect(reopenSpy).toHaveBeenCalledWith({ threadId: openedThreadId });
+    expect(run.error).toBeUndefined();
+    expect(run.turns).toHaveLength(2);
+    expect(run.turns.map(t => ({ turn: t.turn, conclusion: t.conclusion, calls: t.surfaceCalls?.map(c => `${c.tool}:${c.outcome}:${c.firstOfTurn}`) }))).toEqual([
+      { turn: 1, conclusion: 'replied', calls: ['create_surface:ok:true'] },
+      { turn: 2, conclusion: 'replied', calls: ['list_surfaces:ok:true', 'read_surface:ok:false', 'edit_surface:ok:false'] },
+    ]);
+
+    const summary = summarizeSurfaceRuns('pi', [run]);
+    expect(summary).toMatchObject({
+      engine: 'pi', rounds: 1, runs: 1, turns: 2, runErrors: 0, verdict: 'PASS', validationPassRate: 1,
+      calls: { total: 4, ok: 4, refused: 0, catalogRefusals: 0, excludedRefusals: 0, engineErrors: 0, validationFailures: 0 },
+      firstCall: { turns: 2, turnsWithSurfaceCall: 2, passed: 2, passRate: 1 },
+    });
+
+    // An exception during a Turn is recorded on the run instead of aborting the runner before writing summaries.
+    vi.spyOn(handlers, 'thread.send').mockRejectedValueOnce(new Error('synthetic send failure'));
+    const erroredRun = await runScenario({
+      handlers, daemon: host.daemon, engine: 'pi', runtime: checked.runtime!, toolsetsRevision, scenario: SCENARIOS[0]!, locale: 'en',
+      mode: 'surface', round: 1, surfaceStateFile: stateFile, timeoutMs: 60_000, pollMs: 50,
+      labels: { model: SECTION_13_BASELINES.pi.model },
+    });
+    expect(erroredRun.error).toContain('synthetic send failure');
+    expect(erroredRun.turns[0]).toMatchObject({ conclusion: 'error', reason: expect.stringContaining('synthetic send failure'), surfaceCalls: [] });
+    const combinedSummary = summarizeSurfaceRuns('pi', [run, erroredRun]);
+    expect(combinedSummary).toMatchObject({
+      runs: 2, turns: 3, runErrors: 1, conclusions: { replied: 2, error: 1 }, verdict: 'PASS',
+      calls: { total: 4, ok: 4, validationFailures: 0 },
+      firstCall: { turns: 3, turnsWithSurfaceCall: 2, passed: 2, passRate: 1 },
+    });
+  });
 });
 
 describe('runTurn', () => {

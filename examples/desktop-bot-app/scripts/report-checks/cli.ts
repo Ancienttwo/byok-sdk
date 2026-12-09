@@ -24,7 +24,7 @@ import manifest from '../../package.json' with { type: 'json' };
 import { composeHost, type ComposedHost } from '../../src/host/compose.ts';
 import { EFFECTS_RUNNER_COMMAND } from '../../src/effects/protocol.ts';
 import {
-  attachFixtureToolset, CHECK_MODES, ENGINES, fixtureMcpToolRules, isCheckMode, isEngine, LOCALES, preflight,
+  attachFixtureToolset, CHECK_MODES, ENGINES, failedRunRecord, fixtureMcpToolRules, isCheckMode, isEngine, LOCALES, preflight,
   redactArchive, runScenario, SCENARIOS, SECTION_13_BASELINES, summarizeRuns, summarizeSurfaceRuns,
   surfaceProductToolset, surfaceServerCommand, widgetServerCommand,
   type CheckMode, type EngineId, type Locale, type Preflight, type RunRecord, type SurfaceEngineSummary,
@@ -220,24 +220,35 @@ export async function main(argv: readonly string[]): Promise<number> {
       for (let round = 1; round <= options.rounds && !abortedEngine; round++) {
         for (const { scenario, locale } of plan) {
           log(`Run ${engine} round ${round}/${options.rounds} ${scenario.id}/${locale}`);
-          const run = await runScenario({
-            handlers, daemon: host.daemon, engine, ...(runtime === undefined ? {} : { runtime }), toolsetsRevision, scenario, locale,
-            mode: options.mode,
-            ...(options.mode === 'surface' || options.rounds > 1 ? { round } : {}),
-            ...(options.mode === 'surface' ? { surfaceStateFile } : {}),
-            timeoutMs: options.turnTimeoutMs, labels: engineLabels,
-            onTurn: turn => {
-              if (options.mode === 'surface') {
-                const sc = turn.surfaceCalls ?? [];
-                const okCount = sc.filter(c => c.outcome === 'ok').length;
-                const refCount = sc.filter(c => c.outcome === 'refused').length;
-                const errCount = sc.filter(c => c.outcome === 'error').length;
-                log(`  Turn ${turn.turn}: ${turn.conclusion}${turn.reason === undefined ? '' : ` (${turn.reason})`}, ${turn.mcpCalls.length} MCP call(s), ${sc.length} surface call(s) [ok=${okCount}, refused=${refCount}, error=${errCount}], ${Math.round(turn.elapsedMs / 1000)} s`);
-              } else {
-                log(`  Turn ${turn.turn}: ${turn.conclusion}${turn.reason === undefined ? '' : ` (${turn.reason})`}, ${turn.mcpCalls.length} MCP call(s), ${turn.reports.length} report(s), ${turn.refusals.length} refusal(s), ${Math.round(turn.elapsedMs / 1000)} s`);
-              }
-            },
-          });
+          const runStartedAt = new Date();
+          let run: RunRecord;
+          try {
+            run = await runScenario({
+              handlers, daemon: host.daemon, engine, ...(runtime === undefined ? {} : { runtime }), toolsetsRevision, scenario, locale,
+              mode: options.mode,
+              ...(options.mode === 'surface' || options.rounds > 1 ? { round } : {}),
+              ...(options.mode === 'surface' ? { surfaceStateFile } : {}),
+              timeoutMs: options.turnTimeoutMs, labels: engineLabels,
+              onTurn: turn => {
+                if (options.mode === 'surface') {
+                  const sc = turn.surfaceCalls ?? [];
+                  const okCount = sc.filter(c => c.outcome === 'ok').length;
+                  const refCount = sc.filter(c => c.outcome === 'refused').length;
+                  const errCount = sc.filter(c => c.outcome === 'error').length;
+                  log(`  Turn ${turn.turn}: ${turn.conclusion}${turn.reason === undefined ? '' : ` (${turn.reason})`}, ${turn.mcpCalls.length} MCP call(s), ${sc.length} surface call(s) [ok=${okCount}, refused=${refCount}, error=${errCount}], ${Math.round(turn.elapsedMs / 1000)} s`);
+                } else {
+                  log(`  Turn ${turn.turn}: ${turn.conclusion}${turn.reason === undefined ? '' : ` (${turn.reason})`}, ${turn.mcpCalls.length} MCP call(s), ${turn.reports.length} report(s), ${turn.refusals.length} refusal(s), ${Math.round(turn.elapsedMs / 1000)} s`);
+                }
+              },
+            });
+          } catch (error) {
+            run = failedRunRecord({
+              engine, ...(runtime === undefined ? {} : { runtime }), scenario, locale, mode: options.mode,
+              ...(options.mode === 'surface' || options.rounds > 1 ? { round } : {}),
+              labels: engineLabels, startedAt: runStartedAt, error,
+            });
+            log(`  Run error (${engine} ${scenario.id}/${locale}): ${run.error}`);
+          }
           engineRuns.push(run);
           allRuns.push(run);
           const recordFile = options.rounds > 1
@@ -245,7 +256,7 @@ export async function main(argv: readonly string[]): Promise<number> {
             : `${engine}-${scenario.id}-${locale}.json`;
           await writeFile(path.join(options.out, recordFile), `${JSON.stringify(redactArchive(run), null, 2)}\n`);
           const first = run.turns[0];
-          if (first !== undefined && first.mcpCalls.length === 0 && first.conclusion !== 'replied') {
+          if (run.error === undefined && first !== undefined && first.mcpCalls.length === 0 && first.conclusion !== 'replied') {
             log(`The engine ${engine} ended its first Turn without a tool call: ${first.conclusion}${first.reason === undefined ? '' : `: ${first.reason}`}. Check ${ENGINES[engine].credential}.`);
             abortedEngine = true;
             break;

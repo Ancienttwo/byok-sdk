@@ -510,10 +510,26 @@ const workingOf = (items: readonly ConversationItem[], turnId: string) =>
 
 /** Sends one prompt and waits until K8 ends its Turn, or cancels it at the deadline; then records it. */
 export async function runTurn({ handlers, daemon, botId, threadId, turn, prompt, timeoutMs, mode, pollMs = 250 }: TurnOptions): Promise<TurnRecord> {
+  const initialView = await handlers['board.view']({ botId, threadId });
+  // On an executor thread, a model may emit `resolve_thread` after Turn 1 thinking the task is done;
+  // reopen the same thread before sending a follow-up Turn so multi-Turn scenarios stay on one thread.
+  if (initialView.thread?.thread?.state === 'closed') {
+    await handlers['thread.reopen']({ threadId });
+  }
   const itemsOf = async () => (await handlers['board.view']({ botId, threadId })).thread?.items ?? [];
-  const before = new Map((await itemsOf()).map(item => [item.key, item]));
+  const before = new Map((initialView.thread?.items ?? []).map(item => [item.key, item]));
   const started = Date.now();
-  const { turnId } = await handlers['thread.send']({ actionId: randomUUID(), botId, threadId, text: prompt });
+  let turnId: string;
+  try {
+    ({ turnId } = await handlers['thread.send']({ actionId: randomUUID(), botId, threadId, text: prompt }));
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('thread_closed')) {
+      await handlers['thread.reopen']({ threadId });
+      ({ turnId } = await handlers['thread.send']({ actionId: randomUUID(), botId, threadId, text: prompt }));
+    } else {
+      throw error;
+    }
+  }
   const stop = new AbortController();
   const followers = new Map<string, ReturnType<typeof followObservations>>();
   let items: readonly ConversationItem[] = [];
@@ -601,7 +617,75 @@ export interface RunRecord {
   readonly botId: string;
   readonly startedAt: string;
   readonly elapsedMs: number;
+  /** Present when an exception aborted setup or a Turn during this run. */
+  readonly error?: string;
   readonly turns: readonly TurnRecord[];
+}
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+}
+
+function failedTurnRecord(turn: number, prompt: string, mode: CheckMode | undefined, elapsedMs: number, error: unknown): TurnRecord {
+  return {
+    turn,
+    prompt,
+    turnId: '',
+    taskIds: [],
+    elapsedMs,
+    conclusion: 'error',
+    reason: errorMessageOf(error),
+    observationComplete: false,
+    mcpCalls: [],
+    ...(mode === 'surface' ? { surfaceCalls: [] } : {}),
+    counts: {
+      dataCalls: 0,
+      renderWidget: { calls: 0, accepted: 0, refused: 0 },
+      composeReport: { calls: 0, accepted: 0, refused: 0 },
+      patchReport: { calls: 0, ok: 0, patchInvalid: {}, revConflict: 0, other: {} },
+      readReport: { calls: 0, ok: 0, other: {} },
+    },
+    refusals: [],
+    widgets: [],
+    reports: [],
+  };
+}
+
+/** Builds a recorded failed `RunRecord` when scenario setup throws before any Turn starts. */
+export function failedRunRecord(options: {
+  readonly engine: EngineId;
+  readonly runtime?: RuntimeView;
+  readonly scenario: Scenario;
+  readonly locale: Locale;
+  readonly mode?: CheckMode;
+  readonly round?: number;
+  readonly labels?: Readonly<Record<string, string>>;
+  readonly startedAt: Date;
+  readonly error: unknown;
+}): RunRecord {
+  const { engine, runtime, scenario, locale, mode, round, startedAt, error } = options;
+  const elapsedMs = Date.now() - startedAt.getTime();
+  const reason = errorMessageOf(error);
+  return {
+    format: 'byok-report-check/v1',
+    ...(mode === undefined ? {} : { mode }),
+    ...(round === undefined ? {} : { round }),
+    dataset: FIXTURE_DATASET,
+    engine: {
+      id: engine,
+      ...(runtime?.version === undefined ? {} : { version: runtime.version }),
+      ...(runtime?.verdict === undefined ? {} : { verdict: runtime.verdict }),
+      ...(runtime?.executableSource === undefined ? {} : { executableSource: runtime.executableSource }),
+    },
+    labels: options.labels ?? {},
+    scenario: { id: scenario.id, revision: SCENARIO_REVISION },
+    locale,
+    botId: '',
+    startedAt: startedAt.toISOString(),
+    elapsedMs,
+    error: reason,
+    turns: [failedTurnRecord(1, scenario.turns[0]?.[locale] ?? '', mode, elapsedMs, error)],
+  };
 }
 
 export interface ScenarioOptions {
@@ -638,13 +722,24 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
   } } });
   const { threadId } = await handlers['thread.open']({ requestId: randomUUID(), botId, title: 'Report checks', provider });
   const turns: TurnRecord[] = [];
+  let runError: string | undefined;
   for (const [index, prompts] of scenario.turns.entries()) {
     const prompt = prompts[locale];
-    const record = await runTurn({
-      handlers, daemon, botId, threadId, turn: index + 1, prompt, timeoutMs,
-      ...(mode === undefined ? {} : { mode }),
-      ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
-    });
+    const turnStarted = Date.now();
+    let record: TurnRecord;
+    try {
+      record = await runTurn({
+        handlers, daemon, botId, threadId, turn: index + 1, prompt, timeoutMs,
+        ...(mode === undefined ? {} : { mode }),
+        ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
+      });
+    } catch (error) {
+      record = failedTurnRecord(index + 1, prompt, mode, Date.now() - turnStarted, error);
+      runError = record.reason;
+      turns.push(record);
+      options.onTurn?.(record);
+      break;
+    }
     turns.push(record);
     options.onTurn?.(record);
     if (record.mcpCalls.length === 0 && record.conclusion !== 'replied') break;
@@ -659,7 +754,9 @@ export async function runScenario(options: ScenarioOptions): Promise<RunRecord> 
       ...(runtime?.executableSource === undefined ? {} : { executableSource: runtime.executableSource }),
     },
     labels: options.labels ?? {}, scenario: { id: scenario.id, revision: SCENARIO_REVISION }, locale, botId,
-    startedAt: startedAt.toISOString(), elapsedMs: Date.now() - startedAt.getTime(), turns,
+    startedAt: startedAt.toISOString(), elapsedMs: Date.now() - startedAt.getTime(),
+    ...(runError === undefined ? {} : { error: runError }),
+    turns,
   };
 }
 
@@ -826,6 +923,7 @@ export interface SurfaceEngineSummary {
     readonly pointers: Readonly<Record<string, number>>;
   }[];
   readonly conclusions: Readonly<Record<string, number>>;
+  readonly runErrors: number;
   readonly incompleteObservations: number;
   readonly toolsList?: ToolsListSummary;
 }
@@ -861,6 +959,7 @@ export function summarizeSurfaceRuns(
   const firstCallPerTurn: SurfaceFirstCallTurn[] = [];
 
   let turnsCount = 0;
+  let runErrors = 0;
   let incompleteObservations = 0;
   let total = 0;
   let ok = 0;
@@ -873,6 +972,7 @@ export function summarizeSurfaceRuns(
 
   for (const run of runs) {
     const round = run.round ?? 1;
+    if (run.error !== undefined) runErrors += 1;
     for (const turn of run.turns) {
       turnsCount += 1;
       increment(conclusions, turn.conclusion);
@@ -972,6 +1072,7 @@ export function summarizeSurfaceRuns(
       rate: round4(group.count, toolTotals[group.tool] ?? 0) ?? 0,
     })),
     conclusions,
+    runErrors,
     incompleteObservations,
     ...(toolsList === undefined ? {} : {
       toolsList: {
