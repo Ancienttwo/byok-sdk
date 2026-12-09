@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { measureToolsList } from '../../scripts/report-checks/tools-list.ts';
@@ -15,6 +18,16 @@ import {
   type CatalogDefinition,
   type StoredSurfaceRecord,
 } from './projection.ts';
+import {
+  ANTHROPIC_VERSION,
+  DEFAULT_MODELS,
+  formatVerdictTable,
+  parseCliArgs,
+  runStrictProviderChecks,
+  STRICT_CHECK_MAX_TOKENS,
+  STRICT_CHECK_PROMPT,
+  type StrictFetch,
+} from './strict-check.ts';
 import {
   validateAgainstA2uiCatalogDefinition,
   validateDesktopEffectiveCatalog,
@@ -676,5 +689,144 @@ describe('MCP-wire tools/list measurement via measureToolsList', () => {
     expect(wireTotalToolBytes).toBe(inProcess.totalToolBytes);
     expect(wireTotalToolBytes).toBeLessThanOrEqual(LEGACY_TOTAL_BUDGET_BYTES);
     expect(wire.responseBytes).toBeGreaterThan(wireTotalToolBytes);
+  });
+});
+
+describe('strict-check.ts CLI and shared request/archive helper (mocked fetch, zero network)', () => {
+  test('parses --provider, --openai-model, and --anthropic-model flags and rejects invalid args', () => {
+    expect(parseCliArgs([])).toEqual({
+      provider: 'all',
+      openaiModel: DEFAULT_MODELS.openai,
+      anthropicModel: DEFAULT_MODELS.anthropic,
+    });
+    expect(parseCliArgs(['--provider', 'openai', '--openai-model', 'gpt-4o-mini'])).toEqual({
+      provider: 'openai',
+      openaiModel: 'gpt-4o-mini',
+      anthropicModel: DEFAULT_MODELS.anthropic,
+    });
+    expect(parseCliArgs(['--provider=anthropic', '--anthropic-model=claude-sonnet-4-6'])).toEqual({
+      provider: 'anthropic',
+      openaiModel: DEFAULT_MODELS.openai,
+      anthropicModel: 'claude-sonnet-4-6',
+    });
+    expect(() => parseCliArgs(['--provider', 'glm'])).toThrow(/Invalid --provider/);
+    expect(() => parseCliArgs(['--unknown'])).toThrow(/Unknown argument/);
+  });
+
+  test('fails closed before any fetch call when a required API key is missing and never leaks keys', async () => {
+    let calls = 0;
+    const mockFetch: StrictFetch = async () => {
+      calls += 1;
+      return new Response('{}', { status: 200 });
+    };
+    const fakeKey = 'sk-sentinel-do-not-leak-999';
+    await expect(
+      runStrictProviderChecks({
+        providers: ['openai', 'anthropic'],
+        env: { OPENAI_API_KEY: fakeKey },
+        fetchImpl: mockFetch,
+      }),
+    ).rejects.toThrow(/ANTHROPIC_API_KEY/);
+    expect(calls).toBe(0);
+  });
+
+  test('sends exactly 4 strict requests per provider with zero retries and writes redacted archives', async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), 's0b-strict-'));
+    const fakeOpenAiKey = 'sk-openai-sentinel-secret-12345';
+    const fakeAnthropicKey = 'sk-ant-sentinel-secret-67890';
+    const seenCalls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+
+    const mockFetch: StrictFetch = async (input, init) => {
+      const url = String(input);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seenCalls.push({ url, headers, body });
+
+      if (url.includes('api.openai.com')) {
+        const fnName = ((body.tools as Record<string, unknown>[])[0]?.function as Record<string, unknown>)?.name;
+        if (fnName === 'edit_surface') {
+          return new Response(JSON.stringify({ error: { message: 'mock strict error' } }), {
+            status: 400,
+            headers: { 'content-type': 'application/json', 'x-request-id': 'req-oa-err' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            id: 'chatcmpl-1',
+            choices: [{ finish_reason: 'length', message: { role: 'assistant', content: 'OK' } }],
+            usage: { prompt_tokens: 100, completion_tokens: 1 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json', 'x-request-id': 'req-oa-ok', 'set-cookie': 'secret=1' } },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          id: 'msg_1',
+          stop_reason: 'max_tokens',
+          usage: { input_tokens: 120, output_tokens: 1 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json', 'request-id': 'req-ant-ok' } },
+      );
+    };
+
+    try {
+      const verdicts = await runStrictProviderChecks({
+        providers: ['openai', 'anthropic'],
+        env: { OPENAI_API_KEY: fakeOpenAiKey, ANTHROPIC_API_KEY: fakeAnthropicKey },
+        fetchImpl: mockFetch,
+        evidenceDir: tmpDir,
+      });
+
+      expect(seenCalls).toHaveLength(8);
+      expect(verdicts).toHaveLength(8);
+
+      // Verify OpenAI request wire shape (first 4)
+      for (const call of seenCalls.slice(0, 4)) {
+        expect(call.url).toBe('https://api.openai.com/v1/chat/completions');
+        expect(call.headers.authorization).toBe(`Bearer ${fakeOpenAiKey}`);
+        expect(call.body.max_completion_tokens).toBe(STRICT_CHECK_MAX_TOKENS);
+        expect(call.body.tool_choice).toBe('auto');
+        expect((call.body.messages as Record<string, unknown>[])[0]?.content).toBe(STRICT_CHECK_PROMPT);
+        const fn = (call.body.tools as Record<string, unknown>[])[0]?.function as Record<string, unknown>;
+        expect(fn.strict).toBe(true);
+        expect(fn.parameters).toBeDefined();
+      }
+
+      // Verify Anthropic request wire shape (next 4)
+      for (const call of seenCalls.slice(4, 8)) {
+        expect(call.url).toBe('https://api.anthropic.com/v1/messages');
+        expect(call.headers['x-api-key']).toBe(fakeAnthropicKey);
+        expect(call.headers['anthropic-version']).toBe(ANTHROPIC_VERSION);
+        expect(call.body.max_tokens).toBe(STRICT_CHECK_MAX_TOKENS);
+        expect(call.body.tool_choice).toEqual({ type: 'auto' });
+        const toolDef = (call.body.tools as Record<string, unknown>[])[0] as Record<string, unknown>;
+        expect(toolDef.strict).toBe(true);
+        expect(toolDef.input_schema).toBeDefined();
+      }
+
+      // Verify HTTP 400 was NOT retried and recorded cleanly
+      const oaEdit = verdicts.find(v => v.provider === 'openai' && v.tool === 'edit_surface')!;
+      expect(oaEdit.accepted).toBe(false);
+      expect(oaEdit.httpStatus).toBe(400);
+      expect(oaEdit.error).toContain('mock strict error');
+
+      // Verify every archive file stripped keys, auth headers, and set-cookie
+      for (const v of verdicts) {
+        const raw = readFileSync(path.join(tmpDir, `${v.provider}-${v.tool}.json`), 'utf8');
+        expect(raw).not.toContain(fakeOpenAiKey);
+        expect(raw).not.toContain(fakeAnthropicKey);
+        expect(raw).not.toContain('authorization');
+        expect(raw).not.toContain('x-api-key');
+        expect(raw).not.toContain('set-cookie');
+      }
+
+      const table = formatVerdictTable(verdicts);
+      expect(table).toContain('| Provider | Model | Tool | HTTP | Verdict |');
+      expect(table).toContain('| openai |');
+      expect(table).toContain('| anthropic |');
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
