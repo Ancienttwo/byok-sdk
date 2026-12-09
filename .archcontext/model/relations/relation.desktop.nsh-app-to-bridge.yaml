@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "archcontext.relation/v1",
+  "id": "relation.desktop.nsh-app-to-bridge",
+  "kind": "depends-on",
+  "source": "component.desktop.nsh-app",
+  "target": "component.desktop.bridge",
+  "synchrony": "synchronous",
+  "intent": "Use the bridge method types and turn refusals into BridgeCallError by code."
+}

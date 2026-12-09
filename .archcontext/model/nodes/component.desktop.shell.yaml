@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "archcontext.node/v2",
+  "status": "active",
+  "id": "component.desktop.shell",
+  "kind": "component",
+  "name": "Native shell",
+  "parent": "capability.desktop.desktop-bot-app",
+  "layer": "device",
+  "summary": "UI-agnostic Rust (byok-shell): the bridge client, Host supervision and restart, key custody, recovery, the maintenance lock and keep-awake.",
+  "source": {
+    "include": [
+      "examples/desktop-bot-app/native/**"
+    ]
+  }
+}

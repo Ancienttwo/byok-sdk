@@ -1,5 +1,8 @@
 {
   "publication": {
     "acceptance_merge": "on"
+  },
+  "context": {
+    "capability_source": "archcontext"
   }
 }

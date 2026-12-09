@@ -1,7 +1,7 @@
 // `handleOffer` stage: bind the Agent home
 // (see ./support.ts for how a member module runs).
 import type { TerminalAgentHomeProjection } from '@byok-sdk/protocol';
-import { AgentHomeBusyError, AgentHomeReaderRunMissingError, AgentHomeResolutionError, type AgentHomeExecutionBinding } from '../../agent-home.js';
+import { AgentHomeBusyError, AgentHomeReaderRunMissingError, AgentHomeResolutionError, type AgentHomeExecutionBinding, type AgentHomeManager } from '../../agent-home.js';
 import { digestAgentHomeMemory } from '../../agent-home-readers.js';
 import type { ActiveTask, OfferPhaseContext } from './support.js';
 import { outboundErrorMessage } from '../outbound-error.js';
@@ -49,7 +49,9 @@ export async function bindOfferWorkspace(this: TaskRunner, phase: OfferPhaseCont
   }
   let agentBinding: AgentHomeExecutionBinding;
   try {
-    agentBinding = await this['deps'].agentHome!.acquireExecution(agentRef, {
+    // Typed so the code-facts index resolves this call (`flow.sdk.offer-home-admission`).
+    const agentHome: AgentHomeManager = this['deps'].agentHome!;
+    agentBinding = await agentHome.acquireExecution(agentRef, {
       taskId,
       sessionRef,
       homeAccess,

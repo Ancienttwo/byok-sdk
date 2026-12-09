@@ -843,10 +843,10 @@ export function selectImpact(paths, context = {}) {
     // the projected archimap. They select no family. Every targeted run scans
     // .projection-manifest.json, docs/architecture/*.md, README.md and CHANGELOG.md
     // for retired @byok/ ids (check-retired-identities.mjs), so they need no build.
-    // Exact files and the model's stable-id kinds only, so a new model kind or
-    // generated file still fails here.
+    // Exact files and the model's stable-id kinds and domains (sdk, desktop) only,
+    // so a new model kind, domain or generated file still fails here.
     if (archContextFiles.has(path)
-      || /^\.archcontext\/model\/(?:nodes\/(?:capability|component|module)|relations\/relation|flows\/flow)\.sdk\.[a-z0-9-]+\.yaml$/.test(path)) continue;
+      || /^\.archcontext\/model\/(?:nodes\/(?:capability|component|module)|relations\/relation|flows\/flow)\.(?:sdk|desktop)\.[a-z0-9-]+\.yaml$/.test(path)) continue;
     if (dshWakeEvidenceFiles.has(path)) continue;
     if (path === '.gitignore' || rootDocs.has(path) || /^(docs|tasks|deploy\/runbooks)\/.+\.md$/.test(path)) continue;
     // #2596: the harness publication policy is read by `rh` and by no build or

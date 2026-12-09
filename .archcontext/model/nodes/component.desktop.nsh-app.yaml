@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "archcontext.node/v2",
+  "status": "active",
+  "id": "component.desktop.nsh-app",
+  "kind": "component",
+  "name": "NSH UI",
+  "parent": "capability.desktop.desktop-bot-app",
+  "layer": "side",
+  "summary": "The NSH TSX UI and the Rust adapter module it calls as ByokShell; it loads no SDK code and runs under the hardened capability policy.",
+  "source": {
+    "include": [
+      "examples/desktop-bot-app/nsh-app/**"
+    ]
+  }
+}

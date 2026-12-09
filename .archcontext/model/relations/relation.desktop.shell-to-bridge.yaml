@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "archcontext.relation/v1",
+  "id": "relation.desktop.shell-to-bridge",
+  "kind": "depends-on",
+  "source": "component.desktop.shell",
+  "target": "component.desktop.bridge",
+  "synchrony": "synchronous",
+  "intent": "Read the generated bridge contract for method routing and the expected bridge version."
+}

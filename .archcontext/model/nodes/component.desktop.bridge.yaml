@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "archcontext.node/v2",
+  "status": "active",
+  "id": "component.desktop.bridge",
+  "kind": "component",
+  "name": "Shell–Host bridge",
+  "parent": "capability.desktop.desktop-bot-app",
+  "layer": "contract",
+  "summary": "The bridge protocol declared in TypeScript, its generated JSON contract, the line-delimited JSON server the Host runs, and the domain method tables.",
+  "source": {
+    "include": [
+      "examples/desktop-bot-app/src/bridge/**"
+    ]
+  }
+}
