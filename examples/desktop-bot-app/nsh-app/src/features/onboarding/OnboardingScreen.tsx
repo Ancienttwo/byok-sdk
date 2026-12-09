@@ -120,7 +120,10 @@ export function OnboardingScreen() {
   const preferredChoice = signal<string | null>(null);
   const step = signal<"agents" | "account">("agents");
   const createdFirstBotId = signal<string | null>(null);
+  const checkingAccount = signal(false);
+  const accountLookupError = signal<string | null>(null);
   const saveCommand = createCommand();
+  const busy = () => saveCommand.busy() || checkingAccount();
   let mounted = true;
   cleanup(() => {
     mounted = false;
@@ -227,33 +230,83 @@ export function OnboardingScreen() {
     // Hold first run mounted across the whole batch (and any retry on failure) so a Host hint after Bot #1 cannot unmount us.
     setOnboardingHeld(true);
     const profiles = buildProfiles(entry);
-    let firstBotId: string | null = null;
-    let hasAccount = false;
     const saved = await saveCommand.run(async () => {
       for (const profile of profiles) {
         await saveBot(profile);
       }
-      firstBotId = profiles[0]?.id ?? null;
-      const connect = connectView() ?? (await readConnectView());
-      hasAccount = connect.account !== null;
     });
     if (!saved) return;
     if (!mounted) {
       reloadBoardView();
       return;
     }
-    if (hasAccount) {
-      batch(() => {
-        createdFirstBotId.set(firstBotId);
-        step.set("account");
-      });
+    const firstBotId = profiles[0]?.id ?? null;
+    const existing = connectView();
+    if (existing !== undefined) {
+      if (existing.account !== null) {
+        batch(() => {
+          createdFirstBotId.set(firstBotId);
+          accountLookupError.set(null);
+          step.set("account");
+        });
+        return;
+      }
+      finishOnboarding(firstBotId);
       return;
     }
-    finishOnboarding(firstBotId);
+
+    // Account discovery runs separately from Bot persistence so an account lookup error never blocks entering the app.
+    checkingAccount.set(true);
+    try {
+      const connect = await readConnectView();
+      if (!mounted) {
+        reloadBoardView();
+        return;
+      }
+      if (connect.account !== null) {
+        batch(() => {
+          createdFirstBotId.set(firstBotId);
+          accountLookupError.set(null);
+          step.set("account");
+        });
+        return;
+      }
+      finishOnboarding(firstBotId);
+    } catch (error) {
+      if (!mounted) {
+        reloadBoardView();
+        return;
+      }
+      batch(() => {
+        createdFirstBotId.set(firstBotId);
+        accountLookupError.set(bridgeErrorText(error));
+        step.set("account");
+      });
+    } finally {
+      checkingAccount.set(false);
+    }
+  };
+
+  const retryAccountLookup = async () => {
+    if (checkingAccount()) return;
+    checkingAccount.set(true);
+    accountLookupError.set(null);
+    try {
+      const connect = await readConnectView();
+      if (!mounted) return;
+      if (connect.account === null) {
+        finishOnboarding(createdFirstBotId());
+      }
+    } catch (error) {
+      if (!mounted) return;
+      accountLookupError.set(bridgeErrorText(error));
+    } finally {
+      checkingAccount.set(false);
+    }
   };
 
   const handleContinue = () => {
-    if (saveCommand.busy()) {
+    if (busy()) {
       return;
     }
     if (selected() === PI_WITH_KEY) {
@@ -270,7 +323,15 @@ export function OnboardingScreen() {
   };
 
   const continueDisabled = () =>
-    saveCommand.busy() || selected() === null || (selected() !== PI_WITH_KEY && (!hostReady() || device.loading()));
+    busy() || selected() === null || (selected() !== PI_WITH_KEY && (!hostReady() || device.loading()));
+
+  const accountError = () => {
+    if (connectView()?.account) return null;
+    const explicit = accountLookupError();
+    if (explicit !== null) return explicit;
+    const error = connectView.error();
+    return error === undefined ? null : bridgeErrorText(error);
+  };
 
   return (
     <View testID="onboarding-screen" class="w-full max-w-lg gap-5">
@@ -313,7 +374,7 @@ export function OnboardingScreen() {
                     value={entry().choice.id}
                     label={entry().choice.label}
                     description={entryDetail(entry())}
-                    disabled={!entry().selectable || saveCommand.busy()}
+                    disabled={!entry().selectable || busy()}
                     accessibilityLabel={`${entry().choice.label}, ${entry().status.label}`}
                   >
                     <Badge testID={`onboarding-cli-${entry().choice.id}-status`} variant={entry().status.variant} accessibilityLabel={entry().status.label}>
@@ -328,7 +389,7 @@ export function OnboardingScreen() {
                 value={PI_WITH_KEY}
                 label={t("onboarding.piWithKey")}
                 description={t("onboarding.piDescription")}
-                disabled={saveCommand.busy()}
+                disabled={busy()}
               >
                 <Badge variant="secondary" testID="onboarding-pi-key-status">
                   {t("onboarding.piKeyStatus")}
@@ -349,7 +410,7 @@ export function OnboardingScreen() {
                 variant="secondary"
                 size="sm"
                 loading={checkingAuth()}
-                disabled={!hostReady() || device.loading() || saveCommand.busy()}
+                disabled={!hostReady() || device.loading() || busy()}
                 onPress={checkAgain}
               >
                 {t("common.checkAgain")}
@@ -367,7 +428,7 @@ export function OnboardingScreen() {
             <Button
               testID="onboarding-continue"
               size="lg"
-              loading={saveCommand.busy()}
+              loading={busy()}
               disabled={continueDisabled()}
               onPress={handleContinue}
             >
@@ -399,6 +460,22 @@ export function OnboardingScreen() {
                 </View>
                 <AccountSection account={account()} />
               </>
+            )}
+          </If>
+          <If when={accountError()}>
+            {(message) => (
+              <View role="alert" testID="onboarding-account-error" class="flex-row items-center gap-3">
+                <Text class="flex-1 text-xs text-destructive">{t("connect.unavailable", { error: message() })}</Text>
+                <Button
+                  testID="onboarding-account-retry"
+                  variant="outline"
+                  size="sm"
+                  loading={checkingAccount()}
+                  onPress={() => void retryAccountLookup()}
+                >
+                  {t("common.retry")}
+                </Button>
+              </View>
             )}
           </If>
           <If

@@ -535,4 +535,57 @@ describe("OnboardingScreen (#2547)", () => {
     await accountApp.waitFor("id:conversation-section");
     expect(accountApp.accessibility(`id:conv-bot-${accountBots[0]!.id}`)?.selected).toBe(true);
   });
+
+  test("a failed connect.view lookup after Bot saves shows a skippable error without failing or repeating bot.save (R1, #2988)", async () => {
+    const calls: Call[] = [];
+    const savedBots: BotView[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      modules: onboardingShell(calls, {
+        view: (params) => ({
+          bots: savedBots,
+          roles: ROLES,
+          models: CATALOG_MODELS,
+          groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac",
+          ...(params.botId !== null && savedBots.some((bot) => bot.id === params.botId) ? { ...mainThread(params.botId) } : {}),
+        }),
+        device: () =>
+          makeDevice([
+            { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+          ]),
+        saveBot: (profile) => {
+          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${profile.id}` });
+          return null;
+        },
+        connect: () => {
+          throw Object.assign(new Error("Account adapter unavailable"), { code: "method_failed" });
+        },
+      }),
+    });
+
+    await app.waitFor("id:onboarding-cli-claude");
+    await app.press("id:onboarding-continue");
+    await app.waitFor("id:onboarding-account-step");
+    expect(app.shows("id:onboarding-save-error")).toBe(false);
+    expect(app.shows("id:onboarding-account-error")).toBe(true);
+    expect(app.accessibility("id:onboarding-account-error")?.role).toBe("alert");
+    expect(app.shows("id:onboarding-account-skip")).toBe(true);
+    expect(count(calls, "bot.save")).toBe(1);
+
+    // Retry re-reads connect.view without repeating bot.save.
+    const connectReadsBeforeRetry = count(calls, "connect.view");
+    await app.press("id:onboarding-account-retry");
+    await app.waitUntil(() => count(calls, "connect.view") > connectReadsBeforeRetry);
+    expect(count(calls, "bot.save")).toBe(1);
+    expect(app.shows("id:onboarding-account-skip")).toBe(true);
+
+    // Skip finishes first run and opens Conversation with the saved Bot selected.
+    await app.press("id:onboarding-account-skip");
+    await app.waitFor("id:onboarding-screen", { state: "gone" });
+    await app.waitFor("id:conversation-section");
+    expect(count(calls, "bot.save")).toBe(1);
+    expect(app.accessibility(`id:conv-bot-${savedBots[0]!.id}`)?.selected).toBe(true);
+  });
 });
