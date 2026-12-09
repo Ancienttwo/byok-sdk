@@ -1,0 +1,1 @@
+- **Changed (desktop example).** The app moves to fin-ui 0.2.0 from crates.io. The Host validates finance snapshots with `@aimpact-inc/fin-ui-spec`, which bounds strings by Unicode code points. Printed reports draw their charts with fin-ui's `renderChartSvg`, so `price_trend` on paper now shows its moving averages and indicator pane.

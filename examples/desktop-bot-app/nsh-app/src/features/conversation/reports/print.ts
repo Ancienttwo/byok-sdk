@@ -6,7 +6,12 @@ import { AI_NARRATIVE_PRINT_CSS } from "../../../components/index.ts";
 import { paperTokensCss } from "../../../ui/index.ts";
 import type { DataCell, DataTableModel } from "../widgets/data.ts";
 import { blockSource, blockTables, blockTitle, blockView, citedTitles, elementIndex } from "./model.ts";
-import { chartHtml, escapeHtml } from "./print-charts.ts";
+import { chartHtml } from "./print-charts.ts";
+
+const ESCAPES: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+
+/** Text as HTML text or attribute value: nothing a model writes becomes markup. */
+export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => ESCAPES[char]!);
 
 /** What the print document shows above the report: its title, subtitle and report-level Data as of. */
 export interface PrintHeader {
@@ -227,9 +232,6 @@ const PRINT_CSS = [
   "th{color:var(--muted-foreground);font-weight:500}.num{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}",
   "footer{margin-top:24px;padding-top:8px;border-top:1px solid var(--border);color:var(--muted-foreground);font-size:11px}",
   ".chart{margin:0 0 8px;break-inside:avoid}.chart svg[role=img]{display:block;width:100%;height:auto;overflow:visible}",
-  ".chart text{font-size:10px;fill:var(--muted-foreground);font-variant-numeric:tabular-nums}",
-  ".chart-caption,.chart-legend{font-size:11px;color:var(--muted-foreground);margin:0 0 4px}.chart-heading{font-size:11px;font-weight:500;margin:8px 0 0}",
-  ".chart-legend>span{display:inline-flex;align-items:center;gap:4px;margin-right:12px}",
   ".toolbar{display:flex;justify-content:flex-end;margin-bottom:8px}",
   "button{font:inherit;font-weight:500;padding:6px 12px;border:1px solid var(--border);border-radius:8px;background:var(--background);color:var(--foreground);cursor:pointer}",
   "@page{margin:16mm}@media print{body{max-width:none;padding:0}.toolbar{display:none}}",
