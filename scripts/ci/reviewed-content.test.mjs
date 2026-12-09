@@ -228,6 +228,30 @@ test('the Node floor raise admits only the exact public engine change', t => {
   assert.throws(() => selectImpact([privatePath], f), /more than the reviewed fields/);
 });
 
+test('the GitHub org move selects packaging and admits only the exact public metadata transition', t => {
+  const f = fixture(t), path = 'packages/client/package.json';
+  const metadata = owner => {
+    const url = `https://github.com/${owner}/byok-sdk`;
+    return { repository: { type: 'git', url: `git+${url}.git`, directory: 'packages/client' },
+      bugs: { url: `${url}/issues` }, homepage: `${url}#readme` };
+  };
+  const before = { ...f.manifest, ...metadata('Ancienttwo') };
+  const after = { ...f.manifest, ...metadata('aimpact-inc') };
+  f.write(path, before);
+  commit(f, 'previous GitHub owner');
+  f.write(path, after);
+  assert.deepEqual(selectImpact([path], f), { dirs: [], files: [path], families: ['npm-release-pack'], reason: 'impacted' });
+  for (const changes of [
+    { bugs: before.bugs },
+    { homepage: [after.homepage] },
+    { repository: { ...after.repository, directory: 'packages/core' } },
+    { description: 'unreviewed change' },
+  ]) {
+    f.write(path, { ...after, ...changes });
+    assert.throws(() => selectImpact([path], f), /more than the reviewed fields/);
+  }
+});
+
 test('the public manifest list equals the non-private packages in the repository', () => {
   const root = new URL('../../', import.meta.url);
   const actual = [];
