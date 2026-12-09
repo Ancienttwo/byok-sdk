@@ -831,37 +831,52 @@ describe('render_widget with task observations', () => {
     expect(store.widgets(WRITER.id)).toEqual([]);
   });
 
-  it('accepts one snapshot at the event cap, refuses a second copy or an oversized assembled item', async () => {
+  it('resolves an oversized tool result from the daemon index and enforces the assembled item limit', { timeout: 60_000 }, async ({ signal }) => {
     const args = CHANGE_LIST_BYTE_ARGS;
     const { snapshotRef } = args;
-    const eventCap = 64 * 1024;
+    const { host, handlers, store, conversation, first, send, render } = await openHost();
+    const { revision } = await handlers['settings.toolsets'](undefined);
+    const saved = await handlers['settings.saveToolset']({
+      id: 'findata', expectedRevision: revision,
+      config: { exposure: 'direct', mcpServers: { [snapshotRef.server]: { command: process.execPath } } },
+    });
+    if (!saved.ok) throw new Error(saved.message);
+    await first.session.finish({}, true, 'Done');
+    await waitForTurnEnd(conversation.bot, first.turnId, signal);
+    expect(await handlers['bot.save']({ ...WRITER, toolsets: ['findata'], toolsetsRevision: saved.registry.revision })).toBeNull();
+    const task = await send('finance snapshot');
+
+    const eventCap = sdkClient.DEFAULT_MAX_INLINE_EVENT_BYTES;
     const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');
-    const rawResult = (output: unknown) => ({ ...toolResult(snapshotRef, output), tool: `mcp__${snapshotRef.server}__${snapshotRef.tool}` });
+    const tool = `mcp__${snapshotRef.server}__${snapshotRef.tool}`;
+    const rawResult = (output: unknown) => ({ ...toolResult(snapshotRef, output), tool });
     const snapshot = changeListSnapshotOfSize(eventCap - bytes(rawResult(structured({ watchlist: {} }))) + 2);
     const payload = { watchlist: snapshot };
     const single = rawResult(structured(payload));
     const doubled = rawResult({ ...structured(payload), content: [textContent(JSON.stringify(payload))] });
     expect(bytes(single)).toBe(eventCap);
-    expect(bytes(doubled)).toBeGreaterThan(eventCap);
-    // Model the two possible Daemon readbacks of this event. The raw event is never passed to the resolver.
-    const indexed = (event: typeof single): ResultObservation => {
-      const { tool: _tool, output, ...metadata } = event;
-      return bytes(event) <= eventCap ? { ...metadata, output } : { ...metadata, payloadOmitted: true };
-    };
-    const initial = observations([toolUse(snapshotRef), indexed(single)]);
-    const { taskId, indexes, store, render } = openSnapshotService(initial);
-    expect(await render(args)).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
+    expect(bytes(doubled.output)).toBeGreaterThan(eventCap);
+
+    const resolved = { ok: true, value: payload };
+    task.session.emit({ ...toolUse(snapshotRef), tool });
+    task.session.emit(single);
+    const read = () => host.daemon.readTaskMcpObservations(task.taskId);
+    await vi.waitFor(() => expect(resolveSnapshot(read(), snapshotRef)).toEqual(resolved));
+
+    const oversizedRef = { ...snapshotRef, input: { ...snapshotRef.input, includeText: true } };
+    task.session.emit({ ...toolUse(oversizedRef, 'data-call-2'), tool });
+    task.session.emit({ ...doubled, toolCallId: 'data-call-2' });
+    await vi.waitFor(() => expect(resolveSnapshot(read(), oversizedRef)).toEqual(resolved));
+
+    const oversizedArgs = { ...args, snapshotRef: oversizedRef };
+    expect(await render(await task.mint(), oversizedArgs)).toEqual({ ok: true, value: { id: 'w1', rev: 1 } });
     const [record] = store.widgets(WRITER.id);
     expect(record?.item.snapshot).toEqual(snapshot);
     expect(bytes(record!.item)).toBeLessThanOrEqual(WIDGET_LIMITS.itemBytes);
 
-    indexes.set(taskId, observations([toolUse(snapshotRef), indexed(doubled)]));
-    expect(await render(args)).toMatchObject({ ok: false, failure: { error: 'SNAPSHOT_REF_UNAVAILABLE' } });
-
-    indexes.set(taskId, initial);
     const props = { title: 'x'.repeat(WIDGET_LIMITS.labelChars) };
     expect(bytes({ ...record!.item, props })).toBeGreaterThan(WIDGET_LIMITS.itemBytes);
-    expect(await render({ ...args, props })).toMatchObject({ ok: false, failure: { error: 'WIDGET_TOO_LARGE' } });
+    expect(await render(await task.mint(), { ...oversizedArgs, props })).toMatchObject({ ok: false, failure: { error: 'WIDGET_TOO_LARGE' } });
     expect(store.widgets(WRITER.id)).toEqual([record]);
   });
 });

@@ -69,7 +69,7 @@ function pairedResult(entries: readonly DaemonTaskMcpObservation[], matched: Too
 }
 
 function decodePayload(result: ToolResult, ref: SnapshotRef): WidgetOutcome<unknown> {
-  // The index marks events beyond min(maxInlineEventBytes, 64 KiB) as omitted before it retains any payload.
+  // The index can retain a structured-only result envelope when the full event exceeds the inline limit.
   if (result.payloadOmitted || !sameTool(result, ref) || result.isError !== false) return snapshotRefUnavailable();
   const { output } = result;
   if (!isPlainObject(output) || !Array.isArray(output.content)) return snapshotRefUnavailable();

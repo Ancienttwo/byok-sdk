@@ -1,0 +1,22 @@
+[
+  {
+    "id": "mcp-observation-limits",
+    "impact": "additive",
+    "summary": "The protocol and client entry points export the inline activity-event limit and the in-process MCP observation limits. Hosts and MCP tool authors can use these constants when sizing structured results for widget snapshots.",
+    "migration": "https://github.com/aimpact-inc/byok-sdk/issues/2961",
+    "items": [
+      "export:@byok-sdk/client#DEFAULT_MAX_INLINE_EVENT_BYTES",
+      "export:@byok-sdk/client#MCP_OBSERVATION_INDEX_MAX_BYTES",
+      "export:@byok-sdk/client#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+      "export:@byok-sdk/client#MCP_OBSERVATION_MAX_STRUCTURED_BYTES",
+      "export:@byok-sdk/protocol#DEFAULT_MAX_INLINE_EVENT_BYTES",
+      "export:@byok-sdk/protocol#MCP_OBSERVATION_INDEX_MAX_BYTES",
+      "export:@byok-sdk/protocol#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+      "export:@byok-sdk/protocol#MCP_OBSERVATION_MAX_STRUCTURED_BYTES",
+      "export:@byok-sdk/protocol/constants#DEFAULT_MAX_INLINE_EVENT_BYTES",
+      "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_INDEX_MAX_BYTES",
+      "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+      "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_MAX_STRUCTURED_BYTES"
+    ]
+  }
+]

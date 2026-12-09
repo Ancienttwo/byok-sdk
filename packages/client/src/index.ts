@@ -164,6 +164,12 @@ export type {
 
 export { createDaemon, createDaemonWithAdapters } from './daemon/create-daemon.js';
 export type { DaemonTaskMcpObservation, DaemonTaskMcpObservations, DaemonTaskMcpServerBinding } from './daemon/task-mcp-observations.js';
+export {
+  DEFAULT_MAX_INLINE_EVENT_BYTES,
+  MCP_OBSERVATION_MAX_STRUCTURED_BYTES,
+  MCP_OBSERVATION_INDEX_MAX_ENTRIES,
+  MCP_OBSERVATION_INDEX_MAX_BYTES,
+} from '@byok-sdk/protocol/constants';
 export { upgradeRuntime, uninstallManagedRuntime, type RuntimeUpgradeOptions, type RuntimeUpgradeResult } from './lifecycle/runtime-installation.js';
 export type { ManagedRuntimeId } from './adapters/managed-runtime-path.js';
 export {
