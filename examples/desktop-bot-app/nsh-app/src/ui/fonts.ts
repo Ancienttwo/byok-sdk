@@ -1,4 +1,4 @@
-import { fonts as brandFonts, type FontFile } from "../../brand/ui.ts";
+import brandUi, { type FontFile } from "../../brand/ui.ts";
 
 /** Derives the title (`SERIF`) and reading (`SERIF_READING`) classes from `brand/ui.ts` `fonts.serif`. */
 export function serifClasses(serif: readonly FontFile[] | null): { readonly serif: string; readonly reading: string } {
@@ -9,9 +9,9 @@ export function serifClasses(serif: readonly FontFile[] | null): { readonly seri
   };
 }
 
-// Reference `brandFonts.sans` so every sans font file imported by `brand/ui.ts` stays registered before the first frame.
-void brandFonts.sans;
-const resolved = serifClasses(brandFonts.serif);
+// Reference `brandUi.fonts.sans` so every sans font file imported by `brand/ui.ts` stays registered before the first frame.
+void brandUi.fonts.sans;
+const resolved = serifClasses(brandUi.fonts.serif);
 
 /**
  * Serif type for page, section, dialog and sheet titles (DESIGN.md § 4): `font-serif` when `brand/ui.ts` supplies

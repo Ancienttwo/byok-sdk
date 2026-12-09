@@ -1,6 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import nshConfig from "../../nsh.json";
-import { fonts as brandFonts } from "../../brand/ui.ts";
+import brandUi from "../../brand/ui.ts";
 import { serifClasses } from "../ui/fonts.ts";
 
 const tailwindFonts = nshConfig.tailwind.fontFamily as Record<string, string | undefined>;
@@ -8,7 +8,7 @@ const CONFIGURED_SANS = nshConfig.theme.cssVars.theme["font-sans"];
 const CONFIGURED_CJK_HANS = tailwindFonts["cjk-hans"]!;
 const CONFIGURED_CJK_HANT = tailwindFonts["cjk-hant"]!;
 const CONFIGURED_SERIF = tailwindFonts.serif;
-const HAS_SERIF = brandFonts.serif !== null && brandFonts.serif.length > 0;
+const HAS_SERIF = brandUi.fonts.serif !== null && brandUi.fonts.serif.length > 0;
 
 describe("app components on the kit", () => {
   test("the Host status pairs a glyph in the state's tone with muted words", async () => {

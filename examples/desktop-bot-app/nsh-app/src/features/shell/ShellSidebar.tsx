@@ -4,7 +4,7 @@ import { UsageButton } from "./UsageButton.tsx";
 import { colorScheme, effect, Image, List, Scroll, signal, Text, View, type ImageAsset, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
 import brand from "../../../../brand.config.ts";
-import { mark as defaultBrandMark, type BrandMark } from "../../../brand/ui.ts";
+import brandUi, { type BrandMark } from "../../../brand/ui.ts";
 import type { BotState, BotView } from "../../../../src/host/conversation/view.ts";
 import { appMenuSections, drawsWindowBackdrop, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
 import {
@@ -78,11 +78,11 @@ export function brandMarkSource(mark: BrandMark, scheme: "light" | "dark"): Imag
  * The sidebar of the window (DESIGN.md §16, §23): All, the Bot list and the Rooms (#2713) in Bots mode, the settings
  * pages in Settings mode.
  */
-export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[]; mark?: BrandMark }) {
+export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   // Over Mica (Windows) the sidebar shares the window's canvas; elsewhere it is its own `sidebar` surface (DESIGN.md §20).
   return (
     <View testID="shell-sidebar" class={drawsWindowBackdrop() ? "flex-1 border-r border-sidebar-border" : "flex-1 bg-sidebar border-r border-sidebar-border"}>
-      <If when={route().mode === "settings"} else={<BotList appMenu={props.appMenu} mark={props.mark} />}>
+      <If when={route().mode === "settings"} else={<BotList appMenu={props.appMenu} />}>
         <SettingsNav />
       </If>
     </View>
@@ -116,9 +116,8 @@ function NewBotButton() {
   );
 }
 
-function BotList(props: { appMenu: () => readonly DesktopMenuItem[]; mark?: BrandMark }) {
+function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   let search: InputRef | undefined;
-  const activeMark = () => props.mark ?? defaultBrandMark;
   const bots = () => filteredBots();
   const needsYou = () => boardView()?.needsYou ?? 0;
   const emptyText = () => {
@@ -129,7 +128,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[]; mark?: Bran
     <View role="navigation" accessibilityLabel={t("shell.bots")} class="flex-1">
       <ColumnHeader testID="sidebar-header" column="sidebar" class="h-13 flex-row items-center justify-between gap-2 px-3">
         <If
-          when={activeMark()}
+          when={brandUi.mark}
           else={
             <>
               <If when={showsInWindowAppMenu()} else={<View />}>

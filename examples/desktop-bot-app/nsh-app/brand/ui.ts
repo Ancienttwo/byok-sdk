@@ -21,15 +21,23 @@ export interface BrandMark {
   readonly dark?: ImageAsset;
 }
 
-/**
- * The UI's bundled fonts (fork-owned). Static instances only: NSH draws a variable font at its default weight.
- * Importing a font file registers it before the first frame; unimported files stay out of the NSH bundle.
- * Set `serif: null` and remove its imports for a sans-only build.
- */
-export const fonts: BrandFonts = {
-  sans: [geist400, geist500, geist600],
-  serif: [sourceSerif500, sourceSerif600, notoSerifSc500, notoSerifSc600],
+/** UI-only brand configuration (fork-owned, mirroring `brand.config.ts`). */
+export interface BrandUi {
+  /**
+   * The UI's bundled fonts. Static instances only: NSH draws a variable font at its default weight.
+   * Importing a font file registers it before the first frame; unimported files stay out of the NSH bundle.
+   * Set `serif: null` and remove its imports for a sans-only build.
+   */
+  readonly fonts: BrandFonts;
+  /** Optional brand mark drawn with `productName` at the start of the sidebar's top row (omitted in the default brand). */
+  readonly mark?: BrandMark;
+}
+
+const brandUi: BrandUi = {
+  fonts: {
+    sans: [geist400, geist500, geist600],
+    serif: [sourceSerif500, sourceSerif600, notoSerifSc500, notoSerifSc600],
+  },
 };
 
-/** Optional brand mark drawn with `productName` at the start of the sidebar's top row (`undefined` in the default brand). */
-export const mark: BrandMark | undefined = undefined;
+export default brandUi;
