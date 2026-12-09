@@ -31,6 +31,12 @@ manifest from these files and deletes them
 
 ## Upgrade manifest
 
+The [0.51.0 candidate](v0.51.0.md) carries the 0.50.0 → 0.51.0 manifest
+with nine breaking and seven additive entries. Follow the
+[Host upgrade checklist](host-upgrade-0.51.0.md). After publication, archive
+the cut manifest at `packages/client/upgrade-history/0.50.0-0.51.0.json`
+and update the baseline to the published snapshot.
+
 The [0.50.0 release](v0.50.0.md) carries the 0.49.0 → 0.50.0 manifest
 with 26 breaking and 12 additive entries. Follow the
 [Host upgrade checklist](host-upgrade-0.50.0.md). The cut manifest is archived
@@ -134,9 +140,10 @@ rejects v8 envelopes.
 v9 evidence. The initial `golden/v9.envelopes.ndjson` and
 `golden/v9.http.ndjson` derive from the frozen v8 corpus through
 `packages/protocol/src/__tests__/generate-v9-corpus.mjs`. `golden/v9.releases.json`
-registers the 0.49.0 release with 538 envelope and 44 HTTP lines. Each
-registered stable release pins line counts and SHA-256 prefixes for both
-corpora. Covered prefixes are immutable, and further lines are append-only.
+registers 0.49.0 (538 envelope and 44 HTTP lines), 0.50.0 (559 and 45) and
+the 0.51.0 candidate (562 and 46). Each registration pins line counts and
+SHA-256 prefixes for both corpora. Covered prefixes are immutable, and
+further lines are append-only.
 
 Rejection oracle. The `devDependencies` alias `byok-protocol-previous` in
 `packages/protocol/package.json` pins the 0.48.0 registry tarball. The suite

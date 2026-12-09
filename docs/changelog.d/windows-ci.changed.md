@@ -1,1 +1,0 @@
-- **Changed (desktop CI).** PR CI skips the Windows desktop package lane. Main pushes, nightly builds, and release validation still run it. Windows desktop lanes turn off Defender real-time scanning, and the app lane caches its Rust builds.

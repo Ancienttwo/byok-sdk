@@ -77,6 +77,12 @@ An artifact SHA-256 only proves that downloaded bytes match a manifest. If the m
 
 ## Version selection
 
+0.51.0 is the MINOR candidate for all ten public packages. It keeps wire v9
+and moves K8 to ledger format 10, hosted store version 9 and switch export
+version 5. Desktop uses bridge 29 and permissions schema 2.
+[Candidate notes](../../docs/releases/v0.51.0.md) ·
+[Host upgrade checklist](../../docs/releases/host-upgrade-0.51.0.md)
+
 0.50.0 is the published MINOR for all ten public packages. It keeps wire v9,
 makes one K8 format switch and carries 26 breaking and 12 additive manifest
 entries.
@@ -167,7 +173,7 @@ published on 2026-11-14 (UTC). cloud-do left the release train at 0.43.0 (#1959)
 its existing npm versions are deprecated and receive no further releases or fixes.
 See the [release notes](../../docs/releases/v0.43.0.md)
 and [Host upgrade order](../../docs/releases/v0.43.0.md#host-upgrade-order).
-The registry read of 2026-12-07 (UTC) reports `latest` 0.49.0 for all ten published
+The registry read of 2026-12-08 (UTC) reports `latest` 0.50.0 for all ten published
 packages.
 
 Use the authoritative [pre-1.0 version policy](../../docs/spec.md#pre-10-package-version-policy).
@@ -187,7 +193,7 @@ differs from the train. `@byok-sdk/implementation-identity` remains retired. Eve
 the dist-tag `latest`, observed at 0.50.0 for all ten packages on 2026-12-08 (UTC).
 The pre-publication
 [reviewed registry baseline](../../scripts/release/registry-expectations.json)
-records the 0.50.0 candidate baseline with prior `latest` 0.49.0 and
+records the 0.51.0 candidate baseline with prior `latest` 0.50.0 and
 `priorPublication: existing` for all ten packages. Recheck registry state at each publication.
 The [implemented contract](../../scripts/release/registry-contract.mjs) verifies
 package-document absence before a declared first publication, then exact-version

@@ -1,1 +1,0 @@
-- **Fixed (bot-collaboration).** A composer thread-model pick for a Bot with no coordinator override and no App default is checked against the Bot's own model, the one its `main` runs on, instead of being refused.
