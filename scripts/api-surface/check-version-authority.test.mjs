@@ -54,7 +54,7 @@ const SEPARATE_KEYS_SPEC = [
 
 // Builds a fixture repo root; every part can be overridden per test.
 function makeRoot(t, {
-  release = '0.12.0', keys = release, readme = README, spec = SPEC,
+  release = '0.12.0', keys = release, readme = README, readmeZh = readme, spec = SPEC,
   claude = '2.1.326', codex = '0.169.0', agy = '1.5.18', dsh = '0.2.2-rc.1',
 } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'version-authority-'));
@@ -74,6 +74,7 @@ function makeRoot(t, {
     );
   }
   writeFileSync(path.join(root, 'README.md'), readme);
+  writeFileSync(path.join(root, 'README.zh-CN.md'), readmeZh);
   mkdirSync(path.join(root, 'docs'), { recursive: true });
   writeFileSync(path.join(root, 'docs', 'spec.md'), spec);
   const vendor = path.join(root, 'packages/client/vendor/oar/abcdef0/.github');
@@ -150,6 +151,16 @@ test('a stale README version on any published train package is reported with fil
   assert.match(
     result.stderr,
     /README\.md:9: release train package @byok-sdk\/server is advertised as 0\.8\.1, but the authority says 0\.12\.0/,
+  );
+});
+
+test('a stale version in the Chinese README fails even when the English README is current', (t) => {
+  const root = makeRoot(t, { readmeZh: README.replace('@byok-sdk/server@0.12.0', '@byok-sdk/server@0.8.1') });
+  const result = runCheck(root);
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stderr,
+    /README\.zh-CN\.md:9: release train package @byok-sdk\/server is advertised as 0\.8\.1, but the authority says 0\.12\.0/,
   );
 });
 

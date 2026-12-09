@@ -547,7 +547,7 @@ const dshWakeEvidenceFiles = new Set([
   'background-job.jsonl', 'background-subagent.jsonl', 'job-kill.jsonl',
   'job-output-wait.jsonl', 'two-background-jobs.jsonl', 'summary.json', 'probe.ts',
 ].map(name => `docs/researches/2026-11-12-1619-dsh-wake-probe/${name}`));
-const rootDocs = new Set(['README.md', 'CHANGELOG.md', 'AGENTS.md', 'CLAUDE.md', 'packages/AGENTS.md', 'packages/CLAUDE.md', 'LICENSE', 'SECURITY.md', 'CONTRIBUTING.md']);
+const rootDocs = new Set(['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'AGENTS.md', 'CLAUDE.md', 'packages/AGENTS.md', 'packages/CLAUDE.md', 'LICENSE', 'SECURITY.md', 'CONTRIBUTING.md']);
 // #605 W5: w5-runner-probe.yml is workflow_dispatch only and reads no repo
 // file, so it selects only the CI script checks.
 // #1103: runtime-contract-nightly.yml runs on a schedule against the latest CLIs; it never gates a PR.
