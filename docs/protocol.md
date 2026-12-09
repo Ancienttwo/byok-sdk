@@ -1291,7 +1291,7 @@ mode ran. A daemon advertises
 its memory admission.
 
 **`nativeSessions: { fromMs, toMs }` selects native Pi session input for a dream
-([#1526](https://github.com/Ancienttwo/byok-sdk/issues/1526)).** Both timestamps are
+([#1526](https://github.com/aimpact-inc/byok-sdk/issues/1526)).** Both timestamps are
 integers and `fromMs <= toMs`. The offer selection rule
 `native_sessions_selection_invalid` (§3.2,
 **Offer selection rules**) admits the field only with an explicit Pi
@@ -2101,7 +2101,7 @@ refuses a draft for a task whose offer has any `sealing`, with
 
 **Sealed payload v2 (#1045, gated addition).** v2 adds two categories on the
 v1 suite, keys and binding rules. The design is
-[2026-10-28-1045-e2ee-v2.md, approved in PR #1279](https://github.com/Ancienttwo/byok-sdk/blob/6d70942c4113e910c483a951cbf0dc613546a6f3/docs/plans/2026-10-28-1045-e2ee-v2.md).
+[2026-10-28-1045-e2ee-v2.md, approved in PR #1279](https://github.com/aimpact-inc/byok-sdk/blob/6d70942c4113e910c483a951cbf0dc613546a6f3/docs/plans/2026-10-28-1045-e2ee-v2.md).
 `SEALED_CATEGORY_CAPABILITY` maps each category to its flag:
 
 | Category | Flag | What it seals |
@@ -3565,8 +3565,8 @@ cover what the K7 subset cannot express (ADR-057 D5, ADR-064 D4):
   `checkRoutineSchedule`.
 
 Messages never echo the value. The K7 subset and the wire envelope are
-unchanged ([#1374](https://github.com/Ancienttwo/byok-sdk/issues/1374),
-[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)).
+unchanged ([#1374](https://github.com/aimpact-inc/byok-sdk/issues/1374),
+[#2856](https://github.com/aimpact-inc/byok-sdk/issues/2856)).
 
 Sending `terminalProjection` needs no device capability: v6 retired
 `terminal-projection-selection` (#1573). A

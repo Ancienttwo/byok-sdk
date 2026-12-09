@@ -54,6 +54,16 @@ const HOSTED_WORKER = Object.freeze({ dir: 'examples/hosted-bot-collaboration-wo
 const PRIVATE_HOSTED = Object.freeze([HOSTED, HOSTED_WORKER]);
 const HOSTED_FIELDS = new Set(['name', 'version', 'private', 'type', 'description', 'scripts', 'dependencies', 'devDependencies']);
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies'];
+
+function repositoryMetadata(directory, owner = 'aimpact-inc') {
+  const url = `https://github.com/${owner}/byok-sdk`;
+  return {
+    repository: { type: 'git', url: `git+${url}.git`, directory },
+    bugs: { url: `${url}/issues` },
+    homepage: `${url}#readme`,
+  };
+}
+
 // #1845: K8 is the published package @byok-sdk/bot-collaboration. Its manifest
 // has one reviewed shape: the four built entries, the published files, and a
 // runtime closure of published packages only. A private example such as the K4
@@ -64,9 +74,7 @@ const K8_FIELDS = new Set(['name', 'version', 'type', 'description', 'license', 
   'main', 'module', 'types', 'exports', 'files', 'publishConfig', 'scripts', 'dependencies', 'peerDependencies', 'peerDependenciesMeta', 'devDependencies']);
 const K8_PUBLISHED = Object.freeze({
   license: 'MIT',
-  repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: 'packages/bot-collaboration' },
-  bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' },
-  homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+  ...repositoryMetadata(K8.dir),
   engines: { node: '>=24.22.3' },
   files: ['dist', 'README.md', 'LICENSE'],
   publishConfig: { access: 'public' },
@@ -94,9 +102,7 @@ const K8_OPTIONAL_PEERS = Object.freeze(['@hono/node-server']);
 const WATCH_WORKER = Object.freeze({ dir: 'packages/watch-worker', name: '@byok-sdk/watch-worker' });
 const WATCH_WORKER_SHAPE = Object.freeze({
   name: WATCH_WORKER.name, type: 'module', license: 'MIT',
-  repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: WATCH_WORKER.dir },
-  bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' },
-  homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+  ...repositoryMetadata(WATCH_WORKER.dir),
   engines: { node: '>=24.22.3' }, sideEffects: false,
   main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
   exports: {
@@ -533,6 +539,16 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
   } else {
     if (!version(before.version) || !version(after.version)) throw new Error('Invalid package version');
     delete before.version; delete after.version;
+    // Admit the GitHub org move only while the old metadata is in the comparison base.
+    if (publicManifests.includes(path)) {
+      const directory = path.slice(0, -'/package.json'.length);
+      const previous = repositoryMetadata(directory, 'Ancienttwo');
+      const canonical = repositoryMetadata(directory);
+      if (Object.keys(canonical).every(key => isDeepStrictEqual(before[key], previous[key])
+        && isDeepStrictEqual(after[key], canonical[key]))) {
+        Object.assign(after, previous);
+      }
+    }
     // #2533: admit the exact public Node floor raise. Remove this once the
     // release containing it is the comparison base.
     if (publicManifests.includes(path)

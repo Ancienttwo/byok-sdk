@@ -228,6 +228,30 @@ test('the Node floor raise admits only the exact public engine change', t => {
   assert.throws(() => selectImpact([privatePath], f), /more than the reviewed fields/);
 });
 
+test('the GitHub org move selects packaging and admits only the exact public metadata transition', t => {
+  const f = fixture(t), path = 'packages/client/package.json';
+  const metadata = owner => {
+    const url = `https://github.com/${owner}/byok-sdk`;
+    return { repository: { type: 'git', url: `git+${url}.git`, directory: 'packages/client' },
+      bugs: { url: `${url}/issues` }, homepage: `${url}#readme` };
+  };
+  const before = { ...f.manifest, ...metadata('Ancienttwo') };
+  const after = { ...f.manifest, ...metadata('aimpact-inc') };
+  f.write(path, before);
+  commit(f, 'previous GitHub owner');
+  f.write(path, after);
+  assert.deepEqual(selectImpact([path], f), { dirs: [], files: [path], families: ['npm-release-pack'], reason: 'impacted' });
+  for (const changes of [
+    { bugs: before.bugs },
+    { homepage: [after.homepage] },
+    { repository: { ...after.repository, directory: 'packages/core' } },
+    { description: 'unreviewed change' },
+  ]) {
+    f.write(path, { ...after, ...changes });
+    assert.throws(() => selectImpact([path], f), /more than the reviewed fields/);
+  }
+});
+
 test('the public manifest list equals the non-private packages in the repository', () => {
   const root = new URL('../../', import.meta.url);
   const actual = [];
@@ -341,8 +365,8 @@ function k8Fixture(t) {
 
   const peers = { '@hono/node-server': '^2.1.3' };
   const manifest = { name, version: '0.28.0', type: 'module', description: 'K8', license: 'MIT',
-    repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: dir },
-    bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' }, homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+    repository: { type: 'git', url: 'git+https://github.com/aimpact-inc/byok-sdk.git', directory: dir },
+    bugs: { url: 'https://github.com/aimpact-inc/byok-sdk/issues' }, homepage: 'https://github.com/aimpact-inc/byok-sdk#readme',
     engines: { node: '>=24.22.3' }, sideEffects: false, main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
     exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' }, './host-kit': { types: './dist/host-kit.d.ts', import: './dist/host-kit.js' },
       './rules': { types: './dist/rules/index.d.ts', import: './dist/rules/index.js' },
@@ -644,8 +668,8 @@ test('ADR-059 D12: protocol admits only the exact watch entry', t => {
 function watchWorkerManifest() {
   const dir = 'packages/watch-worker';
   return { name: '@byok-sdk/watch-worker', version: '0.48.0', description: 'watch Worker template', type: 'module', license: 'MIT',
-    repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: dir },
-    bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' }, homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+    repository: { type: 'git', url: 'git+https://github.com/aimpact-inc/byok-sdk.git', directory: dir },
+    bugs: { url: 'https://github.com/aimpact-inc/byok-sdk/issues' }, homepage: 'https://github.com/aimpact-inc/byok-sdk#readme',
     engines: { node: '>=24.22.3' }, sideEffects: false, main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
     exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' }, './inbox': { types: './dist/inbox.d.ts', import: './dist/inbox.js' },
       './custody': { types: './dist/custody.d.ts', import: './dist/custody.js' }, './package.json': './package.json' },

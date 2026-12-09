@@ -170,7 +170,7 @@ test('behavior-only entries survive write without changing the snapshot (#2117)'
 
 test('behavior entries enforce their declaration contract (#2117)', () => {
   const baseline = { version: '0.42.0', items: {} };
-  const entry = { id: 'task-home-live', impact: 'breaking', summary: '@byok-sdk/client task HOME comes from the daemon HOME.', migration: 'https://github.com/Ancienttwo/byok-sdk/issues/2084', items: ['behavior:task-home-live'] };
+  const entry = { id: 'task-home-live', impact: 'breaking', summary: '@byok-sdk/client task HOME comes from the daemon HOME.', migration: 'https://github.com/aimpact-inc/byok-sdk/issues/2084', items: ['behavior:task-home-live'] };
   for (const [patch, error] of [
     [{ impact: 'additive' }, /behavior.*must be breaking/],
     [{ migration: undefined }, /migration anchor is required/],
@@ -366,7 +366,7 @@ test('a PATCH bump with only additive entries passes', (t) => {
   const f = fixture(t);
   const [major, minor, patch] = buildSnapshot(f.root).version.split(/[.-]/).map(Number);
   f.edit('packages/client/package.json', (text) => text.replace('"bin": {', '"bin": {\n    "byok-agent-next": "./dist/bin/next.js",'));
-  f.entries([{ id: 'new-bin', impact: 'additive', summary: 'A new helper bin; classify it in packaging scripts.', migration: 'https://github.com/Ancienttwo/byok-sdk/issues/1102', items: ['bin:byok-agent-next'] }]);
+  f.entries([{ id: 'new-bin', impact: 'additive', summary: 'A new helper bin; classify it in packaging scripts.', migration: 'https://github.com/aimpact-inc/byok-sdk/issues/1102', items: ['bin:byok-agent-next'] }]);
   f.setVersion(`${major}.${minor}.${patch + 1}`);
   const result = f.gate('--assemble', `${major}.${minor}.${patch + 1}`, '--date', '2026-12-08');
   assert.equal(result.status, 0, result.output);

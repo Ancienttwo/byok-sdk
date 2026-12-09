@@ -3,9 +3,9 @@
 Issue: #540. Approved plan: [Cross-Bot](../../docs/adr/ADR-0041-k8b-cross-bot.md).
 Implementation base: `b5a456f0`. X5 source: `208a91bc`.
 X5 and this X6 documentation are in Draft PR
-[#578](https://github.com/Ancienttwo/byok-sdk/pull/578).
+[#578](https://github.com/aimpact-inc/byok-sdk/pull/578).
 The separate PRD text is in Draft PR
-[#579](https://github.com/Ancienttwo/byok-sdk/pull/579), based on
+[#579](https://github.com/aimpact-inc/byok-sdk/pull/579), based on
 `origin/main@b5a456f0`. It changes no code or tests.
 This document records repository evidence. It does not claim a production pass.
 
@@ -87,7 +87,7 @@ the chain only when the successor Turn is actually committed.
 
 The integration tests use real SDK transport and SQLite. The device tests
 also use real enrollment and two daemons. The runtime adapter is synthetic.
-See the [X5 record](https://github.com/Ancienttwo/byok-sdk/pull/578) for its
+See the [X5 record](https://github.com/aimpact-inc/byok-sdk/pull/578) for its
 clock, cleanup, machine identity, review and failure history.
 
 ## P3 decisions and bounds
@@ -164,11 +164,11 @@ Small follow-up fixes have local evidence and no third independent verdict.
 | Hosted `submitAgentExecution` cross-device path | OPEN | Downstream hosted Host adapter and execution evidence |
 | Two Topology L Host processes | OPEN | Not in the first release (#606 O4). Implemented service relay and durable request/verdict recovery tests |
 | Two physical computers | OPEN | A run on separate machines; synthetic machine identity does not prove this |
-| `submit_result` cell: Pi 1.4.0, `zai/glm-5.3-flash`, darwin-arm64, `submit-result-v1` @ `v0.30.2` | OPEN | Run reported in [#977](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6433620715); sanitized manifest and trial records not attached. [Method](../../docs/submit-result-measurement.md), [#977 gate record](../../docs/researches/2026-10-27-977-pi-product-gate.md) |
-| `submit_result` cell: Pi 1.5.0, proxy `cursor/deepseek-v41-flash-1017`, darwin-arm64, `submit-result-v1` @ `v0.39.0` | OPEN | Run reported in [#977](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6708982324): N = 120 counted trials, submitted and valid 117 (97.5%), submitted but invalid 0, not submitted 3 (all C05-unicode); exact target 92, first-call valid 116. Model served through the owner's local OpenAI-compatible gateway, a proxy cell, not a native provider. Sanitized manifest and trial records not attached. [Method](../../docs/submit-result-measurement.md) |
-| `submit_result` cell: Pi 1.4.0, proxy `zai/glm-5.3-flash`, darwin-arm64, reply cell, AiphaBee `aiphabee-bot-chat-ask-user.v1` @ 0.30.2 | OPEN | Downstream counted run reported in [#977](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6428287503); proxy cell, not native provider; sanitized export not attached. Not product conditions: the runner placed the bot's Agent home inside the AiphaBee repository, so every Pi request carried that repository's `AGENTS.md` and `CLAUDE.md` coding-agent instructions; a product bot's Agent home is not in any repository. See the [correction](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6450158833) |
-| `submit_result` cell: Pi 1.4.0, native `zai/glm-5.3-flash`, darwin-arm64, same AiphaBee reply cell | OPEN | Uncounted calibration only; counted run needs an owner-authorized paid run. The calibration also ran with the AiphaBee repository instructions in Pi's context, so it does not represent product conditions either; see the [correction](https://github.com/Ancienttwo/byok-sdk/issues/977#issuecomment-6450158833) |
-| `submit_result` cell: Pi, win32-x64, same AiphaBee reply cell | NOT RUN | Windows device run. On 0.30.2, a daemon restarted from an aliased store path (an 8.3 short name) hits [#1030](https://github.com/Ancienttwo/byok-sdk/issues/1030), unrelated to `submit_result` |
+| `submit_result` cell: Pi 1.4.0, `zai/glm-5.3-flash`, darwin-arm64, `submit-result-v1` @ `v0.30.2` | OPEN | Run reported in [#977](https://github.com/aimpact-inc/byok-sdk/issues/977#issuecomment-6433620715); sanitized manifest and trial records not attached. [Method](../../docs/submit-result-measurement.md), [#977 gate record](../../docs/researches/2026-10-27-977-pi-product-gate.md) |
+| `submit_result` cell: Pi 1.5.0, proxy `cursor/deepseek-v41-flash-1017`, darwin-arm64, `submit-result-v1` @ `v0.39.0` | OPEN | Run reported in [#977](https://github.com/aimpact-inc/byok-sdk/issues/977#issuecomment-6708982324): N = 120 counted trials, submitted and valid 117 (97.5%), submitted but invalid 0, not submitted 3 (all C05-unicode); exact target 92, first-call valid 116. Model served through the owner's local OpenAI-compatible gateway, a proxy cell, not a native provider. Sanitized manifest and trial records not attached. [Method](../../docs/submit-result-measurement.md) |
+| `submit_result` cell: Pi 1.4.0, proxy `zai/glm-5.3-flash`, darwin-arm64, reply cell, AiphaBee `aiphabee-bot-chat-ask-user.v1` @ 0.30.2 | OPEN | Downstream counted run reported in [#977](https://github.com/aimpact-inc/byok-sdk/issues/977#issuecomment-6428287503); proxy cell, not native provider; sanitized export not attached. Not product conditions: the runner placed the bot's Agent home inside the AiphaBee repository, so every Pi request carried that repository's `AGENTS.md` and `CLAUDE.md` coding-agent instructions; a product bot's Agent home is not in any repository. See the [correction](https://github.com/aimpact-inc/byok-sdk/issues/977#issuecomment-6450158833) |
+| `submit_result` cell: Pi 1.4.0, native `zai/glm-5.3-flash`, darwin-arm64, same AiphaBee reply cell | OPEN | Uncounted calibration only; counted run needs an owner-authorized paid run. The calibration also ran with the AiphaBee repository instructions in Pi's context, so it does not represent product conditions either; see the [correction](https://github.com/aimpact-inc/byok-sdk/issues/977#issuecomment-6450158833) |
+| `submit_result` cell: Pi, win32-x64, same AiphaBee reply cell | NOT RUN | Windows device run. On 0.30.2, a daemon restarted from an aliased store path (an 8.3 short name) hits [#1030](https://github.com/aimpact-inc/byok-sdk/issues/1030), unrelated to `submit_result` |
 | `submit_result` cells: Claude / Codex / Grok | NOT RUN | Separately authorized real-runtime datasets; not part of the #977 Pi gate |
 | Downstream deployment, macOS/Windows product acceptance | OPEN | Fixed downstream build and device acceptance |
 

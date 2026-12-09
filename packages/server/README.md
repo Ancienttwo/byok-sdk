@@ -504,7 +504,7 @@ changes in between. A new store checkpoints its metadata into the main file as
 soon as it is created. A refused file is not read for business data, deleted
 or rewritten.
 
-One residual is accepted ([#2286](https://github.com/Ancienttwo/byok-sdk/issues/2286)):
+One residual is accepted ([#2286](https://github.com/aimpact-inc/byok-sdk/issues/2286)):
 the immutable read sees the main file only. An older-version store that
 crashed before its first checkpoint keeps its schema in the WAL, so the
 pre-check finds no metadata and lets the writable open go ahead; that open

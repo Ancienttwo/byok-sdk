@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 
-export const releaseRepository = 'Ancienttwo/byok-sdk';
+export const releaseRepository = 'aimpact-inc/byok-sdk';
 const digest = (algorithm, bytes, encoding = 'hex') => createHash(algorithm).update(bytes).digest(encoding);
 const archiveLimit = 512 * 1024 * 1024;
 const positiveId = value => Number.isSafeInteger(value) && value > 0;

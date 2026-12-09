@@ -65,7 +65,7 @@ The file is not a package export, so resolve it next to `package.json`.
     "id": "task-home-live",
     "impact": "breaking",
     "summary": "@byok-sdk/client DaemonConfig.runtimeEnvironment gives tasks the daemon's live HOME under login-shell; pass consistent derived paths explicitly.",
-    "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2084",
+    "migration": "https://github.com/aimpact-inc/byok-sdk/issues/2084",
     "items": ["behavior:task-home-live"]
   }
   ```

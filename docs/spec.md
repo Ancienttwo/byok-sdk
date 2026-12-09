@@ -545,7 +545,7 @@ The upgrade manifest from 0.41.0 has 15 breaking and 15 additive entries.
 Postgres adds migrations 0038/0039, embedded SQLite moves from v8 to v9, and
 keys profile stores require the explicit `migrateProviderProfileStore` for
 the widened `provider_kind` CHECK set. The owner approved the MINOR and
-publication followed the [release gates](https://github.com/Ancienttwo/byok-sdk/issues/1918).
+publication followed the [release gates](https://github.com/aimpact-inc/byok-sdk/issues/1918).
 See the [0.42.0 release notes](releases/v0.42.0.md) and
 [Host upgrade checklist](releases/host-upgrade-0.42.0.md).
 All ten packages were published on 2026-11-13; registry readback passed for all ten packages.
@@ -1769,7 +1769,7 @@ session in a new process, and dsh restarts neither.
 dsh starts each shell tool in its own process group. `close()` on a live dsh
 root reaps them. After a dsh root is killed from outside (SIGKILL, OOM),
 disposal ends the tool processes the owned process tree observed while the
-root ran ([#1269](https://github.com/Ancienttwo/byok-sdk/issues/1269)).
+root ran ([#1269](https://github.com/aimpact-inc/byok-sdk/issues/1269)).
 
 ### agy runtime (#1469)
 
@@ -2759,7 +2759,7 @@ retired. `resolvePiRuntimeIdentity()` reads the static dependency projection;
 resolved name/version mismatch fails closed. There is no implicit global Pi fallback.
 Pi integrations use public APIs except the reviewed ordinary-RPC ingress
 parser `AgentSession._throwIfExtensionCommand`
-([#1642 decision](https://github.com/Ancienttwo/byok-sdk/issues/1642#issuecomment-6762108942)).
+([#1642 decision](https://github.com/aimpact-inc/byok-sdk/issues/1642#issuecomment-6762108942)).
 That private dependency is runtime-checked and pinned by upgrade tests; the
 host refuses startup if it is unavailable. It is called through a read-only
 registry façade, with no copied parser or session-state mutation. Private
@@ -5574,7 +5574,7 @@ Pi 1.4.0 ruling (2026-10-24, requested by the owner: 「你来并行开一个PR�
 
 Pi 1.5.0 ruling (2026-11-03, requested by the owner, who ruled E1–E7 as recommended in `docs/researches/2026-11-03-pi-1.5.0-upgrade.md`): all ten official packages are pinned at exactly 1.5.0 (upstream commit `f9a26365568127461c47a07a37dcb42c140a3ac5`, closureDigest `9c94eaec01a9b7054843c0780a553d0c670a03f38d2b7d91fb6702835cbcf4b8`); the change is breaking and ships in a MINOR. E1: pi-durable 1.5.0 removed its event stream, so both durable lanes read `Conversation.watch()` and the `pi.live` document; the Host event contract is unchanged. E2: opening a replica migrates `pi.live` to v3, `pi.tool` to v3 and `pi.generation` to v2, which a 0.36.0 build cannot open, so a deployment cannot roll back past this release. E3: a model request in flight when the host stopped is not sent again; with retry off the run ends unanswered with reason `interrupted`, which the client durable lane reports as `runtime_exited` (`durable runtime was interrupted during a model request`) and cloud-do as `CLOUD_EXECUTION_INTERRUPTED`. E4: progress reaches Storage at the upstream default `progress.persistWithinMs` of 1,000 ms; watches see it at once. E5: tool arguments are validated by pi-schema, which coerces them first and words its messages differently; `CloudToolDefinition.parameters` is pi-schema-typed, and pi-ai no longer exports `Type`, so a Host builds schemas with `Type` from `typebox` or with pi-schema. E6: pi-schema joins the provenance record and `PI_RUNTIME_CLOSURE` as an indirect package, like pi-telemetry. E7: rpiv-todo's `tool/types.ts` defines `StringEnum` locally with pi-ai 1.4.0's TypeBox implementation (same schema), recorded in its PROVENANCE and source manifest. The closureDigest change makes a preparation compiled for 1.4.0 decline with `preparation_runtime_identity_mismatch`; prepare it again. The pinned keys catalog follows pi-ai 1.5.0, and 30 entries it admitted before return `not_in_catalog`.
 
-Pi 1.5.2 ruling (2026-11-11, joint decision of the orchestrator and the advisor on [#1864](https://github.com/Ancienttwo/byok-sdk/issues/1864)): all ten official packages are pinned at exactly 1.5.2 (upstream commit `b4afdddf44e059c67ccf5097e5317d913521b470`, closureDigest `5b49e488317320fd0fbaf2a452b2d6f1455e40a2522c16e3e87b85d43daca603`). pi-durable 1.5.2 keeps persisted state compatible in both directions: `storage/sqlite/migrations.js` and `schema.js` are byte-identical to 1.5.0, `documents.js` changes only its `copyJson` import (chord root to `chord/json`), the SQLite row encoding is the same, and the document versions are unchanged (`pi.live` v3). The only new persisted field, `agent.compaction` (per-conversation compaction settings from `configure({ compaction })`), is optional and the SDK never sets it. Chord 1.5.1 moved v1 off the package root; the SDK imports only `chord/context` and `chord/json`. Every SDK Pi RPC session caps its settings getter at Pi's native `"streaming"` cache-warming mode, preserving `"off"` without rewriting device settings (Pi 1.5.1 defaults `cacheWarming` to `"idle"`). Pi cancels the warmer at settlement and revalidates pending decisions before dispatch.
+Pi 1.5.2 ruling (2026-11-11, joint decision of the orchestrator and the advisor on [#1864](https://github.com/aimpact-inc/byok-sdk/issues/1864)): all ten official packages are pinned at exactly 1.5.2 (upstream commit `b4afdddf44e059c67ccf5097e5317d913521b470`, closureDigest `5b49e488317320fd0fbaf2a452b2d6f1455e40a2522c16e3e87b85d43daca603`). pi-durable 1.5.2 keeps persisted state compatible in both directions: `storage/sqlite/migrations.js` and `schema.js` are byte-identical to 1.5.0, `documents.js` changes only its `copyJson` import (chord root to `chord/json`), the SQLite row encoding is the same, and the document versions are unchanged (`pi.live` v3). The only new persisted field, `agent.compaction` (per-conversation compaction settings from `configure({ compaction })`), is optional and the SDK never sets it. Chord 1.5.1 moved v1 off the package root; the SDK imports only `chord/context` and `chord/json`. Every SDK Pi RPC session caps its settings getter at Pi's native `"streaming"` cache-warming mode, preserving `"off"` without rewriting device settings (Pi 1.5.1 defaults `cacheWarming` to `"idle"`). Pi cancels the warmer at settlement and revalidates pending decisions before dispatch.
 
 Pi 1.6.0 (#2098) pins undici 8.12.4 in the official coding agent. A prepared
 input bound to the 1.5.2 closure must be prepared again. The keys catalog drops
@@ -5588,7 +5588,7 @@ adds the current default tools to the native default-active extension tools.
 A tool registered during `session_start` follows its current defaultActive
 and exposure even when the starting tool set is empty.
 
-Pi 1.6.1 ([#2522](https://github.com/Ancienttwo/byok-sdk/issues/2522)) admits the
+Pi 1.6.1 ([#2522](https://github.com/aimpact-inc/byok-sdk/issues/2522)) admits the
 newly attested ten-package closure, including pi-durable at exactly 1.6.1. Its
 SQLite schema, migration and row encoding are unchanged. The storage commit
 result adds an in-memory `kind` discriminant. Re-prepare inputs bound to the
@@ -5596,13 +5596,13 @@ result adds an in-memory `kind` discriminant. Re-prepare inputs bound to the
 keys catalog. The [Pi 1.6.1 evidence](researches/pi-1.6.1-upgrade.md) records the
 provenance and compatibility checks.
 
-Pi 1.7.0 ([#2585](https://github.com/Ancienttwo/byok-sdk/issues/2585)) admits the
+Pi 1.7.0 ([#2585](https://github.com/aimpact-inc/byok-sdk/issues/2585)) admits the
 newly attested ten-package closure with `undici` at 8.12.4. Existing SQLite
 replicas open in place. Re-prepare inputs and rebind Host accounting rulings
 for the new closure. The [Pi 1.7.0 evidence](researches/pi-1.7.0-upgrade.md)
 records the compatibility checks and the pinned catalog changes.
 
-Pi 1.8.0 ([#2748](https://github.com/Ancienttwo/byok-sdk/issues/2748)) admits the
+Pi 1.8.0 ([#2748](https://github.com/aimpact-inc/byok-sdk/issues/2748)) admits the
 newly attested ten-package closure, still with `undici` 8.12.4. pi-durable 1.8.0
 moves its SQLite schema from 2 to 3 (indexed strings stored as plain text). The
 replica rule does not change: a replica in another schema is refused with
@@ -6304,7 +6304,7 @@ product meter. Downstream Hosts supply those extensions through
   `host/permissions.json` (schema 2). The daemon resolves MCP tool rules for
   each offer using those decisions and the Bot's selected toolsets. Tool
   approvals use the ordinary owner approval path.
-- [#2938](https://github.com/Ancienttwo/byok-sdk/issues/2938) removed request
+- [#2938](https://github.com/aimpact-inc/byok-sdk/issues/2938) removed request
   origin from K8 input, batching, Turn projections, offer admission and usage
   reports. K8 ledger format 10, hosted scope version 9 and switch export
   version 5 reject previous formats under ADR-057's zero-migrator policy.

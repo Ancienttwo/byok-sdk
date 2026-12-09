@@ -1,6 +1,6 @@
 # Measuring `submit_result` reliability
 
-This is the WO-10b measurement method for [issue #610](https://github.com/Ancienttwo/byok-sdk/issues/610).
+This is the WO-10b measurement method for [issue #610](https://github.com/aimpact-inc/byok-sdk/issues/610).
 It defines a reproducible baseline, not measured success rates or a release gate.
 The [K8 validation rows](../packages/bot-collaboration/VALIDATION.md#open-acceptance-rows)
 remain OPEN until separately authorized real-runtime evidence is recorded.

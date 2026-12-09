@@ -2,7 +2,7 @@
 
 ## Diagnostics and recovery integration
 
-Use the SDK-maintained [downstream guide](https://github.com/Ancienttwo/byok-sdk/blob/main/docs/agent-diagnostics-integration.md)
+Use the SDK-maintained [downstream guide](https://github.com/aimpact-inc/byok-sdk/blob/main/docs/agent-diagnostics-integration.md)
 to build diagnostic UI and local repair flows. `byok-agent doctor --json` is
 the current read-only CLI entrypoint; `--fix --yes` only quarantines confirmed-corrupt
 operational health state with the daemon stopped. It does not repair an Agent

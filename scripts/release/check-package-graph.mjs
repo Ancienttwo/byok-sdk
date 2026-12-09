@@ -178,7 +178,7 @@ for (const [directory, expectedName] of publicPackages) {
   if (manifest.publishConfig?.access !== 'public') errors.push(`${manifestPath}: publishConfig.access must be public`);
   const expectedEngine = '>=24.22.3';
   if (manifest.engines?.node !== expectedEngine) errors.push(`${manifestPath}: engines.node must be ${expectedEngine}`);
-  if (manifest.repository?.url !== 'git+https://github.com/Ancienttwo/byok-sdk.git') {
+  if (manifest.repository?.url !== 'git+https://github.com/aimpact-inc/byok-sdk.git') {
     errors.push(`${manifestPath}: repository URL is not canonical`);
   }
   if (manifest.repository?.directory !== directory) errors.push(`${manifestPath}: repository.directory must be ${directory}`);

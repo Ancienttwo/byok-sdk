@@ -21,7 +21,7 @@ export const BASELINE_PATH = 'scripts/release/upgrade-manifest/baseline.json';
 export const IMPACTS = ['additive', 'breaking'];
 export const ACCEPTANCE = ['accept', 'migrate', 'new-path-repair', 'reject'];
 const ENTRY_KEYS = new Set(['id', 'impact', 'summary', 'migration', 'acceptance', 'items']);
-const ISSUE_LINK = /^https:\/\/github\.com\/Ancienttwo\/byok-sdk\/(?:issues|pull)\/\d+$/;
+const ISSUE_LINK = /^https:\/\/github\.com\/aimpact-inc\/byok-sdk\/(?:issues|pull)\/\d+$/;
 // Categories whose before/after values mean something to a reader. Export
 // digests and union markers do not, so `changes` omits them.
 const SHOW_VALUES = new Set(['bin', 'store', 'example', 'config', 'interprocess']);
