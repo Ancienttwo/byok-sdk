@@ -8,6 +8,8 @@ appliesTo:
 ---
 # ADR-061：自研 K 线图 `nsh-kline`，作为公开 NSH 插件（nshm）发布
 
+> **与 [ADR-068](./ADR-0068-gen-ui-a2ui.md) 的关系**：D5 收窄后的 K 线快照保留在 fin-ui 目录的快照校验器里；D1–D4 不变。
+
 > K 线图 crate 已在 [#2927](https://github.com/Ancienttwo/byok-sdk/issues/2927) 迁至 [github.com/aimpact-inc/fin-ui](https://github.com/aimpact-inc/fin-ui)（`charts::kline`）。
 
 > **来源**：issue [#2788](https://github.com/Ancienttwo/byok-sdk/issues/2788)；owner 决定于 2026-12-05。
