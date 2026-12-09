@@ -74,7 +74,7 @@ export function Inspector() {
       testID="inspector"
       role="region"
       accessibilityLabel={t("shell.inspector")}
-      class="flex-1 border-l border-border bg-background"
+      class="flex-1 border-l border-border"
     >
       {/* A browser-like strip in the window's title bar row: the tabs, then Widen and Hide (DESIGN.md §23). */}
       <ColumnHeader testID="inspector-header" column="inspector" class="h-13 flex-row items-center gap-1 pl-2 pr-2" frameClass="border-b border-border">

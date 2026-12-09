@@ -39,9 +39,10 @@ function luminance(color: Rgba): number {
   return 0.2126 * linear(color[0]) + 0.7152 * linear(color[1]) + 0.0722 * linear(color[2]);
 }
 
-/** A color: a token name, `white`, or a token at an opacity (`success/15`, as the kit's classes write it). */
+/** A color: a token name, `white`, a `#rrggbbaa` literal, or a token at an opacity (`success/15`, as the kit's classes write it). */
 function resolve(tokens: TokenMap, name: string): Rgba {
   if (name === "white") return [255, 255, 255, 1];
+  if (name.startsWith("#")) return parseColor(name, name);
   const [token, percent] = name.split("/");
   const color = parseColor(tokens[token!], token!);
   return percent === undefined ? color : [color[0], color[1], color[2], color[3] * (Number(percent) / 100)];
@@ -113,6 +114,30 @@ const MARK_PAIRS: readonly Pair[] = [
   ["status-unread", "accent"],
 ];
 
+/**
+ * Mica (`DWMSBT_MAINWINDOW`, Windows 11 22H2+) behind the app's canvas (DESIGN.md §20). Its luminosity layer takes the
+ * base tint's luminosity, so the material keeps that tint's luminance whatever the wallpaper, and an inactive window
+ * shows the flat tint itself: light `#f3f3f3`, dark `#202020`.
+ */
+const MICA = { light: "#f3f3f3ff", dark: "#202020ff" } as const;
+
+/** The app root's canvas over Mica (`App.tsx`, `drawsWindowBackdrop`): the sidebar, the page and the inspector sit on it. */
+const MICA_CANVAS = "background/50";
+
+/** Text on the canvas over Mica, 4.5:1: each column's foreground and secondary text and the page's status words. */
+function micaBodyPairs(scheme: "light" | "dark"): readonly Pair[] {
+  return (["foreground", "muted-foreground", "sidebar-foreground", "sidebar-foreground/70", "success", "warning", "destructive"] as const).map(
+    (text) => [text, MICA_CANVAS, MICA[scheme]] as const,
+  );
+}
+
+/** Thread status marks (Threads tab) on the canvas over Mica, 3:1. */
+function micaMarkPairs(scheme: "light" | "dark"): readonly Pair[] {
+  return (["status-review", "status-attention", "status-working", "status-unread"] as const).map(
+    (mark) => [mark, MICA_CANVAS, MICA[scheme]] as const,
+  );
+}
+
 function contrastFailures(tokens: TokenMap, pairs: readonly Pair[], minimum: number): string[] {
   return pairs
     .map(([text, fill, surface]) => ({
@@ -145,6 +170,8 @@ describe("the kit's theme (src/ui/README.md § Tokens)", () => {
       expect({ scheme, failures: contrastFailures(tokens, BODY_PAIRS, 4.5) }).toEqual({ scheme, failures: [] });
       expect({ scheme, failures: contrastFailures(tokens, statusPairs(scheme), 4.5) }).toEqual({ scheme, failures: [] });
       expect({ scheme, failures: contrastFailures(tokens, MARK_PAIRS, 3) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, micaBodyPairs(scheme), 4.5) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, micaMarkPairs(scheme), 3) }).toEqual({ scheme, failures: [] });
     }
   });
 

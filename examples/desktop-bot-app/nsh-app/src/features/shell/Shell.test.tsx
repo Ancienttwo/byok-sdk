@@ -15,6 +15,7 @@ import { BridgeCallError } from "../../bridge.ts";
 import { describeHostState, trayStatusLabel, type ShellStart } from "../../store.ts";
 import { mainThread } from "../threads/testkit.ts";
 import { formatDate } from "../../i18n.ts";
+import { LIGHT_TOKENS } from "../../ui/resolved-tokens.fixture.ts";
 
 const SNAPSHOT_AT = "2026-12-01T08:30:00.000Z";
 
@@ -1362,6 +1363,28 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
       expect(app.layout("id:sidebar-header")?.y).toBe(0);
       expect(app.layout("id:conv-header")?.y).toBe(0);
       expect(app.layout("id:conv-header")?.height).toBe(app.layout("id:sidebar-header")?.height);
+    }
+  });
+
+  test("Mica shows through on Windows: a translucent canvas, no sidebar fill; other platforms keep opaque surfaces", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const fills: Record<string, Record<"root" | "sidebar" | "inspector", string | null | undefined>> = {};
+    for (const os of ["windows", "macos", "linux"] as const) {
+      const app = await open("../../../App.tsx", { platform: os, width: 1280, height: 820, colorScheme: "light", modules: botShell(calls) });
+      await app.waitFor("id:conv-bot-bot-a");
+      await app.press("id:conv-bot-bot-a");
+      await app.press("id:inspector-toggle");
+      await app.waitFor("id:inspector");
+      fills[os] = {
+        root: app.viewStyle("id:app-root")?.backgroundColor,
+        sidebar: app.viewStyle("id:shell-sidebar")?.backgroundColor,
+        inspector: app.viewStyle("id:inspector")?.backgroundColor,
+      };
+    }
+    // `background` at 50 % over the material; the sidebar and the inspector paint nothing of their own.
+    expect(fills.windows).toEqual({ root: `${String(LIGHT_TOKENS.background).slice(0, 7)}80`, sidebar: undefined, inspector: undefined });
+    for (const os of ["macos", "linux"] as const) {
+      expect(fills[os]).toEqual({ root: LIGHT_TOKENS.background, sidebar: LIGHT_TOKENS.sidebar, inspector: undefined });
     }
   });
 

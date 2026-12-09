@@ -360,6 +360,13 @@ export function mainWindowChrome(os: string = platform.os): Partial<WindowAttrib
 /** Whether the app draws the main window's title bar itself (macOS, Windows). Components ask this, never `platform`. */
 export const drawsOwnTitleBar = (): boolean => mainWindowChrome().titleBar?.style === "hidden";
 
+/**
+ * Whether the system material (Mica) shows behind the window (Windows; DESIGN.md §20). The app root is then a
+ * translucent `bg-background/50` canvas over it and the sidebar draws no fill of its own. NSH keeps a window opaque where
+ * Windows draws no backdrop (before 11 22H2), so the app needs no OS-version check. Components ask this, never `platform`.
+ */
+export const drawsWindowBackdrop = (): boolean => windowBackdrop() !== "none";
+
 /** A keystroke as the platform writes it: `⇧⌘K` on macOS, `Ctrl+Shift+K` elsewhere. */
 export function shortcutLabel(shortcut: string, os: string = platform.os): string {
   const caps = KEYCAPS[os === "macos" ? "macos" : "other"];
