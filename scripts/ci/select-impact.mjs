@@ -931,7 +931,7 @@ export function selectImpact(paths, context = {}) {
       dirs.add(dir); continue;
     }
     if (dir === 'examples/desktop-bot-app'
-      && /^nsh-app\/(?:nsh\.(?:json|lock)|tsconfig\.json|capabilities\.expected\.json|App(?:\.test)?\.tsx|src\/.+\.tsx?|locales\/(?:en|zh-Hans|zh-Hant)\.json|src\/features\/gallery\/translations\.json|assets\/tray\/(?:[A-Za-z0-9@-]+\.png|trayTemplate\.svg)|assets\/icons\/(?:[a-z0-9-]+\.svg|LICENSE)|assets\/fonts\/(?:[A-Za-z0-9]+-[0-9]{3}\.woff2|OFL-[A-Za-z0-9]+\.txt))$/.test(relative)) {
+      && /^nsh-app\/(?:nsh\.(?:json|lock)|tsconfig\.json|capabilities\.expected\.json|App(?:\.test)?\.tsx|src\/.+\.tsx?|locales\/(?:en|zh-Hans|zh-Hant)\.json|src\/features\/gallery\/translations\.json|assets\/tray\/(?:[A-Za-z0-9@-]+\.png|trayTemplate\.svg)|assets\/brand\/app-icon\.png|assets\/icons\/(?:[a-z0-9-]+\.svg|LICENSE)|assets\/fonts\/(?:[A-Za-z0-9]+-[0-9]{3}\.woff2|OFL-[A-Za-z0-9]+\.txt))$/.test(relative)) {
       dirs.add(dir); continue;
     }
     if (dir === 'examples/desktop-bot-app'

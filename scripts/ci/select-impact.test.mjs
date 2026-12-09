@@ -456,6 +456,7 @@ test('a platform family is selected only by a path it owns', () => {
     'nsh-app/locales/zh-Hant.json',
     'nsh-app/src/features/gallery/translations.json',
     'nsh-app/assets/tray/tray.png',
+    'nsh-app/assets/brand/app-icon.png',
     'nsh-app/assets/tray/trayTemplate@2x.png',
     'nsh-app/assets/tray/trayTemplate.svg',
     'nsh-app/assets/icons/settings.svg',
