@@ -10,6 +10,15 @@ export type {
 export * from './capability-constants.js';
 export * from './failure-reason.js';
 
+/** Default UTF-8 JSON byte ceiling for inline activity events with tool payloads. */
+export const DEFAULT_MAX_INLINE_EVENT_BYTES = 64 * 1024;
+/** Maximum UTF-8 JSON bytes of a structured-only MCP result envelope in the observation index. */
+export const MCP_OBSERVATION_MAX_STRUCTURED_BYTES = 512 * 1024;
+/** Maximum number of entries in one task's MCP observation index. */
+export const MCP_OBSERVATION_INDEX_MAX_ENTRIES = 1000;
+/** Maximum total UTF-8 JSON bytes of entries in one task's MCP observation index. */
+export const MCP_OBSERVATION_INDEX_MAX_BYTES = 4 * 1024 * 1024;
+
 /** Maximum raw UTF-8 content bytes in one local Host Agent-memory export; no truncation. */
 export const AGENT_MEMORY_MAX_SNAPSHOT_BYTES = 1024 * 1024;
 /** Maximum memory files in one local Host export, including MEMORY.md. */

@@ -3,6 +3,14 @@ import { testScratchOwner } from "./fixtures/execution-scratch";
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createEnvelope, type AgentEvent, type BlobRef, type Envelope } from '@byok-sdk/protocol';
+import * as protocol from '@byok-sdk/protocol';
+import * as client from '@byok-sdk/client';
+import {
+  DEFAULT_MAX_INLINE_EVENT_BYTES,
+  MCP_OBSERVATION_MAX_STRUCTURED_BYTES,
+  MCP_OBSERVATION_INDEX_MAX_ENTRIES,
+  MCP_OBSERVATION_INDEX_MAX_BYTES,
+} from '@byok-sdk/protocol/constants';
 import { ApprovalRegistry } from '../daemon/approvals';
 import type { BlobResolver } from '../daemon/blob-client';
 import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
@@ -87,6 +95,23 @@ function progressEvents(sent: Envelope[], taskId: string): AgentEvent[] {
 
 const OUTPUT_300_KIB = { stdout: 'S'.repeat(300 * 1024), exitCode: 0 };
 
+it('exports the inline and observation limits through the public SDK entry points', () => {
+  const limits = {
+    DEFAULT_MAX_INLINE_EVENT_BYTES: 64 * 1024,
+    MCP_OBSERVATION_MAX_STRUCTURED_BYTES: 512 * 1024,
+    MCP_OBSERVATION_INDEX_MAX_ENTRIES: 1000,
+    MCP_OBSERVATION_INDEX_MAX_BYTES: 4 * 1024 * 1024,
+  };
+  expect({
+    DEFAULT_MAX_INLINE_EVENT_BYTES,
+    MCP_OBSERVATION_MAX_STRUCTURED_BYTES,
+    MCP_OBSERVATION_INDEX_MAX_ENTRIES,
+    MCP_OBSERVATION_INDEX_MAX_BYTES,
+  }).toEqual(limits);
+  expect(protocol).toMatchObject(limits);
+  expect(client).toMatchObject(limits);
+});
+
 describe('TaskRunner: MCP observation limits', () => {
   const taskId = 'indexed-task';
   const mcp = { server: 'connector', tool: 'read' };
@@ -95,19 +120,21 @@ describe('TaskRunner: MCP observation limits', () => {
   async function openIndexedTask(
     blobClient: BlobResolver,
     signal: AbortSignal,
-    getIngressBudget: TaskRunnerDeps['getIngressBudget'] = () => ({ ...testIngressBudget(), activityMaxBytes: 256 * 1024 }),
+    overrides: Partial<Pick<TaskRunnerDeps, 'getIngressBudget' | 'maxInlineEventBytes'>> = {},
   ) {
     const adapter = new StubRuntimeAdapter('pi', undefined, undefined, false);
-    const runner = await makeRunner(adapter, [], blobClient, {
+    const sent: Envelope[] = [];
+    const runner = await makeRunner(adapter, sent, blobClient, {
       getMcpToolsetSnapshot: () => toolsets.snapshot(),
       maxInlineEventBytes: 128 * 1024,
-      getIngressBudget,
+      getIngressBudget: () => ({ ...testIngressBudget(), activityMaxBytes: 256 * 1024 }),
+      ...overrides,
     });
     await runner.handleEnvelope(createEnvelope('task.offer', {
       target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'read', requiredToolsets: ['local'],
     }, { taskId, seq: 1 }));
     return {
-      runner, session: adapter.sessions[0]!,
+      runner, sent, session: adapter.sessions[0]!,
       read: () => runner.readTaskMcpObservations(taskId),
       wait: (revision: number) => runner.waitForTaskMcpObservations(taskId, revision, signal),
     };
@@ -124,7 +151,9 @@ describe('TaskRunner: MCP observation limits', () => {
       return upload(...args);
     };
     let activityMaxBytes = 256 * 1024;
-    const { runner, session, read, wait } = await openIndexedTask(client, signal, () => ({ ...testIngressBudget(), activityMaxBytes }));
+    const { runner, session, read, wait } = await openIndexedTask(client, signal, {
+      getIngressBudget: () => ({ ...testIngressBudget(), activityMaxBytes }),
+    });
     const emit = (toolCallId: string, output: unknown) => session.emit({ type: 'tool_result', tool: 'read', toolCallId, mcp, output });
     try {
       emit('small', { value: 1 });
@@ -159,14 +188,86 @@ describe('TaskRunner: MCP observation limits', () => {
     }
   });
 
-  const byteBoundOutput = 'é'.repeat(30_000);
-  const entryBytes = Buffer.byteLength(JSON.stringify({ type: 'tool_result', mcp, output: byteBoundOutput }));
+  it('retains only structured content in the index while the full result spills on the wire', async ({ signal }) => {
+    const { client, uploads } = fakeBlobClient();
+    const { runner, sent, session, read, wait } = await openIndexedTask(client, signal, {
+      maxInlineEventBytes: DEFAULT_MAX_INLINE_EVENT_BYTES,
+    });
+    const structuredContent = { snapshot: 'é'.repeat(16 * 1024) };
+    const output = { content: [{ type: 'text', text: 'x'.repeat(32 * 1024) }], structuredContent };
+    const event = { type: 'tool_result', tool: 'read', mcp, isError: false, output } as const;
+    expect(Buffer.byteLength(JSON.stringify(output), 'utf8')).toBeGreaterThan(DEFAULT_MAX_INLINE_EVENT_BYTES);
+    try {
+      session.emit(event);
+      await wait(0);
+      const snapshot = read();
+      if (snapshot.status !== 'active') throw new Error('index unexpectedly closed');
+      expect(snapshot.entries).toStrictEqual([{ type: 'tool_result', mcp, isError: false, output: { content: [], structuredContent } }]);
+
+      session.emit({ type: 'turn_end' });
+      await vi.waitFor(() => expect(sent.some(e => e.type === 'task.complete' && e.task_id === taskId)).toBe(true));
+      const [wireEvent] = progressEvents(sent, taskId).filter(e => e.type === 'tool_result');
+      expect(wireEvent).toMatchObject({ spill: { field: 'output', blob: { blobId: 'blob_1' } }, output: { preview: expect.any(Object) } });
+      expect(wireEvent?.output).not.toHaveProperty('structuredContent');
+      expect(Buffer.byteLength(JSON.stringify(wireEvent), 'utf8')).toBeLessThanOrEqual(DEFAULT_MAX_INLINE_EVENT_BYTES);
+      expect(uploads.map(upload => upload.content)).toEqual([JSON.stringify(output)]);
+    } finally {
+      await runner.shutdownActiveTasks('test cleanup');
+    }
+  });
+
+  const longText = 'x'.repeat(DEFAULT_MAX_INLINE_EVENT_BYTES);
+  const canonicalOutput = { content: [{ type: 'text', text: longText }], structuredContent: { value: 1 } };
+  const tooLargeStructuredContent = { value: 'é'.repeat(MCP_OBSERVATION_MAX_STRUCTURED_BYTES / 2) };
+  const preSpilled = {
+    field: 'output', totalBytes: 2, omittedBytes: 1, contentType: 'application/json', unstoredReason: 'already spilled',
+  } as const;
+  type ResultPayload = Pick<Extract<AgentEvent, { type: 'tool_result' }>, 'isError' | 'output' | 'spill'>;
+  const refusedResults: Array<{ reason: string; fields: ResultPayload }> = [
+    { reason: 'structured envelope over the byte limit', fields: { isError: false, output: { content: [], structuredContent: tooLargeStructuredContent } } },
+    { reason: 'explicit error', fields: { isError: true, output: canonicalOutput } },
+    { reason: 'omitted success flag', fields: { output: canonicalOutput } },
+    { reason: 'missing structured content', fields: { isError: false, output: { content: canonicalOutput.content } } },
+    { reason: 'non-array content', fields: { isError: false, output: { ...canonicalOutput, content: longText } } },
+    { reason: 'raw string', fields: { isError: false, output: longText } },
+    { reason: 'pre-spilled', fields: { isError: false, output: { ...canonicalOutput, content: [] }, spill: preSpilled } },
+  ];
+
+  it('omits an oversized tool input and results ineligible for structured retention', async ({ signal }) => {
+    const { runner, session, read, wait } = await openIndexedTask(fakeBlobClient().client, signal);
+    try {
+      session.emit({ type: 'tool_use', tool: 'read', mcp, input: { text: longText } });
+      await wait(0);
+      for (const [i, { reason, fields }] of refusedResults.entries()) {
+        session.emit({ type: 'tool_result', tool: 'read', mcp, toolCallId: reason, ...fields });
+        await wait(i + 1);
+      }
+      const snapshot = read();
+      if (snapshot.status !== 'active') throw new Error('index unexpectedly closed');
+      expect(snapshot.entries).toEqual([
+        { type: 'tool_use', mcp, payloadOmitted: true },
+        ...refusedResults.map(({ reason, fields: { isError } }) => ({
+          type: 'tool_result', mcp, toolCallId: reason, payloadOmitted: true,
+          ...(isError === undefined ? {} : { isError }),
+        })),
+      ]);
+    } finally {
+      await runner.shutdownActiveTasks('test cleanup');
+    }
+  });
+
+  const byteBoundOutput = { content: [], structuredContent: { value: 'é'.repeat(48 * 1024) } };
+  const entryBytes = Buffer.byteLength(JSON.stringify({ type: 'tool_result', mcp, isError: false, output: byteBoundOutput }), 'utf8');
   it.for([
-    { limit: '1,000 entries', output: 1, fits: 1000 },
-    { limit: '4 MiB', output: byteBoundOutput, fits: Math.floor(4 * 1024 * 1024 / entryBytes) },
+    { limit: '1,000 entries', output: 1, fits: MCP_OBSERVATION_INDEX_MAX_ENTRIES },
+    {
+      limit: '4 MiB',
+      output: { ...byteBoundOutput, content: [{ type: 'text', text: 'x'.repeat(16 * 1024) }] },
+      fits: Math.floor(MCP_OBSERVATION_INDEX_MAX_BYTES / entryBytes),
+    },
   ])('latches incomplete at $limit, wakes waiters, and becomes unavailable on cancel', async ({ output, fits }, { signal }) => {
     const { runner, session, read, wait } = await openIndexedTask(fakeBlobClient().client, signal);
-    const event = { type: 'tool_result', tool: 'read', mcp, output } as const;
+    const event = { type: 'tool_result', tool: 'read', mcp, isError: false, output } as const;
     try {
       for (let i = 0; i < fits; i++) {
         const next = wait(i);

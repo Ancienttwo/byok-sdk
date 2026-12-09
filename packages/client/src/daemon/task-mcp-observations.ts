@@ -1,5 +1,11 @@
 import type { AgentEvent } from '@byok-sdk/protocol';
-import { DEFAULT_MAX_INLINE_EVENT_BYTES, safeStringify } from './event-spill.js';
+import {
+  DEFAULT_MAX_INLINE_EVENT_BYTES,
+  MCP_OBSERVATION_MAX_STRUCTURED_BYTES,
+  MCP_OBSERVATION_INDEX_MAX_ENTRIES,
+  MCP_OBSERVATION_INDEX_MAX_BYTES,
+} from '@byok-sdk/protocol/constants';
+import { safeStringify } from './event-spill.js';
 import type { ResolvedMcpServers } from './task-runner/mcp-contexts.js';
 
 export interface DaemonTaskMcpServerBinding {
@@ -35,8 +41,30 @@ export type DaemonTaskMcpObservations =
   | { readonly status: 'incomplete' }
   | { readonly status: 'unavailable' };
 
-const MAX_ENTRIES = 1000;
-const MAX_BYTES = 4 * 1024 * 1024;
+function retainedPayload(
+  event: Extract<AgentEvent, { type: 'tool_use' | 'tool_result' }>,
+  maxEventBytes: number,
+): { input?: unknown; output?: unknown } | null {
+  const serialized = safeStringify(event);
+  if (serialized === undefined || event.spill !== undefined) return null;
+
+  const fitsInline = Buffer.byteLength(serialized, 'utf8') <= maxEventBytes;
+  if (!fitsInline && (event.type !== 'tool_result' || event.isError !== false)) return null;
+
+  // Retain payloads from the serialized copy so adapter mutations cannot change the index.
+  const payload = JSON.parse(serialized) as { input?: unknown; output?: unknown } | null;
+  if (fitsInline) return payload;
+
+  const output = payload?.output;
+  if (typeof output !== 'object' || output === null || Array.isArray(output)) return null;
+  const { content, structuredContent } = output as { content?: unknown; structuredContent?: unknown };
+  if (!Array.isArray(content) || !Object.hasOwn(output, 'structuredContent') || structuredContent === undefined) return null;
+
+  const structuredEnvelope = { content: [], structuredContent };
+  return Buffer.byteLength(JSON.stringify(structuredEnvelope), 'utf8') <= MCP_OBSERVATION_MAX_STRUCTURED_BYTES
+    ? { output: structuredEnvelope }
+    : null;
+}
 
 export class TaskMcpObservationIndex {
   private status: DaemonTaskMcpObservations['status'] = 'active';
@@ -89,14 +117,7 @@ export class TaskMcpObservationIndex {
 
     const { server, tool } = event.mcp;
     const identity = { mcp: { server, tool }, ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }) };
-    const serialized = safeStringify(event);
-    const maxEventBytes = Math.min(maxInlineEventBytes, DEFAULT_MAX_INLINE_EVENT_BYTES);
-    // Use the same encoding as spill sizing, and retain only the payload from
-    // the JSON copy so adapter mutations cannot change a recorded entry.
-    const payload = serialized !== undefined && event.spill === undefined
-      && Buffer.byteLength(serialized, 'utf8') <= maxEventBytes
-      ? JSON.parse(serialized) as { input?: unknown; output?: unknown } | null
-      : null;
+    const payload = retainedPayload(event, Math.min(maxInlineEventBytes, DEFAULT_MAX_INLINE_EVENT_BYTES));
     const omitted = payload === null ? { payloadOmitted: true as const } : {};
     const entry: DaemonTaskMcpObservation = event.type === 'tool_use'
       ? {
@@ -109,7 +130,7 @@ export class TaskMcpObservationIndex {
           ...(payload?.output === undefined ? {} : { output: payload.output }),
         };
     const bytes = Buffer.byteLength(JSON.stringify(entry), 'utf8');
-    if (this.entries.length === MAX_ENTRIES || this.bytes + bytes > MAX_BYTES) {
+    if (this.entries.length === MCP_OBSERVATION_INDEX_MAX_ENTRIES || this.bytes + bytes > MCP_OBSERVATION_INDEX_MAX_BYTES) {
       this.clear('incomplete');
       return;
     }

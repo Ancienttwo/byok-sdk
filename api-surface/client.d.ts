@@ -120,6 +120,7 @@
 //   DAEMON_HALT_REASONS -> dist/daemon/daemon-lifecycle.d.ts
 //   DAEMON_LOG_LIMITS -> dist/lifecycle/service-log.d.ts
 //   DAEMON_RECORD_KINDS -> dist/daemon/daemon-record.d.ts
+//   DEFAULT_MAX_INLINE_EVENT_BYTES -> @byok-sdk/protocol/constants#DEFAULT_MAX_INLINE_EVENT_BYTES
 //   DEFAULT_RETENTION_TTL_MS -> dist/daemon/retention/config.d.ts
 //   Daemon -> dist/daemon/create-daemon.d.ts
 //   DaemonBranding -> dist/daemon/create-daemon.d.ts
@@ -303,6 +304,9 @@
 //   LocalTerminalRecord -> dist/daemon/journal/journal.d.ts
 //   LocalToolApprovalPolicy -> dist/daemon/approvals.d.ts
 //   LocalTransitionRecord -> dist/daemon/journal/journal.d.ts
+//   MCP_OBSERVATION_INDEX_MAX_BYTES -> @byok-sdk/protocol/constants#MCP_OBSERVATION_INDEX_MAX_BYTES
+//   MCP_OBSERVATION_INDEX_MAX_ENTRIES -> @byok-sdk/protocol/constants#MCP_OBSERVATION_INDEX_MAX_ENTRIES
+//   MCP_OBSERVATION_MAX_STRUCTURED_BYTES -> @byok-sdk/protocol/constants#MCP_OBSERVATION_MAX_STRUCTURED_BYTES
 //   MCP_SCHEMA_NORMALIZE_MAX_BYTES -> dist/mcp/schema-normalizer.d.ts
 //   MCP_TOOLSET_VALIDATION_ERROR_CODES -> dist/daemon/toolset-registry.d.ts
 //   ManagedRuntimeId -> dist/adapters/managed-runtime-path.d.ts
@@ -4747,6 +4751,7 @@ export { RuntimeExecutionFailure, RuntimeStartupDisposalFailure, isRuntimeStartu
 export type { RuntimeExecutionFailureInput, RuntimeDisposalFailureInput, RuntimeDisposalStage, RuntimeFailurePhase, RuntimeFailureProjection, RuntimeRetryDisposition, } from './runtime-failure.js';
 export { createDaemon, createDaemonWithAdapters } from './daemon/create-daemon.js';
 export type { DaemonTaskMcpObservation, DaemonTaskMcpObservations, DaemonTaskMcpServerBinding } from './daemon/task-mcp-observations.js';
+export { DEFAULT_MAX_INLINE_EVENT_BYTES, MCP_OBSERVATION_MAX_STRUCTURED_BYTES, MCP_OBSERVATION_INDEX_MAX_ENTRIES, MCP_OBSERVATION_INDEX_MAX_BYTES, } from '@byok-sdk/protocol/constants';
 export { upgradeRuntime, uninstallManagedRuntime, type RuntimeUpgradeOptions, type RuntimeUpgradeResult } from './lifecycle/runtime-installation.js';
 export type { ManagedRuntimeId } from './adapters/managed-runtime-path.js';
 export { SUGGESTED_RUNTIME_VERSIONS_URL, suggestedRuntimeVersions, parseSuggestedRuntimeVersions, checkSuggestedRuntimeVersion, type SuggestedRuntimeVersionEntry, type SuggestedRuntimeVersionsManifest, type SuggestedRuntimeVersionAdvice, type UpgradeableRuntimeId, type RuntimeUpgradeAdvice, } from './runtime/runtime-releases.js';

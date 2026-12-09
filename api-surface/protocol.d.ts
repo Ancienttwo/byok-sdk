@@ -195,6 +195,7 @@
 //   CreateRoutineAction -> dist/bot-turn-outcome.d.ts
 //   DAEMON_TO_SERVER_TYPES -> dist/messages.d.ts
 //   DECLINE_CODES -> dist/messages.d.ts
+//   DEFAULT_MAX_INLINE_EVENT_BYTES -> dist/constants.d.ts
 //   DEVICE_NOT_REGISTERED_CODE -> dist/http-api.d.ts
 //   DefaultModelSelectionMode -> dist/messages.d.ts
 //   DelegateAction -> dist/bot-turn-outcome.d.ts
@@ -289,6 +290,9 @@
 //   LogicalModelId -> dist/model-profiles.d.ts
 //   MAILBOX_READ_AHEAD_MAX_SEQS -> dist/version.d.ts
 //   MAX_MESSAGES_PER_BATCH -> dist/http-api.d.ts
+//   MCP_OBSERVATION_INDEX_MAX_BYTES -> dist/constants.d.ts
+//   MCP_OBSERVATION_INDEX_MAX_ENTRIES -> dist/constants.d.ts
+//   MCP_OBSERVATION_MAX_STRUCTURED_BYTES -> dist/constants.d.ts
 //   MESSAGES_SEND_MAX_BODY_BYTES -> dist/http-api.d.ts
 //   MESSAGE_PAYLOAD_SCHEMAS -> dist/messages.d.ts
 //   MESSAGE_TYPES -> dist/messages.d.ts
@@ -590,6 +594,7 @@
 //   AgentMemoryStartRefusal -> dist/capability-constants.d.ts
 //   CAPABILITY_FLAGS -> dist/version.d.ts
 //   CapabilityFlag -> dist/version.d.ts
+//   DEFAULT_MAX_INLINE_EVENT_BYTES -> dist/constants.d.ts
 //   EXTENDED_TOOLSET_SELECTION_CAPABILITY -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_CAPABILITY -> dist/capability-constants.d.ts
 //   HARNESS_SERVICE_TIER_MAX_LENGTH -> dist/capability-constants.d.ts
@@ -598,6 +603,9 @@
 //   INPUT_IMAGES_CAPABILITY -> dist/capability-constants.d.ts
 //   INPUT_PREPARATION_WIRE_VERSION -> dist/capability-constants.d.ts
 //   MAILBOX_READ_AHEAD_MAX_SEQS -> dist/version.d.ts
+//   MCP_OBSERVATION_INDEX_MAX_BYTES -> dist/constants.d.ts
+//   MCP_OBSERVATION_INDEX_MAX_ENTRIES -> dist/constants.d.ts
+//   MCP_OBSERVATION_MAX_STRUCTURED_BYTES -> dist/constants.d.ts
 //   NATIVE_SESSIONS_CAPABILITY -> dist/capability-constants.d.ts
 //   PREPARED_AGENT_MEMORY_MODES -> dist/capability-constants.d.ts
 //   PROTOCOL_VERSION -> dist/version.d.ts
@@ -2565,6 +2573,10 @@ export { TASK_STATES, TASK_TRANSITIONS, } from './task-state.js';
 export type { TaskState, } from './task-state.js';
 export * from './capability-constants.js';
 export * from './failure-reason.js';
+export declare const DEFAULT_MAX_INLINE_EVENT_BYTES: number;
+export declare const MCP_OBSERVATION_MAX_STRUCTURED_BYTES: number;
+export declare const MCP_OBSERVATION_INDEX_MAX_ENTRIES = 1000;
+export declare const MCP_OBSERVATION_INDEX_MAX_BYTES: number;
 export declare const AGENT_MEMORY_MAX_SNAPSHOT_BYTES: number;
 export declare const AGENT_MEMORY_MAX_SNAPSHOT_FILES = 128;
 export declare const AGENT_MEMORY_MAX_FILE_BYTES: number;

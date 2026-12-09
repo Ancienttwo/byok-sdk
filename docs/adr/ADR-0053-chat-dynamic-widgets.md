@@ -111,9 +111,11 @@ appliesTo:
      - **(b)** 否则，若存在任意一条同 `{server, tool}` 的根级直接 `tool_use`，其 `input` 缺失（`undefined`）、被省略（`payloadOmitted: true`，含超限、不可序列化或入泵前已带 `spill`）或非规范形状（非普通 JSON 对象），导致无法排除参数相等 → 立即报 `SNAPSHOT_REF_UNAVAILABLE`（不继续等待；索引只追加不清除，已记录的不确定候选不会因继续等待而消失，因此在等待前后统一即时拒绝，不采用两套判定）。
      - **(c)** 否则，若恰好存在一条已证明匹配的 `tool_use` → 进入规则 3（若规则 3 需等待 `tool_result`，每次唤醒后均重新从规则 1–2 按此顺序重评）。
      - **(d)** 否则（零条已证明匹配且无不确定候选）→ 等待索引变更，最长 5 s 仍为此结果时报 `SNAPSHOT_REF_UNRESOLVED`。
-  3. **配对 `tool_result` 与单事件上限**：按 `toolCallId` 配对。
+  3. **配对 `tool_result` 与载荷保留**：按 `toolCallId` 配对。
      - 缺 `toolCallId`、重复 `toolCallId`、`mcp` 身份不一致、`tool_result.isError !== false`（即 `isError === true` 或缺省，依 `docs/spec.md:2430-2433` 不把 `output-unknown` 当成功）、`payloadOmitted: true`，或 `tool_result.output` 不是规范 MCP `CallToolResult` 信封（须为含数组 `content` 的普通 JSON 对象）→ 立即报 `SNAPSHOT_REF_UNAVAILABLE`；等待超时仍无匹配结果 → `SNAPSHOT_REF_UNRESOLVED`。
-     - 索引在 `TaskRunner.pump` 进入 `spillOversizedEvent` 之前同步写入，单事件上限取 `min(maxInlineEventBytes, 64 KiB)`（永不超过 64 KiB，即使 Host 调高 `maxInlineEventBytes`；按 `JSON.stringify(event)` UTF-8 字节计，`event-spill.ts:15,231-238`、`task-runner.ts:663-666`）。若事件不可序列化、入泵前已带 `spill`（`packages/protocol/src/agent-event.ts:90-91,102-103`，与 `#2626` §2 一致；当前树内 adapter 均未设置该字段）或序列化字节超过单事件上限，索引不保留 `input`/`output`，只记录元数据占位条目并置 `payloadOmitted: true`（占位条目的 UTF-8 JSON 字节同样计入每 task 4 MiB 与 1000 条预算），原事件继续走 `spillOversizedEvent`。因此，**入泵前已带 `spill` 或随后会被 spill 的事件仍报 `SNAPSHOT_REF_UNAVAILABLE`**，数据工具可用载荷仍略小于 64 KiB（保持 O4 与 `8362a3928` 版 D5 原「配对 `tool_result` 与 64 KiB inline 上限」规则承诺不变）。带 `#654` 密封策略的 task 不入索引，返回 `unavailable` → `SNAPSHOT_REF_UNAVAILABLE`。
+     - 索引在 `TaskRunner.pump` 调用 `spillOversizedEvent` 之前同步写入。按整条事件的 UTF-8 JSON 字节计，`min(maxInlineEventBytes, DEFAULT_MAX_INLINE_EVENT_BYTES)` 以内保留 `input` 或 `output` 的 JSON 副本。`DEFAULT_MAX_INLINE_EVENT_BYTES` 为 64 KiB。
+     - 超过上述上限的 `tool_result` 必须显式 `isError === false`，且 `output` 为规范 `CallToolResult`，含自有且非 `undefined` 的 `structuredContent`。索引保留 `{ content: [], structuredContent }`，其 UTF-8 JSON 大小最多为 `MCP_OBSERVATION_MAX_STRUCTURED_BYTES`（512 KiB）。原事件仍按 `maxInlineEventBytes` 走活动流的 spill 规则。
+     - 已带 `spill`、不可序列化、超限的 `tool_use`，以及不满足结构化载荷保留条件的超限 `tool_result`，只记录元数据并置 `payloadOmitted: true`。所有条目均计入每 task 的索引预算。带 `#654` 密封策略的 task 返回 `unavailable`。
   4. **载荷提取与校验**：对已通过规则 3 信封检查的规范 `CallToolResult` 提取载荷（有 `structuredContent` 取之，否则 `content` 须恰好有一个 `text` 项并按 JSON 解析），再应用 `pointer`（RFC 6901，缺省为根）并按组件 snapshot schema 校验；提取、pointer 或 schema 任一失败均报 `SNAPSHOT_INVALID`，通过后原样复制，不做映射（O4）。
   - 只有 `exposure: 'direct'` 的 host toolset（MCP）结果可作来源，数值不来自 shell 等原生工具或 SDK 保留 helper。
   - **索引完整性与已接受的边界限制**（2026-11-30 Owner 裁定，OQ1，[#2554 决议](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)）：
@@ -342,7 +344,7 @@ interface SensitivityAxis { label: string; kind: Exclude<MetricKind, 'amount'>; 
 
 只有 `amount` 乘 `unit`。`metric_compare` 与 `statement_chart` 的 `currency`、`unit` 仍在快照顶层。`peer_comparison` 与 `metric_table` 有 `amount` 或 `per_share` 时，每个 `companies[].currency` 必填；有 `amount` 时，顶层 `unit` 必填。`peer_comparison` 对每个指标共用一根比例尺，涉币指标要求各公司币种相同。数据工具用同币种的公司做图表对比，需要保留不同币种时用 `metric_table`，渲染器按公司显示币种、不做换算。
 
-`metric_compare` 只比较报表指标。`reportKind`、`current` 和 `previous` 由数据工具填写，模型在 `props.metrics` 中选 2..3 个 id。快照声明的指标数量仅受 D5 的 64 KiB 单事件上限与 D6 的 64 KiB 条目上限约束。`statement_chart` 的数据工具给出 `reportKind` 与各期的 `periodEnd`、`periodType`，渲染器据此显示报表与期间。既有快照的其他日期字段照旧。
+`metric_compare` 只比较报表指标。`reportKind`、`current` 和 `previous` 由数据工具填写，模型在 `props.metrics` 中选 2..3 个 id。快照声明的指标数量受 D5 的索引载荷保留上限与 D6 的 64 KiB 条目上限约束。`statement_chart` 的数据工具给出 `reportKind` 与各期的 `periodEnd`、`periodType`，渲染器据此显示报表与期间。既有快照的其他日期字段照旧。
 
 | 组件 | 对齐与引用 | 可空 | 单位 | 数量上限 |
 |---|---|---|---|---|
@@ -393,7 +395,7 @@ artifact 的动作是 `WidgetAction { widgetId, actionId, actionKey, values }`�
 
 v1 区分三类上限，artifact 的旧值与实际检查见下表。
 
-- **字节上限**：参数 32 KiB 在 schema 校验之前检查，条目 64 KiB 在快照复制之后检查，超出都报 `WIDGET_TOO_LARGE`（D6）。D5 另对数据工具整个 `tool_result` 事件的 UTF-8 JSON 计字节，索引上限为 `min(maxInlineEventBytes, 64 KiB)`，超出报 `SNAPSHOT_REF_UNAVAILABLE`。`pointer` 在事件检查之后取值，不减少事件字节数。为让整个事件留在上限内，数据工具每次只返回一个组件的快照，并只放一份。可放在 `structuredContent`，或在省略 `structuredContent` 时放进唯一一个 `text` 内容项。下游只取本次要渲染的组件所需数据，留出信封和事件元数据的空间。
+- **字节上限**：参数 32 KiB 在 schema 校验之前检查，条目 64 KiB 在快照复制之后检查，超出都报 `WIDGET_TOO_LARGE`（D6）。数据工具可在 `structuredContent` 中返回快照，并遵守 D5 规则 3 的载荷保留上限。仅使用单个 `text` 内容项承载快照时，整条事件须符合 D5 的 inline 保留上限。`pointer` 在载荷保留之后取值，字节预算覆盖选取前的信封。
 - **schema 检查**：深度、块数、各数组长度、字符串长度与快照的对齐，只看一次调用的参数与解析出的快照。参数不符报 `WIDGET_INVALID`，快照不符报 `SNAPSHOT_INVALID`（D5、D6）。
 - **Host 状态配额**：每 Turn 8 个 widget 与每个 widget 100 个 rev，要读 D2 widget 记录，在写入记录的同一事务里检查，超出报 `WIDGET_TURN_LIMIT`。
 - **表格上限的范围**：D6 的「表格 50 行、8 列」约束模型写的 `table` 组件（以及 tabs 中的 table 块）。Expand 的 Data 标签页是渲染器从快照派生的视图，不受这条约束，行列数由快照上限决定：`price_trend` 至多 250 行、10 列（日期、开高低收、成交量与至多 4 条均线），`relative_trend` 至多 250 行、7 列（日期与至多 6 条序列），`price_chart` 至多 250 行、2 列，`financial_trend` 至多 250 行、3 列，`metric_table` 至多 50 行、8 列，`peer_comparison` 至多 5 行、4 列，`statement_chart` 至多 30 行、3 列，`metric_compare` 至多 3 行、4 列，`shareholding` 至多 50 行、3 列，`event_timeline` 与 `change_list` 至多 50 行、4 列。
@@ -503,7 +505,7 @@ O5 原位更新的 fixture：
 - 新增币种及单位用例。仅有非涉币指标时允许省略公司币种；`per_share` 场景需要公司币种，可省略 `unit`；`amount` 场景缺任一公司币种或缺 `unit` 均拒绝。相同的涉币数据用不同公司币种时，`peer_comparison` 拒绝，`metric_table` 接受。
 - 新增 `relative_trend` 的 6 条正例（5 个主体、1 个基准）与 7 条负例。其他图表保留原条数上限。
 - 扩展事件 fixture 以覆盖 `consolidation`、`announcement`、`other`、缺省的 `terms`、240 字符可接纳与 241 字符被拒。扩展 `change_list` fixture，覆盖空 `series` 的行仍可接纳、1 点被拒，以及 `note` 的 240 与 241 字符边界。
-- 用字节上限内最大的合法单组件快照制作 `tool_result` 边界 fixture。整个事件计 UTF-8 JSON 字节。`change_list` 取 48 行，每行放 250 个四位数，用 `note` 字段的 ASCII 字符补齐，让 `/watchlist` 下的一份快照连同 `structuredContent` 信封和事件元数据正好占 65,536 字节。只带这一份时通过；把同一载荷同时放入 `structuredContent` 和 `text` 后，事件超限，报 `SNAPSHOT_REF_UNAVAILABLE`，即使 `pointer` 能命中。仍用单份事件，给 widget 的 `props.title` 加上 120 个 ASCII 字符，事件字节数不变，组装后的条目超过 64 KiB，报 `WIDGET_TOO_LARGE`。
+- `change_list` 的 `tool_result` 字节边界 fixture 使用 `/watchlist` 下的合法快照，以 `note` 的 ASCII 字符补齐，让只含 `structuredContent` 的事件正好占 65,536 个 UTF-8 JSON 字节。把同一载荷放入 `text` 后，完整事件超过 inline 上限，索引保留精简后的结构化信封，解析仍成功。增加 widget 的 `props.title` 使组装后的条目超过 64 KiB 时，报 `WIDGET_TOO_LARGE`。
 - fixture 名称保留 artifact 的 w01–w31；条目 `id` 由 Host 计数器分配，不要求等于 fixture 名称。
 - 加一个符合 D6 的 tabs 正例：只含 `text`、`status`、`progress` 块，例如把 w23 改成 Summary 标签页放 `status` 与 `progress`、Notes 标签页放 `text`。
 - 加一个跨 task 引用负例：取 w28 去掉 `specVersion` 与 `props.markers` 后的形状合法版本 `{ component: 'price_chart', props: { title: 'Close with event markers', code: 'HBLH' }, snapshotRef: <C_BARS 的 /series> }`，放在第 7 个 Turn 的 task 中，返回 `C_BARS` `/series` 数据的拆分调用只在第 2 个 Turn 的 task 中执行，结果为等待 5 s 后 `SNAPSHOT_REF_UNRESOLVED`（O3、D5）。
@@ -545,7 +547,7 @@ O5 原位更新的 fixture：
 | 图表只用 `nsh/base/plot` 的 mark 或 `Canvas` 绘制；目录中不出现 `Image`、`data:` 或 SVG 来源；每个 widget 都有 Data 表 | 模型输出到不了 resvg 与 HTML 解析器；三端原生绘制且不新增能力；数值不依赖 hover | 线、面、柱、虚线、坐标轴与标注用 Plot 的 mark 与 `strokeDasharray`；Plot 不覆盖的小图用 `Canvas` `draw`；图标取 `ui/Icon` 的固定集合 |
 | 规格类型与校验器只有一份：只有桌面应用消费时在 `examples/desktop-bot-app/src/widgets/`；TSX 只 `import type`；渲染代码不进入 `packages/*` | Host 边界只校验一次；QuickJS bundle 保持轻量（ADR-052 D3）；UI 与渲染留在 `packages/*` 之外（ADR-052 §4），共享的 schema 只有一个来源 | 渲染器按 `component` 分派，遇到未实现的组件或更高的 `specVersion` 显示 `upgrade_required` 卡片；出现第二个消费者时，把规格与校验器原样迁到 `@byok-sdk/protocol` 的子路径（ADR-056 D2），应用直接引用该子路径，不留副本 |
 | 规格只携带语义：`variant`、`size`、布局提示、`{label, url}` 链接；模型定义的 `form` 只含 `select`、`toggle` 这类预设选项字段；没有颜色、字体、样式、图片、HTML、表达式、自由输入、掩码或秘密字段 | I1：模型生成的 widget 收集不到凭据；外链只经 `links.ts`；外观由 `ui` 层 token 决定（ADR-052 D6） | 需要强调就用 `variant`；需要用户选择就给预设选项；确需自由输入时，由 Host 拥有的非秘密表单定义提供，模型按 id 引用；凭据只走 Keys 流程；需要链接就给 `{label, url}`，渲染前用 `parseAllowedExternalUrl` 判定，被拒的显示为纯文本；`text` 用 markdown 子集，渲染时 `html`、`images`、`links` 均为 `false` |
-| finance 数值只来自同一 task 中嵌入式 Host 经同进程 daemon 有界索引读取的根 agent、`exposure: 'direct'` Host MCP 数据工具结果且须显式 `isError === false`（`tasks.activity` 仅用于展示）；finance props 不含数值；Host 不按 adapter 解码；索引溢出或不可用、存在无法排除相等的同 `{server, tool}` 候选 `tool_use`、载荷省略（含已带 `spill`）、信封非规范或 `isError` 为 `true`/缺省时拒绝；不宣称并行兄弟调用因果边界 | 每个数字可追溯到一次明确成功（`isError === false`）的数据工具输出；观测源与投影各自单一权威；数据不出本进程且不污染密封任务；校验时已记录条目内无法证明唯一或结果未确立成功时 fail closed，不静默清除、不猜测 | 嵌入式 Host 经 `Daemon` 进程内同步读/等待方法解析；数据工具设为 `direct` 暴露、由根 agent 调用，返回规范 `CallToolResult`，每次只带一个组件的一份合法快照（D7.6）。整个事件须小于 64 KiB，选取子对象的 `pointer` 不减少事件字节数；模型以 `{server, tool, input}` 引用，遇索引溢出、重启或校验时已记录重复调用（`SNAPSHOT_REF_AMBIGUOUS`）在下一 Turn 的新 task 重试；`search` 暴露、缺 `mcp` 身份的引擎与成功时固定省略 `isError` 的引擎不靠重试恢复（须改 `direct` 或补 adapter 规范投影/显式成功标志）；远程 SaaS Host 须另立协议 ADR |
+| finance 数值只来自同一 task 中嵌入式 Host 经同进程 daemon 有界索引读取的根 agent、`exposure: 'direct'` Host MCP 数据工具结果且须显式 `isError === false`（`tasks.activity` 仅用于展示）；finance props 不含数值；Host 不按 adapter 解码；索引溢出或不可用、存在无法排除相等的同 `{server, tool}` 候选 `tool_use`、载荷省略（含已带 `spill`）、信封非规范或 `isError` 为 `true`/缺省时拒绝；不宣称并行兄弟调用因果边界 | 每个数字可追溯到一次明确成功（`isError === false`）的数据工具输出；观测源与投影各自单一权威；数据不出本进程且不污染密封任务；校验时已记录条目内无法证明唯一或结果未确立成功时 fail closed，不静默清除、不猜测 | 嵌入式 Host 经 `Daemon` 进程内同步读/等待方法解析；数据工具设为 `direct` 暴露、由根 agent 调用，返回规范 `CallToolResult`，遵守 D5 规则 3 的载荷保留上限与 D6 的 widget 条目上限（D7.6）。`pointer` 在载荷保留之后选取子对象。模型以 `{server, tool, input}` 引用，遇索引溢出、重启或校验时已记录重复调用（`SNAPSHOT_REF_AMBIGUOUS`）在下一 Turn 的新 task 重试；`search` 暴露、缺 `mcp` 身份的引擎与成功时固定省略 `isError` 的引擎不靠重试恢复（须改 `direct` 或补 adapter 规范投影/显式成功标志）；远程 SaaS Host 须另立协议 ADR |
 | widget 条目的唯一权威是 Host 的 widget 记录；工具结果不另存表；UI 草稿只在 `store.ts`，按 widgetId 存放 | 单一事实来源；List 回收单元格时草稿不丢失 | 需要旧 snapshot 时读 widget 记录；需要表单状态时读 store 中按 widgetId 存放的草稿 |
 | 每个组件在所有状态下总高度相同：提示行在每种状态都占位，`loading` 与 `ready` 的主体等高；锚点基数在第一个 rev 写入时确定 | 视口内的状态切换与 rev 替换不移动阅读位置（NSH List 只补偿视口上方的行）；没有 input 条目的 Turn 也有稳定位置 | 状态差异放在固定高度的提示行与主体内部，不改变卡片高度；验收在真 NSH List 中比较切换前后卡片与下一行的 Y 坐标 |
 | spec v1 的封闭词表（D7）：`MetricKind` 封闭且必填，指标 id 由快照声明。finance 快照必带 `asOf`，固定成员对象不接受多余的键。报告期与报表类型随报表快照提供，finance props 没有 `asOf`，`metric_compare` props 没有 `period`、`against`。tabs 子块不含 `choice`、`form`、`confirm_action` | 指标只按其显式 kind 格式化，缺失或未知的 kind 被拒绝，始终不从 id 推断。数字的日期和报表期间只来自数据工具。快照原样复制，只含声明的成员。每个 widget 只有一个操作面，草稿按 widgetId 存放（D2） | 数据工具新增指标时直接返回唯一的 id、label 和合法的 kind，并填齐对应的值映射。数据工具在快照中返回 `asOf` 和组件需要的报表类型及期间，模型按 id 选指标。数据工具直接返回快照形状，或用 `pointer` 指向形状正确的子对象。需要交互时把操作放进单独的 widget |
@@ -567,7 +569,7 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
 - **O1（认证路径，已裁定：路径 A）**：`@byok-sdk/server` 增加显式开关，声明 `host-mcp-task-context`，并用 cloud 现有的验证器验证 task 断言；widget toolset 子进程经 loopback 向 Host 证明自己的 task。该切片是独立的 High 级子 issue [#2559](https://github.com/Ancienttwo/byok-sdk/issues/2559)，阻塞 #2554。
 - **O2（已裁定：接受）**：snapshotRef 为 `{ server, tool, input, pointer? }`，取代 mock 的 `{ turnId, toolCallId }`。
 - **O3（已裁定：接受）**：v1 只在发起调用的 task 内解析 snapshotRef。
-- **O4（已裁定）**：下游 finance 数据工具将改为返回 snapshot 形状的 JSON，单个结果小于 64 KiB inline 上限；Host 只复制、不映射字段。
+- **O4（已裁定）**：下游 finance 数据工具返回 snapshot 形状的 JSON，载荷按 D5 规则 3 保留，Host 原样复制通过校验的快照。
 - **O5（已裁定）**：模型用 `replaces: <widgetId>` 原位更新（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7259410190)）。
   - Host 检查目标 widget 存在、属于同一 Bot、未被 clear 折叠、组件不变且 `rev` 未达上限，通过后以同一 id 写入 `rev + 1`。目标不存在、属于其他 Bot 或已被 clear 折叠时报 `WIDGET_NOT_FOUND`（D6）。
   - 参数与工具结果见 D7.1，跨 rev 交互见 D7.5，配额与替换规则见 D7.6–D7.7，fixture 见 D7.8。

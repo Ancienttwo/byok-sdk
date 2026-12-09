@@ -2,17 +2,7 @@ import { createHash } from 'node:crypto';
 import type { AgentEvent, AgentEventSpill } from '@byok-sdk/protocol';
 import type { BlobResolver } from './blob-client.js';
 
-/**
- * Default per-event inline ceiling (64 KiB) for the two `AgentEvent` variants
- * that carry runtime-authored payloads (`tool_use.input`,
- * `tool_result.output`) — see `DaemonConfig.maxInlineEventBytes`
- * (`create-daemon.ts`) for the host-facing contract.
- *
- * 64 KiB is the same threshold `sendArtifact` already uses to decide inline
- * vs. blob for an artifact (`MAX_INLINE_ARTIFACT_BYTES`): one number for "a
- * payload this daemon is willing to put on the activity wire".
- */
-export const DEFAULT_MAX_INLINE_EVENT_BYTES = 64 * 1024;
+export { DEFAULT_MAX_INLINE_EVENT_BYTES } from '@byok-sdk/protocol/constants';
 
 /**
  * Smallest accepted `maxInlineEventBytes`. Below this a legitimate spill
