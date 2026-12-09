@@ -10,6 +10,8 @@ appliesTo:
 
 # ADR-053：对话动态 widget
 
+> **被 [ADR-068](./ADR-0068-gen-ui-a2ui.md) 部分取代**：D3 与 D7.1 的规格格式被取代；D7.2–D7.5 的状态、快照与交互规则，以及 D2、D5、D6、D8 的规则保留为 Host 规则、应用规则或移入目录；D4 由 A2UI `action` 映射。逐条处置见 ADR-068 §3。
+
 > **来源与追踪**：总 issue [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552)，本 ADR 由调研子 issue [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) 产出，约束后续子 issue [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554)（Host 工具、校验、解析、条目投影）、[#2555](https://github.com/Ancienttwo/byok-sdk/issues/2555)（base 目录渲染）、[#2556](https://github.com/Ancienttwo/byok-sdk/issues/2556)（finance 目录渲染）、[#2557](https://github.com/Ancienttwo/byok-sdk/issues/2557)（交互方法），以及 O1 裁定后拆出的 [#2559](https://github.com/Ancienttwo/byok-sdk/issues/2559)（`@byok-sdk/server` 的 task-context 声明与断言验证，阻塞 #2554）。承接 [ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md)（NSH Mixed、D2 能力集、D3 Host/UI 边界、D6 UI 层规范）。
 > **依据文档**：[NSH 对话 widget 调研](../researches/2026-11-27-nsh-chat-widgets.md)（下称「调研」），基线 `main@18b963e8a`，NSH pin `2964346`。
 > **签核记录**：Owner 已于 2026-11-27 裁定 §5 的 O1–O4（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7219557886)），并已裁定 O5（[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2553#issuecomment-7259410190)）。D7 的 spec v1 初版已在 [#2613](https://github.com/Ancienttwo/byok-sdk/pull/2613) 落地。Owner 已于 2026-11-30 在 [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554) 裁定 D5 观测源修订（OQ1，进程内观测索引，决议记录中称方案 D2，与本 ADR 的 D2 节无关，[决议记录](https://github.com/Ancienttwo/byok-sdk/issues/2554#issuecomment-7276962355)），取代原 D5 以 `server.tasks.activity` 为来源的规则。Finance 快照修订由 Owner 于 2026-12-01 裁定，见 §5。
