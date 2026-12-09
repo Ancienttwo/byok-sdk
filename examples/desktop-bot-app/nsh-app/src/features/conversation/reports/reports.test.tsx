@@ -536,7 +536,7 @@ describe("print charts: each chart kind prints as inline SVG above its tables (A
 
   const golden = <K extends FinanceItem["component"]>(name: string) => GOLDEN.find((fixture) => fixture.name === name)!.item as Extract<FinanceItem, { component: K }>;
 
-  test("snapshots the Host accepts at the edges still print: incomplete sessions, extreme scales, negative peers", () => {
+  test("snapshots the Host accepts at the edges still print: incomplete sessions, extreme scales, negative peers, missing data", () => {
     const trend = golden<"price_trend">("w04");
     const price = golden<"price_chart">("w05");
     const peers = golden<"peer_comparison">("w08");
@@ -551,6 +551,18 @@ describe("print charts: each chart kind prints as inline SVG above its tables (A
         ...price, snapshot: { ...price.snapshot, points: closes.map((close, index) => [`2026-11-2${index + 1}`, close] as [string, number]) },
       })),
       { ...peers, snapshot: { ...peers.snapshot, values: { ...peers.snapshot.values, [metric]: Object.fromEntries(peers.snapshot.companies.map(({ code }, index) => [code, index === 0 ? -4 : 0])) } } },
+      // Missing data: a metric no company reports, a statement line with no figure, a trend with no figure at all, and
+      // a series with only its base value.
+      { ...peers, snapshot: { ...peers.snapshot, values: { ...peers.snapshot.values, [metric]: Object.fromEntries(peers.snapshot.companies.map(({ code }) => [code, null])) } } },
+      ...[golden<"statement_chart">("w02")].map((item) => ({
+        ...item, snapshot: { ...item.snapshot, periods: item.snapshot.periods.map((period) => ({ ...period, metrics: { ...period.metrics, [item.snapshot.metrics[0]!.id]: null } })) },
+      })),
+      ...[golden<"financial_trend">("w03")].map((item) => ({
+        ...item, snapshot: { ...item.snapshot, periods: item.snapshot.periods.map((period) => ({ ...period, revenue: null, parentNetIncome: null })) },
+      })),
+      ...[golden<"relative_trend">("w06")].map((item) => ({
+        ...item, snapshot: { ...item.snapshot, series: item.snapshot.series.map((series, index) => index === 0 ? { ...series, values: series.values.map((_, at) => (at === 0 ? 100 : null)) } : series) },
+      })),
     ];
     for (const item of items) {
       const chart = chartHtml(item, "Edge");
