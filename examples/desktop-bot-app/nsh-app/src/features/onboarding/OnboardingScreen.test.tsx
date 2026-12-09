@@ -5,6 +5,7 @@ import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/
 import type { BoardView } from "../../../../src/host/conversation/types.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
+import { BUSY_REREAD_MS } from "../../store.ts";
 import { mainThread } from "../threads/testkit.ts";
 
 type Call = { method: string; params: any };
@@ -587,5 +588,101 @@ describe("OnboardingScreen (#2547)", () => {
     await app.waitFor("id:conversation-section");
     expect(count(calls, "bot.save")).toBe(1);
     expect(app.accessibility(`id:conv-bot-${savedBots[0]!.id}`)?.selected).toBe(true);
+  });
+
+  test("a mid-batch board.view refresh and error after Bot #1 saves keep onboarding mounted so retry finishes the team (R2, #2988)", async () => {
+    const calls: Call[] = [];
+    const roles: readonly RolePreset[] = [{ id: "writer" }, { id: "researcher" }];
+    const savedById = new Map<string, BotView>();
+    const savedBots = () => [...savedById.values()];
+    let boardReads = 0;
+    let researcherAttempts = 0;
+    let midBatchRefresh: Promise<void> | undefined;
+
+    const app = await open("./firstRunAll.fixture.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      clock: {},
+      modules: onboardingShell(calls, {
+        view: (params) => {
+          boardReads += 1;
+          // 3rd board.view simulates a hint-driven refresh failing mid-batch after Bot #1 saved.
+          if (boardReads === 3) {
+            throw Object.assign(new Error("Roster refresh failed"), { code: "method_failed" });
+          }
+          return {
+            bots: savedBots(),
+            roles,
+            models: CATALOG_MODELS,
+            groups: [],
+            needsYou: 0,
+            busy: boardReads < 3,
+            deviceName: "Studio Mac",
+            ...(params.botId !== null && savedById.has(params.botId) ? { ...mainThread(params.botId) } : {}),
+          };
+        },
+        device: () =>
+          makeDevice([
+            { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+          ]),
+        saveBot: async (profile) => {
+          if (profile.name === "Researcher") {
+            researcherAttempts += 1;
+            if (researcherAttempts === 1) {
+              midBatchRefresh = runMidBatchRefresh();
+              await midBatchRefresh;
+              throw Object.assign(new Error("Transient save failure"), { code: "method_failed" });
+            }
+          }
+          savedById.set(profile.id, {
+            ...profile,
+            archived: false,
+            state: "idle",
+            pendingApprovals: 0,
+            mainThreadId: `main:${profile.id}`,
+          });
+          return null;
+        },
+      }),
+    });
+
+    async function runMidBatchRefresh(): Promise<void> {
+      // Board refresh #2 sees Bot #1 saved (non-empty roster) while the batch is still running.
+      await app.clock!.runFor(BUSY_REREAD_MS);
+      await app.waitUntil(() => boardReads === 2);
+      await app.clock!.runFor(10);
+      expect(app.shows("id:onboarding-screen")).toBe(true);
+      // Board refresh #3 fails (setting boardView.error()); the active onboarding hold must keep the screen mounted.
+      await app.clock!.runFor(BUSY_REREAD_MS);
+      await app.waitUntil(() => boardReads === 3);
+      await app.clock!.runFor(10);
+      expect(app.shows("id:onboarding-screen")).toBe(true);
+    }
+
+    await app.waitFor("id:onboarding-cli-claude");
+    await app.press("id:onboarding-continue");
+    await app.waitUntil(() => midBatchRefresh !== undefined);
+    await midBatchRefresh;
+    await app.waitFor("id:onboarding-save-error");
+    expect(app.shows("id:onboarding-screen")).toBe(true);
+    expect(savedBots().map((bot) => bot.name)).toEqual(["Writer"]);
+
+    // Retry saves Writer (same id) and Researcher, recovers board.view, and enters Conversation with both Bots.
+    await app.press("id:onboarding-continue");
+    await app.waitFor("id:onboarding-screen", { state: "gone" });
+    await app.waitFor("id:conversation-section");
+
+    const saves = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; name: string });
+    const writerSaves = saves.filter((entry) => entry.name === "Writer");
+    const researcherSaves = saves.filter((entry) => entry.name === "Researcher");
+    expect(writerSaves).toHaveLength(2);
+    expect(researcherSaves).toHaveLength(2);
+    expect(writerSaves[0]!.id).toBe(writerSaves[1]!.id);
+    expect(researcherSaves[0]!.id).toBe(researcherSaves[1]!.id);
+    expect(savedBots().map((bot) => bot.name)).toEqual(["Writer", "Researcher"]);
+    expect(app.shows(`id:conv-bot-${writerSaves[0]!.id}`)).toBe(true);
+    expect(app.shows(`id:conv-bot-${researcherSaves[0]!.id}`)).toBe(true);
+    expect(app.accessibility(`id:conv-bot-${writerSaves[0]!.id}`)?.selected).toBe(true);
   });
 });

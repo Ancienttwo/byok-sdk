@@ -1639,11 +1639,14 @@ export const onboardingPending = () =>
 
 /** True on a first launch (no Bots ever created and no Pi key profile configured) until dismissed or settled. */
 export const showOnboarding = () => {
-  if (!hostReady() || onboardingDismissedSignal() || boardView.error() !== undefined) {
+  if (!hostReady() || onboardingDismissedSignal()) {
     return false;
   }
   if (onboardingHeldSignal()) {
     return true;
+  }
+  if (boardView.error() !== undefined) {
+    return false;
   }
   const view = boardView();
   return view !== undefined && view.bots.length === 0 && !view.models.some((model) => model.keyProfile);
