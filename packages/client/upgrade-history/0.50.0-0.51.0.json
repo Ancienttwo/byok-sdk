@@ -1,0 +1,763 @@
+{
+  "schemaVersion": 1,
+  "package": "@byok-sdk/client",
+  "from": {
+    "version": "0.50.0",
+    "snapshotSha256": "629df9ed7c6599a9e2161afcbeef507f6cc0a92179f7c33d3fdb524f72a46e4a"
+  },
+  "to": {
+    "version": "0.51.0",
+    "snapshotSha256": "b316cc034dda7e67959db555044f5f5171130f70281ee6458284c21437fdcb10"
+  },
+  "configFields": {
+    "status": "tracked",
+    "source": "packages/client/daemon-config.schema.json",
+    "owner": "#1094"
+  },
+  "entries": [
+    {
+      "id": "thread-overview-owner-input",
+      "impact": "additive",
+      "summary": "main's threads overview entries (ThreadOverviewEntry, threadOverview) carry latestOwnerInput: the owner's latest message written directly in that open thread after its opening request, excluding forwards. It is trimmed first when the ContextPack is over budget.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#main-sees-direct-thread-messages-2856",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
+        "export:@byok-sdk/bot-collaboration/rules#threadOverview"
+      ]
+    },
+    {
+      "id": "runtime-accounts",
+      "impact": "breaking",
+      "summary": "Several sign-ins per runtime (ADR-066). Daemon.accounts (RuntimeAccounts) adds, renews, renames, pauses, orders and removes managed Claude Code and Codex accounts, each in its own configuration directory under the store, by running the runtime's own login program; it stores no token. task.offer target.account (gated on the runtime-accounts device flag, harness capability accounts) runs that account; an unknown account is declined, an absent one runs the default sign-in. accountUsage({ configDir }) and runtimes.usage { accountId } read one account's quota. Bot threads (K8) run on the least used account of their AI (BotRuntimeAccess.accounts, Thread.account), stay on it, and an executor Turn whose account ran out of quota is resubmitted on another account of the same AI (retryOnAnotherAccount, Turn.accountRetries, sessionReset account_changed). Host-kit callers: QuotaMark carries account, resolveTurnExecution's providersFor returns AvailableProvider (with accounts) and it takes the Host clock's now (#2932: main runs on its coordinator's account pool too), and SessionResetReason gains account_changed.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#runtime-accounts-2885",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotRuntimeAccess",
+        "export:@byok-sdk/bot-collaboration/host-kit#BotProviderRuntimeAccess",
+        "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
+        "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+        "export:@byok-sdk/bot-collaboration/host-kit#Turn",
+        "export:@byok-sdk/bot-collaboration/host-kit#availableProviderModels",
+        "export:@byok-sdk/bot-collaboration/host-kit#availableProviders",
+        "export:@byok-sdk/bot-collaboration/host-kit#resolveTurnExecution",
+        "export:@byok-sdk/bot-collaboration/host-kit#retryOnAnotherAccount",
+        "export:@byok-sdk/bot-collaboration/host-kit#turnForIntent",
+        "export:@byok-sdk/bot-collaboration/host-kit#turnIntentKey",
+        "export:@byok-sdk/bot-collaboration/rules#SessionResetReason",
+        "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadSession",
+        "export:@byok-sdk/bot-collaboration/rules#syncTurn",
+        "export:@byok-sdk/client#ACCOUNT_LABEL_MAX",
+        "export:@byok-sdk/client#ClaudeAdapter",
+        "export:@byok-sdk/client#CodexAdapter",
+        "export:@byok-sdk/client#Daemon",
+        "export:@byok-sdk/client#RuntimeAccount",
+        "export:@byok-sdk/client#RuntimeAccountIdentity",
+        "export:@byok-sdk/client#RuntimeAccountStoreError",
+        "export:@byok-sdk/client#RuntimeAccounts",
+        "export:@byok-sdk/client#RuntimeAccountsOptions",
+        "export:@byok-sdk/client#RuntimeAccountsView",
+        "export:@byok-sdk/client#RuntimeAdapter",
+        "export:@byok-sdk/client#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/client#SIGN_IN_ARGS",
+        "export:@byok-sdk/client#SIGN_IN_ORIGINS",
+        "export:@byok-sdk/client#SIGN_IN_TIMEOUT_MS",
+        "export:@byok-sdk/client#SignInChange",
+        "export:@byok-sdk/client#SignInError",
+        "export:@byok-sdk/client#SignInPhase",
+        "export:@byok-sdk/client#SignInProcess",
+        "export:@byok-sdk/client#SignInSpawn",
+        "export:@byok-sdk/client#SignInTarget",
+        "export:@byok-sdk/client#SignInView",
+        "export:@byok-sdk/client#claudeKeychainService",
+        "export:@byok-sdk/client#signInUrl",
+        "export:@byok-sdk/client/adapters#ClaudeAdapter",
+        "export:@byok-sdk/client/adapters#CodexAdapter",
+        "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
+        "export:@byok-sdk/client/adapters#RuntimeAdapter",
+        "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
+        "export:@byok-sdk/cloud#AgentExecutionInputSchema",
+        "export:@byok-sdk/cloud#SealedAgentExecutionInputSchema",
+        "export:@byok-sdk/core#PresenceRuntimeCapabilities",
+        "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
+        "export:@byok-sdk/protocol#ConnHelloPayload",
+        "export:@byok-sdk/protocol#ExecutionTargetSchema",
+        "export:@byok-sdk/protocol#HarnessInfo",
+        "export:@byok-sdk/protocol#HarnessInventorySchema",
+        "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
+        "export:@byok-sdk/protocol#HostOfferSealedPayloadSchema",
+        "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
+        "export:@byok-sdk/protocol#PresencePublishRequestSchema",
+        "export:@byok-sdk/protocol#RUNTIME_ACCOUNTS_CAPABILITY",
+        "export:@byok-sdk/protocol#RuntimeAccountId",
+        "export:@byok-sdk/protocol#RuntimeAccountIdSchema",
+        "export:@byok-sdk/protocol#TaskOfferPayloadSchema",
+        "export:@byok-sdk/protocol#TaskOfferPlainPayloadSchema",
+        "export:@byok-sdk/protocol#TaskOfferSealedPayloadSchema",
+        "export:@byok-sdk/protocol#harnessSupportsTarget",
+        "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
+        "export:@byok-sdk/protocol/constants#RUNTIME_ACCOUNTS_CAPABILITY"
+      ]
+    },
+    {
+      "id": "skill-frontmatter-license",
+      "impact": "additive",
+      "summary": "SKILL.md frontmatter may also declare license; parseSkillFrontmatter returns it. Every other key is still refused.",
+      "migration": "docs/spec.md#skill-pack-delivery",
+      "items": [
+        "export:@byok-sdk/core#parseSkillFrontmatter"
+      ]
+    },
+    {
+      "id": "skill-pack-limits-office",
+      "impact": "additive",
+      "summary": "Skill packs and skill folders may hold 128 files and 4 MiB (was 64 and 1 MiB), path segments may start with an underscore, and double-quoted frontmatter values may escape quotes. A deployment that publishes a pack past the old limits needs devices on this release; older devices refuse it.",
+      "migration": "docs/spec.md#skill-pack-delivery",
+      "items": [
+        "export:@byok-sdk/core#SKILL_PACK_MAX_BYTES",
+        "export:@byok-sdk/core#SKILL_PACK_MAX_FILES"
+      ]
+    },
+    {
+      "id": "desktop-catalog-installs",
+      "impact": "breaking",
+      "summary": "Desktop Hosts expose tools.install, tools.installCancel, tools.installed and tools.uninstall. Catalog cards report the install plan and progress. Bridge version 29 is shared by the Host and shell in this release.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#tools-catalog-dependency-installation-2903",
+      "items": [
+        "behavior:desktop-catalog-installs"
+      ]
+    },
+    {
+      "id": "model-profile-sonnet",
+      "impact": "additive",
+      "summary": "MODEL_PROFILES gains the built-in logical model sonnet (Claude Code `sonnet`, tier deep, medium speed and cost); LOGICAL_MODEL_IDS lists it after opus. Hosts that build one thread provider per profile route offer claude:sonnet with no change.",
+      "migration": "https://github.com/Ancienttwo/byok-sdk/issues/2910",
+      "items": [
+        "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS"
+      ]
+    },
+    {
+      "id": "clear-other-store-enrollment",
+      "impact": "additive",
+      "summary": "After an operator explicitly chooses to discard another store's enrollment, pass replaceOtherStore: true to clearDeviceEnrollment and its read-only precheck. The clear removes the product's OS member entries, credential and any staged attempt. The store_not_bound error message names the option and the error code stays the same.",
+      "migration": "docs/device-setup.md#clearing-an-enrollment-without-running-the-daemon",
+      "items": [
+        "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
+        "export:@byok-sdk/client#clearDeviceEnrollment",
+        "export:@byok-sdk/client#inspectDeviceEnrollmentClear"
+      ]
+    },
+    {
+      "id": "k8-host-instruction",
+      "impact": "breaking",
+      "summary": "@byok-sdk/bot-collaboration BotCollaboration (BotOptions.execution, BotOptions.models, setModels): the instruction of each Bot execution template is now the Host's base instruction and follows K8's role prompt in every frozen Bot Turn instruction, on every runtime; before, K8 dropped it. Construction and setModels refuse a template whose instruction is not text, or whose instruction leaves a Cross-Bot Turn over instructionMaxBytes. Host action: put product guidance (or nothing) in the template instruction, and raise instructionMaxBytes when it is longer than a few hundred bytes. Host-kit botTurnInstruction takes hostInstruction so a sealed routine computes the same frame.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#host-base-instruction-2922",
+      "items": [
+        "behavior:k8-host-instruction"
+      ]
+    },
+    {
+      "id": "k8-host-instruction-surface",
+      "impact": "additive",
+      "summary": "host-kit BotTurnInstructionOptions gains hostInstruction (the Bot template's instruction, as sync uses it); BotCollaboration checks template instructions at construction and setModels.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#host-base-instruction-2922",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotCollaboration",
+        "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions"
+      ]
+    },
+    {
+      "id": "native-cli-thread-default",
+      "impact": "additive",
+      "summary": "RuntimeDetectResult and RuntimeObservation expose local subscriptionAuth for confirmed Claude Code and Codex sign-ins. DaemonRecord excludes this local fact. Hosts can pass it through BotRuntimeAccess.defaultAccountSubscription to enumerate the native default template with unknown quota.",
+      "migration": "docs/spec.md#k8-model-profiles-and-provider-selection-adr-064",
+      "items": [
+        "export:@byok-sdk/client#DaemonRecord",
+        "export:@byok-sdk/client#RuntimeDetectResult",
+        "export:@byok-sdk/client#RuntimeObservation",
+        "export:@byok-sdk/client/adapters#RuntimeDetectResult",
+        "export:@byok-sdk/client/adapters#RuntimeObservation"
+      ]
+    },
+    {
+      "id": "native-cli-thread-provider-profile",
+      "impact": "breaking",
+      "summary": "In @byok-sdk/bot-collaboration/host-kit, availableProviders and availableProviderModels can return a native CLI default with an unclassified profile. Narrow profile.status before reading model-specific fields. assignThreadProviders accepts the same candidates.",
+      "migration": "docs/spec.md#k8-model-profiles-and-provider-selection-adr-064",
+      "items": [
+        "export:@byok-sdk/bot-collaboration/host-kit#assignThreadProviders"
+      ]
+    },
+    {
+      "id": "k8-ledger-v10",
+      "impact": "breaking",
+      "acceptance": "reject",
+      "summary": "K8 ledger format 10 removes request origin from inputs, Turns and thread reports. Keep the previous ledger for rollback and start a new ledger for this release.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#request-origin-removal-2938",
+      "items": [
+        "store:bot-collaboration-ledger"
+      ]
+    },
+    {
+      "id": "request-origin-api",
+      "impact": "breaking",
+      "summary": "RequestOrigin and cloud-specific options, output fields and typed refusals are removed. Omit origin from SDK input, offer options and authorization, and use the ordinary owner path. Both hosts of an L/H switch must use export version 5. The former cloud decline code uses the existing open wire vocabulary.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#request-origin-removal-2938",
+      "items": [
+        "export:@byok-sdk/bot-collaboration#BotOptions",
+        "export:@byok-sdk/bot-collaboration/host-kit#Command",
+        "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusal",
+        "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusalCode",
+        "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
+        "export:@byok-sdk/bot-collaboration/rules#InputFields",
+        "export:@byok-sdk/bot-collaboration/rules#ThreadReport",
+        "export:@byok-sdk/bot-collaboration/rules#TurnOriginPolicy",
+        "export:@byok-sdk/bot-collaboration/rules#addTurn",
+        "export:@byok-sdk/bot-collaboration/rules#seatTurn",
+        "export:@byok-sdk/client#DaemonConfig",
+        "export:@byok-sdk/client#DaemonOfferOptions",
+        "export:@byok-sdk/client#RequestOrigin",
+        "export:@byok-sdk/client#ToolAuthorizationTask",
+        "export:@byok-sdk/client#createAutoToolAuthorizationGate",
+        "export:@byok-sdk/protocol#DECLINE_CODES",
+        "export:@byok-sdk/protocol#RequestOrigin",
+        "export:@byok-sdk/protocol#TaskDeclinePayload"
+      ]
+    },
+    {
+      "id": "desktop-permissions-owner",
+      "impact": "breaking",
+      "summary": "The desktop Host permissions bridge removes updateOrigin, resetOrigin and the origin rules and allowedOrigins fields from permissions.view. Ship the corresponding renderer and shell with the Host at bridge version 29. Start fresh for permissions.json schema 2 and reapply any per-tool choices.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#request-origin-removal-2938",
+      "items": [
+        "behavior:desktop-permissions-owner"
+      ]
+    },
+    {
+      "id": "hosted-collaboration-v9",
+      "impact": "breaking",
+      "summary": "The hosted-bot-collaboration example PostgreSQL store refuses scope rows below version 9. Use a fresh scope or a matching-version switch export.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#request-origin-removal-2938",
+      "items": [
+        "behavior:hosted-collaboration-v9"
+      ]
+    },
+    {
+      "id": "desktop-bridge-v29",
+      "impact": "breaking",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 29. Ship both together and update custom bridge clients for several accounts per AI (agents.signInStart accountId/add, agents.rename, agents.setPaused, agents.remove; the agents domain forwards sign-in to daemon.accounts), the Tools catalog (tools.catalog, tools.add) and the needs_program import status.",
+      "migration": "docs/releases/host-upgrade-0.51.0.md#desktop-bridge-version-29-2885-2896",
+      "items": [
+        "behavior:desktop-bridge-v29"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "item": "export:@byok-sdk/bot-collaboration#BotCollaboration",
+      "change": "changed",
+      "entry": "k8-host-instruction-surface"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration#BotOptions",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration#BotRuntimeAccess",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotProviderRuntimeAccess",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#BotTurnInstructionOptions",
+      "change": "changed",
+      "entry": "k8-host-instruction-surface"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#CollaborationState",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Command",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusal",
+      "change": "removed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#PermissionRefusalCode",
+      "change": "removed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#SWITCH_EXPORT_VERSION",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Thread",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#Turn",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#assignThreadProviders",
+      "change": "changed",
+      "entry": "native-cli-thread-provider-profile"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#availableProviderModels",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#availableProviders",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#resolveTurnExecution",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#retryOnAnotherAccount",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#turnForIntent",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/host-kit#turnIntentKey",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#InputFields",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#SessionResetReason",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#SyncOptions",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadOverviewEntry",
+      "change": "changed",
+      "entry": "thread-overview-owner-input"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadReport",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#ThreadSession",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#TurnOriginPolicy",
+      "change": "removed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#addTurn",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#seatTurn",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#syncTurn",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/bot-collaboration/rules#threadOverview",
+      "change": "changed",
+      "entry": "thread-overview-owner-input"
+    },
+    {
+      "item": "export:@byok-sdk/client#ACCOUNT_LABEL_MAX",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#ClaudeAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#CodexAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#Daemon",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#DaemonConfig",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/client#DaemonOfferOptions",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/client#DaemonRecord",
+      "change": "changed",
+      "entry": "native-cli-thread-default"
+    },
+    {
+      "item": "export:@byok-sdk/client#DeviceEnrollmentClearErrorCode",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
+      "item": "export:@byok-sdk/client#RequestOrigin",
+      "change": "removed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccount",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccountIdentity",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccountStoreError",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccounts",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccountsOptions",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAccountsView",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeAdapterDescriptor",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeDetectResult",
+      "change": "changed",
+      "entry": "native-cli-thread-default"
+    },
+    {
+      "item": "export:@byok-sdk/client#RuntimeObservation",
+      "change": "changed",
+      "entry": "native-cli-thread-default"
+    },
+    {
+      "item": "export:@byok-sdk/client#SIGN_IN_ARGS",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SIGN_IN_ORIGINS",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SIGN_IN_TIMEOUT_MS",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInChange",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInError",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInPhase",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInProcess",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInSpawn",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInTarget",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#SignInView",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#ToolAuthorizationTask",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/client#claudeKeychainService",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client#clearDeviceEnrollment",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
+      "item": "export:@byok-sdk/client#createAutoToolAuthorizationGate",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/client#inspectDeviceEnrollmentClear",
+      "change": "changed",
+      "entry": "clear-other-store-enrollment"
+    },
+    {
+      "item": "export:@byok-sdk/client#signInUrl",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#ClaudeAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#CodexAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAccountUsageOptions",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdapter",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeAdapterDescriptor",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeDetectResult",
+      "change": "changed",
+      "entry": "native-cli-thread-default"
+    },
+    {
+      "item": "export:@byok-sdk/client/adapters#RuntimeObservation",
+      "change": "changed",
+      "entry": "native-cli-thread-default"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#AgentExecutionInputSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/cloud#SealedAgentExecutionInputSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/core#PresenceRuntimeCapabilities",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/core#SKILL_PACK_MAX_BYTES",
+      "change": "changed",
+      "entry": "skill-pack-limits-office"
+    },
+    {
+      "item": "export:@byok-sdk/core#SKILL_PACK_MAX_FILES",
+      "change": "added",
+      "entry": "skill-pack-limits-office"
+    },
+    {
+      "item": "export:@byok-sdk/core#parseSkillFrontmatter",
+      "change": "changed",
+      "entry": "skill-frontmatter-license"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#CAPABILITY_FLAGS",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ConnHelloPayload",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#DECLINE_CODES",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#ExecutionTargetSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessInfo",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HarnessInventorySchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HostOfferPlainPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#HostOfferSealedPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#LOGICAL_MODEL_IDS",
+      "change": "changed",
+      "entry": "model-profile-sonnet"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MESSAGE_PAYLOAD_SCHEMAS",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#PresencePublishRequestSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RUNTIME_ACCOUNTS_CAPABILITY",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RequestOrigin",
+      "change": "removed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RuntimeAccountId",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#RuntimeAccountIdSchema",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskDeclinePayload",
+      "change": "changed",
+      "entry": "request-origin-api"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskOfferPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskOfferPlainPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#TaskOfferSealedPayloadSchema",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#harnessSupportsTarget",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#CAPABILITY_FLAGS",
+      "change": "changed",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#RUNTIME_ACCOUNTS_CAPABILITY",
+      "change": "added",
+      "entry": "runtime-accounts"
+    },
+    {
+      "item": "store:bot-collaboration-ledger",
+      "change": "changed",
+      "before": "k4=1 k8=9 ddl-sha256=10c5abc21474e995",
+      "after": "k4=1 k8=10 ddl-sha256=10c5abc21474e995",
+      "entry": "k8-ledger-v10"
+    }
+  ]
+}

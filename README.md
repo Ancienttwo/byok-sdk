@@ -7,12 +7,13 @@ composition over Postgres and R2.
 
 ## Release status
 
-**0.51.0 is in preparation** (2026-12-08, UTC). It keeps wire v9.
+**0.51.0 is published** on npm `latest` on 2026-12-09 (UTC) for all ten
+public packages. It keeps wire v9.
 K8 ledger format 10, hosted store version 9 and switch export version 5
 remove request origin. Hosts provision fresh K8 stores and upgrade the desktop
 Host and shell together for bridge 29. The upgrade manifest has nine
 breaking and seven additive entries.
-[0.51.0 candidate notes](docs/releases/v0.51.0.md) ·
+[0.51.0 release notes](docs/releases/v0.51.0.md) ·
 [Host upgrade checklist](docs/releases/host-upgrade-0.51.0.md)
 
 **0.50.0 is published** on npm `latest` on 2026-12-08 (UTC) for all ten
@@ -188,8 +189,9 @@ Another earlier stable release is **0.30.2** for all nine packages. See the
 notes do not say that 0.30.2, or a Host on it, is ready for production; the
 product loop gate (#977) moves to 0.34.0 with the Host upgrade checklist.
 
-A registry read on 2026-12-08 (UTC) shows `latest` **0.50.0** for all ten
-packages in the release train. The registry lists 0.49.0 (2026-12-07, UTC),
+A registry read on 2026-12-09 (UTC) shows `latest` **0.51.0** for all ten
+packages in the release train. The registry lists 0.50.0 (2026-12-08, UTC),
+0.49.0 (2026-12-07, UTC),
 0.48.0 (2026-11-29, UTC),
 0.42.0 (2026-11-13, UTC), the first
 publication of `@byok-sdk/bot-collaboration`, and 0.41.0 (2026-11-09, UTC), 0.40.0 (2026-11-08, UTC), 0.39.0 (2026-11-06, UTC), 0.38.0 and 0.37.0 (2026-11-04, UTC), 0.36.0 (2026-11-03, UTC), 0.35.0 and 0.34.0 (2026-11-02, UTC), 0.33.0 and 0.32.0 (2026-11-01, UTC), 0.31.0 (2026-10-29,
@@ -211,8 +213,7 @@ changes server, cloud, client and keys APIs.
 [Release notes](docs/releases/v0.27.0.md) describe the changes since 0.26.1
 and the Host upgrade and migration steps.
 
-Versioned install examples below name the 0.51.0 candidate. Use accepted
-candidate tarballs for validation. The stable npm release is 0.50.0.
+Versioned install examples below name 0.51.0, the stable npm release.
 The historical `rc` publication is **0.27.0-rc.2** / keys **0.12.0-rc.2**; see its
 [publication record](docs/releases/v0.27.0-rc.2-publication.md).
 
@@ -289,7 +290,7 @@ and the keys SQLite profile schema; then **0.17.0** with keys **0.4.3**
 
 The published 0.23.0 train, like 0.22.0, uses unmodified official
 `@earendil-works/pi-coding-agent@0.87.1` and its attested sibling closure;
-the 0.51.0 candidate and stable 0.50.0 and 0.49.0 pin 1.8.0. Stable 0.48.0 pins 1.7.0. Stable 0.46.0, 0.46.1, 0.47.0 and 0.47.1 pin 1.6.0; stable 0.42.0 through 0.45.1 pin 1.5.2; stable 0.37.0, 0.38.0 and 0.39.0 pin 1.5.0; 1.4.0 ships in stable 0.30.1 through 0.36.0; 1.3.0 ships in stable 0.28.x, 0.29.0 and 0.30.0; 1.2.0 ships in stable 0.27.0 and its published RCs; 1.1.0 ships in stable 0.25.0, 0.26.x and their published RCs.
+stable 0.49.0 through 0.51.0 pin 1.8.0. Stable 0.48.0 pins 1.7.0. Stable 0.46.0, 0.46.1, 0.47.0 and 0.47.1 pin 1.6.0; stable 0.42.0 through 0.45.1 pin 1.5.2; stable 0.37.0, 0.38.0 and 0.39.0 pin 1.5.0; 1.4.0 ships in stable 0.30.1 through 0.36.0; 1.3.0 ships in stable 0.28.x, 0.29.0 and 0.30.0; 1.2.0 ships in stable 0.27.0 and its published RCs; 1.1.0 ships in stable 0.25.0, 0.26.x and their published RCs.
 The maintained fork is retired from this train; 0.21.0 remains the historical
 fork-based release. Release SemVer is observability only;
 protocol intersection and advertised capabilities remain the execution gates.
