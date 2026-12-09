@@ -77,26 +77,37 @@ describe('license gate', () => {
     assert.throws(() => licenseInventory(options), /stage\/host\/native\/addon.node ships in no package/);
   });
 
-  it('writes package license files and NOTICE, holds MIT text, lists first-party files, and refuses missing license texts', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'byok-notices-'));
-    roots.push(root);
+  it('writes package and mapped license files and NOTICE, holds MIT text, lists first-party files, and refuses missing license texts', () => {
+    const repo = mkdtempSync(path.join(tmpdir(), 'byok-notices-'));
+    roots.push(repo);
+    const root = path.join(repo, 'app');
+    const localLicenses = new Map([['.', write(repo, 'LICENSE', 'Repository Apache text')]]);
+    const app = { name: 'app', version: '1.0.0', license: 'Apache-2.0' };
+    write(root, 'package.json', app);
     write(root, 'a/package.json', { name: 'a', version: '1.0.0', license: 'Apache-2.0' });
     write(root, 'a/LICENSE', 'Apache text');
     write(root, 'a/NOTICE', 'a notice');
     write(root, 'b/package.json', { name: 'b', version: '2.0.0', license: 'MIT', author: 'B Author' });
     write(root, 'c/package.json', { name: 'c', version: '3.0.0', license: 'BlueOak-1.0.0' });
+    const d = { name: 'd', version: '4.0.0', license: 'Apache-2.0' };
+    write(root, 'd/package.json', d);
     const node = { version: 'v24.0.0', licenseFile: write(root, 'node/LICENSE', 'Node.js license and bundled licenses') };
-    const packages = [{ name: 'a', version: '1.0.0', license: 'Apache-2.0', where: 'a' }, { name: 'b', version: '2.0.0', license: 'MIT', where: 'b' }];
+    const packages = [{ ...app, where: '.' }, { name: 'a', version: '1.0.0', license: 'Apache-2.0', where: 'a' },
+      { name: 'b', version: '2.0.0', license: 'MIT', where: 'b' }];
 
     const nsh = { crates: [], systemLibraries: [], embedded: [] };
-    const text = noticesText({ root, packages, node, firstParty: ['host'], nsh });
+    const options = { root, packages, node, firstParty: ['host'], nsh, localLicenses };
+    const text = noticesText(options);
+    assert.match(text, /\napp@1\.0\.0\nLicense: Apache-2\.0\n=+\n--- LICENSE ---\nRepository Apache text\n/);
     for (const fragment of ['\na@1.0.0\n', '--- LICENSE ---\nApache text', '--- NOTICE ---\na notice', '\nb@2.0.0\n',
       'Author (package.json): B Author', 'Permission is hereby granted, free of charge', '\nNode.js v24.0.0\n', 'Node.js license and bundled licenses']) {
       assert.ok(text.includes(fragment), fragment);
     }
     assert.match(text, /First-party files in resources\/host\/.*\n=+\nhost\n/);
-    assert.throws(() => noticesText({ root, node, firstParty: [], nsh, packages: [...packages, { name: 'c', version: '3.0.0', license: 'BlueOak-1.0.0', where: 'c' }] }),
+    assert.throws(() => noticesText({ ...options, packages: [...packages, { name: 'c', version: '3.0.0', license: 'BlueOak-1.0.0', where: 'c' }] }),
       /c@3.0.0 "BlueOak-1.0.0"/);
+    assert.throws(() => noticesText({ ...options, packages: [...packages, { ...d, where: 'd' }] }),
+      /d@4\.0\.0 "Apache-2\.0"/);
   });
 
   it('takes Node’s LICENSE from the release layout of the real binary and refuses a missing or foreign one', () => {

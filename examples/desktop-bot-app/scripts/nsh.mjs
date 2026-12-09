@@ -1197,6 +1197,7 @@ async function runPackage(args, pin) {
   const { packageLayout, runDesktopPackage } = await import('./package/nsh-package.mjs');
   await runDesktopPackage(args, {
     root: DESKTOP_APP_DIR,
+    localLicenses: new Map([['.', join(REPO_ROOT, 'LICENSE')]]),
     readConfig: env => packageConfig(JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8')), env),
     async packageShell({ config, project, ...options }) {
       const bin = await ensurePinnedNsh(pin);
