@@ -9,7 +9,7 @@ use nsh_updater::install::{Installation, Staged};
 use serde_json::Value;
 
 use super::APP_ID;
-use super::storage::{FileLock, STAGED, VerifiedArchive};
+use super::storage::{FileLock, VerifiedArchive, current_stage_directory};
 
 #[path = "journal.rs"]
 mod journal;
@@ -185,25 +185,24 @@ impl InstallLayout {
     ) -> io::Result<NativeInstaller> {
         self.verify_archive(archive.reader())?;
         let old_digest = self.install_digest(&self.root, &current)?;
-        let name = self.root.file_name().expect("installation root has a name");
-        let mut scratch_name = std::ffi::OsString::from(format!("{STAGED}{}-", std::process::id()));
-        scratch_name.push(name);
-        let scratch = self.root.with_file_name(scratch_name);
-        match fs::symlink_metadata(&scratch) {
-            // Pinned stage() deletes this exact name unconditionally. Keep an
-            // unproven leftover intact instead of letting upstream remove it.
-            Ok(_) => {
-                return Err(io::Error::other(
-                    "This process's staging path already exists",
-                ));
-            }
-            Err(err) if err.kind() == io::ErrorKind::NotFound => (),
-            Err(err) => return Err(err),
+        // The install lock covers both scans and staging. NSH chooses the sequence
+        // internally and removes a collision before creating its scratch directory.
+        if current_stage_directory(&self.root)?.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "This process already has a staging path for the installation",
+            ));
         }
         let staged = installation
             .stage(&archive.descriptor_path()?)
             .map_err(io::Error::other)?;
-        let staged_root = scratch.join(name);
+        let scratch = current_stage_directory(&self.root)?
+            .ok_or_else(|| io::Error::other("NSH did not create a staging directory"))?;
+        if !fs::symlink_metadata(&scratch)?.is_dir() {
+            return Err(io::Error::other("Invalid NSH staging directory"));
+        }
+        let staged_root =
+            scratch.join(self.root.file_name().expect("installation root has a name"));
         let target_digest = self.install_digest(&staged_root, &target)?;
         Ok(NativeInstaller {
             staged,

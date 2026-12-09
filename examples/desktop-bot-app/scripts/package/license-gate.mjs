@@ -96,7 +96,22 @@ export function rustPermissive(expression) {
 }
 
 /** Join the actual Cargo build's package IDs to its locked source metadata. */
-export function rustLicenseInventory({ metadata, artifactIds, runnerManifest, localLicenses = new Map() }) {
+function originalRustPackage(pkg, runner, readOrigin) {
+  const generated = path.join(path.dirname(path.dirname(runner)), 'app-crates', pkg.name, 'Cargo.toml');
+  if (pkg.source !== null || realpathSync(pkg.manifest_path) !== generated) return pkg;
+
+  // NSH retargets dependencies into generated manifests without their license metadata.
+  const sourceDir = readFileSync(path.join(path.dirname(generated), 'nsh-source-dir'), 'utf8');
+  const manifest = realpathSync(path.join(sourceDir, 'Cargo.toml'));
+  const original = readOrigin(manifest).packages.find(candidate => candidate.manifest_path === manifest);
+  if (original?.name !== pkg.name || original.version !== pkg.version
+    || !pkg.targets.every(target => original.targets.some(source => source.src_path === target.src_path))) {
+    throw new Error(`License gate: retargeted crate does not match its source package: ${generated}`);
+  }
+  return original;
+}
+
+export function rustLicenseInventory({ metadata, artifactIds, runnerManifest, localLicenses = new Map(), readOrigin }) {
   const runner = realpathSync(runnerManifest);
   const packages = new Map(metadata.packages.map(pkg => [pkg.id, pkg]));
   const built = [...new Set(artifactIds)].map(id => {
@@ -106,16 +121,19 @@ export function rustLicenseInventory({ metadata, artifactIds, runnerManifest, lo
   });
   const generatedRunner = built.find(pkg => pkg.source === null && realpathSync(pkg.manifest_path) === runner);
   if (!generatedRunner || built.length < 2) throw new Error(`License gate: no Mixed release artifacts for ${runner}`);
-  return built.filter(pkg => pkg !== generatedRunner).map(pkg => ({
-    name: pkg.name,
-    version: pkg.version,
-    license: pkg.license,
-    where: path.dirname(pkg.manifest_path),
-    source: pkg.source,
-    repository: pkg.repository,
-    licenseFile: pkg.source === null ? localLicenses.get(pkg.manifest_path) ?? pkg.license_file : pkg.license_file,
-    authors: cargoAuthors(pkg, metadata.packages),
-  })).sort((a, b) => compare(a.name, b.name) || compare(a.version, b.version) || compare(a.source ?? '', b.source ?? ''));
+  return built.filter(pkg => pkg !== generatedRunner).map(pkg => {
+    const original = originalRustPackage(pkg, runner, readOrigin);
+    return {
+      name: pkg.name,
+      version: pkg.version,
+      license: original.license,
+      where: path.dirname(original.manifest_path),
+      source: pkg.source,
+      repository: original.repository,
+      licenseFile: original.source === null ? localLicenses.get(original.manifest_path) ?? original.license_file : original.license_file,
+      authors: cargoAuthors(original, metadata.packages),
+    };
+  }).sort((a, b) => compare(a.name, b.name) || compare(a.version, b.version) || compare(a.source ?? '', b.source ?? ''));
 }
 
 function cargoAuthors(pkg, packages) {
@@ -126,9 +144,10 @@ function cargoAuthors(pkg, packages) {
 }
 
 // Read metadata against the generated workspace's Cargo.lock. The runner build uses --locked too.
-export function readCargoMetadata(manifestPath, { cargoBin, env, locked }) {
+export function readCargoMetadata(manifestPath, { cargoBin, env, locked, noDeps }) {
   const args = ['metadata', '--format-version', '1', '--manifest-path', manifestPath];
   if (locked) args.push('--locked');
+  if (noDeps) args.push('--no-deps');
   return JSON.parse(execFileSync(cargoBin, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env }));
 }
 
