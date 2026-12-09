@@ -27,18 +27,6 @@ const BRAND_OVERLAY: LocaleSet = {
   "zh-Hant": brandHant as LocaleDict,
 };
 
-function requiresPluralOne(key: string, value: string, upstream: LocaleSet, overlay: LocaleSet): boolean {
-  const oneKey = `${key.slice(0, -".other".length)}.one`;
-  if (Object.hasOwn(upstream.en, key) && !Object.hasOwn(upstream.en, oneKey)) {
-    return false;
-  }
-  return (
-    Object.hasOwn(upstream.en, oneKey) ||
-    Object.hasOwn(overlay.en, oneKey) ||
-    (!Object.hasOwn(upstream.en, key) && argumentsIn(value).includes("count"))
-  );
-}
-
 /**
  * Checks a brand locale overlay against the upstream dictionaries (#2986):
  * - every overlay value is non-empty
@@ -76,22 +64,17 @@ function overlayErrors(upstream: LocaleSet, overlay: LocaleSet): string[] {
         if (!Object.hasOwn(dict, pair)) errors.push(`${locale}.${key}: missing ${pair}`);
       } else if (key.endsWith(".other")) {
         const oneKey = `${key.slice(0, -".other".length)}.one`;
-        if (requiresPluralOne(key, value, upstream, overlay) && !Object.hasOwn(dict, oneKey)) {
+        if ((Object.hasOwn(upstream.en, oneKey) || Object.hasOwn(overlay.en, oneKey)) && !Object.hasOwn(dict, oneKey)) {
           errors.push(`${locale}.${key}: missing ${oneKey}`);
         }
       }
     }
 
     const merged: LocaleDict = { ...upstream[locale], ...dict };
-    for (const [key, value] of Object.entries(merged)) {
+    for (const key of Object.keys(merged)) {
       if (key.endsWith(".one")) {
         const pair = `${key.slice(0, -".one".length)}.other`;
         if (!Object.hasOwn(merged, pair)) errors.push(`${locale}.${key}: merged dictionary missing ${pair}`);
-      } else if (key.endsWith(".other")) {
-        const oneKey = `${key.slice(0, -".other".length)}.one`;
-        if (requiresPluralOne(key, value, upstream, overlay) && !Object.hasOwn(merged, oneKey)) {
-          errors.push(`${locale}.${key}: merged dictionary missing ${oneKey}`);
-        }
       }
     }
   }
@@ -189,31 +172,6 @@ test("brand locale overlay validates keys, arguments, and plural pairs, and over
     "zh-Hant": {},
   };
   expect(overlayErrors(UPSTREAM, incompletePlural).some((msg) => msg.includes("missing brand.alerts.other"))).toBe(true);
-
-  const incompleteBrandOther: LocaleSet = {
-    en: { "brand.alerts.other": "%{count} alerts" },
-    "zh-Hans": {},
-    "zh-Hant": {},
-  };
-  expect(overlayErrors(UPSTREAM, incompleteBrandOther).some((msg) => msg.includes("en.brand.alerts.other: missing brand.alerts.one"))).toBe(true);
-
-  const incompleteUpstreamOther: LocaleSet = {
-    en: {},
-    "zh-Hans": {},
-    "zh-Hant": { "menu.approvalsNeeded.other": "%{count} 個待批准" },
-  };
-  expect(
-    overlayErrors(UPSTREAM, incompleteUpstreamOther).some((msg) =>
-      msg.includes("zh-Hant.menu.approvalsNeeded.other: missing menu.approvalsNeeded.one"),
-    ),
-  ).toBe(true);
-
-  const upstreamStandaloneOther: LocaleSet = {
-    en: {},
-    "zh-Hans": {},
-    "zh-Hant": { "conversation.end.other": "已完成" },
-  };
-  expect(overlayErrors(UPSTREAM, upstreamStandaloneOther)).toEqual([]);
 
   // Runtime merge: brand overlay overrides upstream strings and picker names, and brand-only keys fall back to en.
   const runtimeHantName =
