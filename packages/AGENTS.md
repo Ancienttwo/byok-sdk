@@ -33,3 +33,15 @@
 - `tasks/current.md` is the ignored local derived status read model; it is not a live lock or task source.
 - `tasks/todos.md` is the deferred-goal ledger; current execution slices stay in the active plan's `## Task Breakdown`.
 <!-- END ARCHITECTURE CONTRACT -->
+
+<!-- BEGIN ARCHCONTEXT AGENT CONTEXT id="capability.sdk.sdk-root" rendererVersion="archcontext.agent-context-renderer/v2" outputDigest="sha256:caafe642fa8e7b94a53c605e9dd18f597952976596c6593d6443a2219c2eb12b" -->
+# Agent Context: SDK Root
+
+- id: `capability.sdk.sdk-root`
+- kind: `capability`
+- summary: Owns the BYOK SDK workspace packages: the wire and store contracts, the coordination kernel, the Host compositions, the device daemon, key custody, the Durable Object host and the private conformance suites.
+- source.include: `packages/**`
+- extensions.lspProfile: `typescript-lsp`
+- extensions.verification: `bun run build`, `bun run typecheck`, `bun run test`, `bun run check:api-surface`, `bun run check:version-authority`
+- extensions digest: sha256:0c0b3fec6f00061193cb42490ba9b5b22e44d691077ebe69ef7b1e557d926885
+<!-- END ARCHCONTEXT AGENT CONTEXT id="capability.sdk.sdk-root" -->

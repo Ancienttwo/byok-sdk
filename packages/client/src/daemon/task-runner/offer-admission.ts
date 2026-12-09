@@ -2,7 +2,7 @@
 // sealed offers (see ./support.ts for how a member module runs).
 import path from 'node:path';
 import { offerSelectionViolation, requiredReceiverCapabilities, type Envelope, type SealedDeclineCode, type TaskDeclineCode } from '@byok-sdk/protocol';
-import { AgentHomeBusyError, AgentHomeResolutionError, type AgentRef } from '../../agent-home.js';
+import { AgentHomeBusyError, AgentHomeResolutionError, type AgentHomeExecutionLeaseManager, type AgentHomeLayout, type AgentRef } from '../../agent-home.js';
 import { isReaderRunName, type AgentHomeAccessMode } from '../../agent-home-readers.js';
 import { SkillRegistry, type ResolvedSkillSnapshot } from '../skill-registry.js';
 import type { OfferPhaseContext } from './support.js';
@@ -99,7 +99,11 @@ export async function reserveOfferHome(
   const limit = readerAttempt ? this['maxConcurrentReaderAttemptsPerAgentHome'] : 1;
   let canonicalHome: string;
   try {
-    canonicalHome = await this['deps'].agentHome!.layout.canonicalHomePath(agentRef);
+    // The typed locals below keep these Agent home calls visible to the code-facts
+    // index, which does not resolve a member call through `this['deps']`; the
+    // architecture flow proof `flow.sdk.offer-home-admission` binds them.
+    const layout: AgentHomeLayout = this['deps'].agentHome!.layout;
+    canonicalHome = await layout.canonicalHomePath(agentRef);
   } catch (error) {
     decline({
       reason: `Agent home admission failed: ${outboundErrorMessage(error)}`,
@@ -112,7 +116,8 @@ export async function reserveOfferHome(
   }
   if (admissionWithdrawn()) return undefined;
   const reservationKey = `${homeAccess}\0${canonicalHome}`;
-  const countHome = (): number => this['deps'].agentHome!.executionLeaseManager.activeAttemptCount(canonicalHome, homeAccess)
+  const leases: AgentHomeExecutionLeaseManager = this['deps'].agentHome!.executionLeaseManager;
+  const countHome = (): number => leases.activeAttemptCount(canonicalHome, homeAccess)
     + (this['homeReservations'].get(reservationKey) ?? 0);
   let active = countHome();
   // A daemon that is stopping never parks an offer: `stopAcceptingOffers`

@@ -1,11 +1,11 @@
 {
-  "schemaVersion": "archcontext.architecture-docs-projection-manifest/v3",
+  "schemaVersion": "archcontext.architecture-docs-projection-manifest/v4",
   "rendererVersion": "archcontext.docs-renderer/v6",
   "profile": "repo-harness/v1",
   "layoutVersion": "archcontext.docs-layout/v1",
-  "generatedFrom": {"codeGraphPackage":"@colbymchenry/codegraph","codeGraphVersion":"1.6.2"},
+  "generatedFrom": {"codeGraphPackage":"@colbymchenry/codegraph","codeGraphVersion":"1.6.4"},
   "semanticBaseline": {
-    "modelDigest": "sha256:99060fb3afc3ca083a4a2f629f9dda582f14095936648d26b090aef467715afc",
+    "modelDigest": "sha256:34c0ac8f6cd3131b180f5a4b846e874a6192bd710e984e6c702da7007c745554",
     "capabilities": [
       {
         "capabilityId": "capability.sdk.sdk-root",
@@ -16,6 +16,7 @@
           "component.sdk.client-execution",
           "component.sdk.client-service",
           "component.sdk.client-session",
+          "module.sdk.bot-collaboration",
           "module.sdk.client",
           "module.sdk.cloud",
           "module.sdk.cloud-dataplane",
@@ -26,32 +27,39 @@
           "module.sdk.protocol",
           "module.sdk.server",
           "module.sdk.testkit",
-          "module.sdk.ui-runtime"
+          "module.sdk.ui-runtime",
+          "module.sdk.watch-worker"
         ],
-        "semanticFingerprint": "sha256:b167f85c668def774066c98b3c875d9ef329fd1040fc281114cf43ae32a57467",
-        "flowProofFingerprint": "sha256:76cb17d70ce85ecbbaaa422cb11fe6f8756f5b803218001941f6e701ca207c36",
+        "semanticFingerprint": "sha256:4c6ef12afa66a863795dc34dd9fa3cb0308e3c8481dc7eafb6506037dab14992",
+        "flowProofFingerprint": "sha256:3f7970c2d4156acc54b5992f3c1f0785be09364e4753fea8baa25f3937621c4b",
         "proofStatus": {
           "p1": "proven",
           "p2": "proven"
         },
         "facets": {
-          "constraints": "sha256:6ecdce68936a4017394c083f8878ad2547d74a5671e7f7d5ed326784dcb4ed80",
-          "entrypoints": "sha256:adf108cbe3e33dc88c08b362f3f0b4656b06a388f5cc27595ffc4ba9bcc26112",
-          "interfaces": "sha256:4802b7f911d31751b674f8f5941b8ad147e7cb95a0d18ffaa3153f79a8bae1ea",
-          "lifecycle": "sha256:1b26d338a06f7e2ba4dc1c15026ab44e465f3a96e4b604168329d8076ba7b79c",
-          "names": "sha256:74e959abdb9d961295c257cf65b8efd6b68f2dfee08e290dd2aadd324e8bb5cb",
-          "ownership": "sha256:fc6c0fc104b2c732e263ef71dc159b60702744b3023b4abef689c4dfdcec5f8a",
-          "placement": "sha256:78b41212de38c0c83ebdb749e79aad7afe41e7f9b38f960ba5a17d0ce0a611b4",
-          "relations": "sha256:64af36a0ff40e34e452f324ec0e4cec070f6f170c4b516a2b1683ae17d009d83",
-          "responsibilities": "sha256:ed361be4b854daa16d5c8cb8b502761db0bd0a3d806c7527ead7bd5a55c20c01",
-          "riskBoundaries": "sha256:97daa10bb88a9b7293600ace19502f11a64923bfe923d144d13d7479cf41c67c"
+          "constraints": "sha256:bb9445c2ec6f8e23bcefd841585b9d644c80f1011b88c354671e5c37c6890ea6",
+          "entrypoints": "sha256:1f35dbe00fec2b77b147aef0426ad9d2b745157f3d69e07e22ecf149ea2e0145",
+          "interfaces": "sha256:db8f60c6db41a60e17f6c619a415b81216b3036ec061374dcc3553b1b6f6cd63",
+          "lifecycle": "sha256:e896aad920a72a7cc0555b4fa3244e13442443901fce7339d340b48d6b7d5695",
+          "names": "sha256:1a1393968d94d1ed68ed267431c0cde3cc2326a4eeb0950ea8843c096196ac46",
+          "ownership": "sha256:0d0a27d8c5d8e558736fa1c9c10d0011db44e81ea9694b61bc28e4bb24c281ae",
+          "placement": "sha256:2ab2745d8f663336a3542432a519df59574d04f8a8861fc4219b0e53601189d0",
+          "relations": "sha256:4150618f40396050b6523a01c89072f529749881472f9c9602b7c1fba85c3b83",
+          "responsibilities": "sha256:d9aebac9550c8656d8431d6f8c0f5178b61112debc85f8f9c3e0547de2e242fc",
+          "riskBoundaries": "sha256:d058c22830a4dfcb6efa874c2a3234062e7d801e4b72029e34cd98e86b3a8b0c"
         },
         "selectorEvidenceDigest": "sha256:26ef8f0b971cc2eabb2d009a70fe9133f6bd7dbc6fefb7d78a0898c8413b5669"
       }
     ]
   },
   "targets": {
+    "projection_target.agent-context.agents.capability-sdk-sdk-root":
+      {"type":"agent-context","scope":{"kind":"entity","id":"capability.sdk.sdk-root","entityKind":"capability"},"path":"packages/AGENTS.md","ownership":"mixed","format":"markdown","outputDigest":"sha256:caafe642fa8e7b94a53c605e9dd18f597952976596c6593d6443a2219c2eb12b"},
+    "projection_target.agent-context.claude.capability-sdk-sdk-root":
+      {"type":"agent-context","scope":{"kind":"entity","id":"capability.sdk.sdk-root","entityKind":"capability"},"path":"packages/CLAUDE.md","ownership":"mixed","format":"markdown","outputDigest":"sha256:caafe642fa8e7b94a53c605e9dd18f597952976596c6593d6443a2219c2eb12b"},
+    "projection_target.architecture.history":
+      {"type":"architecture-history","scope":{"kind":"repository"},"path":"docs/architecture/history.md","ownership":"generated","format":"markdown","outputDigest":"sha256:3dc3b24074aa5c7d72de3ed3f3e6251b83d7ab00af34e65a9cb87b31ca9092b5"},
     "projection_target.entity.capability-sdk-sdk-root":
-      {"type":"entity-summary","scope":{"kind":"entity","id":"capability.sdk.sdk-root","entityKind":"capability"},"path":"docs/architecture/modules/sdk/sdk-root.md","ownership":"mixed","format":"markdown","outputDigest":"sha256:0dba605b7e8f28d02b4dd49e281971555437e3df14541484209a89e17907430c","sourceStamps":{"capability.sdk.sdk-root":"sha256:92b80d512c164af177d64710976cab516e1ad653ade8ed37b61511619025885c","component.sdk.client-agent-home":"sha256:49d5242eb055b66d50fdede0fa33e411111b22aa14a186561dfcb40ee84baf46","component.sdk.client-approvals":"sha256:24c0d9592d9b712babf7e8a8638d2e6e8252259ed6cbbf9d87d1b3b6b1ea20e7","component.sdk.client-execution":"sha256:b253e43fee2ef8bb5bfaa1aa0c0ac99eca439c22fd75b383a2cc05970fabd1b3","component.sdk.client-service":"sha256:b99c0235471c6ae18dc7560b2fe1260df323060c1ac42a24efd34b6f38825fbd","component.sdk.client-session":"sha256:b2114ae1256ef5724c644ac076eb05a364f383f563794d593d9f19aff6bbc13c","module.sdk.client":"sha256:cf5fefda633bfe62a2fed954b9079b6f64e18dd96a1ae3ce7781f43480ae6685","module.sdk.cloud":"sha256:f34435f7e71b5eb6d8ab5e662df0745ea349a09fcc640885e26bb45452dea51e","module.sdk.cloud-dataplane":"sha256:f4a644e625db11b9b23a78b9627683475ce9f8b7ec3bf0699dc0e9109973577f","module.sdk.cloud-do":"sha256:ac221cea6877d2036b943f9cdf0b3ae9f42c67c0e9ff4ea73ce0512e270de528","module.sdk.conformance":"sha256:557a48134d7b8b503a5387d95329b4aad563117458769fa386f82073215e88fc","module.sdk.core":"sha256:99c3386728d341000c626bf98799d1f37c5d6ddb232cdec141d62bcbf4b5a783","module.sdk.keys":"sha256:083d0f1e08b52936227f2ef50bf990c372e78e45b7155e0b6602954dc19d71aa","module.sdk.protocol":"sha256:6e0cbf419261a2999f6fee5b8b795020ef51d709373cdbaea374ec4cdfb3bf29","module.sdk.server":"sha256:607c9001798aa7f290c3b69beb128a5e2d79e8c87fea196e70466ed1a0769950","module.sdk.testkit":"sha256:3ad62e7251bcf3916077f2e4b47c6aae48350a4c1891b0ade493579cc7ebb171","module.sdk.ui-runtime":"sha256:62c91776f2a27c971c5cd86e537107dc75e522521052aab76b8e9dfc3c670817"},"scale":{"fileCountBucket":{"lower":2000,"upper":5000},"lineCountBucket":{"lower":200000,"upper":500000}}}
+      {"type":"entity-summary","scope":{"kind":"entity","id":"capability.sdk.sdk-root","entityKind":"capability"},"path":"docs/architecture/modules/sdk/sdk-root.md","ownership":"mixed","format":"markdown","outputDigest":"sha256:513affdb83cc372ec984ab9d02bc64779fdafc40a64185771743e279948f6217"}
   }
 }
