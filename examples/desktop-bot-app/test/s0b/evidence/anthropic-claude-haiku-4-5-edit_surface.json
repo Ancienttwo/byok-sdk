@@ -1,0 +1,1710 @@
+{
+  "provider": "anthropic",
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "model": "claude-haiku-4-5",
+  "toolName": "edit_surface",
+  "timestamp": "2026-12-09T13:30:43.463Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.anthropic.com/v1/messages",
+    "headers": {
+      "content-type": "application/json",
+      "anthropic-version": "2023-06-01"
+    },
+    "body": {
+      "model": "claude-haiku-4-5",
+      "max_tokens": 1,
+      "messages": [
+        {
+          "role": "user",
+          "content": "Reply with OK only. Do not call any tool."
+        }
+      ],
+      "tools": [
+        {
+          "name": "edit_surface",
+          "description": "Edits a visible surface at baseRev (use read_surface or list_surfaces first). Keyed by component id and binding name (pass [] for unused arrays): upsertComponents adds/replaces by id; deleteComponentIds deletes by id; addBindings adds new turn bindings; deleteBindingNames removes unused bindings. Existing bindings and Host-bound (id, component, binding) are immutable: delete and add a new id/binding to replace data. Pass null for unused optional fields. Returns {surfaceId, rev} or stale_base_rev with currentRev.",
+          "strict": true,
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "surfaceId": {
+                "type": "string"
+              },
+              "baseRev": {
+                "type": "integer"
+              },
+              "upsertComponents": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "ReportRoot"
+                          ]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "subtitle": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "layout": {
+                          "type": "string",
+                          "enum": [
+                            "report",
+                            "dashboard"
+                          ]
+                        },
+                        "children": {
+                          "$ref": "#/$defs/g"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "title",
+                        "subtitle",
+                        "layout",
+                        "children"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Section"
+                          ]
+                        },
+                        "heading": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "children": {
+                          "$ref": "#/$defs/g"
+                        },
+                        "visibleWhen": {
+                          "$ref": "#/$defs/c"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "heading",
+                        "description",
+                        "children",
+                        "visibleWhen"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Grid"
+                          ]
+                        },
+                        "columns": {
+                          "type": "integer",
+                          "enum": [
+                            2,
+                            3
+                          ]
+                        },
+                        "children": {
+                          "$ref": "#/$defs/g"
+                        },
+                        "visibleWhen": {
+                          "$ref": "#/$defs/c"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "columns",
+                        "children",
+                        "visibleWhen"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Tabs"
+                          ]
+                        },
+                        "defaultTabId": {
+                          "type": "string"
+                        },
+                        "children": {
+                          "$ref": "#/$defs/g"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "visibleWhen": {
+                          "$ref": "#/$defs/c"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "defaultTabId",
+                        "children",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf",
+                        "visibleWhen"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "TabPanel"
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "children": {
+                          "$ref": "#/$defs/g"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "label",
+                        "children"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Narrative"
+                          ]
+                        },
+                        "markdown": {
+                          "type": "string"
+                        },
+                        "citations": {
+                          "$ref": "#/$defs/g"
+                        },
+                        "visibleWhen": {
+                          "$ref": "#/$defs/c"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "markdown",
+                        "citations",
+                        "visibleWhen"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Callout"
+                          ]
+                        },
+                        "tone": {
+                          "type": "string",
+                          "enum": [
+                            "info",
+                            "caution",
+                            "neutral"
+                          ]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "body": {
+                          "type": "string"
+                        },
+                        "citations": {
+                          "$ref": "#/$defs/g"
+                        },
+                        "visibleWhen": {
+                          "$ref": "#/$defs/c"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "tone",
+                        "title",
+                        "body",
+                        "citations",
+                        "visibleWhen"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "FilterBar"
+                          ]
+                        },
+                        "filters": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "options": {
+                                "$ref": "#/$defs/i"
+                              },
+                              "defaultValue": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "options",
+                              "defaultValue"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "filters"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Text"
+                          ]
+                        },
+                        "markdown": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "markdown",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "KeyValue"
+                          ]
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "number"
+                                  }
+                                ]
+                              },
+                              "variant": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/$defs/j"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "value",
+                              "variant"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "rows",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Table"
+                          ]
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "number",
+                                  "percent",
+                                  "date"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        "total": {
+                          "$ref": "#/$defs/m"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "columns",
+                        "rows",
+                        "total",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "ItemList"
+                          ]
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "title": {
+                                "type": "string"
+                              },
+                              "detail": {
+                                "$ref": "#/$defs/b"
+                              },
+                              "status": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/$defs/h"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "title",
+                              "detail",
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "items",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Badge"
+                          ]
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/h"
+                          }
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "items",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Status"
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "variant": {
+                          "$ref": "#/$defs/j"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "label",
+                        "detail",
+                        "variant",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Progress"
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "detail": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "label",
+                        "value",
+                        "detail",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "MetricTiles"
+                          ]
+                        },
+                        "tiles": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "string"
+                              },
+                              "delta": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "value": {
+                                        "type": "number"
+                                      },
+                                      "unit": {
+                                        "type": "string",
+                                        "enum": [
+                                          "percent",
+                                          "abs",
+                                          "pp"
+                                        ]
+                                      },
+                                      "direction": {
+                                        "type": "string",
+                                        "enum": [
+                                          "up",
+                                          "down",
+                                          "flat"
+                                        ]
+                                      },
+                                      "sentiment": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "positive",
+                                              "negative",
+                                              "neutral"
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "value",
+                                      "unit",
+                                      "direction",
+                                      "sentiment"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "vs": {
+                                "$ref": "#/$defs/b"
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "value",
+                              "delta",
+                              "vs"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "tiles",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "LinkList"
+                          ]
+                        },
+                        "links": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "url"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "links",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Choice"
+                          ]
+                        },
+                        "prompt": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "type": "string",
+                          "enum": [
+                            "single",
+                            "multi"
+                          ]
+                        },
+                        "options": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "min": {
+                          "$ref": "#/$defs/m"
+                        },
+                        "max": {
+                          "$ref": "#/$defs/m"
+                        },
+                        "value": {
+                          "$ref": "#/$defs/f"
+                        },
+                        "submit": {
+                          "$ref": "#/$defs/a"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "prompt",
+                        "mode",
+                        "options",
+                        "min",
+                        "max",
+                        "value",
+                        "submit",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "Form"
+                          ]
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "select"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "options": {
+                                    "$ref": "#/$defs/i"
+                                  },
+                                  "required": {
+                                    "$ref": "#/$defs/l"
+                                  },
+                                  "default": {
+                                    "$ref": "#/$defs/b"
+                                  },
+                                  "value": {
+                                    "$ref": "#/$defs/f"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "type",
+                                  "label",
+                                  "options",
+                                  "required",
+                                  "default",
+                                  "value"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "toggle"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "default": {
+                                    "$ref": "#/$defs/l"
+                                  },
+                                  "value": {
+                                    "$ref": "#/$defs/f"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "type",
+                                  "label",
+                                  "default",
+                                  "value"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        "submit": {
+                          "$ref": "#/$defs/a"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "fields",
+                        "submit",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "ConfirmAction"
+                          ]
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "$ref": "#/$defs/a"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "code": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "asOf": {
+                          "$ref": "#/$defs/b"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "description",
+                        "action",
+                        "title",
+                        "code",
+                        "size",
+                        "layout",
+                        "asOf"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "MetricCompare"
+                          ]
+                        },
+                        "snapshot": {
+                          "$ref": "#/$defs/f"
+                        },
+                        "metrics": {
+                          "$ref": "#/$defs/g"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "emphasis": {
+                          "$ref": "#/$defs/k"
+                        },
+                        "visibleWhen": {
+                          "$ref": "#/$defs/c"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "snapshot",
+                        "metrics",
+                        "title",
+                        "size",
+                        "layout",
+                        "emphasis",
+                        "visibleWhen"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "StatementChart",
+                            "PriceChart",
+                            "RelativeTrend",
+                            "FinancialTrend",
+                            "Shareholding",
+                            "PeerComparison",
+                            "MetricTable",
+                            "EventTimeline",
+                            "ChangeList",
+                            "KpiStrip",
+                            "ValuationSensitivity"
+                          ]
+                        },
+                        "snapshot": {
+                          "$ref": "#/$defs/f"
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "emphasis": {
+                          "$ref": "#/$defs/k"
+                        },
+                        "visibleWhen": {
+                          "$ref": "#/$defs/c"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "snapshot",
+                        "title",
+                        "size",
+                        "layout",
+                        "emphasis",
+                        "visibleWhen"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "component": {
+                          "type": "string",
+                          "enum": [
+                            "PriceTrend"
+                          ]
+                        },
+                        "snapshot": {
+                          "$ref": "#/$defs/f"
+                        },
+                        "overlay": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "ma",
+                                "ema",
+                                "boll",
+                                "none"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "indicator": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "none",
+                                "macd",
+                                "rsi",
+                                "kdj"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "title": {
+                          "$ref": "#/$defs/b"
+                        },
+                        "size": {
+                          "$ref": "#/$defs/e"
+                        },
+                        "layout": {
+                          "$ref": "#/$defs/d"
+                        },
+                        "emphasis": {
+                          "$ref": "#/$defs/k"
+                        },
+                        "visibleWhen": {
+                          "$ref": "#/$defs/c"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "component",
+                        "snapshot",
+                        "overlay",
+                        "indicator",
+                        "title",
+                        "size",
+                        "layout",
+                        "emphasis",
+                        "visibleWhen"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "deleteComponentIds": {
+                "$ref": "#/$defs/g"
+              },
+              "addBindings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "server": {
+                      "type": "string"
+                    },
+                    "tool": {
+                      "type": "string"
+                    },
+                    "inputJson": {
+                      "type": "string"
+                    },
+                    "pointer": {
+                      "$ref": "#/$defs/b"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "server",
+                    "tool",
+                    "inputJson",
+                    "pointer"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "deleteBindingNames": {
+                "$ref": "#/$defs/g"
+              }
+            },
+            "required": [
+              "surfaceId",
+              "baseRev",
+              "upsertComponents",
+              "deleteComponentIds",
+              "addBindings",
+              "deleteBindingNames"
+            ],
+            "additionalProperties": false,
+            "$defs": {
+              "a": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "object",
+                    "properties": {
+                      "event": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "userMessage": {
+                            "$ref": "#/$defs/b"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "userMessage"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "event"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "destructive": {
+                    "$ref": "#/$defs/l"
+                  },
+                  "confirm": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "confirmLabel": {
+                            "type": "string"
+                          },
+                          "cancelLabel": {
+                            "$ref": "#/$defs/b"
+                          }
+                        },
+                        "required": [
+                          "title",
+                          "body",
+                          "confirmLabel",
+                          "cancelLabel"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "action",
+                  "label",
+                  "destructive",
+                  "confirm"
+                ],
+                "additionalProperties": false
+              },
+              "b": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "c": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "filter": {
+                        "type": "string"
+                      },
+                      "in": {
+                        "$ref": "#/$defs/g"
+                      }
+                    },
+                    "required": [
+                      "filter",
+                      "in"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "d": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "compact",
+                      "full"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "e": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "sm",
+                      "md",
+                      "lg"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "f": {
+                "type": "object",
+                "properties": {
+                  "@path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "@path"
+                ],
+                "additionalProperties": false
+              },
+              "g": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "h": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "variant": {
+                    "$ref": "#/$defs/j"
+                  }
+                },
+                "required": [
+                  "label",
+                  "variant"
+                ],
+                "additionalProperties": false
+              },
+              "i": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "j": {
+                "type": "string",
+                "enum": [
+                  "default",
+                  "muted",
+                  "positive",
+                  "negative",
+                  "warning"
+                ]
+              },
+              "k": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "primary",
+                      "compact"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "l": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "m": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "tool_choice": {
+        "type": "auto"
+      }
+    }
+  },
+  "response": {
+    "httpStatus": 400,
+    "headers": {
+      "content-type": "application/json",
+      "date": "Wed, 09 Dec 2026 13:30:44 GMT",
+      "request-id": "req_011ChrEX4iayY5ohWiagbbTz"
+    },
+    "body": {
+      "type": "error",
+      "error": {
+        "type": "invalid_request_error",
+        "message": "The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools."
+      },
+      "request_id": "req_011ChrEX4iayY5ohWiagbbTz"
+    }
+  },
+  "verdict": {
+    "accepted": false,
+    "finishReason": null,
+    "error": "{\"type\":\"invalid_request_error\",\"message\":\"The compiled grammar is too large, which would cause performance issues. Simplify your tool schemas or reduce the number of strict tools.\"}"
+  }
+}
