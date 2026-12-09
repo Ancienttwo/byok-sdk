@@ -950,14 +950,14 @@ describe('the store\'s reports table', () => {
     expect(store.reports(WRITER.id)).toMatchObject([{ id: 'r1', threadId: mainThreadId(WRITER.id), anchor: 1, rev: 1 }]);
   });
 
-  it('refuses a store of schema 13 and says to start fresh', async () => {
+  it('refuses a store of schema 14 and says to start fresh', async () => {
     const { file, close } = await openStore();
     close();
     const old = new DatabaseSync(file);
-    old.exec(`UPDATE meta SET value = 13 WHERE key = 'schema';`);
+    old.exec(`UPDATE meta SET value = 14 WHERE key = 'schema';`);
     old.close();
     expect(() => HostStore.open(file)).toThrow(StoreFormatError);
-    expect(() => HostStore.open(file)).toThrow(/schema 13; this Host reads only schema 14\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/schema 14; this Host reads only schema 15\. Start fresh/);
   });
 
   it('refuses a stored report that is not an L1 payload under its own id', async () => {

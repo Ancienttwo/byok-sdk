@@ -9,6 +9,10 @@ import type { SkillRefusal, SkillsSelectionRefusal } from '../../host/settings/t
 import type { BotConnector, BotProfile, BotResource } from '../../host/store/types.ts';
 import type { BridgeDomain } from '../domain.ts';
 
+/**
+ * Params for `bot.save`: omitted optional fields (`preset`, `toolsets`, `skills`, `dreaming`) leave the Bot's stored
+ * values unchanged on edit.
+ */
 export interface SaveBotParams extends Omit<BotProfile, 'dreaming'> {
   /** Absent leaves the saved value, `false` opts the Bot out of dreaming and `true` clears the opt-out. */
   readonly dreaming?: boolean;

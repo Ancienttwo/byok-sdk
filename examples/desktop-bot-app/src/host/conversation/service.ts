@@ -249,8 +249,10 @@ export class ConversationService {
   /** Creates a Bot under the renderer's id (reused on retry) or edits one. K8's snapshot rules and the catalog judge it. */
   async saveBot(params: unknown, checkSkills: CheckBotSkills): Promise<null | BotToolsetRefusal | BotSkillRefusal | BotResourceModelRefusal> {
     const value = record(params, 'bot.save');
+    const preset = value.preset === undefined ? undefined : text(value.preset, 'preset');
     const profile: BotProfile = {
       id: text(value.id, 'id'), name: text(value.name, 'name'), role: text(value.role, 'role'), persona: plainText(value.persona, 'persona'), model: text(value.model, 'model'),
+      ...(preset === undefined ? {} : { preset }),
     };
     const selection = value.toolsets === undefined ? undefined : selectedToolsets(value.toolsets);
     const revision = selection === undefined ? undefined : text(value.toolsetsRevision, 'toolsetsRevision');

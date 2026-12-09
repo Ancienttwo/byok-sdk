@@ -111,7 +111,9 @@ export class ReplyReadbackError extends Error {
 
 function teamSnapshot(roster: Roster): TeamSnapshot {
   return {
-    revision: roster.revision, bots: roster.bots.map(bot => ({ ...bot, mainBot: false })),
+    revision: roster.revision,
+    // K8 has no preset field; strip it at the snapshot boundary.
+    bots: roster.bots.map(({ preset: _preset, ...bot }) => ({ ...bot, mainBot: false })),
     rooms: roster.rooms.map(room => ({ id: room.id, name: room.name, members: [...room.members], ...(room.announcement ? { announcement: room.announcement } : {}) })),
   };
 }
