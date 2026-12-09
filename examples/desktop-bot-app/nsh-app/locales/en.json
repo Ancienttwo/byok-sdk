@@ -981,7 +981,7 @@
   "settings.agentsDescription": "The AIs your Bots work with. Most use the account you’re already signed in with; only Pi uses API keys you add here.",
   "settings.agentsError": "Couldn’t check your AIs: %{error}",
   "settings.agentsLoading": "Checking your AIs…",
-  "settings.appearance": "Theme",
+  "settings.appearance": "Appearance and language",
   "settings.breadcrumb": "Location",
   "settings.device": "Device",
   "settings.deviceError": "Device unavailable: %{error}",

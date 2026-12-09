@@ -981,7 +981,7 @@
   "settings.agentsDescription": "你的 Bot 靠这些 AI 工作。大多数用你已登录的账号，只有 Pi 用你在这里添加的 API 密钥。",
   "settings.agentsError": "没能检查你的 AI：%{error}",
   "settings.agentsLoading": "正在检查你的 AI…",
-  "settings.appearance": "主题",
+  "settings.appearance": "外观和语言",
   "settings.breadcrumb": "位置",
   "settings.device": "设备",
   "settings.deviceError": "无法获取设备信息：%{error}",

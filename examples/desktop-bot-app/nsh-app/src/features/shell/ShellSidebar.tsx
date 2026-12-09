@@ -168,7 +168,7 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
           </ItemActions>
         </Item>
       </View>
-      <Text role="header" accessibilityLevel={2} class="text-xs px-4 pt-2 pb-1 font-semibold text-muted-foreground">
+      <Text role="header" accessibilityLevel={2} class="text-xs px-4 pt-2 pb-1 font-medium text-muted-foreground">
         {t("shell.bots")}
       </Text>
       <List
