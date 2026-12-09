@@ -162,7 +162,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       deviceCredentials: new InMemoryDeviceCredentialBackend(),
       ...(options.mode === 'widget'
         ? { widgetServer: widgetServerCommand() }
-        : { productToolsets: [surfaceProductToolset(surfaceStateFile)] }),
+        : { productToolsets: [surfaceProductToolset(surfaceStateFile)], attachEffectsToolsets: false }),
       mcpToolRules: fixtureMcpToolRules,
       effectsToolsFetch: offlineFetch,
       effectsRunner: { command: process.execPath, args: [fileURLToPath(new URL('../../src/host/supervise.ts', import.meta.url)), EFFECTS_RUNNER_COMMAND] },

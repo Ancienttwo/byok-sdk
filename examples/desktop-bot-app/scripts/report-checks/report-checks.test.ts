@@ -8,6 +8,7 @@ import type { RuntimeOperationStartInput } from '@byok-sdk/client';
 import { composeHost } from '../../src/host/compose.ts';
 import { connectTestMcp } from '../../src/test/mcp-gateway.test-support.ts';
 import { DesktopResultRuntime } from '../../src/test/result-runtime.test-support.ts';
+import { BROWSER_TOOLSET_ID, DESKTOP_TOOLSET_ID } from '../../src/effects/protocol.ts';
 import { COMPOSE_REPORT_TOOL, PATCH_REPORT_TOOL, READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOLSET_ID } from '../../src/host/widgets/protocol.ts';
 import { FULL_CATALOG } from '../../src/widgets/spec.ts';
 import { buildWidgetItem, validateWidgetArgs } from '../../src/widgets/validate.ts';
@@ -320,6 +321,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       productId: 'byok-surface-smoke-test', productName: 'BYOK Surface Smoke Test', releaseVersion: '0.0.1',
       storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
       productToolsets: [surfaceProductToolset(stateFile)],
+      attachEffectsToolsets: false,
       mcpToolRules: fixtureMcpToolRules,
       effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     });
@@ -386,8 +388,11 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       labels: { model: SECTION_13_BASELINES.pi.model },
     });
     expect(failures).toEqual([]);
-    expect(observedServers).toContain(SURFACE_TOOLSET_ID);
+    expect(observedServers).toEqual(expect.arrayContaining([SURFACE_TOOLSET_ID, FIXTURE_TOOLSET_ID]));
     expect(observedServers).not.toContain(WIDGET_TOOLSET_ID);
+    expect(observedServers).not.toContain(BROWSER_TOOLSET_ID);
+    expect(observedServers).not.toContain(DESKTOP_TOOLSET_ID);
+    expect(await handlers['effects.settings'](undefined)).toMatchObject({ browser: false, desktop: false });
     expect(advertisedSurfaceTools.map(tool => tool.name)).toEqual([...SURFACE_TOOLS]);
     for (const tool of advertisedSurfaceTools) expect('strict' in tool).toBe(false);
 
@@ -468,6 +473,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       productId: 'byok-surface-two-turn-test', productName: 'BYOK Surface Two-Turn Test', releaseVersion: '0.0.1',
       storeDir: path.join(root.dir, 'store'), hostStorageRoot: path.join(root.dir, 'home'), deviceCredentials: new InMemoryDeviceCredentialBackend(),
       productToolsets: [surfaceProductToolset(stateFile)],
+      attachEffectsToolsets: false,
       mcpToolRules: fixtureMcpToolRules,
       effectsRunner: { command: process.execPath, args: ['-e', '0'] }, effectsToolsFetch: offlineFetch, onChanged: () => {},
     });

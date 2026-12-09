@@ -85,6 +85,11 @@ export interface HostCompositionOptions {
    */
   readonly effectsToolsFetch: typeof fetch;
   /**
+   * Whether to attach the Host's browser (`agent-browser`) and desktop (`cua-driver`) effect toolsets to reader offers
+   * and prepare effect tools at startup (default `true`). Set `false` for offline smoke harnesses.
+   */
+  readonly attachEffectsToolsets?: boolean;
+  /**
    * The watch Worker template this Host ships (ADR-059 D5) and how to start the `byok-cloudflare-custody` role (ADR-058
    * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
    */
@@ -438,11 +443,14 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof SkillsDamagedError) throw new HostStoppedError(DAMAGED_SKILLS_MESSAGE, { cause: error });
     throw error;
   });
+  const attachEffects = options.attachEffectsToolsets ?? true;
   const effectsStore = effectsSettingsStore(effectsSettingsFile(options.hostStorageRoot));
-  const effectsSettings = await effectsStore.read().catch((error: unknown) => {
-    if (error instanceof EffectsSettingsDamagedError) throw new HostStoppedError(error.message, { cause: error });
-    throw error;
-  });
+  const effectsSettings = attachEffects
+    ? await effectsStore.read().catch((error: unknown) => {
+      if (error instanceof EffectsSettingsDamagedError) throw new HostStoppedError(error.message, { cause: error });
+      throw error;
+    })
+    : { browser: false, desktop: false };
   await mkdir(hostDir, { recursive: true, mode: 0o700 });
   const watches = options.watches && await watchService(options.watches, options.hostStorageRoot, changed, options);
 
@@ -531,7 +539,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const offerMcpToolRules = () => {
       const overrides = toolDecisions.current();
       return Object.freeze([
-        ...widgetRules, ...effectsMcpToolRules(overrides),
+        ...widgetRules, ...(attachEffects ? effectsMcpToolRules(overrides) : []),
         ...productToolRules(productToolsets.mcpToolRules, overrides), ...(options.mcpToolRules ?? []),
       ]);
     };
@@ -542,9 +550,9 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       hostReservedToolsets: {
         ...productToolsets.configs,
         ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
-        ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl),
+        ...(attachEffects ? effectsReservedToolsets(options.effectsRunner, listener.serverUrl) : {}),
       },
-      readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS],
+      ...(attachEffects ? { readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS] } : {}),
       resolveOfferOptions: offer => {
         const resolved = offerOptions.resolve(offer);
         const cf = options.cloudflareCli?.state;
@@ -572,7 +580,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, changed,
-      [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...EFFECTS_READER_TOOLSET_IDS, ...productToolsets.requiredIds],
+      [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...(attachEffects ? EFFECTS_READER_TOOLSET_IDS : []), ...productToolsets.requiredIds],
       productToolsets.selectableIds, productToolsets.names);
     const skills = new SkillsController(started, skillStore, library, changed);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
