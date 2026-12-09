@@ -1,0 +1,973 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aimpact.dev/byok-sdk/s0b/desktop-effective/v1/catalog.json",
+  "protocolVersion": "1.0",
+  "title": "byok-sdk Desktop Effective Catalog (ADR-068 S0b)",
+  "description": "Effective A2UI v1.0 desktop catalog under D4 policy covering all 33 model-creatable components exposed by render_widget (13 base + 13 Host-bound finance) and compose_report / patch_report / read_report (7 report layout/commentary/filter + unified Tabs).",
+  "catalogId": "aimpact-inc/byok-desktop/effective/v1",
+  "metadata": {
+    "extensions": {
+      "com_aimpact_genui": {
+        "policy": "desktop-d4",
+        "excludedComponents": [
+          "TextField",
+          "DateTimeInput",
+          "Slider",
+          "Image",
+          "Video",
+          "AudioPlayer"
+        ],
+        "allowFunctions": false,
+        "allowTemplateChildren": false,
+        "allowFunctionCallActions": false
+      }
+    }
+  },
+  "components": {
+    "ReportRoot": {
+      "type": "object",
+      "description": "Root container for a report or dashboard presentation.",
+      "allowedParents": ["Surface"],
+      "properties": {
+        "component": { "const": "ReportRoot" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subtitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "layout": { "type": "string", "enum": ["report", "dashboard"] },
+        "children": { "$ref": "common_types.json#/$defs/ChildList" }
+      },
+      "required": ["component", "title", "layout", "children"]
+    },
+    "Section": {
+      "type": "object",
+      "description": "Titled report section grouping blocks and commentary.",
+      "properties": {
+        "component": { "const": "Section" },
+        "heading": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "children": { "$ref": "common_types.json#/$defs/ChildList" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "heading", "children"]
+    },
+    "Grid": {
+      "type": "object",
+      "description": "Two- or three-column layout container for report blocks.",
+      "properties": {
+        "component": { "const": "Grid" },
+        "columns": { "type": "integer", "enum": [2, 3] },
+        "children": { "$ref": "common_types.json#/$defs/ChildList" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "columns", "children"]
+    },
+    "Tabs": {
+      "type": "object",
+      "description": "Tabbed container shared by card widgets and reports; children must be TabPanel components.",
+      "allowedChildren": ["TabPanel"],
+      "properties": {
+        "component": { "const": "Tabs" },
+        "defaultTabId": { "$ref": "common_types.json#/$defs/ComponentId" },
+        "children": { "$ref": "common_types.json#/$defs/ChildList" },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "defaultTabId", "children"]
+    },
+    "TabPanel": {
+      "type": "object",
+      "description": "Single tab panel inside a Tabs container.",
+      "allowedParents": ["Tabs"],
+      "properties": {
+        "component": { "const": "TabPanel" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "children": { "$ref": "common_types.json#/$defs/ChildList" }
+      },
+      "required": ["component", "label", "children"]
+    },
+    "Narrative": {
+      "type": "object",
+      "description": "Cited markdown commentary in a report; every figure must trace to cited blocks.",
+      "properties": {
+        "component": { "const": "Narrative" },
+        "markdown": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "citations": {
+          "type": "array",
+          "items": { "$ref": "common_types.json#/$defs/ComponentId" },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "markdown", "citations"]
+    },
+    "Callout": {
+      "type": "object",
+      "description": "Highlighted cited callout box in a report.",
+      "properties": {
+        "component": { "const": "Callout" },
+        "tone": { "type": "string", "enum": ["info", "caution", "neutral"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "citations": {
+          "type": "array",
+          "items": { "$ref": "common_types.json#/$defs/ComponentId" },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "tone", "title", "body", "citations"]
+    },
+    "FilterBar": {
+      "type": "object",
+      "description": "Reader-side filter bar placed directly under ReportRoot.",
+      "allowedParents": ["ReportRoot"],
+      "properties": {
+        "component": { "const": "FilterBar" },
+        "filters": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/FilterSpec" },
+          "minItems": 1,
+          "maxItems": 3
+        }
+      },
+      "required": ["component", "filters"]
+    },
+    "Text": {
+      "type": "object",
+      "description": "Model-filled markdown text block (card presentation only).",
+      "properties": {
+        "component": { "const": "Text" },
+        "markdown": { "$ref": "common_types.json#/$defs/DynamicString" },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "markdown"]
+    },
+    "KeyValue": {
+      "type": "object",
+      "description": "Model-filled labelled fact rows (card presentation only).",
+      "properties": {
+        "component": { "const": "KeyValue" },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string", "maxLength": 120 },
+              "value": { "$ref": "#/$defs/KeyValueCell" },
+              "variant": { "$ref": "#/$defs/Variant" }
+            },
+            "required": ["label", "value"],
+            "additionalProperties": false
+          }
+        },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "rows"]
+    },
+    "Table": {
+      "type": "object",
+      "description": "Model-filled typed data table with positional cell rows aligned to columns (card presentation only).",
+      "properties": {
+        "component": { "const": "Table" },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "label": { "type": "string", "maxLength": 120 },
+              "type": { "type": "string", "enum": ["text", "number", "percent", "date"] }
+            },
+            "required": ["key", "label", "type"],
+            "additionalProperties": false
+          }
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "array",
+            "maxItems": 8,
+            "items": { "$ref": "#/$defs/TableCell" }
+          }
+        },
+        "total": { "type": "integer", "minimum": 0 },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "columns", "rows"]
+    },
+    "ItemList": {
+      "type": "object",
+      "description": "Model-filled structured item list with optional detail and status pill (card presentation only).",
+      "properties": {
+        "component": { "const": "ItemList" },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string", "maxLength": 120 },
+              "detail": { "type": "string", "maxLength": 200 },
+              "status": { "$ref": "#/$defs/BadgeItem" }
+            },
+            "required": ["title"],
+            "additionalProperties": false
+          }
+        },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "items"]
+    },
+    "Badge": {
+      "type": "object",
+      "description": "Model-filled row of semantic status badges (card presentation only).",
+      "properties": {
+        "component": { "const": "Badge" },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/BadgeItem" }
+        },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "items"]
+    },
+    "Status": {
+      "type": "object",
+      "description": "Model-filled single status banner (card presentation only).",
+      "properties": {
+        "component": { "const": "Status" },
+        "label": { "type": "string", "maxLength": 120 },
+        "detail": { "type": "string", "maxLength": 200 },
+        "variant": { "$ref": "#/$defs/Variant" },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "label", "variant"]
+    },
+    "Progress": {
+      "type": "object",
+      "description": "Model-filled progress indicator with optional 0..100 percentage (card presentation only).",
+      "properties": {
+        "component": { "const": "Progress" },
+        "label": { "type": "string", "maxLength": 120 },
+        "value": { "type": "number", "minimum": 0, "maximum": 100 },
+        "detail": { "type": "string", "maxLength": 200 },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "label"]
+    },
+    "MetricTiles": {
+      "type": "object",
+      "description": "Model-filled headline metric tiles with optional delta (card presentation only).",
+      "properties": {
+        "component": { "const": "MetricTiles" },
+        "tiles": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": { "type": "string", "maxLength": 120 },
+              "value": { "type": "string", "maxLength": 120 },
+              "delta": {
+                "type": "object",
+                "properties": {
+                  "value": { "type": "number" },
+                  "unit": { "type": "string", "enum": ["percent", "abs", "pp"] },
+                  "direction": { "type": "string", "enum": ["up", "down", "flat"] },
+                  "sentiment": { "type": "string", "enum": ["positive", "negative", "neutral"] }
+                },
+                "required": ["value", "unit", "direction"],
+                "additionalProperties": false
+              },
+              "vs": { "type": "string", "maxLength": 120 }
+            },
+            "required": ["label", "value"],
+            "additionalProperties": false
+          }
+        },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "tiles"]
+    },
+    "LinkList": {
+      "type": "object",
+      "description": "Model-filled list of external source links checked against the app link allowlist (card presentation only).",
+      "properties": {
+        "component": { "const": "LinkList" },
+        "links": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/LinkValue" }
+        },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "links"]
+    },
+    "Choice": {
+      "type": "object",
+      "description": "Preset single- or multi-choice selector bound to /ui/<key> (card presentation only; no free-text input).",
+      "properties": {
+        "component": { "const": "Choice" },
+        "prompt": { "type": "string", "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["single", "multi"] },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "label": { "type": "string", "maxLength": 120 }
+            },
+            "required": ["id", "label"],
+            "additionalProperties": false
+          }
+        },
+        "min": { "type": "integer", "minimum": 1 },
+        "max": { "type": "integer", "minimum": 1 },
+        "value": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "submit": { "$ref": "#/$defs/ActionSpec" },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "prompt", "mode", "options", "value", "submit"]
+    },
+    "Form": {
+      "type": "object",
+      "description": "Preset-only form with select and toggle fields bound under /ui/ (card presentation only; D4/I1).",
+      "properties": {
+        "component": { "const": "Form" },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/FormField" }
+        },
+        "submit": { "$ref": "#/$defs/ActionSpec" },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "fields", "submit"]
+    },
+    "ConfirmAction": {
+      "type": "object",
+      "description": "Explicit user action confirmation card (card presentation only).",
+      "properties": {
+        "component": { "const": "ConfirmAction" },
+        "description": { "type": "string", "maxLength": 200 },
+        "action": { "$ref": "#/$defs/ActionSpec" },
+        "title": { "type": "string", "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "asOf": { "$ref": "#/$defs/IsoDate" }
+      },
+      "required": ["component", "description", "action"]
+    },
+    "MetricCompare": {
+      "type": "object",
+      "description": "Host-bound period-over-period financial metric comparison; selects 2 to 3 metric ids from the snapshot.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/values/*/current", "/values/*/previous"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "MetricCompare" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "metrics": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "minItems": 2,
+          "maxItems": 3
+        },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot", "metrics"]
+    },
+    "StatementChart": {
+      "type": "object",
+      "description": "Host-bound financial statement comparison chart.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/periods/*/metrics/*"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "StatementChart" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "PriceChart": {
+      "type": "object",
+      "description": "Host-bound historical close price line chart.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/points/*/1"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "PriceChart" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "PriceTrend": {
+      "type": "object",
+      "description": "Host-bound OHLCV candlestick chart; overlays and indicators are computed from the bars.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": [
+              "/bars/*/open",
+              "/bars/*/high",
+              "/bars/*/low",
+              "/bars/*/close",
+              "/bars/*/volume"
+            ],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "PriceTrend" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "overlay": { "type": "string", "enum": ["ma", "ema", "boll", "none"] },
+        "indicator": { "type": "string", "enum": ["none", "macd", "rsi", "kdj"] },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "RelativeTrend": {
+      "type": "object",
+      "description": "Host-bound rebased relative performance chart against benchmarks.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/series/*/values/*"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "RelativeTrend" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "FinancialTrend": {
+      "type": "object",
+      "description": "Host-bound multi-period revenue and parent net income trend chart.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/periods/*/revenue", "/periods/*/parentNetIncome"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "FinancialTrend" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "Shareholding": {
+      "type": "object",
+      "description": "Host-bound shareholder structure breakdown.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": [
+              "/holders/*/heldPercent",
+              "/holders/*/heldShares",
+              "/totalHolders",
+              "/freeFloatPercent"
+            ],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "Shareholding" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "PeerComparison": {
+      "type": "object",
+      "description": "Host-bound peer metric comparison chart.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/values/*/*"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "PeerComparison" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "MetricTable": {
+      "type": "object",
+      "description": "Host-bound multi-company financial metric matrix table.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/cells/*/*/value"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "MetricTable" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "EventTimeline": {
+      "type": "object",
+      "description": "Host-bound corporate actions and events timeline.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/events/*/title", "/events/*/terms"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "EventTimeline" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "ChangeList": {
+      "type": "object",
+      "description": "Host-bound security change and sparkline list.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/items/*/changePercent", "/items/*/series/*"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "ChangeList" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "KpiStrip": {
+      "type": "object",
+      "description": "Host-bound headline KPI figures of one subject.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": ["/items/*/value", "/items/*/change/value"],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "KpiStrip" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    },
+    "ValuationSensitivity": {
+      "type": "object",
+      "description": "Host-bound two-way valuation sensitivity grid.",
+      "metadata": {
+        "extensions": {
+          "com_aimpact_genui": {
+            "hostBound": true,
+            "dataProp": "snapshot",
+            "evidence": [
+              "/values/*/*",
+              "/rows/values/*",
+              "/columns/values/*",
+              "/reference/value"
+            ],
+            "citable": true,
+            "asOf": "/asOf"
+          }
+        }
+      },
+      "properties": {
+        "component": { "const": "ValuationSensitivity" },
+        "snapshot": { "$ref": "common_types.json#/$defs/DataBinding" },
+        "title": { "type": "string", "maxLength": 120 },
+        "size": { "$ref": "#/$defs/Size" },
+        "layout": { "$ref": "#/$defs/LayoutMode" },
+        "emphasis": { "$ref": "#/$defs/Emphasis" },
+        "visibleWhen": { "$ref": "#/$defs/VisibleWhen" }
+      },
+      "required": ["component", "snapshot"]
+    }
+  },
+  "functions": {},
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        { "$ref": "#/components/ReportRoot" },
+        { "$ref": "#/components/Section" },
+        { "$ref": "#/components/Grid" },
+        { "$ref": "#/components/Tabs" },
+        { "$ref": "#/components/TabPanel" },
+        { "$ref": "#/components/Narrative" },
+        { "$ref": "#/components/Callout" },
+        { "$ref": "#/components/FilterBar" },
+        { "$ref": "#/components/Text" },
+        { "$ref": "#/components/KeyValue" },
+        { "$ref": "#/components/Table" },
+        { "$ref": "#/components/ItemList" },
+        { "$ref": "#/components/Badge" },
+        { "$ref": "#/components/Status" },
+        { "$ref": "#/components/Progress" },
+        { "$ref": "#/components/MetricTiles" },
+        { "$ref": "#/components/LinkList" },
+        { "$ref": "#/components/Choice" },
+        { "$ref": "#/components/Form" },
+        { "$ref": "#/components/ConfirmAction" },
+        { "$ref": "#/components/MetricCompare" },
+        { "$ref": "#/components/StatementChart" },
+        { "$ref": "#/components/PriceChart" },
+        { "$ref": "#/components/PriceTrend" },
+        { "$ref": "#/components/RelativeTrend" },
+        { "$ref": "#/components/FinancialTrend" },
+        { "$ref": "#/components/Shareholding" },
+        { "$ref": "#/components/PeerComparison" },
+        { "$ref": "#/components/MetricTable" },
+        { "$ref": "#/components/EventTimeline" },
+        { "$ref": "#/components/ChangeList" },
+        { "$ref": "#/components/KpiStrip" },
+        { "$ref": "#/components/ValuationSensitivity" }
+      ],
+      "discriminator": { "propertyName": "component" }
+    },
+    "anyFunction": {
+      "not": {}
+    },
+    "VisibleWhen": {
+      "type": "object",
+      "description": "Conditional visibility rule keyed by a FilterBar filter id and allowed literal values.",
+      "properties": {
+        "filter": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "in": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": ["filter", "in"],
+      "additionalProperties": false
+    },
+    "Size": {
+      "type": "string",
+      "enum": ["sm", "md", "lg"]
+    },
+    "LayoutMode": {
+      "type": "string",
+      "enum": ["compact", "full"]
+    },
+    "Emphasis": {
+      "type": "string",
+      "enum": ["primary", "compact"]
+    },
+    "Variant": {
+      "type": "string",
+      "enum": ["default", "muted", "positive", "negative", "warning"]
+    },
+    "IsoDate": {
+      "type": "string",
+      "format": "date"
+    },
+    "BadgeItem": {
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "maxLength": 120 },
+        "variant": { "$ref": "#/$defs/Variant" }
+      },
+      "required": ["label", "variant"],
+      "additionalProperties": false
+    },
+    "LinkValue": {
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "maxLength": 120 },
+        "url": { "type": "string", "maxLength": 2048 }
+      },
+      "required": ["label", "url"],
+      "additionalProperties": false
+    },
+    "ConfirmDialog": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "body": { "type": "string", "maxLength": 200 },
+        "confirmLabel": { "type": "string", "maxLength": 40 },
+        "cancelLabel": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["title", "body", "confirmLabel"],
+      "additionalProperties": false
+    },
+    "ActionSpec": {
+      "type": "object",
+      "properties": {
+        "action": { "$ref": "common_types.json#/$defs/Action" },
+        "label": { "type": "string", "maxLength": 40 },
+        "destructive": { "type": "boolean" },
+        "confirm": { "$ref": "#/$defs/ConfirmDialog" }
+      },
+      "required": ["action", "label"],
+      "additionalProperties": false
+    },
+    "KeyValueCell": {
+      "oneOf": [
+        { "type": "string", "maxLength": 200 },
+        { "type": "number" }
+      ]
+    },
+    "TableCell": {
+      "oneOf": [
+        { "type": "string", "maxLength": 200 },
+        { "type": "number" },
+        { "type": "null" }
+      ]
+    },
+    "FormField": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "type": { "const": "select" },
+            "label": { "type": "string", "maxLength": 120 },
+            "options": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": { "type": "string", "minLength": 1, "maxLength": 64 },
+                  "label": { "type": "string", "maxLength": 120 }
+                },
+                "required": ["value", "label"],
+                "additionalProperties": false
+              }
+            },
+            "required": { "type": "boolean" },
+            "default": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "value": { "$ref": "common_types.json#/$defs/DataBinding" }
+          },
+          "required": ["id", "type", "label", "options", "value"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "type": { "const": "toggle" },
+            "label": { "type": "string", "maxLength": 120 },
+            "default": { "type": "boolean" },
+            "value": { "$ref": "common_types.json#/$defs/DataBinding" }
+          },
+          "required": ["id", "type", "label", "value"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FilterSpec": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "value": { "type": "string", "minLength": 1, "maxLength": 32 },
+              "label": { "type": "string", "minLength": 1, "maxLength": 24 }
+            },
+            "required": ["value", "label"],
+            "additionalProperties": false
+          }
+        },
+        "defaultValue": { "type": "string", "minLength": 1, "maxLength": 32 }
+      },
+      "required": ["id", "label", "options", "defaultValue"],
+      "additionalProperties": false
+    }
+  }
+}
