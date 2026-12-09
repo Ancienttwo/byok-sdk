@@ -16,6 +16,7 @@ appliesTo:
 > - 第 1 轮（2026-12-09，carbon 与 astra）：修正重试路径、读取语义与无迁移器的依据；补 D3 的绑定漏洞、S0 的可观察门槛和 §3 的逐条处置。
 > - 第 2 轮（2026-12-09，fable）：profile 声明改放进 A2UI 自己的扩展字段；来源认证改由应用提供 resolver；补无障碍文本、子路径、文字字段函数、模型通道允许清单、标的身份等漏洞；补 S0b 的门槛，并定下未知块的处理机制。
 > - [#2970](https://github.com/aimpact-inc/byok-sdk/pull/2970) 上关于换修订时保留读者筛选的评论，写入 D2 与 D6。
+> - 2026-12-10：S0b 未通过（[#2973](https://github.com/aimpact-inc/byok-sdk/issues/2973)，[S0b 模型面测量记录](../researches/2026-12-10-2968-s0b-model-surface.md)），按 D8 O1 改为 (b)。
 >
 > 本文对现有实现的陈述以 `main @ 2baa92121` 为基线，ADR 原文与代码不一致时以代码为准。
 
@@ -137,7 +138,7 @@ Host 绑定组件有四组要求。
 #### D3.4 写入者与模型通道
 
 - **模型通道用允许清单。**
-  - 模型只提交两样东西：组件数组，以及绑定表（名字 → 应用定义的来源引用）。所有 A2UI 消息都由 Host 构造。
+  - 模型提交现有四个工具（`render_widget`、`compose_report`、`patch_report`、`read_report`）的参数；Host 把参数翻译成组件数组与绑定表，准入层只见翻译结果，所有 A2UI 消息都由 Host 构造。
   - 下面这些成员，只有应用的目录政策明确安装时才收，否则拒绝：
     - `updateDataModel` 与 `createSurface.dataModel`；
     - `callRendererFunction` 与 `agentFunctionResponse`（`agent_to_renderer.json:12-13,170-218`）；
@@ -217,8 +218,8 @@ Host 绑定组件有四组要求。
 
 ### D5. 目录
 
-- **目录定义是组件 props 与 profile 声明的唯一来源。**
-  - 每个目录一份 A2UI `catalog_definition` JSON（`catalog.json`）。Host 校验、给模型的说明（`instructions`）与模型工具的 `inputSchema` 都从它生成，并有漂移检查。应用里不再另写组件的 zod schema。
+- **目录定义是准入、渲染与 profile 声明的唯一来源。**
+  - 每个目录一份 A2UI `catalog_definition` JSON（`catalog.json`），它是 Host 准入校验、渲染层与 profile 声明的唯一来源。模型面工具 schema 是 byok-sdk 自己的契约，放在各自翻译器旁边；byok-sdk 的 CI 漂移检查证明每条工具夹具都能翻译成通过 gen-ui 准入的 surface，且工具 schema 里的每个组件类型都对应到一个目录组件。
   - `catalog.json` 表达不了快照的跨字段约束，例如日期单调、序列长度对齐、矩阵键覆盖（`spec.ts:131-189,273-476`）。所以每个 Host 绑定组件在领域包里配齐五样，以 TypeScript 发布：
     - 封闭快照校验器；
     - 状态推导（`ready`、`partial`、`empty`、`degraded`，今天在 `examples/desktop-bot-app/src/widgets/validate.ts:165-188`）；
@@ -259,7 +260,7 @@ Host 绑定组件有四组要求。
 - **GA 前提。** 这一代价只在桌面版 GA 之前可以接受。如果 GA 早于 S4，要重新评估。
 - **范围。** 本条只管桌面版的本地 store。AiphaBee 云端已存的研报怎么处置见 O4。
 
-### D8. 前置门 S0、S0b 与证伪条件
+### D8. 前置门 S0 与证伪条件
 
 S0 在 gen-ui 仓库内完成，在 gen-ui 的 CI 上跑 Node/Bun、`workerd` 与加固的 `nsh test`。它用两份已提交的目录夹具：
 - 一份包装钉住版本的 `fin-ui` 组件；
@@ -275,15 +276,9 @@ S0 在 gen-ui 仓库内完成，在 gen-ui 的 CI 上跑 Node/Bun、`workerd` �
 | 换修订与生命周期 | 在真实的 NSH `List` 里，视口内的条目换 `rev` 后下一行的 Y 坐标不变，标签页与焦点保留。筛选按 D2 的例子保留与回默认。同一 `rev` 再读不报错。卸载后再挂载不报错。比投影旧的结果不会引发循环重读 |
 | 一致性与升级 | 按 D4 记录执行的用例与跳过。未知条目、未知布局、未知单块三种情况分别得到预期的 `upgrade_required` |
 
-S0b 只在 O1 选 (a) 时需要，在 S1 之前完成。这时 Host 入口还不存在，S0b 在未合并的分支上用一个桩工具跑：
-- **字节数。** 从 `catalog.json` 投影出的工具 schema，在 `tools/list` 上不超过被取代的四个工具今天的预算总和 31,978 B（`examples/desktop-bot-app/scripts/report-checks/tools-list.ts:31`）。
-- **strict schema。** OpenAI、Anthropic、GLM 的 strict 模式都接受投影出的 schema。根 schema 不能是 union（`spec.ts:541-543`）；目录里的 `Dynamic*` 类型都用 `oneOf`（`common_types.json:156-213`），各家能否接受尚未验证。
-- **首次调用通过率。** 两轮的真实模型 smoke 测试，首次调用的通过率不低于 ADR-056 D14 的现行基线。付费调用要 Owner 批准。
-
-证伪条件有四种结果：
+证伪条件有三种结果：
 - 任何一份真实目录需要私有的线路方言，或者已核实的输出能被绑定数据以外的东西影响，或者引用、重试、`upgrade_required` 要改 A2UI 的语义才放得进去：停止切换，保留现有契约，在 #2968 记录原因。
 - 某个校验库在某个运行环境加载失败：只否定这个库的放置（O2），不否定方向。
-- S0b 不通过：只把 O1 退回 (b)，线路与渲染层照旧采用 A2UI。
 - AiphaBee 没准备好：只阻塞 S4。
 
 ### D9. 分片
@@ -291,20 +286,19 @@ S0b 只在 O1 选 (a) 时需要，在 S1 之前完成。这时 Host 入口还不
 | 分片 | 仓库 | 内容 | 前置 |
 |---|---|---|---|
 | S0 | gen-ui | D8 的各门 | O1–O3 裁定 |
-| S0b | byok-sdk（未合并分支） | 模型面的字节数、strict schema 与 smoke（D8） | O1 选 (a) |
 | S1a | gen-ui | 渲染层、标准目录、目录编写规则与测试套件、一致性 harness，开源发布 | S0 |
-| S1b | gen-ui | Host 入口：准入校验、profile、研报语义，以 npm 发布 | S0、S0b |
+| S1b | gen-ui | Host 入口：准入校验、profile、研报语义，以 npm 发布 | S0 |
 | S2 | fin-ui | `catalog.json` 与声明、快照（含 `subject`）校验器、状态推导与投影 | S1a、S1b |
 | S3 | byok-sdk | 真实模型检查，做法同 ADR-056 D14 | S1b。付费调用需 Owner 批准 |
 | S4 | byok-sdk | 切换，一个工作包（见下） | S2、S3；AiphaBee 同一 train（O4） |
 | S5 | astrozi-ai | 命理目录与 AstroZi 接入 | S1a；需要数字来源保证时加 S1b |
 
 S4 的内容：
-- Host 工具、准入、桌面版 resolver 与存储（D7）；bridge 升版与 `bridge-contract.json`；nsh-app 改用 gen-ui。
+- 保留现有四个 Host 工具（`render_widget`、`compose_report`、`patch_report`、`read_report`），各配翻译器与错误码映射表并补 CI 漂移检查（D5）；接入 gen-ui 准入、桌面版 resolver 与存储（D7）；bridge 升版与 `bridge-contract.json`；nsh-app 改用 gen-ui。
 - 数据工具返回 `subject`（D3.5）。
-- 删除前先迁走仍在用的规则：快照校验、动作检查、应用钩子、导出防护先迁到新的归属，然后才删 `src/widgets/` 里被取代的部分与旧渲染层。
-- 移除 `@byok-sdk/protocol/report-layout` 与 `./report-layout/testing`。保留的比较器行为与黄金用例迁到新的归属。
-- 同一工作包里更新：`packages/protocol/package.json`、`api-surface/protocol.d.ts`、`packages/client/upgrade-manifest.json`（`impact: "breaking"`）、`docs/spec.md`、受影响的夹具导入。版本按 0.x 规则升 minor（ADR-044）。
+- `@byok-sdk/protocol/report-layout` 与 `./report-layout/testing` 保留，存放研报工具的参数 schema 与翻译器（与 AiphaBee 共用；`render_widget` 的 schema 与翻译器留在桌面 Host）；从中只迁出由 `aimpact-inc/gen-ui#6` 承接的部分（研报语义、数字比较器、黄金用例）。
+- 删除前先迁走仍在用的规则（快照校验、动作检查、应用钩子、导出防护），再删 `src/widgets/` 里被取代的部分与旧渲染层。
+- 同一工作包里更新：`api-surface/protocol.d.ts`（子路径保留，仅更新迁出研报语义后的导出）、`packages/client/upgrade-manifest.json`（`impact: "breaking"`）、`docs/spec.md`、受影响的夹具导入。版本按 0.x 规则升 minor（ADR-044）。
 - 跑完整的必需检查，外加一次旧 store 的拒绝检查。
 
 ## 3. 对现有决定的处置
@@ -323,11 +317,11 @@ S4 的内容：
 |---|---|
 | D1 图表原语与 Data 表兜底 | 由目录实现采用；图表渲染出错时退到 Data 表的行为保留 |
 | D2 transcript 位置、`rev`、固定高度 | 保留。位置与 `rev` 是 Host 规则；固定高度由 `card` 呈现与目录实现保证；换修订时高度不跳（D2） |
-| D3 规格归属在应用内 | 取代：目录（D5） |
+| D3 规格归属在应用内 | 准入与渲染规格移入目录（D5）；`render_widget` 的模型面参数 schema 与翻译器留在桌面 Host，由 CI 漂移检查对齐目录（D5、O1） |
 | D4 bridge 动作 | 保留为 `thread.act`，由 A2UI `action` 映射；重试另走 `thread.retryReportBlock`（D2） |
 | D5 `snapshotRef` 解析、单次 task 断言、提交前不让出执行、观测索引上限、`isError` 与 `exposure` 规则 | 全部保留，归入 byok-sdk 桌面版的 resolver；profile 只检查 resolver 的输出（D3.3） |
-| D6 上限与错误码 | 上限数值保留为 Host 规则（`examples/desktop-bot-app/src/widgets/limits.ts:7-49`），按呈现分开；错误码随 O1 重定 |
-| D7.1 模型参数与工具结果 | 随 O1 重定 |
+| D6 上限与错误码 | 上限数值与现有错误码均保留；上限按呈现分开为 Host 规则（`examples/desktop-bot-app/src/widgets/limits.ts:7-49`）；每个 gen-ui 准入错误码在翻译器旁的一张映射表里对应一个现有错误码，未映射的错误码视为 Host 缺陷并 fail-closed |
+| D7.1 模型参数与工具结果 | 保留；Host 在准入前把工具参数翻译成组件数组与绑定表 |
 | D7.2 状态与产生者（`partial`、`empty`、`degraded` 由 Host 判定） | 保留：状态推导随领域组件发布（D5），Host 写入 `/status/<componentId>` |
 | D7.3 base 目录 | 移入 gen-ui 标准目录；每张卡片只有一个动作区 |
 | D7.4 finance 目录、快照封闭校验、`asOf` 来自快照 | 移入 fin-ui；快照校验器随组件发布，快照增加 `subject`（D3.5、D5） |
@@ -341,11 +335,11 @@ S4 的内容：
 | 决定 | 处置 |
 |---|---|
 | D1 范围与角色 | 扩展点角色保留；块注册表的分类由 profile 声明取代（D5） |
-| D2 L1 的位置 | 取代，S4 移除；去向见 O3 |
-| D3 `compose_report` 只带布局、同 Turn 引用 | 随 O1 重定；证据范围（引用与未引用）保留（D3.6） |
+| D2 L1 的位置 | `@byok-sdk/protocol/report-layout` 保留为研报工具参数 schema 与翻译器的位置（与 AiphaBee 共用）；研报语义、数字比较器与黄金用例迁入 gen-ui Host 入口（O3） |
+| D3 `compose_report` 只带布局、同 Turn 引用 | 保留（含同 Turn 的 widget 引用）；Host 在准入前翻译；证据范围（引用与未引用）保留（D3.6） |
 | D4 块身份、尝试与单块重试 | 保留为 Host 规则；块身份按 D3.7；重试走 `thread.retryReportBlock`；固定的快照 digest 保留 |
 | D5 存储、摘要信封、`envelope: null` 降级卡片、`bot.library` 投影 | 存储随 D7 改；信封与降级卡片保留为 Host 投影 |
-| D6 上限 | 体积与结构上限保留为 Host 规则（`packages/protocol/src/report-layout.ts:23-35`）。`maxBlocks ≤ widgetsPerTurn` 的前提是每块引用本 Turn 一个 widget（`examples/desktop-bot-app/src/widgets/limits.ts:4-5`），块不再引用 widget 后不成立：`maxBlocks` 改为 `report` 呈现内 Host 绑定组件数的上限，每 Turn 新解析的绑定数另设配额，数值在 S1b 定。快照内联进 surface 后，跨 bridge 的字节数也在 S1b 重新测量 |
+| D6 上限 | 体积与结构上限保留为 Host 规则（`packages/protocol/src/report-layout.ts:23-35`）。块仍引用本 Turn 的 widget，因此 `maxBlocks ≤ widgetsPerTurn` 仍成立（`examples/desktop-bot-app/src/widgets/limits.ts:4-5`），现行数值不变；快照内联进 surface 后，跨 bridge 的字节数在 S1b/S3 重新测量 |
 | D7 bridge | S4 升 `BRIDGE_VERSION`（今天为 29，`examples/desktop-bot-app/src/bridge/protocol.ts:33`）；`thread.report` 与 `thread.retryReportBlock` 保留 |
 | D8 nsh-app 渲染 | 渲染器取代为 gen-ui。视觉不变量移入标准目录，领域组件按目录编写规则实现并跑 gen-ui 的测试套件（D4）。宽度达 1100 pt 时用 Inspector、否则用 Sheet，`RestoreFocus`、文案规则（不出现 Host、BYOK 等）、三语系与键盘、读屏验收留在 nsh-app |
 | D9 AI 解读语义 token | 保留：标准目录的叙述组件读取 `ai-narrative*` token |
@@ -353,7 +347,7 @@ S4 的内容：
 | D11 安全（含 `redactSecrets`） | 保留为应用的 Host 规则 |
 | D12 四个扩展点 | 证据来源、禁词表、存储出口保留；块注册表由 profile 声明取代；`resolve` 即 D3.3 的 resolver，`rerun` 保留 |
 | D13 上游未定项 | 并入 O4 |
-| D14 分期与验收 | 由本 ADR 的 D8、D9 取代；真实模型检查的做法与基线沿用到 S0b、S3 |
+| D14 分期与验收 | 由本 ADR 的 D8、D9 取代；真实模型检查的做法与基线沿用到 S3 |
 | D15 关键指标条与估值敏感性 | 移入 fin-ui 目录 |
 | D16 筛选与 `visibleWhen` | 移入标准目录、跨目录约定与 Host 规则（D6）；读者状态按 D2 |
 | D17 CSV 导出 | 保留为应用功能；数据来自表格投影，公式防护保留（D6） |
@@ -371,21 +365,21 @@ S4 的内容：
 | 决定 | 处置 |
 |---|---|
 | D1 单一权威 | 保留：Host 准入是唯一授权点（D1） |
-| D2 封闭操作集与路径文法 | 随 O1 重定为按组件 id 与绑定名的封闭编辑（O1） |
+| D2 封闭操作集与路径文法 | 保留；Host 把每条 `patch_report` 操作翻译成组件与绑定编辑后送入准入 |
 | D3 全有或全无、单一校验器、每次全量重校验（含未改动的文字） | 保留为 Host 规则 |
 | D4 统一 `rev`、冲突时返回 `currentRev`、补丁与重试共用 `rev` | 保留；重试完成时块已被删除或换掉的结果，由 S0 研报门规定 |
 | D5 上限与配额：每 Turn 补丁数、每份修订数、只计成功、不阻塞重试 | 保留为 Host 规则 |
 | D6 物化存储、已有绑定与块身份不可变、`block_id_reused` 禁止 | 保留，按 D3.7；跨 Turn 保留的绑定不重新解析（D3.3） |
 | D7 AiphaBee 需求（云端与桌面共用引擎、Web 画布、出口幂等再发布） | 共用引擎改为 gen-ui Host 入口（O3）；迁移时间与云端已存研报的处置见 O4 |
 | D8 实施切片 | 已完成，无影响 |
-| 跨 Turn 的读取与列表、模型读取不含原始快照、`visibleWhen` 整条编辑、共享黄金夹具 | 保留；黄金夹具迁到 Host 入口，桌面与 AiphaBee 共用 |
+| 跨 Turn 的读取与列表、模型读取不含原始快照、`visibleWhen` 整条编辑、共享黄金夹具 | 保留（跨 Turn 发现仍走 `read_report`）；黄金夹具迁到 Host 入口，桌面与 AiphaBee 共用 |
 
 ## 4. 对下游的约束
 
 | 约束 | 保护的不变量 | 下游怎么在约束内做同一件事 |
 |---|---|---|
-| 启用 profile 的 Host：模型只提交组件与绑定表；Host 绑定组件只有一个数据 prop，路径正好是 `/bindings/<name>`；文字只收字符串 | 已核实数据组件上的数字、标签、标的与读屏文本都能追溯到 Host 核实过的数据 | 要展示模型写的数字，用模型填写组件，带「AI 解读」外观；要新的数据，让数据工具返回，再由 Host 绑定 |
-| 组件 props 与 profile 声明只来自目录的 `catalog.json`；Host 绑定组件的快照校验器与状态推导随组件发布 | Host 校验、模型说明、工具 schema 与渲染判断对同一个组件用同一份定义 | 改组件就改目录并升目录版本；领域组件放在自己的目录仓库，向 gen-ui 注册 |
+| 启用 profile 的 Host：Host 只把组件数组与绑定表送进准入（由模型直接给出，或由应用的工具翻译）；Host 绑定组件只有一个数据 prop，路径正好是 `/bindings/<name>`；文字只收字符串 | 已核实数据组件上的数字、标签、标的与读屏文本都能追溯到 Host 核实过的数据 | 要展示模型写的数字，用模型填写组件，带「AI 解读」外观；要新的数据，让数据工具返回，再由 Host 绑定 |
+| 组件 props 与 profile 声明只来自目录的 `catalog.json`；Host 绑定组件的快照校验器与状态推导随组件发布 | Host 准入与渲染层对同一个组件用同一份目录定义；应用的模型面工具 schema 归应用自己所有，通过翻译器与漂移检查与目录对齐 | 改组件就改目录并升目录版本（有翻译器的应用同步更新工具 schema 与翻译器并通过漂移检查）；领域组件放在自己的目录仓库，向 gen-ui 注册 |
 | 目录不改 A2UI 的格式；额外语义只写在 A2UI 规定的 `metadata.extensions` 里，键名带组织前缀 | gen-ui 与任何 A2UI 渲染器、Agent 都能互通 | 需要新的语义时，加一个带前缀的扩展键或 Host 规则；两个消费者用过后向上游提案 |
 | 数据来源与可信策略由应用提供，不写进目录 | 公开目录不绑定任何一家的服务名，来源也没法靠改名冒用 | 实现 `{snapshotRoot, sourceId}` resolver，并维护自己的可信来源策略 |
 | 读者状态只在渲染层，不回传 Host | Host 保存的条目状态不随读者的操作变化 | 需要按筛选取不同数据时，开新 Turn 由模型重新组织 |
@@ -402,15 +396,20 @@ S4 的内容：
 
 ## 6. Owner 问题
 
-裁定（2026-12-09）：
-- **O1**：采用 (a)，以 S0b 通过为前提；S0b 不通过就退回 (b)。
+裁定（2026-12-09；O1 于 2026-12-10 改定）：
+- **O1**：采用 (b)（S0b 未通过，见 D8 与[研究记录](../researches/2026-12-10-2968-s0b-model-surface.md)）。
 - **O2**：Host 准入采用 (c)，渲染层核心采用 (i)；(i) 若在 S1a 的体积与性能测量中不达标，改 (ii)。
 - **O3**：采用 (b)，ADR-052 §4 后半条按本条修订，S1 拆成 S1a 与 S1b。
 - **O4**：S4 等 AiphaBee 同一 train，train 内含 `subject` 数据工具改动与云端已存研报的处置。
 
 | # | 问题 | 选项 | 建议 |
 |---|---|---|---|
-| O1 | 模型面的形状 | (a) 模型直接给出 A2UI 组件数组与一份绑定表，Host 用目录校验。widget 与研报合并为一组 surface 工具：创建（带 `presentation`）、按 `baseRev` 编辑、读取与列表。编辑以组件 id 与绑定名为键：增改组件、删组件、加绑定、删绑定；已有绑定与块身份不可变（D3.7）。(b) 保留现有四个工具的参数形状，由 Host 翻译成 A2UI | (a)，前提是 S0b 通过：只有一份 schema；工具的 `inputSchema` 由 `catalog.json` 投影并有漂移检查；新增目录（AstroZi、外部使用者）不用改工具。(b) 要一个永久的翻译层。模型读取不含原始快照；上下文丢失后靠列表重新发现条目。S0b 不通过就退回 (b)（D8） |
+| O1 | 模型面的形状 | (b) 保留现有四个工具（`render_widget`、`compose_report`、`patch_report`、`read_report`）的参数形状、结果与错误码，由 Host 翻译成 A2UI 组件数组与绑定表后送入 gen-ui 准入 | (b)：在 S0b 的目录投影 surface 上，codex 拒绝率远高于基线（见[研究记录](../researches/2026-12-10-2968-s0b-model-surface.md)），因此保留现有四个工具，线路与渲染层照旧采用 A2UI。代价是每套应用工具需要一个永久翻译器，并收敛为各自工具 schema 旁的一份实现（研报工具在 `@byok-sdk/protocol/report-layout`，`render_widget` 在桌面 Host），配合 CI 漂移检查与单一错误码映射表；跨 Turn 发现仍走 `read_report`，模型读取不含原始快照 |
 | O2 | 校验与渲染层核心的来源 | Host 准入：(a) 钉住版本的 `@a2ui/web_core`；(c) gen-ui Host 入口自带严格的 v1.0 校验器。渲染层核心（surface 状态、路径解析、模板、函数）：(i) 引用 web_core 的核心模块；(ii) gen-ui 自写 | **Host 准入选 (c)**：D3.2 与 D3.4 的要求 web_core 都不做（它还接受不带 `@` 的 `{path}`，`a2ui:typescript/core/web_core/src/types/common-types.ts:48-56`），Host 怎样都要再写一遍；用 (a) 会有两个文法不同的校验器，还要让 AiphaBee Worker 带上 zod 3 与 `lit`。(c) 的做法：注册时检查目录只用一个受限的子集，校验器就是一个不生成代码的小解释器，在 Node/Bun、`workerd` 与 QuickJS 行为一致，逐字段返回 JSON Pointer 错误。没有 Host 的应用，渲染层也用这个校验器。对照用上游 `core/validator_v1_0.yaml`、`message_processor_v1_0.yaml`、`common_types.yaml`，CI 里再与钉住版本的 web_core 做差异测试。**渲染层核心默认选 (i)**：评估已证明它在加固环境下能跑，自写的工作量相当于 Swift 渲染器（约 3 万行）。S1a 测量 release 包的体积与性能，不达标才改 (ii)。council 意见：fable 与 carbon 建议 Host 准入用 (c)，astra 暂定 (a) |
 | O3 | Host 规则代码放哪，ADR-052 §4 后半条怎么改 | (a) 新的 `@byok-sdk/protocol` 子路径，只给 byok-sdk 与 AiphaBee 用。(b) gen-ui 的 Host 入口，以 npm 发布 | (b)：AstroZi 与外部使用者都需要 D3；放进 `@byok-sdk/protocol` 会让 gen-ui 的使用者依赖 byok-sdk。Host 入口是单独的 npm 入口，不含 UI，要证明打包产物在 `workerd` 下不带 NSH、DOM 或 Node 专属依赖就能加载。入口里放通用部分：目录准入、绑定语法、写入者规则、研报的通用语义与比较器。resolver、可信来源、证据提取、禁词、存储、重跑留在各应用；金融单位与标的代码豁免放在 fin-ui。S1 拆成 S1a（渲染层）与 S1b（Host 入口），渲染层的公开 API 不用等研报语义。归属规则改为：跨产品的生成式 UI 契约由 gen-ui 发布；byok-sdk 产品内共享的无 UI schema 仍进 protocol 子路径。npm 包名待定 |
 | O4 | AiphaBee 何时离开 L1 | — | 要求一个协调好的 train，覆盖云端 `/ask`、Web 画布、定制桌面版与 byok-sdk，并包含数据工具返回 `subject` 的改动（D3.5）。AiphaBee Owner 要同意：确切的包与目录版本、上线顺序、云端已存研报的处置。如果云端旧研报要保留，gen-ui 提供一个一次性的、由运维手动执行的转换器（`dynamic_report.v1` → surface），失败就停，在同一 train 里删除，不留长期兼容路径。AiphaBee 自己的 CI 要跑通两边共用的夹具。S0–S2 与 S5 不等它；它没准备好，L1 就继续服务，S4 延后 |
+
+## 7. 已退役选项
+
+- **O1 (a)（目录投影的模型面 surface 工具集）**：曾评估由模型直接提交 A2UI 组件数组与绑定表，并将 widget 与研报合并为从 `catalog.json` 投影出的四个 surface 工具（创建、按 `baseRev` 编辑、读取与列表），按组件 id 与绑定名编辑以避免长期翻译层。因 S0b 未通过而退役，改用 O1 (b)。
+- **S0b 前置门**：S0b 门（`tools/list` 字节数、strict schema 与真实模型 smoke）于 2026-12-09/10 执行并收尾，codex 在两套投影面上的单次校验通过率分别为 0.45（44/97）与 0.53（43/81），均低于 ADR-056 D14 §13 基线 0.93，判定未通过并按原 D8 证伪规则将 O1 退回 (b)；详见 [S0b 模型面测量记录](../researches/2026-12-10-2968-s0b-model-surface.md) 与 [#2973](https://github.com/aimpact-inc/byok-sdk/issues/2973)。
