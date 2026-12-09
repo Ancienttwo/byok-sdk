@@ -4,6 +4,7 @@ import { cleanup, signal, Text, untracked, View } from "nsh";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
 import type { DreamingSetting, HostSettings } from "../../../../src/host/settings/types.ts";
 import { toBridgeCallError } from "../../bridge.ts";
+import { groupByAgent, modelName } from "./modelGroups.ts";
 import { Row } from "./SettingsLayout.tsx";
 import { Button, Checkbox, Switch } from "../../ui/index.ts";
 
@@ -75,14 +76,22 @@ export function DreamingForm(props: {
       </Row>
       <Row start label={t("dreaming.models")} description={t("dreaming.preferredFirst")}>
       <View role="group" accessibilityLabel={t("dreaming.preferredModels")} class="flex-1 min-w-48 gap-1.5">
-        <Each of={props.models} key={(model) => model.id}>
-          {(model) => (
-            <Checkbox
-              testID={`settings-dreaming-model-${model().id}`}
-              label={rank(model().id) > 0 ? t("dreaming.rankedModel", { model: model().label, rank: formatNumber(rank(model().id)) }) : model().label}
-              checked={rank(model().id) > 0}
-              onChange={() => toggle(model().id)}
-            />
+        {/* Pick the agent, then its model (#2992): each agent's models under its name, Pi's keys profiles under Pi. */}
+        <Each of={groupByAgent(props.models)} key={(group) => group.runtime}>
+          {(group) => (
+            <View role="group" accessibilityLabel={group().agent} testID={`settings-dreaming-agent-${group().runtime}`} class="gap-1.5">
+              <Text class="text-xs font-medium text-muted-foreground">{group().agent}</Text>
+              <Each of={group().models} key={(model) => model.id}>
+                {(model) => (
+                  <Checkbox
+                    testID={`settings-dreaming-model-${model().id}`}
+                    label={rank(model().id) > 0 ? t("dreaming.rankedModel", { model: modelName(model()), rank: formatNumber(rank(model().id)) }) : modelName(model())}
+                    checked={rank(model().id) > 0}
+                    onChange={() => toggle(model().id)}
+                  />
+                )}
+              </Each>
+            </View>
           )}
         </Each>
         <Each of={departed()} key={(id) => id}>

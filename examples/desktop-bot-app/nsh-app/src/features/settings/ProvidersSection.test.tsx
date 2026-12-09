@@ -1,6 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { ProviderConfiguration, ProviderModelView, ProvidersView } from "../../../../src/bridge/domains/settings.ts";
-import { moveWorker, orderedWorkers, withOverlay } from "./ProvidersSection.tsx";
+import { moveWorker, orderedWorkers, withCoordinator, withOverlay } from "./ProvidersSection.tsx";
 
 type Call = { method: string; params: any };
 
@@ -45,7 +45,7 @@ function providers(configuration: ProviderConfiguration = {}): ProvidersView {
     deviceId: "device-1",
     configuration,
     models: [
-      model("claude:opus", "Claude Opus", { coordinator: { mode: "native" } as any }, rank("claude:opus")),
+      model("claude:opus", "Claude Opus", { coordinator: { mode: "native" } as any, logicalModelId: "opus" }, rank("claude:opus")),
       model("codex:gpt", "Codex", {
         quota: { kind: "available", readAt: 1, windows: [{ usedRatio: 0.4 }] },
       }, rank("codex:gpt")),
@@ -111,7 +111,8 @@ describe("AI accounts › who does the work (ADR-064 D3–D6, #2856 W7)", () => 
     expect(app.shows("text:1. Antigravity")).toBe(true);
     expect(app.shows("text:3. Codex")).toBe(true);
     expect(app.shows("text:Careful work · 40% of its allowance used")).toBe(true);
-    expect(app.shows("text:Pick one so your Bots can reply.")).toBe(true);
+    expect(app.shows("text:Each Bot talks with you on its own AI. Pick one only to use the same AI for every Bot.")).toBe(true);
+    expect(app.shows("text:Each Bot's own AI")).toBe(true);
     expect(app.shows("text:codex:gpt")).toBe(false);
 
     await app.press("id:provider-codex:gpt-up");
@@ -136,6 +137,32 @@ describe("AI accounts › who does the work (ADR-064 D3–D6, #2856 W7)", () => 
     await app.press("id:provider-codex:gpt-note-save");
     await app.waitUntil(() => calls.filter((call) => call.method === "settings.setProviders").length === 3);
     expect(calls.filter((call) => call.method === "settings.setProviders").at(-1)?.params.configuration.overlays["codex:gpt"].note).toBe("best for code");
+  });
+
+  test("the AI you talk with follows each Bot until one is picked, and each Bot's own AI clears the pick (#2995)", async () => {
+    expect(withCoordinator({ coordinator: "claude:opus", overlays: {} }, "")).toEqual({ overlays: {} });
+    expect(withCoordinator({}, "claude:opus")).toEqual({ coordinator: "claude:opus" });
+
+    const calls: Call[] = [];
+    const state = { view: providers() };
+    const app = await openAiAccounts(shell(calls, state));
+    const saved = () => calls.filter((call) => call.method === "settings.setProviders");
+    expect(app.shows("id:providers-coordinator-select >> text:Each Bot's own AI")).toBe(true);
+
+    // The models that can talk sit under their agent (#2992); the trigger names both.
+    await app.press("id:providers-coordinator-select");
+    expect(app.shows("text:Claude Code")).toBe(true);
+    await app.press("role:option[opus]");
+    await app.waitUntil(() => saved().length === 1);
+    expect(saved()[0]?.params.configuration.coordinator).toBe("claude:opus");
+    await app.waitFor("text:Claude Code › opus");
+    expect(app.shows("text:It listens, suggests, then gives each task to one of the AIs below.")).toBe(true);
+
+    await app.press("id:providers-coordinator-select");
+    await app.press("role:option[Each Bot's own AI]");
+    await app.waitUntil(() => saved().length === 2);
+    expect(Object.hasOwn(saved()[1]!.params.configuration, "coordinator")).toBe(false);
+    await app.waitFor("id:providers-coordinator-select >> text:Each Bot's own AI");
   });
 
   test("a Host that answers no providers view shows no section body and no crash", async () => {

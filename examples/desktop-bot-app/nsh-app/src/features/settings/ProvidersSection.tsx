@@ -10,9 +10,19 @@ import type {
   ProvidersView,
 } from "../../../../src/bridge/domains/settings.ts";
 import { Button, Icon, Input, Select, Switch } from "../../ui/index.ts";
+import { groupByAgent, modelName } from "./modelGroups.ts";
 import { Row, Section } from "./SettingsLayout.tsx";
 
 type Tier = "fast" | "deep";
+
+/** The coordinator option that sets none: each Bot then talks on its own AI (K8's `coordinatorKey`, #2995). */
+const EACH_BOT = "";
+
+/** The configuration with `coordinator` set to `id`, or without one for `EACH_BOT`. */
+export function withCoordinator(configuration: ProviderConfiguration, id: string): ProviderConfiguration {
+  const { coordinator: _previous, ...rest } = configuration;
+  return id === EACH_BOT ? rest : { ...rest, coordinator: id };
+}
 
 /** The order the Bot tries its AIs in: the owner's rank first (lower first), then the name. */
 export function orderedWorkers(view: ProvidersView): ProviderModelView[] {
@@ -101,10 +111,13 @@ export function ProvidersSection() {
     const failure = providersView.error();
     return failure === undefined ? null : bridgeErrorText(failure);
   };
-  const coordinators = () =>
-    (providersView()?.models ?? [])
-      .filter((model) => model.coordinator !== undefined)
-      .map((model) => ({ value: model.id, title: model.label }));
+  // "Each Bot's own AI" first, then every AI that can talk, under its agent (#2992).
+  const coordinators = () => [
+    { value: EACH_BOT, title: t("providers.coordinatorEachBot") },
+    ...groupByAgent((providersView()?.models ?? []).filter((model) => model.coordinator !== undefined)).flatMap((group) =>
+      group.models.map((model) => ({ value: model.id, title: modelName(model), group: group.agent })),
+    ),
+  ];
   const workers = () => {
     const view = providersView();
     return view ? orderedWorkers(view) : [];
@@ -133,11 +146,10 @@ export function ProvidersSection() {
                 <Select
                   testID="providers-coordinator-select"
                   items={coordinators()}
-                  value={view().configuration.coordinator}
-                  placeholder={t("providers.choose")}
-                  disabled={saving() || coordinators().length === 0}
+                  value={view().configuration.coordinator ?? EACH_BOT}
+                  disabled={saving()}
                   onValueChange={(value) => {
-                    if (value !== null) save((current) => ({ ...current.configuration, coordinator: value }));
+                    if (value !== null) save((current) => withCoordinator(current.configuration, value));
                   }}
                 />
               </Row>

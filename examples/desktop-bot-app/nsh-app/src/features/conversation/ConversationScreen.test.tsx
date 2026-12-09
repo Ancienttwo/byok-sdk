@@ -836,7 +836,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
     expect(app.texts().join(" ")).not.toContain("[object Object]");
     expect(app.shows("id:conv-profile-later")).toBe(true);
     expect(app.shows("id:conv-profile-archive")).toBe(false);
-    await app.waitFor("text:ZAI Chat · ? not checked");
+    await app.waitFor("text:Pi › Default model · ? not checked");
     expect(app.accessibility("id:conv-profile-save")?.disabled).toBe(true);
 
     await app.press("id:conv-profile-start");
@@ -1475,15 +1475,18 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
         ),
       );
       await startNewBot(app);
-      // The picker's trigger shows the chosen agent's title.
-      await app.waitFor("text:Pi · ? not checked");
+      // The picker's trigger shows the chosen model under its agent (#2992).
+      await app.waitFor("text:Pi › Default model · ? not checked");
       expect(app.shows("id:conv-profile-model-status")).toBe(false);
       await app.press("id:conv-profile-model");
-      expect(app.shows("text:Uses your existing sign-in")).toBe(true);
-      expect(item(app, "Codex · ⊘ version can’t be used")?.disabled).toBe(true);
-      expect(item(app, "Claude Code · ▲ signed out")?.disabled).toBe(true);
-      expect(item(app, "Pi · ? not checked")?.disabled).toBe(false);
-      expect(app.shows("label:grok · – not installed")).toBe(false);
+      // One section per agent, each listing that agent's models.
+      expect(app.shows("text:Codex")).toBe(true);
+      expect(app.shows("text:Claude Code")).toBe(true);
+      expect(item(app, "Default model · ⊘ version can’t be used")?.disabled).toBe(true);
+      expect(item(app, "Default model · ▲ signed out")?.disabled).toBe(true);
+      expect(item(app, "Default model · ? not checked")?.disabled).toBe(false);
+      expect(app.shows("label:Default model · – not installed")).toBe(false);
+      expect(app.shows("text:grok")).toBe(false);
       await app.keyboard.press("escape");
       await app.press("id:conv-profile-save");
       await app.waitFor("id:conv-profile", { state: "gone" });
@@ -1505,7 +1508,7 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
       await app.waitFor("id:bot-settings-model-signin");
-      expect(app.shows("text:Claude Code · ▲ signed out")).toBe(true);
+      expect(app.shows("text:Claude Code › Default model · ▲ signed out")).toBe(true);
       expect(app.accessibility("id:bot-settings-model-status-badge")?.label).toBe("signed out");
       expect(app.shows("text:Sign in with one button under Settings › AI accounts.")).toBe(true);
       expect(calls.some((call) => call.method === "bot.save")).toBe(false);
@@ -1553,12 +1556,12 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-edit-profile");
       await app.waitFor("id:bot-settings-model-status");
       expect(app.accessibility("id:bot-settings-model-status-badge")?.label).toBe("check timed out");
-      expect(app.shows("text:Codex · ◐ check timed out")).toBe(true);
+      expect(app.shows("text:Codex › Default model · ◐ check timed out")).toBe(true);
       timedOut = false;
       await app.press("id:bot-settings-check-again");
       await app.waitFor("id:bot-settings-model-status", { state: "gone" });
       // A signed-in choice shows the shared status symbol and text too.
-      expect(app.shows("text:Codex · ✓ signed in")).toBe(true);
+      expect(app.shows("text:Codex › Default model · ✓ signed in")).toBe(true);
       expect(calls.some((call) => call.method === "bot.save")).toBe(false);
       expect(calls.filter((call) => call.method === "settings.device").map((call) => call.params ?? null)).toEqual([null, { checkAuth: true }]);
     });
@@ -1577,13 +1580,13 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       await app.press("id:conv-bot-a");
       await app.press("id:conv-more");
       await app.press("id:conv-edit-profile");
-      await app.waitFor("text:Claude Code · ✓ signed in");
+      await app.waitFor("text:Claude Code › Default model · ✓ signed in");
       return app;
     };
     const choosePi = async (app: Awaited<ReturnType<typeof openConversation>>) => {
       await app.press("id:bot-settings-model");
-      await app.waitFor("role:option[Pi · ? not checked]");
-      await app.press("role:option[Pi · ? not checked]");
+      await app.waitFor("role:option[Default model · ? not checked]");
+      await app.press("role:option[Default model · ? not checked]");
       await app.waitUntil(() => !app.shows("role:option"));
     };
 
@@ -1637,10 +1640,11 @@ describe("ConversationScreen (#2461 Slice 4)", () => {
       const app = await openConversation(profileShell(calls, { ...PI_READY, authPresent: false }));
       await startNewBot(app);
       // The signed-out standalone Pi is greyed out, so the new Bot starts on the keys profile.
-      await app.waitFor("text:Work key · ✓ key set");
+      await app.waitFor("text:Pi › Work key · ✓ key set");
       await app.press("id:conv-profile-model");
-      expect(app.shows("text:Uses your API keys")).toBe(true);
-      expect(item(app, "Pi · ▲ signed out")?.disabled).toBe(true);
+      // The keys profile is one of Pi's models, under Pi, never an agent beside it (#2992).
+      expect(app.texts().filter((text) => text === "Pi").length).toBe(1);
+      expect(item(app, "Default model · ▲ signed out")?.disabled).toBe(true);
       expect(item(app, "Work key · ✓ key set")?.disabled).toBe(false);
       await app.press("label:Work key · ✓ key set");
       expect(app.shows("id:conv-profile-model-status")).toBe(false);
