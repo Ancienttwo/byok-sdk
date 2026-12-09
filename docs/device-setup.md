@@ -593,7 +593,7 @@ Each service manager command has its own fixed bound: 30 seconds for
 Startup launch, 120 seconds for WinSW, and 60 seconds for the Host's Windows
 stop program; `icacls` when a store is leased on Windows has 30 seconds too.
 One that outlives it is stopped and reported as `ServiceUnitError`
-`service_command_timeout` ([#1971](https://github.com/Ancienttwo/byok-sdk/issues/1971)).
+`service_command_timeout` ([#1971](https://github.com/aimpact-inc/byok-sdk/issues/1971)).
 "In `cause`" below means through `cause` and an `AggregateError`'s `errors`:
 
 - Every `ServiceInstallation` operation first restores the repair snapshot

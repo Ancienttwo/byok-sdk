@@ -140,10 +140,10 @@ Environment: macOS, Node `v24.21.0`, Bun `1.4.3`.
 ## Windows qualification gate (#611)
 
 PR #619 established the six-file non-memory gate. Its Windows run
-[39532145463 / job 119000298075](https://github.com/Ancienttwo/byok-sdk/actions/runs/39532145463/job/119000298075)
+[39532145463 / job 119000298075](https://github.com/aimpact-inc/byok-sdk/actions/runs/39532145463/job/119000298075)
 passed 6 files / 39 tests with no skips. The descendant main push at merge SHA
 `95357bb07ba7b1b45a75ba463a170a75af435bd1` also passed the same 6 files / 39 tests:
-[main run 39542244558 / Windows job 119032782832](https://github.com/Ancienttwo/byok-sdk/actions/runs/39542244558/job/119032782832).
+[main run 39542244558 / Windows job 119032782832](https://github.com/aimpact-inc/byok-sdk/actions/runs/39542244558/job/119032782832).
 The push directly on #619's merge was cancelled; this descendant is the completed
 main evidence. Retention evidence is recorded above.
 

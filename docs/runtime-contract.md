@@ -62,7 +62,7 @@ dsh adds three cases of its own in `dsh.contract.ts`:
   processes.
 - `dsh.sigkill`: after the dsh root is SIGKILLed from outside, `close()` reaps
   the tool's processes, which run in a process group of their own
-  ([#1269](https://github.com/Ancienttwo/byok-sdk/issues/1269)).
+  ([#1269](https://github.com/aimpact-inc/byok-sdk/issues/1269)).
 
 OpenCode runs as two legs, `opencode1` (`opencode-ai` at `MINIMUM_OPENCODE_VERSION`)
 and `opencode2` (`@opencode/cli` at `CONTRACT_OPENCODE_V2_VERSION`), through the

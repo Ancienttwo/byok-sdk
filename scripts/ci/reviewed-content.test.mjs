@@ -341,8 +341,8 @@ function k8Fixture(t) {
 
   const peers = { '@hono/node-server': '^2.1.3' };
   const manifest = { name, version: '0.28.0', type: 'module', description: 'K8', license: 'MIT',
-    repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: dir },
-    bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' }, homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+    repository: { type: 'git', url: 'git+https://github.com/aimpact-inc/byok-sdk.git', directory: dir },
+    bugs: { url: 'https://github.com/aimpact-inc/byok-sdk/issues' }, homepage: 'https://github.com/aimpact-inc/byok-sdk#readme',
     engines: { node: '>=24.22.3' }, sideEffects: false, main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
     exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' }, './host-kit': { types: './dist/host-kit.d.ts', import: './dist/host-kit.js' },
       './rules': { types: './dist/rules/index.d.ts', import: './dist/rules/index.js' },
@@ -644,8 +644,8 @@ test('ADR-059 D12: protocol admits only the exact watch entry', t => {
 function watchWorkerManifest() {
   const dir = 'packages/watch-worker';
   return { name: '@byok-sdk/watch-worker', version: '0.48.0', description: 'watch Worker template', type: 'module', license: 'MIT',
-    repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: dir },
-    bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' }, homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+    repository: { type: 'git', url: 'git+https://github.com/aimpact-inc/byok-sdk.git', directory: dir },
+    bugs: { url: 'https://github.com/aimpact-inc/byok-sdk/issues' }, homepage: 'https://github.com/aimpact-inc/byok-sdk#readme',
     engines: { node: '>=24.22.3' }, sideEffects: false, main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
     exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' }, './inbox': { types: './dist/inbox.d.ts', import: './dist/inbox.js' },
       './custody': { types: './dist/custody.d.ts', import: './dist/custody.js' }, './package.json': './package.json' },

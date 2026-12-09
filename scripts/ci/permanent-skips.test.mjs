@@ -13,7 +13,7 @@ test('every permanent server skip names a tracked decision', () => {
     const lines = readFileSync(join(root, file), 'utf8').split('\n');
     for (const [index, line] of lines.entries()) {
       if (!/\b(?:it|test|describe)\.(?:skip|todo)\(/.test(line)) continue;
-      assert.match(lines[index - 1] ?? '', /\/\/ Decision D\d+: https:\/\/github\.com\/Ancienttwo\/byok-sdk\/issues\/\d+$/,
+      assert.match(lines[index - 1] ?? '', /\/\/ Decision D\d+: https:\/\/github\.com\/aimpact-inc\/byok-sdk\/issues\/\d+$/,
         `${file}:${index + 1}: permanent skips require a tracked decision immediately above the test`);
     }
   }

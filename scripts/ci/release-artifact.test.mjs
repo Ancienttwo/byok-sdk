@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
-import { fetchReleaseArtifact, readReleaseZip, releaseRepository, validateReleaseRequest, verifyReleaseArchive, verifyReleaseIdentity } from './release-artifact.mjs';
+import { fetchReleaseArtifact, readReleaseZip, validateReleaseRequest, verifyReleaseArchive, verifyReleaseIdentity } from './release-artifact.mjs';
 
 const sha = 'a'.repeat(40);
 const hash = (algorithm, bytes, encoding = 'hex') => createHash(algorithm).update(bytes).digest(encoding);
 const workflow = { id: 123, path: '.github/workflows/ci.yml' };
+const repository = { id: 42, full_name: 'aimpact-inc/byok-sdk' };
 const run = { id: 456, workflow_id: workflow.id, path: workflow.path, head_sha: sha, head_branch: 'main',
   event: 'workflow_dispatch', status: 'completed', conclusion: 'success', run_attempt: 2,
-  repository: { id: 42, full_name: releaseRepository }, head_repository: { id: 42, full_name: releaseRepository } };
+  repository, head_repository: repository };
 
 function zip(entries, { method = 8, mode = 0x8000 } = {}) {
   const local = [];
@@ -68,7 +69,7 @@ test('CI acceptance binds the repository, exact workflow/run/source/event and ar
     { head_branch: 'feature/x' }, { head_branch: 'release/' }, { event: 'push' }, { event: 'pull_request' },
     { event: 'schedule' }, { status: 'in_progress' }, { conclusion: 'failure' }, { conclusion: 'cancelled' },
     { conclusion: 'skipped' }, { repository: { id: 42, full_name: 'other/repo' } },
-    { head_repository: { id: 43, full_name: releaseRepository } }, { head_repository: { id: 42, full_name: 'fork/repo' } },
+    { head_repository: { ...repository, id: 43 } }, { head_repository: { id: 42, full_name: 'fork/repo' } },
   ]) assert.throws(() => verifyReleaseIdentity({ ...run, ...mutation }, workflow, artifact, request), /Release CI/);
   for (const mutation of [{ id: 1 }, { path: '.github/workflows/fake.yml' }]) {
     assert.throws(() => verifyReleaseIdentity(run, { ...workflow, ...mutation }, artifact, request), /Release CI/);

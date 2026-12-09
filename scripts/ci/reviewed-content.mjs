@@ -64,9 +64,9 @@ const K8_FIELDS = new Set(['name', 'version', 'type', 'description', 'license', 
   'main', 'module', 'types', 'exports', 'files', 'publishConfig', 'scripts', 'dependencies', 'peerDependencies', 'peerDependenciesMeta', 'devDependencies']);
 const K8_PUBLISHED = Object.freeze({
   license: 'MIT',
-  repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: 'packages/bot-collaboration' },
-  bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' },
-  homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+  repository: { type: 'git', url: 'git+https://github.com/aimpact-inc/byok-sdk.git', directory: 'packages/bot-collaboration' },
+  bugs: { url: 'https://github.com/aimpact-inc/byok-sdk/issues' },
+  homepage: 'https://github.com/aimpact-inc/byok-sdk#readme',
   engines: { node: '>=24.22.3' },
   files: ['dist', 'README.md', 'LICENSE'],
   publishConfig: { access: 'public' },
@@ -94,9 +94,9 @@ const K8_OPTIONAL_PEERS = Object.freeze(['@hono/node-server']);
 const WATCH_WORKER = Object.freeze({ dir: 'packages/watch-worker', name: '@byok-sdk/watch-worker' });
 const WATCH_WORKER_SHAPE = Object.freeze({
   name: WATCH_WORKER.name, type: 'module', license: 'MIT',
-  repository: { type: 'git', url: 'git+https://github.com/Ancienttwo/byok-sdk.git', directory: WATCH_WORKER.dir },
-  bugs: { url: 'https://github.com/Ancienttwo/byok-sdk/issues' },
-  homepage: 'https://github.com/Ancienttwo/byok-sdk#readme',
+  repository: { type: 'git', url: 'git+https://github.com/aimpact-inc/byok-sdk.git', directory: WATCH_WORKER.dir },
+  bugs: { url: 'https://github.com/aimpact-inc/byok-sdk/issues' },
+  homepage: 'https://github.com/aimpact-inc/byok-sdk#readme',
   engines: { node: '>=24.22.3' }, sideEffects: false,
   main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
   exports: {

@@ -21,6 +21,7 @@ const scanRoots = [
   'package.json',
   'bun.lock',
   'README.md',
+  'README.zh-CN.md',
   'CHANGELOG.md',
   'docs/changelog.d',
   'docs/releases/next',

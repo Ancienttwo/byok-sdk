@@ -98,7 +98,7 @@ first publication of `@byok-sdk/watch-worker`. It was published on npm
 0.48.0 is the published MINOR for all nine public packages. It was published on
 npm `latest` on 2026-11-29 (UTC) from `v0.48.0` (`772b56b22`) using exact-SHA
 release validation
-[run 46179009699](https://github.com/Ancienttwo/byok-sdk/actions/runs/46179009699)
+[run 46179009699](https://github.com/aimpact-inc/byok-sdk/actions/runs/46179009699)
 and accepted artifact `15276464851`. It keeps wire v8 and carries three breaking
 and seven additive manifest entries.
 [Release notes and publication evidence](../../docs/releases/v0.48.0.md) ·
@@ -107,7 +107,7 @@ and seven additive manifest entries.
 0.47.1 is the published PATCH for all nine public packages on `release/0.47`.
 It was published on 2026-11-26 (UTC) from `v0.47.1`
 (`c4a2c39f0`) using exact-SHA release validation
-[run 45763232718](https://github.com/Ancienttwo/byok-sdk/actions/runs/45763232718)
+[run 45763232718](https://github.com/aimpact-inc/byok-sdk/actions/runs/45763232718)
 and accepted artifact `15091136274`. It keeps wire v8 and the public API; its
 upgrade manifest has zero breaking and zero additive entries. It shares one
 runtime-detection module across the client package entries (#2505) and makes
@@ -117,7 +117,7 @@ runtime-detection module across the client package entries (#2505) and makes
 0.47.0 is the published MINOR for all nine public packages. It was published on
 2026-11-25 (UTC) from `v0.47.0` (`ee4b1b975`) using exact-SHA
 release validation
-[run 45649376765](https://github.com/Ancienttwo/byok-sdk/actions/runs/45649376765)
+[run 45649376765](https://github.com/aimpact-inc/byok-sdk/actions/runs/45649376765)
 and accepted artifact `15038594309`. It keeps wire v8 and carries five
 additive manifest entries and zero breaking entries.
 [Release notes and publication evidence](../../docs/releases/v0.47.0.md) ·
@@ -126,7 +126,7 @@ additive manifest entries and zero breaking entries.
 0.46.1 is the published PATCH for all nine public packages on `release/0.46`.
 It was published on 2026-11-25 (UTC) from `v0.46.1`
 (`4db4ce4e4`) using exact-SHA release validation
-[run 45517708731](https://github.com/Ancienttwo/byok-sdk/actions/runs/45517708731)
+[run 45517708731](https://github.com/aimpact-inc/byok-sdk/actions/runs/45517708731)
 and accepted artifact `14978792549`. It keeps wire v8 and the public API; its
 upgrade manifest has zero breaking and zero additive entries. It fixes Claude
 and Codex login probes that timed out under a macOS launchd service (#2468).
@@ -135,7 +135,7 @@ and Codex login probes that timed out under a macOS launchd service (#2468).
 0.46.0 is the published MINOR for all nine public packages. It was published on
 npm `latest` on 2026-11-23 (UTC) from `v0.46.0` (`b4996b4e7`) using exact-SHA
 release validation
-[run 45117307603](https://github.com/Ancienttwo/byok-sdk/actions/runs/45117307603)
+[run 45117307603](https://github.com/aimpact-inc/byok-sdk/actions/runs/45117307603)
 and accepted artifact `14792088137`. It keeps wire v8; its two breaking
 manifest entries are `pi-160-closure` (Pi 1.6.0 closure) and
 `dsh-session-log-upload-off` (DSH session-log upload off).
@@ -145,7 +145,7 @@ manifest entries are `pi-160-closure` (Pi 1.6.0 closure) and
 0.45.1 is the published PATCH for all nine public packages on `release/0.45`.
 It was published on npm `latest` on 2026-11-23 (UTC) from `v0.45.1`
 (`dfad7e79e`) using exact-SHA release validation
-[run 45067420065](https://github.com/Ancienttwo/byok-sdk/actions/runs/45067420065)
+[run 45067420065](https://github.com/aimpact-inc/byok-sdk/actions/runs/45067420065)
 and accepted artifact `14772006799`. It keeps wire v8 and the public API; its
 upgrade manifest has zero breaking and zero additive entries. It fixes the
 Windows user-scope service on non-elevated desktops (#2452).
@@ -154,7 +154,7 @@ Windows user-scope service on non-elevated desktops (#2452).
 0.45.0 is the published MINOR for all nine public packages and the first wire
 v8 release. It was published on npm `latest` on 2026-11-21 (UTC) from
 `v0.45.0` (`02bffc8c8`) using exact-SHA release validation
-[run 44876967167](https://github.com/Ancienttwo/byok-sdk/actions/runs/44876967167)
+[run 44876967167](https://github.com/aimpact-inc/byok-sdk/actions/runs/44876967167)
 and accepted artifact `14696019785`. Plan the cloud, device and provider-store
 cutover together.
 [Release notes and publication evidence](../../docs/releases/v0.45.0.md) ·
@@ -263,7 +263,7 @@ the committed budgets between releases.
    **Release branch.** After the release-preparation PR is squashed into main, cut `release/<version>` (for 0.42.0, `release/0.42.0`) from that exact squash commit; main reopens at once. From the cut until publication completes, push nothing to the release branch: the release validation dispatch (`gh workflow run ci.yml --ref release/<version> -f release_sha=<sha>`), the owner-approved SHA, the publisher's local `HEAD` and the tag are the same commit. The dry run, `--execute`, the tag and the GitHub Release run from a checkout of that commit. The published-record PR targets main; the release commit is already in main's history. PATCH releases of that line (for 0.42.0, `0.42.x`) are prepared on the same release branch. That release's Known issues and documentation follow the branch; work for the next MINOR is not written back to it.
 
    1. Confirm the CI run for the exact release commit is green, including its `npm-release-pack` job. Explicitly dispatch `ci.yml` on the release branch with `release_sha` equal to the approved full SHA, then use its successful `workflow_dispatch` run (`gh run list --branch release/<version> --workflow CI --event workflow_dispatch --commit <sha> --limit 1`), not a routine push or `pull_request` run: on pull-request events `github.sha` is the merge ref, so that run's artifact is named after a commit that is not `HEAD` and the dry run refuses it.
-   2. Read that run's accepted artifact: `gh api repos/Ancienttwo/byok-sdk/actions/runs/<run-id>/artifacts` lists `release-pack-<sha>`, where `<sha>` is the full 40-character commit id (`git rev-parse HEAD`); note its `id` and its `digest` (`sha256:<hex>`). Run the publisher from a checkout of exactly that commit. It downloads the artifact itself; do not download it by hand.
+   2. Read that run's accepted artifact: `gh api repos/aimpact-inc/byok-sdk/actions/runs/<run-id>/artifacts` lists `release-pack-<sha>`, where `<sha>` is the full 40-character commit id (`git rev-parse HEAD`); note its `id` and its `digest` (`sha256:<hex>`). Run the publisher from a checkout of exactly that commit. It downloads the artifact itself; do not download it by hand.
    3. After approving the exact package/version/channel plan, dry run `node scripts/release/publish.mjs --ci-run-id <run-id> --ci-artifact-id <artifact-id> --ci-artifact-digest <digest>` for stable; append `--tag rc` for an approved RC. Through `gh api` it verifies that the run is a successful `ci.yml` `workflow_dispatch` for `HEAD` on `main` or `release/*` and that the artifact belongs to that run with that digest, then downloads the ZIP and checks its digest. It refuses unless the frozen schema-3 `release-manifest.json` names the release version, exact complete package set and reviewed registry baseline, and was packed from the current `HEAD`. Every tarball the publish set needs must be present and match its recorded SHA-256, SHA-512, package identity and runtime dependency maps. Older manifests are not defaulted or upgraded in place. It queries registry version availability and, for an RC, the explicit prior-publication baseline, then prints the ordered plan. It does not publish, perform post-publication readback or tag. Only the appropriate clean not-found response can establish version/package absence; authentication, transport, malformed-output and other read errors block. `--artifacts <dir>` (already packed tarballs) and a bare dry run (builds and packs) are local dry-run inputs only: they cannot be combined with the CI evidence flags and cannot authorize publication.
    4. Obtain separate publication authorization for that exact destination, public package/version set and channel. For stable, release with `node scripts/release/publish.mjs --ci-run-id <run-id> --ci-artifact-id <artifact-id> --ci-artifact-digest <digest> --execute`, the same evidence flags as the dry run; append `--tag rc` only for an approved RC. `--execute` without all three flags fails with `RELEASE_CI_EVIDENCE_REQUIRED`. Run interactively in Terminal.app for npm write 2FA. It refuses if the tag already exists, if `npm whoami` reports no account, or if `npm profile get --json` does not report `tfa.mode` `auth-and-writes` — there is no override. Immediately before the first RC write, it rechecks exact-version absence and the entire baseline; this narrows the race window but npm publication remains nontransactional. It then publishes each tarball in dependency order (the local release logs that no attestation is attached), reads the registry back, and only then creates the annotated `v<version>` tag carrying the source commit.
 

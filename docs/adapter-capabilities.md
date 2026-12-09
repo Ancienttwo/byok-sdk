@@ -432,7 +432,7 @@ second registry.
 - Process tree (POSIX): disposal ends a runtime's tool processes in process
   groups of their own after the root was killed from outside, if one of the
   once-a-second observations saw them while the root ran
-  ([#1269](https://github.com/Ancienttwo/byok-sdk/issues/1269)).
+  ([#1269](https://github.com/aimpact-inc/byok-sdk/issues/1269)).
 
 By default Claude and Codex run YOLO
 ([ADR-037](architecture/adr-2026-10-07-minimal-guardrails.md)): Claude with
@@ -1523,7 +1523,7 @@ and `@agentclientprotocol/sdk` does not load. It runs on the custom-harness path
   the session reaps them (`dsh.close`). When the dsh root is killed from
   outside (SIGKILL, OOM), disposal ends the tool processes the owned process
   tree observed while the root ran (`dsh.sigkill`,
-  [#1269](https://github.com/Ancienttwo/byok-sdk/issues/1269)); a tool started
+  [#1269](https://github.com/aimpact-inc/byok-sdk/issues/1269)); a tool started
   within one second of that kill is not seen.
 - Detection: `dsh --version` (a `warn` verdict when it is not the qualified
   `0.2.2-rc.1`), then `dsh --profile acp --help`, which also writes the acp

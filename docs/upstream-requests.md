@@ -1,9 +1,9 @@
 # 下游向 SDK 提交问题与需求
 
 集成中发现 SDK Bug、缺少通用能力、文档缺口或边界疑问时，使用
-[下游集成反馈表单](https://github.com/Ancienttwo/byok-sdk/issues/new?template=downstream-integration.yml)。
+[下游集成反馈表单](https://github.com/aimpact-inc/byok-sdk/issues/new?template=downstream-integration.yml)。
 一个独立问题或需求对应一个 Issue，GitHub Issue URL 是跨仓库跟踪入口。
-提交前先[搜索已有 Issues](https://github.com/Ancienttwo/byok-sdk/issues)，重复问题在原单补充证据。
+提交前先[搜索已有 Issues](https://github.com/aimpact-inc/byok-sdk/issues)，重复问题在原单补充证据。
 
 ## 提交内容
 
@@ -22,7 +22,7 @@ support bundle 先在本地检查，只摘录相关且可分享的内容，不�
 也可在任意下游仓库使用 GitHub CLI：将与表单相同的内容写入本地 Markdown 文件并检查，再执行：
 
 ```sh
-gh issue create --repo Ancienttwo/byok-sdk \
+gh issue create --repo aimpact-inc/byok-sdk \
   --title '[Downstream] 简述问题或需求' \
   --body-file /absolute/path/to/request.md
 ```
