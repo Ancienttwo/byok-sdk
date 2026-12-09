@@ -10,6 +10,8 @@ appliesTo:
 
 # ADR-056：桌面多块动态研报
 
+> **被 [ADR-068](./ADR-0068-gen-ui-a2ui.md) 部分取代**：D2、D8、D14 被取代；D3 随 ADR-068 O1 重定；D4、D6、D11 保留为 Host 规则；D15、D16 移入目录（D16 的穷举检查留作 Host 规则）；D12 的块注册表由目录判定取代。逐条处置见 ADR-068 §3。
+
 > **来源与追踪**：[#2704](https://github.com/Ancienttwo/byok-sdk/issues/2704) 的 D13（多块研报，RFC v3），总 issue [#2694](https://github.com/Ancienttwo/byok-sdk/issues/2694)。AiphaBee 答复的摘要见 [#2704 评论](https://github.com/Ancienttwo/byok-sdk/issues/2704#issuecomment-7399539745)；AiphaBee 的执行版是 Ancienttwo/aiphabee#2448（`docs/plans/dynamic-report-genui.md`，`main @ 2075fd1`）。证据整理在 [研报调研记录](../researches/2026-12-04-d13-dynamic-reports-aiphabee.md)（下称「调研」）。
 > **承接**：[ADR-053](./ADR-0053-chat-dynamic-widgets.md)（widget 契约：`render_widget` host toolset、`snapshotRef`、`w<id>` 加 `rev`、固定高度、D6 上限、D8 安全、`upgrade_required`），[`nsh-app/src/ui/README.md`](../../examples/desktop-bot-app/nsh-app/src/ui/README.md)（shadcn/ui 单一组件与语义 token 规范，#2782 取代原 ADR-054），[ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2（能力集）与 D6（UI 层规范）。
 > **部分修订**：D4「`rev` 自然有界、不另设 `rev` 上限」与 §3「需要更新数据时开新 Turn 重新组成新研报」已被 [ADR-062](./ADR-0062-report-patches.md)（跨 Turn `patch_report` 与 `WIDGET_LIMITS.revsPerReport = 100`）修订。
