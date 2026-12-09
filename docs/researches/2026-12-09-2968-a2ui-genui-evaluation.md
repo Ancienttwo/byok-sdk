@@ -83,7 +83,7 @@ Notes:
 - **What gen-ui writes.** The NSH adapter (node → NSH component, data subscriptions, actions) and the basic catalog's 18 components in NSH TSX. Domain catalogs bring their own component implementations: `fin-ui`, and the custom base set from §1.
 - **What byok-sdk already has.** Our 3,363-line renderer is widgets 1,738, reports 1,532 and finance 93, excluding tests and fixtures. Its component bodies become catalog implementations. What does not move is its coupling to the app: `store.ts`, `brand.config.ts`, `i18n.ts`, the app `ui/`, and the mutual imports between `widgets/` and `reports/`.
 - **Conformance.**
-  - A renderer runs `core/adapter_conformance.yaml` (13 `render_surface` cases) and `core/accessibility.yaml`, after the core harnesses pass.
+  - A renderer runs `core/adapter_conformance.yaml` (22 `render_surface` cases at `5086aa3`) and `core/accessibility.yaml`, after the core harnesses pass.
   - The `axeCore` checks need a DOM, so an NSH harness lists them as unsupported. `allowed_skips.yaml` would need an NSH key.
   - The suite has 1,975 YAML cases, of which about 482 core cases target 1.0. They are case data that a harness can run under `nsh test`.
 - **No Rust SDK exists** in the repo. An NSH Rust host would use the TS core through QuickJS, or wait for one.
