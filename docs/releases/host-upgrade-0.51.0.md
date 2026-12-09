@@ -1,7 +1,7 @@
 # Host upgrade to 0.51.0
 
-This checklist covers the upgrade from the published 0.50.0 release to the
-0.51.0 candidate. Hosts on an earlier release first follow the
+This checklist covers the upgrade from 0.50.0 to the published 0.51.0
+release. Hosts on an earlier release first follow the
 [0.50.0 checklist](host-upgrade-0.50.0.md) and its predecessors.
 
 0.51.0 keeps wire v9, so server databases, daemon journals and device
@@ -11,7 +11,7 @@ moves the K8 ledger from format 9 to 10, the hosted collaboration store
 from version 8 to 9 and the K8 switch export from version 4 to 5. The
 previous K8 stores and exports are refused. Desktop `host/permissions.json`
 moves to schema 2 and the desktop bridge moves from 28 to 29. All ten public `@byok-sdk/*` packages
-move together. The [upgrade manifest](../../packages/client/upgrade-manifest.json)
+move together. The [archived upgrade manifest](../../packages/client/upgrade-history/0.50.0-0.51.0.json)
 records nine breaking and seven additive entries.
 
 ## Upgrade order
@@ -20,7 +20,7 @@ records nine breaking and seven additive entries.
    in-progress local/hosted (L/H) switch, and stop the Host. Export the
    history you need, record any custom per-tool decisions, and retain the
    old K8 ledger, hosted scope and switch exports for rollback.
-2. Separately verify the candidate's expected refusal of copies of the old
+2. Separately verify that 0.51.0 refuses copies of the old
    ledger and hosted scope. The checks must leave those copies unchanged.
 3. Upgrade all ten SDK packages together across the Host, server and
    daemons. Apply the Host changes below and package the matching desktop
@@ -39,7 +39,10 @@ records nine breaking and seven additive entries.
    are `accepted` or `absent` and the hosted startup check accepts the
    target scope.
    [Store compatibility precheck](../upgrade-manifest.md#store-compatibility-precheck)
-6. Start the Host and run `byok-agent upgrade check --from 0.50.0`. Verify
+6. Start the Host and run `byok-agent upgrade check --from 0.50.0`. Expect
+   exit code `2` because the version range contains breaking manifest entries.
+   Review the reported entries and confirm that you applied each relevant
+   migration before continuing. Verify
    pairing, harness discovery, terminal delivery, a coordinator Turn and
    an executor thread. Reapply custom per-tool decisions in desktop
    Settings. If you use the remote owner bridge, verify that a paired owner
