@@ -14,14 +14,8 @@ vi.mock('pi-subagents/required-child-extensions', () => ({
   },
 }));
 
-import {
-  disableUserPiSubagentsPackageExtensions,
-  formatPiSubagentsToolConflict,
-  loadPiSubagentsAsset,
-  loadPiSubagentsExtensions,
-  PI_SUBAGENT_HOST_EXTENSION,
-  PI_SUBAGENTS_TOOL_CONFLICT_PREFIX,
-} from '../adapters/pi/subagents';
+import { loadPiSubagentsAsset, loadPiSubagentsExtensions, PI_SUBAGENT_HOST_EXTENSION } from '../adapters/pi/subagents';
+import { disableUserPiSubagentsPackageExtensions, formatPiSubagentsToolConflict, PI_SUBAGENTS_TOOL_CONFLICT_PREFIX } from '../adapters/pi/subagent-tool-ownership';
 import type { ToolAuthorizationIpcConfig } from '../tool-authorization-ipc';
 
 const gate: ToolAuthorizationIpcConfig = {

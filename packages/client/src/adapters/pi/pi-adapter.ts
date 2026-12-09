@@ -58,7 +58,7 @@ import { BYOK_SDK_HELPER_SUBCOMMAND, resolveSdkReservedHelperBin, type SdkHelper
 import { resolvePiBin, type ResolvedBin } from './resolve-bin.js';
 import { runtimeExecutableFields } from '../runtime-executable.js';
 import { isPiModelUnavailable, mapPiContextUsage, mapPiMessageToAgentEvent, piAssistantError, PI_MODEL_UNAVAILABLE_REASON, ROUTINE_PI_EVENT_TYPES } from './events.js';
-import { PI_SUBAGENTS_TOOL_CONFLICT_PREFIX } from './subagents.js';
+import { PI_SUBAGENTS_TOOL_CONFLICT_PREFIX } from './subagent-tool-ownership.js';
 import { boundFailureReason } from '@byok-sdk/protocol/constants';
 import { isProviderProfileModelId, PI_PROVIDER_MODEL_UNAVAILABLE_EXIT } from '@byok-sdk/core/provider-model';
 import { PiRpcClient, type PiRpcMessage, type SpawnFn } from './rpc-client.js';

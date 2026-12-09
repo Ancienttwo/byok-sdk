@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { acquirePiSessionDiscovery, acquirePiSessionRebinding, acquirePiSessionWriter, type PiSessionRetentionLease } from '../util/pi-session-retention.js';
 import { resolvePathWithoutCreate, type PathMutationGate } from '../util/path-mutation-gate.js';
 import { createPiSubagentAbortBoundary } from '../adapters/pi/subagent-interruption.js';
-import { disableUserPiSubagentsPackageExtensions, formatPiSubagentsToolConflict } from '../adapters/pi/subagents.js';
+import { disableUserPiSubagentsPackageExtensions, formatPiSubagentsToolConflict } from '../adapters/pi/subagent-tool-ownership.js';
 import { PI_MODEL_UNAVAILABLE_REASON } from '../adapters/pi/events.js';
 import {
   createAgentSession, createAgentSessionRuntime, createAgentSessionServices, createCodingTools,
