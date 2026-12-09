@@ -73,7 +73,7 @@ const K8 = Object.freeze({ dir: 'packages/bot-collaboration', name: '@byok-sdk/b
 const K8_FIELDS = new Set(['name', 'version', 'type', 'description', 'license', 'repository', 'bugs', 'homepage', 'engines', 'sideEffects',
   'main', 'module', 'types', 'exports', 'files', 'publishConfig', 'scripts', 'dependencies', 'peerDependencies', 'peerDependenciesMeta', 'devDependencies']);
 const K8_PUBLISHED = Object.freeze({
-  license: 'MIT',
+  license: 'Apache-2.0',
   ...repositoryMetadata(K8.dir),
   engines: { node: '>=24.22.3' },
   files: ['dist', 'README.md', 'LICENSE'],
@@ -101,7 +101,7 @@ const K8_OPTIONAL_PEERS = Object.freeze(['@hono/node-server']);
 // change takes the generic comparison below, and this admission is removed.
 const WATCH_WORKER = Object.freeze({ dir: 'packages/watch-worker', name: '@byok-sdk/watch-worker' });
 const WATCH_WORKER_SHAPE = Object.freeze({
-  name: WATCH_WORKER.name, type: 'module', license: 'MIT',
+  name: WATCH_WORKER.name, type: 'module', license: 'Apache-2.0',
   ...repositoryMetadata(WATCH_WORKER.dir),
   engines: { node: '>=24.22.3' }, sideEffects: false,
   main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
@@ -601,6 +601,10 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
       }
       if (admitted) qualify.push('packages/protocol');
     }
+  }
+  // Admit the Apache-2.0 relicense only while MIT is in the comparison base.
+  if (before.license === 'MIT' && after.license === 'Apache-2.0') {
+    after.license = before.license;
   }
   // After every dedicated admission, so an edge a branch above already reviewed is not taken here.
   qualify.push(...admitRegisteredPrivateManifest(before, after, path, { base, cwd, workspaceGraph }));

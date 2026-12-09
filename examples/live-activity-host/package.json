@@ -4,7 +4,7 @@
   "private": true,
   "description": "Private reference BFF for authorized and redacted BYOK live activity timelines",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=24.15.0"
   },

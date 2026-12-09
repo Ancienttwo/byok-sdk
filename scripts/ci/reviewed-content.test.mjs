@@ -252,6 +252,40 @@ test('the GitHub org move selects packaging and admits only the exact public met
   }
 });
 
+test('the Apache-2.0 relicense admits only the exact MIT -> Apache-2.0 transition', t => {
+  const f = fixture(t);
+  const rootBefore = { ...f.rootManifest, license: 'MIT' };
+  const pkgBefore = { ...f.manifest, license: 'MIT' };
+  const examplePath = 'examples/basic/package.json';
+  const exampleBefore = { name: '@byok-sdk/example-basic', version: '0.0.1', private: true, type: 'module', license: 'MIT' };
+  const absentPath = 'packages/testkit/package.json';
+  const absentBefore = { name: '@byok-sdk/testkit', version: '0.28.0', private: true };
+  f.write('package.json', rootBefore);
+  f.write('packages/client/package.json', pkgBefore);
+  f.write(examplePath, exampleBefore);
+  f.write(absentPath, absentBefore);
+  commit(f, 'MIT manifests');
+  f.write('package.json', { ...rootBefore, license: 'Apache-2.0' });
+  assert.deepEqual(selectImpact(['package.json'], f), { dirs: [], files: ['package.json'], families: [], reason: 'root-ci-scripts' });
+  f.write('packages/client/package.json', { ...pkgBefore, license: 'Apache-2.0' });
+  assert.deepEqual(selectImpact(['packages/client/package.json'], f), {
+    dirs: [], files: ['packages/client/package.json'], families: ['npm-release-pack'], reason: 'impacted',
+  });
+  f.write(examplePath, { ...exampleBefore, license: 'Apache-2.0' });
+  assert.deepEqual(selectImpact([examplePath], f), {
+    dirs: ['examples/basic'], files: [examplePath], families: ['npm-release-pack'], reason: 'impacted',
+  });
+  for (const [path, candidate] of [
+    ['packages/client/package.json', { ...pkgBefore, license: 'GPL-3.0-only' }],
+    ['packages/client/package.json', { ...pkgBefore, license: 'Apache-2.0', description: 'unreviewed change' }],
+    ['package.json', { ...rootBefore, license: 'Apache-2.0', description: 'unreviewed change' }],
+    [absentPath, { ...absentBefore, license: 'Apache-2.0' }],
+  ]) {
+    f.write(path, candidate);
+    assert.throws(() => selectImpact([path], f), /more than the reviewed fields/, path);
+  }
+});
+
 test('the public manifest list equals the non-private packages in the repository', () => {
   const root = new URL('../../', import.meta.url);
   const actual = [];
@@ -364,7 +398,7 @@ function k8Fixture(t) {
   f.write(path, { name, version: '0.0.0', private: true }); f.write('bun.lock', f.lock); rebase(f, 'private K8');
 
   const peers = { '@hono/node-server': '^2.1.3' };
-  const manifest = { name, version: '0.28.0', type: 'module', description: 'K8', license: 'MIT',
+  const manifest = { name, version: '0.28.0', type: 'module', description: 'K8', license: 'Apache-2.0',
     repository: { type: 'git', url: 'git+https://github.com/aimpact-inc/byok-sdk.git', directory: dir },
     bugs: { url: 'https://github.com/aimpact-inc/byok-sdk/issues' }, homepage: 'https://github.com/aimpact-inc/byok-sdk#readme',
     engines: { node: '>=24.22.3' }, sideEffects: false, main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
@@ -667,7 +701,7 @@ test('ADR-059 D12: protocol admits only the exact watch entry', t => {
 
 function watchWorkerManifest() {
   const dir = 'packages/watch-worker';
-  return { name: '@byok-sdk/watch-worker', version: '0.48.0', description: 'watch Worker template', type: 'module', license: 'MIT',
+  return { name: '@byok-sdk/watch-worker', version: '0.48.0', description: 'watch Worker template', type: 'module', license: 'Apache-2.0',
     repository: { type: 'git', url: 'git+https://github.com/aimpact-inc/byok-sdk.git', directory: dir },
     bugs: { url: 'https://github.com/aimpact-inc/byok-sdk/issues' }, homepage: 'https://github.com/aimpact-inc/byok-sdk#readme',
     engines: { node: '>=24.22.3' }, sideEffects: false, main: './dist/index.js', module: './dist/index.js', types: './dist/index.d.ts',
