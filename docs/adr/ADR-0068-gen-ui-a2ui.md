@@ -101,7 +101,7 @@ profile 是 gen-ui Host 入口提供的可选规则集，byok-sdk 桌面版与 A
 - Host 的检查从声明生成。声明为 Host 绑定组件的，`catalog.json` 里必须满足下面几条，不满足就拒绝注册：
   - 恰好一个数据 prop，类型只有 `DataBinding`；
   - 没有数字字面值、`DynamicNumber` 或函数调用类型的 prop；
-  - 其余 props 只有枚举、布尔、标识符数组，或 D3.5 管控的文字。
+  - 其余 props 只有枚举、布尔、标识符数组、D3.5 管控的文字，或与 gen-ui 发布的 schema 一致的 `visibleWhen`（D6）。`visibleWhen` 只收字面的筛选键，不收绑定或函数调用。
 
 #### D3.2 绑定与组件语法
 
