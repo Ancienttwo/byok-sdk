@@ -72,6 +72,7 @@
       "name": "@byok-sdk/example-desktop-bot-app",
       "version": "0.0.1",
       "dependencies": {
+        "@aimpact-inc/fin-ui-spec": "0.2.1",
         "@byok-sdk/bot-collaboration": "workspace:*",
         "@byok-sdk/client": "workspace:*",
         "@byok-sdk/core": "workspace:*",
@@ -422,6 +423,8 @@
     "@acemir/cssom": ["@acemir/cssom@0.9.32", "", {}, "sha512-OijrAUu7rrJhSIoHNg6LMPS5e344nwUHA+1EFYYjrh64D+GmytUsfBQjci45TjT+rd5Spsp8B5xsZDT+TgyXXQ=="],
 
     "@agentclientprotocol/sdk": ["@agentclientprotocol/sdk@1.4.0", "", { "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-/eufudw+aFY1LKLolT6yFE6UMmYRl7fMJ/DEONSIyR6wI3slHWITBsANRGqXEY8FRzqUxwh7QEaGiZHcJPVThg=="],
+
+    "@aimpact-inc/fin-ui-spec": ["@aimpact-inc/fin-ui-spec@0.2.1", "", {}, "sha512-VN41bEHStGoYDgxT1HjU+OqvpOsTukZmBLzdRVt5otBIASoXtn7LzlkAGeQqQk58iZzWwZ/zHIgNVsJYELzldw=="],
 
     "@anthropic-ai/sdk": ["@anthropic-ai/sdk@0.129.0", "", { "dependencies": { "json-schema-to-ts": "^3.1.1", "standardwebhooks": "^1.0.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw=="],
 

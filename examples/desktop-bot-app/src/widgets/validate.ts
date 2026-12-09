@@ -1,7 +1,8 @@
+import { validateSnapshot as validateFinanceSnapshot } from '@aimpact-inc/fin-ui-spec';
 import type { ResultIssue } from '@byok-sdk/protocol';
 import type { z } from 'zod';
 import { WIDGET_LIMITS } from './limits.ts';
-import { FINANCE_SNAPSHOTS, isPlainObject, type Catalog, type FinanceModelArgs, type FinanceSnapshotMap, type ModelArgs, type WidgetItemId } from './spec.ts';
+import { isPlainObject, type Catalog, type FinanceModelArgs, type FinanceSnapshotMap, type ModelArgs, type WidgetItemId } from './spec.ts';
 import type { HostItem, WidgetErrorCode, WidgetFailure, WidgetOutcome } from './types.ts';
 
 /**
@@ -147,10 +148,12 @@ function validateSnapshot(args: FinanceModelArgs, payload: unknown): WidgetOutco
   // Only the selected value, so a pointer can reach a valid part of a deep result. No snapshot schema nests deeper than 4.
   const fault = jsonFault(selected, base);
   if (fault) return refuse('SNAPSHOT_INVALID', fault.keyword, [fault]);
-  const parsed = FINANCE_SNAPSHOTS[args.component].safeParse(selected);
-  if (!parsed.success) return refuse('SNAPSHOT_INVALID', 'schema-mismatch', issuesOf(parsed.error, base));
+  const parsed = validateFinanceSnapshot(args.component, selected);
+  if (!parsed.ok) {
+    return refuse('SNAPSHOT_INVALID', 'schema-mismatch', parsed.issues.map(({ path, keyword, message }) => ({ pointer: base + pointerOf(path), keyword, message })));
+  }
   if (args.component === 'metric_compare') {
-    const { metrics } = parsed.data as FinanceSnapshotMap['metric_compare'];
+    const { metrics } = parsed.value as FinanceSnapshotMap['metric_compare'];
     const declared = new Set(metrics.map(({ id }) => id));
     const missing = args.props.metrics.filter(id => !declared.has(id));
     if (missing.length > 0) {
@@ -159,7 +162,8 @@ function validateSnapshot(args: FinanceModelArgs, payload: unknown): WidgetOutco
       })));
     }
   }
-  return { ok: true, value: parsed.data };
+  // fin-ui's validator returns the input itself; the Host keeps its own copy.
+  return { ok: true, value: structuredClone(parsed.value) };
 }
 
 type Presentation = Pick<HostItem, 'state'> & { page?: { shown: number; total: number } };

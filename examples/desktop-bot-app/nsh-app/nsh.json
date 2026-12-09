@@ -132,9 +132,6 @@
     "byok-nsh-adapter": {
       "path": "ext/byok-nsh-adapter"
     },
-    "fin-ui": {
-      "github": "aimpact-inc/fin-ui",
-      "rev": "cc032eb"
-    }
+    "fin-ui": "0.2.1"
   }
 }

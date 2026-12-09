@@ -15,7 +15,7 @@ import {
 import { BridgeError } from '../../bridge/protocol.ts';
 import { ADDED, GOLDEN, LIVE_UPDATES } from '../../widgets/fixtures.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
-import { FINANCE_SNAPSHOTS, type ModelArgs } from '../../widgets/spec.ts';
+import { FINANCE_PROPS, type ModelArgs } from '../../widgets/spec.ts';
 import type { FinanceItem, ReportToolOutcome } from '../../widgets/types.ts';
 import { HostStore, StoreFormatError } from '../store/store.ts';
 import type { WidgetCaller } from '../store/types.ts';
@@ -872,7 +872,7 @@ describe('the default number evidence', () => {
       for (const number of evidence) expect(Number.isFinite(number.value)).toBe(true);
       if (evidence.length > 0) withNumbers.add(item.component);
     }
-    expect([...withNumbers].sort()).toEqual(Object.keys(FINANCE_SNAPSHOTS).sort());
+    expect([...withNumbers].sort()).toEqual(Object.keys(FINANCE_PROPS).sort());
     const peers = financeEvidence(fixture('w08').item as FinanceItem);
     expect(peers).toContainEqual({ value: 14.2, unit: 'percent' });
     expect(peers).toContainEqual({ value: 11.4, unit: 'plain' });

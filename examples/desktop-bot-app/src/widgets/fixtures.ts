@@ -1,4 +1,4 @@
-import { WIDGET_LIMITS } from './limits.ts';
+import { FIN_UI_LIMITS } from '@aimpact-inc/fin-ui-spec';
 import type { FinanceModelArgs, FinanceSnapshotMap, ModelArgs, SnapshotRef, WidgetItemId } from './spec.ts';
 import type { FinanceItem, HostItem, WidgetErrorCode } from './types.ts';
 
@@ -527,12 +527,12 @@ export function changeListSnapshotOfSize(bytes: number): FinanceSnapshotMap['cha
     asOf: END,
     items: Array.from({ length: 48 }, (_, row) => ({
       code: `W${row + 1}`, name: `Company ${row + 1}`, changePercent: 1.25,
-      series: Array.from({ length: WIDGET_LIMITS.seriesPoints }, (_, point) => 1000 + row + point), note: '',
+      series: Array.from({ length: FIN_UI_LIMITS.SERIES_POINTS }, (_, point) => 1000 + row + point), note: '',
     })),
   };
   let remaining = bytes - JSON.stringify(snapshot).length;
   for (const item of snapshot.items) {
-    const characters = Math.min(remaining, WIDGET_LIMITS.financeDetailChars);
+    const characters = Math.min(remaining, FIN_UI_LIMITS.FINANCE_DETAIL_CHARS);
     item.note = 'x'.repeat(characters);
     remaining -= characters;
   }

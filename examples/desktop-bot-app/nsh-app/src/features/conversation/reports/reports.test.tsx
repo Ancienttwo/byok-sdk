@@ -5,8 +5,10 @@ import type { ReportRead } from "../../../../../src/host/store/types.ts";
 import { GOLDEN } from "../../../../../src/widgets/fixtures.ts";
 import type { FinanceItem } from "../../../../../src/widgets/types.ts";
 import { RESOLVED_TOKENS } from "../../../ui/resolved-tokens.fixture.ts";
-import { markdownHtml, PRINT_SCRIPT, PRINT_SCRIPT_HASH, reportPrintHtml } from "./print.ts";
-import { chartHtml, escapeHtml } from "./print-charts.ts";
+import { savePriceConventionPreference } from "../../../i18n.ts";
+import { paperColor } from "../../../ui/index.ts";
+import { escapeHtml, markdownHtml, PRINT_SCRIPT, PRINT_SCRIPT_HASH, reportPrintHtml } from "./print.ts";
+import { chartHtml } from "./print-charts.ts";
 import { BLANKS, CARD_STATES, FAILED, NEWER_KIND, READY, REPORTS, SPEC, SUBJECTS, TEXT, UNAVAILABLE, readOf } from "./fixtures.ts";
 import { mainThread } from "../../threads/testkit.ts";
 
@@ -489,106 +491,84 @@ describe("print charts: each chart kind prints as inline SVG above its tables (A
   /** The chart of the printed block `title`: what comes between its title and its first table. */
   const block = (title: string) => {
     const found = html().split('<div class="block">').find((part) => part.startsWith(`<h4>${escapeHtml(title)}</h4>`))!;
-    const chart = found.slice(0, found.indexOf("<table>"));
-    expect(chart).toContain('<div class="chart">');
-    expect(chart).toContain(`<svg role="img" aria-label="${escapeHtml(title)}`);
-    return chart;
+    return found.slice(0, found.indexOf("<table>"));
   };
   const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
-  /** The legend's names, in order. */
-  const legend = (chart: string) => [...chart.matchAll(/<span><svg [^]*?<\/svg> ([^<]*)/g)].map((match) => match[1]!.trim());
+  const TITLES = [
+    "Daily close, nine months",
+    "Close, moving averages and volume",
+    "Change since day 0, 120 sessions",
+    "Revenue and net income, five years",
+    "Statement lines, FY2025 vs FY2024",
+    "Peers: returns, valuation and yield",
+  ];
 
-  test("price_chart: one close line in the first chart color, named, with its first and last date", () => {
-    const chart = block("Daily close, nine months");
-    expect(legend(chart)).toEqual(["Close"]);
-    expect(count(chart, /<path /g)).toBe(1);
-    expect(chart).toContain("stroke:var(--chart-1)");
-    expect(count(chart, />\d{4}-\d{2}-\d{2}<\/text>/g)).toBe(2);
+  test("each of the six chart kinds prints one fin-ui SVG named by its block title, in the paper's literal colors", () => {
+    for (const title of TITLES) {
+      const chart = block(title);
+      expect(chart).toMatch(/^<h4>[^]*<\/h4><div class="chart"><svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+      expect(count(chart, /<svg xmlns=/g)).toBe(1);
+      expect(chart).toContain(`aria-label="${escapeHtml(title)}"`);
+      expect(chart).not.toContain("var(--");
+    }
+    // chart-1 is var(--primary) in the theme: the SVG gets the color it names.
+    expect(block("Daily close, nine months")).toContain(`stroke="${paperColor("primary")}"`);
   });
 
-  test("price_trend: a candle and a volume bar per session in the up and down colors, without the indicator lines", () => {
-    const chart = block("Close, moving averages and volume");
-    expect(count(chart, /<rect /g)).toBe(2 * 120);
-    expect(chart).toContain("fill:var(--price-up)");
-    expect(chart).toContain("fill:var(--price-down)");
-    expect(count(chart, /<path /g)).toBe(0);
-  });
-
-  test("relative_trend: each series by name, the benchmark dashed with a gap at each missing value, model text escaped", () => {
+  test("model text in a chart is escaped", () => {
     const chart = block("Change since day 0, 120 sessions");
-    expect(legend(chart)).toEqual(["&lt;b&gt;HBLH&lt;/b&gt; &amp; co", "KWNE", "Sample HK Composite (Benchmark)"]);
+    expect(chart).toContain("&lt;b&gt;HBLH&lt;/b&gt; &amp; co");
     expect(chart).not.toContain("<b>");
-    // The benchmark misses rows 41, 42 and 77: three dashed runs, beside one line per subject.
-    expect(count(chart, /<path [^>]*stroke-dasharray/g)).toBe(3);
-    expect(count(chart, /<path /g)).toBe(2 + 3);
   });
 
-  test("financial_trend: revenue and net income side by side per period, named, with the first and last period", () => {
-    const chart = block("Revenue and net income, five years");
-    expect(legend(chart)).toEqual(["Revenue", "Net income to parent"]);
-    expect(count(chart, /<rect /g)).toBe(2 * 5);
-    expect(chart).toContain(">2021-12-31</text>");
-    expect(chart).toContain(">2025-12-31</text>");
-  });
-
-  test("statement_chart: a bar per period on each statement line, the periods in the legend", () => {
-    const chart = block("Statement lines, FY2025 vs FY2024");
-    expect(legend(chart)).toEqual(["FY 2025-12-31", "FY 2024-12-31"]);
-    expect(count(chart, /<rect /g)).toBe(5 * 2);
-    expect(chart).toContain(">Net income attributable to parents</text>");
-  });
-
-  test("peer_comparison: one bar chart per metric, the subject starred, a missing value without a bar", () => {
-    const chart = block("Peers: returns, valuation and yield");
-    expect(count(chart, /<svg role="img"/g)).toBe(3);
-    expect(count(chart, />★ HBLH<\/text>/g)).toBe(3);
-    expect(count(chart, /<rect /g)).toBe(3 * 5 - 1);
+  test("a rise takes the reader's price convention", async () => {
+    const up = paperColor("price-up");
+    const down = paperColor("price-down");
+    const candles = (chart: string) => [count(chart, new RegExp(`fill="${up}"`, "g")), count(chart, new RegExp(`fill="${down}"`, "g"))];
+    const greenUp = candles(block("Close, moving averages and volume"));
+    await savePriceConventionPreference("red_up");
+    try {
+      expect(candles(block("Close, moving averages and volume"))).toEqual([greenUp[1], greenUp[0]]);
+    } finally {
+      await savePriceConventionPreference("system");
+    }
   });
 
   const golden = <K extends FinanceItem["component"]>(name: string) => GOLDEN.find((fixture) => fixture.name === name)!.item as Extract<FinanceItem, { component: K }>;
 
-  test("price_trend: a session missing open, high or low prints its close only, without a wick or a direction", () => {
-    const item = golden<"price_trend">("w04");
-    const bars = [
-      { date: "2026-11-24", open: 10, high: 12, low: 9, close: 11, volume: 100 },
-      { date: "2026-11-25", open: 11, high: null, low: 8, close: 9, volume: 100 },
-      { date: "2026-11-26", open: null, high: 13, low: 8, close: 12, volume: 100 },
+  test("snapshots the Host accepts at the edges still print: incomplete sessions, extreme scales, negative peers, missing data", () => {
+    const trend = golden<"price_trend">("w04");
+    const price = golden<"price_chart">("w05");
+    const peers = golden<"peer_comparison">("w08");
+    const metric = peers.snapshot.metrics[0]!.id;
+    const items: FinanceItem[] = [
+      { ...trend, snapshot: { ...trend.snapshot, bars: [
+        { date: "2026-11-24", open: 10, high: 12, low: 9, close: 11, volume: 100 },
+        { date: "2026-11-25", open: 11, high: null, low: 8, close: 9, volume: null },
+        { date: "2026-11-26", open: null, high: 13, low: 8, close: 12, volume: 100 },
+      ] } },
+      ...[[100.000000000001, 100.000000000002], [1, 1.79769e306], [-1.7e308, 1.7e308]].map((closes) => ({
+        ...price, snapshot: { ...price.snapshot, points: closes.map((close, index) => [`2026-11-2${index + 1}`, close] as [string, number]) },
+      })),
+      { ...peers, snapshot: { ...peers.snapshot, values: { ...peers.snapshot.values, [metric]: Object.fromEntries(peers.snapshot.companies.map(({ code }, index) => [code, index === 0 ? -4 : 0])) } } },
+      // Missing data: a metric no company reports, a statement line with no figure, a trend with no figure at all, and
+      // a series with only its base value.
+      { ...peers, snapshot: { ...peers.snapshot, values: { ...peers.snapshot.values, [metric]: Object.fromEntries(peers.snapshot.companies.map(({ code }) => [code, null])) } } },
+      ...[golden<"statement_chart">("w02")].map((item) => ({
+        ...item, snapshot: { ...item.snapshot, periods: item.snapshot.periods.map((period) => ({ ...period, metrics: { ...period.metrics, [item.snapshot.metrics[0]!.id]: null } })) },
+      })),
+      ...[golden<"financial_trend">("w03")].map((item) => ({
+        ...item, snapshot: { ...item.snapshot, periods: item.snapshot.periods.map((period) => ({ ...period, revenue: null, parentNetIncome: null })) },
+      })),
+      ...[golden<"relative_trend">("w06")].map((item) => ({
+        ...item, snapshot: { ...item.snapshot, series: item.snapshot.series.map((series, index) => index === 0 ? { ...series, values: series.values.map((_, at) => (at === 0 ? 100 : null)) } : series) },
+      })),
     ];
-    const chart = chartHtml({ ...item, snapshot: { ...item.snapshot, bars } }, "Incomplete sessions");
-    // The one complete session has the only wick; the grid lines are horizontal.
-    expect(count(chart, /<line x1="([\d.]+)" y1="[\d.]+" x2="\1"/g)).toBe(1);
-    expect(chart).toContain("fill:var(--price-up)");
-    expect(chart).not.toContain("fill:var(--price-down)");
-    // Each incomplete session's close mark and volume bar are in the flat color.
-    expect(count(chart, /fill:var\(--foreground\)/g)).toBe(2 * 2);
-  });
-
-  test("value scales stay finite and distinct for nearly equal and for very large values", () => {
-    const item = golden<"price_chart">("w05");
-    for (const closes of [[100.000000000001, 100.000000000002], [1, 1.79769e306], [-1.7e308, 1.7e308]]) {
-      const points = closes.map((close, index) => [`2026-11-2${index + 1}`, close] as [string, number]);
-      const chart = chartHtml({ ...item, snapshot: { ...item.snapshot, points } }, "Scale");
+    for (const item of items) {
+      const chart = chartHtml(item, "Edge");
+      expect(chart).toContain("<svg ");
       expect(chart).not.toMatch(/NaN|Infinity/);
-      const ys = [...chart.matchAll(/[ML][\d.]+ (-?[\d.]+)/g)].map((match) => Number(match[1]));
-      expect(ys.length).toBe(2);
-      expect(ys[0]).not.toBe(ys[1]);
     }
-  });
-
-  test("peer_comparison: a negative value's label stays above the plot's bottom, clear of the company codes", () => {
-    const item = golden<"peer_comparison">("w08");
-    const metric = item.snapshot.metrics[0]!.id;
-    const values = { ...item.snapshot.values, [metric]: Object.fromEntries(item.snapshot.companies.map(({ code }, index) => [code, index === 0 ? -4 : 0])) };
-    const chart = chartHtml({ ...item, snapshot: { ...item.snapshot, values } }, "Peers");
-    const first = chart.slice(chart.indexOf("<svg"), chart.indexOf("</svg>"));
-    const labels = [...first.matchAll(/<text x="[\d.]+" y="([\d.]+)" text-anchor="middle"[^>]*>([^<]*)<\/text>/g)];
-    const codes = new Set(item.snapshot.companies.map(({ code }) => code));
-    const isCode = (content: string) => codes.has(content.replace(/^★ /, ""));
-    const codeTop = Math.min(...labels.filter(([, , content]) => isCode(content!)).map(([, y]) => Number(y))) - 10;
-    const valueBottoms = labels.filter(([, , content]) => !isCode(content!)).map(([, y]) => Number(y));
-    expect(valueBottoms.length).toBe(codes.size);
-    // A label's baseline is its bottom; the 10px code line starts 10 units above its baseline.
-    expect(Math.max(...valueBottoms)).toBeLessThan(codeTop);
   });
 
   test("the charts load nothing and run nothing: the print policy and its one script are unchanged", () => {

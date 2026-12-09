@@ -8,7 +8,7 @@ import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
-import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
+import { BASE_PROPS, FINANCE_PROPS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
 import type {
@@ -317,7 +317,7 @@ function fitsComponent({ component, state, snapshot, page, source }: Record<stri
     return BASE_STATES.includes(state) && snapshot === null && (page === undefined || (component === 'table' && state === 'partial'
       && isPlainObject(page) && typeof page.shown === 'number' && typeof page.total === 'number'));
   }
-  return Object.hasOwn(FINANCE_SNAPSHOTS, component) && FINANCE_STATES.includes(state) && isPlainObject(snapshot) && page === undefined
+  return Object.hasOwn(FINANCE_PROPS, component) && FINANCE_STATES.includes(state) && isPlainObject(snapshot) && page === undefined
     && isPlainObject(source) && typeof source.label === 'string' && typeof source.asOf === 'string';
 }
 
