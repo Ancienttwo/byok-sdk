@@ -107,7 +107,7 @@ export function TabsTrigger(props: TabsTriggerProps) {
         props.class,
       )}
     >
-      <Foreground.Provider value={color()}>
+      <Foreground.Provider value={color}>
         {/* A function, so the label's color follows the selection. */}
         {() => renderContent(props.children, cn("min-w-0 shrink text-sm font-medium line-clamp-1", color()))}
       </Foreground.Provider>

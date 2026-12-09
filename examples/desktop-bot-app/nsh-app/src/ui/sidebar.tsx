@@ -98,7 +98,7 @@ export function SidebarMenuButton(props: SidebarMenuButtonProps) {
         focusRing,
       )}
     >
-      <Foreground.Provider value={props.isActive ? "text-sidebar-accent-foreground" : "text-sidebar-foreground"}>
+      <Foreground.Provider value={() => (props.isActive ? "text-sidebar-accent-foreground" : "text-sidebar-foreground")}>
         <If when={props.icon !== undefined}>
           <Icon name={props.icon!} />
         </If>

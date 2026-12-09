@@ -15,7 +15,7 @@ import {
   showAlertDialog,
 } from "../../ui/index.ts";
 import { CopyButton } from "../../components/index.ts";
-import { Section } from "./SettingsLayout.tsx";
+import { ErrorText, Section } from "./SettingsLayout.tsx";
 
 type AccountStatus = ProductAccountView["status"];
 type Refusal = { readonly ok: false; readonly code: string; readonly message: string };
@@ -66,7 +66,7 @@ export function AccountSection(props: { account: ProductAccountView }) {
       <View class="gap-3">
         <AccountBody label={label()} status={status()} />
         <If when={accountCommand.error()}>
-          {(message) => <Text role="alert" testID="connect-account-error" class="text-xs text-destructive">{message()}</Text>}
+          {(message) => <ErrorText testID="connect-account-error" message={message()} />}
         </If>
       </View>
     </Section>

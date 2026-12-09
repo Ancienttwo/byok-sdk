@@ -254,10 +254,14 @@ describe("the kit's theme (src/ui/README.md § Tokens)", () => {
     expect(app.accessibility("id:switch")?.checked).toBe("false");
     expect(app.texts()).toContain("Badge off");
     expect(app.texts()).toContain("Button off");
+    expect(app.texts()).toContain("text-secondary-foreground");
     await app.press("id:switch");
     expect(app.accessibility("id:switch")?.checked).toBe("true");
     expect(app.texts()).toContain("Badge on");
     expect(app.texts()).toContain("Button on");
+    // A button's icon color follows its variant (the composer's Send turns from secondary to default).
+    expect(app.texts()).toContain("text-primary-foreground");
+    expect(app.texts()).not.toContain("text-secondary-foreground");
 
     expect(app.accessibility("id:radio-a")?.checked).toBe("true");
     expect(fill("radio-a-disc")).toBe(LIGHT_TOKENS.primary);

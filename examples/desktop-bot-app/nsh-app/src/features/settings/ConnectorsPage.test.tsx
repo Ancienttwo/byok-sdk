@@ -92,7 +92,7 @@ async function openConnectors(modules: ReturnType<typeof watchShell>) {
   await app.waitFor(`id:conv-bot-${BOT.id}`);
   await app.keyboard.press("mod+,");
   await app.press("id:settings-nav-connectors");
-  await app.waitFor("id:connectors-page");
+  await app.waitFor("id:connections-page");
   return app;
 }
 
@@ -486,7 +486,7 @@ describe("Edit Bot › Tools › Connectors (ADR-059 D14)", () => {
     await app.waitFor("id:conv-connector-cloudflare-connect");
     expect(app.shows("id:conv-connector-cloudflare-switch")).toBe(false);
     await app.press("id:conv-connector-cloudflare-connect");
-    await app.waitFor("id:connectors-page");
+    await app.waitFor("id:connections-page");
     expect(app.shows("id:bot-settings")).toBe(false);
     await app.waitFor("id:watches-connect");
   });
@@ -506,5 +506,62 @@ describe("Edit Bot › Tools › Connectors (ADR-059 D14)", () => {
     await app.press("id:conv-connector-cloudflare-switch");
     await app.waitFor("id:bot-settings-state >> text:/Connect it in Settings › Connectors first\\.$/");
     await app.waitUntil(() => app.accessibility("id:conv-connector-cloudflare-switch")?.checked === "false");
+  });
+});
+
+describe("Settings › Connections: a list of connectors beside the chosen one's pane (#2993)", () => {
+  const CONNECT = {
+    account: { label: "Acme", status: { state: "connected", accountLabel: "kito", pairedAt: "2026-12-09T00:00:00Z", relayState: "connected" } },
+    inboundMcp: {
+      enabled: true,
+      endpointUrl: "http://127.0.0.1:41234/mcp",
+      stdio: { command: "/Applications/Bots.app/host", args: ["byok-inbound-mcp-stdio"], envVarName: "BYOK_INBOUND_MCP_KEY" },
+      scopes: [],
+      keys: [],
+      recentCallsCount: 0,
+    },
+  };
+  const CF_ERROR = "cloudflare_api_error: No Cloudflare dev-server is installed in this project.\nA project must declare exactly one of @cloudflare/vite-plugin / wrangler";
+  const shell = (calls: Call[]) =>
+    watchShell(calls, () => view({ lastError: { code: "cloudflare_api_error", message: CF_ERROR, at: 1 } }), (method) => {
+      if (method === "connect.view") return CONNECT;
+      if (method === "connect.mcpCallLog") return [];
+      return null;
+    });
+
+  test("one connector's error stays in its own pane, collapsed to a line, and every other connector is one click away", async () => {
+    const app = await openConnectors(shell([]));
+    await app.waitFor("id:connections-account");
+    expect(app.accessibility("id:connections-cloudflare")?.label).toBe("Cloudflare, Something went wrong");
+    expect(app.accessibility("id:connections-account")?.label).toBe("Acme account, Connected");
+    expect(app.accessibility("id:connections-apps")?.label).toBe("Other apps on this computer, Connected");
+
+    // The first connector is shown; its error is one line until Details.
+    await app.waitFor("id:watches-error");
+    expect(app.shows("id:watches-error >> text:cloudflare_api_error: No Cloudflare dev-server is installed in this project.")).toBe(true);
+    expect(app.texts().some((text) => text.includes("@cloudflare/vite-plugin"))).toBe(false);
+    await app.press("id:watches-error-details");
+    expect(app.texts().some((text) => text.includes("@cloudflare/vite-plugin"))).toBe(true);
+
+    await app.press("id:connections-account");
+    await app.waitFor("id:connections-detail-account");
+    expect(app.shows("id:connect-account")).toBe(true);
+    expect(app.shows("id:watches-error")).toBe(false);
+    expect(app.shows("id:connect-mcp")).toBe(false);
+
+    await app.press("id:connections-apps");
+    await app.waitFor("id:connect-mcp");
+    expect(app.shows("id:connect-account")).toBe(false);
+  });
+
+  test("a narrow window shows the list as a select above the pane", async () => {
+    const app = await openConnectors(shell([]));
+    await app.waitFor("id:connections-list");
+    await app.setViewport(820, 900);
+    await app.waitFor("id:connections-select");
+    expect(app.shows("id:connections-list")).toBe(false);
+    await app.press("id:connections-select");
+    await app.press("role:option[Acme account · Connected]");
+    await app.waitFor("id:connect-account");
   });
 });

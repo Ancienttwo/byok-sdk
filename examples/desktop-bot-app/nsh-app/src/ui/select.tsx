@@ -34,9 +34,11 @@ export function Select(props: SelectProps) {
   trackOverlay(() => shown());
   // An uncontrolled Select (no `value`) keeps its own choice, so the trigger shows what was picked last.
   const picked = signal<string | null>(props.defaultValue ?? null);
+  // A grouped option shows its group too, since its title alone ("Default model") can stand under several groups.
   const title = () => {
     const current = props.value !== undefined ? props.value : picked();
-    return props.items.find((item) => item.value === current)?.title;
+    const item = props.items.find((entry) => entry.value === current);
+    return item?.group ? `${item.group} › ${item.title}` : item?.title;
   };
   return (
     <BaseSelect
