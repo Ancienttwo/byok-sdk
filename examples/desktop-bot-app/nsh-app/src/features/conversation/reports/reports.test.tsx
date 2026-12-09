@@ -547,7 +547,7 @@ describe("print charts: each chart kind prints as inline SVG above its tables (A
         { date: "2026-11-25", open: 11, high: null, low: 8, close: 9, volume: null },
         { date: "2026-11-26", open: null, high: 13, low: 8, close: 12, volume: 100 },
       ] } },
-      ...[[100.000000000001, 100.000000000002], [1, 1.79769e306]].map((closes) => ({
+      ...[[100.000000000001, 100.000000000002], [1, 1.79769e306], [-1.7e308, 1.7e308]].map((closes) => ({
         ...price, snapshot: { ...price.snapshot, points: closes.map((close, index) => [`2026-11-2${index + 1}`, close] as [string, number]) },
       })),
       { ...peers, snapshot: { ...peers.snapshot, values: { ...peers.snapshot.values, [metric]: Object.fromEntries(peers.snapshot.companies.map(({ code }, index) => [code, index === 0 ? -4 : 0])) } } },
