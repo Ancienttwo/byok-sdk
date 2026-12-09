@@ -392,7 +392,10 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
     expect(observedServers).not.toContain(WIDGET_TOOLSET_ID);
     expect(observedServers).not.toContain(BROWSER_TOOLSET_ID);
     expect(observedServers).not.toContain(DESKTOP_TOOLSET_ID);
-    expect(await handlers['effects.settings'](undefined)).toMatchObject({ browser: false, desktop: false });
+    expect(await handlers['effects.settings'](undefined)).toMatchObject({
+      settings: { browser: false, desktop: false },
+      tools: { browser: 'off', desktop: 'off' },
+    });
     expect(advertisedSurfaceTools.map(tool => tool.name)).toEqual([...SURFACE_TOOLS]);
     for (const tool of advertisedSurfaceTools) expect('strict' in tool).toBe(false);
 
