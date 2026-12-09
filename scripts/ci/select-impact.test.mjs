@@ -92,6 +92,9 @@ test('docs and known CI contracts select light checks, not release families', ()
   assert.deepEqual(selectImpact(['README.md', 'docs/releases/v0.28.1.md']), {
     dirs: [], files: ['README.md', 'docs/releases/v0.28.1.md'], families: [], reason: 'root-ci-scripts',
   });
+  assert.deepEqual(selectImpact(['README.zh-CN.md']), {
+    dirs: [], files: ['README.zh-CN.md'], families: [], reason: 'docs-only',
+  });
   for (const path of ['scripts/ci/select-impact.mjs']) {
     assert.equal(selectImpact([path]).reason, 'root-ci-scripts');
     assert.deepEqual(selectImpact([path]).families, []);
