@@ -254,11 +254,11 @@ const metricKind = z.enum(['amount', 'per_share', 'percent', 'ratio', 'count', '
 const metric = z.strictObject({ id: identifier, label: label.min(1), kind: metricKind });
 const amountMetric = metric.extend({ kind: metricKind.extract(['amount']) });
 const reportKind = z.enum(['income_statement', 'balance_sheet', 'cash_flow', 'ratios']);
-const period = z.strictObject({ periodEnd: isoDate, periodType: z.enum(['FY', 'H1']) });
+const period = z.strictObject({ periodEnd: isoDate, periodType: z.enum(['FY', 'H1', 'Q1', 'Q2', 'Q3', 'Q4', '9M', 'TTM']) });
 const periodKey = ({ periodEnd, periodType }: z.output<typeof period>) => `${periodEnd}/${periodType}`;
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const company = z.strictObject({ code: label, name: label, currency: currency.optional() });
-const unit = z.enum(['one', 'thousand', 'ten_thousand', 'million', 'hundred_million']);
+const unit = z.enum(['one', 'thousand', 'ten_thousand', 'million', 'hundred_million', 'trillion']);
 const dated = { asOf: isoDate };
 const priced = { ...dated, currency };
 const scaled = { ...priced, unit };

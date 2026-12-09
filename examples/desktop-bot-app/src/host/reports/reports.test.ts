@@ -883,6 +883,8 @@ describe('the default number evidence', () => {
     expect(kpis).toContainEqual({ value: 1.23, unit: 'percent' });
     expect(kpis).toContainEqual({ value: 0.3, unit: 'plain' });
     expect(kpis).not.toContainEqual({ value: 0.3, unit: 'percent' });
+    expect(financeEvidence(fixture('trailing and nine-month comparison in trillions').item as FinanceItem))
+      .toContainEqual({ value: 1.5 * 1e12, unit: 'plain' });
     // Every cell, both axes and the reference of a sensitivity grid are shown, so each is evidence.
     const grid = financeEvidence(fixture('valuation sensitivity').item as FinanceItem);
     for (const shown of [{ value: 48.3, unit: 'plain' }, { value: 8.5, unit: 'percent' }, { value: 2.5, unit: 'percent' }, { value: 41.85, unit: 'plain' }]) {

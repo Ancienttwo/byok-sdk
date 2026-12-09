@@ -260,6 +260,19 @@ describe('snapshots', () => {
       .toEqual(['SNAPSHOT_INVALID', '/values/pb missing-key']);
   });
 
+  it('accepts every fin-ui periodType and amount unit, and refuses unknown ones', () => {
+    for (const periodType of ['FY', 'H1', 'Q1', 'Q2', 'Q3', 'Q4', '9M', 'TTM'] as const) {
+      expect(FINANCE_SNAPSHOTS.metric_compare.safeParse({ ...roeComparison, current: { periodEnd: asOf, periodType } }).success).toBe(true);
+    }
+    for (const unit of ['one', 'thousand', 'ten_thousand', 'million', 'hundred_million', 'trillion'] as const) {
+      expect(FINANCE_SNAPSHOTS.metric_compare.safeParse({ ...roeComparison, unit }).success).toBe(true);
+    }
+    expect(snapshotIssues('metric_compare', { ...roeComparison, current: { periodEnd: asOf, periodType: 'H2' } }, { metrics: ['roe', 'revenue'] }))
+      .toEqual(['SNAPSHOT_INVALID', '/current/periodType enum']);
+    expect(snapshotIssues('metric_compare', { ...roeComparison, unit: 'billion' }, { metrics: ['roe', 'revenue'] }))
+      .toEqual(['SNAPSHOT_INVALID', '/unit enum']);
+  });
+
   it('reports an item over the byte cap as too large, though its snapshot is valid', () => {
     const series = Array.from({ length: WIDGET_LIMITS.seriesPoints }, () => 12345.67);
     const items = Array.from({ length: WIDGET_LIMITS.snapshotRows }, () => ({ code: '', name: '', changePercent: 0, note: '', series }));

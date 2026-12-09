@@ -10,9 +10,9 @@
     {
       "name": "fin-ui",
       "version": "0.1.0",
-      "source": "crates.io",
-      "checksum": "sha256-5e98615051c441cd428dea905a20a2204ebcf1076e97d032ba308c95f0a96d6a",
-      "dir": "fin-ui/0.1.0",
+      "source": "git+https://github.com/aimpact-inc/fin-ui?rev=cc032eb",
+      "commit": "cc032ebefcf6c71911ecdde69a236fe6aef0af57",
+      "dir": "github.com/aimpact-inc/fin-ui/cc032ebefcf6",
       "module": "fin-ui"
     }
   ]
