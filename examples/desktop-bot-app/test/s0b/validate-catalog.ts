@@ -6,8 +6,8 @@
  * (`a2ui-project/a2ui@5086aa3822426e875ad2951a2c8e1a272e01f581`), plus the
  * `gen-ui#5` D3.1 Host-bound registration checks and ADR-068 D4 desktop policy.
  */
-import catalogDefinitionSchema from './schemas/catalog_definition.json' with { type: 'json' };
-import commonTypesSchema from './schemas/common_types.json' with { type: 'json' };
+import catalogDefinitionSchema from './spec/catalog_definition.json' with { type: 'json' };
+import commonTypesSchema from './spec/common_types.json' with { type: 'json' };
 
 export type JsonObject = Record<string, unknown>;
 

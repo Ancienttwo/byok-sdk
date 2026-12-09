@@ -1,10 +1,10 @@
-# ADR-068 S0b Phase 1 Notes: Effective Desktop Catalog, Strict O1 (a) Projection, and In-Process Bytes
+# ADR-068 S0b Notes: Effective Desktop Catalog, Strict O1 (a) Projection, Bytes, and Strict Acceptance
 
-- **Issue**: [aimpact-inc/byok-sdk#2973](https://github.com/aimpact-inc/byok-sdk/issues/2973) (Phase 1 only; claim `#issuecomment-7550971137`)
+- **Issue**: [aimpact-inc/byok-sdk#2973](https://github.com/aimpact-inc/byok-sdk/issues/2973) (Phase 1 claim `#issuecomment-7550971137`, Phase 2 decision `#issuecomment-7551639482`, Option 1A + 2B)
 - **Branch**: `spike/2968-s0b-model-surface` (spike only, never merged)
-- **Pinned A2UI v1.0 schema**: `a2ui-project/a2ui@5086aa3822426e875ad2951a2c8e1a272e01f581` (`schemas/catalog_definition.json`, `schemas/common_types.json`)
+- **Pinned A2UI v1.0 schema**: `a2ui-project/a2ui@5086aa3822426e875ad2951a2c8e1a272e01f581` (`spec/catalog_definition.json`, `spec/common_types.json`)
 - **Format reference**: `aimpact-inc/gen-ui#5` (`com_aimpact_genui` declaration) and `aimpact-inc/gen-ui#7` (`standard`, `fin-ui` fixtures)
-- **Scope**: Pure artifacts only (`catalog.json`, `validate-catalog.ts`, `projection.ts`, `byte-count.ts`, `s0b.test.ts`, `NOTES.md`). No spawned MCP server, no provider API calls, no real-model runs.
+- **Layout**: `examples/desktop-bot-app/test/s0b/**` (`catalog.json`, `validate-catalog.ts`, `projection.ts`, `byte-count.ts`, `stub-mcp-server.ts`, `glm-strict-check.ts`, `s0b.test.ts`, `evidence/glm-*.json`, `NOTES.md`). Moved from `scripts/s0b/` (`schemas/` -> `spec/`) per coordinator Option 1A so PR CI's `select-impact.mjs` selects `examples/desktop-bot-app` + `desktop` with zero CI or config edits.
 
 ---
 
@@ -124,8 +124,26 @@ Computed identically to `examples/desktop-bot-app/scripts/report-checks/tools-li
 
 ---
 
-## 5. Pending Owner-Approved Phases (Not Executed in Phase 1)
+## 5. Phase 2 Strict-Mode Acceptance (GLM Complete; OpenAI & Anthropic Pending)
 
-- **Phase 2 (MCP wire + Provider strict-mode checks)**: serve these 4 projected tools from a stub stdio MCP server, measure exact wire bytes with `measureToolsList`, and submit the projected schemas to OpenAI, Anthropic, and GLM strict tool definitions (specifically checking 23-branch `anyOf`, 13-entry `$defs`/`$ref`, `maxObjectDepth = 5`, and GLM compatibility).
+### GLM (`glm-5.3-flash`, `https://api.z.ai/api/coding/paas/v4/chat/completions`, `strict: true`, `max_tokens: 1`)
+
+All 4 requests executed once via `glm-strict-check.ts` using `ZAI_API_KEY`; sanitized requests and responses (keys and `authorization` headers removed) are archived under `examples/desktop-bot-app/test/s0b/evidence/`:
+
+| Tool | HTTP | Verdict | `finish_reason` | Prompt / completion tokens | Request ID | Archive |
+| --- | ---: | --- | --- | ---: | --- | --- |
+| `create_surface` | 200 | accepted | `length` | 5,298 / 1 | `20261209210238c342ae7e69df4d46` | `evidence/glm-create_surface.json` |
+| `edit_surface` | 200 | accepted | `length` | 5,285 / 1 | `20261209210239019c4ca8ded04815` | `evidence/glm-edit_surface.json` |
+| `read_surface` | 200 | accepted | `length` | 225 / 1 | `2026120921024172337f06cc9449c2` | `evidence/glm-read_surface.json` |
+| `list_surfaces` | 200 | accepted | `length` | 231 / 1 | `20261209210242cca1824108364ebe` | `evidence/glm-list_surfaces.json` |
+
+### Pending Strict-Mode Requests (8 of 12, waiting on owner keys)
+
+- **OpenAI** (4 requests; `OPENAI_API_KEY` unset): `create_surface`, `edit_surface`, `read_surface`, `list_surfaces` (`strict: true`).
+- **Anthropic** (4 requests; `ANTHROPIC_API_KEY` unset): `create_surface`, `edit_surface`, `read_surface`, `list_surfaces` (`strict: true`).
+
+## 6. Pending Owner-Approved Phases
+
+- **Phase 2 remaining**: OpenAI (4 requests) and Anthropic (4 requests) strict-mode checks once keys are exported.
 - **Phase 3 (Two-round real-model smoke)**: run `claude`, `codex`, and `pi` (`en` and `zh-Hans`) against the baseline cohorts in `docs/researches/2026-12-04-d13-real-model-checks.md` (§13.1, §15.2, §16.2).
 - **Closeout (docs PR + `#2968` decision comment)**: archive measurements in `docs/researches/2026-12-xx-2968-s0b-model-surface.md` and record O1 `(a)` vs `(b)`.

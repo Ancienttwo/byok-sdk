@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'bun:test';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+import { measureToolsList } from '../../scripts/report-checks/tools-list.ts';
 import catalogJson from './catalog.json' with { type: 'json' };
 import { computeByteCountReport } from './byte-count.ts';
 import {
@@ -655,5 +657,24 @@ describe('in-process byte counts (tools-list.ts parity)', () => {
       ['list_surfaces', 446],
     ]);
     expect(measured.totalToolBytes).toBe(31_092);
+  });
+});
+
+describe('MCP-wire tools/list measurement via measureToolsList', () => {
+  test('serves the 4 projected tools from stub-mcp-server and matches in-process bytes within 31,978 B', async () => {
+    const stubEntry = fileURLToPath(new URL('./stub-mcp-server.ts', import.meta.url));
+    const wire = await measureToolsList({ command: process.execPath, args: [stubEntry] });
+    const inProcess = measureProjectedTools(projectSurfaceToolset());
+
+    // Emit machine-readable line for CI log extraction (ADR-068 S0b phase 2).
+    console.log(`[s0b-mcp-wire] ${JSON.stringify(wire)}`);
+
+    expect(wire.tools.map(t => t.name)).toEqual(['create_surface', 'edit_surface', 'read_surface', 'list_surfaces']);
+    expect(wire.tools).toEqual(inProcess.tools);
+
+    const wireTotalToolBytes = wire.tools.reduce((sum, t) => sum + t.toolBytes, 0);
+    expect(wireTotalToolBytes).toBe(inProcess.totalToolBytes);
+    expect(wireTotalToolBytes).toBeLessThanOrEqual(LEGACY_TOTAL_BUDGET_BYTES);
+    expect(wire.responseBytes).toBeGreaterThan(wireTotalToolBytes);
   });
 });

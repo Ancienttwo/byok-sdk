@@ -1,0 +1,101 @@
+{
+  "provider": "glm",
+  "endpoint": "https://api.z.ai/api/coding/paas/v4/chat/completions",
+  "model": "glm-5.3-flash",
+  "toolName": "list_surfaces",
+  "timestamp": "2026-12-09T13:02:41.524Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.z.ai/api/coding/paas/v4/chat/completions",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "model": "glm-5.3-flash",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Reply with OK only. Do not call any tool."
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "list_surfaces",
+            "description": "Lists visible surfaces in this thread (surfaceId, rev, presentation, title, component ids/types, binding names and block status; never raw snapshot values). Pass presentation \"card\" or \"report\", or null for all.",
+            "strict": true,
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "presentation": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "card",
+                        "report"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "presentation"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "max_tokens": 1
+    }
+  },
+  "response": {
+    "httpStatus": 200,
+    "headers": {
+      "content-type": "application/json; charset=UTF-8",
+      "date": "Wed, 09 Dec 2026 13:02:42 GMT",
+      "x-log-id": "20261209210242cca1824108364ebe",
+      "x-request-id": "e8b4a303-ce10-4fec-8a49-07cf1faaf39f"
+    },
+    "body": {
+      "choices": [
+        {
+          "finish_reason": "length",
+          "index": 0,
+          "message": {
+            "content": "",
+            "reasoning_content": "The",
+            "role": "assistant"
+          }
+        }
+      ],
+      "created": 1796821362,
+      "id": "20261209210242cca1824108364ebe",
+      "model": "glm-5.3-flash",
+      "object": "chat.completion",
+      "request_id": "20261209210242cca1824108364ebe",
+      "usage": {
+        "completion_tokens": 1,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_tokens": 231,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 232
+      }
+    }
+  },
+  "verdict": {
+    "accepted": true,
+    "finishReason": "length",
+    "error": null
+  }
+}
