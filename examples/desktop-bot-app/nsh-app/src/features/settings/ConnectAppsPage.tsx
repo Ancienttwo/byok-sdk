@@ -35,7 +35,7 @@ import {
   showAlertDialog,
 } from "../../ui/index.ts";
 import { CopyButton } from "../../components/index.ts";
-import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
+import { ErrorText, Row, Section } from "./SettingsLayout.tsx";
 
 type AccountStatus = ProductAccountView["status"];
 type Refusal = { readonly ok: false; readonly code: string; readonly message: string };
@@ -71,14 +71,13 @@ function createCommand() {
  * no password or token enters the app) and the MCP server other apps on this computer use, with keys shown once and a
  * log of their calls. Each part shows only when the build has it; a build with neither has no such page.
  */
-export function ConnectAppsPage() {
+export function ConnectAppsPage(props: { part: "account" | "apps" }) {
   const failure = () => {
     const error = connectView.error();
     return error === undefined ? null : bridgeErrorText(error);
   };
   return (
     <View testID="connect-page" class="gap-6">
-      <PageIntro text={hostReady() ? t("connect.intro") : t("settings.wait")} />
       <If when={failure()}>
         {(message) => (
           <View role="alert" testID="connect-error" class="flex-row items-center gap-3">
@@ -92,10 +91,10 @@ export function ConnectAppsPage() {
       <If when={hostReady() && failure() === null && connectView() === undefined}>
         <Spinner label={t("connect.loading")} />
       </If>
-      <If when={connectView()?.account}>
+      <If when={props.part === "account" ? connectView()?.account : undefined}>
         {(account) => <AccountSection account={account()} />}
       </If>
-      <If when={connectView()?.inboundMcp}>
+      <If when={props.part === "apps" ? connectView()?.inboundMcp : undefined}>
         {(mcp) => <InboundMcpSection mcp={mcp()} />}
       </If>
     </View>
@@ -118,7 +117,7 @@ function AccountSection(props: { account: ProductAccountView }) {
       <View class="gap-3">
         <AccountBody label={label()} status={status()} />
         <If when={accountCommand.error()}>
-          {(message) => <Text role="alert" testID="connect-account-error" class="text-xs text-destructive">{message()}</Text>}
+          {(message) => <ErrorText testID="connect-account-error" message={message()} />}
         </If>
       </View>
     </Section>
@@ -341,7 +340,7 @@ function InboundMcpSection(props: { mcp: InboundMcpView }) {
         <If when={mcpCommand.error()}>
           {(message) => (
             <Row>
-              <Text role="alert" testID="connect-mcp-error" class="flex-1 text-xs text-destructive">{message()}</Text>
+              <ErrorText testID="connect-mcp-error" class="flex-1" message={message()} />
             </Row>
           )}
         </If>

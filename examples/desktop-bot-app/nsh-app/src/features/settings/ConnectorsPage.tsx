@@ -5,8 +5,8 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import { openAllowedExternalUrl } from "../../links.ts";
 import { botName, clearWatchAuth, hostReady, reloadWatchView, watchAuth, watchView } from "../../store.ts";
 import { CLOUDFLARE_LINK_ORIGINS, type WatchRowView, type WatchView } from "../../../../src/bridge/domains/watch.ts";
-import { Alert, AlertTitle, Badge, Button, Empty, EmptyHeader, EmptyTitle, Icon, Input, QrCode, Select, Spinner } from "../../ui/index.ts";
-import { PageIntro, Section } from "./SettingsLayout.tsx";
+import { Alert, AlertTitle, Badge, Button, Icon, Input, QrCode, Select, Spinner } from "../../ui/index.ts";
+import { ErrorText, Section } from "./SettingsLayout.tsx";
 import { CopyButton } from "../../components/copy-button.tsx";
 import { loadWatchImpactTranslations } from "./watchImpactCopy.ts";
 
@@ -93,7 +93,6 @@ export function ConnectorsPage() {
   };
   return (
     <View testID="connectors-page" class="gap-6">
-      <PageIntro text={hostReady() ? t("connectors.intro") : t("settings.wait")} />
       <If when={failure()}>
         {(message) => (
           <View role="alert" testID="connectors-error" class="flex-row items-center gap-3">
@@ -106,13 +105,6 @@ export function ConnectorsPage() {
       </If>
       <If when={hostReady() && failure() === null && watchView() === undefined}>
         <Spinner label={t("connectors.loading")} />
-      </If>
-      <If when={watchView() === null}>
-        <Empty testID="connectors-none">
-          <EmptyHeader>
-            <EmptyTitle>{t("connectors.none")}</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
       </If>
       <If when={watchView()}>
         {(view) => (
@@ -200,7 +192,7 @@ function WatchesBody(props: { view: WatchView }) {
       </If>
       <If when={failure() ?? signInFailed() ?? props.view.lastError?.message}>
         {(message) => (
-          <Text role="alert" testID="watches-error" class="text-xs pt-1 text-destructive">{message()}</Text>
+          <ErrorText testID="watches-error" class="pt-1" message={message()} />
         )}
       </If>
     </View>

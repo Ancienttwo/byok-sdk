@@ -116,7 +116,7 @@ function InstallDetails(props: { entry: CatalogEntryView; plan: CatalogInstallPl
 function InstallNeeds(props: { entry: CatalogEntryView; plan: CatalogInstallPlan; busy: boolean; onInstall: () => void }) {
   return (
     <View testID={`tools-catalog-${props.entry.id}-needs`} class="flex-row flex-wrap items-center gap-x-1">
-      <Text class="text-xs text-muted-foreground">
+      <Text class="min-w-0 shrink text-xs text-muted-foreground">
         {t("tools.install.needs", { count: formatNumber(props.plan.items.length), size: sizeText(totalBytes(props.plan)) })}
       </Text>
       <Text class="text-xs text-muted-foreground">·</Text>
@@ -222,11 +222,11 @@ function EntryCard(props: {
   const running = () => (installRunning(props.entry) ? props.entry.progress : undefined);
   const failed = () => (props.entry.progress?.state === "failed" && props.entry.progress.error !== "cancelled" ? props.entry.progress.error : undefined);
   return (
-    <View testID={`tools-catalog-${id()}`} class="w-56 overflow-hidden rounded-xl border border-border bg-card">
+    <View testID={`tools-catalog-${id()}`} class="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
       <Preview category={props.entry.category} />
       <View class="flex-1 gap-1.5 p-4">
         <View class="flex-row items-center gap-1.5">
-          <Text role="header" accessibilityLevel={3} class={`${SERIF} shrink text-base font-semibold text-foreground line-clamp-1`}>
+          <Text role="header" accessibilityLevel={3} class={`${SERIF} min-w-0 shrink text-base font-semibold text-foreground line-clamp-2`}>
             {title(props.entry)}
           </Text>
           <If when={props.entry.verified}>
@@ -235,7 +235,8 @@ function EntryCard(props: {
         </View>
         <Text class="text-xs text-muted-foreground">{publisher(props.entry)}</Text>
         <Text class="text-sm text-foreground line-clamp-2">{description(props.entry)}</Text>
-        <View class="mt-2 flex-row items-center justify-between gap-2">
+        {/* The action wraps under the tag when the card is narrow, never clipped (#2994). */}
+        <View class="mt-2 flex-row flex-wrap items-center justify-between gap-2">
           <Badge variant="secondary">
             <Icon name={CATEGORY_ICON[props.entry.category]} />
             {t(`tools.catalog.category.${props.entry.category}`)}
@@ -330,14 +331,32 @@ function EntryCard(props: {
   );
 }
 
+/** A card is at least this wide (#2994); a row holds as many as fit, never more than {@link MAX_COLUMNS}. */
+const MIN_CARD_WIDTH = 220;
+const MAX_COLUMNS = 5;
+const CARD_GAP = 16;
+
+/** How many cards a shelf `width` points wide holds in a row: as many {@link MIN_CARD_WIDTH} cards as fit, 1 to 5. */
+export function shelfColumns(width: number): number {
+  return Math.min(MAX_COLUMNS, Math.max(1, Math.floor((width + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP))));
+}
+
 function Shelf(props: { testID: string; title: string; note: string; children: JSX.Element }) {
+  const width = signal(0);
   return (
     <View testID={props.testID} class="gap-3">
       <View class="flex-row items-baseline gap-2">
         <Text role="header" accessibilityLevel={2} class={`${SERIF} text-sm font-semibold text-foreground`}>{props.title}</Text>
         <Text class="text-xs text-muted-foreground">{props.note}</Text>
       </View>
-      <View class="flex-row flex-wrap gap-4">{props.children}</View>
+      <View
+        testID={`${props.testID}-grid`}
+        class="grid gap-4"
+        style={{ gridTemplateColumns: `repeat(${shelfColumns(width())}, minmax(0, 1fr))` }}
+        onLayout={(event) => width.set(event.bounds.size.width)}
+      >
+        {props.children}
+      </View>
     </View>
   );
 }

@@ -123,7 +123,8 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitUntil(() => calls.some((call) => call.method === "connect.view"));
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:settings-page-connectors");
-    expect(app.shows("id:settings-page-connect")).toBe(false);
+    expect(app.shows("id:connections-account")).toBe(false);
+    expect(app.shows("id:connections-apps")).toBe(false);
     await app.press("id:settings-nav-permissions");
     await app.waitFor("id:permissions-local");
     expect(app.shows("id:permissions-product")).toBe(false);
