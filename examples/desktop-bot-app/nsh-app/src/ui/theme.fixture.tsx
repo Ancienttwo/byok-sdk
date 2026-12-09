@@ -9,6 +9,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Foreground,
   Input,
   Switch,
   Tabs,
@@ -70,6 +71,12 @@ function tokenSnapshot(): string {
 }
 
 const switchOn = signal(false);
+
+/** Prints the color a control gives its icons, so the test can see it follow the control's variant. */
+function ForegroundProbe() {
+  const foreground = Foreground();
+  return <Text testID="foreground-probe">{foreground()}</Text>;
+}
 const tab = signal("a");
 
 mount(() => (
@@ -106,6 +113,9 @@ mount(() => (
     <Switch testID="switch" checked={switchOn()} accessibilityLabel="Switch" onChange={(next) => switchOn.set(next)} />
     <Badge testID="badge-live">{switchOn() ? "Badge on" : "Badge off"}</Badge>
     <Button testID="btn-live" variant="outline">{switchOn() ? "Button on" : "Button off"}</Button>
+    <Button testID="btn-send" variant={switchOn() ? "default" : "secondary"} accessibilityLabel="Send">
+      <ForegroundProbe />
+    </Button>
 
     <Card testID="card">
       <CardHeader>

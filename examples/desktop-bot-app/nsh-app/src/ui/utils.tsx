@@ -38,9 +38,10 @@ export function textFont(): string {
 
 /**
  * The color of the text and icons inside a control, which a component gives what it renders: `Icon` without a color of
- * its own takes it, as shadcn/ui's `[&_svg]` rules color an icon after the button's text.
+ * its own takes it, as shadcn/ui's `[&_svg]` rules color an icon after the button's text. An accessor, so an icon follows
+ * its control when the control's state (a button's variant, a tab's selection) changes.
  */
-export const Foreground = context<string>("text-foreground");
+export const Foreground = context<() => string>(() => "text-foreground");
 
 /** Text the kit says itself (close buttons, placeholders, the spinner): English until the app supplies its own. */
 export interface UiStrings {

@@ -107,7 +107,7 @@ export function Button(props: ButtonProps) {
       ref={props.ref}
       class={cn(buttonVariants({ variant: variant(), size: size() }), props.class)}
     >
-      <Foreground.Provider value={VARIANT_TEXT[variant()]}>
+      <Foreground.Provider value={() => VARIANT_TEXT[variant()]}>
         <If when={props.loading}>
           <Spinner />
         </If>
