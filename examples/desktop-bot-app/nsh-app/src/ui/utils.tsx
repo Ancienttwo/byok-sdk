@@ -37,6 +37,17 @@ export function textFont(): string {
 }
 
 /**
+ * The app root's font on Windows: Geist, then the Chinese face of the app's language (`nsh.json`
+ * `tailwind.fontFamily.ui-hans` / `ui-hant`). NSH keeps only Geist of `font-sans`, so Chinese would take DirectWrite's
+ * system fallback, which follows the OS region: on a Traditional-Chinese Windows a Simplified label mixes Microsoft
+ * JhengHei and Microsoft YaHei glyphs of different weights. Every text inherits this, overlays included.
+ */
+export function uiFont(language: string): string {
+  if (platform.os !== "windows") return "";
+  return language === "zh-Hant" ? "font-ui-hant" : "font-ui-hans";
+}
+
+/**
  * The color of the text and icons inside a control, which a component gives what it renders: `Icon` without a color of
  * its own takes it, as shadcn/ui's `[&_svg]` rules color an icon after the button's text.
  */

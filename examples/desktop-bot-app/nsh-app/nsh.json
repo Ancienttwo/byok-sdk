@@ -17,6 +17,8 @@
   "tailwind": {
     "fontFamily": {
       "cjk": "Microsoft YaHei UI",
+      "ui-hans": "Geist, Microsoft YaHei UI",
+      "ui-hant": "Geist, Microsoft JhengHei UI",
       "serif": "Source Serif 4, Noto Serif SC"
     },
     "radius": {

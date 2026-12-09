@@ -96,6 +96,10 @@ carries dark labels (`#1a1310`) so the clay passes `4.5:1`.
   (`font-mono`).
 - **Windows CJK invariant**:
   - `nsh.json` defines `"tailwind": { "fontFamily": { "cjk": "Microsoft YaHei UI" } }`.
+  - All other UI text: the app root takes `uiFont(appLocale())` from `src/ui/utils.tsx` on Windows, `font-ui-hans`
+    (`Geist, Microsoft YaHei UI`) or, for 繁體中文, `font-ui-hant` (`Geist, Microsoft JhengHei UI`), and every text
+    inherits it. Without it Chinese takes DirectWrite's region-based fallback: on a zh-TW Windows one Simplified label
+    mixed JhengHei and YaHei glyphs of different weights (win2, 2026-12-09).
   - `Input`, `Textarea`, `InputGroupTextarea` and `MarkdownView` apply `textFont()` from `src/ui/utils.tsx`
     (`font-cjk` whenever `platform.os === "windows"`) so Chinese characters never fall back to Windows `"Segoe UI"`
     tofu (`□□□□`). Feature screens never import raw `"nsh/base"` `Input` and never specify font families

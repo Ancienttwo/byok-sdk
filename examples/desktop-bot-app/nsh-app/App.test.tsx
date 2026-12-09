@@ -340,6 +340,30 @@ describe("BYOK NSH Foundations Gallery", () => {
     expect(app.value("id:text-area")).toBe("中文笔记");
   });
 
+  test("UI text on Windows lists the Chinese face of the app's language after Geist; macOS keeps Geist", async () => {
+    const windows = await open("./App.tsx", {
+      platform: "windows",
+      width: 1200,
+      height: 820,
+      localeSettings: { languages: ["zh-Hans"] },
+      modules: headlessShell(),
+    });
+    await windows.waitFor("id:shell-all >> text:全部");
+    expect(windows.spanStyle("id:shell-all >> text:全部").fontFamily).toBe("Geist, Microsoft YaHei UI");
+    await windows.setLocaleSettings({ languages: ["zh-Hant"] });
+    await windows.waitUntil(() => windows.spanStyle("id:shell-all >> text:全部").fontFamily === "Geist, Microsoft JhengHei UI");
+
+    const macos = await open("./App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      localeSettings: { languages: ["zh-Hans"] },
+      modules: headlessShell(),
+    });
+    await macos.waitFor("id:shell-all >> text:全部");
+    expect(macos.spanStyle("id:shell-all >> text:全部").fontFamily).toBe("Geist");
+  });
+
   test("native quit hook handles desktop quitRequest and quits gracefully", async () => {
     const app = await open("./App.tsx", { platform: "macos", width: 1200, height: 820, modules: headlessShell() });
     expect(app.quit()).toBe(false);

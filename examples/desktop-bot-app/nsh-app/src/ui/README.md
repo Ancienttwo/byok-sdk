@@ -59,7 +59,9 @@ Chinese serif is subset to the 10,000 most used characters.
 NSH keeps only the first family of a theme font token, so `font-sans` names Geist alone and Chinese UI text takes the
 system's sans (PingFang SC, Microsoft YaHei, Noto Sans CJK). A `tailwind.fontFamily` class keeps its whole list, which
 is why the serif lives there: a character Source Serif 4 lacks comes from Noto Serif SC, then from the system.
-Editable text on Windows keeps `textFont()` (`font-cjk`, ADR-052 D4).
+On Windows the app root adds `uiFont()` (`tailwind.fontFamily.ui-hans` / `ui-hant`: Geist, then Microsoft YaHei UI
+or, for 繁體中文, Microsoft JhengHei UI), so Chinese UI text takes one face instead of DirectWrite's region-based
+fallback. Editable text on Windows keeps `textFont()` (`font-cjk`, ADR-052 D4).
 
 A document the app writes for a browser (a report's print document, ADR-056 D18) reads the same light values as CSS
 custom properties through `paperTokensCss()` (`paper.ts`), never literals.
