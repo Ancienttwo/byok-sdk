@@ -7,7 +7,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 1. Target Platforms & Interaction Posture
 
 - **Supported targets**: Desktop only — **macOS** (AppKit), **Windows**, **Linux** (GTK4). Mobile and TUI targets are out of scope for this app.
-- **Window constraints**: Minimum comfortable content baseline `840 × 560` pt. The shell (§16) is a sidebar (`240` pt at first, dragged between `200` and `400`), the conversation (absorbs surplus, at least `360`), and an inspector (`360` pt at first, dragged between `320` and `640`; its Widen button sets `640` and back) that collapses when the window narrows below `1100` pt. The columns are NSH `ResizablePanelGroup` panels (`App.tsx`); a drag of a column's inner edge resizes it, and the widths are kept on the device (`src/features/shell/paneWidths.ts`, `Storage` key `pane-widths`).
+- **Window constraints**: Minimum comfortable content baseline `840 × 560` pt. The shell (§16) is a sidebar (`240` pt at first, dragged between `200` and `400`), the conversation (absorbs surplus, at least `400`), and an inspector (`360` pt at first, dragged between `320` and `960` so it holds a thread's whole conversation, owner 2026-12-08; its Widen button sets the widest the window allows and back) that collapses when the window narrows below `1100` pt. The columns are NSH `ResizablePanelGroup` panels (`App.tsx`); a drag of a column's inner edge resizes it, and the widths are kept on the device (`src/features/shell/paneWidths.ts`, `Storage` key `pane-widths`).
 - **Input & focus**: Pointer and keyboard first.
   - Every clickable control shows an intentional hover wash and pressed response without layout shift.
   - Every focusable control shows shadcn/ui's focus ring (`focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50`, `focusRing` in `src/ui/utils.tsx`).
@@ -179,7 +179,8 @@ Written before `src/features/conversation/` implementation. Every state change i
 | --- | --- | --- |
 | Bot rail selection & hover wash | `Item` `motion.color` (`duration-100 ease-out`) on the selected `bg-sidebar-accent` row; the selected Bot's conversation swaps in only once its own `board.view` read lands (no stale transcript under the new header) | `motion-reduce:transition-none`; selection stays explicit via `accessibilityState={{ selected }}` |
 | Bot state badge changes (`Idle`, `Working`, `Waiting for you`, `Profile updating`, `Runtime unavailable`, `Archived`) | `Badge` pill swap: semantic tone plus symbol and label, so state never relies on color alone | Instant swap; symbol and label always shown |
-| New Bot / Edit profile | Opens the Bot sheet over the conversation, which stays mounted under it (§14) | See §14 |
+| New Bot | Opens the New Bot sheet over the conversation, which stays mounted under it (§14) | See §14 |
+| Edit Bot | Opens the Bot's settings tab in the right panel (§14a); the conversation stays as it is | Instant tab swap |
 | Streaming reply (`working` row draft) | `MarkdownView streaming` (`TextView` `options={{ streaming: true }}`): only changed blocks re-render, with a static `▍` caret after the last block; no fade or typewriter effect | Same: text appears as it arrives; the caret is static, never blinking |
 | New rows and row updates in the transcript | `List` keyed by the Host's stable item keys (`e<seq>` / `t<turnId>` / `q<questionId>` / `w<widgetId>`; a widget's new rev replaces its card in place under the same key), `alignment="bottom"`, `initialScrollAtEnd`, and `maintainVisibleContentPosition` so streaming text and new messages keep the reading position; rows insert without enter animation | No animation either way; scroll position rules are unchanged |
 | Folded history toggle (rows above the latest clear) | `Button` label swap (`Show N earlier messages` / `Hide N earlier messages`); the open state lives in the store per Bot, so switching Bots or sections keeps it; a Bot that leaves the Host's snapshot drops it | Instant show/hide of the folded rows |
@@ -251,12 +252,13 @@ Written before `src/features/conversation/widgets/` implementation. It covers th
 
 ## 13. Motion Inventory — App Updates (Settings › Updates, #2677)
 
-Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` updater state (`updateView()`). Every updater call runs only on an explicit button press (never on mount, a Host hint, or quit). A refused step's text (`update-error`: the failure, then the repair, recovered or recovery-failed line) has one presentation, `UpdateFailure.tsx` `UpdateFailureText`, which this page and the Host state screen (§18) both mount. A failure whose recovery left the app stopped clears, with its recovery code, once the app runs again (§18), so this page then shows no Restart app either:
+Covers `src/features/settings/UpdateSettings.tsx`, the sidebar's `src/features/shell/UpdateReadyNotice.tsx` and their backing `store.ts` updater state (`updateView()`, `autoUpdate()`). With **Update automatically** on (the default, #2929; ADR-052 revision 2026-12-08) `runAutoUpdate` checks and stages by itself 30 s after start, at once when the switch turns on, then every 4 hours; it skips while a step runs, an update is staged, the app quits or recovers, or an update failure stopped the app. Every other updater call runs only on an explicit button press (never on mount, a Host hint, or quit), and install always does. Once an update is staged, or found but only installable by hand, the sidebar shows `update-ready` above Usage (`rounded-lg border border-sidebar-border bg-background p-3`, a polite live region, instant mount): the version, one line, and `update-ready-install` (installs at once: the line already says work in progress stops) or `update-ready-link` (the release page). A refused step's text (`update-error`: the failure, then the repair, recovered or recovery-failed line) has one presentation, `UpdateFailure.tsx` `UpdateFailureText`, which this page and the Host state screen (§18) both mount. A failure whose recovery left the app stopped clears, with its recovery code, once the app runs again (§18), so this page then shows no Restart app either:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
 | Status, update-available, failure, and manual download swaps (`update-none`, `update-available`, `update-error`, `update-repair`, `update-recovered`, `update-recovery-failed`, `update-manual-link` / `update-manual-text`) | Instant conditional `<If>` mounts inside `Card` (`testID="update-card"`) with zero enter/exit animation; `update-error` uses `role="alert"`; `ReleasePageLink` (`ReleasePageLink.tsx`, shared with the Host state screen, §18) mounts `LinkText` (`hover:opacity-80`, `cursor-pointer`) only when `parseAllowedExternalUrl` accepts `brand.releasePageUrl`, else plain text | Identical instant swap; status, repair, and recovery guidance remain explicit in text |
 | Action button presses & busy states (`update-restart-host`, `update-download`, `update-install`, `update-discard`, `update-check`) | `Button` (`size="sm"`, `motion.press`) in a `flex-row flex-wrap items-center gap-2` row; `loading` matches active `"restart"`, `"stage"`, `"install"`, `"discard"`, or `"check"` step (inline `spinner` `Icon` + `busy={true}`) while `disabled` blocks concurrent presses (plus `isQuitting()` or `isRecoveryBusy()` on `update-restart-host` and `update-install`) without layout shift | `motion-reduce:transition-none motion-reduce:active:scale-100`; spinner motion stops while busy and disabled states stay explicit |
+| Update automatically switch (`update-auto-switch`) and its save failure (`update-auto-error`, `role="alert"`) | kit `Switch` in a `Row` with label and description; the check hint under it reads "also checks by itself" while on | The switch thumb's slide follows the kit's reduced-motion rule |
 | Install confirmation (`update-install-dialog`) | `Dialog` (`role="alertdialog"`, `animation={dialogAnimation()}`, `closeOnEscape`, `closeOnBackdropPress`); `update-install-cancel`, close, Escape, and backdrop dismiss without installing; `update-install-confirm` (disabled on `isQuitting()` or `isRecoveryBusy()`) closes the dialog and triggers `installUpdate()` | `dialogAnimation()` resolves to `"none"`: the alert dialog opens and closes at once |
 | Drag / swipe / throw | None in Settings › Updates | N/A |
 
@@ -264,7 +266,7 @@ Covers `src/features/settings/UpdateSettings.tsx` and its backing `store.ts` upd
 
 ## 14. Motion Inventory — Bot Sheet (`ProfileEditor.tsx`, `BotMemoryPanel.tsx`, `BotToolsPanel.tsx`, `BotSkillsPicker.tsx`, #2699)
 
-Written before the Bot sheet implementation. New Bot and Edit open one modal sheet through `store.ts` `openBotSheet({ mode: "new" } | { mode: "edit", botId })`: the sidebar's `+` (`conv-new-bot`), File › New Bot… `mod+n`, the header's More › Edit Bot… (`conv-edit-profile`), the inspector's Edit Bot… (`inspector-edit-bot`), Bot › Edit Bot… `mod+e`. A request while a sheet is open changes nothing. The sheet registers as an open overlay (`trackOverlay`, §16), so Escape closes it, or a popup over it, before Stop Turn sees the key. `src/ui/sheet.tsx` `Dialog` is a fixed-size (`w-140 h-170`, capped by the window) centered panel at the card radius (`radiusClass("card")`) on `bg-background`, holding grouped `Card`s (the skills-unsupported callout is `Card tone="warning"`): title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
+Written before the Bot sheet implementation. Since 2026-12-07 the sheet only creates Bots (editing moved to §14a). New Bot opens one modal sheet through `store.ts` `openBotSheet({ mode: "new" })`: the sidebar's `+` (`conv-new-bot`), File › New Bot… `mod+n`. A request while a sheet is open changes nothing. The sheet registers as an open overlay (`trackOverlay`, §16), so Escape closes it, or a popup over it, before Stop Turn sees the key. `src/ui/sheet.tsx` `Dialog` is a fixed-size (`w-140 h-170`, capped by the window) centered panel at the card radius (`radiusClass("card")`) on `bg-background`, holding grouped `Card`s (the skills-unsupported callout is `Card tone="warning"`): title and close button, then the `Profile / Memory / Tools` segmented tabs, a body that alone scrolls, and a fixed footer. Every state change accounts for tool, tokens, and reduced motion:
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -282,6 +284,19 @@ Written before the Bot sheet implementation. New Bot and Edit open one modal she
 
 ---
 
+## 14a. Motion Inventory — Bot Settings Tab (`BotSettingsPane.tsx`, owner 2026-12-07)
+
+Edit Bot opens the Bot's settings as a closable right-panel tab (layout and save rules under the inspector's
+**<Bot> settings**, §23). It is a tab, not an overlay: Escape does not close it, so Stop Turn still hears the key.
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Open / close the tab | Inspector tab swap (`TabsTrigger` chips, `motion.color`); ✕ shows Threads | Instant swap |
+| Sub-tab switch (资料 / 工具 / 记忆 / 文件) | `Tabs` segmented, `motion.color`; the body swaps via `<If>`, pending typing is saved first | Instant swap |
+| Save state line | `Text` swap in an `accessibilityLiveRegion="polite"` view; failure in `text-destructive` | Instant; the words carry the state |
+| Switches, picker, ticks | `Switch` `motion.thumb`, `Select` `motion.popup`; a refused change flips back to the saved value | `motion-reduce:transition-none` |
+| Archive Bot… | `ArchiveBotDialog` alertdialog (`ModalLayer`), focus starts on Keep and returns to Archive… | Instant |
+
 ## 15. Motion Inventory — Onboarding, Toolsets, Skills, Price Convention & Finance Views
 
 Covers post-Slice-5 screens and panels across `src/features/onboarding/OnboardingScreen.tsx`, `src/features/settings/McpPanel.tsx`, `src/features/conversation/BotToolsPanel.tsx`, `src/features/settings/SkillsSettings.tsx`, `src/features/settings/SkillsPanel.tsx`, `src/features/conversation/BotSkillsPicker.tsx`, `src/features/settings/PriceConventionSetting.tsx`, and `src/features/conversation/finance/{FinanceBody.tsx,charts.tsx,cards.tsx}`:
@@ -291,6 +306,7 @@ Covers post-Slice-5 screens and panels across `src/features/onboarding/Onboardin
 | First-run onboarding (`OnboardingScreen.tsx`) | See §18 | See §18 |
 | Settings › MCP page, editor, and list (`McpPanel.tsx`, `store.ts`) | Opening from `ProfileEditor` (`openMcpSettings`) routes to Settings › MCP, which mounts at the top of its own scroll (§16), so nothing scrolls into view; `mcp-reload`, `mcp-add`, `mcp-save`, and `mcp-pick-executable-<key>` use `Button` (`motion.press`, `loading` on `mcp-save` and `mcp-pick-executable-<key>`); `Spinner` shows during `registry.loading()`; draft editor (`Input`/`Textarea` `motion.color`, `Select` `exposure` `motion.popup` + `popupStarting`/`popupEnding`, `Switch` `mcp-bot-admitted` `motion.thumb`), `ToolsetRow` `Badge` pills, and `mcp-error` (`role="alert"`) swap via instant `<If>`/`<Each>` | The page swap is instant; `motion-reduce:transition-none` disables button, field, popup, and switch transitions; spinner stops while badges and disabled states stay explicit |
 | Settings › Skills list, add draft, and remove dialog (`SkillsSettings.tsx`, `SkillsPanel.tsx`) | `skills-reload`, `skills-add`, `skills-add-confirm`, and `skills-remove-confirm` (`Button` `motion.press`) show `loading` during `running` (`"reload"`, `"add"`, or `"remove"`); `Spinner` shows while `library === undefined` and `failure === null`; `skills-add-draft` (`Input` `skills-add-id`), `SkillRow` (`STATUS_BADGE` `verified` ✓ / `missing` ! / `invalid` ✕ `Badge`), `skills-agents` (`Badge`), and `skills-error` (`role="alert"`) mount via instant `<If>`/`<Each>`; `Dialog` (`testID="skills-remove-dialog"`, `role="alertdialog"`, `animation={dialogAnimation()}`) guards dismissal on `props.running !== "remove"` | `dialogAnimation()` resolves to `"none"`; button and input transitions and spinner stop under `motion-reduce:` while status symbols and alerts stay explicit |
+| Settings › Tools import banner (`ImportFromAgents.tsx`, #2896) | Shows only when `tools.scan` finds importable tools: one line with the count and up to three names, `settings-tools-import-view` (outline) toggles `settings-tools-import-list` (one `Row` per found tool that is not added: name, "From Claude/Codex · reason", an Import button only when importable), and `settings-tools-import-all` (primary) shows a `Spinner` while importing; the outcome line and `settings-tools-import-error` mount via instant `<If>` | No animation; the spinner stops under `motion-reduce:` |
 | Bot Tools & Skills checklists in the Bot sheet (`BotToolsPanel.tsx`, `BotSkillsPicker.tsx`) | See §14 | See §14 |
 | Settings › Price Convention (`PriceConventionSetting.tsx`) | `Select` (`testID="settings-price-convention"`) uses `motion.color` on trigger/items and `motion.popup` + `popupStarting` / `popupEnding` (`duration-150` fade/scale) on the popup; disables while `saving()` or while `priceConventionPreference() === undefined && !props.loadFailed`; load/save errors mount in-flow `role="alert"` text | `motion-reduce:transition-none` opens/closes the popup at once; preference updates in place with no added motion |
 | Finance widget cards, charts & sparklines (`finance/FinanceBody.tsx`, `charts.tsx`, `cards.tsx`) | All 11 components draw statically inside `WidgetShell`'s `<Scroll>` body using fixed heights (`FINANCE_BODY_HEIGHTS`: `h-36`..`h-72`) keyed by `${item.id}:${item.rev}`, redrawing in place without height shift or enter animation; `<Plot>` charts (`charts.tsx`) pass `interactive={false}`; `Sparkline` (`cards.tsx`) draws static lines on `<Canvas>` (`token("chart-1")`); `EventTimelineCard` `finance-more` (`Button` `variant="ghost" size="sm"`) opens `WidgetPanel` (`Sheet`) on `"data"`, `LinkRow` uses `LinkText` (`hover:opacity-80`), and `DeltaText` / `PriceTrendChart` `Rule`s pair `priceClass(...)` with explicit signs/symbols | Identical static plot/canvas rendering; `finance-more`, `LinkText`, and `WidgetPanel` `Sheet` follow their `src/ui/` reduced-motion behavior |
@@ -310,7 +326,7 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
   signals, so settings and back keep them.
 - **Bots mode**: left `BotList` sidebar (`w-60`): New Bot (`+`, `mod+n`: the Bot sheet, §14), Search field (`mod+f`; filters by Bot
   name, role and agent), the Bot rows (name on one line; then at most two lines, ending in an ellipsis, of the Host's preview of the latest row — `You: …`, the reply, Context
-  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
+  cleared, Turn ended — with its time, or the Agent/model label while there is none, #2698 D1; its status glyph and pending-approvals badge, §17), a usage line above the footer (`UsageButton`, P-Usage board: the two fullest AIs with their share, the warning colour from 80% and the words too; it opens a compact popover listing each AI's fullest window, when it resets and its share, a signed-out AI leading to AI accounts, and Usage details / Manage accounts at its foot; hidden when no AI reports; `usage.view` is read once the Host runs, hourly and on entering Settings › Usage), and a footer row with the live Host status (`HostStatus`: the state's symbol in its tone, then its words in muted text, "Running" alone while no work runs; aligned with the Rooms heading) and the Settings gear (`mod+,`). On Windows and
   Linux, which show no global menu bar, a `…` button at the top of the sidebar opens the same application menu, each
   top-level menu (the app's, File, Bot, View, Debug) as a submenu as a menu bar's (`appMenuSections`), so it stays a
   handful of rows at any window height and display scale (150% on 1920×1080 cut a flat list off, win2 run #2516). Centre: the conversation header (Bot name, Agent pill, More menu, inspector toggle) over the
@@ -404,13 +420,20 @@ HostState, Win-HostState, FirstRun.
   explanation, then an indeterminate `Progress` with "Your Bots and conversations appear as soon as it's ready."; the
   restart countdown is the bar's value text. No action: the app comes back by itself.
 - **Stopped / failed**: mark, label, title, what happened ("Nothing was changed or deleted"), the "Your data is safe"
-  note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start fresh… → Export
-  diagnostics → Technical details. The primary is Restore the snapshot of `<date>` (version `<v>`) when the Host refused its
+  note, then exactly one primary button and the rest as link buttons, in Tab order: primary → Start over… → Export
+  problem report. When the app knows the cause (`HostStateScreen.tsx` `stopCause`: the Host's `storeNotBound` = another
+  copy of the app's data holds this computer's sign-in, `device_revoked` in its reason = this computer was removed from
+  the account), the body says that cause in plain words instead of the general line. Another copy holding the sign-in
+  offers only Start over… (a snapshot of this copy would be refused the same way); its confirmation adds that the other
+  copy keeps its files but signs in and pairs again on its next launch (the shell passes `--replace-other-store`). The primary is
+  Go back to how it was before the `<date>` update when the Host refused its
   store (its precheck, or the embedded server refusing the device enrollment) and a snapshot of this version exists (the date is when the update kept it, `complete.json` `at`), else Start fresh… on a
   refused store, else Try again (`restartHost()`); a daemon halt offers Try again first and the snapshot as a link.
-  A failed Host (restarts exhausted, the Host has exited) offers only Try again. "Technical details" (`Collapsible`,
-  closed) holds the app version, Host state, store precheck result, Host reason and the snapshot read: the only place
-  the words Host, precheck or a store path appear.
+  A failed Host (restarts exhausted, the Host has exited) offers only Try again. The screen shows no version, Host
+  state, reason, code or path (owner 2026-12-08: it is for ordinary people). Those go only into the problem report:
+  `settings.exportDiagnostics` writes `<product>-problem-report-<time>.json` (the Host state and reason, then the SDK
+  support bundle) into the user's Downloads folder, or the Host's own folder when there is none, and the screen says
+  which in words ("The problem report is in your Downloads folder…"), never the path.
 - **After a failed update**: the gate unmounts Settings › Updates, so when the update's own recovery left the app not
   running (`updateView().failure` carries a recovery code, or the install damaged the app folder), the screen shows
   that failure under its title in every gated state, as the same `role="alert"` text Settings › Updates shows (§13,
@@ -424,7 +447,7 @@ HostState, Win-HostState, FirstRun.
   read, and a Host that failed for good), the screen ends with "Download the latest version", a link to the brand's
   release page (`brand.releasePageUrl`; `ReleasePageLink`, the same one as Settings › Updates, §13), opened through
   `links.ts` only when its origin is in `brand.externalOrigins`; with no allowed page there is no link. It is the last
-  Tab stop, after Technical details. Starting, restarting and a daemon halt (Try again is its answer) show no link.
+  Tab stop, after Export problem report. Starting, restarting and a daemon halt (Try again is its answer) show no link.
 - **Gallery preview** (#2704): the screen takes the Host state it shows (`host`) and what its recovery presses call
   (`RecoveryCalls`) as props. The app passes the live state and `LIVE_RECOVERY`; the dev Gallery's "Host State Screen"
   card shows it for the Gallery's preview state (Starting, Restarting, Stopped, Store refused, Failed) with stand-in
@@ -442,10 +465,9 @@ HostState, Win-HostState, FirstRun.
 | An update failure behind the gate appears or clears | Instant `<If>` mount of `UpdateFailureText` (`role="alert"`, so it is announced) under the text column; it clears with the next update step, or once the app runs again (the gate then unmounts the screen, and Settings › Updates no longer shows it either) | Identical |
 | Indeterminate progress (starting, restarting) | `Progress` (no `value`): `w-1/3` indicator `animate-pulse`; restart countdown in its value text | `motion-reduce:animate-none`: the bar stays still, value text keeps the state |
 | Snapshot read while stopped | `Spinner` (label "Checking for a snapshot…") until `shell.state` answers, then the actions mount at once, so the primary never changes under the pointer | Spinner stops; label kept |
-| Primary button, Start fresh…, Export diagnostics, Try again | `Button` `primary` / `link` (`motion.press`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |
-| Restore / Start fresh confirmation | `Dialog role="alertdialog"` `animation={dialogAnimation()}`; focus starts on Cancel and returns to the action that opened it | `dialogAnimation()` resolves to `"none"` |
-| Export result or refusal | Path line (`accessibilityLiveRegion="polite"`) or `role="alert"` text mounts under the links | Identical |
-| Technical details | `Collapsible` (`Collapsible reveal={!reduceMotion()}`), closed by default | `reveal={false}`: opens at once |
+| Primary button, Start over…, Export problem report, Try again | `Button` `primary` / `link` (`motion.press`, `interactiveColor`); `loading` while restart or export runs; all disable on `recoveryBusy` / quitting | `motion-reduce:transition-none motion-reduce:active:scale-100`; busy and disabled states stay explicit |
+| Go back / Start over confirmation | `Dialog role="alertdialog"` `animation={dialogAnimation()}`; focus starts on Cancel and returns to the action that opened it | `dialogAnimation()` resolves to `"none"` |
+| Export result or refusal | Where-it-went line (`accessibilityLiveRegion="polite"`) or `role="alert"` text mounts under the links | Identical |
 | Download link (refused store, failed Host) | `ReleasePageLink` (`host-state-download`): `LinkText` (`hover:opacity-80`, `cursor-pointer`, `FOCUS_RING_CLASS`), centered under the recovery block; instant `<If>` mount with the state, none without an allowed `brand.releasePageUrl` | The hover change is instant |
 | First-run radio selection (click, Space, arrow keys) | `RadioGroupItem` on `nsh/base` `Radio` in a `RadioGroup` card: `motion.color` hover wash; the dot swaps at once; the primary button's label follows the choice | `motion-reduce:transition-none`; checked state explicit via the radio role |
 | First-run Check again, device read, Continue | `Button` `loading` (Check again while the sign-in probe runs, Continue while `bot.save` runs); `Spinner` while the first `settings.device` read runs; errors mount as `role="alert"` text | Spinner stops; busy, disabled and alert states stay explicit |
@@ -463,21 +485,42 @@ filled `primary` Send); every other state is grey text (`text-muted-foreground`)
   `MarkdownView` on the canvas, with no surface; a clear is a separator line with "Context cleared · <date, time>"
   (`Intl.DateTimeFormat`, the app's language); an ended Turn is one quiet grey line, its glyph first (`✕` failed,
   `○` otherwise).
+- **Message menu** (owner 2026-12-08, `MessageMenu.tsx`): a right click (Ctrl-click, Shift+F10, the Menu key, a held
+  finger) on the owner's bubble or a reply opens a `ContextMenu`: 回复 (quotes the message in a chip above this
+  thread's composer, `conv-composer-reply`, with ✕; the send carries it as Markdown `>` lines, cut at 400 characters,
+  then the typed text), 复制 (plain text: a reply's Markdown marks go), 复制为 Markdown (replies only), a line, and
+  删除消息 in `destructive`. Copy says 已复制 or how to copy by hand in one polite line (`conv-copy-notice`); the app's
+  one clipboard write stays `copyText` (ADR-055 D3). Delete asks once (`conv-delete-dialog`) and hides the message
+  from this app's view of the thread (kept in app storage, `messageActions.ts`): the Bot has read it and keeps it, and
+  the dialog says so. The owner's bubble text is not selectable, because a selection takes the right click.
 - **Work card** (the `working` item): "Working on it · <elapsed>" from the item's `startedAt` (a store clock that ticks
-  once a second while a card shows; `Intl.NumberFormat` units), then the latest steps of `activity.card(taskId)`'s
+  once a second while a card shows; `Intl.NumberFormat` units) and, at the trailing end in `text-xs` muted, "Turn N":
+  `activity.card(taskId).turnOrdinal`, the Turn's absolute 1-based position in its thread from K8 (#2847), absent for a
+  room seat; then the latest steps of `activity.card(taskId)`'s
   timeline as short phrases ("Ran a command", "Edited a file"; consecutive equal steps fold into one line with `×N`),
   a "Waiting for you to approve" line in `warning` while approvals wait, and "Show commands" (an inline `Collapsible`)
   holding the commands' text. `taskId` is read from the latest view each time; it changes when K8 runs the Turn again.
 - **Approval card** (each `working.approvals[]` entry): a question title, what will happen and on which computer, that
-  approving covers this one request and cannot be undone from here, a "Technical details" disclosure (the request's
+  approving covers this one request, then the entry's `undoability` from the Host (#2847): "It can be undone
+  afterwards." (`undoable`), "It can’t be undone." (`not-undoable`), or the interim "It can’t be undone from here."
+  (`unknown`, every runtime tool approval today), a "Technical details" disclosure (the request's
   own summary, device id, task id), and "Don’t …" (reject) before the approve action. A `warning` 1 px outline marks it (`Card tone="warningOutline"`).
   The decision runs through the same store state and `activity.approve` / `activity.reject` call as the inspector's
   Activity card (`decision.ts`), without the inspector's extra OS alert: the card is the question.
-- **Composer**: `Textarea variant="composer"` (56 pt, composer radius) with one round button inside its frame at the
-  trailing bottom corner (the Textarea's `action`, #2704): the frame is a view around the borderless text and the
-  button, and rings (`focus-within:`) while either has the keyboard focus. The button is Send (filled
-  `primary`, `↑`) while no Turn runs and Stop (`secondary`, `■`) while one does; Return sends (also while a Turn runs:
-  the message queues), Shift-Return adds a line; a hint line under the field names the keys. Stop and Escape both cancel
+- **Composer** (owner 2026-12-07, boards P-Chat / P-ComposerPlus / P-ComposerSlash / P-ComposerAt): a wide surface
+  (`rounded-3xl`, `card` fill, faint border and shadow, no focus ring: the caret shows the focus) holding the field
+  (placeholder "Reply to <Bot>…") and one row under it: a ghost `+` at the left (upload a file or add a folder to the
+  Bot's files, open the Bot's Tools tab, pick one of its skills), the model chip at the right
+  ("Auto", or the picked model and its 思考深度; its popover lists Auto and only the models of the AI the Bot's main runs
+  on, ADR-064 D6, then the efforts that model's runtime lists), and a 32 pt rounded-square button: Send (`primary` once
+  there is text or a skill, `secondary` while empty, `↑`) while no Turn runs and Stop (`■`) while one does. `/` (or a Chinese input
+  method's `、` / `／`) at the start of a word lists the Bot's own skills and `@` (or `＠`) its other open threads, in one
+  list over the field with ↑ ↓ / Return hints. A chosen thread or skill shows as a pill inside the field, above the text
+  (owner 2026-12-08: a pill is a chosen option, like an activated skill), with ✕ to drop it; Backspace in an empty field
+  drops the last one. The message goes to the chosen thread, and a chosen skill leads it as `/<skill name>` (a skill alone
+  can be sent).
+  Return sends (also while a Turn runs: the message queues), Shift-Return adds a line; the keys are the field's
+  accessibility hint, not a line under it. Stop and Escape both cancel
   the oldest open Turn through the store's `stopSelectedTurn`; Escape first closes the topmost overlay (§16).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
@@ -601,12 +644,12 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never per Bot. One section per connector; Cloudflare holds the usage disclaimer under its title, then the connect card (or
   the connected Worker with the Editor token, Refresh, Rotate inbox key and Disconnect), Data keys, Cloudflare usage and
   Events and watches: every Bot's watches, each naming its Bot, with Pause/Resume and a two-step Remove. The page reads
-  `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot sheet, not the right
-  panel (owner 2026-12-05, 2026-12-06: the right panel holds no settings): Edit Bot › Tools › Connectors (`BotConnectorsPanel.tsx`, first section
-  of the tab) reads `bot.connectors` when Tools opens and shows each connector as one `Switch` with a line on what On and
-  Off mean. A switch is a draft like the toolset ticks: Save sends `bot.save`, then `bot.setConnector` for each changed
-  switch (so a new Bot exists first), from the Bot's next Turn. A connector that is not connected shows "Not connected"
-  and "Connect in Settings" (leaves the sheet) instead of a switch, and a switch that is off over existing watches says
+  `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot's settings (§14a):
+  its Tools section's Connectors (`BotConnectorsPanel.tsx`, first section) reads `bot.connectors` when Tools opens and
+  shows each connector as one `Switch` with a line on what On and Off mean. A flip sends `bot.setConnector` at once and
+  shows the Host's answer; a refusal puts the switch back and says why (the New Bot sheet sends it after `bot.save`, so
+  the Bot exists first). A connector that is not connected shows "Not connected" and "Connect in Settings" instead of
+  a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
 - **Connect apps** (ADR-065 D2, #2692): listed only when the build has a product account or inbound MCP
   (`connect.view` is read while Settings shows, and on each Host state hint). The account card follows the adapter's
@@ -632,8 +675,8 @@ the app's name comes from `brand.productName` (`%{product}`).
   operations, confirmation cards, routine changes, memory) with a lock badge and no control. Each change sends
   `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
   page as its own section; there is no second permissions page.
-- **Updates**: one section, This version (version, update status and its actions, Check for updates), with the
-  snapshot note under it.
+- **Updates**: one section, This version (version, update status and its actions, Update automatically, Check for
+  updates), with the snapshot note under it.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
   it cannot start, on the Host state screen (§18). So the page shows the snapshot it would restore (the date it was
   kept and its version), what Start fresh does, and the folders earlier restores and start freshes moved aside, each set
@@ -711,7 +754,7 @@ tokens, and reduced motion.
 - **Missing values** (ADR-056 O7): a missing number shows as nothing, in reports and in widget cards, and its
   `accessibilityLabel` reads "No value"; stale data shows as usual, with its date. A value that has a label of its own
   shows label first, in one format whether it is blank or not: a `metric_compare` tile's earlier value is
-  "FY 2024-12-31: 37.93%", or "Previous:" with nothing after it, read "Previous: No value" (`finance/labels.ts`
+  "FY 2024-12-31: 37.93%", or "Previous:" with nothing after it, read "Previous: No value" (fin-ui
   `labelled`, a full-width colon in Chinese).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
@@ -751,7 +794,7 @@ tokens, and reduced motion.
   above its tables as inline SVG (`reports/print-charts.ts`) in the shape it has on screen: lines with a gap at each
   missing value for `price_chart` and `relative_trend`, bars for `financial_trend`, `statement_chart` and
   `peer_comparison`, candles and volume for `price_trend` (its moving averages and indicators are computed in Rust
-  only, so paper omits them). The values come from the same `finance/data.ts` helpers as on screen; series take the
+  only, so paper omits them). The values come from the same fin-ui helpers as on screen; series take the
   light `chart-1..5` tokens, each named in a legend, the benchmark dashed, and up and down follow the reader's price
   colors. Model text is escaped, Markdown keeps no HTML, images or links, and the page loads nothing and runs only its
   print script.
@@ -776,8 +819,11 @@ threads, and the owner writing into any open thread.
   `loader-circle` turning, `status-working`; Ready for review `circle-dot` `status-review`; Waiting `circle-pause`
   `status-idle`; Idle `circle-dashed` `status-idle`; Resolved `circle-check` `status-review`. The icon is never read
   alone: every row's accessible label says the status and its reason in words. A group is not drawn while empty.
-- **Selection** (`store.ts`): `selectedBotId()` and `selectedThreadId()` (null is the Bot's `main`), or the board
-  (`boardShown()`). Choosing a Bot opens its `main`; a thread row or card opens that thread under its Bot.
+- **Selection** (`store.ts`): `selectedBotId()`, or the board (`boardShown()`). The centre always shows the selected
+  Bot's `main` (owner 2026-12-08: "the user can talk to the Bot, or directly to a thread"); `panelThreadId()` is the
+  thread the right panel's Threads tab shows (null: its list). Choosing a Bot opens its `main`; a thread row, card or
+  the activity pill selects its Bot and opens that thread in the right panel's Threads tab. Another Bot, All or a room
+  takes the panel's thread and the documents away.
 - **Left pane** (`w-60`, §16's frame): the `…` and `+` row, the search field, then **All** (`Item` with the
   `board` icon; trailing `warning` `Badge` `! n` while threads need the owner, its label "n need you"), then the
   **Bots** header and the plain Bot list (§16, §17; no pinned avatar grid). The footer is unchanged.
@@ -793,27 +839,38 @@ threads, and the owner writing into any open thread.
 - **Centre, a Bot**: the header row adds the **activity pill** after the Agent pill: the Host's `activity` for the Bot
   (the thread that is working, else the first that needs the owner, else the first that waits), drawn as a `Badge`
   with the status icon and "Working · title" / "Needs you · title" / "Waiting · title"; none while every thread is idle. It
-  is a polite live region and a button that opens that thread. Below the header, a thread other than `main` shows a
-  second row: a "Main" back button (`chevronLeft`), the thread's title, its status line and Close / Reopen (§24). A
-  delegation thread shows one muted line naming the Bot that delegated it above its composer.
+  is a polite live region and a button that opens that thread (in the right panel). Under the header is always
+  `main`'s conversation and composer: there is no Back to Main.
 - **Thread cards** (`ThreadCard.tsx`): a cross-Bot delegation that a thread sent shows as one row in that thread's
   transcript, after the Turn that sent it, while K8 holds the delegation, then after the Bot reply that reported it.
   It is a pressable `Card` (`rounded-xl`, `border`, `max-w-xl`) of fixed height: the status icon, the
   target Bot's name and the thread title on the first line (truncated), the status and reason on the second. Pressing
   it opens the target Bot's thread. A status change swaps the icon and text in place.
-- **Right panel** (§2's widths, closed by default, `mod+alt+i`; §16's width rule): a browser-style tab strip in the
+- **Right panel** (closed by default, `mod+alt+i`; §16's width rule; dragged between 320 and 960 pt, the centre keeping
+  400 pt, so it holds a whole conversation, owner 2026-12-08): a browser-style tab strip in the
   title-bar row (owner 2026-12-05: "closable tabs, like a browser; users open several documents"), `TabsList
   variant="chips"`, then Widen / Narrow and Close at the right:
   - **Pinned tabs** **Threads** (`list-checks`, with a `secondary` count of threads that need the user or wait for
     review) and **Library** (`library-big`), `mod+alt+1..2`: icon only, as a browser's pinned tabs, their names in a
     tooltip and their labels. They never close.
+  - **A thread in the panel** (owner 2026-12-08, the Claude app's Projects Threads panel: "子线程可以在右侧panel展示，用Back回退到线程主面板，这样可以两侧一起看"):
+    opening a thread (a Threads row, a thread card, the activity pill, a sent `@` message's Open, Forward, New thread,
+    Previous / Next Thread, a report's Open thread) shows it in the Threads tab, in its list's place, one thread at a
+    time; it has no tab of its own. `ThreadChat.tsx`'s `ThreadPane` draws a head of two lines (‹ Back, labelled "Back
+    to threads", then the title with Rename and Close / Reopen; under it the status glyph, status line and progress),
+    the facts and Opened from (§24), then the thread's own transcript and composer, so the owner writes to that thread
+    directly while the centre stays on `main` and both read side by side. A delegation thread shows one muted line
+    naming the Bot that delegated it above its composer. The thread is read with `board.view` for it when it shows and
+    on every reload of the centre's read. ‹ Back shows the list again (the thread runs on) and its documents leave;
+    the pinned Threads tab keeps the thread shown. A thread the Bot no longer lists says so under ‹ Back.
   - **Closable tabs**, after them: one per opened document (a widget's detail panel, §12, or a report's full view,
     §22), in the order opened, with its kind's icon (`file-text` report, `layout-dashboard` widget) and its tile's
     title (§29); then **Preview** (`eye`, `mod+alt+3`, Show in Preview) once opened. Opening a document that has a tab
     selects that tab; at most 8 documents keep a tab, the oldest leaving first. Each tab's ✕ (labelled "Close
     <title>") closes it: a shown tab hands over to its right-hand neighbour, else its left; the last one shows the
     pinned tab under it and gives the focus back to the document's opener (§12). A document's own Close does the same.
-    Documents belong to the shown thread: a tab leaves when its item leaves the transcript (another thread, a clear).
+    Documents belong to their thread (`main`, or the panel's thread): a tab leaves when its item leaves that thread's
+    transcript (a clear), when its thread leaves the panel (‹ Back, another thread), or with the Bot.
   - **Fitting** (`stripFit.ts`): tabs keep their titles (`min-w-16`, `max-w-44`, ellipsis) while they fit; a crowded
     strip shows them as icon tabs (`w-9`, the title in the tooltip and label) with ✕ only on the selected one
     (`w-14`); past that, as many as fit beside a `⌄ n` overflow menu that lists every closable tab (checked: the shown
@@ -822,9 +879,9 @@ threads, and the owner writing into any open thread.
   - **Threads**: everything the Bot does, as task status only (owner 2026-12-05, 2026-12-06): a `destructive` alert
     line while its MEMORY.md is over its limit (tasks fail before they start), **Routines** (as the Grok app lists a
     Bot's routines), **Suggested** while it observes (one `Card` of rows, what it would have done, newest first; not
-    drawn without any; `bot.autonomy` read while Threads shows), the shown thread's artifact carousel with View all
-    (§29), then the selected Bot's groups, as on All but without the Bot name; the current thread's row is selected. No form or setting sits here: New thread is the
-    conversation header's.
+    drawn without any; `bot.autonomy` read while Threads shows), the artifact carousel with View all of `main` (§29),
+    then the selected Bot's groups, as on All but without the Bot name; `main`'s row is selected. A row opens its thread
+    here, under ‹ Back. No form or setting sits here: New thread is the conversation header's.
     - **Routines** (`Routines.tsx`, #2713, ADR-057 D8): one `Card`, an `ItemSeparator` between rows, one row per open
       routine: a muted `clock` (a `destructive` dot on it after a scheduling error, whose words show under the row),
       the title, and its schedule on one muted line (`Weekdays at 6:25 PM (zone)`; `· Paused` while paused; the next
@@ -836,12 +893,20 @@ threads, and the owner writing into any open thread.
     agent, centred, with Edit Bot… (`settings` icon button, `mod+e`) at the top right, then the Bot's artifacts (§29),
     with no sub-tabs (owner 2026-12-06: what the Bot does is the Threads tab's). `bot.library` is read only while it
     shows; a carousel's View all opens it. No setting sits here: role, persona, Act on its own,
-    toolsets, skills, folders and files, connectors and memory are the Bot sheet's (§14) only.
-  - **Bot settings live in Edit Bot only** (owner 2026-12-06): the sheet's Profile tab adds **Act on its own** (`Switch` with its
-    On/Off hint; read with `bot.autonomy` when the sheet opens on a saved Bot, a new Bot starts off; a draft sent with
-    `bot.setAutonomy` after `bot.save`), and Tools ends with **Folders and files**:
-    - **Folders and files** (`BotResourcesPanel.tsx`, `SheetSection`): applied at once, not with Done (the native
-      picker hands the Host a path); `bot.resources` is read while the sheet is open on a saved Bot; a new Bot shows one
+    toolsets, skills, folders and files, connectors and memory are the Bot's settings tab's (§14a) only.
+  - **<Bot> settings** (owner 2026-12-07, board P-EditBot; replaces 2026-12-06 "settings in the Edit Bot sheet only"):
+    a closable tab (`inspector-tab-settings`, `settings` icon, first of the closable tabs) that Edit Bot (More, the
+    Library's button, `mod+e`) opens for the selected Bot (`store.ts` `openBotSettings`); its ✕ goes back to Threads.
+    `BotSettingsPane.tsx` holds 资料 / 工具 / 记忆 / 文件 sub-tabs (`bot-settings-tab-*`) and no Done: switches,
+    pickers and ticks save at once; name, role and persona save once typing rests 800 ms, on a sub-tab switch and when
+    the tab closes; an emptied name or role is not saved and says so. One polite line at the end says Changes save as you
+    make them / Saving… / Saved. / Not saved: <reason>, and a refused change shows the saved value again. 资料 holds
+    name, role, persona, the AI picker (with Check again and its status), **Act on its own** (`bot.autonomy` read when
+    the tab shows, `bot.setAutonomy` at once) and Archive Bot… (asks once more, then closes the tab). 工具 holds
+    connectors, toolsets and skills, read when it first shows; a colliding toolset selection is flagged and not saved.
+    记忆 is the memory panel with the dreaming switch; 文件 is **Folders and files**:
+    - **Folders and files** (`BotResourcesPanel.tsx`, `SheetSection`): applied at once (the native
+      picker hands the Host a path); `bot.resources` is read while the settings tab is open; a new Bot shows one
       muted line that they come once it exists. One `Card` row per resource, oldest first: the name (truncated), a quiet Folder / File
       `Badge`, a warning Missing `Badge` when the folder or the Bot's copy is gone, and the path (muted, truncated). A
       folder row has a Bot can edit `Switch` (off: read only); a file row says Read only. Unlink / Remove asks through
@@ -852,7 +917,8 @@ threads, and the owner writing into any open thread.
   - **Documents**: at `1100` pt and wider, Expand, Open report and an artifact tile open the document in its own tab;
     another tab hides it without closing it (§12's focus rules), and pressing its tab shows it again on the tab
     (Chart / Data, Report / Data) it was left on.
-  - **Preview**: the shown thread's external operations (§26). The browser is never embedded (ADR-052 D2).
+  - **Preview**: the external operations (§26) of the thread in focus (the right panel's thread, else `main`). The
+    browser is never embedded (ADR-052 D2).
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -860,13 +926,12 @@ threads, and the owner writing into any open thread.
 | All's need-you `Badge` appears, changes or leaves | Mounts and unmounts at once on the next `board.view` read; the row keeps its height | Identical; count and words always shown |
 | Board and Threads groups: a thread moves between groups | Rows re-render keyed by thread id; a row leaves one group and appears in another at once, with no enter or exit animation; a group with no rows is not drawn | Identical |
 | Thread group open / close | `Collapsible` (`Collapsible reveal={!reduceMotion()}`), the heading's chevron turns (`duration-200`); Resolved starts closed, the rest open; the open state stays in `store.ts` per list | `reveal={false}`: opens and closes at once |
-| Thread row or card pressed | `Item` / `Card` press (`motion.color`, `active:opacity-80`); the conversation of that thread swaps in at once when its read lands; the right panel's Threads row of that thread becomes selected | `motion-reduce:transition-none`; identical swap |
+| Thread row or card pressed | `Item` / `Card` press (`motion.color`, `active:opacity-80`); the thread's tab mounts and shows at once, its conversation swaps in when its read lands; the centre stays on `main` | `motion-reduce:transition-none`; identical swap |
 | Thread card status change | Icon and text swap in place; fixed height, no layout shift | Identical; status never relies on color alone |
 | Activity pill appears, changes or leaves | `Badge` mount and swap at once; polite live region announces the new text | Identical |
-| Main back button | `Button` `ghost` `sm` (`motion.press`); `main` swaps in at once | `motion-reduce:` press scale `1.0`; identical swap |
 | Right panel tab switch (`mod+alt+1..3`, the tabs, the overflow menu) | `TabsList variant="chips"` sliding raised `bg-card` indicator and `TabsTrigger` `motion.color`; the body swaps at once | `motion-reduce:transition-none` |
 | A closable tab opens or closes | Mounts or unmounts at once at its place in the strip; the other closable tabs share the width again (titled → icon → overflow menu) in the same layout pass; the indicator slides to the selected tab | Identical; no slide |
-| Right panel widen / narrow | The column jumps between its width and `640` pt in one layout pass; the width is kept like a drag | Identical |
+| Right panel widen / narrow | The column jumps between its width and the widest the window allows (up to `960` pt, the centre keeping `400`) in one layout pass; the width is kept like a drag | Identical |
 | Expand opens a document tab; its ✕ shows the neighbour | Instant swap of the panel body; focus rules of §12 | Identical |
 | Drag / swipe / throw | None | N/A |
 
@@ -882,7 +947,7 @@ report under its thread; the renderer never parses a thread id.
   batch still collecting, delegations ("Waiting on Bot", "and n more"), a routine's next run, a watch's last check.
   Without a reason the model's status note shows. Pending tool approvals of the thread's running work follow as a fact
   ("2 approvals pending"); they are never a status.
-- **Ready for review** ends when the owner sees the thread: the centre marks the thread shown viewed
+- **Ready for review** ends when the owner sees the thread: the centre (`main`) and the right panel's thread mark it viewed
   (`thread.markViewed`) once for each Turn end that made it ready; a failed mark is tried again on the next view.
 - **New thread**: the conversation header's `ghost` icon button (`square-pen`, "New thread", before the More menu)
   and New Thread… open a `Dialog` with a title `Input` (1 to 80 characters, K8's limit), focused, and Cancel / Create.
@@ -896,13 +961,23 @@ report under its thread; the renderer never parses a thread id.
   work (D4a): its queued Turns and unanswered questions end, and a question card then says "The thread closed before an
   answer." A thread a Bot opened names its parent under the row ("Opened from" and a `link` button that opens it).
   `main` has no row and no Close; a routine's thread refuses Close while its routine runs, in words.
-- **Clear context** (More menu) clears the thread shown.
+- **Clear context** (More menu) clears the Bot's `main`, the centre's conversation. **Stop** (Escape, the composer's
+  Stop) stops the oldest open Turn of the thread whose message field last had the focus (`main` by default).
 - **Forward** (D4b): an input K8 took and every reply carry a `sm` icon button (`external`) opening a `DropdownMenu` of the
   thread's forward targets: the Bot's other open threads, then other Bots' `main` (Bot name first). Choosing one
-  forwards the message and opens the target thread. A failure shows once above the transcript as `role="alert"`.
+  forwards the message and opens the target thread (in the right panel). A failure shows once above the transcript as `role="alert"`.
 - **Prompts**: a Turn's request that no owner input of the thread wrote shows as a quoted block (`border-l-2`, muted
-  label, Markdown body): the Bot's opening request of a thread it opened, a forwarded message ("Forwarded from
-  “title”, written by you" and its note), another Bot's request, or a routine run.
+  label, Markdown body): a forwarded message ("Forwarded from “title”, written by you" and its note), another Bot's
+  request, a routine run or a watch hit.
+- **Between threads** (owner 2026-12-08: "线程之间的会话，最好默认收起，用户点击再展开，不然会混乱"): what one thread
+  says to another starts folded to one line under the same `border-l-2`: a `chevron-right` that turns as it opens,
+  who said it in `text-xs font-medium`, then its first words, muted, cut with an ellipsis. The line is one button
+  (`conv-row-<key>-toggle`, `expanded`); a press opens the whole text below it and keeps it open while the app runs.
+  The Bot's opening request reads "The Bot opened this thread with", a message from `main` "Message from the Bot", and
+  threads' reports to `main` "“title” reported · <status>" (or "n threads reported" and their titles). The Host reads a
+  report's framed request back into title, status and summary (`src/host/threads/report.ts`), so K8's frame lines and
+  JSON never show; opened, each report shows its status glyph, title and status, Open thread (opens it in the right
+  panel) and its summary as Markdown.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
@@ -935,15 +1010,16 @@ through the thread shown (often `main`, the coordinator).
 - **Choosing** removes the `@query` from the text and makes the thread the message's target: a `primary` `Badge`
   "To …" above the field with a × `Button` (`size="icon"`) ("Don’t send to …"); Backspace in an empty field drops it too. The
   placeholder and the field's label read "Message “…”". Return sends to the target (`thread.send` with its thread id;
-  a retry of the same text to the same thread keeps its action id). The centre stays on the thread shown; a muted line
-  "Sent to “…”." with an Open link (polite live region) confirms it until the next text is typed.
+  a retry of the same text to the same thread keeps its action id). The thread written in stays; a muted line
+  "Sent to “…”." with an Open link (opens it in the right panel; polite live region) confirms it until the next text is typed.
 - **Shortcuts** (Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, labels through `shortcutLabel`):
   File › **New Thread…** `mod+t` (the selected Bot can take commands): opens the New thread dialog with its title
   focused. View, after the panel
-  tabs: **Show All** `mod+0` (checked while All shows), **Back to Main** `mod+[` (while another thread shows), **Previous
-  Thread** `mod+shift+[` and **Next Thread** `mod+shift+]` (the tab-switching keys of macOS apps), which walk the
-  Threads tab's rows in its order (only open groups), stop at either end, and step from a thread
-  the tab does not list to its first or last row. All are `when: "auto"`, so they work while the composer has the focus; the `…` menu on Windows and Linux lists
+  tabs: **Show All** `mod+0` (checked while All shows), **Previous Thread** `mod+shift+[` and **Next Thread**
+  `mod+shift+]` (the tab-switching keys of macOS apps), which walk the Threads tab's rows in its order (only open
+  groups, without `main`: the centre's) from the right panel's thread, open each in its tab, stop at either end, and
+  step from no thread or one the tab does not list to its first or last row. There is no Back to Main: the centre is
+  always `main` (owner 2026-12-08). All are `when: "auto"`, so they work while the composer has the focus; the `…` menu on Windows and Linux lists
   them with the same labels (`⇧⌘]`, `Ctrl+Shift+]`). Option-Command-Up and Down were tried first and dropped: text
   fields keep them (they move the caret), so they did nothing while the composer had the focus.
 
@@ -954,7 +1030,7 @@ through the thread shown (often `main`, the coordinator).
 | Target chosen or dropped | The "To …" `Badge` mounts or unmounts at once; the placeholder swaps | Identical |
 | "Sent to …" line | Mounts at once in a polite live region; leaves when the next text is typed | Identical |
 | New Thread… (`mod+t`) | The right panel opens on Threads (§23's instant mount) and the form swaps in with its field focused | Identical |
-| Back to Main, Previous / Next Thread, Show All | The centre swaps at once when the next `board.view` read lands (§23) | Identical |
+| Previous / Next Thread, Show All | The thread's tab shows at once and its conversation swaps in when its read lands; Show All swaps the centre (§23) | Identical |
 | Drag / swipe / throw | None | N/A |
 
 ## 26. External operations — confirmation cards, Preview and Settings › Browser and computer (#2714, #2882, ADR-058)
@@ -990,7 +1066,10 @@ owner says yes, so it shows everything that will run, in words, and nothing the 
     the Bot."
   - **Another action**: its name and the draft as selectable `font-mono` JSON.
 - **Buttons.** Pending: Decline (`secondary`) then Confirm (`primary`), right-aligned; Decline takes the focus once per
-  card while the message field does not have it, so a held Return can only decline (§19). The expiry shows as "Expires
+  card while the message field does not have it, so a held Return can only decline (§19). Above the expiry, the card's
+  `undoability` from the Host (#2847) reads "This can be undone afterwards." (`undoable`, such as pausing or resuming a
+  watch) or "This can’t be undone." (`not-undoable`, such as removing a watch or writing a data key); `unknown` (creating or
+  changing a watch, another action) adds no line. The expiry shows as "Expires
   at 3:04 PM". Starting, Waiting for the browser and Running: Stop (`outline`, `thread.cancelCard`); Stop says what it
   means: a run that has started may already have changed something. A refusal (expired, already decided, no longer
   running) is `role="alert"` text in the card, in words chosen by its code.

@@ -166,7 +166,7 @@ describe("read-only widget cards (ADR-053)", () => {
 
   test("the user's price colors replace the locale's on a finance card", async () => {
     const app = await launch();
-    const up = "id:finance-change-0 >> text:▲ +2.31%";
+    const up = "id:widget-w14 >> text:▲ +2.31%";
     await show(app, "w14");
     expect(app.spanStyle(up).color).toBe(color("price-up"));
     await app.press("id:set-red_up");
@@ -601,7 +601,7 @@ describe("the detail panel in the app's inspector (#2702 D11)", () => {
         if (method === "activity.cards") return [];
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") {
-          return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
+          return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false, modifiedAt: "2026-12-07T10:00:00.000Z", text: "" }, notes: null, lastDream: null, nextDream: null };
         }
         return null;
       },

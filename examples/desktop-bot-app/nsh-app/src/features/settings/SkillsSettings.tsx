@@ -1,8 +1,10 @@
-import { cleanup, resource, signal } from "nsh";
+import { cleanup, resource, signal, View } from "nsh";
 import type { SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { addSkillFolder, boardView, locateSkill, pickFolder, readSkills, reloadSkills, removeSkill } from "../../store.ts";
+import { ImportFromAgents } from "./ImportFromAgents.tsx";
 import { SkillsPanel, type Skill } from "./SkillsPanel.tsx";
+import { ToolsCatalog } from "./ToolsCatalog.tsx";
 
 type Refusal = Exclude<SkillsMutationResult, { readonly ok: true }>;
 
@@ -105,6 +107,12 @@ export function SkillsSettings() {
 
   return (
     <SkillsPanel
+      discover={
+        <View class="gap-6">
+          <ImportFromAgents onImported={() => library.refetch()} />
+          <ToolsCatalog libraryRevision={library()?.revision} onAdded={() => library.refetch()} />
+        </View>
+      }
       library={library()}
       running={running()}
       failure={failure()}

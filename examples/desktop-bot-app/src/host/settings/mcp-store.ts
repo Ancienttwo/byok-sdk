@@ -1,9 +1,11 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import type { McpToolsetConfig } from '@byok-sdk/client';
 import { writeJsonAtomically } from './atomic-json.ts';
 import type { McpToolsetsFile } from './types.ts';
 
+/** The file's schema; `McpToolsetsFile` holds the number (types.ts stays free of Node imports for the renderer). */
+export const MCP_TOOLSETS_SCHEMA_VERSION: McpToolsetsFile['schemaVersion'] = 2;
 export const mcpToolsetsFile = (hostStorageRoot: string): string => path.join(hostStorageRoot, 'host', 'mcp-toolsets.json');
 
 export class McpToolsetsDamagedError extends Error {
@@ -17,19 +19,22 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function parse(file: string, text: string): McpToolsetsFile {
+function parse(file: string, text: string): McpToolsetsFile | { readonly older: number } {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (error) {
     throw new McpToolsetsDamagedError(file, 'not JSON', error);
   }
-  if (!isRecord(value) || value.schemaVersion !== 1 || !isRecord(value.toolsets) || Object.keys(value).length !== 2) {
-    throw new McpToolsetsDamagedError(file, 'expected { schemaVersion: 1, toolsets: object }');
+  if (isRecord(value) && typeof value.schemaVersion === 'number' && value.schemaVersion < MCP_TOOLSETS_SCHEMA_VERSION) {
+    return { older: value.schemaVersion };
+  }
+  if (!isRecord(value) || value.schemaVersion !== MCP_TOOLSETS_SCHEMA_VERSION || !isRecord(value.toolsets) || Object.keys(value).length !== 2) {
+    throw new McpToolsetsDamagedError(file, `expected { schemaVersion: ${MCP_TOOLSETS_SCHEMA_VERSION}, toolsets: object }`);
   }
   for (const [id, entry] of Object.entries(value.toolsets)) {
-    if (!isRecord(entry) || !Object.hasOwn(entry, 'config') || typeof entry.botAdmitted !== 'boolean' || Object.keys(entry).length !== 2) {
-      throw new McpToolsetsDamagedError(file, `toolset ${JSON.stringify(id)} must have config and boolean botAdmitted`);
+    if (!isRecord(entry) || !Object.hasOwn(entry, 'config') || Object.keys(entry).length !== 1) {
+      throw new McpToolsetsDamagedError(file, `toolset ${JSON.stringify(id)} must have only config`);
     }
   }
   // SAFETY: The envelope was checked above. The SDK validates each config before the Host uses it.
@@ -43,15 +48,22 @@ export function daemonToolsets({ toolsets }: McpToolsetsFile): Record<string, Mc
 export function mcpToolsetsStore(file: string) {
   return {
     file,
+    /** Set when this start retired a file of an earlier schema; the settings view tells the user to add their tools again. */
+    retired: false,
     async read(): Promise<McpToolsetsFile> {
       let text: string;
       try {
         text = await readFile(file, 'utf8');
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { schemaVersion: 1, toolsets: {} };
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { schemaVersion: MCP_TOOLSETS_SCHEMA_VERSION, toolsets: {} };
         throw error;
       }
-      return parse(file, text);
+      const parsed = parse(file, text);
+      if (!('older' in parsed)) return parsed;
+      // No migrator (#2856): the earlier file is kept aside once and the Host starts with no user toolsets.
+      await rename(file, path.join(path.dirname(file), `mcp-toolsets.v${parsed.older}-retired.json`));
+      this.retired = true;
+      return { schemaVersion: MCP_TOOLSETS_SCHEMA_VERSION, toolsets: {} };
     },
     async write(next: McpToolsetsFile): Promise<void> {
       await writeJsonAtomically(file, next);

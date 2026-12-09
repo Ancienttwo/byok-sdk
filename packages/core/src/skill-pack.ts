@@ -55,17 +55,18 @@ export const SKILL_PACK_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]
 
 /**
  * Relative POSIX paths only: slash-joined segments of alphanumerics, `.`, `_`
- * and `-`, each STARTING with an alphanumeric.
+ * and `-`, each STARTING with an alphanumeric or `_` (so Python's
+ * `__init__.py` passes, #2896).
  *
- * That single "starts with an alphanumeric" rule is what closes the traversal
+ * That single "never starts with `.` or `-`" rule is what closes the traversal
  * class rather than a blocklist of spellings: `..` cannot match (a segment may
- * not begin with `.`), an absolute path cannot match (no leading slash), an
+ * not begin with `.`), an option-like segment cannot match (no leading `-`), an absolute path cannot match (no leading slash), an
  * empty segment cannot match (`a//b`), a Windows drive or UNC path cannot match
  * (no `:`, no `\`), a home-relative path cannot match (no `~`), and a dotfile
  * cannot match either. A blocklist would have to anticipate every encoding of
  * the same idea; this allowlist has nothing to anticipate.
  */
-export const SKILL_PACK_FILE_PATH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*(\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+export const SKILL_PACK_FILE_PATH_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9._-]*(\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/;
 export const SKILL_PACK_FILE_PATH_MAX_LENGTH = 200;
 
 /** The entry file every pack must carry, spelled as `agentskills.io` spells it. */
@@ -73,9 +74,14 @@ export const SKILL_PACK_ENTRY_PATH = 'SKILL.md';
 
 /** Per-file ceiling, measured in BYTES over the observed content — never in characters. */
 export const SKILL_PACK_FILE_MAX_BYTES = 262_144;
-/** Whole-pack ceiling, over the sum of the observed file sizes. */
-export const SKILL_PACK_MAX_BYTES = 1_048_576;
-export const SKILL_PACK_MAX_FILES = 64;
+/**
+ * Whole-pack ceiling, over the sum of the observed file sizes. 4 MiB and 128
+ * files hold Anthropic's published office skills (xlsx, docx, pptx: about
+ * 1.2 MB and 53 to 61 files each, with their OOXML schemas) with room to spare
+ * (owner decision 2026-12-08, #2896).
+ */
+export const SKILL_PACK_MAX_BYTES = 4_194_304;
+export const SKILL_PACK_MAX_FILES = 128;
 
 /**
  * Manifest keys that must never exist, listed so the prohibition is testable
@@ -342,33 +348,59 @@ export function checkSkillPackFileContent(
 }
 
 /**
- * `SKILL.md` frontmatter, in the `agentskills.io` shape: exactly `name` and
- * `description`, both required.
+ * `SKILL.md` frontmatter, in the `agentskills.io` shape: `name` and
+ * `description`, both required, and an optional `license`.
  *
  * The allowlist is the whole contract. `allowed-tools`, `hooks` and friends are
  * real fields in other skill dialects and every one of them widens what a pack
  * can ask a runtime to do; a parser that merely IGNORED them would still let a
- * pack ship them to a host that does not.
+ * pack ship them to a host that does not. `license` only names the terms the
+ * pack is shared under (published skills such as Anthropic's carry it), so it
+ * asks nothing of a runtime and is allowed (#2896).
  */
 export interface SkillFrontmatter {
   readonly name: string;
   readonly description: string;
+  readonly license?: string;
 }
 
 /** The only frontmatter keys a pack may declare. */
-export const SKILL_FRONTMATTER_FIELDS = ['name', 'description'] as const;
+export const SKILL_FRONTMATTER_FIELDS = ['name', 'description', 'license'] as const;
 
 const FRONTMATTER_DELIMITER = '---';
 const FRONTMATTER_LINE_PATTERN = /^([A-Za-z][A-Za-z0-9_-]*):[ \t]*(.*)$/;
 
+/**
+ * A plain, single-quoted or double-quoted scalar on one line. Inside double
+ * quotes only `\"` and `\\` are escapes (as YAML writes a quote or a
+ * backslash there, #2896); inside single quotes `''` is a quote. Any other
+ * escape, or a quote left unescaped, makes the value unusable.
+ */
 function unquote(value: string): string | undefined {
   const trimmed = value.trim();
   if (trimmed.length >= 2) {
     const first = trimmed[0];
     const last = trimmed[trimmed.length - 1];
-    if ((first === '"' && last === '"') || (first === "'" && last === "'")) {
+    if (first === "'" && last === "'") {
       const inner = trimmed.slice(1, -1);
-      return inner.includes(first) ? undefined : inner;
+      return inner.replaceAll("''", '').includes("'") ? undefined : inner.replaceAll("''", "'");
+    }
+    if (first === '"' && last === '"') {
+      const inner = trimmed.slice(1, -1);
+      let out = '';
+      for (let index = 0; index < inner.length; index += 1) {
+        const char = inner[index]!;
+        if (char === '"') return undefined;
+        if (char !== '\\') {
+          out += char;
+          continue;
+        }
+        const next = inner[index + 1];
+        if (next !== '"' && next !== '\\') return undefined;
+        out += next;
+        index += 1;
+      }
+      return out;
     }
   }
   return trimmed;
@@ -377,7 +409,7 @@ function unquote(value: string): string | undefined {
 /**
  * Parses and validates a `SKILL.md`'s frontmatter block.
  *
- * Deliberately not a YAML engine: this is a closed two-key grammar, and the
+ * Deliberately not a YAML engine: this is a closed three-key grammar, and the
  * whole reason to hand-write it is that a general parser would happily accept
  * anchors, aliases, nested maps, multi-document streams and block scalars —
  * every one of which is a way to express something this format has decided not
@@ -428,7 +460,8 @@ export function parseSkillFrontmatter(text: string): SkillFrontmatter {
   if (description!.length > SKILL_PACK_DESCRIPTION_MAX_LENGTH) {
     reject(`Frontmatter \`description\` exceeds ${SKILL_PACK_DESCRIPTION_MAX_LENGTH} characters.`);
   }
-  return { name: name!, description: description! };
+  const license = fields.get('license');
+  return { name: name!, description: description!, ...(license === undefined ? {} : { license }) };
 }
 
 /**

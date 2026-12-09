@@ -3,7 +3,7 @@ import type { ReportItem } from "../../../../../src/host/conversation/view.ts";
 import { dropWidgetDetail, noteWindowWidth, openWidgetDetail, widgetDetailInInspector } from "../../../store.ts";
 import { loadWidgetTranslations, type PanelTab } from "../widgets/catalog.ts";
 import { WidgetDetailPane, WidgetDetailSheet } from "../widgets/WidgetCard.tsx";
-import { BLANKS, CARD_STATES, FAILED, FILTERED, NEWER_KIND, NEWER_NODE, NEWER_SCHEMA, NO_ENVELOPE, NOT_DRAWN, READY, UNAVAILABLE } from "./fixtures.ts";
+import { BLANKS, CARD_STATES, FAILED, FILTERED, NEWER_KIND, NEWER_NODE, NEWER_SCHEMA, NO_ENVELOPE, READY, UNAVAILABLE } from "./fixtures.ts";
 import { ReportCard } from "./ReportCard.tsx";
 import { ReportDetails } from "./ReportDetails.tsx";
 import { Button, Sheet } from "../../../ui/index.ts";
@@ -29,7 +29,7 @@ function Stage(props: { item: ReportItem }) {
   return (
     <View class="flex-row gap-3">
       <View class="flex-1">
-        <ReportCard item={props.item} onOpen={(restoreFocus) => openWidgetDetail(BOT, props.item.key, "report", restoreFocus)} />
+        <ReportCard item={props.item} onOpen={(restoreFocus) => openWidgetDetail(BOT, "fixture-thread", props.item.key, "report", restoreFocus)} />
         <WidgetDetailSheet item={props.item} />
       </View>
       <If when={widgetDetailInInspector()}>
@@ -112,7 +112,6 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
   ready: () => <Stage item={READY.item} />,
   failed: () => <Stage item={FAILED[retried() ? 1 : 0].item} />,
   unavailable: () => <Stage item={UNAVAILABLE.item} />,
-  "not drawn": () => <Stage item={NOT_DRAWN.item} />,
   "newer node": () => <Stage item={NEWER_NODE.item} />,
   "newer kind": () => <Stage item={NEWER_KIND.item} />,
   "newer schema": () => <Stage item={NEWER_SCHEMA.item} />,

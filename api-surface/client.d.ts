@@ -4,6 +4,7 @@
 // `// support` marks a declaration no entry exports; it is listed because an exported
 // signature reaches it, so changing it still changes the public surface.
 // entry @byok-sdk/client
+//   ACCOUNT_LABEL_MAX -> dist/accounts/account-store.d.ts
 //   AGENT_CONTENT_READ_CAPABILITIES -> dist/daemon/agent-content-read.d.ts
 //   AGENT_HOME_PROJECTION_STATE_FILE -> dist/agent-home.d.ts
 //   AGENT_MEMORY_AUDIT_FILENAME -> dist/daemon/agent-memory.d.ts
@@ -150,6 +151,7 @@
 //   DaemonMemoryHelperResolution -> dist/daemon/config-schema/effective.d.ts
 //   DaemonNotOpenError -> dist/daemon/daemon-lifecycle.d.ts
 //   DaemonObserver -> dist/daemon/observer.d.ts
+//   DaemonOfferOptions -> dist/daemon/create-daemon.d.ts
 //   DaemonOverrides -> dist/daemon/create-daemon.d.ts
 //   DaemonRecord -> dist/daemon/daemon-record.d.ts
 //   DaemonRecordKind -> dist/daemon/daemon-record.d.ts
@@ -212,10 +214,10 @@
 //   ExitCode -> dist/lifecycle/exit-codes.d.ts
 //   ExpiringClassId -> dist/daemon/retention/registry.d.ts
 //   ExportDeviceSupportBundleInput -> dist/diagnostics/operator-actions.d.ts
-//   FileScopePolicyError -> dist/tool-authorization.d.ts
 //   GrokAdapter -> dist/adapters/grok/grok-adapter.d.ts
 //   GrokAdapterOptions -> dist/adapters/grok/grok-adapter.d.ts
 //   HostDeviceProofSigner -> dist/daemon/device-proof-signer.d.ts
+//   HostMcpToolRule -> dist/tool-authorization.d.ts
 //   HostReservedToolsetConfig -> dist/types.d.ts
 //   HostReservedToolsetConfigInput -> dist/daemon/toolset-registry.d.ts
 //   HostReservedToolsetServerConfig -> dist/types.d.ts
@@ -391,7 +393,6 @@
 //   RequestDeviceAssertionErrorCode -> dist/daemon/assertion-client.d.ts
 //   RequestDeviceAssertionOptions -> dist/daemon/assertion-client.d.ts
 //   RequestDeviceAssertionResult -> dist/daemon/assertion-client.d.ts
-//   RequestOrigin -> @byok-sdk/protocol#RequestOrigin
 //   RequestTaskAssertionErrorCode -> dist/daemon/assertion-client.d.ts
 //   RequestTaskAssertionOptions -> dist/daemon/assertion-client.d.ts
 //   RequestTaskAssertionResult -> dist/daemon/assertion-client.d.ts
@@ -399,6 +400,12 @@
 //   ResolvedSdkReservedHelperBin -> dist/sdk-reserved-helper-host.d.ts
 //   ResolvedSkillSnapshot -> dist/daemon/skill-registry.d.ts
 //   RetentionClassId -> dist/daemon/retention/registry.d.ts
+//   RuntimeAccount -> dist/accounts/account-store.d.ts
+//   RuntimeAccountIdentity -> dist/accounts/account-store.d.ts
+//   RuntimeAccountStoreError -> dist/accounts/account-store.d.ts
+//   RuntimeAccounts -> dist/accounts/runtime-accounts.d.ts
+//   RuntimeAccountsOptions -> dist/accounts/runtime-accounts.d.ts
+//   RuntimeAccountsView -> dist/accounts/runtime-accounts.d.ts
 //   RuntimeAdapter -> dist/types.d.ts
 //   RuntimeAdapterDescriptor -> dist/types.d.ts
 //   RuntimeAdapterPrepareInput -> dist/types.d.ts
@@ -445,6 +452,9 @@
 //   SENSITIVE_HOME_PATHS -> dist/tool-authorization.d.ts
 //   SERVICE_PAYLOAD_MANIFEST -> dist/service-payload-manifest.d.ts
 //   SERVICE_REDIRECT_LIMITS -> dist/lifecycle/service-log.d.ts
+//   SIGN_IN_ARGS -> dist/accounts/account-sign-in.d.ts
+//   SIGN_IN_ORIGINS -> dist/accounts/account-sign-in.d.ts
+//   SIGN_IN_TIMEOUT_MS -> dist/accounts/account-sign-in.d.ts
 //   SKILL_PACKS_CAPABILITY -> dist/daemon/skill-pack-installer.d.ts
 //   SKILL_PACKS_DIRNAME -> dist/daemon/skill-pack-installer.d.ts
 //   SKILL_PACK_AUDIT_FILENAME -> dist/daemon/skill-pack-installer.d.ts
@@ -493,6 +503,13 @@
 //   ServiceWindowsOptions -> dist/lifecycle/service-types.d.ts
 //   Session -> dist/types.d.ts
 //   SessionEvidence -> dist/types.d.ts
+//   SignInChange -> dist/accounts/account-sign-in.d.ts
+//   SignInError -> dist/accounts/account-sign-in.d.ts
+//   SignInPhase -> dist/accounts/account-sign-in.d.ts
+//   SignInProcess -> dist/accounts/account-sign-in.d.ts
+//   SignInSpawn -> dist/accounts/account-sign-in.d.ts
+//   SignInTarget -> dist/accounts/runtime-accounts.d.ts
+//   SignInView -> dist/accounts/account-sign-in.d.ts
 //   SkillConfigInput -> dist/daemon/skill-registry.d.ts
 //   SkillEntryStatus -> dist/types.d.ts
 //   SkillPackInstallError -> dist/daemon/skill-pack-installer.d.ts
@@ -555,9 +572,6 @@
 //   ToolAuthorizationTask -> dist/tool-authorization.d.ts
 //   ToolAuthorizationVerdict -> dist/tool-authorization.d.ts
 //   ToolCall -> dist/tool-authorization.d.ts
-//   ToolFileAccess -> dist/tool-authorization.d.ts
-//   ToolFileScope -> dist/tool-authorization.d.ts
-//   ToolFileScopeRoot -> dist/tool-authorization.d.ts
 //   ToolReminder -> dist/tool-authorization.d.ts
 //   ToolRisk -> dist/tool-authorization.d.ts
 //   ToolRiskReason -> dist/tool-authorization.d.ts
@@ -583,6 +597,7 @@
 //   checkUpgradeFrom -> dist/lifecycle/upgrade-from.d.ts
 //   claimServiceLifecycleOwner -> dist/lifecycle/service-unit.d.ts
 //   classifyToolCall -> dist/tool-authorization.d.ts
+//   claudeKeychainService -> dist/accounts/runtime-accounts.d.ts
 //   clearDeviceEnrollment -> dist/daemon/enrollment-clear.d.ts
 //   copyAgentMemoryHelperAssets -> dist/util/agent-memory-helper-release.d.ts
 //   copyPiRuntimeAssets -> dist/adapters/pi/runtime-assets.d.ts
@@ -657,6 +672,7 @@
 //   sdkPackagingFormats -> dist/sdk-native-assets.d.ts
 //   sealRuntimeOperationManifest -> dist/types.d.ts
 //   serviceEnvironmentStatus -> dist/login-shell-environment.d.ts
+//   signInUrl -> dist/accounts/account-sign-in.d.ts
 //   skillPacksRoot -> dist/daemon/skill-pack-installer.d.ts
 //   stableAgentHomeOwnerId -> dist/agent-home.d.ts
 //   startMcpLoopbackFrontHost -> dist/mcp/loopback-fronts.d.ts
@@ -711,6 +727,7 @@
 //   PiRuntimeConfig -> dist/adapters/runtime-adapters.d.ts
 //   PreparedRuntimeOperation -> dist/types.d.ts
 //   RuntimeAccountUsage -> dist/runtime/runtime-reader-types.d.ts
+//   RuntimeAccountUsageOptions -> dist/runtime/runtime-reader-types.d.ts
 //   RuntimeAccountUsageUnsupportedReason -> dist/runtime/runtime-reader-types.d.ts
 //   RuntimeAccountUsageWindow -> dist/runtime/runtime-reader-types.d.ts
 //   RuntimeAdapter -> dist/types.d.ts
@@ -849,6 +866,118 @@
 //   fakeRuntimeAdapter -> dist/testing/index.d.ts
 //   setLoginShellSnapshotSource -> dist/login-shell-environment.d.ts
 //   setWindowsLogonRegistrySource -> dist/login-shell-environment.d.ts
+//   stubRuntimeDescriptor -> dist/testing/stub-runtime-descriptor.d.ts
+// ==== @byok-sdk/client dist/accounts/account-identity.d.ts ====
+import type { RuntimeAccountIdentity } from './account-store.js';
+// support
+export type AccountIdentityReader = (configDir: string | undefined, home?: string) => Promise<RuntimeAccountIdentity | undefined>;
+// ==== @byok-sdk/client dist/accounts/account-sign-in.d.ts ====
+import type { Readable, Writable } from 'node:stream';
+export declare const SIGN_IN_ARGS: Readonly<Record<string, readonly string[]>>;
+export declare const SIGN_IN_ORIGINS: Readonly<Record<string, readonly string[]>>;
+export declare const SIGN_IN_TIMEOUT_MS: number;
+export declare function signInUrl(target: string, origins: readonly string[]): string | null;
+export type SignInPhase = 'starting' | 'waiting' | 'verifying' | 'signedIn' | 'failed' | 'cancelled';
+export type SignInError = 'not_installed' | 'timeout' | 'exited' | 'no_link' | 'duplicate' | 'no_identity';
+export interface SignInView {
+    readonly sessionId: string;
+    readonly runtime: string;
+    readonly accountId?: string | null;
+    readonly phase: SignInPhase;
+    readonly url?: string;
+    readonly userCode?: string;
+    readonly needsCode?: boolean;
+    readonly expiresAt: string;
+    readonly error?: SignInError;
+}
+export type SignInChange = ({
+    readonly ok: true;
+} & SignInView) | {
+    readonly ok: false;
+    readonly code: 'not_installed' | 'unsupported' | 'no_session' | 'busy' | 'account_not_found';
+    readonly message: string;
+};
+export interface SignInProcess {
+    readonly stdout: Readable | null;
+    readonly stderr: Readable | null;
+    readonly stdin: Writable | null;
+    once(event: 'exit', listener: (code: number | null) => void): unknown;
+    once(event: 'error', listener: (error: Error) => void): unknown;
+    kill(signal?: NodeJS.Signals): boolean;
+}
+export type SignInSpawn = (command: string, args: readonly string[], env: Readonly<Record<string, string>>) => SignInProcess;
+// ==== @byok-sdk/client dist/accounts/account-store.d.ts ====
+export interface RuntimeAccountIdentity {
+    readonly email?: string;
+    readonly organization?: string;
+    readonly organizationName?: string;
+}
+export interface RuntimeAccount {
+    readonly id: string;
+    readonly runtime: string;
+    readonly label: string;
+    readonly identity: RuntimeAccountIdentity;
+    readonly paused: boolean;
+    readonly createdAt: string;
+}
+export declare const ACCOUNT_LABEL_MAX = 64;
+export declare class RuntimeAccountStoreError extends Error {
+    readonly code: 'account_store_invalid' | 'account_not_found';
+    constructor(code: 'account_store_invalid' | 'account_not_found', message: string);
+}
+// ==== @byok-sdk/client dist/accounts/runtime-accounts.d.ts ====
+import type { RuntimeAdapter } from '../types.js';
+import type { RuntimeAccountUsage } from '../runtime/runtime-reader-types.js';
+import { type AccountIdentityReader } from './account-identity.js';
+import { type RuntimeAccount } from './account-store.js';
+import { type SignInChange, type SignInSpawn, type SignInView } from './account-sign-in.js';
+export interface RuntimeAccountsView {
+    readonly runtime: string;
+    readonly multiple: boolean;
+    readonly default: {
+        readonly signIn: SignInView | null;
+    };
+    readonly accounts: readonly (RuntimeAccount & {
+        readonly signIn: SignInView | null;
+    })[];
+    readonly adding: SignInView | null;
+}
+export type SignInTarget = {
+    readonly kind: 'default';
+} | {
+    readonly kind: 'new';
+} | {
+    readonly kind: 'account';
+    readonly id: string;
+};
+export interface RuntimeAccountsOptions {
+    readonly root: string;
+    readonly adapters: readonly RuntimeAdapter[];
+    executable(runtime: string): string | undefined;
+    readonly spawn?: SignInSpawn;
+    readonly timeoutMs?: number;
+    readonly identityReaders?: Readonly<Record<string, AccountIdentityReader>>;
+    readonly removeKeychainItems?: (runtime: string, configDir: string) => Promise<void>;
+}
+export declare function claudeKeychainService(configDir: string): string;
+export declare class RuntimeAccounts {
+    #private;
+    constructor(options: RuntimeAccountsOptions);
+    load(): Promise<void>;
+    subscribe(listener: () => void): () => void;
+    list(runtime?: string): readonly RuntimeAccount[];
+    configDir(runtime: string, accountId: string): string | undefined;
+    view(): readonly RuntimeAccountsView[];
+    signIn(runtime: string, target: SignInTarget): Promise<SignInChange>;
+    cancelSignIn(sessionId: string): SignInChange;
+    submitSignInCode(sessionId: string, code: string): SignInChange;
+    rename(runtime: string, id: string, label: string): Promise<RuntimeAccount>;
+    setPaused(runtime: string, id: string, paused: boolean): Promise<RuntimeAccount>;
+    reorder(runtime: string, ids: readonly string[]): Promise<void>;
+    remove(runtime: string, id: string): Promise<void>;
+    usage(runtime: string, accountId: string | null, signal?: AbortSignal): Promise<RuntimeAccountUsage>;
+    close(): void;
+}
 // ==== @byok-sdk/client dist/adapters/antigravity/agy-adapter.d.ts ====
 import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
 import type { spawn as nodeSpawn } from 'node:child_process';
@@ -891,7 +1020,7 @@ export declare class AgyAdapter implements RuntimeAdapter {
 // support
 export declare function agyVersionToken(output: string): string;
 // ==== @byok-sdk/client dist/adapters/claude/claude-adapter.d.ts ====
-import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
+import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeAccountUsage, RuntimeAccountUsageOptions } from '../../runtime/runtime-reader-types.js';
 import { type RuntimeAdapter, type RuntimeDetectResult, type RuntimeVersionPolicy, type RuntimeAdapterPrepareInput, type RuntimeAdapterPrepareResult } from '../../types.js';
 import { type RuntimeEnvironment, type RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
 import { type ResolvedBin } from './resolve-bin.js';
@@ -921,7 +1050,7 @@ export declare class ClaudeAdapter implements RuntimeAdapter {
     private readonly options;
     private get readers();
     listModels(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
-    accountUsage(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
+    accountUsage(options?: RuntimeAccountUsageOptions): Promise<RuntimeAccountUsage>;
     readonly descriptor: import("../index.js").RuntimeAdapterDescriptor;
     private readonly byok?;
     private readonly nativeOptions?;
@@ -944,7 +1073,7 @@ export interface ResolvedBin {
     source: 'env' | 'path';
 }
 // ==== @byok-sdk/client dist/adapters/codex/codex-adapter.d.ts ====
-import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
+import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeAccountUsage, RuntimeAccountUsageOptions } from '../../runtime/runtime-reader-types.js';
 import { type NativeInteractionHostOptions } from '../../native-interactions.js';
 import { type spawn as nodeSpawn } from 'node:child_process';
 import { type RuntimeAdapter, type RuntimeDetectResult, type RuntimeVersionPolicy, type RuntimeAdapterPrepareInput, type RuntimeAdapterPrepareResult } from '../../types.js';
@@ -971,7 +1100,7 @@ export declare class CodexAdapter implements RuntimeAdapter {
     private readonly options;
     private get readers();
     listModels(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
-    accountUsage(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
+    accountUsage(options?: RuntimeAccountUsageOptions): Promise<RuntimeAccountUsage>;
     get descriptor(): import("../index.js").RuntimeAdapterDescriptor;
     private readonly environmentPolicy;
     private readonly effectiveVersionPolicy;
@@ -1111,7 +1240,7 @@ export declare class GrokAdapter implements RuntimeAdapter {
 export declare function grokVersionToken(output: string): string;
 // ==== @byok-sdk/client dist/adapters/index.d.ts ====
 export type { RuntimeAdapter, RuntimeAdapterDescriptor, RuntimeAdapterPrepareInput, RuntimeAdapterPrepareResult, RuntimeAdapterRejectedOperation, RuntimeAdapterPreparedOperation, PreparedRuntimeOperation, RuntimeSessionLease, RuntimeOperationManifest, RuntimeOperationStartInput, RuntimeLaunchResources, RuntimeCapabilities, RuntimeDetectResult, RuntimeDetectionRefusalReason, } from '../types.js';
-export type { RuntimeAccountUsage, RuntimeAccountUsageUnsupportedReason, RuntimeAccountUsageWindow, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeModelEntry, RuntimeReadOptions, RuntimeUnsupportedVersion, } from '../runtime/runtime-reader-types.js';
+export type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeAccountUsageUnsupportedReason, RuntimeAccountUsageWindow, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeModelEntry, RuntimeReadOptions, RuntimeUnsupportedVersion, } from '../runtime/runtime-reader-types.js';
 export { delegateAdmissionDetection, isWireRuntimeId, observeRuntimeDetection, taskRuntimeTarget, validateRuntimeDetectResult } from '../runtime-detection.js';
 export { projectRuntimeObservationWithUpgrade as projectRuntimeObservation } from '../runtime/runtime-releases.js';
 export type { RuntimeObservation } from '../runtime-detection.js';
@@ -2072,14 +2201,20 @@ export declare class AgentSessionHandoffMismatchError extends AgentSessionHandof
 }
 export declare class AgentSessionHandoffStore {
     private readonly queues;
+    private readonly readerPins;
+    private readonly releasedReaderPins;
+    pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void;
+    hasReleasedReaderPins(agentId: string): boolean;
+    private isPinnedReader;
+    isPinnedReaderLedger(agentId: string, filePath: string): Promise<boolean>;
     get(expected: AgentSessionHandoffMatch): Promise<AgentSessionHandoff | undefined>;
     history(expected: AgentSessionHandoffMatch): Promise<readonly AgentSessionHandoff[]>;
     requireMatch(expected: AgentSessionHandoffMatch): Promise<AgentSessionHandoff>;
     readerSessionCwd(expected: Omit<AgentSessionHandoffMatch, 'home' | 'cwd' | 'homeAccess'> & {
         readonly home: string;
-    }): Promise<string>;
+    }, runtimeIds?: readonly string[]): Promise<string>;
     readerRunReferences(home: string): Promise<ReadonlyMap<string, number>>;
-    readerRunReferences(home: string, canContinue: () => boolean): Promise<ReadonlyMap<string, number> | undefined>;
+    readerRunReferences(home: string, canContinue: () => boolean, releasedRuns?: Map<string, () => void>): Promise<ReadonlyMap<string, number> | undefined>;
     record(input: Omit<AgentSessionHandoff, 'updatedAt' | 'terminalCause' | 'terminalReason'> & {
         readonly home?: string;
     }): Promise<AgentSessionHandoff>;
@@ -2272,7 +2407,7 @@ export declare function checkDaemonConfig(input: unknown, options: DaemonConfigC
 // ==== @byok-sdk/client dist/daemon/config-schema/effective.d.ts ====
 import type { ContentHash } from '@byok-sdk/core';
 import type { SkillId } from '@byok-sdk/protocol';
-import { type ToolAuthorizationMode, type ToolFileScope } from '../../tool-authorization.js';
+import { type ToolAuthorizationMode } from '../../tool-authorization.js';
 import type { RuntimeVersionPolicy } from '../../types.js';
 import type { DaemonStatus } from '../create-daemon.js';
 import type { RuntimeEnvironmentPolicy } from '../../runtime/environment.js';
@@ -2343,7 +2478,6 @@ export type DaemonEffectiveToolAuthorization = ({
     readonly byRuntime: Readonly<Record<string, ToolAuthorizationMode>>;
 }) & {
     readonly localToolApproval: 'host-only' | 'allow';
-    readonly fileScope?: ToolFileScope;
 };
 // ==== @byok-sdk/client dist/daemon/config-schema/index.d.ts ====
 export { DAEMON_CONFIG_SCHEMA_VERSION } from './schema.generated.js';
@@ -2357,7 +2491,7 @@ export type { DaemonEffectiveConfig, DaemonEffectiveMcpServer, DaemonEffectiveRu
 export declare const DAEMON_CONFIG_SCHEMA_VERSION = 1;
 // ==== @byok-sdk/client dist/daemon/config-schema/validate.d.ts ====
 export type DaemonConfigSource = 'cli' | 'embedded';
-export type DaemonConfigIssueCode = 'not_an_object' | 'missing_required' | 'invalid_type' | 'invalid_value' | 'invalid_version_policy' | 'invalid_file_scope' | 'unknown_field' | 'embedded_only' | 'distribution_owned';
+export type DaemonConfigIssueCode = 'not_an_object' | 'missing_required' | 'invalid_type' | 'invalid_value' | 'invalid_version_policy' | 'unknown_field' | 'embedded_only' | 'distribution_owned';
 export interface DaemonConfigIssue {
     readonly code: DaemonConfigIssueCode;
     readonly path: string;
@@ -2463,6 +2597,7 @@ export declare function parseInputPreparationRequestParams(value: unknown): Inpu
 export declare function parseInputPreparationLookupParams(value: unknown): InputPreparationLookupParamsV1 | undefined;
 export declare function parseInputPreparationCancelParams(value: unknown): InputPreparationCancelParamsV1 | undefined;
 // ==== @byok-sdk/client dist/daemon/create-daemon.d.ts ====
+import { RuntimeAccounts } from '../accounts/runtime-accounts.js';
 import type { OutboundStatus } from './outbound-settlement.js';
 import { type DaemonTaskSettlement } from './task-settlement.js';
 import { type RuntimeObservation } from '../runtime-detection.js';
@@ -2493,7 +2628,7 @@ import { type SdkHelperHostConfig } from '../sdk-reserved-helper-host.js';
 import { type DaemonRuntimesConfig } from '../adapters/runtime-adapters.js';
 import { type AgentMemoryHostedProjection } from './agent-memory.js';
 import { type AgentContentReadRoot } from './agent-content-read.js';
-import { type ToolAuthorizationPolicy, type ToolFileScope } from '../tool-authorization.js';
+import type { ToolAuthorizationPolicy } from '../tool-authorization.js';
 import { type DaemonEffectiveConfig } from './config-schema/effective.js';
 import type { AgentMemoryExport, AgentMemoryIntentTransport } from '@byok-sdk/protocol/agent-memory';
 export interface DaemonBranding {
@@ -2501,7 +2636,23 @@ export interface DaemonBranding {
     supportUrl?: string;
     accent?: string;
 }
+export interface DaemonOfferOptions {
+    readonly resourceFolders?: readonly {
+        readonly path: string;
+        readonly access: 'read' | 'write';
+    }[];
+    readonly mcpToolRules?: readonly import('../tool-authorization.js').HostMcpToolRule[];
+    readonly cloudflareCli?: {
+        readonly binDir: string;
+        readonly skillId: string;
+        readonly skillDir: string;
+    };
+}
 export interface DaemonConfig {
+    resolveOfferOptions?: (offer: {
+        readonly taskId: string;
+        readonly agentRef: AgentRef;
+    }) => DaemonOfferOptions | undefined;
     nativeSessions?: boolean;
     nativeAssetRoot?: string;
     toolAuthorization?: ToolAuthorizationPolicy;
@@ -2542,6 +2693,7 @@ export interface DaemonConfig {
     codexSandbox?: CodexSandboxSetting;
     mcpToolsets?: Record<string, McpToolsetConfig>;
     hostReservedToolsets?: Record<string, HostReservedToolsetConfig>;
+    readerToolsetDefaults?: readonly string[];
     skills?: Record<string, SkillSource>;
     dangerouslyAllowInsecureRemote?: boolean;
     maxTaskOutputBytes?: number;
@@ -2658,13 +2810,18 @@ export interface Daemon {
     reloadMcpToolsets(mcpToolsets: Record<string, McpToolsetConfig> | undefined, expectedRevision: string): McpToolsetReloadReceipt;
     reportMcpToolsetObservation(toolsetId: string, expectedDefinitionRevision: string, observation: McpToolsetObservation): void;
     reloadSkills(skills: Record<string, SkillSource> | undefined, expectedRevision: string): SkillReloadReceipt;
-    setAgentFileScope(agentId: string, fileScope: ToolFileScope | undefined): void;
+    pinReaderSessions(agentRef: AgentRef, sessionRefs: readonly string[]): void;
+    readonly accounts: RuntimeAccounts;
     subscribe(listener: DaemonEventListener): Unsubscribe;
     tasks(): DaemonTaskInfo[];
     unpair(): Promise<void>;
     approve(taskId: string, opts: {
         approvalId: string;
     }): Promise<void>;
+    requestToolAuthorization(taskId: string, summary: string, signal?: AbortSignal): Promise<{
+        approved: boolean;
+        reason?: string;
+    }>;
     reject(taskId: string, opts: {
         approvalId: string;
         reason?: string;
@@ -2869,7 +3026,7 @@ export type DaemonRecord = Extract<DaemonEvent, {
 } | {
     kind: 'runtimes-detected';
     ts: string;
-    runtimes: Array<Omit<RuntimeObservation, 'version' | 'versionVerdict' | 'versionChange' | 'executablePath' | 'executableSource' | 'unsupportedVersion' | 'upgrade'>>;
+    runtimes: Array<Omit<RuntimeObservation, 'version' | 'versionVerdict' | 'versionChange' | 'executablePath' | 'executableSource' | 'unsupportedVersion' | 'upgrade' | 'subscriptionAuth'>>;
 } | {
     kind: 'shutdown-requested';
     ts: string;
@@ -3084,7 +3241,7 @@ import { type DeviceCredentialBackend } from './device-credential-store.js';
 // support
 declare const CLEAR_MESSAGES: {
     readonly store_owned: 'another process holds this store\'s owner lease (a daemon, doctor or installer); the enrollment is unchanged';
-    readonly store_not_bound: 'the OS credential entry for this productId holds an enrollment or pairing attempt of another storeDir; nothing was cleared';
+    readonly store_not_bound: 'the OS credential entry for this productId holds an enrollment or pairing attempt of another storeDir; pass replaceOtherStore: true to clear it explicitly';
     readonly clear_failed: 'the device enrollment could not be cleared; see the cause';
 };
 export type DeviceEnrollmentClearErrorCode = keyof typeof CLEAR_MESSAGES;
@@ -3092,11 +3249,14 @@ export declare class DeviceEnrollmentClearError extends Error {
     readonly code: DeviceEnrollmentClearErrorCode;
     constructor(code: DeviceEnrollmentClearErrorCode, options?: ErrorOptions);
 }
+// support
+type EnrollmentClearOverrides = {
+    readonly deviceCredentials?: DeviceCredentialBackend;
+    readonly replaceOtherStore?: boolean;
+};
 export declare function inspectDeviceEnrollmentClear(options: DeviceEnrollmentStatusOptions & {
     readonly storeDir: string;
-}, overrides?: {
-    readonly deviceCredentials?: DeviceCredentialBackend;
-}): Promise<{
+}, overrides?: EnrollmentClearOverrides): Promise<{
     ok: true;
 } | {
     ok: false;
@@ -3104,9 +3264,7 @@ export declare function inspectDeviceEnrollmentClear(options: DeviceEnrollmentSt
 }>;
 export declare function clearDeviceEnrollment(options: DeviceEnrollmentStatusOptions & {
     readonly storeDir: string;
-}, overrides?: {
-    readonly deviceCredentials?: DeviceCredentialBackend;
-}): Promise<void>;
+}, overrides?: EnrollmentClearOverrides): Promise<void>;
 // ==== @byok-sdk/client dist/daemon/execution-record.d.ts ====
 export type ExecutionRecordStatus = 'complete' | 'partial' | 'unknown';
 export type ExecutionRecordGap = 'unpaired_tool_call' | 'orphan_tool_result' | 'duplicate_tool_result' | 'synthetic_tool_result' | 'decode_dropped' | 'unmapped_frame' | 'stream_ended_early' | 'no_turn_end' | 'spill_unstored';
@@ -4600,7 +4758,7 @@ export type { ApprovalKind, LocalToolApprovalPolicy } from './daemon/approvals.j
 export { RESULT_NOT_SUBMITTED_REASON_PREFIX, RESULT_UNREADABLE_REASON_PREFIX } from './daemon/task-runner/result-reason-prefixes.js';
 export { LocalTeamWorkspace, LocalTeamWorkspaceService, TeamWorkspaceError, TeamWorkspaceValidationError, TeamWorkspaceNotFoundError, TeamWorkspaceConflictError, TeamWorkspaceQuotaError, TeamWorkspaceLeaseError, TeamWorkspaceReceiptError, TeamWorkspaceCorruptError, encodeTeamMemberContext, decodeTeamMemberContext, type TeamWorkspaceDefinition, type TeamWorkspaceLimits, type TeamMessage, type TeamMemberLease, type TeamWorkspaceMemberReceipt, } from './daemon/team-workspace.js';
 export { openTeamTmuxView, TeamTmuxViewError, type OpenTeamTmuxViewInput } from './util/team-tmux-view.js';
-export type { Daemon, EmbeddedPairingServer, DaemonConfig, DaemonStatus, DaemonOverrides, DaemonBranding, DeviceAssertionConfig, InputPreparationDaemonConfig, AgentEgressConfig, AgentContentReadConfig, AgentContentReadSurfaceConfig, AgentReliableEgressInput, } from './daemon/create-daemon.js';
+export type { Daemon, EmbeddedPairingServer, DaemonConfig, DaemonOfferOptions, DaemonStatus, DaemonOverrides, DaemonBranding, DeviceAssertionConfig, InputPreparationDaemonConfig, AgentEgressConfig, AgentContentReadConfig, AgentContentReadSurfaceConfig, AgentReliableEgressInput, } from './daemon/create-daemon.js';
 export { ProviderProvisioningNoticeError, PROVIDER_PROVISIONING_NOTICE_FAILURE_REASONS, } from './daemon/provider-provisioning.js';
 export type { ProviderProvisioningHandler, ProviderProvisioningNotice, ProviderProvisioningNoticeFailureReason, } from './daemon/provider-provisioning.js';
 export { AgentMemoryIntentNoticeError, AGENT_MEMORY_INTENT_NOTICE_FAILURE_REASONS, } from './daemon/agent-memory-intent.js';
@@ -4722,11 +4880,13 @@ export { isReservedMcpServerName } from './sdk-reserved-mcp.js';
 export { copySdkNativeAssets, sdkNativeAssetTargets, sdkDistributionManifest, sdkPackagingAssetLayout, sdkPackagingFormats, type CopySdkNativeAssetsOptions, type SdkDistributionBin, type SdkDistributionBinRole, type SdkPackagingFormat } from './sdk-native-assets.js';
 export { resolveSdkHosting, SdkHostingAssetsMissingError, type SdkHosting, type SdkHostingOptions } from './sdk-hosting.js';
 export type { AgentMemoryExportOptions } from './daemon/agent-memory-export.js';
-export { classifyToolCall, createAutoToolAuthorizationGate, FileScopePolicyError, parseToolAuthorizationMode, parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS, } from './tool-authorization.js';
-export type { RequestOrigin } from '@byok-sdk/protocol';
-export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolFileAccess, ToolFileScope, ToolFileScopeRoot, ToolReminder, ToolRisk, ToolRiskReason, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
+export { classifyToolCall, createAutoToolAuthorizationGate, parseToolAuthorizationMode, parseToolAuthorizationPolicy, SENSITIVE_HOME_PATHS, } from './tool-authorization.js';
+export type { ToolAuthorizationDenialCode, ToolAuthorizationGate, ToolAuthorizationHomeAccess, ToolAuthorizationLane, ToolAuthorizationMode, ToolAuthorizationTask, ToolAuthorizationVerdict, ToolCall, ToolReminder, ToolRisk, ToolRiskReason, HostMcpToolRule, ToolAuthorizationDecision, ToolAuthorizationPolicy, ToolAuthorizationReason, ToolAuthorizationRules, ToolRule, } from './tool-authorization.js';
 export { OpenCodeAdapter, type OpenCodeAdapterOptions } from './adapters/opencode/opencode-adapter.js';
 export { CursorAdapter, type CursorAdapterOptions } from './adapters/cursor/cursor-adapter.js';
+export { RuntimeAccounts, claudeKeychainService, type RuntimeAccountsOptions, type RuntimeAccountsView, type SignInTarget, } from './accounts/runtime-accounts.js';
+export { RuntimeAccountStoreError, ACCOUNT_LABEL_MAX, type RuntimeAccount, type RuntimeAccountIdentity } from './accounts/account-store.js';
+export { SIGN_IN_ARGS, SIGN_IN_ORIGINS, SIGN_IN_TIMEOUT_MS, signInUrl, type SignInChange, type SignInError, type SignInPhase, type SignInProcess, type SignInSpawn, type SignInView, } from './accounts/account-sign-in.js';
 // ==== @byok-sdk/client dist/input-preparation.d.ts ====
 import type { PreparedAgentMemoryMode, TerminalProjectionSelection } from '@byok-sdk/protocol';
 export declare const INPUT_PREPARATION_REQUEST_FORMAT = "byok.input-preparation.request";
@@ -5672,6 +5832,7 @@ export interface McpLoopbackFrontHost {
 }
 export declare function startMcpLoopbackFrontHost(options?: McpLoopbackFrontHostOptions): Promise<McpLoopbackFrontHost>;
 // ==== @byok-sdk/client dist/mcp/loopback-gateway.d.ts ====
+import { type ToolAuthorizationVerdict } from '../tool-authorization.js';
 import { type McpServerToolDefinition, type McpServerToolHandler } from '../mcp-server/index.js';
 import type { McpHttpServerConfig } from '../types.js';
 import { type McpServerSpec } from './client.js';
@@ -5681,8 +5842,10 @@ export type McpLoopbackGatewayUpstream = {
     readonly kind?: 'spec';
     readonly spec: McpServerSpec;
     readonly cwd?: string;
-    readonly allowedTools?: readonly string[];
+    readonly env?: Readonly<Record<string, string>>;
     readonly callTimeoutMs?: number;
+    readonly exposeTool?: (name: string) => boolean;
+    readonly authorize?: (call: Parameters<McpServerToolHandler>[0]) => Promise<ToolAuthorizationVerdict>;
 } | {
     readonly kind: 'custom';
     readonly serverInfo: {
@@ -5691,7 +5854,6 @@ export type McpLoopbackGatewayUpstream = {
     };
     readonly tools: readonly McpServerToolDefinition[];
     readonly callTool: McpServerToolHandler;
-    readonly allowedTools?: readonly string[];
 };
 export interface McpLoopbackGatewayOptions {
     readonly servers: Readonly<Record<string, McpLoopbackGatewayUpstream>>;
@@ -5874,6 +6036,7 @@ export interface RuntimeObservation {
     executablePath?: string;
     executableSource?: RuntimeExecutableSource;
     authPresent?: boolean;
+    subscriptionAuth?: boolean;
     steer: boolean;
     resume: boolean;
     images?: boolean;
@@ -5991,6 +6154,9 @@ export declare function parseSuggestedRuntimeVersions(raw: unknown): SuggestedRu
 // ==== @byok-sdk/client dist/runtime/runtime-reader-types.d.ts ====
 export interface RuntimeReadOptions {
     readonly signal?: AbortSignal;
+}
+export interface RuntimeAccountUsageOptions extends RuntimeReadOptions {
+    readonly configDir?: string;
 }
 export interface RuntimeListModelsOptions extends RuntimeReadOptions {
     readonly refresh?: boolean;
@@ -6334,22 +6500,17 @@ export interface FakeRuntimeAdapterBehavior {
 }
 export declare function fakeRuntimeAdapter(id: FakeRuntimeAdapterId, behavior?: FakeRuntimeAdapterBehavior): RuntimeAdapter;
 export { InMemoryDeviceCredentialBackend } from './device-credentials.js';
+export { stubRuntimeDescriptor } from './stub-runtime-descriptor.js';
 export { setLoginShellSnapshotSource, setWindowsLogonRegistrySource, type LoginShellSnapshot } from '../login-shell-environment.js';
 export type { WindowsLogonRegistry } from '../windows-logon-registry.js';
+// ==== @byok-sdk/client dist/testing/stub-runtime-descriptor.d.ts ====
+import type { RuntimeAdapterDescriptor } from '../types.js';
+export declare const stubRuntimeDescriptor: RuntimeAdapterDescriptor;
 // ==== @byok-sdk/client dist/tool-authorization.d.ts ====
-import type { RequestOrigin } from '@byok-sdk/protocol';
 import type { AgentRef } from './agent-home.js';
 export type ToolAuthorizationMode = 'auto' | 'all';
+// support
 export type ToolFileAccess = 'read' | 'write';
-export interface ToolFileScopeRoot {
-    readonly id: string;
-    readonly path: string;
-    readonly access: ToolFileAccess;
-}
-export interface ToolFileScope {
-    readonly mode: 'home' | 'workspaces';
-    readonly roots?: readonly ToolFileScopeRoot[];
-}
 export type ToolAuthorizationLane = 'rpc' | 'prepared' | 'durable';
 export type ToolAuthorizationHomeAccess = 'writer' | 'memory-reader';
 export interface ToolAuthorizationTask {
@@ -6358,7 +6519,6 @@ export interface ToolAuthorizationTask {
     readonly agentRef?: AgentRef;
     readonly lane?: ToolAuthorizationLane;
     readonly homeAccess?: ToolAuthorizationHomeAccess;
-    readonly origin?: RequestOrigin;
 }
 export interface ToolRule {
     readonly id: string;
@@ -6380,13 +6540,8 @@ export interface ToolAuthorizationPolicy {
     readonly byRuntime?: Readonly<Record<string, ToolAuthorizationMode>>;
     readonly onAsk?: 'prompt' | 'refuse';
     readonly rules?: ToolAuthorizationRules;
-    readonly fileScope?: ToolFileScope;
 }
 export declare function parseToolAuthorizationMode(value: unknown): ToolAuthorizationMode;
-export declare class FileScopePolicyError extends TypeError {
-    readonly code: 'invalid_file_scope';
-    constructor(message: string);
-}
 export declare function parseToolAuthorizationPolicy(value: unknown): ToolAuthorizationPolicy;
 export interface ToolCall {
     readonly toolCallId: string;
@@ -6418,6 +6573,12 @@ export declare const SENSITIVE_HOME_PATHS: readonly string[];
 export declare function classifyToolCall(call: Pick<ToolCall, 'toolName' | 'input' | 'cwd' | 'mcp'>, workspace: string, home?: string, rules?: ToolAuthorizationRules, context?: {
     readonly platform?: NodeJS.Platform;
 }): ToolRisk;
+export interface HostMcpToolRule {
+    readonly server: string;
+    readonly tool: string;
+    readonly access?: 'read' | 'write' | 'high-risk';
+    readonly decision?: 'allow' | 'ask' | 'deny';
+}
 export type ToolAuthorizationDenialCode = 'tool_authorization_denied' | 'tool_authorization_unavailable';
 export type ToolAuthorizationVerdict = {
     readonly decision: 'allow';
@@ -6451,12 +6612,12 @@ export declare function createAutoToolAuthorizationGate(input: {
     readonly platform?: NodeJS.Platform;
     readonly timeoutMs: number;
     readonly onAsk?: ToolAuthorizationPolicy['onAsk'];
-    readonly origin?: RequestOrigin;
     readonly rules?: ToolAuthorizationRules;
     readonly mcpIdentities?: ReadonlyMap<string, {
         readonly server: string;
         readonly tool: string;
     }>;
+    readonly mediatedMcpServers?: ReadonlySet<string>;
     readonly onDecision?: (decision: {
         readonly call: ToolCall;
         readonly risk?: ToolRisk;
@@ -6479,10 +6640,10 @@ export interface ToolReminder {
 // ==== @byok-sdk/client dist/types.d.ts ====
 import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 import type { RuntimeEnvironment } from './runtime/environment.js';
-import type { RuntimeAccountUsage, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
+import type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
 import type { ExecutionScratch } from './daemon/retention/scratch.js';
 import type { NativeInteractionCapabilities, NativeInteractionChannel } from './native-interactions.js';
-import type { ToolAuthorizationGate, ToolAuthorizationLane } from './tool-authorization.js';
+import type { ToolAuthorizationGate } from './tool-authorization.js';
 import type { PreparedAgentMemoryMode } from '@byok-sdk/protocol';
 import type { PreparedAgentMemoryState } from './agent-memory/prepared-agent-memory.js';
 import type { ContentHash } from '@byok-sdk/core';
@@ -6540,6 +6701,7 @@ export type RuntimeDetectResult = {
     readonly rawVersion?: string;
     readonly authPresent?: boolean;
     readonly versionVerdict?: RuntimeVersionVerdict;
+    readonly subscriptionAuth?: boolean;
     readonly executablePath?: string;
     readonly executableSource?: RuntimeExecutableSource;
 } | {
@@ -6735,13 +6897,15 @@ export interface RuntimeAdapterDescriptor {
     readonly supportsServiceTierFallback?: boolean;
     readonly requiresMcpToolsetToolObservation?: boolean;
     readonly mcpToolApprovals?: boolean;
+    readonly coordinator?: 'tools-off' | 'prompt-only';
+    readonly readerResourceFolders?: boolean;
+    readonly accounts?: {
+        readonly configDirEnv: string;
+    };
     readonly mcpLoopbackGateway?: boolean;
     readonly progressMessageBoundary?: 'event' | 'session';
     readonly trajectoryEvidence?: 'event-stream';
     readonly platforms?: readonly NodeJS.Platform[];
-    readonly fileScope?: {
-        readonly lanes: readonly ToolAuthorizationLane[];
-    };
     readonly providerProfileBinding?: boolean;
 }
 export interface RuntimeAdapterPrepareInput {
@@ -6845,12 +7009,15 @@ interface RuntimeOperationStartBase {
     };
     readonly runtimeLaunch?: RuntimeLaunchResources;
     readonly mcpEnv?: Readonly<Record<string, string>>;
+    readonly resourceFolders?: readonly string[];
+    readonly disableNativeWriteTools?: boolean;
     readonly signal?: AbortSignal;
     readonly manifest: RuntimeOperationManifest;
     readonly env: NodeJS.ProcessEnv;
     readonly mcpServers?: Readonly<Record<string, McpServerConfig>>;
     readonly skills?: readonly ProjectedSkill[];
     readonly mcpToolApprovals?: Readonly<Record<string, readonly string[]>>;
+    readonly mediatedMcpServers?: ReadonlySet<string>;
     readonly mcpToolsetTools?: McpToolsetToolObservation;
     readonly approvalChannel?: ApprovalChannel;
     readonly toolAuthorization?: ToolAuthorizationGate;
@@ -6879,6 +7046,7 @@ export interface PreparedRuntimeOperation {
         env: Readonly<Record<string, string | undefined>>;
         scratch: ExecutionScratch;
         signal?: AbortSignal;
+        disableNativeWriteTools?: boolean;
         agentHome?: {
             readonly canonicalHome: string;
             readonly access: 'writer' | 'memory-reader';
@@ -6890,7 +7058,7 @@ export interface RuntimeAdapter {
     readonly descriptor: RuntimeAdapterDescriptor;
     detect(signal?: AbortSignal): Promise<RuntimeDetectResult>;
     listModels?(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
-    accountUsage?(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
+    accountUsage?(options?: RuntimeAccountUsageOptions): Promise<RuntimeAccountUsage>;
     prepare(input: RuntimeAdapterPrepareInput): Promise<RuntimeAdapterPrepareResult>;
     runtimeEnvironment(): Promise<RuntimeEnvironment>;
     projectMcpEnvironment?(env: Readonly<Record<string, string>>): Readonly<Record<string, string>>;

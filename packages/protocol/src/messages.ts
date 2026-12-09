@@ -68,9 +68,6 @@ function isWithinInlineByteLimit(value: string): boolean {
 export const RuntimeIdSchema = z.enum(RUNTIME_IDS);
 export type RuntimeId = z.infer<typeof RuntimeIdSchema>;
 
-/** Trusted Host ingress classification, carried outside task wire payloads. */
-export type RequestOrigin = 'local' | 'cloud';
-
 /**
  * The append-only pre-claim runtime-unavailable cause (#1103 D6). An unknown
  * well-formed token is accepted and kept verbatim, so a newer device can add
@@ -154,6 +151,7 @@ export const HarnessInfoSchema = z.object({
   id: HarnessIdSchema,
   version: z.string().min(1).max(128).optional(),
   authPresent: z.boolean().optional(),
+  readerResourceFolders: z.boolean().optional(),
   capabilities: RuntimeCapabilitiesSchema.extend({
     selectionModes: z.array(SelectionModeSchema).max(SelectionModeSchema.options.length)
       .refine(modes => new Set(modes).size === modes.length, 'duplicate selection mode'),
@@ -161,6 +159,8 @@ export const HarnessInfoSchema = z.object({
     effort: z.boolean(),
     serviceTier: z.boolean().optional(),
     serviceTierFallback: z.boolean().optional(),
+    /** Runs device-managed sign-ins named by `target.account` (ADR-066). */
+    accounts: z.boolean().optional(),
     byokProviderId: HarnessIdSchema.optional(),
   }).refine(caps => caps.selectionModes.includes('byok') === (caps.byokProviderId !== undefined),
     'byok requires one provider id')
@@ -382,6 +382,14 @@ export const HarnessSelectionSchema = z.discriminatedUnion('mode', [
 ]);
 export type HarnessSelection = z.infer<typeof HarnessSelectionSchema>;
 
+/**
+ * A device-managed sign-in of one harness (ADR-066): its own configuration
+ * directory on the device. Unique within the harness; an absent account names
+ * the harness's own default sign-in.
+ */
+export const RuntimeAccountIdSchema = z.uuid();
+export type RuntimeAccountId = z.infer<typeof RuntimeAccountIdSchema>;
+
 /** An offer uses device preference or explicitly names one advertised harness. */
 export const ExecutionTargetSchema = z.discriminatedUnion('lane', [
   z.strictObject({ lane: z.literal('auto') }),
@@ -392,6 +400,7 @@ export const ExecutionTargetSchema = z.discriminatedUnion('lane', [
     effort: ReasoningEffortSchema.optional(),
     serviceTier: ServiceTierSchema.optional(),
     serviceTierFallback: z.literal('default').optional(),
+    account: RuntimeAccountIdSchema.optional(),
   }).refine(target => target.serviceTierFallback === undefined || target.serviceTier !== undefined, {
     path: ['serviceTierFallback'], message: 'serviceTierFallback requires serviceTier',
   }),
@@ -407,6 +416,7 @@ export function harnessSupportsTarget(
     readonly serviceTier?: boolean;
     readonly serviceTierFallback?: boolean;
     readonly byokProviderId?: string;
+    readonly accounts?: boolean;
   } },
   target: ExecutionTarget,
 ): boolean {
@@ -417,6 +427,7 @@ export function harnessSupportsTarget(
     && (target.effort === undefined || capabilities.effort)
     && (target.serviceTier === undefined || capabilities.serviceTier === true)
     && (target.serviceTierFallback === undefined || capabilities.serviceTierFallback === true)
+    && (target.account === undefined || (capabilities.accounts === true && selection.mode !== 'byok' && selection.mode !== 'byok-profile'))
     && (selection.mode !== 'byok' || selection.providerId === capabilities.byokProviderId)
     && !harnessSelectionNeedsModel(selection, capabilities.defaultModelModes);
 }
@@ -547,6 +558,9 @@ const OFFER_FIELDS = {
 type OfferRuleInput = {
   readonly instruction?: unknown;
   readonly images?: unknown;
+  readonly coordinator?: true;
+  readonly homeAccess?: AgentHomeAccess;
+  readonly nativeSessions?: unknown;
   readonly requiredSkills?: unknown;
   readonly session: SessionSelection;
   readonly preparation?: unknown;
@@ -565,6 +579,7 @@ type OfferRuleInput = {
  *   mode.
  * - A plaintext offer that is not prepared carries an `instruction`. A sealed
  *   offer's instruction is checked by {@link sealedOfferRule}.
+ * - Only an ordinary plaintext writer offer can select coordinator mode.
  * - A fresh or prepared offer carries an `egressPolicy`; `messageEgress` needs one.
  * - A `routineRef` names an execution, so it needs a fresh session.
  *
@@ -582,6 +597,9 @@ function offerRule(payload: OfferRuleInput, ctx: z.RefinementCtx, plaintext: boo
     }
   } else if (plaintext && instruction === undefined) {
     ctx.addIssue({ code: 'custom', path: ['instruction'], message: 'an offer that is not prepared carries an instruction' });
+  }
+  if (payload.coordinator && (preparation !== undefined || payload.homeAccess !== undefined || payload.nativeSessions !== undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['coordinator'], message: 'coordinator requires an ordinary writer offer' });
   }
   if ((preparation !== undefined || session.mode === 'fresh') && egressPolicy === undefined) {
     ctx.addIssue({ code: 'custom', path: ['egressPolicy'], message: 'a fresh or prepared offer carries an egressPolicy' });
@@ -653,6 +671,7 @@ const TaskOfferPlainFields = z
     ...NO_SEALED_MEMBER,
     routineRef: z.never().optional(),
     instruction: z.union([z.string(), InstructionBlobRefSchema]).optional(),
+    coordinator: z.literal(true).optional(),
     ...OFFER_FIELDS,
   })
   .strict();
@@ -1218,7 +1237,6 @@ const OFFER_ADMISSION_DECLINE_CODES = [
   'agent_memory_commit_unavailable',
   'agent_memory_unavailable',
   'tool_authorization_unsupported',
-  'cloud_runtime_enforcement_unsupported',
   'file_scope_conflicts_with_all',
   'file_scope_unsupported',
   /** The offer names a `bot-turn-outcome.*` result contract that this build does not implement (`unknownSdkResultContract`). */
@@ -1229,7 +1247,7 @@ const OFFER_ADMISSION_DECLINE_CODES = [
  * preparation rejections and the prepared-offer refusals are referenced from
  * their own vocabularies. A code names device state: on a sealed task it
  * stays plaintext while `reason` is sealed, so no code is ever derived from
- * user content. Append-only.
+ * user content.
  *
  * The wire code is open (#1121): a well-formed code this version does not
  * know is accepted and kept verbatim, so the decline is still recorded.
@@ -1242,6 +1260,8 @@ export const DECLINE_CODES = [
   ...OFFER_ADMISSION_DECLINE_CODES,
   ...PREPARED_OFFER_DECLINE_CODES,
   ...InputPreparationRejectionReasonSchema.options,
+  'reader_session_unavailable',
+  'coordinator_unsupported',
 ] as const;
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 /**
@@ -1269,6 +1289,12 @@ const DeclineFields = z.object({
   admission: OfferAdmissionTimingsSchema.optional(),
 });
 
+function permanentOfferDecline(payload: { code?: string; retryable?: boolean }, ctx: z.RefinementCtx): void {
+  if (payload.retryable === true && (payload.code === 'reader_session_unavailable' || payload.code === 'coordinator_unsupported')) {
+    ctx.addIssue({ code: 'custom', message: `${payload.code} is non-retryable` });
+  }
+}
+
 /** A decline code as this version understands it: one it does not know reads as `unknown`, its raw token kept. */
 export type TaskDeclineCodeReading =
   | { readonly code: TaskDeclineCode }
@@ -1287,7 +1313,7 @@ export function readDeclineCode(code: string): TaskDeclineCodeReading {
 const TaskDeclinePlainPayloadSchema = DeclineFields.refine(
   (p) => !(SEALED_DECLINE_CODES as readonly unknown[]).includes(p.code) || (p.reason === p.code && p.retryable !== true),
   { message: 'a sealed code needs reason === code, not retryable' },
-);
+).superRefine(permanentOfferDecline);
 
 /**
  * daemon -> server: batch of normalized agent events.
@@ -1877,7 +1903,8 @@ export const TaskDeclineSealedPayloadSchema = DeclineFields.omit({ reason: true 
     code: z.union([z.enum(SEALED_BRANCH_DECLINE_CODES), unrecognizedToken(DECLINE_CODES)]).optional(),
     sealed: SealedTaskOutputSchema,
   })
-  .strict();
+  .strict()
+  .superRefine(permanentOfferDecline);
 
 /** daemon -> server: `task.cancelled` of a sealed task. `reason` is sealed. */
 export const TaskCancelledSealedPayloadSchema = TaskCancelledPlainPayloadSchema.omit({ reason: true })

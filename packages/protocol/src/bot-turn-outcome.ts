@@ -7,6 +7,9 @@ import { ROUTINE_DAYS_OF_WEEK, type RoutineDayOfWeek } from './routine-schedule.
 
 export { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract };
 
+/** Maximum Host-offered available provider entries in a Turn outcome enum (ADR-064 D4, D7.6). */
+export const PROVIDER_ENUM_MAX = 16;
+
 /** Code-point and item caps for Bot turn outcomes. */
 export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   delegateMaxItems: 2,
@@ -16,9 +19,23 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   openThreadMaxItems: 4,
   threadTitleMaxLength: 80,
   threadRequestMaxLength: 1_000,
+  /** Non-blank selection rationale on `open_thread` and `retarget_thread`. */
+  threadReasonMaxLength: 80,
+  /** Maximum Host-offered available providers in `open_thread` and `retarget_thread` enums. */
+  providerEnumMaxItems: PROVIDER_ENUM_MAX,
+  /** Maximum `message_thread` actions in one coordinator outcome. */
+  messageThreadMaxItems: 4,
+  /** Maximum code points of one `message_thread` body. */
+  messageThreadTextMaxLength: 1_000,
+  /** Maximum `resolve_thread` actions in one outcome. */
+  resolveThreadMaxItems: 4,
+  /** Maximum `retitle_thread` actions in one coordinator outcome. */
+  retitleThreadMaxItems: 4,
+  /** Maximum `retarget_thread` actions in one coordinator outcome. */
+  retargetThreadMaxItems: 4,
   forwardToThreadMaxItems: 4,
-  /** The Host enumerates at most this many target threads: the Bot's most recently active open threads. */
-  forwardTargetsMaxItems: 8,
+  /** The Host enumerates at most this many target threads in the shared thread-overview enum (ADR-057 D5, D7). */
+  threadTargetsMaxItems: 16,
   forwardNoteMaxLength: 300,
   reactMaxItems: 3,
   /** The Host enumerates at most this many human input messageRefs of the Turn's own thread. */
@@ -31,6 +48,8 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   askUserOptionsMaxItems: 6,
   askUserOptionIdMaxLength: 24,
   askUserOptionLabelMaxLength: 80,
+  /** Maximum code points of an optional per-option `consequence` on `ask_user` `single_choice`. */
+  askUserOptionConsequenceMaxLength: 200,
   confirmableActionMaxItems: 1,
   confirmableSummaryMaxLength: 300,
   confirmableDraftMaxBytes: 16_384,
@@ -77,7 +96,7 @@ export class BotTurnOutcomeSchemaError extends Error {
 /**
  * Field types, ranges and enums only. The combinations (daysOfWeek and
  * dayOfMonth never together, month needs dayOfMonth), repeated days and
- * dates a month never has are bot-turn-outcome.v2 contract rules
+ * dates a month never has are bot-turn-outcome.v3 contract rules
  * (checkRoutineSchedule).
  */
 function schedule(timeZones: NonEmptyIds): ResultSchema {
@@ -98,34 +117,76 @@ function roomFields(members: NonEmptyIds): Record<string, ResultSchema> {
   };
 }
 
+function checkThreadTargets(threadIds: NonEmptyIds): void {
+  if (threadIds.length > L.threadTargetsMaxItems) {
+    throw new BotTurnOutcomeSchemaError('not-subset', `thread targets are at most ${L.threadTargetsMaxItems}`);
+  }
+}
+function checkProviderTargets(providers: NonEmptyIds): void {
+  if (providers.length > PROVIDER_ENUM_MAX) {
+    throw new BotTurnOutcomeSchemaError('not-subset', `provider targets are at most ${PROVIDER_ENUM_MAX}`);
+  }
+}
+
 /**
  * Every id is a Host-filled enum. New objects use Host-offered localId slots
  * (e.g. "new_bot_1"), so a same-outcome reference is also an enum member.
  */
 export const botTurnOutcomeFragments = {
   /**
-   * `to` lists this Bot first: delegating to yourself is a continuation. The contract refuses a repeated `to`. `title` names
-   * the B-side `delegation` thread; a continuation ignores it.
+   * Host-offered delegation targets (other Bots on a coordinator Turn; this Bot only for self-continuation on a worker thread).
+   * The contract refuses a repeated `to`. `title` names the B-side `delegation` thread; a continuation ignores it.
    */
   delegate(o: { to: NonEmptyIds }): ResultSchema {
     return list(closed({ to: oneOfIds(o.to), title: text(L.delegateTitleMaxLength), request: text(L.delegateRequestMaxLength) },
       ['to', 'title', 'request']), L.delegateMaxItems);
   },
-  /** New threads of this Bot. `localIds` are Host slots. The contract refuses a repeated localId. */
-  openThread(o: { localIds: NonEmptyIds }): ResultSchema {
-    return list(closed({ localId: oneOfIds(o.localIds), title: text(L.threadTitleMaxLength), request: text(L.threadRequestMaxLength) },
-      ['localId', 'title', 'request']), L.openThreadMaxItems);
+  /** New worker threads of this Bot. `localIds` are Host slots; `providers` are at most PROVIDER_ENUM_MAX. The contract refuses a repeated localId. */
+  openThread(o: { localIds: NonEmptyIds; providers: NonEmptyIds }): ResultSchema {
+    checkProviderTargets(o.providers);
+    return list(closed({
+      localId: oneOfIds(o.localIds),
+      title: text(L.threadTitleMaxLength),
+      request: text(L.threadRequestMaxLength),
+      provider: oneOfIds(o.providers),
+      reason: text(L.threadReasonMaxLength),
+    }, ['localId', 'title', 'request', 'provider', 'reason']), L.openThreadMaxItems);
+  },
+  /** Coordinator-only. Sends a message to open threads (`threadIds` at most threadTargetsMaxItems). The contract refuses a repeated threadId. */
+  messageThread(o: { threadIds: NonEmptyIds }): ResultSchema {
+    checkThreadTargets(o.threadIds);
+    return list(closed({ threadId: oneOfIds(o.threadIds), text: text(L.messageThreadTextMaxLength) },
+      ['threadId', 'text']), L.messageThreadMaxItems);
   },
   /**
-   * Owner-input Turns only. `messageRefs` are the input ids of this Turn; `threadIds` are at most forwardTargetsMaxItems
+   * Coordinator owner-input Turns only. `messageRefs` are the input ids of this Turn; `threadIds` are at most threadTargetsMaxItems
    * open threads of this Bot. The contract refuses a repeated (messageRef, threadId) pair.
    */
   forwardToThread(o: { messageRefs: NonEmptyIds; threadIds: NonEmptyIds }): ResultSchema {
-    if (o.threadIds.length > L.forwardTargetsMaxItems) {
-      throw new BotTurnOutcomeSchemaError('not-subset', `forward targets are at most ${L.forwardTargetsMaxItems}`);
-    }
+    checkThreadTargets(o.threadIds);
     return list(closed({ messageRef: oneOfIds(o.messageRefs), threadId: oneOfIds(o.threadIds), note: text(L.forwardNoteMaxLength) },
       ['messageRef', 'threadId']), L.forwardToThreadMaxItems);
+  },
+  /** Closes eligible non-main, non-routine/watch threads (`threadIds` at most threadTargetsMaxItems). The contract refuses a repeated threadId. */
+  resolveThread(o: { threadIds: NonEmptyIds }): ResultSchema {
+    checkThreadTargets(o.threadIds);
+    return list(closed({ threadId: oneOfIds(o.threadIds) }, ['threadId']), L.resolveThreadMaxItems);
+  },
+  /** Coordinator-only. Renames open non-main threads (`threadIds` at most threadTargetsMaxItems). The contract refuses a repeated threadId. */
+  retitleThread(o: { threadIds: NonEmptyIds }): ResultSchema {
+    checkThreadTargets(o.threadIds);
+    return list(closed({ threadId: oneOfIds(o.threadIds), title: text(L.threadTitleMaxLength) },
+      ['threadId', 'title']), L.retitleThreadMaxItems);
+  },
+  /** Coordinator-only. Changes the provider of open non-main threads (`threadIds` at most threadTargetsMaxItems, `providers` at most PROVIDER_ENUM_MAX). The contract refuses a repeated threadId. */
+  retargetThread(o: { threadIds: NonEmptyIds; providers: NonEmptyIds }): ResultSchema {
+    checkThreadTargets(o.threadIds);
+    checkProviderTargets(o.providers);
+    return list(closed({
+      threadId: oneOfIds(o.threadIds),
+      provider: oneOfIds(o.providers),
+      reason: text(L.threadReasonMaxLength),
+    }, ['threadId', 'provider', 'reason']), L.retargetThreadMaxItems);
   },
   /**
    * Human (owner) input messages of the Turn's own thread. `messageRefs` are at most reactTargetsMaxItems refs offered by
@@ -143,17 +204,25 @@ export const botTurnOutcomeFragments = {
   statusNote(): ResultSchema {
     return text(L.statusNoteMaxLength);
   },
-  /** Owner-authorized Main Bot turns only. The Host lists open delegations. The contract refuses a repeated delegationId. */
+  /** Open delegations the Bot may cancel (the Bot's own open delegations in this thread, plus team delegations on an owner-authorized Main Bot main Turn). The contract refuses a repeated delegationId. */
   cancelDelegation(o: { delegationIds: NonEmptyIds }): ResultSchema {
     return list(closed({ delegationId: oneOfIds(o.delegationIds) }, ['delegationId']), L.cancelDelegationMaxItems);
   },
   askUser(): ResultSchema {
     const question = text(L.askUserQuestionMaxLength);
-    const option = closed({ id: text(L.askUserOptionIdMaxLength), label: text(L.askUserOptionLabelMaxLength) }, ['id', 'label']);
+    const option = closed({
+      id: text(L.askUserOptionIdMaxLength),
+      label: text(L.askUserOptionLabelMaxLength),
+      consequence: text(L.askUserOptionConsequenceMaxLength),
+    }, ['id', 'label']);
     return { oneOf: [
       closed({ question, answerKind: { const: 'text' } }, ['question', 'answerKind']),
-      closed({ question, answerKind: { const: 'single_choice' },
-        options: { type: 'array', minItems: 2, maxItems: L.askUserOptionsMaxItems, items: option } }, ['question', 'answerKind', 'options']),
+      closed({
+        question,
+        answerKind: { const: 'single_choice' },
+        options: { type: 'array', minItems: 2, maxItems: L.askUserOptionsMaxItems, items: option },
+        recommended: text(L.askUserOptionIdMaxLength),
+      }, ['question', 'answerKind', 'options', 'recommended']),
     ] };
   },
   /** One branch per Host action; each draft needs a finite bound of at most confirmableDraftMaxBytes. */
@@ -231,7 +300,8 @@ export const botTurnOutcomeFragments = {
 export type BotTurnOutcomeKind =
   | 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine'
   | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note'
-  | 'open_thread' | 'forward_to_thread' | 'react' | 'status_note';
+  | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread'
+  | 'react' | 'status_note';
 
 /**
  * Host composition: pick fragments, freeze the result in the offer. Refuses a
@@ -268,18 +338,23 @@ export function composeBotTurnOutcomeSchema(
 export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind, ResultSchema>>>;
 
 export interface DelegateAction { readonly to: string; readonly title: string; readonly request: string }
-export interface OpenThreadAction { readonly localId: string; readonly title: string; readonly request: string }
+export interface OpenThreadAction { readonly localId: string; readonly title: string; readonly request: string; readonly provider: string; readonly reason: string }
+export interface MessageThreadAction { readonly threadId: string; readonly text: string }
 export interface ForwardToThreadAction { readonly messageRef: string; readonly threadId: string; readonly note?: string }
+export interface ResolveThreadAction { readonly threadId: string }
+export interface RetitleThreadAction { readonly threadId: string; readonly title: string }
+export interface RetargetThreadAction { readonly threadId: string; readonly provider: string; readonly reason: string }
 export interface ReactAction { readonly messageRef: string; readonly emoji: string }
 export interface CancelDelegationAction { readonly delegationId: string }
+export interface AskUserOption { readonly id: string; readonly label: string; readonly consequence?: string }
 export type AskUserAction =
   | { readonly question: string; readonly answerKind: 'text' }
   | { readonly question: string; readonly answerKind: 'single_choice';
-      readonly options: readonly { readonly id: string; readonly label: string }[] };
+      readonly options: readonly AskUserOption[]; readonly recommended: string };
 export interface ConfirmableAction<Draft = unknown> { readonly action: string; readonly summary: string; readonly draft: Draft }
 /**
  * No day field: every day. daysOfWeek and dayOfMonth never appear together;
- * month needs dayOfMonth. The bot-turn-outcome.v2 contract enforces this, so
+ * month needs dayOfMonth. The bot-turn-outcome.v3 contract enforces this, so
  * an outcome that passed validateResultOutcome has this type.
  */
 export type RoutineScheduleFields =
@@ -320,7 +395,11 @@ export interface BotTurnOutcome {
   readonly update_room?: readonly UpdateRoomAction[];
   readonly team_note?: TeamNoteAction;
   readonly open_thread?: readonly OpenThreadAction[];
+  readonly message_thread?: readonly MessageThreadAction[];
   readonly forward_to_thread?: readonly ForwardToThreadAction[];
+  readonly resolve_thread?: readonly ResolveThreadAction[];
+  readonly retitle_thread?: readonly RetitleThreadAction[];
+  readonly retarget_thread?: readonly RetargetThreadAction[];
   readonly react?: readonly ReactAction[];
   readonly status_note?: string;
 }

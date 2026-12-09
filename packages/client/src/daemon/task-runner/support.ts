@@ -340,6 +340,7 @@ export interface OfferRuntimeInput {
   readonly requiredToolsets: readonly string[] | undefined;
   readonly resolvedMcp: ReturnType<TaskRunner['resolveMcpServers']> | undefined;
   readonly resolvedSkills: NonNullable<ReturnType<TaskRunner['admitOfferLimits']>>['resolvedSkills'];
+  readonly localOptions: NonNullable<ReturnType<TaskRunner['admitOfferLimits']>>['localOptions'];
   readonly blobAbort: AbortController;
 }
 

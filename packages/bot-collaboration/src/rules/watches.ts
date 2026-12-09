@@ -1,6 +1,6 @@
-import { BOT_WATCH_MAX, checkWatchConfig, projectWatchUsage, WATCH_ACTIONS, watchDraftSchemas, type WatchAction, type WatchCatalog, type WatchCondition,
-  type WatchConfig, type WatchDryRunResult, type WatchHealth, type WatchInboxHit, type WatchRunStatus, type WatchSourceDescriptor,
-  type WatchUsageProjection } from '@byok-sdk/protocol/watch';
+import { BOT_WATCH_MAX, checkWatchConfig, checkWatchPushFanout, projectWatchUsage, WATCH_ACTIONS, WATCH_ROUTES, watchDraftSchemas, type WatchAction,
+  type WatchCatalog, type WatchCondition, type WatchConfig, type WatchDryRunResult, type WatchHealth, type WatchInboxHit, type WatchPullConfig,
+  type WatchRunStatus, type WatchSourceDescriptor, type WatchUsageProjection } from '@byok-sdk/protocol/watch';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { addTurn, json, type Card, type Json, type Rejection, type Turn, type TurnsState } from './turn.js';
 import type { Publish } from './delegation.js';
@@ -10,7 +10,7 @@ import type { ConfirmableSpec } from './schema.js';
 /**
  * K8 watches as pure rules (ADR-059). A watch is a K8 record, not a K4 routine (D1): its check calendar lives only in the
  * user's Worker, and K8 holds the configuration's authority. A hit enters K8 only through `recordWatchHits` (D13) and
- * becomes a `watch` Turn in the watch's standing thread that can only reply and ask (D7).
+ * becomes a `watch` Turn in the watch's standing thread that can reply, ask the owner, or open an analysis thread (D7).
  */
 
 /** The ContextPack connection states (D9). `unsupported`: a Topology H Host (D6). */
@@ -40,13 +40,20 @@ export interface WatchCheck {
   id: string; turnId: string; taskId: string; action: 'watch_create' | 'watch_update'; summary: string; draft: Json;
   watchId: string; version: number; config: WatchConfig;
 }
+export interface WatchPullPreview {
+  value: number; asOf: number; checkedAt: number; satisfied: boolean; nextCheckAt: number | null; usage: WatchUsageProjection;
+}
+export interface WatchPushPreview {
+  pushPath: string; vendor: string; usage: WatchUsageProjection;
+}
+export type WatchCardPreview = WatchPullPreview | WatchPushPreview;
 /** What a confirmed watch card makes the connector write: the Worker copy of `(watchId, version)` (D1). */
 export interface WatchCard {
   watchId: string; version: number; config: WatchConfig; state: WatchState;
   /** The watch's standing thread: the card result links to it (D9). */
   threadId: string;
-  /** Create and update: the dry run and the usage estimate the card shows (D9, D10). */
-  preview?: { value: number; asOf: number; checkedAt: number; satisfied: boolean; nextCheckAt: number | null; usage: WatchUsageProjection };
+  /** Create and update: pull dry-run + usage estimate (ADR-059 D9/D10), or push endpoint path + usage disclaimer (ADR-063 O3). */
+  preview?: WatchCardPreview;
 }
 export interface WatchesState {
   rows: Record<string, Watch>;
@@ -91,7 +98,7 @@ export class WatchError extends Error {
   constructor(readonly code: WatchErrorCode, readonly reason: string = code) { super(reason); this.name = 'WatchError'; }
 }
 export type WatchErrorCode = 'watch_not_connected' | 'watch_not_enabled' | 'watch_upgrade_needed' | 'watch_topology_unsupported' | 'watch_not_found' | 'watch_limit'
-  | 'watch_state' | 'watch_secret_missing' | 'watch_dry_run_failed' | 'watch_open' | 'watch_config_invalid' | 'watch_source_unknown'
+  | 'watch_push_fanout_limit' | 'watch_state' | 'watch_secret_missing' | 'watch_dry_run_failed' | 'watch_open' | 'watch_config_invalid' | 'watch_source_unknown'
   | 'watch_params_invalid' | 'watch_every_invalid' | 'watch_window_invalid';
 /** The code a Topology H Host refuses with (D6). */
 export const WATCH_TOPOLOGY_UNSUPPORTED = 'watch_topology_unsupported';
@@ -147,10 +154,51 @@ function pendingCreates(state: WatchStateRows, botId: string): number {
   return checks.length + cards.length;
 }
 
+const isPullConfig = (config: WatchConfig): config is WatchPullConfig => config.every !== undefined;
+
+const samePushTarget = (a: Pick<WatchConfig, 'source'>, b: Pick<WatchConfig, 'source'>): boolean =>
+  a.source.id === b.source.id
+  && Object.keys(a.source.params).length === Object.keys(b.source.params).length
+  && Object.entries(a.source.params).every(([name, value]) => b.source.params[name] === value);
+
+/** Enforces `WATCH_PUSH_FANOUT_MAX` across distinct watch ids in live rows, checks and active cards (ADR-063 O7). */
+function enforcePushFanout(
+  state: WatchStateRows,
+  target: WatchConfig,
+  excludeWatchId: string,
+  options: { readonly confirmedCardsOnly?: boolean; readonly excludeCardId?: string } = {},
+): void {
+  const peers = new Map<string, WatchConfig>();
+  const record = (watchId: string, config: WatchConfig) => {
+    if (watchId !== excludeWatchId && (!peers.has(watchId) || samePushTarget(config, target))) {
+      peers.set(watchId, config);
+    }
+  };
+  for (const row of Object.values(watchesOf(state).rows)) {
+    if (row.state !== 'removed') record(row.id, row.config);
+  }
+  if (!options.confirmedCardsOnly) {
+    for (const check of Object.values(watchesOf(state).checks)) record(check.watchId, check.config);
+  }
+  for (const card of Object.values(state.cards)) {
+    if (
+      card.id !== options.excludeCardId
+      && card.watch
+      && !card.conclusion
+      && card.watch.state !== 'removed'
+      && (options.confirmedCardsOnly ? card.state === 'confirmed' : card.state === 'pending' || card.state === 'confirmed')
+    ) {
+      record(card.watch.watchId, card.watch.config);
+    }
+  }
+  if (checkWatchPushFanout(target, peers.values()) !== null) throw new WatchError('watch_push_fanout_limit');
+}
+
 /**
- * D9: the Host's step for one `watch_*` outcome item, inside the outcome transaction. A create or update passes the config
- * check, the Bot limit and the secret check here, and waits as a `WatchCheck` for its dry run. Pause, resume and remove
- * become a card at once, which this returns. Throws `WatchError` to refuse; the outcome records it as a rejected action.
+ * ADR-059 D9, ADR-063 O3/O7: the Host's step for one `watch_*` outcome item, inside the outcome transaction. A pull create
+ * or update passes the config check, the Bot limit and the secret check here, and waits as a `WatchCheck` for its dry run.
+ * A signed-push create or update checks `WATCH_PUSH_FANOUT_MAX`, skips dry run and becomes a card at once. Pause, resume and
+ * remove become a card at once. Throws `WatchError` to refuse; the outcome records it as a rejected action.
  */
 export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, index: number, item: { action: string; summary: string; draft: Json },
   context: WatchContext | undefined, now: number, publish: Publish): Card | undefined {
@@ -159,7 +207,7 @@ export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, 
   const id = hash([taskId, 'confirmable_action', index]);
   const draft = (item.draft ?? {}) as { watchId?: unknown; config?: unknown };
   if (item.action === 'watch_create' || item.action === 'watch_update') {
-    const { config } = checkedConfig(draft.config, ctx);
+    const { config, source } = checkedConfig(draft.config, ctx);
     let watchId: string, version: number;
     if (item.action === 'watch_create') {
       if (liveWatches(state, turn.botId).length + pendingCreates(state, turn.botId) >= BOT_WATCH_MAX) throw new WatchError('watch_limit');
@@ -167,6 +215,18 @@ export function proposeWatch(state: WatchStateRows, turn: Turn, taskId: string, 
     } else {
       const row = ownWatch(state, turn.botId, draft.watchId);
       watchId = row.id; version = row.version + 1;
+    }
+    if (source.channel.mode === 'signed_vendor_push') {
+      enforcePushFanout(state, config, watchId);
+      const usage = watchUsage(state, ctx.catalog, watchId, config);
+      return addCard(state, {
+        id, turnId: turn.id, action: { action: item.action, summary: item.summary, draft: item.draft }, state: 'pending',
+        expiresAt: now + 86_400_000,
+        watch: {
+          watchId, version, config, state: 'active', threadId: watchThreadId(turn.botId, watchId),
+          preview: { pushPath: `${WATCH_ROUTES.push}/${source.id}`, vendor: source.channel.vendor, usage },
+        },
+      }, publish);
     }
     watchesOf(state).checks[id] = { id, turnId: turn.id, taskId, action: item.action, summary: item.summary, draft: item.draft, watchId, version, config };
     return undefined;
@@ -221,13 +281,18 @@ export function settleWatchCheck(state: WatchStateRows, checkId: string, result:
     throw error;
   }
 }
-/** D9: a confirmed `watch_create` that would put the Bot over its limit is refused at the decision, before any Worker write. */
+/** D9, ADR-063 O7: a confirmed watch card that would exceed `BOT_WATCH_MAX` or `WATCH_PUSH_FANOUT_MAX` is refused before any Worker write. */
 export function admitWatchDecision(state: WatchStateRows, card: Card): void {
-  if (card.action.action !== 'watch_create' || !card.watch) return;
-  const botId = state.turns[card.turnId]!.botId;
-  const confirmed = Object.values(state.cards).filter(row => row.id !== card.id && row.watch && row.action.action === 'watch_create' && row.state === 'confirmed'
-    && !row.conclusion && state.turns[row.turnId]?.botId === botId).length;
-  if (liveWatches(state, botId).length + confirmed >= BOT_WATCH_MAX) throw new WatchError('watch_limit');
+  if (!card.watch) return;
+  if (card.action.action === 'watch_create') {
+    const botId = state.turns[card.turnId]!.botId;
+    const confirmed = Object.values(state.cards).filter(row => row.id !== card.id && row.watch && row.action.action === 'watch_create' && row.state === 'confirmed'
+      && !row.conclusion && state.turns[row.turnId]?.botId === botId).length;
+    if (liveWatches(state, botId).length + confirmed >= BOT_WATCH_MAX) throw new WatchError('watch_limit');
+  }
+  if ((card.action.action === 'watch_create' || card.action.action === 'watch_update') && !isPullConfig(card.watch.config)) {
+    enforcePushFanout(state, card.watch.config, card.watch.watchId, { confirmedCardsOnly: true, excludeCardId: card.id });
+  }
 }
 
 /**
@@ -300,7 +365,7 @@ export function watchRequest(watch: Watch, source: WatchSourceDescriptor | undef
     `Hits, oldest first:`,
     ...lines,
     `Data as of ${watchTime(last.asOf, tz)}. State this data time in your reply.`,
-    'This Turn can only reply and ask the owner. If something should be done about it, ask the owner with ask_user.',
+    'This Turn can reply, ask the owner with ask_user, or open an analysis thread with open_thread.',
   ].join('\n');
 }
 
@@ -389,26 +454,40 @@ export function materializeWatchTurns(state: WatchStateRows, facts: WatchHitFact
   }
 }
 
-/** The `watches` section of a ContextPack (D9): connection, catalog summary with secret states, and this Bot's watches. */
+/** The `watches` section of a ContextPack (ADR-059 D9, ADR-063 D1): connection, catalog summary with channel & secret states, and this Bot's watches. */
 export function watchContextPack(state: { watches?: WatchesState }, botId: string, context: WatchContext) {
   const status = new Map((context.status?.watches ?? []).map(row => [row.watchId, row]));
   return {
     connection: context.connection,
-    sources: context.catalog.map(({ id, label, unit, tz, channel, params, secrets }) => ({
-      id, label, unit,
-      ...(channel.mode === 'do_alarm_pull' ? {
-        cadence: channel.cadence,
-        ...(channel.release === undefined ? {} : { release: channel.release }),
-        calendar: { tz, days: channel.calendar.days, sessions: channel.calendar.sessions },
-      } : {}),
-      params, secrets: secrets.map(name => ({ name, state: context.secrets[name] ?? 'missing' })),
+    sources: context.catalog.map(source => ({
+      id: source.id,
+      label: source.label,
+      unit: source.unit,
+      tz: source.tz,
+      channel: source.channel.mode === 'do_alarm_pull'
+        ? {
+            mode: 'do_alarm_pull' as const,
+            cadence: source.channel.cadence,
+            ...(source.channel.release === undefined ? {} : { release: source.channel.release }),
+            calendar: { days: source.channel.calendar.days, sessions: source.channel.calendar.sessions },
+          }
+        : {
+            mode: 'signed_vendor_push' as const,
+            vendor: source.channel.vendor,
+          },
+      params: source.params,
+      secrets: source.secrets.map(name => ({ name, state: context.secrets[name] ?? 'missing' })),
     })),
     watches: liveWatches(state, botId).map(row => {
       const run = status.get(row.id);
-      return { id: row.id, threadId: row.threadId, title: row.config.title, version: row.version, state: row.state, source: row.config.source,
-        condition: row.config.condition, every: row.config.every, window: row.config.window, sustain: row.config.sustain, cooldown: row.config.cooldown,
+      return {
+        id: row.id, threadId: row.threadId, title: row.config.title, version: row.version, state: row.state, source: row.config.source,
+        condition: row.config.condition,
+        ...(isPullConfig(row.config) ? { every: row.config.every, window: row.config.window } : {}),
+        sustain: row.config.sustain, cooldown: row.config.cooldown,
         ...(run && run.version === row.version ? { status: { health: run.health, lastValue: run.lastValue, lastAsOf: run.lastAsOf, lastCheckedAt: run.lastCheckedAt,
-          nextCheckAt: run.nextCheckAt, lastError: run.lastError, pendingHits: run.pendingHits, readAt: context.status!.readAt } } : {}) };
+          nextCheckAt: run.nextCheckAt, lastError: run.lastError, pendingHits: run.pendingHits, readAt: context.status!.readAt } } : {}),
+      };
     }),
   };
 }

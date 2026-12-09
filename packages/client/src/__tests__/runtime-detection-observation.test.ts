@@ -136,6 +136,7 @@ else if (arg === 'login') console.log('Logged in using ChatGPT');`);
     expect(calls.map((call) => call.argv.join(' '))).toEqual([
       '--version', 'auth status --json',
       '--version', 'app-server --help', 'login status',
+      'app-server -c features.plugins=false -c features.memories=false --listen stdio://',
       '--version',
     ]);
     for (const call of calls) expect(call).toMatchObject({ flagged: [], user: 'synthetic-user-value' });

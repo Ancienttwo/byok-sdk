@@ -1,6 +1,7 @@
 // `TaskRunner` members that select the runtime adapter and prepare its
 // operation for an offer (see ./support.ts for how a member module runs).
 import path from 'node:path';
+import { accountEnvironment } from '../../runtime/runtime-readers.js';
 import { projectResolvedSkills } from '../skill-projection.js';
 import { PathMutationGateBusyError } from '../../util/path-mutation-gate.js';
 import { awaitAdmission } from '../admission-wait.js';
@@ -18,11 +19,14 @@ import { recordProbedToolsets } from '../toolset-registry.js';
 import { bindMcpToolsetServerObservation, type McpToolsetServerObservation } from '../../mcp/observation.js';
 import type { PickResult, OfferPhaseContext, OfferRuntimeInput, RuntimeRequirements } from './support.js';
 import { outboundErrorMessage } from '../outbound-error.js';
-import { DEFAULT_RUNTIME_PREFERENCE, orderByPreference, unmetRequirements, requirementPhrases, runtimeTaskInput, errorMessage } from './support.js';
+import { DEFAULT_RUNTIME_PREFERENCE, orderByPreference, unmetRequirements, requirementPhrases, runtimeTaskInput, errorMessage, taskTearingDown } from './support.js';
 import type { TaskRunner } from '../task-runner.js';
 import { mcpHubContextFile } from './mcp-contexts.js';
 import { MCP_HUB_SERVER_INFO, MCP_HUB_SERVER_NAME, MCP_HUB_TOOLS } from '../../mcp/hub/protocol.js';
-import { matchSearchRuntimeEvidence } from '../search-runtime-qualification.js';
+import { matchSearchRuntimeEvidence, projectSearchMcpEnvironment } from '../search-runtime-qualification.js';
+import type { McpServerToolCall } from '../../mcp-server/index.js';
+import type { ToolAuthorizationVerdict } from '../../tool-authorization.js';
+import { createHostMcpPermissions } from './host-mcp-permissions.js';
 import { MCP_SERVER_SUPPORTED_PROTOCOL_VERSIONS } from '../../mcp-server/index.js';
 
 const SEARCH_UNAVAILABLE_REASON = 'MCP search exposure is unavailable on this device for the requested runtime or version';
@@ -31,7 +35,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   const { taskId, decline, admissionWithdrawn } = phase;
   const {
     payload, agentRef, preparation, preparedMemorySelected, ordinaryMemoryMode, ordinaryMemoryMcp, messageRequirement, terminalProjection,
-    readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, blobAbort,
+    readerAttempt, requiredToolsets, resolvedMcp, resolvedSkills, localOptions, blobAbort,
   } = input;
   const offered = runtimeTaskInput(payload);
   // `auto` leaves the pick to device preference. A native-sessions offer
@@ -46,7 +50,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     pick = await this['pickAdapter'](
       target,
       {
-        mcpToolsets: requiredToolsets !== undefined
+        mcpToolsets: resolvedMcp?.ok === true
           || (preparation === undefined && (messageRequirement !== undefined || terminalProjection?.mode === 'result-document'))
           || requiresAgentMemoryMcp || preparedMemorySelected,
         skills: resolvedSkills !== undefined,
@@ -72,6 +76,49 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       ...(pick.runtimeUnavailable === undefined ? {} : { runtimeUnavailable: pick.runtimeUnavailable }),
     });
     return undefined;
+  }
+  const coordinator = payload.coordinator ? pick.descriptor.coordinator : undefined;
+  if (payload.coordinator && coordinator === undefined) {
+    decline({ reason: `runtime ${pick.descriptor.id} does not support coordinator offers`,
+      retryable: false, code: 'coordinator_unsupported' });
+    return undefined;
+  }
+  const disableNativeWriteTools = coordinator === 'tools-off';
+  const { resourceFolders } = localOptions;
+  if (resourceFolders.length > 0 && (!readerAttempt || preparation !== undefined || pick.descriptor.readerResourceFolders !== true)) {
+    decline({ reason: `runtime ${pick.descriptor.id} cannot run this offer with reader resource folders`,
+      retryable: false, code: 'unsupported_input' });
+    return undefined;
+  }
+  let hostMcpPermissions: ReturnType<typeof createHostMcpPermissions> | undefined;
+  let authorizeActiveMcpCall: ((server: string, call: McpServerToolCall) => Promise<ToolAuthorizationVerdict>) | undefined;
+  const mediateMcp = resolvedMcp?.ok === true && (readerAttempt || disableNativeWriteTools || localOptions.mcpToolRules !== undefined);
+  if (mediateMcp && (preparation !== undefined || payload.nativeSessions !== undefined || pick.descriptor.mcpLoopbackGateway !== true)) {
+    decline({ reason: `runtime ${pick.descriptor.id} cannot enforce Host MCP permissions for this offer`,
+      retryable: false, code: 'tool_authorization_unsupported' });
+    return undefined;
+  }
+  const gatewayApprovals = !mediateMcp && preparation === undefined && pick.descriptor.mcpLoopbackGateway === true
+    && pick.descriptor.mcpToolApprovals !== true ? mcpToolApprovals : undefined;
+  if (mediateMcp || gatewayApprovals !== undefined) {
+    try {
+      const readerDefaultContextServers = new Set<string>();
+      if (readerAttempt && resolvedMcp?.ok) {
+        for (const [server, toolset] of resolvedMcp.toolsetIdByServer) {
+          if (resolvedMcp.taskContextServers.has(server) && this['deps'].readerToolsetDefaults?.includes(toolset)) {
+            readerDefaultContextServers.add(server);
+          }
+        }
+      }
+      const rules = localOptions.mcpToolRules ?? Object.entries(gatewayApprovals ?? {}).flatMap(([server, tools]) =>
+        tools.map(tool => ({ server, tool, decision: 'allow' as const })));
+      // Coordinator offers expose only Host-classified read tools.
+      hostMcpPermissions = createHostMcpPermissions(rules, disableNativeWriteTools,
+        (summary, signal) => this.requestApproval(taskId, summary, signal, 'tool-authorization'), readerDefaultContextServers);
+    } catch {
+      decline({ reason: 'Host MCP tool rules are invalid', retryable: false, code: 'invalid_request' });
+      return undefined;
+    }
   }
   if (resolvedMcp?.ok === true && pick.descriptor.mcpLoopbackGateway !== true
     && Object.values({ ...resolvedMcp.servers, ...resolvedMcp.searchServers }).some(isMcpHttpServerConfig)) {
@@ -107,9 +154,18 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
   // admission, so the admission-time MCP probes below see exactly what the
   // runtime path sees. One computation, both phases. A failed login-shell
   // capture leaves no environment to run in: a scratch-free decline.
+  // ADR-066 D4: a named account runs from its own configuration directory; an account this device does not hold is
+  // refused, never replaced by another sign-in.
+  const account = target.lane === 'harness' ? target.account : undefined;
+  const accountConfigDir = account === undefined ? undefined : this['deps'].accountConfigDir?.(pick.descriptor.id, account);
+  if (account !== undefined && accountConfigDir === undefined) {
+    decline({ reason: `account_unavailable: runtime "${pick.descriptor.id}" has no account ${account} on this device`, retryable: false, code: 'bad_request' });
+    return undefined;
+  }
   let runtimeEnv: Record<string, string>;
   try {
     ({ env: runtimeEnv } = await pick.adapter.runtimeEnvironment());
+    runtimeEnv = accountEnvironment(pick.adapter, runtimeEnv, accountConfigDir);
   } catch (error) {
     if (!(error instanceof RuntimeEnvironmentUnavailableError)) throw error;
     decline({
@@ -158,7 +214,13 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     }
     if (admissionWithdrawn()) return undefined;
   }
-  const env = { ...runtimeEnv, ...scratch.env };
+  const env: Record<string, string> = { ...runtimeEnv, ...scratch.env };
+  const cfDir = localOptions.cloudflareCli?.binDir;
+  if (cfDir !== undefined) {
+    const pathKey = process.platform === 'win32'
+      ? Object.keys(env).find(name => name.toUpperCase() === 'PATH') ?? 'PATH' : 'PATH';
+    env[pathKey] = env[pathKey] ? `${cfDir}${path.delimiter}${env[pathKey]}` : cfDir;
+  }
   const mcpEnv = pick.adapter.projectMcpEnvironment?.(env) ?? env;
   if (resolvedMcp?.ok && resolvedMcp.taskContextServers.size > 0 && this['deps'].prepareHostTaskContext) {
     await this['deps'].prepareHostTaskContext(taskId, blobAbort.signal);
@@ -233,21 +295,32 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     }
   }
   const gatewayWrapped = new Set<string>();
+  const privateSearchEnv = searchExposure && mediateMcp
+    ? projectSearchMcpEnvironment(this['deps'].mcpSearch?.projectEnvironment?.(pick.descriptor.id, mcpEnv) ?? mcpEnv) : undefined;
+  const mediatedMcpServers = new Set<string>();
   if (preparation === undefined && resolvedMcp?.ok === true && pick.descriptor.mcpLoopbackGateway === true && taskMcpServers !== undefined) {
     const upstreams: Record<string, McpLoopbackGatewayUpstream> = {};
-    for (const serverName of Object.keys(resolvedMcp.servers)) {
-      const server = taskMcpServers[serverName];
+    const gatewayServers = mediateMcp ? { ...taskMcpServers, ...searchServers } : taskMcpServers;
+    const gatewayNames = mediateMcp ? resolvedMcp.toolsetIdByServer.keys() : Object.keys(resolvedMcp.servers);
+    for (const serverName of gatewayNames) {
+      const server = gatewayServers[serverName];
       if (server === undefined) continue;
-      const allowedTools = pick.descriptor.mcpToolApprovals !== true ? mcpToolApprovals?.[serverName] : undefined;
-      const needsGateway = isMcpHttpServerConfig(server)
-        || (server.env !== undefined && Object.keys(server.env).length > 0)
-        || (allowedTools !== undefined && allowedTools.length > 0);
+      const permissions = mediateMcp || gatewayApprovals?.[serverName] !== undefined ? hostMcpPermissions : undefined;
+      const needsGateway = permissions !== undefined || isMcpHttpServerConfig(server)
+        || (server.env !== undefined && Object.keys(server.env).length > 0);
       if (!needsGateway) continue;
       upstreams[serverName] = {
         spec: server,
-        ...(allowedTools !== undefined && allowedTools.length > 0 ? { allowedTools } : {}),
+        ...(privateSearchEnv !== undefined && searchNames.includes(serverName) ? { env: privateSearchEnv } : {}),
+        ...(permissions === undefined ? {} : {
+          exposeTool: name => permissions.expose(serverName, name),
+          authorize: async call => authorizeActiveMcpCall?.(serverName, call) ?? {
+            decision: 'deny', code: 'tool_authorization_unavailable', reason: 'Task is not active',
+          },
+        }),
       };
       gatewayWrapped.add(serverName);
+      if (permissions !== undefined) mediatedMcpServers.add(serverName);
     }
     if (gatewayWrapped.size > 0) {
       let gateway;
@@ -269,7 +342,12 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       }
       this['closeTaskMcpGateway'](taskId);
       this['mcpGatewaysByTask'].set(taskId, gateway);
-      taskMcpServers = Object.freeze({ ...taskMcpServers, ...gateway.servers });
+      taskMcpServers = Object.freeze({ ...taskMcpServers, ...Object.fromEntries(
+        Object.entries(gateway.servers).filter(([name]) => !searchNames.includes(name)),
+      ) });
+      if (searchServers !== undefined && mediateMcp) {
+        searchServers = Object.freeze(Object.fromEntries(searchNames.map(name => [name, gateway.servers[name]!])));
+      }
     }
   }
   // Adapters that register tools need the server's observed schemas. Host
@@ -305,7 +383,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
         timeoutMs: MCP_TOOLSET_PROBE_ADMISSION_TIMEOUT_MS,
         env: mcpEnv,
       });
-      if (observation.tools.length === 0) throw new Error('tools/list reported no tools');
+      if (observation.tools.length === 0 && !disableNativeWriteTools) throw new Error('tools/list reported no tools');
       // The toolset id is the registry's fact about this server, joined
       // on here so the adapter receives one self-describing record instead
       // of an observation plus a parallel map that could disagree with it.
@@ -316,13 +394,15 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
       return bindMcpToolsetServerObservation(observation, toolsetId);
     })));
     const observed: Record<string, McpToolsetServerObservation> = {};
+    const emptyReadOnlyServers = new Set<string>();
     const failedToolsets = new Set<string>();
     let failure: { serverName: string; error: unknown } | undefined;
     for (let index = 0; index < entries.length; index += 1) {
       const serverName = entries[index]![0];
       const result = settled[index]!;
       if (result.status === 'fulfilled') {
-        observed[serverName] = result.value;
+        if (disableNativeWriteTools && result.value.tools.length === 0) emptyReadOnlyServers.add(serverName);
+        else observed[serverName] = result.value;
         continue;
       }
       const toolsetId = resolvedMcp!.toolsetIdByServer.get(serverName);
@@ -332,7 +412,7 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     // Every toolset whose servers all answered is recorded, even when another
     // toolset of the same offer fails and the offer declines.
     const record = this['deps'].recordMcpToolsetObservedTools;
-    if (record) recordProbedToolsets(observed, resolvedMcp!.definitionRevisions, failedToolsets, record);
+    if (record && !disableNativeWriteTools) recordProbedToolsets(observed, resolvedMcp!.definitionRevisions, failedToolsets, record);
     if (failure !== undefined) {
       decline({
         reason: `required MCP toolset server "${failure.serverName}" could not be observed: ${outboundErrorMessage(failure.error)}`,
@@ -347,6 +427,10 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
         protocolVersion: MCP_SERVER_SUPPORTED_PROTOCOL_VERSIONS[0]!,
         tools: MCP_HUB_TOOLS.map(({ name, description, inputSchema }) => ({ name, description: description ?? '', inputSchema })),
       }, '@byok-sdk/mcp-hub');
+    }
+    if (emptyReadOnlyServers.size > 0) {
+      taskMcpServers = Object.freeze(Object.fromEntries(Object.entries(taskMcpServers ?? {})
+        .filter(([name]) => !emptyReadOnlyServers.has(name))));
     }
     mcpToolsetTools = Object.freeze(observed);
   }
@@ -392,12 +476,25 @@ export async function prepareOfferRuntime(this: TaskRunner, phase: OfferPhaseCon
     }
     pick = { ...pick, searchEvidence: verifiedSearch };
   }
+  const taskRunner = this;
   // `approveTools` is a grant, projected only to a runtime that declares
   // `mcpToolApprovals`; it never takes part in admission or runtime selection.
   return {
     scratch, offered, pick, env, mcpEnv, taskMcpServers, mcpToolsetTools, searchServers, innerNonces, projectedSkills, projectedSkillsRoot,
     mcpToolApprovals: pick.descriptor.mcpToolApprovals === true ? mcpToolApprovals : undefined,
-    prepared,
+    prepared, disableNativeWriteTools, resourceFolders, mediatedMcpServers,
+    bindMcpPermissionContext(waitForLaunch: Promise<void>) {
+      const permissions = hostMcpPermissions;
+      if (permissions === undefined) return;
+      authorizeActiveMcpCall = async (server, call) => {
+        await waitForLaunch;
+        const active = taskRunner['tasks'].get(taskId);
+        if (active === undefined || call.signal.aborted || taskTearingDown(taskRunner, taskId)) {
+          return { decision: 'deny', code: 'tool_authorization_unavailable', reason: 'Task is not active' };
+        }
+        return permissions.authorize(server, call.name, call.arguments ?? {}, active.workspaceDir, call.signal);
+      };
+    },
   };
 }
 
@@ -408,6 +505,7 @@ function descriptorSupportsTarget(descriptor: RuntimeAdapterDescriptor, target: 
     effort: descriptor.supportsEffort === true,
     serviceTier: descriptor.supportsServiceTier === true,
     serviceTierFallback: descriptor.supportsServiceTierFallback === true,
+    accounts: descriptor.accounts !== undefined,
     byokProviderId: descriptor.byokProviderId,
   } }, target);
 }

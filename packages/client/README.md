@@ -14,10 +14,12 @@ The public `diagnoseDevice` API accepts the host's actual adapters.
 action) restores missing/valid-stale non-secret enrollment metadata from its
 existing OS authority, with confirmation, exact expected tenant/device and
 exclusive store ownership. It does not renew credentials or prove Agent readiness.
-It is the only recovery for `DeviceStoreBindingMismatchError`
-(`device_store_not_bound`) when this storeDir owns the enrollment: startup,
-status and pairing never adopt an OS enrollment that this storeDir's
-`device.json` does not name. Pairing over another store's enrollment needs
+Use it to repair `DeviceStoreBindingMismatchError` (`device_store_not_bound`)
+when this storeDir owns the enrollment. To deliberately discard another store's
+enrollment and any staged attempt, call
+`clearDeviceEnrollment(options, { replaceOtherStore: true })`. Pass the same
+flag to `inspectDeviceEnrollmentClear` for a read-only precheck. Pairing over
+another store's enrollment needs
 `byok-agent pair --replace-other-store` (`Daemon.pair(code, { replaceOtherStore: true })`).
 
 ### Service state for a store directory
@@ -327,20 +329,10 @@ on); an `auto` task for Codex, Grok or a prepared/durable Pi
 lane is declined before claim. The classifier is lexical and is not an OS
 sandbox or a file-scope boundary.
 
-The optional `toolAuthorization.fileScope` policy gives the ordinary Pi RPC
-lane on darwin/linux a boundary for its file tools: SDK-owned `read`, `write`
-and `edit` replace the native definitions, native `find`, `grep` and `ls`
-are excluded, and every call is re-checked against the admitted roots before
-IO. Windows, prepared/durable Pi and other runtimes decline before claim rather
-than run unscoped. Inside a scoped session the auto gate asks on every call
-for every tool outside those three — `bash`, MCP servers, SDK and user
-extension tools — no matter what the built-in risk level says; only an
-explicit `allowWithoutAsking` rule (an exact tool name, a bash command glob,
-or trusted MCP identity) opts one out, and a denial carries the closed reason
-`outside-file-scope`. Subagents are not offered in a scoped session in this
-slice. This approval default is not isolation: an approved shell command still
-runs with the OS user's access, and the guard is not race-free against
-same-user processes.
+The Pi reader lane uses SDK-owned file tools that can read the Agent home
+and write to that reader's run directory. Its shell and extension tools
+remain outside the file guard and use the task approval path. The Pi dream
+lane confines file operations to `MEMORY.md` and `notes/`.
 
 For ordinary Pi RPC Agent tasks, `new PiAdapter({ agentUserContext: 'excluded' })`
 loads no user extensions, skills, templates, themes or session resource
@@ -563,6 +555,44 @@ other than the SDK-reserved `.byok` namespace are opaque; there is no
 required `artifacts/` directory and the client does not parse or index their
 contents.
 
+By default, a daemon admits up to eight concurrent reader attempts per Agent
+home and sixteen tasks across the device. Set
+`maxConcurrentReaderAttemptsPerAgentHome` or `maxConcurrentTasks` to change
+these limits. An embedded Host calls `daemon.pinReaderSessions(agentRef, sessionRefs)`
+with the Agent's full set of open reader sessions to keep their run directories
+and handoffs during cleanup.
+
+Set `coordinator: true` on the ordinary writer offer payload. The daemon reads
+the chosen adapter's coordinator mode before claim. In `'tools-off'` mode,
+Claude Code and ordinary Pi disable native write and shell tools, and Codex
+uses its read-only sandbox. agy declares `'prompt-only'` and relies on the
+coordinator prompt, skills and post-run memory audit. An adapter without a
+coordinator mode produces a non-retryable `coordinator_unsupported` decline.
+
+Use the embedded `resolveOfferOptions({ taskId, agentRef })` callback for Host-local
+offer policy. On a runtime declaring `readerResourceFolders`, reader offers accept
+up to 32 `resourceFolders` entries with `{ path, access: 'read' | 'write' }`.
+Each `path` is an absolute directory outside the Agent home. Only `'write'`
+entries grant writes, and writable Git checkouts get a detached worktree in the
+reader's run directory. `'read'` entries use the source directory. Resume reuses the worktree, and
+unpinning the session schedules cleanup after the home is idle. agy requires all
+resource folders to be Git checkouts and uses the first writable resource
+worktree as its cwd when one exists. The other runtimes accept ordinary directories.
+
+Return `cloudflareCli: { binDir, skillId, skillDir }` from `resolveOfferOptions`
+once the Host-installed `cf` is ready. Ordinary local reader offers get
+`binDir` prepended to `PATH` and stage the usage skill from `skillDir`.
+
+An embedded Host can attach its browser and desktop effects runner endpoints
+to ordinary reader offers by listing their `hostReservedToolsets` IDs in
+`readerToolsetDefaults`. The Host can forward the runner's approval requests
+with `daemon.requestToolAuthorization(taskId, summary, signal)` so they use the
+task's existing confirmation and cancellation path. Use the same offer
+callback to declare `mcpToolRules` by exact MCP server and tool name. A
+Host-classified read defaults to allow and an unclassified call defaults to
+ask. Deny blocks dispatch and high-risk calls require approval. Coordinator
+offers running in `'tools-off'` mode expose only declared read tools from Host MCP toolsets.
+
 ## Daemon task memory admission
 
 `DaemonConfig.agentMemoryMcp` accepts `'auto'` (the default when absent) or
@@ -706,12 +736,11 @@ What the Host can do:
 
 ## Embedded Agent memory
 
-A product that embeds this SDK rather than running the daemon owns its own
-Agent home, its own lease, and — on macOS — the absolute signed and notarized
-helper binary. It still must not own the memory authority itself: the sha256
-compare-and-swap, the audit record, the platform gate, and the exact set of
-paths a model may name stay in the SDK. `@byok-sdk/client/agent-memory` is that
-authority without the daemon.
+A product that embeds this SDK owns its Agent home and writer lease. On macOS
+and Windows x64, use `resolveAgentMemoryFilesystemHelper(assetRoot?)` to resolve
+the verified SDK helper or its copied product asset. The SDK owns SHA-256
+compare-and-swap, the audit record, platform admission, and the paths a model
+may name. Use `@byok-sdk/client/agent-memory` to access them without a daemon.
 
 ```ts
 import {
@@ -729,10 +758,10 @@ const context = {
   taskId, tenantId, deviceId, agentRef, sessionRef, runtimeId, leaseId,
   canonicalHome: lease.canonicalHome,
   homeIdentity: lease.homeIdentity,
-  // macOS only: the host's own helper binary, admitted by absolute path.
   ...(helperBin === undefined ? {} : {
     filesystem: await openAgentMemoryFilesystemHelper({
-      helperBin, canonicalHome: lease.canonicalHome, homeIdentity: lease.homeIdentity,
+      helperBin, assetRoot, canonicalHome: lease.canonicalHome,
+      ancestorRoot: canonicalHostStorageRoot, homeIdentity: lease.homeIdentity,
     }),
   }),
 };
@@ -752,10 +781,13 @@ volume. Windows x64 uses the same helper (`pe-content-v1` digest, Authenticode
 re-signing allowed) on local NTFS only. Each Windows write flushes its file and its
 directory. The SDK does not claim that a write survives an OS crash or power
 loss on Windows, so a Windows daemon does not advertise memory intents. The
-ordinary `bun run build` needs no Go. Run `bun run build:release` with Go 1.26.5
-to build both macOS architectures and Windows x64 under
-`dist/native/agent-memory-fs` and verify their source and reproducibility.
-Without these verified assets, a macOS or Windows daemon does not offer memory tools.
+ordinary `bun run build` needs only the JavaScript toolchain. The SDK release
+includes all three native Rust helper builds. For a source release, set
+`BYOK_AGENT_MEMORY_HELPER_INPUT` to the absolute directory of verified native
+build inputs and run `bun run build:release`. It stages and verifies the
+binaries and manifest under `dist/native/agent-memory-fs`. Without those
+verified assets, a macOS or Windows daemon does not offer memory tools.
+See the [source build instructions](../../docs/adr/ADR-0067-agent-memory-filesystem-helper-rust.md#source-releases).
 
 On macOS the Agent home must be on a local volume. The helper reads the
 `fstatfs` flags of the pinned home handle. A volume without `MNT_LOCAL`, for

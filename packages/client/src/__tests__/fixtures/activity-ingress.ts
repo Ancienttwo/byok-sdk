@@ -9,6 +9,7 @@ export function testHarnesses(adapters: readonly RuntimeAdapter[]): HarnessInfo[
     effort: descriptor.supportsEffort === true,
     ...(descriptor.supportsServiceTier === true ? { serviceTier: true } : {}),
     ...(descriptor.supportsServiceTierFallback === true ? { serviceTierFallback: true } : {}),
+    ...(descriptor.accounts === undefined ? {} : { accounts: true }),
     ...(descriptor.byokProviderId === undefined ? {} : { byokProviderId: descriptor.byokProviderId }),
   } }));
 }

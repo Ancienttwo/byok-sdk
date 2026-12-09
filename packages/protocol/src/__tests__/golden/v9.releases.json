@@ -10,6 +10,28 @@
         "lines": 44,
         "sha256": "8a7234d32cac8a7df0ea9984933329ded6e1168a4ca73d0fc682769932fffe2d"
       }
+    },
+    {
+      "version": "0.50.0",
+      "envelopes": {
+        "lines": 559,
+        "sha256": "69bfe16e7b4ed732e6a05a879c0cd2e7b1bf043fa5604afd38083db6d8497927"
+      },
+      "http": {
+        "lines": 45,
+        "sha256": "e6cc1e7b367b48e15ec147435582ca15f6c1d9dc646498d580eef6fe5fcd09b9"
+      }
+    },
+    {
+      "version": "0.51.0",
+      "envelopes": {
+        "lines": 562,
+        "sha256": "b550aae26b88e95929cc94e4ec422c24dcf7fdd2a139b64a62b0ea7ffd4a7955"
+      },
+      "http": {
+        "lines": 46,
+        "sha256": "d266c84a91805691101494e1a705d0f83a0190f91329a9f94bc9a95ac98a6451"
+      }
     }
   ]
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { SkillRegistry, SkillRegistryError } from '@byok-sdk/client';
 import { CONFIGURED_SKILLS_MAX_ITEMS } from '@byok-sdk/protocol';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { CLOUDFLARE_CLI_SKILL_ID } from '../../watch/cf-cli.ts';
 import { readSkillsLibrary, SkillsController, type SkillsDaemon, type SkillsUsePolicy } from './skills-controller.ts';
 import { SkillsDamagedError, skillsFile, skillsStore, type SkillsFile } from './skills-store.ts';
 
@@ -49,6 +50,20 @@ const packed = (count: number): SkillsFile['skills'] =>
   Object.fromEntries(Array.from({ length: count }, (_, i) => [`skill-${i}`, pack]));
 
 describe.runIf(process.env.CI === 'true')('Host skills controller', () => {
+  it('reserves the Cloudflare CLI skill id before any Host source is registered', async () => {
+    const { root, store, dataDir } = await fixture();
+    const { controller, registry, changed } = await start(store, dataDir);
+    const id = CLOUDFLARE_CLI_SKILL_ID;
+    const skillDir = await folder(root, id);
+    const { revision: expectedRevision } = await controller.list();
+
+    await expect(controller.add({ id, path: skillDir, expectedRevision }))
+      .resolves.toMatchObject({ ok: false, code: 'invalid_skill_id' });
+    expect(await store.read()).toEqual({ schemaVersion: 1, skills: {} });
+    expect(registry.status().configuredSkills).toEqual([]);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it('loads verified sources, lists broken references and checks Bot selections', async () => {
     const { root, store, dataDir } = await fixture();
     const ready = await folder(root, 'ready');

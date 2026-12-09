@@ -1,4 +1,4 @@
-import { cleanup, Text, View, type ViewRef } from "nsh";
+import { cleanup, type JSX, Text, View, type ViewRef } from "nsh";
 import brand from "../../../../brand.config.ts";
 import type { SkillBot, SkillsLibraryView, SkillsMutationResult } from "../../../../src/host/settings/types.ts";
 import { t } from "../../i18n.ts";
@@ -31,6 +31,8 @@ export interface SkillsPanelProps {
   onLocate: (skill: Skill) => void;
   onConfirmRemove: () => void;
   onCancelRemove: () => void;
+  /** What sits between the page intro and the library: the import banner and the catalog. */
+  discover?: JSX.Element;
 }
 
 type StatusKey = "found" | "verified" | "missing" | "invalid";
@@ -44,6 +46,9 @@ const STATUS_BADGE = {
 } as const satisfies Record<StatusKey, { variant: BadgeVariant; symbol: string }>;
 
 const isFolder = (skill: Skill) => "path" in skill.source;
+
+/** The last part of a picked folder's path: the name the person just chose, never the whole path. */
+const folderName = (path: string) => path.split(/[\\/]/).filter((part) => part !== "").at(-1) ?? path;
 
 /** A usable folder was found; a usable pack was verified against its recorded content. */
 function statusKey(skill: Skill): StatusKey {
@@ -60,9 +65,7 @@ function skillName(skill: Skill): string {
 }
 
 function sourceLine(skill: Skill): string {
-  return "path" in skill.source
-    ? t("skills.folder", { path: skill.source.path })
-    : t("skills.pack", { pack: skill.source.pack });
+  return "path" in skill.source ? t("skills.folder") : t("skills.pack");
 }
 
 function usageLine(skill: Skill): string {
@@ -71,10 +74,17 @@ function usageLine(skill: Skill): string {
   return skill.status === "verified" ? t("skills.usedBy", { bots }) : t("skills.usedByBlocked", { bots });
 }
 
-/** What the check found, for the person who fixes it; the row itself says it in plain words. */
+/**
+ * Where the skill lives and what the check found, for the person who fixes it; the row itself says it in plain words
+ * and never shows a path.
+ */
 function skillFacts(skill: Skill): readonly DetailFact[] {
-  if (skill.status !== "verified") return [{ label: t("skills.problem"), value: `${skill.code}: ${skill.message}`, mono: true }];
-  return "pack" in skill.source ? [{ label: t("skills.contentHash"), value: skill.contentHash, mono: true }] : [];
+  const where: DetailFact =
+    "path" in skill.source
+      ? { label: t("skills.folderPath"), value: skill.source.path, mono: true }
+      : { label: t("skills.pack"), value: skill.source.pack, mono: true };
+  if (skill.status !== "verified") return [where, { label: t("skills.problem"), value: `${skill.code}: ${skill.message}`, mono: true }];
+  return "pack" in skill.source ? [where, { label: t("skills.contentHash"), value: skill.contentHash, mono: true }] : [where];
 }
 
 function failureText(failure: SkillsFailure): string {
@@ -204,7 +214,7 @@ function AddDraft(props: Pick<SkillsPanelProps, "running" | "onAddIdChange" | "o
   return (
     <Card size="sm" testID="skills-add-draft" class="gap-3">
       <View selectable>
-        <Text class="text-xs text-muted-foreground">{t("skills.folder", { path: props.draft.path })}</Text>
+        <Text class="text-xs text-muted-foreground">{t("skills.folderNamed", { name: folderName(props.draft.path) })}</Text>
       </View>
       <Field>
         <FieldLabel>{t("skills.id")}</FieldLabel>
@@ -235,7 +245,7 @@ function AddDraft(props: Pick<SkillsPanelProps, "running" | "onAddIdChange" | "o
 }
 
 /**
- * Settings › Skills (Settings-Skills board): the skills library, then which agents can use Bot skills. The owner reads
+ * Settings › Tools library (Settings-Skills board): the skills library, then which AIs can use Bot skills. The owner reads
  * the library, runs the actions and keeps their state, and calls `loadSkillsTranslations()` first. The panel keeps no
  * state. Folders and packs share one Library; the desktop serves no packs, so a pack shows only once one is saved
  * (joint decision 7335695882). A skill's check result stays under its Technical details.
@@ -296,6 +306,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
           />
         )}
       </If>
+      {props.discover}
       <If when={props.library}>
         <Section
           testID="skills-library"

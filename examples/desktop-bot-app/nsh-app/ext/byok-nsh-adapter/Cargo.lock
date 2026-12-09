@@ -948,9 +948,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad4d1b16bf80a42175276b5e918fe38babab810f735cad7b72a7253d9d7515b3"
+checksum = "d347b52ef47ca3de1bbc95f616f3409116e7bc710b8ad2bd2f6865f7e12d599f"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -967,7 +967,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "skrifa",
- "slab",
  "taffy",
  "tokio",
  "unicode-linebreak",
@@ -979,9 +978,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17f709be388ca04b7ea856357b3ebbfb7f3970b655ed0793439a28be4b08553d"
+checksum = "c0c99d951535ff1554c865dc365a898223e0217af97f6b0449cc44a5aff9aaef"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -993,9 +992,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-updater"
-version = "0.8.1"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79a049d30d04949cd59c69c7cf3cd8fe8f5192f0ef2bc56c832ab756a01db295"
+checksum = "ebd8fbd07e2ff97a97015f0d066ad8246209da61aa3bfde547dc8a468c3b4b59"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1430,12 +1429,6 @@ dependencies = [
  "bytemuck",
  "read-fonts",
 ]
-
-[[package]]
-name = "slab"
-version = "0.4.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slotmap"

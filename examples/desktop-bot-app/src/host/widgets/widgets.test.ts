@@ -11,7 +11,6 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BotCollaboration } from '@byok-sdk/bot-collaboration';
 import { stateOf } from '@byok-sdk/bot-collaboration/host-kit';
-import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as sdkClient from '@byok-sdk/client';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
@@ -20,6 +19,8 @@ import type { JsonValue } from '@byok-sdk/core';
 import { composeReportPayload, reportEnvelopeFits } from '@byok-sdk/protocol/report-layout';
 import { RETRY_SCENARIO, VALID_SPEC } from '@byok-sdk/protocol/report-layout/testing';
 import * as sdkServer from '@byok-sdk/server';
+import { DesktopResultRuntime } from '../../test/result-runtime.test-support.ts';
+import { widgetTestLaunch, widgetTestServer } from '../../test/widget-server.test-support.ts';
 import { ADDED, CHANGE_LIST_BYTE_ARGS, changeListSnapshotOfSize, GOLDEN, HOST_REFUSED, LIVE_UPDATES, type HostSituation } from '../../widgets/fixtures.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { BaseModelArgs, FinanceModelArgs, ModelArgs, SnapshotRef, WidgetItemId } from '../../widgets/spec.ts';
@@ -42,9 +43,8 @@ const WRITER = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: '
 const progress = (value: number, replaces?: WidgetItemId): BaseModelArgs =>
   ({ component: 'progress', props: { label: 'Backfill', value }, ...(replaces === undefined ? {} : { replaces }) });
 
-/** Plain Node runs the child from its sources, so this also proves that it imports no Host composition code. */
-const CHILD = `import { runWidgetMcpServer } from ${JSON.stringify(pathToFileURL(path.resolve('src/host/widgets/mcp-server.ts')).href)}; process.exit(await runWidgetMcpServer(process.argv.slice(1)));`;
-const widgetServer = { command: process.execPath, args: ['--input-type=module', '-e', CHILD] };
+const widgetServer = widgetTestServer();
+const THREAD_TITLE = 'Widget work';
 
 let root: string;
 const cleanups: (() => unknown)[] = [];
@@ -98,7 +98,7 @@ const failureOf = ({ result }: Reply) => {
 
 /** A real Host: server, listener, daemon, K8 and store. Only the runtime that would run the model is a stub. */
 async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'> = {}) {
-  const adapter = new ResultStubAdapter();
+  const adapter = new DesktopResultRuntime();
   vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([adapter]);
   const createServerSpy = vi.spyOn(sdkServer, 'createByokServer');
   const openStore = vi.spyOn(HostStore, 'open');
@@ -120,10 +120,13 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
   await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
   const { handlers } = host.domains;
   const server = createServerSpy.mock.results[0]!.value as sdkServer.ByokServer;
-  // The Host opens the store once before the daemon starts to restore Bot file scopes (#2713); K8 holds the last open.
   const store = openStore.mock.results.at(-1)!.value as HostStore;
   const conversation = await (openConversation.mock.results[0]!.value as Promise<Conversation>);
+  await handlers['settings.setProviders']({ configuration: {
+    coordinator: 'pi', overlays: { pi: { classification: { tier: 'fast', capabilities: ['coding'] } } },
+  } });
   await handlers['bot.save'](WRITER);
+  const { threadId } = await handlers['thread.open']({ requestId: 'widgets', botId: WRITER.id, title: THREAD_TITLE, provider: 'pi' });
 
   // K8 reads task attempts too (`HostExecutionCore.reconcile`), so the hook takes only the widget service's read.
   const attempt = server.tasks.attempt;
@@ -138,38 +141,43 @@ async function openHost(options: Pick<HostCompositionOptions, 'reportExtensions'
   /** Runs `act` once, after the next call's last read and before its write. */
   const beforeNextWrite = (act: () => unknown) => { duringRead = act; };
 
-  const started = (turnId: string) => vi.waitFor(async () => {
-    const taskId = conversation.bot.core.intent(turnId)?.taskId;
-    const start = adapter.starts.find(input => input.manifest.taskId === taskId);
-    if (taskId === undefined || !start) throw new Error(`Turn ${turnId} is not running`);
-    const server = (name: string) => {
-      const entry = start.mcpServers![name]!;
-      if ('url' in entry) throw new Error(`Expected stdio MCP server ${name}`);
-      return entry;
-    };
-    const launch = server(WIDGET_TOOLSET_ID);
+  const started = async (turnId: string) => {
+    const { start, taskId } = await vi.waitFor(() => {
+      const taskId = conversation.bot.core.intent(turnId)?.taskId;
+      const start = adapter.starts.find(input => input.manifest.taskId === taskId);
+      if (taskId === undefined || !start) {
+        const turn = conversation.bot.snapshot().turns[turnId];
+        throw new Error(`Turn ${turnId} is not running (${turn?.conclusion ?? turn?.status ?? 'unrecorded'})`);
+      }
+      return { start, taskId };
+    }, { timeout: 15_000 });
+    const server = (name: string) => widgetTestLaunch(start, name);
+    const launch = await server(WIDGET_TOOLSET_ID);
     const mint = async (from = launch, audience: string = WIDGET_TOOLSET_AUDIENCE) => {
       const issued = await requestTaskAssertion({ contextFile: from.args!.at(-1)!, audience });
       if (!issued.ok) throw new Error(`No assertion: ${issued.code}`);
       return issued.assertion;
     };
     return { turnId, taskId, launch, server, mint, agentRef: start.manifest.agentRef!, session: adapter.sessions.get(taskId)! };
-  }, { timeout: 15_000 });
-  const send = async (actionId: string) => started((await handlers['thread.send']({ actionId, botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: actionId })).turnId);
+  };
+  const send = async (actionId: string) => started((await handlers['thread.send']({ actionId, botId: WRITER.id, threadId, text: actionId })).turnId);
   const first = await send('a1');
   const serverUrl = first.launch.args!.at(-2)!;
   const post = (body: string) => fetch(new URL(WIDGET_ROUTE, serverUrl), { method: 'POST', body });
   const render = async (assertion: unknown, args: unknown) =>
     await (await post(JSON.stringify({ assertion, arguments: args }))).json() as { ok: boolean; value?: unknown; failure?: { error: string } };
-  return { host, close, handlers, store, conversation, changed, first, serverUrl, post, render, send, started, beforeNextWrite };
+  return { host, close, handlers, store, conversation, changed, first, threadId, serverUrl, post, render, send, started, beforeNextWrite };
 }
 
 describe('render_widget through the real Host and child', { timeout: 60_000 }, () => {
   it('lists and renders with the definition that composeHost installs, also after the user edits toolsets', async () => {
-    const { handlers, host, store, conversation, changed, first, serverUrl, send } = await openHost();
+    const { handlers, host, store, changed, first, threadId, serverUrl, send } = await openHost();
     expect(first.launch).toMatchObject({ command: widgetServer.command, args: [...widgetServer.args, serverUrl, expect.any(String)] });
     const probe = mcpClient({ ...first.launch, args: first.launch.args!.slice(0, -1) });
-    const task = mcpClient(first.launch);
+    const task = {
+      list: () => first.launch.request<Reply>('tools/list'),
+      call: (json: string) => first.launch.request<Reply>('tools/call', { name: 'render_widget', arguments: JSON.parse(json) }),
+    };
     for (const client of [probe, task]) {
       const tools = (await client.list()).result?.tools;
       expect(tools).toMatchObject([
@@ -189,23 +197,21 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     // The Host spends each assertion once, so a second success needs a new one.
     expect((await task.call(JSON.stringify(progress(50, 'w1')))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 2 } });
     expect(failureOf(await task.call('{"component":"price_chart","props":{},"snapshotRef":{"server":"s","tool":"t","input":{}}}')).error).toBe('SNAPSHOT_REF_UNRESOLVED');
-    expect(failureOf(await task.call('{"component":"progress","props":{"label":"","value":1e999}}')).error).toBe('WIDGET_INVALID');
+    expect(failureOf(await mcpClient(first.launch).call('{"component":"progress","props":{"label":"","value":1e999}}')).error).toBe('WIDGET_INVALID');
     expect(store.widgets(WRITER.id)).toMatchObject([{ anchor: 1, item: { id: 'w1', rev: 2, props: { value: 50 } } }]);
-    expect((await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.items.filter(item => item.kind === 'widget'))
+    expect((await handlers['board.view']({ botId: WRITER.id, threadId })).thread!.items.filter(item => item.kind === 'widget'))
       .toMatchObject([{ key: 'w1', rev: 2, folded: false }]);
 
-    const policy = vi.spyOn(conversation.bot, 'setReadOnlyToolsets');
     const empty = await handlers['settings.toolsets'](undefined);
     expect(empty.toolsets).toEqual([]);
     const saved = await handlers['settings.saveToolset']({
-      id: 'docs', config: { mcpServers: { docs: { command: process.execPath } } }, botAdmitted: true, expectedRevision: empty.revision,
+      id: 'docs', config: { mcpServers: { docs: { command: process.execPath } } }, expectedRevision: empty.revision,
     });
     if (!saved.ok) throw new Error(saved.message);
     expect(saved.registry.toolsets.map(({ id }) => id)).toEqual(['docs']);
     const removed = await handlers['settings.removeToolset']({ id: 'docs', expectedRevision: saved.registry.revision });
     expect(removed.ok).toBe(true);
     await handlers['settings.reloadToolsets'](undefined);
-    expect(policy.mock.calls).toEqual([[[WIDGET_TOOLSET_ID, 'docs']], [[WIDGET_TOOLSET_ID]]]);
     expect(host.daemon.status().toolsets.toolsets).toEqual([]);
 
     await first.session.finish({}, true, 'Done');
@@ -266,8 +272,9 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     // A user toolset that also takes assertions for this audience still names itself in them.
     const inactive = { ok: false, failure: { error: 'WIDGET_TASK_INACTIVE' } };
     const { revision } = await handlers['settings.toolsets'](undefined);
-    const own = { mcpServers: { own: { command: widgetServer.command, args: [...widgetServer.args, 'http://127.0.0.1:9'], taskContext: true as const } } };
-    const saved = await handlers['settings.saveToolset']({ id: 'own', config: own, botAdmitted: true, expectedRevision: revision });
+    const ownServer = widgetTestServer('own');
+    const own = { mcpServers: { own: { ...ownServer, args: [...ownServer.args, 'http://127.0.0.1:9'], taskContext: true as const } } };
+    const saved = await handlers['settings.saveToolset']({ id: 'own', config: own, expectedRevision: revision });
     if (!saved.ok) throw new Error(saved.message);
     const late = await first.mint();
     await first.session.finish({}, true, 'Done');
@@ -277,7 +284,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
 
     expect(await handlers['bot.save']({ ...WRITER, toolsets: ['own'], toolsetsRevision: saved.registry.revision })).toBeNull();
     const second = await send('a2');
-    expect(await render(await second.mint(second.server('own')), progress(1))).toMatchObject(inactive);
+    expect(await render(await second.mint(await second.server('own')), progress(1))).toMatchObject(inactive);
     const cancelled = await second.mint();
     await handlers['thread.cancel']({ turnId: second.turnId });
     expect(await render(cancelled, progress(1))).toMatchObject(inactive);
@@ -314,7 +321,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
   });
 
   it('rechecks K8 and the target in the write, after any wait', async () => {
-    const { handlers, store, conversation, first, render, beforeNextWrite } = await openHost();
+    const { handlers, store, conversation, first, threadId, render, beforeNextWrite } = await openHost();
     const { ledger } = conversation.bot;
     const inactive = { ok: false, failure: { error: 'WIDGET_TASK_INACTIVE' } };
     /** The call's last read still says that the task is active, and `act` lands after it. */
@@ -355,12 +362,12 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
     expect(updates.find(({ ok }) => !ok)).toMatchObject({ failure: { error: 'WIDGET_TURN_LIMIT' } });
 
     const before = store.widgets(WRITER.id);
-    const clear = () => handlers['thread.clear']({ actionId: 'c1', botId: WRITER.id, threadId: mainThreadId(WRITER.id) });
+    const clear = () => handlers['thread.clear']({ actionId: 'c1', botId: WRITER.id, threadId });
     expect(await duringWait(clear, progress(9, 'w2'))).toMatchObject({ failure: { error: 'WIDGET_NOT_FOUND' } });
     expect(store.widgets(WRITER.id)).toEqual(before);
     // The Turn's input is before the clear, so its next widget starts folded and cannot be replaced.
     expect(await render(await first.mint(), progress(3))).toEqual({ ok: true, value: { id: 'w3', rev: 1 } });
-    expect((await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.items.filter(item => item.kind === 'widget').map(item => item.folded))
+    expect((await handlers['board.view']({ botId: WRITER.id, threadId })).thread!.items.filter(item => item.kind === 'widget').map(item => item.folded))
       .toEqual([true, true, true]);
     expect(await render(await first.mint(), progress(4, 'w3'))).toMatchObject({ failure: { error: 'WIDGET_NOT_FOUND' } });
 
@@ -374,9 +381,9 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
   });
 
   it('anchors a widget at the input that its Turn answers, before that input is bound', async () => {
-    const { handlers, store, conversation, first, render, started } = await openHost();
+    const { handlers, store, conversation, first, threadId, render, started } = await openHost();
     await first.session.finish({}, true, 'Done');
-    await vi.waitFor(() => expect(store.transcript(mainThreadId(WRITER.id))).toHaveLength(2), { timeout: 10_000 });
+    await vi.waitFor(() => expect(store.transcript(threadId)).toHaveLength(2), { timeout: 10_000 });
     let bind!: () => void;
     const gate = new Promise<void>(resolve => { bind = resolve; });
     const input = conversation.bot.input.bind(conversation.bot);
@@ -386,10 +393,10 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
       await gate;
       return turnId;
     });
-    const sending = handlers['thread.send']({ actionId: 'a2', botId: WRITER.id, threadId: mainThreadId(WRITER.id), text: 'Second' });
+    const sending = handlers['thread.send']({ actionId: 'a2', botId: WRITER.id, threadId, text: 'Second' });
     await vi.waitFor(() => expect(turnId).toBeDefined(), { timeout: 10_000 });
     const second = await started(turnId!);
-    store.recordInput('a3', WRITER.id, mainThreadId(WRITER.id), 'Third');
+    store.recordInput('a3', WRITER.id, threadId, 'Third');
     const [unbound, later] = store.unboundInputs();
     expect([unbound?.actionId, later?.actionId]).toEqual(['a2', 'a3']);
     expect(await render(await second.mint(), progress(1))).toMatchObject({ ok: true });
@@ -399,7 +406,7 @@ describe('render_widget through the real Host and child', { timeout: 60_000 }, (
   });
 
   it('answers 503 until the conversation opens, and a failed start closes the listener', async () => {
-    vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
+    vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new DesktopResultRuntime()]);
     const listen = vi.spyOn(sdkServer, 'listenLoopback');
     let url: URL | undefined;
     vi.spyOn(Conversation, 'open').mockImplementationOnce(async () => {
@@ -498,7 +505,7 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
   const settle = <T>(answer: () => T | Promise<T>) => Promise.resolve().then(answer);
 
   it('composes, places, reads and retries a report through the child and the k8 handlers', async () => {
-    const { handlers, first, changed, store } = await openHost({ reportExtensions: progressReports });
+    const { handlers, first, threadId, changed, store } = await openHost({ reportExtensions: progressReports });
     const task = mcpClient(first.launch);
     expect((await task.call(JSON.stringify(progress(80)))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 1 } });
     expect((await task.call(JSON.stringify(progress(10)))).result).toMatchObject({ structuredContent: { id: 'w2', rev: 1 } });
@@ -510,17 +517,17 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
     expect(failureOf(await task.call(progressReport('w1', 'w2'), 'compose_report')).error).toBe('REPORT_TURN_LIMIT');
     expect(store.reports(WRITER.id).map(({ id }) => id)).toEqual(['r1']);
 
-    const shown = async () => (await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.items.filter(item => item.kind === 'widget' || item.kind === 'report');
+    const shown = async () => (await handlers['board.view']({ botId: WRITER.id, threadId })).thread!.items.filter(item => item.kind === 'widget' || item.kind === 'report');
     expect((await shown()).map(item => item.key)).toEqual(['w1', 'w2', 'r1']);
     expect((await shown())[2]).toMatchObject({
       kind: 'report', key: 'r1', rev: 1, folded: false, schemaVersion: 'dynamic_report.v1',
       envelope: { reportId: 'r1', status: 'completed', title: 'Backfill', summary: { blockCount: 2, readyBlockCount: 1, degradedBlockCount: 1 } },
     });
     // #2733: the thread's carousel and the Bot's Library list the same artifacts, newest first, the report with its envelope.
-    expect((await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.artifacts).toEqual(['r1', 'w2', 'w1']);
+    expect((await handlers['board.view']({ botId: WRITER.id, threadId })).thread!.artifacts).toEqual(['r1', 'w2', 'w1']);
     const library = await handlers['bot.library']({ botId: WRITER.id });
     expect(library.threads.map(({ threadId, title, artifacts }) => [threadId, title, artifacts.map(item => item.key)]))
-      .toEqual([[mainThreadId(WRITER.id), null, ['r1', 'w2', 'w1']]]);
+      .toEqual([[threadId, THREAD_TITLE, ['r1', 'w2', 'w1']]]);
     expect(library.threads[0]!.artifacts[0]).toMatchObject({ kind: 'report', key: 'r1', envelope: { title: 'Backfill' } });
     expect(library.threads[0]!.artifacts[2]).toMatchObject({ kind: 'widget', key: 'w1', id: 'w1', props: { value: 80 } });
     await expect(handlers['bot.library']({ botId: 'nobody' })).rejects.toThrow('Unknown Bot nobody');
@@ -567,16 +574,16 @@ describe('compose_report through the real Host and child', { timeout: 60_000 }, 
   });
 
   it('board.view still answers when one stored report has no envelope that L1 builds: that report alone is placed without one', async () => {
-    const { handlers, first, store } = await openHost({ reportExtensions: progressReports });
+    const { handlers, first, threadId, store } = await openHost({ reportExtensions: progressReports });
     const task = mcpClient(first.launch);
     expect((await task.call(JSON.stringify(progress(80)))).result).toMatchObject({ structuredContent: { id: 'w1', rev: 1 } });
     expect((await task.call(JSON.stringify(progress(10)))).result).toMatchObject({ structuredContent: { id: 'w2', rev: 1 } });
     expect((await task.call(progressReport('w1', 'w2'), 'compose_report')).result).toMatchObject({ structuredContent: { id: 'r1', rev: 1 } });
-    const items = async () => (await handlers['board.view']({ botId: WRITER.id, threadId: null })).thread!.items;
+    const items = async () => (await handlers['board.view']({ botId: WRITER.id, threadId })).thread!.items;
     const before = await items();
 
     // A row that compose would refuse, written past it: a damaged store, or one that a stricter L1 reads.
-    const damaged: WidgetCaller = { activeTurn: () => ({ id: 'damaged', botId: WRITER.id, source: 'answer', threadId: mainThreadId(WRITER.id) }), inputRoot: () => undefined };
+    const damaged: WidgetCaller = { activeTurn: () => ({ id: 'damaged', botId: WRITER.id, source: 'answer', threadId }), inputRoot: () => undefined };
     const stale = Array.from({ length: 8 }, (_, index) => `${index}${'\u0001'.repeat(47)}`);
     const written = store.writeReport(damaged, id => {
       const attempts = { ...RETRY_SCENARIO.firstAttempts, b_revenue: { ...RETRY_SCENARIO.firstAttempts.b_revenue, staleDatasets: stale } };

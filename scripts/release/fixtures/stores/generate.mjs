@@ -5,7 +5,8 @@
 // them for the first time: the embedded server SQLite store, a daemon store
 // directory (journal `daemon.db` plus one pi-durable replica under
 // `durable-replicas/`) and the provider profile store. From 0.42.0 it also
-// includes an exported bot-collaboration Host ledger. A released build is
+// includes an exported bot-collaboration Host ledger. The workspace ledger
+// also holds a settled threaded Turn. A released build is
 // installed from npm into a temporary directory; `main` is this workspace
 // (run `bun run build` first). Each store is then copied, switched to a
 // rollback journal and vacuumed with 512-byte pages, which keeps the files
@@ -31,7 +32,7 @@ const repoRoot = path.resolve(here, '..', '..', '..', '..');
 const indexFile = path.join(here, 'index.json');
 
 /** Released builds kept as fixtures: every release the latest Host upgrade checklist starts from (0.30.2 while AiphaBee upgrades from it, 0.31.0, 0.32.0, 0.33.0, 0.34.0, 0.35.0, 0.36.0, 0.37.0, 0.38.0) and the latest release. */
-export const RELEASES = ['0.30.2', '0.31.0', '0.32.0', '0.33.0', '0.34.0', '0.35.0', '0.36.0', '0.37.0', '0.38.0', '0.39.0', '0.40.0', '0.41.0', '0.42.0', '0.43.0', '0.44.0', '0.44.1', '0.45.0', '0.45.1', '0.46.0', '0.46.1', '0.47.0', '0.47.1', '0.48.0', '0.49.0'];
+export const RELEASES = ['0.30.2', '0.31.0', '0.32.0', '0.33.0', '0.34.0', '0.35.0', '0.36.0', '0.37.0', '0.38.0', '0.39.0', '0.40.0', '0.41.0', '0.42.0', '0.43.0', '0.44.0', '0.44.1', '0.45.0', '0.45.1', '0.46.0', '0.46.1', '0.47.0', '0.47.1', '0.48.0', '0.49.0', '0.50.0', '0.51.0'];
 
 /** Where each store lives inside a fixture directory. */
 export const FIXTURE_LAYOUT = {
@@ -72,7 +73,7 @@ function packageEntry(packageDir, subpath = '.') {
 }
 
 /** Open every store once with the build whose packages live in `dirs`, writing into `out`. */
-async function writeStores(dirs, out) {
+async function writeStores(dirs, out, seedMainTurn = false) {
   const server = await import(packageEntry(dirs.server).url);
   const client = await import(packageEntry(dirs.client).url);
   const keys = await import(packageEntry(dirs.keys).url);
@@ -105,6 +106,18 @@ async function writeStores(dirs, out) {
             terminalProjection: { mode: 'result-document', contract: 'store-fixture-v1', schema: { type: 'object' } },
           } },
         });
+        if (seedMainTurn) {
+          const { stateOf } = await import(packageEntry(dirs.botCollaboration, './host-kit').url);
+          const { addTurn, stampTurnEnded } = await import(packageEntry(dirs.botCollaboration, './rules').url);
+          const threadId = bot.mainThreadId();
+          ledger.transaction(({ application }) => {
+            const state = stateOf(application);
+            const turn = addTurn(state, { id: 'fixture-turn', root: 'fixture-turn', botId: 'main', threadId,
+              source: 'user', request: 'Fixture request.', hop: 0, authority: 'owner' });
+            Object.assign(turn, { status: 'succeeded', conclusion: 'succeeded', reported: true });
+            stampTurnEnded(state, turn, 1_000_000);
+          });
+        }
         await bot.freezeForSwitch('fixture-device', 0);
         await bot.core.flushProjections(async () => {});
         await bot.exportForSwitch([{ deviceId: 'fixture-device', expectedRevision: 1 }]);
@@ -187,7 +200,7 @@ async function generateMain() {
       botCollaboration: path.join(repoRoot, 'packages/bot-collaboration'),
       piDurable: realpathSync(path.join(clientModules, '@earendil-works/pi-durable')),
       chord: realpathSync(path.join(clientModules, '@earendil-works/chord')),
-    }, scratch);
+    }, scratch, true);
     const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
     return finish('main', scratch, { source: `workspace at ${commit}`, ...versions });
   } finally {

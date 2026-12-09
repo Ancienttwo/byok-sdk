@@ -1352,7 +1352,7 @@
       }
     },
     {
-      "name": "model without the default level needs an explicit level",
+      "name": "model without the default level takes the next higher level, as Pi does",
       "draft": {
         "profile_ref": "main",
         "display_name": "Main",
@@ -1386,7 +1386,7 @@
           "model_api": "openai-completions",
           "model_source": "catalog",
           "pi_model": null,
-          "thinking_level": null,
+          "thinking_level": "high",
           "capabilities": [],
           "secret": {
             "replace": "example-key"
@@ -1546,7 +1546,7 @@
               "field": "thinking_level",
               "visible": true,
               "required": true,
-              "value": null,
+              "value": "high",
               "choices": [
                 {
                   "value": "off",
@@ -1557,9 +1557,7 @@
                   "label": null
                 }
               ],
-              "error": {
-                "code": "required"
-              }
+              "error": null
             },
             {
               "field": "capabilities",
@@ -1586,14 +1584,53 @@
           "model_source": "catalog",
           "catalog_applies": true,
           "secret_configured": false,
-          "valid": false
+          "valid": true
         },
         "submission": {
-          "ok": false,
-          "errors": {
-            "thinking_level": {
-              "code": "required"
+          "ok": true,
+          "profile": {
+            "kind": "model",
+            "profile_ref": "main",
+            "display_name": "Main",
+            "provider_kind": "groq",
+            "adapter": "openai_compatible",
+            "auth_mode": "bearer",
+            "base_url": "https://api.groq.com/openai/v1",
+            "model": "qwen/qwen3.6-27b",
+            "capabilities": [
+              "image-input"
+            ],
+            "pi_model": {
+              "contextWindow": 131072,
+              "maxTokens": 16384,
+              "reasoning": true,
+              "thinkingLevelMap": {
+                "off": "none",
+                "minimal": null,
+                "low": null,
+                "medium": null,
+                "high": "default",
+                "xhigh": null,
+                "max": null
+              },
+              "compat": {
+                "supportsStrictMode": true
+              },
+              "inputLimits": {
+                "images": {
+                  "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                  }
+                }
+              },
+              "thinkingLevel": "high"
             }
+          },
+          "secret": {
+            "replace": "example-key"
           }
         }
       }

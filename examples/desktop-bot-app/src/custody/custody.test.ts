@@ -13,6 +13,7 @@ import {
 import type { RuntimeAdapter } from '@byok-sdk/client';
 import type { ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { executionCatalog } from '../host/conversation/catalog.ts';
+import { WIDGET_GUIDANCE, WIDGET_TOOLSET_ID } from '../host/widgets/protocol.ts';
 import { catalogEntryFor, ProviderProfiles } from '../host/keys/catalog.ts';
 import { refusalReceipt, runCustody } from './child.ts';
 import { CustodyError, type CustodyAnswer, type CustodyChange, type CustodyReceipt, type CustodyRequest, type CustodyStatusOf } from './protocol.ts';
@@ -95,6 +96,24 @@ describe('custody child', () => {
     expect(catalog.choices).toEqual([{ id: 'pi', label: 'Pi', runtime: 'pi', mcpToolsets: true, skills: false, resources: false, keyProfile: false }, { id: 'pi:writer', label: 'Writer model', runtime: 'pi', mcpToolsets: true, skills: false, resources: false, keyProfile: true }]);
     expect(catalog.models['pi:writer']).toEqual(catalogEntryFor(profile!, catalog.models.pi!));
     expect(executionCatalog(brand, 'device', [claude], [profile!]).choices.map(choice => choice.id)).toEqual(['claude']);
+    // ADR-064 D2: a harness taking `subscription` selections adds one classified thread provider per built-in route on it,
+    // outside the Bot picker, so main can open threads on a fresh install.
+    const subscribed = { descriptor: { ...claude.descriptor, selectionModes: ['device-default', 'subscription'] } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
+    const withProviders = executionCatalog(brand, 'device', [subscribed], []);
+    expect(withProviders.choices.map(choice => choice.id)).toEqual(['claude']);
+    expect(withProviders.providers.map(choice => choice.id)).toEqual(['claude:opus', 'claude:sonnet', 'claude:fable', 'claude:haiku']);
+    expect(withProviders.models['claude:opus']).toMatchObject({ logicalModelId: 'opus',
+      payload: { target: { lane: 'harness', harnessId: 'claude', selection: { mode: 'subscription', modelId: 'opus' } } } });
+    expect(withProviders.models.claude!.logicalModelId).toBeUndefined();
+    expect((withProviders.models['claude:opus']!.payload.target as { effort?: string }).effort).toBeUndefined();
+    const effortful = { descriptor: { ...subscribed.descriptor, supportsEffort: true } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
+    expect(executionCatalog(brand, 'device', [effortful], []).models['claude:opus']!.payload.target).toMatchObject({ effort: 'high' });
+    expect(executionCatalog(brand, 'device', [claude], []).providers).toEqual([]);
+    // #2922: every template, Bot model and thread provider alike, carries the widget guidance after the brand instruction
+    // when the Host has its widget toolset, so main and every thread present figures in widgets on any runtime.
+    const widgets = executionCatalog(brand, 'device', [subscribed], [], [WIDGET_TOOLSET_ID]);
+    for (const template of Object.values(widgets.models)) expect(template.payload.instruction).toBe(`reply\n\n${WIDGET_GUIDANCE}`);
+    expect(catalog.models.pi!.payload.instruction).toBe('reply');
     const colliding = { descriptor: { ...pi.descriptor, id: 'pi:writer' } } as unknown as Pick<RuntimeAdapter, 'descriptor'>;
     expect(() => executionCatalog(brand, 'device', [pi, colliding], [profile!])).toThrow('Runtime pi:writer collides with the keys profile writer');
     // A store that is neither absent nor accepted refuses with the store's own reason.

@@ -26,6 +26,7 @@ use crate::process_gate::HostProcessPermit;
 type HintCallback = Box<dyn Fn() + Send + Sync>;
 type StateCallback = Arc<dyn Fn(SupervisedHostState) + Send + Sync>;
 type PowerErrorCallback = Arc<dyn Fn(PowerError) + Send + Sync>;
+type HostEventCallback = Arc<dyn Fn(Value) + Send + Sync>;
 #[cfg(test)]
 type SpawnHook = Arc<dyn Fn(&HostCommandSpec) -> std::io::Result<Child> + Send + Sync>;
 
@@ -139,6 +140,7 @@ pub struct HostSupervisorConfig {
     pub hint_window: Duration,
     power_backend: Arc<dyn KeepAwakeBackend>,
     on_power_error: PowerErrorCallback,
+    on_host_event: HostEventCallback,
     keep_awake_who: String,
     keep_awake_reason: String,
     maintenance: Option<MaintenanceLock>,
@@ -156,6 +158,7 @@ impl fmt::Debug for HostSupervisorConfig {
             .field("hint_window", &self.hint_window)
             .field("power_backend", &"<power_backend>")
             .field("on_power_error", &"<on_power_error>")
+            .field("on_host_event", &"<on_host_event>")
             .field("keep_awake_who", &self.keep_awake_who)
             .field("keep_awake_reason", &self.keep_awake_reason)
             .field("maintenance_bound", &self.maintenance.is_some())
@@ -176,6 +179,7 @@ impl HostSupervisorConfig {
             hint_window: Duration::from_millis(50),
             power_backend: Arc::new(SystemKeepAwakeBackend),
             on_power_error: Arc::new(|_| {}),
+            on_host_event: Arc::new(|_| {}),
             keep_awake_who: DEFAULT_KEEP_AWAKE_WHO.to_owned(),
             keep_awake_reason: DEFAULT_KEEP_AWAKE_REASON.to_owned(),
             maintenance: None,
@@ -201,6 +205,16 @@ impl HostSupervisorConfig {
         F: Fn(PowerError) + Send + Sync + 'static,
     {
         self.on_power_error = Arc::new(on_error);
+        self
+    }
+
+    /// Registers the observer of the Host's push events other than `state` (`bridge::HOST_PUSH_EVENTS`, such as
+    /// `watch.auth`): each arrives as the Host's whole NDJSON object, in order, off the bridge reader thread.
+    pub fn with_on_host_event<F>(mut self, on_event: F) -> Self
+    where
+        F: Fn(Value) + Send + Sync + 'static,
+    {
+        self.on_host_event = Arc::new(on_event);
         self
     }
 
@@ -1032,6 +1046,7 @@ fn supervisor_loop(inner: Arc<SupervisorInner>) {
         let run_id = launch.run_id;
         let started_at = Instant::now();
         let state_inner = Arc::clone(&inner);
+        let on_host_event = Arc::clone(&inner.config.on_host_event);
         let connect_result = launch
             .spawn_result
             .map_err(|err| {
@@ -1050,6 +1065,7 @@ fn supervisor_loop(inner: Arc<SupervisorInner>) {
                     move |host_state| {
                         state_inner.publish_host_state(run_id, host_state);
                     },
+                    move |event| on_host_event(event),
                 )
             });
 
@@ -1242,7 +1258,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -1593,7 +1609,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},

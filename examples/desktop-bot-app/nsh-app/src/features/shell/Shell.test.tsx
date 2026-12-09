@@ -114,7 +114,7 @@ function botShell(
     }
     if (method === "bot.library") return { botId: params?.botId, threads: [] };
     if (method === "bot.memory") {
-      return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false }, notes: null, lastDream: null, nextDream: null };
+      return { resident: { byteCount: 100, limitBytes: 8192, overLimit: false, modifiedAt: "2026-12-07T10:00:00.000Z", text: "" }, notes: null, lastDream: null, nextDream: null };
     }
     if (method === "activity.cards") return [];
     if (method === "settings.loginItem") return { supported: true, enabled: false };
@@ -387,10 +387,14 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector");
 
-    // Library's Edit Bot… opens the Bot sheet, the Bot's one settings place.
+    // Library's Edit Bot… opens the Bot's settings as a closable tab beside the others.
     await app.press("id:inspector-tab-library");
     await app.press("id:inspector-edit-bot");
-    await app.waitFor("id:conv-profile-save");
+    await app.waitFor("id:bot-settings");
+    expect(app.accessibility("id:inspector-tab-settings")?.selected).toBe(true);
+    await app.press("id:inspector-tab-settings-close");
+    await app.waitFor("id:inspector-tab-settings", { state: "gone" });
+    expect(app.accessibility("id:inspector-tab-threads")?.selected).toBe(true);
   });
 
   test("dragging a column's edge resizes it within its limits; the widths are kept and come back at launch", async () => {
@@ -425,9 +429,10 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => app.layout("id:inspector")?.width === 480);
     expect(JSON.parse(app.storage()["pane-widths"]!).inspector).toBe(480);
 
-    // Widen takes the panel to its widest; pressed again, back to the width it had.
+    // Widen takes the panel to the widest this window allows (1400 − the 400 pt sidebar − the centre's 400 pt);
+    // pressed again, back to the width it had.
     await app.press("id:inspector-widen");
-    await app.waitUntil(() => app.layout("id:inspector")?.width === 640);
+    await app.waitUntil(() => app.layout("id:inspector")?.width === 600);
     expect(app.accessibility("id:inspector-widen")?.label).toBe("Narrow panel");
     await app.press("id:inspector-widen");
     await app.waitUntil(() => app.layout("id:inspector")?.width === 480);
@@ -517,8 +522,10 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:conv-profile", { state: "gone" });
 
     await app.keyboard.press("mod+e");
-    await app.waitFor("id:conv-profile-save");
-    await app.press("id:conv-profile-close");
+    await app.waitFor("id:bot-settings");
+    expect(app.value("id:bot-settings-name")).toBe("Writer");
+    await app.press("id:inspector-tab-settings-close");
+    await app.waitFor("id:bot-settings", { state: "gone" });
 
     await app.keyboard.press("mod+shift+k");
     await app.waitUntil(() => calls.some((call) => call.method === "thread.clear" && call.params.botId === "bot-a"));
@@ -554,7 +561,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.waitFor("id:conv-profile-save");
+    await app.waitFor("id:bot-settings");
   });
 
   test("Escape closes the topmost overlay first and stops the running turn only when none is open", async () => {
@@ -612,6 +619,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await openPiKeys(app);
     await app.waitFor("id:keys-stored-zai-tray");
     await app.press("id:keys-stored-zai-tray");
+    await app.press("id:keys-advanced-toggle");
+    await app.waitFor("id:keys-field-display_name");
     await app.clear("id:keys-field-display_name");
     await app.type("id:keys-field-display_name", "Renamed ZAI Tray");
     expect(app.enabled("id:keys-save-btn")).toBe(true);
@@ -670,7 +679,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     }
   });
 
-  test("a refused store shows one primary action (restore the snapshot), then Start fresh… and Export diagnostics, in Tab order", async () => {
+  test("a refused store shows one primary action (go back before the update), then Start over… and Export problem report, in Tab order", async () => {
     const calls: string[] = [];
     const stoppedHost: SupervisedHostState = {
       state: "stopped",
@@ -692,7 +701,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
             return { host: stoppedHost, restore: { version: "0.45.0", at: SNAPSHOT_AT }, restoreError: null };
           }
           if (method === "settings.exportDiagnostics") {
-            return { path: "/tmp/byok-diagnostics.json" };
+            return { path: "/Users/me/Downloads/problem-report.json", inReports: true };
           }
           if (method === "shell.restore") {
             throw new Error("Snapshot directory locked");
@@ -714,18 +723,18 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:main-pane")).toBe(false);
     expect(app.shows("text:Couldn’t start")).toBe(true);
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
-    expect(app.shows("text:The app can’t use your data as it is. Nothing was changed or deleted.")).toBe(true);
+    expect(app.shows("text:Your data can’t be opened as it is. Nothing was changed or deleted.")).toBe(true);
     expect(app.shows("text:Your data is safe")).toBe(true);
     expect(app.shows("id:host-state-progress")).toBe(false);
 
     // One primary action, as wide as the column; the others are links on one line under it, in Tab order.
-    expect(app.accessibility("id:recovery-restore")?.name).toBe(`Restore the snapshot of ${formatDate(SNAPSHOT_AT)} (version 0.45.0)`);
-    expect(app.accessibility("id:recovery-start-fresh")?.name).toBe("Start fresh…");
-    expect(app.accessibility("id:recovery-export-diagnostics")?.name).toBe("Export diagnostics");
+    expect(app.accessibility("id:recovery-restore")?.name).toBe(`Go back to how it was before the ${formatDate(SNAPSHOT_AT)} update`);
+    expect(app.accessibility("id:recovery-start-fresh")?.name).toBe("Start over…");
+    expect(app.accessibility("id:recovery-export-diagnostics")?.name).toBe("Export problem report");
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
-      `Restore the snapshot of ${formatDate(SNAPSHOT_AT)} (version 0.45.0)`,
-      "Start fresh…",
-      "Export diagnostics",
+      `Go back to how it was before the ${formatDate(SNAPSHOT_AT)} update`,
+      "Start over…",
+      "Export problem report",
     ]);
     const column = app.layout("id:recovery-actions")!;
     const primary = app.layout("id:recovery-restore")!;
@@ -737,19 +746,12 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(startFresh.y > primary.y).toBe(true);
     expect(startFresh.x < exportLink.x).toBe(true);
 
-    // Host, the store check, verdict and the store path appear only inside Technical details, which starts closed.
+    // No Host, store words, codes, paths or versions on the screen: they go only into the exported problem report.
     const visible = app.texts().join(" ");
-    for (const word of ["Host", "Store check", "verdict", "server.sqlite"]) {
+    for (const word of ["Host", "Store", "store_newer", "server.sqlite", "0.45.0", "0.46.0", "Technical details"]) {
       expect(visible).not.toContain(word);
     }
-    expect(app.accessibility("id:recovery-details")?.expanded).toBe(false);
-    await app.press("id:recovery-details");
-    await app.waitFor("id:recovery-details-reason");
-    expect(app.shows(`text:${stoppedHost.reason}`)).toBe(true);
-    expect(app.shows("text:Store check")).toBe(true);
-    expect(app.shows("text:Refused")).toBe(true);
-    await app.press("id:recovery-details");
-    await app.waitUntil(() => !app.shows("id:recovery-details-reason"));
+    expect(app.shows("id:recovery-details")).toBe(false);
 
     // The menus' Settings… leaves the gate in place: the stopped Host still owns the window.
     await app.keyboard.press("mod+,");
@@ -758,7 +760,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.press("id:recovery-export-diagnostics");
     await app.waitFor("id:recovery-export-diagnostics-status");
-    expect(app.shows("text:Written to /tmp/byok-diagnostics.json")).toBe(true);
+    expect(app.shows("text:The problem report is in your Downloads folder. Send it to us if you need help.")).toBe(true);
 
     // Escape closes the alertdialog without running shell.restore.
     await app.press("id:recovery-restore");
@@ -773,14 +775,15 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:recovery-restore-confirm");
     await app.press("id:recovery-restore-confirm");
     await app.waitFor("id:recovery-error");
-    expect(app.shows("text:Restore failed: The operation failed.")).toBe(true);
+    expect(app.shows("text:Couldn’t go back: The operation failed.")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("Snapshot directory locked");
     expect(app.enabled("id:recovery-start-fresh")).toBe(true);
 
-    // Start fresh… confirms and calls shell.startFresh; the menu's Restart BYOK Bots stays off while it hands over.
+    // Start over… confirms and calls shell.startFresh; the menu's Restart BYOK Bots stays off while it hands over.
     await app.press("id:recovery-start-fresh");
     await app.waitFor("id:recovery-start-fresh-dialog");
     expect(app.accessibility("id:recovery-start-fresh-dialog")?.role).toBe("alertdialog");
+    expect(app.shows("id:recovery-start-fresh-other-copy")).toBe(false);
     await app.press("id:recovery-start-fresh-confirm");
     await app.waitUntil(() => calls.includes("shell.startFresh"));
     expect(calls.filter((entry) => entry === "shell.startFresh")).toHaveLength(1);
@@ -790,7 +793,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(restartCalls).toBe(0);
   });
 
-  test("keyboard only: Tab reaches the primary action, then Start fresh…, then Export diagnostics", async () => {
+  test("keyboard only: Tab reaches the primary action, then Start over…, then Export problem report", async () => {
     const calls: string[] = [];
     const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Store refused", storeRefused: true };
     const app = await open("../../../App.tsx", {
@@ -800,7 +803,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       modules: shellModules(stoppedHost, (method) => {
         calls.push(method);
         if (method === "shell.state") return { host: stoppedHost, restore: { version: "0.45.0", at: SNAPSHOT_AT }, restoreError: null };
-        if (method === "settings.exportDiagnostics") return { path: "/tmp/byok-diagnostics.json" };
+        if (method === "settings.exportDiagnostics") return { path: "/tmp/problem-report.json", inReports: false };
         return null;
       }),
     });
@@ -812,7 +815,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:recovery-restore-dialog"));
 
-    // Focus came back to the primary action, so the next Tab stop is Start fresh…, and the one after it the export.
+    // Focus came back to the primary action, so the next Tab stop is Start over…, and the one after it the export.
     await app.keyboard.press("tab");
     await app.keyboard.press("space");
     await app.waitFor("id:recovery-start-fresh-dialog");
@@ -827,7 +830,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(calls.includes("shell.startFresh")).toBe(false);
   });
 
-  test("a refused store without a snapshot makes Start fresh… the primary action", async () => {
+  test("a refused store without a snapshot makes Start over… the primary action", async () => {
     const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Store refused", storeRefused: true };
     const app = await open("../../../App.tsx", {
       platform: "macos",
@@ -839,15 +842,77 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     });
     await app.waitFor("id:recovery-actions");
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
-      "Start fresh…",
-      "Export diagnostics",
+      "Start over…",
+      "Export problem report",
     ]);
     expect(app.layout("id:recovery-start-fresh")!.width).toBe(app.layout("id:recovery-actions")!.width);
     expect(app.shows("id:recovery-restore")).toBe(false);
     expect(app.shows("id:recovery-restart")).toBe(false);
   });
 
-  test("a daemon halt offers Try again first, the snapshot as a link, and no Start fresh", async () => {
+  test("another copy holding the sign-in is said in plain words, never the code or the path, and only Start over… fixes it", async () => {
+    const stoppedHost: SupervisedHostState = {
+      state: "stopped",
+      pid: 4100,
+      reason: "Pairing with the embedded server refused: store_not_bound (/Users/me/.byok/byok-desktop-bots)",
+      storeRefused: true,
+      storeNotBound: true,
+    };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: shellModules(stoppedHost, (method) =>
+        method === "shell.state" ? { host: stoppedHost, restore: null, restoreError: null } : null,
+      ),
+    });
+    await app.waitFor("id:recovery-actions");
+    expect(app.accessibility("role:header")?.name).toBe("BYOK Bots couldn’t open your data");
+    expect(
+      app.shows(
+        "text:BYOK Bots can’t open because another copy of its data on this computer is using the same sign-in. Start over to set this copy up like new; it then takes over the sign-in.",
+      ),
+    ).toBe(true);
+    const visible = app.texts().join(" ");
+    for (const word of ["store_not_bound", "Pairing", "embedded server", ".byok", "Host"]) {
+      expect(visible).not.toContain(word);
+    }
+    // A snapshot of this copy would be refused the same way, so going back is not offered even with one kept.
+    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Start over…", "Export problem report"]);
+  });
+
+  test("Start over… after another copy held the sign-in says that copy keeps its files but signs in again; Cancel resets nothing", async () => {
+    const calls: string[] = [];
+    const stoppedHost: SupervisedHostState = {
+      state: "stopped", pid: 4100, reason: "Pairing with the embedded server refused: store_not_bound", storeRefused: true, storeNotBound: true,
+    };
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 820,
+      modules: shellModules(stoppedHost, (method) => {
+        calls.push(method);
+        if (method === "shell.state") return { host: stoppedHost, restore: { version: "0.49.0", at: "2026-12-01T00:00:00.000Z" }, restoreError: null };
+        if (method === "shell.startFresh") return { moved: [] };
+        return null;
+      }),
+    });
+    await app.waitFor("id:recovery-start-fresh");
+    expect(app.shows("id:recovery-restore")).toBe(false);
+    await app.press("id:recovery-start-fresh");
+    await app.waitFor("id:recovery-start-fresh-dialog");
+    expect(app.shows("id:recovery-start-fresh-other-copy")).toBe(true);
+    expect(app.shows("text:The other copy of the app’s data keeps its files, but it has to sign in and pair again the next time it opens.")).toBe(true);
+    await app.press("id:recovery-start-fresh-cancel");
+    await app.waitUntil(() => !app.shows("id:recovery-start-fresh-dialog"));
+    expect(calls.includes("shell.startFresh")).toBe(false);
+    await app.press("id:recovery-start-fresh");
+    await app.waitFor("id:recovery-start-fresh-dialog");
+    await app.press("id:recovery-start-fresh-confirm");
+    await app.waitUntil(() => calls.includes("shell.startFresh"));
+  });
+
+  test("a daemon halt offers Try again first, going back as a link, and no Start over", async () => {
     const stoppedHost: SupervisedHostState = { state: "stopped", pid: 4100, reason: "Daemon halted: lease lost", storeRefused: false };
     let restartCalls = 0;
     const app = await open("../../../App.tsx", {
@@ -868,8 +933,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
     expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual([
       "Try again",
-      `Restore the snapshot of ${formatDate(SNAPSHOT_AT)} (version 0.45.0)`,
-      "Export diagnostics",
+      `Go back to how it was before the ${formatDate(SNAPSHOT_AT)} update`,
+      "Export problem report",
     ]);
     expect(app.shows("id:recovery-start-fresh")).toBe(false);
     await app.press("id:recovery-restart");
@@ -944,7 +1009,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
       expect(app.shows("id:update-error >> text:The app didn’t start again after the update.")).toBe(true);
       expect(app.shows("id:update-recovery-failed")).toBe(true);
       expect(app.shows("id:update-recovered")).toBe(false);
-      // The screen's own copy still names the app, and the word Host stays inside Technical details.
+      // The screen's own copy names the app, never the Host.
       expect(app.shows("text:Native text")).toBe(false);
       expect(app.texts().join(" ")).not.toContain("Host");
     }
@@ -986,7 +1051,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:recovery-actions");
     expect(app.shows("id:update-error")).toBe(false);
     expect(app.accessibility("role:header")?.name).toBe("BYOK Bots stopped");
-    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again", "Export diagnostics"]);
+    expect(app.accessibility("id:recovery-actions")?.children.map((node) => node.name)).toEqual(["Try again", "Export problem report"]);
   });
 
   test("while the app cannot start, the screen links the brand's release page through the app's link path", async () => {
@@ -1112,7 +1177,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitUntil(() => checkedWhileRestoring !== undefined);
     await checkedWhileRestoring;
     await app.waitFor("id:recovery-error");
-    expect(app.shows("text:Restore failed: The operation failed.")).toBe(true);
+    expect(app.shows("text:Couldn’t go back: The operation failed.")).toBe(true);
     expect(app.texts().join(" ")).not.toContain("Restore snapshot corrupt");
     expect(restartCalls).toBe(0);
     await app.keyboard.press("mod+shift+r");
@@ -1152,8 +1217,8 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:recovery-start-fresh")).toBe(false);
     expect(app.texts().join(" ")).not.toContain("Host");
 
-    await app.press("id:recovery-details");
-    await app.waitFor("text:Host exited with status 42");
+    expect(app.texts().join(" ")).not.toContain("status 42");
+    expect(app.shows("id:recovery-details")).toBe(false);
 
     await app.press("id:recovery-restart");
     await app.waitUntil(() => restartCalls === 1);
@@ -1419,15 +1484,17 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
     await app.waitFor("id:conv-profile", { state: "gone" });
 
     await app.keyboard.press("mod+e");
-    await app.waitFor("id:conv-profile-save");
-    expect(app.value("id:conv-profile-name")).toBe("Writer");
-    await app.press("id:conv-profile-close");
-    await app.waitFor("id:conv-profile", { state: "gone" });
+    await app.waitFor("id:bot-settings");
+    expect(app.value("id:bot-settings-name")).toBe("Writer");
+    await app.press("id:inspector-tab-settings-close");
+    await app.waitFor("id:bot-settings", { state: "gone" });
 
-    await app.keyboard.press("mod+alt+i");
-    await app.waitFor("id:inspector");
+    // Edit Bot opened the inspector; closing its settings tab leaves the inspector open.
+    expect(app.shows("id:inspector")).toBe(true);
     await app.keyboard.press("mod+alt+i");
     await app.waitFor("id:inspector", { state: "gone" });
+    await app.keyboard.press("mod+alt+i");
+    await app.waitFor("id:inspector");
 
     await app.keyboard.press("mod+shift+k");
     await app.waitUntil(() => calls.some((call) => call.method === "thread.clear" && call.params.botId === "bot-a"));
@@ -1456,7 +1523,6 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       botActionable: true,
       canStopTurn: false,
       boardShown: false,
-      canOpenMain: false,
       canPreviousThread: false,
       canNextThread: false,
       onShow: () => {},
@@ -1474,7 +1540,6 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       onToggleInspector: () => {},
       onShowInspectorTab: () => {},
       onShowAll: () => {},
-      onMainThread: () => {},
       onPreviousThread: () => {},
       onNextThread: () => {},
       onSelectBot: () => {},
@@ -1582,7 +1647,6 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
       "Library Tab mod+alt+2",
       "Preview Tab mod+alt+3",
       "Show All mod+0",
-      "Back to Main mod+[",
       "Previous Thread mod+shift+[",
       "Next Thread mod+shift+]",
       ...Array.from({ length: 9 }, (_, index) => `Bot ${index + 1} mod+${index + 1}`),
@@ -1594,20 +1658,20 @@ describe("desktop menus and tray (Shortcuts board, D15)", () => {
     expect(selected).toEqual(["b3"]);
     expect(tabs).toEqual(["preview"]);
     expect(JSON.stringify(items)).not.toContain("Keys");
-    expect(submenu(items, "Debug").map((entry) => entry.label)).toEqual(["Component Gallery", "Export diagnostics"]);
+    expect(submenu(items, "Debug").map((entry) => entry.label)).toEqual(["Component Gallery", "Export problem report"]);
   });
 
   test("each Bot item disables with its predicate, so its shortcut chooses nothing", () => {
     const idle = buildApplicationMenuItems(menuOptions({ botEditable: false, botActionable: false, canStopTurn: false }));
     expect(submenu(idle, "File").find((entry) => entry.label === "New Thread…")?.disabled).toBe(true);
-    // Thread navigation follows what shows: Back to Main off `main`, Previous / Next while the Threads tab has a row there.
+    // Thread navigation follows what shows: Previous / Next while the Threads tab has a row there. The centre is always
+    // the Bot's `main`, so there is no Back to Main (owner 2026-12-08).
     expect(
       submenu(idle, "View")
         .filter((entry) => ["Back to Main", "Previous Thread", "Next Thread"].includes(entry.label ?? ""))
         .map((entry) => entry.disabled),
-    ).toEqual([true, true, true]);
-    const threaded = submenu(buildApplicationMenuItems(menuOptions({ canOpenMain: true, canNextThread: true, boardShown: true })), "View");
-    expect(threaded.find((entry) => entry.label === "Back to Main")?.disabled).toBe(false);
+    ).toEqual([true, true]);
+    const threaded = submenu(buildApplicationMenuItems(menuOptions({ canNextThread: true, boardShown: true })), "View");
     expect(threaded.find((entry) => entry.label === "Previous Thread")?.disabled).toBe(true);
     expect(threaded.find((entry) => entry.label === "Next Thread")?.disabled).toBe(false);
     expect(threaded.find((entry) => entry.label === "Show All")?.checked).toBe(true);

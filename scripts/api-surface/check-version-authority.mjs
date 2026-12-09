@@ -5,7 +5,7 @@
 // authority `scripts/release/check-package-graph.mjs` already derives every
 // manifest assertion from. Since 0.28.2 keys carries that version too.
 // Manifest alignment stays owned by `check:release-graph`. This check proves
-// that `README.md` and `docs/spec.md` advertise the release train version
+// that both READMEs and `docs/spec.md` advertise the release train version
 // and that SDK runtime minimum versions meet the vendored OAR policy.
 //
 // A README train mention is `@byok-sdk/<name>@x.y.z` for any published
@@ -388,8 +388,9 @@ export async function run(argv, out = console) {
   const releaseVersion = readVersion(root, 'packages/core/package.json');
   const errors = [];
 
-  const readme = readFile(root, 'README.md');
-  checkReadmeMentions(errors, 'README.md', readme, readTrainNames(root), releaseVersion);
+  const trainNames = readTrainNames(root);
+  checkReadmeMentions(errors, 'README.md', readFile(root, 'README.md'), trainNames, releaseVersion);
+  checkReadmeMentions(errors, 'README.zh-CN.md', readFile(root, 'README.zh-CN.md'), trainNames, releaseVersion);
 
   const spec = readFile(root, 'docs/spec.md');
   checkSpecPhrase(errors, 'docs/spec.md', spec, SPEC_RELEASE, releaseVersion, 'current aligned release');
@@ -402,7 +403,7 @@ export async function run(argv, out = console) {
     return 1;
   }
   out.log(
-    `version-authority: README.md and docs/spec.md agree with the release train ${releaseVersion} (packages/core/package.json)`,
+    `version-authority: README.md, README.zh-CN.md and docs/spec.md agree with the release train ${releaseVersion} (packages/core/package.json)`,
   );
   out.log('version-authority: SDK minimum versions meet the mapped OAR accepted and minimum versions');
   return 0;

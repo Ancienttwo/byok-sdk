@@ -1,37 +1,41 @@
 /**
- * End to end: the real `byok-effects-runner` role as a process, driving a scripted fake of agent-browser and
- * agent-desktop over stdio MCP. The fake logs every message the runner sends, so the tests assert what reached the
- * backend, not only what the runner reports.
+ * End to end: the real `byok-effects-runner` role as a child process driving scripted MCP stand-ins for
+ * `agent-browser` and `cua-driver mcp`. Verifies tools/list surface checks, session/profile binding, per-site and
+ * per-app first-use grants, high-risk always-ask prompts, deny-before-backend, data marking, and screenshot normalization.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import type { Json } from '@byok-sdk/server/execution-core';
-import { OBSERVATION_RUN_MAX_BYTES, OBSERVATION_STEP_MAX_BYTES, type RunReport } from '../protocol.ts';
-import { cardItem } from '../../host/conversation/cards.ts';
-import { settleOf } from '../../host/effects/report.ts';
-import { startDesktopSession } from './desktop.ts';
-import { RunEngine } from './run.ts';
+import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
+import { serveMcpOverStdio } from '@byok-sdk/client/mcp-server';
+import { TASK_ASSERTION_SCHEMA_ID } from '@byok-sdk/core';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { DESKTOP_SESSION, DESKTOP_TOOLSET_ID, EFFECTS_DESKTOP_ROUTE, EFFECTS_TOOLSET_AUDIENCE, OBSERVATION_MAX_BYTES } from '../protocol.ts';
+import { runEffectsMcpProxy } from './mcp-proxy.ts';
 import { browserConfig, desktopConfig, fakeBackend, HOST_SECRET, removeFakeBackends, Runner, type FakeBackend } from './test/harness.ts';
 
+vi.mock('@byok-sdk/client/assertion-client', () => ({ requestTaskAssertion: vi.fn() }));
+vi.mock('@byok-sdk/client/mcp-server', async importOriginal => ({
+  ...await importOriginal<typeof import('@byok-sdk/client/mcp-server')>(),
+  serveMcpOverStdio: vi.fn(),
+}));
+
 const A = 'https://a.example';
-const EVIL = 'https://evil.example';
+const OTHER = 'https://other.example';
 const PAGES = {
   [`${A}/`]: {
-    snapshot: '- link "Next" [ref=e1]\n- textbox "Name" [ref=e2]\n- button "Away" [ref=e3]\n- link "Popup" [ref=e4]\n- combobox "Size" [ref=e5]',
-    clicks: { e1: { goto: `${A}/next` }, e3: { goto: `${EVIL}/` }, e4: { newTab: `${EVIL}/pop` } },
+    snapshot: '- link "Next" [ref=e1]\n- textbox "Name" [ref=e2]\n- button "Pay $49.00" [ref=e3]\n- button "Delete account" [ref=e4]\n- link "Away" [ref=e5]',
+    clicks: { e1: { goto: `${A}/next` }, e5: { goto: `${OTHER}/` } },
   },
-  [`${A}/next`]: { snapshot: '- button "Done" [checked=false, ref=e7]' },
-  [`${A}/redirect`]: { redirect: `${EVIL}/landing` },
-  [`${A}/long`]: { snapshot: `${'- text "lorem ipsum dolor"\n'.repeat(400)}- button "Hidden" [ref=e99]` },
+  [`${A}/next`]: { snapshot: '- button "Done" [ref=e7]' },
+  [`${A}/long`]: { snapshot: '- text "lorem ipsum dolor sit amet"\n'.repeat(1000) },
+  [`${OTHER}/`]: { snapshot: '- button "Continue" [ref=e1]' },
 };
 const browserScenario = (extra: Record<string, unknown> = {}) => ({ server: 'agent-browser', version: '0.45.0', pages: PAGES, ...extra });
-const fresh = (steps: unknown[], origins = [A]) => ({ basedOn: 'fresh', origins, steps });
-const OBSERVATION_ID = /^obs-[0-9a-f]{16}$/;
+const cuaScenario = (extra: Record<string, unknown> = {}) => ({ server: 'cua-driver', version: '0.73.0', ...extra });
 
 const runners: Runner[] = [];
-function runner(args: readonly string[] = []): Runner {
-  const started = new Runner(args);
+function spawnRunner(args: readonly string[] = [], toolTimeoutMs?: number): Runner {
+  const started = new Runner(args, toolTimeoutMs === undefined ? {} : { toolTimeoutMs });
   runners.push(started);
   return started;
 }
@@ -41,28 +45,82 @@ afterEach(async () => {
   await Promise.all(stopping.map(started => started.child.exitCode !== null || started.child.signalCode !== null
     ? undefined : new Promise(resolve => started.child.once('exit', resolve))));
 });
-// After the last test: a killed runner's fake backend exits on its stdin EOF and may still append to its log until then.
 afterAll(() => removeFakeBackends());
 
-async function openBrowser(scenario = browserScenario()): Promise<{ runner: Runner; backend: FakeBackend }> {
+async function openBrowser(scenario = browserScenario(), toolTimeoutMs?: number): Promise<{ runner: Runner; backend: FakeBackend }> {
   const backend = fakeBackend(scenario);
-  const started = runner();
+  const started = spawnRunner([], toolTimeoutMs);
   expect(await started.open(browserConfig(backend))).toEqual({ type: 'ready', backend: 'agent-browser', backendVersion: '0.45.0' });
+  return { runner: started, backend };
+}
+
+async function openDesktop(scenario = cuaScenario(), toolTimeoutMs?: number): Promise<{ runner: Runner; backend: FakeBackend }> {
+  const backend = fakeBackend(scenario);
+  const started = spawnRunner([], toolTimeoutMs);
+  expect(await started.open(desktopConfig(backend))).toEqual({ type: 'ready', backend: 'cua-driver', backendVersion: '0.73.0' });
   return { runner: started, backend };
 }
 
 const callNames = (backend: FakeBackend) => backend.calls().map(call => call.name);
 
-describe.skipIf(process.platform === 'win32')('byok-effects-runner', () => {
-  it('refuses any argument after the command', async () => {
-    const started = runner(['--session', 'other']);
+/** A runner-side deadline that the fake backend's `delayMs` overruns; the fake ignores `notifications/cancelled`. */
+const SHORT_TIMEOUT_MS = 300;
+const LATE_MS = 1_000;
+const backendAlive = (backend: FakeBackend) => {
+  try { process.kill(backend.log().find(entry => entry.kind === 'start')!.pid!, 0); } catch { return false; }
+  return true;
+};
+const repliedTo = (backend: FakeBackend, tool: string) => backend.log().some(entry => entry.kind === 'reply' && entry.name === tool);
+
+it('sends a fresh task assertion with each effects MCP call', async () => {
+  const issuer = 'http://127.0.0.1:43123';
+  const expiresAt = '2026-12-07T08:01:00.000Z';
+  const assertion = {
+    schema: TASK_ASSERTION_SCHEMA_ID,
+    algorithm: 'ed25519',
+    protected: {
+      version: 1, issuer, productId: 'test', deviceId: 'device', audience: EFFECTS_TOOLSET_AUDIENCE,
+      jti: 'first-assertion', issuedAt: '2026-12-07T08:00:00.000Z', expiresAt,
+      taskId: 'reader', agentRef: { agentId: 'bot', profileRevision: 'rev' }, toolsetId: DESKTOP_TOOLSET_ID,
+    },
+    signature: 'test-signature',
+  } as const;
+  const nextAssertion = { ...assertion, protected: { ...assertion.protected, jti: 'second-assertion' } };
+  const issue = vi.mocked(requestTaskAssertion)
+    .mockResolvedValueOnce({ ok: true, assertion, expiresAt })
+    .mockResolvedValueOnce({ ok: true, assertion: nextAssertion, expiresAt });
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true, text: 'ok' }));
+  const serving = runEffectsMcpProxy(['desktop', issuer, 'task-context']);
+  const mcp = vi.mocked(serveMcpOverStdio).mock.calls[0]![0];
+  try {
+    const call = { name: 'list_apps', arguments: undefined, signal: new AbortController().signal, progress: () => {} };
+    await expect(mcp.callTool(call)).resolves.toMatchObject({ isError: false });
+    await expect(mcp.callTool(call)).resolves.toMatchObject({ isError: false });
+    expect(issue.mock.calls).toEqual(Array.from({ length: 2 }, () => [{ contextFile: 'task-context', audience: EFFECTS_TOOLSET_AUDIENCE }]));
+    expect(fetch.mock.calls.map(([url, init]) => ({
+      url: String(url), headers: init?.headers, body: JSON.parse(String(init?.body)),
+    }))).toEqual([assertion, nextAssertion].map(assertion => ({
+      url: issuer + EFFECTS_DESKTOP_ROUTE,
+      headers: { 'content-type': 'application/json' },
+      body: { assertion, tool: 'list_apps', arguments: {} },
+    })));
+  } finally {
+    fetch.mockRestore();
+    mcp.onClose?.({ kind: 'eof' });
+    await expect(serving).resolves.toBe(0);
+  }
+});
+
+describe.skipIf(process.platform === 'win32')('byok-effects-runner (agent-browser MCP)', () => {
+  it('refuses unexpected arguments after the command', async () => {
+    const started = spawnRunner(['--session', 'other']);
     expect(await started.exited).toBe(2);
     expect(started.stderr).toContain('takes no arguments');
   });
 
-  it('refuses a backend whose tools/list lacks a tool it calls, across tools/list pages', async () => {
+  it('refuses a browser backend whose tools/list lacks a required tool across pages, calling nothing', async () => {
     const backend = fakeBackend(browserScenario({ omit: ['agent_browser_tab_list'] }));
-    const started = runner();
+    const started = spawnRunner();
     const refused = await started.open(browserConfig(backend));
     expect(refused).toMatchObject({ type: 'refused', code: 'tools_mismatch' });
     expect(refused.type === 'refused' && refused.message).toContain('agent_browser_tab_list');
@@ -70,348 +128,264 @@ describe.skipIf(process.platform === 'win32')('byok-effects-runner', () => {
     expect(backend.calls()).toEqual([]);
   });
 
-  it('refuses an executable that is not the expected server', async () => {
+  it('refuses an executable whose serverInfo.name is not agent-browser', async () => {
     const backend = fakeBackend(browserScenario({ name: 'some-other-server' }));
-    const started = runner();
+    const started = spawnRunner();
     expect(await started.open(browserConfig(backend))).toMatchObject({ type: 'refused', code: 'tools_mismatch' });
   });
 
-  it('fixes the session in a trusted config and gives the backend a minimal environment', async () => {
+  it('binds session, namespace and profile from botId in config, filters env, and rejects override tool arguments', async () => {
     const { runner: started, backend } = await openBrowser();
-    await started.run('browser_run', fresh([{ op: 'open', url: `${A}/` }, { op: 'click', ref: 'e1' }]));
     const config = browserConfig(backend);
     const start = backend.log().find(entry => entry.kind === 'start')!;
     const configFile = path.join(config.stateDir, 'browser-config.json');
     expect(start.argv).toEqual(['mcp', '--config', configFile]);
-    expect(start.cwd).toBe(config.stateDir);
     expect(JSON.parse(readFileSync(configFile, 'utf8'))).toMatchObject({
       session: 'bot-b1', namespace: 'bot-b1', profile: config.profileDir, executablePath: config.chromeExecutable,
-      headed: false, autoConnect: false,
+      headed: false, autoConnect: false, allowFileAccess: false,
     });
-    const env = start.env!;
-    expect(env[HOST_SECRET]).toBeUndefined();
-    expect(Object.keys(env).filter(name => !['PATH', 'LANG', 'LC_ALL', 'TZ', 'HOME', 'TMPDIR', 'AGENT_BROWSER_SOCKET_DIR'].includes(name)
-      // Variables the platform's sh/node set for every process.
-      && !['PWD', 'SHLVL', '_', 'OLDPWD', ...(process.platform === 'darwin' ? ['__CF_USER_TEXT_ENCODING'] : [])].includes(name))).toEqual([]);
-    expect(env.HOME!.startsWith(config.stateDir)).toBe(true);
-    expect(env.AGENT_BROWSER_SOCKET_DIR).toBe(path.join(config.runtimeDir, 's'));
-    expect(env.TMPDIR).toBe(path.join(config.runtimeDir, 't'));
-    // No call ever names a session, namespace or any other per-call override.
-    for (const call of backend.calls()) {
-      expect(Object.keys(call.arguments).filter(key => !['url', 'selector', 'text', 'values', 'key', 'direction', 'path', 'interactive', 'compact', 'timeoutMs'].includes(key))).toEqual([]);
-    }
-  });
+    expect(start.env![HOST_SECRET]).toBeUndefined();
 
-  it('runs a fresh card, observes after every step and hands back the latest observation', async () => {
-    const { runner: started, backend } = await openBrowser();
-    const report = await started.run('browser_run', fresh([{ op: 'open', url: `${A}/` }, { op: 'fill', ref: 'e2', text: 'Ada' }, { op: 'click', ref: 'e1' }]));
-    expect(report.outcome).toBe('completed');
-    expect(report.steps.map(step => [step.op, step.ok])).toEqual([['open', true], ['fill', true], ['click', true]]);
-    expect(report.steps.every(step => OBSERVATION_ID.test(step.observationId!))).toBe(true);
-    expect(report.latestObservation).toBe(report.steps[2]!.observationId);
-    expect(report.observations[0]!.text).toContain(`url: ${A}/`);
-    expect(report.observations[2]!.text).toContain('[checked=false, ref=e7]');
-    expect(report.shots.map(shot => [shot.step, shot.width, shot.height])).toEqual([[0, 1, 1], [1, 1, 1], [2, 1, 1]]);
-    expect(callNames(backend)).toContain('agent_browser_tab_list');
-  });
-
-  it('requires a fresh card to start with open, running nothing otherwise', async () => {
-    const { runner: started, backend } = await openBrowser();
-    const report = await started.run('browser_run', fresh([{ op: 'click', ref: 'e1' }]));
-    expect(report).toMatchObject({ outcome: 'invalid_draft', latestObservation: null, observations: [] });
-    expect(backend.calls()).toEqual([]);
-  });
-
-  it('fails a card based on an observation that is not the latest with stale_observation, running no step', async () => {
-    const { runner: started, backend } = await openBrowser();
-    const first = await started.run('browser_run', fresh([{ op: 'open', url: `${A}/` }]));
-    const second = await started.run('browser_run', { basedOn: first.latestObservation, origins: [A], steps: [{ op: 'click', ref: 'e1' }] });
-    expect(second.outcome).toBe('completed');
-    const before = backend.calls().length;
-    const stale = await started.run('browser_run', { basedOn: first.latestObservation, origins: [A], steps: [{ op: 'observe' }] });
-    expect(stale).toEqual({ runId: expect.any(String), outcome: 'stale_observation', steps: [], latestObservation: second.latestObservation, observations: [], shots: [] });
-    expect(backend.calls().length).toBe(before);
-    const unknown = await started.run('browser_run', { basedOn: 'obs-0123456789abcdef', origins: [A], steps: [{ op: 'observe' }] });
-    expect(unknown.outcome).toBe('stale_observation');
-  });
-
-  it('refuses origins that are not canonical https origins and open targets outside them, before any step', async () => {
-    const { runner: started, backend } = await openBrowser();
-    for (const draft of [
-      fresh([{ op: 'open', url: `${A}/` }], ['https://A.example']),
-      fresh([{ op: 'open', url: `${A}/` }], ['http://a.example']),
-      fresh([{ op: 'open', url: `${A}/` }], [`${A}/path`]),
-      fresh([{ op: 'open', url: `${EVIL}/` }]),
-      fresh([{ op: 'open', url: 'http://a.example/' }]),
-      fresh([{ op: 'open', url: `${A}/` }, { op: 'open', url: `${EVIL}/` }]),
-    ]) {
-      expect((await started.run('browser_run', draft)).outcome).toBe('invalid_draft');
+    // Model attempts to override session, namespace, profile, or screenshot path must be rejected without calling backend.
+    for (const [tool, badArgs] of [
+      ['agent_browser_open', { url: `${A}/`, session: 'bot-other' }],
+      ['agent_browser_open', { url: `${A}/`, namespace: 'other' }],
+      ['agent_browser_open', { url: `${A}/`, profile: '/tmp/stolen-profile' }],
+      ['agent_browser_screenshot', { path: '/tmp/leak.png' }],
+      ['agent_browser_eval', { script: 'alert(1)' }],
+    ] as const) {
+      const { report, prompts } = await started.call(tool, badArgs as Record<string, unknown>);
+      expect(report.ok).toBe(false);
+      expect(report.code).toBe('invalid_arguments');
+      expect(prompts).toEqual([]);
     }
     expect(backend.calls()).toEqual([]);
   });
 
-  it('stops with origin_not_allowed on a redirect, a navigation or a new tab outside the origins', async () => {
-    for (const steps of [
-      [{ op: 'open', url: `${A}/redirect` }],
-      [{ op: 'open', url: `${A}/` }, { op: 'click', ref: 'e3' }, { op: 'observe' }],
-      [{ op: 'open', url: `${A}/` }, { op: 'click', ref: 'e4' }, { op: 'observe' }],
-    ]) {
-      const { runner: started } = await openBrowser();
-      const report = await started.run('browser_run', fresh(steps));
-      expect(report.outcome).toBe('origin_not_allowed');
-      expect(report.steps.at(-1)).toMatchObject({ ok: false, code: 'origin_not_allowed', index: steps.length > 1 ? 1 : 0 });
-      expect(report.steps.at(-1)!.message).toContain(EVIL);
-      // The page left the card's origins: nothing of it is observed and the next card must be fresh.
-      expect(report.latestObservation).toBeNull();
-      expect(report.observations.length).toBe(steps.length > 1 ? 1 : 0);
-    }
-  });
-
-  it('checks a continuing card against the current page before its first step', async () => {
+  it('asks once for a new site origin, passes later routine actions on that origin, and asks again on a new origin', async () => {
     const { runner: started, backend } = await openBrowser();
-    const first = await started.run('browser_run', fresh([{ op: 'open', url: `${A}/` }]));
-    const report = await started.run('browser_run', { basedOn: first.latestObservation, origins: ['https://b.example'], steps: [{ op: 'click', ref: 'e1' }] });
-    expect(report.outcome).toBe('origin_not_allowed');
-    expect(callNames(backend)).not.toContain('agent_browser_click');
-  });
 
-  it('uses only refs the model was shown, and never calls a tool with an unseen ref', async () => {
-    const { runner: started, backend } = await openBrowser();
-    const first = await started.run('browser_run', fresh([{ op: 'open', url: `${A}/` }]));
-    const unseen = await started.run('browser_run', { basedOn: first.latestObservation, origins: [A], steps: [{ op: 'click', ref: 'e9' }] });
-    expect(unseen.steps).toEqual([expect.objectContaining({ index: 0, op: 'click', ok: false, code: 'ref_unknown' })]);
-    // A refused ref changes nothing: the latest observation stands.
-    expect(unseen.latestObservation).toBe(first.latestObservation);
-    // `fresh` makes earlier refs unusable, even ones the backend still knows.
-    const reopened = await started.run('browser_run', fresh([{ op: 'open', url: `${A}/next` }, { op: 'click', ref: 'e1' }]));
-    expect(reopened.outcome).toBe('ref_unknown');
-    expect(callNames(backend).filter(name => name === 'agent_browser_click')).toEqual([]);
-  });
+    // First visit to A asks once with grantScope: 'site'.
+    const first = await started.call('agent_browser_open', { url: `${A}/` }, { grants: [] });
+    expect(first.report.ok).toBe(true);
+    expect(first.prompts).toHaveLength(1);
+    expect(first.prompts[0]).toMatchObject({ grantScope: 'site', target: A, highRisk: false });
+    expect(first.prompts[0]!.summary).toContain(A);
 
-  it('reports a shown ref the backend no longer resolves as ref_unknown and stops', async () => {
-    const { runner: started } = await openBrowser();
-    const first = await started.run('browser_run', fresh([{ op: 'open', url: `${A}/` }]));
-    const report = await started.run('browser_run', {
-      basedOn: first.latestObservation, origins: [A], steps: [{ op: 'click', ref: 'e1' }, { op: 'click', ref: 'e2' }, { op: 'observe' }],
+    // Read tool (snapshot) never asks and marks page text as untrusted external data.
+    const snap = await started.call('agent_browser_snapshot', {}, { grants: [A] });
+    expect(snap.report.ok).toBe(true);
+    expect(snap.report.untrusted).toBe(true);
+    expect(snap.prompts).toEqual([]);
+
+    // Routine click on granted origin passes with zero prompts.
+    const routine = await started.call('agent_browser_click', { selector: '@e5' }, { grants: [A] });
+    expect(routine.report.ok).toBe(true);
+    expect(routine.prompts).toEqual([]);
+
+    // @e5 navigated to OTHER; next write sees live origin OTHER (not granted) and asks for OTHER before clicking.
+    const crossSite = await started.call('agent_browser_click', { selector: '@e1' }, {
+      grants: [A],
+      onAuthorize: () => ({ approved: false, reason: 'denied other origin' }),
     });
-    expect(report.outcome).toBe('ref_unknown');
-    expect(report.steps.map(step => [step.ok, step.code])).toEqual([[true, undefined], [false, 'ref_unknown']]);
-    expect(report.steps[1]!.message).toBe('ref e2 is unknown or stale on this page');
-    // The backend answered, so the page is known and observed.
-    expect(report.latestObservation).toBe(report.steps[1]!.observationId);
+    expect(crossSite.prompts).toHaveLength(1);
+    expect(crossSite.prompts[0]).toMatchObject({ grantScope: 'site', target: OTHER, highRisk: false });
+    expect(crossSite.report).toMatchObject({ ok: false, code: 'tool_authorization_denied' });
+    // Only the first click (@e5) reached the backend; the denied click on OTHER did not.
+    expect(backend.calls().filter(call => call.name === 'agent_browser_click')).toHaveLength(1);
   });
 
-  it('bounds observation text per step and per run, and only refs inside the bound are usable', async () => {
+  it('asks every time for irreversible browser actions (payment, delete) even on a granted site, and blocks backend on deny', async () => {
     const { runner: started, backend } = await openBrowser();
-    const report = await started.run('browser_run', fresh([{ op: 'open', url: `${A}/long` }, ...Array.from({ length: 5 }, () => ({ op: 'observe' }))]));
-    expect(report.outcome).toBe('completed');
-    const sizes = report.observations.map(observation => Buffer.byteLength(observation.text));
-    expect(Math.max(...sizes)).toBeLessThanOrEqual(OBSERVATION_STEP_MAX_BYTES);
-    expect(sizes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(OBSERVATION_RUN_MAX_BYTES);
-    expect(report.observations.every(observation => observation.truncated)).toBe(true);
-    expect(report.observations.at(-1)!.text).toBe('');
-    const hidden = await started.run('browser_run', { basedOn: report.latestObservation, origins: [A], steps: [{ op: 'click', ref: 'e99' }] });
-    expect(hidden.outcome).toBe('ref_unknown');
+    await started.call('agent_browser_open', { url: `${A}/` }, { grants: [A] });
+    await started.call('agent_browser_snapshot', {}, { grants: [A] });
+
+    // Payment button asks with highRisk: true and no grantScope (never persisted).
+    const payDenied = await started.call('agent_browser_click', { selector: '@e3' }, {
+      grants: [A],
+      onAuthorize: () => ({ approved: false, reason: 'user declined payment' }),
+    });
+    expect(payDenied.prompts).toHaveLength(1);
+    expect(payDenied.prompts[0]).toMatchObject({ highRisk: true, target: A });
+    expect(payDenied.prompts[0]!.grantScope).toBeUndefined();
+    expect(payDenied.report).toMatchObject({ ok: false, code: 'tool_authorization_denied' });
     expect(callNames(backend)).not.toContain('agent_browser_click');
+
+    // Second high-risk action (Delete) asks again and succeeds only when approved.
+    const deleteApproved = await started.call('agent_browser_click', { selector: '@e4' }, {
+      grants: [A],
+      onAuthorize: () => ({ approved: true }),
+    });
+    expect(deleteApproved.prompts).toHaveLength(1);
+    expect(deleteApproved.prompts[0]!.highRisk).toBe(true);
+    expect(deleteApproved.report.ok).toBe(true);
+    expect(callNames(backend)).toContain('agent_browser_click');
   });
 
-  it('stops before the next step on abort', async () => {
-    const { runner: started } = await openBrowser(browserScenario({ delayMs: { agent_browser_open: 600 } }));
-    started.send({ type: 'run', runId: 'r1', action: 'browser_run', draft: fresh([{ op: 'open', url: `${A}/` }, { op: 'click', ref: 'e1' }]) });
-    await new Promise(resolve => setTimeout(resolve, 150));
-    started.send({ type: 'abort', runId: 'r1' });
-    const message = await started.next();
-    const report = (message as { report: RunReport }).report;
-    expect(report.outcome).toBe('aborted');
-    expect(report.steps.map(step => [step.op, step.ok, step.code])).toEqual([['open', true, undefined], ['click', false, 'aborted']]);
+  it('normalizes valid screenshots in-runner, rejects SVG screenshots, and bounds snapshot bytes', async () => {
+    const { runner: okRunner } = await openBrowser();
+    await okRunner.call('agent_browser_open', { url: `${A}/long` }, { grants: [A] });
+    const longSnap = await okRunner.call('agent_browser_snapshot', {}, { grants: [A] });
+    expect(longSnap.report.ok).toBe(true);
+    expect(longSnap.report.truncated).toBe(true);
+    expect(longSnap.report.untrusted).toBe(true);
+    expect(Buffer.byteLength(longSnap.report.text, 'utf8')).toBeLessThanOrEqual(OBSERVATION_MAX_BYTES);
+
+    const shot = await okRunner.call('agent_browser_screenshot', {}, { grants: [A] });
+    expect(shot.report.ok).toBe(true);
+    expect(shot.report.shot).toMatchObject({ width: 1, height: 1 });
+    expect(shot.report.text).not.toMatch(/iVBOR/);
+
+    // SVG screenshots are never accepted (ADR-058 D6).
+    const { runner: svgRunner } = await openBrowser(browserScenario({ shot: 'svg' }));
+    const svgShot = await svgRunner.call('agent_browser_screenshot', {}, { grants: [A] });
+    expect(svgShot.report.ok).toBe(true);
+    expect(svgShot.report.shot).toBeUndefined();
   });
 
-  it('closes the browser session explicitly on close, then exits', async () => {
-    const { runner: started, backend } = await openBrowser();
-    await started.run('browser_run', fresh([{ op: 'open', url: `${A}/` }]));
-    expect(await started.close()).toBe(0);
-    const log = backend.log();
-    expect(log.at(-2)?.message?.params?.name).toBe('agent_browser_close');
-    expect(log.at(-1)?.kind).toBe('eof');
+  it('reports outcome_unknown for a write that timed out', async () => {
+    const { runner: started } = await openBrowser(browserScenario({ delayMs: { agent_browser_click: LATE_MS } }), SHORT_TIMEOUT_MS);
+    await started.call('agent_browser_open', { url: `${A}/` }, { grants: [A] });
+    const { report } = await started.call('agent_browser_click', { selector: '@e1' }, { grants: [A] });
+    expect(report).toMatchObject({ ok: false, code: 'outcome_unknown', target: A });
+    expect(report.text).toContain('Do not retry blindly');
   });
 
-  it('treats stdin EOF as the Host gone: aborts the running card and closes the browser session', async () => {
-    const { runner: started, backend } = await openBrowser(browserScenario({ delayMs: { agent_browser_open: 400 } }));
-    started.send({ type: 'run', runId: 'r1', action: 'browser_run', draft: fresh([{ op: 'open', url: `${A}/` }, { op: 'observe' }]) });
-    await new Promise(resolve => setTimeout(resolve, 100));
-    started.child.stdin.end();
-    expect(await started.exited).toBe(0);
-    expect(callNames(backend).at(-1)).toBe('agent_browser_close');
-  });
+  it('closes the browser session explicitly via agent_browser_close on close and stdin EOF', async () => {
+    const { runner: r1, backend: b1 } = await openBrowser();
+    await r1.call('agent_browser_open', { url: `${A}/` }, { grants: [A] });
+    expect(await r1.close()).toBe(0);
+    expect(callNames(b1).at(-1)).toBe('agent_browser_close');
 
-  it('fails a step whose backend died with tool_failed and clears the latest observation', async () => {
-    const { runner: started } = await openBrowser(browserScenario({ exitOn: 'agent_browser_click' }));
-    const report = await started.run('browser_run', fresh([{ op: 'open', url: `${A}/` }, { op: 'click', ref: 'e1' }]));
-    expect(report.outcome).toBe('tool_failed');
-    expect(report.latestObservation).toBeNull();
-    expect(await started.close()).toBe(0);
+    const { runner: r2, backend: b2 } = await openBrowser();
+    await r2.call('agent_browser_open', { url: `${A}/` }, { grants: [A] });
+    r2.child.stdin.end();
+    expect(await r2.exited).toBe(0);
+    expect(callNames(b2).at(-1)).toBe('agent_browser_close');
   });
 });
 
-describe.skipIf(process.platform === 'win32')('byok-effects-runner on agent-desktop', () => {
-  const TREE = {
-    role: 'window', name: 'Untitled', children: [
-      { ref_id: '@SID:e1', role: 'button', name: 'Save' },
-      { ref_id: '@SID:e2', role: 'textfield', name: 'Body "main"', states: ['focused'] },
-    ],
-  };
-  const desktopScenario = (extra: Record<string, unknown> = {}) => ({ server: 'agent-desktop', version: '1.4.0', tree: TREE, focused: '@SID:e2', ...extra });
-  async function openDesktop(scenario = desktopScenario()) {
-    const backend = fakeBackend(scenario);
-    const started = runner();
-    expect(await started.open(desktopConfig(backend))).toEqual({ type: 'ready', backend: 'agent-desktop', backendVersion: '1.4.0' });
-    return { runner: started, backend };
-  }
-  const draft = (basedOn: string, steps: unknown[]) => ({ basedOn, app: 'com.apple.TextEdit', steps });
-
-  it('starts the server with a fixed session and requires a fresh card to observe first', async () => {
-    const { runner: started, backend } = await openDesktop();
-    expect(backend.log()[0]!.argv).toEqual(['mcp', '--session=byok-effects']);
-    const first = await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
-    expect(first.outcome).toBe('completed');
-    expect(first.latestObservation).toMatch(OBSERVATION_ID);
-    const before = backend.calls().length;
-    expect(await started.run('desktop_run', draft('fresh', [{ op: 'focus' }]))).toMatchObject({
-      outcome: 'invalid_draft', latestObservation: first.latestObservation, observations: [],
-    });
-    expect(backend.calls()).toHaveLength(before);
+describe.skipIf(process.platform === 'win32')('byok-effects-runner (cua-driver MCP)', () => {
+  it.skipIf(process.platform !== 'darwin')('reports missing macOS permissions before running a desktop tool', async () => {
+    const { runner, backend } = await openDesktop(cuaScenario({ screenRecording: false }));
+    const { report } = await runner.call('get_desktop_state');
+    expect(report).toMatchObject({ ok: false, code: 'needs_permission' });
+    expect(callNames(backend)).toEqual(['check_permissions']);
   });
 
-  it('starts the Windows server in headed mode for confirmed focus and type steps', async () => {
-    const backend = fakeBackend(desktopScenario({
-      headedTools: ['desktop_focus_window', 'desktop_type'],
-    }));
-    const session = await startDesktopSession(desktopConfig(backend), 'win32');
-    if ('code' in session) throw new Error(session.message);
-    try {
-      const engine = new RunEngine(session);
-      const report = await engine.run('confirmed', {
-        basedOn: 'fresh', app: 'notepad.exe', steps: [{ op: 'observe' }, { op: 'focus' }, { op: 'type', text: 'hello' }],
-      }, { aborted: () => false });
-      expect(report.outcome).toBe('completed');
-      expect(backend.log()[0]!.argv).toEqual(['mcp', '--session=byok-effects', '--headed']);
-      expect(backend.calls().filter(call => ['desktop_focus_window', 'desktop_find', 'desktop_type'].includes(call.name))).toEqual([
-        { name: 'desktop_focus_window', arguments: { app: 'notepad.exe' } },
-        { name: 'desktop_find', arguments: { app: 'notepad.exe', states: ['focused=true'], first: true } },
-        { name: 'desktop_type', arguments: { ref_id: expect.stringMatching(/^@s\w+f:e2$/), text: 'hello' } },
-      ]);
-    } finally {
-      await session.close();
+  it('starts cua-driver mcp over stdio, checks tools/list, and rejects missing tools or parse_visual_regions', async () => {
+    const missing = fakeBackend(cuaScenario({ omit: ['invoke_menu'] }));
+    const refusedRunner = spawnRunner();
+    const refused = await refusedRunner.open(desktopConfig(missing));
+    expect(refused).toMatchObject({ type: 'refused', code: 'tools_mismatch' });
+    expect(refused.type === 'refused' && refused.message).toContain('invoke_menu');
+    expect(await refusedRunner.exited).toBe(1);
+    expect(missing.calls()).toEqual([]);
+
+    const { runner: started, backend } = await openDesktop();
+    expect(backend.log()[0]!.argv).toEqual(process.platform === 'darwin' ? ['mcp', '--direct'] : ['mcp']);
+    expect(backend.log()[0]!.env![HOST_SECRET]).toBeUndefined();
+
+    // AGPL cua-perception tool and forbidden session/file-output overrides are refused before calling backend.
+    for (const [tool, badArgs] of [
+      ['parse_visual_regions', { capture_id: 'c1' }],
+      ['click', { pid: 101, session: 'hijack' }],
+      ['get_window_state', { pid: 101, window_id: 1, screenshot_out_file: '/tmp/out.png' }],
+      ['check_permissions', { prompt: true }],
+    ] as const) {
+      const { report, prompts } = await started.call(tool, badArgs as Record<string, unknown>);
+      expect(report.ok).toBe(false);
+      expect(report.code).toBe('invalid_arguments');
+      expect(prompts).toEqual([]);
     }
-  });
-
-  it('carries a backend policy denial from the runner to the settled card without backend text', async () => {
-    const backendText = 'raw backend text: blocked by policy';
-    const { runner: started, backend } = await openDesktop(desktopScenario({ denied: ['desktop_focus_window'] }));
-    const deniedDraft: Json = { basedOn: 'fresh', app: 'com.apple.TextEdit', steps: [
-      { op: 'observe' }, { op: 'focus' }, { op: 'type', text: 'hello' },
-    ] };
-    const report = await started.run('desktop_run', deniedDraft);
-    const failure = { index: 1, op: 'focus', code: 'device_denied' };
-    expect(report.outcome).toBe('device_denied');
-    expect(report.steps[1]).toMatchObject({ ...failure, ok: false });
-    expect(callNames(backend)).toContain('desktop_focus_window');
-    expect(callNames(backend)).not.toContain('desktop_type');
-
-    const settled = settleOf('desktop_run', { kind: 'report', report }, new Map(), ['fresh']);
-    if (!('result' in settled)) throw new Error(settled.error);
-    expect(settled.result).toMatchObject({ outcome: 'device_denied', failedStep: failure });
-    const card = cardItem({
-      id: report.runId, turnId: 'turn', state: 'confirmed', expiresAt: 100, conclusion: 'succeeded',
-      action: { action: 'desktop_run', draft: deniedDraft, summary: 'Focus and type' }, result: settled.result,
-    }, new Set(), new Map());
-    expect(card.run).toMatchObject({
-      outcome: 'device_denied',
-      steps: [{ index: 0, op: 'observe', ok: true }, { ...failure, ok: false }],
-    });
-    expect(await started.close()).toBe(0);
-    const surfaced = JSON.stringify([report, settled, card, started.stderr]);
-    expect(surfaced).not.toContain(backendText);
-    expect(surfaced).not.toContain('POLICY_DENIED');
-  });
-
-  it('ends a run the operating system has not allowed as needs_permission, at the first observe, without backend text', async () => {
-    const { runner: started, backend } = await openDesktop(desktopScenario({ noPermission: true }));
-    const report = await started.run('desktop_run', { basedOn: 'fresh', app: 'Calculator', steps: [{ op: 'observe' }, { op: 'focus' }] });
-    expect(report.outcome).toBe('needs_permission');
-    expect(report.steps[0]).toMatchObject({ index: 0, op: 'observe', ok: false, code: 'needs_permission' });
-    expect(callNames(backend)).not.toContain('desktop_focus_window');
-    expect(await started.close()).toBe(0);
-    expect(JSON.stringify([report, started.stderr])).not.toContain('Accessibility permission not granted');
-  });
-
-  it('acts on refs from the accessibility tree, types at the focused element and maps chords per platform', async () => {
-    const { runner: started, backend } = await openDesktop();
-    const first = await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
-    const text = first.observations[0]!.text;
-    expect(text).toContain('app: com.apple.TextEdit window: "Untitled"');
-    expect(text).toContain('- textfield "Body \\"main\\"" [focused, ref=@s0001x:e2]');
-    const report = await started.run('desktop_run', draft(first.latestObservation!, [
-      { op: 'focus' }, { op: 'click', ref: '@s0001x:e1' }, { op: 'type', text: 'hello' }, { op: 'press', chord: 'select_all' }, { op: 'scroll', direction: 'down' },
-    ]));
-    expect(report.outcome).toBe('completed');
-    expect(report.shots.length).toBe(5);
-    const calls = backend.calls().filter(call => call.name !== 'desktop_snapshot' && call.name !== 'desktop_screenshot');
-    const modifier = process.platform === 'darwin' ? 'cmd' : 'ctrl';
-    expect(calls).toEqual([
-      { name: 'desktop_focus_window', arguments: { app: 'com.apple.TextEdit' } },
-      { name: 'desktop_click', arguments: { ref_id: '@s0001x:e1' } },
-      { name: 'desktop_find', arguments: { app: 'com.apple.TextEdit', states: ['focused=true'], first: true } },
-      { name: 'desktop_type', arguments: { ref_id: expect.stringMatching(/^@s\w+f:e2$/), text: 'hello' } },
-      { name: 'desktop_press', arguments: { combo: `${modifier}+a`, app: 'com.apple.TextEdit' } },
-      { name: 'desktop_find', arguments: { app: 'com.apple.TextEdit', states: ['focused=true'], first: true } },
-      { name: 'desktop_scroll', arguments: { ref_id: expect.stringMatching(/^@s\w+f:e2$/), direction: 'down' } },
-    ]);
-  });
-
-  it('refuses unseen refs without a call and maps STALE_REF to ref_unknown', async () => {
-    const { runner: started, backend } = await openDesktop(desktopScenario({ staleRefs: ['@SID:e1'] }));
-    const first = await started.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
-    const unseen = await started.run('desktop_run', draft(first.latestObservation!, [{ op: 'click', ref: '@s0001x:e7' }]));
-    expect(unseen.outcome).toBe('ref_unknown');
-    expect(callNames(backend)).not.toContain('desktop_click');
-    const stale = await started.run('desktop_run', draft(first.latestObservation!, [{ op: 'click', ref: '@s0001x:e1' }]));
-    expect(stale.steps[0]).toMatchObject({ ok: false, code: 'ref_unknown', message: 'ref @s0001x:e1 is unknown or stale in this app' });
-  });
-
-  it('fails type when the app has no focused element, and reports a step without a screenshot', async () => {
-    const { runner: started } = await openDesktop(desktopScenario({ focused: null, shot: false }));
-    const report = await started.run('desktop_run', draft('fresh', [{ op: 'observe' }, { op: 'type', text: 'x' }]));
-    expect(report.outcome).toBe('tool_failed');
-    expect(report.shots).toEqual([]);
-    expect(report.steps[1]!.message).toBe('type needs a focused element in com.apple.TextEdit, and there is none');
-    expect(await started.close()).toBe(0);
-  });
-
-  it('maps a device refusal of the focus lookup, the action or the snapshot to device_denied, never the backend text', async () => {
-    const lookup = await openDesktop(desktopScenario({ denied: ['desktop_find'] }));
-    const first = await lookup.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
-    const refused = await lookup.runner.run('desktop_run', draft(first.latestObservation!, [{ op: 'type', text: 'x' }, { op: 'press', chord: 'enter' }]));
-    expect(refused.outcome).toBe('device_denied');
-    expect(refused.steps).toEqual([expect.objectContaining({ index: 0, ok: false, code: 'device_denied', message: 'the device refused type in the app' })]);
-    expect(callNames(lookup.backend)).not.toContain('desktop_type');
-    expect(callNames(lookup.backend)).not.toContain('desktop_press');
-    expect(JSON.stringify(refused)).not.toContain('raw backend text');
-
-    const action = await openDesktop(desktopScenario({ denied: ['desktop_type'] }));
-    const seen = await action.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
-    const typed = await action.runner.run('desktop_run', draft(seen.latestObservation!, [{ op: 'type', text: 'x' }]));
-    expect(typed.steps[0]).toMatchObject({ ok: false, code: 'device_denied', message: 'the device refused type in the app' });
-
-    const snapshot = await openDesktop(desktopScenario({ denied: ['desktop_snapshot'] }));
-    const observed = await snapshot.runner.run('desktop_run', draft('fresh', [{ op: 'observe' }]));
-    expect(observed.outcome).toBe('device_denied');
-    expect(observed.steps[0]).toMatchObject({ ok: false, code: 'device_denied', message: 'the device refused observing in the app' });
-  });
-
-  it('refuses an option-shaped app', async () => {
-    const { runner: started, backend } = await openDesktop();
-    expect((await started.run('desktop_run', { basedOn: 'fresh', app: '--headed', steps: [{ op: 'observe' }] })).outcome).toBe('invalid_draft');
     expect(backend.calls()).toEqual([]);
+  });
+
+  it('asks once per app with "will act as you in <app>", passes routine actions when granted, and binds DESKTOP_SESSION', async () => {
+    const { runner: started, backend } = await openDesktop();
+
+    // Read tools pass without asking, mark accessibility tree untrusted, strip raw base64, and normalize screenshot.
+    const state = await started.call('get_window_state', { pid: 101, window_id: 1 }, { grants: [] });
+    expect(state.prompts).toEqual([]);
+    expect(state.report.ok).toBe(true);
+    expect(state.report.untrusted).toBe(true);
+    expect(state.report.shot).toMatchObject({ width: 1, height: 1 });
+    expect(state.report.text).not.toContain('screenshot_base64');
+
+    // First write in Notes asks once with "will act as you in Notes".
+    const firstClick = await started.call('click', { element_token: 's00000001:1' }, { grants: [] });
+    expect(firstClick.report.ok).toBe(true);
+    expect(firstClick.prompts).toHaveLength(1);
+    expect(firstClick.prompts[0]).toMatchObject({ grantScope: 'app', target: 'Notes', highRisk: false });
+    expect(firstClick.prompts[0]!.summary).toContain('will act as you in Notes');
+
+    // Subsequent routine write in granted app Notes passes without asking.
+    const secondClick = await started.call('click', { element_token: 's00000001:1' }, { grants: ['Notes'] });
+    expect(secondClick.report.ok).toBe(true);
+    expect(secondClick.prompts).toEqual([]);
+
+    // Runner bound session: DESKTOP_SESSION on every backend call.
+    expect(backend.calls().every(call => call.arguments.session === DESKTOP_SESSION)).toBe(true);
+  });
+
+  it('asks every time for irreversible desktop actions (kill_app, delete button, delete menu, cmd+q) and blocks backend on deny', async () => {
+    const { runner: started, backend } = await openDesktop();
+    await started.call('get_window_state', { pid: 101, window_id: 1 }, { grants: ['Notes'] });
+
+    for (const [tool, args] of [
+      ['click', { element_token: 's00000001:2' }], // button "Delete Note"
+      ['invoke_menu', { pid: 101, window_id: 1, path: ['File', 'Delete'] }],
+      ['hotkey', { pid: 101, keys: ['cmd', 'q'] }],
+      ['kill_app', { pid: 101 }],
+    ] as const) {
+      const denied = await started.call(tool, args as Record<string, unknown>, {
+        grants: ['Notes'],
+        onAuthorize: () => ({ approved: false, reason: 'owner refused' }),
+      });
+      expect(denied.prompts).toHaveLength(1);
+      expect(denied.prompts[0]).toMatchObject({ highRisk: true, target: 'Notes' });
+      expect(denied.prompts[0]!.grantScope).toBeUndefined();
+      expect(denied.prompts[0]!.summary).toContain('will act as you in Notes');
+      expect(denied.report).toMatchObject({ ok: false, code: 'tool_authorization_denied' });
+    }
+    expect(callNames(backend).filter(name => name !== 'check_permissions')).toEqual(['get_window_state']);
+  });
+
+  it('reports outcome_unknown for a write that timed out, leaves the backend running, and ignores its late reply', async () => {
+    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { type_text: LATE_MS } }), SHORT_TIMEOUT_MS);
+    const { report } = await started.call('type_text', { pid: 101, text: 'hello' }, { grants: ['Notes'] });
+    expect(report).toMatchObject({ ok: false, code: 'outcome_unknown', target: 'Notes' });
+    expect(report.text).toContain('Do not retry blindly');
+    expect(backendAlive(backend)).toBe(true);
+
+    await vi.waitFor(() => expect(repliedTo(backend, 'type_text')).toBe(true), { timeout: 3_000 });
+    const after = await started.call('list_apps');
+    expect(after.report).toMatchObject({ ok: true });
+    expect(after.report.text).toContain('Calculator');
+    // The backend read the cancellation only once it finished, as cua-driver does.
+    expect(backend.log().some(entry => entry.message?.method === 'notifications/cancelled')).toBe(true);
+  });
+
+  it('keeps tool_failed for a read that timed out', async () => {
+    const { runner: started } = await openDesktop(cuaScenario({ delayMs: { list_windows: LATE_MS } }), SHORT_TIMEOUT_MS);
+    const { report } = await started.call('list_windows');
+    expect(report).toMatchObject({ ok: false, code: 'tool_failed', text: 'list_windows did not answer in time' });
+  });
+
+  it('answers aborted for a write cancelled in flight and leaves the backend running', async () => {
+    const { runner: started, backend } = await openDesktop(cuaScenario({ delayMs: { type_text: LATE_MS } }));
+    started.send({ type: 'call', callId: 'typing', tool: 'type_text', arguments: { pid: 101, text: 'hello' }, grants: ['Notes'] });
+    await vi.waitFor(() => expect(callNames(backend)).toContain('type_text'));
+    started.send({ type: 'abort', callId: 'typing' });
+    expect(await started.next()).toMatchObject({ type: 'result', result: { ok: false, code: 'aborted' } });
+    expect(backendAlive(backend)).toBe(true);
+  });
+
+  it('drops SVG screenshots from cua-driver while keeping accessibility text', async () => {
+    const { runner: started } = await openDesktop(cuaScenario({ shot: 'svg' }));
+    const state = await started.call('get_window_state', { pid: 101, window_id: 1 });
+    expect(state.report.ok).toBe(true);
+    expect(state.report.shot).toBeUndefined();
+    expect(state.report.text).toContain('New Note');
   });
 });

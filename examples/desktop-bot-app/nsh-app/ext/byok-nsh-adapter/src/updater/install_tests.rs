@@ -407,6 +407,41 @@ fn stage_reads_the_verified_descriptor_after_cache_replacement() {
 
 #[cfg(unix)]
 #[test]
+fn stage_preserves_an_existing_sequenced_directory_for_this_process() {
+    let dir = TestDir::new();
+    let layout = fixture(dir.path());
+    let updates = dir.path().join("updates");
+    let _lock = super::super::storage::lock_install(&updates, &layout.root).unwrap();
+    let target = release(&dir.path().join("target"), APP_ID, TARGET_VERSION, "byok");
+    let mut archive = verified_tar(&target, &dir.path().join("download"));
+    let mut name = std::ffi::OsString::from(format!(
+        "{}{}.1-",
+        super::super::storage::STAGED,
+        std::process::id()
+    ));
+    name.push(layout.root.file_name().unwrap());
+    let scratch = layout.root.with_file_name(name);
+    fs::create_dir(&scratch).unwrap();
+    let marker = scratch.join("existing");
+    fs::write(&marker, b"previous stage").unwrap();
+    let installation =
+        Installation::directory(&layout.root, &layout.root.join(&layout.program)).unwrap();
+    let err = layout
+        .stage(
+            installation,
+            &mut archive,
+            &updates,
+            OLD_VERSION.into(),
+            TARGET_VERSION.into(),
+        )
+        .err()
+        .expect("an existing stage must block staging");
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(marker).unwrap(), b"previous stage");
+}
+
+#[cfg(unix)]
+#[test]
 fn stage_refuses_a_valid_archive_for_the_wrong_release_or_effective_launcher() {
     let mut cases = vec![
         (APP_ID, OLD_VERSION, "byok", "id or version"),

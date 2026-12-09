@@ -132,8 +132,9 @@
     "byok-nsh-adapter": {
       "path": "ext/byok-nsh-adapter"
     },
-    "nsh-kline": {
-      "path": "../native/nsh-kline"
+    "fin-ui": {
+      "github": "aimpact-inc/fin-ui",
+      "rev": "cc032eb"
     }
   }
 }

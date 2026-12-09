@@ -89,13 +89,30 @@ const FOREIGN_BLOCK = {
   ...envelope, id: "w93", component: "tabs",
   props: { tabs: [{ label: "Only", blocks: [{ component: "choice", props: {} }, { component: "status", props: { label: "Kept", variant: "positive" } }] }] },
 } as unknown as HostItem;
-// The Host refuses a change_list row without `series` too. It stands for a valid item whose drawing throws: the card
-// reads each row's `series`, and the Data table does not (ADR-053 D7.8 `failed`).
+// Reading a row's `series` throws once, when `<ChangeListCard>` draws it; fin-ui's `financeTables` decodes the same
+// snapshot in the fallback and reads the row's `series` (ADR-053 D7.8 `failed`). A malformed snapshot would not do:
+// fin-ui's prop boundary only warns and keeps drawing.
 const WATCHLIST = golden("w14") as Extract<FinanceItem, { component: "change_list" }>;
-const BROKEN_CHANGES = {
-  ...WATCHLIST, id: "w96",
-  snapshot: { ...WATCHLIST.snapshot, items: WATCHLIST.snapshot.items.map(({ code, name, changePercent, note }) => ({ code, name, changePercent, note })) },
-} as unknown as HostItem;
+function brokenChanges(id: string): HostItem {
+  let drew = false;
+  return {
+    ...WATCHLIST,
+    id,
+    snapshot: {
+      ...WATCHLIST.snapshot,
+      items: WATCHLIST.snapshot.items.map((row) => ({
+        ...row,
+        get series() {
+          if (!drew) {
+            drew = true;
+            throw new Error("the drawing failed");
+          }
+          return row.series;
+        },
+      })),
+    },
+  } as unknown as HostItem;
+}
 
 /** The Bot the fixture's detail panel belongs to. */
 const BOT = "fixture";
@@ -127,7 +144,7 @@ function StageCard(props: { item: HostItem; allowedOrigins?: readonly string[] }
         item={props.item}
         tab={tab()}
         onTabChange={(next) => tab.set(next)}
-        onExpand={(restoreFocus, next) => openWidgetDetail(BOT, props.item.id, next, restoreFocus)}
+        onExpand={(restoreFocus, next) => openWidgetDetail(BOT, "fixture-thread", props.item.id, next, restoreFocus)}
         priceConvention={priceConvention()}
         allowedOrigins={props.allowedOrigins}
         draft={draft()}
@@ -170,7 +187,7 @@ const STATE_GROUPS: Readonly<Record<string, readonly HostItem[]>> = {
   change_list: [
     as50(golden("w14")),
     as50([...GOLDEN, ...ADDED].find((fixture) => fixture.name === "change_list without rows")!.item),
-    as50(BROKEN_CHANGES),
+    brokenChanges("w50"),
     as50(golden("w14"), { specVersion: 2 }),
   ],
   financial_trend: [
@@ -290,7 +307,7 @@ const CASES: Readonly<Record<string, () => JSX.Element>> = {
   "unknown component": () => <Stage item={UNKNOWN} />,
   "newer spec": () => <Stage item={NEWER_SPEC} />,
   "foreign block": () => <Stage item={FOREIGN_BLOCK} />,
-  "broken change_list": () => <Stage item={BROKEN_CHANGES} />,
+  "broken change_list": () => <Stage item={brokenChanges("w96")} />,
   "live progress": () => <Stage item={golden(revised() ? "w22 rev 2" : "w22")} />,
   "failed drawing": () => (
     <WidgetShell

@@ -6,6 +6,7 @@ import * as protocol from '@byok-sdk/protocol';
 import { createByokServer } from '@byok-sdk/server';
 import { hash, HostLedger } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
 import { contextPack, contextTurns } from './host-kit';
@@ -14,7 +15,7 @@ import { roomFields } from './team';
 import { botRoutines, createDefinition, updateDefinition } from './routines';
 import { deliverRoutine, routineOf, routineRow, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';
-import { mainThreadId } from './rules/threads';
+import { addMainThread, mainThreadId } from './rules/threads';
 
 let root: string | undefined;
 let ledger: HostLedger | undefined;
@@ -30,12 +31,13 @@ async function setup(options: Partial<BotOptions> = {}) {
   root = await mkdtemp(path.join(tmpdir(), 'bot-context-'));
   ledger = new HostLedger(path.join(root, 'host.sqlite'), 'context-test', botLedgerOptions);
   server = createByokServer({ productId: 'context-test', storage: { kind: 'sqlite', path: path.join(root, 'server.sqlite') }, wake: { consume: async () => {} } });
-  bot = new BotCollaboration(server, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
+  bot = new BotCollaboration(server, ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
 }
 
 it('selects a declared recent window, summarizes outcomes and includes only current routine definitions', () => {
   const state = stateOf({});
-  for (let n = 0; n < 20; n++) state.turns[`turn-${n}`] = { id: `turn-${n}`, root: 'root', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: `request-${n}`,
+  const thread = addMainThread(state, 'main', 0);
+  for (let n = 0; n < 20; n++) state.turns[`turn-${n}`] = { id: `turn-${n}`, root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: `request-${n}`,
     hop: 0, status: 'succeeded', outcome: { delegate: [{ to: 'main', title: 'Task', request: 'full-document-must-stay-out' }] } };
   state.rejected.push({ botId: 'main', threadId: mainThreadId('main'), taskId: 'old', action: 'delegate', reason: 'seen', consumedBy: 'old-turn' }, { botId: 'main', threadId: mainThreadId('main'), taskId: 'new', action: 'delegate', reason: 'unseen' });
   // An idle routine switches to its update at once, so the K4 row holds only the current definition.
@@ -100,7 +102,8 @@ it('reserves rejected feedback in frozen input and releases it when the executio
 
 it('reduces older history with an explicit notice when the current request fits', () => {
   const state = stateOf({});
-  for (let n = 0; n < 2; n++) state.turns[`large-${n}`] = { id: `large-${n}`, root: 'root', botId: 'main', threadId: mainThreadId('main'), source: 'user',
+  const thread = addMainThread(state, 'main', 0);
+  for (let n = 0; n < 2; n++) state.turns[`large-${n}`] = { id: `large-${n}`, root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user',
     request: 'x'.repeat(18_000), hop: 0, status: 'succeeded' };
   const handoff = { recentBytes: 20_000, earlyBytes: 0, totalBytes: 24_000 };
   const context = contextPack(state, 12, undefined, undefined, undefined, undefined, undefined, undefined, handoff);
@@ -141,9 +144,9 @@ it('admits a new turn after large settled cards and questions fill the history',
     state.questions.pending = { id: 'pending', turnId: 'old-0', value: { question: 'answer this', answerKind: 'text' } };
     for (let n = 0; n < 40; n++) {
       const id = `old-${n}`;
-      state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'old request', hop: 0, status: 'succeeded', conclusion: 'succeeded' };
+      state.turns[id] = { id, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'old request', hop: 0, status: 'succeeded', conclusion: 'succeeded' };
       const reply = hash(['action_result', id]);
-      state.turns[reply] = { id: reply, root: id, botId: 'main', threadId: mainThreadId('main'), source: 'action_result', request: 'old result', hop: 0, status: 'succeeded', conclusion: 'succeeded' };
+      state.turns[reply] = { id: reply, root: id, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'action_result', request: 'old result', hop: 0, status: 'succeeded', conclusion: 'succeeded' };
       state.cards[id] = { id, turnId: id, state: 'confirmed', expiresAt: Date.now() + 86_400_000,
         action: { action: 'send_message', summary: 'Send', draft: { text: '😀'.repeat(1000) } }, result: { sent: true }, decisionReported: true };
       state.questions[id] = { id, turnId: id, value: { question: 'x'.repeat(1000), answerKind: 'text' }, answer: 'x'.repeat(1000) };
@@ -173,7 +176,8 @@ it('admits a new turn after large settled cards and questions fill the history',
 
 it('bounds pending context too and counts pending omissions without hiding the current request', () => {
   const state = stateOf({});
-  state.turns.current = { id: 'current', root: 'root', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'small request', hop: 0, status: 'queued' };
+  const thread = addMainThread(state, 'main', 0);
+  state.turns.current = { id: 'current', root: 'root', botId: 'main', threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: 'small request', hop: 0, status: 'queued' };
   for (let n = 0; n < 20; n++) {
     const id = `pending-${n}`;
     state.cards[id] = { id, turnId: 'old', state: 'pending', expiresAt: Date.now() + 86_400_000,
@@ -233,7 +237,7 @@ it('settles a blocked routine occurrence on cancellation so a pending version ca
 
 async function reopen(options: Partial<BotOptions>) {
   await bot!.close();
-  bot = new BotCollaboration(server!, ledger!, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
+  bot = new BotCollaboration(server!, ledger!, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
   await bot.recover();
 }
 

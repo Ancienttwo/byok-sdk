@@ -25,8 +25,10 @@ import { pairDeviceDigest, type HarnessInfo } from '@byok-sdk/protocol';
  */
 import {
   freezePresenceHarnessFact,
+  freezePresenceRuntimeUnavailable,
   type Clock,
   type PresenceHarnessFact,
+  type PresenceRuntimeUnavailableFact,
   type PresenceStore,
   type PresenceLevel,
   type TenantId,
@@ -365,6 +367,7 @@ export class PostgresDeviceDirectory implements DeviceDirectory {
       presence_client_version: string | null;
       presence_protocol_versions: readonly number[] | null;
       presence_harnesses: readonly PresenceHarnessFact[] | null;
+      presence_runtime_unavailable: readonly PresenceRuntimeUnavailableFact[] | null;
       presence_observed_at: string | null;
       presence_expires_at: string | null;
       active_paired_device_count: number | string;
@@ -387,6 +390,7 @@ export class PostgresDeviceDirectory implements DeviceDirectory {
          CASE WHEN NOT d.revoked THEN p.client_version END AS presence_client_version,
          CASE WHEN NOT d.revoked THEN p.protocol_versions END AS presence_protocol_versions,
          CASE WHEN NOT d.revoked THEN p.harnesses END AS presence_harnesses,
+         CASE WHEN NOT d.revoked THEN p.runtime_unavailable END AS presence_runtime_unavailable,
          CASE WHEN NOT d.revoked THEN p.observed_at END AS presence_observed_at,
          CASE WHEN NOT d.revoked THEN p.expires_at END AS presence_expires_at,
          (COUNT(*) FILTER (WHERE NOT d.revoked) OVER ())::int AS active_paired_device_count,
@@ -431,6 +435,9 @@ export class PostgresDeviceDirectory implements DeviceDirectory {
               ...(device.presence_harnesses === null
                 ? {}
                 : { harnesses: Object.freeze(device.presence_harnesses.map(freezePresenceHarnessFact)) }),
+              ...(device.presence_runtime_unavailable === null
+                ? {}
+                : { runtimeUnavailable: freezePresenceRuntimeUnavailable(device.presence_runtime_unavailable) }),
               observedAt: device.presence_observed_at!,
               expiresAt: device.presence_expires_at!,
             },

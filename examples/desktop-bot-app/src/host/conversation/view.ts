@@ -6,11 +6,12 @@ import type { HostItem } from '../../widgets/types.ts';
 import type { BotRow, ReportItemId, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
 import type { InlineApproval } from '../task-links.ts';
 import { ARTIFACT_SLOT, newestFirst, type ArtifactKey } from '../threads/artifacts.ts';
+import type { ThreadReportPart } from '../threads/report.ts';
 import type { BotActivity, ThreadCardRef, ThreadSummary } from '../threads/project.ts';
 import type { CardItem } from './card-types.ts';
 
 export type { InlineApproval };
-export type { CardItem, CardPhase, CardSubject, EffectRunView, EffectStepView, StepTarget, StepTargets, WatchSubject } from './card-types.ts';
+export type { CardItem, CardPhase, CardSubject, WatchSubject } from './card-types.ts';
 
 /**
  * The conversation view model the Host projects for the renderer (#1499 s1.8). The store and K8 state are its only
@@ -73,6 +74,15 @@ export interface WorkingTask {
 export type Question = CollaborationState['questions'][string];
 
 /** A live reply suffix from `tasks.messageDraft`. Display only; it is never written to the transcript. */
+/** One live revision of a running Turn's draft, as a remote client receives it. */
+export interface DraftUpdate {
+  readonly botId: string;
+  readonly threadId: string;
+  readonly turnId: string;
+  readonly revision: number;
+  readonly draft: Draft;
+}
+
 export interface Draft {
   readonly text: string;
   readonly state: 'open' | 'overflow' | 'gap' | 'failed';
@@ -96,11 +106,13 @@ export interface TurnEnd {
 export interface PromptItem {
   readonly kind: 'prompt';
   readonly key: string;
-  readonly origin: 'thread_open' | 'forward' | 'bot_request' | 'routine' | 'watch';
+  readonly origin: 'thread_open' | 'thread_message' | 'thread_report' | 'forward' | 'bot_request' | 'routine' | 'watch';
   /** The request; for a forward, the quoted message. */
   readonly text: string;
   /** A forward: who wrote the quoted message, the thread it was in, and the forwarder's note. */
   readonly forward?: { readonly author: 'owner' | 'bot'; readonly from?: { readonly botId: string; readonly threadId: string; readonly title: string | null }; readonly note?: string };
+  /** A `thread_report`: each thread's report in plain parts; `text` is then the summaries alone, never K8's framed request. */
+  readonly reports?: readonly ThreadReportPart[];
   readonly folded: boolean;
 }
 

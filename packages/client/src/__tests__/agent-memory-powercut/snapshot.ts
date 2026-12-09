@@ -4,7 +4,7 @@ import path from 'node:path';
 import { AGENT_HOME_DIRECTORY, AGENT_HOME_INTERNAL_DIRECTORY } from '../../agent-home';
 import { AGENT_MEMORY_INTENT_LEDGER_FILENAME } from '../../daemon/agent-memory-intent';
 
-/** The helper names every temp file with this prefix (`native/agent-memory-fs/main.go`). */
+/** The helper names every temp file with this prefix (`native/agent-memory-fs/src/temporary.rs`). */
 const HELPER_TEMP_PREFIX = '.byok-agent-memory-';
 const LEASE_MARKER = 'agent-home.lease';
 

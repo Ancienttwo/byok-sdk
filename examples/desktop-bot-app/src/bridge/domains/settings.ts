@@ -4,14 +4,17 @@
  */
 import type { BridgeDomain } from '../domain.ts';
 import type {
-  SkillFolderParams, DeviceParams, DeviceView, DreamingSetting, HostSettings, RemoveSkillParams, RemoveToolsetParams,
-  SaveToolsetParams, SkillsLibraryView, SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
+  ClearProviderExhaustionParams, DeviceParams, DeviceView, DreamingSetting, HostSettings, ProvidersView,
+  RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SetProvidersParams, SkillFolderParams,
+  SkillsLibraryView, SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
 } from '../../host/settings/types.ts';
 
 export type {
-  SkillFolderParams, DesktopMcpToolsetRefusalCode, DeviceParams, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams,
-  SkillsLibraryView, SkillsMutationResult,
-  ToolsetMutationRefusal, ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
+  BotProviderSettings, ClearProviderExhaustionParams, DesktopMcpToolsetRefusalCode, DeviceParams, EffectiveModelProfile,
+  ModelClassification, ModelProfileOverlay, ProviderConfiguration, ProviderExhaustionView, ProviderModelView,
+  ProviderQuotaSummary, ProviderSettings, ProvidersView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams,
+  SetProvidersParams, SkillFolderParams, SkillsLibraryView, SkillsMutationResult,
+  ThreadModelPick, ToolsetMutationRefusal, ToolsetMutationResult, ToolsetRegistryView, ToolsetView,
 } from '../../host/settings/types.ts';
 
 /** Whether the app opens at login, as the OS reports it. Linux has no login item: `supported` is false there. */
@@ -26,7 +29,11 @@ export interface SettingsMethods {
   /** Persists the switch and model list; K8 reads them when the Host next starts. */
   'settings.setDreaming': { params: DreamingSetting; result: HostSettings };
   /** Writes the SDK support bundle to a new file under the Host's diagnostics directory and returns its path; the renderer never names the path. */
-  'settings.exportDiagnostics': { params: undefined; result: { path: string } };
+  /**
+   * Export problem report: the SDK support bundle and the Host's state in one new file. `inReports`: it went to the
+   * user's Downloads folder, so the screen can say where to find it without naming a path.
+   */
+  'settings.exportDiagnostics': { params: undefined; result: { path: string; inReports: boolean } };
   'settings.toolsets': { params: undefined; result: ToolsetRegistryView };
   'settings.saveToolset': { params: SaveToolsetParams; result: ToolsetMutationResult };
   'settings.removeToolset': { params: RemoveToolsetParams; result: ToolsetMutationResult };
@@ -40,6 +47,12 @@ export interface SettingsMethods {
   'settings.locateSkill': { params: SkillFolderParams; result: SkillsMutationResult };
   'settings.removeSkill': { params: RemoveSkillParams; result: SkillsMutationResult };
   'settings.reloadSkills': { params: undefined; result: SkillsMutationResult };
+  /** Reads App-level and Bot-level provider settings, effective profiles, quota summaries and exhaustion marks (ADR-064 D3–D6). */
+  'settings.providers': { params: undefined; result: ProvidersView };
+  /** Replaces App-level and Bot-level provider settings in K8's ledger. Refuses non-coordinator models with `invalid_coordinator_model`. */
+  'settings.setProviders': { params: SetProvidersParams; result: ProvidersView };
+  /** Clears a provider's runtime quota-exhaustion mark on the named device (ADR-064 D5). */
+  'settings.clearProviderExhaustion': { params: ClearProviderExhaustionParams; result: ProvidersView };
   /** Main only: the OS's login item setting is the authority, read on every call. */
   'settings.loginItem': { params: undefined; result: LoginItemView };
   /** Main only: applies the switch through the OS and returns what the OS then reports; refused on Linux. */
@@ -51,6 +64,7 @@ export const SETTINGS_DOMAIN = {
     'settings.device', 'settings.get', 'settings.setDreaming', 'settings.exportDiagnostics',
     'settings.toolsets', 'settings.saveToolset', 'settings.removeToolset', 'settings.reloadToolsets',
     'settings.skills', 'settings.addSkillFolder', 'settings.locateSkill', 'settings.removeSkill', 'settings.reloadSkills',
+    'settings.providers', 'settings.setProviders', 'settings.clearProviderExhaustion',
   ],
   main: ['settings.loginItem', 'settings.setLoginItem'],
   shellToHost: [],

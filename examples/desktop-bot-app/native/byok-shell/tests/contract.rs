@@ -12,7 +12,6 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
 
     assert_eq!(contract.schema_version, EXPECTED_SCHEMA_VERSION);
     assert_eq!(contract.bridge_version, EXPECTED_BRIDGE_VERSION);
-    assert_eq!(contract.bridge_version, 24);
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.loginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"settings.setLoginItem"));
     assert!(!HANDLED_MAIN_METHODS.contains(&"shell.pickFile"));
@@ -52,7 +51,7 @@ fn embedded_bridge_contract_loads_and_matches_expected_versions() {
     assert!(contract.allows_renderer_forwarded_host_method("bot.setAutonomy"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.linkFolder"));
     assert!(contract.allows_renderer_forwarded_host_method("bot.addFile"));
-    for method in ["bot.library", "thread.cancelCard", "effects.settings", "effects.setEnabled", "effects.retryInstall", "effects.closeSession", "effects.shot"] {
+    for method in ["bot.library", "thread.cancelCard", "effects.settings", "effects.setEnabled", "effects.retryInstall", "effects.closeSession", "effects.shot", "watch.deleteSecret"] {
         assert!(contract.allows_renderer_forwarded_host_method(method), "{method} must reach the Host");
     }
     assert!(!contract.allows_renderer_forwarded_host_method("thread.react"));
@@ -84,18 +83,20 @@ fn contract_parser_fails_closed_on_version_schema_and_invariant_drift() {
         })
     );
 
-    let wrong_bridge = valid.replace(
-        &format!("\"bridgeVersion\": {}", EXPECTED_BRIDGE_VERSION),
-        &format!("\"bridgeVersion\": {}", EXPECTED_BRIDGE_VERSION + 1),
-    );
-    assert_ne!(wrong_bridge, valid);
-    assert_eq!(
-        BridgeContract::parse_str(&wrong_bridge),
-        Err(ContractError::UnsupportedBridgeVersion {
-            expected: EXPECTED_BRIDGE_VERSION,
-            actual: EXPECTED_BRIDGE_VERSION + 1,
-        })
-    );
+    for version in [EXPECTED_BRIDGE_VERSION - 1, EXPECTED_BRIDGE_VERSION + 1] {
+        let wrong_bridge = valid.replace(
+            &format!("\"bridgeVersion\": {}", EXPECTED_BRIDGE_VERSION),
+            &format!("\"bridgeVersion\": {version}"),
+        );
+        assert_ne!(wrong_bridge, valid);
+        assert_eq!(
+            BridgeContract::parse_str(&wrong_bridge),
+            Err(ContractError::UnsupportedBridgeVersion {
+                expected: EXPECTED_BRIDGE_VERSION,
+                actual: version,
+            })
+        );
+    }
 
     let unknown_field = format!("{{\"unexpected\":true,{}}}", &valid.trim_start()[1..]);
     assert!(matches!(BridgeContract::parse_str(&unknown_field), Err(ContractError::Parse(_))));

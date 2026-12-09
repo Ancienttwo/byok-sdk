@@ -24,6 +24,18 @@ function only(params: unknown, keys: readonly string[], method: string): Record<
   return params;
 }
 
+function loginMode(params: unknown): 'device-code' | 'browser' {
+  if (params === undefined || params === null) return 'device-code';
+  if (!isRecord(params) || Object.keys(params).some(key => key !== 'mode')) {
+    throw invalid('watch.login takes optional { mode?: "device-code" | "browser" }');
+  }
+  if (params.mode === undefined) return 'device-code';
+  if (params.mode !== 'device-code' && params.mode !== 'browser') {
+    throw invalid('watch.login mode must be "device-code" or "browser"');
+  }
+  return params.mode;
+}
+
 export async function createWatchDomain(context: HostContext): Promise<HostDomain<WatchMethods>> {
   const watches: WatchService | undefined = context.watches;
   const service = (): WatchService => {
@@ -39,9 +51,12 @@ export async function createWatchDomain(context: HostContext): Promise<HostDomai
     handlers: {
       'watch.view': params => { none('watch.view', params); return watches?.view() ?? null; },
       'watch.refresh': params => { none('watch.refresh', params); return act(w => w.refresh()); },
+      'watch.login': params => act(w => w.login(loginMode(params))),
+      'watch.cancelLogin': params => { none('watch.cancelLogin', params); return act(w => w.cancelLogin()); },
+      'watch.logout': params => { none('watch.logout', params); return act(w => w.logout()); },
       'watch.connect': params => act(w => w.connect(only(params, ['accountId'], 'watch.connect').accountId as string)),
-      'watch.verifyEditor': params => { none('watch.verifyEditor', params); return act(w => w.verifyEditor()); },
       'watch.putSecret': params => act(w => w.putSecret(only(params, ['name'], 'watch.putSecret').name as string)),
+      'watch.deleteSecret': params => act(w => w.deleteSecret(only(params, ['name'], 'watch.deleteSecret').name as string)),
       'watch.rotateInboxKey': params => { none('watch.rotateInboxKey', params); return act(w => w.rotateInboxKey()); },
       'watch.upgradeTemplate': params => { none('watch.upgradeTemplate', params); return act(w => w.upgradeTemplate()); },
       'watch.restoreWatches': params => { none('watch.restoreWatches', params); return act(w => w.restoreWatches()); },

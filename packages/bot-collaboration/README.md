@@ -241,7 +241,7 @@ request text and images.
 
 ## Threads (#2712)
 
-[ADR-057](../../docs/adr/ADR-057-bot-threads.md) gives each Bot many threads.
+[ADR-057](../../docs/adr/ADR-0057-bot-threads.md) gives each Bot many threads.
 They share the Bot's Agent, home, memory and one writer queue, so a Bot runs
 one Turn at a time across its threads; parallel work goes to other Bots by
 delegation. The spec chapter is
@@ -377,12 +377,14 @@ example when the daemon stops before its outcome commits.
 
 ## Ledger compatibility
 
-The K8 ledger is format 8 (`K8_FORMAT`): every Bot has its `main` thread and
+The K8 ledger is format 10 (`K8_FORMAT`). #2938 removes request origin from persisted inputs, Turns and thread reports. Every Bot has its `main` thread and
 every Turn its `threadId` (#2712), collaboration state holds Bot message
-reactions (#2751, ADR-057 §7) and may hold watches
-(ADR-059), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with
+reactions (#2751, ADR-057 §7) and may hold pull or signed-push numeric watches
+(ADR-059, ADR-063), and a confirmed card holds its connector run (ADR-058 D4). A ledger of an earlier format is refused at open with
 `HostStoreFormatError` and left unchanged; there is no migrator. Open a new
 ledger file at a new path.
+Each threaded Turn has a write-once, 1-based `ordinal`, and its thread keeps
+the counter through retention (#2847).
 
 `inspectLedger` reads a private snapshot and refuses a potentially hot rollback
 journal instead of recovering it on that copy. Stop the ledger owner and recover
@@ -517,6 +519,13 @@ these and when the Host closes. A settle after any of them is refused with
 starts a card at most once; no exactly-once external effect is claimed.
 
 The system rules are in `src/rules/schema.ts`. K4 carries them in the instruction.
+The instruction of the Bot's execution template is the Host's base instruction:
+K8 puts it after the role prompt of every frozen Bot Turn, before `Request:` and
+`ContextPack:` (`withHostInstruction`), so a Host can say how its product
+presents answers on every runtime. It must be text, and construction and
+`setModels` refuse one that leaves a Cross-Bot Turn over `instructionMaxBytes`.
+A sealed routine passes the same text to `host-kit` `botTurnInstruction` as
+`hostInstruction`.
 They require an acknowledgement and self delegation for long work. Final text
 uses messageEgress. Progress uses messageDraft or typed activity. A failed,
 cancelled, or missing-outcome continuation has a failed owner projection.
@@ -1571,7 +1580,7 @@ also stays outside this history-window change.
 ## Cross-Bot delegation
 
 This section covers slices X1–X6 and X2M of the
-[approved plan](../../docs/adr/ADR-041-k8b-cross-bot.md).
+[approved plan](../../docs/adr/ADR-0041-k8b-cross-bot.md).
 See the [acceptance matrix](VALIDATION.md) for evidence and open rows.
 A Bot can delegate requests to other Bots of the same team. The `to` enum
 lists this Bot first, then each active team Bot after its first persona

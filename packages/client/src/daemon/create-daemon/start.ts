@@ -4,7 +4,7 @@ import { installationHoldsStart } from '../../util/service-installation-record.j
 import { AuthRequestAbortedError } from '../auth-manager.js';
 import { DeviceCredentialCommandAbortedError } from '../device-credential-store.js';
 import path from 'node:path';
-import { HARNESS_SERVICE_TIER_CAPABILITY, INPUT_IMAGES_CAPABILITY } from '@byok-sdk/protocol/constants';
+import { HARNESS_SERVICE_TIER_CAPABILITY, INPUT_IMAGES_CAPABILITY, RUNTIME_ACCOUNTS_CAPABILITY } from '@byok-sdk/protocol/constants';
 import { TaskRunner } from '../task-runner.js';
 import type { DaemonScope } from './scope.js';
 import { openStartRun } from './start-run.js';
@@ -37,8 +37,9 @@ async function refreshHarnessInventory(scope: DaemonScope, signal: AbortSignal):
       daemonState.detectedRuntimeUnavailable = scan.runtimeUnavailable;
       const imagesChanged = scope.setHelloCapability(INPUT_IMAGES_CAPABILITY, scan.harnesses.some(({ capabilities }) => capabilities.images !== false));
       const tierChanged = scope.setHelloCapability(HARNESS_SERVICE_TIER_CAPABILITY, scan.harnesses.some(({ capabilities }) => capabilities.serviceTier === true));
+      const accountsChanged = scope.setHelloCapability(RUNTIME_ACCOUNTS_CAPABILITY, scan.harnesses.some(({ capabilities }) => capabilities.accounts === true));
       const inventoryChanged = connection.updateHarnessInventory(scan.harnesses, scan.runtimeUnavailable);
-      if ((imagesChanged || tierChanged) && !inventoryChanged) connection.refreshHello();
+      if ((imagesChanged || tierChanged || accountsChanged) && !inventoryChanged) connection.refreshHello();
     } catch {
       if (!signal.aborted) console.warn('[byok/client] executor inventory scan failed');
     }
@@ -68,6 +69,8 @@ export async function runStartUnderLease(daemonScope: DaemonScope, requestEpoch:
     daemonState.shuttingDown = false;
   // An installation mid-restore owns the stores even after its installer died (#2011).
   if (await installationHoldsStart(storeDir)) throw new DaemonHaltError('store_owned');
+  // Offers resolve `target.account` against the stored accounts, so they are read before any offer arrives.
+  await daemonScope.runtimeAccounts.load();
   const run = await openStartRun(daemonScope, requestEpoch);
   if (run === undefined) return;
   const {

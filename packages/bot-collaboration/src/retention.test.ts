@@ -3,9 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { addThread } from './rules/threads';
+import { addRoutineThread } from './rules/thread-actions';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HostLedger, MIN_TOMBSTONE_RETENTION_MS, hash, occurrenceIntentKey, type ExecutionServer, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { template as baseTemplate } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration } from './host';
 import { botLedgerOptions } from './compaction';
 import { RetentionRefused } from './retention';
@@ -60,7 +63,7 @@ it('archives a settled root out of the window, replays its input, and refuses a 
   let now = 1_000_000;
   const root = mkdtempSync(join(tmpdir(), 'k8-retain-')); roots.push(root);
   const ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  const bot = new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, now: () => now, dreaming: false, contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 }, connector: { start: () => {} } });
+  const bot = new BotCollaboration(server as never, ledger, { ...testProviderOptions(), botId: 'main', execution: template, now: () => now, dreaming: false, contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 }, connector: { start: () => {} } });
   closers.push(() => ledger.close(), () => bot.close());
   const first = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });
   await bot.core.cancel(first);
@@ -91,11 +94,14 @@ it('archives a settled root out of the window, replays its input, and refuses a 
   expect(ledger.compact({ acknowledgedIntentKeys: [first], ...retention, tombstoneRetentionMs: MIN_TOMBSTONE_RETENTION_MS })).toMatchObject({ compactedIntents: 1 });
   await bot.drain();
   expect(bot.snapshot().turns[first]).toBeUndefined();
+  await bot.cancelTurn(second);
+  const third = await bot.input('k3', 'after retention', { threadId: bot.mainThreadId() });
+  expect(bot.snapshot().turns[third]?.ordinal).toBe(3);
 });
 
 it('reads the root of an input whose drain threw, without a drain or a write, also after a restart (#1407)', async () => {
   const root = mkdtempSync(join(tmpdir(), 'k8-input-root-')), file = join(root, 'host.sqlite'); roots.push(root);
-  const options = { botId: 'main', execution: template, connector: { start: () => {} } };
+  const options = { ...testProviderOptions(), botId: 'main', execution: template, connector: { start: () => {} } };
   const open = () => { const ledger = new HostLedger(file, 'tenant', botLedgerOptions);
     return { ledger, bot: new BotCollaboration(server as never, ledger, options) }; };
   const { ledger, bot } = open();
@@ -107,6 +113,7 @@ it('reads the root of an input whose drain threw, without a drain or a write, al
   await bot.close(); ledger.close();
   const restarted = open(); closers.push(() => restarted.ledger.close(), () => restarted.bot.close());
   expect([restarted.bot.inputRoot('k1', { threadId: restarted.bot.mainThreadId() }), restarted.bot.inputRoot('k2', { threadId: restarted.bot.mainThreadId() })]).toEqual([turn, undefined]);
+  expect(restarted.bot.snapshot().turns[turn!]?.ordinal).toBe(1);
 });
 
 it('L: refuses a Turn that still has its K4 intent and is not reported, and a routine Turn with an open occurrence', () => {
@@ -117,9 +124,12 @@ it('L: refuses a Turn that still has its K4 intent and is not reported, and a ro
     status: 'succeeded' as const, conclusion: 'succeeded', authority: 'owner' as const });
   ledger.transaction(s => {
     const state = stateOf(s.application);
-    state.turns.a = settled('a');
-    state.turns[routineTurn] = { ...settled(routineTurn, 'routine'), reported: true };
-    state.turns.newest = { ...settled('newest'), reported: true };
+    const owner = addThread(state, { id: 'owner', botId: 'main', origin: 'owner', title: 'Owner', createdAt: 0 });
+    const routine = addRoutineThread(state, 'main', 'routine', 'Daily', 0);
+    state.turns.a = { ...settled('a'), threadId: owner.id, ordinal: ++owner.lastTurnOrdinal };
+    state.turns[routineTurn] = { ...settled(routineTurn, 'routine'), threadId: routine.id, ordinal: ++routine.lastTurnOrdinal, reported: true };
+    owner.state = 'closed';
+    routine.state = 'closed';
     // Only the facts that retention reads: the intent row exists, the occurrence has no conclusion.
     (s.intents as Record<string, unknown>)[hash('a')] = { id: hash('a'), key: 'a' };
     (s.occurrences as Record<string, unknown>)[occurrenceKey] = { key: occurrenceKey };
@@ -158,7 +168,7 @@ it('L: refuses old would-do rows without changing the ledger (#1756)', () => {
   const before = files();
   expect(inspectLedger(file, 'tenant')).toMatchObject({ verdict: 'rejected', code: 'would_do_unsupported_old' });
   expect(() => stateOf(ledger.snapshot().application)).not.toThrow();
-  expect(() => new BotCollaboration(server, ledger, { botId: 'main', execution: template, dreaming: false, connector: { start: () => {} } }))
+  expect(() => new BotCollaboration(server, ledger, { ...testProviderOptions(), botId: 'main', execution: template, dreaming: false, connector: { start: () => {} } }))
     .toThrow('A would-do row has no turnId');
   expect(() => writeLedger(ledger, () => { throw new Error('write must not run'); })).toThrow('A would-do row has no turnId');
   expect(files()).toEqual(before);
@@ -167,7 +177,7 @@ it('L: refuses old would-do rows without changing the ledger (#1756)', () => {
     delete (s.application.collaboration as unknown as { wouldDo?: unknown }).wouldDo;
     stateOf(s.application).switchExport = { digest: 'export', exportedAt: 1, devices: [{ deviceId: 'device', frozenRevision: 1 }] };
   });
-  const open = () => new BotCollaboration(server, ledger, { botId: 'main', execution: template, dreaming: false, connector: { start: () => {} } });
+  const open = () => new BotCollaboration(server, ledger, { ...testProviderOptions(), botId: 'main', execution: template, dreaming: false, connector: { start: () => {} } });
   const exported = open(); closers.push(() => exported.close());
   expect(inspectLedger(file, 'tenant')).toMatchObject({ verdict: 'accepted' });
   ledger.transaction(s => {
@@ -201,13 +211,17 @@ it('L: a question closed with its thread no longer protects its root (ADR-057 D4
     status: 'succeeded' as const, conclusion: 'succeeded', authority: 'owner' as const, reported: true });
   ledger.transaction(s => {
     const state = stateOf(s.application);
-    state.turns.a = settled('a');
-    state.turns.newest = settled('newest');
+    const thread = addThread(state, { id: 'owner', botId: 'main', origin: 'owner', title: 'Owner', createdAt: 0 });
+    state.turns.a = { ...settled('a'), threadId: thread.id, ordinal: ++thread.lastTurnOrdinal };
     state.questions.q = { id: 'q', turnId: 'a', value: { question: 'Which?' } as never };
   });
   const retain = () => retainInLedger(ledger, { acknowledgedRoots: ['a'], now: 10_000, retentionMs: MIN_TOMBSTONE_RETENTION_MS }, { contextTurnLimit: 1, handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 } });
   expect(retain).toThrow('Retention refused: A question of the root is unanswered');
-  ledger.transaction(s => { stateOf(s.application).questions.q!.closed = true; });
+  ledger.transaction(s => {
+    const state = stateOf(s.application);
+    state.questions.q!.closed = true;
+    state.threads.owner!.state = 'closed';
+  });
   expect(retain()).toMatchObject({ archivedRoots: 1 });
 });
 
@@ -215,7 +229,7 @@ it('L: retention drops Bot reactions when their Turn leaves live state without p
   let now = 1_000_000;
   const root = mkdtempSync(join(tmpdir(), 'k8-retain-react-')); roots.push(root);
   const ledger = new HostLedger(join(root, 'host.sqlite'), 'tenant', botLedgerOptions);
-  const bot = new BotCollaboration(server as never, ledger, { botId: 'main', execution: template, now: () => now, dreaming: false, contextTurnLimit: 1,
+  const bot = new BotCollaboration(server as never, ledger, { ...testProviderOptions(), botId: 'main', execution: template, now: () => now, dreaming: false, contextTurnLimit: 1,
     handoff: { recentBytes: 200, earlyBytes: 0, totalBytes: 1024 }, connector: { start: () => {} } });
   closers.push(() => ledger.close(), () => bot.close());
   const first = await bot.input('k1', 'hello', { threadId: bot.mainThreadId() });

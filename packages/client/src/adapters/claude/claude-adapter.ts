@@ -1,7 +1,7 @@
 import { resolveInterruptTimeoutMs, resolveMaxRetainedBytes } from '../session-limits.js';
 import { requireRuntimeApiKey } from '../resolve-runtime-api-key.js';
 import { createRuntimeReaders } from '../../runtime/runtime-readers.js';
-import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage } from '../../runtime/runtime-reader-types.js';
+import type { RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeAccountUsage, RuntimeAccountUsageOptions } from '../../runtime/runtime-reader-types.js';
 import { offerSelection, type RuntimeTaskInput } from '../../types.js';
 import { createClaudeMcpIdentityResolver } from './mcp-identity.js';
 import { CLAUDE_RUNTIME_CAPABILITIES } from './claude-capabilities.js';
@@ -261,7 +261,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
     });
   }
 
-  accountUsage(options: RuntimeReadOptions = {}): Promise<RuntimeAccountUsage> {
+  accountUsage(options: RuntimeAccountUsageOptions = {}): Promise<RuntimeAccountUsage> {
     return this.readers.accountUsage(options, async (installation, reader) => {
       const { claudeAccountUsage } = await import('#byok-oar-readers');
       return claudeAccountUsage(installation, reader);
@@ -307,6 +307,9 @@ export class ClaudeAdapter implements RuntimeAdapter {
       // publishes it once.
       progressMessageBoundary: 'session',
       mcpLoopbackGateway: true,
+      coordinator: 'tools-off',
+      accounts: { configDirEnv: 'CLAUDE_CONFIG_DIR' },
+      readerResourceFolders: true,
       platforms: ['darwin', 'linux', 'win32'],
       capabilities: {
         ...CLAUDE_RUNTIME_CAPABILITIES,
@@ -353,13 +356,16 @@ export class ClaudeAdapter implements RuntimeAdapter {
       const floorRefusal = runtimeVersionFloorRefusal(this.effectiveVersionPolicy, token);
       if (floorRefusal !== undefined) return floorRefusal;
       let authPresent: boolean | undefined;
+      let subscriptionAuth: boolean | undefined;
       if (checkAuth) {
         const auth = await this.#readAuthStatus(invocation, env, undefined, signal);
         if (auth.kind === 'timeout') return { kind: 'timeout' };
         authPresent = auth.kind === 'ok' && auth.status.loggedIn === true;
+        if (auth.kind === 'ok' && authPresent) subscriptionAuth = claudeHasSubscription(auth.status);
       }
       return bindVerifiedDetection(this, {
         kind: 'available', version, ...(authPresent === undefined ? {} : { authPresent }),
+        ...(subscriptionAuth === undefined ? {} : { subscriptionAuth }),
         sessionCapabilities: { ...claudeSessionCapabilities(), steer: this.descriptor.capabilities.steer },
         ...runtimeExecutableFields(resolved, invocation.executable),
         ...runtimeVersionDetectionFields(this.effectiveVersionPolicy, token),
@@ -525,7 +531,7 @@ export class ClaudeAdapter implements RuntimeAdapter {
       // `--mcp-config` servers, or none. Otherwise they are added to the
       // user's own MCP configuration. The user's settings, deny rules and
       // hooks load either way, as in OAR.
-      if (userContextSettings) mcpArgs.push('--strict-mcp-config');
+      if (userContextSettings || startInput.disableNativeWriteTools) mcpArgs.push('--strict-mcp-config');
       if (needsMcpConfig) {
         const mcpConfigPath = path.join(sdkDir, 'mcp-config.json');
         const claudeMcpServers = Object.fromEntries(Object.entries(taskMcpServers).map(([name, server]) => [
@@ -625,7 +631,9 @@ export class ClaudeAdapter implements RuntimeAdapter {
         ...(effort === undefined ? [] : ['--effort', effort]),
         ...(resumeSessionId ? ['--resume', resumeSessionId] : []),
         // Claude stores plan-mode files in its config home, outside the Execution's file scope.
-        '--disallowedTools', 'EnterPlanMode,ExitPlanMode',
+        '--disallowedTools', startInput.disableNativeWriteTools
+          ? 'EnterPlanMode,ExitPlanMode,Write,Edit,MultiEdit,NotebookEdit,Bash,PowerShell,Task,Agent' : 'EnterPlanMode,ExitPlanMode',
+        ...(startInput.resourceFolders?.length ? ['--add-dir', ...startInput.resourceFolders] : []),
         // YOLO by default, as in OAR (`runtimes/claude/session.ts`). Native
         // interactions need the stdio prompt tool to relay AskUserQuestion;
         // the bridge passes every other request through (see the class doc).

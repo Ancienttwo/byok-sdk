@@ -1,4 +1,5 @@
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+import { withMainThread } from './threads.test-support';
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceTerminal, TaskAttempt } from '@byok-sdk/cloud';
@@ -27,8 +28,8 @@ const commands = async (scope: string) => (await opened!.pool.query<{ key: strin
   `SELECT key FROM ${table('command')} WHERE scope = $1 ORDER BY key`, [storedKey(scope)])).rows.map(found => JSON.parse(found.key) as string);
 const reconciler = (port: HostedTaskPort, now?: () => number) =>
   new HostedReconciler(opened!.pool, store().schema, store(), { port: () => port, pollMs: 0, ...(now ? { now } : {}) });
-/** A document that the frozen outcome schema of a Main Bot user Turn accepts. Its action writes one card projection. */
-const DOCUMENT = { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] };
+/** A document that the frozen outcome schema of a Main Bot user Turn accepts. Its action writes one question projection. */
+const DOCUMENT = { ask_user: { question: 'Proceed?', answerKind: 'text' } };
 
 describe.skipIf(SKIP_HOSTED_CLOUD)('H reconciliation on a real SDK server and daemon (#793 D2d)', () => {
   let host: HostedCloud | undefined;
@@ -47,9 +48,13 @@ describe.skipIf(SKIP_HOSTED_CLOUD)('H reconciliation on a real SDK server and da
     const scope = `tenant:${randomUUID()}`, turnId = `u-${randomUUID()}`;
     await store().seed(scope, state => {
       seedCollaboration(state);
-      Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true, botId: agentId });
+      delete state.threads[mainThreadId('main')];
+      withMainThread(state, agentId);
+      const thread = state.threads[mainThreadId(agentId)]!;
+      state.turns.t1 = { ...state.turns.t1!, status: 'succeeded', conclusion: 'succeeded', reported: true,
+        botId: agentId, threadId: thread.id, ordinal: ++thread.lastTurnOrdinal };
       state.team.bots = { [agentId]: { ...state.team.bots.main!, id: agentId, execution: template(host!.deviceId, agentId) } };
-      state.turns[turnId] = { id: turnId, root: turnId, botId: agentId, threadId: mainThreadId(agentId), source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
+      state.turns[turnId] = { id: turnId, root: turnId, botId: agentId, threadId: thread.id, ordinal: ++thread.lastTurnOrdinal, source: 'user', request: 'First', hop: 0, status: 'queued', authority: 'owner' };
     });
     await store().bindDevice(scope, host!.deviceId);
     await store().sync(scope, { ...SYNC_OPTIONS, history: undefined, now: Date.now() });
@@ -179,7 +184,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H reconciliation edge cases on real
     const scope = `tenant:${randomUUID()}`;
     await store().seed(scope, state => {
       seedCollaboration(state);
-      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'processing', authority: 'owner' };
+      state.turns.q1 = { id: 'q1', root: 'q1', botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'First', hop: 0, status: 'processing', authority: 'owner' };
       state.schemas.q1 = state.schemas.t1!;
       edit(state);
     });
@@ -204,7 +209,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H reconciliation edge cases on real
   });
 
   it('records an observing Bot\'s create_routine as a would-do entity and projection and creates no routine (#1229)', async () => {
-    const { scope, input } = await tried(state => { delete state.team.bots.main!.autonomy; }), sdk = fakePort();
+    const { scope, input } = await tried(state => { state.team.bots.main!.autonomy = 'observe'; }), sdk = fakePort();
     sdk.deliver(input, { status: 'complete', ownerDeviceId: 'device' });
     sdk.complete(input, { create_routine: [{ localId: 'new_routine_1', schedule: { hour: 9, minute: 0, tz: 'UTC' }, prompt: 'Daily report' }] });
     expect(await run(sdk.port)).toEqual({ concluded: 1, failed: [] });
@@ -363,7 +368,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H reconciliation edge cases on real
       await store().seed(scope, state => {
         seedCollaboration(state);
         for (const key of keys) {
-          state.turns[key] = { id: key, root: key, botId: 'main', threadId: mainThreadId('main'), source: 'user', request: 'First', hop: 0, status: 'processing', authority: 'owner' };
+          state.turns[key] = { id: key, root: key, botId: 'main', threadId: mainThreadId('main'), ordinal: ++state.threads[mainThreadId('main')]!.lastTurnOrdinal, source: 'user', request: 'First', hop: 0, status: 'processing', authority: 'owner' };
           state.schemas[key] = state.schemas.t1!;
         }
       });
@@ -386,7 +391,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H reconciliation edge cases on real
     sdk.deliver(c.inputs[0]!, { status: 'complete', ownerDeviceId: 'device' });
     sdk.complete(c.inputs[0]!, DOCUMENT);
     await opened!.pool.query(`INSERT INTO ${table('outbox')} (scope, key, ordinal, kind, body) VALUES ($1, $2, 0, 'projection', '{"other":true}'::json)`,
-      [storedKey(c.scope), storedKey(`card:${hash([taskId('c1', 0), 'confirmable_action', 0])}`)]);
+      [storedKey(c.scope), storedKey(`question:${hash([taskId('c1', 0), 'ask_user'])}`)]);
     sdk.deliver(d.inputs[0]!);
     const changed: string[] = [];
     const pass = await new HostedReconciler(opened!.pool, store().schema, store(),

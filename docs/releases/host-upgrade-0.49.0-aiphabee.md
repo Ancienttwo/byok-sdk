@@ -8,14 +8,14 @@ These downstream upgrade notes cover the Board > Bot > Thread work (#2707) and s
 
 ## Upgrade order
 
-1. Update AiphaBee's product spec before cutting over. Replace the single-conversation Bot rules with threads (`docs/adr/ADR-057-bot-threads.md`). If you enable watches, document that the Local Agent holds the watch inbox key (`docs/adr/ADR-059-watch-triggers.md`).
+1. Update AiphaBee's product spec before cutting over. Replace the single-conversation Bot rules with threads (`docs/adr/ADR-0057-bot-threads.md`). If you enable watches, document that the Local Agent holds the watch inbox key (`docs/adr/ADR-0059-watch-triggers.md`).
 2. Drain or abandon open K8 collaboration work on `0.48.x`. Existing K8 ledgers (format `3` in `0.48.0`, and pre-release formats `6` and `7`) are refused at open (`K8_FORMAT = 8`) and not migrated. Run read-only store prechecks—including `inspectLedger`—before opening any store so old formats refuse cleanly instead of crash-looping (`packages/bot-collaboration/src/compaction.ts`, `packages/bot-collaboration/src/store-compatibility.ts`, `packages/server/src/execution-core/ledger.ts`, `examples/desktop-bot-app/src/host/precheck.ts`).
-3. Upgrade all `@byok-sdk/*` packages together in `update:byok`, apply the code changes and dependency pins (`cross-spawn` `7.1.2`, `minimatch` `11.0.10`) below, and raise `LOCAL_BOT_MIN_AGENT_BUILD` in the same rollout so the AiphaBee Host and Local Agent daemons switch to `bot-turn-outcome.v2`, body-only `send_agent_message`, and runtime minimum versions together (`docs/adr/ADR-057-bot-threads.md`, `docs/adr/ADR-058-external-effect-tools.md`, `docs/adr/ADR-060-runtime-minimum-versions.md`).
+3. Upgrade all `@byok-sdk/*` packages together in `update:byok`, apply the code changes and dependency pins (`cross-spawn` `7.1.2`, `minimatch` `11.0.10`) below, and raise `LOCAL_BOT_MIN_AGENT_BUILD` in the same rollout so the AiphaBee Host and Local Agent daemons switch to `bot-turn-outcome.v2`, body-only `send_agent_message`, and runtime minimum versions together (`docs/adr/ADR-0057-bot-threads.md`, `docs/adr/ADR-0058-external-effect-tools.md`, `docs/adr/ADR-0060-runtime-minimum-versions.md`).
 4. Move incompatible stores aside (Start fresh) or open a fresh K8 ledger file at a new path with `botLedgerOptions`. Re-apply per-Bot file scopes before `daemon.start()`, then run `byok-agent upgrade check --from 0.48.0` (`packages/bot-collaboration/src/compaction.ts`, `packages/client/src/daemon/create-daemon.ts`, `examples/desktop-bot-app/src/host/recovery.ts`, `docs/upgrade-manifest.md`).
 
 ## Threads (ADR-057)
 
-Every Bot now has several threads that share one Agent, one home and memory, and one writer queue. There is no single-conversation mode (`docs/adr/ADR-057-bot-threads.md`, `packages/bot-collaboration/README.md`).
+Every Bot now has several threads that share one Agent, one home and memory, and one writer queue. There is no single-conversation mode (`docs/adr/ADR-0057-bot-threads.md`, `packages/bot-collaboration/README.md`).
 
 - **Pass `threadId` on every input.**
   - `BotCollaboration.input(key, input, { threadId })` and `BotCollaboration.inputRoot(key, { threadId })` require `threadId`, with no default (`packages/bot-collaboration/src/host.ts`).
@@ -25,7 +25,7 @@ Every Bot now has several threads that share one Agent, one home and memory, and
 - **Use only the K8 thread and status APIs** (`packages/bot-collaboration/src/host.ts`, `packages/bot-collaboration/src/rules/thread-actions.ts`).
   - Create owner threads with `openThread(botId, { requestId, title })`. It is idempotent on `requestId` and creates the thread only; send the first message with `input`.
   - List threads with `threads(botId?)`, close and reopen them with `closeThread` and `reopenThread`, and record views with `markThreadViewed`.
-  - Read status only from `threadStatus(threadId, viewer?)`: `resolved`, `needs_you`, `working`, `waiting`, `ready_for_review` or `idle`. Do not compute or cache thread status in Host or UI code (`docs/adr/ADR-057-bot-threads.md`, `packages/bot-collaboration/src/rules/threads.ts`).
+  - Read status only from `threadStatus(threadId, viewer?)`: `resolved`, `needs_you`, `working`, `waiting`, `ready_for_review` or `idle`. Do not compute or cache thread status in Host or UI code (`docs/adr/ADR-0057-bot-threads.md`, `packages/bot-collaboration/src/rules/threads.ts`).
 - **Closing a thread** (`packages/bot-collaboration/src/rules/thread-actions.ts`, `packages/bot-collaboration/src/host.ts`).
   - `closeThread` refuses `main` (`main_thread`), the thread of an open routine (`routine_open`) and the thread of a watch that is not removed (`watch_open`).
   - Closing cancels queued Turns, open delegations and running cards, expires pending cards, closes open questions and discards open batches.
@@ -49,7 +49,7 @@ Every Bot now has several threads that share one Agent, one home and memory, and
   - K8 stores them in `ThreadsState.reactions[reactionMessageKey(ref)]` as `string[]` in insertion order (`packages/bot-collaboration/src/rules/threads.ts`, `packages/bot-collaboration/src/rules/thread-actions.ts`); empty buckets are never stored.
   - A Turn may add up to `BOT_TURN_OUTCOME_LIMITS.reactMaxItems = 3` reactions across at most `REACT_TARGETS_MAX = 16` recent live human input `messageRef`s of the thread (`reactRefs`; external-history mode passes `allowedTurnIds` so cleared turns are excluded), with at most `REACTION_MAX_PER_MESSAGE = 8` distinct emoji per message (idempotent add).
   - Past reactions appear inline on history lines in `ContextPack.history` as `[reacted: …]` (`turnReactionNote` in `packages/bot-collaboration/src/rules/context.ts`) and drop with their Turn during retention (`packages/bot-collaboration/src/retention.ts`).
-  - Read `ThreadsState.reactions` keyed by `reactionMessageKey(ref)` onto human input rows only; do not keep a separate reactions table in the Host store or add an owner write path (`docs/adr/ADR-057-bot-threads.md` §7).
+  - Read `ThreadsState.reactions` keyed by `reactionMessageKey(ref)` onto human input rows only; do not keep a separate reactions table in the Host store or add an owner write path (`docs/adr/ADR-0057-bot-threads.md` §7).
 - **Owner routine APIs (#2713).**
   - `setRoutineLifecycle(botId, id, value)` and `updateRoutine(botId, action)` now take `botId` first and are owner-only.
   - `routines(botId?)` returns `RoutineSummary` entries with `threadId` and `nextRunAt` (`packages/bot-collaboration/src/host.ts`, `packages/bot-collaboration/src/routines.ts`).
@@ -63,8 +63,8 @@ Every Bot now has several threads that share one Agent, one home and memory, and
 
 ## Bot turn outcome v2
 
-- **`bot-turn-outcome.v1` is deleted.** `BOT_TURN_OUTCOME_CONTRACT` is `'bot-turn-outcome.v2'`, and only v2 is supported (`packages/protocol/src/bot-turn-outcome-contract.ts`, `docs/adr/ADR-057-bot-threads.md`).
-- **Schema changes and caps** (`packages/protocol/src/bot-turn-outcome.ts`, `packages/protocol/src/bot-turn-outcome-contract.ts`, `packages/protocol/src/reaction-emoji.ts`, `packages/bot-collaboration/src/rules/threads.ts`, `docs/adr/ADR-057-bot-threads.md`):
+- **`bot-turn-outcome.v1` is deleted.** `BOT_TURN_OUTCOME_CONTRACT` is `'bot-turn-outcome.v2'`, and only v2 is supported (`packages/protocol/src/bot-turn-outcome-contract.ts`, `docs/adr/ADR-0057-bot-threads.md`).
+- **Schema changes and caps** (`packages/protocol/src/bot-turn-outcome.ts`, `packages/protocol/src/bot-turn-outcome-contract.ts`, `packages/protocol/src/reaction-emoji.ts`, `packages/bot-collaboration/src/rules/threads.ts`, `docs/adr/ADR-0057-bot-threads.md`):
   - `open_thread`: 1–4 items. A root can open at most `THREAD_OPEN_LIMIT = 4` threads, and a Bot can have at most `BOT_THREAD_OPEN_MAX = 8` open `bot` threads.
   - `forward_to_thread`: 1–4 items, to at most `FORWARD_TARGETS_MAX = 8` open target threads.
   - `react`: 1–3 `{ messageRef, emoji }` items (`BOT_TURN_OUTCOME_LIMITS.reactMaxItems = 3`) targeting up to `REACT_TARGETS_MAX = 16` (`reactTargetsMaxItems`) Host-offered human input `messageRef`s. `isReactionEmoji` (`@byok-sdk/protocol`) enforces one RGI emoji grapheme of at most `REACTION_EMOJI_MAX_BYTES = 32` UTF-8 bytes; contract rules refuse non-RGI emoji (`invalid-emoji`) and duplicate `(messageRef, emoji)` items (`duplicate-reaction`).
@@ -96,7 +96,7 @@ Every Bot now has several threads that share one Agent, one home and memory, and
 
 - **The local K8 ledger is `K8_FORMAT = 8`** (`packages/bot-collaboration/src/compaction.ts`). It was `3` in `0.48.0`, bumped to `6` for threads, watches and two-phase card runs, `7` for pre-release owner reactions (#2759), and `8` for Bot-side `react` outcome reactions (`ThreadsState.reactions` as `string[]`, #2785; `packages/client/upgrade-history/0.48.0-0.49.0.json`).
 - **Old ledgers and Host stores are refused; Start fresh moves them aside, with no migrator (#2767).**
-  - Opening any older K8 ledger (`0.48.0` format `3`, or pre-release formats `6` and `7`) with `botLedgerOptions` throws `HostStoreFormatError` (`code: 'host_store_format_unsupported'`) and leaves the file untouched (`packages/server/src/execution-core/ledger.ts`, `packages/bot-collaboration/src/host.ts`, `docs/adr/ADR-057-bot-threads.md` D9). There is no migrator.
+  - Opening any older K8 ledger (`0.48.0` format `3`, or pre-release formats `6` and `7`) with `botLedgerOptions` throws `HostStoreFormatError` (`code: 'host_store_format_unsupported'`) and leaves the file untouched (`packages/server/src/execution-core/ledger.ts`, `packages/bot-collaboration/src/host.ts`, `docs/adr/ADR-0057-bot-threads.md` D9). There is no migrator.
   - Run read-only compatibility prechecks **before opening any store**, calling `inspectLedger(k8LedgerDb, tenant)` (`@byok-sdk/bot-collaboration`, `packages/bot-collaboration/src/store-compatibility.ts`) beside `inspectDaemonStores`, `inspectSqliteStore`, `inspectProviderProfileStore` and the Host's own store inspector (`examples/desktop-bot-app/src/host/precheck.ts`, `examples/desktop-bot-app/src/host/store/store.ts`). Any verdict other than `accepted` or `absent` should stop the Host cleanly—never restart-looping under a supervisor—leaving every file untouched.
   - The reference **Start fresh** action (`examples/desktop-bot-app/src/host/recovery.ts`, `examples/desktop-bot-app/src/recovery/stores.ts`) never deletes or migrates old stores: it renames the SDK store, Host stores (including the K8 ledger) and Agent homes aside to `<store>.aside-<stamp>`, then calls `clearDeviceEnrollment` on the moved SDK store (rolling all renames back with `moveBack` if any move or clear fails) so the next launch opens fresh stores and pairs a new device.
 - **The owner switch export is version 3** (`SWITCH_EXPORT_VERSION = 3` in `packages/bot-collaboration/src/migration.ts`). Version 2 exports are refused.
@@ -104,20 +104,20 @@ Every Bot now has several threads that share one Agent, one home and memory, and
 
 ## LOCAL_BOT_MIN_AGENT_BUILD
 
-- **This is AiphaBee's own version gate.** `LOCAL_BOT_MIN_AGENT_BUILD` gates only AiphaBee's Local Agent build. It is separate from the public desktop app's bridge and store gates (`docs/researches/2026-12-04-d13-dynamic-reports-aiphabee.md`, `docs/adr/ADR-056-desktop-dynamic-reports.md`).
-- **Raise it in the same release as `update:byok`.** Set it to the first Local Agent build that ships `@byok-sdk/*` `0.49.0` (`docs/adr/ADR-057-bot-threads.md`, `docs/adr/ADR-058-external-effect-tools.md`, `docs/adr/ADR-060-runtime-minimum-versions.md`). Without the raise, older Local Agents cannot run `bot-turn-outcome.v2` (including `react`), the thread APIs, the two-phase connector, body-only `send_agent_message`, or the runtime minimum-version policy. A daemon on a mismatched build declines offers with `result_contract_unknown` (`packages/client/src/daemon/task-runner/offer.ts`, `packages/protocol/src/bot-turn-outcome-contract.ts`).
+- **This is AiphaBee's own version gate.** `LOCAL_BOT_MIN_AGENT_BUILD` gates only AiphaBee's Local Agent build. It is separate from the public desktop app's bridge and store gates (`docs/researches/2026-12-04-d13-dynamic-reports-aiphabee.md`, `docs/adr/ADR-0056-desktop-dynamic-reports.md`).
+- **Raise it in the same release as `update:byok`.** Set it to the first Local Agent build that ships `@byok-sdk/*` `0.49.0` (`docs/adr/ADR-0057-bot-threads.md`, `docs/adr/ADR-0058-external-effect-tools.md`, `docs/adr/ADR-0060-runtime-minimum-versions.md`). Without the raise, older Local Agents cannot run `bot-turn-outcome.v2` (including `react`), the thread APIs, the two-phase connector, body-only `send_agent_message`, or the runtime minimum-version policy. A daemon on a mismatched build declines offers with `result_contract_unknown` (`packages/client/src/daemon/task-runner/offer.ts`, `packages/protocol/src/bot-turn-outcome-contract.ts`).
 
 ## Numeric watches (ADR-059)
 
 A Host that does not pass `BotOptions.watches` only needs the exhaustive-switch updates (`packages/bot-collaboration/src/host.ts`, `docs/releases/host-upgrade-0.49.0.md`). When AiphaBee adopts numeric watches:
 
 - **Hits are read outbound from the inbox; there is no webhook.**
-  - Watches run in the user's own Cloudflare Worker (`@byok-sdk/watch-worker`, `packages/watch-worker/src/index.ts`), scheduled by `WatchHub` Durable Object alarms. There is no cron, no local polling and no text or event trigger (`docs/adr/ADR-059-watch-triggers.md`).
+  - Watches run in the user's own Cloudflare Worker (`@byok-sdk/watch-worker`, `packages/watch-worker/src/index.ts`), scheduled by `WatchHub` Durable Object alarms. There is no cron, no local polling and no text or event trigger (`docs/adr/ADR-0059-watch-triggers.md`).
   - There is no cloud webhook, no tunnel and no inbound port. AiphaBee's Local Agent reads hits outbound through `createWatchInboxReader` (`@byok-sdk/watch-worker/inbox`).
   - The reader uses `/v1/doorbell`, a WebSocket signal that carries only `{ latestSeq }`, plus `/v1/inbox` and `/v1/inbox/ack` (`packages/watch-worker/src/inbox.ts`). `WatchHub` registers zero-wake `{"type":"ping"}` / `{"type":"pong"}` auto-response via `setWebSocketAutoResponse` and evicts stale prior `/v1/doorbell` sockets with close code `4409` (`REPLACED`) (#2778, `packages/watch-worker/src/worker/hub.ts`).
 - **One protocol module and one K8 entry point.**
   - `@byok-sdk/protocol/watch` owns `WatchConfig`, `checkWatchConfig`, `watchDraftSchemas`, `nextWatchCheck`, `projectWatchUsage` and the `watch-inbox.v1` parsers (`packages/protocol/src/watch.ts`).
-  - Wire `BotOptions.watches` (`catalog`, a synchronous `facts()`, `hostBranches`, and `dryRun`). `WatchOptions.hostBranches` lists the Host's own confirmable actions that use the Cloudflare connection (never `watch_*` names), and `WatchFacts.bots` lists the Bot ids the owner lets use watches (stored in the Host store, not K8; #2777, `docs/adr/ADR-059-watch-triggers.md` D14, `packages/bot-collaboration/src/watches.ts`, `packages/bot-collaboration/src/rules/watches.ts`).
+  - Wire `BotOptions.watches` (`catalog`, a synchronous `facts()`, `hostBranches`, and `dryRun`). `WatchOptions.hostBranches` lists the Host's own confirmable actions that use the Cloudflare connection (never `watch_*` names), and `WatchFacts.bots` lists the Bot ids the owner lets use watches (stored in the Host store, not K8; #2777, `docs/adr/ADR-0059-watch-triggers.md` D14, `packages/bot-collaboration/src/watches.ts`, `packages/bot-collaboration/src/rules/watches.ts`).
   - A Bot outside `facts().bots` sees a Host without watches (no watch guidance, no ContextPack `watches` section, no `watch_*` branch, and none of `hostBranches`); a proposal frozen before the Bot's switch turned off is refused with `watch_not_enabled` (add `watch_not_enabled` to exhaustive switches over `WatchErrorCode`). Turning a Bot's switch off does not pause or remove its existing watches, and their hit Turns still run.
   - Pass `commit: hits => bot.recordWatchHits(bindingId, hits)` to `createWatchInboxReader` (`packages/bot-collaboration/src/host.ts`, `packages/bot-collaboration/README.md`).
   - `recordWatchHits` is the only entry point for hits and deduplicates on `(bindingId, generation, seq)`. The reader acks only after `commit` resolves (`packages/bot-collaboration/src/host.ts`, `packages/watch-worker/src/inbox.ts`).
@@ -130,11 +130,11 @@ A Host that does not pass `BotOptions.watches` only needs the exhaustive-switch 
   - The Host holds only the per-binding `inboxKey` (`generateWatchInboxKey`) and passes only `watchInboxKeyHash(key)` to custody. Cloudflare tokens, the admin key and data-source secrets stay in the custody role (`packages/watch-worker/src/inbox.ts`, `packages/watch-worker/src/custody.ts`).
   - If `connectWatchWorker` fails with `WatchCustodyError` code `connect_incomplete`, keep the binding id until the owner deletes `watchScriptName(bindingId)` (`packages/watch-worker/src/custody.ts`, `packages/watch-worker/src/custody/errors.ts`).
 - **Topology H is not supported.** The switch export refuses any ledger with live watches, pending hits or pending dry runs, with `SwitchExportError` `watch_topology_unsupported`. Add that value to exhaustive switches over `SwitchExportRefusal` (`packages/bot-collaboration/src/migration.ts`, `packages/bot-collaboration/src/rules/watches.ts`).
-- **AiphaBee decides** where its data comes from and how watches overlap with its existing alerts (`docs/adr/ADR-059-watch-triggers.md`).
+- **AiphaBee decides** where its data comes from and how watches overlap with its existing alerts (`docs/adr/ADR-0059-watch-triggers.md`).
 
 ## External-effect tools and the two-phase connector (ADR-058)
 
-- **Never mount external-effect tools on the model runtime.** Browser control (`agent-browser`), desktop control (`agent-desktop` or Cua Driver) and Cloudflare writes must not appear in `requiredToolsets`, `readOnlyToolsets` or daemon `mcpToolsets`. They run only through `confirmable_action` cards, executed by separate runner and custody processes (`docs/adr/ADR-058-external-effect-tools.md`, `docs/host-browser-desktop-toolsets.md`). AiphaBee Web does not run these operations; they stay local on the device.
+- **Never mount external-effect tools on the model runtime.** Browser control (`agent-browser`), desktop control (`agent-desktop` or Cua Driver) and Cloudflare writes must not appear in `requiredToolsets`, `readOnlyToolsets` or daemon `mcpToolsets`. They run only through `confirmable_action` cards, executed by separate runner and custody processes (`docs/adr/ADR-0058-external-effect-tools.md`, `docs/host-browser-desktop-toolsets.md`). AiphaBee Web does not run these operations; they stay local on the device.
 - **Replace the connector with the two-phase contract.**
   - `BotOptions.connector` is now a `CardConnector`, `{ start(card, signal) }`. The `card` (`CardStart`) is `{ id, action, draft, deadlineAt }` (`packages/bot-collaboration/src/commit.ts`, `packages/bot-collaboration/src/host.ts`).
   - `connectorTimeoutMs` is removed. `connectorStartTimeoutMs` (default `5_000` ms) bounds the `start` handoff.
@@ -148,10 +148,10 @@ A Host that does not pass `BotOptions.watches` only needs the exhaustive-switch 
 - **Changing the offer, and per-Bot draft choices.**
   - `bot.setOffer(offer)` updates the outcome offer for later Turns. A confirmed card whose action is no longer offered fails without starting.
   - `BotOptions.draftChoices(botId)` supplies per-Bot string enum values, such as `basedOn` observation ids or `'fresh'`. `applyDraftChoices` checks them: 1 to `DRAFT_CHOICE_VALUES_MAX` (8) distinct strings of 1 to `DRAFT_CHOICE_MAX_LENGTH` (64) characters (`packages/bot-collaboration/src/host.ts`, `packages/bot-collaboration/src/rules/schema.ts`).
-- **Keep third-party credentials in custody.** Run operations that need them, such as Cloudflare API writes, in an argv custody role that reads the OS credential store and returns receipts without secrets (`docs/adr/ADR-058-external-effect-tools.md`, `packages/watch-worker/src/custody.ts`).
+- **Keep third-party credentials in custody.** Run operations that need them, such as Cloudflare API writes, in an argv custody role that reads the OS credential store and returns receipts without secrets (`docs/adr/ADR-0058-external-effect-tools.md`, `packages/watch-worker/src/custody.ts`).
 - **Session process cleanup on Windows and POSIX (#2773, ADR-058 D5).**
   - On Windows, `@byok-sdk/client/adapters` exports `assignOwnedProcessToJob`, `OwnedTreeJob` and `Win32JobObjectFailure` (`packages/client/src/adapters/win32-job-object.ts`, `packages/client/src/adapters/index.ts`), so a Host can put its external-effect runner tree in a `KILL_ON_JOB_CLOSE` Job Object without duplicating native `koffi` bindings.
-  - On POSIX, `agent-browser` daemons detach with `setsid()`: close leftover sessions under the Host's private `0700` runtime root via `agent-browser` CLI `close` on startup and around session open/close rather than signalling daemons directly (`docs/adr/ADR-058-external-effect-tools.md` D5).
+  - On POSIX, `agent-browser` daemons detach with `setsid()`: close leftover sessions under the Host's private `0700` runtime root via `agent-browser` CLI `close` on startup and around session open/close rather than signalling daemons directly (`docs/adr/ADR-0058-external-effect-tools.md` D5).
 
 ## Per-Bot file scope (ADR-043 §11)
 
@@ -162,7 +162,7 @@ A Host that does not pass `BotOptions.watches` only needs the exhaustive-switch 
 - **Effective policy** (`packages/client/src/tool-authorization.ts`).
   - `agentScopedToolAuthorizationResolver` resolves the policy once per offer. A scoped Agent runs `{ default: 'auto', rules: staticRules, fileScope }`: the per-Bot `fileScope` replaces any static one, and static `rules` are kept. Clearing the scope returns to the static policy, or to `all`.
   - Tasks already running keep the scope they were admitted with. A change applies from the Agent's next offer.
-- **Re-apply before `daemon.start()`.** Scopes live only in daemon memory. Persist each Bot's workspace resources in the Host store, and call `setAgentFileScope` for every scoped Bot after `createDaemon` and before `daemon.start()`. Otherwise admitted or recovered Turns run unscoped (`docs/adr/ADR-043-explicit-file-scope.md`).
+- **Re-apply before `daemon.start()`.** Scopes live only in daemon memory. Persist each Bot's workspace resources in the Host store, and call `setAgentFileScope` for every scoped Bot after `createDaemon` and before `daemon.start()`. Otherwise admitted or recovered Turns run unscoped (`docs/adr/ADR-0043-explicit-file-scope.md`).
 - **Only Pi enforces file scope.**
   - Only `PiAdapter` declares `fileScope` lanes: `['rpc', 'prepared']`, or `['durable']` with `durableLane: true` (`packages/client/src/adapters/pi/pi-adapter.ts`).
   - The offer launch checks `fileScopeAdmission` before the `auto` capability check, so a scoped offer on any other runtime is declined before claim with `code: 'file_scope_unsupported'` (`packages/client/src/daemon/task-runner/offer-launch.ts`, `packages/client/src/daemon/task-runner/file-scope-admission.ts`).
@@ -170,7 +170,7 @@ A Host that does not pass `BotOptions.watches` only needs the exhaustive-switch 
 
 ## Runtime minimum versions (#2781, ADR-060)
 
-Runtime version requirements are now minimums (`>= X`), replacing the pinned qualified-version model (`docs/adr/ADR-060-runtime-minimum-versions.md`, superseding ADR-044 §2.2/§2.3 and D3; `packages/client/src/runtime-version-policy.ts`, `packages/client/src/runtime/runtime-releases.ts`).
+Runtime version requirements are now minimums (`>= X`), replacing the pinned qualified-version model (`docs/adr/ADR-0060-runtime-minimum-versions.md`, superseding ADR-044 §2.2/§2.3 and D3; `packages/client/src/runtime-version-policy.ts`, `packages/client/src/runtime/runtime-releases.ts`).
 
 - **Built-in minimums (`MINIMUM_<X>_VERSION`).** `MINIMUM_<X>_VERSION` replaces `QUALIFIED_<X>_VERSION` across built-in adapters: `agy` `1.5.22`, `claude` `2.1.336`, `codex` `0.174.0`, `dsh` `0.2.2-rc.1`, `grok` `1.0.100`, `opencode` `1.19.5` (with 2.x contract coverage at `2.3.0`), and `pi` `1.8.0` (`byok.piRuntimePin` in `packages/client/package.json`). `CursorAdapter` has no default minimum unless the Host supplies `versionPolicy`.
 - **Policy shape (`DaemonConfig.runtimes.<id>.versionPolicy` and adapter `versionPolicy`).**
@@ -178,7 +178,7 @@ Runtime version requirements are now minimums (`>= X`), replacing the pinned qua
   - Legacy keys (`qualifiedVersion`, `unqualified`, `allow`, `warn`) are removed with no compatibility path and rejected with `InvalidRuntimeVersionPolicyError` (`code: 'invalid_version_policy'`).
 - **Verdict, detection refusal, and upgrade advice.**
   - `RuntimeVersionVerdict` is `{ state: 'allow', minimumVersion } | { state: 'block', minimumVersion, matched }` (where `matched` is the Host `block` spec, `'<minimumVersion'`, or `'unreadable'`). Versions `>= minimumVersion` are allowed without a notice unless matched by Host `block`.
-  - Remove `versionVerdict.state === 'warn'`, `RuntimeObservation.qualifiedVersion`, and AiphaBee's mapping from `warn` to `runtime_version_unqualified` advisories (`docs/adr/ADR-060-runtime-minimum-versions.md` D6).
+  - Remove `versionVerdict.state === 'warn'`, `RuntimeObservation.qualifiedVersion`, and AiphaBee's mapping from `warn` to `runtime_version_unqualified` advisories (`docs/adr/ADR-0060-runtime-minimum-versions.md` D6).
   - Installed CLIs strictly below `minimumVersion` now fail `detect()` with `{ kind: 'refused', reason: 'version_unsupported', unsupportedVersion: { installedVersion, requiredVersion: minimumVersion } }` (`packages/client/src/runtime-detection.ts`, `packages/client/src/runtime-version-policy.ts`), attach `upgrade: { state: 'required', installedVersion?, minimumVersion, command }` (`packages/client/src/runtime/runtime-releases.ts`), and map to `runtimeUnavailable: { cause: 'version_blocked' }` (`retryable: false`, `packages/client/src/runtime-unavailable.ts`).
   - Remove handling for `upgrade.state === 'available'` and `upgrade.qualifiedVersion`; read `upgrade.minimumVersion` and `observation.unsupportedVersion`.
 - **Managed upgrades.** `upgradeRuntime` (`packages/client/src/lifecycle/runtime-installation.ts`) for managed runtimes (`claude`, `codex`, `dsh`, `opencode`) now installs npm `latest` into staging and publishes atomically only when the probed version is `>= minimumVersion`.

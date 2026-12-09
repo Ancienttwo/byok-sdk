@@ -522,34 +522,34 @@ describe('Settings › MCP external-effect refusal (ADR-058 D6)', () => {
         return { previousRevision: '', revision: sdkRevision(), changed: true, toolsets: rows };
       },
     } as unknown as Pick<Daemon, 'status' | 'reloadMcpToolsets'>;
-    const empty: McpToolsetsFile = { schemaVersion: 1, toolsets: {} };
+    const empty: McpToolsetsFile = { schemaVersion: 2, toolsets: {} };
     const controller = new McpToolsetsController(daemon, store, empty, vi.fn(), []);
-    controller.bindPolicy({ bots: () => [], active: () => [], setReadOnlyToolsets: async () => {} });
+    controller.bindPolicy({ bots: () => [], active: () => [] });
 
     let view = await controller.toolsets();
     for (const name of EXTERNAL_EFFECT_SERVER_NAMES) {
-      const refused = await controller.saveToolset({ id: 'web', config: toolset(name), botAdmitted: true, expectedRevision: view.revision });
+      const refused = await controller.saveToolset({ id: 'web', config: toolset(name), expectedRevision: view.revision });
       expect(refused).toEqual({
         ok: false, code: 'mcp_toolset_external_effect_server',
-        message: `MCP toolset "web" server "main" is ${name}. Bots use browser and desktop control only through confirmation cards: the app sets them up itself; turn them on or off in Settings › Browser and computer use.`,
+        message: `MCP toolset "web" server "main" is ${name}. Bots use browser and desktop control through the Host's isolated external-operations runner: turn them on or off in Settings › Browser and computer.`,
       });
     }
     expect(reloads).toEqual([]);
     await expect(store.read()).resolves.toEqual(empty);
 
     // An allowed name and a server that does not start both save: identification refuses, it does not gate on health.
-    const docs = await controller.saveToolset({ id: 'docs', config: toolset('docs'), botAdmitted: true, expectedRevision: view.revision });
+    const docs = await controller.saveToolset({ id: 'docs', config: toolset('docs'), expectedRevision: view.revision });
     if (!docs.ok) throw new Error(docs.message);
     const broken = { mcpServers: { main: { command: path.join(hostStorageRoot, 'not-installed') } } };
     const saved = await controller.saveToolset({ id: 'later', config: broken, expectedRevision: docs.registry.revision });
     if (!saved.ok) throw new Error(saved.message);
-    expect(saved.registry.toolsets.map(({ id, botAdmitted }) => [id, botAdmitted])).toEqual([['docs', true], ['later', false]]);
+    expect(saved.registry.toolsets.map(({ id }) => id)).toEqual(['docs', 'later']);
     expect(reloads).toEqual([['docs'], ['docs', 'later']]);
 
     // A hand-edited file goes through the same check on reload, and the installed registry stays.
     view = saved.registry;
     const written = JSON.parse(await readFile(store.file, 'utf8')) as McpToolsetsFile;
-    await store.write({ ...written, toolsets: { ...written.toolsets, desk: { config: toolset('agent-desktop'), botAdmitted: false } } });
+    await store.write({ ...written, toolsets: { ...written.toolsets, desk: { config: toolset('agent-desktop') } } });
     await expect(controller.reloadToolsets()).rejects.toMatchObject({
       code: 'method_failed', message: expect.stringContaining('MCP toolset "desk" server "main" is agent-desktop.'),
     });
@@ -563,7 +563,7 @@ describe('Settings › MCP observed tools', () => {
     const hostStorageRoot = await mkdtemp(path.join(tmpdir(), 'mcp-observed-tools-'));
     onTestFinished(() => rm(hostStorageRoot, { recursive: true, force: true }));
     const store = mcpToolsetsStore(mcpToolsetsFile(hostStorageRoot));
-    const file: McpToolsetsFile = { schemaVersion: 1, toolsets: { docs: { config: { mcpServers: { main: { command: '/opt/docs-mcp' } } }, botAdmitted: false } } };
+    const file: McpToolsetsFile = { schemaVersion: 2, toolsets: { docs: { config: { mcpServers: { main: { command: '/opt/docs-mcp' } } } } } };
     const revision = `sha256:${'1'.repeat(64)}`;
     let row: McpToolsetStatus = { id: 'docs', serverCount: 1, definitionRevision: `sha256:${'a'.repeat(64)}` };
     const daemon = {
@@ -571,7 +571,7 @@ describe('Settings › MCP observed tools', () => {
       reloadMcpToolsets: () => ({ previousRevision: revision, revision, changed: false, toolsets: [row] }),
     } as unknown as Pick<Daemon, 'status' | 'reloadMcpToolsets'>;
     const controller = new McpToolsetsController(daemon, store, file, vi.fn(), []);
-    controller.bindPolicy({ bots: () => [], active: () => [], setReadOnlyToolsets: async () => {} });
+    controller.bindPolicy({ bots: () => [], active: () => [] });
 
     expect((await controller.toolsets()).toolsets[0]).toMatchObject({ lifecycle: 'unobserved', observedTools: null });
     const observedTools = { observedAt: '2026-12-05T07:01:00.000Z', servers: { main: ['get_doc', 'list_docs'] } };

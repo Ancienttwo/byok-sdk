@@ -1,6 +1,6 @@
 import { checkWatchCatalog, type WatchCatalog, type WatchConfig, type WatchDryRunResult } from '@byok-sdk/protocol/watch';
-import { hash, project, type LedgerState } from '@byok-sdk/server/execution-core';
-import { stateOf, type Card } from './model.js';
+import { project, type LedgerState } from '@byok-sdk/server/execution-core';
+import { intentFor, stateOf, type Card } from './model.js';
 import { intentRows } from './delegation.js';
 import { closeThread } from './rules/thread-actions.js';
 import { applyWatchCard, isWatchAction, WATCH_TOPOLOGY_UNSUPPORTED, type WatchContext, type WatchFacts } from './rules/watches.js';
@@ -55,9 +55,9 @@ export function watchContext(options: WatchOptions | undefined): WatchContext | 
  */
 export function closeThreadInLedger(s: LedgerState, threadId: string, now: number): void {
   const state = stateOf(s.application), intents = intentRows(s);
-  const submitted = (turnId: string) => { const intent = s.intents[hash(turnId)]; return !!intent && !(intent.phase === 'queued' && intent.attempts === 0); };
+  const submitted = (turnId: string) => { const intent = intentFor(s, turnId); return !!intent && !(intent.phase === 'queued' && intent.attempts === 0); };
   const { cancel } = closeThread(state, threadId, now, { intent: id => intents.intent(id), submitted }, (key, value) => project(s, key, value), false);
-  for (const key of cancel) s.intents[hash(key)]!.cancelReason = 'cancelled';
+  for (const key of cancel) intentFor(s, key)!.cancelReason = 'cancelled';
 }
 /** D9: a settled watch card writes its watch row in the settle transaction. */
 export function settleWatchCardInLedger(s: LedgerState, card: Card, now: number): void {

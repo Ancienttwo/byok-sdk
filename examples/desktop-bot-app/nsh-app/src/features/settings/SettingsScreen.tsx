@@ -24,6 +24,7 @@ import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
 import { AgentsPanel } from "./AgentsPanel.tsx";
 import { ConnectAppsPage } from "./ConnectAppsPage.tsx";
 import { ConnectorsPage } from "./ConnectorsPage.tsx";
+import { BotComponentsSection } from "./BotComponentsSection.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
 import { ExternalOperationsPage } from "./ExternalOperationsPage.tsx";
@@ -31,6 +32,7 @@ import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
 import { RecoveryPage } from "./RecoveryPage.tsx";
+import { ProvidersSection } from "./ProvidersSection.tsx";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 import { PermissionsPage } from "./PermissionsPage.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
@@ -228,6 +230,9 @@ export function SettingsScreen(props: SettingsScreenProps) {
           <If when={deviceLoading()}>
             <Spinner label={t("settings.deviceLoading")} />
           </If>
+          <If when={ready()}>
+            <BotComponentsSection />
+          </If>
           <Section title={t("settings.diagnostics")}>
             <Row label={t("settings.diagnosticsDescription")}>
               <DiagnosticsExportButton testID="settings-diagnostics-btn" disabled={isQuitting() || !ready()} />
@@ -267,6 +272,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
           <If when={deviceLoading()}>
             <Spinner label={t("settings.agentsLoading")} />
           </If>
+          <ProvidersSection />
         </View>
       </If>
 

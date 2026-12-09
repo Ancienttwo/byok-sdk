@@ -60,8 +60,10 @@ export interface VerifyHostMcpTaskAssertionInput {
   readonly issuer: string;
   /** Expected single audience string, matched verbatim. */
   readonly audience: string;
-  /** Expected logical toolset id, matched against both the assertion and the frozen offer. */
+  /** Expected logical toolset id, matched against the assertion and authorized by the frozen offer. */
   readonly toolset: ToolsetId;
+  /** Set only for a Host toolset attached via `readerToolsetDefaults`. Such calls require a `memory-reader` offer. */
+  readonly readerDefaultToolset?: true;
 }
 
 export type HostMcpTaskAssertionErrorCode =
@@ -238,8 +240,9 @@ async function isAudienceMismatchOnly(
  *   acceptance.
  * - §8.2(3): verifies that the claimed `taskId`, owning device, and frozen
  *   `agentRef` belong to an active (`claimed` or `running`, non-cancelled)
- *   Execution on this server whose frozen `requiredToolsets` includes the
- *   required `toolset` and matches the assertion's `toolsetId`.
+ *   Execution on this server. The assertion's `toolsetId` must match `toolset`.
+ *   The frozen offer must include it in `requiredToolsets`, or be a
+ *   `memory-reader` offer when the Host declares `readerDefaultToolset`.
  */
 export async function verifyHostMcpTaskAssertion(
   server: ByokServer,
@@ -426,11 +429,10 @@ async function verifyAgainstBinding(
     );
   }
 
-  if (
-    authenticated.toolsetId !== input.toolset ||
-    offer.payload.requiredToolsets === undefined ||
-    !offer.payload.requiredToolsets.includes(input.toolset)
-  ) {
+  const toolsetOffered = input.readerDefaultToolset === true
+    ? offer.payload.homeAccess === 'memory-reader'
+    : offer.payload.requiredToolsets?.includes(input.toolset) === true;
+  if (authenticated.toolsetId !== input.toolset || !toolsetOffered) {
     throw new HostMcpTaskAssertionError(
       'toolset_not_offered',
       `Toolset ${input.toolset} is not authorized by the frozen offer for task ${authenticated.taskId}.`,

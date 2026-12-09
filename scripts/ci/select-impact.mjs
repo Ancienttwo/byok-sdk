@@ -10,7 +10,7 @@ import { resolveScriptChecks, scriptTestInputs } from './script-test-inputs.mjs'
 const RETIRED_API_SURFACE_README = 'api-surface/README.md';
 
 // #1316: the archived upgrade manifests, one exact path each.
-const UPGRADE_HISTORY_FILES = new Set(['0.31.0-0.32.0', '0.32.0-0.33.0', '0.33.0-0.34.0', '0.34.0-0.35.0', '0.35.0-0.36.0', '0.36.0-0.37.0', '0.37.0-0.38.0', '0.38.0-0.39.0', '0.39.0-0.40.0', '0.40.0-0.41.0', '0.41.0-0.42.0', '0.42.0-0.43.0', '0.43.0-0.44.0', '0.44.0-0.44.1', '0.44.1-0.45.0', '0.45.0-0.45.1', '0.45.1-0.46.0', '0.46.0-0.46.1', '0.46.1-0.47.0', '0.47.0-0.47.1', '0.47.1-0.48.0', '0.48.0-0.49.0'].map(name => `packages/client/upgrade-history/${name}.json`));
+const UPGRADE_HISTORY_FILES = new Set(['0.31.0-0.32.0', '0.32.0-0.33.0', '0.33.0-0.34.0', '0.34.0-0.35.0', '0.35.0-0.36.0', '0.36.0-0.37.0', '0.37.0-0.38.0', '0.38.0-0.39.0', '0.39.0-0.40.0', '0.40.0-0.41.0', '0.41.0-0.42.0', '0.42.0-0.43.0', '0.43.0-0.44.0', '0.44.0-0.44.1', '0.44.1-0.45.0', '0.45.0-0.45.1', '0.45.1-0.46.0', '0.46.0-0.46.1', '0.46.1-0.47.0', '0.47.0-0.47.1', '0.47.1-0.48.0', '0.48.0-0.49.0', '0.49.0-0.50.0', '0.50.0-0.51.0'].map(name => `packages/client/upgrade-history/${name}.json`));
 
 // Reviewed workspace graph; the contract test detects manifest drift.
 export const workspaceGraph = {
@@ -326,7 +326,12 @@ export const familyOwners = Object.freeze({
     /^packages\/keys\/src\/pi-provider-launcher-core\.ts$/,
   ],
   // #1804: the private desktop example; its lane builds the NSH Mixed app and runs its Host, bridge and package checks.
-  desktop: [/^examples\/desktop-bot-app\//, /^scripts\/ci\/nsh-appimage-smoke\.mjs$/],
+  desktop: [
+    /^examples\/desktop-bot-app\//,
+    /^scripts\/ci\/nsh-appimage-smoke\.mjs$/,
+    /^scripts\/ci\/install-nextest(?:\.test)?\.mjs$/,
+    /^\.config\/nextest\.toml$/,
+  ],
   'service-upgrade-smoke': [
     /^packages\/client\/src\/__tests__\/lifecycle-installation\.test\.ts$/,
     /^examples\/service-upgrade\//,
@@ -485,6 +490,7 @@ export const reviewedScripts = Object.freeze({
   'scripts/release/upgrade-manifest/history.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
   'scripts/release/upgrade-manifest/manifest.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
   'scripts/release/upgrade-manifest/snapshot.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
+  'scripts/release/upgrade-manifest/next.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
 });
 export const scriptChecksForPaths = paths => resolveScriptChecks(paths, reviewedScripts);
 
@@ -541,7 +547,7 @@ const dshWakeEvidenceFiles = new Set([
   'background-job.jsonl', 'background-subagent.jsonl', 'job-kill.jsonl',
   'job-output-wait.jsonl', 'two-background-jobs.jsonl', 'summary.json', 'probe.ts',
 ].map(name => `docs/researches/2026-11-12-1619-dsh-wake-probe/${name}`));
-const rootDocs = new Set(['README.md', 'CHANGELOG.md', 'AGENTS.md', 'CLAUDE.md', 'packages/AGENTS.md', 'packages/CLAUDE.md', 'LICENSE', 'SECURITY.md', 'CONTRIBUTING.md']);
+const rootDocs = new Set(['README.md', 'README.zh-CN.md', 'CHANGELOG.md', 'AGENTS.md', 'CLAUDE.md', 'packages/AGENTS.md', 'packages/CLAUDE.md', 'LICENSE', 'SECURITY.md', 'CONTRIBUTING.md']);
 // #605 W5: w5-runner-probe.yml is workflow_dispatch only and reads no repo
 // file, so it selects only the CI script checks.
 // #1103: runtime-contract-nightly.yml runs on a schedule against the latest CLIs; it never gates a PR.
@@ -552,6 +558,9 @@ const rootDocs = new Set(['README.md', 'CHANGELOG.md', 'AGENTS.md', 'CLAUDE.md',
 const rootCi = new Set(['.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/workflows/w5-runner-probe.yml', '.github/workflows/security-advisories.yml',
   '.github/workflows/runtime-contract-nightly.yml', '.github/workflows/client-retention-soak.yml', '.github/workflows/host-toolset-qualification.yml']);
 const sorted = values => [...values].sort();
+const helperPackFamilies = ['packageability-smoke', 'packaging-consistency', 'npm-release-pack', 'dataplane', 'release-pack-migrate', 'desktop'];
+export const helperArtifactConsumers = Object.freeze(['agent-memory-helper', 'agent-memory-helper-non-darwin', ...helperPackFamilies]);
+export const helperArtifactJobs = Object.freeze(['agent-memory-helper-artifacts', 'agent-memory-helper-pin']);
 // An unmapped path is a selector gap. Fix it with a reviewed mapping; a
 // feature PR never falls back to the complete release matrix.
 function requireMapping(path) {
@@ -739,6 +748,9 @@ export function selectImpact(paths, context = {}) {
     // tarball ships. The targeted job's gate step reads both.
     if (path === 'scripts/release/upgrade-manifest/baseline.json') { scripts = true; continue; }
     if (path === 'packages/client/upgrade-manifest.json') { scripts = true; families.add('npm-release-pack'); continue; }
+    // #2928: a next-release manifest entry file. The gate in Release bookkeeping
+    // reads it on every targeted run; nothing builds or ships it.
+    if (/^docs\/releases\/next\/[a-z0-9][a-z0-9-]*\.json$/.test(path)) continue;
     // #1316: the released manifests the client tarball ships beside it.
     if (UPGRADE_HISTORY_FILES.has(path)) { scripts = true; families.add('npm-release-pack'); continue; }
     // #1102: the store precheck fixtures, their index and generator. The server,
@@ -813,6 +825,8 @@ export function selectImpact(paths, context = {}) {
     if (path === 'docs/security.md') { families.add('dataplane'); continue; }
     // The dataplane job is the only one that brings this substrate up (`docker compose -f docker-compose.test.yml up`).
     if (path === 'docker-compose.test.yml') { families.add('dataplane'); continue; }
+    // Shared cargo-nextest config consumed by the desktop job's Rust crate test steps.
+    if (path === '.config/nextest.toml') { families.add('desktop'); continue; }
     // #654 E2c: `deploy/sql` is the only authored copy of the Postgres
     // migrations. cloud-dataplane builds it into `dist/sql`, its suites migrate
     // from it, and the packed tarball must carry it and migrate a database.
@@ -893,14 +907,25 @@ export function selectImpact(paths, context = {}) {
     if (path === 'examples/desktop-bot-app/nsh-app/DESIGN.md') continue;
     if (path === 'examples/desktop-bot-app/nsh-app/src/ui/README.md') continue;
     if (/^(?:tsconfig(?:\.[a-z-]+)?\.json|vitest\.config\.[cm]?ts)$/.test(relative)) { dirs.add(dir); continue; }
-    if (dir === 'packages/client' && /^native\/agent-memory-fs\/.+\.(?:go|mod|sum)$/.test(relative)) {
-      dirs.add(dir); families.add('npm-release-pack'); continue;
+    if (dir === 'packages/client' && /^native\/agent-memory-fs\//.test(relative)) {
+      const rustSource = /^native\/agent-memory-fs\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/;
+      if (!rustSource.test(relative)) {
+        // The selector receives deleted paths on the cutover diff.
+        const cwd = context.cwd ?? process.cwd();
+        const retired = /^native\/agent-memory-fs\/(?:[a-z0-9_]+\.go|go\.mod)$/.test(relative);
+        const base = context.base;
+        if (!retired || !/^[a-f0-9]{40}$/.test(base ?? '') || existsSync(resolve(cwd, path))
+          || !execFileSync('git', ['ls-tree', '--name-only', base, '--', path], { cwd, encoding: 'utf8' }).trim()) requireMapping(path);
+      }
+      dirs.add(dir);
+      for (const family of helperPackFamilies) families.add(family);
+      continue;
     }
     if (dir === 'examples/desktop-bot-app'
       && /^native\/byok-shell\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/.test(relative)) {
       dirs.add(dir); continue;
     }
-    // #2788: the nsh-kline nshm (its own Cargo workspace, published as it is).
+    // #2788: the nsh-kline nshm, moved to fin-ui in #2927; its deleted paths still select the desktop example.
     if (dir === 'examples/desktop-bot-app'
       && /^native\/nsh-kline\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|README\.md|LICENSE|(?:src|tests)\/.+\.rs|tests\/fixtures\/[a-z0-9-]+\.(?:json|mjs))$/.test(relative)) {
       dirs.add(dir); continue;
@@ -910,7 +935,7 @@ export function selectImpact(paths, context = {}) {
       dirs.add(dir); continue;
     }
     if (dir === 'examples/desktop-bot-app'
-      && /^nsh-app\/ext\/byok-nsh-adapter\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/.test(relative)) {
+      && /^nsh-app\/ext\/byok-nsh-adapter\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|build\.rs|(?:src|tests)\/.+\.rs)$/.test(relative)) {
       dirs.add(dir); continue;
     }
     if (dir === 'examples/desktop-bot-app'
@@ -918,7 +943,9 @@ export function selectImpact(paths, context = {}) {
       dirs.add(dir); continue;
     }
     if (dir === 'packages/client' && /^scripts\/(?:(?:build|check|verify|copy)-agent-memory-helper[^/]*|agent-memory-helper-source)\.[cm]?[jt]s$/.test(relative)) {
-      dirs.add(dir); families.add('npm-release-pack'); continue;
+      dirs.add(dir);
+      for (const family of helperPackFamilies) families.add(family);
+      continue;
     }
     // A workspace smoke script is accepted only when a platform family owns it.
     if (owned && /^scripts\/[a-z0-9-]+\.mjs$/.test(relative)) {

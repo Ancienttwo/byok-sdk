@@ -3,7 +3,7 @@ import { signal, Text, View } from "nsh";
 import { toBridgeCallError } from "../../bridge.ts";
 import { openAllowedExternalUrl } from "../../links.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
-import { hostReady, openAgentSettings, openSettings, refreshUsage, reloadUsageView, usageView } from "../../store.ts";
+import { hostReady, openSettings, refreshUsage, reloadUsageView, usageView } from "../../store.ts";
 import type { ProductMeterRow, ProductMeterView, RuntimeQuotaView } from "../../../../src/bridge/domains/usage.ts";
 import { Badge, Button, Icon, Progress, Spinner } from "../../ui/index.ts";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
@@ -127,7 +127,7 @@ function RuntimeRow(props: { runtime: RuntimeQuotaView }) {
               testID={`${id()}-sign-in`}
               variant="outline"
               size="sm"
-              onPress={() => openAgentSettings(props.runtime.runtimeId)}
+              onPress={() => openSettings("agents")}
             >
               {t("usage.signIn")}
             </Button>

@@ -5,20 +5,18 @@ import * as rules from './rules/coalesce.js';
 // K8 adapter for the pure coalescing rules in `rules/coalesce.ts`, and the input batch projection.
 export { COALESCE_DEFAULTS, batchRequest, coalescePolicy, type CoalescePolicy, type InputFields } from './rules/coalesce.js';
 
-/** Bot facts from the team and the Turns. An absent Bot has none. */
-function botFacts(state: CollaborationState, botId: string): rules.BotFacts | undefined {
+/** Per-(Bot, thread) coalescing facts from the team and Turns (ADR-057 D3, D7). `main`'s busy looks only at `main`. */
+function threadCoalesceFacts(state: CollaborationState, botId: string, threadId: string): rules.BotFacts | undefined {
   const bot = state.team.bots[botId];
-  return bot && { busy: Object.values(state.turns).some(turn => turn.botId === botId && !turn.conclusion && turn.status !== 'blocked'),
-    configKey: [bot.revision, bot.model], archived: bot.archived };
+  return bot && {
+    busy: Object.values(state.turns).some(turn => turn.botId === botId && turn.threadId === threadId && !turn.conclusion && turn.status !== 'blocked'),
+    configKey: [bot.revision, bot.model],
+    archived: bot.archived,
+  };
 }
 /** Runs first in each Host sync. The window counts from the first input; later inputs never extend it. */
 export function sealDueBatches(state: CollaborationState, policy: rules.CoalescePolicy | undefined, now: number): void {
-  const bots: Record<string, rules.BotFacts> = {};
-  for (const batch of Object.values(state.inputBatches ?? {})) {
-    const facts = batch.state === 'open' ? botFacts(state, batch.botId) : undefined;
-    if (facts) bots[batch.botId] = facts;
-  }
-  addBatchTurns(state, rules.sealDueBatches(state, bots, policy, now));
+  addBatchTurns(state, rules.sealDueBatches(state, (botId, threadId) => threadCoalesceFacts(state, botId, threadId), policy, now));
 }
 
 /**
@@ -41,7 +39,7 @@ export function projectInputBatches(state: CollaborationState, emit: (key: strin
  */
 export function admitUserInput(state: CollaborationState, input: rules.InputFields, policy: rules.CoalescePolicy | undefined, now: number): string {
   const fields = rules.validateInputImages(input);
-  const admission = rules.admitUserInput(state, fields, { bot: botFacts(state, fields.botId), turn: state.turns[fields.id] }, policy, now);
+  const admission = rules.admitUserInput(state, fields, { bot: threadCoalesceFacts(state, fields.botId, fields.threadId), turn: state.turns[fields.id] }, policy, now);
   addBatchTurns(state, admission.sealed);
   if (admission.turn) {
     const { id, request, botId, threadId, authority, images } = fields;

@@ -2,6 +2,7 @@ import { appInfo, cleanup, signal, Text, View, type ViewRef } from "nsh";
 import brand from "../../../../brand.config.ts";
 import { t } from "../../i18n.ts";
 import {
+  autoUpdate,
   checkForUpdate,
   discardUpdate,
   installUpdate,
@@ -9,17 +10,20 @@ import {
   isQuitting,
   isRecoveryBusy,
   restartHostAfterUpdate,
+  setAutoUpdate,
   stageUpdate,
   updateView,
 } from "../../store.ts";
 import { ReleasePageLink } from "./ReleasePageLink.tsx";
 import { Row, Section } from "./SettingsLayout.tsx";
 import { recoveryFailureCode, UpdateFailureText } from "./UpdateFailure.tsx";
-import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../ui/index.ts";
+import { Button, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Switch } from "../../ui/index.ts";
 
 /**
- * Settings › Updates (Settings-Updates board, #2694 D7): this version, the update status with its actions, and Check for
- * updates. Each updater call follows a press: none runs on mount, on a Host hint or on quit; install asks first.
+ * Settings › Updates (Settings-Updates board, #2694 D7): this version, the update status with its actions, Check for
+ * updates, and the Update automatically switch (#2929, on by default). Only the switch's rounds (`store.ts`
+ * `runAutoUpdate`) check and download by themselves; nothing runs on mount, on a Host hint or on quit, and install
+ * always follows a press and asks first.
  */
 export function UpdateSettings(props: { releasePageUrl: string | undefined; allowedOrigins: readonly string[] }) {
   const confirming = signal(false);
@@ -136,9 +140,24 @@ export function UpdateSettings(props: { releasePageUrl: string | undefined; allo
           </If>
         </View>
       </Row>
+      <Row label={t("update.auto")} description={t("update.autoDetail")}>
+        <Switch
+          testID="update-auto-switch"
+          accessibilityLabel={t("update.auto")}
+          checked={autoUpdate().on}
+          onChange={(checked) => void setAutoUpdate(checked)}
+        />
+      </Row>
+      <If when={autoUpdate().saveFailed}>
+        <View testID="update-auto-error" role="alert" class="pb-2">
+          <Text class="text-xs text-destructive">{t("update.autoSaveFailed")}</Text>
+        </View>
+      </If>
       <If when={!staged()}>
         <Row>
-          <Text class="flex-1 min-w-40 text-sm text-muted-foreground">{t("update.checkHint")}</Text>
+          <Text class="flex-1 min-w-40 text-sm text-muted-foreground">
+            {t(autoUpdate().on ? "update.checkHintAuto" : "update.checkHint")}
+          </Text>
           <Button
             testID="update-check"
             variant="outline"

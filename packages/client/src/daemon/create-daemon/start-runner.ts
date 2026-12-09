@@ -20,7 +20,7 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
     observer, approvalRegistry, storeDir,
     localAgentRelease, overrides, terminalCommits, agentMemoryMcpBin, agentMemoryDescribeBin,
     resolveAgentMemoryFilesystemHelperBin, taskContextCapabilityAvailable, waitForHostTaskContext,
-    toolAuthorizationResolver, taskSettlement,
+    toolAuthorizationResolver, readerToolsetDefaults, taskSettlement,
   } = daemonScope;
   const {
     record, sendEnvelope, awaitClaimSettlement, withReplyTransition, activeJournal, journalIdentity, recordReplyState,
@@ -30,6 +30,7 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
   const deps: TaskRunnerDeps = {
     adapters,
     advertisedHarnesses: () => daemonState.connection?.advertisedHarnesses() ?? [],
+    accountConfigDir: (runtime, accountId) => daemonScope.runtimeAccounts.configDir(runtime, accountId),
     ...(run.capabilities.includes('native-sessions') ? { nativeSessions: { sessionDir: config.piByokLauncher!.sessionDir! } } : {}),
     runtimeAllowlist: config.runtimeAllowlist,
     // M5 batch-3: see `DaemonConfig.runtimePreference`'s own doc comment above.
@@ -44,7 +45,9 @@ export function composeStartRunnerDeps(daemonScope: DaemonScope, run: Pick<Start
     ...(agentSessionHandoffs === undefined ? {} : { agentSessionHandoffs }),
     deviceId: record.deviceId,
     getMcpToolsetSnapshot: () => toolsetRegistry.snapshot(),
+    ...(readerToolsetDefaults === undefined ? {} : { readerToolsetDefaults }),
     recordMcpToolsetObservedTools: (...args) => toolsetRegistry.recordObservedTools(...args),
+    resolveOfferOptions: config.resolveOfferOptions,
     getSkillSnapshot: () => skillRegistry.snapshot(),
     // The prepared-Execution lane, present only on a daemon whose input
     // preparation service actually constructed — which is also the only

@@ -3,8 +3,8 @@
 - **Date**: 2026-11-27
 - **Baseline**: `main@18b963e8a`
 - **NSH pin**: `2964346c285f57004f2531fb768cc9840b8d7ff5` (`examples/desktop-bot-app/scripts/nsh-pin.json`), read from the cargo git checkout of that rev. NSH paths below are written `nsh:<path>:<line>`.
-- **Tracking**: research slice [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) of parent [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552). Decision record: [ADR-053](../adr/ADR-053-chat-dynamic-widgets.md).
-- **Inputs**: the parent's fixed constraints, the mock brief `_ops/widget-mock/handoff.md` (ignored local file), [ADR-052](../adr/ADR-052-desktop-native-ui-nsh-mixed.md), and the owner's artifact export in `_ops/widget-mock/artifact/` (ignored; section 6). The export arrived after the first version of this note. Section 6 and section 9 were updated for it.
+- **Tracking**: research slice [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) of parent [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552). Decision record: [ADR-053](../adr/ADR-0053-chat-dynamic-widgets.md).
+- **Inputs**: the parent's fixed constraints, the mock brief `_ops/widget-mock/handoff.md` (ignored local file), [ADR-052](../adr/ADR-0052-desktop-native-ui-nsh-mixed.md), and the owner's artifact export in `_ops/widget-mock/artifact/` (ignored; section 6). The export arrived after the first version of this note. Section 6 and section 9 were updated for it.
 
 Every claim cites a file and line at the baseline or at the NSH pin. Nothing here was rendered on a device. The platform coverage in section 1 rests on the source, not on a run.
 

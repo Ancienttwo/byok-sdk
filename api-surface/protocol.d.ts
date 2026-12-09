@@ -134,6 +134,7 @@
 //   AgentRef -> dist/messages.d.ts
 //   AgentRefSchema -> dist/messages.d.ts
 //   AskUserAction -> dist/bot-turn-outcome.d.ts
+//   AskUserOption -> dist/bot-turn-outcome.d.ts
 //   BOT_TURN_OUTCOME_CONTRACT -> dist/bot-turn-outcome-contract.d.ts
 //   BOT_TURN_OUTCOME_LIMITS -> dist/bot-turn-outcome.d.ts
 //   BYOK_AGENT_HOME_PROJECTION_COMPLETION_ROUTE -> dist/http-api.d.ts
@@ -182,6 +183,7 @@
 //   ChallengeResponseSchema -> dist/http-api.d.ts
 //   ClaimedExecutor -> dist/messages.d.ts
 //   ClaimedExecutorSchema -> dist/messages.d.ts
+//   ClassifiedModelProfile -> dist/model-profiles.d.ts
 //   ConfiguredToolsetsSchema -> dist/messages.d.ts
 //   ConfirmableAction -> dist/bot-turn-outcome.d.ts
 //   ConnHelloPayload -> dist/messages.d.ts
@@ -223,6 +225,7 @@
 //   E2eeScopeKeyPackage -> dist/e2ee-member.d.ts
 //   E2eeScopeKeyPackageSchema -> dist/e2ee-member.d.ts
 //   EXTENDED_TOOLSET_SELECTION_CAPABILITY -> dist/capability-constants.d.ts
+//   EffectiveModelProfile -> dist/model-profiles.d.ts
 //   Envelope -> dist/envelope.d.ts
 //   EnvelopeParseError -> dist/errors.d.ts
 //   EnvelopeSchema -> dist/envelope.d.ts
@@ -282,15 +285,33 @@
 //   InputPreparationSelectionSchema -> dist/input-preparation.d.ts
 //   InputPreparationSourceSchema -> dist/input-preparation.d.ts
 //   InputPreparationStatusQuerySchema -> dist/http-api.d.ts
+//   LOGICAL_MODEL_IDS -> dist/model-profiles.d.ts
+//   LogicalModelId -> dist/model-profiles.d.ts
 //   MAILBOX_READ_AHEAD_MAX_SEQS -> dist/version.d.ts
 //   MAX_MESSAGES_PER_BATCH -> dist/http-api.d.ts
 //   MESSAGES_SEND_MAX_BODY_BYTES -> dist/http-api.d.ts
 //   MESSAGE_PAYLOAD_SCHEMAS -> dist/messages.d.ts
 //   MESSAGE_TYPES -> dist/messages.d.ts
+//   MODEL_CAPABILITIES -> dist/model-profiles.d.ts
+//   MODEL_FAMILIES -> dist/model-profiles.d.ts
+//   MODEL_PROFILES -> dist/model-profiles.d.ts
+//   MODEL_RELATIVE_COSTS -> dist/model-profiles.d.ts
+//   MODEL_RELATIVE_SPEEDS -> dist/model-profiles.d.ts
+//   MODEL_TIERS -> dist/model-profiles.d.ts
+//   MessageThreadAction -> dist/bot-turn-outcome.d.ts
 //   MessageType -> dist/messages.d.ts
 //   MessagesSendRequestSchema -> dist/http-api.d.ts
 //   MessagesSendResponse -> dist/http-api.d.ts
 //   MessagesSendResponseSchema -> dist/http-api.d.ts
+//   ModelCapability -> dist/model-profiles.d.ts
+//   ModelClassification -> dist/model-profiles.d.ts
+//   ModelFamily -> dist/model-profiles.d.ts
+//   ModelProfile -> dist/model-profiles.d.ts
+//   ModelProfileOverlay -> dist/model-profiles.d.ts
+//   ModelRelativeCost -> dist/model-profiles.d.ts
+//   ModelRelativeSpeed -> dist/model-profiles.d.ts
+//   ModelRoute -> dist/model-profiles.d.ts
+//   ModelTier -> dist/model-profiles.d.ts
 //   NATIVE_SESSIONS_CAPABILITY -> dist/capability-constants.d.ts
 //   NonEmptyIds -> dist/bot-turn-outcome.d.ts
 //   OFFER_ADMISSION_MAX_DURATION_MS -> dist/messages.d.ts
@@ -307,6 +328,7 @@
 //   PREPARED_AGENT_MEMORY_MODES -> dist/capability-constants.d.ts
 //   PREPARED_OFFER_DECLINE_CODES -> dist/input-preparation.d.ts
 //   PROTOCOL_VERSION -> dist/version.d.ts
+//   PROVIDER_ENUM_MAX -> dist/bot-turn-outcome.d.ts
 //   PROVIDER_MODEL_CAPABILITIES -> dist/provider-profile-binding.d.ts
 //   PROVIDER_PROVISIONING_CAPABILITY -> dist/capability-constants.d.ts
 //   PROVIDER_PROVISIONING_HOST_TERMINAL_CODES -> dist/provider-provisioning.d.ts
@@ -329,6 +351,7 @@
 //   PreparedAgentMemoryModeSchema -> dist/input-preparation.d.ts
 //   PreparedOfferDeclineCode -> dist/input-preparation.d.ts
 //   PresencePublishRequestSchema -> dist/http-api.d.ts
+//   ProfileFieldSource -> dist/model-profiles.d.ts
 //   ProtocolError -> dist/errors.d.ts
 //   ProtocolNegotiationError -> dist/errors.d.ts
 //   ProtocolVersionNumberSchema -> dist/messages.d.ts
@@ -344,6 +367,8 @@
 //   ProviderProvisioningOperation -> dist/provider-provisioning.d.ts
 //   ProviderProvisioningReadback -> dist/provider-provisioning.d.ts
 //   ProviderProvisioningReadbackSchema -> dist/provider-provisioning.d.ts
+//   QUOTA_ACCOUNTS -> dist/model-profiles.d.ts
+//   QuotaAccount -> dist/model-profiles.d.ts
 //   REACTION_EMOJI_MAX_BYTES -> dist/reaction-emoji.d.ts
 //   RESIDENT_MEMORY_MAX_BYTES -> dist/constants.d.ts
 //   RESULT_DOCUMENT_MAX_BYTES -> dist/messages.d.ts
@@ -352,6 +377,7 @@
 //   RESULT_SCHEMA_MAX_BYTES -> dist/result-schema.d.ts
 //   ROUTINE_DAYS_OF_WEEK -> dist/routine-schedule.d.ts
 //   ROUTINE_HORIZON_MS -> dist/routine-schedule.d.ts
+//   RUNTIME_ACCOUNTS_CAPABILITY -> dist/capability-constants.d.ts
 //   RUNTIME_FAILURE_CLASSES -> dist/capability-constants.d.ts
 //   RUNTIME_IDS -> dist/constants.d.ts
 //   RUNTIME_QUOTA_SCOPES -> dist/capability-constants.d.ts
@@ -359,15 +385,19 @@
 //   ReactAction -> dist/bot-turn-outcome.d.ts
 //   ReasoningEffort -> dist/messages.d.ts
 //   ReasoningEffortSchema -> dist/messages.d.ts
-//   RequestOrigin -> dist/messages.d.ts
 //   RequiredSkillsSchema -> dist/messages.d.ts
 //   RequiredToolsetsSchema -> dist/messages.d.ts
+//   ResolveThreadAction -> dist/bot-turn-outcome.d.ts
 //   ResultIssue -> dist/result-schema.d.ts
 //   ResultSchema -> dist/result-schema.d.ts
+//   RetargetThreadAction -> dist/bot-turn-outcome.d.ts
+//   RetitleThreadAction -> dist/bot-turn-outcome.d.ts
 //   RoomFields -> dist/bot-turn-outcome.d.ts
 //   RoutineDayOfWeek -> dist/routine-schedule.d.ts
 //   RoutineSchedule -> dist/routine-schedule.d.ts
 //   RoutineScheduleFields -> dist/bot-turn-outcome.d.ts
+//   RuntimeAccountId -> dist/messages.d.ts
+//   RuntimeAccountIdSchema -> dist/messages.d.ts
 //   RuntimeCapabilities -> dist/messages.d.ts
 //   RuntimeCapabilitiesSchema -> dist/messages.d.ts
 //   RuntimeFailureClass -> dist/messages.d.ts
@@ -405,6 +435,7 @@
 //   SessionSelectionSchema -> dist/messages.d.ts
 //   SkillId -> dist/messages.d.ts
 //   SkillIdSchema -> dist/messages.d.ts
+//   SourcedValue -> dist/model-profiles.d.ts
 //   SteerRefusalReason -> dist/messages.d.ts
 //   SteerRefusalReasonReading -> dist/messages.d.ts
 //   TASK_EXECUTION_OPTIONS_CAPABILITY -> dist/capability-constants.d.ts
@@ -464,6 +495,7 @@
 //   ToolsetId -> dist/messages.d.ts
 //   ToolsetIdSchema -> dist/messages.d.ts
 //   TruncateOptions -> dist/failure-reason.d.ts
+//   UnclassifiedModelProfile -> dist/model-profiles.d.ts
 //   UnknownMessageTypeError -> dist/errors.d.ts
 //   UpdateBotAction -> dist/bot-turn-outcome.d.ts
 //   UpdateRoutineAction -> dist/bot-turn-outcome.d.ts
@@ -493,6 +525,7 @@
 //   harnessSelectionNeedsModel -> dist/messages.d.ts
 //   harnessSupportsTarget -> dist/messages.d.ts
 //   isKnownAgentEvent -> dist/agent-event.d.ts
+//   isLogicalModelId -> dist/model-profiles.d.ts
 //   isPairingText -> dist/http-api.d.ts
 //   isPreparedAgentMemoryMode -> dist/capability-constants.d.ts
 //   isReactionEmoji -> dist/reaction-emoji.d.ts
@@ -500,6 +533,7 @@
 //   isSealedPayload -> dist/sealed-split-table.d.ts
 //   isSealedTaskPlainOutput -> dist/sealed-payload.d.ts
 //   isServerToDaemonType -> dist/envelope.d.ts
+//   mergeModelProfile -> dist/model-profiles.d.ts
 //   nextRoutineOccurrence -> dist/routine-schedule.d.ts
 //   offerSelectionViolation -> dist/messages.d.ts
 //   pairDeviceDigest -> dist/pair-device-digest.d.ts
@@ -569,6 +603,7 @@
 //   PROTOCOL_VERSION -> dist/version.d.ts
 //   PROVIDER_PROVISIONING_CAPABILITY -> dist/capability-constants.d.ts
 //   RESIDENT_MEMORY_MAX_BYTES -> dist/constants.d.ts
+//   RUNTIME_ACCOUNTS_CAPABILITY -> dist/capability-constants.d.ts
 //   RUNTIME_FAILURE_CLASSES -> dist/capability-constants.d.ts
 //   RUNTIME_IDS -> dist/constants.d.ts
 //   RUNTIME_QUOTA_SCOPES -> dist/capability-constants.d.ts
@@ -2030,13 +2065,14 @@ export declare const BlobRefSchema: z.ZodObject<{
 }, z.core.$strip>;
 export type BlobRef = z.infer<typeof BlobRefSchema>;
 // ==== @byok-sdk/protocol dist/bot-turn-outcome-contract.d.ts ====
-export declare const BOT_TURN_OUTCOME_CONTRACT = "bot-turn-outcome.v2";
+export declare const BOT_TURN_OUTCOME_CONTRACT = "bot-turn-outcome.v3";
 export declare function unknownSdkResultContract(contract: string): boolean;
 // ==== @byok-sdk/protocol dist/bot-turn-outcome.d.ts ====
 import { type ResultSchema } from './result-schema.js';
 import { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract } from './bot-turn-outcome-contract.js';
 import { type RoutineDayOfWeek } from './routine-schedule.js';
 export { BOT_TURN_OUTCOME_CONTRACT, unknownSdkResultContract };
+export declare const PROVIDER_ENUM_MAX = 16;
 export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     delegateMaxItems: 2;
     delegateRequestMaxLength: 1000;
@@ -2044,8 +2080,15 @@ export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     openThreadMaxItems: 4;
     threadTitleMaxLength: 80;
     threadRequestMaxLength: 1000;
+    threadReasonMaxLength: 80;
+    providerEnumMaxItems: 16;
+    messageThreadMaxItems: 4;
+    messageThreadTextMaxLength: 1000;
+    resolveThreadMaxItems: 4;
+    retitleThreadMaxItems: 4;
+    retargetThreadMaxItems: 4;
     forwardToThreadMaxItems: 4;
-    forwardTargetsMaxItems: 8;
+    threadTargetsMaxItems: 16;
     forwardNoteMaxLength: 300;
     reactMaxItems: 3;
     reactTargetsMaxItems: 16;
@@ -2056,6 +2099,7 @@ export declare const BOT_TURN_OUTCOME_LIMITS: Readonly<{
     askUserOptionsMaxItems: 6;
     askUserOptionIdMaxLength: 24;
     askUserOptionLabelMaxLength: 80;
+    askUserOptionConsequenceMaxLength: 200;
     confirmableActionMaxItems: 1;
     confirmableSummaryMaxLength: 300;
     confirmableDraftMaxBytes: 16384;
@@ -2091,10 +2135,24 @@ export declare const botTurnOutcomeFragments: {
     }): ResultSchema;
     openThread(o: {
         localIds: NonEmptyIds;
+        providers: NonEmptyIds;
+    }): ResultSchema;
+    messageThread(o: {
+        threadIds: NonEmptyIds;
     }): ResultSchema;
     forwardToThread(o: {
         messageRefs: NonEmptyIds;
         threadIds: NonEmptyIds;
+    }): ResultSchema;
+    resolveThread(o: {
+        threadIds: NonEmptyIds;
+    }): ResultSchema;
+    retitleThread(o: {
+        threadIds: NonEmptyIds;
+    }): ResultSchema;
+    retargetThread(o: {
+        threadIds: NonEmptyIds;
+        providers: NonEmptyIds;
     }): ResultSchema;
     react(o: {
         messageRefs: NonEmptyIds;
@@ -2151,7 +2209,7 @@ export declare const botTurnOutcomeFragments: {
     teamNote(): ResultSchema;
 };
 // support
-export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note' | 'open_thread' | 'forward_to_thread' | 'react' | 'status_note';
+export type BotTurnOutcomeKind = 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine' | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note' | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread' | 'react' | 'status_note';
 export declare function composeBotTurnOutcomeSchema(fragments: BotTurnOutcomeFragments, required?: readonly BotTurnOutcomeKind[]): ResultSchema;
 export type BotTurnOutcomeFragments = Partial<Readonly<Record<BotTurnOutcomeKind, ResultSchema>>>;
 export interface DelegateAction {
@@ -2163,11 +2221,29 @@ export interface OpenThreadAction {
     readonly localId: string;
     readonly title: string;
     readonly request: string;
+    readonly provider: string;
+    readonly reason: string;
+}
+export interface MessageThreadAction {
+    readonly threadId: string;
+    readonly text: string;
 }
 export interface ForwardToThreadAction {
     readonly messageRef: string;
     readonly threadId: string;
     readonly note?: string;
+}
+export interface ResolveThreadAction {
+    readonly threadId: string;
+}
+export interface RetitleThreadAction {
+    readonly threadId: string;
+    readonly title: string;
+}
+export interface RetargetThreadAction {
+    readonly threadId: string;
+    readonly provider: string;
+    readonly reason: string;
 }
 export interface ReactAction {
     readonly messageRef: string;
@@ -2177,16 +2253,19 @@ export interface ReactAction {
 export interface CancelDelegationAction {
     readonly delegationId: string;
 }
+export interface AskUserOption {
+    readonly id: string;
+    readonly label: string;
+    readonly consequence?: string;
+}
 export type AskUserAction = {
     readonly question: string;
     readonly answerKind: 'text';
 } | {
     readonly question: string;
     readonly answerKind: 'single_choice';
-    readonly options: readonly {
-        readonly id: string;
-        readonly label: string;
-    }[];
+    readonly options: readonly AskUserOption[];
+    readonly recommended: string;
 };
 export interface ConfirmableAction<Draft = unknown> {
     readonly action: string;
@@ -2289,7 +2368,11 @@ export interface BotTurnOutcome {
     readonly update_room?: readonly UpdateRoomAction[];
     readonly team_note?: TeamNoteAction;
     readonly open_thread?: readonly OpenThreadAction[];
+    readonly message_thread?: readonly MessageThreadAction[];
     readonly forward_to_thread?: readonly ForwardToThreadAction[];
+    readonly resolve_thread?: readonly ResolveThreadAction[];
+    readonly retitle_thread?: readonly RetitleThreadAction[];
+    readonly retarget_thread?: readonly RetargetThreadAction[];
     readonly react?: readonly ReactAction[];
     readonly status_note?: string;
 }
@@ -2324,6 +2407,7 @@ export declare function isPreparedAgentMemoryMode(value: unknown): value is (typ
 export declare const NATIVE_SESSIONS_CAPABILITY: 'native-sessions';
 export declare const TASK_EXECUTION_OPTIONS_CAPABILITY: 'task-execution-options';
 export declare const HARNESS_SERVICE_TIER_CAPABILITY: 'harness-service-tier';
+export declare const RUNTIME_ACCOUNTS_CAPABILITY: 'runtime-accounts';
 export declare const HARNESS_SERVICE_TIER_MAX_LENGTH = 64;
 export declare const HARNESS_SERVICE_TIER_TOKEN: RegExp;
 export declare const INPUT_IMAGES_CAPABILITY: 'input-images';
@@ -2785,6 +2869,7 @@ export declare const HostOfferPlainPayloadSchema: z.ZodObject<{
         effort: z.ZodOptional<z.ZodString>;
         serviceTier: z.ZodOptional<z.ZodString>;
         serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+        account: z.ZodOptional<z.ZodUUID>;
     }, z.core.$strict>], "lane">;
     terminalProjection: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
         mode: z.ZodLiteral<"none">;
@@ -2842,6 +2927,7 @@ export declare const HostOfferPlainPayloadSchema: z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
     agentMemoryCommit: z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<"on-success">, z.ZodLiteral<"on-success-if-advertised">]>>;
     nativeSessions: z.ZodOptional<z.ZodObject<{
         fromMs: z.ZodNumber;
@@ -2917,6 +3003,7 @@ export declare const HostOfferSealedPayloadSchema: z.ZodObject<{
         effort: z.ZodOptional<z.ZodString>;
         serviceTier: z.ZodOptional<z.ZodString>;
         serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+        account: z.ZodOptional<z.ZodUUID>;
     }, z.core.$strict>], "lane">;
     terminalProjection: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
         mode: z.ZodLiteral<"none">;
@@ -3105,6 +3192,7 @@ export declare const PresencePublishRequestSchema: z.ZodObject<{
         id: z.ZodString;
         version: z.ZodOptional<z.ZodString>;
         authPresent: z.ZodOptional<z.ZodBoolean>;
+        readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
         capabilities: z.ZodObject<{
             steer: z.ZodOptional<z.ZodBoolean>;
             images: z.ZodOptional<z.ZodBoolean>;
@@ -3140,6 +3228,7 @@ export declare const PresencePublishRequestSchema: z.ZodObject<{
             effort: z.ZodBoolean;
             serviceTier: z.ZodOptional<z.ZodBoolean>;
             serviceTierFallback: z.ZodOptional<z.ZodBoolean>;
+            accounts: z.ZodOptional<z.ZodBoolean>;
             byokProviderId: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
         versionPolicy: z.ZodOptional<z.ZodObject<{
@@ -3832,10 +3921,10 @@ export { RESULT_SCHEMA_MAX_BYTES, RESULT_OUTCOME_MAX_BYTES, RESULT_ISSUES_MAX_CO
 export type { ResultSchema, ResultIssue, } from './result-schema.js';
 export { TASK_STATES, TASK_TRANSITIONS, } from './task-state.js';
 export type { TaskState } from './task-state.js';
-export { MESSAGE_TYPES, MESSAGE_PAYLOAD_SCHEMAS, SERVER_TO_DAEMON_TYPES, DAEMON_TO_SERVER_TYPES, RuntimeIdSchema, ProtocolVersionNumberSchema, HarnessIdSchema, HarnessInventorySchema, HarnessSelectionSchema, SelectionModeSchema, harnessSupportsTarget, harnessSelectionNeedsModel, type DefaultModelSelectionMode, RuntimeCapabilitiesSchema, RuntimeVersionPolicyProjectionSchema, AgentRefSchema, AgentHomeProjectionAgentRefSchema, AGENT_REF_MAX_BYTES, ExecutionTargetSchema, ReasoningEffortSchema, INPUT_IMAGE_MAX_BYTES, InputImageBlobRefSchema, InputImagesSchema, ClaimedExecutorSchema, ToolsetIdSchema, ConfiguredToolsetsSchema, RequiredToolsetsSchema, CONFIGURED_TOOLSETS_MAX_ITEMS, SkillIdSchema, RequiredSkillsSchema, CONFIGURED_SKILLS_MAX_ITEMS, CONN_HELLO_CAPABILITIES_MAX_ITEMS, AgentMemoryCommitSchema, SessionSelectionSchema, TaskOfferPayloadSchema, TaskOfferPlainPayloadSchema, TaskOfferSealedPayloadSchema, AgentEgressReliablePayloadSchema, AgentEgressAckPayloadSchema, AgentMessagePublishPayloadSchema, AgentMessageDraftPayloadSchema, AgentMessageDispositionPayloadSchema, AgentContentReadPayloadSchema, AgentContentReceiptPayloadSchema, AgentHomeProjectionPayloadSchema, AgentMemoryIntentAvailablePayloadSchema, AgentInputPreparationPayloadSchema, TaskApprovePayloadSchema, TaskSteerSealedPayloadSchema, TASK_STEER_TEXT_MAX_BYTES, TaskSteerRefusedPayloadSchema, STEER_REFUSAL_REASONS, readSteerRefusalReason, TaskClaimPayloadSchema, OFFER_ADMISSION_MAX_DURATION_MS, TaskProgressPayloadSchema, TaskArtifactPayloadSchema, TaskAwaitApprovalPayloadSchema, TaskCompletePayloadSchema, TaskFailPayloadSchema, TaskFailureSchema, readTaskFailure, readDeclineCode, DECLINE_CODES, TaskApprovalResolvedPayloadSchema, RESULT_DOCUMENT_MAX_BYTES, checkResultDocument, targetsPi, TerminalAgentHomeProjectionSchema, TerminalAgentHomeMemoryChangeSchema, TerminalResidentMemoryOverLimitSchema, AGENT_HOME_MEMORY_DIGEST_MAX_FILES, AGENT_HOME_MEMORY_DIGEST_MAX_BYTES, AGENT_HOME_MEMORY_PATH_MAX_LENGTH, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, TERMINAL_INFERENCE_USAGE_MAX_STEPS, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS, offerSelectionViolation, } from './messages.js';
+export { MESSAGE_TYPES, MESSAGE_PAYLOAD_SCHEMAS, SERVER_TO_DAEMON_TYPES, DAEMON_TO_SERVER_TYPES, RuntimeIdSchema, ProtocolVersionNumberSchema, HarnessIdSchema, HarnessInventorySchema, HarnessSelectionSchema, SelectionModeSchema, harnessSupportsTarget, harnessSelectionNeedsModel, type DefaultModelSelectionMode, RuntimeCapabilitiesSchema, RuntimeVersionPolicyProjectionSchema, AgentRefSchema, AgentHomeProjectionAgentRefSchema, AGENT_REF_MAX_BYTES, ExecutionTargetSchema, RuntimeAccountIdSchema, ReasoningEffortSchema, INPUT_IMAGE_MAX_BYTES, InputImageBlobRefSchema, InputImagesSchema, ClaimedExecutorSchema, ToolsetIdSchema, ConfiguredToolsetsSchema, RequiredToolsetsSchema, CONFIGURED_TOOLSETS_MAX_ITEMS, SkillIdSchema, RequiredSkillsSchema, CONFIGURED_SKILLS_MAX_ITEMS, CONN_HELLO_CAPABILITIES_MAX_ITEMS, AgentMemoryCommitSchema, SessionSelectionSchema, TaskOfferPayloadSchema, TaskOfferPlainPayloadSchema, TaskOfferSealedPayloadSchema, AgentEgressReliablePayloadSchema, AgentEgressAckPayloadSchema, AgentMessagePublishPayloadSchema, AgentMessageDraftPayloadSchema, AgentMessageDispositionPayloadSchema, AgentContentReadPayloadSchema, AgentContentReceiptPayloadSchema, AgentHomeProjectionPayloadSchema, AgentMemoryIntentAvailablePayloadSchema, AgentInputPreparationPayloadSchema, TaskApprovePayloadSchema, TaskSteerSealedPayloadSchema, TASK_STEER_TEXT_MAX_BYTES, TaskSteerRefusedPayloadSchema, STEER_REFUSAL_REASONS, readSteerRefusalReason, TaskClaimPayloadSchema, OFFER_ADMISSION_MAX_DURATION_MS, TaskProgressPayloadSchema, TaskArtifactPayloadSchema, TaskAwaitApprovalPayloadSchema, TaskCompletePayloadSchema, TaskFailPayloadSchema, TaskFailureSchema, readTaskFailure, readDeclineCode, DECLINE_CODES, TaskApprovalResolvedPayloadSchema, RESULT_DOCUMENT_MAX_BYTES, checkResultDocument, targetsPi, TerminalAgentHomeProjectionSchema, TerminalAgentHomeMemoryChangeSchema, TerminalResidentMemoryOverLimitSchema, AGENT_HOME_MEMORY_DIGEST_MAX_FILES, AGENT_HOME_MEMORY_DIGEST_MAX_BYTES, AGENT_HOME_MEMORY_PATH_MAX_LENGTH, TERMINAL_INFERENCE_USAGE_MAX_TOKENS, TERMINAL_INFERENCE_USAGE_MAX_STEPS, TERMINAL_INFERENCE_USAGE_MAX_DURATION_MS, offerSelectionViolation, } from './messages.js';
 export { steerRefusalEnvelopeId, uuidFromSha256 } from './steer-refusal.js';
 export { PAIR_DEVICE_DIGEST_NAMESPACE, PairDeviceDigestSchema, pairDeviceDigest, type PairDeviceDigestInput, } from './pair-device-digest.js';
-export type { MessageType, RuntimeId, RequestOrigin, HarnessSelection, SelectionMode, RuntimeCapabilities, RuntimeVersionPolicyProjection, RuntimeUnavailableEntry, AgentRef, ExecutionTarget, ReasoningEffort, InputImageBlobRef, ClaimedExecutor, ToolsetId, SkillId, ConnHelloPayload, SessionSelection, TaskOfferPayload, TaskOfferPlainPayload, TaskOfferSealedPayload, TaskSteerSealedPayload, AgentEgressReliablePayload, AgentEgressAckPayload, AgentMessagePublishPayload, AgentMessagePublishPlainPayload, AgentMessagePublishSealedPayload, AgentMessageDispositionPayload, AgentContentReadPayload, AgentContentReceiptPayload, AgentHomeProjectionPayload, AgentMemoryIntentAvailablePayload, AgentInputPreparationPayload, TaskSteerRefusedPayload, SteerRefusalReason, SteerRefusalReasonReading, TaskClaimPayload, OfferAdmissionTimings, TaskDeclinePayload, TaskDeclineCode, TaskDeclineCodeReading, TaskArtifactPayload, TaskFailPayload, RuntimeFailureClass, RuntimeQuotaScope, TaskFailure, TaskFailureReading, TaskApprovalResolvedPayload, TerminalInferenceUsage, TerminalInferenceUsageStep, TerminalPreparedObservation, TerminalAgentHomeProjection, TerminalAgentHomeMemoryChange, TerminalResidentMemoryOverLimit, AgentHomeAccess, AgentMemorySelection, AgentMemoryCommit, } from './messages.js';
+export type { MessageType, RuntimeId, HarnessSelection, SelectionMode, RuntimeCapabilities, RuntimeVersionPolicyProjection, RuntimeUnavailableEntry, AgentRef, ExecutionTarget, RuntimeAccountId, ReasoningEffort, InputImageBlobRef, ClaimedExecutor, ToolsetId, SkillId, ConnHelloPayload, SessionSelection, TaskOfferPayload, TaskOfferPlainPayload, TaskOfferSealedPayload, TaskSteerSealedPayload, AgentEgressReliablePayload, AgentEgressAckPayload, AgentMessagePublishPayload, AgentMessagePublishPlainPayload, AgentMessagePublishSealedPayload, AgentMessageDispositionPayload, AgentContentReadPayload, AgentContentReceiptPayload, AgentHomeProjectionPayload, AgentMemoryIntentAvailablePayload, AgentInputPreparationPayload, TaskSteerRefusedPayload, SteerRefusalReason, SteerRefusalReasonReading, TaskClaimPayload, OfferAdmissionTimings, TaskDeclinePayload, TaskDeclineCode, TaskDeclineCodeReading, TaskArtifactPayload, TaskFailPayload, RuntimeFailureClass, RuntimeQuotaScope, TaskFailure, TaskFailureReading, TaskApprovalResolvedPayload, TerminalInferenceUsage, TerminalInferenceUsageStep, TerminalPreparedObservation, TerminalAgentHomeProjection, TerminalAgentHomeMemoryChange, TerminalResidentMemoryOverLimit, AgentHomeAccess, AgentMemorySelection, AgentMemoryCommit, } from './messages.js';
 export { EnvelopeSchema, isServerToDaemonType } from './envelope.js';
 export type { Envelope } from './envelope.js';
 export { ProtocolError, EnvelopeParseError, UnknownMessageTypeError, EnvelopeValidationError, ProtocolNegotiationError, } from './errors.js';
@@ -3846,8 +3935,10 @@ export type { HarnessInfo, } from './messages.js';
 export { PreparedAgentMemoryModeSchema, type PreparedAgentMemoryMode } from './input-preparation.js';
 export { E2EE_MEMBER_CHAIN_APPEND_MAX_ENTRIES, E2EE_MEMBER_CHAIN_APPEND_OPERATION, E2EE_MEMBER_CHAIN_ENTRY_MAX_BYTES, E2EE_MEMBER_CHAIN_OPS, E2EE_MEMBER_CHAIN_READ_MAX_ENTRIES, E2EE_MEMBER_KEY_REGISTER_OPERATION, E2EE_SCOPE_ID_MAX_LENGTH, E2EE_SCOPE_KEY_PACKAGE_PAGE_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_MAX, E2EE_SCOPE_KEY_PACKAGE_PUT_OPERATION, E2eeClientPairingMacSchema, E2eeMemberChainEntrySchema, E2eeMemberKeyBundleSchema, E2eeMemberKeyRegisterRequestSchema, E2eeKeyPackageAvailablePayloadSchema, E2eeScopeKeyPackageSchema, } from './e2ee-member.js';
 export type { E2eeClientPairingMac, E2eeKeyPackageAvailablePayload, E2eeMemberChainEntry, E2eeMemberKeyBundle, E2eeScopeKeyPackage, } from './e2ee-member.js';
-export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
-export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, CreateBotAction, UpdateBotAction, RoomFields, BotTurnOutcome, DelegateAction, OpenThreadAction, ForwardToThreadAction, ReactAction, } from './bot-turn-outcome.js';
+export { BOT_TURN_OUTCOME_CONTRACT, BOT_TURN_OUTCOME_LIMITS, PROVIDER_ENUM_MAX, BotTurnOutcomeSchemaError, botTurnOutcomeFragments, composeBotTurnOutcomeSchema, unknownSdkResultContract, } from './bot-turn-outcome.js';
+export type { NonEmptyIds, BotTurnOutcomeFragments, AskUserOption, AskUserAction, ConfirmableAction, RoutineScheduleFields, CreateRoutineAction, UpdateRoutineAction, CreateBotAction, UpdateBotAction, RoomFields, BotTurnOutcome, DelegateAction, OpenThreadAction, MessageThreadAction, ForwardToThreadAction, ResolveThreadAction, RetitleThreadAction, RetargetThreadAction, ReactAction, } from './bot-turn-outcome.js';
+export { MODEL_FAMILIES, QUOTA_ACCOUNTS, MODEL_TIERS, MODEL_CAPABILITIES, MODEL_RELATIVE_SPEEDS, MODEL_RELATIVE_COSTS, LOGICAL_MODEL_IDS, MODEL_PROFILES, isLogicalModelId, mergeModelProfile, } from './model-profiles.js';
+export type { ModelFamily, QuotaAccount, ModelTier, ModelCapability, ModelRelativeSpeed, ModelRelativeCost, LogicalModelId, ModelRoute, ModelProfile, ProfileFieldSource, SourcedValue, ModelClassification, ModelProfileOverlay, ClassifiedModelProfile, UnclassifiedModelProfile, EffectiveModelProfile, } from './model-profiles.js';
 export { REACTION_EMOJI_MAX_BYTES, isReactionEmoji, } from './reaction-emoji.js';
 export { ROUTINE_DAYS_OF_WEEK, ROUTINE_HORIZON_MS, checkRoutineSchedule, nextRoutineOccurrence, } from './routine-schedule.js';
 export type { RoutineDayOfWeek, RoutineSchedule, } from './routine-schedule.js';
@@ -4340,7 +4431,6 @@ export declare const RuntimeIdSchema: z.ZodEnum<{
     pi: "pi";
 }>;
 export type RuntimeId = z.infer<typeof RuntimeIdSchema>;
-export type RequestOrigin = 'local' | 'cloud';
 export declare const ProtocolVersionNumberSchema: z.ZodNumber;
 export declare const RuntimeCapabilitiesSchema: z.ZodObject<{
     steer: z.ZodOptional<z.ZodBoolean>;
@@ -4393,6 +4483,7 @@ export declare const HarnessInfoSchema: z.ZodObject<{
     id: z.ZodString;
     version: z.ZodOptional<z.ZodString>;
     authPresent: z.ZodOptional<z.ZodBoolean>;
+    readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
     capabilities: z.ZodObject<{
         steer: z.ZodOptional<z.ZodBoolean>;
         images: z.ZodOptional<z.ZodBoolean>;
@@ -4428,6 +4519,7 @@ export declare const HarnessInfoSchema: z.ZodObject<{
         effort: z.ZodBoolean;
         serviceTier: z.ZodOptional<z.ZodBoolean>;
         serviceTierFallback: z.ZodOptional<z.ZodBoolean>;
+        accounts: z.ZodOptional<z.ZodBoolean>;
         byokProviderId: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>;
     versionPolicy: z.ZodOptional<z.ZodObject<{
@@ -4443,6 +4535,7 @@ export declare const HarnessInventorySchema: z.ZodArray<z.ZodObject<{
     id: z.ZodString;
     version: z.ZodOptional<z.ZodString>;
     authPresent: z.ZodOptional<z.ZodBoolean>;
+    readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
     capabilities: z.ZodObject<{
         steer: z.ZodOptional<z.ZodBoolean>;
         images: z.ZodOptional<z.ZodBoolean>;
@@ -4478,6 +4571,7 @@ export declare const HarnessInventorySchema: z.ZodArray<z.ZodObject<{
         effort: z.ZodBoolean;
         serviceTier: z.ZodOptional<z.ZodBoolean>;
         serviceTierFallback: z.ZodOptional<z.ZodBoolean>;
+        accounts: z.ZodOptional<z.ZodBoolean>;
         byokProviderId: z.ZodOptional<z.ZodString>;
     }, z.core.$strip>;
     versionPolicy: z.ZodOptional<z.ZodObject<{
@@ -4538,6 +4632,7 @@ export declare const ConnHelloPayloadSchema: z.ZodObject<{
         id: z.ZodString;
         version: z.ZodOptional<z.ZodString>;
         authPresent: z.ZodOptional<z.ZodBoolean>;
+        readerResourceFolders: z.ZodOptional<z.ZodBoolean>;
         capabilities: z.ZodObject<{
             steer: z.ZodOptional<z.ZodBoolean>;
             images: z.ZodOptional<z.ZodBoolean>;
@@ -4573,6 +4668,7 @@ export declare const ConnHelloPayloadSchema: z.ZodObject<{
             effort: z.ZodBoolean;
             serviceTier: z.ZodOptional<z.ZodBoolean>;
             serviceTierFallback: z.ZodOptional<z.ZodBoolean>;
+            accounts: z.ZodOptional<z.ZodBoolean>;
             byokProviderId: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
         versionPolicy: z.ZodOptional<z.ZodObject<{
@@ -4665,6 +4761,8 @@ export declare const HarnessSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObjec
     modelId: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>], "mode">;
 export type HarnessSelection = z.infer<typeof HarnessSelectionSchema>;
+export declare const RuntimeAccountIdSchema: z.ZodUUID;
+export type RuntimeAccountId = z.infer<typeof RuntimeAccountIdSchema>;
 export declare const ExecutionTargetSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     lane: z.ZodLiteral<"auto">;
 }, z.core.$strict>, z.ZodObject<{
@@ -4697,6 +4795,7 @@ export declare const ExecutionTargetSchema: z.ZodDiscriminatedUnion<[z.ZodObject
     effort: z.ZodOptional<z.ZodString>;
     serviceTier: z.ZodOptional<z.ZodString>;
     serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+    account: z.ZodOptional<z.ZodUUID>;
 }, z.core.$strict>], "lane">;
 export type ExecutionTarget = z.infer<typeof ExecutionTargetSchema>;
 export declare function harnessSupportsTarget(harness: {
@@ -4708,6 +4807,7 @@ export declare function harnessSupportsTarget(harness: {
         readonly serviceTier?: boolean;
         readonly serviceTierFallback?: boolean;
         readonly byokProviderId?: string;
+        readonly accounts?: boolean;
     };
 }, target: ExecutionTarget): boolean;
 export declare function harnessSelectionNeedsModel(selection: HarnessSelection, defaults?: readonly DefaultModelSelectionMode[]): boolean;
@@ -4852,6 +4952,7 @@ export declare const TaskOfferPlainPayloadSchema: z.ZodObject<{
         effort: z.ZodOptional<z.ZodString>;
         serviceTier: z.ZodOptional<z.ZodString>;
         serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+        account: z.ZodOptional<z.ZodUUID>;
     }, z.core.$strict>], "lane">;
     terminalProjection: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
         mode: z.ZodLiteral<"none">;
@@ -4909,6 +5010,7 @@ export declare const TaskOfferPlainPayloadSchema: z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
 }, z.core.$strict>;
 export type TaskOfferPlainPayload = z.infer<typeof TaskOfferPlainPayloadSchema>;
 export declare const TaskOfferSealedPayloadSchema: z.ZodObject<{
@@ -4984,6 +5086,7 @@ export declare const TaskOfferSealedPayloadSchema: z.ZodObject<{
         effort: z.ZodOptional<z.ZodString>;
         serviceTier: z.ZodOptional<z.ZodString>;
         serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+        account: z.ZodOptional<z.ZodUUID>;
     }, z.core.$strict>], "lane">;
     terminalProjection: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
         mode: z.ZodLiteral<"none">;
@@ -5164,6 +5267,7 @@ export declare const TaskOfferPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
         effort: z.ZodOptional<z.ZodString>;
         serviceTier: z.ZodOptional<z.ZodString>;
         serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+        account: z.ZodOptional<z.ZodUUID>;
     }, z.core.$strict>], "lane">;
     terminalProjection: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
         mode: z.ZodLiteral<"none">;
@@ -5221,6 +5325,7 @@ export declare const TaskOfferPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
             url: z.ZodOptional<z.ZodString>;
         }, z.core.$strip>;
     }, z.core.$strict>]>>;
+    coordinator: z.ZodOptional<z.ZodLiteral<true>>;
 }, z.core.$strict>, z.ZodObject<{
     agentRef: z.ZodObject<{
         agentId: z.ZodString;
@@ -5294,6 +5399,7 @@ export declare const TaskOfferPayloadSchema: z.ZodUnion<readonly [z.ZodObject<{
         effort: z.ZodOptional<z.ZodString>;
         serviceTier: z.ZodOptional<z.ZodString>;
         serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+        account: z.ZodOptional<z.ZodUUID>;
     }, z.core.$strict>], "lane">;
     terminalProjection: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
         mode: z.ZodLiteral<"none">;
@@ -5940,7 +6046,7 @@ export declare const TaskClaimPayloadSchema: z.ZodObject<{
 export type TaskClaimPayload = z.infer<typeof TaskClaimPayloadSchema>;
 // support
 export declare const TaskStartedPayloadSchema: z.ZodObject<{}, z.core.$strip>;
-export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "cloud_runtime_enforcement_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[]];
+export declare const DECLINE_CODES: readonly ["agent_home_writer_busy", "agent_home_reader_busy", "sealed_key_unavailable", "sealed_open_failed", "sealed_content_mac_mismatch", "sealing_policy_mismatch", "native_sessions_unsupported", "agent_memory_selection_invalid", "native_sessions_selection_invalid", "invalid_request", "model_unavailable", "runtime_unavailable", "offer_capability_missing", "preparation_store_unavailable", "agent_memory_commit_unavailable", "agent_memory_unavailable", "tool_authorization_unsupported", "file_scope_conflicts_with_all", "file_scope_unsupported", "result_contract_unknown", "preparation_lane_unconfigured", "preparation_result_schema_mismatch", "preparation_not_found", "preparation_not_ready", "preparation_device_mismatch", "preparation_agent_mismatch", "preparation_profile_revision_mismatch", "preparation_policy_revision_mismatch", "preparation_request_digest_mismatch", "preparation_artifact_digest_mismatch", "agent_memory_mismatch", "preparation_runtime_identity_mismatch", "preparation_tool_set_mismatch", "preparation_tool_binding_digest_mismatch", "preparation_observation_digest_mismatch", "preparation_tool_surface_unfingerprintable", "preparation_already_pinned", ...("authority_unavailable" | "bad_request" | "cancelled" | "context_hash_mismatch" | "context_unresolvable" | "counter_interrupted" | "counter_unavailable" | "deadline_elapsed" | "durable_write_failed" | "input_preparation_record_log_unsupported" | "input_preparation_unconfigured" | "limit_exceeded" | "not_found" | "observation_drift" | "policy_revision_mismatch" | "request_conflict" | "rpc_frame_too_large" | "runtime_identity_unavailable" | "scope_denied" | "toolsets_unobservable" | "unsupported_input")[], "reader_session_unavailable", "coordinator_unsupported"];
 export type TaskDeclineCode = (typeof DECLINE_CODES)[number];
 export type TaskDeclineCodeReading = {
     readonly code: TaskDeclineCode;
@@ -6240,9 +6346,9 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         authority_unavailable: "authority_unavailable";
         bad_request: "bad_request";
         cancelled: "cancelled";
-        cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
+        coordinator_unsupported: "coordinator_unsupported";
         counter_interrupted: "counter_interrupted";
         counter_unavailable: "counter_unavailable";
         deadline_elapsed: "deadline_elapsed";
@@ -6277,6 +6383,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         preparation_tool_binding_digest_mismatch: "preparation_tool_binding_digest_mismatch";
         preparation_tool_set_mismatch: "preparation_tool_set_mismatch";
         preparation_tool_surface_unfingerprintable: "preparation_tool_surface_unfingerprintable";
+        reader_session_unavailable: "reader_session_unavailable";
         request_conflict: "request_conflict";
         result_contract_unknown: "result_contract_unknown";
         rpc_frame_too_large: "rpc_frame_too_large";
@@ -6360,9 +6467,9 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         authority_unavailable: "authority_unavailable";
         bad_request: "bad_request";
         cancelled: "cancelled";
-        cloud_runtime_enforcement_unsupported: "cloud_runtime_enforcement_unsupported";
         context_hash_mismatch: "context_hash_mismatch";
         context_unresolvable: "context_unresolvable";
+        coordinator_unsupported: "coordinator_unsupported";
         counter_interrupted: "counter_interrupted";
         counter_unavailable: "counter_unavailable";
         deadline_elapsed: "deadline_elapsed";
@@ -6396,6 +6503,7 @@ export declare const TaskDeclinePayloadSchema: z.ZodUnion<readonly [z.ZodObject<
         preparation_tool_binding_digest_mismatch: "preparation_tool_binding_digest_mismatch";
         preparation_tool_set_mismatch: "preparation_tool_set_mismatch";
         preparation_tool_surface_unfingerprintable: "preparation_tool_surface_unfingerprintable";
+        reader_session_unavailable: "reader_session_unavailable";
         request_conflict: "request_conflict";
         result_contract_unknown: "result_contract_unknown";
         rpc_frame_too_large: "rpc_frame_too_large";
@@ -7243,6 +7351,91 @@ export type MessageType = keyof typeof MESSAGE_PAYLOAD_SCHEMAS;
 export declare const MESSAGE_TYPES: MessageType[];
 export declare const SERVER_TO_DAEMON_TYPES: readonly ["task.offer", "agent.egress.ack", "agent.message.disposition", "agent.content.read", "agent.home.projection", "agent.input.preparation", "provider.provisioning.available", "agent.memory.intent.available", "task.approve", "task.reject", "task.cancel", "task.steer", "e2ee.key_package.available"];
 export declare const DAEMON_TO_SERVER_TYPES: readonly ["task.claim", "task.started", "task.decline", "task.progress", "task.artifact", "task.await_approval", "task.complete", "task.fail", "task.cancelled", "task.approval_resolved", "task.steer_refused", "agent.egress.reliable", "agent.message.draft", "agent.message.publish", "agent.content.receipt"];
+// ==== @byok-sdk/protocol dist/model-profiles.d.ts ====
+import type { ReasoningEffort, RuntimeId } from './messages.js';
+export declare const MODEL_FAMILIES: readonly ["anthropic", "google", "openai", "zhipu", "deepseek"];
+export type ModelFamily = (typeof MODEL_FAMILIES)[number];
+export declare const QUOTA_ACCOUNTS: readonly ["claude", "chatgpt", "agy_gemini", "agy_other", "antigravity_acp", "api_key"];
+export type QuotaAccount = (typeof QUOTA_ACCOUNTS)[number];
+export declare const MODEL_TIERS: readonly ["fast", "deep"];
+export type ModelTier = (typeof MODEL_TIERS)[number];
+export declare const MODEL_CAPABILITIES: readonly ["coding", "frontend", "vision", "long_context", "reasoning", "tool_reliability"];
+export type ModelCapability = (typeof MODEL_CAPABILITIES)[number];
+export declare const MODEL_RELATIVE_SPEEDS: readonly ["fast", "medium", "slow"];
+export type ModelRelativeSpeed = (typeof MODEL_RELATIVE_SPEEDS)[number];
+export declare const MODEL_RELATIVE_COSTS: readonly ["low", "medium", "high"];
+export type ModelRelativeCost = (typeof MODEL_RELATIVE_COSTS)[number];
+export declare const LOGICAL_MODEL_IDS: readonly ["opus", "sonnet", "agy-opus", "fable", "haiku", "carbon", "neon", "hydrogen", "astra", "sol", "luna", "glm-5.3-flash", "glm-5.4", "deepseek-v4.1-flash"];
+export type LogicalModelId = (typeof LOGICAL_MODEL_IDS)[number];
+export interface ModelRoute {
+    readonly runtimeId: RuntimeId;
+    readonly model: string;
+    readonly effort?: ReasoningEffort;
+}
+export interface ModelProfile {
+    readonly id: LogicalModelId;
+    readonly family: ModelFamily;
+    readonly quotaAccount: QuotaAccount;
+    readonly routes: readonly ModelRoute[];
+    readonly tier: ModelTier;
+    readonly capabilities: readonly ModelCapability[];
+    readonly relativeSpeed: ModelRelativeSpeed;
+    readonly relativeCost: ModelRelativeCost;
+    readonly bestFor: string;
+}
+export declare const MODEL_PROFILES: Readonly<Record<LogicalModelId, ModelProfile>>;
+export type ProfileFieldSource = 'sdk' | 'user';
+export interface SourcedValue<T> {
+    readonly value: T;
+    readonly source: ProfileFieldSource;
+}
+export interface ModelClassification {
+    readonly tier: ModelTier;
+    readonly capabilities: readonly ModelCapability[];
+    readonly bestFor?: string;
+    readonly family?: ModelFamily;
+    readonly quotaAccount?: QuotaAccount;
+    readonly relativeSpeed?: ModelRelativeSpeed;
+    readonly relativeCost?: ModelRelativeCost;
+}
+export interface ModelProfileOverlay {
+    readonly enabled?: boolean;
+    readonly priority?: number;
+    readonly tier?: ModelTier;
+    readonly addCapabilities?: readonly ModelCapability[];
+    readonly removeCapabilities?: readonly ModelCapability[];
+    readonly note?: string;
+    readonly classification?: ModelClassification;
+    readonly unavailable?: boolean;
+}
+export interface ClassifiedModelProfile {
+    readonly status: 'classified';
+    readonly logicalModelId?: string;
+    readonly baseSource: ProfileFieldSource;
+    readonly family?: SourcedValue<ModelFamily>;
+    readonly quotaAccount?: SourcedValue<QuotaAccount>;
+    readonly routes: readonly ModelRoute[];
+    readonly tier: SourcedValue<ModelTier>;
+    readonly capabilities: readonly SourcedValue<ModelCapability>[];
+    readonly relativeSpeed?: SourcedValue<ModelRelativeSpeed>;
+    readonly relativeCost?: SourcedValue<ModelRelativeCost>;
+    readonly bestFor?: SourcedValue<string>;
+    readonly note?: SourcedValue<string>;
+    readonly enabled: boolean;
+    readonly priority?: number;
+    readonly unavailable: boolean;
+}
+export interface UnclassifiedModelProfile {
+    readonly status: 'unclassified';
+    readonly logicalModelId?: string;
+    readonly enabled: boolean;
+    readonly priority?: number;
+    readonly unavailable: boolean;
+    readonly note?: SourcedValue<string>;
+}
+export type EffectiveModelProfile = ClassifiedModelProfile | UnclassifiedModelProfile;
+export declare function isLogicalModelId(id: string): id is LogicalModelId;
+export declare function mergeModelProfile(logicalModelId: string | undefined, overlay?: ModelProfileOverlay): EffectiveModelProfile;
 // ==== @byok-sdk/protocol dist/pair-device-digest.d.ts ====
 import { z } from 'zod';
 export declare const PAIR_DEVICE_DIGEST_NAMESPACE = "byok-pair-device-v1";
@@ -8620,7 +8813,7 @@ export type TerminalProjectionSelection = z.infer<typeof TerminalProjectionSelec
 export declare const MAILBOX_READ_AHEAD_MAX_SEQS = 4096;
 export declare const PROTOCOL_VERSION = 9;
 export declare const AGENT_HOME_READERS_CAPABILITY: 'agent-home-readers';
-export declare const CAPABILITY_FLAGS: readonly ['toolset-selection', "extended-toolset-selection", 'agent-home-contract', "agent-home-readers", "agent-egress-policy", "agent-egress-reliable-ack", "agent-message-egress", "agent-egress-fresh-session", "agent-content-workspace-read", "agent-content-transcript-read", "agent-content-artifact-read", "agent-home-projection", "agent-home-projection-host-revision", "agent-input-preparation-v9", "host-mcp-task-context", "provider-provisioning.v1", "agent-memory-intent.v1", "agent-memory-selection", "agent-memory-read-if-admitted", "agent-memory-read-write-if-admitted", "agent-memory-commit-on-success", "native-sessions", "sealed-payload-v1", "sealed-payload-v2", "input-images", "harness-service-tier", "skill-selection"];
+export declare const CAPABILITY_FLAGS: readonly ['toolset-selection', "extended-toolset-selection", 'agent-home-contract', "agent-home-readers", "agent-egress-policy", "agent-egress-reliable-ack", "agent-message-egress", "agent-egress-fresh-session", "agent-content-workspace-read", "agent-content-transcript-read", "agent-content-artifact-read", "agent-home-projection", "agent-home-projection-host-revision", "agent-input-preparation-v9", "host-mcp-task-context", "provider-provisioning.v1", "agent-memory-intent.v1", "agent-memory-selection", "agent-memory-read-if-admitted", "agent-memory-read-write-if-admitted", "agent-memory-commit-on-success", "native-sessions", "sealed-payload-v1", "sealed-payload-v2", "input-images", "harness-service-tier", "runtime-accounts", "skill-selection"];
 export type CapabilityFlag = (typeof CAPABILITY_FLAGS)[number];
 // ==== @byok-sdk/protocol dist/watch.d.ts ====
 import { ProtocolError } from './errors.js';

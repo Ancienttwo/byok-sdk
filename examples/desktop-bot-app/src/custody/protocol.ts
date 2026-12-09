@@ -15,7 +15,7 @@ export type CustodyChange =
   | { readonly op: 'replace_secret'; readonly profileRef: string; readonly secret: string }
   /** Removes a provider profile and its key from the OS store together (#2840). It carries no secret. */
   | { readonly op: 'remove'; readonly profileRef: string }
-  /** A Cloudflare token or data-source secret for watches (ADR-058 D7): it goes to the OS store and only the Cloudflare custody role reads it. */
+  /** A data-source API secret for watches (ADR-058 D5): stored in the OS store and read only by the Cloudflare custody role. */
   | { readonly op: 'watch_credential'; readonly credential: WatchCredential; readonly secret: string };
 
 /** The receipt of a stored watch credential: which one, never its value. */

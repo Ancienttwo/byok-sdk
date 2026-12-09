@@ -61,7 +61,7 @@ export function widgetBlockRegistry(store: Pick<HostStore, 'widgetSource'>): Rep
 }
 
 const UNIT_SCALE: Readonly<Record<AmountUnit, number>> = {
-  one: 1, thousand: 1e3, ten_thousand: 1e4, million: 1e6, hundred_million: 1e8,
+  one: 1, thousand: 1e3, ten_thousand: 1e4, million: 1e6, hundred_million: 1e8, trillion: 1e12,
 };
 
 /**

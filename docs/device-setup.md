@@ -42,9 +42,8 @@ same sequence:
 4. Validate before starting: `byok-agent config check` for the CLI
    path, `checkDaemonConfig(config, { source: 'embedded' })` for the embedded
    path. A Host-owned config file carries the required `productName`,
-   `productId` and `serverUrl` (and normally a `storeDir`); runtime isolation,
-   a static tool-authorization mode and an optional `fileScope` are config-file
-   values too.
+   `productId` and `serverUrl` (and normally a `storeDir`). It can also set
+   runtime isolation and a static tool-authorization mode.
 5. Pair once, start, then wait for `status` to report
    `phase=running connection=open`. Local startup alone does not prove server
    acceptance or runtime credentials.
@@ -264,11 +263,7 @@ and a static tool-authorization policy in `toolAuthorization`:
     "pi": { "agentUserContext": "excluded" }
   },
   "toolAuthorization": {
-    "default": "auto",
-    "fileScope": {
-      "mode": "workspaces",
-      "roots": [{ "id": "workspace", "path": "/tmp/byok-example-workspace", "access": "read" }]
-    }
+    "default": "auto"
   }
 }
 ```
@@ -296,40 +291,11 @@ and a static tool-authorization policy in `toolAuthorization`:
   `resolveKey`. agy rejects Host toolset entries carrying `env` or `headers`.
   `createDaemonWithAdapters` rejects `runtimes`: configure injected adapters
   directly.
-- A `fileScope` is only legal when every runtime of the daemon resolves to
-  `auto`, because it never applies to an `all` task. Only Pi enforces a file
-  scope, so the example lists Pi alone. On a daemon with `fileScope`, every
-  Claude task declines before claim with `file_scope_unsupported`; Codex,
-  Grok and dsh have no `toolAuthorizationAuto` capability, so a static
-  `auto` for them is a construction error. To run Codex instead, remove
-  `fileScope`, keep Codex in `runtimeAllowlist`, and set
-  `toolAuthorization.byRuntime.codex` to `"all"`. Codex isolation still comes
-  from `runtimes.codex.agentUserMcpServers`.
 - `toolAuthorization.byRuntime` gives a runtime its own mode; `default` covers
   the rest. A `byRuntime` key that is not a runtime of the daemon is an error.
 - Static `auto` requires the runtime's `toolAuthorizationAuto` capability.
-  Codex has none: set it to `all` (as above), or remove it from
-  `runtimeAllowlist`.
-- `toolAuthorization.fileScope` applies only to `auto` tasks and requires
-  `agentHome`; the wire and the model never select it. It is enforced on the
-  Pi rpc and prepared lanes on darwin, linux and Windows, and on the durable
-  lane on darwin/linux. Every other platform and every non-Pi runtime declines
-  before claim with `file_scope_unsupported`. On Windows write each root as an
-  absolute drive path (`C:\Users\me\repo`); UNC, `\\?\`, drive- or
-  root-relative paths, streams, reserved device names and names ending in a
-  dot or space are refused with `invalid_file_scope`. A
-  memory-reader task gets the Agent home read-only and its own run directory
-  (`<home>/.byok/runs/<name>`, its cwd) read+write; the rest of `.byok` stays
-  internal. The SDK reserves the root ids `home`, `run` and `skills`.
-  Rename a configured workspace root with one of those ids to avoid
-  `invalid_file_scope`. After admission each root is revalidated once
-  before the runtime starts, and a root that no longer resolves fails the task
-  with `file_scope_unavailable`. The SDK `read`/`write`/`edit`/`find`/`grep`/
-  `ls` tools replace Pi's native file tools and are limited to the Agent home
-  plus explicit roots. Bash, MCP and extension tools are outside that boundary
-  and ask on every call; opt one out deliberately with an `allowWithoutAsking`
-  rule (exact tool name, bash command glob, or trusted MCP identity). It is
-  not an OS sandbox.
+  With the example's default `auto`, adding Codex to `runtimeAllowlist`
+  requires `toolAuthorization.byRuntime.codex` set to `"all"`.
 - An embedded Host may pass a function instead of the static policy; a config
   file cannot.
 
@@ -338,7 +304,7 @@ and a static tool-authorization policy in `toolAuthorization`:
 Use the same config path for all operations. If you installed a named service,
 use its `--name` for service operations.
 
-A device runs at most `maxConcurrentTasks` tasks at once (default 8) across
+A device runs at most `maxConcurrentTasks` tasks at once (default 16) across
 every Agent home and runtime. An offer over that cap is declined retryably
 before the claim, with no decline code, so the Host can offer it again later
 or to another device. `defaultMaxDurationMs`, when set, is the wall-clock
@@ -887,10 +853,10 @@ await clearDeviceEnrollment({
   Windows Host and `deviceCredentials` when the daemon sets them); no
   `serverUrl`, no daemon and no network call. It never reads or deletes Host
   secrets and returns nothing secret.
-- It runs the same clear as `Daemon.unpair()` under the store's owner lease:
-  the member custody entries, then the device credential with a read-back, then
-  `device.json`. The one difference: it leaves the delivery cursor file, which no
-  later pairing reads because each pairing mints a new device id.
+- It uses the same clear path as `Daemon.unpair()` under the store's owner lease:
+  the member custody entries, then the device credential, then `device.json`.
+  It leaves the delivery cursor file, which no later pairing reads because
+  each pairing mints a new device id.
 - `DeviceEnrollmentClearError.code` is `store_owned` when another process holds
   the owner lease (nothing is read or cleared), `store_not_bound` when the OS
   entry holds an enrollment another `storeDir` paired or a pairing attempt
@@ -929,9 +895,13 @@ await clearDeviceEnrollment({
   backend must not put secrets in its errors.
 - It clears the OS credential set of the account it runs as. A Windows
   `LocalSystem` service's enrollment is out of an interactive user's reach.
-- The OS credential entry is shared by every store of one `productId`. A store
-  clears its own staged pairing attempt, never another store's, and pairs only
-  with a staged attempt it made (#1964, #2033). Under
+- The OS credential entry is shared by every store of one `productId`. After
+  the operator explicitly chooses to discard another store's enrollment, call
+  `clearDeviceEnrollment(options, { replaceOtherStore: true })` (#2917). This
+  discards the product's member entries, credential and any staged pairing
+  attempt. It leaves the other store's files untouched. Pass the same option
+  to `inspectDeviceEnrollmentClear` for a read-only precheck. The default clear
+  refuses another store's enrollment or staged attempt (#1964). Under
   the store's owner lease the clear takes a per-user `productId` lock and holds
   it from its validation through its deletion. A running daemon's token
   renewal takes the same lock only to check that the OS entry still holds its
@@ -1076,7 +1046,10 @@ missing or different `device.json` is `device_store_not_bound` (start halts as
 `store_not_bound`); nothing adopts the stored enrollment. If this store owns
 it, run `byok-agent doctor --repair restore-enrollment-metadata
 --expected-device-id <id> --expected-tenant-id <tenant> --yes`; the device id
-and mailbox are kept. Otherwise give this store its own productId. `byok-agent
+and mailbox are kept. To discard a stale enrollment, a Host can use
+`clearDeviceEnrollment(options, { replaceOtherStore: true })`. In the reference
+desktop app, choose **Start fresh** after this refusal. To keep both stores
+enrolled, give this store its own productId. `byok-agent
 pair --replace-other-store` stages a fresh key alongside the current enrollment
 in the same OS entry. A rejected request, network failure, or invalid response
 keeps the current enrollment usable; retrying after restart uses the staged key.
@@ -1163,6 +1136,15 @@ socket-path budget. Invalid helper input throws `HostLayoutInputError` with
 `code: 'host_layout_input_invalid'` and the named `field`; fix that input before
 constructing the daemon.
 
+### Agent memory helper assets
+
+Installed SDK releases include the Rust filesystem helper for macOS arm64,
+macOS x64 and Windows x64. Single-file products ship the SDK-copied helper
+and manifest and set `agentMemoryHelperAssetRoot` to that installed directory.
+Linux uses the SDK's native descriptor backend. SDK source release builds
+require the verified native target inputs described in the
+[Rust helper source build instructions](adr/ADR-0067-agent-memory-filesystem-helper-rust.md#source-releases).
+
 ## Field tiers
 
 Generated from the schema: requiredness and CLI surface restrictions are
@@ -1175,6 +1157,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | Field | Tier | Shape |
 |-------|------|-------|
 | `$schema` | advanced | string |
+| `resolveOfferOptions` | embedded-only | embedded-only |
 | `nativeSessions` | advanced | boolean |
 | `nativeAssetRoot` | advanced | string |
 | `toolAuthorization` | advanced | object |
@@ -1184,9 +1167,6 @@ linked JSON schema for full array/union shapes and descriptions.
 | `toolAuthorization.rules` | advanced | object |
 | `toolAuthorization.rules.alwaysAsk` | advanced | array |
 | `toolAuthorization.rules.allowWithoutAsking` | advanced | array |
-| `toolAuthorization.fileScope` | advanced | object |
-| `toolAuthorization.fileScope.mode` | required when parent is set | "home" / "workspaces" |
-| `toolAuthorization.fileScope.roots` | advanced | array |
 | `localToolApproval` | common | "allow" |
 | `deviceCredentials` | advanced | object |
 | `deviceCredentials.macosKeychainPath` | advanced | string |
@@ -1365,6 +1345,7 @@ linked JSON schema for full array/union shapes and descriptions.
 | `codexSandbox` | advanced | "danger-full-access" / "inherit" / "read-only" / "workspace-write" |
 | `mcpToolsets` | advanced | object |
 | `hostReservedToolsets` | embedded-only | embedded-only |
+| `readerToolsetDefaults` | embedded-only | embedded-only |
 | `skills` | advanced | object |
 | `dangerouslyAllowInsecureRemote` | advanced | boolean |
 | `maxTaskOutputBytes` | advanced | number |
@@ -1411,7 +1392,6 @@ input or environment. Codes do not replace the reported field/path or cause.
 | `embedded_only` | no | Assemble this value in embedded code; omit it from CLI JSON. | [guide](#embedded-path) |
 | `handshake_rejected` | no | Check productId and SDK compatibility with the server, or pair again. | [guide](#troubleshooting) |
 | `host_layout_input_invalid` | no | Fix the named HostLayoutOptions field, then call resolveHostLayout again. | [guide](#directory-ownership) |
-| `invalid_file_scope` | no | Fix DaemonConfig.toolAuthorization.fileScope: use mode home or workspaces, absolute existing root paths without ~ or .. segments (on Windows an X:\ drive path, not UNC or \\?\), unique root ids, and configure it only when the effective mode is auto and agentHome is set. | [guide](#configuration) |
 | `invalid_type` | no | Fix the reported field or construction constraint, then run config check. | [guide](#configuration) |
 | `invalid_value` | no | Fix the reported field or construction constraint, then run config check. | [guide](#configuration) |
 | `invalid_version_policy` | no | Fix the reported runtime version policy field: set a valid semver minimumVersion, use exact/prefix specs in block, end a prefix with ".", remove duplicates, and configure block only from the Host. | [guide](#configuration) |
@@ -1463,11 +1443,10 @@ their source contract rather than being assigned invented release versions:
   [the shared approval path](security.md#3-shared-approval-path).
 
 <!-- generated:migrations:start -->
-Manifest transition: **0.49.0 → 0.49.0**. Versions and entries below come from the current package manifest; they are not a release announcement.
+Manifest transition: **0.51.0 → 0.51.0**. Versions and entries below come from the current package manifest; they are not a release announcement.
 
 | Entry | Impact | Change and migration |
 |-------|--------|----------------------|
-| non-interactive-tool-authorization | additive | The auto tool gate supports onAsk: refuse. Trusted cloud-origin tasks refuse interactive asks and decline before claim when read-only local-tool enforcement is unavailable. [Migration](../docs/releases/host-upgrade-next-minor.md#terminal-usage-and-tool-authorization-2692) |
 <!-- generated:migrations:end -->
 
 ## Maintaining this guide

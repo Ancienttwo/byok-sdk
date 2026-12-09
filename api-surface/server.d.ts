@@ -632,9 +632,6 @@ export interface SealedAgentExecutionInput {
     taskId: string;
     deviceId: string;
     payload: HostOfferSealedPayload & {
-        session: {
-            mode: 'fresh';
-        };
         terminalProjection: NonNullable<HostOfferSealedPayload['terminalProjection']>;
     };
     agentMessageContext?: AgentMessageServerContext;
@@ -1127,6 +1124,7 @@ export interface VerifyHostMcpTaskAssertionInput {
     readonly issuer: string;
     readonly audience: string;
     readonly toolset: ToolsetId;
+    readonly readerDefaultToolset?: true;
 }
 export type HostMcpTaskAssertionErrorCode = 'task_context_disabled' | 'assertion_missing' | 'assertion_invalid' | 'assertion_audience_mismatch' | 'assertion_predates_server' | 'assertion_replayed' | 'replay_store_unavailable' | 'task_inactive' | 'toolset_not_offered';
 export declare class HostMcpTaskAssertionError extends Error {

@@ -30,6 +30,7 @@ import {
   chooseBot,
   clearSelectedContext,
   connectShell,
+  startAutoUpdates,
   editSelectedBot,
   exportDiagnostics,
   filteredBots,
@@ -44,7 +45,6 @@ import {
   onboardingPending,
   openBoard,
   openBotSheet,
-  openMainThread,
   openGallery,
   openSettings,
   powerError,
@@ -59,7 +59,6 @@ import {
   selectedBotEditable,
   selectedBotId,
   selectedCancellable,
-  selectedThreadId,
   shellStart,
   showInspectorTab,
   showMainWindow,
@@ -125,6 +124,10 @@ export function App() {
     const disconnect = connectShell();
     cleanup(disconnect);
     void startShell();
+  });
+
+  effect(() => {
+    cleanup(startAutoUpdates());
   });
 
   effect(() => {
@@ -243,7 +246,6 @@ export function App() {
     botActionable: selectedBotActionable(),
     canStopTurn: hostReady() && selectedCancellable().length > 0 && !overlayOpen(),
     boardShown: route().mode === "bots" && boardShown(),
-    canOpenMain: route().mode === "bots" && selectedBotId() !== null && selectedThreadId() !== null,
     canPreviousThread: route().mode === "bots" && threadStep(-1) !== null,
     canNextThread: route().mode === "bots" && threadStep(1) !== null,
     onShow: showMainWindow,
@@ -261,7 +263,6 @@ export function App() {
     onToggleInspector: toggleInspector,
     onShowInspectorTab: showInspectorTab,
     onShowAll: openBoard,
-    onMainThread: openMainThread,
     onPreviousThread: () => stepThread(-1),
     onNextThread: () => stepThread(1),
     onSelectBot: chooseBot,
@@ -330,7 +331,7 @@ export function App() {
           >
             <ShellSidebar appMenu={() => buildApplicationMenuItems(menuOptions())} />
           </ResizablePanel>
-          <ResizablePanel testID="main-pane" minSize={360} class="min-w-0">
+          <ResizablePanel testID="main-pane" minSize={PANE_LIMITS.main.min} class="min-w-0">
             <If when={Boolean(powerError())}>
               <View role="alert" testID="power-notice" class="px-6 pt-4">
                 <Text class="text-xs text-warning">{t("host.powerNotice")}</Text>

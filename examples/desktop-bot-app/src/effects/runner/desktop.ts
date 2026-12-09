@@ -1,211 +1,397 @@
 /**
- * The `desktop_run` backend: agent-desktop's stdio MCP server, designed against agent-desktop v1.4.0 (src/mcp/*.rs,
- * src/cli/*.rs, src/cli_args/*.rs, crates/core/src/commands/{snapshot,find,find_live}.rs at tag v1.4.0; serverInfo
- * `agent-desktop` 1.4.0, whose tools/list was read from the released linux-x64 binary).
+ * Controlled Cua Driver (`cua-driver mcp`) desktop session inside `byok-effects-runner` (ADR-058 D1, D3, D4, D6, D7).
  *
- * Global flags are fixed when the server starts and cannot be passed per call (src/mcp/mod.rs). The runner sets them
- * and builds every tool argument. agent-desktop runs each call as a CLI child and keeps no daemon, so closing the MCP
- * process ends the backend. On Windows the server runs `--headed`, because headless agent-desktop refuses the focus and
- * type steps a confirmed desktop card authorizes; macOS and Linux stay headless. Either way the runner launches nothing
- * and touches neither the clipboard nor files.
- *
- * agent-desktop types and scrolls into an element ref (`desktop_type`, `desktop_scroll` require `ref_id`); the draft's
- * `type { text }` and `scroll { direction }` act where the owner would — on the app's focused element, which the runner
- * finds with `desktop_find --state focused=true --first`. No focused element fails the step; nothing is guessed.
+ * Cua Driver is the sole desktop backend across macOS, Windows, and Linux.
+ * - Starts `cua-driver mcp` over stdio with a minimal allowlisted environment.
+ * - Checks `serverInfo.name === 'cua-driver'` and verifies every required desktop tool exists in `tools/list`.
+ * - Never calls or exposes AGPL `cua-perception` (`parse_visual_regions`), driver `browser_*` tools, clipboard tools,
+ *   or opaque script runners.
+ * - Binds `session: DESKTOP_SESSION` on the runner side; rejects model-supplied `session` / file-output overrides.
+ * - Enforces per-Bot, per-app first-use grants ("will act as you in <app>") and asks every time for irreversible
+ *   actions (`kill_app`, destructive menu items/buttons/shortcuts).
+ * - Marks accessibility trees as untrusted data and normalizes screenshots in-runner (<= 1280x800 PNG <= 2 MiB, never SVG).
  */
 import { mkdirSync } from 'node:fs';
-import type { McpStdioClient, McpToolResult } from './mcp-client.ts';
+import {
+  DESKTOP_REQUIRED_BACKEND_TOOLS, DESKTOP_SESSION, DESKTOP_TOOL_SPECS, FORBIDDEN_DESKTOP_ARG_KEYS,
+  OBSERVATION_MAX_BYTES, type DesktopSessionConfig, type ToolCallReport,
+} from '../protocol.ts';
 import { backendEnvironment, LINUX_DESKTOP_VARIABLES, stateDirectories } from './environment.ts';
-import { DESKTOP_REF, desktopRef, validateDesktopDraft } from '../draft.ts';
-import { DESKTOP_RUN, desktopRunDraft, type DesktopChord, type DesktopRunDraft, type DesktopSessionConfig, type DesktopStep } from '../protocol.ts';
-import { callTool, imageOf, startBackend, StepFailure, type EffectSession, type RawShot, type StartRefusal } from './session.ts';
+import { McpTimeoutError, type McpStdioClient, type McpToolResult } from './mcp-client.ts';
+import { truncateUtf8 } from './observations.ts';
+import {
+  detectIrreversibleAction, formatAppGrantSummary, formatAppHighRiskSummary, hasGrant, isHighRiskDesktopHotkey,
+} from './permissions.ts';
+import {
+  failureReport, filterAllowedArgs, mapMcpError, normalizedShotOf, outcomeUnknownReport, startBackend, TOOL_TIMEOUT_MS,
+  type EffectSession, type StartRefusal, type ToolCallControl,
+} from './session.ts';
 
-export const DESKTOP_TOOLS = {
-  snapshot: 'desktop_snapshot',
-  screenshot: 'desktop_screenshot',
-  find: 'desktop_find',
-  click: 'desktop_click',
-  type: 'desktop_type',
-  press: 'desktop_press',
-  scroll: 'desktop_scroll',
-  focusWindow: 'desktop_focus_window',
-} as const;
+const ELEMENT_CACHE_MAX = 2_000;
+/** Matches Cua Driver markdown tree rows like `[11] button "Delete" ...`. */
+const CUA_MARKDOWN_ROW = /^\s*\[(\d+)\]\s+(\S+)(?:\s+"((?:[^"\\]|\\.)*)")?/u;
 
-/** The agent-desktop session of the Host's one desktop session (ADR-058 D6): its refs are scoped to it. */
-export const DESKTOP_SESSION = 'byok-effects';
-const LOCAL_REF = /^@e[1-9][0-9]{0,9}$/;
-/** agent-desktop's error codes for a ref it cannot resolve (the `desktop` skill, "Refs and incomplete observations"). */
-const REF_ERRORS = new Set(['STALE_REF', 'AMBIGUOUS_TARGET', 'SNAPSHOT_NOT_FOUND']);
-const ERROR_CODE = /^[A-Z][A-Z_]{0,39}$/;
+interface CachedElement {
+  readonly pid: number;
+  readonly app: string;
+  readonly role: string;
+  readonly label?: string;
+}
 
-/** The draft's platform-neutral chords in agent-desktop's combo syntax; `select_all` and `undo` use Cmd on macOS. */
-export function desktopCombo(chord: DesktopChord, platform: NodeJS.Platform): string {
-  const command = platform === 'darwin' ? 'cmd' : 'ctrl';
-  switch (chord) {
-    case 'enter': return 'return';
-    case 'page_up': return 'pageup';
-    case 'page_down': return 'pagedown';
-    case 'select_all': return `${command}+a`;
-    case 'undo': return `${command}+z`;
-    default: return chord;
+function parseResultPayload(result: McpToolResult): Record<string, unknown> | undefined {
+  if (typeof result.structuredContent === 'object' && result.structuredContent !== null && !Array.isArray(result.structuredContent)) {
+    return result.structuredContent as Record<string, unknown>;
   }
+  const text = result.content.find(item => item.type === 'text' && typeof item.text === 'string')?.text;
+  if (text === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  } catch { /* non-JSON text payload */ }
+  return undefined;
 }
 
-interface Envelope { readonly ok?: unknown; readonly data?: unknown; readonly error?: { readonly code?: unknown } }
-
-function envelopeOf(result: McpToolResult): Envelope {
-  const envelope = result.structuredContent;
-  return typeof envelope === 'object' && envelope !== null ? envelope as Envelope : {};
+/** Strips any raw inline screenshot data from structured responses before forwarding text to the Turn. */
+function stripRawImageFields(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripRawImageFields);
+  if (typeof value !== 'object' || value === null) return value;
+  const copy: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'screenshot_base64' || key === 'image_base64' || key === 'screenshot_png_base64') continue;
+    copy[key] = stripRawImageFields(item);
+  }
+  return copy;
 }
 
-function dataOf(result: McpToolResult): Record<string, unknown> | undefined {
-  const envelope = envelopeOf(result);
-  return !result.isError && envelope.ok === true && typeof envelope.data === 'object' && envelope.data !== null
-    ? envelope.data as Record<string, unknown> : undefined;
-}
-
-/** The backend's error code, when it is code-shaped; never its message, which stays out of the report. */
-function errorCodeOf(result: McpToolResult): string | undefined {
-  const code = envelopeOf(result).error?.code;
-  return typeof code === 'string' && ERROR_CODE.test(code) ? code : undefined;
-}
-
-/**
- * Throws `needs_permission` when the operating system has not given this app the access computer use needs
- * (`PERM_DENIED`: macOS Accessibility or Screen Recording), and `device_denied` when the device's own policy refused a call
- * (`POLICY_DENIED`). Every call a step makes goes through this, the focus lookup and the snapshot too, so a refusal never
- * reads as a missing element or a tool failure.
- */
-function throwIfDenied(result: McpToolResult, what: string, stateKnown = true): void {
-  if (!result.isError && envelopeOf(result).ok === true) return;
-  const code = errorCodeOf(result);
-  if (code === 'PERM_DENIED') throw new StepFailure('needs_permission', `this app is not allowed to control the computer yet (${what})`, stateKnown);
-  if (code === 'POLICY_DENIED') throw new StepFailure('device_denied', `the device refused ${what} in the app`, stateKnown);
-}
-
-/** A single-line, quoted rendering of an app-provided label. */
-function quoted(text: string): string {
-  return `"${text.replace(/[\r\n\t]+/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-}
-
-/**
- * The snapshot tree as indented text, one node per line, in agent-browser's shape (`- role "name" [ref=…]`), so both
- * backends read alike to the model and refs are found the same way in the bounded text.
- */
-export function renderTree(node: unknown, depth = 0, lines: string[] = []): string[] {
-  if (typeof node !== 'object' || node === null || depth > 64) return lines;
-  const item = node as { role?: unknown; name?: unknown; value?: unknown; states?: unknown; ref_id?: unknown; children?: unknown };
-  const parts = [typeof item.role === 'string' ? item.role : 'node'];
-  if (typeof item.name === 'string' && item.name !== '') parts.push(quoted(item.name));
-  if (typeof item.value === 'string' && item.value !== '') parts.push(`value=${quoted(item.value)}`);
-  const attributes = Array.isArray(item.states) ? item.states.filter((state): state is string => typeof state === 'string') : [];
-  if (typeof item.ref_id === 'string' && DESKTOP_REF.test(item.ref_id)) attributes.push(`ref=${item.ref_id}`);
-  if (attributes.length > 0) parts.push(`[${attributes.join(', ')}]`);
-  lines.push(`${'  '.repeat(depth)}- ${parts.join(' ')}`);
-  if (Array.isArray(item.children)) for (const child of item.children) renderTree(child, depth + 1, lines);
-  return lines;
-}
-
-export async function startDesktopSession(config: DesktopSessionConfig, platform: NodeJS.Platform = process.platform):
-  Promise<EffectSession<DesktopRunDraft, DesktopStep> | StartRefusal> {
-  for (const dir of [config.stateDir, ...stateDirectories(config.stateDir, platform)]) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const args = ['mcp', `--session=${DESKTOP_SESSION}`];
-  // Windows needs headed mode for the focus and type steps authorized by a desktop card.
-  if (platform === 'win32') args.push('--headed');
+export async function startDesktopSession(
+  config: DesktopSessionConfig,
+  platform: NodeJS.Platform = process.platform,
+  toolTimeoutMs = TOOL_TIMEOUT_MS,
+): Promise<EffectSession | StartRefusal> {
+  for (const dir of [config.stateDir, ...stateDirectories(config.stateDir, platform)]) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+  }
   const started = await startBackend({
     command: config.executable,
-    args,
+    // Bare MCP on macOS proxies to the standalone app. Direct mode keeps the backend inside the runner's process tree.
+    args: platform === 'darwin' ? ['mcp', '--direct'] : ['mcp'],
     cwd: config.stateDir,
-    env: backendEnvironment({ stateDir: config.stateDir, platform, inherit: platform === 'linux' ? LINUX_DESKTOP_VARIABLES : [] }),
-  }, { name: 'agent-desktop', tools: Object.values(DESKTOP_TOOLS) });
+    env: backendEnvironment({
+      stateDir: config.stateDir,
+      platform,
+      inherit: platform === 'linux' ? LINUX_DESKTOP_VARIABLES : [],
+    }),
+  }, { name: 'cua-driver', tools: DESKTOP_REQUIRED_BACKEND_TOOLS });
   if ('code' in started) return started;
-  return new DesktopSession(started.client, started.version, platform);
+  return new DesktopSession(started.client, started.version, platform, toolTimeoutMs);
 }
 
-class DesktopSession implements EffectSession<DesktopRunDraft, DesktopStep> {
-  readonly action = DESKTOP_RUN;
-  readonly backend = 'agent-desktop';
+class DesktopSession implements EffectSession {
+  readonly backend = 'cua-driver';
   readonly backendVersion: string;
-  private readonly client: McpStdioClient;
-  private readonly platform: NodeJS.Platform;
+  readonly #client: McpStdioClient;
+  readonly #platform: NodeJS.Platform;
+  readonly #toolTimeoutMs: number;
+  readonly #appsByPid = new Map<number, string>();
+  readonly #elementsByToken = new Map<string, CachedElement>();
 
-  constructor(client: McpStdioClient, backendVersion: string, platform: NodeJS.Platform) {
-    this.client = client;
+  constructor(client: McpStdioClient, backendVersion: string, platform: NodeJS.Platform, toolTimeoutMs: number) {
+    this.#client = client;
     this.backendVersion = backendVersion;
-    this.platform = platform;
+    this.#platform = platform;
+    this.#toolTimeoutMs = toolTimeoutMs;
   }
 
-  schema(choices: readonly string[]) {
-    return desktopRunDraft(choices);
-  }
-
-  readonly validate = validateDesktopDraft;
-  readonly refOf = desktopRef;
-
-  async precheck(): Promise<void> {}
-
-  async execute(step: DesktopStep, draft: DesktopRunDraft): Promise<void> {
-    switch (step.op) {
-      case 'focus':
-        return this.#act(step, DESKTOP_TOOLS.focusWindow, { app: draft.app });
-      case 'click':
-        return this.#act(step, DESKTOP_TOOLS.click, { ref_id: step.ref });
-      case 'type':
-        return this.#act(step, DESKTOP_TOOLS.type, { ref_id: await this.#focused(step, draft.app), text: step.text });
-      case 'press':
-        return this.#act(step, DESKTOP_TOOLS.press, { combo: desktopCombo(step.chord, this.platform), app: draft.app });
-      case 'scroll':
-        return this.#act(step, DESKTOP_TOOLS.scroll, { ref_id: await this.#focused(step, draft.app), direction: step.direction });
-      case 'wait':
-      case 'observe':
-        return;
+  async call(
+    callId: string,
+    tool: string,
+    args: Readonly<Record<string, unknown>>,
+    grants: readonly string[],
+    control: ToolCallControl,
+  ): Promise<ToolCallReport> {
+    const spec = Object.hasOwn(DESKTOP_TOOL_SPECS, tool) ? DESKTOP_TOOL_SPECS[tool] : undefined;
+    if (spec === undefined) {
+      return failureReport(callId, 'invalid_arguments', `Unknown or disallowed desktop tool "${tool}"`);
     }
-  }
+    const checked = filterAllowedArgs(tool, spec, args, FORBIDDEN_DESKTOP_ARG_KEYS, 'desktop session and host outputs are managed by the runner');
+    if (!checked.ok) return failureReport(callId, 'invalid_arguments', checked.message);
+    const filtered = checked.filtered;
 
-  async postcheck(): Promise<void> {}
+    const validationError = this.#validateArgs(tool, filtered);
+    if (validationError !== undefined) return failureReport(callId, 'invalid_arguments', validationError);
 
-  async observe(draft: DesktopRunDraft): Promise<string> {
-    const result = await callTool(this.client, DESKTOP_TOOLS.snapshot, { app: draft.app, interactive_only: true, compact: true });
-    throwIfDenied(result, 'observing', false);
-    const data = dataOf(result);
-    if (data === undefined || typeof data.tree !== 'object' || data.tree === null) {
-      throw new StepFailure('tool_failed', `could not observe ${draft.app}`, false);
+    if (this.#platform === 'darwin' && tool !== 'check_permissions') {
+      try {
+        const result = await this.#client.callTool('check_permissions', { session: DESKTOP_SESSION, prompt: false }, this.#toolTimeoutMs, control.signal);
+        const status = parseResultPayload(result);
+        if (result.isError || typeof status?.accessibility !== 'boolean' || typeof status.screen_recording !== 'boolean') {
+          return failureReport(callId, 'backend_failed', 'Could not read macOS computer access permissions');
+        }
+        if (!status.accessibility || !status.screen_recording) {
+          return failureReport(callId, 'needs_permission', 'Enable Accessibility and Screen Recording in System Settings to use the computer');
+        }
+      } catch (error) {
+        return mapMcpError(callId, tool, error);
+      }
     }
-    const window = data.window as { title?: unknown } | undefined;
-    const header = `app: ${typeof data.app === 'string' ? data.app : draft.app}${typeof window?.title === 'string' ? ` window: ${quoted(window.title)}` : ''}`;
-    return [header, ...renderTree(data.tree)].join('\n');
-  }
 
-  async screenshot(draft: DesktopRunDraft): Promise<RawShot | undefined> {
-    const result = await callTool(this.client, DESKTOP_TOOLS.screenshot, { app: draft.app });
-    return result.isError ? undefined : imageOf(result);
+    let targetApp: string | undefined;
+    if (spec.access !== 'read') {
+      try {
+        targetApp = await this.#resolveTargetApp(tool, filtered, control.signal);
+      } catch (error) {
+        return mapMcpError(callId, tool, error);
+      }
+
+      const risk = this.#assessRisk(tool, filtered, targetApp);
+      if (risk !== undefined) {
+        const verdict = await control.requestAuthorization({
+          target: targetApp,
+          highRisk: true,
+          summary: formatAppHighRiskSummary(targetApp, tool, risk.category, risk.detail),
+        });
+        if (!verdict.approved) {
+          return failureReport(callId, 'tool_authorization_denied', verdict.reason ?? `Authorization declined for ${tool} in ${targetApp}`, targetApp);
+        }
+      } else if (!hasGrant(grants, targetApp, 'app')) {
+        const verdict = await control.requestAuthorization({
+          grantScope: 'app',
+          target: targetApp,
+          highRisk: false,
+          summary: formatAppGrantSummary(targetApp, tool),
+        });
+        if (!verdict.approved) {
+          return failureReport(callId, 'tool_authorization_denied', verdict.reason ?? `Authorization declined for ${targetApp}`, targetApp);
+        }
+      }
+    }
+
+    if (control.signal.aborted) return failureReport(callId, 'aborted', `${tool} was cancelled`, targetApp);
+
+    const backendArgs: Record<string, unknown> = {
+      ...filtered,
+      session: DESKTOP_SESSION,
+      ...(tool === 'check_permissions' ? { prompt: false } : {}),
+    };
+
+    try {
+      const result = await this.#client.callTool(tool, backendArgs, this.#toolTimeoutMs, control.signal);
+      const payload = parseResultPayload(result);
+      if (payload !== undefined) {
+        this.#indexResponse(tool, filtered, payload);
+      }
+      const shot = normalizedShotOf(result);
+      if (result.isError) {
+        const rawErr = result.content.find(item => item.type === 'text' && typeof item.text === 'string')?.text ?? `${tool} failed in cua-driver`;
+        return failureReport(callId, 'tool_failed', truncateUtf8(rawErr, 512).text, targetApp);
+      }
+      const sanitizedText = this.#formatText(result, payload, shot !== undefined);
+      const bounded = truncateUtf8(sanitizedText, OBSERVATION_MAX_BYTES);
+      const resolvedTarget = targetApp ?? this.#targetFromReadArgs(filtered);
+      return {
+        callId,
+        ok: true,
+        text: bounded.text,
+        untrusted: spec.untrustedOutput,
+        ...(bounded.truncated ? { truncated: true } : {}),
+        ...(resolvedTarget ? { target: resolvedTarget } : {}),
+        ...(shot === undefined ? {} : { shot }),
+      };
+    } catch (error) {
+      if (error instanceof McpTimeoutError && spec.access !== 'read') return outcomeUnknownReport(callId, tool, targetApp);
+      return mapMcpError(callId, tool, error, targetApp);
+    }
   }
 
   async close(): Promise<void> {
-    await this.client.close();
+    await this.#client.close();
   }
 
-  /** The ref of the app's focused element, from agent-desktop's own focus state. */
-  async #focused(step: DesktopStep, app: string): Promise<string> {
-    const result = await callTool(this.client, DESKTOP_TOOLS.find, { app, states: ['focused=true'], first: true });
-    throwIfDenied(result, `${step.op}`);
-    const data = dataOf(result);
-    const match = data?.match as { ref_id?: unknown } | null | undefined;
-    const ref = match?.ref_id;
-    const snapshotId = data?.snapshot_id;
-    if (typeof ref === 'string' && DESKTOP_REF.test(ref)) return ref;
-    // find may report the local form; agent-desktop qualifies it with the snapshot id it saved (qualify_ref_id).
-    if (typeof ref === 'string' && LOCAL_REF.test(ref) && typeof snapshotId === 'string') return `@${snapshotId}:${ref.slice(1)}`;
-    throw new StepFailure('tool_failed', `${step.op} needs a focused element in ${app}, and there is none`);
+  #validateArgs(tool: string, args: Record<string, unknown>): string | undefined {
+    if (tool === 'launch_app') {
+      const hasBundle = typeof args.bundle_id === 'string' && args.bundle_id.trim() !== '';
+      const hasName = typeof args.name === 'string' && args.name.trim() !== '';
+      if (!hasBundle && !hasName) return 'launch_app requires bundle_id or name';
+    }
+    if (tool === 'kill_app' && (typeof args.pid !== 'number' || !Number.isInteger(args.pid) || args.pid < 1)) {
+      return 'kill_app requires a positive integer pid';
+    }
+    if (tool === 'invoke_menu' && (!Array.isArray(args.path) || args.path.length === 0 || args.path.some(item => typeof item !== 'string' || item.trim() === ''))) {
+      return 'invoke_menu requires a non-empty string path array';
+    }
+    if (tool === 'hotkey' && (!Array.isArray(args.keys) || args.keys.length < 2 || args.keys.some(item => typeof item !== 'string' || item.trim() === ''))) {
+      return 'hotkey requires at least two key strings';
+    }
+    if (tool === 'type_text' && typeof args.text !== 'string') return 'type_text requires text';
+    if (tool === 'press_key' && (typeof args.key !== 'string' || args.key.trim() === '')) return 'press_key requires key';
+    if (tool === 'set_value' && typeof args.value !== 'string') return 'set_value requires value';
+    if (tool === 'scroll' && (typeof args.direction !== 'string' || !['up', 'down', 'left', 'right'].includes(args.direction))) {
+      return 'scroll requires direction (up, down, left, or right)';
+    }
+    return undefined;
   }
 
-  async #act(step: DesktopStep, tool: string, args: Record<string, unknown>): Promise<void> {
-    const result = await callTool(this.client, tool, args);
-    if (!result.isError && envelopeOf(result).ok === true) return;
-    throwIfDenied(result, step.op);
-    const code = errorCodeOf(result);
-    const ref = this.refOf(step);
-    if (ref !== undefined && code !== undefined && REF_ERRORS.has(code)) throw new StepFailure('ref_unknown', `ref ${ref} is unknown or stale in this app`);
-    throw new StepFailure('tool_failed', `${step.op} failed in the app${code === undefined ? '' : ` (${code})`}`);
+  async #resolveTargetApp(tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
+    if (tool === 'launch_app') {
+      const bundleId = typeof args.bundle_id === 'string' && args.bundle_id.trim() !== '' ? args.bundle_id.trim() : undefined;
+      const name = typeof args.name === 'string' && args.name.trim() !== '' ? args.name.trim() : undefined;
+      return bundleId ?? name ?? 'unknown app';
+    }
+    if (typeof args.element_token === 'string') {
+      const cached = this.#elementsByToken.get(args.element_token);
+      if (cached !== undefined) return cached.app;
+    }
+    const pid = this.#pidOf(args);
+    if (pid !== undefined) {
+      const cached = this.#appsByPid.get(pid);
+      if (cached !== undefined) return cached;
+      await this.#lookupPid(pid, signal);
+      return this.#appsByPid.get(pid) ?? `pid ${pid}`;
+    }
+    return 'the desktop';
+  }
+
+  #pidOf(args: Record<string, unknown>): number | undefined {
+    if (typeof args.pid === 'number' && Number.isInteger(args.pid) && args.pid > 0) return args.pid;
+    const target = args.target as { pid?: unknown } | undefined;
+    if (typeof target?.pid === 'number' && Number.isInteger(target.pid) && target.pid > 0) return target.pid;
+    if (typeof args.element_token === 'string') return this.#elementsByToken.get(args.element_token)?.pid;
+    return undefined;
+  }
+
+  #targetFromReadArgs(args: Record<string, unknown>): string | undefined {
+    const pid = this.#pidOf(args);
+    if (pid !== undefined) return this.#appsByPid.get(pid);
+    if (typeof args.app === 'string' && args.app.trim() !== '') return args.app.trim();
+    return undefined;
+  }
+
+  async #lookupPid(pid: number, signal: AbortSignal): Promise<void> {
+    const windows = await this.#client.callTool('list_windows', { pid, session: DESKTOP_SESSION }, this.#toolTimeoutMs, signal);
+    const windowPayload = parseResultPayload(windows);
+    if (windowPayload !== undefined) this.#indexWindows(windowPayload);
+    if (this.#appsByPid.has(pid)) return;
+    const apps = await this.#client.callTool('list_apps', { session: DESKTOP_SESSION }, this.#toolTimeoutMs, signal);
+    const appPayload = parseResultPayload(apps);
+    if (appPayload !== undefined) this.#indexApps(appPayload);
+  }
+
+  #assessRisk(
+    tool: string,
+    args: Record<string, unknown>,
+    app: string,
+  ): { readonly category: string; readonly detail: string } | undefined {
+    if (tool === 'kill_app') {
+      return { category: 'delete', detail: `terminate ${app} (pid ${String(args.pid)})` };
+    }
+    if (tool === 'invoke_menu' && Array.isArray(args.path)) {
+      const joined = (args.path as string[]).join(' > ');
+      const category = detectIrreversibleAction(joined);
+      if (category !== undefined) return { category, detail: joined };
+      return undefined;
+    }
+    if (tool === 'hotkey' && Array.isArray(args.keys)) {
+      const keys = args.keys as string[];
+      const category = isHighRiskDesktopHotkey(keys);
+      if (category !== undefined) return { category, detail: keys.join('+') };
+      return undefined;
+    }
+    if ((tool === 'click' || tool === 'double_click' || tool === 'right_click') && typeof args.element_token === 'string') {
+      const element = this.#elementsByToken.get(args.element_token);
+      if (element !== undefined) {
+        const label = [element.role, element.label].filter(Boolean).join(' ');
+        const category = detectIrreversibleAction(label);
+        if (category !== undefined) return { category, detail: label };
+      }
+    }
+    return undefined;
+  }
+
+  #indexResponse(tool: string, args: Record<string, unknown>, payload: Record<string, unknown>): void {
+    if (tool === 'list_apps') this.#indexApps(payload);
+    if (tool === 'list_windows' || tool === 'launch_app') this.#indexWindows(payload);
+    if (tool === 'launch_app' && typeof payload.pid === 'number' && payload.pid > 0) {
+      const name = typeof payload.name === 'string' && payload.name.trim() !== ''
+        ? payload.name.trim()
+        : typeof payload.bundle_id === 'string' && payload.bundle_id.trim() !== ''
+          ? payload.bundle_id.trim()
+          : undefined;
+      if (name !== undefined) this.#appsByPid.set(payload.pid, name);
+    }
+    if (tool === 'get_window_state') {
+      const pid = typeof payload.pid === 'number' ? payload.pid : (typeof args.pid === 'number' ? args.pid : undefined);
+      if (pid !== undefined) {
+        const appName = typeof payload.app_name === 'string' && payload.app_name.trim() !== ''
+          ? payload.app_name.trim()
+          : this.#appsByPid.get(pid) ?? `pid ${pid}`;
+        if (typeof payload.app_name === 'string' && payload.app_name.trim() !== '') {
+          this.#appsByPid.set(pid, appName);
+        }
+        this.#indexWindowElements(pid, appName, payload);
+      }
+    }
+  }
+
+  #indexApps(payload: Record<string, unknown>): void {
+    const apps = Array.isArray(payload.apps) ? payload.apps : [];
+    for (const entry of apps) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      const app = entry as { pid?: unknown; name?: unknown; app_name?: unknown; bundle_id?: unknown };
+      if (typeof app.pid !== 'number' || app.pid <= 0) continue;
+      const label = [app.name, app.app_name, app.bundle_id].find((v): v is string => typeof v === 'string' && v.trim() !== '');
+      if (label !== undefined) this.#appsByPid.set(app.pid, label.trim());
+    }
+  }
+
+  #indexWindows(payload: Record<string, unknown>): void {
+    const windows = Array.isArray(payload.windows) ? payload.windows : [];
+    for (const entry of windows) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      const win = entry as { pid?: unknown; app_name?: unknown; bundle_id?: unknown };
+      if (typeof win.pid !== 'number' || win.pid <= 0) continue;
+      const label = [win.app_name, win.bundle_id].find((v): v is string => typeof v === 'string' && v.trim() !== '');
+      if (label !== undefined) this.#appsByPid.set(win.pid, label.trim());
+    }
+  }
+
+  #indexWindowElements(pid: number, app: string, payload: Record<string, unknown>): void {
+    const elements = Array.isArray(payload.elements) ? payload.elements : [];
+    for (const entry of elements) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      const item = entry as { element_token?: unknown; role?: unknown; label?: unknown; title?: unknown };
+      if (typeof item.element_token !== 'string' || item.element_token === '') continue;
+      const role = typeof item.role === 'string' ? item.role : 'element';
+      const label = [item.label, item.title].find((v): v is string => typeof v === 'string' && v.trim() !== '');
+      this.#cacheElement(item.element_token, { pid, app, role, ...(label ? { label: label.trim() } : {}) });
+    }
+    const snapshotId = typeof payload.snapshot_id === 'string' ? payload.snapshot_id : undefined;
+    const markdown = typeof payload.tree_markdown === 'string' ? payload.tree_markdown : undefined;
+    if (snapshotId !== undefined && markdown !== undefined) {
+      for (const line of markdown.split('\n')) {
+        const match = CUA_MARKDOWN_ROW.exec(line);
+        if (!match) continue;
+        const [, row, role, rawLabel] = match;
+        const token = `${snapshotId}:${row}`;
+        const label = rawLabel?.replace(/\\(.)/g, '$1').trim();
+        this.#cacheElement(token, { pid, app, role: role!, ...(label ? { label } : {}) });
+      }
+    }
+  }
+
+  #cacheElement(token: string, info: CachedElement): void {
+    if (this.#elementsByToken.size >= ELEMENT_CACHE_MAX) {
+      const oldest = this.#elementsByToken.keys().next().value;
+      if (oldest !== undefined) this.#elementsByToken.delete(oldest);
+    }
+    this.#elementsByToken.set(token, info);
+  }
+
+  #formatText(result: McpToolResult, payload: Record<string, unknown> | undefined, hasShot: boolean): string {
+    if (payload !== undefined) {
+      const cleaned = stripRawImageFields(payload) as Record<string, unknown>;
+      return JSON.stringify(hasShot ? { ...cleaned, screenshotCaptured: true } : cleaned);
+    }
+    const text = result.content.filter(item => item.type === 'text' && typeof item.text === 'string').map(item => item.text).join('\n');
+    return text || (hasShot ? JSON.stringify({ screenshotCaptured: true }) : 'ok');
   }
 }

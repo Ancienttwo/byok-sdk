@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { agentMemoryHelperSourceDigest } from '../../packages/client/scripts/agent-memory-helper-source.mjs';
-import { AGENT_MEMORY_HELPER_RELEASE } from '../../packages/client/src/util/agent-memory-helper-release-pin.ts';
+import { agentMemoryHelperSourceDigest, agentMemoryHelperSourceFiles } from '../../packages/client/scripts/agent-memory-helper-source.mjs';
 
 const sourcePath = 'packages/client/native/agent-memory-fs';
 const attributes = readFileSync(new URL('../../.gitattributes', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -15,8 +15,11 @@ function fixture(t, attrs) {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const source = join(cwd, sourcePath);
   mkdirSync(source, { recursive: true });
-  for (const name of readdirSync(new URL(`../../${sourcePath}/`, import.meta.url)).filter(name => name.endsWith('.go') || name === 'go.mod')) {
-    writeFileSync(join(source, name), readFileSync(new URL(`../../${sourcePath}/${name}`, import.meta.url)));
+  const inputs = new URL(`../../${sourcePath}/`, import.meta.url);
+  for (const name of agentMemoryHelperSourceFiles(fileURLToPath(inputs))) {
+    const target = join(source, name);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, readFileSync(new URL(name, inputs)));
   }
   writeFileSync(join(cwd, '.gitattributes'), attrs);
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -25,9 +28,14 @@ function fixture(t, attrs) {
   return { cwd, source, git, base: git('rev-parse', 'HEAD').trim() };
 }
 
-test('real autocrlf checkout preserves the committed native helper source digest', t => {
+test('real autocrlf checkout preserves every native helper input', t => {
   const { source, git } = fixture(t, attributes);
+  const digest = agentMemoryHelperSourceDigest(source);
+  const inputs = agentMemoryHelperSourceFiles(source).map(name => [name, readFileSync(join(source, name))]);
   rmSync(source, { recursive: true });
   git('checkout-index', '--all', '--force');
-  assert.equal(agentMemoryHelperSourceDigest(source), AGENT_MEMORY_HELPER_RELEASE.sourceDigest);
+  for (const [name, bytes] of inputs) {
+    assert.ok(readFileSync(join(source, name)).equals(bytes), `autocrlf changed ${name}`);
+  }
+  assert.equal(agentMemoryHelperSourceDigest(source), digest);
 });

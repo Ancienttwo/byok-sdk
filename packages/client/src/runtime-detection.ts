@@ -56,6 +56,8 @@ export interface RuntimeObservation {
   executablePath?: string;
   executableSource?: RuntimeExecutableSource;
   authPresent?: boolean;
+  /** Local-only classification of a confirmed native sign-in. */
+  subscriptionAuth?: boolean;
   steer: boolean;
   resume: boolean;
   images?: boolean;
@@ -92,6 +94,7 @@ export function projectRuntimeObservation(descriptor: RuntimeAdapterDescriptor, 
     ...(detected.kind === 'available' && detected.executablePath !== undefined ? { executablePath: detected.executablePath } : {}),
     ...(detected.kind === 'available' && detected.executableSource !== undefined ? { executableSource: detected.executableSource } : {}),
     ...(detected.kind === 'available' && detected.authPresent !== undefined ? { authPresent: detected.authPresent } : {}),
+    ...(detected.kind === 'available' && detected.subscriptionAuth !== undefined ? { subscriptionAuth: detected.subscriptionAuth } : {}),
     steer: capabilities.steer,
     resume: capabilities.resume,
     ...(capabilities.images === undefined ? {} : { images: capabilities.images }),
@@ -101,7 +104,7 @@ export function projectRuntimeObservation(descriptor: RuntimeAdapterDescriptor, 
 /** Keys of the redacted audit observation; see `DaemonRecord` `runtimes-detected`. */
 const AUDIT_OBSERVATION_KEYS: readonly string[] = Object.freeze(['id', 'present', 'outcome', 'reason', 'code', 'version', 'authPresent', 'steer', 'resume', 'images']);
 /** Live status adds the local-only evidence audit never holds. */
-const STATUS_OBSERVATION_KEYS: readonly string[] = Object.freeze([...AUDIT_OBSERVATION_KEYS, 'versionVerdict', 'versionChange', 'executablePath', 'executableSource', 'unsupportedVersion', 'upgrade']);
+const STATUS_OBSERVATION_KEYS: readonly string[] = Object.freeze([...AUDIT_OBSERVATION_KEYS, 'subscriptionAuth', 'versionVerdict', 'versionChange', 'executablePath', 'executableSource', 'unsupportedVersion', 'upgrade']);
 
 /** Side arrays an earlier daemon's control `status` sent beside `runtimes[]`. */
 const REMOVED_STATUS_SIDE_ARRAYS: readonly string[] = Object.freeze(['runtimeVersionVerdicts', 'runtimeVersionChanges', 'runtimeExecutables']);
@@ -150,6 +153,7 @@ export function parseRuntimeObservations(value: unknown, source: 'audit' | 'stat
         ...(r.code === undefined ? {} : { code: r.code }),
         ...(r.version === undefined ? {} : { version: r.version }),
         ...(r.authPresent === undefined ? {} : { authPresent: r.authPresent }),
+        ...(r.subscriptionAuth === undefined ? {} : { subscriptionAuth: r.subscriptionAuth }),
         ...(r.versionVerdict === undefined ? {} : { versionVerdict: r.versionVerdict }),
         ...(r.executablePath === undefined ? {} : { executablePath: r.executablePath }),
         ...(r.executableSource === undefined ? {} : { executableSource: r.executableSource }),
@@ -272,9 +276,9 @@ function validateRuntimeDetectResultShape(value: unknown): RuntimeDetectResult {
   }
   const result = value as Record<string, unknown>;
   if (!Object.hasOwn(result, 'kind')) throw new TypeError('invalid runtime detection result');
-  const { kind, version, rawVersion, authPresent, versionVerdict, executablePath, executableSource, sessionCapabilities } = result;
+  const { kind, version, rawVersion, authPresent, subscriptionAuth, versionVerdict, executablePath, executableSource, sessionCapabilities } = result;
   if (kind === 'available') {
-    if (Object.keys(result).some((key) => !['kind', 'version', 'rawVersion', 'authPresent', 'versionVerdict', 'executablePath', 'executableSource', 'sessionCapabilities'].includes(key))
+    if (Object.keys(result).some((key) => !['kind', 'version', 'rawVersion', 'authPresent', 'subscriptionAuth', 'versionVerdict', 'executablePath', 'executableSource', 'sessionCapabilities'].includes(key))
       || (sessionCapabilities !== undefined && (sessionCapabilities === null || typeof sessionCapabilities !== 'object'
         || Array.isArray(sessionCapabilities) || Object.entries(sessionCapabilities).some(([key, flag]) =>
           (key !== 'steer' && key !== 'images') || typeof flag !== 'boolean')))
@@ -282,6 +286,7 @@ function validateRuntimeDetectResultShape(value: unknown): RuntimeDetectResult {
       || (version !== undefined && typeof version !== 'string')
       || (rawVersion !== undefined && typeof rawVersion !== 'string')
       || (authPresent !== undefined && typeof authPresent !== 'boolean')
+      || (subscriptionAuth !== undefined && (authPresent !== true || typeof subscriptionAuth !== 'boolean'))
       || (versionVerdict !== undefined && !isVersionVerdict(versionVerdict))) {
       throw new TypeError('invalid runtime detection result');
     }
@@ -292,6 +297,7 @@ function validateRuntimeDetectResultShape(value: unknown): RuntimeDetectResult {
       ...(rawVersion === undefined ? {} : { rawVersion }),
       ...(sessionCapabilities === undefined ? {} : { sessionCapabilities: Object.freeze({ ...sessionCapabilities }) }),
       ...(authPresent === undefined ? {} : { authPresent }),
+      ...(subscriptionAuth === undefined ? {} : { subscriptionAuth }),
       ...(executablePath === undefined ? {} : { executablePath: executablePath as string }),
       ...(executableSource === undefined ? {} : { executableSource: executableSource as RuntimeExecutableSource }),
       ...(verdict === undefined ? {} : {

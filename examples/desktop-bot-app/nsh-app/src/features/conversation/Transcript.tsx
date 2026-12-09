@@ -1,4 +1,4 @@
-import { formatDate, formatNumber, priceConventionOverride, t } from "../../i18n.ts";
+import { formatDate, formatNumber, priceConventionOverride, t, tCount } from "../../i18n.ts";
 import { errorText, failureText, turnConclusionText } from "../../statusCopy.ts";
 import { cleanup, effect, List, signal, Text, untracked, View } from "nsh";
 import type { ConversationItem, ForwardTarget, PromptItem, TurnEnd } from "../../../../src/host/conversation/view.ts";
@@ -6,8 +6,9 @@ import {
   actOnItem, forwardItem, hostReady, historyUnfolded, itemActionDraft, selectedBotId, setHistoryUnfolded, setItemActionValues, setWidgetConfirmation,
   widgetConfirmation,
 } from "../../store.ts";
-import { docTabs, dropWidgetDetail, openWidgetDetail, pruneDocTabs, widgetDetail, type DetailItem } from "../../store.ts";
+import { detailsShown, docTabs, openThread, openWidgetDetail, pruneDocTabs, setDetailsShown, widgetDetail, type DetailItem } from "../../store.ts";
 import type { HostItem } from "../../../../src/widgets/types.ts";
+import type { ThreadReportPart } from "../../../../src/host/threads/report.ts";
 import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
@@ -16,12 +17,14 @@ import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
 import { ThreadCard } from "../threads/ThreadCard.tsx";
 import { ConfirmCard } from "../effects/ConfirmCard.tsx";
-import { refusalText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
+import { refusalText, STATUS_ICONS, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import { createCommand, type Command } from "./command.ts";
 import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
-import { Button, Card, DropdownMenu, DropdownMenuItem, Icon, Input, Separator } from "../../ui/index.ts";
-import { Bubble, MarkdownView } from "../../components/index.ts";
+import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator } from "../../ui/index.ts";
+import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
+import { hideMessage, isHidden, loadHiddenMessages } from "./messageActions.ts";
+import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -88,14 +91,21 @@ function ForwardMenu(props: { itemKey: string; forwarding: Forwarding }) {
   );
 }
 
-function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) {
+function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding; menu: MessageMenuOwner }) {
   return (
     <View class="items-end gap-1">
       <View class="flex-row items-start gap-1 max-w-[80%]">
         <If when={props.item().forwardable}>
           <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
         </If>
-        <Bubble testID={`conv-row-${props.item().key}`} class="shrink min-w-0">{props.item().text}</Bubble>
+        <View class="shrink min-w-0">
+          <MessageMenu itemKey={props.item().key} text={props.item().text} markdown={false} owner={props.menu}>
+            {/* Not selectable: a selection would take the right click, and the menu's Copy copies the whole message. */}
+            <Bubble testID={`conv-row-${props.item().key}`} class="min-w-0">
+              <Text class="text-sm text-bubble-user-foreground">{props.item().text}</Text>
+            </Bubble>
+          </MessageMenu>
+        </View>
       </View>
       <BotReactions itemKey={props.item().key} reactions={props.item().reactions} />
       <If when={props.item().refused}>
@@ -109,10 +119,12 @@ function InputRow(props: { item: () => Item<"input">; forwarding: Forwarding }) 
   );
 }
 
-function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding }) {
+function ReplyRow(props: { item: () => Item<"reply">; forwarding: Forwarding; menu: MessageMenuOwner }) {
   return (
     <View class="gap-1">
-      <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif />
+      <MessageMenu itemKey={props.item().key} text={props.item().text} markdown owner={props.menu}>
+        <MarkdownView testID={`conv-row-${props.item().key}`} markdown={props.item().text} selectable serif />
+      </MessageMenu>
       <If when={props.item().forwardable}>
         <View class="flex-row">
           <ForwardMenu itemKey={props.item().key} forwarding={props.forwarding} />
@@ -132,11 +144,37 @@ function promptLabel(item: PromptItem): string {
     : t("conversation.prompt.forwardFromThread", { author, thread: threadName(forward.from) });
 }
 
+/** What one thread said to another (ADR-057): a Bot's opening request, a message from `main`, or threads' reports to `main`. */
+const BETWEEN_THREADS: ReadonlySet<PromptItem["origin"]> = new Set(["thread_open", "thread_message", "thread_report"]);
+
+/** The first line of a text with words in it, as one line of plain words. */
+const firstLine = (text: string): string => text.split("\n").map((line) => line.replace(/^[#>*\-\s]+/, "").trim()).find((line) => line !== "") ?? "";
+
+/** A collapsed prompt's one line: who said it and, after it, the first words. */
+function betweenThreadsLine(item: PromptItem): { label: string; preview: string } {
+  const reports = item.reports;
+  if (reports === undefined || reports.length === 0) return { label: promptLabel(item), preview: firstLine(item.text) };
+  const [only] = reports;
+  if (reports.length === 1 && only !== undefined) {
+    return { label: t("conversation.prompt.reportFrom", { thread: only.title, status: statusText(only.status) }), preview: firstLine(only.summary) };
+  }
+  return { label: tCount("conversation.prompt.reports", reports.length), preview: reports.map((report) => report.title).join(t("conversation.prompt.listSeparator")) };
+}
+
 /**
  * The request of a Turn no owner input of this thread wrote (ADR-057): a Bot's opening request, a forwarded message with
- * its note, another Bot's request, or a routine run. It is quoted, never shown as the owner's own bubble.
+ * its note, another Bot's request, or a routine run. It is quoted, never shown as the owner's own bubble. What threads
+ * say to each other starts folded to one line and opens on a press (DESIGN.md §24), so it never crowds the conversation.
  */
 function PromptRow(props: { item: () => PromptItem }) {
+  return (
+    <If when={BETWEEN_THREADS.has(props.item().origin)} else={<QuotedPrompt item={props.item} />}>
+      {() => <BetweenThreadsPrompt item={props.item} />}
+    </If>
+  );
+}
+
+function QuotedPrompt(props: { item: () => PromptItem }) {
   return (
     <View testID={`conv-row-${props.item().key}`} class="gap-1 border-l-2 border-border pl-3">
       <Text class="text-xs text-muted-foreground">{promptLabel(props.item())}</Text>
@@ -144,6 +182,68 @@ function PromptRow(props: { item: () => PromptItem }) {
       <If when={props.item().forward?.note}>
         {(note) => <Text class="text-xs text-muted-foreground">{t("conversation.prompt.note", { note: note() })}</Text>}
       </If>
+    </View>
+  );
+}
+
+function BetweenThreadsPrompt(props: { item: () => PromptItem }) {
+  const key = () => `prompt:${props.item().key}`;
+  const open = () => detailsShown(key());
+  const line = () => betweenThreadsLine(props.item());
+  return (
+    <View testID={`conv-row-${props.item().key}`} class="gap-2 border-l-2 border-border pl-1">
+      <View
+        testID={`conv-row-${props.item().key}-toggle`}
+        accessible
+        role="button"
+        focusable
+        accessibilityLabel={line().preview === "" ? line().label : `${line().label}: ${line().preview}`}
+        accessibilityState={{ expanded: open() }}
+        onPress={() => setDetailsShown(key(), !open())}
+        class={cn("min-h-8 flex-row items-center gap-1.5 rounded-md px-2 hover:bg-accent/50 active:bg-accent", focusRing, motion.color)}
+      >
+        <Icon name="chevron-right" class={cn("size-3.5 shrink-0 text-muted-foreground transition-transform duration-200", open() && "rotate-90")} />
+        <Text class="min-w-0 shrink line-clamp-1 text-xs font-medium text-foreground">{line().label}</Text>
+        <If when={!open() && line().preview !== ""}>
+          {() => <Text class="min-w-0 flex-1 line-clamp-1 text-xs text-muted-foreground">{line().preview}</Text>}
+        </If>
+      </View>
+      <If when={open()}>
+        {() => (
+          <View testID={`conv-row-${props.item().key}-body`} class="gap-3 pb-1 pl-2">
+            <If when={props.item().reports} else={<MarkdownView markdown={props.item().text} selectable />}>
+              {(reports) => <Each of={reports()} key={(report) => report.threadId}>{(report) => <ReportPart report={report()} />}</Each>}
+            </If>
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+/** One thread's report, opened: the thread and where it stands, what it said, and a way to open the thread beside. */
+function ReportPart(props: { report: ThreadReportPart }) {
+  const status = () => STATUS_ICONS[props.report.status];
+  return (
+    <View class="gap-1">
+      <View class="flex-row items-center gap-1.5">
+        <Icon name={status().icon} class={cn("size-3.5 shrink-0", status().tone)} />
+        <Text class="min-w-0 shrink line-clamp-1 text-xs font-medium text-foreground">{props.report.title}</Text>
+        <Text class="shrink-0 text-xs text-muted-foreground">{statusText(props.report.status)}</Text>
+        <View class="flex-1" />
+        <Button
+          testID={`conv-report-open-${props.report.threadId}`}
+          variant="ghost"
+          size="xs"
+          onPress={() => {
+            const botId = selectedBotId();
+            if (botId !== null) openThread(botId, props.report.threadId);
+          }}
+        >
+          {t("conversation.prompt.openThread")}
+        </Button>
+      </View>
+      <MarkdownView markdown={props.report.summary} selectable />
     </View>
   );
 }
@@ -207,6 +307,11 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
     const current = question();
     return current.answerKind === "single_choice" ? current.options : [];
   };
+  /** The option the Bot recommends: drawn filled and named so, never preselected. */
+  const recommended = () => {
+    const current = question();
+    return current.answerKind === "single_choice" ? current.recommended : undefined;
+  };
   const submit = (value: string) => void actOnItem({ botId, itemKey: itemKey(), action: "answer", values: { answer: value } });
   return (
     <Card size="sm">
@@ -255,11 +360,11 @@ function QuestionRow(props: { item: () => Item<"question"> }) {
               {(option) => (
                 <Button
                   testID={`conv-answer-${props.item().id}-${option().id}`}
-                  variant="outline"
+                  variant={option().id === recommended() ? "default" : "outline"}
                   disabled={busy()}
                   onPress={() => submit(option().id)}
                 >
-                  {option().label}
+                  {option().id === recommended() ? t("conversation.recommendedOption", { label: option().label }) : option().label}
                 </Button>
               )}
             </Each>
@@ -324,12 +429,12 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding }) {
+function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
   switch (props.item().kind) {
     case "input":
-      return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} />;
+      return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} menu={props.menu} />;
     case "reply":
-      return <ReplyRow item={props.item as () => Item<"reply">} forwarding={props.forwarding} />;
+      return <ReplyRow item={props.item as () => Item<"reply">} forwarding={props.forwarding} menu={props.menu} />;
     case "prompt":
       return <PromptRow item={props.item as () => PromptItem} />;
     case "clear":
@@ -372,30 +477,68 @@ export function Transcript(props: TranscriptProps) {
     get targets() { return props.forwardTargets; },
     command: createCommand(threadErrorText),
   };
-  const folded = () => props.items.filter(isFolded).length;
+  void loadHiddenMessages();
+  /** What a bubble's Copy said: shown a moment as one polite line, a failure until the next copy. */
+  const copyNotice = signal<"copied" | "failed" | null>(null);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  const deleting = signal<string | null>(null);
+  const deleteFailed = signal(false);
+  cleanup(() => {
+    if (copyTimer !== undefined) clearTimeout(copyTimer);
+  });
+  const menu: MessageMenuOwner = {
+    get botId() { return props.botId; },
+    get threadId() { return props.threadId; },
+    copy: (text) => {
+      if (copyTimer !== undefined) clearTimeout(copyTimer);
+      copyNotice.set(null);
+      void copyText(text).then((result) => {
+        // `requested`: the platform has not confirmed the clipboard took it, so no "Copied." (ADR-0055 D3).
+        if (result === "requested") return;
+        copyNotice.set(result === "failed" ? "failed" : "copied");
+        if (result === "written") copyTimer = setTimeout(() => copyNotice.set(null), 2000);
+      });
+    },
+    remove: (itemKey) => {
+      deleteFailed.set(false);
+      deleting.set(itemKey);
+    },
+  };
+  const confirmDelete = () => {
+    const itemKey = deleting();
+    if (itemKey === null) return;
+    void hideMessage(props.botId, props.threadId, itemKey).then(
+      () => deleting.set(null),
+      () => deleteFailed.set(true),
+    );
+  };
+  const shown = () => props.items.filter((item) => !((item.kind === "input" || item.kind === "reply") && isHidden(props.botId, props.threadId, item.key)));
+  const folded = () => shown().filter(isFolded).length;
   const unfolded = () => historyUnfolded(props.botId);
-  const visible = () => (unfolded() ? props.items : props.items.filter((item) => !isFolded(item)));
+  const visible = () => (unfolded() ? shown() : shown().filter((item) => !isFolded(item)));
   const widget = (id: string) =>
     visible().find((item): item is Item<"widget"> => item.kind === "widget" && item.id === id) ?? null;
   const detailItem = (itemKey: string) =>
     visible().find((item): item is DetailItem => (item.kind === "widget" || item.kind === "report") && item.key === itemKey) ?? null;
 
   const tabs = signal<ReadonlyMap<string, number>>(new Map());
-  // One confirmation for the whole conversation, kept in the store. Its item is derived from the request, so the two
-  // never disagree.
+  // One confirmation at a time, kept in the store; this transcript draws it only when one of its widgets asked (the
+  // centre and the right panel each hold a transcript). Its item is derived from the request, so the two never disagree.
+  const asked = signal(false);
   const askedItem = () => {
     const request = widgetConfirmation();
-    return request === null ? null : widget(request.widgetId);
+    return request === null || !asked() ? null : widget(request.widgetId);
   };
   // The store keeps the open documents (#2702 D11, the right panel's document tabs). Each leaves with its widget or
   // report, and all leave with this transcript. The one shown is the narrow window's `Sheet`.
   const expandedItem = () => {
     const detail = widgetDetail();
-    return detail === null || detail.botId !== props.botId ? null : detailItem(detail.itemKey);
+    return detail === null || detail.botId !== props.botId || detail.threadId !== props.threadId ? null : detailItem(detail.itemKey);
   };
   // The confirmation closes when its request clears, and returns focus to its Submit button if still mounted.
   let restoreConfirmationFocus: RestoreFocus | undefined;
   const closeConfirmation = () => {
+    asked.set(false);
     setWidgetConfirmation(null);
     const restore = restoreConfirmationFocus;
     restoreConfirmationFocus = undefined;
@@ -403,17 +546,19 @@ export function Transcript(props: TranscriptProps) {
   };
   // An item that a clear folds or the Host drops unmounts its overlay; its state goes too, so it does not reopen.
   effect(() => {
-    if (widgetConfirmation() !== null && askedItem() === null) untracked(closeConfirmation);
+    if (widgetConfirmation() === null) asked.set(false);
+    else if (asked() && askedItem() === null) untracked(closeConfirmation);
   });
   effect(() => {
-    const mine = docTabs().filter((doc) => doc.botId === props.botId);
+    const mine = docTabs().filter((doc) => doc.botId === props.botId && doc.threadId === props.threadId);
     const held = new Set(mine.filter((doc) => detailItem(doc.itemKey) !== null).map((doc) => doc.itemKey));
-    if (mine.length > held.size) untracked(() => pruneDocTabs(props.botId, (itemKey) => held.has(itemKey)));
+    if (mine.length > held.size) untracked(() => pruneDocTabs(props.botId, props.threadId, (itemKey) => held.has(itemKey)));
   });
+  // The documents stay with their thread, not with this transcript: a document shown in the right panel hides the
+  // right panel's thread, whose transcript then unmounts (the store forgets them when their thread tab or Bot goes).
   cleanup(() => {
     restoreConfirmationFocus = undefined;
-    setWidgetConfirmation(null);
-    dropWidgetDetail();
+    if (untracked(asked)) setWidgetConfirmation(null);
   });
 
   const submit = (id: string, submission: WidgetSubmission) =>
@@ -421,9 +566,10 @@ export function Transcript(props: TranscriptProps) {
   const owner: WidgetOwner = {
     tab: (id) => tabs().get(id) ?? 0,
     setTab: (id, tab) => tabs.update((current) => new Map(current).set(id, tab)),
-    expand: (itemKey, restoreFocus, tab) => openWidgetDetail(props.botId, itemKey, tab, restoreFocus),
+    expand: (itemKey, restoreFocus, tab) => openWidgetDetail(props.botId, props.threadId, itemKey, tab, restoreFocus),
     confirm: (request, restoreFocus) => {
       restoreConfirmationFocus = restoreFocus;
+      asked.set(true);
       setWidgetConfirmation(request);
     },
     submit,
@@ -448,6 +594,15 @@ export function Transcript(props: TranscriptProps) {
           </View>
         )}
       </If>
+      <If when={copyNotice()}>
+        {(notice) => (
+          <View testID="conv-copy-notice" role={notice() === "failed" ? "alert" : undefined} accessibilityLiveRegion="polite">
+            <Text class={notice() === "failed" ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+              {t(notice() === "failed" ? "message.copyFailed" : "message.copied")}
+            </Text>
+          </View>
+        )}
+      </If>
       <List
         testID="conv-transcript"
         role="list"
@@ -466,7 +621,7 @@ export function Transcript(props: TranscriptProps) {
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a
           // working Turn ends. Mounting per key and kind gives each row its own renderer and local state.
           <Each of={[item()]} key={(current) => `${current.key}:${current.kind}`}>
-            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} />}
+            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} menu={menu} />}
           </Each>
         )}
       </List>
@@ -487,6 +642,34 @@ export function Transcript(props: TranscriptProps) {
         }}
       </Each>
       <If when={expandedItem()}>{(item) => <WidgetDetailSheet item={item()} />}</If>
+      <Dialog
+        testID="conv-delete-dialog"
+        role="alertdialog"
+        open={deleting() !== null}
+        onOpenChange={(open) => {
+          if (!open) deleting.set(null);
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{t("message.deleteTitle")}</DialogTitle>
+          <DialogDescription>{t("message.deleteDescription")}</DialogDescription>
+        </DialogHeader>
+        <If when={deleteFailed()}>
+          <View role="alert" testID="conv-delete-error">
+            <Text class="text-xs text-destructive">{t("message.deleteFailed")}</Text>
+          </View>
+        </If>
+        <DialogFooter>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Button testID="conv-delete-cancel" variant="outline" onPress={() => deleting.set(null)}>
+              {t("common.cancel")}
+            </Button>
+            <Button testID="conv-delete-confirm" variant="destructive" onPress={confirmDelete}>
+              {t("message.deleteConfirm")}
+            </Button>
+          </View>
+        </DialogFooter>
+      </Dialog>
     </View>
   );
 }

@@ -63,12 +63,11 @@ function permissions(overrides: Partial<PermissionRulesView> = {}): PermissionRu
   return {
     revision: 0,
     productToolsets: [],
-    userToolsets: [{ id: "notes", botAdmitted: true }, { id: "scratch", botAdmitted: false }],
-    effects: { browser: false, desktop: false, cloudflare: false, watch: false },
-    rules: {
-      local: { userToolsets: "bot_selection", workspaceAccess: "bot_resources", effectTools: "allow", confirmationMode: "prompt", routineMutations: "allow", memoryMode: "inherit" },
-      cloud: { userToolsets: [], workspaceAccess: "read_only", effectTools: "refuse", confirmationMode: "refuse_typed", routineMutations: "refuse", memoryMode: "read_only" },
-    },
+    tools: [
+      { server: "agent-browser", tool: "agent_browser_open", family: "browser", toolsetId: "agent-browser", access: "write", defaultDecision: "allow", decision: "allow" },
+      { server: "agent-browser", tool: "agent_browser_snapshot", family: "browser", toolsetId: "agent-browser", access: "read", defaultDecision: "allow", decision: "deny" },
+      { server: "cua-driver", tool: "kill_app", family: "desktop", toolsetId: "cua-driver", access: "high-risk", defaultDecision: "allow", decision: "allow" },
+    ],
     ...overrides,
   };
 }
@@ -118,7 +117,7 @@ const sent = (calls: Call[], prefix: string) =>
   calls.filter((call) => call.method.startsWith(prefix) && !call.method.endsWith(".view") && call.method !== "connect.mcpCallLog");
 
 describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)", () => {
-  test("a build with no product account and no inbound MCP shows no Connect apps section and no web rules", async () => {
+  test("a build with no product account and no inbound MCP shows no Connect apps section and no built-in tools", async () => {
     const calls: Call[] = [];
     const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
     await app.waitUntil(() => calls.some((call) => call.method === "connect.view"));
@@ -127,7 +126,6 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:settings-page-connect")).toBe(false);
     await app.press("id:settings-nav-permissions");
     await app.waitFor("id:permissions-local");
-    expect(app.shows("id:permissions-cloud")).toBe(false);
     expect(app.shows("id:permissions-product")).toBe(false);
   });
 
@@ -287,6 +285,96 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitFor("id:settings-page-agents");
   });
 
+  test("the sidebar's usage line names the fullest AIs and opens a compact list that leads to Usage and AI accounts", async () => {
+    const calls: Call[] = [];
+    const fresh = usage({
+      runtimes: [
+        ...usage().runtimes,
+        {
+          runtimeId: "codex-2",
+          label: "ChatGPT",
+          fetchedAt: NOW,
+          usage: { kind: "available", plan: "Pro", rateLimited: false, windows: [{ id: "week", label: "Week", usedRatio: 0.82 }] },
+        },
+      ],
+    });
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: shell(calls, {
+        connect: () => PUBLIC_CONNECT,
+        usage: () => fresh,
+        answer: (method) => (method === "usage.refresh" ? fresh : null),
+      }),
+    });
+    await app.waitFor("id:usage-chip");
+    // The fullest first, one line each; the one near its limit is said in words too, never by colour alone.
+    expect(app.shows("id:usage-chip-codex-2 >> text:82%")).toBe(true);
+    expect(app.shows("id:usage-chip-codex-2 >> text:ChatGPT")).toBe(true);
+    expect(app.shows("id:usage-chip-claude >> text:42%")).toBe(true);
+    expect(app.shows("id:usage-chip-claude >> text:Claude Code")).toBe(true);
+    expect(app.layout("id:usage-chip-codex-2")!.y < app.layout("id:usage-chip-claude")!.y).toBe(true);
+    expect(calls.filter((call) => call.method === "usage.view")).toHaveLength(1);
+
+    await app.press("id:usage-chip");
+    await app.waitFor("id:usage-popover-claude");
+    expect(app.accessibility("id:usage-popover-claude")?.label).toMatch(/^Claude Code, 42%, resets in 1h 5\dm$/);
+    expect(app.shows("id:usage-popover-claude >> text:· Max")).toBe(true);
+    expect(app.shows("id:usage-popover-codex-signed-out")).toBe(true);
+    expect(app.accessibility("id:usage-popover-pi")?.label).toBe("Pi, —");
+    expect(app.shows("id:usage-popover-add-account >> text:Add another account")).toBe(true);
+
+    await app.press("id:usage-popover-refresh");
+    await app.waitUntil(() => calls.some((call) => call.method === "usage.refresh"));
+    expect(calls.find((call) => call.method === "usage.refresh")?.params).toEqual({ target: "all" });
+
+    // A signed-out AI leads to its sign-in; the list's foot leads to Usage.
+    await app.press("id:usage-popover-codex");
+    await app.waitFor("id:settings-page-agents");
+    await app.press("id:settings-back");
+    await app.press("id:usage-chip");
+    await app.press("id:usage-popover-details");
+    await app.waitFor("id:usage-page");
+    // Adding an account starts on AI accounts, where the person picks which AI.
+    await app.press("id:settings-back");
+    await app.press("id:usage-chip");
+    await app.press("id:usage-popover-add-account");
+    await app.waitFor("id:settings-page-agents");
+  });
+
+  test("moving between other pages reads no quota; entering Usage reads it once", async () => {
+    const calls: Call[] = [];
+    const app = await openSettingsPage(shell(calls, { connect: () => PUBLIC_CONNECT }));
+    await app.waitUntil(() => calls.some((call) => call.method === "usage.view"));
+    const reads = () => calls.filter((call) => call.method === "usage.view").length;
+    const before = reads();
+    for (const page of ["connectors", "permissions", "agents", "general"]) {
+      await app.press(`id:settings-nav-${page}`);
+      await app.waitFor(`id:settings-nav-${page}`);
+    }
+    await app.wait(50);
+    expect(reads()).toBe(before);
+    await app.press("id:settings-nav-usage");
+    await app.waitUntil(() => reads() === before + 1);
+    await app.press("id:settings-nav-general");
+    await app.wait(50);
+    expect(reads()).toBe(before + 1);
+  });
+
+  test("without any AI to report, the sidebar shows no usage line", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: shell(calls, { connect: () => PUBLIC_CONNECT, usage: () => usage({ runtimes: [] }) }),
+    });
+    await app.waitFor(`id:conv-bot-${BOT.id}`);
+    await app.waitUntil(() => calls.some((call) => call.method === "usage.view"));
+    expect(app.shows("id:usage-chip")).toBe(false);
+  });
+
   test("a product meter shows its rows and the billing link", async () => {
     const calls: Call[] = [];
     const app = await openSettingsPage(
@@ -315,21 +403,40 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("id:usage-billing")).toBe(true);
   });
 
-  test("web rules: locked rows have no control, a tool is opted in by revision, and a non-admitted tool cannot be", async () => {
+  test("a paired build lists its locked built-in tools and no separate web rules", async () => {
     const calls: Call[] = [];
-    let current = permissions({
-      productToolsets: [{
-        id: "acme-market", label: "Market data", source: "product", locked: true, readOnly: true, attachment: "all_bots",
-        servers: [{ name: "market", transport: "stdio", approveTools: ["quote"] }], allowedOrigins: ["local", "cloud"],
-      }],
-    });
     const app = await openSettingsPage(
       shell(calls, {
         connect: () => ({ account: { label: "Acme", status: { state: "connected", pairedAt: NOW, relayState: "connected" } }, inboundMcp: null }),
+        permissions: () => permissions({
+          productToolsets: [{
+            id: "acme-market", label: "Market data", source: "product", locked: true, readOnly: true, attachment: "all_bots",
+            servers: [{ name: "market", transport: "stdio", approveTools: ["quote"] }],
+          }],
+        }),
+      }),
+      "permissions",
+    );
+    await app.waitFor("id:permissions-product-acme-market");
+    expect(app.shows("id:permissions-product-acme-market >> text:Locked")).toBe(true);
+    expect(app.shows("id:permissions-local")).toBe(true);
+    expect(app.shows("text:From the Acme website")).toBe(false);
+    expect(sent(calls, "permissions.")).toEqual([]);
+  });
+
+  test("each tool's allow / ask / deny: plain names, the default shown when changed, and the default clears the override (#2856)", async () => {
+    const calls: Call[] = [];
+    let current = permissions();
+    const app = await openSettingsPage(
+      shell(calls, {
+        connect: () => PUBLIC_CONNECT,
         permissions: () => current,
         answer: (method, params) => {
-          if (method === "permissions.updateOrigin") {
-            current = permissions({ ...current, revision: current.revision + 1, rules: { ...current.rules, cloud: { ...current.rules.cloud, userToolsets: params.userToolsets } } });
+          if (method === "permissions.setToolDecision") {
+            const tools = (current.tools ?? []).map((row) =>
+              row.server === params.server && row.tool === params.tool ? { ...row, decision: params.decision ?? row.defaultDecision } : row,
+            );
+            current = permissions({ ...current, revision: current.revision + 1, tools });
             return { ok: true, view: current };
           }
           return null;
@@ -337,14 +444,23 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
       }),
       "permissions",
     );
-    await app.waitFor("id:permissions-cloud");
-    expect(app.shows("id:permissions-product-acme-market >> text:Locked")).toBe(true);
-    expect(app.shows("id:permissions-cloud-effects >> text:Locked")).toBe(true);
-    expect(app.accessibility("id:permissions-cloud-toolset-scratch")?.disabled).toBe(true);
-    await app.press("id:permissions-cloud-toolset-notes");
-    await app.waitUntil(() => app.accessibility("id:permissions-cloud-toolset-notes")?.checked === "true");
+    await app.waitFor("id:permissions-tools");
+    expect(app.shows("text:Open a web page")).toBe(true);
+    expect(app.shows("text:Changes things")).toBe(true);
+    expect(app.shows("text:Only looks · Default: Allow")).toBe(true);
+    expect(app.shows("text:Risky: it always asks you first")).toBe(true);
+    expect(app.shows("text:agent_browser_open")).toBe(false);
+
+    await app.press("id:permissions-tool-agent-browser-agent_browser_open-decision");
+    await app.press("text:Ask me each time");
+    await app.waitUntil(() => sent(calls, "permissions.").length === 1);
+    await app.waitFor("text:Changes things · Default: Allow");
+    await app.press("id:permissions-tool-agent-browser-agent_browser_snapshot-decision");
+    await app.press("text:Allow >> nth=1");
+    await app.waitUntil(() => sent(calls, "permissions.").length === 2);
     expect(sent(calls, "permissions.")).toEqual([
-      { method: "permissions.updateOrigin", params: { origin: "cloud", expectedRevision: 0, userToolsets: ["notes"] } },
+      { method: "permissions.setToolDecision", params: { expectedRevision: 0, server: "agent-browser", tool: "agent_browser_open", decision: "ask" } },
+      { method: "permissions.setToolDecision", params: { expectedRevision: 1, server: "agent-browser", tool: "agent_browser_snapshot", decision: null } },
     ]);
   });
 });

@@ -44,11 +44,18 @@ describe('typed home-busy decline code', () => {
 });
 
 describe('wire v7 decline vocabulary', () => {
-  it.each(['preparation_not_found', 'cloud_runtime_enforcement_unsupported'])(
-    'reads %s as a typed offer refusal', (code) => {
-      expect(readDeclineCode(code)).toEqual({ code });
-    },
-  );
+  it('round-trips a permanent reader session decline as a known code', () => {
+    const code = 'reader_session_unavailable';
+    const payload = { reason: 'Reader handoff is unavailable', retryable: false, code } as const;
+    const encoded = JSON.stringify(createEnvelope('task.decline', payload, { taskId: 'reader-task' }));
+    expect(decodeEnvelope(encoded).payload).toEqual(payload);
+    expect(readDeclineCode(code)).toEqual({ code });
+    expect(() => decodeEnvelope(wire({ ...payload, retryable: true }))).toThrow();
+  });
+
+  it('reads a missing preparation as a typed offer refusal', () => {
+    expect(readDeclineCode('preparation_not_found')).toEqual({ code: 'preparation_not_found' });
+  });
 
   it('bounds the display reason like task.fail: an over-long reason is truncated, never refused', () => {
     const decoded = decodeEnvelope(wire({ reason: 'x'.repeat(TASK_FAIL_REASON_MAX_BYTES + 1), code: 'offer_capability_missing' }));

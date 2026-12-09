@@ -49,6 +49,7 @@ outlives an invocation, no session map.
 Node migrates and provisions; the Worker serves. The SDK migrations, the H DDL, the `host_scope` table and the `host_projection` table (`hostProjectionDdl`) are created
 from Node before `wrangler dev` starts. The Worker never migrates. See [Operator provisioning](#operator-provisioning)
 for the scope and tenant rows used by the deployed Host.
+Provision a fresh H schema with the hosted store's v8 DDL. `HostedCollaborationStore` rejects older schemas and scope versions.
 
 ## Operator provisioning
 
@@ -62,8 +63,8 @@ node --import tsx src/operator-provision-cli.ts scope SCOPE --owner OWNER_ID --c
 node --import tsx src/operator-provision-cli.ts entitlement TENANT
 ```
 
-The config is a HostConfig JSON object with `models` containing the Bot execution templates; the owner is a human
-principal ID. The scope command also provisions its tenant entitlement and prints the owner session token exactly once
+The config is a `HostConfig` JSON object with `models` containing the Bot execution templates and an optional `dreaming`
+setting. The owner is a human principal ID. The scope command also provisions its tenant entitlement and prints the owner session token exactly once
 to stdout. Capture it privately. Running scope again rotates the token and invalidates the prior token. Both commands
 preserve existing entitlements; new tenants get the example limits (1 GB total, 100 MB per object, 1 MB inline,
 100 MB mailbox). Use a fresh tenant for each acceptance run.

@@ -1,6 +1,6 @@
 import { formatDate, t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
-import { appInfo, cleanup, resource, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, resource, signal, Text, View, type ViewRef } from "nsh";
 import type { ShellView } from "../../../../src/bridge/domains/shell.ts";
 import type { SupervisedHostState } from "../../../../src/bridge/protocol.ts";
 import { toBridgeCallError } from "../../bridge.ts";
@@ -14,7 +14,7 @@ import {
   runShellStartFresh,
   stateHintCount,
 } from "../../store.ts";
-import { Button, type ButtonVariant, Card, Collapsible, CollapsibleTrigger, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from "../../ui/index.ts";
+import { Button, type ButtonVariant, Card, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Spinner } from "../../ui/index.ts";
 
 /**
  * What the recovery block calls: the shell's bridge methods in the app ({@link LIVE_RECOVERY}), stand-ins in the
@@ -25,7 +25,7 @@ export interface RecoveryCalls {
   readonly restartHost: () => Promise<void>;
   readonly restore: () => Promise<unknown>;
   readonly startFresh: () => Promise<unknown>;
-  readonly exportDiagnostics: () => Promise<{ path: string }>;
+  readonly exportDiagnostics: () => Promise<{ path: string; inReports: boolean }>;
 }
 
 /** The app's recovery calls: `shell.state`, the supervised restart, `shell.restore`, `shell.startFresh`, the export. */
@@ -37,48 +37,43 @@ export const LIVE_RECOVERY: RecoveryCalls = {
   exportDiagnostics,
 };
 
-/** One `settings.exportDiagnostics` run at a time, with the path it wrote or the code it was refused with. */
+/**
+ * One Export problem report (`settings.exportDiagnostics`) at a time: where it went, in words (the Downloads folder or
+ * the app's own), or the code it was refused with. The path itself is never shown.
+ */
 function createDiagnosticsExport(exportCall: RecoveryCalls["exportDiagnostics"]) {
   const busy = signal(false);
-  const path = signal<string | null>(null);
+  const saved = signal<"reports" | "app" | null>(null);
   const errorCode = signal<string | null>(null);
   const run = async (disabled: boolean) => {
     if (busy() || disabled) {
       return;
     }
     busy.set(true);
-    path.set(null);
+    saved.set(null);
     errorCode.set(null);
     try {
       const out = await exportCall();
-      path.set(out.path);
+      saved.set(out.inReports ? "reports" : "app");
     } catch (error) {
       errorCode.set(toBridgeCallError(error).code);
     } finally {
       busy.set(false);
     }
   };
-  return { busy, path, errorCode, run };
+  return { busy, saved, errorCode, run };
 }
 
 type DiagnosticsExport = ReturnType<typeof createDiagnosticsExport>;
 
-/** The export's output path (a polite live region) or its refusal (`role="alert"`). */
+/** Where the report went, in words (a polite live region), or its refusal (`role="alert"`). */
 function DiagnosticsExportStatus(props: { testID: string; state: DiagnosticsExport }) {
   return (
     <>
-      <If when={props.state.path()}>
-        {(savedPath) => (
-          <View
-            testID={`${props.testID}-status`}
-            role="region"
-            accessibilityLiveRegion="polite"
-            accessible
-            accessibilityLabel={t("recovery.exported", { path: savedPath() })}
-          >
-            <View selectable>
-              <Text class="text-xs font-mono text-muted-foreground">{t("recovery.exported", { path: savedPath() })}</Text>
-            </View>
+      <If when={props.state.saved()}>
+        {(where) => (
+          <View testID={`${props.testID}-status`} accessibilityLiveRegion="polite">
+            <Text class="text-xs text-muted-foreground">{t(where() === "reports" ? "recovery.exportedReports" : "recovery.exportedApp")}</Text>
           </View>
         )}
       </If>
@@ -93,7 +88,7 @@ function DiagnosticsExportStatus(props: { testID: string; state: DiagnosticsExpo
   );
 }
 
-/** Triggers `settings.exportDiagnostics` and announces the output path via a polite live region. */
+/** Triggers `settings.exportDiagnostics` and says where the report went via a polite live region. */
 export function DiagnosticsExportButton(props: { testID: string; disabled?: boolean }) {
   const diagnostics = createDiagnosticsExport(exportDiagnostics);
   return (
@@ -120,7 +115,9 @@ export type RecoveryAction = "restore" | "startFresh" | "restart";
 
 /**
  * The actions in the order the screen shows them (and Tab reaches them). A refused store is fixed by the snapshot
- * of this version when there is one, else by starting fresh; a daemon halt is first tried again. A failed Host has
+ * of this version when there is one, else by starting fresh; a store another copy of the data holds the sign-in of
+ * (`storeNotBound`) only by starting fresh, since a snapshot of this copy is still refused; a daemon halt is first tried
+ * again. A failed Host has
  * exited after its restarts, and main offers restore and start fresh only while a Host is stopped.
  */
 export function recoveryActions(host: SupervisedHostState, snapshot: { readonly version: string; readonly at: string } | null): readonly RecoveryAction[] {
@@ -129,6 +126,9 @@ export function recoveryActions(host: SupervisedHostState, snapshot: { readonly 
   }
   if (host.state !== "stopped") {
     return [];
+  }
+  if (host.storeNotBound) {
+    return ["startFresh"];
   }
   if (host.storeRefused) {
     return snapshot !== null ? ["restore", "startFresh"] : ["startFresh"];
@@ -139,22 +139,10 @@ export function recoveryActions(host: SupervisedHostState, snapshot: { readonly 
 type StoppedHost = Extract<SupervisedHostState, { readonly state: "stopped" }>;
 type FailedHost = Extract<SupervisedHostState, { readonly state: "failed" }>;
 
-/** One label/value line of Technical details. */
-function DetailRow(props: { label: string; value: string; mono?: boolean; testID?: string }) {
-  return (
-    <View class="flex-row gap-3">
-      <Text class="text-xs w-28 shrink-0 text-muted-foreground">{props.label}</Text>
-      <View testID={props.testID} selectable class="flex-1 min-w-0">
-        <Text class={props.mono ? "text-xs font-mono text-foreground" : "text-xs text-foreground"}>{props.value}</Text>
-      </View>
-    </View>
-  );
-}
-
 /**
  * The recovery block of the whole-window Host state screen (#2701) while the Host is stopped or failed: the "Your
- * data is safe" note, one primary action with the others as links (primary → Start fresh… → Export diagnostics), the
- * confirmations, and Technical details, the one place that names the Host, its store check and its reason. Renders
+ * data is safe" note, one primary action with the others as links (primary → Start over… → Export problem report)
+ * and the confirmations. It names no Host, state, store, version or path: those go into the problem report. Renders
  * nothing while the Host runs, starts or restarts. `host` is the state it answers and `calls` what its presses run.
  */
 export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: RecoveryCalls }) {
@@ -188,7 +176,6 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
   const confirmAction = signal<"restore" | "startFresh" | null>(null);
   const recoveryError = signal<{ action: "restore" | "startFresh"; code: string } | null>(null);
   const restarting = signal(false);
-  const detailsOpen = signal(false);
   const diagnostics = createDiagnosticsExport(props.calls.exportDiagnostics);
   let restoreTrigger: ViewRef | undefined;
   let restoreCancelButton: ViewRef | undefined;
@@ -233,7 +220,7 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
   const actionLabel = (action: RecoveryAction): string => {
     if (action === "restore") {
       const kept = snapshot();
-      return kept ? t("recovery.restoreSnapshot", { date: formatDate(kept.at), version: kept.version }) : "";
+      return kept ? t("recovery.restoreSnapshot", { date: formatDate(kept.at) }) : "";
     }
     return action === "startFresh" ? t("recovery.startFresh") : t("recovery.tryAgain");
   };
@@ -266,15 +253,6 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
     if (first === "restore") return t("recovery.dataSafeRestore");
     if (first === "startFresh") return t("recovery.dataSafeFresh");
     return t("recovery.dataSafeRetry");
-  };
-
-  const snapshotDetail = (): string => {
-    const view = shellView();
-    if (view?.restore) return t("recovery.detail.snapshotKept", { date: formatDate(view.restore.at), version: view.restore.version });
-    if (view?.restoreError) return t("recovery.detail.snapshotUnreadable", { error: view.restoreError });
-    const code = shellViewError();
-    if (code !== null) return t("recovery.detail.snapshotUnreadable", { error: code });
-    return snapshotPending() ? t("recovery.snapshotLoading") : t("recovery.detail.snapshotNone");
   };
 
   return (
@@ -335,30 +313,6 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
             )}
           </If>
 
-          <Card size="xs">
-            <Collapsible
-              open={detailsOpen()}
-              trigger={<CollapsibleTrigger testID="recovery-details" open={detailsOpen()} onOpenChange={(next) => detailsOpen.set(next)}>{t("recovery.details")}</CollapsibleTrigger>}
-            >
-              <View class="gap-2 border-t border-border pt-2">
-              <DetailRow label={t("recovery.detail.version")} value={appInfo().version ?? "—"} />
-              <DetailRow label={t("recovery.detail.state")} value={host().state} mono />
-              <If when={stoppedHost()}>
-                {(stopped) => (
-                  <>
-                    <DetailRow
-                      label={t("recovery.detail.storeCheck")}
-                      value={stopped().storeRefused ? t("recovery.detail.storeCheckRefused") : t("recovery.detail.storeCheckPassed")}
-                    />
-                    <DetailRow label={t("recovery.detail.snapshot")} value={snapshotDetail()} />
-                  </>
-                )}
-              </If>
-              <DetailRow testID="recovery-details-reason" label={t("recovery.detail.reason")} value={host().reason} mono />
-              </View>
-            </Collapsible>
-          </Card>
-
           <Dialog
             testID="recovery-restore-dialog"
             open={confirmAction() === "restore"}
@@ -376,7 +330,7 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
               <If when={snapshot()}>
                 {(shot) => (
                   <DialogDescription>
-                    {t("recovery.confirmRestoreDetail", { date: formatDate(shot().at), version: shot().version })}
+                    {t("recovery.confirmRestoreDetail", { date: formatDate(shot().at) })}
                   </DialogDescription>
                 )}
               </If>
@@ -421,6 +375,11 @@ export function RecoveryPanel(props: { host: SupervisedHostState | null; calls: 
               <DialogTitle>{t("recovery.confirmFresh")}</DialogTitle>
               <DialogDescription>{t("recovery.confirmFreshDetail")}</DialogDescription>
             </DialogHeader>
+            <If when={props.host?.state === "stopped" && props.host.storeNotBound === true}>
+              <Text testID="recovery-start-fresh-other-copy" class="text-xs text-muted-foreground">
+                {t("recovery.otherCopyKeepsFiles")}
+              </Text>
+            </If>
             <Text class="text-xs text-muted-foreground">{t("recovery.keepsKeys")}</Text>
             <DialogFooter>
               <Button

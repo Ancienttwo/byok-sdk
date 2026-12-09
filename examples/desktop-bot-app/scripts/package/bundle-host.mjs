@@ -7,7 +7,7 @@
 //   node scripts/package/bundle-host.mjs --format cjs|sea   (writes dist/host/)
 //
 // The assets of macOS and Windows include the Agent memory helper, built with
-// `bun run --filter @byok-sdk/client build:agent-memory-helper` (Go). SEA_NODE
+// `bun run --filter @byok-sdk/client build:agent-memory-helper` from verified native inputs. SEA_NODE
 // names the official Node binary a SEA is made from (default: this Node); some
 // package-manager builds omit the SEA fuse.
 import { execFileSync } from 'node:child_process';
@@ -35,7 +35,7 @@ export async function bundleHost({ format, outDir }) {
   if (format !== 'cjs' && format !== 'sea') throw new Error(`Host bundle format must be cjs or sea, not ${JSON.stringify(format)}`);
   await copySdkPackagingAssets({ outDir, platform: process.platform, arch: process.arch }).catch(error => {
     if (error.code !== 'ENOENT' || !String(error.path).includes('agent-memory-fs')) throw error;
-    throw new Error('The Agent memory helper is not built: run `bun run --filter @byok-sdk/client build:agent-memory-helper` (needs Go) once, then build:host again', { cause: error });
+    throw new Error('The Agent memory helper is not built: run `bun run --filter @byok-sdk/client build:agent-memory-helper` with verified native inputs, then build:host again', { cause: error });
   });
   return buildHostExecutable({ entry: path.join(root, 'src', 'host', 'supervise.ts'), format, executable: path.join(outDir, hostFile(format)) });
 }

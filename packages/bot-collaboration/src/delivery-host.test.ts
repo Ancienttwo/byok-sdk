@@ -8,6 +8,7 @@ import { tenantId } from '@byok-sdk/core';
 import { HostLedger } from '@byok-sdk/server/execution-core';
 import { openHost, type TestHost } from '@byok-sdk/example-host-execution-core/test-support';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type AgentMessageInput, type BotOptions } from './host';
 import { inboundKey, type ChannelPort, type InboundMessage } from './channel';
 import { channelContract } from './channel-contract';
@@ -55,7 +56,7 @@ async function openDeliveryHost(port: ChannelPort, rest: Partial<BotOptions> = {
   const fixture: TestHost = await openHost({ externalCore: true, ledgerOptions: botLedgerOptions, adapter, consume: (wake, signal) => bot.consume(wake, signal),
     agentMessage: { consume: async input => { received.push(input); return bot.consumeMessage(input); } } });
   const base = template(fixture.deviceId);
-  const options: BotOptions = { botId: 'main', execution: { ...base,
+  const options: BotOptions = { ...testProviderOptions(), botId: 'main', execution: { ...base,
     agentMessageContext: { destinationBinding: 'owner', freshnessCursor: 'delivery' }, payload: { ...base.payload,
       messageEgress: { mode: 'required', contract: 'conversation-turn/v1', contentType: 'text/markdown', maxBytes: 65536 } } },
     connector: { start: () => {} }, now: () => now, dreaming: false,
@@ -123,12 +124,13 @@ channelContract('Host delivery outbox with an external fake ChannelPort', openDe
 let h: Harness | undefined;
 afterEach(async () => { await h?.close(); h = undefined; });
 
-it('resumes a blocked inbound and replies through its original route after the model returns', async () => {
+it('resumes a blocked inbound and replies through its original route after the coordinator template returns', async () => {
   const send = vi.fn<ChannelPort['send']>(async () => ({ result: 'accepted', platformMessageId: 'resumed' }));
   h = await openDeliveryHost({ send });
   await h.bot.setModels({ spare: h.options.execution });
   const message = inbound(), root = (await h.bot.receive(message)).id!;
-  expect(h.bot.snapshot().turns[root]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable model: default' });
+  expect(h.bot.snapshot().turns[root]).toMatchObject({ status: 'blocked', blockedReason: 'Unavailable coordinator model: default' });
+  expect(h.bot.core.intent(root)).toBeUndefined();
   expect(h.bot.snapshot().channel!.inbounds[inboundKey(message)]!.reply?.token).toBe('secret-in1');
   await h.bot.setModels({ default: h.options.execution });
   await h.finish(root);
@@ -362,32 +364,45 @@ it('lets a late verified echo stop a readback-authorized pending retry before it
   expect(h.rows()[0]).toMatchObject({ state: 'accepted', attempts: 1 });
 });
 
-it('delivers the final message, card summary and question through the received reply route', async () => {
+it('delivers the final message and question through the received main reply route, and only structured needs_you notices for executor threads (ADR-057 D10 R9)', async () => {
   const send = vi.fn<ChannelPort['send']>(async input => ({ result: 'accepted', platformMessageId: `platform-${input.deliveryId}` }));
-  h = await openDeliveryHost({ send });
+  const threadLink = (threadId: string) => `app://thread/${threadId}`;
+  h = await openDeliveryHost({ send }, { channel: { port: { send }, self: { fake: ['own-bot'] }, sendTimeoutMs: 10, threadLink } });
   const root = (await h.bot.receive(inbound('actions', h.options.now!() + 600_000))).id!;
   await h.finish(root, {
-    confirmable_action: [{ action: 'send_message', summary: 'Confirm this external message', draft: { text: 'Unapproved draft body' } }],
     ask_user: { question: 'Which account should receive it?', answerKind: 'text' },
   });
   const state = h.bot.snapshot();
-  const card = Object.values(state.cards)[0]!, question = Object.values(state.questions)[0]!;
-  expect(card).toMatchObject({ state: 'pending', action: { draft: { text: 'Unapproved draft body' } } });
+  const question = Object.values(state.questions)[0]!;
   expect(question.value.question).toBe('Which account should receive it?');
   expect(h.received).toHaveLength(1);
   const final = h.received[0]!;
-  const deliveries = h.rows();
-  expect(deliveries).toHaveLength(3);
-  expect(deliveries).toEqual(expect.arrayContaining([
+  expect(h.rows()).toHaveLength(2);
+  expect(h.rows()).toEqual(expect.arrayContaining([
     expect.objectContaining({ messageId: final.payload.messageId, body: final.payload.body, state: 'accepted' }),
-    expect.objectContaining({ messageId: `card:${card.id}`, body: 'Confirm this external message', state: 'accepted' }),
     expect.objectContaining({ messageId: `question:${question.id}`, body: 'Which account should receive it?', state: 'accepted' }),
   ]));
-  expect(deliveries.find(row => row.messageId === `card:${card.id}`)!.body).not.toBe('Unapproved draft body');
-  expect(send).toHaveBeenCalledTimes(3);
+  expect(send).toHaveBeenCalledTimes(2);
   for (const [input] of send.mock.calls) {
     expect(input.route).toMatchObject({ kind: 'reply', channel: 'fake', inboundId: 'actions', token: 'secret-actions' });
   }
+
+  // Executor thread: normal reply is suppressed; confirmable_action triggers one structured needs_you notice without leaking draft text.
+  await h.bot.enablePushRoute(conversation, 'fake', 'target');
+  const work = await h.bot.openThread('main', { requestId: 'work', title: 'Send message' });
+  const exec = await h.bot.input('exec-card', 'Draft the email', { threadId: work });
+  await h.finish(exec, {
+    confirmable_action: [{ action: 'send_message', summary: 'Confirm this external message', draft: { text: 'Unapproved draft body' } }],
+  });
+  const card = Object.values(h.bot.snapshot().cards)[0]!;
+  expect(card).toMatchObject({ state: 'pending', action: { draft: { text: 'Unapproved draft body' } } });
+  const noticeDelivery = h.rows().find(row => row.messageId === `needs-you:${exec}`)!;
+  expect(noticeDelivery).toMatchObject({
+    state: 'accepted',
+    notice: { threadId: work, title: 'Send message', reason: 'card', link: threadLink(work) },
+  });
+  expect(noticeDelivery.body).not.toContain('Unapproved draft body');
+  expect(send).toHaveBeenCalledTimes(3);
 });
 
 it('delivers a real room speech post to its group reply route and sends nothing for pass', async () => {

@@ -44,6 +44,7 @@
 --   deploy/sql/0040_wire_v7.sql (tenant-first task_steer_refusal; byok_wire_epoch, the store's one-row wire epoch, which like the migration ledger belongs to no tenant; one-executor check on task)
 --   deploy/sql/0041_wire_v8.sql (single claimed executor column and harness presence inventory)
 --   deploy/sql/0042_wire_v9.sql (wire epoch 9 on an empty store; no new table or key)
+--   deploy/sql/0043_device_presence_runtime_unavailable.sql (nullable runtime_unavailable array on device_presence; no new table or key)
 --
 -- Every migration must be claimed here. `check-deploy-sql-order` enforces that
 -- the moment this file exists, and the friction is the point: a new table has
@@ -1295,6 +1296,18 @@ BEGIN
       AND conname = 'task_claimed_executor_present' AND contype = 'c')
     OR (SELECT epoch FROM byok_wire_epoch WHERE singleton) IS DISTINCT FROM 9 THEN
     RAISE EXCEPTION 'wire v9 store shape is incomplete';
+  END IF;
+END $$;
+
+-- 0043 keeps each device's last runtime_unavailable list beside its harness
+-- inventory: a nullable jsonb array, checked by its shape constraint.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+      AND table_name = 'device_presence' AND column_name = 'runtime_unavailable' AND data_type = 'jsonb' AND is_nullable = 'YES')
+    OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'device_presence'::regclass
+      AND conname = 'device_presence_runtime_unavailable_shape' AND contype = 'c') THEN
+    RAISE EXCEPTION 'control-plane invariants ran without complete 0043_device_presence_runtime_unavailable.sql: device_presence.runtime_unavailable or its shape check missing';
   END IF;
 END $$;
 

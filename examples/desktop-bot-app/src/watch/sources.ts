@@ -16,7 +16,7 @@
  * next table and the owner updates the Worker (D4). Nothing guesses holidays.
  */
 import { jsonNumberPullChannel, type WatchSourceBinding } from '@byok-sdk/watch-worker';
-import type { WatchCatalog } from '@byok-sdk/protocol/watch';
+import { watchManagedSecrets, type WatchCatalog } from '@byok-sdk/protocol/watch';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'] as const;
 
@@ -51,5 +51,5 @@ export const WATCH_SOURCES: readonly WatchSourceBinding[] = [fxRate];
 /** The catalog the Host loads: the descriptors of {@link WATCH_SOURCES}. */
 export const WATCH_CATALOG: WatchCatalog = WATCH_SOURCES.map(source => source.descriptor);
 
-/** Every data-source secret the catalog names, in catalog order. */
-export const WATCH_SOURCE_SECRETS: readonly string[] = [...new Set(WATCH_CATALOG.flatMap(source => source.secrets))];
+/** Every Worker secret custody may manage across the catalog (required secrets + optional rotation slots), in catalog order. */
+export const WATCH_SOURCE_SECRETS: readonly string[] = [...new Set(WATCH_CATALOG.flatMap(watchManagedSecrets))];

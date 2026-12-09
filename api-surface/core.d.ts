@@ -112,6 +112,7 @@
 //   PresenceHintInput -> dist/presence.d.ts
 //   PresenceLevel -> dist/presence.d.ts
 //   PresenceRuntimeCapabilities -> dist/presence.d.ts
+//   PresenceRuntimeUnavailableFact -> dist/presence.d.ts
 //   PresenceStore -> dist/presence.d.ts
 //   Principal -> dist/principals.d.ts
 //   ProviderProvisioningExpectedProfile -> dist/sealed-provider-secret.d.ts
@@ -125,6 +126,7 @@
 //   SKILL_PACK_FORBIDDEN_FIELDS -> dist/skill-pack.d.ts
 //   SKILL_PACK_MANIFEST_SCHEMA_ID -> dist/skill-pack.d.ts
 //   SKILL_PACK_MAX_BYTES -> dist/skill-pack.d.ts
+//   SKILL_PACK_MAX_FILES -> dist/skill-pack.d.ts
 //   STORAGE_ERROR_CODES -> dist/quota.d.ts
 //   STORAGE_ERROR_HTTP_STATUS -> dist/quota.d.ts
 //   SealingPublicJwk -> dist/sealed-provider-secret.d.ts
@@ -194,6 +196,7 @@
 //   deviceProofCanonicalClaims -> dist/attestation.d.ts
 //   deviceProofSigningInput -> dist/attestation.d.ts
 //   freezePresenceHarnessFact -> dist/presence.d.ts
+//   freezePresenceRuntimeUnavailable -> dist/presence.d.ts
 //   hasCapability -> dist/capabilities.d.ts
 //   isCanonicalTimestamp -> dist/time.d.ts
 //   isContentHash -> dist/blob.d.ts
@@ -989,15 +992,15 @@ export { BOARD_STATUSES, isLegalBoardTransition, } from './board.js';
 export type { BoardClaimInput, BoardItem, BoardItemInput, BoardListQuery, BoardPage, BoardStatus, BoardStatusUpdateInput, BoardStore, BoardUnclaimInput, } from './board.js';
 export { TRUTH_RECORD_KINDS } from './truth.js';
 export type { SnapshotWriteInput, TerminalWriteInput, TruthBodyRef, TruthManifestEntry, TruthManifestQuery, TruthRecord, TruthRecordKind, TruthRecordSelector, TruthStore, } from './truth.js';
-export { freezePresenceHarnessFact, PRESENCE_LEVELS } from './presence.js';
-export type { PresenceHint, PresenceHintInput, PresenceLevel, PresenceRuntimeCapabilities, PresenceHarnessFact, PresenceStore, TenantReadinessDevice, TenantReadinessPresence, TenantReadiness, } from './presence.js';
+export { freezePresenceHarnessFact, freezePresenceRuntimeUnavailable, PRESENCE_LEVELS } from './presence.js';
+export type { PresenceHint, PresenceHintInput, PresenceLevel, PresenceRuntimeCapabilities, PresenceHarnessFact, PresenceRuntimeUnavailableFact, PresenceStore, TenantReadinessDevice, TenantReadinessPresence, TenantReadiness, } from './presence.js';
 export { CONTENT_HASH_PATTERN, OBJECT_KEY_PREFIX_PATTERN, contentHash, isContentHash, isLegalObjectTransition, objectKeyPrefix, tenantObjectKey, } from './blob.js';
 export type { ContentHash, ObjectCommitInput, ObjectKeyPrefix, ObjectListQuery, ObjectManifestEntry, ObjectManifestInput, ObjectReference, ObjectReferenceInput, ObjectState, ObjectStore, } from './blob.js';
 export { STORAGE_ERROR_CODES, STORAGE_ERROR_HTTP_STATUS, } from './quota.js';
 export type { QuotaStore, StorageErrorCode, StorageFinalizeInput, StorageFinalizeResult, StorageReservation, StorageReservationInput, StorageReservationState, StorageStatus, StorageWriteKind, StorageWritePosture, TenantStorageEntitlement, TenantStorageEntitlementInput, TenantStorageUsage, } from './quota.js';
 export { CAPABILITY_NAME_PATTERN, CapabilityDeclarationSchema, assertCapability, hasCapability, parseCapabilityDeclaration, } from './capabilities.js';
 export type { CapabilityDeclaration } from './capabilities.js';
-export { SKILL_PACK_ENTRY_PATH, SKILL_PACK_FILE_MAX_BYTES, SKILL_PACK_FILE_PATH_PATTERN, SKILL_PACK_FORBIDDEN_FIELDS, SKILL_PACK_MANIFEST_SCHEMA_ID, SKILL_PACK_MAX_BYTES, checkSkillPackEntry, checkSkillPackFileContent, checkSkillPackManifest, isSkillPackPathSafe, parseSkillFrontmatter, parseSkillPackManifest, skillPackContentHashInput, } from './skill-pack.js';
+export { SKILL_PACK_ENTRY_PATH, SKILL_PACK_FILE_MAX_BYTES, SKILL_PACK_FILE_PATH_PATTERN, SKILL_PACK_FORBIDDEN_FIELDS, SKILL_PACK_MANIFEST_SCHEMA_ID, SKILL_PACK_MAX_BYTES, SKILL_PACK_MAX_FILES, checkSkillPackEntry, checkSkillPackFileContent, checkSkillPackManifest, isSkillPackPathSafe, parseSkillFrontmatter, parseSkillPackManifest, skillPackContentHashInput, } from './skill-pack.js';
 export type { SkillPackCheck, SkillPackFile, SkillPackFileContent, SkillPackListQuery, SkillPackManifest, SkillPackPublishInput, SkillPackStore, } from './skill-pack.js';
 export { CORE_STORE_NAMES } from './stores.js';
 export type { Clock, CoreStoreName, CoreStores, MutableClock } from './stores.js';
@@ -1150,6 +1153,7 @@ export interface PresenceRuntimeCapabilities {
     readonly effort: boolean;
     readonly serviceTier?: boolean;
     readonly serviceTierFallback?: boolean;
+    readonly accounts?: boolean;
     readonly byokProviderId?: string;
     readonly isolation?: {
         readonly userInstructions?: boolean;
@@ -1165,6 +1169,7 @@ export interface PresenceHarnessFact {
     readonly id: string;
     readonly version?: string;
     readonly authPresent?: boolean;
+    readonly readerResourceFolders?: boolean;
     readonly capabilities: PresenceRuntimeCapabilities;
     readonly versionPolicy?: {
         readonly state: 'allow' | 'block';
@@ -1172,6 +1177,12 @@ export interface PresenceHarnessFact {
     };
 }
 export declare function freezePresenceHarnessFact(runtime: PresenceHarnessFact): PresenceHarnessFact;
+export interface PresenceRuntimeUnavailableFact {
+    readonly id: string;
+    readonly cause: string;
+    readonly retryable: boolean;
+}
+export declare function freezePresenceRuntimeUnavailable(entries: readonly PresenceRuntimeUnavailableFact[]): readonly PresenceRuntimeUnavailableFact[];
 export interface TenantReadinessPresence {
     readonly level: PresenceLevel;
     readonly detail?: string;
@@ -1179,6 +1190,7 @@ export interface TenantReadinessPresence {
     readonly clientVersion?: string;
     readonly protocolVersions?: readonly number[];
     readonly harnesses?: readonly PresenceHarnessFact[];
+    readonly runtimeUnavailable?: readonly PresenceRuntimeUnavailableFact[];
     readonly observedAt: string;
     readonly expiresAt: string;
 }
@@ -1206,6 +1218,7 @@ export interface PresenceHint {
     readonly clientVersion?: string;
     readonly protocolVersions?: readonly number[];
     readonly harnesses?: readonly PresenceHarnessFact[];
+    readonly runtimeUnavailable?: readonly PresenceRuntimeUnavailableFact[];
     readonly observedAt: string;
     readonly expiresAt: string;
 }
@@ -1217,6 +1230,7 @@ export interface PresenceHintInput {
     readonly clientVersion?: string;
     readonly protocolVersions?: readonly number[];
     readonly harnesses?: readonly PresenceHarnessFact[];
+    readonly runtimeUnavailable?: readonly PresenceRuntimeUnavailableFact[];
     readonly ttlMs: number;
     readonly minimumIntervalMs: number;
 }
@@ -1912,7 +1926,8 @@ export declare const SKILL_PACK_MANIFEST_SCHEMA_ID = "byok-skill-pack-v1";
 export declare const SKILL_PACK_FILE_PATH_PATTERN: RegExp;
 export declare const SKILL_PACK_ENTRY_PATH = "SKILL.md";
 export declare const SKILL_PACK_FILE_MAX_BYTES = 262144;
-export declare const SKILL_PACK_MAX_BYTES = 1048576;
+export declare const SKILL_PACK_MAX_BYTES = 4194304;
+export declare const SKILL_PACK_MAX_FILES = 128;
 export declare const SKILL_PACK_FORBIDDEN_FIELDS: readonly ['exec', 'command', 'entrypoint', 'run', 'script', 'shell', 'env', 'environment', 'credential', 'credentials', 'secret', 'secrets', 'token', 'apiKey', 'api_key', 'allowedTools', 'allowed-tools', 'hooks', 'preinstall', 'postinstall'];
 // support
 export declare const SkillPackFileSchema: z.ZodObject<{
@@ -1966,6 +1981,7 @@ export declare function checkSkillPackFileContent(declared: SkillPackFile, obser
 export interface SkillFrontmatter {
     readonly name: string;
     readonly description: string;
+    readonly license?: string;
 }
 export declare function parseSkillFrontmatter(text: string): SkillFrontmatter;
 export declare function checkSkillPackEntry(manifest: SkillPackManifest, entryText: string): SkillPackCheck;

@@ -1,59 +1,96 @@
 /**
- * The `byok-effects-runner` role (ADR-058 D5): one process is one browser or desktop session. The Host spawns
- * `<host executable> [entry] byok-effects-runner` with no further argument and talks JSON lines: its messages on
- * stdin, the runner's on stdout, diagnostics on stderr. The first line is `open`; the runner starts the backend and
- * answers `ready` or `refused`. Then `run` cards arrive one at a time, `abort` stops the current run before its next
- * step, and `close` or stdin EOF (the Host is gone) closes the backend session explicitly before the runner exits.
+ * The `byok-effects-runner` role (ADR-058 D3):
+ * 1. With no arguments: runs one isolated browser (`agent-browser`) or desktop (`cua-driver`) session process.
+ *    Speaks JSON lines on stdin/stdout: `open` -> `ready` | `refused`; `call` -> optional `authorize` / `authorization`
+ *    round-trip -> `result`; `abort` cancels an in-flight call; `close` or stdin EOF closes the backend cleanly.
+ * 2. With `mcp <browser|desktop> <serverUrl> [contextFile]`: serves the controlled stdio MCP proxy mounted via
+ *    `DaemonConfig.hostReservedToolsets` and `readerToolsetDefaults`.
  */
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
-import { EFFECTS_RUNNER_COMMAND, runnerToHostSchema, type RunnerToHost, type SessionConfig } from '../protocol.ts';
+import {
+  EFFECTS_MCP_SUBCOMMAND, EFFECTS_RUNNER_COMMAND, runnerToHostSchema,
+  type RunnerToHost, type SessionConfig,
+} from '../protocol.ts';
 import { startBrowserSession } from './browser.ts';
 import { startDesktopSession } from './desktop.ts';
-import { RunEngine, type SessionRunner } from './run.ts';
-import { diagnostic, type StartRefusal } from './session.ts';
+import { diagnostic, type CallAuthorizationRequest, type EffectSession, type StartRefusal } from './session.ts';
 
-/** The longest line the Host sends: a run carries one draft of at most 16 KiB. */
-const HOST_LINE_MAX_BYTES = 64 * 1024;
+/** Longest stdin line the runner accepts from the Host. */
+const HOST_LINE_MAX_BYTES = 128 * 1024;
 
-const path = z.string().min(1).max(4_096);
+const filePath = z.string().min(1).max(4_096);
 const sessionConfigSchema = z.discriminatedUnion('backend', [
   z.strictObject({
-    backend: z.literal('agent-browser'), executable: path, chromeExecutable: path, session: z.string().min(1).max(64),
-    profileDir: path, stateDir: path, runtimeDir: path,
+    backend: z.literal('agent-browser'),
+    executable: filePath,
+    chromeExecutable: filePath,
+    session: z.string().min(1).max(64),
+    profileDir: filePath,
+    stateDir: filePath,
+    runtimeDir: filePath,
   }),
-  z.strictObject({ backend: z.literal('agent-desktop'), executable: path, stateDir: path }),
+  z.strictObject({
+    backend: z.literal('cua-driver'),
+    executable: filePath,
+    stateDir: filePath,
+  }),
 ]) satisfies z.ZodType<SessionConfig>;
-/** The wire envelope of `HostToRunner`; a draft is checked against its closed JSON schema by the run engine. */
+
 const hostToRunnerSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('open'), config: sessionConfigSchema }),
-  z.strictObject({ type: z.literal('run'), runId: z.string().min(1).max(128), action: z.enum(['browser_run', 'desktop_run']), draft: z.unknown() }),
-  z.strictObject({ type: z.literal('abort'), runId: z.string().min(1).max(128) }),
+  z.strictObject({
+    type: z.literal('call'),
+    callId: z.string().min(1).max(128),
+    tool: z.string().min(1).max(128),
+    arguments: z.record(z.string(), z.unknown()),
+    grants: z.array(z.string().max(256)).max(1024),
+  }),
+  z.strictObject({
+    type: z.literal('authorization'),
+    callId: z.string().min(1).max(128),
+    approved: z.boolean(),
+    reason: z.string().max(1000).optional(),
+  }),
+  z.strictObject({ type: z.literal('abort'), callId: z.string().min(1).max(128) }),
   z.strictObject({ type: z.literal('close') }),
 ]);
 type Incoming = z.infer<typeof hostToRunnerSchema>;
 
-async function openSession(config: SessionConfig): Promise<SessionRunner | StartRefusal> {
-  if (config.backend === 'agent-browser') {
-    const browser = await startBrowserSession(config);
-    return 'code' in browser ? browser : new RunEngine(browser);
-  }
-  const desktop = await startDesktopSession(config);
-  return 'code' in desktop ? desktop : new RunEngine(desktop);
+export interface RunnerOptions {
+  /** Replaces every backend call's deadline; tests use it to reach a timeout without waiting the production budget. */
+  readonly toolTimeoutMs?: number;
+}
+
+async function openSession(config: SessionConfig, options: RunnerOptions): Promise<EffectSession | StartRefusal> {
+  return config.backend === 'agent-browser'
+    ? startBrowserSession(config, process.platform, options.toolTimeoutMs)
+    : startDesktopSession(config, process.platform, options.toolTimeoutMs);
 }
 
 function send(message: RunnerToHost): void {
-  // The runner's own output is held to the Host's schema, so a bound it misses fails here and not in the Host.
   process.stdout.write(`${JSON.stringify(runnerToHostSchema.parse(message))}\n`);
 }
 
-/** Runs the role on the arguments after the command; resolves to the exit code once the session is closed. */
-export async function runEffectsRunner(args: readonly string[]): Promise<number> {
-  // Everything travels on stdin, so an argument can only be a mistake or an attempt to steer the session.
+interface ActiveCall {
+  readonly callId: string;
+  readonly controller: AbortController;
+  resolveAuth?: (verdict: { readonly approved: boolean; readonly reason?: string }) => void;
+  done: Promise<void>;
+}
+
+/** Runs either the controlled MCP proxy (`mcp ...`) or one isolated session (no arguments). */
+export async function runEffectsRunner(args: readonly string[], options: RunnerOptions = {}): Promise<number> {
+  if (args[0] === EFFECTS_MCP_SUBCOMMAND) {
+    // Loaded lazily so the isolated session runner never imports client-package MCP helpers.
+    const { runEffectsMcpProxy } = await import('./mcp-proxy.ts');
+    return runEffectsMcpProxy(args.slice(1));
+  }
   if (args.length !== 0) {
     diagnostic(`${EFFECTS_RUNNER_COMMAND} takes no arguments`);
     return 2;
   }
+
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })[Symbol.asyncIterator]();
   const next = async (): Promise<Incoming | 'eof' | 'invalid'> => {
     const line = await lines.next();
@@ -73,7 +110,8 @@ export async function runEffectsRunner(args: readonly string[]): Promise<number>
     diagnostic('the first message must be open');
     return 1;
   }
-  const session = await openSession(first.config).catch((error: Error): StartRefusal => {
+
+  const session = await openSession(first.config, options).catch((error: Error): StartRefusal => {
     diagnostic(`backend start failed: ${error.message}`);
     return { code: 'backend_failed', message: 'the backend could not be started' };
   });
@@ -83,8 +121,17 @@ export async function runEffectsRunner(args: readonly string[]): Promise<number>
   }
   send({ type: 'ready', backend: session.backend, backendVersion: session.backendVersion });
 
-  let current: { readonly runId: string; aborted: boolean; done: Promise<void> } | undefined;
+  let current: ActiveCall | undefined;
   let exitCode = 0;
+
+  const cancelCurrent = (reason: string) => {
+    if (current === undefined) return;
+    current.controller.abort();
+    const resolveAuth = current.resolveAuth;
+    current.resolveAuth = undefined;
+    resolveAuth?.({ approved: false, reason });
+  };
+
   for (;;) {
     const message = await next();
     if (message === 'eof' || message === 'invalid' || message.type === 'close') {
@@ -98,28 +145,54 @@ export async function runEffectsRunner(args: readonly string[]): Promise<number>
       diagnostic('the session is already open');
       continue;
     }
+    if (message.type === 'authorization') {
+      if (current?.callId === message.callId && current.resolveAuth !== undefined) {
+        const resolve = current.resolveAuth;
+        current.resolveAuth = undefined;
+        resolve({ approved: message.approved, ...(message.reason === undefined ? {} : { reason: message.reason }) });
+      }
+      continue;
+    }
     if (message.type === 'abort') {
-      if (current?.runId === message.runId) current.aborted = true;
+      if (current?.callId === message.callId) cancelCurrent('Tool call was cancelled');
       continue;
     }
     if (current !== undefined) {
-      // The Host serialises cards per session; a second card while one runs is a Host bug, not something to queue.
-      diagnostic(`run ${message.runId} arrived while ${current.runId} runs; ignored`);
+      diagnostic(`call ${message.callId} arrived while ${current.callId} runs; ignored`);
       continue;
     }
-    // A draft of the other action fails its closed schema in the engine, as `invalid_draft`.
-    const run: { readonly runId: string; aborted: boolean; done: Promise<void> } = { runId: message.runId, aborted: false, done: Promise.resolve() };
-    run.done = session.run(message.runId, message.draft, { aborted: () => run.aborted })
-      .then(report => send({ type: 'report', report }))
-      .catch((error: Error) => diagnostic(`run ${run.runId} produced no report: ${error.message}`))
-      .finally(() => { current = undefined; });
-    current = run;
+
+    const controller = new AbortController();
+    const active: ActiveCall = { callId: message.callId, controller, done: Promise.resolve() };
+    const requestAuthorization = (request: CallAuthorizationRequest) => {
+      if (controller.signal.aborted) return Promise.resolve({ approved: false, reason: 'Tool call was cancelled' });
+      return new Promise<{ readonly approved: boolean; readonly reason?: string }>(resolve => {
+        active.resolveAuth = resolve;
+        send({
+          type: 'authorize',
+          callId: message.callId,
+          ...(request.grantScope === undefined ? {} : { grantScope: request.grantScope }),
+          target: request.target,
+          highRisk: request.highRisk,
+          summary: request.summary,
+        });
+      });
+    };
+
+    active.done = session.call(message.callId, message.tool, message.arguments, message.grants, {
+      signal: controller.signal,
+      requestAuthorization,
+    })
+      .then(result => send({ type: 'result', result }))
+      .catch((error: Error) => diagnostic(`call ${active.callId} produced no result: ${error.message}`))
+      .finally(() => {
+        if (current === active) current = undefined;
+      });
+    current = active;
   }
-  // Closing (or a Host that went away) stops the current run before its next step; then the backend session closes.
-  if (current !== undefined) {
-    current.aborted = true;
-    await current.done.catch(() => undefined);
-  }
+
+  cancelCurrent('Session closed');
+  if (current !== undefined) await current.done.catch(() => undefined);
   await session.close();
   return exitCode;
 }

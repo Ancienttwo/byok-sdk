@@ -23,7 +23,8 @@ async function scoped(...turns: Turn[]): Promise<string> {
     seedCollaboration(state);
     Object.assign(state.turns.t1!, { status: 'succeeded', conclusion: 'succeeded', reported: true });
     delete state.questions.q1; delete state.cards.c1;
-    for (const turn of turns) state.turns[turn.id] = turn;
+    const thread = state.threads[mainThreadId('main')]!;
+    for (const turn of turns) state.turns[turn.id] = { ...turn, ordinal: ++thread.lastTurnOrdinal };
   });
   await store().bindDevice(scope, 'device');
   return scope;
@@ -97,7 +98,10 @@ describe.skipIf(POSTGRES_URL === undefined)('H intent compaction on real Postgre
   it('keeps an intent that the K8 veto refuses, and the whole call writes nothing', async () => {
     // `k2` is concluded in its intent row, but the sync has not reported its Turn yet.
     const scope = await settled();
-    await store().seed(scope, state => { state.turns.k2 = turn('k2'); });
+    await store().seed(scope, state => {
+      const thread = state.threads[mainThreadId('main')]!;
+      state.turns.k2 = turn('k2', { ordinal: ++thread.lastTurnOrdinal });
+    });
     await freeze(scope, 'k2');
     await conclude(scope, 'k2');
     const stored = await store().dump(scope);

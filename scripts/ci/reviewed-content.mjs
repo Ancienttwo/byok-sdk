@@ -210,6 +210,8 @@ const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
     dependencies: Object.freeze({
       // #2714 (ADR-058 D8): the pure-JS, BSD-3-Clause JPEG decoder the effects runner normalises screenshots with.
       'jpeg-js': '0.4.4',
+      // #2896: the pure-JS, BSD-3-Clause TOML parser Settings › Tools reads Codex's config.toml with.
+      'smol-toml': '1.9.1',
     }),
     devDependencies: Object.freeze({
       // #2704: the ISC Lucide SVGs the app's icons are copied from (NSH ships only files inside the app); never bundled.
@@ -413,7 +415,14 @@ export function verifyReviewedContent(path, { base, cwd = process.cwd(), workspa
   const beforeText = execFileSync('git', ['show', `${base}:${path}`], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const afterText = readFileSync(resolve(cwd, path), 'utf8');
   if (path === '.gitattributes') {
-    throw new Error('Reviewed CI mapping required: .gitattributes changes need a new reviewed mapping');
+    const helperRoot = 'packages/client/native/agent-memory-fs/';
+    const rules = files => files.map(file => `${helperRoot}${file} text eol=lf\n`).join('');
+    const before = rules(['*.go', 'go.mod']);
+    const after = rules(['**/*.rs', '*.toml', 'Cargo.lock']);
+    if (!beforeText.includes(before) || beforeText.replace(before, after) !== afterText) {
+      throw new Error('Reviewed CI mapping required: .gitattributes changes need a new reviewed mapping');
+    }
+    return { dirs: [] };
   }
   if (path === '.node-version') {
     // #702: every CI and release setup-node step reads this pin. Admit only one

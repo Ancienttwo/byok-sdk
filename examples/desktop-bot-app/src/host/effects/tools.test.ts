@@ -5,7 +5,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readTarballFiles } from './tar.ts';
-import { agentBrowserPackage, agentDesktopFiles, atLeast, EffectsTools, type ToolsOptions } from './tools.ts';
+import { agentBrowserPackage, cuaDriverArchive, atLeast, EffectsTools, type ToolsOptions } from './tools.ts';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -73,13 +73,29 @@ function registry(packages: Record<string, Published>) {
 const BROWSER_PACKAGE: Record<string, Published> = {
   '@agent-browser/cli-darwin-arm64': { version: '0.46.1', files: { 'package/package.json': '{}', 'package/bin/agent-browser': 'native agent-browser' } },
 };
-const DESKTOP_PACKAGE: Record<string, Published> = {
-  'agent-desktop': { version: '1.4.0', files: {
-    'package/bin/agent-desktop-darwin-arm64': 'native agent-desktop',
-    'package/bin/agent-desktop-macos-helper-darwin-arm64': 'helper',
-    'package/bin/agent-desktop-linux-x64': 'linux build',
-  } },
-};
+function driverRelease(published: Published) {
+  const { version } = published;
+  const archive = cuaDriverArchive('darwin', 'arm64', version)!;
+  const tag = `cua-driver-rs-v${version}`;
+  const bytes = tarball(published.files);
+  const digest = published.integrity ?? `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+  const download = `https://github.com/trycua/cua/releases/download/${tag}/${archive.name}`;
+  const requests: string[] = [];
+  const fetch: typeof globalThis.fetch = async input => {
+    const url = String(input);
+    requests.push(url);
+    if (url === 'https://api.github.com/repos/trycua/cua/releases?per_page=100') {
+      return Response.json([
+        { draft: false, tag_name: 'nightly-cua-driver-rs-v0.99.0', assets: [] },
+        { draft: false, prerelease: true, tag_name: tag, assets: [{ name: archive.name, digest }] },
+      ]);
+    }
+    return url === download ? new Response(bytes) : new Response('not found', { status: 404 });
+  };
+  return { fetch, requests };
+}
+
+const DESKTOP_RELEASE: Published = { version: '0.73.0', files: { 'cua-driver': 'native Cua Driver', 'other': 'ignored' } };
 
 /** `agent-browser install` as the Host runs it: Chrome for Testing lands under `$HOME/.agent-browser/browsers`. */
 const fakeInstall: NonNullable<ToolsOptions['run']> = async (file, args, options) => {
@@ -129,27 +145,30 @@ it('installs the browser programs: the platform package checked against its inte
   expect(again.installed('browser')).toEqual(installed);
 });
 
-it('installs the desktop program with its helper beside it, as the package postinstall does', async () => {
-  const { root, instance } = await tools(DESKTOP_PACKAGE);
+it('installs only the Cua Driver executable from a verified stable release', async () => {
+  const release = driverRelease(DESKTOP_RELEASE);
+  const { root, instance } = await tools({}, { fetch: release.fetch });
   const installed = await instance.ensure('desktop');
-  expect(installed.agentDesktop).toBe(path.join(root, 'desktop', 'agent-desktop'));
-  expect((await readdir(path.join(root, 'desktop'))).sort()).toEqual(['agent-desktop', 'agent-desktop-macos-helper', 'installed.json']);
+  expect(installed.cuaDriver).toBe(path.join(root, 'desktop', 'cua-driver'));
+  expect(await readFile(installed.cuaDriver, 'utf8')).toBe('native Cua Driver');
+  expect((await readdir(path.join(root, 'desktop'))).sort()).toEqual(['cua-driver', 'installed.json']);
 });
 
 it.each([
-  { name: 'an integrity mismatch', packages: { 'agent-desktop': { ...DESKTOP_PACKAGE['agent-desktop']!, integrity: `sha512-${Buffer.alloc(64).toString('base64')}` } }, error: 'does not match its registry integrity' },
-  { name: 'a version under the floor', packages: { 'agent-desktop': { ...DESKTOP_PACKAGE['agent-desktop']!, version: '1.3.9' } }, error: 'older than the 1.4.0' },
-  { name: 'a package without the platform binary', packages: { 'agent-desktop': { version: '1.5.0', files: { 'package/bin/agent-desktop-linux-x64': 'x' } } }, error: 'has no package/bin/agent-desktop-darwin-arm64' },
-  { name: 'no registry', packages: {}, error: 'answered 404' },
-] as { name: string; packages: Record<string, Published>; error: string }[])('fails the install on $name and leaves nothing behind; the next ensure tries again', async ({ packages, error }) => {
-  const { root, instance, requests } = await tools(packages);
+  { name: 'an integrity mismatch', published: { ...DESKTOP_RELEASE, integrity: `sha256:${'0'.repeat(64)}` }, error: 'does not match its release digest' },
+  { name: 'a missing digest', published: { ...DESKTOP_RELEASE, integrity: '' }, error: 'has no SHA-256' },
+  { name: 'a version under the floor', published: { ...DESKTOP_RELEASE, version: '0.72.9' }, error: 'older than the 0.73.0' },
+  { name: 'an archive without the executable', published: { ...DESKTOP_RELEASE, files: { other: 'x' } }, error: 'has no cua-driver' },
+])('fails the install on $name and leaves nothing behind; the next ensure tries again', async ({ published, error }) => {
+  const release = driverRelease(published);
+  const { root, instance } = await tools({}, { fetch: release.fetch });
   await expect(instance.ensure('desktop')).rejects.toThrow(error);
   expect(instance.state('desktop')).toBe('failed');
   expect(instance.installed('desktop')).toBeUndefined();
   expect(await readdir(root)).toEqual([]);
-  const before = requests.length;
+  const before = release.requests.length;
   await expect(instance.ensure('desktop')).rejects.toThrow(error);
-  expect(requests.length).toBeGreaterThan(before);
+  expect(release.requests.length).toBeGreaterThan(before);
 });
 
 it('fails the browser install when Chrome for Testing did not arrive, and prepare only logs it', async () => {
@@ -163,10 +182,10 @@ it('fails the browser install when Chrome for Testing did not arrive, and prepar
 });
 
 it('ignores an install without a complete installed.json, and reports a platform the programs are not published for', async () => {
-  const { root, instance } = await tools(DESKTOP_PACKAGE);
+  const { root, instance } = await tools({});
   await mkdir(path.join(root, 'desktop'), { recursive: true });
-  await writeFile(path.join(root, 'desktop', 'agent-desktop'), 'half');
-  await writeFile(path.join(root, 'desktop', 'installed.json'), JSON.stringify({ schemaVersion: 1, version: '1.4.0', files: { agentDesktop: '../escape' } }));
+  await writeFile(path.join(root, 'desktop', 'cua-driver'), 'half');
+  await writeFile(path.join(root, 'desktop', 'installed.json'), JSON.stringify({ schemaVersion: 1, version: '0.73.0', files: { cuaDriver: '../escape' } }));
   await instance.load();
   expect(instance.state('desktop')).toBe('missing');
 
@@ -178,7 +197,9 @@ it('ignores an install without a complete installed.json, and reports a platform
 it('names each platform package and compares versions as a floor', () => {
   expect(agentBrowserPackage('linux', 'x64', 'musl')).toEqual({ name: '@agent-browser/cli-linux-x64-musl', file: 'package/bin/agent-browser' });
   expect(agentBrowserPackage('win32', 'arm64', 'glibc')).toEqual({ name: '@agent-browser/cli-win32-x64-msvc', file: 'package/bin/agent-browser.exe' });
-  expect(agentDesktopFiles('win32', 'arm64')).toEqual([{ from: 'package/bin/agent-desktop-win32-arm64.exe', to: 'agent-desktop.exe' }]);
+  expect(cuaDriverArchive('win32', 'arm64', '0.73.0')).toEqual({
+    name: 'cua-driver-rs-0.73.0-windows-arm64-binary.zip', files: ['cua-driver.exe', 'cua-driver-uia.exe'],
+  });
   expect(agentBrowserPackage('linux', 'ia32', 'glibc')).toBeUndefined();
   expect(atLeast('0.45.0', '0.45.0')).toBe(true);
   expect(atLeast('0.100.0', '0.45.0')).toBe(true);

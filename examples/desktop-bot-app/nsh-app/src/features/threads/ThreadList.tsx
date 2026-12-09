@@ -2,7 +2,7 @@ import { formatAgo, formatNumber, t, tCount } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { ThreadGroup, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { groupOpen, openThread, setGroupOpen } from "../../store.ts";
-import { detailText, statusText, threadBotName, threadLabel, threadName } from "./copy.ts";
+import { detailText, statusText, threadBotName, threadFacts, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
 import { Collapsible, CollapsibleTrigger, Icon, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
 
@@ -73,11 +73,14 @@ function rowDescription(thread: ThreadSummary, withBot: boolean): string {
 
 /**
  * One thread: its status icon, the title with how long ago it last changed (and the blue unread dot while it is ready
- * for review), the latest status under it, then what hangs off it (the Bot's todo progress, pending approvals) on a
- * branch line below. The row's accessible label says all of it in words.
+ * for review or `main` has a reply not seen yet), the latest status under it, then what hangs off it (the Bot's todo
+ * progress, pending approvals, which AI works on it, that it started over or changed the Bot's memory) on a branch line
+ * below. The row's accessible label says all of it in words.
  */
 function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
-  const facts = () => props.thread.progress !== undefined || props.thread.approvals > 0;
+  const notes = () => threadFacts(props.thread);
+  const facts = () => props.thread.progress !== undefined || props.thread.approvals > 0 || notes().length > 0;
+  const unread = () => props.thread.status === "ready_for_review" || props.thread.unread === true;
   return (
     <Item
       size="sm"
@@ -94,7 +97,7 @@ function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
             <ItemTitle>{threadName(props.thread)}</ItemTitle>
           </View>
           <Text accessibilityElementsHidden class="shrink-0 text-xs text-muted-foreground">{formatAgo(props.thread.at)}</Text>
-          <If when={props.thread.status === "ready_for_review"}>
+          <If when={unread()}>
             <View testID={`thread-row-${props.thread.id}-unread`} accessibilityElementsHidden class="size-2 rounded-full bg-status-unread" />
           </If>
         </View>
@@ -117,6 +120,11 @@ function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
                 <Icon name="circle-alert" class="size-3.5 text-status-attention" />
                 <Text class="text-xs text-muted-foreground">{tCount("threads.approvals", props.thread.approvals)}</Text>
               </View>
+            </If>
+            <If when={notes().length > 0}>
+              <Text testID={`thread-row-${props.thread.id}-facts`} class="min-w-0 flex-1 text-xs text-muted-foreground truncate">
+                {notes().join(" · ")}
+              </Text>
             </If>
           </View>
         </If>

@@ -111,7 +111,7 @@ describe("Threads › Routines and Suggested, and Edit Bot's Act on its own (#27
     expect(calls.filter((entry) => entry.method === "routine.list").length).toBeGreaterThan(reads);
   });
 
-  test("an observing Bot's suggestions list under Routines; Act on its own is Edit Bot's and saves with Done", async () => {
+  test("an observing Bot's suggestions list under Routines; Act on its own is in the Bot's settings and saves at once", async () => {
     const calls: Call[] = [];
     let autonomy: BotAutonomyView["autonomy"] = "observe";
     const shell = profileShell(calls, () => [], () => ({
@@ -136,18 +136,14 @@ describe("Threads › Routines and Suggested, and Edit Bot's Act on its own (#27
 
     await app.press("id:inspector-tab-library");
     await app.press("id:inspector-edit-bot");
-    await app.waitFor("id:conv-profile-autonomy-switch");
-    await app.waitUntil(() => app.accessibility("id:conv-profile-autonomy-switch")?.checked === "false");
+    await app.waitFor("id:bot-settings-autonomy-switch");
+    await app.waitUntil(() => app.accessibility("id:bot-settings-autonomy-switch")?.checked === "false");
     expect(app.shows("text:/in the Threads tab\\.$/")).toBe(true);
-    await app.press("id:conv-profile-autonomy-switch");
-    expect(app.accessibility("id:conv-profile-autonomy-switch")?.checked).toBe("true");
-    // A draft: nothing reaches the Host until Done.
-    expect(calls.some((entry) => entry.method === "bot.setAutonomy")).toBe(false);
-    await app.press("id:conv-profile-save");
-    await app.waitFor("id:conv-profile", { state: "gone" });
+    // Settings save as they change: the switch reaches the Host at once, with no Done.
+    await app.press("id:bot-settings-autonomy-switch");
+    expect(app.accessibility("id:bot-settings-autonomy-switch")?.checked).toBe("true");
+    await app.waitUntil(() => calls.some((entry) => entry.method === "bot.setAutonomy"));
     expect(calls.filter((entry) => entry.method === "bot.setAutonomy").map((entry) => entry.params)).toEqual([{ botId: "writer", autonomy: "auto" }]);
-    const saved = calls.findIndex((entry) => entry.method === "bot.save");
-    expect(saved).toBeGreaterThanOrEqual(0);
-    expect(saved).toBeLessThan(calls.findIndex((entry) => entry.method === "bot.setAutonomy"));
+    expect(calls.some((entry) => entry.method === "bot.save")).toBe(false);
   });
 });

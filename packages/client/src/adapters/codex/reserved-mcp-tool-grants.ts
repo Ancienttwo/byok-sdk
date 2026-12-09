@@ -20,6 +20,7 @@ export function withCodexMcpToolGrants(
   params: JsonRecord,
   taskServers: readonly string[],
   hostApprovals: Readonly<Record<string, readonly string[]>> = {},
+  mediatedMcpServers?: ReadonlySet<string>,
 ): JsonRecord {
   const helpers = Object.entries(SDK_RESERVED_MCP_TOOL_NAMES).filter(([name]) => taskServers.includes(name));
   const hosts = Object.entries(hostApprovals);
@@ -45,6 +46,8 @@ export function withCodexMcpToolGrants(
         reason: `codex thread config omitted injected MCP server: ${name}`,
       });
     }
+    // The gateway lists and authorizes the approved and unclassified tools on these servers.
+    if (Object.hasOwn(hostApprovals, name) && mediatedMcpServers?.has(name)) continue;
     const configuredTools = server.tools as Record<string, JsonRecord> | undefined;
     servers[name] = {
       ...server,

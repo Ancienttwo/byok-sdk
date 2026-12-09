@@ -21,11 +21,11 @@ transaction. The transaction holds the state change, the command record and the 
 - The caller passes the scope that the authenticated product user owns. A request for another scope is
   a `scope_mismatch` conflict.
 - A scope row of an unknown store version is refused before any write. `read()` refuses it too.
-- The store builds every command port itself, from the scope's Host config (`host(scope)`: the model templates and the
-  read-only toolsets, L's `models` and `readOnlyToolsets`), as L `commitOwner` and `applyOutcome` build them (#793 S9):
+- The store builds every command port itself, from the scope's Host config (`host(scope)`: the model templates, L's
+  `models`), as L `commitOwner` and `applyOutcome` build them (#793 S9):
   `updatePersona`, `teamBot`, the outcome's `manage`, and the push route ports with `{ channel: true }`. A model template
   carries the device that a new Bot runs on, so each scope has its own config. `commit`, `receive`, `consume` and `finish`
-  take the Host clock, not ports. The sync reads its model names and read-only toolsets from the same config.
+  take the Host clock, not ports. The sync reads its model names from the same config.
 - Each `sync` and each Bot routine command first re-projects the config's templates onto the scope's Bots with K8
   `applyModels`, as L's construction and `setModels` do (#1358). A Bot keeps its device, and its agentRef follows its
   profile revision. A Bot whose model is not in the config keeps its stored template, and its Turns block with
@@ -178,8 +178,8 @@ and a terminal committed through the store also project an immediately due scope
 
 User Turns use the shared K8 `userFirst` rule and autonomous set: they overtake unsubmitted routine,
 bot_request and dream intents in their Agent FIFO. Submitted work keeps its order. The submitter applies the shared K8
-`admitDeviceSlot` rule as L does: with `deviceConcurrency` (default 8, in the submitter options) slots per device and
-scope, a row that is not user-source leaves one slot free, and a row with no slot waits as a FIFO head with no backoff. A
+`admitDeviceSlot` rule as L does: with `deviceConcurrency` (default 16, in the submitter options) slots per device and
+scope, a row that is not a `main`-thread Turn leaves one slot free, and a row with no slot waits as a FIFO head with no backoff. A
 row holds a slot once it is tried and has delivery or attempt evidence. Dream records live in one `dream_state` row per scope,
 read and written in the same transaction as its intents. `store.migrate()` creates the table; it no longer
 moves frame dreams into it, so a store with frame dreams runs v0.41.0 `migrate()` first (#1669).
@@ -938,8 +938,8 @@ message consumer tests (`messages.test.ts`, `retention.test.ts`) build `hostedMe
   (`new HostedCollaborationStore(pool, schema, { host })`), and `migrate()` creates the H tables there. The SDK tables come from
   the `@byok-sdk/cloud-dataplane` migrations (`migrate(pool, migrationsDir())`), in the same database or another one.
   No path assumes one atomic commit across the two (see Database). A scope row of an unknown store version is refused.
-- **Host config.** `host(scope)` resolves to the scope's model templates (each with the user's own device) and read-only
-  toolsets, as L's `models` and `readOnlyToolsets`. Every store over one schema must be built with the same `host`. It
+- **Host config.** `host(scope)` resolves to the scope's model templates (each with the user's own device), as L's `models`.
+  Every store over one schema must be built with the same `host`. It
   returns a Promise, so a product reads the one scope's record when it is asked. Each store method awaits it once and
   never while it holds a connection, so the product may read it from the store's own pool.
 - **Object storage.** The SDK stores need an S3-compatible endpoint: `objectStorage` with `endpoint`, `bucket`,

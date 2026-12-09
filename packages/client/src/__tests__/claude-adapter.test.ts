@@ -433,6 +433,30 @@ describe('ClaudeAdapter against the fake-claude fixture', () => {
     })).rejects.toThrow(/persistent session cannot change its explicit selection/);
   });
 
+  it('detects a native gateway login and launches device-default with the CLI model and effort', async () => {
+    const status = { loggedIn: true, authMethod: 'api_key', apiKeySource: 'apiKeyHelper' };
+    vi.stubEnv('FAKE_CLAUDE_AUTH_STATUS', JSON.stringify(status));
+    const launches: string[][] = [];
+    const adapter = new ClaudeAdapter({
+      resolveBin: () => ({ command: FIXTURE_PATH, source: 'path' }),
+      spawnFn: ((command: string, args: string[], options: object) => {
+        launches.push(args);
+        return realSpawn(command, args, options);
+      }) as never,
+    });
+    try {
+      await expect(adapter.detect()).resolves.toMatchObject({ kind: 'available', authPresent: true, subscriptionAuth: false });
+      const session = await startAdapter(adapter, baseTask, await makeCtx({ ...process.env }));
+      openSessions.push(session);
+      expect((await takeTurn(session)).at(-1)).toEqual({ type: 'turn_end' });
+      expect(launches).toHaveLength(1);
+      expect(launches[0]).not.toContain('--model');
+      expect(launches[0]).not.toContain('--effort');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     { loggedIn: true, authMethod: 'api_key', apiKeySource: 'apiKeyHelper' },
     { loggedIn: true, authMethod: 'bedrock', apiProvider: 'bedrock' },

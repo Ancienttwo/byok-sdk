@@ -1,15 +1,16 @@
-import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemorySelection, type AgentRef, type ResultSchema,
+import { BOT_TURN_OUTCOME_CONTRACT, BotTurnOutcomeSchemaError, type AgentMemorySelection, type AgentRef, type HostOfferPlainPayload, type ResultSchema, type SessionSelection,
   type TaskOfferSealedPayload, type TaskSealing } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core/canonical';
-import { json, type SealedRoutineRef, type Turn } from './turn.js';
-import { BOT_REPLY_MAX_BYTES, type IntentFacts, type Publish } from './delegation.js';
+import { json, stampTurnEnded, turnIntentKey, type Budget, type SealedRoutineRef, type Turn, type TurnFailure } from './turn.js';
+import { BOT_REPLY_MAX_BYTES, releaseRootBudget, reserveRootBudget, settleRootBudget, type IntentFacts, type Publish } from './delegation.js';
 import { CurrentRequestTooLargeError } from './history.js';
-import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices } from './schema.js';
+import { outcomeSchema, promptActions, type ContextBot, type ContextRoutine, type ContextState, type CheckedOffer, type DraftChoices, type ProviderSummary } from './schema.js';
 import { botTurnInstruction, type BotHistoryState, type ContextTurn, type InstructionLimits } from './context.js';
-import { admitBotToolsets, inactive } from './team.js';
+import { inactive } from './team.js';
 import { publishSettled, seatSettled, type RoomMessage, type Seat } from './rooms.js';
 import { isAutonomous } from './priority.js';
 import { botWatchContext, type WatchContext } from './watches.js';
+import { isMainThread, type SessionResetReason, type ThreadOverviewMeta } from './threads.js';
 
 /**
  * The per-Turn step of a Host sync as a pure rule (#793 D2b Q2). L and H run the same step, so a frozen offer is the same in both.
@@ -26,6 +27,14 @@ export interface FreezeExecution {
   readonly agentMessageContext?: { readonly freshnessCursor?: string };
   readonly payload: { readonly requiredToolsets?: readonly string[]; readonly messageEgress?: { readonly maxBytes: number };
     readonly agentMemory?: AgentMemorySelection;
+    readonly agentMemoryCommit?: HostOfferPlainPayload['agentMemoryCommit'];
+    readonly coordinator?: true;
+    readonly preparation?: unknown;
+    /**
+     * The Host's base instruction, which follows K8's role prompt in every frozen Bot Turn instruction (`withHostInstruction`).
+     * The Host admits only text here (`checkHostInstructions`).
+     */
+    readonly instruction?: unknown;
     /** Read only by a sealed routine freeze, which needs the Agent its template is sealed for. */
     readonly agentRef?: { readonly agentId: string; readonly profileRevision: string } };
 }
@@ -58,8 +67,18 @@ export interface SyncState<E extends FreezeExecution> extends ContextState, BotH
       readonly request: { readonly payload: { readonly agentRef: { readonly profileRevision: string } } } }>;
   };
   schemas: Record<string, ResultSchema>; audit: string[];
-  /** The K8 `sequence` counter. A concluded intent stamps its Turn's `endSeq` from it (ADR-057 D6). */
+  /** Per-root budgets (ADR-041 §6.2), updated on execution reserve/settle when present. */
+  budgets?: Record<string, Budget>;
+  /** The K8 `sequence` counter. Every terminal path stamps `endSeq` from it (ADR-057 D9). */
   sequence: number;
+}
+/** Observed execution timing/cost of one generation of a Turn's K4 intent (ADR-041 §6.2). */
+export interface ExecutionUsageFact {
+  readonly taskId: string;
+  readonly durationMs?: number;
+  readonly cost?: number;
+  readonly startedAt?: number;
+  readonly endedAt?: number;
 }
 /** Store facts by Turn id. */
 /**
@@ -82,6 +101,8 @@ export interface SyncFacts extends Pick<IntentFacts, 'intent'> {
    * The store writes the execution row with the intent, so an intent always has one.
    */
   executionStarted(turnId: string): boolean;
+  /** Typed decline code of the current execution, when it ended before claim. */
+  declineCode?: IntentFacts['declineCode'];
   /** Preparation error from the K4 intent, when the store exposes it. */
   preparationError?(turnId: string): string | undefined;
   /**
@@ -100,12 +121,25 @@ export interface SyncFacts extends Pick<IntentFacts, 'intent'> {
    * Absent: no Bot has a submitted dream.
    */
   dreamHold?(botId: string): number | undefined;
+  /** Host clock timestamp when the current execution generation started, for live root-budget duration reserve. */
+  executionStartedAt?(turnId: string): number | undefined;
+  /** Observed duration/cost across all started execution generations of this Turn's intent (ADR-041 §6.2). */
+  executionUsages?(turnId: string): readonly ExecutionUsageFact[];
+  /** Structured failure fact from a terminal `task.fail` envelope (ADR-057 D9). */
+  failure?(turnId: string): TurnFailure | undefined;
+  /** Reader-attributed agent home memory paths from the terminal envelope (ADR-057 D9). */
+  memoryWarning?(turnId: string): readonly string[] | undefined;
 }
 export interface SyncOptions<R extends ContextRoutine> {
   now: number;
   /** The model names of the Host's execution templates. */
   models: readonly string[];
-  readOnlyToolsets: readonly string[];
+  /** ADR-057 D5 / ADR-064 D4: available provider template keys (<= PROVIDER_ENUM_MAX). Empty omits `open_thread`/`retarget_thread`. */
+  providers?: readonly string[];
+  /** ADR-057 D2 / ADR-064 D4: Host-supplied provider summaries included in coordinator `main` ContextPack. */
+  providerSummaries?: readonly ProviderSummary[];
+  /** ADR-057 D7: per-thread status and summary facts for `main`'s `threads` overview. */
+  threadOverviewMeta?: Readonly<Record<string, ThreadOverviewMeta>>;
   limits: InstructionLimits;
   /** History mode: a Bot Turn freezes only with its history from the external authority, read before this transaction. */
   historyMode: boolean;
@@ -136,6 +170,11 @@ export interface SyncOptions<R extends ContextRoutine> {
    * guidance and, while connected, the `watch_*` branches. Absent: the Host has no watches.
    */
   watch?: WatchContext;
+  /**
+   * Capability (ADR-066 D4): whether the Turn's provider can still run on another account of the same AI after its
+   * account ran out of quota. Absent: a quota failure ends the Turn.
+   */
+  anotherAccount?(turn: Turn): boolean;
 }
 /**
  * What the store writes for one Turn:
@@ -171,21 +210,64 @@ function blockTurn(state: Pick<SyncState<FreezeExecution>, 'team'>, turn: Turn, 
   turn.status = 'blocked'; turn.blockedReason = reason;
 }
 
+/** Host-resolved execution after provider and coordinator admission. */
+export type ResolveTurnExecution<E extends FreezeExecution> = (turn: Turn) => {
+  execution: E; provider?: string; session?: SessionSelection; sessionReset?: SessionResetReason;
+  /** ADR-066 D4: the account the thread's offer runs on (null: the runtime's default sign-in). */
+  account?: string | null;
+} | { reason: string };
+
 /** Syncs one Turn with its intent: freezes the offer of a Turn without an intent, or settles the Turn of a concluded intent. */
 export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(state: SyncState<E>, turn: Turn, facts: SyncFacts,
-  options: SyncOptions<R>, publish: Publish): SyncStep<E> | undefined {
+  options: SyncOptions<R>, publish: Publish, resolveExecution?: ResolveTurnExecution<NoInfer<E>>): SyncStep<E> | undefined {
   const intent = facts.intent(turn.id), bot = state.team.bots[turn.botId];
   // A missing Bot is not archived here: its Turn stays unadmitted, as before #1319.
   const stopped = bot && inactive(bot);
   if (intent) {
-    if (!intent.conclusion) return stopped && !facts.executionStarted(turn.id) ? { kind: 'cancel' } : undefined;
+    if (!intent.conclusion) {
+      if (state.budgets && facts.executionStarted(turn.id)) {
+        reserveRootBudget(state as { budgets: Record<string, Budget> }, turn.root, intent.taskId, facts.executionStartedAt?.(turn.id) ?? options.now);
+      }
+      return (stopped || turn.conclusion === 'cancelled') && !facts.executionStarted(turn.id) ? { kind: 'cancel' } : undefined;
+    }
     // Work that never started did not consume its rejected actions.
     if (intent.conclusion !== 'succeeded' && !facts.executionStarted(turn.id)) {
       for (const rejection of state.rejected) if (rejection.consumedBy === turn.id) delete rejection.consumedBy;
     }
-    turn.status = intent.conclusion === 'succeeded' ? 'succeeded' : 'failed';
-    if (turn.conclusion === undefined) turn.endSeq = ++state.sequence;
+    if (intent.conclusion === 'declined' && facts.declineCode?.(turn.id) === 'coordinator_unsupported') {
+      blockTurn(state, turn, 'unavailable_model', 'Unavailable coordinator runtime', publish);
+    } else {
+      turn.status = intent.conclusion === 'succeeded' ? 'succeeded' : 'failed';
+    }
+    const newlyConcluded = turn.conclusion === undefined;
+    if (newlyConcluded) {
+      stampTurnEnded(state, turn, options.now);
+      if (intent.conclusion === 'cancelled' && intent.cancelReason !== undefined) turn.cancelReason = intent.cancelReason;
+      if (intent.conclusion === 'failed') {
+        const failure = facts.failure?.(turn.id);
+        if (failure) turn.failure = failure;
+      }
+      const warning = facts.memoryWarning?.(turn.id);
+      if (warning?.length) turn.memoryWarning = [...warning];
+    }
     turn.conclusion = intent.conclusion;
+    if (state.budgets) {
+      const budgetState = state as { budgets: Record<string, Budget> };
+      const usages = facts.executionUsages?.(turn.id);
+      if (usages?.length) {
+        for (const usage of usages) {
+          settleRootBudget(budgetState, turn.root, usage.taskId, {
+            ...(usage.durationMs === undefined ? {} : { durationMs: usage.durationMs }),
+            ...(usage.cost === undefined ? {} : { cost: usage.cost }),
+            endedAt: usage.endedAt ?? turn.endedAt ?? options.now,
+          });
+        }
+      } else if (facts.executionStarted(turn.id)) {
+        settleRootBudget(budgetState, turn.root, intent.taskId, { endedAt: turn.endedAt ?? options.now });
+      } else {
+        releaseRootBudget(budgetState, turn.root, intent.taskId);
+      }
+    }
     const preparationError = facts.preparationError?.(turn.id);
     if (intent.conclusion === 'failed' && preparationError === 'coordination_input_invalid') turn.settleCode = preparationError;
     if (!turn.reported) {
@@ -200,6 +282,8 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   const retired = turn.conclusion ? undefined : facts.retired(turn.id);
   if (retired) {
     turn.status = 'failed'; turn.conclusion = 'failed';
+    stampTurnEnded(state, turn, options.now);
+    if (state.budgets) releaseRootBudget(state as { budgets: Record<string, Budget> }, turn.root, turn.id);
     // The seat facts no longer see the intent, so end the seat here, as for a failed conclusion. Its round moves on.
     // A late seat is released but not terminal, so it ends here too.
     const seat = state.team.seats[turn.id];
@@ -213,7 +297,11 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   // An archived or suspended Bot never starts this Turn. A concluded Turn keeps its conclusion.
-  if (!turn.conclusion && stopped) { turn.status = 'failed'; turn.conclusion = 'cancelled'; }
+  if (!turn.conclusion && stopped) {
+    turn.status = 'failed'; turn.conclusion = 'cancelled'; turn.cancelReason = 'cancelled';
+    stampTurnEnded(state, turn, options.now);
+    if (state.budgets) releaseRootBudget(state as { budgets: Record<string, Budget> }, turn.root, turn.id);
+  }
   if (turn.conclusion) return { kind: 'ended' };
   if (turn.source === 'room_slot' && state.team.seats[turn.id]?.status === 'blocked') return undefined;
   // #956: a Turn whose Bot's device is refused waits, before the profile check, since a refused device may never apply a
@@ -242,24 +330,39 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   delete turn.profileFailure;
+  const selected = resolveExecution?.(turn);
+  if (selected && 'reason' in selected) {
+    blockTurn(state, turn, 'unavailable_model', selected.reason, publish);
+    return undefined;
+  }
   // #1357: the Host has no template of the Bot's model, for example after a device key was removed. Every Turn of the Bot,
   // a sealed routine Turn too, waits here and freezes once the Host provides the template.
-  if (!options.models.includes(bot.model)) {
+  if (!selected && !options.models.includes(bot.model)) {
     blockTurn(state, turn, 'unavailable_model', `Unavailable model: ${bot.model}`, publish);
     return undefined;
   }
-  if (turn.sealedRoutine) return freezeSealed(state, turn, turn.sealedRoutine, bot, options, publish);
+  const selectedExecution = selected?.execution ?? bot.execution;
+  const executionBot = { ...bot, execution: selectedExecution };
+  if (turn.sealedRoutine) return freezeSealed(state, turn, turn.sealedRoutine, executionBot, options, publish);
+  // ADR-057 D4: an occurrence settles with its K4 intent, whose routine template is frozen per version.
+  const routineThread = turn.source === 'routine' || (turn.threadId !== undefined && state.threads[turn.threadId]?.origin === 'routine');
+  const session = routineThread ? { mode: 'fresh' as const } : selected?.session;
   // Phase 2 of a history-mode sync: a Bot Turn freezes only with the history read before this transaction.
   const history = options.historyMode && turn.source !== 'room_slot' ? options.history : undefined;
   if (options.historyMode && turn.source !== 'room_slot' && !history) return undefined;
   const room = options.roomHistoryMode && turn.source === 'room_slot' ? options.roomHistory : undefined;
   if (options.roomHistoryMode && turn.source === 'room_slot' && !room) return undefined;
   const historyTurnIds = history ? new Set(history.rows.map(row => row.id)) : undefined;
+  const providers = options.providers ?? [];
+  const coordinator = options.providerSummaries || options.threadOverviewMeta
+    ? { ...(options.providerSummaries ? { providers: options.providerSummaries } : {}),
+      ...(options.threadOverviewMeta ? { threadMeta: options.threadOverviewMeta } : {}) } : undefined;
   let schema: ResultSchema, frozen: ReturnType<typeof botTurnInstruction>;
   try {
-    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds);
+    schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), historyTurnIds, providers, options.threadOverviewMeta);
     frozen = botTurnInstruction(state, turn, options.limits, options.routines, history?.rows, room?.rows, promptActions(schema, options.offer, turn),
-      history?.background, botWatchContext(options.watch, turn.botId, turn));
+      history?.background, botWatchContext(options.watch, turn.botId, turn), undefined, coordinator, session?.mode,
+      hostInstructionOf(executionBot.execution));
   } catch (error) {
     if (error instanceof BotTurnOutcomeSchemaError && error.code === 'schema-over-budget') {
       blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
@@ -268,18 +371,28 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
     return undefined;
   }
   state.schemas[turn.id] = schema;
-  const base = bot.execution;
-  admitBotToolsets(base, options.readOnlyToolsets);
-  const { messageEgress: egress, ...roomPayload } = base.payload;
+  if (selected?.provider !== undefined) turn.provider = selected.provider;
+  if (selected?.account !== undefined && turn.threadId !== undefined && state.threads[turn.threadId]) {
+    state.threads[turn.threadId]!.account = selected.account;
+  }
+  if (!routineThread && selected?.sessionReset !== undefined) turn.sessionReset = selected.sessionReset;
+  const base = executionBot.execution;
+  const { coordinator: _templateCoordinator, ...payload } = base.payload;
+  const { messageEgress: egress, ...roomPayload } = payload;
   // A delegated reply is capped at BOT_REPLY_MAX_BYTES, and its cursor is B's Turn.
   const chain = turn.delegationId && egress ? {
     agentMessageContext: { ...base.agentMessageContext!, freshnessCursor: turn.id },
-    payload: { ...base.payload, messageEgress: { ...egress, maxBytes: Math.min(egress.maxBytes, BOT_REPLY_MAX_BYTES) } },
+    payload: { ...payload, messageEgress: { ...egress, maxBytes: Math.min(egress.maxBytes, BOT_REPLY_MAX_BYTES) } },
   } : undefined;
   const execution = turn.source === 'room_slot' ? { ...base, agentMessageContext: undefined,
-    payload: { ...roomPayload, agentMemory: ROOM_AGENT_MEMORY[roomPayload.agentMemory ?? 'read-if-admitted'] } } : { ...base, ...chain };
+    payload: roomPayload } : { ...base, payload, ...chain };
+  const scopedPayload = turn.source === 'room_slot'
+    ? { ...execution.payload, agentMemory: ROOM_AGENT_MEMORY[execution.payload.agentMemory ?? 'read-if-admitted'] }
+    : execution.payload;
   // SAFETY: The offer preserves the full template E and adds only protocol payload fields for this Turn.
-  const offer = { ...execution, payload: { ...execution.payload, instruction: frozen.instruction,
+  const offer = { ...execution, payload: { ...scopedPayload, instruction: frozen.instruction,
+    ...(isMainThread(state, turn.botId, turn.threadId) && payload.preparation === undefined ? { coordinator: true as const } : {}),
+    ...(session === undefined ? {} : { session }),
     ...(turn.source === 'user' && turn.images !== undefined ? { images: turn.images } : {}),
     terminalProjection: { mode: 'result-document' as const, contract: BOT_TURN_OUTCOME_CONTRACT, schema } } } as unknown as E;
   for (const rejection of frozen.context.rejectedActions) rejection.consumedBy = turn.id;
@@ -290,24 +403,30 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
   if (turn.source === 'routine') return { kind: 'routine', execution: offer };
   // The wait is frozen with the intent, so the hold counts only for a dream submitted when the Turn freezes.
   const hold = isAutonomous(turn) ? 0 : facts.dreamHold?.(turn.botId) ?? 0;
-  return { kind: 'freeze', input: { key: turn.id, source: turn.source === 'user' || turn.source === 'answer' ? 'user' : 'bot',
+  return { kind: 'freeze', input: { key: turnIntentKey(turn), source: turn.source === 'user' || turn.source === 'answer' ? 'user' : 'bot',
     waitUntil: options.now + hold + OFFER_WAIT_MS, execution: offer } };
 }
 
 /**
  * A sealed routine Turn (#953): the offer carries the member's template byte for byte in place of an instruction, with no
- * ContextPack and no history, and the plaintext `bot-turn-outcome.v2` result contract. Only a reseal fixes a missing
+ * ContextPack and no history, and the plaintext `bot-turn-outcome.v3` result contract. Only a reseal fixes a missing
  * template or a Bot Agent that the template is not sealed for, so those end the Turn `failed`: a blocked routine Turn keeps
  * its occurrence open, and an open occurrence stops the version switch that the reseal needs. An outcome schema over
  * budget depends on the state, not on the version, so it blocks the Turn as for a plain one until the state shrinks.
  * A missing execution template of the Bot's model (#1357) is a device state that a reseal cannot fix, so `syncTurn` blocks
  * the Turn before this, until the Host provides the template.
  */
+/** The text of a Bot template's `instruction`. A blob reference is refused when the Host admits the template. */
+export function hostInstructionOf(execution: { readonly payload: { readonly instruction?: unknown } }): string | undefined {
+  const { instruction } = execution.payload;
+  return typeof instruction === 'string' ? instruction : undefined;
+}
 function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state: SyncState<E>, turn: Turn, routine: SealedRoutineRef,
   bot: SyncBot<E>, options: SyncOptions<R>, publish: Publish): SyncStep<E> | undefined {
   const template = options.sealedTemplate?.(routine), current = bot.execution.payload.agentRef;
   const fail = (reason: string): SyncStep<E> => {
     turn.status = 'failed'; turn.conclusion = 'failed';
+    stampTurnEnded(state, turn, options.now);
     state.audit.push(`Sealed routine Turn failed ${reason}: ${turn.id}`);
     publish(`sealed-routine-failed:${turn.id}`, json({ owner: turn.botId, turnId: turn.id, ...routine, reason,
       ...(template ? { sealedAgentRef: template.agentRef } : {}), ...(current ? { agentRef: { agentId: current.agentId, profileRevision: current.profileRevision } } : {}) }));
@@ -316,16 +435,15 @@ function freezeSealed<E extends FreezeExecution, R extends ContextRoutine>(state
   if (!template) return fail(SEALED_ROUTINE_TEMPLATE_MISSING);
   if (template.agentRef.agentId !== current?.agentId || template.agentRef.profileRevision !== current.profileRevision) return fail(SEALED_ROUTINE_AGENT_CHANGED);
   let schema: ResultSchema;
-  try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId)); }
+  try { schema = outcomeSchema(turn.botId, state, turn, options.models, options.routines, options.offer, options.watch, options.draftChoices?.(turn.botId), undefined, options.providers ?? [], options.threadOverviewMeta); }
   catch (error) {
     if (!(error instanceof BotTurnOutcomeSchemaError) || error.code !== 'schema-over-budget') throw error;
     blockTurn(state, turn, 'schema_over_budget', `Outcome schema over budget: ${error.message}`, publish);
     return undefined;
   }
   state.schemas[turn.id] = schema;
-  admitBotToolsets(bot.execution, options.readOnlyToolsets);
-  const { instruction: _, ...payload } = bot.execution.payload as FreezeExecution['payload'] & { instruction?: unknown };
-  const offer = { ...bot.execution, payload: { ...payload, sealing: template.sealing, sealed: template.template,
+  const { instruction: _, coordinator: _templateCoordinator, ...payload } = bot.execution.payload as FreezeExecution['payload'] & { instruction?: unknown };
+  const offer = { ...bot.execution, payload: { ...payload, session: { mode: 'fresh' }, sealing: template.sealing, sealed: template.template,
     routineRef: { ...routine, notAfter: template.notAfter },
     terminalProjection: { mode: 'result-document' as const, contract: BOT_TURN_OUTCOME_CONTRACT, schema } } } as unknown as E;
   delete turn.blockedReason;

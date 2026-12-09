@@ -15,8 +15,8 @@ import { createDaemon } from '../daemon/create-daemon';
 
 /**
  * #1094 acceptance: a Salesko-shaped `byok-agent` config file sets the
- * runtime isolation options, a static `auto` tool authorization and its
- * `fileScope` alone, without the embedded path. The recording subclasses
+ * runtime isolation options, a static `auto` tool authorization alone,
+ * without the embedded path. The recording subclasses
  * capture the options `createDaemon` constructs each bundled adapter with.
  */
 const constructed = vi.hoisted(() => ({
@@ -73,11 +73,10 @@ interface SaleskoConfigFile {
   readonly file: string;
   readonly storeDir: string;
   readonly hostRoot: string;
-  readonly workspace: string;
 }
 
 /**
- * The fixture as a config file whose store, Agent home and file-scope root
+ * The fixture as a config file whose store and Agent home
  * are fresh temp directories. `edit` can turn it into another shape.
  */
 async function salesko(edit?: (input: Record<string, any>) => void): Promise<SaleskoConfigFile> {
@@ -85,17 +84,14 @@ async function salesko(edit?: (input: Record<string, any>) => void): Promise<Sal
   dirs.push(dir);
   const storeDir = path.join(dir, 'computer');
   const hostRoot = path.join(dir, 'host');
-  const workspace = path.join(dir, 'workspace');
-  await Promise.all([fs.mkdir(storeDir), fs.mkdir(hostRoot), fs.mkdir(workspace)]);
+  await Promise.all([fs.mkdir(storeDir), fs.mkdir(hostRoot)]);
   const input = JSON.parse(readFileSync(fixture, 'utf8')) as Record<string, any>;
   input.storeDir = storeDir;
   input.agentHome = { hostStorageRoot: hostRoot };
-  const roots = input.toolAuthorization?.fileScope?.roots;
-  if (Array.isArray(roots) && roots[0] !== undefined) roots[0].path = workspace;
   edit?.(input);
   const file = path.join(dir, 'config.json');
   await fs.writeFile(file, JSON.stringify(input));
-  return { file, storeDir, hostRoot, workspace };
+  return { file, storeDir, hostRoot };
 }
 
 function clearConstructed(): void {
@@ -112,7 +108,7 @@ afterEach(async () => {
 
 describe('Salesko-shaped CLI config sets isolation and static auto from the file alone (#1094)', () => {
   it('loads through the CLI, constructs with createDaemon, and reports and applies every value', async () => {
-    const { file, workspace } = await salesko();
+    const { file } = await salesko();
     const config = loadConfig(file);
     expect(config.localAgentRelease).toEqual(OFFICIAL_LOCAL_AGENT_RELEASE);
 
@@ -126,7 +122,6 @@ describe('Salesko-shaped CLI config sets isolation and static auto from the file
       mode: 'static',
       byRuntime: { pi: 'auto', claude: 'auto' },
       localToolApproval: 'host-only',
-      fileScope: { mode: 'workspaces', roots: [{ id: 'workspace', path: workspace, access: 'read' }] },
     });
 
     // The bundled adapters received exactly the configured options; an unset option keeps the adapter default.
@@ -137,7 +132,7 @@ describe('Salesko-shaped CLI config sets isolation and static auto from the file
   });
 
   it('byok-agent config check reports the same effective values with no issues', async () => {
-    const { file, workspace } = await salesko();
+    const { file } = await salesko();
     const daemon = createDaemon(loadConfig(file));
     const { $schema: _schema, ...input } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
     const check = checkDaemonConfig(input, { source: 'cli', localAgentRelease: OFFICIAL_LOCAL_AGENT_RELEASE });
@@ -150,10 +145,9 @@ describe('Salesko-shaped CLI config sets isolation and static auto from the file
     expect(out).toContain('pi [sdk-built] auto supported agentUserContext=excluded');
     expect(out).toContain('claude [sdk-built] auto supported agentUserContext=excluded agentSessionPersistence=disabled');
     expect(out).toContain('tool authorization: static (local tool approval: host-only)');
-    expect(out).toContain(`file scope:        mode=workspaces roots=workspace=${workspace}:read`);
   });
 
-  it('still expresses Codex isolation and its static all mode without fileScope', async () => {
+  it('still expresses Codex isolation and its static all mode', async () => {
     const { file } = await salesko((input) => {
       input.runtimeAllowlist = ['codex'];
       input.runtimes = { codex: { agentUserMcpServers: 'excluded', agentUserContext: 'excluded' } };

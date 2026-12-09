@@ -9,7 +9,9 @@ import type { ActivityCard } from "../../src/host/activity/cards.ts";
 import type { BotProfile, ReportRead } from "../../src/host/store/types.ts";
 import type { BotView, ConversationItem, ThreadView } from "../../src/host/conversation/view.ts";
 import type { ThreadStatus } from "../../src/host/threads/project.ts";
-import type { DeviceParams, DeviceView, DreamingSetting, HostSettings } from "../../src/host/settings/types.ts";
+import type {
+  DeviceParams, DeviceView, DreamingSetting, HostSettings, ProviderConfiguration, ProvidersView,
+} from "../../src/host/settings/types.ts";
 import type {
   SkillFolderParams, LoginItemView, RemoveSkillParams, RemoveToolsetParams, SaveToolsetParams, SkillsLibraryView,
   SkillsMutationResult, ToolsetMutationResult, ToolsetRegistryView,
@@ -18,7 +20,11 @@ import type { ComputerAccess, ShellView } from "../../src/bridge/domains/shell.t
 import type { BotAutonomyView } from "../../src/host/autonomy/view.ts";
 import type { RoomSummary, RoomView } from "../../src/host/rooms/view.ts";
 import type { RoutineView } from "../../src/host/routines/view.ts";
-import type { WatchView } from "../../src/bridge/domains/watch.ts";
+import type { CloudflareLoginEvent, WatchView } from "../../src/bridge/domains/watch.ts";
+import type { AgentAccountChange, AgentsView, SignInChange } from "../../src/bridge/domains/agents.ts";
+import type {
+  CatalogInstallItem, CatalogInstallKind, ToolsAddResult, ToolsCatalogView, ToolsImportResult, ToolsScanView,
+} from "../../src/bridge/domains/tools.ts";
 import type { ConnectView } from "../../src/bridge/domains/connect.ts";
 import type { UsageView } from "../../src/bridge/domains/usage.ts";
 import type { PermissionRulesView } from "../../src/bridge/domains/permissions.ts";
@@ -29,10 +35,15 @@ import type { BridgeMethods, SupervisedHostState } from "../../src/bridge/protoc
 import { BridgeCallError, bridge, toBridgeCallError } from "./bridge.ts";
 
 export type AppearanceMode = "light" | "dark" | "system";
-export type InspectorTab = "threads" | "library" | "preview";
+export type InspectorTab = "threads" | "library" | "preview" | "settings" | "memory";
+/** What the right panel's memory tab shows (owner 2026-12-08, board P-EditBotMemory): `MEMORY.md`, the notes, or one note. */
+export type MemoryTabView = { readonly kind: "resident" } | { readonly kind: "notes" } | { readonly kind: "note"; readonly name: string };
+/** The sections of a Bot's settings tab (owner 2026-12-07, board P-EditBot). */
+export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
 /**
- * What the right panel shows (DESIGN.md §12, §23): one of its tabs, or `document`, an opened widget's or report's
- * detail panel in its own closable tab.
+ * What the right panel shows (DESIGN.md §12, §23): one of its tabs, `thread`, a thread's own conversation in its
+ * closable tab (owner 2026-12-08: "the right panel holds the thread's chat"), or `document`, an opened widget's or
+ * report's detail panel in its own closable tab.
  */
 export type InspectorPane = InspectorTab | "document";
 export type SettingsPage =
@@ -58,7 +69,7 @@ export const SETTINGS_NAV: readonly { readonly advanced: boolean; readonly pages
 /** The settings pages in navigation order. */
 export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_NAV.flatMap((group) => group.pages);
 /** The right panel's tabs in `mod+alt+1..3` order (DESIGN.md §23). */
-export const INSPECTOR_TABS: readonly InspectorTab[] = ["threads", "library", "preview"];
+export const INSPECTOR_TABS: readonly Exclude<InspectorTab, "settings" | "memory">[] = ["threads", "library", "preview"];
 /** Below this window width (points) the inspector closes by itself. */
 export const INSPECTOR_MIN_WINDOW_WIDTH = 1100;
 
@@ -79,8 +90,11 @@ const routeSignal = signal<Route>({ mode: "bots" });
 const inspectorSignal = signal<InspectorTab | null>(null);
 /** Preview is a closable tab: shown once opened (`mod+alt+3`, Show in Preview) until its ✕ closes it. */
 const previewTabOpenSignal = signal(false);
-/** The agent shown in Settings › Agents' detail pane; null shows the first one the read reports. */
-const settingsAgentSignal = signal<string | null>(null);
+/** The selected Bot's settings are a closable tab: shown once opened (Edit Bot…, `mod+e`) until its ✕ closes it. */
+const botSettingsTabOpenSignal = signal(false);
+const botSettingsSectionSignal = signal<BotSettingsSection>("profile");
+/** The selected Bot's memory, a note list or a note, as a closable tab beside its settings, with the Bot it opened for; null while closed. */
+const memoryTabSignal = signal<{ readonly botId: string | null; readonly view: MemoryTabView } | null>(null);
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
@@ -98,8 +112,16 @@ const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; 
 const onboardingDismissedSignal = signal(false);
 const shellStartSignal = signal<ShellStart>({ status: "pending" });
 const selectedBotIdSignal = signal<string | null>(null);
-/** The selected Bot's thread; null is its `main` (DESIGN.md §23). */
-const selectedThreadIdSignal = signal<string | null>(null);
+/**
+ * The thread the right panel's Threads tab shows (owner 2026-12-08, DESIGN.md §23, as Claude Projects' Threads panel):
+ * null shows the list, a thread id shows its conversation there under ‹ Back. The centre always shows the Bot's `main`,
+ * so both read side by side.
+ */
+const panelThreadIdSignal = signal<string | null>(null);
+/** The panel thread's last read: undefined before the first one lands, null once the Bot no longer lists the thread. */
+const panelThreadViewSignal = signal<ThreadView | null | undefined>(undefined);
+/** The thread whose message field last had the focus (Stop Turn's thread); null is the Bot's `main`. */
+const composerThreadSignal = signal<string | null>(null);
 /** All (the board) shows in the centre instead of a Bot. */
 const boardShownSignal = signal(true);
 /** The Resolved groups shown open, by list key (`board`, or a Bot id). */
@@ -111,8 +133,12 @@ const botMemoryReloadSignal = signal(0);
 const unfoldedBotsSignal = signal<ReadonlySet<string>>(new Set());
 const activityReloadSignal = signal(0);
 const watchReloadSignal = signal(0);
+const providersReloadSignal = signal(0);
+/** The latest `watch.auth` push of the Host's `cf auth login` (ADR-058 D5); null before one arrived. */
+const watchAuthSignal = signal<CloudflareLoginEvent | null>(null);
 const effectsReloadSignal = signal(0);
 const connectReloadSignal = signal(0);
+const agentsReloadSignal = signal(0);
 const usageReloadSignal = signal(0);
 const permissionsReloadSignal = signal(0);
 const approvalDecisionsSignal = signal<ReadonlyMap<string, ApprovalDecision>>(new Map());
@@ -131,12 +157,11 @@ const roomSheetSignal = signal<RoomSheet | null>(null);
 const pendingRoomPosts = new Map<string, { readonly actionId: string; readonly text: string }>();
 
 /**
- * The open Bot sheet (#2699): a new, empty Bot under a UI-made id (one per sheet, so a retried Create is the same
- * command) or the selected Bot's saved profile.
+ * The open New Bot sheet (#2699): a new, empty Bot under a UI-made id (one per sheet, so a retried Create is the same
+ * command). An existing Bot's settings are a right-panel tab.
  */
 export interface BotSheet {
   readonly profile: BotProfile;
-  readonly creating: boolean;
 }
 
 /** One approval decision's state: the decision running, or the Host's refusal of the last attempt. */
@@ -148,6 +173,7 @@ export interface ApprovalDecision {
 /** How soon `board.view` is read again while some Bot is busy: a runtime or profile catching up reaches no Host hint. */
 export const BUSY_REREAD_MS = 1500;
 let busyRereadTimer: ReturnType<typeof setTimeout> | undefined;
+let signInRereadTimer: ReturnType<typeof setTimeout> | undefined;
 
 let mainWindowRef: WindowRef | null = null;
 
@@ -193,9 +219,9 @@ export const hostGate = (): HostGate | null => {
 };
 
 /**
- * The app's one `board.view` load for the selected Bot: it starts once the Host runs and reloads on each Host state
- * hint, on a Bot switch, on `reloadBoardView`, and after {@link BUSY_REREAD_MS} while the last read said `busy` and the
- * Conversation section shows (`armBusyReread`).
+ * The app's one `board.view` load for the selected Bot and its `main` (the centre): it starts once the Host runs and
+ * reloads on each Host state hint, on a Bot switch, on `reloadBoardView`, and after {@link BUSY_REREAD_MS} while the
+ * last read said `busy` and the Conversation section shows (`armBusyReread`).
  * Module-scoped, so a section switch neither drops nor repeats it and no screen polls on its own. The resource keeps
  * its last value while it loads again and after a failure, so a failed read leaves the last snapshot on screen.
  */
@@ -203,15 +229,11 @@ export const boardView = resource(
   () => {
     if (!hostReady()) return false;
     const botId = selectedBotId();
-    return {
-      botId,
-      threadId: botId === null ? null : selectedThreadIdSignal(),
-      tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal(),
-    };
+    return { botId, tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal() };
   },
   async (source, info) => {
     clearTimeout(busyRereadTimer);
-    const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: source.threadId });
+    const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: null });
     if (!info.signal.aborted) {
       armBusyReread(snapshot.busy);
       // Drop the Bots the snapshot no longer lists, so the set does not grow with every Bot ever seen.
@@ -236,22 +258,58 @@ function armBusyReread(busy: boolean): void {
   }
 }
 
-/** The Bot whose thread `boardView` reads (null: none selected, or All or a room shows). */
+/** The Bot whose `main` `boardView` reads (null: none selected, or All or a room shows). */
 export const selectedBotId = () => (boardShownSignal() || selectedRoomIdSignal() !== null ? null : selectedBotIdSignal());
 
-/** The selected Bot's thread `boardView` reads; null is its `main`. */
-export const selectedThreadId = () => selectedThreadIdSignal();
+/** The thread the right panel's Threads tab shows; null while it shows the list. */
+export const panelThreadId = () => panelThreadIdSignal();
+
+/** The panel thread's conversation, as last read: undefined before its first read lands, null once the Bot no longer lists it. */
+export const panelThreadView = (): ThreadView | null | undefined => panelThreadViewSignal();
+
+/** The right panel's thread goes: another Bot, All or a room shows, so it and every document leave with it. */
+function leavePanelThread(): void {
+  panelThreadIdSignal.set(null);
+  panelThreadViewSignal.set(undefined);
+  composerThreadSignal.set(null);
+  widgetDetailSignal.set(null);
+  docTabsSignal.set([]);
+}
+
+/** Selects `botId` as the centre's Bot: a different Bot than before takes the right panel's thread with it. */
+function setSelectedBot(botId: string | null): void {
+  if (untracked(selectedBotIdSignal) !== botId) leavePanelThread();
+  selectedBotIdSignal.set(botId);
+}
 
 /** All (the board) shows in the centre (DESIGN.md §23). */
 export const boardShown = () => boardShownSignal();
+
+/**
+ * The panel thread's conversation (owner 2026-12-08): `board.view` for that thread, read when it opens and on the same
+ * reloads as {@link boardView}. Each read lands in {@link panelThreadView} while that thread still shows.
+ */
+export const panelThreadRead = resource(
+  () => {
+    const botId = selectedBotId();
+    const threadId = panelThreadIdSignal();
+    if (!hostReady() || botId === null || threadId === null) return false;
+    return { botId, threadId, tick: stateHintCount() + k8ReloadSignal() + k8BusyRereadSignal() };
+  },
+  async (source, info) => {
+    const snapshot = await bridge.call("board.view", { botId: source.botId, threadId: source.threadId });
+    const thread = snapshot.thread !== undefined && snapshot.thread.threadId === source.threadId ? snapshot.thread : null;
+    if (!info.signal.aborted && untracked(panelThreadIdSignal) === source.threadId) panelThreadViewSignal.set(thread);
+    return thread;
+  },
+);
 
 /** Selects the Bot whose `main` `boardView` reads. */
 export function selectBot(id: string | null): void {
   batch(() => {
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
-    selectedBotIdSignal.set(id);
-    selectedThreadIdSignal.set(null);
+    setSelectedBot(id);
   });
 }
 
@@ -262,20 +320,59 @@ export function openBoard(): void {
     botSheetSignal.set(null);
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(true);
+    leavePanelThread();
   });
 }
 
-/** Opens one thread of a Bot, from a thread row, a thread card or the activity pill; the Bot's `main` is null. */
+/**
+ * Opens one thread of a Bot, from a thread row, a thread card, the activity pill or a sent `@` message: the centre
+ * shows the Bot's `main` (null), and any other thread opens in the right panel's Threads tab (owner 2026-12-08), where
+ * the owner talks to it directly.
+ */
 export function openThread(botId: string, threadId: string | null): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     botSheetSignal.set(null);
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
-    selectedBotIdSignal.set(botId);
+    setSelectedBot(botId);
     const main = untracked(() => boardView()?.bots.find((bot) => bot.id === botId)?.mainThreadId);
-    selectedThreadIdSignal.set(threadId === main ? null : threadId);
+    if (threadId !== null && threadId !== main) showPanelThread(threadId);
   });
+}
+
+/** Shows the thread `threadId` of the selected Bot in the right panel's Threads tab, opening the panel on that tab. */
+export function showPanelThread(threadId: string): void {
+  batch(() => {
+    if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
+    setPanelThread(threadId);
+    leaveWidgetDetailInInspector({ tab: "threads" });
+    inspectorSignal.set("threads");
+  });
+}
+
+/** ‹ Back: the Threads tab shows its list again, and the thread's documents leave with it. */
+export function backToThreadList(): void {
+  setPanelThread(null);
+}
+
+/** Makes `threadId` the panel thread (read from now on) without showing the Threads tab; the one before leaves. */
+function setPanelThread(threadId: string | null): void {
+  const current = untracked(panelThreadIdSignal);
+  if (current === threadId) return;
+  batch(() => {
+    if (current !== null) forgetPanelThread(current);
+    panelThreadIdSignal.set(threadId);
+    panelThreadViewSignal.set(undefined);
+  });
+}
+
+/** A thread that leaves the panel: its documents go, and Stop Turn goes back to `main`. */
+function forgetPanelThread(threadId: string): void {
+  if (untracked(composerThreadSignal) === threadId) composerThreadSignal.set(null);
+  const docs = untracked(docTabsSignal);
+  if (docs.some((doc) => doc.threadId === threadId)) docTabsSignal.set(docs.filter((doc) => doc.threadId !== threadId));
+  if (untracked(widgetDetailSignal)?.threadId === threadId) widgetDetailSignal.set(null);
 }
 
 /** Whether group `status` of list `key` (`board`, or a Bot id) shows its threads: open unless closed, Resolved closed unless opened. */
@@ -305,15 +402,51 @@ export const botMemory = resource(
   async (source) => ({ botId: source.botId, memory: await bridge.call("bot.memory", { botId: source.botId }) }),
 );
 
-/** Reads `bot.memory` again (the Retry of a failed read). */
 /**
- * #2704: opens the Bot's `MEMORY.md` in its default app, or with `reveal` shows it in Finder / File Explorer. The shell
- * asks the Host for the path, so the app names only the Bot.
+ * #2704: opens the Bot's `MEMORY.md` in the system's own editor (the memory tab's Edit). The shell asks the Host for the
+ * path, so the app names only the Bot.
  */
-export function openBotMemory(botId: string, reveal: boolean): Promise<null> {
-  return bridge.call("shell.openMemory", { botId, reveal });
+export function editBotMemoryElsewhere(botId: string): Promise<null> {
+  return bridge.call("shell.openMemory", { botId });
 }
 
+/**
+ * What the memory tab shows for the selected Bot; null while it is closed. A note belongs to the Bot it opened for, so
+ * once another Bot is selected the tab lists that Bot's notes instead.
+ */
+export function memoryTab(): MemoryTabView | null {
+  const state = memoryTabSignal();
+  if (state === null) return null;
+  return state.view.kind === "note" && state.botId !== selectedBotId() ? { kind: "notes" } : state.view;
+}
+
+/** Opens the memory tab on `view` beside the Bot's settings (查看, a note in the list), and shows it. */
+export function openMemoryTab(view: MemoryTabView): void {
+  batch(() => {
+    memoryTabSignal.set({ botId: untracked(selectedBotId), view });
+    showInspectorTab("memory");
+  });
+}
+
+/** The memory tab's ✕: takes the tab away; while it showed, the settings tab shows if open, else Threads. */
+export function closeMemoryTab(): void {
+  batch(() => {
+    memoryTabSignal.set(null);
+    if (untracked(inspectorSignal) === "memory") inspectorSignal.set(untracked(botSettingsTabOpenSignal) ? "settings" : "threads");
+  });
+}
+
+/** The note the memory tab shows, read with `bot.memory`'s `note` while that tab shows it. */
+export const botMemoryNote = resource(
+  () => {
+    const view = memoryTab(), botId = selectedBotId();
+    return hostReady() && view?.kind === "note" && inspectorSignal() === "memory" && botId !== null
+      ? { botId, name: view.name, tick: stateHintCount() + botMemoryReloadSignal() } : false;
+  },
+  async (source) => ({ botId: source.botId, memory: await bridge.call("bot.memory", { botId: source.botId, note: source.name }) }),
+);
+
+/** Reads `bot.memory` again (the Retry of a failed read). */
 export function reloadBotMemory(): void {
   botMemoryReloadSignal.update((n) => n + 1);
 }
@@ -360,6 +493,71 @@ export const connectView = resource(
 );
 
 /**
+ * Settings › AI accounts' one-button sign-ins (`agents.view`): read while the page shows and again on each Host state
+ * hint, so the link, the code and each phase of a sign-in the Host runs show as they come. A test shell without the
+ * domain answers null: the page then offers no sign-in button.
+ */
+export const agentsView = resource(
+  () => {
+    const route = routeSignal();
+    return hostReady() && route.mode === "settings" && route.page === "agents"
+      ? { tick: stateHintCount() + agentsReloadSignal() }
+      : false;
+  },
+  async (_source, info): Promise<AgentsView | null> => {
+    clearTimeout(signInRereadTimer);
+    const view = await bridge.call("agents.view", undefined);
+    // While a sign-in runs, read again on a timer too: the login program ends on its own time, and a missed hint
+    // must not leave the panel open.
+    const running = view?.runtimes.some((entry) =>
+      [...entry.accounts.map((account) => account.signIn), entry.adding]
+        .some((signIn) => signIn !== null && SIGN_IN_RUNNING.has(signIn.phase)),
+    );
+    if (!info.signal.aborted && running === true) {
+      signInRereadTimer = setTimeout(() => agentsReloadSignal.update((n) => n + 1), BUSY_REREAD_MS);
+    }
+    return view;
+  },
+);
+
+const SIGN_IN_RUNNING: ReadonlySet<string> = new Set(["starting", "waiting", "verifying"]);
+
+/** Renames, pauses or removes one of an AI's other accounts (#2885), then reads the view again. */
+export async function changeAgentAccount(
+  runtime: string,
+  accountId: string,
+  change: { label: string } | { paused: boolean } | { remove: true },
+): Promise<AgentAccountChange> {
+  try {
+    if ("label" in change) return await bridge.call("agents.rename", { runtime, accountId, label: change.label });
+    if ("paused" in change) return await bridge.call("agents.setPaused", { runtime, accountId, paused: change.paused });
+    return await bridge.call("agents.remove", { runtime, accountId });
+  } finally {
+    agentsReloadSignal.update((n) => n + 1);
+  }
+}
+
+/**
+ * Starts, cancels or finishes a sign-in, then reads the view again (the Host's hint also does). `start` signs in the
+ * AI's own account, or with `accountId` one of its other accounts again; `add` signs in another account (#2885).
+ */
+export async function signInAgent(
+  action: { start: string; accountId?: string } | { add: string } | { cancel: string } | { sessionId: string; code: string },
+): Promise<SignInChange> {
+  try {
+    if ("start" in action) {
+      return await bridge.call("agents.signInStart", action.accountId === undefined
+        ? { runtime: action.start } : { runtime: action.start, accountId: action.accountId });
+    }
+    if ("add" in action) return await bridge.call("agents.signInStart", { runtime: action.add, add: true });
+    if ("cancel" in action) return await bridge.call("agents.signInCancel", { sessionId: action.cancel });
+    return await bridge.call("agents.signInSubmitCode", action);
+  } finally {
+    agentsReloadSignal.update((n) => n + 1);
+  }
+}
+
+/**
  * Whether Settings lists Connect apps: this build has something under it (ADR-065 D2: both slots are optional), or the
  * read failed.
  */
@@ -375,16 +573,27 @@ export function reloadConnectView(): void {
   connectReloadSignal.update((n) => n + 1);
 }
 
+/** How often the sidebar's usage line reads `usage.view` again: each AI's quota is read at most hourly (owner 2026-12-07). */
+export const USAGE_REREAD_MS = 60 * 60_000;
+let usageRereadTimer: ReturnType<typeof setTimeout> | undefined;
+
 /**
- * Settings › Usage (ADR-065 D3): `usage.view` while the page shows. The Host keeps a 60 s cache, so a state hint does
- * not reread it; Refresh calls `usage.refresh` and puts its answer here.
+ * `usage.view` (ADR-065 D3) for the sidebar's usage line and popover once the Host runs, again every hour, and again on
+ * entering Settings › Usage. The Host keeps a 60 s cache; Refresh calls `usage.refresh` and puts its answer here.
  */
 export const usageView = resource(
-  () => {
-    const route = routeSignal();
-    return hostReady() && route.mode === "settings" && route.page === "usage" ? { tick: usageReloadSignal() } : false;
+  // Only the Host, Refresh/Retry, the hourly timer and entering Settings › Usage (`navigate`) read again: other route
+  // changes must not, or each page switch past the Host's 60 s cache would ask every AI for its quota.
+  () => (hostReady() ? { tick: usageReloadSignal() } : false),
+  async (_source, info): Promise<UsageView | null> => {
+    clearTimeout(usageRereadTimer);
+    try {
+      return await bridge.call("usage.view", undefined);
+    } finally {
+      // A failed read tries again on the same hour, so one bridge error does not stop the line updating.
+      if (!info.signal.aborted) usageRereadTimer = setTimeout(reloadUsageView, USAGE_REREAD_MS);
+    }
   },
-  async (): Promise<UsageView> => await bridge.call("usage.view", undefined),
 );
 
 /** Refresh on Settings › Usage: bypasses the Host's cache and shows the fresh read. */
@@ -423,14 +632,76 @@ const effectsShown = () => {
 };
 
 /**
- * Browser and computer use (ADR-058, DESIGN.md §26): the one `effects.settings` load, while the right panel shows
- * Preview or Settings › Browser and computer shows, and again on each Host state hint and on `reloadEffectsView`. It
- * carries the two switches, each kind's programs' state and the open sessions.
+ * Browser and computer use (ADR-058, DESIGN.md §26): the one `effects.settings` load while a Bot's conversation or
+ * Settings › Browser and computer shows, and again on each Host state hint and on `reloadEffectsView`. It carries the
+ * two switches, each kind's programs' state, the open sessions, and each thread's browser and computer steps (Preview,
+ * and the thread header's link to it).
  */
 export const effectsView = resource(
-  () => (hostReady() && effectsShown() ? { tick: stateHintCount() + effectsReloadSignal() } : false),
+  () => {
+    if (!hostReady()) return false;
+    const route = routeSignal();
+    const shows = route.mode === "settings" ? route.page === "effects" : route.mode === "bots";
+    return shows ? { tick: stateHintCount() + effectsReloadSignal() } : false;
+  },
   async (): Promise<EffectsView> => await bridge.call("effects.settings", undefined),
 );
+
+/**
+ * The AIs this computer can give a Bot's tasks to (ADR-064 D3–D6): each model's name, the owner's order and choices, and
+ * which are out of quota. Loaded once the Host is ready, again on `reloadProvidersView`, and on each state hint while
+ * Settings shows. Thread rows read the names from it. Null where the Host answers none.
+ */
+export const providersView = resource(
+  () => (hostReady() ? { tick: providersReloadSignal() + (routeSignal().mode === "settings" ? stateHintCount() : 0) } : false),
+  async (): Promise<ProvidersView | null> => await bridge.call("settings.providers", undefined),
+);
+
+/** Reads `settings.providers` again (Retry). */
+export function reloadProvidersView(): void {
+  providersReloadSignal.update((n) => n + 1);
+}
+
+/** Saves the owner's AI order and choices (`settings.setProviders`); the Host answers the new view. */
+export async function saveProviders(configuration: ProviderConfiguration): Promise<void> {
+  providersView.mutate(await bridge.call("settings.setProviders", { configuration }));
+}
+
+/**
+ * The composer's model pick for `botId`'s new threads (ADR-064 D6): a model inside the harness of the Bot's coordinator,
+ * with an optional effort, or null for "auto". The Host refuses a model in another harness, so main's own session and
+ * cache never move.
+ */
+export async function setThreadModel(botId: string, pick: { model: string; effort?: string } | null): Promise<void> {
+  const view = providersView();
+  if (!view) throw new Error("The AI list is not loaded yet");
+  const { threadModel: _old, ...rest } = view.configuration.bots?.[botId] ?? {};
+  const bot = pick === null ? rest : { ...rest, threadModel: pick };
+  await saveProviders({ ...view.configuration, bots: { ...view.configuration.bots, [botId]: bot } });
+}
+
+/** The composer's current pick for `botId`'s new threads; undefined means "auto". */
+export function threadModel(botId: string): { model: string; effort?: string } | undefined {
+  return providersView()?.configuration.bots?.[botId]?.threadModel;
+}
+
+/** Lets an AI that ran out of quota take tasks again before its reset (`settings.clearProviderExhaustion`). */
+export async function clearProviderExhaustion(deviceId: string, provider: string): Promise<void> {
+  providersView.mutate(await bridge.call("settings.clearProviderExhaustion", { deviceId, provider }));
+}
+
+/** An AI's name by its model key; one this computer no longer lists reads as "an AI", never its key. */
+export function providerLabel(key: string): string {
+  return providersView()?.models.find((model) => model.id === key)?.label ?? t("threads.ai.unknown");
+}
+
+/** The latest `watch.auth` push (Settings › Connections › Cloudflare shows a failed sign-in's reason from it). */
+export const watchAuth = () => watchAuthSignal();
+
+/** Clears the last sign-in push when a new sign-in starts. */
+export function clearWatchAuth(): void {
+  watchAuthSignal.set(null);
+}
 
 /** Reads `effects.settings` again (Retry, and after a session close). */
 export function reloadEffectsView(): void {
@@ -570,12 +841,16 @@ export async function decideApproval(taskId: string, approvalId: string, decisio
   });
 }
 
-/** The task ids of the selected thread's working rows, from the latest view: K8 gives a Turn a new one when it runs it again. */
-const workingTaskIds = (): readonly string[] => {
-  const conversation = selectedThread();
-  if (conversation === undefined) return [];
-  return conversation.items.flatMap((item) => (item.kind === "working" && item.taskId !== undefined ? [item.taskId] : []));
-};
+/**
+ * The task ids of the working rows shown, from the latest views: the centre's `main` and the right panel's thread. K8
+ * gives a Turn a new one when it runs it again.
+ */
+const workingTaskIds = (): readonly string[] =>
+  [mainThread(), panelThreadView() ?? undefined].flatMap((conversation) =>
+    conversation === undefined
+      ? []
+      : conversation.items.flatMap((item) => (item.kind === "working" && item.taskId !== undefined ? [item.taskId] : [])),
+  );
 
 /**
  * The `activity.card` of each working row of the selected Bot (the work card's steps and commands, #2697 D4), by task
@@ -586,7 +861,7 @@ export const workingCards = resource(
   () => {
     const ids = workingTaskIds();
     if (!hostReady() || routeSignal().mode !== "bots" || ids.length === 0) return false;
-    return { ids, view: boardView(), tick: stateHintCount() + activityReloadSignal() };
+    return { ids, view: boardView(), thread: panelThreadRead(), tick: stateHintCount() + activityReloadSignal() };
   },
   async (source): Promise<ReadonlyMap<string, ActivityCard>> => {
     const cards = await Promise.all(source.ids.map((taskId) => bridge.call("activity.card", { taskId })));
@@ -644,8 +919,15 @@ const focusedApprovals = new Set<string>();
 /** The message field has the keyboard focus: an arriving approval card then leaves the focus there. */
 export const composerFocused = () => composerFocusedSignal();
 
-export function setComposerFocused(focused: boolean): void {
-  composerFocusedSignal.set(focused);
+/** A message field took or lost the focus; one that took it makes its thread (`threadId`) Stop Turn's. */
+export function setComposerFocused(focused: boolean, threadId?: string): void {
+  batch(() => {
+    composerFocusedSignal.set(focused);
+    if (focused && threadId !== undefined) {
+      const main = untracked(selectedBot)?.mainThreadId;
+      composerThreadSignal.set(threadId === main ? null : threadId);
+    }
+  });
 }
 
 /** True the first time an approval card asks: it then moves the focus to its reject button (DESIGN.md §17). */
@@ -748,13 +1030,24 @@ export async function openNewThread(botId: string, title: string): Promise<strin
   }
   const { threadId } = await bridge.call("thread.open", { requestId, botId, title });
   pendingOpens.delete(key);
-  openThread(botId, threadId);
+  batch(() => {
+    openThread(botId, threadId);
+    // The Threads tab lists the new thread at once; the centre's `main` read holds the Bot's groups.
+    reloadBoardView();
+  });
   return threadId;
 }
 
 /** Closes a thread (`thread.close`): K8 disposes of the work still open in it (ADR-057 D4a). */
 export async function closeThread(threadId: string): Promise<null> {
   return await bridge.call("thread.close", { threadId });
+}
+
+/** Renames a thread (`thread.rename`); K8 refuses `main` and a title outside 1 to 80 characters. */
+export async function renameThread(threadId: string, title: string): Promise<null> {
+  const result = await bridge.call("thread.rename", { threadId, title });
+  reloadBoardView();
+  return result;
 }
 
 /** Reopens a closed thread (`thread.reopen`); nothing its close disposed of comes back. */
@@ -770,7 +1063,10 @@ export async function markThreadViewed(threadId: string): Promise<null> {
 /** Forwards an input or reply of a thread to another thread (`thread.forward`, ADR-057 D4b), then shows that thread. */
 export async function forwardItem(params: BridgeMethods["thread.forward"]["params"]): Promise<string> {
   const { turnId } = await bridge.call("thread.forward", params);
-  openThread(params.toBotId, params.toThreadId);
+  batch(() => {
+    openThread(params.toBotId, params.toThreadId);
+    reloadBoardView();
+  });
   return turnId;
 }
 
@@ -881,6 +1177,16 @@ export const inspectorShown = () => route().mode === "bots" && inspector() !== n
 /** Whether the right panel lists its Preview tab. */
 export const previewTabOpen = () => previewTabOpenSignal();
 
+/** Whether the right panel lists the selected Bot's settings tab. */
+export const botSettingsTabOpen = () => botSettingsTabOpenSignal();
+
+/** The section the Bot settings tab shows. */
+export const botSettingsSection = () => botSettingsSectionSignal();
+
+export function setBotSettingsSection(section: BotSettingsSection): void {
+  botSettingsSectionSignal.set(section);
+}
+
 /** A transcript item that opens the detail panel: a widget (`w<n>`) or a report (`r<n>`). */
 export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }>;
 
@@ -892,6 +1198,8 @@ export type DetailItem = Extract<ConversationItem, { kind: "widget" | "report" }
  */
 export interface WidgetDetail {
   readonly botId: string;
+  /** The thread whose transcript holds the item: the centre's `main` or a right-panel thread. */
+  readonly threadId: string;
   readonly itemKey: string;
   readonly tab: PanelTab;
   readonly technical: boolean;
@@ -945,15 +1253,15 @@ export const widgetDetailInInspector = () =>
   routeSignal().mode === "bots" &&
   windowWidthSignal() >= INSPECTOR_MIN_WINDOW_WIDTH;
 
-/** The item of the shown document, from the selected thread (the right panel's document tab reads it here). */
+/** The item of the shown document, from its thread's view (the right panel's document tab reads it here). */
 export function widgetDetailItem(): DetailItem | null {
   const detail = widgetDetailSignal();
   return detail === null ? null : docItem(detail);
 }
 
-/** A document's item, from the selected thread; null once the thread no longer holds it. */
-export function docItem(doc: Pick<DocTab, "botId" | "itemKey">): DetailItem | null {
-  const conversation = selectedThread();
+/** A document's item, from its thread's view; null once the thread no longer holds it. */
+export function docItem(doc: Pick<DocTab, "botId" | "threadId" | "itemKey">): DetailItem | null {
+  const conversation = conversationOf(doc.threadId);
   if (conversation === undefined || conversation.botId !== doc.botId) return null;
   return (
     conversation.items.find(
@@ -966,11 +1274,11 @@ export function docItem(doc: Pick<DocTab, "botId" | "itemKey">): DetailItem | nu
  * Expand or Open report: opens the detail panel of the item `itemKey` on `tab`; `restoreFocus` gives the focus back to
  * its opener on close.
  */
-export function openWidgetDetail(botId: string, itemKey: string, tab: PanelTab, restoreFocus: () => void): void {
+export function openWidgetDetail(botId: string, threadId: string, itemKey: string, tab: PanelTab, restoreFocus: () => void): void {
   const docs = untracked(docTabsSignal);
   const kept = docs.find((doc) => sameDoc(doc, { botId, itemKey }));
   const doc: DocTab = kept === undefined
-    ? { botId, itemKey, tab, technical: false, reportTabs: {}, reportFilters: {}, restoreFocus }
+    ? { botId, threadId, itemKey, tab, technical: false, reportTabs: {}, reportFilters: {}, restoreFocus }
     : { ...kept, tab, restoreFocus };
   batch(() => {
     docTabsSignal.set(kept === undefined ? [...docs, doc].slice(-DOC_TABS_MAX) : docs.map((each) => (each === kept ? doc : each)));
@@ -1010,10 +1318,10 @@ export function closeDocTab(botId: string, itemKey: string): void {
   });
 }
 
-/** Forgets the documents whose item the shown transcript no longer holds (a clear folded it, the Host dropped it). */
-export function pruneDocTabs(botId: string, holds: (itemKey: string) => boolean): void {
+/** Forgets the documents of a thread whose item its transcript no longer holds (a clear folded it, the Host dropped it). */
+export function pruneDocTabs(botId: string, threadId: string, holds: (itemKey: string) => boolean): void {
   const docs = untracked(docTabsSignal);
-  const gone = docs.filter((doc) => doc.botId === botId && !holds(doc.itemKey));
+  const gone = docs.filter((doc) => doc.botId === botId && doc.threadId === threadId && !holds(doc.itemKey));
   if (gone.length === 0) return;
   const current = untracked(widgetDetailSignal);
   batch(() => {
@@ -1176,7 +1484,7 @@ export function closeWidgetDetail(): void {
   if (current !== null) closeDocTab(current.botId, current.itemKey);
 }
 
-/** Forgets every document: the transcript they belong to unmounted (another thread or Bot shows). */
+/** Forgets every document (a fixture's fresh start). */
 export function dropWidgetDetail(): void {
   batch(() => {
     widgetDetailSignal.set(null);
@@ -1214,34 +1522,46 @@ export function claimArtifactFocus(place: ArtifactPlace, key: string): boolean {
 const pendingArtifactSignal = signal<(ArtifactTarget & { readonly place: ArtifactPlace }) | null>(null);
 
 /**
- * Opens an artifact's detail panel (DESIGN.md §12, §22, §29). An artifact of the shown thread opens at once; one of
- * another thread opens that thread first. A folded artifact unfolds the history, so the transcript keeps it.
+ * Opens an artifact's detail panel (DESIGN.md §12, §22, §29). An artifact of a thread whose view is at hand (the
+ * centre's `main`, the right panel's thread) opens at once; one of another thread becomes the panel thread first. A folded
+ * artifact unfolds the history, so the transcript keeps it.
  */
 export function openArtifact(target: ArtifactTarget, place: ArtifactPlace): void {
-  const shown = untracked(selectedThread);
-  if (shown !== undefined && shown.botId === target.botId && shown.threadId === target.threadId) {
-    showArtifact(shown, target, place);
+  const known = untracked(selectedBotId) === target.botId ? untracked(() => conversationOf(target.threadId)) : undefined;
+  if (known !== undefined && holdsArtifact(known, target.key)) {
+    showArtifact(known, target, place);
     return;
   }
+  // Its thread becomes the panel thread underneath and is read again (a kept view can predate the artifact); the tab
+  // the tile is on stays under the document.
   batch(() => {
     pendingArtifactSignal.set({ ...target, place });
-    openThread(target.botId, target.threadId);
+    openThread(target.botId, null);
+    const main = untracked(() => boardView()?.bots.find((bot) => bot.id === target.botId)?.mainThreadId);
+    if (target.threadId !== main) setPanelThread(target.threadId);
+    reloadBoardView();
   });
 }
 
+/** Whether a thread's view holds the widget or report `key`. */
+const holdsArtifact = (view: ThreadView, key: string) =>
+  view.items.some((item) => (item.kind === "widget" || item.kind === "report") && item.key === key);
+
 /**
- * Opens the pending artifact once its thread shows, and forgets it when another Bot or thread shows instead. The
- * inspector, which holds the Library, runs it in an effect.
+ * Opens the pending artifact once its thread's view lands, and forgets it when another Bot or thread shows instead or
+ * the thread is gone. The inspector, which holds the Library, runs it in an effect.
  */
 export function settlePendingArtifact(): void {
   const pending = pendingArtifactSignal();
   if (pending === null) return;
-  const shown = selectedThread();
-  if (selectedBotId() !== pending.botId || (shown !== undefined && shown.threadId !== pending.threadId)) {
+  const isMain = pending.threadId === selectedBot()?.mainThreadId;
+  if (selectedBotId() !== pending.botId || (!isMain && (panelThreadId() !== pending.threadId || panelThreadView() === null))) {
     pendingArtifactSignal.set(null);
     return;
   }
-  if (shown === undefined) return;
+  // A kept view from before the artifact waits for the read that holds it.
+  const shown = conversationOf(pending.threadId);
+  if (shown === undefined || !holdsArtifact(shown, pending.key)) return;
   untracked(() => {
     pendingArtifactSignal.set(null);
     showArtifact(shown, pending, pending.place);
@@ -1253,7 +1573,7 @@ function showArtifact(view: ThreadView, target: ArtifactTarget, place: ArtifactP
   if (item === undefined) return;
   batch(() => {
     if (item.folded) setHistoryUnfolded(view.botId, true);
-    openWidgetDetail(view.botId, target.key, target.tab, () => artifactFocusSignal.set({ place, key: target.key }));
+    openWidgetDetail(view.botId, view.threadId, target.key, target.tab, () => artifactFocusSignal.set({ place, key: target.key }));
   });
 }
 
@@ -1316,6 +1636,8 @@ export function setPreviewHostState(next: SupervisedHostState | null): void {
  * The one route change. Leaving Bots mode closes the Bot sheet, as leaving the conversation always did: a Save that
  * lands later then changes nothing (`closeBotSheet`).
  */
+const isUsagePage = (route: Route) => route.mode === "settings" && route.page === "usage";
+
 function navigate(next: Route): void {
   batch(() => {
     onboardingDismissedSignal.set(true);
@@ -1323,6 +1645,8 @@ function navigate(next: Route): void {
       botSheetSignal.set(null);
       archiveConfirmSignal.set(null);
     }
+    // Entering Settings › Usage reads the quotas again; moving between other pages does not.
+    if (isUsagePage(next) && !isUsagePage(untracked(routeSignal))) usageReloadSignal.update((n) => n + 1);
     routeSignal.set(next);
   });
   armBusyReread(untracked(() => boardView()?.busy === true));
@@ -1336,22 +1660,6 @@ export function openBots(): void {
 /** Shows Settings in the same window, on `page`. */
 export function openSettings(page: SettingsPage = "general"): void {
   navigate({ mode: "settings", page });
-}
-
-/** Settings › Agents with `runtimeId` in its detail pane (Device's Needs attention, Agents' list). */
-export function openAgentSettings(runtimeId: string): void {
-  batch(() => {
-    settingsAgentSignal.set(runtimeId);
-    openSettings("agents");
-  });
-}
-
-/** The agent Settings › Agents shows in its detail pane, or null for the first one listed. */
-export const settingsAgent = () => settingsAgentSignal();
-
-/** Shows `runtimeId` in Settings › Agents' detail pane. */
-export function selectSettingsAgent(runtimeId: string): void {
-  settingsAgentSignal.set(runtimeId);
 }
 
 /** The toolset Settings › MCP shows in its detail pane, or null for the first one listed. */
@@ -1407,13 +1715,22 @@ export function showEffectsPreview(): void {
   showInspectorTab("preview");
 }
 
-/** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs); Preview joins the strip. A shown document steps back. */
+/** Opens the right panel on `tab` (`mod+alt+1..3`, and its tabs); Preview joins the strip. A shown document or thread steps back. */
 export function showInspectorTab(tab: InspectorTab): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     leaveWidgetDetailInInspector({ tab });
     if (tab === "preview") previewTabOpenSignal.set(true);
+    if (tab === "settings") botSettingsTabOpenSignal.set(true);
     inspectorSignal.set(tab);
+  });
+}
+
+/** The settings tab's ✕ (and Archive): takes the tab away; while it showed, Threads shows. */
+export function closeBotSettings(): void {
+  batch(() => {
+    botSettingsTabOpenSignal.set(false);
+    if (untracked(inspectorSignal) === "settings") inspectorSignal.set("threads");
   });
 }
 
@@ -1435,6 +1752,9 @@ export function noteWindowWidth(width: number): void {
     if (width < INSPECTOR_MIN_WINDOW_WIDTH) inspectorSignal.set(null);
   });
 }
+
+/** The window's width in points, as last noted (0 before the first layout). */
+export const windowWidth = () => windowWidthSignal();
 
 /** The Bot list's search text. */
 export const botQuery = () => botQuerySignal();
@@ -1480,12 +1800,25 @@ export function showPendingApprovals(): void {
   if (bot !== undefined) chooseBot(bot.id);
 }
 
-/** The selected thread, when it is the one `boardView` loaded: the Bot's, and the chosen thread or its `main`. */
-export function selectedThread(): ThreadView | undefined {
+/** The selected Bot's `main` (the centre), when `boardView` loaded it for that Bot. */
+export function mainThread(): ThreadView | undefined {
   const thread = boardView()?.thread;
-  const threadId = selectedThreadIdSignal();
-  if (thread === undefined || thread.botId !== selectedBotId()) return undefined;
-  return (threadId === null ? thread.thread.origin === "main" : thread.threadId === threadId) ? thread : undefined;
+  return thread !== undefined && thread.botId === selectedBotId() && thread.thread.origin === "main" ? thread : undefined;
+}
+
+/** The conversation of `threadId` that is at hand: the centre's `main`, or the right panel's thread as last read. */
+export function conversationOf(threadId: string): ThreadView | undefined {
+  const main = mainThread();
+  if (main !== undefined && main.threadId === threadId) return main;
+  return panelThreadId() === threadId ? panelThreadView() ?? undefined : undefined;
+}
+
+/**
+ * The thread Preview and the Threads tab's carousel follow: the right panel's thread while one is open, else the
+ * centre's `main`.
+ */
+export function focusThread(): ThreadView | undefined {
+  return panelThreadId() === null ? mainThread() : panelThreadView() ?? undefined;
 }
 
 /** The selected Bot's thread groups (the Threads tab), when `boardView` loaded them for that Bot. */
@@ -1543,46 +1876,46 @@ export const selectedBot = (): BotView | undefined => {
 /** The open Bot sheet, or null. Bots mode shows it over the conversation. */
 export const botSheet = () => botSheetSignal();
 
-/** What a New Bot or Edit Bot entry asks the Bot sheet for. */
-export type BotSheetRequest = { readonly mode: "new" } | { readonly mode: "edit"; readonly botId: string };
+/** What a New Bot entry asks the Bot sheet for: an existing Bot's settings are a right-panel tab (`openBotSettings`). */
+export type BotSheetRequest = { readonly mode: "new" };
 
 /**
- * The one entry point of New Bot and Edit Bot (the sidebar's `+`, the Bot header's More menu, the inspector, the menu
- * bar, `mod+n` and `mod+e`). It shows Bots mode, leaving first-run onboarding, whose full-window page has no sidebar.
- * Edit selects the Bot, whose memory the Memory tab reads, and opens on its saved profile; an archived or unlisted Bot
- * opens nothing. While a sheet is open, another request changes nothing, so its edits are never dropped.
+ * The one entry point of New Bot (the sidebar's `+`, the menu bar, `mod+n`). It shows Bots mode, leaving first-run
+ * onboarding, whose full-window page has no sidebar. While a sheet is open, another request changes nothing, so its
+ * edits are never dropped.
  */
-export function openBotSheet(request: BotSheetRequest): void {
+export function openBotSheet(_request: BotSheetRequest): void {
   if (untracked(botSheetSignal) !== null) return;
-  let profile: BotProfile;
-  if (request.mode === "new") {
-    profile = { id: crypto.randomUUID(), name: "", role: "", persona: "", model: "" };
-  } else {
-    const bot = untracked(() => boardView()?.bots.find((candidate) => candidate.id === request.botId));
-    if (bot === undefined || bot.archived) return;
-    const { id, name, role, persona, model, toolsets, skills, dreaming } = bot;
-    profile = {
-      id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
-      ...(dreaming === false ? { dreaming } : {}),
-    };
-  }
+  const profile: BotProfile = { id: crypto.randomUUID(), name: "", role: "", persona: "", model: "" };
   batch(() => {
     if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
-    // The sheet shows over the conversation: it leaves All. Edit also selects its Bot, on its `main` when that changes.
-    if (request.mode === "edit" && untracked(selectedBotId) !== request.botId) {
-      selectedBotIdSignal.set(request.botId);
-      selectedThreadIdSignal.set(null);
-    }
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
-    botSheetSignal.set({ creating: request.mode === "new", profile });
+    botSheetSignal.set({ profile });
   });
 }
 
-/** Edit Bot… (`mod+e`, the More menu, the inspector): the Bot sheet on the selected Bot. */
+/**
+ * Edit Bot… (`mod+e`, the More menu, the Library tab): the Bot's settings tab in the right panel (owner 2026-12-07),
+ * on `botId` (the selected Bot by default), which it selects. An archived or unlisted Bot opens nothing.
+ */
+export function openBotSettings(botId: string | null = untracked(selectedBotId), section?: BotSettingsSection): void {
+  if (botId === null) return;
+  const bot = untracked(() => boardView()?.bots.find((candidate) => candidate.id === botId));
+  if (bot === undefined || bot.archived) return;
+  batch(() => {
+    if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
+    setSelectedBot(botId);
+    selectedRoomIdSignal.set(null);
+    boardShownSignal.set(false);
+    if (section !== undefined) botSettingsSectionSignal.set(section);
+    showInspectorTab("settings");
+  });
+}
+
+/** Edit Bot… on the selected Bot. */
 export function editSelectedBot(): void {
-  const botId = untracked(selectedBotId);
-  if (botId !== null) openBotSheet({ mode: "edit", botId });
+  openBotSettings();
 }
 
 /** Closes the Bot sheet `entry`; a saved or archived Bot becomes the selected one. A replaced entry changes nothing. */
@@ -1593,8 +1926,7 @@ export function closeBotSheet(entry: BotSheet, saved: string | undefined): void 
     if (saved !== undefined && saved !== untracked(selectedBotId)) {
       selectedRoomIdSignal.set(null);
       boardShownSignal.set(false);
-      selectedBotIdSignal.set(saved);
-      selectedThreadIdSignal.set(null);
+      setSelectedBot(saved);
     }
   });
 }
@@ -1621,33 +1953,30 @@ export function closeNewThread(): void {
 }
 
 /**
- * The thread `step` rows away from the one shown, in the order the right panel's Threads tab lists them (the Host's
- * groups, only those open), or null at either end (DESIGN.md §25). A thread shown that the list
- * does not hold steps to the list's first row, or back to its last.
+ * The thread `step` rows away from the right panel's thread, in the order the right panel's Threads tab lists them
+ * (the Host's groups, only those open, without `main`: the centre's), or null at either end (DESIGN.md §25). With no
+ * thread open, or one the list does not hold, it steps to the list's first row, or back to its last.
  */
 export function threadStep(step: 1 | -1): string | null {
   const groups = selectedBotThreads();
-  const current = selectedThread();
-  if (groups === undefined || current === undefined) return null;
+  if (groups === undefined) return null;
   const ids = groups.groups
     .filter((group) => groupOpen(groups.botId, group.status))
-    .flatMap((group) => group.threads.map((thread) => thread.id));
-  const at = ids.indexOf(current.threadId);
+    .flatMap((group) => group.threads.filter((thread) => thread.origin !== "main").map((thread) => thread.id));
+  const current = panelThreadId();
+  const at = current === null ? -1 : ids.indexOf(current);
   const next = at === -1 ? (step === 1 ? 0 : ids.length - 1) : at + step;
   return ids[next] ?? null;
 }
 
-/** Previous Thread / Next Thread (`mod+shift+[` / `mod+shift+]`): shows the thread `step` rows away, if any. */
+/**
+ * Previous Thread / Next Thread (`mod+shift+[` / `mod+shift+]`): opens the thread `step` rows away, if any, in the
+ * right panel; `main` is the centre's.
+ */
 export function stepThread(step: 1 | -1): void {
   const botId = untracked(selectedBotId);
   const id = untracked(() => threadStep(step));
   if (botId !== null && id !== null) openThread(botId, id);
-}
-
-/** Back to Main (`mod+[`): shows the selected Bot's `main` while another of its threads shows. */
-export function openMainThread(): void {
-  const botId = untracked(selectedBotId);
-  if (botId !== null && untracked(selectedThreadId) !== null) openThread(botId, null);
 }
 
 /** The selected Bot's profile can be edited: listed and not archived. */
@@ -1687,22 +2016,28 @@ async function runHeaderCommand(kind: "clear" | "stop", command: () => Promise<u
   }
 }
 
-/** Clears the context of the thread shown (the Bot's `main` until its view loads) through the store's one `clearContext`. */
+/** Clears the context of the Bot's `main`, the centre's conversation, through the store's one `clearContext`. */
 export async function clearSelectedContext(): Promise<void> {
   const bot = untracked(selectedBot);
   if (bot === undefined || bot.archived || !untracked(hostReady)) return;
-  const shown = untracked(selectedThread);
-  if (shown !== undefined && shown.thread.state === "closed") return;
-  const threadId = shown?.threadId ?? (untracked(selectedThreadIdSignal) ?? bot.mainThreadId);
-  await runHeaderCommand("clear", () => clearContext(bot.id, threadId));
+  await runHeaderCommand("clear", () => clearContext(bot.id, bot.mainThreadId));
 }
 
-/** The selected thread's open Turns, oldest first, when it is the one loaded. */
-export const selectedCancellable = (): readonly string[] => selectedThread()?.cancellable ?? [];
+/**
+ * The open Turns, oldest first, of the thread whose message field last had the focus: a right-panel thread's, else the
+ * centre's `main`.
+ */
+export const selectedCancellable = (): readonly string[] => {
+  const id = composerThreadSignal();
+  return (id === null ? mainThread() : conversationOf(id))?.cancellable ?? [];
+};
 
-/** Stop turn (Escape): cancels the selected Bot's running Turn. */
-export async function stopSelectedTurn(): Promise<void> {
-  const turnId = untracked(selectedCancellable)[0];
+/**
+ * Stop turn: cancels the oldest open Turn of `threadId` (a composer's own Stop button), else of the thread whose message
+ * field last had the focus (Escape, the menu).
+ */
+export async function stopSelectedTurn(threadId?: string): Promise<void> {
+  const turnId = untracked(() => (threadId === undefined ? selectedCancellable() : conversationOf(threadId)?.cancellable ?? []))[0];
   if (turnId === undefined || !untracked(hostReady)) return;
   await runHeaderCommand("stop", () => cancelTurn(turnId));
 }
@@ -1793,13 +2128,11 @@ export async function setBotAutonomy(botId: string, autonomy: "observe" | "auto"
 }
 
 /**
- * #2713: the linked folders and uploaded files of the Bot the Bot sheet edits (Edit Bot › Tools), read while the sheet
- * is open on a saved Bot, and again on each Host state hint and after each change. A new Bot has none until it exists.
+ * #2713: the linked folders and uploaded files of the selected Bot, read while its settings tab is open, and again on each Host state hint and after each change. A new Bot has none until it exists.
  */
 export const botResources = resource(
   () => {
-    const sheet = botSheetSignal();
-    const botId = sheet === null || sheet.creating ? null : sheet.profile.id;
+    const botId = botSettingsTabOpenSignal() ? selectedBotId() : null;
     return hostReady() && botId !== null ? { botId, tick: stateHintCount() + resourcesReloadSignal() } : false;
   },
   async (source) => ({ botId: source.botId, view: await bridge.call("bot.resources", { botId: source.botId }) }),
@@ -1910,6 +2243,7 @@ export function openRoom(roomId: string): void {
     botSheetSignal.set(null);
     boardShownSignal.set(false);
     selectedRoomIdSignal.set(roomId);
+    leavePanelThread();
   });
 }
 
@@ -2067,8 +2401,18 @@ export function connectShell(): () => void {
   const stopQuit = ByokShell.onQuitting(() => {
     quittingSignal.set(true);
   });
+  const stopHostEvent = ByokShell.onHostEvent((event) => {
+    const push = event as { readonly event?: unknown; readonly auth?: CloudflareLoginEvent } | null;
+    if (push?.event !== "watch.auth" || push.auth === undefined) return;
+    batch(() => {
+      watchAuthSignal.set(push.auth!);
+      watchReloadSignal.update((n) => n + 1);
+    });
+  });
+
 
   return () => {
+    stopHostEvent();
     stopQuit();
     stopPower();
     stopHint();
@@ -2147,8 +2491,8 @@ export async function runShellStartFresh(): Promise<{ moved: readonly unknown[] 
   return await withRecoveryLock(() => bridge.call("shell.startFresh", undefined));
 }
 
-/** Exports diagnostics bundle under the Host's diagnostics directory (`settings.exportDiagnostics`). */
-export async function exportDiagnostics(): Promise<{ path: string }> {
+/** Export problem report (`settings.exportDiagnostics`): to the user's Downloads when it exists, else the Host's folder. */
+export async function exportDiagnostics(): Promise<{ path: string; inReports: boolean }> {
   return await bridge.call("settings.exportDiagnostics", undefined);
 }
 
@@ -2174,6 +2518,45 @@ export function pickFile(): Promise<{ path: string } | null> {
 
 export function readSkills(): Promise<SkillsLibraryView> {
   return bridge.call("settings.skills", undefined);
+}
+
+/** #2896: the skills and tools the person's own Claude and Codex already have. */
+export function scanAgentTools(): Promise<ToolsScanView | null> {
+  return bridge.call("tools.scan", undefined);
+}
+
+export function importAgentTools(keys: readonly string[]): Promise<ToolsImportResult> {
+  return bridge.call("tools.import", { keys });
+}
+
+/** #2896: the Tools catalog this repository maintains, with what this app already has. Null from an older Host. */
+export function readToolsCatalog(): Promise<ToolsCatalogView | null> {
+  return bridge.call("tools.catalog", undefined);
+}
+
+/** Downloads (checked against the catalog) and adds one catalog entry's skill. */
+export function addCatalogTool(id: string): Promise<ToolsAddResult> {
+  return bridge.call("tools.add", { id });
+}
+
+/** #2903: installs what a catalog entry needs into the app's own folder, then adds it. Returns once queued. */
+export function installCatalogTool(id: string): Promise<{ queued: true }> {
+  return bridge.call("tools.install", { id });
+}
+
+/** Stops a queued or running install for one catalog entry. */
+export function cancelCatalogInstall(id: string): Promise<{ cancelled: boolean }> {
+  return bridge.call("tools.installCancel", { id });
+}
+
+/** What the Tools catalog installed for Bots, with the space each takes on disk. */
+export function readCatalogInstalls(): Promise<{ items: readonly CatalogInstallItem[] }> {
+  return bridge.call("tools.installed", undefined);
+}
+
+/** Removes one thing the Tools catalog installed; refused while an install or any Bot task runs. */
+export function removeCatalogInstall(kind: CatalogInstallKind): Promise<{ ok: true } | { ok: false; code: "busy" | "in_use" | "uninstall_failed" }> {
+  return bridge.call("tools.uninstall", { kind });
 }
 
 /** Reads the saved library from disk and checks every entry again. */
@@ -2271,6 +2654,9 @@ export const updater = {
   restart: async (): Promise<void> => {
     await restartHost();
   },
+  /** Rust keeps the choice in the app data folder: on unless the user turned it off (#2929). */
+  automatic: async (): Promise<boolean> => await ByokShell.autoUpdate(),
+  setAutomatic: async (enabled: boolean): Promise<boolean> => await ByokShell.setAutoUpdate(enabled),
 };
 
 function toUpdateFailure(error: unknown): UpdateFailure {
@@ -2334,6 +2720,78 @@ export async function installUpdate(): Promise<void> {
     // The process now restarts or quits, so no further step may start.
     return { update: before.update, staged: true, running: "install" };
   });
+}
+
+/** Automatic updates (#2929): the first round this long after start (at once when the switch turns on), then one every 4 hours. */
+export const AUTO_UPDATE_FIRST_MS = 30_000;
+export const AUTO_UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
+
+const autoUpdateSignal = signal<{ readonly on: boolean; readonly saveFailed: boolean }>({ on: false, saveFailed: false });
+
+/** Whether the app checks for and downloads updates by itself, and whether the last change of the switch failed to save. */
+export const autoUpdate = () => autoUpdateSignal();
+
+let autoUpdateTimer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleAutoUpdate(inMs: number): void {
+  if (autoUpdateTimer !== undefined) clearTimeout(autoUpdateTimer);
+  autoUpdateTimer = undefined;
+  if (!untracked(autoUpdateSignal).on) return;
+  autoUpdateTimer = setTimeout(() => {
+    autoUpdateTimer = undefined;
+    void runAutoUpdate().finally(() => scheduleAutoUpdate(AUTO_UPDATE_EVERY_MS));
+  }, inMs);
+}
+
+/**
+ * One automatic round: check the feed, then download and stage an update this app can install, while the Host keeps
+ * running. It never installs: the sidebar's ready notice and Settings › Updates ask for that press (ADR-052 D5). A round
+ * skips while a step runs, an update is staged, the app quits or recovers, or an update failure stopped the app, so it
+ * never clears what the Host state screen explains.
+ */
+export async function runAutoUpdate(): Promise<void> {
+  const ready = () => {
+    const view = untracked(updateViewSignal);
+    const failure = view.failure;
+    return (
+      untracked(autoUpdateSignal).on &&
+      view.running === null &&
+      !view.staged &&
+      !quittingSignal() &&
+      !recoveryBusySignal() &&
+      (failure === null || (failure.recoveryCode === null && !isCorruptedInstall(failure)))
+    );
+  };
+  if (!ready()) return;
+  await checkForUpdate();
+  if (untracked(updateViewSignal).update?.canInstall === true && ready()) await stageUpdate();
+}
+
+/** Reads the stored choice and starts the rounds when it is on. Returns the cleanup that stops them. */
+export function startAutoUpdates(): () => void {
+  let stopped = false;
+  void updater.automatic().then((on) => {
+    if (stopped) return;
+    autoUpdateSignal.set({ on, saveFailed: false });
+    scheduleAutoUpdate(AUTO_UPDATE_FIRST_MS);
+  });
+  return () => {
+    stopped = true;
+    if (autoUpdateTimer !== undefined) clearTimeout(autoUpdateTimer);
+    autoUpdateTimer = undefined;
+  };
+}
+
+/** The Settings switch: stores the choice, then runs a round at once and keeps the rounds going, or stops them. A staged update stays. */
+export async function setAutoUpdate(enabled: boolean): Promise<void> {
+  try {
+    const on = await updater.setAutomatic(enabled);
+    autoUpdateSignal.set({ on, saveFailed: false });
+  } catch {
+    autoUpdateSignal.set({ ...untracked(autoUpdateSignal), saveFailed: true });
+    return;
+  }
+  scheduleAutoUpdate(0);
 }
 
 /** Starts the Host again after its recovery failed. */

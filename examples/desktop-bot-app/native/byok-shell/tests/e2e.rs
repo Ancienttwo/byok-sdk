@@ -652,6 +652,7 @@ fn real_host_old_store_stops_once_with_store_refused_while_transient_exit_restar
                 pid,
                 reason,
                 store_refused: true,
+                ..
             }) => (pid, reason),
             other => panic!("expected Stopped(storeRefused=true), got {other:?}"),
         };
@@ -783,9 +784,10 @@ fn real_host_rejects_hello_version_mismatch_and_malformed_json_fail_closed() {
     let tmp = TempDir::new("byok-real-proto");
     let spec = real_host_spec_with_temp_home(&bundle, tmp.path());
 
-    // Wrong bridge version -> supervisor immediately stops as Failed without restart loop.
+    // Previous bridge version (an older shell against this Host) -> supervisor immediately stops as
+    // Failed without restart loop.
     let mut bad_contract = BridgeContract::load().expect("contract loads");
-    bad_contract.bridge_version = 999;
+    bad_contract.bridge_version = EXPECTED_BRIDGE_VERSION - 1;
 
     let observed = Arc::new(Mutex::new(Vec::<SupervisedHostState>::new()));
     let observed_ref = Arc::clone(&observed);
@@ -877,7 +879,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     if (fs.existsSync(flag)) {{
       fs.unlinkSync(flag);
       setTimeout(() => process.exit(2), 180);
@@ -990,7 +992,7 @@ const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 24 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: msg.params.bridgeVersion } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'stopped', pid: process.pid, reason: 'store_refused', storeRefused: true } }) + '\n');
     return;
   }
@@ -1188,7 +1190,7 @@ if (arg) {
   rl.on('line', line => {
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {
-      process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 24 } }) + '\n');
+      process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: msg.params.bridgeVersion } }) + '\n');
       process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
     } else if (msg.method === 'shutdown') {
       process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
@@ -1235,7 +1237,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     return;
   }}
   if (msg.method === 'shutdown') {{
@@ -1317,22 +1319,23 @@ rl.on('line', line => {{
         .expect_err("renderer must never ask for a MEMORY.md path");
     assert_eq!(memory.code, "unknown_method");
     assert_eq!(
-        router.memory_file(&json!({ "botId": "b1", "reveal": true })).unwrap(),
-        (tmp.path().join("b1").join("MEMORY.md"), true)
+        router.memory_file(&json!({ "botId": "b1" })).unwrap(),
+        tmp.path().join("b1").join("MEMORY.md")
     );
     for params in [
-        json!({ "botId": "b1" }),
-        json!({ "botId": "", "reveal": false }),
-        json!({ "botId": "b1", "reveal": "yes" }),
-        json!({ "botId": "b1", "reveal": false, "path": "/etc/passwd" }),
+        json!({}),
+        json!({ "botId": "" }),
+        json!({ "botId": 1 }),
+        json!({ "botId": "b1", "reveal": true }),
+        json!({ "botId": "b1", "path": "/etc/passwd" }),
         Value::Null,
     ] {
         assert_eq!(router.memory_file(&params).unwrap_err().code, "invalid_params", "{params}");
     }
-    let unknown = router.memory_file(&json!({ "botId": "nobody", "reveal": false }));
+    let unknown = router.memory_file(&json!({ "botId": "nobody" }));
     assert_eq!(unknown.unwrap_err().code, "method_failed");
     for bot in ["rel", "other"] {
-        let refused = router.memory_file(&json!({ "botId": bot, "reveal": false })).unwrap_err();
+        let refused = router.memory_file(&json!({ "botId": bot })).unwrap_err();
         assert_eq!(refused.code, "method_failed", "{bot}: {}", refused.message);
     }
 
@@ -1376,7 +1379,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'stopped', pid: process.pid, reason: 'halted', storeRefused: false }} }}) + '\n');
     return;
   }}
@@ -1471,7 +1474,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 24 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: msg.params.bridgeVersion } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
   } else if (msg.method === 'status') {
     process.stdout.write(JSON.stringify({ id: msg.id, result: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
@@ -1516,7 +1519,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 24 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: msg.params.bridgeVersion } }) + '\n');
   } else if (msg.method === 'board.view') {
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 1 } }) + '\n');
     process.stdout.write(JSON.stringify({ id: msg.id, result: { ok: true } }) + '\n');
@@ -1565,7 +1568,7 @@ const rl = readline.createInterface({{ input: process.stdin }});
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
   }} else if (msg.method === 'shutdown') {{
     process.stdout.write(JSON.stringify({reply_expr}) + '\n');
     process.exit(0);
@@ -1591,6 +1594,64 @@ rl.on('line', line => {{
 }
 
 #[test]
+fn supervisor_forwards_watch_auth_pushes_in_order_and_a_malformed_one_fails_the_bridge() {
+    let tmp = TempDir::new("byok-host-event");
+    let script = r#"
+import readline from 'node:readline';
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('close', () => process.exit(0));
+rl.on('line', line => {
+  const msg = JSON.parse(line);
+  if (msg.method === 'hello') {
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: msg.params.bridgeVersion } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
+  } else if (msg.method === 'watch.login') {
+    process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'starting', mode: 'device-code' } }) + '\n');
+    process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: { state: 'challenge', mode: 'device-code', verificationUrl: 'https://dash.cloudflare.com/device', userCode: 'ABCD-1234' } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
+  } else if (msg.method === 'watch.cancelLogin') {
+    process.stdout.write(JSON.stringify({ event: 'watch.auth', auth: 'cancelled' }) + '\n');
+  } else if (msg.method === 'shutdown') {
+    process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
+    process.exit(0);
+  }
+});
+"#;
+    let spec = write_node_script(tmp.path(), "auth-host.mjs", script);
+    let contract = BridgeContract::load().expect("contract loads");
+    let events = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let events_ref = Arc::clone(&events);
+    let mut cfg = HostSupervisorConfig::new(spec, contract).with_on_host_event(move |event| {
+        events_ref.lock().unwrap().push(event);
+    });
+    cfg.initial_backoff = Duration::from_secs(30);
+    cfg.shutdown_grace = Duration::from_secs(3);
+    let supervisor = Arc::new(HostSupervisor::new(cfg, |_| {}, || {}));
+    supervisor.start();
+    assert!(wait_until(Duration::from_secs(5), || matches!(
+        supervisor.last_state(),
+        Some(SupervisedHostState::Running { .. })
+    )));
+
+    supervisor
+        .call_renderer_forwarded("watch.login", Value::Null)
+        .expect("watch.login answers");
+    assert!(wait_until(Duration::from_secs(3), || events.lock().unwrap().len() == 2));
+    let seen = events.lock().unwrap().clone();
+    assert_eq!(seen[0], json!({ "event": "watch.auth", "auth": { "state": "starting", "mode": "device-code" } }));
+    assert_eq!(seen[1]["auth"]["userCode"], json!("ABCD-1234"));
+
+    // An event whose `auth` is not an object with a string `state` is a framing failure, like any unknown event.
+    let _ = supervisor.call_renderer_forwarded("watch.cancelLogin", Value::Null);
+    assert!(wait_until(Duration::from_secs(5), || !matches!(
+        supervisor.last_state(),
+        Some(SupervisedHostState::Running { .. })
+    )));
+    assert_eq!(events.lock().unwrap().len(), 2);
+    let _ = supervisor.stop();
+}
+
+#[test]
 fn mutating_s1_not_killed_by_recovery_deadline_and_router_checks_narrowed_contract() {
     let tmp = TempDir::new("byok-s1-nodeadline");
     let script = r#"
@@ -1611,7 +1672,7 @@ if (args[0] === 'byok-desktop-restore') {
   rl.on('line', line => {
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {
-      process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 24 } }) + '\n');
+      process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: msg.params.bridgeVersion } }) + '\n');
       process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'stopped', pid: process.pid, reason: 'halted', storeRefused: false } }) + '\n');
     } else if (msg.method === 'shutdown') {
       process.stdout.write(JSON.stringify({ id: msg.id, result: null }) + '\n');
@@ -1765,7 +1826,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {
-    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: 24 } }) + '\n');
+    process.stdout.write(JSON.stringify({ id: msg.id, result: { bridgeVersion: msg.params.bridgeVersion } }) + '\n');
     process.stdout.write(JSON.stringify({ event: 'state', state: { state: 'running', pid: process.pid, activeWork: 0 } }) + '\n');
   }
 });
@@ -2038,7 +2099,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     if (fs.existsSync(crashMarker)) {{
       pushState(1);
     }} else {{
@@ -2183,7 +2244,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 0 }} }}) + '\n');
     return;
   }}
@@ -2287,7 +2348,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 1 }} }}) + '\n');
     return;
   }}
@@ -2375,7 +2436,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     if (fs.existsSync(crashMarker)) {{
       process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 0 }} }}) + '\n');
     }} else {{
@@ -2490,7 +2551,7 @@ rl.on('close', () => {{
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'running', pid: process.pid, activeWork: 0 }} }}) + '\n');
     return;
   }}
@@ -2630,7 +2691,7 @@ if (subcmd === {custody_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
       process.stdout.write(JSON.stringify({{ event: 'state', state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }} }}) + '\n');
     }} else if (msg.method === 'keys.profilesChanged') {{
       process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ ok: true }} }}) + '\n');
@@ -3020,6 +3081,7 @@ fn recovery_restore_and_start_fresh_confirm_handover_relaunch_and_recover_keys_l
 
     let build_mock_host = |name: &str,
                            store_refused: bool,
+                           store_not_bound: bool,
                            has_snapshot: bool,
                            fail_start_fresh: bool|
      -> (HostCommandSpec, PathBuf) {
@@ -3029,7 +3091,7 @@ fn recovery_restore_and_start_fresh_confirm_handover_relaunch_and_recover_keys_l
 import fs from 'node:fs';
 import readline from 'node:readline';
 
-const [subcmd, arg1] = process.argv.slice(2);
+const [subcmd, arg1, ...args] = process.argv.slice(2);
 if (subcmd === {snapshot_status_cmd}) {{
   const snapshot = {has_snapshot} ? {{ version: arg1, target: '/tmp/snapshot-target', at: '2026-12-01T08:30:00.000Z' }} : null;
   process.stdout.write(JSON.stringify({{ ok: true, snapshot, aside: [] }}) + '\n');
@@ -3040,6 +3102,8 @@ if (subcmd === {restore_cmd}) {{
   process.exit(0);
 }}
 if (subcmd === {start_fresh_cmd}) {{
+  const expectedArgs = {store_not_bound} ? ['--replace-other-store'] : [];
+  if (JSON.stringify(args) !== JSON.stringify(expectedArgs)) process.exit(2);
   if ({fail_start_fresh}) {{
     process.stdout.write(JSON.stringify({{
       ok: false,
@@ -3077,10 +3141,11 @@ if (subcmd === {custody_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
-        state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
+        state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped',
+          ...({store_not_bound} ? {{ storeNotBound: true }} : {{}}) }},
       }}) + '\n');
     }} else if (msg.method === 'keys.profilesChanged') {{
       process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ ok: true }} }}) + '\n');
@@ -3113,7 +3178,7 @@ if (subcmd === {custody_cmd}) {{
     // 1. shell.restore: seals MaintenanceLock with confirm(), triggers relaunch, begin_quit() -> HandedOver
     //    without stopping Host twice; old sealed process returns PROVIDER_CONFIGURATION_BUSY on keys.list,
     //    and a fresh restarted process recovers keys.list cleanly.
-    let (restore_spec, restore_shutdowns) = build_mock_host("restore-ok", false, true, false);
+    let (restore_spec, restore_shutdowns) = build_mock_host("restore-ok", false, false, true, false);
     let sup_restore = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(restore_spec.clone(), contract.clone()),
         |_| {},
@@ -3174,7 +3239,7 @@ if (subcmd === {custody_cmd}) {{
     assert_eq!(listed_after_restore.as_array().map(Vec::len), Some(1));
 
     // 2. shell.startFresh: same handover + relaunch + single Host stop + post-restart keys.list recovery.
-    let (fresh_spec, fresh_shutdowns) = build_mock_host("fresh-ok", true, false, false);
+    let (fresh_spec, fresh_shutdowns) = build_mock_host("fresh-ok", true, true, false, false);
     let sup_fresh = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(fresh_spec.clone(), contract.clone()),
         |_| {},
@@ -3233,7 +3298,7 @@ if (subcmd === {custody_cmd}) {{
     assert_eq!(listed_after_fresh.as_array().map(Vec::len), Some(1));
 
     // 3. Post-stop failure on shell.startFresh still confirms handover and calls relaunch(Some(err)).
-    let (fresh_fail_spec, fresh_fail_shutdowns) = build_mock_host("fresh-fail", true, false, true);
+    let (fresh_fail_spec, fresh_fail_shutdowns) = build_mock_host("fresh-fail", true, false, false, true);
     let sup_fresh_fail = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(fresh_fail_spec, contract.clone()),
         |_| {},
@@ -3264,7 +3329,7 @@ if (subcmd === {custody_cmd}) {{
     assert_eq!(shutdown_count(&fresh_fail_shutdowns), 1);
 
     // 4. Pre-stop failure (missing snapshot) leaves lock unsealed, skips relaunch, and keeps keys.list working.
-    let (no_snap_spec, no_snap_shutdowns) = build_mock_host("restore-nosnap", false, false, false);
+    let (no_snap_spec, no_snap_shutdowns) = build_mock_host("restore-nosnap", false, false, false, false);
     let sup_no_snap = Arc::new(HostSupervisor::new(
         HostSupervisorConfig::new(no_snap_spec, contract),
         |_| {},
@@ -3361,7 +3426,7 @@ if (subcmd === {restore_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -3493,7 +3558,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -3636,7 +3701,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'running', pid: process.pid, activeWork: 0 }},

@@ -153,7 +153,7 @@ describe('canonical Agent home single writer (WP0)', () => {
     expect(server.received.some((entry) => entry.type === 'task.claim' && entry.task_id === 'same-home-second')).toBe(false);
 
     expect(harness.daemon.status().agentHomeExecution).toEqual({
-      maxConcurrentReaderAttemptsPerAgentHome: 4,
+      maxConcurrentReaderAttemptsPerAgentHome: 8,
       activeHomes: 1,
       activeAttempts: 1,
       activeReaderAttempts: 0,
@@ -172,7 +172,7 @@ describe('canonical Agent home single writer (WP0)', () => {
     expect(harness.pi.startCalls[0]!.ctx.workspaceDir).not.toBe(harness.pi.startCalls[1]!.ctx.workspaceDir);
     expect(server.received.filter((entry) => entry.type === 'task.decline')).toHaveLength(0);
     expect(harness.daemon.status().agentHomeExecution).toEqual({
-      maxConcurrentReaderAttemptsPerAgentHome: 4,
+      maxConcurrentReaderAttemptsPerAgentHome: 8,
       activeHomes: 2,
       activeAttempts: 2,
       activeReaderAttempts: 0,
@@ -214,7 +214,7 @@ describe('canonical Agent home single writer (WP0)', () => {
 
     // Fail closed: a home whose writer could not be proven gone stays busy.
     expect(harness.daemon.status().agentHomeExecution).toEqual({
-      maxConcurrentReaderAttemptsPerAgentHome: 4,
+      maxConcurrentReaderAttemptsPerAgentHome: 8,
       activeHomes: 1,
       activeAttempts: 1,
       activeReaderAttempts: 0,
@@ -330,7 +330,7 @@ describe('canonical Agent home single writer (WP0)', () => {
     expect(harness.pi.startCalls).toHaveLength(1);
     // One attempt per home, two homes: the duplicate consumed no second slot.
     expect(harness.daemon.status().agentHomeExecution).toEqual({
-      maxConcurrentReaderAttemptsPerAgentHome: 4,
+      maxConcurrentReaderAttemptsPerAgentHome: 8,
       activeHomes: 2,
       activeAttempts: 2,
       activeReaderAttempts: 0,
@@ -427,7 +427,7 @@ describe('canonical Agent home single writer (WP0)', () => {
     // `one` is untouched: still exactly one attempt in exactly one home, and
     // the alias was never materialized into a second directory.
     expect(harness.daemon.status().agentHomeExecution).toEqual({
-      maxConcurrentReaderAttemptsPerAgentHome: 4,
+      maxConcurrentReaderAttemptsPerAgentHome: 8,
       activeHomes: 1,
       activeAttempts: 1,
       activeReaderAttempts: 0,
@@ -447,7 +447,7 @@ describe('canonical Agent home single writer (WP0)', () => {
       const status = await conn.client.request<ControlStatusResult>('status');
       expect(status.agentHomeExecution).toEqual(harness.daemon.status().agentHomeExecution);
       expect(status.agentHomeExecution).toEqual({
-        maxConcurrentReaderAttemptsPerAgentHome: 4,
+        maxConcurrentReaderAttemptsPerAgentHome: 8,
         activeHomes: 1,
         activeAttempts: 1,
         activeReaderAttempts: 0,

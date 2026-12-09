@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openTeam, type TestTeam } from './__tests__/team.test-support';
-import { crossBot } from './__tests__/cross-bot.test-support';
+import { crossBot, openTeamWithQueuedDelegation } from './__tests__/cross-bot.test-support';
 import { DEFAULT_CANCEL_GRACE_MS } from './delegation';
 
 let fixture: TestTeam;
@@ -55,16 +55,17 @@ it('§8.4 queued, no K4 intent (target waits for persona readback) -> refused, B
   release(); hold = undefined;
   await refusedOnce(d.id, a);
   expect(t.host().core.intent(d.id)).toBeUndefined();
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ reserved: 0 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
 });
 
-it('§8.4 queued K4 intent behind B\'s own Turn -> cancelReason cancelled, refused, B\'s own Turn continues', async () => {
-  fixture = await openTeam({ routeMessages: true });
+it('§8.4 queued K4 intent at device capacity -> cancelReason cancelled, refused, B\'s own Turn continues', async () => {
+  const queued = await openTeamWithQueuedDelegation();
+  fixture = queued.fixture;
   const [a, b] = await t.createBots(2) as [string, string];
-  const own = await t.host().input('b-own', 'Own work', { threadId: t.host().mainThreadId(b) });
-  const session = await t.running(own);
   const root = await t.host().input('ask-busy', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
-  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Wait in the FIFO' }] });
+  const own = queued.queueOwnTurnAfter(t.taskOf(root), b);
+  await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Wait for a device slot' }] });
+  const session = await t.running(own);
   const d = t.delegationOf(t.taskOf(root));
   const intent = t.host().core.intent(d.id)!;
   expect(intent.phase).toBe('queued');
@@ -119,7 +120,7 @@ it('§8.4 claimed and running -> tasks.cancel interrupts B, refused at the termi
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
   const root = await t.host().input('ask-running', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
-  expect(toEnum(root)).toEqual([a, 'main', b]);
+  expect(toEnum(root)).toEqual(['main', b]);
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Long work' }] });
   const d = t.delegationOf(t.taskOf(root));
   const session = await t.running(d.id);
@@ -132,7 +133,7 @@ it('§8.4 claimed and running -> tasks.cancel interrupts B, refused at the termi
   await refusedOnce(d.id, a);
   // Enum refresh (§2.4): the next schema and roster drop the archived Bot.
   const next = await t.host().input('after-archive', 'Ask again', { threadId: t.host().mainThreadId(a) });
-  expect(toEnum(next)).toEqual([a, 'main']);
+  expect(toEnum(next)).toEqual(['main']);
   expect(t.context(next).roster.map((bot: { id: string }) => bot.id)).not.toContain(b);
   await t.finish(next);
 });
@@ -256,7 +257,5 @@ it('§8.5 initiator archived -> B continues, the verdict is written, no reply Tu
   expect(t.host().snapshot().turns[hash(['bot_reply', d.id])]).toBeUndefined();
   expect(replyTurns()).toEqual([]);
   expect(t.events(d.id).at(-1)).toMatchObject({ status: 'resolved', verdict: 'answered', undelivered: 'initiator_archived' });
-  // The prepaid A slot is released; the B unit is spent.
-  expect(t.host().snapshot().units[hash([t.taskOf(root), 'A', 0])]!.state).toBe('released');
-  expect(t.host().snapshot().budgets[root]).toMatchObject({ reserved: 0 });
+  expect(t.host().snapshot().budgets[root]!.active).toBeUndefined();
 });

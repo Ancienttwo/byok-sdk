@@ -1,9 +1,9 @@
 import type { ServiceEnvironmentUnavailableCode } from './service-environment-unavailable.js';
 import type { RuntimeEnvironment } from './runtime/environment.js';
-import type { RuntimeAccountUsage, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
+import type { RuntimeAccountUsage, RuntimeAccountUsageOptions, RuntimeListModelsOptions, RuntimeModelCatalog, RuntimeReadOptions, RuntimeUnsupportedVersion } from './runtime/runtime-reader-types.js';
 import type { ExecutionScratch } from './daemon/retention/scratch.js';
 import type { NativeInteractionCapabilities, NativeInteractionChannel } from './native-interactions.js';
-import type { ToolAuthorizationGate, ToolAuthorizationLane } from './tool-authorization.js';
+import type { ToolAuthorizationGate } from './tool-authorization.js';
 import type { PreparedAgentMemoryMode } from '@byok-sdk/protocol';
 import type { PreparedAgentMemoryState } from './agent-memory/prepared-agent-memory.js';
 import type { ContentHash } from '@byok-sdk/core';
@@ -127,6 +127,8 @@ export type RuntimeDetectResult =
     readonly sessionCapabilities?: { readonly steer?: boolean; readonly images?: boolean };
     /** Verbatim local version probe output; never an admission token. */
     readonly rawVersion?: string; readonly authPresent?: boolean; readonly versionVerdict?: RuntimeVersionVerdict;
+    /** Whether the confirmed native sign-in supports subscription selection. Unset when unmeasured. */
+    readonly subscriptionAuth?: boolean;
     /** The absolute executable this probe ran (#1103 O10). Local-only and user-path sensitive: never on the wire, in audit or in a support bundle. */
     readonly executablePath?: string;
     /** Who chose that executable; present whenever `executablePath` is. */
@@ -523,6 +525,17 @@ export interface RuntimeAdapterDescriptor {
   readonly requiresMcpToolsetToolObservation?: boolean;
   /** Receives the local Host's exact per-tool MCP approvals; projects grants; absent = the runtime receives none; never an admission requirement. */
   readonly mcpToolApprovals?: boolean;
+  /** Coordinator mode: native tool denial or a read-only sandbox (`tools-off`), or Host prompt, skill and audit (`prompt-only`). Omission means ineligible. */
+  readonly coordinator?: 'tools-off' | 'prompt-only';
+  /** Supports Host-local resource folders on ordinary reader offers. */
+  readonly readerResourceFolders?: boolean;
+  /**
+   * Runs several sign-ins side by side (ADR-066): the environment variable
+   * that moves the runtime's whole configuration and login state to another
+   * directory. The daemon sets it to a device-managed account's directory
+   * for an offer's `target.account`. Absent: one sign-in only.
+   */
+  readonly accounts?: { readonly configDirEnv: string };
   /** Supports per-task zero-secret loopback Streamable HTTP MCP gateway URLs (credential/approveTools mediation). */
   readonly mcpLoopbackGateway?: boolean;
   /**
@@ -552,13 +565,6 @@ export interface RuntimeAdapterDescriptor {
    * probe. Absent: no platform restriction (a custom adapter's default).
    */
   readonly platforms?: readonly NodeJS.Platform[];
-  /**
-   * The execution lanes on which this adapter can enforce an explicit
-   * `ToolAuthorizationPolicy.fileScope` (#1061). Local admission only: it is
-   * never projected to the wire, so the Host cannot see it before dispatch.
-   * Absent: no lane can, and a scoped offer is declined before claim.
-   */
-  readonly fileScope?: { readonly lanes: readonly ToolAuthorizationLane[] };
   /**
    * Consumes an exact `byok-profile` dispatch selection, i.e. a local
    * provider profile binding. The daemon advertises `provider-profile-binding`
@@ -772,6 +778,10 @@ interface RuntimeOperationStartBase {
   readonly runtimeLaunch?: RuntimeLaunchResources;
   /** Exact daemon MCP admission environment; Pi requires it and never inherits runtime credentials. */
   readonly mcpEnv?: Readonly<Record<string, string>>;
+  /** Host-local directories, projected into the runtime’s reader workspace. */
+  readonly resourceFolders?: readonly string[];
+  /** Apply the runtime's coordinator restriction for this ordinary writer. */
+  readonly disableNativeWriteTools?: boolean;
   /** Startup cancellation only; rejection must preserve unresolved process ownership. */
   readonly signal?: AbortSignal;
   readonly manifest: RuntimeOperationManifest;
@@ -782,6 +792,8 @@ interface RuntimeOperationStartBase {
   readonly skills?: readonly ProjectedSkill[];
   /** Local registry approvals copied and frozen with this attempt's servers, present only when the descriptor declares `mcpToolApprovals`; never sourced from wire or transcript. */
   readonly mcpToolApprovals?: Readonly<Record<string, readonly string[]>>;
+  /** Servers whose tool authorization is enforced by the daemon's MCP gateway. */
+  readonly mediatedMcpServers?: ReadonlySet<string>;
   /** {@link McpToolsetToolObservation} for exactly the projected toolset servers in `mcpServers`. */
   readonly mcpToolsetTools?: McpToolsetToolObservation;
   /**
@@ -850,6 +862,8 @@ export interface PreparedRuntimeOperation {
     kind: 'instruction' | 'prepared'; cwd: string; env: Readonly<Record<string, string | undefined>>;
     scratch: ExecutionScratch;
     signal?: AbortSignal;
+    /** Apply the coordinator restriction to any pre-claim runtime process. */
+    disableNativeWriteTools?: boolean;
     /** The locally leased Agent home, when this is an Agent task. */
     agentHome?: { readonly canonicalHome: string; readonly access: 'writer' | 'memory-reader' };
   }): Promise<RuntimeLaunchResources>;
@@ -876,7 +890,7 @@ export interface RuntimeAdapter {
   /** Explicit native catalog read. Absent when the adapter does not support it. */
   listModels?(options?: RuntimeListModelsOptions): Promise<RuntimeModelCatalog>;
   /** Explicit local account quota read. Absent when the adapter does not support it. */
-  accountUsage?(options?: RuntimeReadOptions): Promise<RuntimeAccountUsage>;
+  accountUsage?(options?: RuntimeAccountUsageOptions): Promise<RuntimeAccountUsage>;
   prepare(input: RuntimeAdapterPrepareInput): Promise<RuntimeAdapterPrepareResult>;
   /**
    * The environment every child process of this runtime's tasks receives
@@ -896,6 +910,11 @@ export interface RuntimeAdapter {
   projectMcpEnvironment?(env: Readonly<Record<string, string>>): Readonly<Record<string, string>>;
 }
 
+function accountConfigDirEnvOf(value: unknown): string {
+  if (typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/.test(value)) return value;
+  throw new TypeError(`invalid RuntimeAdapterDescriptor.accounts.configDirEnv: ${String(value)}`);
+}
+
 function progressMessageBoundaryOf(value: unknown): 'event' | 'session' {
   if (value === 'event' || value === 'session') return value;
   throw new TypeError(`invalid RuntimeAdapterDescriptor.progressMessageBoundary: ${String(value)}`);
@@ -903,6 +922,10 @@ function progressMessageBoundaryOf(value: unknown): 'event' | 'session' {
 
 /** Copy then deeply freeze descriptor authority so callers cannot retain a mutable source reference. */
 export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescriptor): RuntimeAdapterDescriptor {
+  const { coordinator } = descriptor;
+  if (coordinator !== undefined && coordinator !== 'tools-off' && coordinator !== 'prompt-only') {
+    throw new TypeError(`invalid RuntimeAdapterDescriptor.coordinator: ${String(coordinator)}`);
+  }
   return Object.freeze({
     id: descriptor.id,
     ...(descriptor.memoryLane === undefined ? {} : { memoryLane: descriptor.memoryLane }),
@@ -914,11 +937,13 @@ export function freezeRuntimeAdapterDescriptor(descriptor: RuntimeAdapterDescrip
     ...(descriptor.supportsServiceTierFallback === true ? { supportsServiceTierFallback: true } : {}),
     requiresMcpToolsetToolObservation: descriptor.requiresMcpToolsetToolObservation === true,
     ...(descriptor.mcpToolApprovals === true ? { mcpToolApprovals: true } : {}),
+    ...(coordinator === undefined ? {} : { coordinator }),
+    readerResourceFolders: descriptor.readerResourceFolders === true,
+    ...(descriptor.accounts === undefined ? {} : { accounts: Object.freeze({ configDirEnv: accountConfigDirEnvOf(descriptor.accounts.configDirEnv) }) }),
     ...(descriptor.mcpLoopbackGateway === true ? { mcpLoopbackGateway: true } : {}),
     ...(descriptor.progressMessageBoundary === undefined ? {} : { progressMessageBoundary: progressMessageBoundaryOf(descriptor.progressMessageBoundary) }),
     ...(descriptor.trajectoryEvidence === 'event-stream' ? { trajectoryEvidence: 'event-stream' as const } : {}),
     ...(descriptor.platforms === undefined ? {} : { platforms: Object.freeze([...descriptor.platforms]) }),
-    ...(descriptor.fileScope === undefined ? {} : { fileScope: Object.freeze({ lanes: Object.freeze([...descriptor.fileScope.lanes]) }) }),
     ...(descriptor.providerProfileBinding === true ? { providerProfileBinding: true } : {}),
     ...(descriptor.versionPolicy === undefined ? {} : { versionPolicy: freezeRuntimeVersionPolicy(descriptor.versionPolicy) }),
     capabilities: Object.freeze({

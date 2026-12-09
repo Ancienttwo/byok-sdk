@@ -51,7 +51,7 @@ export function watchInboxKeyHash(key: string): Promise<string> {
 
 /** The Host's binding record of its Worker (ADR-059 D5). */
 export interface WatchInboxBinding {
-  /** The Worker's `https:` origin, as `connectWatchWorker` resolved it. */
+  /** The deployed Worker's `https:` origin. */
   readonly url: string;
   readonly bindingId: string;
   /** The DO generation the record holds; pages of any other generation are refused. */

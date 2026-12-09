@@ -1,5 +1,6 @@
 //! NSH Mixed adapter crate connecting TSX UI to the UI-agnostic `byok-shell` Host supervisor.
 
+mod auto_update;
 mod bridge;
 mod computer_access;
 mod quit;
@@ -60,6 +61,16 @@ impl ByokShell {
         updater::install().await
     }
 
+    /// Returns whether the app checks for and downloads updates by itself; on unless the user turned it off.
+    pub fn auto_update(sys: System) -> bool {
+        auto_update::automatic(sys.data_dir.as_deref())
+    }
+
+    /// Stores whether the app checks for and downloads updates by itself, and returns the stored choice.
+    pub fn set_auto_update(enabled: bool, sys: System) -> Result<bool, JsError> {
+        auto_update::set_automatic(sys.data_dir.as_deref(), enabled)
+    }
+
     /// Returns whether the process-wide `HostSupervisor` singleton has been started.
     pub fn is_started() -> bool {
         supervisor::active_shell().is_some()
@@ -101,6 +112,16 @@ impl ByokShell {
         #[args(error)] listener: Callback<JsonValue>,
     ) -> Stop {
         supervisor::subscribe_power_error(&sys, cx, listener)
+    }
+
+    /// Subscribes to the Host's push events other than state (such as `watch.auth` during a Cloudflare sign-in), each the
+    /// Host's whole object, and returns an unsubscribe `Stop` callback.
+    pub fn on_host_event(
+        sys: System,
+        cx: CallCx<'_>,
+        #[args(event)] listener: Callback<JsonValue>,
+    ) -> Stop {
+        supervisor::subscribe_host_event(&sys, cx, listener)
     }
 
     /// Subscribes to app shutdown initiation (before 10s Host graceful drain finishes) and returns an unsubscribe `Stop` callback.
@@ -226,6 +247,8 @@ mod tests {
             "installQuitHooks(): () => void;",
             "requestQuit(): void;",
             "bridgeVersion(): number;",
+            "autoUpdate(): boolean;",
+            "setAutoUpdate(enabled: boolean): boolean;",
         ] {
             assert!(dts.contains(expected), "missing `{expected}` in:\n{dts}");
         }
@@ -503,7 +526,7 @@ if (subcmd === {custody_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
@@ -842,7 +865,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
@@ -1139,7 +1162,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: {store_refused}, reason: 'stopped' }},
@@ -1417,7 +1440,7 @@ if (subcmd === {restore_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -1693,7 +1716,7 @@ if (subcmd === {restore_cmd}) {{
   rl.on('line', line => {{
     const msg = JSON.parse(line);
     if (msg.method === 'hello') {{
-      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+      process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
       process.stdout.write(JSON.stringify({{
         event: 'state',
         state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -1813,7 +1836,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},
@@ -1945,7 +1968,7 @@ rl.on('close', () => process.exit(0));
 rl.on('line', line => {{
   const msg = JSON.parse(line);
   if (msg.method === 'hello') {{
-    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: 24 }} }}) + '\n');
+    process.stdout.write(JSON.stringify({{ id: msg.id, result: {{ bridgeVersion: msg.params.bridgeVersion }} }}) + '\n');
     process.stdout.write(JSON.stringify({{
       event: 'state',
       state: {{ state: 'stopped', pid: process.pid, storeRefused: false, reason: 'stopped' }},

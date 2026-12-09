@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'nod
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
-import { selectImpact, knownFamilies } from './select-impact.mjs';
+import { helperArtifactJobs, selectImpact, knownFamilies } from './select-impact.mjs';
 import { planCi, needsBuild, assertTargetedScope } from './plan-ci.mjs';
 import { dependencyLockImpact, LOCKFILE_VERSION_REASON, WORKSPACE_REMOVED_REASON } from './dependency-impact.mjs';
 import { requireCiPlan } from './require-ci-plan.mjs';
@@ -150,7 +150,8 @@ test('lockfileVersion transition selects every family but stays targeted and can
   assert.ok(plan.dirs.includes('packages/client') && plan.dirs.includes('packages/ui-runtime'));
   assert.ok(needsBuild(plan));
   assert.doesNotThrow(() => assertTargetedScope(plan));
-  const needs = Object.fromEntries(['select', 'release-bookkeeping', 'targeted', ...knownFamilies].map(id => [id, { result: 'success' }]));
+  const needs = Object.fromEntries(['select', 'release-bookkeeping', 'targeted', ...helperArtifactJobs, ...knownFamilies]
+    .map(id => [id, { result: 'success' }]));
   assert.doesNotThrow(() => requireCiPlan(needs, plan, 'pull_request', sha, f.base, f.cwd));
   for (const id of knownFamilies) for (const result of ['failure', 'skipped', 'cancelled']) {
     assert.throws(() => requireCiPlan({ ...needs, [id]: { result } }, plan, 'pull_request', sha, f.base, f.cwd));

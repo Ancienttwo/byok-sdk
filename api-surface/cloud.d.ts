@@ -679,6 +679,12 @@ export declare const AgentExecutionInputSchema: z.ZodObject<{
             agentId: z.ZodString;
             profileRevision: z.ZodString;
         }, z.core.$strict>;
+        session: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            mode: z.ZodLiteral<"resume">;
+            sessionRef: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            mode: z.ZodLiteral<"fresh">;
+        }, z.core.$strict>], "mode">;
         images: z.ZodOptional<z.ZodArray<z.ZodObject<{
             blob: z.ZodObject<{
                 blobId: z.ZodString;
@@ -736,6 +742,7 @@ export declare const AgentExecutionInputSchema: z.ZodObject<{
             effort: z.ZodOptional<z.ZodString>;
             serviceTier: z.ZodOptional<z.ZodString>;
             serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+            account: z.ZodOptional<z.ZodUUID>;
         }, z.core.$strict>], "lane">;
         terminalProjection: z.ZodNonOptional<z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
             mode: z.ZodLiteral<"none">;
@@ -793,15 +800,13 @@ export declare const AgentExecutionInputSchema: z.ZodObject<{
                 url: z.ZodOptional<z.ZodString>;
             }, z.core.$strip>;
         }, z.core.$strict>]>>;
+        coordinator: z.ZodOptional<z.ZodLiteral<true>>;
         agentMemoryCommit: z.ZodOptional<z.ZodUnion<readonly [z.ZodLiteral<"on-success">, z.ZodLiteral<"on-success-if-advertised">]>>;
         nativeSessions: z.ZodOptional<z.ZodObject<{
             fromMs: z.ZodNumber;
             toMs: z.ZodNumber;
             ifAdvertised: z.ZodOptional<z.ZodLiteral<true>>;
         }, z.core.$strict>>;
-        session: z.ZodObject<{
-            mode: z.ZodLiteral<"fresh">;
-        }, z.core.$strict>;
         preparation: z.ZodOptional<z.ZodNever>;
     }, z.core.$strict>;
     agentMessageContext: z.ZodOptional<z.ZodObject<{
@@ -818,6 +823,12 @@ export declare const SealedAgentExecutionInputSchema: z.ZodObject<{
             agentId: z.ZodString;
             profileRevision: z.ZodString;
         }, z.core.$strict>;
+        session: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            mode: z.ZodLiteral<"resume">;
+            sessionRef: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            mode: z.ZodLiteral<"fresh">;
+        }, z.core.$strict>], "mode">;
         images: z.ZodOptional<z.ZodArray<z.ZodObject<{
             blob: z.ZodObject<{
                 blobId: z.ZodString;
@@ -875,6 +886,7 @@ export declare const SealedAgentExecutionInputSchema: z.ZodObject<{
             effort: z.ZodOptional<z.ZodString>;
             serviceTier: z.ZodOptional<z.ZodString>;
             serviceTierFallback: z.ZodOptional<z.ZodLiteral<"default">>;
+            account: z.ZodOptional<z.ZodUUID>;
         }, z.core.$strict>], "lane">;
         terminalProjection: z.ZodNonOptional<z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
             mode: z.ZodLiteral<"none">;
@@ -978,9 +990,6 @@ export declare const SealedAgentExecutionInputSchema: z.ZodObject<{
             toMs: z.ZodNumber;
             ifAdvertised: z.ZodOptional<z.ZodLiteral<true>>;
         }, z.core.$strict>>;
-        session: z.ZodObject<{
-            mode: z.ZodLiteral<"fresh">;
-        }, z.core.$strict>;
         preparation: z.ZodOptional<z.ZodNever>;
     }, z.core.$strict>;
     agentMessageContext: z.ZodOptional<z.ZodObject<{

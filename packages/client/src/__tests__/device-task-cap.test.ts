@@ -64,28 +64,32 @@ describe('device-wide task resources (#1121)', () => {
 
   const started = (taskId: string) => server.waitFor(entry => entry.type === 'task.started' && entry.task_id === taskId);
 
-  it('declines an offer over the cap retryably, with no code, across different Agent homes, and admits again once a task ends', async () => {
-    const pi = await start({ maxConcurrentTasks: 2 });
-    offer('cap-1', 'agent-a');
-    await started('cap-1');
-    offer('cap-2', 'agent-b');
-    await started('cap-2');
+  it.each([
+    { config: { maxConcurrentTasks: 2 }, cap: 2 },
+    { config: {}, cap: 16 },
+  ])('admits $cap tasks across Agent homes and declines retryably when full', async ({ config, cap }) => {
+    const pi = await start(config);
+    for (let index = 0; index < cap; index++) {
+      const taskId = `cap-${index}`;
+      offer(taskId, `agent-${index}`);
+      await started(taskId);
+    }
 
-    offer('cap-3', 'agent-c');
-    const decline = await server.waitFor(entry => entry.type === 'task.decline' && entry.task_id === 'cap-3');
-    expect(decline.payload).toMatchObject({ reason: 'device busy: 2 of 2 concurrent task(s) in use', retryable: true });
+    offer('overflow', 'agent-extra');
+    const decline = await server.waitFor(entry => entry.type === 'task.decline' && entry.task_id === 'overflow');
+    expect(decline.payload).toMatchObject({ reason: `device busy: ${cap} of ${cap} concurrent task(s) in use`, retryable: true });
     expect(decline.payload).not.toHaveProperty('code');
-    expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'cap-3')).toBe(false);
-    expect(pi.sessions).toHaveLength(2);
+    expect(server.received.some(entry => entry.type === 'task.claim' && entry.task_id === 'overflow')).toBe(false);
+    expect(pi.sessions).toHaveLength(cap);
 
     pi.sessions[0]!.emit({ type: 'turn_end' });
-    await server.waitFor(entry => entry.type === 'task.complete' && entry.task_id === 'cap-1');
+    await server.waitFor(entry => entry.type === 'task.complete' && entry.task_id === 'cap-0');
     // task.complete is sent before finish() releases the task's slot; offer
     // again only once the device has a free slot.
-    await until(() => daemon!.status().activeTaskCount === 1, () => `activeTaskCount=${daemon!.status().activeTaskCount}`);
-    offer('cap-4', 'agent-c');
-    await started('cap-4');
-    expect(pi.sessions).toHaveLength(3);
+    await until(() => daemon!.status().activeTaskCount === cap - 1, () => `activeTaskCount=${daemon!.status().activeTaskCount}`);
+    offer('admitted-again', 'agent-extra');
+    await started('admitted-again');
+    expect(pi.sessions).toHaveLength(cap + 1);
   });
 
   it('applies defaultMaxDurationMs only to an offer that sets no limit of its own', async () => {

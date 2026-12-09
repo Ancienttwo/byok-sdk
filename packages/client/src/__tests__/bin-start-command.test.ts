@@ -257,7 +257,7 @@ describe('bin/commands/start: runStartCommand (real daemon + TestServer)', () =>
     const fakeDaemon: Daemon = {
       pair: vi.fn(), pairEmbedded: vi.fn(), whenOpen: vi.fn(), whenCapabilitiesSettled: vi.fn(), whenTaskSettled: vi.fn(), start: vi.fn().mockResolvedValue(undefined), stop,
       readTaskMcpObservations: vi.fn(), waitForTaskMcpObservations: vi.fn(),
-      status: vi.fn(), reloadMcpToolsets: vi.fn(), reportMcpToolsetObservation: vi.fn(), reloadSkills: vi.fn(), setAgentFileScope: vi.fn(),
+      status: vi.fn(), reloadMcpToolsets: vi.fn(), reportMcpToolsetObservation: vi.fn(), reloadSkills: vi.fn(), pinReaderSessions: vi.fn(), accounts: {} as Daemon['accounts'], requestToolAuthorization: vi.fn(),
       subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
       tasks: () => [], unpair: vi.fn(), approve: vi.fn(), reject: vi.fn(),
     };
@@ -300,7 +300,7 @@ describe('bin/commands/start: runStartCommand (real daemon + TestServer)', () =>
       status: vi.fn().mockReturnValue({ paired: true, lifecycle: { phase: 'running', connection: 'connecting' }, activeTaskCount: 0 }),
       reloadMcpToolsets: vi.fn(),
       reportMcpToolsetObservation: vi.fn(),
-      reloadSkills: vi.fn(), setAgentFileScope: vi.fn(),
+      reloadSkills: vi.fn(), pinReaderSessions: vi.fn(), accounts: {} as Daemon['accounts'], requestToolAuthorization: vi.fn(),
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -366,7 +366,7 @@ describe('bin/commands/start: runStartCommand (real daemon + TestServer)', () =>
       status: vi.fn().mockReturnValue({ paired: false, lifecycle: { phase: 'stopped' }, activeTaskCount: 0 }),
       reloadMcpToolsets: vi.fn(),
       reportMcpToolsetObservation: vi.fn(),
-      reloadSkills: vi.fn(), setAgentFileScope: vi.fn(),
+      reloadSkills: vi.fn(), pinReaderSessions: vi.fn(), accounts: {} as Daemon['accounts'], requestToolAuthorization: vi.fn(),
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -412,7 +412,7 @@ describe('bin/commands/start: a crash after start (#394)', () => {
       status: vi.fn().mockReturnValue({ paired: true, lifecycle: { phase: 'running', connection: 'open' }, activeTaskCount: 0 }),
       reloadMcpToolsets: vi.fn(),
       reportMcpToolsetObservation: vi.fn(),
-      reloadSkills: vi.fn(), setAgentFileScope: vi.fn(),
+      reloadSkills: vi.fn(), pinReaderSessions: vi.fn(), accounts: {} as Daemon['accounts'], requestToolAuthorization: vi.fn(),
       subscribe: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);

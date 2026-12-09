@@ -2,7 +2,7 @@ import { describe, expect, open, test } from "nsh/test";
 import type { ToolsetRegistryView } from "../../../../src/bridge/domains/settings.ts";
 import type { DeviceView, DreamingSetting, RuntimeView } from "../../../../src/host/settings/types.ts";
 import {
-  runtimeSignInGuidance,
+  runtimeSignInNote,
   runtimeStatus,
   runtimeStatusMeta,
   runtimeStatusNeedsAttention,
@@ -62,6 +62,8 @@ function settingsShell(
     device?: (params: any) => DeviceView | Promise<DeviceView>;
     dreaming?: () => DreamingSetting;
     save?: (setting: DreamingSetting) => unknown;
+    /** Answers `agents.*`; without it the Host has no agents domain (null), so no AI offers Sign in. */
+    agents?: (method: string, params: any) => unknown;
   } = {},
 ) {
   return {
@@ -81,9 +83,22 @@ function settingsShell(
         if (method === "settings.loginItem") return { supported: true, enabled: false };
         if (method === "settings.toolsets") return { revision: "revision-1", toolsets: [] };
         if (method === "settings.skills") return { revision: "skills-1", skills: [] };
+        if (method.startsWith("agents.")) return options.agents?.(method, params) ?? null;
         return null;
       },
     },
+  };
+}
+
+/** `agents.view` as the Host answers it: each AI it can sign in to, with its own account and that account's sign-in. */
+function agentsView(signIns: Record<string, any> = {}, others: Record<string, { accounts?: any[]; adding?: any }> = {}) {
+  return {
+    runtimes: ["claude", "codex", "agy"].map((runtime) => ({
+      runtime,
+      multiple: others[runtime] !== undefined,
+      accounts: [{ accountId: null, label: "", paused: false, signIn: signIns[runtime] ?? null }, ...(others[runtime]?.accounts ?? [])],
+      adding: others[runtime]?.adding ?? null,
+    })),
   };
 }
 
@@ -224,7 +239,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     const calls: Call[] = [];
     const base = settingsShell(calls)["byok-nsh-adapter"];
     const toolsets: ToolsetRegistryView["toolsets"] = [{
-      id: "docs", exposure: "direct", lifecycle: "ready", botAdmitted: false,
+      id: "docs", exposure: "direct", lifecycle: "ready",
       servers: [{ name: "docs-server", command: "/opt/mcp/docs", args: ["a b"], approveTools: ["read"] }],
       definitionRevision: "definition-1", observedTools: null, usedByBots: [],
     }];
@@ -277,13 +292,12 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.value("id:mcp-server-command-0")).toBe("/opt/mcp/docs");
     await app.press("id:mcp-pick-executable-0");
     await app.waitUntil(() => app.value("id:mcp-server-command-0") === "/opt/mcp/new docs");
-    await app.press("id:mcp-bot-admitted");
     await app.press("id:mcp-save");
     await app.waitFor("id:mcp-error");
     expect(app.texts().join(" ")).toContain("The registry changed.");
     expect(app.texts().join(" ")).not.toContain("SDK detail");
     expect(calls.find((call) => call.method === "settings.saveToolset")?.params).toEqual({
-      id: "docs", botAdmitted: true, expectedRevision: "revision-1",
+      id: "docs", expectedRevision: "revision-1",
       config: { exposure: "direct", mcpServers: { "docs-server": { command: "/opt/mcp/new docs", args: ["a b"], approveTools: ["read"] } } },
     });
 
@@ -300,10 +314,30 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(Object.hasOwn(savedParams, "botAdmitted")).toBe(false);
   });
 
+  test("says once that custom tools need to be added again after the Host retired an old registry (#2856 M3)", async () => {
+    const base = settingsShell([])["byok-nsh-adapter"];
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 900, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...base,
+          "ByokShell.call": (method: string, params: any) =>
+            method === "settings.toolsets"
+              ? { revision: "revision-1", toolsets: [], notice: "custom_tools_readd" }
+              : base["ByokShell.call"](method, params),
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-mcp");
+    await app.waitFor("id:mcp-readd-notice");
+    expect(app.shows("text:Your custom tools need to be added again")).toBe(true);
+  });
+
   test("lists each toolset's tools by server once a task has probed them", async () => {
     const base = settingsShell([])["byok-nsh-adapter"];
     const toolset = (id: string, servers: string[], observedTools: ToolsetRegistryView["toolsets"][number]["observedTools"]) => ({
-      id, exposure: "direct" as const, lifecycle: "unobserved" as const, botAdmitted: false,
+      id, exposure: "direct" as const, lifecycle: "unobserved" as const,
       servers: servers.map((name) => ({ name, command: `/opt/mcp/${name}`, args: [], approveTools: [] })),
       definitionRevision: `definition-${id}`, observedTools, usedByBots: [],
     });
@@ -344,7 +378,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
   });
 
   const SKILL_METHODS = new Set([
-    "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "shell.pickFolder",
+    "settings.skills", "settings.addSkillFolder", "settings.removeSkill", "settings.reloadSkills", "shell.pickFolder", "tools.scan", "tools.import",
+    "tools.catalog", "tools.add", "tools.install", "tools.installCancel", "tools.installed", "tools.uninstall",
   ]);
 
   /** App.tsx on Settings, with `answer` taking the skills methods; every call lands in `calls`. */
@@ -448,6 +483,307 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:skills-add-draft")).toBe(false);
     const sent = { id: "notes", path: "/skills/notes", expectedRevision: "r1" };
     expect(skillParams(calls, "settings.addSkillFolder")).toEqual([sent, sent]);
+  });
+
+  test("Import from my AIs (#2896): the banner counts what can come in, View says why the rest can't, Import all brings them in and re-reads Skills", async () => {
+    const calls: Call[] = [];
+    const tool = (key: string, name: string, status: string, extra: Record<string, unknown> = {}) => ({
+      key, kind: key.includes(":skill:") ? "skill" : "mcp", source: key.split(":")[0], name, status, ...extra,
+    });
+    let found = [
+      tool("claude:skill:slides", "slides", "importable", { id: "slides", description: "Builds a deck" }),
+      tool("claude:mcp:fetch", "fetch", "importable", { id: "fetch" }),
+      tool("claude:mcp:notion", "notion", "remote", { id: "notion" }),
+      tool("codex:mcp:github", "github", "needs_key", { id: "github" }),
+      tool("codex:skill:pdf", "pdf", "added", { id: "pdf" }),
+    ];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.scan") return { found };
+      if (method !== "tools.import") return null;
+      found = found.map((entry) => (params.keys.includes(entry.key) ? { ...entry, status: "added" } : entry));
+      return { results: params.keys.map((key: string) => ({ key, ok: true, id: key.split(":")[2] })), found };
+    });
+    await app.waitFor("id:settings-tools-import-all");
+    expect(app.shows("text:Found 2 tools in your Claude")).toBe(true);
+    expect(app.shows("text:slides, fetch. Once imported, every Bot can use them.")).toBe(true);
+
+    await app.press("id:settings-tools-import-view");
+    await app.waitFor("id:settings-tools-import-list");
+    expect(app.shows("id:settings-tools-found-claude:mcp:notion-line >> text:From Claude · needs an online sign-in, coming in a later version")).toBe(true);
+    expect(app.shows("id:settings-tools-found-codex:mcp:github-line >> text:From Codex · needs a key, coming in a later version")).toBe(true);
+    expect(app.shows("id:settings-tools-found-claude:mcp:notion-import")).toBe(false);
+    expect(app.shows("id:settings-tools-found-codex:skill:pdf")).toBe(false);
+
+    const skillReads = count(calls, "settings.skills");
+    await app.press("id:settings-tools-import-all");
+    await app.waitFor("id:settings-tools-import-outcome");
+    expect(calls.filter((call) => call.method === "tools.import").map((call) => call.params)).toEqual([{ keys: ["claude:skill:slides", "claude:mcp:fetch"] }]);
+    expect(app.shows("text:Imported 2. Turn them on for a Bot in its settings.")).toBe(true);
+    expect(app.shows("id:settings-tools-import-all")).toBe(false);
+    await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
+  });
+
+  const today = new Date().toISOString().slice(0, 10);
+  const catalogEntry = (id: string, category: string, extra: Record<string, unknown> = {}) => ({
+    id, kind: "skill", category, publisher: "app", verified: true, featured: false, addedOn: today, status: "addable", missing: [], ...extra,
+  });
+
+  test("the catalog shows Featured and New, filters by status, search and kind, and Add puts a tool in the library", async () => {
+    const calls: Call[] = [];
+    let entries = [
+      catalogEntry("pdf", "docs", { publisher: "anthropic", featured: true }),
+      catalogEntry("weekly-report", "writing", { featured: true, status: "added" }),
+      catalogEntry("email-reply", "calendar"),
+      catalogEntry("theme-factory", "design", { publisher: "anthropic", addedOn: "2020-01-01" }),
+    ];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      if (method !== "tools.add") return null;
+      entries = entries.map((entry) => (entry.id === params.id ? { ...entry, status: "added" } : entry));
+      return { ok: true, id: params.id, entries };
+    });
+    await app.waitFor("id:tools-catalog-featured");
+    expect(app.shows("id:tools-catalog-featured >> id:tools-catalog-pdf")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf >> text:Anthropic")).toBe(true);
+    expect(app.shows("id:tools-catalog-featured >> id:tools-catalog-weekly-report-added")).toBe(true);
+    // New holds what came in this month and is not already featured; an old entry waits for a filter or a search.
+    expect(app.shows("id:tools-catalog-new >> id:tools-catalog-email-reply")).toBe(true);
+    expect(app.shows("id:tools-catalog-new >> id:tools-catalog-pdf")).toBe(false);
+    expect(app.shows("id:tools-catalog-theme-factory")).toBe(false);
+    expect(app.shows("id:tools-catalog-filter-added >> text:Added · 1")).toBe(true);
+
+    await app.press("id:tools-catalog-filter-notAdded");
+    await app.waitFor("id:tools-catalog-results");
+    expect(app.shows("id:tools-catalog-theme-factory")).toBe(true);
+    expect(app.shows("id:tools-catalog-weekly-report")).toBe(false);
+    expect(app.shows("id:tools-catalog-results >> text:3 found")).toBe(true);
+
+    await app.press("id:tools-catalog-category-design");
+    expect(app.shows("id:tools-catalog-results >> text:1 found")).toBe(true);
+    await app.press("id:tools-catalog-category-design");
+    await app.press("id:tools-catalog-filter-all");
+    await app.type("id:tools-catalog-search", "reply");
+    await app.waitUntil(() => app.shows("id:tools-catalog-results >> text:1 found"));
+    expect(app.shows("id:tools-catalog-email-reply")).toBe(true);
+    await app.clear("id:tools-catalog-search");
+    await app.type("id:tools-catalog-search", "nothing like this");
+    await app.waitFor("id:tools-catalog-none");
+    await app.clear("id:tools-catalog-search");
+    await app.waitFor("id:tools-catalog-featured");
+
+    const skillReads = count(calls, "settings.skills");
+    expect(app.accessibility("id:tools-catalog-email-reply-add")?.label).toBe("Add Email replies");
+    await app.press("id:tools-catalog-email-reply-add");
+    await app.waitFor("id:tools-catalog-email-reply-added");
+    expect(calls.filter((call) => call.method === "tools.add").map((call) => call.params)).toEqual([{ id: "email-reply" }]);
+    await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
+    expect(app.shows("id:tools-catalog-filter-added >> text:Added · 2")).toBe(true);
+  });
+
+  test("removing a catalog skill from the library reads the catalog again, so its card can be added again", async () => {
+    const calls: Call[] = [];
+    const skill = {
+      id: "weekly-report", source: { path: "/host/tools/catalog/weekly-report/abc" }, name: "weekly-report", description: "",
+      contentHash: `sha256:${"a".repeat(64)}`, status: "verified", usedByBots: [],
+    };
+    let library: { revision: string; skills: unknown[] } = { revision: "r1", skills: [skill] };
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return library;
+      if (method === "tools.catalog") {
+        return { entries: [catalogEntry("weekly-report", "writing", { featured: true, status: library.skills.length > 0 ? "added" : "addable" })] };
+      }
+      if (method !== "settings.removeSkill") return null;
+      library = { revision: "r2", skills: [] };
+      return { ok: true, library };
+    });
+    await app.waitFor("id:tools-catalog-weekly-report-added");
+    await app.press("id:skill-weekly-report-remove");
+    await app.waitFor("id:skills-remove-dialog");
+    await app.press("id:skills-remove-confirm");
+    await app.waitFor("id:tools-catalog-weekly-report-add");
+    expect(count(calls, "tools.catalog")).toBe(2);
+  });
+
+  test("a catalog card whose needs this computer lacks says what is missing and offers no Add", async () => {
+    const calls: Call[] = [];
+    const entries = [catalogEntry("pdf", "docs", {
+      publisher: "anthropic", featured: true, status: "needs_program",
+      missing: [{ kind: "program", name: "soffice" }, { kind: "python", name: "pdfplumber" }],
+    })];
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-pdf-needs");
+    expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs LibreOffice, Python package pdfplumber on this computer first")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-add")).toBe(false);
+    expect(app.shows("id:tools-catalog-pdf-added")).toBe(false);
+  });
+
+  const MiB = 1024 * 1024;
+  const xlsxNeeds = {
+    publisher: "anthropic", featured: true, status: "needs_program",
+    missing: [{ kind: "program", name: "soffice" }, { kind: "python", name: "openpyxl" }],
+    install: { items: [{ kind: "files", bytes: 60 * MiB }, { kind: "libreoffice", bytes: 330 * MiB }], supported: true },
+  };
+
+  test("Install and add installs what a card needs, shows progress, and adds it once installed", async () => {
+    const calls: Call[] = [];
+    let entries: any[] = [catalogEntry("pdf", "data", xlsxNeeds)];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      if (method !== "tools.install") return null;
+      entries = entries.map((entry) => ({ ...entry, progress: { state: "downloading", kind: "libreoffice", step: 2, steps: 3, fraction: 0.42 } }));
+      return { queued: true };
+    });
+    await app.waitFor("id:tools-catalog-pdf-needs");
+    expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs 2 more things first, about 390 MB to download")).toBe(true);
+    expect(app.accessibility("id:tools-catalog-pdf-install")?.label).toBe("Install and add PDF");
+
+    await app.press("id:tools-catalog-pdf-what");
+    await app.waitFor("id:tools-catalog-pdf-item-libreoffice");
+    expect(app.shows("id:tools-catalog-pdf-item-libreoffice >> text:about 330 MB to download")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-item-files >> text:File tools")).toBe(true);
+    await app.press("id:tools-catalog-pdf-details-install");
+
+    await app.waitFor("id:tools-catalog-pdf-progress");
+    expect(skillParams(calls, "tools.install")).toEqual([{ id: "pdf" }]);
+    expect(app.shows("id:tools-catalog-pdf-progress >> text:Downloading LibreOffice · 2/3")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-progress >> text:42%")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-install")).toBe(false);
+
+    // Everything installed, the skill itself still being added: the card is addable but keeps its bar and Cancel.
+    entries = entries.map(({ install: _plan, ...entry }) => ({ ...entry, status: "addable", missing: [], progress: { state: "installing", step: 3, steps: 3 } }));
+    await app.waitUntil(() => app.shows("id:tools-catalog-pdf-progress >> text:Installed, adding…"));
+    expect(app.shows("id:tools-catalog-pdf-cancel")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-add")).toBe(false);
+
+    const skillReads = count(calls, "settings.skills");
+    entries = entries.map(({ progress: _done, ...entry }) => ({ ...entry, status: "added" }));
+    // The card reads its progress every second while it installs.
+    await app.waitFor("id:tools-catalog-pdf-installed");
+    expect(app.shows("id:tools-catalog-pdf-added")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-installed >> text:Installed and added. Every Bot can use it.")).toBe(true);
+    await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
+  });
+
+  test("an install that failed says why in plain words and offers Retry; Cancel stops a running one", async () => {
+    const calls: Call[] = [];
+    let entries: any[] = [
+      catalogEntry("pdf", "docs", { ...xlsxNeeds, progress: { state: "failed", step: 1, steps: 3, error: "network" } }),
+      catalogEntry("weekly-report", "writing", { ...xlsxNeeds, progress: { state: "queued", step: 0, steps: 0 } }),
+    ];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      if (method === "tools.installCancel") {
+        entries = entries.map((entry) => (entry.id === params.id ? { ...entry, progress: { state: "failed", step: 0, steps: 0, error: "cancelled" } } : entry));
+        return { cancelled: true };
+      }
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-pdf-install-error");
+    expect(app.shows("id:tools-catalog-pdf-install-error >> text:Didn't install: the network dropped. Check your connection and try again.")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-install >> text:Retry")).toBe(true);
+    expect(app.shows("id:tools-catalog-weekly-report-progress >> text:Waiting: starts when the one before it finishes")).toBe(true);
+
+    await app.press("id:tools-catalog-weekly-report-cancel");
+    await app.waitFor("id:tools-catalog-weekly-report-install");
+    expect(skillParams(calls, "tools.installCancel")).toEqual([{ id: "weekly-report" }]);
+    // A cancelled install is no failure: the card offers the install again with no error.
+    expect(app.shows("id:tools-catalog-weekly-report-install >> text:Install and add")).toBe(true);
+    expect(app.shows("id:tools-catalog-weekly-report-install-error")).toBe(false);
+  });
+
+  test("Device status lists what the Tools library installed for Bots, with its size, and Remove takes it away", async () => {
+    const calls: Call[] = [];
+    let items = [{ kind: "files", bytes: 380 * MiB }, { kind: "libreoffice", bytes: 1.3 * 1024 * MiB }];
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "tools.installed") return { items };
+      if (method !== "tools.uninstall") return null;
+      items = items.filter((item) => item.kind !== params.kind);
+      return { ok: true };
+    });
+    await app.press("id:settings-nav-device");
+    await app.waitFor("id:settings-bot-components");
+    expect(app.shows("id:settings-bot-components-files >> text:Uses 380 MB")).toBe(true);
+    expect(app.shows("id:settings-bot-components-libreoffice >> text:Uses 1.3 GB")).toBe(true);
+    await app.press("id:settings-bot-components-libreoffice-remove");
+    await app.waitUntil(() => !app.shows("id:settings-bot-components-libreoffice"));
+    expect(skillParams(calls, "tools.uninstall")).toEqual([{ kind: "libreoffice" }]);
+    expect(app.shows("id:settings-bot-components-files")).toBe(true);
+  });
+
+  test("a catalog add that fails says why on its card and leaves it addable", async () => {
+    const calls: Call[] = [];
+    const entries = [catalogEntry("pdf", "docs", { publisher: "anthropic", featured: true })];
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      if (method === "tools.add") return { ok: false, code: "catalog_download_failed", message: "HTTP 503", entries };
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-pdf-add");
+    await app.press("id:tools-catalog-pdf-add");
+    await app.waitFor("id:tools-catalog-pdf-error");
+    expect(app.shows("id:tools-catalog-pdf-error >> text:Couldn't download it. Check your connection and try again.")).toBe(true);
+    expect(app.enabled("id:tools-catalog-pdf-add")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-added")).toBe(false);
+  });
+
+  test("the catalog shows nothing when the Host has no tools domain", async () => {
+    const calls: Call[] = [];
+    const app = await openSkills(calls, (method) => (method === "settings.skills" ? { revision: "r1", skills: [] } : null));
+    await app.waitUntil(() => count(calls, "tools.catalog") === 1);
+    expect(app.shows("id:tools-catalog")).toBe(false);
+  });
+
+  test("Import from my AIs still lists tools that can't come in, with no Import all", async () => {
+    const calls: Call[] = [];
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.scan") return { found: [{ key: "claude:mcp:notion", kind: "mcp", source: "claude", name: "notion", id: "notion", status: "remote" }] };
+      return null;
+    });
+    await app.waitFor("id:settings-tools-import-view");
+    expect(app.shows("text:1 tool in your Claude can't come in yet")).toBe(true);
+    expect(app.shows("id:settings-tools-import-all")).toBe(false);
+    await app.press("id:settings-tools-import-view");
+    await app.waitFor("id:settings-tools-found-claude:mcp:notion");
+  });
+
+  test("Import all sends a large library in turns of 128, the Host's limit", async () => {
+    const calls: Call[] = [];
+    let found = Array.from({ length: 130 }, (_, index) => ({
+      key: `claude:mcp:s${index}`, kind: "mcp", source: "claude", name: `s${index}`, id: `s${index}`, status: "importable",
+    }));
+    const app = await openSkills(calls, (method, params) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.scan") return { found };
+      if (method !== "tools.import") return null;
+      found = found.map((entry) => (params.keys.includes(entry.key) ? { ...entry, status: "added" } : entry));
+      return { results: params.keys.map((key: string) => ({ key, ok: true, id: key.split(":")[2] })), found };
+    });
+    await app.waitFor("id:settings-tools-import-all");
+    await app.press("id:settings-tools-import-all");
+    await app.waitFor("id:settings-tools-import-outcome");
+    expect(calls.filter((call) => call.method === "tools.import").map((call) => call.params.keys.length)).toEqual([128, 2]);
+    expect(app.shows("text:Imported 130. Turn them on for a Bot in its settings.")).toBe(true);
+  });
+
+  test("Import from my AIs shows nothing when the AIs have nothing new, or the Host has no tools domain", async () => {
+    const calls: Call[] = [];
+    const app = await openSkills(calls, (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      return null;
+    });
+    await app.waitUntil(() => count(calls, "tools.scan") === 1);
+    expect(app.shows("id:settings-tools-import-all")).toBe(false);
+    expect(app.shows("id:settings-tools-import-error")).toBe(false);
   });
 
   test("Reload shows the Host's checked library, and Agents follow each model's skills support", async () => {
@@ -718,14 +1054,17 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     }
     await app.press("id:settings-nav-agents");
     await app.waitFor("id:settings-agent-codex-status");
-    for (const [row, badge] of [["settings-agents-pi", "settings-agent-pi-status"], ["settings-agent-codex", "settings-agent-codex-status"]]) {
-      const agentRow = app.layout(`id:${row}`)!;
-      const agentBadge = app.layout(`id:${badge}`)!;
-      expect(agentBadge.x + agentBadge.width <= agentRow.x + agentRow.width).toBe(true);
+    const agentRow = app.layout("id:settings-agent-codex")!;
+    for (const id of ["settings-agent-codex-status", "settings-agent-codex-check-again"]) {
+      const part = app.layout(`id:${id}`)!;
+      expect(part.x + part.width <= agentRow.x + agentRow.width).toBe(true);
     }
+    const keys = app.layout("id:settings-agents-pi")!;
+    const keysRow = app.layout("id:settings-agents-pi-row")!;
+    expect(keys.x + keys.width <= keysRow.x + keysRow.width).toBe(true);
   });
 
-  test("AgentsPanel renders every runtime state, sign-in guidance with a Copy button only for a known command, and Check again sends checkAuth: true", async () => {
+  test("AgentsPanel shows each AI on one row with its status, offers Sign in only where the app can run it, and Check again sends checkAuth: true", async () => {
     const calls: Call[] = [];
     const initialRuntimes: RuntimeView[] = [
       {
@@ -752,35 +1091,11 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
           command: "upgradeRuntime({ installRoot, runtimeId: 'codex' })",
         },
       },
-      {
-        id: "opencode",
-        present: true,
-        outcome: "available",
-        version: "0.9.0",
-      },
-      {
-        id: "grok",
-        present: false,
-        outcome: "timeout",
-      },
-      {
-        id: "dsh",
-        present: true,
-        outcome: "available",
-        version: "0.1.0",
-        verdict: "block",
-      },
-      {
-        id: "agy",
-        present: false,
-        outcome: "not-found",
-      },
-      {
-        id: "pi",
-        present: false,
-        outcome: "refused",
-        reason: "runtime_environment_unavailable",
-      },
+      { id: "opencode", present: true, outcome: "available", version: "0.9.0" },
+      { id: "grok", present: false, outcome: "timeout" },
+      { id: "dsh", present: true, outcome: "available", version: "0.1.0", verdict: "block" },
+      { id: "agy", present: false, outcome: "not-found" },
+      { id: "pi", present: false, outcome: "refused", reason: "runtime_environment_unavailable" },
     ];
     let checked = false;
     const app = await open("../../../App.tsx", {
@@ -791,24 +1106,19 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
         device: (params) => {
           if (params?.checkAuth === true) {
             checked = true;
-            return {
-              ...DEVICE,
-              runtimes: initialRuntimes.map((rt) =>
-                rt.id === "claude" ? { ...rt, authPresent: true } : rt,
-              ),
-            };
+            return { ...DEVICE, runtimes: initialRuntimes.map((rt) => (rt.id === "claude" ? { ...rt, authPresent: true } : rt)) };
           }
           return { ...DEVICE, runtimes: initialRuntimes };
         },
+        agents: (method) => (method === "agents.view" ? agentsView() : null),
       }),
     });
 
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-agents");
-    await app.waitFor("id:settings-agents");
+    await app.waitFor("id:settings-agent-claude-sign-in");
 
-    // Each status shows the glyph and label of runtimeStatus.ts (StatusGlyphs board), and only warn and bad ones are
-    // coloured: the label never depends on colour alone.
+    // Each status shows the glyph and label of runtimeStatus.ts (StatusGlyphs board): the label never depends on colour.
     const glyphs = [
       ["claude", "▲", "signed out"],
       ["codex", "↑", "needs update"],
@@ -816,53 +1126,37 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       ["grok", "◐", "check timed out"],
       ["dsh", "⊘", "version can’t be used"],
       ["agy", "■", "not installed"],
-      ["pi", "✕", "can't run"],
     ] as const;
     for (const [id, symbol, label] of glyphs) {
       expect(app.accessibility(`id:settings-agent-${id}-status`)?.label).toBe(label);
       expect(app.shows(`id:settings-agent-${id}-status >> text:${symbol}`)).toBe(true);
     }
-    // The CLIs use the person's own sign-in; Pi is the one agent that uses API keys, and opens them.
+    // Each row says in plain words what the person can do now.
+    expect(app.shows("id:settings-agent-claude-line >> text:Not signed in yet")).toBe(true);
+    expect(app.shows("id:settings-agent-codex-line >> text:Needs an update before Bots can use it")).toBe(true);
+    expect(app.shows("id:settings-agent-agy-line >> text:Not on this computer yet")).toBe(true);
+    expect(app.shows("id:settings-agent-grok-line >> text:The check took too long")).toBe(true);
+    // Pi uses API keys: its own row opens them, and it is not an AI row.
     expect(app.shows("id:settings-agent-pi")).toBe(false);
-    expect(app.shows("id:settings-agents-pi")).toBe(true);
-    expect(app.texts().join(" ")).not.toContain("runtime_environment_unavailable");
+    expect(app.shows("id:settings-agents-pi-row")).toBe(true);
+    const text = app.texts().join(" ");
+    for (const word of ["runtime_environment_unavailable", "claude auth login", "codex login", "Terminal", "0.174.0"]) {
+      expect(text).not.toContain(word);
+    }
 
-    // The first CLI is selected: a signed-out agent says so, and shows its known login command as selectable text with
-    // a Copy button beside it (ADR-055 D3).
-    expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
-    expect(app.accessibility("id:settings-agent-detail-status")?.label).toBe("signed out");
-    expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copy")).toBe(true);
+    // Only an installed AI the app can sign in to offers Sign in; the others offer Check again.
+    expect(app.shows("id:settings-agent-claude-sign-in >> text:Sign in")).toBe(true);
     expect(app.shows("id:settings-agent-claude-check-again")).toBe(false);
-    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(false);
-    await app.press("id:settings-agent-claude-details");
-    expect(app.accessibility("id:settings-agent-claude-details")?.expanded).toBe(true);
-    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(true);
-
-    await app.press("id:settings-agent-codex");
-    expect(app.accessibility("id:settings-agent-codex")?.selected).toBe(true);
-    // Below its minimum version (#2772) the agent can't run: no login command, the notice and the update to make.
-    expect(app.accessibility("id:settings-agent-detail-status")?.label).toBe("needs update");
-    expect(app.shows("id:settings-agent-codex-signin-cmd")).toBe(false);
-    expect(app.shows("id:settings-agent-codex-notice")).toBe(true);
-    expect(app.shows("id:settings-agent-codex-upgrade >> text:Update to 0.174.0 or newer")).toBe(true);
-    expect(app.shows("text:Oldest version that works")).toBe(false);
-    await app.press("id:settings-agent-codex-details");
-    expect(app.shows("text:Oldest version that works")).toBe(true);
-
-    // A CLI without a known login command shows no command, only its note and Check again.
-    for (const id of ["opencode", "grok", "dsh", "agy"]) {
-      await app.press(`id:settings-agent-${id}`);
-      expect(app.shows(`id:settings-agent-${id}-signin-cmd`)).toBe(false);
-      expect(app.shows(`id:settings-agent-${id}-signin-copy`)).toBe(false);
-      expect(app.shows(`id:settings-agent-${id}-signin-note`)).toBe(true);
+    for (const id of ["codex", "opencode", "grok", "dsh", "agy"]) {
+      expect(app.shows(`id:settings-agent-${id}-sign-in`)).toBe(false);
       expect(app.enabled(`id:settings-agent-${id}-check-again`)).toBe(true);
     }
-    expect(app.shows("id:settings-agent-agy-signin-note >> text:Install Antigravity, then choose Check again.")).toBe(true);
-    await app.press("id:settings-agent-opencode");
-    expect(app.shows("id:settings-agent-opencode-signin-note >> text:Sign in inside OpenCode, then choose Check again.")).toBe(true);
-    expect(app.shows("id:settings-agent-opencode-notice")).toBe(false);
+
+    // Program path, versions and checks stay behind Technical details.
+    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(false);
+    await app.press("id:settings-agents-details");
+    expect(app.shows("text:/^\\/usr\\/local\\/bin\\/claude$/")).toBe(true);
+    expect(app.shows("text:Codex · Oldest version that works")).toBe(true);
 
     // Initial load sends default (no checkAuth: true).
     const initialCalls = calls.filter((call) => call.method === "settings.device");
@@ -873,12 +1167,12 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-agent-opencode-check-again");
     await app.waitUntil(() => checked && app.accessibility("id:settings-agent-claude-status")?.label === "signed in");
     expect(app.shows("id:settings-agent-claude-status >> text:✓")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-line >> text:Signed in and ready")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-sign-in >> text:Switch account")).toBe(true);
     expect(count(calls, "settings.get")).toBe(1);
     const deviceCalls = calls.filter((call) => call.method === "settings.device");
     expect(deviceCalls).toHaveLength(2);
     expect(deviceCalls[1]?.params).toEqual({ checkAuth: true });
-    await app.press("id:settings-agent-claude");
-    expect(app.shows("id:settings-agent-claude-notice")).toBe(false);
 
     // Device's Check again stays on the default no-probe call.
     await app.press("id:settings-nav-device");
@@ -886,6 +1180,23 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-refresh");
     await app.waitUntil(() => count(calls, "settings.device") === 4);
     expect(calls.filter((call) => call.method === "settings.device").slice(2).map((call) => call.params)).toEqual([null, null]);
+  });
+
+  test("without the Host's sign-in, no AI offers Sign in and each offers Check again", async () => {
+    const calls: Call[] = [];
+    const runtimes: RuntimeView[] = [
+      { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false },
+    ];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.waitFor("id:settings-agent-claude-check-again");
+    expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
   });
 
   test("Recovery explains the snapshot and Start fresh while the app runs, and offers no action or update content", async () => {
@@ -927,88 +1238,215 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     }
   });
 
-  test("Copy puts the exact login command on the clipboard, says Copied, and is reachable by keyboard and screen reader (ADR-055 D3)", async () => {
+  test("Sign in runs the AI's own login: link, QR and code for a phone, a pasted code goes back to it, and signed in reads the AIs again", async () => {
     const calls: Call[] = [];
-    const runtimes: RuntimeView[] = [
-      { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false },
-      { id: "codex", present: true, outcome: "available", version: "0.50.0", verdict: "allow", authPresent: false },
-    ];
-    const writes: string[] = [];
-    let answer: "written" | "failed" | "requested" = "written";
+    let authPresent = false;
+    let signIn: any = null;
+    const url = "https://claude.ai/oauth/authorize?code=true&client_id=x";
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
       modules: {
-        ...settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
-        nsh: {
-          "Clipboard.writeText": (text: string) => {
-            writes.push(text);
-            return answer;
+        ...settingsShell(calls, {
+          device: () => ({
+            ...DEVICE,
+            runtimes: [{ id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent }],
+          }),
+          agents: (method, params) => {
+            if (method === "agents.view") return agentsView({ claude: signIn });
+            if (method === "agents.signInStart") {
+              signIn = { sessionId: "s1", runtime: params.runtime, phase: "waiting", url, needsCode: true, expiresAt: "2026-12-07T12:00:00.000Z" };
+              return { ok: true, ...signIn };
+            }
+            if (method === "agents.signInSubmitCode") {
+              signIn = { ...signIn, phase: "verifying" };
+              return { ok: true, ...signIn };
+            }
+            if (method === "agents.signInCancel") {
+              signIn = { ...signIn, phase: "cancelled" };
+              return { ok: true, ...signIn };
+            }
+            return null;
           },
-        },
+        }),
       },
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-agents");
-    await app.waitFor("id:settings-agent-claude-signin-copy");
+    await app.press("id:settings-agent-claude-sign-in");
+    await app.waitFor("id:settings-agent-claude-signin");
+    expect(calls.find((call) => call.method === "agents.signInStart")?.params).toEqual({ runtime: "claude" });
 
-    // Screen readers hear what the button copies; the command itself stays selectable text next to it.
-    const copy = app.accessibility("id:settings-agent-claude-signin-copy");
-    expect(copy?.role).toBe("button");
-    expect(copy?.label).toBe("Copy sign-in command");
-    expect(app.shows("id:settings-agent-claude-signin-cmd >> text:claude auth login")).toBe(true);
-    expect(writes).toEqual([]);
+    // While it runs, the row says so and offers no second Sign in; the panel holds the link as a QR code and a button.
+    expect(app.shows("id:settings-agent-claude-line >> text:Signing in: confirm in the browser that just opened")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
+    expect(app.shows("id:settings-agent-claude-signin-qr")).toBe(true);
+    expect(app.shows("text:Browser didn’t open? Scan with your phone, or open the link.")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-signin-code")).toBe(false);
+    await app.press("id:settings-agent-claude-signin-open");
+    await app.waitUntil(() => app.openedUrls().length === 1);
+    expect(app.openedUrls()).toEqual([url]);
 
-    // Keyboard only: Copy is the page's last Tab stop, so Shift+Tab from the window reaches it, and Space presses it.
-    await app.keyboard.press("shift+tab");
-    await app.keyboard.press("space");
-    await app.waitUntil(() => writes.length === 1);
-    expect(writes).toEqual(["claude auth login"]);
-    await app.waitFor("id:settings-agent-claude-signin-copy >> text:Copied");
-    expect(app.accessibility("id:settings-agent-claude-signin-copy")?.label).toBe("Copied");
-    expect(app.shows("id:settings-agent-claude-signin-copy-error")).toBe(false);
+    // The code the browser shows goes back to the login program.
+    expect(app.enabled("id:settings-agent-claude-signin-submit")).toBe(false);
+    await app.type("id:settings-agent-claude-signin-input", "  abc#123  ");
+    await app.press("id:settings-agent-claude-signin-submit");
+    await app.waitUntil(() => calls.some((call) => call.method === "agents.signInSubmitCode"));
+    expect(calls.find((call) => call.method === "agents.signInSubmitCode")?.params).toEqual({ sessionId: "s1", code: "  abc#123  " });
+    await app.waitFor("id:settings-agent-claude-line >> text:Checking the code…");
+    expect(app.shows("id:settings-agent-claude-signin-input")).toBe(false);
 
-    // Codex copies its own command.
-    await app.press("id:settings-agent-codex");
-    await app.press("id:settings-agent-codex-signin-copy");
-    await app.waitUntil(() => writes.length === 2);
-    expect(writes[1]).toBe("codex login");
-    await app.waitFor("id:settings-agent-codex-signin-copy >> text:Copied");
-
-    // A refused write says so and points to the selectable text; it never claims Copied.
-    answer = "failed";
-    await app.press("id:settings-agent-claude");
-    await app.press("id:settings-agent-claude-signin-copy");
-    await app.waitFor("id:settings-agent-claude-signin-copy-error");
-    expect(app.accessibility("id:settings-agent-claude-signin-copy-error")?.role).toBe("alert");
-    expect(app.shows("text:Couldn’t copy. Select the text and copy it yourself.")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copied")).toBe(false);
-
-    // A platform that does not report the write (Linux: "requested") changes nothing on screen.
-    answer = "requested";
-    await app.press("id:settings-agent-claude-signin-copy");
-    await app.waitUntil(() => writes.length === 4);
-    await app.waitUntil(() => !app.shows("id:settings-agent-claude-signin-copy-error"));
-    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copy")).toBe(true);
-    expect(app.shows("id:settings-agent-claude-signin-copy >> text:Copied")).toBe(false);
+    // Signed in: the panel closes and the AIs are read again with checkAuth, so the row turns ready by itself.
+    authPresent = true;
+    // The app reads the view again on its own while a sign-in runs.
+    signIn = { ...signIn, phase: "signedIn" };
+    await app.waitFor("id:settings-agent-claude-line >> text:Signed in and ready");
+    expect(app.shows("id:settings-agent-claude-signin")).toBe(false);
+    expect(calls.filter((call) => call.method === "settings.device").at(-1)?.params).toEqual({ checkAuth: true });
+    expect(app.shows("id:settings-agent-claude-sign-in >> text:Switch account")).toBe(true);
   });
 
-  test("Copy writes the headless clipboard itself, without a stand-in (ADR-055 D3)", async () => {
+  test("a sign-in that has not printed its link yet can still be cancelled", async () => {
     const calls: Call[] = [];
-    const runtimes: RuntimeView[] = [
-      { id: "codex", present: true, outcome: "available", version: "0.50.0", verdict: "allow", authPresent: true },
-    ];
+    let signIn: any = { sessionId: "s3", runtime: "claude", phase: "starting", expiresAt: "2026-12-07T12:00:00.000Z" };
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
-      modules: settingsShell(calls, { device: () => ({ ...DEVICE, runtimes }) }),
+      modules: settingsShell(calls, {
+        device: () => ({
+          ...DEVICE,
+          runtimes: [{ id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: false }],
+        }),
+        agents: (method) => {
+          if (method === "agents.view") return agentsView({ claude: signIn });
+          if (method === "agents.signInCancel") {
+            signIn = { ...signIn, phase: "cancelled" };
+            return { ok: true, ...signIn };
+          }
+          return null;
+        },
+      }),
     });
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-agents");
-    await app.press("id:settings-agent-codex-signin-copy");
-    await app.waitUntil(() => app.clipboard() === "codex login");
+    await app.waitFor("id:settings-agent-claude-signin >> text:Opening the sign-in page…");
+    expect(app.shows("id:settings-agent-claude-signin-open")).toBe(false);
+    await app.press("id:settings-agent-claude-signin-cancel");
+    await app.waitFor("id:settings-agent-claude-sign-in");
+    expect(calls.find((call) => call.method === "agents.signInCancel")?.params).toEqual({ sessionId: "s3" });
+  });
+
+  test("a sign-in that shows a one-time code shows it, and Cancel stops it", async () => {
+    const calls: Call[] = [];
+    let signIn: any = null;
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      locale: "zh-CN",
+      storage: { language: "zh-Hans" },
+      modules: settingsShell(calls, {
+        device: () => ({
+          ...DEVICE,
+          runtimes: [{ id: "codex", present: true, outcome: "available", version: "0.180.0", verdict: "allow", authPresent: false }],
+        }),
+        agents: (method, params) => {
+          if (method === "agents.view") return agentsView({ codex: signIn });
+          if (method === "agents.signInStart") {
+            signIn = { sessionId: "s2", runtime: params.runtime, phase: "waiting", url: "https://auth.openai.com/codex/device", userCode: "ABCD-12345", expiresAt: "2026-12-07T12:00:00.000Z" };
+            return { ok: true, ...signIn };
+          }
+          if (method === "agents.signInCancel") {
+            signIn = { ...signIn, phase: "cancelled" };
+            return { ok: true, ...signIn };
+          }
+          return null;
+        },
+      }),
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.press("id:settings-agent-codex-sign-in >> text:登录");
+    await app.waitFor("id:settings-agent-codex-signin >> text:ABCD-12345");
+    expect(app.shows("id:settings-agent-codex-signin-code")).toBe(true);
+    expect(app.shows("id:settings-agent-codex-signin-input")).toBe(false);
+    await app.press("id:settings-agent-codex-signin-cancel");
+    await app.waitUntil(() => !app.shows("id:settings-agent-codex-signin"));
+    expect(calls.find((call) => call.method === "agents.signInCancel")?.params).toEqual({ sessionId: "s2" });
+    expect(app.shows("id:settings-agent-codex-sign-in")).toBe(true);
+  });
+
+  test("other accounts of an AI: add one with the same sign-in panel, rename, pause and remove (#2885)", async () => {
+    const calls: Call[] = [];
+    const work = "00000000-0000-4000-8000-000000000001";
+    let accounts: any[] = [];
+    let adding: any = null;
+    const url = "https://claude.ai/oauth/authorize?code=true&client_id=x";
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 900,
+      modules: {
+        ...settingsShell(calls, {
+          device: () => ({
+            ...DEVICE,
+            runtimes: [{ id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true }],
+          }),
+          agents: (method, params) => {
+            if (method === "agents.view") return agentsView({}, { claude: { accounts, adding } });
+            if (method === "agents.signInStart") {
+              adding = { sessionId: "a1", runtime: "claude", phase: "waiting", url, expiresAt: "2026-12-07T12:00:00.000Z" };
+              return { ok: true, ...adding };
+            }
+            if (method === "agents.rename") {
+              accounts = accounts.map((row) => ({ ...row, label: params.label }));
+              return { ok: true };
+            }
+            if (method === "agents.setPaused") {
+              accounts = accounts.map((row) => ({ ...row, paused: params.paused }));
+              return { ok: true };
+            }
+            if (method === "agents.remove") {
+              accounts = [];
+              return { ok: true };
+            }
+            return null;
+          },
+        }),
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-agents");
+    await app.press("id:settings-agent-claude-add");
+    await app.waitFor("id:settings-agent-claude-add-signin");
+    expect(calls.find((call) => call.method === "agents.signInStart")?.params).toEqual({ runtime: "claude", add: true });
+    expect(app.shows("text:Adding an account: sign in with the other account in the browser that just opened")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-add-signin-qr")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-add")).toBe(false);
+
+    // Signed in: the account shows under the AI with its email, and the add button comes back.
+    adding = { ...adding, phase: "signedIn", accountId: work };
+    accounts = [{ accountId: work, label: "", email: "work@example.com", paused: false, signIn: null }];
+    await app.waitFor("id:settings-agent-claude-account-2-name");
+    expect(app.shows("id:settings-agent-claude-account-2-name >> text:Account 2")).toBe(true);
+    expect(app.shows("text:work@example.com · Signed in and ready")).toBe(true);
+    expect(app.shows("text:When one account runs out of quota, work moves to another account of the same AI by itself.")).toBe(true);
+    expect(app.shows("id:settings-agent-claude-add")).toBe(true);
+
+    await app.press("id:settings-agent-claude-account-2-more");
+    await app.press("id:settings-agent-claude-account-2-rename");
+    await app.type("id:settings-agent-claude-account-2-name-input", "Work");
+    await app.press("id:settings-agent-claude-account-2-name-save");
+    await app.waitFor("id:settings-agent-claude-account-2-name >> text:Work");
+    expect(calls.find((call) => call.method === "agents.rename")?.params).toEqual({ runtime: "claude", accountId: work, label: "Work" });
+
+    await app.press("id:settings-agent-claude-account-2-more");
+    await app.press("id:settings-agent-claude-account-2-pause");
+    await app.waitFor("id:settings-agent-claude-account-2-paused");
+    expect(app.shows("text:work@example.com · Paused: takes no new work")).toBe(true);
+    expect(calls.find((call) => call.method === "agents.setPaused")?.params).toEqual({ runtime: "claude", accountId: work, paused: true });
   });
 
   test("Device lists what needs attention first, and its Open Agents shows that agent", async () => {
@@ -1039,9 +1477,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(attention.y < checks.y || attention.x < checks.x).toBe(true);
 
     await app.press("id:settings-attention-claude-open");
-    await app.waitFor("id:settings-agent-detail");
-    expect(app.accessibility("id:settings-agent-claude")?.selected).toBe(true);
-    expect(app.shows("id:settings-agent-claude-notice")).toBe(true);
+    await app.waitFor("id:settings-agent-claude-line >> text:Not signed in yet");
+    expect(app.accessibility("id:settings-nav-agents")?.selected).toBe(true);
   });
 
   test("a Host that restarts while Settings stays mounted gets the default read without replaying checkAuth", async () => {
@@ -1223,6 +1660,99 @@ describe("in-app updates (#2462)", () => {
   });
 });
 
+describe("automatic updates (#2929)", () => {
+  const INSTALLABLE = { canInstall: true, version: "2.0.0", notes: "Notes", releasePageUrl: null };
+
+  /** App.tsx with the stored choice `automatic`; the switch's saves and every updater call land in the returned lists. */
+  async function openApp(automatic: boolean, update: unknown) {
+    const updates: string[] = [];
+    const saves: boolean[] = [];
+    const answer = (name: string, result: unknown) => () => {
+      updates.push(name);
+      return result;
+    };
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 1400, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...settingsShell([])["byok-nsh-adapter"],
+          "ByokShell.autoUpdate": automatic,
+          "ByokShell.setAutoUpdate": (enabled: boolean) => {
+            saves.push(enabled);
+            return enabled;
+          },
+          "ByokShell.checkUpdate": answer("check", update),
+          "ByokShell.stageUpdate": answer("stage", null),
+          "ByokShell.discardUpdate": answer("discard", null),
+          "ByokShell.installUpdate": answer("install", null),
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-updates");
+    await app.waitFor("id:update-auto-switch");
+    return { app, updates, saves };
+  }
+
+  test("the switch shows the stored choice, and turning it off stores off and runs nothing", async () => {
+    const { app, updates, saves } = await openApp(true, INSTALLABLE);
+    expect(app.shows("text:The app also checks by itself every few hours.")).toBe(true);
+    await app.press("id:update-auto-switch");
+    await app.waitUntil(() => saves.length === 1);
+    expect(saves).toEqual([false]);
+    await app.waitFor("text:The app checks for updates only when you ask.");
+    expect(updates).toEqual([]);
+  });
+
+  test("turning it on checks and downloads at once, and the sidebar's one press installs", async () => {
+    const { app, updates, saves } = await openApp(false, INSTALLABLE);
+    expect(app.shows("id:update-ready")).toBe(false);
+    await app.press("id:update-auto-switch");
+    await app.waitUntil(() => updates.length === 3);
+    expect(saves).toEqual([true]);
+    expect(updates).toEqual(["discard", "check", "stage"]);
+    await app.waitFor("id:update-install");
+
+    await app.press("id:settings-back");
+    await app.waitFor("id:update-ready");
+    expect(app.shows("text:Version 2.0.0 is ready")).toBe(true);
+    await app.press("id:update-ready-install");
+    await app.waitUntil(() => updates.length === 4);
+    expect(updates).toEqual(["discard", "check", "stage", "install"]);
+  });
+
+  test("an update the app cannot install is not downloaded; the sidebar points to the download page", async () => {
+    const { app, updates } = await openApp(false, { canInstall: false, version: "2.0.0", notes: null, releasePageUrl: null });
+    await app.press("id:update-auto-switch");
+    await app.waitUntil(() => updates.length === 2);
+    await app.press("id:settings-back");
+    await app.waitFor("id:update-ready");
+    expect(app.shows("text:Version 2.0.0 is available")).toBe(true);
+    expect(app.shows("id:update-ready-install")).toBe(false);
+    expect(updates).toEqual(["discard", "check"]);
+  });
+
+  test("a choice that cannot be saved keeps the switch as it was and says so", async () => {
+    const app = await open("../../../App.tsx", {
+      platform: "macos", width: 1280, height: 1400, locale: "en-US",
+      modules: {
+        "byok-nsh-adapter": {
+          ...settingsShell([])["byok-nsh-adapter"],
+          "ByokShell.autoUpdate": true,
+          "ByokShell.setAutoUpdate": () => {
+            throw Object.assign(new Error("disk full"), { code: "update_preference_failed" });
+          },
+        },
+      },
+    });
+    await app.keyboard.press("mod+,");
+    await app.press("id:settings-nav-updates");
+    await app.press("id:update-auto-switch");
+    await app.waitFor("id:update-auto-error");
+    expect(app.shows("text:The app also checks by itself every few hours.")).toBe(true);
+  });
+});
+
 describe("runtimeStatus shared vocabulary (#2543)", () => {
   test("maps every runtime state to its unique vocabulary entry with symbol and label", () => {
     const GLYPHS: Readonly<Record<string, readonly [symbol: string, attention: boolean]>> = {
@@ -1259,13 +1789,13 @@ describe("runtimeStatus shared vocabulary (#2543)", () => {
     }
   });
 
-  test("returns known login commands for claude, codex and agy and the generic note for other CLIs", () => {
-    expect(runtimeSignInGuidance("claude")).toMatchObject({ kind: "command", command: "claude auth login" });
-    expect(runtimeSignInGuidance("codex")).toMatchObject({ kind: "command", command: "codex login" });
-    expect(runtimeSignInGuidance("agy")).toMatchObject({ kind: "command", command: "agy acp --login" });
-    expect(runtimeSignInGuidance("pi")).toMatchObject({ kind: "byok" });
+  test("points claude, codex and agy to the one-button sign-in, Pi to its keys, and other CLIs to their own app", () => {
+    for (const id of ["claude", "codex", "agy"]) {
+      expect(runtimeSignInNote(id)).toBe("Sign in with one button under Settings › AI accounts.");
+    }
+    expect(runtimeSignInNote("pi")).toBe("Add API keys under Settings › AI accounts.");
     for (const id of ["grok", "opencode", "dsh"]) {
-      expect(runtimeSignInGuidance(id)).toEqual({ kind: "cli-unknown", note: "Sign in inside the AI app itself" });
+      expect(runtimeSignInNote(id)).toBe("Sign in inside the AI app itself");
     }
   });
 });

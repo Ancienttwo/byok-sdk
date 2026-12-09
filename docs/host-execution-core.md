@@ -1,6 +1,7 @@
 # Host execution core guide
 
-Use this guide for fresh Agent work from user input, routines and Bot triggers.
+Use this guide for unprepared Agent work (fresh executions and `memory-reader`
+session resumes) from user input, routines and Bot triggers.
 The Host execution core (K4) is `@byok-sdk/server/execution-core`; see the [API reference](#13-api-reference).
 It runs inside the Host's embedded server. It is not a hosted BYOK executor.
 The rules come from [platform PRD sections 9.2 and 12](researches/2026-10-13_bot-platform-prd.md).
@@ -22,7 +23,8 @@ Topology L has an embedded server and daemon on the device. Use SQLite for durab
 Memory storage loses its wakes at exit. The daemon runs with the user's local credentials.
 Use the server package's [identity-stable loopback listener](../packages/server/README.md#identity-stable-loopback-listener)
 with an immutable Host-owned port assignment to preserve the daemon's cursor URL across restarts.
-Topology H has no device-local Host. Its service schedules calls to the Cloud fresh-execution API.
+Topology H has no device-local Host. Its service schedules calls to the Cloud
+unprepared-execution API (`submitAgentExecution` / `submitSealedAgentExecution`).
 The embedded wake queue is not a hosted scheduler. A Topology H Host on Cloudflare Workers also follows the [hosted Host contract](hosted-host-contract.md).
 Neither topology runs BYOK work in the cloud or keeps the user's model keys there.
 
@@ -71,9 +73,14 @@ A definition can also select `hostOccurrence`: a registered synchronous hook wri
 occurrence commit, and the Host later promotes or concludes the occurrence (see
 [Host occurrences](#host-occurrences)).
 `applyOutcome` gets `tx.routines` to create, update or pause routines in the outcome commit.
-An execution has an explicit runtime, AgentRef, egress policy and terminal projection.
-Freeze all input context, including any selected server-held message context.
-The core assigns taskId. It never adds SessionRef or changes execution mode.
+An execution has an explicit runtime, AgentRef, `session` (`{ mode: 'fresh' }`,
+or `{ mode: 'resume', sessionRef }` when `homeAccess === 'memory-reader'`; writer
+offers require `fresh` and `preparation` is forbidden), egress policy and
+terminal projection. Freeze all input context, including any selected
+server-held message context. The core assigns taskId. It preserves the frozen
+`session` across retry generations and never synthesizes a `sessionRef` or
+switches `resume` to `fresh` (a Host that falls back to a fresh session submits
+a separate intent, such as K8's `<turnId>:fresh`).
 
 Execution waiting deadlines and backoff use the one-shot SDK wake queue.
 Out-of-horizon routine candidates use one process-local retry timer. Topology H uses service-owned timers.
@@ -114,14 +121,19 @@ intent is independently eligible, including alongside an active writer. If a rea
 completed write, enqueue it after that writer settles. Other Agents can progress independently.
 In K8, each Bot's `main` coordinator, dreaming, and persona projection run as writers on the
 per-Agent FIFO, while worker threads (`owner`, `bot`, `delegation`, `routine`, `watch`) run in
-parallel as `homeAccess: 'memory-reader'` intents. The hosted example's serialization lock
-likewise serializes writers only, matching `fifoHeads`.
+parallel as `homeAccess: 'memory-reader'` intents (`fifoHeads` in
+`packages/server/src/execution-core/transitions.ts`). The hosted example's submitter
+(`HostedSubmitter.due()` reading `input->'payload'->>'homeAccess'` and `claim()` calling
+`fifoHeads`, alongside `admitsDeviceSlot` with `isMainIntent`, `DEVICE_CONCURRENCY = 16` and
+`MAIN_RESERVED_SLOTS = 1`, plus shared `supersedeWaitingRoutine`) enforces the same writer-only
+serialization.
 The daemon enforces its Agent-home reader limit (`DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8`,
 matching `BOT_THREAD_CONCURRENCY = 8`) and declines an excess offer retryably with
 `agent_home_reader_busy`. Because K4 backs off 5 minutes on busy declines and declines after
 `OFFER_WAIT_MS`, K8 enforces per-thread single-active ordering and concurrency slot caps before
-submitting to K4 (holding excess worker Turns in `waiting: concurrency_full`) and never uses
-`agent_home_reader_busy` as a queue; encountering it under K8 is audited as a Host defect.
+submitting to K4 (holding excess worker Turns in `waiting: concurrency_full`), enqueues reader
+intents with single-attempt retry (`retry: { maxAttempts: 1, delaysMs: [], retryFailures: false }`),
+and never uses `agent_home_reader_busy` as a queue; encountering it under K8 is audited as a Host defect.
 A device terminal does not prove native session cleanup or home release.
 The next offer can still receive a typed busy decline.
 
@@ -192,10 +204,16 @@ Advance generation only after one of these terminals:
 - `task.decline` with code `agent_home_writer_busy` or `agent_home_reader_busy`.
 - `task.fail` when the source policy permits retry and the terminal does not prohibit it.
 
-Never parse reason text to classify busy. Other declines do not retry automatically.
-The reference defaults to three attempts, with five-minute and fifteen-minute backoff.
-Failure retries are off by default. The waiting budget and next routine slot can end retry eligibility earlier.
-Generation changes only when backoff expires and the old terminal has already been stored.
+Never parse reason text to classify busy. Permanent declines (including
+`reader_session_unavailable` on a `memory-reader` resume offer) settle
+`declined` without retrying automatically; a Host that falls back to a fresh
+session (such as K8's `retryDeclinedResume` in both local and hosted hosts)
+submits a separate `<turnId>:fresh` intent rather than mutating the declined
+intent. Retry generations of a `memory-reader` `resume` intent keep the same
+frozen `sessionRef`. The reference defaults to three attempts, with five-minute
+and fifteen-minute backoff. Failure retries are off by default. The waiting
+budget and next routine slot can end retry eligibility earlier. Generation
+changes only when backoff expires and the old terminal has already been stored.
 
 The SDK daemon also makes one local execution record for each started execution (#553).
 The record tells whether the SDK saw the whole event trajectory: `complete`, `partial` or `unknown`.
@@ -496,7 +514,7 @@ checks authorization again, reads only the exact device and Agent profile, omits
 null resident memory, and refuses text over 8 KiB and an unauthorized projection.
 The core adds no memory to the instruction: inline, blob and sealed instructions reach the
 device unchanged, and the device carries `MEMORY.md` into a fresh task
-([ADR-048](adr/ADR-048-device-injects-resident-memory.md)).
+([ADR-048](adr/ADR-0048-device-injects-resident-memory.md)).
 
 Two things stop the queue. A restore in progress parks the intent in persistent
 `memory_blocked` state before submit. A changed placement or profile settles as `failed`
@@ -534,7 +552,7 @@ real mailbox and filesystem path. They do not establish macOS or Windows platfor
 ## K8b: Cross-Bot delegation
 
 The [collaboration example](../packages/bot-collaboration/README.md#cross-bot-delegation)
-adds same-team Bot delegation above K4 ([ADR-041](adr/ADR-041-k8b-cross-bot.md)). Keep one collaboration Host per ledger
+adds same-team Bot delegation above K4 ([ADR-041](adr/ADR-0041-k8b-cross-bot.md)). Keep one collaboration Host per ledger
 tenant. Writers (`main`, dreaming, persona projection) share each device/Agent FIFO while
 worker threads (including `delegation` threads) run concurrently as `homeAccess: 'memory-reader'`
 under K8 concurrency limits. The Host
@@ -563,8 +581,10 @@ A fan-out accepts at most two targets (`delegateMaxItems = 2`). One report joins
 their verdicts when each target has a verdict or is uncertain. No report starts
 while both are uncertain. A later verdict has its own report. `replyTurnId`
 gives each delegation at most one report membership. Root admission enforces a
-user-adjustable per-root cost and duration budget (`rootBudget: { maxCost?,
-maxDurationMs? }`), accumulating observed model cost and Turn duration
+user-adjustable per-root cost and duration budget (`BotOptions.rootBudget` /
+`BotCollaboration.setRootBudget`; `RootBudgetPolicy { maxCost?, maxDurationMs? }`,
+default `DEFAULT_ROOT_MAX_DURATION_MS` = 2 h and unset/unlimited `maxCost`),
+accumulating observed model cost and Turn duration
 (`endedAt - startedAt`) across the root.
 Exceeding that budget refuses new delegations (`budget_exhausted`) while
 allowing in-flight delegations to finish and recording refusal reports as
@@ -609,11 +629,11 @@ wire field, protocol type or K4 FIFO rule. The [collaboration
 example](../packages/bot-collaboration/README.md#bot-autonomy-observe-and-auto-1229)
 owns their text and acceptance.
 
-**Autonomy.** A Bot profile carries `autonomy: act | observe`, and a new Bot
-starts in `auto` (direct execution, [ADR-057](adr/ADR-057-bot-threads.md) D10):
+**Autonomy.** A Bot profile carries `autonomy: auto | observe`, and a new Bot
+starts in `auto` (direct execution, [ADR-057](adr/ADR-0057-bot-threads.md) D10):
 Bot-initiated threads and delegations execute directly, while external write
 actions follow the per-tool `allow` / `ask` / `deny` permission policy and
-confirmation cards ([ADR-058](adr/ADR-058-external-effect-tools.md)). `observe`
+confirmation cards ([ADR-058](adr/ADR-0058-external-effect-tools.md)). `observe`
 remains an owner-selectable conservative mode: in `observe`, the outcome is
 still checked against its frozen schema, and autonomous Bot-initiated actions
 (autonomous `open_thread`, cross-Bot `delegate`, `create_routine` and seat

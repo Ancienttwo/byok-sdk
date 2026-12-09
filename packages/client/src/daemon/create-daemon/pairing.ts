@@ -276,10 +276,12 @@ export async function unpairUnderLease(daemonScope: DaemonScope): Promise<void> 
     // therefore either wholly before this cleanup (and is fully removed) or
     // wholly after it; stale pre-lease identity can never drive cleanup.
     daemonState.carriedFreshness = undefined;
-    const current = await clearEnrollmentUnderLease({ store, memberRecords }, () => daemonState.auth.readCurrent(), () => {
-      // Once the credential is gone this process must not keep the previous
-      // cache, even if the metadata removal below fails.
-      daemonState.auth = buildAuthManager();
+    const current = await clearEnrollmentUnderLease({ store, memberRecords }, () => daemonState.auth.readCurrent(), {
+      onCredentialCleared: () => {
+        // Once the credential is gone this process must not keep the previous
+        // cache, even if the metadata removal below fails.
+        daemonState.auth = buildAuthManager();
+      },
     });
     if (current) await cursorStore.clear(config.serverUrl, current.deviceId);
   } finally {

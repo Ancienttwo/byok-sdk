@@ -10,6 +10,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { BotCollaboration, botLedgerOptions } from '@byok-sdk/bot-collaboration';
+import { stateOf } from '@byok-sdk/bot-collaboration/host-kit';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
 import * as runtimeAdapters from '@byok-sdk/client/adapters';
 import { requestDeviceAssertion, requestTaskAssertion } from '@byok-sdk/client/assertion-client';
@@ -24,7 +25,9 @@ import { HostLedger } from '@byok-sdk/server/execution-core';
 import { BridgeClient, type HostChild } from '../bridge/client.ts';
 import { BRIDGE_VERSION, encodeMessage, type HostMethods, type HostState } from '../bridge/protocol.ts';
 import { serveBridge } from '../bridge/server.ts';
-import { composeHost, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
+import { DesktopResultRuntime } from '../test/result-runtime.test-support.ts';
+import { widgetTestLaunch, widgetTestServer } from '../test/widget-server.test-support.ts';
+import { composeHost, lateOfferOptions, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
@@ -34,12 +37,16 @@ import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
 import { HostStore, inspectHostStore } from './store/store.ts';
+import { EFFECTS_TOOLSET_AUDIENCE } from '../effects/protocol.ts';
+import { effectsMcpToolRules } from './effects/mcp-endpoint.ts';
 import { WIDGET_ROUTE, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID } from './widgets/protocol.ts';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
+import { cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, type CloudflareCliInstallation } from '../watch/cf-cli.ts';
 
 import { inboundMcpPost } from './connect/endpoint.ts';
 import { runInboundMcpStdio } from './connect/stdio.ts';
-import { INBOUND_MCP_KEY_ENV, type InboundMcpProvider } from './connect/types.ts';
+import { INBOUND_MCP_KEY_ENV, type InboundMcpProvider, type ProductAccountAdapter } from './connect/types.ts';
+import type { RemoteBridgeEvent, RemoteBridgeHost } from './connect/remote-bridge.ts';
 import type { ProductMeterView } from './usage/types.ts';
 import { offlineFetch } from './effects/fake-tools.ts';
 
@@ -87,8 +94,8 @@ function seedStore(file: string, writerToolsets?: readonly string[]): void {
     store.markRetained('seeded-turn');
   } finally { store.close(); }
 }
-const toolsetsFile = (toolsets: Record<string, string>) => JSON.stringify({ schemaVersion: 1, toolsets: Object.fromEntries(
-  Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: exitingServer } }, botAdmitted: true }])) });
+const toolsetsFile = (toolsets: Record<string, string>) => JSON.stringify({ schemaVersion: 2, toolsets: Object.fromEntries(
+  Object.entries(toolsets).map(([id, server]) => [id, { config: { mcpServers: { [server]: exitingServer } } }])) });
 const toolsetIds = (count: number) => Array.from({ length: count }, (_, index) => `t${String(index + 1).padStart(2, '0')}`);
 
 async function reviewSkillFolder(): Promise<string> {
@@ -99,13 +106,21 @@ async function reviewSkillFolder(): Promise<string> {
 }
 
 function skillTestRuntime(id: string, skills: boolean): ResultStubAdapter {
-  const runtime = new ResultStubAdapter();
-  Object.defineProperty(runtime, 'descriptor', { value: {
-    ...runtime.descriptor, id, requiresMcpToolsetToolObservation: false,
-    capabilities: { ...runtime.descriptor.capabilities, skills },
-  } });
-  return runtime;
+  return new DesktopResultRuntime(id, skills);
 }
+
+const PI_PROVIDER_CONFIG = {
+  configuration: {
+    coordinator: 'pi',
+    overlays: { pi: { classification: { tier: 'fast' as const, capabilities: ['coding' as const] } } },
+  },
+};
+
+const pairedAccount = (attachRemoteBridge: ProductAccountAdapter['attachRemoteBridge']): ProductAccountAdapter => ({
+  label: 'Test account', status: () => ({ state: 'connected', pairedAt: '2026-12-08T00:00:00.000Z', relayState: 'connected' }),
+  subscribe: () => () => {}, startAuth: async () => {}, cancelAuth: async () => {}, refresh: async () => {},
+  unpair: vi.fn(async () => {}), attachRemoteBridge,
+});
 
 /** The real bridge client and Host RPC handlers connected in process. */
 async function openHostBridge(config: HostCompositionOptions) {
@@ -145,7 +160,7 @@ const hostFiles = async (dir: string) => Promise.all((await readdir(dir)).sort()
 }));
 
 /** Starts a supervised Host and returns the first `stopped` state, after its shutdown. */
-async function stoppedState(config: HostCompositionOptions): Promise<HostState> {
+async function stoppedState(config: Parameters<typeof superviseHost>[0]): Promise<HostState> {
   const input = new PassThrough(), output = new PassThrough();
   const stopped = new Promise<HostState>(resolve => createInterface({ input: output }).on('line', line => {
     const message = JSON.parse(line) as { event?: string; state: HostState };
@@ -183,6 +198,135 @@ async function createKeysStore041(file: string): Promise<void> {
 }
 
 describe('desktop Host composition', () => {
+  it('runs remote owner sends and answers cards and tool approvals through the desktop domains', { timeout: 30_000 }, async () => {
+    await makeRoot();
+    const runtime = new DesktopResultRuntime('codex');
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const input = vi.spyOn(BotCollaboration.prototype, 'input');
+    onTestFinished(() => { adapters.mockRestore(); input.mockRestore(); });
+    let remote!: RemoteBridgeHost;
+    const host = await composeHost({ ...options(), connect: { productAccount: pairedAccount(bridge => { remote = bridge; }) } });
+    try {
+      await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+      const { handlers } = host.domains;
+      await handlers['settings.setProviders']({ configuration: { coordinator: 'codex',
+        overlays: { codex: { classification: { tier: 'fast', capabilities: ['coding'] } } } } });
+      const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex' };
+      expect(await remote.call('bot.save', bot)).toEqual({ ok: true, result: null });
+      const threadId = mainThreadId(bot.id);
+      const params = { actionId: 'remote-send', botId: bot.id, threadId, text: 'Hello', source: 'local', origin: 'cloud' };
+      const sent = await remote.call('thread.send', params);
+      if (!sent.ok) throw new Error(sent.message);
+      expect(await handlers['thread.send'](params)).toEqual(sent.result);
+      const { turnId } = sent.result;
+      const k8 = input.mock.contexts[0];
+      if (!(k8 instanceof BotCollaboration)) throw new Error('The remote send did not reach K8');
+      expect(k8.snapshot().turns[turnId]).toMatchObject({ authority: 'owner', threadId, request: 'Hello' });
+      const taskId = await vi.waitFor(() => {
+        const taskId = runtime.starts[0]?.manifest.taskId;
+        if (!taskId || !host.daemon.tasks().some(task => task.taskId === taskId && task.state === 'Running' && task.claimedRuntime === 'codex')) {
+          throw new Error('The Codex task has not started');
+        }
+        return taskId;
+      }, { timeout: 10_000 });
+
+      const approval = host.daemon.requestToolAuthorization(taskId, 'Write in this workspace?', AbortSignal.timeout(5000));
+      void approval.catch(() => {});
+      const approvalId = await vi.waitFor(async () => {
+        const card = await remote.call('activity.card', { taskId });
+        const pending = card.ok && card.result.approvals?.items.find(item => item.status === 'pending')?.approvalId;
+        if (!pending) throw new Error('Approval has not reached the view');
+        return pending;
+      }, { timeout: 5000 });
+      await expect(remote.call('activity.approve', { taskId, approvalId })).resolves.toMatchObject({ ok: true });
+      await expect(approval).resolves.toEqual({ approved: true });
+
+      const cardId = 'pending-card';
+      k8.ledger.transaction(snapshot => {
+        stateOf(snapshot.application).cards[cardId] = { id: cardId, turnId, state: 'pending', expiresAt: Date.now() + 60_000,
+          action: { action: 'send_message', summary: 'Confirm this action', draft: { text: 'Draft' } } };
+      });
+      const decision = { cardId, decision: 'rejected' as const };
+      expect(await remote.call('thread.decideCard', decision)).toEqual({ ok: true, result: null });
+      expect(k8.snapshot().cards[cardId]?.state).toBe('rejected');
+    } finally {
+      await host.close();
+    }
+  });
+
+  it('attaches after the domains open and aborts and awaits the attachment before closing them', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const events: RemoteBridgeEvent[] = [];
+    const detached: RemoteBridgeEvent[] = [];
+    const storeClose = vi.spyOn(HostStore.prototype, 'close');
+    onTestFinished(() => storeClose.mockRestore());
+    let remote!: RemoteBridgeHost;
+    let release!: () => void;
+    const cleaning = new Promise<void>(resolve => { release = resolve; });
+    const attached = vi.fn(async (bridge: RemoteBridgeHost, signal: AbortSignal) => {
+      remote = bridge;
+      remote.subscribe(event => events.push(event));
+      remote.subscribe(event => detached.push(event))();
+      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+      await cleaning;
+    });
+    const config = { ...options(), connect: { productAccount: pairedAccount(attached) } };
+    const host = await composeHost(config);
+    const closesAfterOpen = storeClose.mock.calls.length;
+    let closing: Promise<void> | undefined;
+    try {
+      expect(attached).toHaveBeenCalledOnce();
+      expect(events[0]).toMatchObject({ kind: 'state', state: { state: 'running' } });
+      await expect(remote.call('board.view', { botId: null, threadId: null })).resolves.toMatchObject({ ok: true });
+      await host.domains.handlers['bot.save']({ id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi' });
+      expect(events).toContainEqual({ kind: 'changed', seq: expect.any(Number) });
+      expect(detached).toHaveLength(1);
+      closing = host.close();
+      expect(attached.mock.calls[0]![1].aborted).toBe(true);
+      await expect(remote.call('status', undefined)).resolves.toMatchObject({ ok: false, code: 'method_failed' });
+      expect(storeClose).toHaveBeenCalledTimes(closesAfterOpen);
+    } finally {
+      release();
+      await (closing ?? host.close());
+    }
+    expect(storeClose.mock.calls.length).toBeGreaterThan(closesAfterOpen);
+  });
+
+  it('answers hello and runs the Host while cf is still installing', async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = options();
+    const daemon = vi.spyOn(client, 'createDaemonWithAdapters');
+    onTestFinished(() => daemon.mockRestore());
+    let finishInstall!: (installation: CloudflareCliInstallation) => void;
+    const pending = new Promise<CloudflareCliInstallation>(done => { finishInstall = done; });
+    const installCloudflareCli = vi.fn(() => pending);
+    const input = new PassThrough(), output = new PassThrough();
+    const lines = createInterface({ input: output });
+    const hello = once(lines, 'line');
+    const host = superviseHost({ ...config, installCloudflareCli }, { input, output });
+    void host.catch(() => {}); // The finally block awaits the Host even if it stops before the install starts.
+    const installed = { ...cfInstallLayout(config.hostStorageRoot), skillId: CLOUDFLARE_CLI_SKILL_ID };
+    try {
+      input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
+      expect(JSON.parse((await hello)[0])).toEqual({ id: 1, result: { bridgeVersion: BRIDGE_VERSION } });
+      await vi.waitFor(() => expect(installCloudflareCli).toHaveBeenCalledOnce());
+      const resolveOfferOptions = daemon.mock.calls[0]![0].resolveOfferOptions!;
+      const offer = { taskId: 'test-offer', agentRef: { agentId: 'test-agent', profileRevision: '1' } };
+      expect(resolveOfferOptions(offer)).not.toHaveProperty('cloudflareCli');
+      finishInstall(installed);
+      await vi.waitFor(() => expect(resolveOfferOptions(offer)).toHaveProperty('cloudflareCli', {
+        binDir: installed.binDir, skillId: installed.skillId, skillDir: installed.skillDir,
+      }));
+    } finally {
+      finishInstall(installed);
+      input.end();
+      await host;
+      lines.close();
+    }
+  });
+
   it('pairs in process on the first start only', { timeout: 120_000 }, async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
@@ -192,7 +336,7 @@ describe('desktop Host composition', () => {
     expect(deviceId).toBeDefined();
     const daemonConfig = await stoppedDaemonConfig(config);
     expect(WIDGET_TOOLSET_AUDIENCE).toBe('byok-desktop-widgets');
-    expect(daemonConfig.deviceAssertion).toEqual({ audiences: [WIDGET_TOOLSET_AUDIENCE] });
+    expect(daemonConfig.deviceAssertion).toEqual({ audiences: [WIDGET_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] });
     const capabilitiesRes = await fetch(`${daemonConfig.serverUrl}/byok/capabilities`);
     expect(capabilitiesRes.status).toBe(200);
     expect((await capabilitiesRes.json() as { capabilities: string[] }).capabilities).toContain('host-mcp-task-context');
@@ -248,18 +392,20 @@ describe('desktop Host composition', () => {
       expect(empty.toolsets).toEqual([]);
       await expect(handlers['settings.saveToolset']({ id: 'first', config: toolset } as never))
         .rejects.toMatchObject({ code: 'invalid_params' });
+      await expect(handlers['settings.saveToolset']({ id: 'first', config: toolset, expectedRevision: empty.revision, botAdmitted: true } as never))
+        .rejects.toMatchObject({ code: 'invalid_params' });
       const saved = await handlers['settings.saveToolset']({ id: 'first', config: toolset, expectedRevision: empty.revision });
       if (!saved.ok) throw new Error(saved.message);
       const { revision, toolsets: [row] } = saved.registry;
       const sdkRevision = host.daemon.status().toolsets.revision;
       expect(revision).not.toBe(empty.revision);
       expect(row).toMatchObject({
-        id: 'first', exposure: 'search', botAdmitted: false, lifecycle: 'unobserved',
+        id: 'first', exposure: 'search', lifecycle: 'unobserved',
         definitionRevision: expect.any(String), observedTools: null, usedByBots: [],
         servers: [{ name: 'local', command, args: ['a b'], approveTools: ['read'] }],
       });
       const bytes = await readFile(file, 'utf8');
-      expect(JSON.parse(bytes)).toEqual({ schemaVersion: 1, toolsets: { first: { config: toolset, botAdmitted: false } } });
+      expect(JSON.parse(bytes)).toEqual({ schemaVersion: 2, toolsets: { first: { config: toolset } } });
       if (process.platform !== 'win32') {
         expect((await stat(file)).mode & 0o777).toBe(0o600);
         expect((await stat(path.dirname(file))).mode & 0o777).toBe(0o700);
@@ -291,7 +437,7 @@ describe('desktop Host composition', () => {
       expect(onChanged).toHaveBeenCalledTimes(1);
 
       const [edited, stale] = await Promise.all([
-        handlers['settings.saveToolset']({ id: 'first', config: { ...toolset, exposure: 'direct' }, botAdmitted: true, expectedRevision: revision }),
+        handlers['settings.saveToolset']({ id: 'first', config: { ...toolset, exposure: 'direct' }, expectedRevision: revision }),
         handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }),
       ]);
       if (!edited.ok) throw new Error(edited.message);
@@ -319,16 +465,41 @@ describe('desktop Host composition', () => {
     const reopened = await composeHost(config);
     try {
       const { revision, toolsets } = await reopened.domains.handlers['settings.toolsets'](undefined);
-      expect(toolsets).toMatchObject([{ id: 'first', botAdmitted: true, exposure: 'direct' }]);
+      expect(toolsets).toMatchObject([{ id: 'first', exposure: 'direct' }]);
       await expect(reopened.domains.handlers['settings.removeToolset']({ id: 'first', expectedRevision: revision }))
         .resolves.toMatchObject({ ok: true, registry: { toolsets: [] } });
-      expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ schemaVersion: 1, toolsets: {} });
+      expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ schemaVersion: 2, toolsets: {} });
     } finally {
       await reopened.close();
     }
   });
 
-  it('refuses a stale config edit that would restore revoked Bot admission', { timeout: 120_000 }, async () => {
+  it('sets an earlier-version MCP registry aside, starts with no user toolsets and asks once to add them again', { timeout: 120_000 }, async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const optionsForHost = options();
+    const file = mcpToolsetsFile(optionsForHost.hostStorageRoot);
+    const legacy = JSON.stringify({ schemaVersion: 1, toolsets: { old: { config: { mcpServers: { old: exitingServer } }, botAdmitted: true } } });
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, legacy);
+    const host = await composeHost(optionsForHost);
+    try {
+      const { handlers } = host.domains;
+      expect(await readFile(path.join(path.dirname(file), 'mcp-toolsets.v1-retired.json'), 'utf8')).toBe(legacy);
+      await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+      const empty = await handlers['settings.toolsets'](undefined);
+      expect(empty).toMatchObject({ notice: 'custom_tools_readd', toolsets: [] });
+      const saved = await handlers['settings.saveToolset']({
+        id: 'docs', config: { mcpServers: { docs: { command: path.join(root, 'docs-server') } } }, expectedRevision: empty.revision,
+      });
+      if (!saved.ok) throw new Error(saved.message);
+      expect(saved.registry).not.toHaveProperty('notice');
+    } finally {
+      await host.close();
+    }
+  });
+
+  it('refuses a stale config edit that would restore a removed toolset', { timeout: 120_000 }, async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
     const optionsForHost = options();
@@ -337,24 +508,23 @@ describe('desktop Host composition', () => {
       const { handlers } = host.domains;
       const config = { mcpServers: { docs: { command: path.join(root, 'docs-server') } } };
       const empty = await handlers['settings.toolsets'](undefined);
-      const admitted = await handlers['settings.saveToolset']({ id: 'docs', config, botAdmitted: true, expectedRevision: empty.revision });
-      if (!admitted.ok) throw new Error(admitted.message);
-      const expectedRevision = admitted.registry.revision;
-      const sdkRevision = host.daemon.status().toolsets.revision;
-      const [revoked, stale] = await Promise.all([
-        handlers['settings.saveToolset']({ id: 'docs', config, botAdmitted: false, expectedRevision }),
+      const saved = await handlers['settings.saveToolset']({ id: 'docs', config, expectedRevision: empty.revision });
+      if (!saved.ok) throw new Error(saved.message);
+      const expectedRevision = saved.registry.revision;
+      const [removed, stale] = await Promise.all([
+        handlers['settings.removeToolset']({ id: 'docs', expectedRevision }),
         handlers['settings.saveToolset']({
           id: 'docs', config: { mcpServers: { docs: { command: path.join(root, 'other-server') } } },
-          botAdmitted: true, expectedRevision,
+          expectedRevision,
         }),
       ]);
       expect(stale).toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
-      if (!revoked.ok) throw new Error(revoked.message);
-      expect(revoked.registry.revision).not.toBe(expectedRevision);
-      expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
+      if (!removed.ok) throw new Error(removed.message);
+      expect(removed.registry.revision).not.toBe(expectedRevision);
+      expect(host.daemon.status().toolsets.revision).toBe(empty.revision);
       expect(JSON.parse(await readFile(mcpToolsetsFile(optionsForHost.hostStorageRoot), 'utf8'))).toEqual({
-        schemaVersion: 1,
-        toolsets: { docs: { config, botAdmitted: false } },
+        schemaVersion: 2,
+        toolsets: {},
       });
     } finally {
       await host.close();
@@ -363,8 +533,7 @@ describe('desktop Host composition', () => {
 
   it.each([
     ['malformed JSON', '{'],
-    ['invalid Host schema', JSON.stringify({ schemaVersion: 2, toolsets: {} })],
-    ['invalid SDK config', JSON.stringify({ schemaVersion: 1, toolsets: { bad: { config: {}, botAdmitted: false } } })],
+    ['invalid SDK config', JSON.stringify({ schemaVersion: 2, toolsets: { bad: { config: {} } } })],
   ])('stops instead of starting with %s in the MCP registry', async (_case, text) => {
     await makeRoot();
     const config = options();
@@ -376,7 +545,7 @@ describe('desktop Host composition', () => {
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('keeps the reserved toolset out of the registry and in the K8 policy through a refused edit and a rollback, and saves a Bot with 16 toolsets', { timeout: 120_000 }, async () => {
+  it('keeps the reserved toolset out of the registry through a refused edit and a rollback, and saves a Bot with 16 toolsets', { timeout: 120_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
@@ -388,11 +557,10 @@ describe('desktop Host composition', () => {
     const runtime = new ResultStubAdapter();
     Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
-    const policy = vi.spyOn(BotCollaboration.prototype, 'setReadOnlyToolsets');
     const host = await composeHost(config);
     try {
       const { handlers } = host.domains;
-      const users = ['spare', ...ids], admitted = [WIDGET_TOOLSET_ID, ...users];
+      const users = ['spare', ...ids];
       const live = () => host.daemon.status().toolsets.toolsets.map(({ id }) => id).sort();
       const before = await handlers['settings.toolsets'](undefined);
       expect(before.toolsets.map(({ id }) => id).sort()).toEqual(users);
@@ -401,22 +569,20 @@ describe('desktop Host composition', () => {
       const server = (name: string) => ({ mcpServers: { [name]: exitingServer } });
       const refused = { ok: false, code: 'mcp_toolset_reserved_server' };
       for (const [id, name] of [[WIDGET_TOOLSET_ID, 'free'], ['free', WIDGET_TOOLSET_ID]] as const) {
-        await expect(handlers['settings.saveToolset']({ id, config: server(name), botAdmitted: true, expectedRevision: before.revision })).resolves.toMatchObject(refused);
+        await expect(handlers['settings.saveToolset']({ id, config: server(name), expectedRevision: before.revision })).resolves.toMatchObject(refused);
         await writeFile(file, toolsetsFile({ [id]: name }));
         await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({
           code: 'method_failed', message: `MCP toolset ${JSON.stringify(id)} uses an id or a server name that this app reserves`,
         });
         await writeFile(file, bytes);
       }
-      expect(policy).not.toHaveBeenCalled();
 
-      // The write fails after the daemon and K8 took the edit, so both go back.
+      // The write fails after the daemon took the edit, so it rolls back.
       await rename(file, `${file}.saved`);
       await mkdir(file);
       await expect(handlers['settings.removeToolset']({ id: 'spare', expectedRevision: before.revision })).rejects.toMatchObject({ code: 'method_failed' });
       await rmdir(file);
       await rename(`${file}.saved`, file);
-      expect(policy.mock.calls.map(([next]) => [...next].sort())).toEqual([[WIDGET_TOOLSET_ID, ...ids], admitted]);
       expect(live()).toEqual(users);
       expect(await handlers['settings.toolsets'](undefined)).toEqual(before);
 
@@ -426,7 +592,6 @@ describe('desktop Host composition', () => {
     } finally {
       await host.close();
       adapters.mockRestore();
-      policy.mockRestore();
     }
   });
 
@@ -452,33 +617,28 @@ describe('desktop Host composition', () => {
     const file = mcpToolsetsFile(config.hostStorageRoot);
     const fake = fileURLToPath(new URL('./settings/fixtures/fake-mcp-server.mjs', import.meta.url));
     await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, JSON.stringify({ schemaVersion: 1, toolsets: {
-      docs: { config: { mcpServers: { docs: { command: process.execPath, args: [fake, 'docs'] } } }, botAdmitted: true },
-      web: { config: { mcpServers: { web: { command: process.execPath, args: [fake, 'agent-browser'] } } }, botAdmitted: false },
+    await writeFile(file, JSON.stringify({ schemaVersion: 2, toolsets: {
+      docs: { config: { mcpServers: { docs: { command: process.execPath, args: [fake, 'docs'] } } } },
+      web: { config: { mcpServers: { web: { command: process.execPath, args: [fake, 'agent-browser'] } } } },
     } }));
     const before = await hostFiles(path.dirname(file));
     expect(await stoppedState(config)).toMatchObject({
       state: 'stopped', storeRefused: false,
-      reason: `MCP toolset "web" server "web" is agent-browser. Bots use browser and desktop control only through confirmation cards: `
-        + `the app sets them up itself; turn them on or off in Settings › Browser and computer use. Remove the toolset from ${file} to start the Host.`,
+      reason: `MCP toolset "web" server "web" is agent-browser. Bots use browser and desktop control through the Host's isolated external-operations runner: `
+        + `turn them on or off in Settings › Browser and computer. Remove the toolset from ${file} to start the Host.`,
     });
     expect(await hostFiles(path.dirname(file))).toEqual(before);
     await expect(stat(config.storeDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('starts with 64 saved toolsets beside the reserved one, admits them all, refuses one more, and reports a file over the limit apart from a damaged one', { timeout: 60_000 }, async () => {
+  it('starts with 64 saved toolsets beside the reserved one, refuses one more, and distinguishes an oversized file from a damaged one', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
     await mkdir(path.dirname(file), { recursive: true });
-    const registry = (count: number, t01Admitted: boolean) => {
-      const saved = JSON.parse(toolsetsFile(Object.fromEntries(toolsetIds(count).map(id => [id, id])))) as { toolsets: Record<string, { botAdmitted: boolean }> };
-      saved.toolsets.t01!.botAdmitted = t01Admitted;
-      return JSON.stringify(saved);
-    };
-    const counts = (toolsets: readonly { botAdmitted: boolean }[]) => ({ saved: toolsets.length, admitted: toolsets.filter(({ botAdmitted }) => botAdmitted).length });
+    const registry = (count: number) => toolsetsFile(Object.fromEntries(toolsetIds(count).map(id => [id, id])));
     const server = (id: string) => ({ mcpServers: { [id]: exitingServer } });
-    const bytes = registry(64, true);
+    const bytes = registry(64);
     await writeFile(file, bytes);
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([new ResultStubAdapter()]);
     try {
@@ -487,7 +647,6 @@ describe('desktop Host composition', () => {
         const { handlers } = host.domains;
         const { toolsets, revision } = await handlers['settings.toolsets'](undefined);
         expect(toolsets).toHaveLength(64);
-        expect(counts(toolsets)).toEqual({ saved: 64, admitted: 64 });
         const startRevision = host.daemon.status().toolsets.revision;
         const refused = await handlers['settings.saveToolset']({ id: 't65', config: server('t65'), expectedRevision: revision });
         if (refused.ok) throw new Error('The 65th toolset was saved');
@@ -495,31 +654,15 @@ describe('desktop Host composition', () => {
         expect(host.daemon.status().toolsets.revision).toBe(startRevision);
         expect(await readFile(file, 'utf8')).toBe(bytes);
 
-        // A toolset that Bots cannot use takes a place too.
-        const withdrawn = await handlers['settings.saveToolset']({ id: 't01', config: server('t01'), botAdmitted: false, expectedRevision: revision });
-        if (!withdrawn.ok) throw new Error(withdrawn.message);
-        expect(counts(withdrawn.registry.toolsets)).toEqual({ saved: 64, admitted: 63 });
-        expect(await handlers['settings.saveToolset']({ id: 't65', config: server('t65'), expectedRevision: withdrawn.registry.revision }))
-          .toMatchObject({ ok: false, code: 'mcp_toolset_limit_exceeded' });
-        const admitted = await handlers['settings.saveToolset']({ id: 't01', config: server('t01'), botAdmitted: true, expectedRevision: withdrawn.registry.revision });
-        if (!admitted.ok) throw new Error(admitted.message);
-        expect(counts(admitted.registry.toolsets)).toEqual({ saved: 64, admitted: 64 });
-
-        await writeFile(file, registry(64, false));
-        expect(counts((await handlers['settings.reloadToolsets'](undefined)).toolsets)).toEqual({ saved: 64, admitted: 63 });
-        await writeFile(file, registry(64, true));
-        expect(counts((await handlers['settings.reloadToolsets'](undefined)).toolsets)).toEqual({ saved: 64, admitted: 64 });
-
-        const sdkRevision = host.daemon.status().toolsets.revision;
-        await writeFile(file, registry(65, false));
+        await writeFile(file, registry(65));
         await expect(handlers['settings.reloadToolsets'](undefined)).rejects.toMatchObject({ code: 'method_failed', message: refused.message });
         const damaged = `MCP toolsets file ${file} is damaged: `;
-        for (const text of ['{', JSON.stringify({ schemaVersion: 1, toolsets: { bad: { config: {}, botAdmitted: false } } })]) {
+        for (const text of ['{', JSON.stringify({ schemaVersion: 2, toolsets: { bad: { config: {} } } })]) {
           await writeFile(file, text);
           await expect(handlers['settings.reloadToolsets'](undefined)).rejects
             .toMatchObject({ code: 'method_failed', message: expect.stringContaining(damaged) });
         }
-        expect(host.daemon.status().toolsets.revision).toBe(sdkRevision);
+        expect(host.daemon.status().toolsets.revision).toBe(startRevision);
       } finally {
         await host.close();
       }
@@ -530,10 +673,9 @@ describe('desktop Host composition', () => {
 
   it('refuses new widget calls from the start of a supervised shutdown, while a bridge call is still open', { timeout: 60_000 }, async () => {
     await makeRoot();
-    const runtime = new ResultStubAdapter();
-    // The stub command is no MCP server, so the daemon must not probe it.
-    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const runtime = new DesktopResultRuntime();
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const daemon = vi.spyOn(client, 'createDaemonWithAdapters');
     const write = vi.spyOn(HostStore.prototype, 'writeWidget');
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
@@ -560,18 +702,24 @@ describe('desktop Host composition', () => {
       replies.set(++id, resolve);
       input.write(encodeMessage({ id, method, params }));
     });
-    const host = superviseHost({ ...options(), widgetServer }, { input, output });
+    const host = superviseHost({ ...options(), widgetServer: widgetTestServer() }, { input, output });
     try {
       await call('hello', { bridgeVersion: BRIDGE_VERSION });
-      await running;
-      await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' });
-      await call('thread.send', { actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
-      const [serverUrl, contextFile] = await vi.waitFor(() => {
-        const entry = runtime.starts[0]?.mcpServers?.[WIDGET_TOOLSET_ID];
-        const args = entry && !('url' in entry) ? entry.args : undefined;
-        if (!args) throw new Error('The task has not started');
-        return args.slice(-2) as [string, string];
+      await Promise.race([running, host.then(() => { throw new Error('Host stopped before reaching running state'); })]);
+      await daemon.mock.results[0]!.value.whenOpen({ signal: AbortSignal.timeout(5000) });
+      expect(await call('settings.setProviders', PI_PROVIDER_CONFIG)).toMatchObject({ result: PI_PROVIDER_CONFIG });
+      expect(await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' })).toMatchObject({ result: null });
+      const opened = await call('thread.open', { requestId: 'widgets', botId: 'writer', title: 'Widgets', provider: 'pi' });
+      expect(opened).toMatchObject({ result: { threadId: expect.any(String) } });
+      const { threadId } = opened.result as { threadId: string };
+      expect(await call('thread.send', { actionId: 'a1', botId: 'writer', threadId, text: 'Hello' })).toMatchObject({ result: { turnId: expect.any(String) } });
+      const start = await vi.waitFor(() => {
+        const start = runtime.starts[0];
+        if (!start) throw new Error('The task has not started');
+        return start;
       }, { timeout: 15_000 });
+      const { args } = await widgetTestLaunch(start);
+      const [serverUrl, contextFile] = args.slice(-2) as [string, string];
       const mint = async () => {
         const issued = await requestTaskAssertion({ contextFile, audience: WIDGET_TOOLSET_AUDIENCE });
         if (!issued.ok) throw new Error(`No assertion: ${issued.code}`);
@@ -601,13 +749,43 @@ describe('desktop Host composition', () => {
       release();
       input.end();
       await host.catch(() => {});
-      for (const spy of [adapters, write, toolsets]) spy.mockRestore();
+      for (const spy of [adapters, daemon, write, toolsets]) spy.mockRestore();
     }
   });
 
-  it('restores each Bot\'s file scope from the store before the daemon starts (#2713)', { timeout: 60_000 }, async () => {
+  it('dispatches a gateway thread on the catalog default and shows a plain launch refusal', async () => {
     await makeRoot();
-    useFakeRuntimeAdapters();
+    const runtime = new DesktopResultRuntime('claude');
+    Object.defineProperty(runtime, 'descriptor', { value: {
+      ...runtime.descriptor, selectionModes: ['device-default', 'subscription'], readerResourceFolders: true, supportsEffort: true,
+    } });
+    vi.spyOn(runtime, 'detect').mockResolvedValue({ kind: 'available', version: '0.0.0', authPresent: true, subscriptionAuth: false });
+    const reason = 'The configured gateway is unavailable';
+    const prepare = vi.spyOn(runtime, 'prepare').mockResolvedValue({ kind: 'prepared', operation: {
+      resolveRuntimeLaunch: async () => { throw new Error(reason); },
+      start: async () => { throw new Error('Declined work must not start'); },
+    } });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    onTestFinished(() => adapters.mockRestore());
+    const { client, daemon, close } = await openHostBridge(options());
+    try {
+      await daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+      await client.call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'claude' });
+      const { threadId } = await client.call('thread.open', { requestId: 'gateway', botId: 'writer', title: 'Gateway' });
+      await client.call('thread.send', { actionId: 'gateway-1', botId: 'writer', threadId, text: 'Draft a note' });
+      await vi.waitFor(async () => {
+        const view = await client.call('board.view', { botId: 'writer', threadId });
+        expect(view.thread?.thread).toMatchObject({ provider: 'claude', status: 'needs_you',
+          reason: { kind: 'blocked', code: `runtime launch admission failed: ${reason}` } });
+      }, { timeout: 10_000 });
+      expect(prepare.mock.calls.at(-1)?.[0].offer.target).toEqual({
+        lane: 'harness', harnessId: 'claude', selection: { mode: 'device-default' },
+      });
+    } finally { await close(); }
+  });
+
+  it('delivers Bot resource folders through resolveOfferOptions merged with effects MCP tool rules (ADR-043 revised, ADR-058 D1)', { timeout: 60_000 }, async () => {
+    await makeRoot();
     const config = options();
     const notes = path.join(root, 'notes');
     await mkdir(notes);
@@ -618,34 +796,228 @@ describe('desktop Host composition', () => {
     try {
       seeded.addResource('writer', { id: 'r1', kind: 'folder', name: 'notes', path: notes, access: 'write' });
     } finally { seeded.close(); }
-    const order: string[] = [];
-    const create = client.createDaemonWithAdapters;
-    const daemons = vi.spyOn(client, 'createDaemonWithAdapters').mockImplementation((...args) => {
-      const daemon = create(...args);
-      const setScope = daemon.setAgentFileScope, start = daemon.start;
-      daemon.setAgentFileScope = (agentId, scope) => {
-        order.push(`scope:${agentId}:${JSON.stringify(scope)}`);
-        setScope(agentId, scope);
-      };
-      daemon.start = (...startArgs) => {
-        order.push('start');
-        return start(...startArgs);
-      };
-      return daemon;
-    });
+    const runtime = new DesktopResultRuntime();
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    const daemons = vi.spyOn(client, 'createDaemonWithAdapters');
+    const input = vi.spyOn(BotCollaboration.prototype, 'input');
     try {
       const host = await composeHost(config);
-      await host.close();
+      try {
+        await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+        const { handlers } = host.domains;
+        await handlers['settings.setProviders'](PI_PROVIDER_CONFIG);
+        const { threadId } = await handlers['thread.open']({ requestId: 'res-open', botId: 'writer', title: 'Notes', provider: 'pi' });
+        const { turnId } = await handlers['thread.send']({ actionId: 'res-1', botId: 'writer', threadId, text: 'Read notes' });
+        const k8 = input.mock.contexts.at(-1);
+        if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
+        const intent = await vi.waitFor(() => {
+          const found = k8.core.intent(turnId);
+          if (!found) throw new Error('Reader Turn has not frozen yet');
+          return found;
+        }, { timeout: 10_000 });
+        const resolveOfferOptions = daemons.mock.calls[0]?.[0].resolveOfferOptions;
+        expect(resolveOfferOptions).toBeDefined();
+        expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })).toEqual({
+          resourceFolders: [{ path: notes, access: 'write' }],
+          mcpToolRules: effectsMcpToolRules(),
+        });
+        // The owner's per-tool decision reaches the next offer without a restart, and survives a reopen of the file.
+        const before = await handlers['permissions.view'](undefined);
+        expect(before.tools.find(row => row.tool === 'agent_browser_open')).toMatchObject({
+          server: 'agent-browser', family: 'browser', access: 'write', defaultDecision: 'allow', decision: 'allow',
+        });
+        const set = await handlers['permissions.setToolDecision']({
+          expectedRevision: before.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: 'deny',
+        });
+        expect(set).toMatchObject({ ok: true });
+        expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })?.mcpToolRules)
+          .toEqual(effectsMcpToolRules({ 'agent-browser/agent_browser_open': 'deny' }));
+        await expect(handlers['permissions.setToolDecision']({
+          expectedRevision: before.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: null,
+        })).resolves.toMatchObject({ ok: false, code: 'permission_revision_conflict' });
+        const after = await handlers['permissions.view'](undefined);
+        await expect(handlers['permissions.setToolDecision']({
+          expectedRevision: after.revision, server: 'agent-browser', tool: 'no_such_tool', decision: 'ask',
+        })).resolves.toMatchObject({ ok: false, code: 'permission_tool_unknown' });
+        expect(JSON.parse(await readFile(path.join(config.hostStorageRoot, 'host', 'permissions.json'), 'utf8')).tools)
+          .toEqual({ 'agent-browser/agent_browser_open': 'deny' });
+        await handlers['permissions.setToolDecision']({ expectedRevision: after.revision, server: 'agent-browser', tool: 'agent_browser_open', decision: null });
+        expect(resolveOfferOptions!({ taskId: intent.taskId, agentRef: intent.execution.payload.agentRef })?.mcpToolRules)
+          .toEqual(effectsMcpToolRules());
+      } finally {
+        await host.close();
+      }
     } finally {
       daemons.mockRestore();
+      adapters.mockRestore();
+      input.mockRestore();
     }
-    expect(order).toEqual([
-      `scope:writer:${JSON.stringify({ mode: 'workspaces', roots: [{ id: 'r1', path: notes, access: 'write' }] })}`,
-      'start',
-    ]);
   });
 
-  it('opens a store whose Bot has 16 user toolsets, and sends its Turn with 17 IDs', { timeout: 60_000 }, async () => {
+  it('projects each provider model from its own runtime entry and current template admission', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const claude = new DesktopResultRuntime('claude');
+    Object.defineProperty(claude, 'descriptor', { value: {
+      ...claude.descriptor, selectionModes: ['device-default', 'subscription'], supportsEffort: true,
+    } });
+    let release!: (catalog: runtimeAdapters.RuntimeModelCatalog) => void;
+    const listModels = vi.fn(() => new Promise<runtimeAdapters.RuntimeModelCatalog>(resolve => { release = resolve; }));
+    Object.defineProperty(claude, 'listModels', { value: listModels });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([claude]);
+    try {
+      const host = await composeHost(options());
+      try {
+        const view = () => host.domains.handlers['settings.providers'](undefined);
+        // Admission waits for the daemon's first runtime detection.
+        await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:opus')).toMatchObject({ admitted: true }));
+        const initial = await view();
+        for (const model of initial.models) {
+          expect(model.effortLevels).toBeUndefined();
+          expect(model.modelName).toBeUndefined();
+          expect(model.modelUnavailable).toBeUndefined();
+        }
+        await view();
+        expect(listModels).toHaveBeenCalledOnce();
+        release({ kind: 'ok', models: [
+          { id: 'default', resolvedId: 'opus', displayName: 'Default', effortLevels: ['low', 'medium', 'high'] },
+          { id: 'opus', displayName: 'Opus', effortLevels: ['low', 'medium', 'high', 'max'] },
+          { id: 'sonnet-native', resolvedId: 'sonnet', displayName: 'Sonnet', effortLevels: ['low', 'medium', 'high'] },
+          { id: 'haiku', displayName: 'Haiku' },
+          { id: 'fable', displayName: 'Fable', disabled: { reason: 'plan_required' } },
+        ] });
+        await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:opus'))
+          .toMatchObject({ modelName: 'Opus', effortLevels: ['low', 'medium', 'high', 'max'] }));
+        const rows = (await view()).models;
+        expect(rows.find(model => model.id === 'claude')).toMatchObject({ effortLevels: ['low', 'medium', 'high'] });
+        expect(rows.find(model => model.id === 'claude:sonnet'))
+          .toMatchObject({ modelName: 'Sonnet', effortLevels: ['low', 'medium', 'high'] });
+        expect(rows.find(model => model.id === 'claude:haiku')).toMatchObject({ modelName: 'Haiku' });
+        expect(rows.find(model => model.id === 'claude:haiku')?.effortLevels).toBeUndefined();
+        expect(rows.find(model => model.id === 'claude:opus')?.modelUnavailable).toBeUndefined();
+        expect(rows.find(model => model.id === 'claude:fable')).toMatchObject({ modelUnavailable: 'plan_required' });
+        expect(listModels).toHaveBeenCalledOnce();
+        // A list read once is read again after 5 minutes: a model enabled later (a CLI upgrade) comes back.
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000);
+        try {
+          await view();
+          expect(listModels).toHaveBeenCalledTimes(2);
+          release({ kind: 'ok', models: [
+            { id: 'default', resolvedId: 'opus', displayName: 'Default', effortLevels: ['low', 'medium', 'high'] },
+            { id: 'fable', displayName: 'Fable', effortLevels: ['low', 'high'] },
+          ] });
+          await vi.waitFor(async () => expect((await view()).models.find(model => model.id === 'claude:fable'))
+            .toMatchObject({ modelName: 'Fable', effortLevels: ['low', 'high'] }));
+          expect((await view()).models.find(model => model.id === 'claude:fable')?.modelUnavailable).toBeUndefined();
+          expect(listModels).toHaveBeenCalledTimes(2);
+        } finally {
+          clock.mockRestore();
+        }
+        const status = host.daemon.status();
+        const unavailable = vi.spyOn(host.daemon, 'status').mockReturnValue({ ...status, runtimes: [] });
+        try {
+          expect((await view()).models.every(model => model.admitted === false)).toBe(true);
+        } finally {
+          unavailable.mockRestore();
+        }
+      } finally {
+        await host.close();
+      }
+    } finally {
+      adapters.mockRestore();
+    }
+  });
+
+  it('persists provider configuration through the settings bridge, refuses an unqualified coordinator, and clears exhaustion (ADR-064 D3/D5/D6)', { timeout: 60_000 }, async () => {
+    await makeRoot();
+    const pi = new ResultStubAdapter();
+    Object.defineProperty(pi, 'descriptor', { value: {
+      ...pi.descriptor, id: 'pi', coordinator: 'prompt-only', readerResourceFolders: true, requiresMcpToolsetToolObservation: false,
+      capabilities: { ...pi.descriptor.capabilities, resume: true }, supportsEffort: true,
+    } });
+    // The first read finds the runtime signed out; a later one lists its default the way Claude does, as the `default` alias.
+    let listCalls = 0;
+    Object.defineProperty(pi, 'listModels', { value: async () => (++listCalls === 1 ? { kind: 'unauthenticated' } : {
+      kind: 'ok', models: [{ id: 'other', effortLevels: ['max'] }, { id: 'default', effortLevels: ['low', 'medium', 'high'] }],
+    }) });
+    const plain = new ResultStubAdapter();
+    Object.defineProperty(plain, 'descriptor', { value: {
+      ...plain.descriptor, id: 'codex', coordinator: undefined, requiresMcpToolsetToolObservation: false,
+      selectionModes: ['device-default', 'subscription'],
+      capabilities: { ...plain.descriptor.capabilities, resume: true },
+    } });
+    const plainListModels = vi.fn(async () => ({ kind: 'ok', models: [
+      { id: 'plain-model', default: true, displayName: 'Plain model', effortLevels: ['high'] },
+    ] } as const));
+    Object.defineProperty(plain, 'listModels', { value: plainListModels });
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([pi, plain]);
+    try {
+      const config = options();
+      const first = await composeHost(config);
+      try {
+        const { handlers } = first.domains;
+        const initial = await handlers['settings.providers'](undefined);
+        expect(initial.models.find(model => model.id === 'pi')).toMatchObject({ coordinator: 'prompt-only', executor: true });
+        expect(initial.models.find(model => model.id === 'codex')?.coordinator).toBeUndefined();
+        // The composer's 思考深度: the default model's efforts, read from the runtime's list in the background. A failed
+        // read leaves none and is tried again a minute later, on the next view.
+        await vi.waitFor(() => expect(listCalls).toBe(1));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'pi')?.effortLevels).toBeUndefined();
+        expect(listCalls).toBe(1);
+        const realNow = Date.now;
+        const now = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
+        try {
+          await vi.waitFor(async () => expect((await handlers['settings.providers'](undefined)).models.find(model => model.id === 'pi'))
+            .toMatchObject({ effort: true, effortLevels: ['low', 'medium', 'high'] }));
+        } finally {
+          now.mockRestore();
+        }
+        expect(listCalls).toBe(2);
+        const listed = (await handlers['settings.providers'](undefined)).models;
+        expect(listed.find(model => model.id === 'codex')).toMatchObject({ modelName: 'Plain model', effort: false });
+        expect(listed.find(model => model.id === 'codex')?.effortLevels).toBeUndefined();
+        expect(listed.find(model => model.id === 'codex:sol')).toMatchObject({ modelUnavailable: 'not_listed' });
+        expect(plainListModels).toHaveBeenCalledOnce();
+        await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'codex' } }))
+          .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_coordinator_model:/) });
+        const saved = await handlers['settings.setProviders']({
+          configuration: {
+            coordinator: 'pi',
+            overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+          },
+        });
+        expect(saved.configuration).toEqual({
+          coordinator: 'pi',
+          overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+        });
+        // ADR-064 D6: the composer pick stays inside the coordinator's harness.
+        await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'pi', bots: { b: { threadModel: { model: 'codex' } } } } }))
+          .rejects.toMatchObject({ code: 'invalid_params', message: expect.stringMatching(/^invalid_thread_model:/) });
+        await expect(handlers['settings.setProviders']({ configuration: { coordinator: 'pi', threadModel: { model: 'pi' } } }))
+          .rejects.toMatchObject({ code: 'invalid_params' });
+        const picked = await handlers['settings.setProviders']({ configuration: { ...saved.configuration, bots: { b: { threadModel: { model: 'pi' } } } } });
+        expect(picked.configuration.bots).toEqual({ b: { threadModel: { model: 'pi' } } });
+        await expect(handlers['settings.clearProviderExhaustion']({ deviceId: saved.deviceId, provider: 'pi' }))
+          .resolves.toMatchObject({ exhausted: [] });
+      } finally {
+        await first.close();
+      }
+      const reopened = await composeHost(config);
+      try {
+        expect((await reopened.domains.handlers['settings.providers'](undefined)).configuration).toEqual({
+          coordinator: 'pi',
+          overlays: { pi: { priority: 1, note: 'Primary', classification: { tier: 'fast', capabilities: ['coding'] } } },
+          bots: { b: { threadModel: { model: 'pi' } } },
+        });
+      } finally {
+        await reopened.close();
+      }
+    } finally {
+      adapters.mockRestore();
+    }
+  });
+
+  it('preserves local Bot toolsets and freezes cloud attachments using current permissions', { timeout: 60_000 }, async () => {
     await makeRoot();
     const config = { ...options(), widgetServer };
     const file = mcpToolsetsFile(config.hostStorageRoot);
@@ -654,8 +1026,7 @@ describe('desktop Host composition', () => {
     const ids = toolsetIds(16);
     await writeFile(file, toolsetsFile(Object.fromEntries(ids.map(id => [id, id]))));
     seedStore(store, ids);
-    const runtime = new ResultStubAdapter();
-    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const runtime = new DesktopResultRuntime();
     const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
     const input = vi.spyOn(BotCollaboration.prototype, 'input');
     try {
@@ -663,17 +1034,18 @@ describe('desktop Host composition', () => {
       try {
         await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
         const { handlers } = host.domains;
+        await handlers['settings.setProviders'](PI_PROVIDER_CONFIG);
         expect((await handlers['board.view']({ botId: 'writer', threadId: null })).bots.find(({ id }) => id === 'writer')?.toolsets).toEqual(ids);
         const { turnId } = await handlers['thread.send']({ actionId: 'a1', botId: 'writer', threadId: mainThreadId('writer'), text: 'Hello' });
         expect('thread.react' in handlers).toBe(false);
+        const k8 = input.mock.contexts.at(-1);
+        if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
         const servers = await vi.waitFor(() => {
-          const started = runtime.starts[0]?.mcpServers;
+          const started = runtime.starts.find(({ manifest }) => manifest.taskId === k8.core.intent(turnId)?.taskId)?.mcpServers;
           if (!started) throw new Error('The task has not started');
           return Object.keys(started);
         }, { timeout: 15_000 });
         expect(servers).toEqual(expect.arrayContaining([WIDGET_TOOLSET_ID, ...ids]));
-        const k8 = input.mock.contexts.at(-1);
-        if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
         expect(k8.core.intent(turnId)?.execution.payload.requiredToolsets).toEqual([WIDGET_TOOLSET_ID, ...ids]);
         expect(k8.snapshot().schemas[turnId]?.properties?.react?.items?.properties?.messageRef?.enum).toEqual([turnId]);
       } finally {
@@ -683,7 +1055,7 @@ describe('desktop Host composition', () => {
       adapters.mockRestore();
       input.mockRestore();
     }
-    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(13);
+    expect(readSqliteFileUnchanged(store, db => db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value)).toBe(14);
   });
 
   it('reopens a retained transcript and carries only the selected Bot toolsets into frozen executions', { timeout: 60_000 }, async () => {
@@ -692,8 +1064,7 @@ describe('desktop Host composition', () => {
     const file = path.join(config.hostStorageRoot, 'host', 'store.sqlite');
     await mkdir(path.dirname(file), { recursive: true });
     seedStore(file);
-    const runtime = new ResultStubAdapter(), withoutMcp = new ResultStubAdapter();
-    Object.defineProperty(runtime, 'descriptor', { value: { ...runtime.descriptor, requiresMcpToolsetToolObservation: false } });
+    const runtime = new DesktopResultRuntime(), withoutMcp = new ResultStubAdapter();
     Object.defineProperty(withoutMcp, 'descriptor', { value: {
       ...withoutMcp.descriptor, id: 'codex', requiresMcpToolsetToolObservation: false,
       capabilities: { ...withoutMcp.descriptor.capabilities, mcpToolsets: false },
@@ -713,13 +1084,13 @@ describe('desktop Host composition', () => {
       expect(readSqliteFileUnchanged(file, db => ({
         schema: db.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get()?.value,
         bots: db.prepare(`SELECT toolsets, skills FROM bots ORDER BY id`).all(),
-      }))).toEqual({ schema: 13, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
+      }))).toEqual({ schema: 14, bots: [{ toolsets: '[]', skills: '[]' }, { toolsets: '[]', skills: '[]' }] });
 
       const toolset = { mcpServers: { docs: exitingServer } };
       const empty = await first['settings.toolsets'](undefined);
-      const saved = await first['settings.saveToolset']({ id: 'docs', config: toolset, botAdmitted: true, expectedRevision: empty.revision });
+      const saved = await first['settings.saveToolset']({ id: 'docs', config: toolset, expectedRevision: empty.revision });
       if (!saved.ok) throw new Error(saved.message);
-      const duplicate = await first['settings.saveToolset']({ id: 'copy', config: toolset, botAdmitted: true, expectedRevision: saved.registry.revision });
+      const duplicate = await first['settings.saveToolset']({ id: 'copy', config: toolset, expectedRevision: saved.registry.revision });
       if (!duplicate.ok) throw new Error(duplicate.message);
       await expect(first['bot.save']({ ...writer, toolsets: ['docs'], toolsetsRevision: saved.registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_revision_conflict' });
@@ -729,7 +1100,7 @@ describe('desktop Host composition', () => {
       const separated = await first['settings.saveToolset']({ id: 'copy', config: copy, expectedRevision: duplicate.registry.revision });
       if (!separated.ok) throw new Error(separated.message);
       const toolsetsRevision = separated.registry.revision;
-      await expect(first['bot.save']({ ...writer, toolsets: ['absent'], toolsetsRevision })).rejects.toThrow('is not admitted for Bots');
+      await expect(first['bot.save']({ ...writer, toolsets: ['absent'], toolsetsRevision })).rejects.toThrow('is not available for Bots');
       const selection = ['copy', 'docs'];
       const unsupported = { ok: false, code: 'mcp_toolset_model_unsupported' };
       await expect(first['bot.save']({ ...writer, model: 'codex', toolsets: selection, toolsetsRevision })).resolves.toMatchObject(unsupported);
@@ -751,6 +1122,7 @@ describe('desktop Host composition', () => {
       host = await composeHost(config);
       await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
       const handlers = host.domains.handlers;
+      await handlers['settings.setProviders'](PI_PROVIDER_CONFIG);
       const reopened = await handlers['board.view']({ botId: writer.id, threadId: null });
       expect(reopened.bots.find(({ id }) => id === writer.id)?.toolsets).toEqual(selection);
       expect(reopened.thread?.items).toEqual(transcript);
@@ -777,11 +1149,13 @@ describe('desktop Host composition', () => {
       await cancel(firstTurn);
 
       const nextTurn = await send('writer-next');
-      expect((await intent(nextTurn)).execution.payload.requiredToolsets).toEqual(selection);
+      const next = await intent(nextTurn);
+      expect(next.execution.payload.requiredToolsets).toEqual(selection);
+      await vi.waitFor(() => expect(runtime.sessions.get(next.taskId)?.closed).toBe(false), { timeout: 10_000 });
       expect((await intent(await send('reader-next', 'reader'))).execution.payload.requiredToolsets).toBeUndefined();
       await handlers['bot.save']({ ...edited, toolsets: [], toolsetsRevision });
       expect((await handlers['settings.toolsets'](undefined)).toolsets.find(({ id }) => id === 'docs')?.usedByBots).toEqual([]);
-      await expect(handlers['settings.saveToolset']({ id: 'docs', config: toolset, botAdmitted: false, expectedRevision: toolsetsRevision }))
+      await expect(handlers['settings.removeToolset']({ id: 'docs', expectedRevision: toolsetsRevision }))
         .resolves.toMatchObject(toolsetInUse);
       await cancel(nextTurn);
       expect((await intent(await send('without-tools'))).execution.payload.requiredToolsets).toBeUndefined();
@@ -829,7 +1203,7 @@ describe('desktop Host composition', () => {
       expect(view.bots.find(bot => bot.id === writer.id)).toMatchObject(writer);
       transcript = view.thread!.items;
       expect(transcript).toMatchObject([{ kind: 'input', text: 'A question from the seeded transcript.' }, { kind: 'reply', text: 'An answer from the seeded transcript.' }]);
-      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(13);
+      expect(readSqliteFileUnchanged(file, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(14);
       const { revision } = await first.client.call('settings.skills', undefined);
       const added = await first.client.call('settings.addSkillFolder', { id: 'review', path: folder, expectedRevision: revision });
       if (!added.ok) throw new Error(added.message);
@@ -872,6 +1246,7 @@ describe('desktop Host composition', () => {
       ]);
       await expect(client.call('bot.save', { ...writer, model: 'codex' }))
         .resolves.toMatchObject({ ok: false, code: 'skill_model_unsupported' });
+      await client.call('settings.setProviders', PI_PROVIDER_CONFIG);
 
       const { turnId } = await client.call('thread.send', { actionId: 'with-skills', botId: writer.id, threadId: mainThreadId(writer.id), text: 'With skills' });
       const k8 = input.mock.contexts.at(-1);
@@ -1004,6 +1379,7 @@ describe('desktop Host composition', () => {
       expect(reload.library.skills.find(skill => skill.id === 'pack')).toMatchObject({ status: 'missing', code: 'pack_not_installed' });
       expect(reload.library.skills.find(skill => skill.id === 'review')).toMatchObject({ status: 'invalid', code: 'entry_missing' });
       expect(daemon.status().skills.configuredSkills).toEqual([]);
+      await client.call('settings.setProviders', PI_PROVIDER_CONFIG);
       const { turnId } = await client.call('thread.send', { actionId: 'broken-skill', botId: writer.id, threadId: mainThreadId(writer.id), text: 'Try to review' });
       const k8 = input.mock.contexts.at(-1);
       if (!(k8 instanceof BotCollaboration)) throw new Error('The user send did not reach K8');
@@ -1051,6 +1427,23 @@ describe('desktop Host composition', () => {
     await server.close();
   });
 
+  it('merges K8 offer options with effectsMcpToolRules in lateOfferOptions and refuses calls before binding', () => {
+    const rules = Object.freeze([...effectsMcpToolRules()]);
+    const offerOptions = lateOfferOptions(() => rules);
+    expect(() => offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } }))
+      .toThrow('Offer options resolver is not bound yet');
+    offerOptions.bind(({ agentRef }) => agentRef.agentId === 'writer'
+      ? { resourceFolders: [{ path: '/tmp/notes', access: 'read' as const }] }
+      : undefined);
+    expect(offerOptions.resolve({ taskId: 't1', agentRef: { agentId: 'writer', profileRevision: '1' } })).toEqual({
+      resourceFolders: [{ path: '/tmp/notes', access: 'read' }],
+      mcpToolRules: rules,
+    });
+    expect(offerOptions.resolve({ taskId: 't2', agentRef: { agentId: 'other', profileRevision: '1' } })).toEqual({
+      mcpToolRules: rules,
+    });
+  });
+
   it('refuses an old keys store before any store opens', async () => {
     await makeRoot();
     await mkdir(path.dirname(keysDb()), { recursive: true });
@@ -1087,9 +1480,17 @@ describe('desktop Host composition', () => {
     const olderBefore = await hostFiles(dir);
     expect(inspectHostStore(file)).toMatchObject({
       store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 6; this Host reads only schema 13\. Start fresh/),
+      reason: expect.stringMatching(/schema 6; this Host reads only schema 14\. Start fresh/),
     });
     expect(await hostFiles(dir)).toEqual(olderBefore);
+
+    const v13 = new DatabaseSync(file);
+    v13.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 13 WHERE key = 'schema';`);
+    v13.close();
+    expect(inspectHostStore(file)).toMatchObject({
+      store: 'host-store', verdict: 'new-path-repair', code: 'host_store_schema_unsupported',
+      reason: expect.stringMatching(/schema 13; this Host reads only schema 14\. Start fresh/),
+    });
 
     const walDir = path.join(root, 'inspect-wal');
     await mkdir(walDir, { recursive: true });
@@ -1098,14 +1499,14 @@ describe('desktop Host composition', () => {
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 14 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 15 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, walFile]);
-    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(13);
+    expect(readSqliteFileUnchanged(walFile, db => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value)).toBe(14);
     const walBefore = await hostFiles(walDir);
     expect(inspectHostStore(walFile)).toMatchObject({
       store: 'host-store', verdict: 'rejected', code: 'host_store_schema_unsupported',
-      reason: expect.stringMatching(/schema 14; this Host reads only schema 13/),
+      reason: expect.stringMatching(/schema 15; this Host reads only schema 14/),
     });
     expect(await hostFiles(walDir)).toEqual(walBefore);
 
@@ -1139,7 +1540,7 @@ describe('desktop Host composition', () => {
     const stopped = await stoppedState(options());
     expect(stopped).toMatchObject({
       state: 'stopped', pid: process.pid, storeRefused: true,
-      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 13\. Start fresh/),
+      reason: expect.stringMatching(/^Store host-store at .* is new-path-repair \(host_store_schema_unsupported\): Host store .* has schema 6; this Host reads only schema 14\. Start fresh/),
     });
     expect(await hostFiles(hostDir)).toEqual(before);
     await expect(stat(path.join(root, 'store'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -1165,7 +1566,9 @@ describe('desktop Host composition', () => {
     new HostLedger(k8LedgerDb, k8LedgerTenant(config.productId), { ...botLedgerOptions, expectedFormats: { k8: 6 } }).close();
     const before = await hostFiles(hostDir);
 
-    const stopped = await stoppedState(config);
+    const installCloudflareCli = vi.fn();
+    const stopped = await stoppedState({ ...config, installCloudflareCli });
+    expect(installCloudflareCli).not.toHaveBeenCalled();
     expect(stopped).toMatchObject({
       state: 'stopped', pid: process.pid, storeRefused: true,
       reason: expect.stringMatching(/^Store bot-collaboration-ledger at .* is rejected \(host_store_format_unsupported\): This Host ledger holds k8 format 6; this build reads \d+/),
@@ -1207,7 +1610,9 @@ describe('desktop Host composition', () => {
       states.push(message.state);
       if (message.state.state === 'stopped') resolve();
     }));
-    const host = superviseHost(options(), { input, output });
+    const downloads = path.join(root, 'Downloads');
+    await mkdir(downloads);
+    const host = superviseHost({ ...options(), reportsDir: downloads }, { input, output });
 
     input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
     await stopped;
@@ -1219,9 +1624,16 @@ describe('desktop Host composition', () => {
     const lines = createInterface({ input: output });
     const exported = once(lines, 'line');
     input.write(encodeMessage({ id: 2, method: 'settings.exportDiagnostics' }));
-    const bundle = JSON.parse((await exported)[0] as string) as { id: number; result: { path: string } };
+    const bundle = JSON.parse((await exported)[0] as string) as { id: number; result: { path: string; inReports: boolean } };
     expect(bundle.id).toBe(2);
-    expect((await stat(bundle.result.path)).isFile()).toBe(true);
+    // The problem report lands in the reports folder (the user's Downloads), with the stop reason in it.
+    expect(bundle.result.inReports).toBe(true);
+    expect(path.dirname(bundle.result.path)).toBe(downloads);
+    const report = JSON.parse(await readFile(bundle.result.path, 'utf8')) as { host: { state: string; reason: string; storeRefused: boolean }; supportBundle: unknown };
+    expect(report.host).toMatchObject({ state: 'stopped', storeRefused: true, reason: expect.stringMatching(/^Store server-sqlite at /) });
+    expect(report.supportBundle).toBeTypeOf('object');
+    // Written in a hardened private folder and linked into place: only the report is left in Downloads.
+    expect(await readdir(downloads)).toEqual([path.basename(bundle.result.path)]);
 
     const reply = once(lines, 'line');
     input.write(encodeMessage({ id: 3, method: 'shutdown' }));
@@ -1265,8 +1677,59 @@ describe('desktop Host composition', () => {
     await mkdir(path.join(root, 'home', 'host'), { recursive: true });
     await writeFile(path.join(root, 'home', 'host', 'settings.json'), '{}');
     const layout = { storeDir: path.join(root, 'store'), scratchRoot: { path: path.join(root, 'store', 'tmp') }, hostStorageRoot: path.join(root, 'home') };
-    const moved = await startFresh({ layout, productId: 'byok-desktop-test', stamp: 'c', deviceCredentials: new InMemoryDeviceCredentialBackend() });
+    const attach = vi.fn();
+    const productAccount = pairedAccount(attach);
+    const moved = await startFresh({ layout, productId: 'byok-desktop-test', stamp: 'c',
+      deviceCredentials: new InMemoryDeviceCredentialBackend(), productAccount });
     expect(moved.map(move => path.relative(root, move.to))).toEqual([path.join('home', 'host.aside-c')]);
+    expect(productAccount.unpair).toHaveBeenCalledOnce();
+    expect(attach).not.toHaveBeenCalled();
+  });
+
+  it('runs the Host again after Start fresh resolves a store_not_bound refusal (#2917)', { timeout: 120_000 }, async () => {
+    await makeRoot();
+    useFakeRuntimeAdapters();
+    const config = options();
+    const backend = config.deviceCredentials as InMemoryDeviceCredentialBackend;
+    const first = await composeHost(config);
+    const firstDevice = first.daemon.status().deviceId;
+    await first.close();
+    const aside = `${config.storeDir}.aside-old`;
+    const projection = await readFile(path.join(config.storeDir, 'device.json'));
+    await rename(config.storeDir, aside);
+    await mkdir(config.storeDir);
+
+    expect(await stoppedState(config)).toEqual({
+      state: 'stopped', pid: process.pid, reason: 'Pairing with the embedded server refused: store_not_bound',
+      storeRefused: true, storeNotBound: true,
+    });
+    expect((await backend.read())?.deviceId).toBe(firstDevice);
+
+    const layout = { storeDir: config.storeDir, scratchRoot: { path: path.join(config.storeDir, 'tmp') }, hostStorageRoot: config.hostStorageRoot };
+    const lines: string[] = [];
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, callback?: unknown) => {
+      lines.push(String(chunk));
+      if (typeof callback === 'function') callback();
+      return true;
+    }) as typeof process.stdout.write);
+    try {
+      expect(await runStartFreshCommand([START_FRESH_COMMAND, '2026-12-08T00-00-00.000Z', '--replace-other-store'], {
+        layout, productId: config.productId, deviceCredentials: backend,
+      })).toBe(0);
+      expect(JSON.parse(lines.at(-1)!)).toMatchObject({ ok: true });
+    } finally {
+      stdout.mockRestore();
+    }
+    expect(await backend.read()).toBeUndefined();
+
+    const second = await composeHost(config);
+    try {
+      expect(second.daemon.status().lifecycle.phase).toBe('running');
+      expect(second.daemon.status().deviceId).not.toBe(firstDevice);
+      expect(await readFile(path.join(aside, 'device.json'))).toEqual(projection);
+    } finally {
+      await second.close();
+    }
   });
 
   it('runs S1 snapshot, snapshot-status, and restore commands via receipts and rejects path traversal', async () => {
@@ -1574,63 +2037,63 @@ describe('ADR-065 Host bridge', () => {
   it('keeps product MCP toolsets out of the user registry and refuses writes to locked rows', async () => {
     await makeRoot();
     useFakeRuntimeAdapters();
+    const daemons = vi.spyOn(client, 'createDaemonWithAdapters');
     const id = 'product-read';
     const host = await composeHost({
       ...options(),
-      productToolsets: [{ id, label: 'Product data', attachment: 'selectable', allowWithoutAsking: true, config: {
-        mcpServers: {
+      productToolsets: [
+        { id, label: 'Product data', attachment: 'selectable', allowWithoutAsking: true, config: { mcpServers: {
           'product-data': { ...exitingServer, env: { PRODUCT_FIXTURE: 'configuration-fixture' }, approveTools: ['read_fixture'] },
-        },
-      } }],
+        } } },
+        { id: 'local-read', label: 'Local data', attachment: 'selectable', config: { mcpServers: {
+          'local-data': { ...exitingServer, approveTools: ['read_local'] },
+        } } },
+      ],
     });
     try {
       const handlers = host.domains.handlers;
       const registry = await handlers['settings.toolsets'](undefined);
       expect(registry.toolsets).toEqual([]);
       const rules = await handlers['permissions.view'](undefined);
-      expect(rules.productToolsets).toEqual([{
+      expect(rules.productToolsets[0]).toEqual({
         id, label: 'Product data', source: 'product', attachment: 'selectable', locked: true, readOnly: true,
-        servers: [{ name: 'product-data', transport: 'stdio', approveTools: ['read_fixture'] }], allowedOrigins: ['local', 'cloud'],
+        servers: [{ name: 'product-data', transport: 'stdio', approveTools: ['read_fixture'] }],
+      });
+      expect(rules.tools.filter(row => row.family === 'product')).toEqual([{
+        server: 'product-data', tool: 'read_fixture', family: 'product', toolsetId: id, access: 'read', defaultDecision: 'allow', decision: 'allow',
+      }, {
+        server: 'local-data', tool: 'read_local', family: 'product', toolsetId: 'local-read', access: 'read', defaultDecision: 'ask', decision: 'ask',
       }]);
+      const resolve = daemons.mock.lastCall![0].resolveOfferOptions!;
+      const offer = { taskId: 'tool-rules', agentRef: { agentId: 'reader', profileRevision: '1' } };
+      const productRead = { server: 'product-data', tool: 'read_fixture', access: 'read', decision: 'allow' };
+      expect(resolve(offer)?.mcpToolRules).toEqual([
+        ...effectsMcpToolRules(), productRead, { server: 'local-data', tool: 'read_local', access: 'read', decision: 'ask' },
+      ]);
       await expect(handlers['settings.saveToolset']({
         id, config: { mcpServers: { 'user-tool': exitingServer } }, expectedRevision: registry.revision,
       })).resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
       await expect(handlers['settings.removeToolset']({ id, expectedRevision: registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
-      await expect(handlers['permissions.updateOrigin']({ origin: 'cloud', expectedRevision: rules.revision, userToolsets: [id] }))
-        .resolves.toMatchObject({ ok: false, code: 'permission_toolset_locked' });
       await expect(handlers['bot.save']({ id: 'reader', name: 'Reader', role: 'Reads', persona: 'Read data', model: 'pi',
-        toolsets: [id], toolsetsRevision: registry.revision })).resolves.toBeNull();
-    } finally { await host.close(); }
+        toolsets: [id], toolsetsRevision: (await handlers['settings.toolsets'](undefined)).revision })).resolves.toBeNull();
+    } finally {
+      daemons.mockRestore();
+      await host.close();
+    }
   });
 
-  it('hard-locks cloud effects and confirmations across updates, reset and restart', async () => {
+  it('refuses a version 1 permissions file without writing to it', async () => {
     await makeRoot();
-    useFakeRuntimeAdapters();
     const config = options();
-    const host = await composeHost(config);
-    try {
-      const handlers = host.domains.handlers;
-      const expectedRevision = (await handlers['permissions.view'](null)).revision;
-      const input = { origin: 'cloud', expectedRevision };
-      for (const patch of [{ effectTools: 'allow' }, { confirmationMode: 'prompt' }]) {
-        await expect(handlers['permissions.updateOrigin']({ ...input, ...patch }))
-          .resolves.toMatchObject({ ok: false, code: 'permission_origin_invariant' });
-      }
-      await expect(handlers['permissions.updateOrigin']({ ...input, workspaceAccess: 'disabled' }))
-        .resolves.toMatchObject({ ok: true, view: { rules: { cloud: { workspaceAccess: 'disabled' } } } });
-      await expect(handlers['permissions.resetOrigin'](input))
-        .resolves.toMatchObject({ ok: false, code: 'permission_revision_conflict' });
-    } finally { await host.close(); }
-    const reopened = await composeHost(config);
-    try {
-      const handlers = reopened.domains.handlers;
-      const view = await handlers['permissions.view'](undefined);
-      expect(view.rules.cloud).toMatchObject({ workspaceAccess: 'disabled', effectTools: 'refuse', confirmationMode: 'refuse_typed' });
-      await expect(handlers['permissions.resetOrigin']({ origin: 'cloud', expectedRevision: view.revision })).resolves.toMatchObject({
-        ok: true, view: { rules: { cloud: { workspaceAccess: 'read_only', effectTools: 'refuse', confirmationMode: 'refuse_typed' } } },
-      });
-    } finally { await reopened.close(); }
+    const file = path.join(config.hostStorageRoot, 'host', 'permissions.json');
+    const previous = JSON.stringify({ schemaVersion: 1, revision: 0, cloud: { userToolsets: [], workspaceAccess: 'read_only' } });
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, previous);
+    await expect(composeHost(config)).rejects.toMatchObject({
+      name: 'HostStoppedError', message: expect.stringContaining('unsupported format'),
+    });
+    expect(await readFile(file, 'utf8')).toBe(previous);
   });
 
   it('passes product meter rows through and deduplicates concurrent reads', async () => {
@@ -1658,5 +2121,63 @@ describe('ADR-065 Host bridge', () => {
     try {
       expect(await host.domains.handlers['usage.view'](null)).toMatchObject({ billingUrl: null });
     } finally { await host.close(); }
+  });
+
+  it('notifies onChanged after a main ask_user Turn settles so board.view clears cancellable without polling (#2949)', { timeout: 30_000 }, async () => {
+    await makeRoot();
+    const runtime = new DesktopResultRuntime('codex');
+    const adapters = vi.spyOn(runtimeAdapters, 'createRuntimeAdapters').mockReturnValue([runtime]);
+    onTestFinished(() => adapters.mockRestore());
+    let latest: HostMethods['board.view']['result'] | undefined;
+    let reading = false, dirty = false, readView: (() => Promise<void>) | undefined;
+    const triggerRead = () => {
+      if (!readView) return;
+      dirty = true;
+      if (reading) return;
+      reading = true;
+      void (async () => {
+        try {
+          while (dirty) {
+            dirty = false;
+            await readView!();
+          }
+        } finally { reading = false; }
+      })();
+    };
+    const host = await composeHost({ ...options(), onChanged: triggerRead });
+    try {
+      await host.daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
+      const { handlers } = host.domains;
+      await handlers['settings.setProviders']({ configuration: { coordinator: 'codex',
+        overlays: { codex: { classification: { tier: 'fast', capabilities: ['coding'] } } } } });
+      const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex' };
+      await handlers['bot.save'](bot);
+      const threadId = mainThreadId(bot.id);
+      readView = async () => { latest = await handlers['board.view']({ botId: bot.id, threadId: null }); };
+      await handlers['thread.send']({ actionId: 'ask-settle', botId: bot.id, threadId, text: 'Run' });
+      const session = await vi.waitFor(() => {
+        const taskId = runtime.starts[0]?.manifest.taskId;
+        const active = taskId ? runtime.sessions.get(taskId) : undefined;
+        if (!active) throw new Error('The Codex session has not started');
+        return active;
+      }, { timeout: 10_000 });
+      await session.finish({
+        ask_user: { question: 'How to finish?', answerKind: 'single_choice', options: [{ id: 'drop', label: 'Drop' }, { id: 'retry', label: 'Retry' }], recommended: 'drop' },
+        status_note: 'Awaiting decision',
+      }, true, 'Decision is above');
+      await vi.waitFor(() => {
+        expect(latest?.busy).toBe(false);
+        expect(latest?.thread?.cancellable).toEqual([]);
+        expect(latest?.thread?.thread).toMatchObject({ status: 'needs_you', reason: { kind: 'question', question: 'How to finish?' } });
+        expect(latest?.thread?.items.some(item => item.kind === 'working')).toBe(false);
+        expect(latest?.thread?.items).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: 'reply', text: 'Decision is above' }),
+          expect.objectContaining({ kind: 'question', question: expect.objectContaining({ question: 'How to finish?' }) }),
+        ]));
+      }, { timeout: 5000 });
+    } finally {
+      readView = undefined;
+      await host.close();
+    }
   });
 });

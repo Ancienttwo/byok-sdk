@@ -9,7 +9,7 @@ import {
   settingsToolset,
 } from "../../store.ts";
 import { PageIntro, Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Alert, AlertDescription, AlertTitle, Badge, type BadgeVariant, Button, Field, FieldDescription, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Switch, Textarea } from "../../ui/index.ts";
+import { Alert, AlertDescription, AlertTitle, Badge, type BadgeVariant, Button, Field, FieldDescription, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea } from "../../ui/index.ts";
 
 /** StatusGlyphs (DESIGN.md §17): only a toolset that needs the person (warning) or cannot run (danger) is coloured. */
 const LIFECYCLE_BADGE = {
@@ -36,7 +36,6 @@ interface ToolsetDraft {
   readonly expectedRevision: string;
   readonly id: string;
   readonly exposure: ToolsetView["exposure"];
-  readonly botAdmitted: boolean;
   readonly servers: readonly ServerDraft[];
 }
 
@@ -191,13 +190,6 @@ function ToolsetDetail(props: { toolset: ToolsetView; revision: string; disabled
             </Text>
           </View>
         </Row>
-        <Row label={t("mcp.availability")}>
-          <View testID="mcp-detail-admitted">
-            <Text class="text-sm text-muted-foreground">
-              {t(props.toolset.botAdmitted ? "mcp.admitted" : "mcp.notAdmitted")}
-            </Text>
-          </View>
-        </Row>
         <Row>
           <View testID="mcp-detail-used-by" class="flex-1 min-w-40">
             <Text class="text-sm text-foreground">
@@ -267,7 +259,6 @@ function McpRegistry() {
       expectedRevision: snapshot.revision,
       id: toolset?.id ?? "",
       exposure: toolset?.exposure ?? "direct",
-      botAdmitted: toolset?.botAdmitted ?? false,
       servers: toolset?.servers.map((server) => ({
         key: nextServerKey++, name: server.name, command: server.command,
         args: server.args.join("\n"), approveTools: server.approveTools.join("\n"),
@@ -327,7 +318,6 @@ function McpRegistry() {
         id: current.id,
         expectedRevision: current.expectedRevision,
         config: { exposure: current.exposure, mcpServers },
-        ...(current.botAdmitted === (saved?.botAdmitted ?? false) ? {} : { botAdmitted: current.botAdmitted }),
       }), current.id);
     });
   };
@@ -360,11 +350,14 @@ function McpRegistry() {
       <If when={errorCopy()}>
         {(message) => <View testID="mcp-error" role="alert"><Text class="text-sm text-destructive">{message()}</Text></View>}
       </If>
+      <If when={registry()?.notice === "custom_tools_readd"}>
+        <View testID="mcp-readd-notice"><Text class="text-sm text-muted-foreground">{t("mcp.readdNotice")}</Text></View>
+      </If>
       <If when={registry()}>
         {(snapshot) => (
           <View class="flex-row flex-wrap items-start gap-6">
             <View class="w-64 shrink-0 gap-4">
-              <Section testID="mcp-toolsets" kind="card" title={t("mcp.toolsets")} help={[t("mcp.admissionNote")]}>
+              <Section testID="mcp-toolsets" kind="card" title={t("mcp.toolsets")}>
                 <If
                   when={snapshot().toolsets.length > 0}
                   else={<Text testID="mcp-empty" class="px-4 py-3 text-sm text-muted-foreground">{t("mcp.empty")}</Text>}
@@ -451,8 +444,6 @@ function McpRegistry() {
                           <FieldDescription>{t("mcp.exposureHelp")}</FieldDescription>
                         </If>
                       </Field>
-                      <Switch testID="mcp-bot-admitted" label={t("mcp.admitBots")} checked={current().botAdmitted} disabled={disabled()}
-                        accessibilityHint={t("mcp.admissionNote")} onChange={(botAdmitted) => updateDraft({ botAdmitted })} />
                       <Each of={current().servers} key={(server) => server.key}>
                         {(server) => (
                           <View class="gap-3 pt-4 border-t border-border">

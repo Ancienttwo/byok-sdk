@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { requireCiSuccess } from './require-ci-success.mjs';
+import { helperArtifactConsumers, helperArtifactJobs } from './select-impact.mjs';
 
 const families = ['build-test', 'macos-client', 'agent-memory-export-linux', 'agent-memory-helper-non-darwin', 'agent-memory-helper',
   'execution-recovery-native', 'adapter-lifecycle-smoke', 'dataplane',
@@ -66,16 +67,24 @@ test('workflow separates targeted, nightly and approved release validation', () 
   assert.doesNotMatch(workflow, /pull_request_target:/);
   const jobs = workflow.split('\njobs:\n')[1];
   const ids = [...jobs.matchAll(/^  ([a-z][a-z0-9-]+):$/gm)].map(match => match[1]);
-  assert.deepEqual(ids, ['select', 'release-bookkeeping', 'targeted', ...families, 'ci-required']);
+  const firstHelper = families.indexOf('agent-memory-helper-non-darwin');
+  const inventory = ['select', 'release-bookkeeping', 'targeted',
+    ...families.slice(0, firstHelper), ...helperArtifactJobs, ...families.slice(firstHelper)];
+  assert.deepEqual(ids, [...inventory, 'ci-required']);
+  const build = jobs.split('\n  agent-memory-helper-artifacts:\n')[1].split('\n  agent-memory-helper-pin:\n')[0];
+  const consumers = [...build.matchAll(/contains\(fromJSON\(needs\.select\.outputs\.families\), '([^']+)'\)/g)].map(match => match[1]);
+  assert.deepEqual(consumers.sort(), [...helperArtifactConsumers].sort());
+  assert.match(jobs.split('\n  agent-memory-helper-pin:\n')[1], /^    needs: agent-memory-helper-artifacts$/m);
   for (const family of families) {
     const block = jobs.slice(jobs.indexOf(`  ${family}:`)).split(/\n  [a-z][a-z0-9-]+:/)[0];
-    assert.match(block, /^    needs: select$/m);
+    const dependency = helperArtifactConsumers.includes(family) ? '[select, agent-memory-helper-pin]' : 'select';
+    assert.ok(block.split('\n').includes(`    needs: ${dependency}`), family);
     assert.ok(block.includes(`contains(fromJSON(needs.select.outputs.families), '${family}')`));
   }
   const aggregate = jobs.slice(jobs.indexOf('  ci-required:'));
   assert.match(aggregate, /^    name: CI required$/m);
   assert.match(aggregate, /^    if: \$\{\{ always\(\) \}\}$/m);
-  assert.deepEqual(JSON.parse(aggregate.match(/^    needs: (\[[^\]]*\])$/m)[1]), ['select', 'release-bookkeeping', 'targeted', ...families]);
+  assert.deepEqual(JSON.parse(aggregate.match(/^    needs: (\[[^\]]*\])$/m)[1]), inventory);
   const macos = jobs.slice(jobs.indexOf('  macos-client:')).split(/\n  [a-z][a-z0-9-]+:/)[0];
   assert.match(macos, /runs-on: macos-latest/);
   assert.match(macos, /run: bun run --filter @byok-sdk\/client test\n/);

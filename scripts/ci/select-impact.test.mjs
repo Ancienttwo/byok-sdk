@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
@@ -91,6 +91,9 @@ test('the Worker browser sources retain their workspace checks', () => {
 test('docs and known CI contracts select light checks, not release families', () => {
   assert.deepEqual(selectImpact(['README.md', 'docs/releases/v0.28.1.md']), {
     dirs: [], files: ['README.md', 'docs/releases/v0.28.1.md'], families: [], reason: 'root-ci-scripts',
+  });
+  assert.deepEqual(selectImpact(['README.zh-CN.md']), {
+    dirs: [], files: ['README.zh-CN.md'], families: [], reason: 'docs-only',
   });
   for (const path of ['scripts/ci/select-impact.mjs']) {
     assert.equal(selectImpact([path]).reason, 'root-ci-scripts');
@@ -363,7 +366,7 @@ test('the two-user CI evidence gate refuses missing, skipped or failed cases (#2
 test('a platform family is selected only by a path it owns', () => {
   const owned = {
     'agent-memory-export-linux': 'packages/client/src/daemon/agent-memory-export.ts',
-    'agent-memory-helper-non-darwin': 'packages/client/native/agent-memory-fs/main.go',
+    'agent-memory-helper-non-darwin': 'packages/client/native/agent-memory-fs/src/main.rs',
     'agent-memory-helper': 'packages/client/src/daemon/agent-memory-intent.ts',
     'execution-recovery-native': 'packages/client/src/daemon/journal/sqlite-journal.ts',
     'adapter-lifecycle-smoke': 'packages/client/src/adapters/codex/codex-adapter.ts',
@@ -426,6 +429,10 @@ test('a platform family is selected only by a path it owns', () => {
     assert.ok(impact.families.includes('desktop') && impact.dirs.includes('examples/desktop-bot-app'), path);
   }
   assert.throws(() => selectImpact(['examples/desktop-bot-app/native/nsh-kline/build.rs']), /mapping/i);
+  // Shared cargo-nextest config and installer select the desktop Rust test family; sibling .config paths stay unmapped.
+  assert.deepEqual(selectImpact(['.config/nextest.toml']).families, ['desktop']);
+  assert.ok(selectImpact(['scripts/ci/install-nextest.mjs']).families.includes('desktop'));
+  assert.throws(() => selectImpact(['.config/other.toml']), /mapping/i);
   // #2457 / #2461 Slice 1: NSH Mixed app, Rust adapter crate, and pinning scripts select desktop; docs and unmapped siblings fail closed cleanly.
   assert.deepEqual(selectImpact(['examples/desktop-bot-app/nsh-app/DESIGN.md']), {
     dirs: [], files: ['examples/desktop-bot-app/nsh-app/DESIGN.md'], families: [], reason: 'docs-only',
@@ -457,6 +464,7 @@ test('a platform family is selected only by a path it owns', () => {
     'nsh-app/ext/byok-nsh-adapter/Cargo.lock',
     'nsh-app/ext/byok-nsh-adapter/rust-toolchain.toml',
     'nsh-app/ext/byok-nsh-adapter/src/lib.rs',
+    'nsh-app/ext/byok-nsh-adapter/build.rs',
     'scripts/nsh-pin.json',
     'scripts/nsh.mjs',
     'scripts/nsh.test.mjs',
@@ -469,7 +477,7 @@ test('a platform family is selected only by a path it owns', () => {
   }
   for (const path of [
     'examples/desktop-bot-app/nsh-app/ext/other/x.rs',
-    'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/build.rs',
+    'examples/desktop-bot-app/nsh-app/ext/byok-nsh-adapter/other.rs',
     'examples/desktop-bot-app/nsh-app/assets/tray/other.svg',
     'examples/desktop-bot-app/nsh-app/assets/icons/Other.png',
     'examples/desktop-bot-app/nsh-app/assets/fonts/Other.ttf',
@@ -611,7 +619,6 @@ const suiteFamilies = new Set(['build-test', 'macos-client', 'dataplane']);
 // with its reason. Each entry must still occur in its job.
 const registeredJobInputs = {
   'agent-memory-helper': {
-    'packages/client/dist/native/agent-memory-fs/darwin-': 'build output that the macOS step compares with its own helper build',
     'packages/client/dist/native/agent-memory-fs/win32-x64.exe': 'build output that the Windows junction smoke runs',
   },
   desktop: {
@@ -676,15 +683,13 @@ test('family owners cover every test file and script their CI job runs', () => {
       for (const [, path] of run.matchAll(/(?:node|bun) ((?:packages|examples|templates|scripts)\/[\w./-]+\.mjs)/g)) { inputs.push(path); captured.add(path); }
       for (const [, path] of run.matchAll(/(?:^|\bbash )((?:packages|examples|templates|scripts)\/(?:[\w./-]|\$\{\{[^}]*\}\})+\.sh)/g)) { inputs.push(path); captured.add(path); }
       for (const [, path] of run.matchAll(/\bpwsh\b[^\n]*? -File (\S+)/g)) inputs.push(path);
-      if (/\bgo test\b/.test(run)) {
-        const directory = /^ {8}working-directory: (\S+)$/m.exec(step);
-        assert.ok(directory, `${family}: a go test step names no working-directory`);
-        inputs.push(`${directory[1]}/suite-probe.go`);
-      }
-      if (/\bcargo test\b/.test(run)) {
+      if (/\bcargo (?:test|nextest run)\b/.test(run)) {
         const directory = /^ {8}working-directory: (\S+)$/m.exec(step);
         assert.ok(directory, `${family}: a cargo test step names no working-directory`);
         inputs.push(`${directory[1]}/src/suite-probe.rs`);
+        for (const [, cfg] of run.matchAll(/--config-file\s+(\S+)/g)) {
+          inputs.push(posix.normalize(`${directory[1]}/${cfg}`));
+        }
       }
       for (const [, path] of run.matchAll(new RegExp(repoPath, 'g'))) {
         if (!captured.has(path)) named.push(path);
@@ -729,7 +734,7 @@ test('schema, native memory and SEA changes retain relevant qualification', () =
   const schema = selectImpact(['packages/cloud-dataplane/migrations/0010.sql']);
   assert.ok(schema.families.includes('dataplane'));
   assert.ok(schema.families.includes('release-pack-migrate'));
-  for (const path of ['packages/client/native/agent-memory-fs/main.go', 'templates/packaging/sea/build.sh', 'examples/packaging/src/index.ts']) {
+  for (const path of ['packages/client/native/agent-memory-fs/src/main.rs', 'templates/packaging/sea/build.sh', 'examples/packaging/src/index.ts']) {
     const impact = selectImpact([path]);
     assert.ok(impact.families.includes('packageability-smoke'));
     assert.ok(impact.families.includes('npm-release-pack'));
@@ -800,7 +805,7 @@ test('reviewed release scripts select the tests and the jobs that run them', () 
     'scripts/release/pi-runtime-identity.mjs',
     'scripts/release/publish-recovery.test.mjs', 'scripts/release/publish.mjs', 'scripts/release/publish.test.mjs', 'scripts/release/published-store-paths.mjs', 'scripts/release/registry-npm.test.mjs', 'scripts/release/registry-readback.mjs',
     'scripts/release/upgrade-manifest/dts-surface.mjs', 'scripts/release/upgrade-manifest/history.mjs', 'scripts/release/upgrade-manifest/manifest.mjs',
-    'scripts/release/upgrade-manifest/snapshot.mjs',
+    'scripts/release/upgrade-manifest/next.mjs', 'scripts/release/upgrade-manifest/snapshot.mjs',
   ]);
   for (const [path, { tests, families = [] }] of Object.entries(reviewedScripts)) {
     assert.ok(tracked.has(path), `reviewed path is not tracked: ${path}`);
@@ -855,9 +860,14 @@ test('upgrade-manifest data files select the script checks', () => {
     dirs: [], files: ['packages/client/upgrade-manifest.json'], families: ['npm-release-pack'], reason: 'impacted',
   });
   assert.throws(() => selectImpact(['scripts/release/upgrade-manifest/other.json']), /reviewed CI mapping required/i);
+  // #2928: next-release files select nothing; the Release bookkeeping gate reads them.
+  for (const path of ['docs/releases/next/2885.json', 'docs/releases/next/2885.md', 'docs/changelog.d/2885.breaking.md']) {
+    assert.deepEqual(selectImpact([path]), { dirs: [], files: [path], families: [], reason: 'docs-only' });
+  }
+  assert.throws(() => selectImpact(['docs/releases/next/Bad.json']), /reviewed CI mapping required/i);
   // #1316: each archived manifest is admitted by its exact path.
-  assert.deepEqual(selectImpact(['packages/client/upgrade-history/0.48.0-0.49.0.json']), {
-    dirs: [], files: ['packages/client/upgrade-history/0.48.0-0.49.0.json'], families: ['npm-release-pack'], reason: 'impacted',
+  assert.deepEqual(selectImpact(['packages/client/upgrade-history/0.50.0-0.51.0.json']), {
+    dirs: [], files: ['packages/client/upgrade-history/0.50.0-0.51.0.json'], families: ['npm-release-pack'], reason: 'impacted',
   });
   assert.throws(() => selectImpact(['packages/client/upgrade-history/0.42.0-0.42.0.json']), /reviewed CI mapping required/i);
 });

@@ -1,6 +1,7 @@
 import { ByokShell } from "byok-nsh-adapter";
 import { describe, expect, open, test, type App } from "nsh/test";
 import config from "./nsh.json";
+import bridgeContract from "../src/bridge/bridge-contract.json";
 import { createBridge, submitSecret } from "./src/bridge.ts";
 import { parseAllowedExternalUrl } from "./src/links.ts";
 import { mainThread } from "./src/features/threads/testkit.ts";
@@ -272,8 +273,6 @@ describe("BYOK NSH Foundations Gallery", () => {
     expect(app.shows("text:Starting")).toBe(false);
 
     // A valid draft still cannot be saved: keys.submit would only refuse with host_exited.
-    await app.type("id:keys-field-profile_ref", "zai-ui");
-    await app.type("id:keys-field-display_name", "ZAI UI");
     await app.press("id:keys-field-provider_kind");
     await app.press("text:Z.AI");
     await app.waitFor("id:keys-field-model");
@@ -290,7 +289,7 @@ describe("BYOK NSH Foundations Gallery", () => {
   });
 
   test("real ByokShell adapter enforces bridge contract allowlist and exposes Stop listeners", async () => {
-    expect(ByokShell.bridgeVersion()).toBe(24);
+    expect(ByokShell.bridgeVersion()).toBe(bridgeContract.bridgeVersion);
 
     for (const forbidden of ["hello", "shutdown", "keys.profilesChanged", "unknown.op"]) {
       await expect(ByokShell.call(forbidden, null)).rejects.toMatchObject({ code: "unknown_method" });
@@ -302,6 +301,7 @@ describe("BYOK NSH Foundations Gallery", () => {
       ByokShell.onState(() => {}),
       ByokShell.onStateHint(() => {}),
       ByokShell.onPowerError(() => {}),
+      ByokShell.onHostEvent(() => {}),
       ByokShell.onQuitting(() => {}),
     ];
     for (const stop of stops) {
@@ -430,10 +430,10 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.clock!.runFor(300);
     expect(app.shows("text:Primary action")).toBe(false);
 
-    await app.press("label:Dismiss Bridge unavailable in preview");
-    await app.press("label:Dismiss Selected Writer Bot");
-    await app.press("label:Dismiss Preview refreshed");
-    await app.clock!.runFor(300);
+    for (const title of ["Bridge unavailable in preview", "Selected Writer Bot", "Preview refreshed"]) {
+      await app.press(`label:Dismiss ${title}`);
+      await app.clock!.runFor(300);
+    }
     await app.waitFor("id:toast-stack", { state: "gone" });
 
     await app.press("id:toast-trigger-btn");
@@ -527,7 +527,7 @@ describe("BYOK NSH Foundations Gallery", () => {
     await app.press(`id:conv-bot-${RETURNING_BOT.id}`);
     await app.press("id:conv-more");
     await app.press("id:conv-edit-profile");
-    await app.press("id:conv-profile-tab-tools");
+    await app.press("id:bot-settings-tab-tools");
     await app.press("id:conv-tools-settings");
     await app.waitFor("id:settings-mcp-card");
     expect(app.accessibility("id:settings-nav-mcp")?.selected).toBe(true);

@@ -1,14 +1,16 @@
 // `TaskRunner` members for offer admission before any runtime work, and for
 // sealed offers (see ./support.ts for how a member module runs).
-import { offerSelectionViolation, requiredReceiverCapabilities, type Envelope, type RequestOrigin, type SealedDeclineCode, type TaskDeclineCode } from '@byok-sdk/protocol';
+import path from 'node:path';
+import { offerSelectionViolation, requiredReceiverCapabilities, type Envelope, type SealedDeclineCode, type TaskDeclineCode } from '@byok-sdk/protocol';
 import { AgentHomeBusyError, AgentHomeResolutionError, type AgentRef } from '../../agent-home.js';
 import { isReaderRunName, type AgentHomeAccessMode } from '../../agent-home-readers.js';
-import type { ResolvedSkillSnapshot } from '../skill-registry.js';
+import { SkillRegistry, type ResolvedSkillSnapshot } from '../skill-registry.js';
 import type { OfferPhaseContext } from './support.js';
 import { outboundErrorMessage } from '../outbound-error.js';
 import { hostDeclineSender, offeredPreparation, settledOrWithdrawn } from './support.js';
 import { INPUT_IMAGES_CAPABILITY } from '@byok-sdk/protocol/constants';
 import type { TaskRunner } from '../task-runner.js';
+import type { DaemonOfferOptions } from '../create-daemon.js';
 import type { AcceptedOfferPayload } from './support.js';
 import type { OfferAdmissionTiming } from './offer-admission-timing.js';
 import { hostFor } from './host.js';
@@ -137,7 +139,9 @@ export async function reserveOfferHome(
   return true;
 }
 
-export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, payload: AcceptedOfferPayload) {
+export function admitOfferLimits(
+  this: TaskRunner, phase: OfferPhaseContext, payload: AcceptedOfferPayload, agentRef: AgentRef,
+) {
   const { taskId, decline } = phase;
   // S3b (L-002): the pre-claim admission veto stays after the strict
   // receive/dedup/cancel precedence above and before every runtime or
@@ -166,13 +170,66 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
   }
   this['deviceTaskReservations'].add(taskId);
 
+  let localOptions;
+  try {
+    const options = this['deps'].resolveOfferOptions?.(Object.freeze({
+      taskId, agentRef,
+    }));
+    if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options))) {
+      throw new TypeError('invalid Host offer options');
+    }
+    const { resourceFolders, mcpToolRules, cloudflareCli } = options ?? {};
+    const ordinaryReader = payload.homeAccess === 'memory-reader' && offeredPreparation(payload) === undefined;
+    if (resourceFolders !== undefined && (!Array.isArray(resourceFolders) || resourceFolders.length > 32)) {
+      throw new TypeError('invalid resource folders');
+    }
+    const folders: NonNullable<DaemonOfferOptions['resourceFolders']> = Array.from(resourceFolders ?? [], folder => {
+      if (!folder || typeof folder !== 'object' || Array.isArray(folder)) throw new TypeError('invalid resource folder');
+      const { path: folderPath, access } = folder;
+      if (typeof folderPath !== 'string' || !path.isAbsolute(folderPath) || (access !== 'read' && access !== 'write')) {
+        throw new TypeError('invalid resource folder');
+      }
+      return Object.freeze({ path: folderPath, access });
+    });
+    let cf: typeof cloudflareCli;
+    if (cloudflareCli !== undefined) {
+      if (!cloudflareCli || typeof cloudflareCli !== 'object' || Array.isArray(cloudflareCli)) {
+        throw new TypeError('invalid Cloudflare CLI binding');
+      }
+      const { binDir, skillId, skillDir } = cloudflareCli;
+      if (typeof binDir !== 'string' || !path.isAbsolute(binDir) || binDir.includes(path.delimiter)
+        || typeof skillId !== 'string' || skillId.length === 0
+        || typeof skillDir !== 'string' || !path.isAbsolute(skillDir)) {
+        throw new TypeError('invalid Cloudflare CLI binding');
+      }
+      if (ordinaryReader) cf = Object.freeze({ binDir, skillId, skillDir });
+    }
+    localOptions = Object.freeze({
+      resourceFolders: Object.freeze(folders), mcpToolRules, cloudflareCli: cf, ordinaryReader,
+    });
+  } catch {
+    decline({ reason: 'Host offer options are invalid or unavailable', retryable: false, code: 'invalid_request' });
+    return undefined;
+  }
+  const cf = localOptions.cloudflareCli;
+  let cfSkill: ResolvedSkillSnapshot | undefined;
+  if (cf !== undefined) {
+    try {
+      cfSkill = new SkillRegistry({ [cf.skillId]: { path: cf.skillDir } }).snapshot().skills.get(cf.skillId);
+      if (cfSkill?.sourceKind !== 'directory') throw new TypeError('Cloudflare CLI skill must be a directory');
+    } catch {
+      decline({ reason: 'Host Cloudflare CLI skill is invalid or unavailable', retryable: false, code: 'invalid_request' });
+      return undefined;
+    }
+  }
   const requiredSkills = payload.requiredSkills;
+  const localSkills = cfSkill === undefined ? requiredSkills : [...new Set([...(requiredSkills ?? []), cfSkill.id])];
   let resolvedSkills: ResolvedSkillSnapshot[] | undefined;
-  if (requiredSkills !== undefined) {
-    const snapshot = this['deps'].getSkillSnapshot?.();
+  if (localSkills !== undefined) {
+    const snapshot = requiredSkills === undefined ? undefined : this['deps'].getSkillSnapshot?.();
     resolvedSkills = [];
-    for (const id of requiredSkills) {
-      const skill = snapshot?.skills.get(id);
+    for (const id of localSkills) {
+      const skill = cfSkill?.id === id ? cfSkill : snapshot?.skills.get(id);
       if (skill === undefined) {
         decline({ reason: `required skill ${JSON.stringify(id)} is not configured on this daemon`, retryable: false });
         return undefined;
@@ -181,8 +238,13 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
     }
   }
   const requiredToolsets = payload.requiredToolsets;
-  const snapshot = requiredToolsets === undefined ? undefined : this['deps'].getMcpToolsetSnapshot?.();
-  const resolvedMcp = requiredToolsets ? this['resolveMcpServers'](requiredToolsets, snapshot) : undefined;
+  const readerDefaults = this['deps'].readerToolsetDefaults;
+  const defaults = localOptions.ordinaryReader ? readerDefaults : undefined;
+  // The defaults join the local projection, while requiredToolsets still
+  // records the exact task selection supplied by the Host on the wire.
+  const localToolsets = defaults?.length ? [...new Set([...(requiredToolsets ?? []), ...defaults])] : requiredToolsets;
+  const snapshot = localToolsets === undefined ? undefined : this['deps'].getMcpToolsetSnapshot?.();
+  const resolvedMcp = localToolsets === undefined ? undefined : this['resolveMcpServers'](localToolsets, snapshot);
   if (resolvedMcp && !resolvedMcp.ok) {
     decline({ reason: resolvedMcp.reason, retryable: true });
     return undefined;
@@ -204,7 +266,7 @@ export function admitOfferLimits(this: TaskRunner, phase: OfferPhaseContext, pay
       return undefined;
     }
   }
-  return { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills };
+  return { requiredToolsets, resolvedMcp, requiredSkills, resolvedSkills, localOptions };
 }
 
 /**
@@ -242,7 +304,7 @@ export function declineOfferMissingCapabilities(this: TaskRunner, envelope: Extr
   return true;
 }
 
-export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, admission: OfferAdmissionTiming, origin?: RequestOrigin): Promise<void> {
+export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, admission: OfferAdmissionTiming): Promise<void> {
   const taskId = envelope.task_id!;
   if (offerAlreadyHandled.call(this, taskId) || this['sealedOpening'].has(taskId)) return;
   const agentRef = (envelope.payload as { agentRef?: AgentRef }).agentRef;
@@ -263,7 +325,7 @@ export async function handleSealedOffer(this: TaskRunner, envelope: Envelope, ad
       declineStrict.call(this, taskId, admission, agentRef, { reason: 'this daemon does not advertise input-images', code: 'offer_capability_missing' }, true);
       return;
     }
-    await this['handleOffer'](taskId, payload, admission, origin);
+    await this['handleOffer'](taskId, payload, admission);
   } finally {
     this['sealedOpening'].delete(taskId);
   }

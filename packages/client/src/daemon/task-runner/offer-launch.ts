@@ -14,7 +14,7 @@ import type { DeclaredSessionMembers } from '../session-contract.js';
 import { BlobIntegrityError } from '../blob-client.js';
 import { materializeInputImages } from './input-images.js';
 import path from 'node:path';
-import { createEnvelope, type AgentMemoryStartRefusal, type RequestOrigin, type TaskDeclineCode, type TaskFailure } from '@byok-sdk/protocol';
+import { createEnvelope, type AgentMemoryStartRefusal, type TaskDeclineCode, type TaskFailure } from '@byok-sdk/protocol';
 import { readResidentMemory } from '../../resident-memory.js';
 import { isMcpHttpServerConfig, offerSelection, sealRuntimeOperationManifest, type RuntimeLaunchResources, type RuntimeOperationStartInput, type RuntimePreparedLaunchV1, type Session } from '../../types.js';
 import { admitPreparedOffer, type PreparedOfferServerProjection } from '../prepared-offer-admission.js';
@@ -38,8 +38,7 @@ import {
   createAutoToolAuthorizationGate, toolAuthorizationMode,
   type ToolAuthorizationHomeAccess, type ToolAuthorizationLane, type ToolAuthorizationPolicy,
 } from '../../tool-authorization.js';
-import { fileScopeAdmission } from './file-scope-admission.js';
-import { FileScopeGuardError, fileScopePolicyDigest, resolveFileScopeGrant, type FileScopeAudit, type FileScopeGrant } from '../../file-scope-guard.js';
+import { FileScopeGuardError, resolveFileScopeGrant, type FileScopeAudit, type FileScopeGrant } from '../../file-scope-guard.js';
 import { bindFileScopeGate } from '../../file-scope-gate-binding.js';
 import { mcpEventIdentities } from '../../mcp/event-identity.js';
 import { bindMcpHubAuthorization } from '../../mcp/hub-authorization.js';
@@ -52,15 +51,13 @@ import { hostFor } from './host.js';
 
 export interface OfferManifestInput
   extends Pick<OfferRequest, 'agentRef' | 'agentMemory' | 'preparation' | 'preparedMemorySelected' | 'readerAttempt' | 'sessionRef'>,
-    Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'offered' | 'pick' | 'prepared' | 'scratch' | 'searchServers' | 'innerNonces' | 'projectedSkills' | 'projectedSkillsRoot'>,
+    Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'offered' | 'pick' | 'prepared' | 'scratch' | 'searchServers' | 'innerNonces' | 'projectedSkills' | 'projectedSkillsRoot' | 'disableNativeWriteTools'>,
     Pick<OfferLimits, 'requiredToolsets' | 'resolvedMcp' | 'requiredSkills'>,
     Pick<OfferWorkspace, 'workspaceDir'> {
   readonly agentBinding: OfferWorkspace['agentBinding'];
   readonly blobAbort: AbortController;
   readonly preparationLane: TaskRunnerDeps['inputPreparationLane'];
   readonly terminalProjection: ActiveTask['terminalProjection'];
-  readonly origin: RequestOrigin | undefined;
-  readonly nativeSessions: boolean;
 }
 
 /** Resolves the runtime launch, seals the manifest, and admits and pins a prepared Execution. */
@@ -69,7 +66,7 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
   const {
     agentBinding, agentRef, agentMemory, preparation, preparedMemorySelected, readerAttempt, sessionRef, env, mcpEnv,
     mcpToolsetTools, offered, pick, prepared, scratch, requiredToolsets, resolvedMcp, workspaceDir, blobAbort,
-    preparationLane, terminalProjection, searchServers, innerNonces, requiredSkills, projectedSkills, projectedSkillsRoot, origin, nativeSessions,
+    preparationLane, terminalProjection, searchServers, innerNonces, requiredSkills, projectedSkills, projectedSkillsRoot,
   } = input;
   // The local Host owns the mode; it never comes from the offer. `auto` needs
   // a pre-execution gate, so a runtime or lane without one is declined here,
@@ -79,40 +76,19 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
   const homeAccess: ToolAuthorizationHomeAccess = readerAttempt ? 'memory-reader' : 'writer';
   // Daemon construction admitted the policy; the derived resolver cannot fail.
   const resolver = this['deps'].toolAuthorization;
-  const toolAuthorization: ToolAuthorizationPolicy = resolver === undefined ? { default: 'all' } : resolver(Object.freeze({
+  const resolvedAuthorization: ToolAuthorizationPolicy = resolver?.(Object.freeze({
     taskId, runtimeId: pick.descriptor.id, lane, homeAccess,
     ...(agentBinding.resolution.agentRef === undefined ? {} : { agentRef: agentBinding.resolution.agentRef }),
-    ...(origin === undefined ? {} : { origin }),
-  }));
+  })) ?? { default: 'all' };
+  // The internal Pi reader guard uses the ordinary lane's approval transport.
+  const scopedReader = readerAttempt && pick.descriptor.id === 'pi' && lane === 'rpc'
+    && pick.descriptor.capabilities.toolAuthorizationAuto === true;
+  const { onAsk, rules } = resolvedAuthorization;
+  const toolAuthorization: ToolAuthorizationPolicy = Object.freeze(scopedReader
+    ? { default: 'auto', ...(onAsk === undefined ? {} : { onAsk }),
+      ...(rules === undefined ? {} : { rules }) }
+    : { ...resolvedAuthorization });
   const effectiveToolAuthorization = toolAuthorizationMode(toolAuthorization, pick.descriptor.id);
-  const scope = toolAuthorization.fileScope;
-  const scopeAdmission = scope === undefined ? undefined : fileScopeAdmission({ descriptor: pick.descriptor, lane });
-  if (origin === 'cloud' && (
-    effectiveToolAuthorization !== 'auto' || pick.descriptor.capabilities.toolAuthorizationAuto !== true ||
-    scopeAdmission?.supported !== true || nativeSessions ||
-    homeAccess !== 'memory-reader' || scope?.roots?.some(root => root.access === 'write') === true
-  )) {
-    if (!admissionWithdrawn()) decline({
-      reason: `cloud requests require a read-only auto file scope. Select a runtime and Agent configuration that enforce it (selected runtime: ${pick.descriptor.id})`,
-      retryable: false, code: 'cloud_runtime_enforcement_unsupported',
-    });
-    return;
-  }
-  // A configured file scope is binding: either this lane/runtime/platform can
-  // enforce it, or the offer is declined before claim. It never falls back to
-  // an unscoped run, and `all` (which never blocks a call) cannot carry one.
-  // It is checked before the auto gate, so an Agent scope (#2713) on a runtime
-  // without one declines as `file_scope_unsupported`.
-  if (scopeAdmission !== undefined) {
-    if (effectiveToolAuthorization === 'all') {
-      if (!admissionWithdrawn()) decline({ reason: 'a file-scope policy applies only to auto tasks', retryable: false, code: 'file_scope_conflicts_with_all' });
-      return;
-    }
-    if (!scopeAdmission.supported) {
-      if (!admissionWithdrawn()) decline({ reason: scopeAdmission.reason, retryable: false, code: 'file_scope_unsupported' });
-      return;
-    }
-  }
   if (effectiveToolAuthorization === 'auto' && pick.descriptor.capabilities.toolAuthorizationAuto !== true) {
     if (!admissionWithdrawn()) {
       decline({ reason: `runtime ${pick.descriptor.id} cannot gate tool calls before execution, so auto mode cannot run`, retryable: false, code: 'tool_authorization_unsupported' });
@@ -126,6 +102,7 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
       runtimeLaunch = await admission.time('runtimeLaunchMs', () => resolveRuntimeLaunch({
         kind: preparation === undefined ? 'instruction' : 'prepared', cwd: workspaceDir, env,
         scratch, signal: blobAbort.signal,
+        ...(input.disableNativeWriteTools ? { disableNativeWriteTools: true } : {}),
         agentHome: { canonicalHome: agentBinding.resolution.canonicalHome, access: homeAccess },
       }));
     } catch (error) {
@@ -301,7 +278,7 @@ export async function sealOfferManifest(this: TaskRunner, phase: OfferPhaseConte
     }
     if (admissionWithdrawn()) return;
   }
-  return { runtimeLaunch, manifest, preparedLaunch, preparedObservation, toolAuthorization, mcpHub, projectedSkills, projectedSkillsRoot };
+  return { runtimeLaunch, manifest, preparedLaunch, preparedObservation, toolAuthorization, mcpHub, projectedSkills, projectedSkillsRoot, scopedReader };
 }
 
 export interface OfferClaimInput
@@ -553,13 +530,13 @@ function agentMemoryStartFailure(this: TaskRunner, taskId: string, refusal: Agen
 export interface OfferStartInput
   extends Pick<OfferRequest, 'ordinaryMemoryMode' | 'ordinaryMemoryMcp' | 'readerAttempt' | 'sessionRef'>,
     Pick<OfferRuntime, 'env' | 'mcpEnv' | 'mcpToolsetTools' | 'mcpToolApprovals' | 'pick' | 'prepared' | 'scratch'>,
-    Pick<OfferManifest, 'manifest' | 'preparedLaunch' | 'runtimeLaunch' | 'toolAuthorization' | 'projectedSkills' | 'projectedSkillsRoot'>,
+    Pick<OfferManifest, 'manifest' | 'preparedLaunch' | 'runtimeLaunch' | 'toolAuthorization' | 'projectedSkills' | 'projectedSkillsRoot' | 'scopedReader'>,
+    Pick<OfferRuntime, 'disableNativeWriteTools' | 'mediatedMcpServers' | 'bindMcpPermissionContext'>, Pick<OfferWorkspace, 'resourceFolders'>,
     Pick<OfferClaim, 'resolvedInstruction' | 'taskMcpServers' | 'images'> {
   readonly agentBinding: OfferWorkspace['agentBinding'];
   readonly sessionLease: OfferWorkspace['sessionLease'];
   readonly blobAbort: AbortController;
   readonly startupDeadline: number;
-  readonly origin: RequestOrigin | undefined;
 }
 
 /**
@@ -581,6 +558,7 @@ export async function startOfferRuntime(
 ): Promise<void> {
   let settleLaunch!: () => void;
   const launch: LaunchGate = { settled: false, promise: new Promise<void>((resolve) => { settleLaunch = resolve; }) };
+  input.bindMcpPermissionContext(launch.promise);
   try {
     await startAndActivateRuntime.call(this, phase, held, input, activation, launch);
   } finally {
@@ -604,22 +582,11 @@ async function startAndActivateRuntime(
   mcpHub?.beginStart(input.blobAbort.signal);
   const {
     agentBinding, ordinaryMemoryMode, ordinaryMemoryMcp, readerAttempt, sessionRef, env, mcpEnv, mcpToolsetTools, mcpToolApprovals, pick, prepared, scratch, manifest,
-    preparedLaunch, runtimeLaunch, resolvedInstruction, taskMcpServers, blobAbort, startupDeadline, toolAuthorization, projectedSkills, projectedSkillsRoot, origin,
+    preparedLaunch, runtimeLaunch, resolvedInstruction, taskMcpServers, blobAbort, startupDeadline, toolAuthorization, projectedSkills, projectedSkillsRoot, scopedReader,
   } = input;
   const requestApproval = (summary: string, signal?: AbortSignal, kind: ApprovalKind = 'task-terminal') => launch.settled
     ? requestTaskApproval.call(this, taskId, summary, signal, kind)
     : launch.promise.then(() => requestTaskApproval.call(this, taskId, summary, signal, kind));
-  // #1061 (D14): a configured scope is revalidated after claim and before any
-  // runtime starts. A root that is missing, is a symlink, changed dev+ino, or
-  // cannot be canonicalized fails the claimed task with a typed, non-retryable
-  // reason; it never degrades to an unscoped run. The resolved grant is bound
-  // to this task's auto gate so the adapter can put it in the digest-bound Pi
-  // launch and the scoped tools can report per-call denies. Shell, MCP,
-  // extensions and (for the tools this slice has not replaced yet) native Pi
-  // tools remain the documented out-of-scope capabilities.
-  const fileScopeLane: ToolAuthorizationLane = pick.descriptor.capabilities.durableLane === true
-    ? 'durable' : preparedLaunch === undefined ? 'rpc' : 'prepared';
-  const fileScopeHomeAccess: ToolAuthorizationHomeAccess = readerAttempt ? 'memory-reader' : 'writer';
   const nativeSessions = activation.payload.nativeSessions !== undefined;
   let memoryGrant: FileScopeGrant | undefined;
   if (nativeSessions) {
@@ -631,46 +598,27 @@ async function startAndActivateRuntime(
       return;
     }
   }
+  // ADR-043's retained Pi reader guard follows the attempt's actual cwd on
+  // fresh starts and resumes. Prepared Pi has no native file tools.
   let fileScopeGrant: FileScopeGrant | undefined;
-  if (!nativeSessions && toolAuthorization.fileScope !== undefined && !blobAbort.signal.aborted) {
-    const audit = (event: FileScopeAudit): void => {
-      this['deps'].onFileScopeAudit?.(Object.freeze(event));
-    };
+  if (scopedReader && !blobAbort.signal.aborted) {
     try {
-      const grant = await resolveFileScopeGrant({
-        fileScope: toolAuthorization.fileScope,
+      fileScopeGrant = await resolveFileScopeGrant({
+        fileScope: { mode: input.resourceFolders.length > 0 ? 'workspaces' : 'home', roots: input.resourceFolders.map((folder, index) => ({
+          id: `resource-${index + 1}`, ...folder,
+        })) },
         ...(projectedSkillsRoot === undefined ? {} : { skillsRoot: projectedSkillsRoot }),
         home: { path: agentBinding.resolution.canonicalHome, identity: agentBinding.lease.homeIdentity },
-        // A reader's run root is its lease cwd: fresh, or the handoff's run directory on resume.
-        attempt: fileScopeHomeAccess === 'memory-reader'
-          ? { homeAccess: 'memory-reader', cwd: agentBinding.lease.cwd }
-          : { homeAccess: 'writer' },
+        attempt: { homeAccess: 'memory-reader', cwd: agentBinding.lease.cwd },
       });
-      fileScopeGrant = grant;
-      audit({
-        taskId, decision: 'policy-adoption', lane: fileScopeLane, homeAccess: fileScopeHomeAccess,
-        scope: { source: 'host', mode: grant.mode, digest: grant.digest },
-        rootIds: ['home', ...(grant.run === undefined ? [] : ['run']), ...(grant.skills === undefined ? [] : ['skills']), ...grant.roots.map((root) => root.id)],
-      });
+      this['deps'].onFileScopeAudit?.(Object.freeze<FileScopeAudit>({
+        taskId, decision: 'policy-adoption', lane: 'rpc', homeAccess: 'memory-reader',
+        scope: { source: 'host', mode: fileScopeGrant.mode, digest: fileScopeGrant.digest },
+        rootIds: ['home', 'run', ...(fileScopeGrant.skills === undefined ? [] : ['skills']), ...fileScopeGrant.roots.map(root => root.id)],
+      }));
     } catch (error) {
-      const guard = error instanceof FileScopeGuardError ? error : undefined;
-      audit({
-        taskId, decision: 'deny', lane: fileScopeLane, homeAccess: fileScopeHomeAccess,
-        scope: {
-          source: 'host',
-          mode: toolAuthorization.fileScope.mode,
-          digest: fileScopePolicyDigest(toolAuthorization.fileScope),
-        },
-        ...(guard?.rootId === undefined ? {} : { rootId: guard.rootId }),
-        ...(guard?.access === undefined ? {} : { access: guard.access }),
-        ...(guard === undefined ? {} : { code: guard.code, reason: guard.reason }),
-      });
-      const reason = guard === undefined
-        ? 'file_scope_unavailable: the local file scope could not be resolved'
-        : `${guard.code}: ${guard.message}`;
-      await failBeforeStart.call(this, taskId, reason, false, {
-        binding: agentBinding, runtimeId: pick.descriptor.id,
-      });
+      const reason = error instanceof FileScopeGuardError ? `${error.code}: ${error.message}` : 'file_scope_unavailable';
+      await failBeforeStart.call(this, taskId, reason, false, { binding: agentBinding, runtimeId: pick.descriptor.id });
       return;
     }
   }
@@ -709,9 +657,9 @@ async function startAndActivateRuntime(
   const toolAuthorizationGate = nativeSessions || effectiveToolAuthorization !== 'auto' ? undefined : createAutoToolAuthorizationGate({
     workspace: manifest.workspace.workspaceDir,
     onAsk: toolAuthorization.onAsk,
-    origin,
     rules: toolAuthorization.rules,
     mcpIdentities: mcpEventIdentities(mcpToolsetTools),
+    mediatedMcpServers: input.mediatedMcpServers,
     onDecision: ({ call, risk, verdict }) => this['deps'].onToolAuthorizationDecision?.(Object.freeze({
       taskId, toolName: call.toolName, toolCallId: call.toolCallId, decision: verdict.decision,
       authorization: risk?.authorization ?? Object.freeze({ source: 'built-in' as const, ruleIds: Object.freeze([]) }),
@@ -727,24 +675,17 @@ async function startAndActivateRuntime(
         catalog: mcpHub.binding, isActive: mcpHub.isActive,
         canRequestDispatchApproval: () => this['tasks'].get(taskId)?.mcpHub === mcpHub,
       });
-  if (toolAuthorization.fileScope !== undefined && fileScopeGrant !== undefined && toolAuthorizationGate === undefined) {
-    // A configured scope with no auto gate would reach the adapter as an
-    // unscoped launch. Refuse the claimed task instead of dropping it.
-    await failBeforeStart.call(this, taskId, 'file_scope_unavailable: a scoped task requires the auto tool-authorization gate', false, {
-      binding: agentBinding, runtimeId: pick.descriptor.id,
-    });
-    return;
-  }
   if (toolAuthorizationGate !== undefined && fileScopeGrant !== undefined) {
     // The grant is bound to the exact gate object this attempt hands the
     // adapter. The adapter writes it into the digest-bound launch; the gate
     // IPC server records every scoped-tool denial against the same scope.
+    const grant = fileScopeGrant;
     bindFileScopeGate(toolAuthorizationGate, {
-      grant: fileScopeGrant, taskId, lane: fileScopeLane, homeAccess: fileScopeHomeAccess,
+      grant, taskId, lane: 'rpc', homeAccess: 'memory-reader',
       onDeny: ({ toolName, toolCallId, code, reason, rootId, access }) => {
         this['deps'].onFileScopeAudit?.(Object.freeze({
-          taskId, decision: 'deny' as const, lane: fileScopeLane, homeAccess: fileScopeHomeAccess,
-          scope: { source: 'host' as const, mode: fileScopeGrant!.mode, digest: fileScopeGrant!.digest },
+          taskId, decision: 'deny' as const, lane: 'rpc' as const, homeAccess: 'memory-reader' as const,
+          scope: { source: 'host' as const, mode: grant.mode, digest: grant.digest },
           ...(rootId === undefined ? {} : { rootId }),
           ...(access === undefined ? {} : { access }),
           code,
@@ -769,6 +710,12 @@ async function startAndActivateRuntime(
       return;
     }
   }
+  const writableResourcePaths = input.resourceFolders.filter(folder => folder.access === 'write').map(folder => folder.path);
+  // A nonempty list enables Codex's workspace-write sandbox. An all-read offer
+  // still needs that sandbox with the thread run directory as its sole writable root.
+  if (pick.descriptor.id === 'codex' && input.resourceFolders.length > 0 && writableResourcePaths.length === 0) {
+    writableResourcePaths.push(agentBinding.lease.cwd);
+  }
   const startInput: RuntimeOperationStartInput = {
     scratch,
     ...(input.sessionLease === undefined ? {} : { sessionLease: input.sessionLease }),
@@ -786,6 +733,8 @@ async function startAndActivateRuntime(
       },
     } }),
     mcpEnv,
+    ...(input.disableNativeWriteTools ? { disableNativeWriteTools: true } : {}),
+    ...(writableResourcePaths.length === 0 ? {} : { resourceFolders: Object.freeze(writableResourcePaths) }),
     ...(memoryGrant === undefined ? {} : { memoryLane: memoryGrant }),
     ...(runtimeLaunch === undefined ? {} : { runtimeLaunch }),
     // The two lanes are mutually exclusive authority over the same bytes,
@@ -807,6 +756,7 @@ async function startAndActivateRuntime(
     env,
     ...(taskMcpServers === undefined ? {} : { mcpServers: taskMcpServers }),
     ...(mcpToolApprovals === undefined ? {} : { mcpToolApprovals }),
+    ...(input.mediatedMcpServers.size === 0 ? {} : { mediatedMcpServers: input.mediatedMcpServers }),
     ...(mcpToolsetTools === undefined ? {} : { mcpToolsetTools }),
     ...(pick.descriptor.capabilities.approvalInteractive ? { approvalChannel: { request: requestApproval } } : {}),
     // User authorization reuses the task's one approval path: the wire

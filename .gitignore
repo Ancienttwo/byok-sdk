@@ -121,7 +121,8 @@ Thumbs.db
 *.evidence.json
 # END: internal agent/process state
 
-# Rust build output under desktop-bot-app native crates
+# Rust native crate build output
+packages/client/native/agent-memory-fs/target/
 examples/desktop-bot-app/native/**/target/
 
 # NSH Mixed build cache and adapter target output

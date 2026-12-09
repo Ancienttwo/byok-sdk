@@ -418,11 +418,49 @@
         "client-journal": "accepted",
         "pi-durable": "accepted",
         "keys-profile-store": "accepted",
+        "bot-collaboration-ledger": "rejected"
+      }
+    },
+    "0.50.0": {
+      "source": "npm @byok-sdk/{server,client,keys,bot-collaboration}@0.50.0",
+      "piDurable": "1.8.0",
+      "ledgerTenant": "store-fixture",
+      "stores": {
+        "server-sqlite": "0.50.0/server-sqlite.db",
+        "client-journal": "0.50.0/daemon-store/daemon.db",
+        "pi-durable": "0.50.0/daemon-store/durable-replicas/fixture/durable-fixture.sqlite",
+        "keys-profile-store": "0.50.0/keys-profile-store.db",
+        "bot-collaboration-ledger": "0.50.0/bot-collaboration-ledger.sqlite"
+      },
+      "expected": {
+        "server-sqlite": "accepted",
+        "client-journal": "accepted",
+        "pi-durable": "accepted",
+        "keys-profile-store": "accepted",
+        "bot-collaboration-ledger": "rejected"
+      }
+    },
+    "0.51.0": {
+      "source": "npm @byok-sdk/{server,client,keys,bot-collaboration}@0.51.0",
+      "piDurable": "1.8.0",
+      "ledgerTenant": "store-fixture",
+      "stores": {
+        "server-sqlite": "0.51.0/server-sqlite.db",
+        "client-journal": "0.51.0/daemon-store/daemon.db",
+        "pi-durable": "0.51.0/daemon-store/durable-replicas/fixture/durable-fixture.sqlite",
+        "keys-profile-store": "0.51.0/keys-profile-store.db",
+        "bot-collaboration-ledger": "0.51.0/bot-collaboration-ledger.sqlite"
+      },
+      "expected": {
+        "server-sqlite": "accepted",
+        "client-journal": "accepted",
+        "pi-durable": "accepted",
+        "keys-profile-store": "accepted",
         "bot-collaboration-ledger": "accepted"
       }
     },
     "main": {
-      "source": "workspace at f1df0bfdcd3e9c851c1cecab680b004be9f3c1f1",
+      "source": "workspace at 3e1228e7bcee0c64218aaf017e5de5f8fc357298",
       "piDurable": "1.8.0",
       "ledgerTenant": "store-fixture",
       "stores": {

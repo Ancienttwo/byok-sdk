@@ -1,10 +1,10 @@
 import { isReleaseRef, verifyPrPlan } from './plan-ci.mjs';
-import { knownFamilies, selectImpact } from './select-impact.mjs';
+import { helperArtifactConsumers, helperArtifactJobs, knownFamilies, selectImpact } from './select-impact.mjs';
 import { requireCiSuccess } from './require-ci-success.mjs';
 
 export function requireCiPlan(needs, plan, event, sha, base, cwd) {
   const targetedJobs = ['release-bookkeeping', 'targeted'];
-  const inventory = ['select', ...targetedJobs, ...knownFamilies];
+  const inventory = ['select', ...targetedJobs, ...knownFamilies, ...helperArtifactJobs];
   if (!needs || JSON.stringify(Object.keys(needs).sort()) !== JSON.stringify(inventory.sort())) throw new Error('CI inventory mismatch');
   if (needs.select.result !== 'success' || !plan || plan.sha !== sha) throw new Error('Missing successful exact-SHA selection');
   const mode = event === 'workflow_dispatch' ? 'release' : event === 'schedule' ? 'nightly' : 'targeted';
@@ -13,7 +13,8 @@ export function requireCiPlan(needs, plan, event, sha, base, cwd) {
   if (!full && plan.base !== base) throw new Error('CI comparison base mismatch');
   const families = full ? knownFamilies : selectImpact(plan.files, { base, cwd }).families;
   if (JSON.stringify([...families].sort()) !== JSON.stringify([...plan.families].sort())) throw new Error('CI selection mismatch');
-  const required = ['select', ...(full ? [] : targetedJobs), ...families];
+  const helperJobs = families.some(family => helperArtifactConsumers.includes(family)) ? helperArtifactJobs : [];
+  const required = ['select', ...(full ? [] : targetedJobs), ...families, ...helperJobs];
   for (const id of inventory) {
     if (!required.includes(id) && needs[id].result !== 'skipped') throw new Error(`Unselected CI job unexpectedly ran: ${id}`);
   }

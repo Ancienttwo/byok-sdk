@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { documentationTestsForPaths } from './documentation-checks.mjs';
-import { selectImpact, knownFamilies, reviewedScripts } from './select-impact.mjs';
+import { helperArtifactJobs, selectImpact, knownFamilies, reviewedScripts } from './select-impact.mjs';
 import { planCi } from './plan-ci.mjs';
 import { requireCiPlan } from './require-ci-plan.mjs';
 import { publicManifests } from './reviewed-content.mjs';
@@ -120,8 +120,13 @@ test('CLI and aggregate revalidate content against the same trusted comparison b
   const run = base => spawnSync(process.execPath, [script], { cwd: f.cwd, input: '["packages/client/package.json"]', encoding: 'utf8', env: { ...process.env, CI_BASE: base } });
   assert.equal(run(f.base).status, 0); assert.notEqual(run('').status, 0);
   const plan = planCi({ event: 'push', sha: f.base, paths: ['packages/client/package.json'], ...f });
-  const needs = Object.fromEntries(['select', 'release-bookkeeping', 'targeted', ...knownFamilies].map(id => [id, { result: ['select', 'release-bookkeeping', 'targeted', ...plan.families].includes(id) ? 'success' : 'skipped' }]));
+  const required = ['select', 'release-bookkeeping', 'targeted', ...helperArtifactJobs, ...plan.families];
+  const needs = Object.fromEntries(['select', 'release-bookkeeping', 'targeted', ...helperArtifactJobs, ...knownFamilies]
+    .map(id => [id, { result: required.includes(id) ? 'success' : 'skipped' }]));
   assert.doesNotThrow(() => requireCiPlan(needs, plan, 'push', f.base, f.base, f.cwd));
+  for (const id of helperArtifactJobs) {
+    assert.throws(() => requireCiPlan({ ...needs, [id]: { result: 'skipped' } }, plan, 'push', f.base, f.base, f.cwd), /did not succeed/);
+  }
   assert.throws(() => requireCiPlan(needs, plan, 'push', f.base, 'f'.repeat(40), f.cwd), /base mismatch/);
   f.write('packages/client/package.json', { ...f.manifest, scripts: { evil: 'true' } });
   assert.throws(() => requireCiPlan(needs, plan, 'push', f.base, f.base, f.cwd), /more than/);
@@ -184,7 +189,8 @@ test('the Node pin admits one exact X.Y.Z and selects every routine family, neve
   f.write('.node-version', '24.22.3\n');
   const plan = planCi({ event: 'push', sha: f.base, paths: ['.node-version'], ...f });
   assert.deepEqual(plan.families, routine);
-  const needs = Object.fromEntries(['select', 'release-bookkeeping', 'targeted', ...knownFamilies].map(id => [id, { result: ['build-test', 'macos-client'].includes(id) ? 'skipped' : 'success' }]));
+  const needs = Object.fromEntries(['select', 'release-bookkeeping', 'targeted', ...helperArtifactJobs, ...knownFamilies]
+    .map(id => [id, { result: ['build-test', 'macos-client'].includes(id) ? 'skipped' : 'success' }]));
   assert.doesNotThrow(() => requireCiPlan(needs, plan, 'push', f.base, f.base, f.cwd));
   needs['build-test'] = { result: 'success' };
   assert.throws(() => requireCiPlan(needs, plan, 'push', f.base, f.base, f.cwd), /unexpectedly ran: build-test/);

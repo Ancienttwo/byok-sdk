@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -20,7 +20,6 @@ import {
   verifyBundleSpecifiers,
   verifyCapabilitiesAgainstGolden,
   verifyCargoMetadataNshProvenance,
-  OWN_NSHM_MANIFESTS,
   verifyFileSha256,
   verifyNoUpdaterPackages,
   verifyPackagedBundle,
@@ -127,20 +126,18 @@ test('verifyCargoMetadataNshProvenance enforces a single pinned git source', () 
           source: null,
           manifest_path: '/tmp/repo/examples/desktop-bot-app/nsh-app/.nsh/rust/macos-host/Cargo.toml',
         },
-        { name: 'nsh-kline', version: '0.1.0', source: null, manifest_path: OWN_NSHM_MANIFESTS[0] },
+        {
+          name: 'nsh-app-byok-nsh-adapter-windows-app',
+          version: '0.0.0',
+          source: null,
+          manifest_path: String.raw`C:\repo\nsh-app\.nsh\rust-describe\windows-app\Cargo.toml`,
+        },
+        { name: 'fin-ui', version: '0.0.0', source: null },
         { name: 'nsh-core', version: '0.6.0', source },
         { name: 'nsh-base', version: '0.6.0', source },
       ],
     }, nightlyPin),
     { count: 2, source },
-  );
-
-  // Only the repo's own nshm checkout is exempt: the same name from another path is an NSH crate.
-  assert.throws(
-    () => verifyCargoMetadataNshProvenance({
-      packages: [{ name: 'nsh-kline', version: '0.1.0', source: null, manifest_path: '/elsewhere/nsh-kline/Cargo.toml' }],
-    }, nightlyPin),
-    /unpinned path dependency/i,
   );
 
   assert.throws(
@@ -254,13 +251,14 @@ test('the packaging guard locks the release runner build and records compiled cr
   const root = mkdtempSync(join(tmpdir(), 'byok-nsh-package-cargo-'));
   try {
     const receipt = join(root, 'cargo-artifacts.json');
-    const manifests = ['build', '--manifest-path', join(root, '.nsh', 'rust', 'Cargo.toml'), '-p',
+    const runnerManifest = join(root, '.nsh', 'rust-describe', 'Cargo.toml');
+    const manifests = ['build', '--manifest-path', runnerManifest, '-p',
       'nsh-app-byok-nsh-adapter-linux-app', '--no-default-features', '--features', 'js', '--profile', 'runner'];
     const options = {
       pin,
       realCargo: 'cargo',
       env: { BYOK_NSH_PACKAGE_CARGO_RECEIPT: receipt },
-      verifyManifest: () => {},
+      verifyManifest: manifest => assert.equal(manifest, runnerManifest),
       spawn(_cargo, args) {
         assert.deepEqual(args, [...manifests, '--locked', '--message-format=json-render-diagnostics']);
         return { status: 0, stdout: [
@@ -271,6 +269,13 @@ test('the packaging guard locks the release runner build and records compiled cr
     };
     assert.equal(runCargoGuard(manifests, options), 0);
     assert.deepEqual(JSON.parse(readFileSync(receipt, 'utf8')), ['built']);
+
+    const testManifest = join(root, '.nsh', 'rust', 'Cargo.toml');
+    const wrongWorkspace = manifests.map(arg => arg === runnerManifest ? testManifest : arg);
+    assert.throws(
+      () => runCargoGuard(wrongWorkspace, { ...options, verifyManifest: manifest => assert.equal(manifest, testManifest) }),
+      /NSH package runner must build in .*rust-describe/,
+    );
 
     // A release build in Cargo's own `release` profile (a development host's) is not the packaged runner.
     rmSync(receipt);
@@ -647,7 +652,7 @@ test('verifyNoUpdaterPackages accepts no nsh-updater.json or one without package
 test('verifyReleaseRunners requires each desktop runner to start nsh-<os>-app and rejects a development policy', () => {
   const root = mkdtempSync(join(tmpdir(), 'byok-nsh-runner-test-'));
   try {
-    const rustDir = join(root, 'rust');
+    const rustDir = join(root, '.nsh', 'rust-describe');
     const appSrc = join(root, 'adapter', 'src');
     mkdirSync(join(appSrc, 'nested'), { recursive: true });
     writeFileSync(join(appSrc, 'nested', 'quit.rs'), 'pub fn quit() {}\n');
@@ -659,7 +664,7 @@ test('verifyReleaseRunners requires each desktop runner to start nsh-<os>-app an
     // `*-host` crates are NSH's development hosts: only the `*-app` release runners count.
     mkdirSync(join(rustDir, 'macos-host'));
     writeFileSync(join(rustDir, 'macos-host', 'main.rs'), 'Policy::development()\n');
-    const check = () => verifyReleaseRunners({ rustDir, appRustSources: [appSrc] });
+    const check = () => verifyReleaseRunners({ appDir: root, appRustSources: [appSrc] });
     assert.equal(check().files.length, 4);
 
     runner('linux', 'nsh_platform_linux::run_dev()');
@@ -671,6 +676,10 @@ test('verifyReleaseRunners requires each desktop runner to start nsh-<os>-app an
     assert.throws(check, /turns off Policy::harden at .*quit\.rs:1/);
     writeFileSync(join(appSrc, 'nested', 'quit.rs'), 'pub fn f(p: &mut Policy) {\n    p.harden = false;\n}\n');
     assert.throws(check, /turns off Policy::harden at .*quit\.rs:2/);
+
+    writeFileSync(join(appSrc, 'nested', 'quit.rs'), 'pub fn quit() {}\n');
+    renameSync(rustDir, join(root, '.nsh', 'rust'));
+    assert.throws(check, /Release runner missing: .*rust-describe[/\\]macos-app[/\\]main\.rs/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -723,8 +732,22 @@ test('desktop CI workflow runs the full 3-OS S2.5 NSH verification and test lane
   const firstBuildIdx = stepSections.findIndex(section => /nsh\.mjs (?:check|test)\b/.test(section));
   assert.ok(targetRestoreIdx > ensureIdx && targetRestoreIdx < firstBuildIdx && targetSaveIdx === stepSections.length - 1,
     'the target cache is restored before the first NSH build and saved as the last step');
-  assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.image\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
+  assert.match(stepSections[targetRestoreIdx], /path:\s*examples\/desktop-bot-app\/nsh-app\/target\n[\s\S]*key:\s*nsh-target-\$\{\{\s*matrix\.lane\s*\}\}-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*steps\.runner-image\.outputs\.image\s*\}\}-\$\{\{\s*runner\.arch\s*\}\}-\$\{\{\s*steps\.nsh-pin\.outputs\.commit\s*\}\}-/);
   assert.match(stepSections[targetSaveIdx], /if:.*!cancelled\(\).*steps\.nsh-target-cache\.outputs\.cache-hit != 'true'/);
+  // The app lane restores its Rust target cache and installs verified cargo-nextest before the first Rust test step.
+  const appRestoreIdx = indexOfStep('Restore the app Rust target cache');
+  const nextestInstallIdx = indexOfStep('Install verified cargo-nextest');
+  const appSaveIdx = indexOfStep('Save the app Rust target cache');
+  const firstCargoIdx = stepSections.findIndex(section => /^Rust [^\n]*\(cargo nextest run --locked\)\n/.test(section));
+  assert.ok(
+    appRestoreIdx >= 0 && appRestoreIdx < firstCargoIdx && nextestInstallIdx >= 0 && nextestInstallIdx < firstCargoIdx && appSaveIdx === stepSections.length - 2,
+    'the app Rust target cache and verified cargo-nextest must precede the first Rust test and the cache must save just before the NSH target cache',
+  );
+  assert.match(stepSections[appSaveIdx], /if:.*!cancelled\(\).*matrix\.lane == 'app'.*steps\.rust-app-cache\.outputs\.cache-hit != 'true'/);
+  // PRs skip the macOS and Windows package lanes; main, nightly and release validation run them.
+  assert.match(desktop, /exclude: \$\{\{ github\.event_name == 'pull_request' && fromJSON\('\[\{"os":"macos-latest","lane":"package"\},\{"os":"windows-latest","lane":"package"\}\]'\)/);
+  // Windows lanes turn off Defender real-time scanning before anything else runs.
+  assert.match(stepSections[1], /^Disable Windows Defender real-time scanning\n\s+if: runner\.os == 'Windows'\n[\s\S]*Set-MpPreference -DisableRealtimeMonitoring \$true/);
   const laneOf = name => stepSections[indexOfStep(name)].match(/^\s*if: (?:\$\{\{ )?matrix\.lane == '([a-z-]+)'/m)?.[1];
   assert.equal(laneOf('NSH check, release build, and capability/bundle gates'), 'package');
   assert.equal(laneOf('NSH headless tests (QuickJS + Keys + 30-vector model-route parity)'), 'nsh-test');

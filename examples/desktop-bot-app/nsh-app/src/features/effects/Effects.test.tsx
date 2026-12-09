@@ -11,22 +11,9 @@ const BOT: BotView = {
   id: "w", name: "Writer", role: "Writes", persona: "Short.", model: "zai-chat", archived: false, state: "idle", pendingApprovals: 0,
   mainThreadId: mainId("w"),
 };
-const DRAFT = {
-  basedOn: "fresh",
-  origins: ["https://shop.example.com"],
-  steps: [
-    { op: "open", url: "https://shop.example.com/cart" },
-    { op: "fill", ref: "e5", text: "2" },
-    { op: "click", ref: "e9" },
-  ],
-} as const;
-
-/** What the card's basedOn observation showed: e5 only, so e9 reads as an element (#2838). */
-const TARGETS = { e5: { role: "textbox", name: "Quantity" } };
-
 function card(overrides: Partial<CardItem> = {}): CardItem {
   return {
-    kind: "card", key: "kc1", id: "c1", folded: false, subject: { kind: "browser", targets: TARGETS, draft: DRAFT }, summary: "Put two in the cart",
+    kind: "card", key: "kc1", id: "c1", folded: false, subject: { kind: "secret", name: "FX_KEY" }, undoability: "not-undoable", summary: "Your FX source needs its key",
     phase: "pending", expiresAt: Date.UTC(2026, 11, 6, 9, 0), ...overrides,
   };
 }
@@ -35,7 +22,7 @@ const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEElEQVR4nGP4z8DwHwQZYAAAoqUJ9+zO2X0AAAAASUVORK5CYII=";
 
 const ON = { settings: { browser: true, desktop: true }, tools: { browser: "ready", desktop: "ready" } } as const;
-const EMPTY_EFFECTS: EffectsView = { ...ON, browserSessions: {}, desktopSession: null };
+const EMPTY_EFFECTS: EffectsView = { ...ON, browserSessions: {}, desktopSession: null, threadPreviews: {} };
 
 interface Host {
   items: readonly ConversationItem[];
@@ -83,8 +70,8 @@ async function openBot(calls: Call[], host: Host) {
 const sent = (calls: Call[], method: string) => calls.filter((call) => call.method === method).map((call) => call.params);
 const reply: ConversationItem = { kind: "reply", key: "e2", text: "Shall I?", at: 1, folded: false, forwardable: false };
 
-describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
-  test("a pending browser card shows the sites, the start and every step in words; Decline has the focus; Confirm decides", async () => {
+describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DESIGN.md §26)", () => {
+  test("a pending card says what it does in words; Decline has the focus; Confirm decides", async () => {
     const calls: Call[] = [];
     const host: Host = {
       items: [reply, card()], effects: EMPTY_EFFECTS,
@@ -92,15 +79,12 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     };
     const app = await openBot(calls, host);
     await app.waitFor("id:conv-card-c1");
-    expect(app.shows("text:Use the browser")).toBe(true);
-    expect(app.shows("id:conv-card-c1-subject >> text:https://shop.example.com")).toBe(true);
-    expect(app.shows("text:A page outside these sites stops the run.")).toBe(true);
-    expect(app.shows("text:Starts from a blank browser page.")).toBe(true);
-    expect(app.shows("id:conv-card-c1-steps >> text:Open https://shop.example.com/cart")).toBe(true);
-    expect(app.shows("id:conv-card-c1-steps >> text:Type “2” into the “Quantity” text field")).toBe(true);
-    expect(app.shows("id:conv-card-c1-steps >> text:Click an element")).toBe(true);
-    expect(app.shows("id:conv-card-c1-note >> text:Put two in the cart")).toBe(true);
+    expect(app.shows("text:Write a data key to your Worker")).toBe(true);
+    expect(app.shows("id:conv-card-c1-subject >> text:Write the data key FX_KEY from this device into your Cloudflare Worker. The value never passes through the Bot.")).toBe(true);
+    expect(app.shows("id:conv-card-c1-note >> text:Your FX source needs its key")).toBe(true);
     expect(app.shows("text:! Waiting for your confirmation")).toBe(true);
+    // Writing a data key replaces the Worker's value: the Host reports it as not undoable (#2847).
+    expect(app.shows("text:This can’t be undone.")).toBe(true);
     // Decline has the focus, so Return declines; Confirm takes a deliberate press.
     await app.keyboard.press("enter");
     await app.waitUntil(() => sent(calls, "thread.decideCard").length === 1);
@@ -110,6 +94,31 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
       { cardId: "c1", decision: "rejected" },
       { cardId: "c1", decision: "confirmed" },
     ]);
+  });
+
+  test("a pending card says whether the Host can undo it; a settled card no longer does (#2847)", async () => {
+    for (const [undoability, words] of [["undoable", "This can be undone afterwards."], ["not-undoable", "This can’t be undone."]] as const) {
+      const pending: Host = {
+        items: [reply, card({ undoability })], effects: EMPTY_EFFECTS,
+        summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+      };
+      const app = await openBot([], pending);
+      await app.waitFor("id:conv-card-c1-undo");
+      expect(app.shows(`text:${words}`)).toBe(true);
+    }
+    const unknown: Host = {
+      items: [reply, card({ undoability: "unknown", subject: { kind: "other", action: "post_note", draft: { text: "hi" } } })], effects: EMPTY_EFFECTS,
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+    };
+    const unsure = await openBot([], unknown);
+    await unsure.waitFor("id:conv-card-c1");
+    expect(unsure.shows("id:conv-card-c1-undo")).toBe(false);
+    const settled: Host = {
+      items: [reply, card({ undoability: "not-undoable", phase: "succeeded" })], effects: EMPTY_EFFECTS, summary: mainSummary("w"),
+    };
+    const app = await openBot([], settled);
+    await app.waitFor("id:conv-card-c1");
+    expect(app.shows("id:conv-card-c1-undo")).toBe(false);
   });
 
   test("a refused decision shows an alert; Decline sends rejected", async () => {
@@ -130,235 +139,64 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     expect(app.shows("id:conv-card-c1-error")).toBe(true);
   });
 
-  test("a desktop card says it acts as you; a running card offers Stop and its thread says what runs", async () => {
+  test("a running card offers Stop and its thread says what runs", async () => {
     const calls: Call[] = [];
-    const desktop = card({
-      id: "c2", key: "kc2", phase: "running", deadlineAt: 9,
-      subject: { kind: "desktop", targets: {}, draft: { basedOn: "obs-1", app: "Notes", steps: [{ op: "focus" }, { op: "type", text: "Hello" }] } },
-    });
+    const running = card({ id: "c2", key: "kc2", phase: "running", deadlineAt: 9 });
     const host: Host = {
-      items: [reply, desktop], effects: EMPTY_EFFECTS,
-      summary: mainSummary("w", { status: "working", reason: { kind: "action", subject: "desktop", target: "Notes", queued: false } }),
+      items: [reply, running], effects: EMPTY_EFFECTS,
+      summary: mainSummary("w", { status: "working", reason: { kind: "action", subject: "secret", target: "FX_KEY" } }),
     };
     const app = await openBot(calls, host);
     await app.waitFor("id:conv-card-c2");
-    expect(app.shows("text:Operate Notes")).toBe(true);
-    expect(app.shows("text:It acts as you in Notes, on your own screen.")).toBe(true);
-    expect(app.shows("text:Continues from the window it last saw.")).toBe(true);
-    expect(app.shows("text:Continues on the page it last saw.")).toBe(false);
-    expect(app.shows("id:conv-card-c2-steps >> text:Bring Notes to the front")).toBe(true);
     expect(app.shows("text:◐ Running")).toBe(true);
     expect(app.shows("id:conv-card-c2-confirm")).toBe(false);
 
     await app.keyboard.press("mod+alt+1");
     await app.waitFor(`id:thread-row-${mainId("w")}`);
-    expect(app.accessibility(`id:thread-row-${mainId("w")}`)?.label).toBe("Main, Working · Running: Notes");
+    expect(app.accessibility(`id:thread-row-${mainId("w")}`)?.label).toBe("Main, Working · Running: writing FX_KEY");
 
     await app.press("id:conv-card-c2-stop");
     await app.waitUntil(() => sent(calls, "thread.cancelCard").length === 1);
     expect(sent(calls, "thread.cancelCard")).toEqual([{ cardId: "c2" }]);
   });
 
-  test("a settled run shows each step's result, and Preview shows its steps, screenshots and the Bot's browser session", async () => {
+  test("Preview lists what the thread did in the browser and on the computer, newest first, with screenshots and the open sessions", async () => {
     const calls: Call[] = [];
-    const settled = card({
-      phase: "succeeded", deadlineAt: 9,
-      run: {
-        outcome: "ref_unknown", previewUnavailable: false,
-        steps: [{ index: 0, op: "open", ok: true, shot: "shot-0" }, { index: 1, op: "fill", ok: false, code: "ref_unknown" }],
-      },
-    });
+    const thread = mainId("w");
     const host: Host = {
-      items: [reply, settled], summary: mainSummary("w"),
-      effects: { ...ON, browserSessions: { w: { state: "ready", running: null, queued: [], latestObservation: "obs-1" } }, desktopSession: null },
+      items: [reply], summary: mainSummary("w"),
+      effects: {
+        ...ON,
+        browserSessions: { w: { state: "ready", running: null, queued: [], queueReason: null } },
+        desktopSession: { state: "ready", running: null, queued: [], queueReason: null },
+        threadPreviews: {
+          [thread]: [
+            { id: "p1", kind: "browser", botId: "w", threadId: thread, turnId: "t1", tool: "agent_browser_open", target: "shop.example.com", ok: true, at: Date.UTC(2026, 11, 7, 9, 0), shot: "shot-1" },
+            { id: "p2", kind: "desktop", botId: "w", threadId: thread, turnId: "t1", tool: "cua_click", target: "Notes", ok: false, at: Date.UTC(2026, 11, 7, 9, 1) },
+          ],
+        },
+      },
       answer: (method) => {
-        if (method === "effects.closeSession") host.effects = EMPTY_EFFECTS;
+        if (method === "effects.closeSession") host.effects = { ...host.effects, browserSessions: {} };
         return null;
       },
     };
     const app = await openBot(calls, host);
-    await app.waitFor("id:conv-card-c1-run");
-    expect(app.shows("text:✕ Stopped on a step")).toBe(true);
-    expect(app.shows("text:✓ Stopped on a step")).toBe(false);
-    expect(app.accessibility("label:Done: Open https://shop.example.com/cart")).not.toBeNull();
-    expect(app.accessibility("label:Stopped here: Type “2” into the “Quantity” text field")).not.toBeNull();
-    expect(app.accessibility("label:Not run: Click an element")).not.toBeNull();
-    expect(app.shows("id:conv-card-c1-run >> text:Type “2” into the “Quantity” text field · An element the Bot had not seen")).toBe(true);
-
-    await app.press("id:conv-card-c1-preview");
-    await app.waitFor("id:effects-preview-c1");
-    expect(app.shows("id:effects-preview-c1 >> text:Use the browser")).toBe(true);
-    await app.waitFor("id:effects-preview-c1-shot-0-image");
-    expect(sent(calls, "effects.shot")).toEqual([{ id: "shot-0" }]);
-    expect(app.accessibility("id:effects-preview-c1-shot-0-image")?.label).toBe("Screenshot after step 1");
+    await app.keyboard.press("mod+alt+3");
+    await app.waitFor("id:effects-preview-p1");
+    expect(app.shows("id:effects-preview-p1 >> text:In the browser on shop.example.com")).toBe(true);
+    expect(app.shows("id:effects-preview-p2 >> text:In Notes")).toBe(true);
+    expect(app.shows("id:effects-preview-p2-failed")).toBe(true);
+    expect(app.layout("id:effects-preview-p2")!.y < app.layout("id:effects-preview-p1")!.y).toBe(true);
+    await app.waitFor("id:effects-preview-p1-shot-image");
+    expect(sent(calls, "effects.shot")).toEqual([{ id: "shot-1" }]);
+    expect(app.accessibility("id:effects-preview-p1-shot-image")?.label).toBe("Screenshot: In the browser on shop.example.com");
     expect(app.shows("text:Open, keeps the last page for 10 minutes")).toBe(true);
+    expect(app.shows("text:Open, remembers the last window for 10 minutes")).toBe(true);
 
     await app.press("id:effects-preview-browser-close");
     await app.waitUntil(() => sent(calls, "effects.closeSession").length === 1);
     expect(sent(calls, "effects.closeSession")).toEqual([{ botId: "w" }]);
-  });
-
-  test("a fresh desktop card starts from the app, never a blank browser page (#2714 win2 bug 2)", async () => {
-    const calls: Call[] = [];
-    const desktop = card({
-      id: "c3", key: "kc3",
-      subject: { kind: "desktop", targets: {}, draft: { basedOn: "fresh", app: "Notepad", steps: [{ op: "type", text: "hi" }] } },
-    });
-    const host: Host = { items: [reply, desktop], effects: EMPTY_EFFECTS, summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }) };
-    const app = await openBot(calls, host);
-    await app.waitFor("id:conv-card-c3");
-    expect(app.shows("text:Starts by looking at the app as it is now.")).toBe(true);
-    expect(app.shows("text:Starts from a blank browser page.")).toBe(false);
-  });
-
-  test("a desktop run the device refused says so on the card and in Preview; the desktop session keeps its window (#2714)", async () => {
-    const calls: Call[] = [];
-    const refused = card({
-      id: "c4", key: "kc4", phase: "succeeded", deadlineAt: 9,
-      subject: { kind: "desktop", targets: {}, draft: { basedOn: "obs-1", app: "Notepad", steps: [{ op: "type", text: "hi" }, { op: "press", chord: "enter" }] } },
-      run: { outcome: "device_denied", previewUnavailable: false, steps: [{ index: 0, op: "type", ok: false, code: "device_denied" }] },
-    });
-    const host: Host = {
-      items: [reply, refused], summary: mainSummary("w"),
-      effects: { ...ON, browserSessions: {}, desktopSession: { state: "ready", running: null, queued: [], latestObservation: "obs-2" } },
-    };
-    const app = await openBot(calls, host);
-    await app.waitFor("id:conv-card-c4-run");
-    expect(app.shows("text:✕ Stopped: the device refused a step")).toBe(true);
-    expect(app.shows("text:✓ Stopped: the device refused a step")).toBe(false);
-    expect(app.shows("id:conv-card-c4-run >> text:Type “hi” · The device refused this step")).toBe(true);
-    expect(app.shows("id:conv-card-c4-device-denied")).toBe(true);
-    expect(app.shows("text:You confirmed, but this device blocked the operation. Trying again will not help until the device allows it.")).toBe(true);
-
-    await app.press("id:conv-card-c4-preview");
-    await app.waitFor("id:effects-preview-c4");
-    expect(app.shows("id:effects-preview-c4 >> text:Operate Notepad")).toBe(true);
-    expect(app.shows("id:effects-preview-c4-device-denied")).toBe(true);
-    expect(app.shows("text:Open, remembers the last window for 10 minutes")).toBe(true);
-    expect(app.shows("text:Open, keeps the last page for 10 minutes")).toBe(false);
-  });
-
-  test("a step that failed for another reason is not a device refusal", async () => {
-    const calls: Call[] = [];
-    const failed = card({
-      id: "c5", key: "kc5", phase: "succeeded", deadlineAt: 9,
-      subject: { kind: "desktop", targets: {}, draft: { basedOn: "obs-1", app: "Notepad", steps: [{ op: "type", text: "hi" }] } },
-      run: { outcome: "tool_failed", previewUnavailable: false, steps: [{ index: 0, op: "type", ok: false, code: "tool_failed" }] },
-    });
-    const host: Host = { items: [reply, failed], summary: mainSummary("w"), effects: EMPTY_EFFECTS };
-    const app = await openBot(calls, host);
-    await app.waitFor("id:conv-card-c5-run");
-    expect(app.shows("text:✕ Stopped on a step")).toBe(true);
-    expect(app.shows("id:conv-card-c5-device-denied")).toBe(false);
-  });
-
-  test("Preview StepWalkthrough steps through anchor, trail, screenshots, buttons, and keyboard arrows", async () => {
-    const calls: Call[] = [];
-    const settled = card({
-      phase: "succeeded", deadlineAt: 9,
-      run: {
-        outcome: "ref_unknown", previewUnavailable: false,
-        steps: [
-          { index: 0, op: "open", ok: true, shot: "shot-0" },
-          { index: 1, op: "fill", ok: false, code: "ref_unknown" },
-        ],
-      },
-    });
-    const host: Host = { items: [reply, settled], summary: mainSummary("w"), effects: EMPTY_EFFECTS };
-    const app = await openBot(calls, host);
-    await app.waitFor("id:conv-card-c1-preview");
-    await app.press("id:conv-card-c1-preview");
-    await app.waitFor("id:effects-preview-c1");
-    await app.waitFor("id:effects-preview-c1-shot-0-image");
-
-    // Step 1 anchor (initial state): Done, canonical screenshot, Previous disabled, Next enabled.
-    expect(app.shows("id:effects-preview-c1-trail")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-edge-0-1")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-edge-1-2")).toBe(true);
-    const unvisitedEdgeBg = app.viewStyle("id:effects-preview-c1-edge-0-1")?.backgroundColor;
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 1 of 3")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-semantic >> text:Browser · Open")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-status >> text:✓ Done")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-status")?.label).toBe("Done");
-    expect(app.shows("id:effects-preview-c1-summary >> text:Open https://shop.example.com/cart")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-0")?.selected).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-prev")?.disabled).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-next")?.disabled).toBe(false);
-
-    // Step forward via Next to step 2 (failed, no screenshot, visited edge highlights).
-    await app.press("id:effects-preview-c1-next");
-    await app.waitFor("id:effects-preview-c1-no-shot");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-semantic >> text:Browser · Fill")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-status >> text:✕ Stopped here")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-summary >> text:Type “2” into the “Quantity” text field")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-summary >> text:An element the Bot had not seen")).toBe(true);
-    // At the inspector's default 360 px the badges sit on their own row, clear of Previous and Next (#2839).
-    expect(app.layout("id:inspector")?.width).toBe(360);
-    const status = app.layout("id:effects-preview-c1-status")!;
-    for (const button of ["id:effects-preview-c1-prev", "id:effects-preview-c1-next"]) {
-      const box = app.layout(button)!;
-      const apart = status.x + status.width <= box.x || box.x + box.width <= status.x
-        || status.y + status.height <= box.y || box.y + box.height <= status.y;
-      expect(apart).toBe(true);
-    }
-    expect(app.shows("id:effects-preview-c1-failure")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-shot-0-image")).toBe(false);
-    expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-prev")?.disabled).toBe(false);
-    expect(app.accessibility("id:effects-preview-c1-next")?.disabled).toBe(false);
-    expect(app.viewStyle("id:effects-preview-c1-edge-0-1")?.backgroundColor).not.toBe(unvisitedEdgeBg);
-
-    // Step forward again via Next to step 3 (unrun, Next disabled).
-    await app.press("id:effects-preview-c1-next");
-    await app.waitFor("id:effects-preview-c1-unrun");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 3 of 3")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-semantic >> text:Browser · Click")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-status >> text:○ Not run")).toBe(true);
-    expect(app.shows("id:effects-preview-c1-summary >> text:Click an element")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-2")?.selected).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-prev")?.disabled).toBe(false);
-    expect(app.accessibility("id:effects-preview-c1-next")?.disabled).toBe(true);
-
-    // Step back via Previous to step 2.
-    await app.press("id:effects-preview-c1-prev");
-    await app.waitFor("id:effects-preview-c1-no-shot");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
-
-    // Direct trail selection: jump straight to step 3, then back to step 1.
-    await app.press("id:effects-preview-c1-step-2");
-    await app.waitFor("id:effects-preview-c1-unrun");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 3 of 3")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-2")?.selected).toBe(true);
-
-    await app.press("id:effects-preview-c1-step-0");
-    await app.waitFor("id:effects-preview-c1-shot-0-image");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 1 of 3")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-0")?.selected).toBe(true);
-
-    // Keyboard navigation on the focused trail tab: Shift-Tab past Next reaches the trail tab list.
-    await app.keyboard.press("shift+tab");
-    await app.keyboard.press("shift+tab");
-    await app.keyboard.press("right");
-    await app.waitFor("id:effects-preview-c1-no-shot");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
-
-    await app.keyboard.press("right");
-    await app.waitFor("id:effects-preview-c1-unrun");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 3 of 3")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-2")?.selected).toBe(true);
-
-    await app.keyboard.press("left");
-    await app.waitFor("id:effects-preview-c1-no-shot");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 2 of 3")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-1")?.selected).toBe(true);
-
-    await app.keyboard.press("left");
-    await app.waitFor("id:effects-preview-c1-shot-0-image");
-    expect(app.shows("id:effects-preview-c1-anchor >> text:Step 1 of 3")).toBe(true);
-    expect(app.accessibility("id:effects-preview-c1-step-0")?.selected).toBe(true);
   });
 
   test("Settings › Browser and computer: two switches, the programs' state with Try again, and the macOS permission list", async () => {
@@ -368,7 +206,7 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
       items: [], summary: mainSummary("w"),
       effects: {
         settings: { browser: true, desktop: true }, tools: { browser: "failed", desktop: "ready" },
-        browserSessions: {}, desktopSession: { state: "ready", running: "c9", queued: ["c10"], latestObservation: null },
+        browserSessions: {}, desktopSession: { state: "ready", running: "c9", queued: ["c10"], queueReason: null }, threadPreviews: {},
       },
       answer: (method, params) => {
         if (method === "effects.retryInstall") {
@@ -433,35 +271,81 @@ describe("External operations (#2714, ADR-058, DESIGN.md §26)", () => {
     expect(app.shows("text:Running an operation, 1 waiting")).toBe(true);
   });
 
-  test("a computer run macOS stopped for permission offers System Settings on the card; Preview explains a missing screenshot", async () => {
+  test("Preview explains a computer step without a screenshot and offers Screen Recording", async () => {
     const calls: Call[] = [];
-    const blocked = card({
-      id: "c6", key: "kc6", phase: "succeeded", deadlineAt: 9,
-      subject: { kind: "desktop", targets: {}, draft: { basedOn: "fresh", app: "TextEdit", steps: [{ op: "observe" }] } },
-      run: { outcome: "needs_permission", previewUnavailable: false, steps: [{ index: 0, op: "observe", ok: false, code: "needs_permission" }] },
-    });
+    const thread = mainId("w");
     const host: Host = {
-      items: [reply, blocked], summary: mainSummary("w"), effects: EMPTY_EFFECTS,
+      items: [reply], summary: mainSummary("w"),
+      effects: {
+        ...EMPTY_EFFECTS,
+        threadPreviews: {
+          [thread]: [{ id: "p3", kind: "desktop", botId: "w", threadId: thread, turnId: "t1", tool: "cua_click", target: "TextEdit", ok: true, at: 1 }],
+        },
+      },
       answer: (method, params) => {
-        if (method === "shell.computerAccess") return { accessibility: false, screenRecording: false };
-        if (method === "shell.requestComputerAccess") return { accessibility: params.kind === "accessibility", screenRecording: false };
+        if (method === "shell.computerAccess") return { accessibility: true, screenRecording: false };
+        if (method === "shell.requestComputerAccess") return { accessibility: true, screenRecording: params.kind === "screenRecording" };
         return null;
       },
     };
     const app = await openBot(calls, host);
-    await app.waitFor("id:conv-card-c6-needs-permission");
-    expect(app.shows("text:This app needs your OK to control the computer.")).toBe(true);
-    expect(app.shows("id:conv-card-c6-run >> text:Look at the window · This app is not allowed to control the computer yet")).toBe(true);
-    await app.press("id:conv-card-c6-open-access");
-    await app.waitUntil(() => sent(calls, "shell.requestComputerAccess").length === 1);
-    expect(sent(calls, "shell.requestComputerAccess")).toEqual([{ kind: "accessibility" }]);
-
-    await app.press("id:conv-card-c6-preview");
-    await app.waitFor("id:effects-preview-c6-no-shot");
-    await app.waitFor("id:effects-preview-c6-allow-screen");
+    await app.keyboard.press("mod+alt+3");
+    await app.waitFor("id:effects-preview-p3-allow-screen");
     expect(app.shows("text:No screenshot: allow Screen Recording so Preview can show one.")).toBe(true);
-    await app.press("id:effects-preview-c6-allow-screen");
-    await app.waitUntil(() => sent(calls, "shell.requestComputerAccess").length === 2);
-    expect(sent(calls, "shell.requestComputerAccess").at(-1)).toEqual({ kind: "screenRecording" });
+    await app.press("id:effects-preview-p3-allow-screen");
+    await app.waitUntil(() => sent(calls, "shell.requestComputerAccess").length === 1);
+    expect(sent(calls, "shell.requestComputerAccess")).toEqual([{ kind: "screenRecording" }]);
+    await app.waitUntil(() => !app.shows("id:effects-preview-p3-no-shot"));
+  });
+
+  test("a webhook push watch card shows its endpoint and push disclaimer without window or a fabricated reading (ADR-063 O3)", async () => {
+    const calls: Call[] = [];
+    const pushCard = card({
+      id: "cw1",
+      key: "kcw1",
+      summary: "Alert when a payout exceeds 1,000 USD",
+      subject: {
+        kind: "watch",
+        action: "watch_create",
+        watchId: "w-push",
+        source: { label: "Stripe payout", unit: "USD" },
+        config: {
+          title: "Payout above 1000",
+          source: { id: "stripe-hook", params: { account: "acct_1" } },
+          condition: { op: "gt", value: 1000 },
+          sustain: 1,
+          cooldown: "1h",
+        },
+        preview: {
+          pushPath: "/v1/push/stripe-hook",
+          vendor: "stripe",
+          usage: {
+            checksPerDay: 0,
+            hitsPerDayMax: 0,
+            alarmsPerDay: 0,
+            rowWritesPerDay: 0,
+            durableObjectRequestsPerDay: 0,
+            pushWatchCount: 1,
+            share: { durableObjectRowWrites: 0, durableObjectRequests: 0 },
+            warn: false,
+          },
+        },
+      },
+    });
+    const host: Host = {
+      items: [reply, pushCard],
+      effects: EMPTY_EFFECTS,
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+    };
+    const app = await openBot(calls, host);
+    await app.waitFor("id:conv-card-cw1-watch");
+    expect(app.shows("text:Create a watch")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Payout above 1000")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Stripe payout (account acct_1)")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Above 1,000 USD")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:On each push from the source")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:Webhook push from stripe to /v1/push/stripe-hook")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:1 webhook watch active (event-driven; excluded from the pull estimate).")).toBe(true);
+    expect(app.shows("id:conv-card-cw1-watch >> text:When")).toBe(false);
   });
 });

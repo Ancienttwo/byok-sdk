@@ -25,7 +25,7 @@ const input = (key: string, request = 'Hello'): Command => ({ kind: 'input', thr
 const message = (turnId: string, taskId: string, body: string): Command =>
   ({ kind: 'message', turnId, message: { taskId, payload: { body, messageId: 'm1', contentHash: `sha256:${body}`, contentType: 'text/markdown' } } });
 const outcome: Command = { kind: 'outcome', turnId: 't1', taskId: 'task-1',
-  document: { confirmable_action: [{ action: 'send_message', summary: 'Send', draft: { text: 'hello' } }] } };
+  document: { ask_user: { question: 'Proceed?', answerKind: 'text' } } };
 const team = (revision: number, ...bots: Array<{ id: string; persona?: string; mainBot?: boolean }>): Command => ({ kind: 'team_snapshot',
   snapshot: { revision, bots: bots.map(bot => ({ name: bot.id, role: 'Helper', persona: '', model: 'default', mainBot: false, ...bot })) } });
 
@@ -134,7 +134,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H store on real Postgres (#793 D2a)
     it('builds the command ports from the Host config of the commit\'s scope: a snapshot Bot runs on that scope\'s device', async () => {
       const devices = new Map<string, string>();
       const perScope = new HostedCollaborationStore(opened!.pool, store().schema,
-        { host: async scope => ({ models: { default: template(devices.get(scope)!, 'main') }, readOnlyToolsets: [] }) });
+        { host: async scope => ({ models: { default: template(devices.get(scope)!, 'main') } }) });
       const snapshot: Command = { kind: 'team_snapshot', snapshot: { revision: 2, bots: [
         { id: 'main', name: 'main', role: 'Team owner', persona: '', model: 'default', mainBot: true },
         { id: 'b2', name: 'b2', role: 'Helper', persona: '', model: 'default', mainBot: false }] } };
@@ -171,18 +171,18 @@ describe.skipIf(POSTGRES_URL === undefined)('H store on real Postgres (#793 D2a)
   it('refuses a scope row of an older store version under the lock, and writes nothing', async () => {
     const h = await hosted();
     await h.commit({ scope: h.scope, commandId: 'i1', command: input('k1') });
-    await opened!.pool.query(`UPDATE "${store().schema}".scope SET state_version = 2 WHERE scope = $1`, [JSON.stringify(h.scope)]);
+    await opened!.pool.query(`UPDATE "${store().schema}".scope SET state_version = 7 WHERE scope = $1`, [JSON.stringify(h.scope)]);
     const before = await h.stored();
     await expect(h.commit({ scope: h.scope, commandId: 'i2', command: input('k2') })).rejects.toBeInstanceOf(HostedStoreVersionError);
-    await expect(h.commit({ scope: h.scope, commandId: 'i1', command: input('k1') })).rejects.toThrow('Unsupported hosted collaboration store version 2');
+    await expect(h.commit({ scope: h.scope, commandId: 'i1', command: input('k1') })).rejects.toMatchObject({ version: 7 });
     await expect(h.state()).rejects.toBeInstanceOf(HostedStoreVersionError);
     expect(await h.stored()).toBe(before);
   });
 
   it('refuses a projection that another value already holds, and leaves every row unchanged', async () => {
-    const h = await hosted(), card = hash(['task-1', 'confirmable_action', 0]);
+    const h = await hosted(), question = hash(['task-1', 'ask_user']);
     await opened!.pool.query(`INSERT INTO "${store().schema}".outbox (scope, key, ordinal, kind, body) VALUES ($1, $2, 0, 'projection', '{"other":true}')`,
-      [JSON.stringify(h.scope), JSON.stringify(`card:${card}`)]);
+      [JSON.stringify(h.scope), JSON.stringify(`question:${question}`)]);
     const before = await h.stored();
     await expect(h.commit({ scope: h.scope, commandId: 'task-1', command: outcome })).rejects.toThrow('Projection identity conflict');
     expect(await h.stored()).toBe(before);
@@ -222,10 +222,10 @@ describe.skipIf(POSTGRES_URL === undefined)('H store on real Postgres (#793 D2a)
   });
 
   it('stores the outbox row of a projection once, and a replay writes nothing', async () => {
-    const h = await hosted(), card = hash(['task-1', 'confirmable_action', 0]);
+    const h = await hosted(), question = hash(['task-1', 'ask_user']);
     const first = await h.commit({ scope: h.scope, commandId: 'task-1', command: outcome });
     const rows = await opened!.pool.query(`SELECT key, ordinal::text, kind, body::text FROM "${store().schema}".outbox WHERE scope = $1`, [JSON.stringify(h.scope)]);
-    expect(rows.rows).toEqual([{ key: JSON.stringify(`card:${card}`), ordinal: '0', kind: 'projection', body: expect.stringContaining('"hello"') }]);
+    expect(rows.rows).toEqual([{ key: JSON.stringify(`question:${question}`), ordinal: '0', kind: 'projection', body: expect.stringContaining('"Proceed?"') }]);
     const stored = await h.stored();
     expect(await h.commit({ scope: h.scope, commandId: 'task-1', command: outcome })).toEqual(first);
     expect(await h.stored()).toBe(stored);
@@ -269,7 +269,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H store on real Postgres (#793 D2a)
     expect(state.audit.slice(-lines.length)).toEqual(lines);
     expect(Object.keys(state.questions)).toEqual(['q1', ...ids]);
     // The dump, which the "writes nothing" checks compare, lists the entries in position order too.
-    const entries = (JSON.parse(await store().dump(scope)) as string[][][])[2]!.filter(row => row[0] === 'audit').map(row => Number(row[2]));
+    const entries = (JSON.parse(await store().dump(scope)) as string[][][])[4]!.filter(row => row[0] === 'audit').map(row => Number(row[2]));
     expect(entries).toEqual(entries.map((_, i) => i));
   });
 

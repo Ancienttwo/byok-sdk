@@ -15,17 +15,19 @@ import { createSessionKernel } from '../../vendor/oar/3a62375/shared/session-ker
 import { freshTestAgentRef, testAgentHomeDeps } from './fixtures/test-agent';
 import { testScratchOwner } from './fixtures/execution-scratch';
 import { describe, expect, it, vi } from 'vitest';
-import { createEnvelope, type Envelope, type RequestOrigin } from '@byok-sdk/protocol';
+import { createEnvelope, type Envelope } from '@byok-sdk/protocol';
 import { APPROVAL_REQUIRES_HOST, ApprovalRegistry, ApprovalRequiresHostError } from '../daemon/approvals';
 import { connectControlClient } from '../daemon/control-client';
 import { ControlError } from '../daemon/control-protocol';
 import type { BlobResolver } from '../daemon/blob-client';
 import { TaskRunner, type TaskRunnerDeps } from '../daemon/task-runner';
+import { McpToolsetRegistry } from '../daemon/toolset-registry';
+import { McpStdioClient } from '../mcp/client';
 import { StubRuntimeAdapter } from './fixtures/stub-adapter';
 import { testHarnesses, testIngressBudget, acceptClaimSettlement } from './fixtures/activity-ingress';
 import { FRESH_OFFER, freshOfferEgressDeps, resumeSession } from './fixtures/fresh-offer';
 import { advertiseEveryDeviceFlag } from './support/advertised-capabilities';
-import type { RuntimeAdapter, RuntimeAdapterPrepareInput, RuntimeAdapterPrepareResult, RuntimeCapabilities, RuntimeOperationStartInput } from '../types';
+import { freezeRuntimeAdapterDescriptor, type RuntimeAdapter, type RuntimeAdapterPrepareInput, type RuntimeAdapterPrepareResult, type RuntimeCapabilities, type RuntimeOperationStartInput } from '../types';
 import { parseToolAuthorizationPolicy, toolAuthorizationResolver, type ToolAuthorizationDecision, type ToolAuthorizationResolver, type ToolAuthorizationTask, type ToolReminder } from '../tool-authorization';
 
 const unusedBlobClient: BlobResolver = {
@@ -48,7 +50,9 @@ class GateCapturingAdapter extends StubRuntimeAdapter {
 const AUTO_CAPABLE: RuntimeCapabilities = { steer: true, resume: true, approvalInteractive: false, mcpToolsets: true, toolAuthorizationAuto: true };
 const NO_AUTO: RuntimeCapabilities = { steer: true, resume: true, approvalInteractive: false, mcpToolsets: true };
 
-function makeRunner(adapter: RuntimeAdapter, sent: Envelope[], extra: Partial<Pick<TaskRunnerDeps, 'toolAuthorization' | 'onToolReminder' | 'onToolAuthorizationDecision' | 'approvalTimeoutMs'>> = {}) {
+function makeRunner(adapter: RuntimeAdapter, sent: Envelope[], extra: Partial<Pick<TaskRunnerDeps,
+  'toolAuthorization' | 'onToolReminder' | 'onToolAuthorizationDecision' | 'approvalTimeoutMs'
+  | 'getMcpToolsetSnapshot' | 'readerToolsetDefaults' | 'resolveOfferOptions'>> = {}) {
   const approvalRegistry = new ApprovalRegistry();
   const runner = new TaskRunner({ advertisedHarnesses() { return testHarnesses(this.adapters); },
     advertisedCapabilities: advertiseEveryDeviceFlag, ...freshOfferEgressDeps(), getIngressBudget: testIngressBudget, awaitClaimSettlement: acceptClaimSettlement, scratchRoot: testScratchOwner(),
@@ -57,8 +61,8 @@ function makeRunner(adapter: RuntimeAdapter, sent: Envelope[], extra: Partial<Pi
   });
   return { runner, approvalRegistry };
 }
-async function offer(runner: TaskRunner, taskId: string, origin?: RequestOrigin): Promise<void> {
-  await runner.handleEnvelope(createEnvelope('task.offer', { target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'do work' }, { taskId, seq: 1 }), origin);
+async function offer(runner: TaskRunner, taskId: string): Promise<void> {
+  await runner.handleEnvelope(createEnvelope('task.offer', { target: { lane: 'auto' }, agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'do work' }, { taskId, seq: 1 }));
 }
 const plainDecline = (sent: Envelope[]) => {
   const decline = sent.find(e => e.type === 'task.decline');
@@ -81,8 +85,11 @@ describe('daemon tool authorization', () => {
     await expect(input.toolAuthorization!.authorize({
       toolCallId: 'ask', toolName: 'bash', input: { command: 'sudo true' }, cwd: input.manifest.workspace.workspaceDir,
     })).resolves.toMatchObject({
-      decision: 'deny', code: 'tool_authorization_denied', reason: expect.stringMatching(/^cloud_confirmation_unavailable:/),
+      decision: 'deny', code: 'tool_authorization_denied', reason: expect.any(String),
     });
+    // Host MCP asks and Daemon.requestToolAuthorization reach the same approval path and are refused there.
+    await expect(runner.requestApproval('non-interactive-auto', 'Authorize MCP tool effects/visit?', undefined, 'tool-authorization'))
+      .resolves.toEqual({ approved: false, reason: expect.any(String) });
     expect(approvalRegistry.list()).toEqual([]);
     expect(sent.some(event => event.type === 'task.await_approval')).toBe(false);
     expect(decisions).toEqual([expect.objectContaining({ decision: 'deny', code: 'tool_authorization_denied', toolCallId: 'ask' })]);
@@ -317,17 +324,59 @@ describe('daemon tool authorization', () => {
     expect(plainDecline(sent)).toMatchObject({ code: 'tool_authorization_unsupported', reason: expect.stringMatching(/^runtime pi /) });
   });
 
-  it('declines a trusted cloud-origin offer on a runtime without read-only enforcement before claim', async () => {
-    const adapter = new GateCapturingAdapter(NO_AUTO, 'codex');
+  it.each([
+    { reader: true }, { reader: false },
+  ])('mediates direct MCP tools (reader=$reader)', async ({ reader }) => {
+    const adapter = new GateCapturingAdapter(AUTO_CAPABLE);
+    Object.defineProperty(adapter, 'descriptor', { value: freezeRuntimeAdapterDescriptor({
+      ...adapter.descriptor, mcpLoopbackGateway: true,
+    }) });
+    const spec = { command: process.execPath, args: [path.join(import.meta.dirname, 'fixtures', 'mcp-fixture-server.mjs')] };
+    const registry = new McpToolsetRegistry(undefined, {
+      docs: { mcpServers: { docs: { ...spec, approveTools: ['find_leads'] } } },
+      'agent-browser': { mcpServers: { 'agent-browser': spec } },
+      'cua-driver': { mcpServers: { 'cua-driver': spec } },
+    });
     const sent: Envelope[] = [];
-    const resolver = vi.fn<ToolAuthorizationResolver>(() => ({ default: 'all' }));
-    const { runner } = makeRunner(adapter, sent, { toolAuthorization: resolver });
-    await offer(runner, 'cloud-unsupported', 'cloud');
-
-    expect(resolver).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'cloud-unsupported', origin: 'cloud' }));
-    expect(adapter.inputs).toEqual([]);
-    expect(sent.some(event => event.type === 'task.claim')).toBe(false);
-    expect(plainDecline(sent)).toMatchObject({ code: 'cloud_runtime_enforcement_unsupported', retryable: false });
+    const resolveOfferOptions = vi.fn<NonNullable<TaskRunnerDeps['resolveOfferOptions']>>(() => ({
+      mcpToolRules: [{ server: 'docs', tool: 'find_leads', access: 'read' }],
+    }));
+    const { runner, approvalRegistry } = makeRunner(adapter, sent, {
+      getMcpToolsetSnapshot: () => registry.snapshot(),
+      readerToolsetDefaults: ['agent-browser', 'cua-driver'],
+      ...(reader ? { resolveOfferOptions } : {}),
+    });
+    const taskId = 'direct-mcp';
+    try {
+      const payload = {
+        target: { lane: 'harness', harnessId: 'pi', selection: { mode: 'device-default' } },
+        agentRef: freshTestAgentRef(), ...FRESH_OFFER, instruction: 'read docs',
+        ...(reader ? { homeAccess: 'memory-reader' as const } : {}),
+      } as const;
+      await runner.handleEnvelope(createEnvelope('task.offer', { ...payload, requiredToolsets: ['docs'] }, { taskId, seq: 2 }));
+      if (reader) expect(resolveOfferOptions).toHaveBeenCalledWith(expect.objectContaining({ taskId }));
+      expect(sent.filter(e => e.type === 'task.decline' || e.type === 'task.fail')).toEqual([]);
+      const servers = adapter.inputs[0]!.mcpServers!;
+      expect(Object.keys(servers).sort()).toEqual(reader ? ['agent-browser', 'cua-driver', 'docs'] : ['docs']);
+      const client = new McpStdioClient(servers.docs!, { env: {} });
+      try {
+        await client.connect();
+        expect((await client.listTools()).map(tool => tool.name)).toEqual(['find_leads', 'echo']);
+        await expect(client.callTool('find_leads', { query: 'fixture' })).resolves.toMatchObject({
+          content: [{ type: 'text', text: expect.stringContaining('fixture') }],
+        });
+        const unclassified = client.callTool('echo', { text: 'unclassified' });
+        await vi.waitFor(() => expect(approvalRegistry.list()).toHaveLength(1));
+        approvalRegistry.resolve(approvalRegistry.list()[0]!.approvalId, 'approve', undefined, 'in-process');
+        await expect(unclassified).resolves.toMatchObject({
+          content: [{ type: 'text', text: expect.stringContaining('unclassified') }],
+        });
+      } finally {
+        await client.close();
+      }
+    } finally {
+      await runner.handleEnvelope(createEnvelope('task.cancel', {}, { taskId, seq: 3 }));
+    }
   });
 
   it('all uses the same rule precedence: ask reminds, allow suppresses, floor still reminds', async () => {

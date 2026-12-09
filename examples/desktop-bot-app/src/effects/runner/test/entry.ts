@@ -7,5 +7,6 @@ import { runEffectsRunner } from '../main.ts';
 
 const [command, ...rest] = process.argv.slice(2);
 if (command !== EFFECTS_RUNNER_COMMAND) process.exit(64);
-const code = await runEffectsRunner(rest);
+const toolTimeoutMs = process.env.BYOK_TEST_TOOL_TIMEOUT_MS;
+const code = await runEffectsRunner(rest, toolTimeoutMs === undefined ? {} : { toolTimeoutMs: Number(toolTimeoutMs) });
 process.stdout.write('', () => process.exit(code));

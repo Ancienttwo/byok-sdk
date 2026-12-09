@@ -9,8 +9,8 @@ publish = false
 
 [dependencies]
 byok-shell = { path = "../../../native/byok-shell" }
-nsh-core = "=0.8.1"
-nsh-updater = "=0.8.1"
+nsh-core = "=0.9.0"
+nsh-updater = "=0.9.0"
 flate2 = "1"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -30,5 +30,8 @@ plist = "1"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
+[build-dependencies]
+serde_json = "1"
+
 [dev-dependencies]
-nsh-core = { version = "=0.8.1", features = ["declarations"] }
+nsh-core = { version = "=0.9.0", features = ["declarations"] }

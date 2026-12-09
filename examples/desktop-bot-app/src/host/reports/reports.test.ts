@@ -883,6 +883,8 @@ describe('the default number evidence', () => {
     expect(kpis).toContainEqual({ value: 1.23, unit: 'percent' });
     expect(kpis).toContainEqual({ value: 0.3, unit: 'plain' });
     expect(kpis).not.toContainEqual({ value: 0.3, unit: 'percent' });
+    expect(financeEvidence(fixture('trailing and nine-month comparison in trillions').item as FinanceItem))
+      .toContainEqual({ value: 1.5 * 1e12, unit: 'plain' });
     // Every cell, both axes and the reference of a sensitivity grid are shown, so each is evidence.
     const grid = financeEvidence(fixture('valuation sensitivity').item as FinanceItem);
     for (const shown of [{ value: 48.3, unit: 'plain' }, { value: 8.5, unit: 'percent' }, { value: 2.5, unit: 'percent' }, { value: 41.85, unit: 'plain' }]) {
@@ -948,14 +950,14 @@ describe('the store\'s reports table', () => {
     expect(store.reports(WRITER.id)).toMatchObject([{ id: 'r1', threadId: mainThreadId(WRITER.id), anchor: 1, rev: 1 }]);
   });
 
-  it('refuses a store of schema 12 and says to start fresh', async () => {
+  it('refuses a store of schema 13 and says to start fresh', async () => {
     const { file, close } = await openStore();
     close();
     const old = new DatabaseSync(file);
-    old.exec(`DROP TABLE inbound_mcp_keys; DROP TABLE inbound_mcp_calls; UPDATE meta SET value = 12 WHERE key = 'schema';`);
+    old.exec(`UPDATE meta SET value = 13 WHERE key = 'schema';`);
     old.close();
     expect(() => HostStore.open(file)).toThrow(StoreFormatError);
-    expect(() => HostStore.open(file)).toThrow(/schema 12; this Host reads only schema 13\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/schema 13; this Host reads only schema 14\. Start fresh/);
   });
 
   it('refuses a stored report that is not an L1 payload under its own id', async () => {

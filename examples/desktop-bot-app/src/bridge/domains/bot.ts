@@ -40,8 +40,8 @@ export interface BotResourceView extends BotResource {
 }
 
 /**
- * A Bot's resources (#2713). `supported` is whether the Bot's model can take them: only a runtime that enforces a file
- * scope can (Pi), so on another model the list is shown but the Bot cannot use it and nothing can be added.
+ * A Bot's resources (#2713, ADR-043 revised). `supported` is whether the Bot's model runtime accepts reader resource
+ * folders, so on another model the list is shown but the Bot cannot use it and nothing can be added.
  */
 export interface BotResourcesView {
   readonly supported: boolean;
@@ -78,7 +78,8 @@ export interface BotMethods {
   /** Archives a Bot for good. */
   'bot.archive': { params: { id: string }; result: null };
   /** One Bot's memory: `MEMORY.md` against its limit, its notes and its last dream. Read-only; an unknown Bot is refused. */
-  'bot.memory': { params: { botId: string }; result: BotMemory };
+  /** The Bot's memory files; with `note` (a name `notes.files` lists) also that note's text, for the memory tab. */
+  'bot.memory': { params: { botId: string; note?: string }; result: BotMemory };
   /**
    * Shell only (#2704): the absolute path of the Bot's `MEMORY.md`, for `shell.openMemory`. Refused for an unknown Bot
    * and when `MEMORY.md` is not a regular file.

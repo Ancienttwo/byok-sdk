@@ -5,6 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 import { createByokServer } from '@byok-sdk/server';
 import { enqueue, hash, HostLedger, type LedgerState } from '@byok-sdk/server/execution-core';
 import { template } from './k4-fixtures.test-support';
+import { testProviderOptions } from './provider-options.test-support';
 import { BotCollaboration, type BotOptions } from './host';
 import { addTurn, stateOf, type CollaborationState, type Turn } from './model';
 import { batchRequest, COALESCE_DEFAULTS, coalescePolicy, sealBatchForCancel, sealDueBatches, type CoalescePolicy } from './coalesce';
@@ -45,7 +46,7 @@ async function host(options: Partial<BotOptions>, name: string) {
   const ledger = new HostLedger(path.join(root, `${name}.sqlite`), 'coalesce-test', botLedgerOptions);
   const server = createByokServer({ productId: 'coalesce-test', storage: { kind: 'sqlite', path: path.join(root, `${name}-server.sqlite`) }, wake: { consume: async () => {} } });
   closers.push(() => ledger.close(), () => server.close());
-  const bot = new BotCollaboration(server, ledger, { botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
+  const bot = new BotCollaboration(server, ledger, { ...testProviderOptions(), botId: 'main', execution: template('device'), connector: { start: () => {} }, ...options });
   closers.push(() => bot.close());
   return { bot, ledger };
 }
@@ -89,7 +90,7 @@ it('without a policy keeps the K8a state change byte for byte (S1)', () => {
     // The K8a input transaction, verbatim.
     const id = idOf(key), old = legacy.turns[id];
     if (old && old.request !== request) throw new Error('Input identity conflict');
-    legacy.budgets[id] ??= { continuation: 0, delegation: 0, thread: 0 };
+    legacy.budgets[id] ??= { continuation: 0, thread: 0, threadMessage: 0, spentDurationMs: 0, spentCost: 0 };
     addTurn(legacy, { id, root: id, source: 'user', request, botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner' });
   }
   expect(JSON.stringify(state)).toBe(JSON.stringify(legacy));
@@ -103,7 +104,7 @@ it('without a policy keeps the K8a state change byte for byte (S1)', () => {
 it('takes the first input of an idle Bot at once, with the same Turn id and Request (S2)', () => {
   const state = team(), id = idOf('a');
   expect(admitUserInput(state, owner('a', 'hello'), POLICY, 1000)).toBe(id);
-  expect(state.turns[id]).toEqual({ id, root: id, source: 'user', request: 'hello', botId: 'main', threadId: mainThreadId('main'), hop: 0, authority: 'owner', inputIds: [id], status: 'queued' });
+  expect(state.turns[id]).toEqual({ id, root: id, source: 'user', request: 'hello', botId: 'main', threadId: mainThreadId('main'), ordinal: 1, hop: 0, authority: 'owner', inputIds: [id], status: 'queued' });
   expect(state.inputs![id]).toEqual({ id, key: 'a', botId: 'main', threadId: mainThreadId('main'), request: 'hello', sender: 'owner', authority: 'owner', bytes: 5, receivedAt: 1000, batchId: id });
   expect(state.inputBatches![id]).toEqual({ id, botId: 'main', threadId: mainThreadId('main'), key: expect.any(String), inputIds: [id], bytes: 5,
     openedAt: 1000, sealAt: 11_000, state: 'sealed', sealReason: 'idle' });

@@ -37,6 +37,11 @@ message per line; the Host writes diagnostics to stderr only.
 - `hello` is the first call. Shell and Host ship in one app version, so `BRIDGE_VERSION`
   must match exactly: the Host replies `bridge_version_mismatch` and exits 1, and the
   shell kills a Host that answers with another version. There is no negotiation.
+  In this repository the version moves at most once per release: the first bridge
+  change after a release sets `BRIDGE_VERSION` and the shell's
+  `EXPECTED_BRIDGE_VERSION` to that release's version plus one, and later changes
+  keep it (`scripts/ci/check-bridge-version.mjs`). Test hosts echo the shell's
+  `hello` version instead of naming a number.
 - The shell forwards a UI call to the Host only for the contract's `rendererMethods`.
   `hello` and `shutdown` are the shell's alone. Methods in `mainMethods` (login item,
   pickers, `keys.*`, `shell.*`) are answered by the shell and never reach the Host.
@@ -116,11 +121,11 @@ restarting with its reason, stopped or failed. While the Host is stopped, the wi
 offers the recovery actions that `native/byok-shell/src/recovery.rs` runs (#1499 D3, D4):
 - diagnostics export;
 - restoring the complete update snapshot of this version (only while the Host is stopped);
-- start fresh, after a store the precheck refused or a device enrollment the embedded
-  server refused (any refusal but `store_not_bound`). Start fresh moves the SDK store,
+- start fresh, after a store precheck or embedded pairing refusal. Start fresh moves the SDK store,
   the Host stores with their snapshots, and the Agent homes aside. It then clears the
-  old device enrollment through the Host executable (`src/host/recovery.ts`). A
-  refused clear moves everything back.
+  old device enrollment through the Host executable (`src/host/recovery.ts`). After
+  `store_not_bound`, the action explicitly clears the other store's OS enrollment
+  so the next launch can pair. A refused clear moves everything back.
 
 The shell runs one action at a time. Each action stops the Host first and relaunches the app
 afterwards, after a failure too. Nothing deletes a store. A Host

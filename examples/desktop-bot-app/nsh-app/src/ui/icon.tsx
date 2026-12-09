@@ -2,7 +2,9 @@ import { Image, type ImageAsset } from "nsh";
 import { cn, Foreground } from "./utils.tsx";
 import activitySvg from "../../assets/icons/activity.svg";
 import archiveSvg from "../../assets/icons/archive.svg";
+import arrowDownSvg from "../../assets/icons/arrow-down.svg";
 import arrowUpSvg from "../../assets/icons/arrow-up.svg";
+import badgeCheckSvg from "../../assets/icons/badge-check.svg";
 import blocksSvg from "../../assets/icons/blocks.svg";
 import boldSvg from "../../assets/icons/bold.svg";
 import checkSvg from "../../assets/icons/check.svg";
@@ -37,6 +39,7 @@ import layoutDashboardSvg from "../../assets/icons/layout-dashboard.svg";
 import layoutGridSvg from "../../assets/icons/layout-grid.svg";
 import libraryBigSvg from "../../assets/icons/library-big.svg";
 import listChecksSvg from "../../assets/icons/list-checks.svg";
+import mailSvg from "../../assets/icons/mail.svg";
 import loaderCircleSvg from "../../assets/icons/loader-circle.svg";
 import lockSvg from "../../assets/icons/lock.svg";
 import maximize2Svg from "../../assets/icons/maximize-2.svg";
@@ -46,6 +49,7 @@ import minimize2Svg from "../../assets/icons/minimize-2.svg";
 import minusSvg from "../../assets/icons/minus.svg";
 import monitorSvg from "../../assets/icons/monitor.svg";
 import moonSvg from "../../assets/icons/moon.svg";
+import paletteSvg from "../../assets/icons/palette.svg";
 import panelLeftSvg from "../../assets/icons/panel-left.svg";
 import panelRightSvg from "../../assets/icons/panel-right.svg";
 import pencilSvg from "../../assets/icons/pencil.svg";
@@ -61,6 +65,7 @@ import sparklesSvg from "../../assets/icons/sparkles.svg";
 import squareSvg from "../../assets/icons/square.svg";
 import squarePenSvg from "../../assets/icons/square-pen.svg";
 import sunSvg from "../../assets/icons/sun.svg";
+import replySvg from "../../assets/icons/reply.svg";
 import trash2Svg from "../../assets/icons/trash-2.svg";
 import triangleAlertSvg from "../../assets/icons/triangle-alert.svg";
 import userRoundSvg from "../../assets/icons/user-round.svg";
@@ -74,7 +79,9 @@ import xSvg from "../../assets/icons/x.svg";
 export type IconName =
   | "activity"
   | "archive"
+  | "arrow-down"
   | "arrow-up"
+  | "badge-check"
   | "blocks"
   | "bold"
   | "check"
@@ -109,6 +116,7 @@ export type IconName =
   | "layout-grid"
   | "library-big"
   | "list-checks"
+  | "mail"
   | "loader-circle"
   | "lock"
   | "maximize-2"
@@ -118,6 +126,7 @@ export type IconName =
   | "minus"
   | "monitor"
   | "moon"
+  | "palette"
   | "panel-left"
   | "panel-right"
   | "pencil"
@@ -133,6 +142,7 @@ export type IconName =
   | "square"
   | "square-pen"
   | "sun"
+  | "reply"
   | "trash-2"
   | "triangle-alert"
   | "user-round"
@@ -142,7 +152,9 @@ export type IconName =
 const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "activity": activitySvg,
   "archive": archiveSvg,
+  "arrow-down": arrowDownSvg,
   "arrow-up": arrowUpSvg,
+  "badge-check": badgeCheckSvg,
   "blocks": blocksSvg,
   "bold": boldSvg,
   "check": checkSvg,
@@ -177,6 +189,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "layout-grid": layoutGridSvg,
   "library-big": libraryBigSvg,
   "list-checks": listChecksSvg,
+  "mail": mailSvg,
   "loader-circle": loaderCircleSvg,
   "lock": lockSvg,
   "maximize-2": maximize2Svg,
@@ -186,6 +199,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "minus": minusSvg,
   "monitor": monitorSvg,
   "moon": moonSvg,
+  "palette": paletteSvg,
   "panel-left": panelLeftSvg,
   "panel-right": panelRightSvg,
   "pencil": pencilSvg,
@@ -201,6 +215,7 @@ const ICONS: Readonly<Record<IconName, ImageAsset>> = {
   "square": squareSvg,
   "square-pen": squarePenSvg,
   "sun": sunSvg,
+  "reply": replySvg,
   "trash-2": trash2Svg,
   "triangle-alert": triangleAlertSvg,
   "user-round": userRoundSvg,

@@ -8,12 +8,12 @@ import { Spinner } from "../../ui/index.ts";
  * Host passes by id (`effects.shot`) and never decodes. It is the one `Image` that shows bytes from the Host; a model,
  * page or Markdown image never reaches it. It keeps the PNG's aspect ratio in the width it is given.
  */
-export function EffectShot(props: { id: string; step: number; testID: string }) {
+export function EffectShot(props: { id: string; label: string; testID: string }) {
   const shot = resource(
     () => props.id,
     async (id) => await readEffectShot(id),
   );
-  const label = () => t("effects.preview.shot", { step: String(props.step + 1) });
+  const label = () => props.label;
   return (
     <View testID={props.testID} class="w-full">
       <If when={shot.loading() && shot() === undefined}>

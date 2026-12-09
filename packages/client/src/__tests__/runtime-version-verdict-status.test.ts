@@ -28,7 +28,7 @@ const UNSUPPORTED = { installedVersion: '2.1.100', requiredVersion: '2.1.336' };
 const adapters = () => [
   new StubRuntimeAdapter('pi', { kind: 'available', version: '1.8.0', versionVerdict: ALLOW }),
   new StubRuntimeAdapter('claude', { kind: 'refused', reason: 'version_unsupported', unsupportedVersion: UNSUPPORTED }),
-  new StubRuntimeAdapter('codex', { kind: 'available', version: 'codex-cli 0.174.1', versionVerdict: BLOCK }),
+  new StubRuntimeAdapter('codex', { kind: 'available', version: 'codex-cli 0.174.1', versionVerdict: BLOCK, authPresent: true, subscriptionAuth: false }),
 ];
 
 const dirs: string[] = [];
@@ -73,6 +73,7 @@ describe('#1103 / #2772: version verdicts and below-minimum refusals in local st
 
       const statusRuntimes = daemon.status().runtimes;
       expect(statusRuntimes.map(({ versionVerdict }) => versionVerdict)).toEqual([ALLOW, undefined, BLOCK]);
+      expect(statusRuntimes[2]?.subscriptionAuth).toBe(false);
       expect(statusRuntimes[1]).toMatchObject({
         id: 'claude',
         present: false,
@@ -88,6 +89,7 @@ describe('#1103 / #2772: version verdicts and below-minimum refusals in local st
         const live = await connection.client.request<ControlStatusResult>('status');
         expect(parseRuntimeObservations(live.runtimes, 'status')?.map(({ versionVerdict }) => versionVerdict))
           .toEqual([ALLOW, undefined, BLOCK]);
+        expect(parseRuntimeObservations(live.runtimes, 'status')?.[2]?.subscriptionAuth).toBe(false);
       } finally {
         connection.client.close();
       }
@@ -122,6 +124,7 @@ describe('#1103 / #2772: version verdicts and below-minimum refusals in local st
       const bundle = await createSupportBundle(config, dir);
       expect(JSON.stringify(bundle)).not.toContain('versionVerdict');
       expect(JSON.stringify(bundle)).not.toContain('unsupportedVersion');
+      expect(JSON.stringify(bundle)).not.toContain('subscriptionAuth');
       expect(bundle.runtimes.map(({ outcome }) => outcome)).toEqual(['available', 'refused', 'available']);
 
       await appender.flush();
@@ -130,6 +133,7 @@ describe('#1103 / #2772: version verdicts and below-minimum refusals in local st
       if (detected?.kind !== 'runtimes-detected') throw new Error('expected a runtimes-detected record');
       expect(detected.runtimes.every((runtime) => !('versionVerdict' in runtime) && !('unsupportedVersion' in runtime) && !('upgrade' in runtime))).toBe(true);
       expect(JSON.stringify(detected)).not.toContain('versionVerdict');
+      expect(JSON.stringify(detected)).not.toContain('subscriptionAuth');
       expect(events.some((event) => event.kind === 'runtimes-detected')).toBe(true);
     } finally {
       unsubscribe();

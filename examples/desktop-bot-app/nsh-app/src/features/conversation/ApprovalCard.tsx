@@ -1,10 +1,18 @@
 import { t } from "../../i18n.ts";
 import { cleanup, effect, Text, untracked, View, type ViewRef } from "nsh";
 import type { InlineApproval } from "../../../../src/host/conversation/view.ts";
+import type { Undoability } from "../../../../src/host/task-links.ts";
 import { claimApprovalFocus, detailsShown, selectedBot, setDetailsShown, workingCard } from "../../store.ts";
 import { approvalDecisionControl } from "./decision.ts";
 import { stepKind } from "./steps.ts";
 import { Button, Card, Collapsible, CollapsibleTrigger } from "../../ui/index.ts";
+
+/** The scope line's key by the Host's undoability (#2847); `unknown` keeps the interim copy. */
+const SCOPE_KEY: Record<Undoability, string> = {
+  undoable: "conversation.approval.scope.undoable",
+  "not-undoable": "conversation.approval.scope.notUndoable",
+  unknown: "conversation.approval.scope.unknown",
+};
 
 export interface ApprovalCardProps {
   /** The working row's current task id: read at each press, it changes when K8 runs the Turn again. */
@@ -55,7 +63,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
         <Text class="text-sm text-foreground">
           {t(`conversation.approval.body.${kind()}`, { bot: selectedBot()?.name ?? "" })}
         </Text>
-        <Text class="text-sm text-muted-foreground">{t("conversation.approval.scope")}</Text>
+        <Text testID={`${testID()}-scope`} class="text-sm text-muted-foreground">{t(SCOPE_KEY[props.approval().undoability])}</Text>
         <Collapsible
           open={detailsShown(detailsKey())}
           class="gap-1"

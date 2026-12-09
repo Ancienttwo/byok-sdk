@@ -9,15 +9,16 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, open, readFile, readdir, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { AGENT_MEMORY_HELPER_RELEASE } from '../src/util/agent-memory-helper-release-pin.ts';
 
 assert.equal(process.platform, 'win32', 'this matrix requires real Windows');
 const helperBin = process.argv[2];
-const PROTOCOL = 4;
+const { protocol: PROTOCOL, helperVersion } = AGENT_MEMORY_HELPER_RELEASE;
 assert.ok(helperBin && path.isAbsolute(helperBin), 'use an explicit helper path');
 const version = spawnSync(helperBin, ['--version'], { env: {}, encoding: 'utf8', timeout: 10_000, windowsHide: true });
 assert.ifError(version.error);
 assert.equal(version.status, 0, version.stderr);
-assert.equal(version.stdout, `${PROTOCOL}\n`);
+assert.equal(version.stdout, `${helperVersion}\n`);
 
 const scratch = await mkdtemp(path.join(os.tmpdir(), 'wo09-windows-'));
 const results = [];

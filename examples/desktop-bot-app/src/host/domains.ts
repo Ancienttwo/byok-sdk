@@ -6,17 +6,21 @@
  */
 import path from 'node:path';
 import type { Daemon, DaemonConfig, RuntimeAdapter, SdkHelperHostConfig } from '@byok-sdk/client';
-import type { AgentMessageInput, BotCollaboration } from '@byok-sdk/bot-collaboration';
+import type { AgentMessageInput, BotCollaboration, BotRuntimeAccess, ProviderConfiguration } from '@byok-sdk/bot-collaboration';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { joinHandlers, type MethodHandlers, type MethodTable } from '../bridge/domain.ts';
 import { MAIN_METHODS, type HostMethods, type MainMethod } from '../bridge/protocol.ts';
 import { createActivityDomain } from './activity/domain.ts';
+import { createAgentsDomain } from './agents/domain.ts';
+import { createToolsDomain } from './tools/domain.ts';
 import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
+import type { DraftUpdate } from './conversation/view.ts';
 import { createUsageDomain } from './usage/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
-import { createPermissionsDomain, type PermissionsFile } from './permissions/domain.ts';
+import { createPermissionsDomain, type PermissionsStore } from './permissions/domain.ts';
 import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
+import type { ToolDecisionStore } from './permissions/tool-rules.ts';
 import { HostStore } from './store/store.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
@@ -27,6 +31,7 @@ import { createKeysDomain } from './keys/domain.ts';
 import { keysDbPath } from './keys/launcher.ts';
 import { createSettingsDomain, type McpToolsetsController } from './settings/domain.ts';
 import type { SkillsController } from './settings/skills-controller.ts';
+import type { ProvidersView } from './settings/types.ts';
 import { TaskLinks } from './task-links.ts';
 import type { ReportExtensionsFactory } from './reports/extensions.ts';
 import type { WidgetToolsetHandlers } from './widgets/service.ts';
@@ -37,6 +42,28 @@ export interface ServerConsumers {
   consumeMessage(input: AgentMessageInput): ReturnType<BotCollaboration['consumeMessage']>;
 }
 
+/** Provider settings operations owned by the k8 domain and exposed by the settings bridge domain (ADR-064 D3/D5). */
+export interface ProvidersPort {
+  view(): ProvidersView;
+  setConfiguration(configuration: ProviderConfiguration): Promise<ProvidersView>;
+  clearExhaustion(deviceId: string, provider: string): Promise<ProvidersView>;
+}
+
+export class LateProviders implements ProvidersPort {
+  #port: ProvidersPort | undefined;
+  bind(port: ProvidersPort): void {
+    if (this.#port !== undefined) throw new Error('Providers port is already bound');
+    this.#port = port;
+  }
+  #bound(): ProvidersPort {
+    if (this.#port === undefined) throw new Error('Providers port is not bound yet');
+    return this.#port;
+  }
+  view(): ProvidersView { return this.#bound().view(); }
+  setConfiguration(configuration: ProviderConfiguration): Promise<ProvidersView> { return this.#bound().setConfiguration(configuration); }
+  clearExhaustion(deviceId: string, provider: string): Promise<ProvidersView> { return this.#bound().clearExhaustion(deviceId, provider); }
+}
+
 /** What a domain composes from: the running Host and the layout and daemon configuration it runs with. */
 export interface HostContext {
   readonly daemon: Daemon;
@@ -44,16 +71,24 @@ export interface HostContext {
   readonly connect?: ConnectOptions;
   readonly usage?: UsageOptions;
   readonly productToolsets: ProductToolsetPolicy;
-  readonly permissions: PermissionsFile;
+  readonly permissions: PermissionsStore;
+  /** The owner's per-tool decisions every offer reads; `permissions.setToolDecision` replaces them. */
+  readonly toolDecisions: ToolDecisionStore;
   readonly sdkHelperHost?: SdkHelperHostConfig;
   readonly daemonConfig: DaemonConfig;
   /** The runtime adapters `composeHost` built for `createDaemonWithAdapters`, reused by on-demand auth probes. */
   readonly adapters: readonly RuntimeAdapter[];
+  /** Device runtime capabilities, Turn admission, quota reads and reader session pinning for K8 (ADR-064, ADR-057). */
+  readonly runtime: BotRuntimeAccess;
+  /** Single `DaemonConfig.resolveOfferOptions` hook, bound once K8 opens so reader resource folders apply. */
+  readonly offerOptions: { bind(resolver: NonNullable<DaemonConfig['resolveOfferOptions']>): void };
   /** Aborted when Host shutdown starts, before in-flight RPCs are drained, so long probes cancel promptly. */
   readonly shutdownSignal?: AbortSignal;
   readonly server: ByokServer;
   readonly storeDir: string;
   readonly hostStorageRoot: string;
+  /** `HostCompositionOptions.reportsDir`: where Export problem report saves its file. */
+  readonly reportsDir?: string;
   /** The server exists before any domain, so its deliveries wait until the k8 domain binds the consumers, once. */
   readonly consumers: { bind(consumers: ServerConsumers): void };
   /** The widget toolset's routes, when this Host has the toolset. They answer 503 until the k8 domain binds them. */
@@ -62,6 +97,8 @@ export interface HostContext {
   readonly reportExtensions: ReportExtensionsFactory;
   /** A domain's views changed: the Host pushes its state again, so main hints the renderer to pull. */
   changed(): void;
+  /** The live revision of a draft followed by the conversation view. */
+  onDraft?(draft: DraftUpdate): void;
   /** The keys store's profiles: the keys domain reports custody receipts, the k8 domain builds its catalog from them. */
   readonly profiles: ProviderProfiles;
   readonly mcpToolsets: McpToolsetsController;
@@ -72,6 +109,8 @@ export interface HostContext {
   readonly watches?: WatchService;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
+  /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
+  readonly providers: LateProviders;
 }
 
 /** One domain on the Host: a handler for each of its methods that main does not answer, and what it closes before the daemon stops. */
@@ -106,9 +145,15 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
  * before it, then the failure propagates. A method two domains answer, or a
  * Host handler for a method main answers, refuses the composition.
  */
-export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks' | 'store'>): Promise<ComposedDomains> {
+export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store'>): Promise<ComposedDomains> {
   const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
-  const context: HostContext = { ...host, store, profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)), tasks: new TaskLinks() };
+  const context: HostContext = {
+    ...host,
+    store,
+    profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
+    tasks: new TaskLinks(),
+    providers: new LateProviders(),
+  };
   const opened: { close?(): Promise<void> }[] = [{ close: async () => store.close() }];
   const open = async <M extends MethodTable<M>>(create: (context: HostContext) => Promise<HostDomain<M>>) => {
     const domain = await create(context);
@@ -126,6 +171,8 @@ export async function composeDomains(host: Omit<HostContext, 'profiles' | 'tasks
       await open(createConnectDomain),
       await open(createUsageDomain),
       await open(createPermissionsDomain),
+      await open(createAgentsDomain),
+      await open(createToolsDomain),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

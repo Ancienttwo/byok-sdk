@@ -101,7 +101,7 @@ describe('activity domain', () => {
   it('links each card to its Bot and Turn and counts a Bot\'s pending approvals as the sum over its cards (#2698 D2)', async () => {
     const links = new TaskLinks();
     links.bindOwners(() => new Map([
-      ['task-1', { botId: 'writer', turnId: 'turn-1' }], ['task-2', { botId: 'writer', turnId: 'turn-2' }],
+      ['task-1', { botId: 'writer', turnId: 'turn-1', turnOrdinal: 22 }], ['task-2', { botId: 'writer', turnId: 'turn-2', turnOrdinal: 23 }],
       ['task-3', { botId: 'reviewer', turnId: 'turn-3' }], ['task-4', { botId: 'reviewer' }],
     ]));
     const { changed, created } = domain(feed(), {
@@ -121,11 +121,11 @@ describe('activity domain', () => {
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(10));
 
     const cards = await handlers['activity.cards'](undefined);
-    expect(cards.map(card => [card.taskId, card.botId, card.turnId, card.summary.pendingApprovals])).toEqual([
-      ['task-4', 'reviewer', undefined, 0], ['task-3', 'reviewer', 'turn-3', 0], ['task-2', 'writer', 'turn-2', 2],
-      ['task-1', 'writer', 'turn-1', 1], ['task-0', undefined, undefined, 1],
+    expect(cards.map(card => [card.taskId, card.botId, card.turnId, card.turnOrdinal, card.summary.pendingApprovals])).toEqual([
+      ['task-4', 'reviewer', undefined, undefined, 0], ['task-3', 'reviewer', 'turn-3', undefined, 0], ['task-2', 'writer', 'turn-2', 23, 2],
+      ['task-1', 'writer', 'turn-1', 22, 1], ['task-0', undefined, undefined, undefined, 1],
     ]);
-    expect(await handlers['activity.card']({ taskId: 'task-2' })).toMatchObject({ botId: 'writer', turnId: 'turn-2', startedAt: Date.parse(NOW) });
+    expect(await handlers['activity.card']({ taskId: 'task-2' })).toMatchObject({ botId: 'writer', turnId: 'turn-2', turnOrdinal: 23, startedAt: Date.parse(NOW) });
     expect((await handlers['activity.card']({ taskId: 'task-2' })).endedAt).toBeUndefined();
 
     const pending = await links.approvals();
@@ -134,7 +134,8 @@ describe('activity domain', () => {
     for (const botId of sums.keys()) expect(pending.byBot.get(botId) ?? 0).toBe(sums.get(botId));
     expect([...pending.byBot]).toEqual([['writer', 3]]);
     expect(new Map(pending.byTask)).toEqual(new Map([
-      ['task-1', [{ approvalId: 'ap-1', summary: 'Write?' }]], ['task-2', [{ approvalId: 'ap-2', summary: 'Run git push?' }, { approvalId: 'ap-5', summary: 'Tag v1?' }]],
+      ['task-1', [{ approvalId: 'ap-1', summary: 'Write?', undoability: 'unknown' }]],
+      ['task-2', [{ approvalId: 'ap-2', summary: 'Run git push?', undoability: 'unknown' }, { approvalId: 'ap-5', summary: 'Tag v1?', undoability: 'unknown' }]],
     ]));
     await close!();
   });

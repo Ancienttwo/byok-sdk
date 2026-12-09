@@ -28,11 +28,12 @@ export interface StoredInboundMcpKey extends InboundMcpKeyView {
 const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 
 /**
- * Version 13 adds inbound MCP keys and call metadata (ADR-065 O6). There are no upgrade
- * steps: the product has not shipped, so a store of another version is refused and the owner starts fresh with a new
- * store and K8 ledger (ADR-057 D9).
+ * Version 14 aligns the desktop store with the #2856 P1 thread model, K8-owned provider configuration, and external
+ * operations as MCP tools (ADR-057, ADR-058, ADR-064), and holds inbound MCP keys and call metadata (ADR-065 O6). There
+ * are no upgrade steps: the product has not shipped, so a store of another version is refused and the owner starts
+ * fresh with a new store and K8 ledger (ADR-057 D9).
  */
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,

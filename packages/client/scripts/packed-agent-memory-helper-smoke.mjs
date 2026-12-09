@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { agentMemoryHelperDigest, agentMemoryHelperTargetDigest } from '../src/util/agent-memory-helper-digest.ts';
+import { helperToolchain, verifyCommittedHelperPin } from './agent-memory-helper-source.mjs';
 
 const installRoot = process.argv[2];
 if (!installRoot) throw new Error('Expected an isolated installed package root');
@@ -15,7 +16,8 @@ const directory = path.join(root, 'dist/native/agent-memory-fs');
 const manifest = JSON.parse(readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
 assert.equal(manifest.version, 2);
 assert.equal(manifest.signingPolicy, 'product-resigning-allowed');
-assert.deepEqual(manifest.flags, ['-buildvcs=false', '-trimpath']);
+assert.equal(manifest.rustToolchain, helperToolchain());
+verifyCommittedHelperPin(manifest);
 assert.deepEqual(Object.fromEntries(Object.entries(manifest.entries).map(([target, entry]) => [target, [entry.file, entry.digestAlgorithm]])), {
   'darwin-arm64': ['darwin-arm64', 'mach-o-content-v1'],
   'darwin-x64': ['darwin-x64', 'mach-o-content-v1'],

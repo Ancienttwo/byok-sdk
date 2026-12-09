@@ -28,7 +28,7 @@ function oversizedResponse(declaredLength?: number, cancelMode: 'normal' | 'reje
     pull(controller) {
       pulls++;
       controller.enqueue(chunk);
-      if (pulls === 128) controller.close();
+      if (pulls === (2 * SKILL_PACK_RESPONSE_MAX_BYTES) / chunk.byteLength) controller.close();
     },
     cancel() {
       cancellations++;
@@ -68,7 +68,7 @@ describe('14-3 bounded skill-pack responses', () => {
     const fixture = oversizedResponse(declaredLength);
     vi.mocked(authedFetch).mockResolvedValue(fixture.response);
     await expect(install()).rejects.toThrowError(tooLarge);
-    expect(fixture.counts()).toEqual({ pulls: 33, cancellations: 1, delivered: SKILL_PACK_RESPONSE_MAX_BYTES + 64 * 1024 });
+    expect(fixture.counts()).toEqual({ pulls: SKILL_PACK_RESPONSE_MAX_BYTES / (64 * 1024) + 1, cancellations: 1, delivered: SKILL_PACK_RESPONSE_MAX_BYTES + 64 * 1024 });
     expect(fixture.response.body!.locked).toBe(false);
     await expect(fs.lstat(dataDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
@@ -153,7 +153,7 @@ describe('14-3 bounded skill-pack responses', () => {
     const fixture = oversizedResponse();
     vi.mocked(authedFetch).mockResolvedValueOnce(Response.json({ packs: [manifest] })).mockResolvedValueOnce(fixture.response);
     await expect(install()).rejects.toThrowError(tooLarge);
-    expect(fixture.counts().pulls).toBe(33);
+    expect(fixture.counts().pulls).toBe(SKILL_PACK_RESPONSE_MAX_BYTES / (64 * 1024) + 1);
     expect(fixture.counts().cancellations).toBe(1);
     await expect(fs.lstat(dataDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });

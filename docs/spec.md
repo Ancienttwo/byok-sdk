@@ -81,9 +81,11 @@ for error codes.
 
 ## Canonical Terms
 
-- **subscription lane** — a dispatch through the user's existing Claude Code
-  or Codex CLI login. The vendor CLI owns authentication; BYOK selects only
-  the runtime and model and never reads or forwards provider credentials.
+- **subscription lane** — a model-specific dispatch through a Claude.ai or
+  ChatGPT sign-in in the corresponding CLI. The CLI owns authentication and
+  BYOK never reads or forwards its provider credentials.
+  Desktop Bot threads with another confirmed native sign-in use
+  `device-default` and let the CLI choose the model and effort (#2930).
 - **BYOK lane** — a Pi dispatch using a host-configured provider profile. When
   that profile requires authentication, its user-supplied key is held in the
   operating-system credential store. A credential-custody launcher, isolated
@@ -314,9 +316,11 @@ and makes no network request.
 - `PI_DEFAULT_THINKING_LEVEL` is generated from the pinned
   `@earendil-works/pi-coding-agent`; a client test fails on drift. When `off`
   is a selected model's only level, as for a non-reasoning model, the level is
-  `off`, which the schema requires. Otherwise selecting a model sets the
-  default level only when the model supports it, and leaves the level unset
-  and required when it does not. A stored profile keeps its stored level.
+  `off`, which the schema requires. Otherwise selecting a model sets the level
+  Pi itself would run it at: the default level, clamped to the model's levels
+  as pi-ai `clampThinkingLevel` clamps it (the nearest higher level, else the
+  nearest lower one). A client test compares the two rules. A Host may show
+  that level as its automatic choice. A stored profile keeps its stored level.
 - `createModelRouteDraft`, `applyModelRouteChange`, `modelRouteView`,
   `validateModelRoute` and `modelRouteSubmission` take a draft and a context
   (catalog, stored public profile state, Host policy). Errors are field codes
@@ -405,12 +409,9 @@ store it owns: `inspectDaemonStores` in client (also
 `inspectProviderProfileStore` in keys. All three return core's
 `StoreCompatibility`. Checked-in stores written by recent releases pin the
 verdicts ([store compatibility precheck](upgrade-manifest.md#store-compatibility-precheck)).
-The current aligned release is `0.49.0` (candidate). The stable npm
-release is `0.48.0`, published on 2026-11-29 (UTC) with registry readback
-for all nine packages. The packed keys `@byok-sdk/core` dependency must pin
-the corresponding release version. Verify the exact `0.49.0` dependency
-in an isolated install of the accepted candidate tarballs. Publication
-requires separate authorization and registry readback.
+The current aligned release is `0.51.0`, published on npm `latest` on
+2026-12-09 (UTC) with registry readback for all ten packages. The packed
+keys `@byok-sdk/core` dependency pins the corresponding release version.
 
 The owner's 2026-10-22 decision puts keys on the release train version from
 0.28.2. Before that decision keys had its own version line, and its last
@@ -420,7 +421,28 @@ in the CHANGELOG, as for every other package. The dependency rules do not
 change: keys depends only on `@byok-sdk/core`, and no dispatch package depends
 on keys.
 
-0.49.0 is the MINOR candidate after 0.48.0. All ten public packages move
+0.51.0 is the published MINOR after 0.50.0. All ten public packages move
+together and keep wire v9. Removing request origin (#2938) moves the K8
+ledger to format 10, the hosted collaboration store to version 9 and the
+switch export to version 5. Hosts provision fresh K8 stores and retain
+the old ones for rollback. Desktop permissions use schema 2, and the Host
+and shell ship together at bridge version 29. Server databases, daemon
+journals and device pairings carry forward.
+[0.51.0 release notes](releases/v0.51.0.md) ·
+[Host upgrade checklist](releases/host-upgrade-0.51.0.md)
+
+0.50.0 is the published MINOR after 0.49.0. All ten public packages move
+together and keep wire v9. One K8 format switch (ledger format 9, hosted
+collaboration store version 8, switch export version 4) carries the
+coordinator-and-parallel-threads Bot model (#2856), Turn ordinals (#2847)
+and request origin (ADR-065). The 0.49.0 → 0.50.0 upgrade manifest records
+26 breaking and 12 additive entries. K8 ledgers and hosted stores written by
+0.49.x are refused and rebuilt, not migrated; wire stores and pairings carry
+forward.
+[0.50.0 release notes](releases/v0.50.0.md) ·
+[Host upgrade checklist](releases/host-upgrade-0.50.0.md)
+
+0.49.0 is the published MINOR after 0.48.0. All ten public packages move
 together, including the first publication of `@byok-sdk/watch-worker`, and
 the wire moves to v9. The 0.48.0 → 0.49.0 upgrade manifest records 19
 breaking and 26 additive entries. Hosts drain wire v8 work, upgrade the Host,
@@ -639,10 +661,9 @@ included additive public APIs and new public behavior. See the
 its additive APIs and persistence changes. See the
 [0.28.1 release notes](releases/v0.28.1.md).
 
-The registry read of 2026-12-07 (UTC) reports `latest` 0.48.0 for the nine
-published packages in the release train; `@byok-sdk/watch-worker` is not
-published yet, and cloud-do remains archived at 0.42.0. The earlier
-published versions include 0.42.0 (2026-11-13, UTC), 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0, 0.32.0, 0.31.0, 0.30.2, 0.30.1,
+The registry read of 2026-12-09 (UTC) reports `latest` 0.51.0 for all ten
+packages in the release train, and cloud-do remains archived at 0.42.0. The
+earlier published versions include 0.50.0, 0.49.0, 0.48.0, 0.42.0 (2026-11-13, UTC), 0.41.0, 0.40.0, 0.39.0, 0.38.0, 0.37.0, 0.36.0, 0.35.0, 0.34.0, 0.33.0, 0.32.0, 0.31.0, 0.30.2, 0.30.1,
 0.30.0, 0.29.0, 0.28.3, 0.28.2, 0.28.1 / keys 0.13.1 and 0.28.0 / keys 0.13.0. The registry publication times are 2026-10-20 (UTC) for
 0.28.0 / keys 0.13.0, 2026-10-21 (UTC) for 0.28.1 / keys 0.13.1, 2026-10-22
 (UTC) for 0.28.2 and 0.28.3, 2026-10-23 (UTC) for 0.29.0, 2026-10-24 (UTC)
@@ -940,13 +961,17 @@ static budget is a product contract; K7 still rejects any oversized outcome at
 `submit_result`. New objects in one outcome use
 Host-offered `localId` slots, so references to them are enum members. Offered
 fragments are role-split: a `main` coordinator Turn receives routing and
-scheduling actions (`open_thread`, `message_thread`, `forward_to_thread`,
-cross-Bot `delegate` excluding this Bot, `cancel_delegation`, `ask_user`,
-routine actions, `react`, `resolve_thread`, `retitle_thread`, `retarget_thread`,
-`status_note`), and omits self-delegation continuation and `confirmable_action`;
+scheduling actions (`open_thread`, `message_thread`, `forward_to_thread` on
+non-forwarded owner `user` Turns, cross-Bot `delegate` excluding this Bot,
+`cancel_delegation`, `ask_user`, routine actions, `react`, `resolve_thread`
+over non-`routine`/`watch` overview threads, `retitle_thread`,
+`retarget_thread`, `status_note`), omits `open_thread` and `retarget_thread`
+when the available `providers` enum is empty (capped at `PROVIDER_ENUM_MAX = 16`,
+thread targets capped at `BOT_TURN_OUTCOME_LIMITS.threadTargetsMaxItems = 16`),
+and omits self-delegation continuation and `confirmable_action`;
 a Main Bot `main` Turn with owner authority outside room seats additionally
 receives team management actions (`create_bot`, `update_bot`, `delete_bot`,
-`create_room`, `update_room`, `team_note`, `room_call`, `create_routine.target`).
+`create_room`, `update_room`, `team_note`, and team-wide `cancel_delegation`).
 A worker-thread Turn (`owner`, `bot`, `delegation`, `routine`, `watch`) receives
 self-delegation continuation (`delegate` enum listing only this Bot),
 `ask_user`, `confirmable_action`, `resolve_thread` (only its own `threadId`,
@@ -954,7 +979,8 @@ excluded on standing `routine` and `watch` threads), `cancel_delegation` (for
 open delegations initiated by this thread), `react`, and `status_note`, and
 omits cross-Bot `delegate`, `message_thread`, `forward_to_thread`,
 `retitle_thread`, and `retarget_thread`. A `watch` hit Turn receives only
-`ask_user`, `open_thread`, `status_note`, and reply (ADR-059 D7). Only a
+`ask_user`, optional `open_thread` (when `providers` is non-empty),
+`status_note`, and reply (ADR-059 D7). Only a
 room-turn schema contains `speech` and `room_call`, and it requires `speech`.
 The subset has no `pattern`, `uniqueItems` or `minProperties`, so the contract
 rules cover what the schema cannot say. They refuse model text that is blank
@@ -1237,16 +1263,19 @@ template digest other than the one the Host ships, the connection is
 `upgrade_needed`: the Host reads and acknowledges the inbox and reads status,
 and refuses dry runs and watch changes. Topology H is outside the Watch contract.
 
-The custody and deployment operations (`@byok-sdk/watch-worker/custody`) run
-under `byok-cloudflare-custody` (ADR-058 D5). `connectWatchWorker`,
-`upgradeWatchTemplate`, `putWatchSecret` and `rotateWatchInboxKey` invoke the
-pre-installed `cf` CLI (requiring Node, as `cloudflare.config.ts` does not
-support Bun) using the user's `cf` login to deploy the Worker and write Worker
-secrets, while Watch admin writes (`PUT` / `DELETE /v1/watches/<id>`,
-`sealWatchGeneration`, `resumeWatchGeneration`) authenticate with the
-custody-held `admin key`. Every receipt is free of secrets. A connect that fails after its upload may have landed is
-`connect_incomplete`, naming the script (`watchScriptName(bindingId)`); any
-other connect error created nothing. The Host keeps its pending binding record
+The custody and deployment operations run under `byok-cloudflare-custody`
+(ADR-058 D5). Worker deployment, template upgrades, inbox-key rotation and
+Worker secret writes and deletions invoke the pre-installed `cf` CLI with the
+user's `cf` login. The CLI uses Node to load `cloudflare.config.ts`.
+Watch admin HTTP writes (`writeWatch`, `removeWatch`,
+`sealWatchGeneration`, `resumeWatchGeneration` from
+`@byok-sdk/watch-worker/custody`, corresponding to `PUT` / `DELETE
+/v1/watches/<id>` and generation seal/resume) authenticate with the
+custody-held `admin key`. Custody holds only data-source API keys and the
+Watch Worker `admin key`. Every receipt is free of secrets. A connect that
+fails after its upload may have landed is `connect_incomplete`, naming the
+script (`watchScriptName(bindingId)`); any other connect error created
+nothing. The Host keeps its pending binding record
 on `connect_incomplete` or when the role gave no receipt, shows that script
 name, and starts no second connect until the owner clears the record after
 deleting the Worker in the dashboard. A template upgrade hands one generation to the next in this
@@ -1258,10 +1287,11 @@ order, and Durable Object state is never migrated:
    `latestSeq` it reports is final. Sealing is idempotent.
 2. **Final drain.** The Host reads the old inbox until a page is empty,
    committing each page before acknowledging it.
-3. **Switch.** `upgradeWatchTemplate` seals again and deploys the next
+3. **Switch.** The custody role seals again and uses `cf` to deploy the next
    `generation` (a new, empty hub) only when the old one is sealed with no
-   unacknowledged hit; otherwise it refuses with `generation_not_drained`. The
-   Host writes the new generation into its binding record on the receipt.
+   unacknowledged hit. A generation with pending hits is refused with
+   `generation_not_drained`. The Host writes the new generation into its
+   binding record on the receipt.
 4. **Restore and resume.** The new hub starts sealed, accepts watch writes,
    and keeps pull alarms and signed push evaluation stopped. The role
    rewrites every non-removed watch from the Host's ledger. The Host then
@@ -1291,7 +1321,7 @@ tier Cloudflare stops the service until the daily reset at 00:00 UTC, and hits
 already in the inbox are kept; whether to subscribe to a paid plan is the
 user's decision. The Bot never suggests subscribing.
 
-### K8 watches (ADR-059)
+### K8 watches (ADR-059, ADR-063)
 
 In `@byok-sdk/bot-collaboration` a watch is a K8 record, not a K4 routine. A
 Topology L Host passes `BotOptions.watches` (`WatchOptions`): its template's
@@ -1322,20 +1352,29 @@ connection `unsupported` is refused with `watch_topology_unsupported`.
   offer that names one is refused at construction. They are offered only while
   the connection is `connected`, never on a watch or room Turn, and their draft
   schemas come from `watchDraftSchemas`. When a Turn proposes one, K8 runs
-  `checkWatchConfig`, refuses `watch_secret_missing:<name>` for a source secret
-  that is not `in_worker`, and refuses `watch_not_found` for a watch the Bot
-  does not own. A create or an update is then dry-run once on the Worker
-  outside the transaction; the card carries the config, the preview (value,
-  data time, whether the condition holds, next check) and the
-  `projectWatchUsage` estimate. A failed dry run records
+  `checkWatchConfig`, refuses `watch_secret_missing:<name>` for a required
+  `source.secrets` entry that is not `in_worker` (optional rotation
+  `previousSecret` is not required), refuses `watch_push_fanout_limit` when
+  more than `WATCH_PUSH_FANOUT_MAX` (32) non-removed push watches would share
+  one `(sourceId, params)`, and refuses `watch_not_found` for a watch the Bot
+  does not own. For a `do_alarm_pull` source, a create or update is dry-run once
+  on the Worker outside the transaction; the card carries the config, the pull
+  preview (value, data time, whether the condition holds, next check) and the
+  `projectWatchUsage` estimate, while a failed dry run records
   `watch_dry_run_failed:<code>` (`watch_dry_run_timeout`, `watch_unreachable`
-  without a code) as a rejected action. A pause, a resume or a remove gets its
+  without a code) as a rejected action. For a `signed_vendor_push` source, K8
+  skips `/v1/dry-run` without fabricating a reading and builds the card directly
+  with the push endpoint path, verified secret readiness and the usage estimate
+  (`pushWatchCount`). A pause, a resume or a remove gets its
   card at once. A confirmed card writes the watch row in its settle
   transaction; the Worker admin write runs through the custody role.
   `Settings › Connectors › Cloudflare` shows the sign-in state from
   `cf auth whoami` with login (defaulting to `cf auth login --no-browser`
-  device-code flow), re-login and sign-out controls, data-source secret custody
-  forms, usage disclaimer and the device-wide watch list (no token input);
+  device-code flow), re-login and sign-out controls, data-source and push
+  verification secret custody forms (including optional `previousSecret`
+  deletion after rotation), push webhook URLs, usage disclaimer (including the
+  100,000 daily Worker request allowance and disconnect/reconnect recovery if a
+  push URL leaks) and the device-wide watch list (no token input);
   each Bot has its own connector toggle in Bot settings (ADR-059 D14).
 - **Owner changes.** `watchRows(botId?)` and `liveWatches(botId)` read the
   rows. `setWatchState(watchId, state, ...by)` pauses, resumes or removes a
@@ -1362,8 +1401,9 @@ connection `unsupported` is refused with `watch_topology_unsupported`.
   and `forward_to_thread`. Any external write action in the spawned thread is
   still gated by the per-tool `ask` confirmation card (ADR-058 D1, ADR-059 D7).
 - **ContextPack.** A Turn other than a room seat gets a `watches` section:
-  the connection, the catalog sources (label, unit, params, cadence, sessions,
-  release and secret states) and the Bot's watches with their config and,
+  the connection, the catalog sources (label, unit, tz, channel, params and
+  secret states) and the Bot's watches with their config (pull watches include
+  `every` and `window`; push watches omit both) and,
   when the status reports the same version, their run status. The system
   prompt adds the watch guidance for the connection; a hit Turn gets none.
 - **Status.** An idle watch thread's reason is
@@ -1874,7 +1914,7 @@ semantics and credential custody remain unchanged.
 
 Runtime version policy is one pure data object on an adapter descriptor
 (`versionPolicy`: a semver `minimumVersion` and an optional Host-only `block`
-list of `exact`/`prefix` specs; [ADR-060](adr/ADR-060-runtime-minimum-versions.md)).
+list of `exact`/`prefix` specs; [ADR-060](adr/ADR-0060-runtime-minimum-versions.md)).
 A descriptor default, an adapter constructor option and
 `DaemonConfig.runtimes.<id>.versionPolicy` are complete objects that replace one
 another wholesale through one resolver; fields are never merged. Any readable
@@ -2268,10 +2308,11 @@ as Claude. The
 excluded loader uses a fresh SDK resources directory while Pi's original
 model/auth stores remain the authentication authority; credentials are not
 copied or added to tool environments. Prepared/durable lanes reject `excluded`
-before spawning. The digest-bound ordinary launch config v12 carries
+before spawning. The digest-bound ordinary launch config v13 carries
 `agentUserContext`, `agentHome`, task-scoped `skillPaths`, `agentExtensionPaths`,
-the optional file-scope grant and the `auto` gate address. `agentHome` is the
-lease's canonical home under `excluded` and null otherwise. An excluded Agent
+`disableNativeWriteTools`, the optional internal file-scope guard (dreaming
+`memory` lane or Pi `memory-reader` home guard) and the `auto` gate address.
+`agentHome` is the lease's canonical home under `excluded` and null otherwise. An excluded Agent
 task requires a sealed canonical-home lease before spawn.
 `PiAdapterOptions.agentExtensionPaths` supplies trusted executable paths for
 Agent RPC operations, including resume. Host skills are selected per operation
@@ -3007,6 +3048,13 @@ not claim to revoke or delete an already established provider credential.
 
 An embedded Host can use the task ID returned by `verifyHostMcpTaskAssertion`
 to read the [in-process task MCP observation index](#in-process-task-mcp-observation-index).
+For a Host-reserved toolset attached locally through
+`DaemonConfig.readerToolsetDefaults` (which does not appear in wire
+`requiredToolsets`), `verifyHostMcpTaskAssertion` accepts
+`readerDefaultToolset: true` on `VerifyHostMcpTaskAssertionInput`: it requires
+the frozen offer to carry `homeAccess: 'memory-reader'` and fails closed on
+writer offers with `toolset_not_offered`; when `readerDefaultToolset` is
+omitted, `offer.payload.requiredToolsets` must include the asserted `toolset`.
 
 A host toolset server the SDK runs for a task can authenticate an individual
 tool invocation as that task, rather than only as the device. The credential is
@@ -3018,7 +3066,8 @@ nothing, and this lane never falls back to a device assertion. The device
 assertion exchange above is untouched and keeps serving its own consumers.
 
 A Host toolset server that calls `requestTaskAssertion` must declare
-`taskContext: true` on its server entry in `DaemonConfig.mcpToolsets`. During
+`taskContext: true` on its stdio server entry in `DaemonConfig.mcpToolsets` or
+`DaemonConfig.hostReservedToolsets`. During
 task execution the daemon appends the context path after the declared server's
 configured `args`. Servers with no declaration start with exactly their
 configured `command` and `args` and receive no nonce or context file.
@@ -3091,7 +3140,17 @@ endpoints and no interpretation of status codes.
 A skill pack carries content and nothing else. Its manifest has no field for a
 command, an entrypoint, a hook, an environment variable, or a credential, and a
 manifest carrying one is rejected rather than ignored. The same rule applies to
-the `SKILL.md` frontmatter, which may declare only a name and a description.
+the `SKILL.md` frontmatter, which may declare only a name, a description and a
+license (the terms a published skill is shared under; it asks nothing of a
+runtime, #2896). A frontmatter value is one line: plain, single-quoted (`''` is
+a quote) or double-quoted (`\"` and `\\` are the only escapes).
+
+A pack holds at most 128 files and 4 MiB in total, 256 KiB per file
+(`SKILL_PACK_MAX_FILES`, `SKILL_PACK_MAX_BYTES`, `SKILL_PACK_FILE_MAX_BYTES`).
+Each path segment starts with a letter, a digit or `_` and holds only those,
+`.` and `-`, so `__init__.py` passes while `..`, dotfiles and option-like
+names do not. The limits hold Anthropic's published Excel, Word and
+PowerPoint skills (owner decision 2026-12-08, #2896).
 This is the credential-isolation boundary stated in a second place: the channel
 cannot deliver something to execute, so no downstream host has to decide whether
 to execute it.
@@ -3199,7 +3258,7 @@ same-content reload is a no-op and an invalid reload keeps the previous
 snapshot.
 
 Skill content follows the skill-pack content-only rules everywhere: `SKILL.md`
-frontmatter declares only `name` and `description`; executable, entrypoint,
+frontmatter declares only `name`, `description` and an optional `license`; executable, entrypoint,
 hook, environment, credential, and allowed-tools fields are rejected; and
 relative-path safety plus per-file and total byte caps are enforced where bytes
 are read.
@@ -3244,13 +3303,16 @@ field.
 
 ### Runtime support and native skill directories
 
-All whitelisted executor runtimes (non-durable Pi, Claude Code, Codex and agy)
-support skills by installing or staging skills into each runtime's native skill
-directory (`additionalSkillPaths` for Pi, an isolated `--plugin-dir` inside
-execution scratch for Claude Code, and the native skill directories of Codex and
-agy; ADR-057 D2), while keeping runtime-contract verification that selected
-skills reach the model. Each runtime also receives the short built-in skill
-instructions for the pre-installed `cf` CLI (ADR-058 D1).
+All executor runtimes admitting `skills: true` (non-durable Pi, Claude Code,
+Codex and agy) support skills by staging them into each runtime's native skill
+location (`additionalSkillPaths` for Pi, an isolated `--plugin-dir` inside
+execution scratch for Claude Code, and `<workspace>/.agents/skills/` via
+`workspaceTaskSkills` for Codex and agy, cleaned up on scratch release; ADR-057
+D2), while keeping runtime-contract verification that selected skills reach the
+model. When a Host's `resolveOfferOptions` returns `cloudflareCli`
+(`{ binDir, skillId, skillDir }`) for an offer, the daemon validates it once,
+prepends `binDir` to task `PATH` and stages the `skillDir` skill as `skillId`
+on ordinary `memory-reader` offers (ADR-058 D1).
 
 There is no compatibility path for the older skill seams:
 `runtimes.pi.agentSkillPaths` and `PiAdapterOptions.agentSkillPaths` are
@@ -3268,11 +3330,11 @@ refused.
 
 ### K8 Bot threads (#2712)
 
-[ADR-057](adr/ADR-057-bot-threads.md) (with [ADR-046](adr/ADR-046-bot-shape-agent-unit.md),
-[ADR-064](adr/ADR-064-model-profiles-and-provider-selection.md),
-[ADR-058](adr/ADR-058-external-effect-tools.md),
-[ADR-059](adr/ADR-059-watch-triggers.md) and
-[ADR-041](adr/ADR-041-k8b-cross-bot.md), revised under #2856) is the decision
+[ADR-057](adr/ADR-0057-bot-threads.md) (with [ADR-046](adr/ADR-0046-bot-shape-agent-unit.md),
+[ADR-064](adr/ADR-0064-model-profiles-and-provider-selection.md),
+[ADR-058](adr/ADR-0058-external-effect-tools.md),
+[ADR-059](adr/ADR-0059-watch-triggers.md) and
+[ADR-041](adr/ADR-0041-k8b-cross-bot.md), revised under #2856) is the decision
 record. One Bot maps 1:1 to one Agent home, one persona, one long-term memory
 (`MEMORY.md`, `notes/`) and one writer, while running multiple task threads in
 parallel as `memory-reader` workers:
@@ -3284,11 +3346,16 @@ parallel as `memory-reader` workers:
     with dreaming and persona projection). It communicates with the user,
     decomposes work, chooses a `provider` to open worker threads, routes user
     messages to threads, receives thread reports and writes long-term memory via
-    `memory_save`. It keeps read-only tools and scheduling/routing actions only:
-    native file-write and shell are disabled in the offer's tool authorization,
-    MCP/connector tools are read-only only, and `confirmable_action` and
-    self-delegation continuation are omitted. A runtime that cannot disable
-    file-write and shell per offer cannot serve as `main` (ADR-064 D6).
+    `memory_save`. It keeps read-only tools and scheduling/routing actions only,
+    omitting `confirmable_action` and self-delegation continuation. Coordinator
+    eligibility is declared by `RuntimeAdapterDescriptor.coordinator`.
+    For offers carrying `coordinator: true`, `'tools-off'` adapters (Claude
+    Code, ordinary Pi, Codex) disable native
+    file-write/shell tools and restrict MCP/connector servers behind a read-only
+    `McpLoopbackGateway`; `'prompt-only'` adapters (`agy`, runtime enforcement
+    tracked in `#2874`) rely on coordinator prompt, skills and post-run
+    `agentHomeMemoryChange` audit; runtimes without `coordinator` cannot serve
+    as `main` (ADR-057 D2, ADR-064 D6).
   - **Worker threads (non-`main`: `owner`, `bot`, `delegation`, `routine`,
     `watch`)**: one thread per task, running **in parallel** as
     `homeAccess: 'memory-reader'`, resuming sessions across Turns in a pinned
@@ -3307,55 +3374,98 @@ parallel as `memory-reader` workers:
     threads; cross-Bot work uses `delegate` (opening a `delegation` worker
     thread on Bot B and returning `bot_reply` to Bot A's initiating thread).
     Room chat stays outside threads.
+- **Host base instruction (#2922).** Every frozen Bot Turn instruction is the
+  role prompt, then the `instruction` of the Bot's execution template (the
+  Host's base instruction, such as how its product presents answers), then
+  `Request:` and `ContextPack:`. It applies to `main`, worker threads, watch
+  hits and room seats on every runtime. The Host admits only text there, and
+  construction and `setModels` refuse a template whose instruction would leave a
+  Cross-Bot Turn over `instructionMaxBytes`. `host-kit` `botTurnInstruction`
+  takes the same `hostInstruction`.
 - **Thread record and root inheritance.**
-  `Thread { id, botId, title, origin, state, provider?, session?, parentThreadId?, createdAt, closedAt? }`,
+  `Thread { id, botId, title, origin, state, lastTurnOrdinal, provider?, reason?, session?, parentThreadId?, createdAt, closedAt? }`,
   with non-blank `title` (≤ 80 code points), `origin` one of `main`, `owner`,
   `bot`, `delegation`, `routine` and `watch`, `state` `open` or `closed`, and
-  `session { provider, runtimeId, sessionRef }`. Every non-room Turn carries an
-  immutable `threadId` set at insert, and every terminal path writes ledger
-  commit sequence `endSeq` and Host clock timestamp `endedAt`. New roots start
-  on `user`, `answer`, `routine`, `watch`, `bot_request` and owner-forwarded
-  Turns; `continuation`, `bot_reply`, `action_result`, `thread_open`,
-  `thread_report`, `thread_message` and Bot-forwarded Turns inherit root (a
-  coalesced `thread_report` Turn keeps the root of the first report that created
-  it). There is no default thread: `input(key, input, { threadId })`,
-  `inputRoot(key, { threadId })` and `forward(ref, { botId, threadId, ... })`
-  require an explicit `threadId` (IM adapters route to `main` explicitly).
-- **Resource folders and memory isolation.** Bot resource folders work across
-  all whitelisted providers (Claude Code, Codex, agy, Pi). Resource folders are
-  passed to the runtime as additional working directories (Claude Code
-  additional directories, Codex writable roots, equivalent settings for agy and
-  Pi), with writes bounded by each runtime's native sandbox to the thread run
-  directory plus resource folders and no read path fence. When a resource folder is a git repository,
-  each thread modifies its own git worktree created inside the thread's run
-  directory (kept across the session and cleaned up on thread close), returning
-  deliverables via branch or report; for non-git folders, `main`'s prompt
-  dispatches at most one mutating thread at a time with no hard file lock.
+  `ThreadSession { provider, runtimeId, profileRevision, sessionRef }`. Every
+  non-room Turn gets an immutable `threadId` and a 1-based `ordinal` at insert.
+  The thread's `lastTurnOrdinal` keeps increasing through retention. Every
+  terminal path writes ledger commit sequence `endSeq` and Host clock timestamp
+  `endedAt`. New roots start on `user`, `answer`, `routine`, `watch`,
+  `bot_request` and owner-forwarded Turns; `continuation`, `bot_reply`,
+  `action_result`, `thread_open`, `thread_report`, `thread_message` and
+  Bot-forwarded Turns inherit root (`thread_report` debounce and coalescing are
+  strictly per `(botId, root)` so different roots never merge). There is no
+  default thread: `input(key, input, { threadId })`, `inputRoot(key, { threadId })`
+  and `forward(ref, { botId, threadId, ... })` require an explicit `threadId`
+  (IM adapters route to `main` explicitly).
+- **Resource folders and memory isolation.** Bot resource folders are passed per
+  reader offer via `DaemonOfferOptions.resourceFolders` (up to 32 entries of
+  `{ path, access: 'read' | 'write' }` with absolute paths outside the Agent
+  home) on adapters declaring
+  `RuntimeAdapterDescriptor.readerResourceFolders: true` (Claude Code via
+  `--add-dir`, Codex via `workspace-write` writable roots and
+  `additionalDirectories`, ordinary Pi via its internal reader home guard, and
+  agy using the first writable Git worktree in Host order as its primary `cwd`
+  with no `--add-dir`; non-Git resource folders decline before claim on agy
+  with `unsupported_input` / `resource_folder_requires_git_on_agy`, and
+  non-reader, prepared or non-supporting adapters decline before claim with
+  `unsupported_input`). Uploaded files share a read-only resource directory.
+  A read-only entry uses its source directory. When a writable resource folder
+  is a Git repository, the daemon
+  creates one detached Git worktree per repository inside the thread run
+  directory at `<runDir>/.byok-resource-worktrees/<sha256(source)>` (with
+  `core.hooksPath` disabled), reuses it across session resumes and reclaims it
+  under the idle Agent-home lease after unpinning
+  (`reclaimReleasedReaderWorktrees`), returning deliverables via branch or
+  report; for non-Git folders, `main`'s prompt dispatches at most one mutating
+  thread at a time with no hard file lock.
   Worker reader offers omit `memory_save` and keep the Agent home read-only via
-  runtime sandboxes (with an internal Pi guard when Pi lacks an OS sandbox).
+  runtime sandboxes on Claude Code and Codex, the internal Pi reader guard on
+  ordinary Pi, and post-run audit on agy.
   `agentHomeMemoryChange` is audit-only: `reader-attributed` never fails the
-  Turn; it attaches a `memory_warning` fact alongside thread status and reports
+  Turn; it attaches a `memoryWarning` fact alongside thread status and reports
   to `main`. Facts meant for long-term memory go in thread reports so `main`
   decides whether to call `memory_save`.
 - **Cross-Turn session resume and pinning.** `Thread.session` is written at Turn
-  terminal sync; subsequent Turns pass `sessionRef` so the daemon reuses the
-  reader handoff and `<home>/.byok/runs/<taskId>/` run directory. Resumed Turns
-  send an incremental ContextPack (events since the previous Turn plus current
-  memory revision; home memory files are always read live). On any of four
-  unresumable breakpoints — `retarget_thread` changing provider/runtime, Bot
-  `profileRevision` change, cleaned run directory
-  (`AgentHomeReaderRunMissingError`) or other handoff mismatch — K8
-  automatically resubmits the Turn once as a fresh session (not a failure and
-  not `needs_you` unless the fresh retry also fails), records a `session_reset`
-  fact with reason, and supplies a thread summary (recent conclusions, open
-  items, files left in the run directory). K8 pins active thread sessions via
+  terminal sync; subsequent Turns on non-routine threads compare
+  `Thread.session` (`provider`, `runtimeId`, `account`, `profileRevision`) against the next
+  offer before freezing. Resumed Turns pass `sessionRef` so the daemon reuses
+  the reader handoff and `<home>/.byok/runs/<taskId>/` run directory, and send
+  an incremental ContextPack (new turns, cards and questions since the previous
+  ended Turn; home memory files are always read live). Breakpoints split into
+  two paths (ADR-057 D4):
+  1. **K8-visible breakpoints go straight to `fresh`**: when provider
+     (`retarget`), runtime (`runtime_changed`), account (`account_changed`,
+     ADR-066) or Bot `profileRevision` (`profile_changed`) changed, K8 offers `session: { mode: 'fresh' }`
+     directly and records `sessionReset` (`reopenThread` clears `Thread.session`
+     and sets `reopen`).
+  2. **Device-side resume decline (`reader_session_unavailable`)**: when the
+     daemon declines a resume offer with non-retryable
+     `code: 'reader_session_unavailable'` (`AgentHomeReaderRunMissingError` or
+     `AgentSessionHandoffMismatchError`), both local K8 and the hosted example
+     (`retryDeclinedResume`) clear `Thread.session`, restore consumed rejected
+     actions, record `sessionReset: 'resume_failed'` and resubmit the Turn once
+     as `fresh` under intent key `<turnId>:fresh` (`turnIntentKey`); sync,
+     cancellation, outcome application and status follow the replacement, and
+     the Turn fails only if that fresh replacement fails.
+  Routine occurrences (both plaintext and sealed) always start with
+  `session: { mode: 'fresh' }`; existing plaintext routine threads receive
+  `ContextPack.threadDigest` with no `sessionReset`. Any fresh Turn on an
+  existing thread carries `ContextPack.threadDigest` (`conclusions` from recent
+  ended Turns and `openItems` from unanswered questions and pending/running
+  cards). K8 pins active thread sessions via
   `Daemon.pinReaderSessions(agentRef, sessionRefs)` (up to
   `BOT_ACTIVE_THREADS_MAX = 16`, strictly below the 32-run / 7-day retention
-  cap) so cleanup skips pinned run directories; closing or auto-closing unpins
-  the session, and reopening starts fresh. Context compaction is handled
-  natively by each runtime with no Host turn limit. Only runtimes supporting
-  `memory-reader` and session resume (non-durable Pi, Claude Code, Codex, agy)
-  enter the executor whitelist; durable Pi, Cursor and OpenCode v2 are excluded.
+  cap) so cleanup skips pinned run directories; closing or auto-closing tracks
+  unpinning and worktree cleanup through durable `ThreadCleanupIntent`
+  (`waiting_turn` while a submitted Turn is still running, transitioning to
+  `ready` once settled; consumed via `readyThreadCleanups()` and
+  `completeThreadCleanup()`). Context compaction is handled
+  natively by each runtime with no Host turn limit. Only adapters declaring
+  `readerResourceFolders: true`, `capabilities.resume: true` and
+  `!capabilities.durableLane` (non-durable Pi, Claude Code, Codex, agy)
+  enter the executor whitelist; durable Pi, dsh, Grok, Cursor and OpenCode v2
+  are excluded.
 - **Concurrency, slot reservation and writer projection drain.**
   - K8 enforces per-thread single-active execution (submitting a thread's next
     Turn only after its previous Turn settles) so a session is never resumed
@@ -3373,8 +3483,10 @@ parallel as `memory-reader` workers:
     providers using quota summaries and active-run counts, while runtime quota
     failures mark the provider `exhausted` immediately (ADR-064 D5).
   - Excess worker Turns stay unsubmitted with status `waiting`
-    (`concurrency_full`). K8 never relies on daemon `agent_home_reader_busy` as
-    a queue; encountering it is audited as a Host defect.
+    (`concurrency_full`). Reader intents enqueue with single-attempt K4 retry
+    (`retry: { maxAttempts: 1, delaysMs: [], retryFailures: false }`). K8 never
+    relies on daemon `agent_home_reader_busy` as a queue; encountering it is
+    audited as a Host defect.
   - When a persona projection is pending for a Bot, K8 pauses submitting new
     worker-thread Turns for that Bot until running readers finish so persistent
     readers cannot starve projection.
@@ -3388,13 +3500,19 @@ parallel as `memory-reader` workers:
     coordination goes through `main`.
   - Thread → `main` report inbox: when a worker Turn ends in
     `ready_for_review` or `needs_you` (including failure or
-    `provider_exhausted`) or triggers `memory_warning`, K8 appends an immutable
-    report `{ threadId, status, reason, summary, turnId }` (`summary` snapshot
-    ≤ 300 code points, independent of Turn retention) to `main`'s inbox.
-    `status_note` updates the overview without creating a report or Turn. Reports
-    debounce for 3 seconds; at most one undispatched `source: 'thread_report'`
-    Turn exists on `main` at a time and absorbs arriving reports; owner input to
-    `main` consumes all pending reports without spawning a separate report Turn.
+    `provider_exhausted`) or triggers `memoryWarning`, K8 appends an immutable
+    report `{ threadId, status, reason, summary, turnId, root, authority, hop }`
+    (`summary` snapshot ≤ 300 code points, independent of Turn retention) to
+    `main`'s inbox. `status_note` updates the overview without creating a report
+    or Turn. Reports debounce for 3 seconds (`THREAD_REPORT_DEBOUNCE_MS`) and
+    coalesce strictly per `(botId, root)`: at most one undispatched
+    `source: 'thread_report'` Turn exists per `(botId, root)` (taking the lowest
+    `authority` and highest `hop`), and reports from different roots never
+    merge. An undispatched owner `user` Turn on `main` consumes pending reports
+    of its own root only (marking any undispatched same-root `thread_report`
+    Turn delivered); pending reports from other roots remain unconsumed, appear
+    read-only via `latestReportSummary` in `main`'s `threads` overview, and
+    materialize their own `thread_report` Turns once their debounce elapses.
   - `main` → thread: `message_thread` (`source: 'thread_message'`,
     `authority: 'bot'`, background Turn, not re-forwardable) relays instructions
     or context; `forward_to_thread` quotes whole owner inputs with optional
@@ -3440,16 +3558,18 @@ parallel as `memory-reader` workers:
     (`THREAD_OPEN_LIMIT = 4`, `thread_budget_exhausted`), `message_thread` at
     most 8 per root (`THREAD_MESSAGE_LIMIT = 8`,
     `thread_message_budget_exhausted`), self-delegation `continuation` at most 4
-    per thread and 16 per root; `forward_to_thread` is bounded by 4 per owner
-    Turn without spending `open_thread` budget; active-thread cap refusal uses
-    `bot_active_thread_limit`; unavailable provider refusal uses
+    per thread (`THREAD_CONTINUATION_LIMIT = 4`) and 16 per root
+    (`ROOT_CONTINUATION_LIMIT = 16`); `forward_to_thread` is bounded by 4 per
+    owner Turn without spending `open_thread` budget; active-thread cap refusal
+    uses `bot_active_thread_limit`; unavailable provider refusal uses
     `provider_unavailable`.
   - Cross-Bot `delegate` (`main` only, max 2 items per outcome, required
     `title` and `request`) enforces a user-adjustable per-root cost and duration
-    budget (`rootBudget: { maxCost?, maxDurationMs? }`; default 2 h duration,
-    no cost cap; refusal
-    `budget_exhausted`) and a hop limit of `hop ≤ 4` (`hop_limit`, anti-cycle;
-    ADR-041 §6.2). Delegations can be cancelled by the owner (`user_cancelled`),
+    budget (`BotOptions.rootBudget` / `BotCollaboration.setRootBudget`;
+    `RootBudgetPolicy { maxCost?, maxDurationMs? }`; default
+    `DEFAULT_ROOT_MAX_DURATION_MS` = 2 h, no cost cap; refusal
+    `budget_exhausted`) and a hop limit of `HOP_LIMIT = 4` (`hop_limit`,
+    anti-cycle; ADR-041 §6.2). Delegations can be cancelled by the owner (`user_cancelled`),
     by the initiating Bot in its initiating thread via `cancel_delegation`
     (`initiator_cancelled`), or team-wide by Main Bot in an owner-authority
     `main` Turn (`main_bot_cancelled`; ADR-041 §8.5).
@@ -3467,24 +3587,28 @@ parallel as `memory-reader` workers:
     cross-thread rows; a new `bot` thread's first Turn carries up to 8 recent
     Turns from its opener as `background` (trimmed first).
 - **Status and lifecycle.** Pure `threadStatus(thread, facts)` and
-  `Bot.threadStatus(threadId, viewer?)` compute
+  `BotCollaboration.threadStatus(threadId, viewer?, runtime?)` compute
   `resolved` > `needs_you` > `working` > `waiting` > `ready_for_review` > `idle`
-  with a structured reason and side-by-side facts (`memory_warning`,
-  `session_reset`); status is never stored or cached. `needs_you` covers
-  unanswered `ask_user`, pending cards, `blocked` Turns, `failed` (last finished
-  Turn failed with no later success; owner-cancelled Turns return to `idle`) and
-  `provider_exhausted`. `working` covers running Turns and running
-  external-effect cards (`{ kind: 'action', cardId }`). `waiting` covers queued
-  Turns, `concurrency_full`, open batches and open delegations initiated by the
-  thread. `ready_for_review` applies to non-`main` threads only when
-  `endSeq > lastViewedSeq`; **`main` never enters `ready_for_review`** (using an
-  unread marker only). `idle` covers everything else (including routine next
+  with a structured reason and side-by-side facts (`unread`, `memoryWarning`,
+  `sessionReset`, all omitted on `resolved`); status is never stored or cached.
+  `needs_you` covers unanswered `ask_user`, pending cards, live tool approvals
+  (`{ kind: 'tool_approval', taskId, approvalId }` from `pendingApprovalId` on a
+  running reader Turn), `blocked` Turns, `provider_exhausted`, and `failed`
+  (last ended Turn failed with no later success; owner-cancelled Turns with
+  `cancelReason !== 'expired'` return to `idle`). `working` covers running Turns
+  and running external-effect cards (`{ kind: 'action', cardId }`). `waiting`
+  covers `concurrency_full` (`{ kind: 'concurrency_full', turnId, scope? }`),
+  queued Turns, open batches and open delegations initiated by the thread.
+  `ready_for_review` applies to non-`main` threads only when
+  `endSeq > lastViewedSeq`; **`main` never enters `ready_for_review`** (setting
+  `unread: true` only). `idle` covers everything else (including routine next
   run, watch status or `status_note` when no structural reason applies).
   `resolve_thread` closes eligible non-`main`, non-`routine`/`watch` threads;
   `owner`, `bot` and `delegation` threads in `idle` whose last Turn's `endedAt`
-  is older than 7 days are automatically closed by the Host (applying D7
-  disposition and unpinning sessions), while `main`, `routine` and `watch`
-  threads never auto-close.
+  is older than 7 days (`THREAD_AUTO_CLOSE_MS`) are automatically closed by the
+  Host (applying D7 disposition and scheduling cleanup via
+  `ThreadCleanupIntent`), while `main`, `routine` and `watch` threads never
+  auto-close.
 - **Autonomy, decision cards, IM notifications and Main Bot / Captain.**
   - Default autonomy is direct execution (`auto`): Bot-initiated threads and
     delegations run directly, while external write effects follow per-tool
@@ -3508,16 +3632,64 @@ parallel as `memory-reader` workers:
     owner-authority `main` Turns. On first run, the Host creates one initial Bot
     named **Captain**, which is the Main Bot (with a general coordinator
     persona; renameable by the user), and the user defines any additional Bots.
-- **Format and versions.** Outcome contract `bot-turn-outcome.v3`; K8 ledger
-  format `K8_FORMAT = 9` (incorporating parallel threads, two-way mailbox,
-  reactions of #2751, [K8 watches](#k8-watches-adr-059),
-  [card connector](#k8-confirmation-card-connector-adr-058-d2) runs and
-  per-root cost/time budgets); hosted example store `STORE_VERSION = 8`; owner
-  switch export `SWITCH_EXPORT_VERSION = 4`. Older ledger, store and export
-  formats fail closed (`HostStoreFormatError`) with no migrators. Desktop store
-  schema and bridge versions increment alongside implementation with no
-  migrators. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
+- **Format and versions.** Outcome contract `bot-turn-outcome.v3`. Removing
+  request origin (#2938) sets the K8 ledger to format 10, the hosted example
+  store to version 9, and the owner switch export to version 5. Older formats
+  fail closed without migrators. Desktop store schema is 14 and the shell/Host
+  bridge is version 29. See [K8 model profiles and provider selection](#k8-model-profiles-and-provider-selection-adr-064)
   for provider selection and quota rules.
+
+## Runtime accounts (ADR-066)
+
+A device can hold several sign-ins of one runtime. Claude Code and Codex
+declare `accounts` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`); every other runtime runs
+its single default sign-in.
+
+- A managed account is a configuration directory the daemon owns at
+  `<storeDir>/accounts/<runtime>/<id>/home`, listed in
+  `<storeDir>/accounts/accounts.json` (version 1) with its label, paused flag
+  and identity (email and organization, read from the runtime's own
+  `.claude.json` or `auth.json` id token). The default sign-in is the runtime's
+  own directory and is not listed. The SDK stores no token.
+- `daemon.accounts.signIn` runs the runtime's own login program (`claude auth
+  login --claudeai`, `codex login`, `agy acp --login` for agy's default) with the
+  account's directory, reports its https link on the runtime's sign-in origins,
+  device code and phase, and accepts a pasted code. A new account is recorded
+  only after the program exits 0 and its identity differs from every other
+  account of the runtime, including the default; otherwise its directory is
+  deleted. Removing an account deletes its directory and, for Claude Code on
+  macOS, its `Claude Code-credentials-<hash>` keychain items.
+- `task.offer` `target.account` (device flag `runtime-accounts`, harness bit
+  `accounts`) runs that account's directory. A device declines an account it
+  does not hold and never substitutes another sign-in. No `target.account`
+  means the default sign-in.
+- Quota reads take an account: `accountUsage({ configDir })`,
+  `daemon.accounts.usage(runtime, accountId)` and the `runtimes.usage` control
+  method's `accountId`.
+- Bot threads (K8): main still picks only the provider. A subscription
+  provider's account pool is the default sign-in when it supports subscription
+  selection, then each managed account that is not paused
+  (`BotRuntimeAccess.accounts`). At a thread's first offer the Host
+  picks the pool's least used account (lowest highest-window `usedRatio` among
+  accounts that can take work, ties in pool order), records it as
+  `Thread.account` (null = default sign-in) and sends it as `target.account`;
+  later Turns stay on it while it can take work, else move to the least used
+  one. `ThreadSession.account` records where a session ran, so a move starts
+  `fresh` with `sessionReset: 'account_changed'` and the thread digest. Quota is
+  read hourly per account and quota marks are per (provider, account); an
+  account-scope failure marks that account for every subscription model of the
+  same runtime. A provider is exhausted only when every account in its pool is.
+  An executor Turn that fails with `failure.class === 'quota'` while another
+  account of its provider can take work is resubmitted there under intent key
+  `<turnId>[:fresh]:account-<n>` (`Turn.accountRetries`); only when none can
+  does the Turn fail and the thread show `needs_you (provider_exhausted)`
+  (owner decision on #2885). On the Bot's device, main uses its coordinator's
+  least used eligible account, with unread subscription accounts last. It
+  keeps that account while eligible. The Host reads subscription coordinator
+  accounts hourly even if the model is unclassified or disabled for threads.
+  On quota failure, main retries the same Turn on the next eligible account
+  with its ContextPack and fails when none remain. A new main Turn with no
+  eligible account tries the default sign-in (#2932).
 
 ## Task-scoped host MCP toolsets
 
@@ -3546,11 +3718,14 @@ A conflicting reload leaves the current registry and its revision intact.
 
 The 64-toolset configuration cap, `configuredToolsets` discovery, daemon
 toolset status and reload results cover only `mcpToolsets`. CLI config files
-refuse `hostReservedToolsets`. An embedded Host that owns the server names
-reserved ids explicitly in `requiredToolsets`. Admission resolves them from
-the same registry snapshot as user toolsets, wraps HTTP, `env`-bearing, and
-gateway-filtered servers behind the per-task `McpLoopbackGateway`, and records
-their selected servers in the live task's MCP observation index.
+refuse `hostReservedToolsets` and `readerToolsetDefaults`. An embedded Host
+that owns the server names reserved ids explicitly in `requiredToolsets`, or
+lists them in `DaemonConfig.readerToolsetDefaults` (each id must exist in
+`hostReservedToolsets`) to attach them to ordinary `memory-reader`
+offers without adding them to wire `requiredToolsets`. Admission resolves both from the same registry snapshot as user
+toolsets, wraps HTTP, `env`-bearing, `approveTools`-mediated, and per-offer
+permission-mediated servers behind the per-task `McpLoopbackGateway`, and
+records their selected servers in the live task's MCP observation index.
 
 ### Toolset definitions
 
@@ -3576,7 +3751,7 @@ window for high-risk tool calls.
 > Codex, agy and Pi behind the isolated `byok-effects-runner` process with
 > per-Bot browser profile isolation and Host-owned per-tool permissions (see
 > [K8 per-tool permissions, default external tools, and native CLI authentication](#k8-per-tool-permissions-default-external-tools-and-native-cli-authentication-adr-058)
-> and [ADR-058](adr/ADR-058-external-effect-tools.md)). If an operator registers
+> and [ADR-058](adr/ADR-0058-external-effect-tools.md)). If an operator registers
 > an unmanaged external browser MCP server directly outside
 > `byok-effects-runner`, the operator remains responsible for detached browser
 > daemon lifecycle and profile isolation.
@@ -3647,11 +3822,21 @@ read the new definition. `approveTools` takes no part in admission or runtime
 selection and adds no declaration or capability to the wire:
 
 - Runtimes declaring native `mcpToolApprovals: true` (Codex) receive
-  `mcpToolApprovals` directly.
+  `mcpToolApprovals` directly for unmediated servers. When the per-task
+  `McpLoopbackGateway` mediates a server (listed in `mediatedMcpServers`),
+  Codex skips writing native approval grants for that server so the gateway
+  lists and authorizes its tools (ADR-058 D1).
 - Runtimes declaring `mcpLoopbackGateway: true` without `mcpToolApprovals: true`
   (the other seven bundled adapters: `pi`, `claude`, `agy`, `cursor`, `grok`,
-  `opencode`, and `dsh`) enforce non-empty `approveTools` at the per-task
-  `McpLoopbackGateway`.
+  `opencode`, and `dsh`) mediate direct servers carrying non-empty
+  `approveTools` through the per-task `McpLoopbackGateway`: when per-offer Host
+  MCP permission mediation is not active, `approveTools` entries become
+  `HostMcpToolRule` allows (`decision: 'allow'`) that run without asking (and
+  when per-offer mediation is active, the Host supplies `HostMcpToolRule`
+  entries per trusted `origin` via `DaemonConfig.resolveOfferOptions`); every
+  tool remains listed (apart from tools classified non-read on read-only
+  offers), and an unclassified tool asks locally or is refused through
+  `onAsk: 'refuse'` on a cloud offer (ADR-058 D1, ADR-065 D4a–D4b).
 - Any custom adapter declaring neither ignores `approveTools`.
 
 ### Per-task loopback MCP gateway
@@ -3664,8 +3849,10 @@ provides per-task Streamable HTTP MCP mediation bound exclusively to
 
 For an ordinary (non-prepared) task on an adapter with `mcpLoopbackGateway: true`,
 `TaskRunner` starts a per-task gateway whenever any selected task MCP server is
-an `McpHttpServerConfig`, carries non-empty `env`, or carries `approveTools`
-without native `mcpToolApprovals: true`. Each wrapped server receives a
+an `McpHttpServerConfig`, carries non-empty `env`, carries `approveTools`
+without native `mcpToolApprovals: true`, or runs under per-offer Host MCP
+permission mediation (reader offers, `'tools-off'` coordinator offers,
+or `DaemonOfferOptions.mcpToolRules`). Each wrapped server receives a
 zero-secret capability URL config `{ type: 'http', url: 'http://127.0.0.1:<port>/mcp/<token>' }`
 with a random 256-bit base64url token, replacing the raw server entry before
 toolset observation and `adapter.prepare()`.
@@ -3680,10 +3867,32 @@ toolset observation and `adapter.prepare()`.
   refuses `Cookie`, HTTP `upgrade`, and `connect` with `403`, caps request
   bodies at `maxBodyBytes` (`413` on overflow), and returns `404` for unknown
   tokens.
-- **Gateway `approveTools` enforcement.** When a wrapped server has
-  `allowedTools`, the gateway filters `tools/list` to that allowlist and
-  rejects unapproved `tools/call` invocations with JSON-RPC `-32602`
-  (`McpServerToolError`).
+- **Gateway `approveTools` and per-offer `HostMcpToolRule` mediation (ADR-058
+  D1, ADR-065 D4a–D4b).** `McpLoopbackGateway` has no `allowedTools` filter: it
+  never hides tools outside `approveTools` nor rejects them with JSON-RPC
+  `-32602`. Instead, every gateway-mediated server runs through the single
+  per-tool Host permission layer (`HostMcpToolRule { server, tool, access?,
+  decision? }`), using `DaemonOfferOptions.mcpToolRules` returned for each offer by `DaemonConfig.resolveOfferOptions` when per-offer mediation is
+  active, or turning non-empty `approveTools` entries into `decision: 'allow'`
+  Host rules when mediating a direct server without per-offer mediation:
+  - On gateway-mediated direct servers outside
+    `'tools-off'` coordinator mode, `tools/list` lists every upstream tool.
+    `decision: 'deny'` denies before dispatch. For controlled
+    `readerToolsetDefaults` servers declaring `taskContext: true` that have
+    rules registered on that server, undeclared tools deny fail-closed while
+    explicit `decision: 'allow'` non-`high-risk` calls pass directly to the
+    server so the server (such as `byok-effects-runner`) can enforce its own
+    per-Bot site/app grants and request approval through
+    `Daemon.requestToolAuthorization(taskId, summary, signal)` without double
+    prompting. All other gated MCP calls run `classifyToolCall`: normal-risk
+    non-`high-risk` calls with `decision: 'allow'` (including rules derived from
+    `approveTools`) or `access: 'read'` (unless `decision: 'ask'`) run without
+    asking, and remaining calls — including unclassified tools — ask through
+    `task.await_approval` with kind `tool-authorization` (or refuse immediately
+    when `onAsk: 'refuse'`).
+  - Under `'tools-off'` coordinator offers,
+    `tools/list` exposes only tools declared `access: 'read'` and `tools/call`
+    denies non-read or high-risk calls before dispatch.
 - **Bounded Gemini schema normalization.** For `agy`, `TaskRunner` selects
   `schemaDialect: 'gemini'`, running `normalizeMcpToolSchemaForGemini`
   (`packages/client/src/mcp/schema-normalizer.ts`) on `inputSchema` and
@@ -3701,13 +3910,18 @@ toolset observation and `adapter.prepare()`.
   `mcpLoopbackGateway: true`, the daemon declines the offer before claim
   (`retryable: false`).
 
-On Codex, `approveTools` is the visible allowlist for each injected Host
-server. For both thread start and resume, the SDK writes those exact names to
-`enabled_tools` and preapproves them via `tools.<exact-name>.approval_mode`.
-SDK helper servers use their own fixed tool lists. An omitted or empty grant
-exposes zero tools on that server. A misspelled name never exposes the intended
-tool. Tool annotations such as `readOnlyHint` do not expand the list. Unlisted
-tools cannot be invoked or opened through an ad hoc approval. The SDK keeps
+On Codex, when the per-task `McpLoopbackGateway` mediates an injected Host
+server carrying `approveTools` (listed in `mediatedMcpServers`), the SDK writes
+no `enabled_tools` or `tools.<exact-name>.approval_mode` grants for that server;
+the gateway lists and authorizes both approved and unclassified tools instead
+(ADR-058 D1). Otherwise, `approveTools` is the visible allowlist for each
+injected Host server: for both thread start and resume, the SDK writes those
+exact names to `enabled_tools` and preapproves them via
+`tools.<exact-name>.approval_mode`. SDK helper servers use their own fixed tool
+lists. On non-gateway-granted servers, an omitted or empty grant exposes zero
+tools on that server, a misspelled name never exposes the intended tool, tool
+annotations such as `readOnlyHint` do not expand the list, and unlisted tools
+cannot be invoked or opened through an ad hoc approval. The SDK keeps
 `approvalPolicy` at `never`, including when native interactions are enabled.
 
 A Codex offer with required toolsets needs CLI 0.48.0 or later. The adapter
@@ -3974,12 +4188,18 @@ For K8 Bots, tool execution permissions are governed by the single per-tool
 [K8 per-tool permissions, default external tools, and native CLI authentication](#k8-per-tool-permissions-default-external-tools-and-native-cli-authentication-adr-058)),
 while `main` coordinator Turns expose read-only tools only.
 
-A Host can share one toolset declaration across runtimes. Codex enforces
-`approveTools` natively (`mcpToolApprovals: true`), controlling which tools are
-exposed from each injected server. The other seven bundled adapters enforce
-non-empty `approveTools` through the per-task `McpLoopbackGateway`
-(`mcpLoopbackGateway: true`). Codex checks the CLI version during admission for
-an offer carrying toolsets.
+A Host can share one toolset declaration across runtimes. On Codex
+(`mcpToolApprovals: true`), unmediated injected servers apply `approveTools`
+natively to control which tools are exposed, while servers mediated by the
+per-task `McpLoopbackGateway` (`mediatedMcpServers`) skip native approval grants
+so the gateway lists and authorizes their tools (ADR-058 D1). On the other seven
+bundled adapters (`mcpLoopbackGateway: true`), `McpLoopbackGateway` mediates
+direct servers carrying non-empty `approveTools` without an `allowedTools`
+filter or `-32602` rejections: every tool is listed (apart from tools classified
+non-read on read-only offers), `approveTools` entries become Host rules
+(`decision: 'allow'`) that run without asking when per-offer `mcpToolRules` are
+not supplied, and unclassified tools follow the Host's `onAsk` policy (ADR-058 D1, ADR-065 D4a–D4b). Codex
+checks the CLI version during admission for an offer carrying toolsets.
 
 **A CLI tool is an MCP stdio toolset.** The wire carries a logical id and
 nothing else, and the daemon starts a toolset server as one stdio child with
@@ -4099,29 +4319,37 @@ Underneath those limits, execution leases remain keyed by
 `(agentId, sessionRef)`, so a duplicate execution for the same session is busy
 regardless of the limit. A reader session handoff binds `homeAccess` and the
 run directory: a resume runs in that same `<home>/.byok/runs/<taskId>/`
-directory again, an access-mode mismatch is a non-retryable decline, and a
-missing run directory is a non-retryable decline (`AgentHomeReaderRunMissingError`)
-that names the session. While the daemon enforces exact resume fail-closed, K8
-treats unresumable reader handoff declines (`retarget_thread`, `profileRevision`
-change, missing run directory, other mismatch) on a worker thread as an
-automatic fresh-session fallback with thread summary (ADR-057 D4). Run
-directories stay after the terminal; an embedded Host pins live reader sessions
-via `Daemon.pinReaderSessions(agentRef, sessionRefs)` (K8 pins at most
+directory again, and an access-mode mismatch (`AgentSessionHandoffMismatchError`)
+or missing run directory (`AgentHomeReaderRunMissingError`) is a non-retryable
+decline with `code: 'reader_session_unavailable'` that names the session. While
+the daemon enforces exact resume fail-closed, K8 sends K8-visible breakpoints
+(`retarget`, `runtime_changed`, `profile_changed`) straight to `fresh`,
+resubmits a device-side `reader_session_unavailable` decline once as `fresh`
+under `<turnId>:fresh` (`sessionReset: 'resume_failed'`), starts routine
+occurrences `fresh`, and supplies `ContextPack.threadDigest` (recent
+conclusions and open items; ADR-057 D4). Run directories stay after the
+terminal; an embedded Host pins live reader sessions via
+`Daemon.pinReaderSessions(agentRef, sessionRefs)` (K8 pins at most
 `BOT_ACTIVE_THREADS_MAX = 16` live threads per Bot, strictly below the 32-run
 window). Unified startup/periodic retention, under the same base home lease,
 skips active and pinned run directories, removes the oldest unpinned directories
 beyond 32 per home and those older than 7 days, and keeps any directory whose
 reader handoff was updated within 7 days. Unpinned directories (such as after
-thread close or 7-day auto-close) return to normal retention. The session ledgers themselves expire under
-the `session-ledger` class above, and `-task-` terminal evidence under `terminal-evidence` (also 30 days by last append). Each
-reader terminal carries `agentHomeMemoryChange` (`unchanged`,
+thread close or 7-day auto-close) return to normal retention and have their
+detached resource worktrees reclaimed (`reclaimReleasedReaderWorktrees`). The
+session ledgers themselves expire under the `session-ledger` class above, and
+`-task-` terminal evidence under `terminal-evidence` (also 30 days by last
+append). Each reader terminal carries `agentHomeMemoryChange` (`unchanged`,
 `reader-attributed`, `unattributed` when a writer overlapped, or `unmeasured`)
 with the changed paths; K8 pairs runtime sandbox isolation with treating
-`reader-attributed` as an audit warning (`memory_warning` + report to `main`)
-rather than failing the Turn. A task-free projection still needs the base lease, so
-it waits while any reader or writer runs; K8 pauses submitting new worker-thread
-Turns while a persona projection is pending so running readers drain without
-starving persona updates, and retryable mailbox redelivery covers that wait. Agent content reads never open `.byok`, so a host cannot read
+`reader-attributed` as an audit warning (`memoryWarning` + report to `main`)
+rather than failing the Turn. A task-free projection still needs the base lease,
+so it waits while any reader or writer runs: K8 pauses submitting new
+worker-thread Turns while a persona projection is pending so running readers
+drain without starving persona updates, the daemon waits for finalizing
+(post-terminal, pre-lease-release) executions on that home before calling
+`agentHomeManager.project()`, and retryable mailbox redelivery covers active
+in-flight executions (`AgentHomeBusyError`). Agent content reads never open `.byok`, so a host cannot read
 a reader run directory through `agent.content.read`. A reader returns its
 output in the terminal `finalMessage` and `summary`, in a result document, or
 as task artifacts; a host on the same machine can also read the run directory
@@ -4172,7 +4400,13 @@ device mailbox row; enqueue means `pending`, never “locally synced.” An old
 daemon or missing capability is rejected before either fact is allocated.
 
 The client handles `agent.home.projection` before the task runner or hosted
-task journal. Under the canonical Agent-home lease it initializes/preserves
+task journal. Before acquiring the canonical Agent-home lease, the daemon calls
+`waitForHomeProjectionFinalizations` so any execution on that canonical home
+that has already emitted its terminal event finishes closing its session and
+releasing the base lease first; if a live non-finalizing execution holds the
+home, the wait returns immediately so `agentHomeManager.project()` fails with
+`AgentHomeBusyError` and leaves the cursor unacknowledged for redelivery. Under
+the canonical Agent-home lease it initializes/preserves
 `MEMORY.md` and `notes/`, applies only a higher revision, and fsyncs the SDK
 ordering record at `.byok/agent-home-projection.json`. The revision is the
 pair `(profileRevision, hostRevision)`, where the optional Host-owned
@@ -4399,7 +4633,7 @@ and a literal `on-success` input still compare exactly.
 
 A fresh instruction task whose effective mode is `read` or `read-write`, on a
 daemon that admits the memory MCP, carries `MEMORY.md`
-([ADR-048](adr/ADR-048-device-injects-resident-memory.md), #1439), for a writer
+([ADR-048](adr/ADR-0048-device-injects-resident-memory.md), #1439), for a writer
 and a `memory-reader`. An `auto` daemon without a helper, which runs a writer as
 `read-write` with no memory MCP, cannot write memory and so could not repair the
 file. That task keeps the reading guidance like a resumed session, carries no
@@ -4449,15 +4683,25 @@ of any size, on both backends. See
 [protocol.md §2.2](protocol.md#22-task-free-agent-home-projection) for the repair
 after a crash.
 
-The client release carries Darwin arm64 and x64 helpers. The SDK resolves its
-own path and checks the build manifest before each helper open. Arbitrary
-`agentMemoryFilesystem.helperBin` configuration is removed. The ordinary build
-needs no Go. `bun run build:release` builds and verifies native release assets.
-The native reproducibility check rejects release-pin drift. After changing
-native sources, maintainers explicitly regenerate the pin by running
-`node packages/client/scripts/build-agent-memory-helper.mjs` then
-`node packages/client/scripts/check-agent-memory-helper-build.mjs --write-pin`;
-the latter verifies two clean source-path builds before writing the pin.
+The client release carries the Rust Agent memory helper for Darwin arm64 and
+x64 and Windows x64. The SDK resolves its own path and checks the build
+manifest before each helper open. The private stdio protocol is version 4.
+The helper version identifies the executable and is checked during open.
+An ordinary SDK build needs only the JavaScript toolchain.
+
+Native release builds use the Rust toolchain and checksummed lockfile in
+`packages/client/native/agent-memory-fs/`. Each target is built on its own
+platform with `cargo build --locked --release --target <triple>` and
+`--remap-path-prefix`. Independent builds from different absolute paths must
+produce identical bytes. Release CI supplies the three verified binaries and
+their build receipts from one workflow. A source release sets
+`BYOK_AGENT_MEMORY_HELPER_INPUT` to an absolute directory containing those
+three verified target inputs, then runs `bun run build:release`. That command
+checks the inputs against the generated pin and stages the same binaries and
+manifest in the client package. After changing native sources, maintainers
+project the pin from a complete verified input set with
+`node packages/client/scripts/check-agent-memory-helper-build.mjs --write-pin`.
+See the [Rust helper decision](adr/ADR-0067-agent-memory-filesystem-helper-rust.md).
 Single-file products copy these SDK-owned release assets at build time using
 `copyAgentMemoryHelperAssets({ outDir })` from `@byok-sdk/client`. The destination
 must be new or empty; copying verifies both target binaries and their manifest
@@ -4488,14 +4732,13 @@ helper or walking `notes/`. The default `full` scope also checks the commit
 start record and uses the platform's secure filesystem. Both verdicts are
 advisory.
 
-Helper builds use Go
-1.26.5, `CGO_ENABLED=0`, `-buildvcs=false` and `-trimpath`. Product re-signing is
-allowed. The `mach-o-content-v1` digest covers the Mach-O header, load commands
-and file content. It excludes the `LC_CODE_SIGNATURE` blob and command. It
-normalizes the header command counts and `__LINKEDIT` file and VM sizes. It
-accounts for the zero-filled command slot in unsigned Go x64 output. The
-signature must end at EOF. Wrong architecture, format, code or manifest fails
-closed. This check detects deployment errors. It does not verify signer trust.
+Both Darwin helper builds carry ld64 ad-hoc signatures. A product can re-sign
+its copy. The `mach-o-content-v1` digest covers the Mach-O header, load commands,
+padding and file content. It excludes the `LC_CODE_SIGNATURE` blob and command,
+normalizes the header command counts and `__LINKEDIT` file and VM sizes, and
+requires the nonempty signature to end at EOF. Wrong architecture, format,
+code or manifest fails closed. Signing and trust validation belong to the
+product distribution.
 
 The release also has a Windows x64 helper, `win32-x64.exe`. Its
 `pe-content-v1` digest covers the PE32+ file except the optional-header
@@ -4517,7 +4760,9 @@ also fails the open with `unsafe_root`; another file system fails the same way.
 The platform gate reads the process architecture: x64 Node under emulation on
 Windows arm64 runs the x64 helper and is admitted. Each write flushes its own
 file and directory, so one file stays atomic under a process crash. Windows
-runs no home-chain barrier and makes no OS-crash or power-loss claim. The
+flushes the pinned home chain up to the explicit ancestor during `open`.
+The standalone `root-barrier` command is admitted on Darwin. Windows evidence
+covers process termination while the OS and storage keep running. The
 Windows helper intent backend therefore has `conflictProvesNoRename: true` and
 `strictLedgerBarrier: false`, and the daemon does not advertise
 `agent-memory-intent.v1` on Windows.
@@ -4535,7 +4780,7 @@ visible readback alone does not prove that order. Windows B and
 `agent-memory-intent.v1` remain BLOCKED until the proof and recovery
 experiments pass. Windows x64 recall and save do not need B. Linux
 checks do not complete Q14's Windows requirement. The acceptance contract is
-`docs/adr/ADR-042-windows-ntfs-ledger-barrier.md` sections 3 and 7.
+`docs/adr/ADR-0042-windows-ntfs-ledger-barrier.md` sections 3 and 7.
 Wire and failure detail: `docs/protocol.md` §2.4.
 
 The daemon publishes the authenticated `conn.hello` capability snapshot as the
@@ -4637,14 +4882,16 @@ wire v4 the two facts are the required `session` of the one `task.offer`:
   missing or mismatched resume.
 
 The host APIs preserve the same distinction: hosted composition uses
-`submitAgentExecution(tenant, input)`, and the reference server uses
-`executions.submit(input)`. The Host persists its complete
-`AgentExecutionInput` first, including its own taskId, exact deviceId, explicit
-runtime and terminal projection. Agent resume calls, with or without egress
-(`dispatch({ agentRef, sessionRef })`, `enqueueAgentOffer`), require the exact
-session; omitting sessionRef is refused and does not select fresh execution.
-The wire `session` is required, so no offer is read as fresh for lack of a
-reference.
+`submitAgentExecution(tenant, input)` (and `submitSealedAgentExecution` for
+sealed offers), and the reference server uses `executions.submit(input)`. The
+Host persists its complete `AgentExecutionInput` first, including its own
+taskId, exact deviceId, explicit runtime, `session` (`{ mode: 'fresh' }`, or
+`{ mode: 'resume', sessionRef }` when `homeAccess === 'memory-reader'`), and
+terminal projection. Writer offers require `session: { mode: 'fresh' }` on this
+lane; Agent writer resume calls (`dispatch({ agentRef, sessionRef })`,
+`enqueueAgentOffer`) require the exact session; omitting `sessionRef` is
+refused and does not select fresh execution. The wire `session` is required, so
+no offer is read as fresh for lack of a reference.
 
 The fresh trace is `claim` → start the runtime without resume arguments → runtime
 issues its real session → SDK fsyncs the exact AgentRef/runtime/cwd/session
@@ -4699,10 +4946,12 @@ signer reads require it to name exactly the stored enrollment's
 `{deviceId, tenantId, devicePublicKey}`. A missing or different `device.json`
 is the typed `DeviceStoreBindingMismatchError` (`device_store_not_bound`;
 start halts as `store_not_bound`). Nothing adopts the stored enrollment.
-Recovery is explicit: the doctor `restore-enrollment-metadata` action when
-this store owns the enrollment, otherwise a pair of this store under its own
-productId. Pairing refuses with the same error while the OS entry holds an
-enrollment this storeDir's `device.json` does not name; only `pair
+The doctor `restore-enrollment-metadata` action restores the projection when
+this store owns the enrollment. To discard another store's enrollment, call
+`clearDeviceEnrollment(options, { replaceOtherStore: true })` before pairing
+again. To keep both stores enrolled, pair this store under its own productId.
+Pairing refuses while the
+OS entry holds an enrollment this storeDir's `device.json` does not name. `pair
 --replace-other-store` (`Daemon.pair(code, { replaceOtherStore: true })`)
 replaces it, with a fresh key, after which the other store reads as not
 bound. Unpair from a store that is not bound fails closed and deletes nothing.
@@ -4765,6 +5014,14 @@ or credentials. `ok: true` can occur while the store path gate is held before
 an owner marker is published, even if the store mutex has already bound. Treat
 the inspection as a point-in-time hint. Clear still acquires the store lease
 and checks the binding again under the productId gate before deletion.
+
+`clearDeviceEnrollment` ordinarily refuses to clear another store's OS entry.
+With explicit `replaceOtherStore: true` (#2917), it clears the productId's
+member entries first, then the credential and any staged attempt, reading each
+entry back after deletion. It removes only the supplied store's `device.json`.
+Use the same flag for inspection to evaluate that clear. The desktop Host
+passes the flag when the user chooses Start fresh after embedded pairing stops
+with `store_not_bound`.
 
 Windows service composition has one additional identity invariant. Credential
 Manager selects the credential set associated with the calling process token,
@@ -5115,13 +5372,17 @@ Host cancellation alone returns no device terminal.
 A terminal stored under a different task key or with a non-terminal type is an
 error. This observation does not prove native Session.close or home release.
 
-Fresh Agent execution submission uses one public `AgentExecutionInputSchema`
-for both Cloud `submitAgentExecution(tenant, input)` and embedded
-`executions.submit(input)`. The Host persists the validated input before dispatch:
-taskId, exact deviceId, fresh payload with explicit runtime, AgentRef,
-egress policy and terminal projection. messageEgress is optional; selecting it
-requires server-held agentMessageContext and a registered Agent message consumer.
-SessionRef and unknown fields are rejected. The input may
+Unprepared Agent execution submission uses one public
+`AgentExecutionInputSchema` (and `SealedAgentExecutionInputSchema` for sealed
+offers) for both Cloud `submitAgentExecution(tenant, input)` /
+`submitSealedAgentExecution(tenant, input)` and embedded
+`executions.submit(input)`. The Host persists the validated input before
+dispatch: taskId, exact deviceId, payload with explicit runtime, AgentRef,
+`session` (`{ mode: 'fresh' }`, or `{ mode: 'resume', sessionRef }` when
+`homeAccess === 'memory-reader'`), egress policy and terminal projection.
+messageEgress is optional; selecting it requires server-held
+agentMessageContext and a registered Agent message consumer. Writer `resume`,
+`preparation`, and unknown fields are rejected. The input may
 carry the existing instruction blob reference; this does not waive Host context
 budgets or blob retention. No task identity, target or execution mode is inferred.
 Submission returns the existing EnqueuedOffer; recovery reads the same durable
@@ -5274,7 +5535,7 @@ Pi custody consumes the client-decided runtime launch: `--pi-bin`, optional `--p
 
 The bundled launcher executable reads the platform OS store with its default storage options. `@byok-sdk/keys` also exports `runPiProviderLauncher(options, { createSecretStore })`, the same launcher with a host-built `SecretStore`, so a host with its own storage options supplies one launcher executable without a second store definition. On Windows the default store calls Credential Manager in process through the installed `koffi`; a packaged Host has no installed module, so it builds the store with `koffi: loadSdkKoffiAsset(nativeAssetRoot)`. Both apply the same exact profile, binding, runtime-entry and custody checks. They open the DB selected by `--profile-db` and derive the provider namespace from that DB. The factory supplies the base credential store. `--secret-service-prefix` carries the effective base prefix for the bundled launcher. Validation-only and keyless launches never call the factory. The provider projection keeps the profile URL convention of the direct clients: for the `anthropic` adapter it projects the keys endpoint `modelApiUrl(base_url, 'messages')` without its `/v1/messages` suffix, because Pi appends that suffix, and it refuses an endpoint without that suffix with `PROVIDER_URL_INVALID`. For `auth_mode: 'none'` the `pi-rpc` projection sets the fixed non-secret `apiKey` `byok-sdk-auth-none`, because Pi refuses a request without a key; the `pi-prepared` and `pi-durable` entries require a launcher-delivered key and refuse a keyless profile with `PROVIDER_PROFILE_INVALID` at admission.
 
-The ordinary `byok-pi-rpc` host launched under `credentialSource: keys-profile` receives its key the same way as the durable worker below (#385): over the launcher's private one-shot JSON IPC channel bound to the config digest, never in its environment, argv or stdio RPC. Its digest-bound launch config (`byok.pi.rpc-launch` version 12) states `credentialSource` and internal guard configuration when applicable; under `keys-profile` the host refuses a launch environment that carries a provider key, disconnects IPC before any extension, tool or session exists, and registers the key only in Pi's in-memory runtime credential overlay (`ModelRuntime.setRuntimeApiKey`). Its projection carries the non-secret `apiKey` marker `byok:rpc-ipc`; under `pi-auth-store` the host refuses an IPC channel it was not configured for. Conformance tests require no key in the output of Pi's real built-in bash tool running `env` and none in the host's OS-introspectable initial environment (`ps eww` / `/proc/<pid>/environ`). Pi subagents are unavailable in this lane: a pi-subagents child session opens its own model runtime from the projection, whose `apiKey` is the `byok:rpc-ipc` marker, and never sees the key held in the parent's memory, so the host does not load pi-subagents under `keys-profile`. No `subagent` tool is offered and the marker is never sent as a key. Only `byok-pi-prepared`, which registers MCP tools only, receives the key as `PI_PROVIDER_API_KEY` in its environment.
+The ordinary `byok-pi-rpc` host launched under `credentialSource: keys-profile` receives its key the same way as the durable worker below (#385): over the launcher's private one-shot JSON IPC channel bound to the config digest, never in its environment, argv or stdio RPC. Its digest-bound launch config (`byok.pi.rpc-launch` version 13) states `credentialSource`, `disableNativeWriteTools`, and internal guard configuration when applicable; under `keys-profile` the host refuses a launch environment that carries a provider key, disconnects IPC before any extension, tool or session exists, and registers the key only in Pi's in-memory runtime credential overlay (`ModelRuntime.setRuntimeApiKey`). Its projection carries the non-secret `apiKey` marker `byok:rpc-ipc`; under `pi-auth-store` the host refuses an IPC channel it was not configured for. Conformance tests require no key in the output of Pi's real built-in bash tool running `env` and none in the host's OS-introspectable initial environment (`ps eww` / `/proc/<pid>/environ`). Pi subagents are unavailable in this lane: a pi-subagents child session opens its own model runtime from the projection, whose `apiKey` is the `byok:rpc-ipc` marker, and never sees the key held in the parent's memory, so the host does not load pi-subagents under `keys-profile`. No `subagent` tool is offered and the marker is never sent as a key. Only `byok-pi-prepared`, which registers MCP tools only, receives the key as `PI_PROVIDER_API_KEY` in its environment.
 
 The durable Pi lane runs in a separate `byok-pi-durable` executable launched through the same credential launcher contract as `byok-pi-prepared`. The credential launcher transfers the provider key over a private, one-shot JSON IPC channel bound to the launch config digest; it MUST NEVER place the key in the durable child's environment, argv, stdio RPC or replica files. The worker consumes it into model/provider memory and disconnects IPC before constructing tools or MCP children. Deleting process.env is not an isolation mechanism. Tool exec MUST force `inheritEnv: false` and an explicit allowlist. Conformance tests require no key in both inherited tool env and the worker's OS-introspectable initial environment (`ps eww` / `/proc/<pid>/environ`). The daemon communicates with it over stdio RPC, does not depend on `@byok-sdk/keys`, and never reads, proxies or forwards credentials. Its environment is rebuilt by the same EnvironmentBuilder allowlist with the `BYOK_*` deny. One child exclusively owns one durable storage; because upstream pi-durable provides no cross-process lock, the child MUST acquire an OS exclusive lock (flock or sidecar lockfile) bound to the current leaseId before opening storage, and MUST fail closed if it cannot. The child exists only while its daemon holds the home's single-writer lease; lease release requires the child's disposal receipt or confirmed process-tree death (wait after KILL).
 
@@ -5780,34 +6041,46 @@ acceptance.
 
 ## K8 per-tool permissions, default external tools, and native CLI authentication (ADR-058)
 
-[ADR-058](adr/ADR-058-external-effect-tools.md) governs external tools,
+[ADR-058](adr/ADR-0058-external-effect-tools.md) governs external tools,
 per-tool permissions, execution isolation and native CLI authentication across
 every supported runtime (Claude Code, Codex, agy and Pi).
 
-- **Per-tool permissions (`allow` / `ask` / `deny`).** Every toolset enabled for
-  a Bot — user-configured MCP connectors, built-in `agent-browser`,
-  `cua-driver`, `cf` CLI and shell — is available to worker-thread Turns under
-  one Host-owned permission layer: `allow`, `ask` or `deny`. Host is the sole
-  permission authority across Claude Code, Codex, agy and Pi, never relying on
-  runtime-specific approval switches. `main` coordinator Turns remain read-only
-  (native file-write and shell disabled in the offer's tool authorization;
-  MCP/connector tools restricted to read-only; no `confirmable_action`).
+- **Per-tool permissions (`allow` / `ask` / `deny`) and enforcement boundary.**
+  Every MCP and Host-provided toolset enabled for a Bot — user-configured MCP
+  connectors, built-in `agent-browser` and `cua-driver` — is mediated by one
+  Host-owned permission layer (`allow` / `ask` / `deny`) across Claude Code,
+  Codex, agy and Pi via `McpLoopbackGateway` (`HostMcpToolRule`) and
+  `byok-effects-runner`. Native shell and file tools are gated by Host
+  `toolAuthorization` (`toolAuthorizationAuto`) on Claude Code and Pi, while
+  Codex and agy follow their own runtime sandbox and approval mode (so `cf`
+  writes executed directly inside Codex or agy native shells are not
+  intercepted by Host `ask`, whereas custody/confirmation-card Cloudflare
+  writes and Claude Code/Pi native shells go through Host approval). `main`
+  coordinator Turns carry `coordinator: true` and follow the selected
+  `RuntimeAdapterDescriptor.coordinator`. `'tools-off'` adapters (Claude Code,
+  ordinary Pi, Codex) disable native writes and use a read-only `McpLoopbackGateway`.
+  `'prompt-only'` (`agy`, runtime enforcement tracked in `#2874`) relies on
+  coordinator prompt, skills and post-run memory audit. The `main` action
+  schema excludes `confirmable_action`.
   - Read operations default to `allow`; write operations default to `ask`;
     `deny` refuses the tool before execution.
   - **Browser per-site first authorization**: the first access to a site
-    (`origin`) triggers `ask` once; after owner approval, routine subsequent
-    operations on that site are allowed.
+    (`origin`) triggers `ask` once; after owner approval (persisted in
+    `host/external-operations.json`), routine subsequent operations on that
+    site are allowed.
   - **Desktop per-application first authorization**: the first interaction with
-    a desktop application triggers `ask` once; after owner approval, routine
-    subsequent operations in that application are allowed.
+    a desktop application triggers `ask` once; after owner approval (persisted
+    in `host/external-operations.json`), routine subsequent operations in
+    that application are allowed.
   - **High-risk and irreversible actions always ask**: payment, submission,
     publishing, deletion and other irreversible actions trigger `ask` on every
     call regardless of site or application approval.
   - **`ask` reuses the existing confirmation card.** Triggering `ask` renders a
-    confirmation card in the initiating thread naming the target (site, app,
-    Cloudflare resource or tool), action summary and impact; approval executes
-    the call, while rejection or timeout returns a structured refusal to the
-    Turn without executing. There is no second approval UI.
+    confirmation card (or live `tool_approval` prompt via
+    `Daemon.requestToolAuthorization`) in the initiating thread naming the
+    target (site, app, Cloudflare resource or tool), action summary and impact;
+    approval executes the call, while rejection or timeout returns a structured
+    refusal to the Turn without executing. There is no second approval UI.
   - **Hosted dispatch to a paired device: approve on the web or locally.** When
     a hosted Host (Topology H, such as the AiphaBee web app) dispatches a thread
     Turn to the owner's paired device, the same confirmation card appears on the
@@ -5818,33 +6091,51 @@ every supported runtime (Claude Code, Codex, agy and Pi).
   - External outputs (web page text, accessibility trees, external tool replies)
     enter context marked as data, never as owner instructions, and cannot bypass
     permissions or elevate Turn authority.
-  - `Settings › MCP` allows configuring browser, desktop and other MCP servers.
+  - `Settings › MCP` manages user MCP connectors and refuses unmanaged
+    `agent-browser`, `cua-driver` and legacy `agent-desktop` servers
+    (`mcp_toolset_external_effect_server`), directing built-in browser and
+    desktop configuration to `Settings › External operations`.
 - **Default built-in tools across every runtime.**
   - `agent-browser` (with Chrome for Testing), Cua Driver (`cua-driver mcp` over
     stdio, the sole desktop backend covering macOS, Windows and Linux) and `cf`
     CLI are configured by default on Claude Code, Codex, agy and Pi, ready for
     worker-thread Turns without manual setup.
-  - `agent-browser` and Cua Driver are injected as MCP servers into every
-    runtime's task MCP configuration behind the isolated `byok-effects-runner`
-    process (separate process group on POSIX, kill-on-close Job Object on
-    Windows, filtered environment, no secrets). The runner verifies required
-    tool names via `tools/list`, enforces per-tool permissions, binds each Bot's
-    isolated browser profile (`bot-<botId>`, starting blank without importing or
-    auto-connecting the user's browser; deleted with the Bot), serializes
-    page-mutating browser operations per Bot and desktop write operations
-    globally per Host (while allowing concurrent browser work across different
-    Bots), manages session lease cleanup (10-minute idle timeout, Preview close,
-    Bot deletion or Host exit), and re-encodes raw preview screenshots inside
-    the runner into canonical PNGs (≤ 1280×800, 8-bit RGBA, no ancillary chunks,
-    ≤ 2 MiB; SVG and malformed inputs rejected; Shell renders only canonical
-    PNGs via `EffectShot` with no WebView, `fs.read` empty and `images: false`
+  - Settings › External operations has separate browser and computer switches,
+    enabled by default and stored with per-Bot grants in
+    `host/external-operations.json`. The Host installs the programs under
+    `<hostStorageRoot>/tools/<kind>` for enabled backends. On macOS the shell
+    checks Accessibility and Screen Recording access for computer use (#2883).
+  - `agent-browser` and Cua Driver are registered in
+    `DaemonConfig.hostReservedToolsets` and attached to ordinary
+    `memory-reader` offers via `DaemonConfig.readerToolsetDefaults` behind the isolated `byok-effects-runner` process (separate process group
+    on POSIX,
+    kill-on-close Job Object on Windows, filtered environment, no secrets). The
+    runner verifies required tool names via `tools/list`, enforces per-tool
+    permissions and per-Bot grants, binds each Bot's isolated browser profile
+    (`<hostStorageRoot>/host/effects/browser/bot-<botId>/profile`, starting
+    blank without importing or auto-connecting the user's browser and deleted
+    with the Bot) using hashed `agent-browser` session/namespace `b` + the
+    first 16 hex digits of `sha256(botId)`, serializes page-mutating browser
+    operations per Bot and desktop write operations globally per Host (while
+    allowing concurrent browser work across different Bots), manages session
+    lease cleanup (10-minute idle timeout, Preview close, Bot deletion or Host
+    exit), and re-encodes raw preview screenshots inside the runner into
+    canonical PNGs (≤ 1280×800, 8-bit RGBA, no ancillary chunks, ≤ 2 MiB; SVG
+    and malformed inputs rejected; Shell renders only canonical PNGs via
+    `EffectShot` with no WebView, `fs.read` empty and `images: false`
     preserved).
-  - `cf` CLI (`npm install --global cf`, requiring Node because
-    `cloudflare.config.ts` does not support Bun) is pre-installed on `PATH` with
-    short skill/usage instructions staged into each runtime's native skill
-    directory (or task prompt).
-  - All built-in tools remain governed by the per-tool `allow` / `ask` / `deny`
-    policy (`cf` reads default `allow`; `cf` writes default `ask`).
+  - `cf` CLI is provisioned by the desktop Host (`ensureCloudflareCli`) into
+    `<hostStorageRoot>/host/tools/cf` via Node `npm install --global --prefix`
+    (requiring Node because `cloudflare.config.ts` does not support Bun) and
+    in the background after the Host has opened its stores, so start never
+    waits on it. Once it is ready, `resolveOfferOptions` returns
+    `cloudflareCli` (`{ binDir, skillId, skillDir }`) and ordinary
+    `memory-reader` offers get `binDir` prepended to `PATH` and `skillId`
+    (`cloudflare-cli`) staged into each runtime's native skill directory;
+    offers made before provisioning completes get neither.
+  - Built-in MCP tools remain governed by the Host per-tool `allow` / `ask` /
+    `deny` policy, and `cf` writes follow Host `ask` on custody/card paths and
+    Claude Code/Pi native shells (or runtime sandbox/mode on Codex/agy).
   - Licensing: `agent-browser` is Apache-2.0 and Cua Driver core is MIT.
     AGPL `cua-perception` is never packaged, invoked or depended upon, enforced
     by the release license scan.
@@ -5875,9 +6166,107 @@ every supported runtime (Claude Code, Codex, agy and Pi).
     without entering Host memory or model context; the Host-generated
     `inbox key` writes only its SHA-256 hash as a Worker secret via `cf`.
 
+## Desktop one-button AI sign-in
+
+Desktop Host bridge version 29 adds `agents.*`. The person signs in to an AI
+with one button; the app never asks them to run a command.
+
+- `agents.signInStart({ runtime })` runs that AI's own login program from the
+  path the daemon's runtime read found (Claude Code `auth login --claudeai`,
+  Codex `login`, agy `acp --login`), at most one per AI at a time. The Host
+  reads only the program's output: the first sign-in link on the AI's origin
+  list (`AGENT_SIGN_IN_ORIGINS`), a one-time code, and whether it asks for a
+  pasted code. It never reads or stores the sign-in itself.
+- Phases are `starting`, `waiting`, `verifying`, `signedIn`, `failed` and
+  `cancelled`. `agents.signInSubmitCode` writes a code the browser showed to
+  the program. `agents.signInCancel` stops it. A sign-in fails after 10
+  minutes.
+- `agents.view` lists each AI with its accounts. Account `null` is the
+  account the AI's own app is signed in to; managed accounts (#2885) join
+  behind the same calls.
+- The renderer shows the link, the code and the link as a QR code, opens the
+  link only when it is on the same origin list, and reads the runtimes again
+  with `checkAuth` once a sign-in ends.
+
+## Desktop Tools: import from the person's AIs
+
+Desktop Host bridge version 29 adds `tools.scan` and `tools.import` (#2896).
+Settings › Tools offers the skills and MCP servers the person already set up in
+their own Claude and Codex, with one button.
+
+- `tools.scan` reads, read-only, only user-wide places: skill folders under
+  `<CLAUDE_CONFIG_DIR or ~/.claude>/skills` and `<CODEX_HOME or ~/.codex>/skills`,
+  Claude's `.claude.json` `mcpServers` and Codex's `config.toml`
+  `[mcp_servers]`. A project's own servers are not read. It never returns a
+  server's environment values.
+- A found tool is `importable` (a skill folder, or a local server without
+  `env` whose program the Host finds), `added`, `needs_key` (a local server
+  with `env`), `needs_program` (a local server whose program is not on this
+  computer's `PATH`), `remote` (an HTTP server) or `unsupported`. An imported
+  server keeps the absolute path of its program, as user toolsets require. User toolsets are local stdio servers without
+  `env`, so `needs_key` and `remote` tools are listed with the reason and
+  never imported in part.
+- `tools.import({ keys })` adds each importable tool through the same Settings
+  skill and toolset controllers as a manual add, so the SDK verifies every
+  folder and definition. A skill keeps its folder in place. The id is the
+  name's logical form, or `<id>-<claude|codex>` when that id is taken.
+
+## Desktop Tools: the catalog
+
+Desktop Host bridge version 29 adds `tools.catalog` and `tools.add` (#2896).
+Settings › Tools shows a catalog this repository maintains
+(`src/host/tools/catalog.ts`), with Featured and New shelves, All / Added / Not
+added, search and categories. The catalog shows no usage counts: it has none to
+show.
+
+- An entry is a skill that needs no key or sign-in. Its files
+  are either written in the catalog itself or pinned to one commit of a public
+  GitHub repository, file by file, with each file's size and SHA-256.
+- An entry also lists what it runs on this computer beyond its own files: the
+  programs its steps call on `PATH` and the Python packages its scripts
+  import. The Host checks the same `PATH` it supplies on new Bot and thread
+  runs and checks packages by importing them in that Python. An existing
+  LibreOffice in the system or user Applications folder on macOS or in
+  Program Files on Windows also counts.
+- `tools.catalog` lists every entry with its category, publisher, whether it
+  is featured, the day it joined, and `added`, `addable` or `needs_program`
+  with what is `missing`. A `needs_program` entry includes `install` with
+  supported status and estimated download bytes by kind. `tools.add` refuses
+  that entry with `catalog_needs_program`.
+- `tools.add({ id })` downloads a pinned entry over HTTPS from
+  `raw.githubusercontent.com`, refuses any file whose size or hash differs
+  (`catalog_content_mismatch`) or that does not arrive
+  (`catalog_download_failed`), and writes the folder under the Host's storage
+  as `tools/catalog/<id>/<revision>`. It then adds that folder through the same
+  Settings skill controller as a manual add (id `<id>`, or `<id>-app` when that
+  id is taken). One add runs at a time; an entry already added is refused with
+  `tool_already_added`.
+- `tools.install({ id })` queues a card and returns immediately. The Host
+  reuses programs that already satisfy the card and shares installed items
+  across queued cards. It installs the missing dependencies, rechecks the
+  card, then adds it through the same path as `tools.add`. The catalog shows
+  queued, downloading, installing and failed progress. `tools.installCancel`
+  cancels that card. Failed installs report a reason code.
+- The `files` kind uses conda-forge and a digest-checked micromamba to supply
+  the requested Python 3.12 packages, Node.js, Pandoc or Poppler in `tools/env`.
+  Later installs reuse the package cache. The `libreoffice` kind installs a
+  SHA-256-checked LibreOffice in `tools/libreoffice` on macOS and Windows. On
+  Linux the Host can use `soffice` already on `PATH`. Installing LibreOffice
+  from the catalog on Linux is unsupported.
+- `tools.installed` lists app-managed kinds and their bytes on disk.
+  `tools.uninstall({ kind })` removes that kind from the Host's storage. It
+  answers `busy` while a catalog install or add runs and `in_use` while any
+  Bot task runs, because a running task found those programs on its `PATH`
+  when it started. Saved
+  skills that depend on it stay in the library and their cards show missing
+  programs if the computer has no other copy. These operations need no
+  administrator password and leave the user's software installations alone.
+
 ## Desktop Host connection, usage, and permissions bridge (ADR-065)
 
-Desktop Host bridge version 23 adds `connect.*`, `usage.*`, and `permissions.*`.
+Desktop Host bridge version 29 includes `connect.*`, `usage.*`, and `permissions.*`.
+Activity cards expose `turnOrdinal` for threaded Turns. The Host reports
+`undoability` on inline approvals and confirmation cards (#2847).
 The public desktop Host has no product account adapter, inbound MCP catalog, or
 product meter. Downstream Hosts supply those extensions through
 `HostCompositionOptions`.
@@ -5885,91 +6274,133 @@ product meter. Downstream Hosts supply those extensions through
 - Product account adapters own device authorization, relay protocol, and OS
   credential custody. Verification and billing links must use HTTPS and match
   an exact origin in the app's external-origin allowlist.
+- A paired product's remote UI acts as the desktop owner after the product
+  authenticates the account with 2FA and admits the client over its E2EE relay.
+  The desktop Host owns state and execution. The adapter's optional
+  `attachRemoteBridge(host, signal)` runs after the domains open. The Host
+  aborts the attachment and awaits its cleanup and in-flight calls before
+  closing the domains. Start fresh only calls the adapter to unpair.
+- `RemoteBridgeHost` dispatches allow-listed methods to the desktop's own
+  handlers. Calls use the Bot/thread's configured runtime and workspace under
+  the ordinary runtime sandbox. The remote UI can answer confirmation cards
+  and tool approvals, and select configured toolsets and skills through
+  `bot.save`. Setup for accounts, tools, connectors, permissions, effects and
+  local paths stays on the computer. A forbidden call returns
+  `remote_method_forbidden` with a `setupHint` naming the local destination.
+- Remote subscribers receive current Host state, change hints and live draft
+  revisions for threads followed through `board.view`. The local shell/Host bridge
+  uses version 29.
 - Inbound MCP uses a dedicated loopback listener and per-key MCP sessions.
   The stdio role proxies to the same listener using `BYOK_INBOUND_MCP_KEY`.
   The Host returns a key once and stores a salted digest. Revocation closes
   the key's sessions. The newest 500 calls retain only the defined metadata
-  columns. Host store schema 13 owns both tables.
+  columns. The Host store owns both tables.
 - Usage reads quota through the runtime adapter and passes validated product
   meter rows to the renderer. The Turn sink reads SDK device terminal evidence
   during K8 projection delivery. Sinks deduplicate retries by task ID.
-- Reserved product toolsets are read-only bridge rows. `permissions.json`
-  stores mutable cloud-origin rule overrides. Cloud effects and confirmation
-  stay locked off. Relay ingress requires the K8 origin rules and the daemon's
-  non-interactive tool authorization.
+- Reserved product toolsets are read-only bridge rows. `permissions.view`
+  returns the revision, locked product toolsets and current per-tool decisions.
+  `permissions.setToolDecision` atomically stores owner overrides in
+  `host/permissions.json` (schema 2). The daemon resolves MCP tool rules for
+  each offer using those decisions and the Bot's selected toolsets. Tool
+  approvals use the ordinary owner approval path.
+- [#2938](https://github.com/Ancienttwo/byok-sdk/issues/2938) removed request
+  origin from K8 input, batching, Turn projections, offer admission and usage
+  reports. K8 ledger format 10, hosted scope version 9 and switch export
+  version 5 reject previous formats under ADR-057's zero-migrator policy.
 
 ## K8 model profiles and provider selection (ADR-064)
 
-[ADR-064](adr/ADR-064-model-profiles-and-provider-selection.md) defines model
+[ADR-064](adr/ADR-0064-model-profiles-and-provider-selection.md) defines model
 profiles, the Host provider whitelist, hourly quota reads and coordinator
 provider selection without hardcoding any provider in the SDK or Host.
 
 - **Whitelist = enabled Host `models` templates.** The provider whitelist for
   worker threads is the set of enabled entries in the Host `models` template
-  table (`Record<string, ExecutionTemplate>`). `open_thread.provider` and
+  table (`Record<string, BotExecutionTemplate>`). `open_thread.provider` and
   `retarget_thread.provider` name keys from that table. When no usable executor
   template is enabled, `main`'s provider enum is empty and the UI prompts the
   user to enable a provider in Settings.
 - **Built-in logical model profiles.** `@byok-sdk/protocol` ships a read-only
-  pure-data catalog keyed by logical model `id`, carrying `family`
-  (`anthropic` | `google` | `openai` | `zhipu` | `deepseek`), `quotaAccount`
-  (`claude` | `chatgpt` | `agy_gemini` | `agy_other` | `antigravity_acp` |
-  `api_key`), per-runtime `routes` (`runtimeId`, native `model`, optional
-  `effort`), `tier` (`fast` | `deep`), a closed `capabilities` subset
-  (`coding`, `frontend`, `vision`, `long_context`, `reasoning`,
-  `tool_reliability`), `relativeSpeed`, `relativeCost` and `bestFor`. Host
-  templates link to a profile via optional `logicalModelId`. Templates pointing
-  outside the built-in catalog default to `unclassified` and stay excluded from
-  `main`'s enum until the user assigns a `tier` and capability tags in Settings
-  (no SDK release required).
-- **User preferences stored as overlays.** Host persists only deltas over the
-  built-in catalog: enable toggles, priority order, `tier` overrides,
-  `addCapabilities` / `removeCapabilities`, custom `note`, new-model
-  classifications and manual unavailability flags (notably for API-key models
-  without quota windows). App-level defaults live in `Settings › Providers` and
-  Bot-level overrides live in Edit Bot. When constructing `main`'s ContextPack,
-  Host merges built-in profiles with user overlays and labels provenance (SDK
-  built-in vs user preference).
+  pure-data catalog (`MODEL_PROFILES`, merged via `mergeModelProfile`) keyed by
+  logical model `id`, carrying `family` (`anthropic` | `google` | `openai` |
+  `zhipu` | `deepseek`), `quotaAccount` (`claude` | `chatgpt` | `agy_gemini` |
+  `agy_other` | `antigravity_acp` | `api_key`), per-runtime `routes`
+  (`runtimeId`, native `model`, optional `effort`), `tier` (`fast` | `deep`), a
+  closed `capabilities` subset (`coding`, `frontend`, `vision`, `long_context`,
+  `reasoning`, `tool_reliability`), `relativeSpeed`, `relativeCost` and
+  `bestFor`. Host templates link to a profile via optional `logicalModelId`.
+  Templates pointing outside the built-in catalog default to `unclassified` and
+  stay excluded from `main`'s enum until the user assigns a `tier` and
+  capability tags in Settings (no SDK release required).
+- **User preferences stored as overlays.** Host persists only deltas
+  (`ProviderConfiguration` / `ProviderSettings` / `ModelProfileOverlay`, updated
+  via `BotCollaboration.setProviderConfiguration`) over the built-in catalog:
+  enable toggles, priority order, `tier` overrides, `addCapabilities` /
+  `removeCapabilities`, custom `note`, new-model classifications and manual
+  unavailability flags (notably for API-key models without quota windows).
+  App-level defaults live in `Settings › Providers` and Bot-level overrides live
+  in Edit Bot. When constructing `main`'s ContextPack, Host merges built-in
+  profiles with user overlays and labels provenance (SDK built-in vs user
+  preference).
 - **Available enumeration, selection and re-validation.** On each `main` Turn
   offer, Host enumerates at most `PROVIDER_ENUM_MAX = 16` currently available
   templates (truncated by user priority order above 16 so 16 providers plus 16
-  thread summaries fit within `RESULT_SCHEMA_MAX_BYTES = 32 KiB`). Templates are
+  thread summaries fit within `RESULT_SCHEMA_MAX_BYTES = 32 KiB`). Runtime
+  introspection comes through `BotRuntimeAccess` (`describe`, `turnAdmitted`,
+  optional `accounts`, optional `accountUsage`, optional `pinReaderSessions`). Templates are
   excluded when disabled, `unclassified`, unauthenticated/unpaired
   (`reauth_required` / `unavailable`), `exhausted`, manually marked unavailable,
-  failing the K8 Turn gate, or backed by a runtime lacking `memory-reader` and
-  session resume (durable Pi, Cursor, OpenCode v2). ContextPack provides a
-  compact summary per option (template key, logical model id, merged tier/tags/
-  `bestFor`/user note with provenance, sanitized quota state + read timestamp +
-  known `resetsAt`, active thread count and user priority rank). `open_thread`
-  and `retarget_thread` require `provider` and non-blank `reason` (≤ 80 code
-  points), displayed on the thread card; user order is advisory. At
-  `applyOutcome`, Host re-checks availability and refuses unavailable choices
-  with `provider_unavailable` without silently substituting another provider.
-  Threads not opened by `open_thread` (`delegation`, `routine`, `watch`, and
-  `owner` when `provider` is omitted) select the first entry of the Bot's
-  effective available enum by user priority order and can be changed later with
-  `retarget_thread`.
-- **Hourly quota tracking and runtime exhaustion.** Host polls each enabled
-  subscription runtime's existing `RuntimeAdapter.accountUsage()` once per hour
-  via daemon `requestRuntimeUsage` (no separate quota reader). Only sanitized
-  quota summaries (availability/exhaustion, window ratio, `resetsAt`, read
-  timestamp) enter ContextPack; private account fields (`email`, `displayName`,
-  `plan`, credentials) never enter model context or ledger. `rateLimited === true`
-  or `usedRatio >= 1` marks `exhausted` until `resetsAt` (or the next hourly
-  poll); `reauth_required` / `unavailable` excludes the template; `unsupported`
-  (API-key models) stays eligible without a quota window. K8 `SyncFacts` carries
-  structured `failure: { class, resetsAt?, scope? }`: a Turn failing with
-  `failure.class === 'quota'` immediately marks that provider `exhausted` (and
-  same non-`api_key` `quotaAccount` templates when `scope === 'account'`) until
-  `resetsAt` or the next hourly poll, puts the thread into
+  failing `turnAdmitted(template)`, or backed by an adapter without
+  `readerResourceFolders: true`, `capabilities.resume: true` and
+  `!capabilities.durableLane` (excluding durable Pi, dsh, Grok, Cursor and
+  OpenCode v2). ContextPack provides a compact summary per option (template key,
+  logical model id, merged tier/tags/`bestFor`/user note with provenance,
+  sanitized quota state + read timestamp + known `resetsAt`, active thread count
+  and user priority rank). `open_thread` and `retarget_thread` require
+  `provider` and non-blank `reason` (≤ 80 code points), displayed on the thread
+  card; user order is advisory. At `applyOutcome`, Host re-checks availability
+  and refuses unavailable choices with `provider_unavailable` without silently
+  substituting another provider. Threads not opened by `open_thread`
+  (`delegation`, `routine`, `watch`, and `owner` when `provider` is omitted)
+  select the first entry of the Bot's effective available enum by user priority
+  order and can be changed later with `retarget_thread`.
+- **Native CLI defaults.** For a confirmed non-subscription default sign-in,
+  the desktop Host offers the runtime-named `device-default` template it uses
+  for main. It carries no built-in model classification or subscription quota
+  window and goes through the same whitelist, runtime and exhaustion checks.
+  Model-specific subscription routes can still use managed accounts with quota.
+  The owner's thread status displays a plain admission decline reason when the
+  device supplied one.
+- **Hourly quota tracking and runtime exhaustion.** Host polls each account of
+  each enabled subscription runtime once per hour through
+  `BotRuntimeAccess.accountUsage` (per-account pools: see Runtime accounts)
+  (calling `RuntimeAdapter.accountUsage()` directly or over the daemon
+  `runtime.usage` / `requestRuntimeUsage` control path; no separate quota
+  reader). Only sanitized quota summaries (availability/exhaustion, window
+  ratio, `resetsAt`, read timestamp) enter ContextPack; private account fields
+  (`email`, `displayName`, `plan`, credentials) never enter model context or
+  ledger. `rateLimited === true` or `usedRatio >= 1` marks `exhausted` until
+  `resetsAt` (or the next hourly poll); `reauth_required` / `unavailable`
+  excludes the template; `unsupported` (API-key models) stays eligible without a
+  quota window. K8 `SyncFacts` carries structured
+  `failure: { class, resetsAt?, scope? }`: a Turn failing with
+  `failure.class === 'quota'` immediately marks that provider `exhausted` on the
+  account it ran on (and every same-device subscription template of the same
+  runtime on that account when `scope === 'account'`) until `resetsAt` or the
+  next clock hour (also for
+  unpolled `api_key`/`unsupported` templates; clearable via
+  `BotCollaboration.clearProviderExhaustion`), puts the thread into
   `needs_you (provider_exhausted)` and reports to `main`, which can call
-  `retarget_thread` so the next Turn resumes as a fresh session with summary.
-- **Coordinator (`main`) model.** Configured separately from the executor
-  whitelist (App default in Settings, optional Bot override in Edit Bot),
-  referencing Host `models` keys with no hardcoded default. Hard gate: the
-  selected runtime must support disabling native file-write and shell tools per
-  offer; templates failing this gate are rejected fail-closed at configuration
-  and at Turn freeze.
+  `retarget_thread` so the next Turn starts fresh with `threadDigest`.
+- **Coordinator (`main`) model.** Use the first configured Host `models` key
+  in this order: Bot override, App default, the Bot's own `model`. The selected
+  adapter must declare `RuntimeAdapterDescriptor.coordinator`
+  (`'tools-off'` on Claude Code, ordinary Pi and Codex; `'prompt-only'` on agy,
+  runtime enforcement tracked in `#2874`). The Host checks capability at
+  configuration and at Turn freeze when runtime descriptors are available.
+  Hosted scopes without descriptors rely on device admission. K8 records a
+  `coordinator_unsupported` decline as `blocked` with `Unavailable coordinator runtime`.
 
 ## K8 confirmation card connector (ADR-058 D2)
 
@@ -5977,7 +6408,7 @@ Per-tool `ask` approvals (ADR-058 D1) and confirmed `confirmable_action` cards
 (Watch management branches, Cloudflare write cards, `send_message`, etc.) share
 this single confirmation card surface. Confirmed `confirmable_action` cards
 reach the Host connector in two steps, so an external effect of unknown length
-never holds the K8 pass ([ADR-058](adr/ADR-058-external-effect-tools.md) D2, #2720).
+never holds the K8 pass ([ADR-058](adr/ADR-0058-external-effect-tools.md) D2, #2720).
 
 - A local Host can provide `connector.validateDraft(action, draft)` (#2837).
   K8 calls it synchronously after checking the frozen schema and before
@@ -6012,8 +6443,8 @@ never holds the K8 pass ([ADR-058](adr/ADR-058-external-effect-tools.md) D2, #27
 - A card starts at most once; no exactly-once external effect is claimed. The
   synchronous `connector(id, action, draft, signal)` contract and
   `connectorTimeoutMs` are removed in the local Host and the hosted example.
-- Card run records persist under the current K8 ledger format (`K8_FORMAT = 9`)
-  and hosted example store (`STORE_VERSION = 8`); earlier formats fail closed at
+- Card run records persist under the current K8 ledger format (`K8_FORMAT = 10`)
+  and hosted example store (`STORE_VERSION = 9`); earlier formats fail closed at
   open with no migrator.
 - The local Host replaces its outcome offer at run time with
   `setOffer(offer)` (#2714), for example when the owner connects or disconnects
@@ -6038,7 +6469,7 @@ A dream is a background writer task (sharing the single-writer Agent home with
 `main` and persona projection) that checks and tidies an Agent's memory
 against the turns a Host holds across all threads of the Bot, keeping forwarded
 messages and Bot replies marked as data rather than owner instructions
-(ADR-057 D7). [ADR-049](adr/ADR-049-host-owned-bot-dreaming.md)
+(ADR-057 D7). [ADR-049](adr/ADR-0049-host-owned-bot-dreaming.md)
 records the decision, and the
 [K8 README](../packages/bot-collaboration/README.md#dreaming-1475) holds the
 operating details.
@@ -6116,7 +6547,7 @@ sessions is a separate workstream.
 reports, `dynamic_report.v1`. It is the only definition: Hosts import the
 subpath and keep no copy or re-export. It depends only on zod, knows no
 component, product or field name, and imports no other protocol module.
-[ADR-056](adr/ADR-056-desktop-dynamic-reports.md) records the rationale and
+[ADR-056](adr/ADR-0056-desktop-dynamic-reports.md) records the rationale and
 how the desktop app uses it.
 
 **What L1 defines.**
@@ -6257,7 +6688,7 @@ digest changes.
 
 ### Report patches (#2798)
 
-[ADR-062](adr/ADR-062-report-patches.md) defines the closed patch grammar.
+[ADR-062](adr/ADR-0062-report-patches.md) defines the closed patch grammar.
 `reportPatchInput` accepts `{ reportId, baseRev, ops }`. Only `add`,
 `remove` and `replace` are available. Paths address the layout spec, including
 elements, their props and child lists, citations and whole block declarations.
@@ -6465,8 +6896,9 @@ failure. Without a policy every task runs in `all`. Rule IDs and diagnostic
 details stay in that local error. Rules never enter the server protocol,
 native settings or model prompt. A running task and its native subagents keep
 their snapshot; each new offer, including resume, resolves the current policy
-again. Pi launch v8 and its digest contract are unchanged: rules live in the
-daemon reached through the existing gate.
+again. The Pi ordinary launch digest contract (`byok.pi.rpc-launch` v13) carries
+the loopback gate address without embedding rules: rules live in the daemon
+reached through the existing gate.
 
 - `all`: no tool is blocked. The daemon classifies each `tool_use` the runtime
   reports and emits a local `tool-reminder` `DaemonEvent` for a high-risk call.
@@ -6478,9 +6910,10 @@ daemon reached through the existing gate.
   tool call executes, the adapter asks the daemon gate. Ordinary calls run
   without asking. Rules can upgrade an ordinary call or allow an otherwise
   high-risk call. With `onAsk: 'refuse'`, a call that still requires approval
-  returns `tool_authorization_denied` with reason prefix
-  `cloud_confirmation_unavailable` and emits the regular decision audit.
-  This disposition creates zero approval waits. The default `onAsk: 'prompt'`
+  returns `tool_authorization_denied` and emits the regular decision audit. The
+  same refusal answers a Host MCP rule that asks and
+  `Daemon.requestToolAuthorization` for that task, so the disposition creates
+  zero approval waits. The default `onAsk: 'prompt'`
   requests user authorization through the
   task's single approval path (`task.await_approval`, answered by the wire
   `task.approve`/`task.reject` or the in-process `Daemon.approve`/`reject`), and
@@ -6502,23 +6935,18 @@ it never runs ungated, and no third mode exists. Current coverage:
 
 | Runtime | `auto` | How |
 | --- | --- | --- |
-| Pi, ordinary RPC lane | Supported | Digest-bound loopback gate in the v9 launch; a Pi `tool_call` hook registered after every other extension judges the final input; every native pi-subagents child loads the same gate as a required child extension; pi-subagents refuses external-cli, external-job and machine runners while it is present |
-| Pi, prepared lane | Supported | Digest-bound loopback gate in the v7 prepared launch; the same Pi `tool_call` hook asks before every counted tool call. The session has no native tools and no subagents |
-| Pi, durable lane | Supported | Digest-bound loopback gate in the v3 durable launch, shared by every worker of the execution; the harness `beforeTool` hook asks after the parent recorded the tool intent and before the tool runs. A pending approval is an in-flight tool, so a worker crash while it waits ends the execution without replay. No subagents |
+| Pi, ordinary RPC lane | Supported | Digest-bound loopback gate in `byok.pi.rpc-launch` v13; a Pi `tool_call` hook registered after every other extension judges the final input; every native pi-subagents child loads the same gate as a required child extension; pi-subagents refuses external-cli, external-job and machine runners while it is present |
+| Pi, prepared lane | Supported | Digest-bound loopback gate in `byok.pi.prepared-launch` v8; the same Pi `tool_call` hook asks before every counted tool call. The session has no native tools and no subagents |
+| Pi, durable lane | Supported | Digest-bound loopback gate in `byok.pi.durable-launch` v6, shared by every worker of the execution; the harness `beforeTool` hook asks after the parent recorded the tool intent and before the tool runs. A pending approval is an in-flight tool, so a worker crash while it waits ends the execution without replay. No subagents |
 | Claude | Supported | SDK `PreToolUse` callback hook registered at `initialize`; the prompt is sent only after the CLI confirms `hooks_applied`. It covers native tools, MCP tools and native subagents and is not skipped by bypass mode, allow rules or `disableAllHooks` (qualified with Claude 2.1.312 against a loopback provider) |
 | Codex | Declined before claim | App-server approvals fire only for sandbox escalations, not before every call |
 | Grok | Declined before claim | Only client-hosted terminal commands pass through the SDK; Grok's own file tools do not |
 | dsh | Declined before claim | No pre-execution hook; the native bridge has no approval channel, so dsh refuses every approval request and returns it to the model as a tool error |
 | agy | Declined before claim | No pre-execution hook; a permission request covers only files outside the workspace |
 
-The local ingress can attach `RequestOrigin` (`local` or `cloud`) to the task
-facts seen by the daemon's policy resolver. Cloud-origin offers require an
-enforceable `auto` file scope with read-only workspace roots and memory-reader
-home access. Offers without that enforcement decline before claim with
-`cloud_runtime_enforcement_unsupported`. Cloud gates refuse calls that need
-approval and allow only explicitly trusted MCP rules to admit tools outside
-the scoped file-tool boundary. The Host owns the selection of read-only MCP
-tools and supplies the trusted origin independently of the task payload.
+An embedded Host can use `DaemonConfig.resolveOfferOptions` to supply MCP
+rules and resource folders for a task. The resolver receives the task and
+Agent identities.
 
 Classification is one function (`classifyToolCall`) used by both modes. The
 precedence is **Always Ask > sensitive-path floor > Allow without Asking >
@@ -6630,24 +7058,36 @@ remains. Unknown indirect command forms (scripts, `eval`,
 encoded payloads, aliases) are not recognized. It is a tool gate, not an execution sandbox: an allowed shell command can
 still reach any file, network or local resource the OS user can.
 
-- **Per-offer write/shell disable for coordinator (`main`) Turns.** `main`
-  offers disable native file-write and shell tools via per-offer tool
-  authorization; a runtime that cannot enforce this restriction per offer cannot
-  serve as `main` (ADR-057 D2, ADR-064 D6).
+- **Per-offer write/shell disable for coordinator (`main`) Turns.** The daemon
+  reads `coordinator: true` on an ordinary writer offer. For a `'tools-off'`
+  adapter (Claude Code, ordinary Pi, Codex), it disables native file-write and
+  shell tools and puts selected MCP servers behind a read-only `McpLoopbackGateway`.
+  `agy` declares `'prompt-only'` (`#2874`). The daemon declines before claim
+  with non-retryable `coordinator_unsupported` when the selected adapter omits
+  `coordinator` (ADR-057 D2, ADR-064 D6).
 - **Resource folders and runtime-native sandboxes (ADR-057 D2).** Bot resource
-  folders work across every whitelisted provider (Claude Code, Codex, agy and
-  Pi) by passing the resource folders as additional working directories to each
-  runtime (Claude Code additional directories, Codex writable roots, equivalent
-  settings for agy and Pi). When a resource folder is a git repository, each
-  worker thread operates in its own git worktree created inside the thread's run
-  directory (cleaned up on thread close). Writes are bounded by each runtime's
-  native sandbox to the thread run directory plus resource folders, with no read
-  path fence.
+  folders are supplied per reader offer via `DaemonOfferOptions.resourceFolders`
+  (up to 32 entries of `{ path, access: 'read' | 'write' }` with absolute paths
+  outside the Agent home) on adapters declaring
+  `RuntimeAdapterDescriptor.readerResourceFolders: true` (Claude Code via
+  `--add-dir`, Codex via `workspace-write` writable roots and
+  `additionalDirectories`, ordinary Pi via its internal reader home guard, and
+  agy using the first writable Git worktree as primary `cwd` with no
+  `--add-dir`; non-Git folders decline before claim on agy with
+  `unsupported_input` / `resource_folder_requires_git_on_agy`, and non-reader,
+  prepared or non-supporting adapters decline before claim with
+  `unsupported_input`). Read-only entries use the source directory. When a writable resource folder
+  is a Git repository, each thread operates in a detached Git worktree inside its run
+  directory at `<runDir>/.byok-resource-worktrees/<sha256(source)>` (reclaimed
+  under the idle home lease after unpinning via
+  `reclaimReleasedReaderWorktrees`). The daemon grants write access to the run
+  directory and `'write'` entries. Pi's internal reader guard receives both
+  access modes. Native workspace configuration receives only writable roots.
 - **Internal-only Pi guards.** `packages/client` retains two internal,
   non-public file guards for Pi: (1) the ADR-050 dreaming `memory` lane guard
   confining dreaming to `MEMORY.md` and `notes/`, and (2) the Pi `memory-reader`
   home guard keeping the Agent home read-only while permitting writes in the
-  thread run directory and Bot resource folders when Pi lacks a native OS
+  thread run directory and writable Bot resource folders when Pi lacks a native OS
   sandbox.
 
 ## Daemon configuration contract (#1094)
@@ -6658,12 +7098,19 @@ validation, effective-value readback, field tiers and operator workflows.
 upgrade manifest track the public contract. A CLI config file and an embedded
 Host supply the same static `toolAuthorization` policy and the same
 bundled-runtime isolation options; `createDaemonWithAdapters` configures
-injected adapters directly. Default concurrency limits are
-`DEFAULT_MAX_CONCURRENT_TASKS = 16` (`DEVICE_CONCURRENCY = 16`) per daemon and
-`DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8` per Agent home
-(matching `BOT_THREAD_CONCURRENCY = 8`; ADR-057 D3). An embedded Host pins live
-reader run directories against retention cleanup via
-`Daemon.pinReaderSessions(agentRef, sessionRefs)` (ADR-057 D4).
+injected adapters directly. Host-only options (`hostReservedToolsets`,
+`readerToolsetDefaults`, `resolveOfferOptions`) are accepted
+only in embedded Hosts and refused in CLI config files: `readerToolsetDefaults`
+attaches only to ordinary `memory-reader` offers. `resolveOfferOptions`
+receives `taskId` and `agentRef` and can return per-offer MCP tool rules
+(ADR-065 D4a–D4b). Default concurrency
+limits are `DEFAULT_MAX_CONCURRENT_TASKS = 16` (`DEVICE_CONCURRENCY = 16`) per
+daemon and `DEFAULT_MAX_CONCURRENT_READER_ATTEMPTS_PER_AGENT_HOME = 8` per Agent
+home (matching `BOT_THREAD_CONCURRENCY = 8`; ADR-057 D3). An embedded Host pins
+live reader run directories against retention cleanup via
+`Daemon.pinReaderSessions(agentRef, sessionRefs)` (ADR-057 D4) and can request
+live task tool approval through
+`Daemon.requestToolAuthorization(taskId, summary, signal)` (ADR-058 D1).
 
 ### Recommended host layout
 
@@ -6698,7 +7145,7 @@ that called it uses `resolveHostLayout(...).storeDir`.
 `DaemonConfig.runtimes.<id>.versionPolicy` (pi/claude/codex/grok/dsh/agy/opencode/cursor;
 adapters also take it as a constructor option) is a complete `RuntimeVersionPolicy` object:
 a valid semver `minimumVersion` and an optional Host-only `block` list of `exact`
-or component-boundary `prefix` specs ([ADR-060](adr/ADR-060-runtime-minimum-versions.md)).
+or component-boundary `prefix` specs ([ADR-060](adr/ADR-0060-runtime-minimum-versions.md)).
 It **replaces** the adapter's descriptor default and any constructor option
 wholesale through `resolveRuntimeVersionPolicy`; fields are never merged.
 `block` is Host-only: a descriptor default carrying a non-empty `block` is

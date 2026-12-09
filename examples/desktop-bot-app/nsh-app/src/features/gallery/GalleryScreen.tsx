@@ -86,7 +86,7 @@ export function GalleryScreen(props: GalleryScreenProps) {
     restartHost: async () => props.onNotify("info", () => t("gallery.hostScreenPressed")),
     restore: async () => props.onNotify("info", () => t("gallery.hostScreenPressed")),
     startFresh: async () => props.onNotify("info", () => t("gallery.hostScreenPressed")),
-    exportDiagnostics: async () => ({ path: "~/Desktop/byok-diagnostics-preview.zip" }),
+    exportDiagnostics: async () => ({ path: "~/Downloads/problem-report-preview.json", inReports: true }),
   };
 
   const handleSubmitSecret = async () => {

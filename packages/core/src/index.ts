@@ -103,13 +103,14 @@ export type {
 } from './truth.js';
 
 // Presence (§12.3)
-export { freezePresenceHarnessFact, PRESENCE_LEVELS } from './presence.js';
+export { freezePresenceHarnessFact, freezePresenceRuntimeUnavailable, PRESENCE_LEVELS } from './presence.js';
 export type {
   PresenceHint,
   PresenceHintInput,
   PresenceLevel,
   PresenceRuntimeCapabilities,
   PresenceHarnessFact,
+  PresenceRuntimeUnavailableFact,
   PresenceStore,
   TenantReadinessDevice,
   TenantReadinessPresence,
@@ -180,6 +181,7 @@ export {
   SKILL_PACK_FORBIDDEN_FIELDS,
   SKILL_PACK_MANIFEST_SCHEMA_ID,
   SKILL_PACK_MAX_BYTES,
+  SKILL_PACK_MAX_FILES,
   checkSkillPackEntry,
   checkSkillPackFileContent,
   checkSkillPackManifest,

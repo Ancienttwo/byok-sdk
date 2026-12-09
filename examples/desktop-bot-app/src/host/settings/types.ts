@@ -1,8 +1,12 @@
+import type { BotProviderSettings, ProviderConfiguration, ProviderSettings, ThreadModelPick } from '@byok-sdk/bot-collaboration';
 import type {
   DaemonLifecycle, DiagnosticCheck, DiagnosticStatus, DiagnosticsSnapshot,
-  McpToolsetConfig, McpToolsetLifecycleState, McpToolsetObservedTools, McpToolsetRefusalCode, RuntimeObservation,
-  SkillEntryStatus, SkillRegistryErrorCode,
+  McpToolsetConfig, McpToolsetLifecycleState, McpToolsetObservedTools, McpToolsetRefusalCode, RuntimeAdapterDescriptor,
+  RuntimeObservation, SkillEntryStatus, SkillRegistryErrorCode,
 } from '@byok-sdk/client';
+import type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay } from '@byok-sdk/protocol';
+
+export type { EffectiveModelProfile, ModelClassification, ModelProfileOverlay, BotProviderSettings, ProviderConfiguration, ProviderSettings, ThreadModelPick };
 
 /** Optional params for `settings.device`; `checkAuth: true` runs one fresh detection with the login probe. */
 export interface DeviceParams {
@@ -55,22 +59,16 @@ export interface HostSettings { readonly dreaming: DreamingSetting }
 
 export interface DesktopMcpToolsetEntry {
   readonly config: McpToolsetConfig;
-  /**
-   * Explicit Host admission for Bots: the user's declaration that the toolset is read-only, which the Host cannot verify.
-   * Presence alone grants nothing.
-   */
-  readonly botAdmitted: boolean;
 }
 
 export interface McpToolsetsFile {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly toolsets: Readonly<Record<string, DesktopMcpToolsetEntry>>;
 }
 
 export interface ToolsetView {
   readonly id: string;
   readonly exposure: NonNullable<McpToolsetConfig['exposure']>;
-  readonly botAdmitted: boolean;
   readonly servers: readonly {
     readonly name: string;
     readonly command: string;
@@ -90,9 +88,11 @@ export interface ToolsetView {
 export interface ToolsetBot { readonly id: string; readonly name: string }
 
 export interface ToolsetRegistryView {
-  /** Host revision covering SDK definitions and explicit Bot admission. */
+  /** SDK toolset definitions committed to the Host registry. */
   readonly revision: string;
   readonly toolsets: readonly ToolsetView[];
+  /** Present after this start set aside an earlier-version toolsets file, until a toolset is saved: the user's custom tools need adding again. */
+  readonly notice?: 'custom_tools_readd';
 }
 
 /** Refused before the SDK sees the config: a server that reports itself as an external-effect server (ADR-058 D6). */
@@ -122,7 +122,6 @@ export interface RemoveToolsetParams {
 
 export interface SaveToolsetParams extends RemoveToolsetParams {
   readonly config: McpToolsetConfig;
-  readonly botAdmitted?: boolean;
 }
 
 export interface RemoveSkillParams {
@@ -165,3 +164,71 @@ export type SkillsMutationResult =
   | SkillsRevisionConflict
   | SkillRefusal<'skill_already_saved' | 'skill_not_saved' | 'skill_library_full' | SkillRegistryErrorCode>
   | (SkillRefusal<'skill_in_use'> & { readonly bots: readonly SkillBot[] });
+
+/** Sanitized subscription quota reading stored in K8's ledger (ADR-064 D5; never carries account PII). */
+export interface ProviderQuotaSummary {
+  readonly kind: 'available' | 'reauth_required' | 'unavailable' | 'unsupported' | 'read_failed';
+  readonly readAt: number;
+  readonly rateLimited?: boolean;
+  readonly windows?: readonly {
+    readonly usedRatio: number;
+    readonly scope?: { readonly kind: 'account' } | { readonly kind: 'model' | 'models'; readonly name: string };
+    readonly resetsAt?: string;
+  }[];
+}
+
+/** An active runtime quota-exhaustion mark recorded on K8's ledger (`until > now`, ADR-064 D5). */
+export interface ProviderExhaustionView {
+  readonly deviceId: string;
+  readonly provider: string;
+  readonly until: number;
+  readonly turnId: string;
+  readonly scope?: 'account' | 'model' | 'unknown';
+}
+
+/** One catalog model template with its runtime capabilities, effective App profile, quota and exhaustion state (ADR-064 D3–D6). */
+export interface ProviderModelView {
+  readonly id: string;
+  readonly label: string;
+  readonly runtime: string;
+  readonly logicalModelId?: string;
+  /** Coordinator capability declared by this model's runtime; absent when the runtime cannot coordinate `main`. */
+  readonly coordinator?: RuntimeAdapterDescriptor['coordinator'];
+  /** Whether this model's runtime supports executor reader threads (`readerResourceFolders`, `resume`, non-durable). */
+  readonly executor: boolean;
+  /** Whether this model's runtime takes a per-task reasoning effort (the composer pick's `effort`, ADR-064 D6). */
+  readonly effort: boolean;
+  /** This row's listed model efforts; absent before reading, when none, for key profiles or runtimes without effort support. */
+  readonly effortLevels?: readonly string[];
+  /** This row's model display name from the runtime's list; absent before reading or when none is named. */
+  readonly modelName?: string;
+  /** Listed model's disabled reason, or `not_listed`; absent before reading or when available, and for key profiles. */
+  readonly modelUnavailable?: string;
+  /** Whether the runtime admits this row's catalog template now; false when there is no template. */
+  readonly admitted: boolean;
+  readonly keyProfile: boolean;
+  /** App-level merged effective profile (`mergeModelProfile(logicalModelId, configuration.overlays?.[id])`). */
+  readonly effective: EffectiveModelProfile;
+  /** Latest sanitized quota read for `(deviceId, runtime)`, when present. */
+  readonly quota?: ProviderQuotaSummary;
+  /** Active exhaustion mark for `(deviceId, id)`, when present. */
+  readonly exhausted?: ProviderExhaustionView;
+}
+
+/** Provider settings view for Settings › Providers and Edit Bot › Providers (ADR-064 D3, D5, D6). */
+export interface ProvidersView {
+  readonly deviceId: string;
+  /** Stored App defaults and per-Bot overrides owned by K8's ledger (no second store). */
+  readonly configuration: ProviderConfiguration;
+  readonly models: readonly ProviderModelView[];
+  readonly exhausted: readonly ProviderExhaustionView[];
+}
+
+export interface SetProvidersParams {
+  readonly configuration: ProviderConfiguration;
+}
+
+export interface ClearProviderExhaustionParams {
+  readonly deviceId: string;
+  readonly provider: string;
+}
