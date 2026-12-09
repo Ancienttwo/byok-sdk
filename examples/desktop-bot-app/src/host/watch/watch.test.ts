@@ -1,7 +1,9 @@
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InMemorySecretStore } from '@byok-sdk/keys';
 import type { CardStart, Watch, WatchState } from '@byok-sdk/bot-collaboration/host-kit';
@@ -9,8 +11,9 @@ import { checkWatchCatalog, watchManagedSecrets, type WatchConfig, type WatchInb
 import { watchTemplateDigest, type WatchTemplate } from '@byok-sdk/watch-worker/custody';
 import { runCustody } from '../../custody/child.ts';
 import {
-  cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, cloudflareCliProvisioning, createCloudflareCliRunner, ensureCloudflareCli,
-  parseCloudflareWhoami, parseDeviceCodePrompt, requireCloudflareCli, type CfCommand, type CloudflareCliRunner,
+  CF_CLI_PIN, cfInstallLayout, CLOUDFLARE_CLI_SKILL_ID, cloudflareCliProvisioning, createCloudflareCliRunner,
+  ensureCloudflareCli, npmNodeInvocation, parseCloudflareWhoami, parseDeviceCodePrompt, requireCloudflareCli,
+  writePrebuiltWatchWorker, type CfCommand, type CloudflareCliRunner, type WatchWorkerDeployInput,
 } from '../../watch/cf-cli.ts';
 import {
   ADMIN_KEY_ENTRY, CloudflareCustodyError, credentialEntry, WATCH_CREDENTIAL_NAMESPACE,
@@ -79,24 +82,31 @@ class World {
   onDeploy: ((scriptName: string, generation: number) => void | Promise<void>) | undefined;
   onPutSecret: ((scriptName: string, name: string) => void | Promise<void>) | undefined;
 
+  async #applyDeploy(input: WatchWorkerDeployInput, initialSecrets?: Readonly<Record<string, string>>): Promise<void> {
+    this.events.push(`cf deploy ${input.scriptName}`);
+    await this.onDeploy?.(input.scriptName, input.generation);
+    this.bindingId = input.bindingId;
+    if (initialSecrets) {
+      if (initialSecrets.BYOK_WATCH_INBOX_KEY_SHA256) this.inboxKeyHash = initialSecrets.BYOK_WATCH_INBOX_KEY_SHA256;
+      if (initialSecrets.BYOK_WATCH_ADMIN_KEY_SHA256) this.adminKeyHash = initialSecrets.BYOK_WATCH_ADMIN_KEY_SHA256;
+    }
+    if (input.generation !== this.generation) {
+      // A template switch: the next generation is a new, empty hub (ADR-059 D5).
+      this.generation = input.generation;
+      this.sealed = this.generation > 1;
+      this.watches.clear();
+      this.inbox = [];
+    }
+    this.digest = input.templateDigest;
+  }
+
   readonly cf: CloudflareCliRunner = {
-    deployWorker: async input => {
-      this.events.push(`cf deploy ${input.scriptName}`);
-      await this.onDeploy?.(input.scriptName, input.generation);
-      this.bindingId = input.bindingId;
-      if (input.secrets) {
-        if (input.secrets.BYOK_WATCH_INBOX_KEY_SHA256) this.inboxKeyHash = input.secrets.BYOK_WATCH_INBOX_KEY_SHA256;
-        if (input.secrets.BYOK_WATCH_ADMIN_KEY_SHA256) this.adminKeyHash = input.secrets.BYOK_WATCH_ADMIN_KEY_SHA256;
-      }
-      if (input.generation !== this.generation) {
-        // A template switch: the next generation is a new, empty hub (ADR-059 D5).
-        this.generation = input.generation;
-        this.sealed = this.generation > 1;
-        this.watches.clear();
-        this.inbox = [];
-      }
-      this.digest = input.templateDigest;
+    connectWorker: async input => {
+      await this.#applyDeploy(input, input.secrets);
       return { url: `https://${input.scriptName}.acme.workers.dev` };
+    },
+    upgradeWorker: async input => {
+      await this.#applyDeploy(input);
     },
     putSecret: async input => {
       this.events.push(`cf secret ${input.scriptName} ${input.name}`);
@@ -165,15 +175,27 @@ class World {
   }
 }
 
-/** Creates a fake `cf` Node script for sign-in and Worker secret operations. */
-async function createFakeCf(dir: string, stateFile: string, options: { readonly initialSignedIn?: boolean; readonly loginDelayMs?: number } = {}): Promise<CfCommand> {
+/** Creates a fake `cf` Node script for sign-in, prebuilt Worker deploys, and Worker secret operations. */
+async function createFakeCf(
+  dir: string,
+  stateFile: string,
+  options: { readonly initialSignedIn?: boolean; readonly loginDelayMs?: number; readonly emitDeployUrl?: boolean } = {},
+): Promise<CfCommand> {
   const script = path.join(dir, 'fake-cf.mjs');
   const secretLog = path.join(dir, 'secret-stdin.log');
-  await writeFile(stateFile, JSON.stringify({ signedIn: options.initialSignedIn ?? false }), 'utf8');
+  const secretHistory = path.join(dir, 'secret-log.jsonl');
+  const deployLog = path.join(dir, 'deploy-log.jsonl');
+  await writeFile(stateFile, JSON.stringify({
+    signedIn: options.initialSignedIn ?? false,
+    emitDeployUrl: options.emitDeployUrl ?? true,
+  }), 'utf8');
   await writeFile(script, `
-    import { readFileSync, writeFileSync } from 'node:fs';
+    import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+    import path from 'node:path';
     const stateFile = ${JSON.stringify(stateFile)};
     const secretLog = ${JSON.stringify(secretLog)};
+    const secretHistory = ${JSON.stringify(secretHistory)};
+    const deployLog = ${JSON.stringify(deployLog)};
     const args = process.argv.slice(2);
     const readState = () => JSON.parse(readFileSync(stateFile, 'utf8'));
     if (args[0] === 'auth' && args[1] === 'whoami') {
@@ -194,20 +216,46 @@ async function createFakeCf(dir: string, stateFile: string, options: { readonly 
         process.stdout.write('Open this URL to sign in: https://dash.cloudflare.com/oauth2/device\\nOne-time code: ABCD-EFGH\\n');
       }
       setTimeout(() => {
-        writeFileSync(stateFile, JSON.stringify({ signedIn: true }), 'utf8');
+        const st = readState();
+        writeFileSync(stateFile, JSON.stringify({ ...st, signedIn: true }), 'utf8');
         process.stdout.write('Successfully authenticated.\\n');
         process.exit(0);
       }, ${options.loginDelayMs ?? 120});
     } else if (args[0] === 'auth' && args[1] === 'logout') {
-      writeFileSync(stateFile, JSON.stringify({ signedIn: false }), 'utf8');
+      const st = readState();
+      writeFileSync(stateFile, JSON.stringify({ ...st, signedIn: false }), 'utf8');
       process.stdout.write('Logged out.\\n');
+      process.exit(0);
+    } else if (args[0] === 'deploy') {
+      if (args.length !== 2 || args[1] !== '--prebuilt') {
+        process.stderr.write('Expected cf deploy --prebuilt, got: ' + args.join(' ') + '\\n');
+        process.exit(2);
+      }
+      const outRoot = path.join(process.cwd(), '.cloudflare', 'output', 'v1');
+      const rootConfig = JSON.parse(readFileSync(path.join(outRoot, 'config.json'), 'utf8'));
+      const workerDir = path.join(outRoot, 'workers', 'default');
+      const workerConfig = JSON.parse(readFileSync(path.join(workerDir, 'worker.config.json'), 'utf8'));
+      const bundle = readFileSync(path.join(workerDir, 'bundle', workerConfig.manifest.mainModule), 'utf8');
+      appendFileSync(deployLog, JSON.stringify({
+        args,
+        account: process.env.CLOUDFLARE_ACCOUNT_ID,
+        rootConfig,
+        workerConfig,
+        bundle,
+      }) + '\\n', 'utf8');
+      const st = readState();
+      if (st.emitDeployUrl !== false) {
+        process.stdout.write('Deployed ' + workerConfig.name + ' triggers\\n  https://' + workerConfig.name + '.acme.workers.dev\\n');
+      }
       process.exit(0);
     } else if (args[0] === 'workers' && args[1] === 'secrets' && ['update', 'delete'].includes(args[2])) {
       let body = '';
       process.stdin.setEncoding('utf8');
       process.stdin.on('data', chunk => { body += chunk; });
       process.stdin.on('end', () => {
-        writeFileSync(secretLog, JSON.stringify({ args, body, account: process.env.CLOUDFLARE_ACCOUNT_ID }), 'utf8');
+        const record = JSON.stringify({ args, body, account: process.env.CLOUDFLARE_ACCOUNT_ID });
+        writeFileSync(secretLog, record, 'utf8');
+        appendFileSync(secretHistory, record + '\\n', 'utf8');
         process.exit(0);
       });
     } else {
@@ -404,28 +452,102 @@ describe('Cloudflare cf CLI native login, whoami, secret stdin, and preinstall (
     });
   });
 
-  it('preinstalls cf into the Host-owned prefix with Node npm and writes the cloudflare-cli skill', async () => {
+  it('preinstalls pinned cf into the Host-owned prefix with Node npm, upgrades drifted versions, and writes the cloudflare-cli skill', async () => {
     const layout = cfInstallLayout(root);
     const calls: { command: string; args: readonly string[] }[] = [];
+    const writeFakeInstall = async (version: string) => {
+      await mkdir(layout.binDir, { recursive: true });
+      await writeFile(layout.executable, '#!/bin/sh\necho ok\n');
+      if (process.platform !== 'win32') await chmod(layout.executable, 0o755);
+      await mkdir(path.dirname(layout.packageJson), { recursive: true });
+      await writeFile(layout.packageJson, JSON.stringify({ name: CF_CLI_PIN.package, version }), 'utf8');
+    };
+    const pinnedSpec = `${CF_CLI_PIN.package}@${CF_CLI_PIN.version}`;
     const installed = await ensureCloudflareCli(root, {
       run: async (command, args) => {
         calls.push({ command, args });
-        await writeFile(layout.executable, '#!/bin/sh\necho ok\n', { mode: 0o755 }).catch(async () => {
-          const { mkdir } = await import('node:fs/promises');
-          await mkdir(layout.binDir, { recursive: true });
-          await writeFile(layout.executable, '#!/bin/sh\necho ok\n');
-          if (process.platform !== 'win32') await chmod(layout.executable, 0o755);
-        });
+        await writeFakeInstall(CF_CLI_PIN.version);
       },
     });
     expect(installed).toEqual({
       binDir: layout.binDir, executable: layout.executable, skillId: CLOUDFLARE_CLI_SKILL_ID, skillDir: layout.skillDir,
     });
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.args).toEqual(expect.arrayContaining(['install', '--global', '--prefix', layout.prefix, 'cf']));
+    expect(calls[0]!.args).toEqual(expect.arrayContaining(['install', '--global', '--prefix', layout.prefix, pinnedSpec]));
     expect(await readFile(layout.skillFile, 'utf8')).toContain(`name: ${CLOUDFLARE_CLI_SKILL_ID}`);
-    // Second call skips npm install because the binary already exists.
+    // Second call skips npm install because the binary and pinned version already match.
     await ensureCloudflareCli(root, { run: async () => { throw new Error('should not reinstall'); } });
+    // A drifted install (for example an older unpinned 0.15.0) is reinstalled at the pinned version.
+    await writeFakeInstall('0.15.0');
+    await ensureCloudflareCli(root, {
+      run: async (command, args) => {
+        calls.push({ command, args });
+        await writeFakeInstall(CF_CLI_PIN.version);
+      },
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.args).toContain(pinnedSpec);
+  });
+
+  it('deploys prebuilt Build Output Specification v1 via cf deploy --prebuilt and requires a URL on initial connect', async () => {
+    const runner = createCloudflareCliRunner(fakeCf);
+    const digest = await watchTemplateDigest(TEMPLATE.bytes);
+    const connectedResult = await runner.connectWorker({
+      accountId: ACCOUNT,
+      scriptName: 'byok-watch-abcd1234',
+      bindingId: 'abcd1234',
+      generation: 1,
+      templateDigest: digest,
+      template: TEMPLATE,
+      secrets: { BYOK_WATCH_INBOX_KEY_SHA256: '1'.repeat(64), BYOK_WATCH_ADMIN_KEY_SHA256: '2'.repeat(64) },
+    });
+    expect(connectedResult).toEqual({ url: 'https://byok-watch-abcd1234.acme.workers.dev' });
+    const deploys = (await readFile(path.join(root, 'deploy-log.jsonl'), 'utf8'))
+      .trim().split('\n').map(line => JSON.parse(line) as {
+        args: string[];
+        account: string;
+        rootConfig: Record<string, unknown>;
+        workerConfig: Record<string, unknown>;
+        bundle: string;
+      });
+    expect(deploys).toHaveLength(1);
+    expect(deploys[0]).toEqual({
+      args: ['deploy', '--prebuilt'],
+      account: ACCOUNT,
+      rootConfig: { buildContext: { isPreview: false } },
+      workerConfig: {
+        name: 'byok-watch-abcd1234',
+        compatibilityDate: TEMPLATE.compatibilityDate,
+        workersDev: true,
+        env: {
+          BYOK_WATCH_BINDING_ID: { type: 'text', value: 'abcd1234' },
+          BYOK_WATCH_GENERATION: { type: 'text', value: '1' },
+          BYOK_WATCH_TEMPLATE_DIGEST: { type: 'text', value: digest },
+          BYOK_WATCH_HUB: { type: 'durable-object', worker: 'byok-watch-abcd1234', exportName: 'WatchHub' },
+        },
+        exports: {
+          WatchHub: { type: 'durable-object', storage: 'sqlite' },
+        },
+        manifest: {
+          type: 'complete',
+          mainModule: 'worker.js',
+          modules: { 'worker.js': { type: 'esm' } },
+        },
+      },
+      bundle: new TextDecoder().decode(TEMPLATE.bytes),
+    });
+
+    // Initial connect must fail closed with connect_incomplete when deploy exits 0 without reporting a URL.
+    await writeFile(path.join(root, 'cf-auth-state.json'), JSON.stringify({ signedIn: true, emitDeployUrl: false }), 'utf8');
+    await expect(runner.connectWorker({
+      accountId: ACCOUNT,
+      scriptName: 'byok-watch-abcd1234',
+      bindingId: 'abcd1234',
+      generation: 1,
+      templateDigest: digest,
+      template: TEMPLATE,
+      secrets: { BYOK_WATCH_INBOX_KEY_SHA256: '1'.repeat(64), BYOK_WATCH_ADMIN_KEY_SHA256: '2'.repeat(64) },
+    })).rejects.toMatchObject({ code: 'connect_incomplete' });
   });
 });
 
@@ -918,5 +1040,197 @@ describe('WatchService', () => {
     expect(await scoped().has(credentialEntry(`source:${PUSH_SECRET_OLD}`))).toBe(false);
     expect(watches.facts().secrets[PUSH_SECRET_OLD]).toBe('missing');
     await watches.close();
+  });
+
+  it('upgrades an existing Worker once, advances the generation, and resumes watches when cf deploy exits 0 without printing a URL', async () => {
+    const cfDir = path.join(root, 'upgrade-no-url-cf');
+    await mkdir(cfDir, { recursive: true });
+    const stateFile = path.join(cfDir, 'state.json');
+    const cfCmd = await createFakeCf(cfDir, stateFile, { initialSignedIn: true, emitDeployUrl: true });
+    const cliRunner = createCloudflareCliRunner(cfCmd);
+    const deployLogPath = path.join(cfDir, 'deploy-log.jsonl');
+    const secretLogPath = path.join(cfDir, 'secret-log.jsonl');
+    let appliedDeploys = 0;
+    let appliedSecrets = 0;
+
+    type DeployEntry = {
+      args: string[];
+      workerConfig: {
+        name: string;
+        env: Record<string, { type: string; value?: string; worker?: string; exportName?: string }>;
+        exports: Record<string, { type: string; storage?: string }>;
+      };
+    };
+    const readJsonl = async <T>(file: string): Promise<T[]> => {
+      const raw = await readFile(file, 'utf8').catch(() => '');
+      return raw.trim() ? raw.trim().split('\n').map(line => JSON.parse(line) as T) : [];
+    };
+    const syncFakeCfToWorld = async () => {
+      const deploys = await readJsonl<DeployEntry>(deployLogPath);
+      for (; appliedDeploys < deploys.length; appliedDeploys += 1) {
+        const cfg = deploys[appliedDeploys]!.workerConfig;
+        const bindingId = cfg.env.BYOK_WATCH_BINDING_ID?.value ?? '';
+        const generation = Number(cfg.env.BYOK_WATCH_GENERATION?.value ?? '1');
+        const digest = cfg.env.BYOK_WATCH_TEMPLATE_DIGEST?.value ?? '';
+        world.bindingId = bindingId;
+        if (generation !== world.generation) {
+          world.generation = generation;
+          world.sealed = generation > 1;
+          world.watches.clear();
+          world.inbox = [];
+        }
+        world.digest = digest;
+      }
+      const secretOps = await readJsonl<{ args: string[]; body: string }>(secretLogPath);
+      for (; appliedSecrets < secretOps.length; appliedSecrets += 1) {
+        const op = secretOps[appliedSecrets]!;
+        if (op.args[2] === 'update') {
+          const name = op.args[3]!;
+          if (name === 'BYOK_WATCH_INBOX_KEY_SHA256') world.inboxKeyHash = op.body;
+          else if (name === 'BYOK_WATCH_ADMIN_KEY_SHA256') world.adminKeyHash = op.body;
+          else world.workerSecrets.set(name, op.body);
+        }
+      }
+    };
+
+    const syncedFetch: typeof fetch = async (input, init) => {
+      await syncFakeCfToWorld();
+      return world.fetch(input, init);
+    };
+    const cliCustody: AskCustody = async request => {
+      const checked = parseCloudflareCustodyRequest(JSON.parse(JSON.stringify(request)));
+      requests.push(checked);
+      return runCloudflareCustody(checked, {
+        secrets: scoped(), template: TEMPLATE, sourceSecrets: [DATA_SECRET], cf: cliRunner, fetch: syncedFetch,
+      }) as never;
+    };
+
+    const row: Watch = { id: WATCH_ID, botId: 'b', threadId: 'th', version: 2, config: CONFIG, state: 'active', createdAt: 1 };
+    const k8 = fakeK8([row]);
+    const store = watchBindingStore(watchBindingFile(root));
+    const watches = await WatchService.create({
+      store, binding: await store.read(), template: TEMPLATE, catalog: CATALOG, custody: cliCustody,
+      cf: () => cfCmd, changed: () => {}, fetch: syncedFetch,
+      openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),
+    });
+    await watches.bind(k8);
+
+    await watches.connect(ACCOUNT);
+    await syncFakeCfToWorld();
+    const initialBinding = (await store.read()) as ConnectedBinding;
+    expect(initialBinding).toMatchObject({ state: 'connected', generation: 1 });
+    const verifiedUrl = initialBinding.url;
+
+    // Trigger upgrade_needed, then configure fake cf to exit 0 without printing a URL on upgrade.
+    world.digest = 'e'.repeat(64);
+    await watches.refresh();
+    expect(watches.view().connection).toMatchObject({ state: 'upgrade_needed', generation: 1, url: verifiedUrl });
+    await writeFile(stateFile, JSON.stringify({ signedIn: true, emitDeployUrl: false }), 'utf8');
+    world.events.length = 0;
+
+    await watches.upgradeTemplate();
+    await syncFakeCfToWorld();
+
+    const deploys = await readJsonl<DeployEntry>(deployLogPath);
+    expect(deploys).toHaveLength(2);
+    expect(deploys[1]!.args).toEqual(['deploy', '--prebuilt']);
+    expect(deploys[1]!.workerConfig.env.BYOK_WATCH_GENERATION).toEqual({ type: 'text', value: '2' });
+    expect(deploys[1]!.workerConfig.exports).toEqual({ WatchHub: { type: 'durable-object', storage: 'sqlite' } });
+
+    const upgradedBinding = (await store.read()) as ConnectedBinding;
+    expect(upgradedBinding).toMatchObject({ state: 'connected', url: verifiedUrl, generation: 2 });
+    expect(upgradedBinding.restoring).toBeUndefined();
+    expect(world.generation).toBe(2);
+    expect(world.sealed).toBe(false);
+    expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 2, state: 'active' });
+    expect(world.events).toEqual(['seal 1', 'seal 1', `PUT watch ${WATCH_ID}`, 'resume 2']);
+
+    await watches.refresh();
+    expect(watches.view().connection).toMatchObject({ state: 'connected', generation: 2, url: verifiedUrl });
+    await watches.close();
+  });
+});
+
+const runFileAsync = promisify(execFile);
+const realCfExecutable = process.env.BYOK_WATCH_CF_SMOKE_BIN;
+const runRealCfSmoke = process.env.CI === 'true' || Boolean(realCfExecutable) || process.env.BYOK_WATCH_CF_SMOKE === '1';
+
+/**
+ * Real pinned `cf` CLI smoke test (`src/watch/cf-pin.json`): validates the Build Output Specification v1
+ * written by `writePrebuiltWatchWorker` against `cf deploy --prebuilt --dry-run` with no Cloudflare credentials.
+ * Runs in CI (`CI=true`) or locally with `BYOK_WATCH_CF_SMOKE=1` or `BYOK_WATCH_CF_SMOKE_BIN=/abs/cf`.
+ */
+describe.runIf(runRealCfSmoke)('real pinned cf deploy --prebuilt --dry-run', () => {
+  it('validates generated Build Output Specification v1 for initial connect and upgrade without credentials', { timeout: 180_000 }, async () => {
+    const scratch = await mkdtemp(path.join(os.tmpdir(), 'byok-cf-real-'));
+    try {
+      let cfCommand: { readonly command: string; readonly args: readonly string[] };
+      if (realCfExecutable) {
+        cfCommand = { command: realCfExecutable, args: [] };
+      } else {
+        const installPrefix = path.join(scratch, 'prefix');
+        await mkdir(installPrefix, { recursive: true });
+        const npm = npmNodeInvocation(process.env);
+        const spec = `${CF_CLI_PIN.package}@${CF_CLI_PIN.version}`;
+        await runFileAsync(
+          npm.command,
+          [...npm.args, 'install', '--prefix', installPrefix, '--ignore-scripts', '--no-audit', '--no-fund', '--no-progress', spec],
+          { cwd: installPrefix, env: process.env, timeout: 150_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+        );
+        const pkgPath = path.join(installPrefix, 'node_modules', CF_CLI_PIN.package, 'package.json');
+        const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as { version?: string; bin?: string | Record<string, string> };
+        expect(pkg.version).toBe(CF_CLI_PIN.version);
+        const relBin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.cf;
+        expect(typeof relBin).toBe('string');
+        const cfEntry = path.resolve(path.dirname(pkgPath), relBin!);
+        cfCommand = { command: process.platform === 'win32' ? npm.command : 'node', args: [cfEntry] };
+      }
+
+      const emptyHome = path.join(scratch, 'home');
+      await mkdir(emptyHome, { recursive: true });
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        HOME: emptyHome,
+        XDG_CONFIG_HOME: emptyHome,
+        XDG_CACHE_HOME: emptyHome,
+        CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+        CLOUDFLARE_TELEMETRY_DISABLED: '1',
+        NO_COLOR: '1',
+      };
+      delete env.CLOUDFLARE_API_TOKEN;
+      delete env.CLOUDFLARE_API_KEY;
+      delete env.FORCE_COLOR;
+
+      const template: WatchTemplate = {
+        bytes: new TextEncoder().encode('export class WatchHub {} export default { fetch() { return new Response("ok"); } };\n'),
+        compatibilityDate: '2026-11-25',
+      };
+      const digest = await watchTemplateDigest(template.bytes);
+
+      for (const generation of [1, 2]) {
+        const workDir = path.join(scratch, `deploy-gen-${generation}`);
+        await mkdir(workDir, { recursive: true });
+        await writePrebuiltWatchWorker(workDir, {
+          scriptName: 'byok-watch-abcd1234',
+          bindingId: 'abcd1234',
+          generation,
+          templateDigest: digest,
+          template,
+        });
+        const { stdout, stderr } = await runFileAsync(
+          cfCommand.command,
+          [...cfCommand.args, 'deploy', '--prebuilt', '--dry-run'],
+          { cwd: workDir, env, timeout: 60_000, maxBuffer: 1024 * 1024, windowsHide: true },
+        );
+        const output = `${stdout}\n${stderr}`;
+        expect(output).toContain('env.BYOK_WATCH_HUB (WatchHub, defined in byok-watch-abcd1234)');
+        expect(output).toContain('env.BYOK_WATCH_BINDING_ID ("abcd1234")');
+        expect(output).toContain(`env.BYOK_WATCH_GENERATION ("${generation}")`);
+        expect(output).toContain('env.BYOK_WATCH_TEMPLATE_DIGEST');
+        expect(output).toContain('--dry-run: exiting now.');
+      }
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
   });
 });
