@@ -58,6 +58,7 @@ import { BYOK_SDK_HELPER_SUBCOMMAND, resolveSdkReservedHelperBin, type SdkHelper
 import { resolvePiBin, type ResolvedBin } from './resolve-bin.js';
 import { runtimeExecutableFields } from '../runtime-executable.js';
 import { isPiModelUnavailable, mapPiContextUsage, mapPiMessageToAgentEvent, piAssistantError, PI_MODEL_UNAVAILABLE_REASON, ROUTINE_PI_EVENT_TYPES } from './events.js';
+import { PI_SUBAGENTS_TOOL_CONFLICT_PREFIX } from './subagents.js';
 import { boundFailureReason } from '@byok-sdk/protocol/constants';
 import { isProviderProfileModelId, PI_PROVIDER_MODEL_UNAVAILABLE_EXIT } from '@byok-sdk/core/provider-model';
 import { PiRpcClient, type PiRpcMessage, type SpawnFn } from './rpc-client.js';
@@ -1367,6 +1368,15 @@ function samePiProfile(selection: HarnessSelection | undefined, profile: Readonl
  * `PiRpcClient.buildExitError`), exactly like any other adapter start()
  * failure `task-runner.ts` already knows how to report as `task.fail`.
  */
+function extractPiSubagentsToolConflict(message: string): string | undefined {
+  const prefix = 'byok-pi-rpc: ';
+  const start = message.indexOf(`${prefix}${PI_SUBAGENTS_TOOL_CONFLICT_PREFIX}`);
+  if (start < 0) return undefined;
+  const detail = message.slice(start + prefix.length);
+  const end = detail.indexOf(' | ');
+  return (end < 0 ? detail : detail.slice(0, end)).trim();
+}
+
 async function resolveAuthoritativeSessionId(rpc: PiRpcClient, signal: AbortSignal | undefined, effort: string | undefined): Promise<{ sessionRef: string; images: boolean }> {
   let state: PiRpcMessage;
   try {
@@ -1376,6 +1386,14 @@ async function resolveAuthoritativeSessionId(rpc: PiRpcClient, signal: AbortSign
     if (rpc.processExited && errorMessage(err).includes(`byok-pi-rpc: ${PI_MODEL_UNAVAILABLE_REASON}`)) {
       throw new RuntimeExecutionFailure({ phase: 'start', retry: 'non-retryable',
         reason: PI_MODEL_UNAVAILABLE_REASON, failure: { class: 'model_unavailable' } });
+    }
+    const subagentsConflict = rpc.processExited ? extractPiSubagentsToolConflict(errorMessage(err)) : undefined;
+    if (subagentsConflict !== undefined) {
+      throw new RuntimeExecutionFailure({
+        phase: 'start',
+        retry: 'non-retryable',
+        reason: subagentsConflict,
+      }, { cause: err });
     }
     throw new RuntimeExecutionFailure({
       phase: 'start',

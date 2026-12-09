@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { CreateAgentSessionResult, ExtensionFactory, InlineExtension } from '@earendil-works/pi-coding-agent';
+import type { CreateAgentSessionResult, Extension, ExtensionFactory, InlineExtension, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { dependencies as clientDependencies } from '../../../package.json';
 import { piSubagentHostSdkSource } from './jiti-seed.mjs';
 import type { ToolAuthorizationIpcConfig } from '../../tool-authorization-ipc.js';
@@ -29,6 +29,8 @@ type RegisterRequiredChildExtensions = typeof import('pi-subagents/required-chil
 export const PI_SUBAGENT_GATE_EXTENSION_ID = 'byok-tool-authorization';
 /** Stable source identity for the installed extension's resolved commands. */
 export const PI_SUBAGENT_HOST_EXTENSION = 'byok-subagents';
+/** Prefix for a fail-closed Pi startup error when another extension collides with BYOK's subagents tools (#2990). */
+export const PI_SUBAGENTS_TOOL_CONFLICT_PREFIX = 'pi_subagents_tool_conflict:';
 
 // pi-subagents 0.88.1: delegation/refinement, model probes and watchdog
 // executors (workspace LSP process and reviewer). Inventory is pinned by tests.
@@ -201,4 +203,98 @@ function requireChildExtensions(
     });
     pi.on('session_shutdown', release);
   };
+}
+
+type PackageInstalledPathLookup = {
+  getInstalledPath(source: string, scope: 'user' | 'project'): string | undefined;
+};
+
+function isNpmPiSubagentsSource(source: string): boolean {
+  if (!source.startsWith('npm:')) return false;
+  const spec = source.slice('npm:'.length).trim();
+  const name = spec.match(/^(@?[^@]+(?:\/[^@]+)?)(?:@(.+))?$/u)?.[1] ?? spec;
+  return name === PI_SUBAGENTS;
+}
+
+function isUserPiSubagentsPackage(
+  source: string,
+  scope: 'user' | 'project',
+  lookup: PackageInstalledPathLookup,
+): boolean {
+  if (isNpmPiSubagentsSource(source)) return true;
+  if (source.startsWith('npm:')) return false;
+  const installedPath = lookup.getInstalledPath(source, scope);
+  if (installedPath === undefined) return false;
+  try {
+    const manifest = JSON.parse(readFileSync(path.join(installedPath, 'package.json'), 'utf8')) as { name?: unknown };
+    return manifest.name === PI_SUBAGENTS;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Keep BYOK as the single owner of pi-subagents tools when user or project Pi
+ * settings also configure the pi-subagents package (#2990). Applies Pi's
+ * package filter (`extensions: []`) on in-memory settings reads only, without
+ * modifying settings.json on disk or affecting any other user package or
+ * extension.
+ */
+export function disableUserPiSubagentsPackageExtensions(
+  settingsManager: Pick<SettingsManager, 'getGlobalSettings' | 'getProjectSettings'>,
+  lookup: PackageInstalledPathLookup,
+): void {
+  type PiSettings = ReturnType<SettingsManager['getGlobalSettings']>;
+  const mask = (settings: PiSettings, scope: 'user' | 'project'): PiSettings => {
+    if (!Array.isArray(settings.packages) || settings.packages.length === 0) return settings;
+    return {
+      ...settings,
+      packages: settings.packages.map((entry) => {
+        const source = typeof entry === 'string'
+          ? entry
+          : (typeof entry === 'object' && entry !== null && typeof entry.source === 'string' ? entry.source : undefined);
+        if (source === undefined || !isUserPiSubagentsPackage(source, scope, lookup)) return entry;
+        return typeof entry === 'string' ? { source: entry, extensions: [] } : { ...entry, extensions: [] };
+      }),
+    };
+  };
+  const getGlobalSettings = settingsManager.getGlobalSettings.bind(settingsManager);
+  const getProjectSettings = settingsManager.getProjectSettings.bind(settingsManager);
+  settingsManager.getGlobalSettings = () => mask(getGlobalSettings(), 'user');
+  settingsManager.getProjectSettings = () => mask(getProjectSettings(), 'project');
+}
+
+/**
+ * Fail-closed diagnostic when another loaded extension registers a tool owned
+ * by BYOK's subagents extension (#2990). Returns one single-line error carrying
+ * {@link PI_SUBAGENTS_TOOL_CONFLICT_PREFIX}, the conflicting tool names, the
+ * conflicting package/path, and resolution guidance, or undefined when BYOK is
+ * the sole owner.
+ */
+export function formatPiSubagentsToolConflict(
+  extensions: readonly Extension[],
+  ownedSubagentsPath: string,
+): string | undefined {
+  const resolvedOwned = ownedSubagentsPath.startsWith('<') ? undefined : path.resolve(ownedSubagentsPath);
+  const owned = extensions.find((extension) =>
+    extension.path === ownedSubagentsPath || (resolvedOwned !== undefined && extension.resolvedPath === resolvedOwned),
+  );
+  if (owned === undefined) return undefined;
+  const conflicts: { path: string; sourceInfo: Extension['sourceInfo']; tools: string[] }[] = [];
+  for (const extension of extensions) {
+    if (extension.path === owned.path) continue;
+    const tools = [...extension.tools.keys()].filter((name) => owned.tools.has(name));
+    if (tools.length > 0) conflicts.push({ path: extension.path, sourceInfo: extension.sourceInfo, tools });
+  }
+  if (conflicts.length === 0) return undefined;
+  const details = conflicts.map(({ path: extPath, sourceInfo, tools }) => {
+    const label = sourceInfo.origin === 'package' && sourceInfo.source
+      ? `${sourceInfo.source} (${extPath})`
+      : extPath;
+    const fix = sourceInfo.origin === 'package' && sourceInfo.source
+      ? `run \`pi remove ${sourceInfo.source}${sourceInfo.scope === 'project' ? ' --local' : ''}\` or disable its extensions in Pi settings.json`
+      : `remove or disable ${extPath} in your Pi extensions/settings`;
+    return `${label} registers tool(s) ${tools.join(', ')} — ${fix}`;
+  });
+  return `${PI_SUBAGENTS_TOOL_CONFLICT_PREFIX} BYOK owns subagent tools to enforce authorization and file-scope rules, but ${details.join('; ')}`;
 }

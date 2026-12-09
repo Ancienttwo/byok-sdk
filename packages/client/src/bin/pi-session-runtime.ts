@@ -5,10 +5,11 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { acquirePiSessionDiscovery, acquirePiSessionRebinding, acquirePiSessionWriter, type PiSessionRetentionLease } from '../util/pi-session-retention.js';
 import { resolvePathWithoutCreate, type PathMutationGate } from '../util/path-mutation-gate.js';
 import { createPiSubagentAbortBoundary } from '../adapters/pi/subagent-interruption.js';
+import { disableUserPiSubagentsPackageExtensions, formatPiSubagentsToolConflict } from '../adapters/pi/subagents.js';
 import { PI_MODEL_UNAVAILABLE_REASON } from '../adapters/pi/events.js';
 import {
   createAgentSession, createAgentSessionRuntime, createAgentSessionServices, createCodingTools,
-  getAgentDir, ModelRuntime, resolveCliModel, runRpcMode, SessionManager, SettingsManager,
+  DefaultPackageManager, getAgentDir, ModelRuntime, resolveCliModel, runRpcMode, SessionManager, SettingsManager,
   type CreateAgentSessionOptions, type CreateAgentSessionResult, type CreateAgentSessionRuntimeFactory,
 } from '@earendil-works/pi-coding-agent';
 
@@ -86,6 +87,8 @@ export async function runPiSessionRuntime(options: {
    */
   providerApiKey?: { readonly provider: string; readonly apiKey: string };
   resourceLoaderOptions: NonNullable<Parameters<typeof createAgentSessionServices>[0]>['resourceLoaderOptions'];
+  /** Pi extension path of BYOK's subagents extension when loaded, so BYOK stays the sole owner of its tools (#2990). */
+  ownedSubagentsPath?: string;
   /** The CLI RPC contract permits no-model startup; daemon admission does not. */
   initialModel: 'required' | 'on-prompt';
   label: string; reject: (message: string) => never;
@@ -190,6 +193,9 @@ export async function runPiSessionRuntime(options: {
     // Cap this instance's public read; preserve "off" and never persist the cap.
     const getCacheWarmingMode = settingsManager.getCacheWarmingMode.bind(settingsManager);
     settingsManager.getCacheWarmingMode = () => getCacheWarmingMode() === 'off' ? 'off' : 'streaming';
+    if (selection === undefined && options.ownedSubagentsPath !== undefined && options.resourceLoaderOptions?.noExtensions !== true) {
+      disableUserPiSubagentsPackageExtensions(settingsManager, new DefaultPackageManager({ cwd: options.cwd, agentDir, settingsManager }));
+    }
     const subagentAbort = createPiSubagentAbortBoundary();
     const services = await createAgentSessionServices({
       cwd: options.cwd, agentDir, modelRuntimeSignal: AbortSignal.timeout(15_000),
@@ -202,6 +208,10 @@ export async function runPiSessionRuntime(options: {
       options.reject('keys_profile_model_composition_failed: launcher provider projection could not be composed');
     }
     const extensions = services.resourceLoader.getExtensions();
+    const subagentsConflict = options.ownedSubagentsPath === undefined
+      ? undefined
+      : formatPiSubagentsToolConflict(extensions.extensions, options.ownedSubagentsPath);
+    if (subagentsConflict !== undefined) options.reject(subagentsConflict);
     const errors = [
       ...services.diagnostics.filter(diagnostic => diagnostic.type === 'error').map(diagnostic => diagnostic.message),
       ...extensions.errors.map(({ path, error }) => `${path}: ${error}`),
