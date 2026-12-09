@@ -1,0 +1,80 @@
+{
+  "provider": "openai",
+  "endpoint": "https://api.openai.com/v1/chat/completions",
+  "model": "gpt-4.1-mini",
+  "toolName": "list_surfaces",
+  "timestamp": "2026-12-09T13:30:42.261Z",
+  "request": {
+    "method": "POST",
+    "url": "https://api.openai.com/v1/chat/completions",
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "model": "gpt-4.1-mini",
+      "messages": [
+        {
+          "role": "user",
+          "content": "Reply with OK only. Do not call any tool."
+        }
+      ],
+      "tools": [
+        {
+          "type": "function",
+          "function": {
+            "name": "list_surfaces",
+            "description": "Lists visible surfaces in this thread (surfaceId, rev, presentation, title, component ids/types, binding names and block status; never raw snapshot values). Pass presentation \"card\" or \"report\", or null for all.",
+            "strict": true,
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "presentation": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "card",
+                        "report"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "presentation"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      ],
+      "tool_choice": "auto",
+      "max_completion_tokens": 1
+    }
+  },
+  "response": {
+    "httpStatus": 401,
+    "headers": {
+      "content-type": "text/plain",
+      "date": "Wed, 09 Dec 2026 13:30:42 GMT",
+      "x-request-id": "req_92416a65d8444ec9b529c84f18657d43"
+    },
+    "body": {
+      "error": {
+        "message": "Your API key has expired. Create a new API key to continue.",
+        "type": "invalid_request_error",
+        "code": "expired_secret_key",
+        "param": null
+      },
+      "status": 401
+    }
+  },
+  "verdict": {
+    "accepted": false,
+    "finishReason": null,
+    "error": "{\"message\":\"Your API key has expired. Create a new API key to continue.\",\"type\":\"invalid_request_error\",\"code\":\"expired_secret_key\",\"param\":null}"
+  }
+}
