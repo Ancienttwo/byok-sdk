@@ -1348,6 +1348,15 @@ function samePiProfile(selection: HarnessSelection | undefined, profile: Readonl
     && binding.requiredCapabilities.every((capability, index) => capability === profile.requiredCapabilities[index]);
 }
 
+function extractPiSubagentsToolConflict(message: string): string | undefined {
+  const prefix = 'byok-pi-rpc: ';
+  const start = message.indexOf(`${prefix}${PI_SUBAGENTS_TOOL_CONFLICT_PREFIX}`);
+  if (start < 0) return undefined;
+  const detail = message.slice(start + prefix.length);
+  const end = detail.indexOf(' | ');
+  return (end < 0 ? detail : detail.slice(0, end)).trim();
+}
+
 /**
  * Learn pi's own real session id for a freshly-started (non-resume) run, so
  * `Session.sessionRef` reports something a *future* follow-up can actually
@@ -1368,15 +1377,6 @@ function samePiProfile(selection: HarnessSelection | undefined, profile: Readonl
  * `PiRpcClient.buildExitError`), exactly like any other adapter start()
  * failure `task-runner.ts` already knows how to report as `task.fail`.
  */
-function extractPiSubagentsToolConflict(message: string): string | undefined {
-  const prefix = 'byok-pi-rpc: ';
-  const start = message.indexOf(`${prefix}${PI_SUBAGENTS_TOOL_CONFLICT_PREFIX}`);
-  if (start < 0) return undefined;
-  const detail = message.slice(start + prefix.length);
-  const end = detail.indexOf(' | ');
-  return (end < 0 ? detail : detail.slice(0, end)).trim();
-}
-
 async function resolveAuthoritativeSessionId(rpc: PiRpcClient, signal: AbortSignal | undefined, effort: string | undefined): Promise<{ sessionRef: string; images: boolean }> {
   let state: PiRpcMessage;
   try {

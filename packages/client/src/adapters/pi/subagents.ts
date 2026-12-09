@@ -205,63 +205,36 @@ function requireChildExtensions(
   };
 }
 
-type PackageInstalledPathLookup = {
-  getInstalledPath(source: string, scope: 'user' | 'project'): string | undefined;
-};
-
-function isNpmPiSubagentsSource(source: string): boolean {
+function isPiSubagentsNpmSource(source: string): boolean {
   if (!source.startsWith('npm:')) return false;
   const spec = source.slice('npm:'.length).trim();
-  const name = spec.match(/^(@?[^@]+(?:\/[^@]+)?)(?:@(.+))?$/u)?.[1] ?? spec;
-  return name === PI_SUBAGENTS;
-}
-
-function isUserPiSubagentsPackage(
-  source: string,
-  scope: 'user' | 'project',
-  lookup: PackageInstalledPathLookup,
-): boolean {
-  if (isNpmPiSubagentsSource(source)) return true;
-  if (source.startsWith('npm:')) return false;
-  const installedPath = lookup.getInstalledPath(source, scope);
-  if (installedPath === undefined) return false;
-  try {
-    const manifest = JSON.parse(readFileSync(path.join(installedPath, 'package.json'), 'utf8')) as { name?: unknown };
-    return manifest.name === PI_SUBAGENTS;
-  } catch {
-    return false;
-  }
+  const versionAt = spec.indexOf('@', 1);
+  return (versionAt < 0 ? spec : spec.slice(0, versionAt)) === PI_SUBAGENTS;
 }
 
 /**
  * Keep BYOK as the single owner of pi-subagents tools when user or project Pi
- * settings also configure the pi-subagents package (#2990). Applies Pi's
+ * settings also install the npm pi-subagents package (#2990). Applies Pi's
  * package filter (`extensions: []`) on in-memory settings reads only, without
  * modifying settings.json on disk or affecting any other user package or
  * extension.
  */
 export function disableUserPiSubagentsPackageExtensions(
   settingsManager: Pick<SettingsManager, 'getGlobalSettings' | 'getProjectSettings'>,
-  lookup: PackageInstalledPathLookup,
 ): void {
   type PiSettings = ReturnType<SettingsManager['getGlobalSettings']>;
-  const mask = (settings: PiSettings, scope: 'user' | 'project'): PiSettings => {
-    if (!Array.isArray(settings.packages) || settings.packages.length === 0) return settings;
-    return {
-      ...settings,
-      packages: settings.packages.map((entry) => {
-        const source = typeof entry === 'string'
-          ? entry
-          : (typeof entry === 'object' && entry !== null && typeof entry.source === 'string' ? entry.source : undefined);
-        if (source === undefined || !isUserPiSubagentsPackage(source, scope, lookup)) return entry;
-        return typeof entry === 'string' ? { source: entry, extensions: [] } : { ...entry, extensions: [] };
-      }),
-    };
+  const mask = (settings: PiSettings): PiSettings => settings.packages === undefined ? settings : {
+    ...settings,
+    packages: settings.packages.map((entry) => {
+      const source = typeof entry === 'string' ? entry : entry.source;
+      if (!isPiSubagentsNpmSource(source)) return entry;
+      return typeof entry === 'string' ? { source: entry, extensions: [] } : { ...entry, extensions: [] };
+    }),
   };
   const getGlobalSettings = settingsManager.getGlobalSettings.bind(settingsManager);
   const getProjectSettings = settingsManager.getProjectSettings.bind(settingsManager);
-  settingsManager.getGlobalSettings = () => mask(getGlobalSettings(), 'user');
-  settingsManager.getProjectSettings = () => mask(getProjectSettings(), 'project');
+  settingsManager.getGlobalSettings = () => mask(getGlobalSettings());
+  settingsManager.getProjectSettings = () => mask(getProjectSettings());
 }
 
 /**

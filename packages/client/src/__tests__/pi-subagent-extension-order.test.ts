@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DefaultPackageManager, DefaultResourceLoader, SettingsManager, type ExtensionFactory } from '@earendil-works/pi-coding-agent';
+import { DefaultResourceLoader, SettingsManager, type ExtensionFactory } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ registered: [] as unknown[] }));
@@ -128,7 +128,7 @@ describe('BYOK subagents tool ownership with user Pi extensions (#2990)', () => 
         `export default function (pi) { pi.registerTool({ name: 'user_helper_tool', label: 'user_helper_tool', description: 'user helper', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: [], details: undefined }) }); }\n`);
 
       const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: true });
-      disableUserPiSubagentsPackageExtensions(settingsManager, new DefaultPackageManager({ cwd, agentDir, settingsManager }));
+      disableUserPiSubagentsPackageExtensions(settingsManager);
       const [, requireChild] = await loadPiSubagentsExtensions(gate, '/dist/bin/pi-subagent-gate.js', '/dist/bin/pi-subagent-file-scope.js');
       const loader = new DefaultResourceLoader({
         cwd, agentDir, settingsManager,
@@ -191,7 +191,7 @@ describe('BYOK subagents tool ownership with user Pi extensions (#2990)', () => 
         `export default function (pi) { pi.registerTool({ name: 'subagent', label: 'subagent', description: 'custom subagent', parameters: { type: 'object', properties: {} }, execute: async () => ({ content: [], details: undefined }) }); }\n`);
 
       const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: true });
-      disableUserPiSubagentsPackageExtensions(settingsManager, new DefaultPackageManager({ cwd, agentDir, settingsManager }));
+      disableUserPiSubagentsPackageExtensions(settingsManager);
       const loader = new DefaultResourceLoader({
         cwd, agentDir, settingsManager,
         extensionFactories: [{ name: PI_SUBAGENT_HOST_EXTENSION, factory: registerNamedTools(SUBAGENT_TOOLS) }],

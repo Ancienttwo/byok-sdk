@@ -9,7 +9,7 @@ import { disableUserPiSubagentsPackageExtensions, formatPiSubagentsToolConflict 
 import { PI_MODEL_UNAVAILABLE_REASON } from '../adapters/pi/events.js';
 import {
   createAgentSession, createAgentSessionRuntime, createAgentSessionServices, createCodingTools,
-  DefaultPackageManager, getAgentDir, ModelRuntime, resolveCliModel, runRpcMode, SessionManager, SettingsManager,
+  getAgentDir, ModelRuntime, resolveCliModel, runRpcMode, SessionManager, SettingsManager,
   type CreateAgentSessionOptions, type CreateAgentSessionResult, type CreateAgentSessionRuntimeFactory,
 } from '@earendil-works/pi-coding-agent';
 
@@ -193,9 +193,7 @@ export async function runPiSessionRuntime(options: {
     // Cap this instance's public read; preserve "off" and never persist the cap.
     const getCacheWarmingMode = settingsManager.getCacheWarmingMode.bind(settingsManager);
     settingsManager.getCacheWarmingMode = () => getCacheWarmingMode() === 'off' ? 'off' : 'streaming';
-    if (selection === undefined && options.ownedSubagentsPath !== undefined && options.resourceLoaderOptions?.noExtensions !== true) {
-      disableUserPiSubagentsPackageExtensions(settingsManager, new DefaultPackageManager({ cwd: options.cwd, agentDir, settingsManager }));
-    }
+    if (options.ownedSubagentsPath !== undefined) disableUserPiSubagentsPackageExtensions(settingsManager);
     const subagentAbort = createPiSubagentAbortBoundary();
     const services = await createAgentSessionServices({
       cwd: options.cwd, agentDir, modelRuntimeSignal: AbortSignal.timeout(15_000),
