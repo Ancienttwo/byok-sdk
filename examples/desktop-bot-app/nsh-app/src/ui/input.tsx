@@ -13,7 +13,7 @@ export function fieldFrame(invalid: boolean | undefined): string {
   );
 }
 
-/** The text of a field: its colors and the platform's font (Windows `font-cjk`). */
+/** The text of a field: its colors and the platform's font (Windows `font-cjk-hans` / `font-cjk-hant`). */
 export function fieldText(): string {
   return cn("text-sm text-foreground placeholder:text-muted-foreground", textFont());
 }

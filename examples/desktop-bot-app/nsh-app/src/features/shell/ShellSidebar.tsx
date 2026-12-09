@@ -1,8 +1,10 @@
 import { formatNumber, t, tCount } from "../../i18n.ts";
 import { UpdateReadyNotice } from "./UpdateReadyNotice.tsx";
 import { UsageButton } from "./UsageButton.tsx";
-import { effect, List, Scroll, signal, Text, View, type InputRef, type JSX } from "nsh";
+import { colorScheme, effect, Image, List, Scroll, signal, Text, View, type ImageAsset, type InputRef, type JSX } from "nsh";
 import type { MenuItem as DesktopMenuItem } from "nsh/desktop";
+import brand from "../../../../brand.config.ts";
+import { mark as defaultBrandMark, type BrandMark } from "../../../brand/ui.ts";
 import type { BotState, BotView } from "../../../../src/host/conversation/view.ts";
 import { appMenuSections, drawsWindowBackdrop, shortcutLabel, showsInWindowAppMenu } from "../../desktop.ts";
 import {
@@ -67,15 +69,20 @@ function rowLabel(bot: BotView): string {
     : label;
 }
 
+/** Resolves the brand mark asset for `scheme`: dark uses `dark` when supplied, else `light`. */
+export function brandMarkSource(mark: BrandMark, scheme: "light" | "dark"): ImageAsset {
+  return scheme === "dark" ? (mark.dark ?? mark.light) : mark.light;
+}
+
 /**
  * The sidebar of the window (DESIGN.md §16, §23): All, the Bot list and the Rooms (#2713) in Bots mode, the settings
  * pages in Settings mode.
  */
-export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[] }) {
+export function ShellSidebar(props: { appMenu: () => readonly DesktopMenuItem[]; mark?: BrandMark }) {
   // Over Mica (Windows) the sidebar shares the window's canvas; elsewhere it is its own `sidebar` surface (DESIGN.md §20).
   return (
     <View testID="shell-sidebar" class={drawsWindowBackdrop() ? "flex-1 border-r border-sidebar-border" : "flex-1 bg-sidebar border-r border-sidebar-border"}>
-      <If when={route().mode === "settings"} else={<BotList appMenu={props.appMenu} />}>
+      <If when={route().mode === "settings"} else={<BotList appMenu={props.appMenu} mark={props.mark} />}>
         <SettingsNav />
       </If>
     </View>
@@ -94,8 +101,24 @@ function StatusFooter(props: { children?: JSX.Element }) {
   );
 }
 
-function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
+function NewBotButton() {
+  return (
+    <Button
+      variant="ghost"
+      testID="conv-new-bot"
+      size="icon-sm"
+      accessibilityLabel={t("shell.newBot")}
+      accessibilityHint={shortcutLabel("mod+n")}
+      onPress={() => openBotSheet({ mode: "new" })}
+    >
+      <Icon name="plus" />
+    </Button>
+  );
+}
+
+function BotList(props: { appMenu: () => readonly DesktopMenuItem[]; mark?: BrandMark }) {
   let search: InputRef | undefined;
+  const activeMark = () => props.mark ?? defaultBrandMark;
   const bots = () => filteredBots();
   const needsYou = () => boardView()?.needsYou ?? 0;
   const emptyText = () => {
@@ -105,19 +128,42 @@ function BotList(props: { appMenu: () => readonly DesktopMenuItem[] }) {
   const view = (
     <View role="navigation" accessibilityLabel={t("shell.bots")} class="flex-1">
       <ColumnHeader testID="sidebar-header" column="sidebar" class="h-13 flex-row items-center justify-between gap-2 px-3">
-        <If when={showsInWindowAppMenu()} else={<View />}>
-          <AppMenuButton items={props.appMenu} />
-        </If>
-        <Button
-          variant="ghost"
-          testID="conv-new-bot"
-          size="icon-sm"
-          accessibilityLabel={t("shell.newBot")}
-          accessibilityHint={shortcutLabel("mod+n")}
-          onPress={() => openBotSheet({ mode: "new" })}
+        <If
+          when={activeMark()}
+          else={
+            <>
+              <If when={showsInWindowAppMenu()} else={<View />}>
+                <AppMenuButton items={props.appMenu} />
+              </If>
+              <NewBotButton />
+            </>
+          }
         >
-          <Icon name="plus" />
-        </Button>
+          {(brandMark) => (
+            <>
+              <View testID="sidebar-brand" class="min-w-0 flex-1 flex-row items-center gap-2">
+                <Image
+                  testID="sidebar-brand-mark"
+                  src={brandMarkSource(brandMark(), colorScheme())}
+                  accessibilityElementsHidden
+                  class="size-5 shrink-0"
+                />
+                <Text
+                  testID="sidebar-brand-name"
+                  class="min-w-0 flex-1 text-sm font-semibold text-sidebar-foreground line-clamp-1"
+                >
+                  {brand.productName}
+                </Text>
+              </View>
+              <View class="shrink-0 flex-row items-center gap-1">
+                <If when={showsInWindowAppMenu()}>
+                  <AppMenuButton items={props.appMenu} />
+                </If>
+                <NewBotButton />
+              </View>
+            </>
+          )}
+        </If>
       </ColumnHeader>
       <View class="px-3 pb-2 flex-row items-center gap-2">
         <View class="flex-1">
@@ -355,7 +401,7 @@ function SettingsNav() {
           accessibilityLabel={t("shell.backToBots")}
           class="px-3 py-2"
         >
-          <ItemMedia><Icon name="chevron-left" class="text-primary" /></ItemMedia>
+          <ItemMedia><Icon name="chevron-left" class="text-link" /></ItemMedia>
           <ItemContent class="gap-0.5">
             <ItemTitle>{t("shell.backToBots")}</ItemTitle>
           </ItemContent>

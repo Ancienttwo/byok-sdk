@@ -1,4 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
+import { firstRunRoleIds } from "../../../../brand.config.ts";
+import type { ConnectView } from "../../../../src/bridge/domains/connect.ts";
 import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/catalog.ts";
 import type { BoardView } from "../../../../src/host/conversation/types.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
@@ -36,6 +38,8 @@ function onboardingShell(
     view: (params: { botId: string | null }) => BoardView;
     device: (params: any) => DeviceView;
     saveBot?: (profile: any) => unknown;
+    connect?: () => ConnectView;
+    onConnectCall?: (method: string, params: any) => unknown;
   },
 ) {
   return {
@@ -51,6 +55,8 @@ function onboardingShell(
         if (method === "board.view") return options.view(params);
         if (method === "settings.device") return options.device(params);
         if (method === "bot.save") return options.saveBot ? options.saveBot(params) : null;
+        if (method === "connect.view") return options.connect ? options.connect() : { account: null, inboundMcp: null };
+        if (method.startsWith("connect.") && options.onConnectCall) return options.onConnectCall(method, params);
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         return null;
@@ -331,5 +337,202 @@ describe("OnboardingScreen (#2547)", () => {
     await keyProfileApp.waitFor("id:board-section");
     expect(keyProfileApp.shows("id:onboarding-screen")).toBe(false);
     expect(count(keyProfileCalls, "settings.device")).toBe(0);
+  });
+
+  test("firstRunRoleIds selects first/all/listed presets in brand order and rejects unknown preset ids (#2984)", () => {
+    const roles: readonly RolePreset[] = [{ id: "writer" }, { id: "researcher" }];
+    expect(firstRunRoleIds(roles)).toEqual(["writer"]);
+    expect(firstRunRoleIds(roles, { bots: "first" })).toEqual(["writer"]);
+    expect(firstRunRoleIds(roles, { bots: "all" })).toEqual(["writer", "researcher"]);
+    expect(firstRunRoleIds(roles, { bots: ["researcher", "writer"] })).toEqual(["writer", "researcher"]);
+    expect(firstRunRoleIds(roles, { bots: ["researcher"] })).toEqual(["researcher"]);
+    expect(() => firstRunRoleIds(roles, { bots: ["missing"] })).toThrow(/Unknown role preset: missing/);
+  });
+
+  test("bots: 'all' creates every preset once when Continue is pressed twice or retried after a mid-batch error (#2984)", async () => {
+    const calls: Call[] = [];
+    const roles: readonly RolePreset[] = [{ id: "writer" }, { id: "researcher" }];
+    const savedById = new Map<string, BotView>();
+    const savedBots = () => [...savedById.values()];
+    let checkedWhileSaving: Promise<void> | undefined;
+    let researcherAttempts = 0;
+
+    const app = await open("./firstRunAll.fixture.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      clock: {},
+      modules: onboardingShell(calls, {
+        view: (params) => ({
+          bots: savedBots(),
+          roles,
+          models: CATALOG_MODELS,
+          groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac",
+          ...(params.botId !== null && savedById.has(params.botId) ? { ...mainThread(params.botId) } : {}),
+        }),
+        device: () =>
+          makeDevice([
+            { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+          ]),
+        saveBot: async (profile) => {
+          if (profile.name === "Writer" && savedById.size === 0) {
+            checkedWhileSaving = checkWhileSaving();
+            await checkedWhileSaving;
+          }
+          if (profile.name === "Researcher") {
+            researcherAttempts += 1;
+            if (researcherAttempts === 1) {
+              throw Object.assign(new Error("Transient save failure"), { code: "method_failed" });
+            }
+          }
+          savedById.set(profile.id, {
+            ...profile,
+            archived: false,
+            state: "idle",
+            pendingApprovals: 0,
+            mainThreadId: `main:${profile.id}`,
+          });
+          return null;
+        },
+      }),
+    });
+
+    async function checkWhileSaving(): Promise<void> {
+      expect(app.enabled("id:onboarding-continue")).toBe(false);
+      expect(app.accessibility("id:onboarding-continue")?.busy).toBe(true);
+      await expect(app.press("id:onboarding-continue")).rejects.toMatchObject({ code: "ERR_NSH_TEST_DISABLED" });
+    }
+
+    await app.waitFor("id:onboarding-cli-claude");
+    const boardReadsBeforeContinue = count(calls, "board.view");
+
+    // Press Continue: while Bot #1 is saving, Continue is busy/disabled so a second press is rejected.
+    await app.press("id:onboarding-continue");
+    await app.waitUntil(() => checkedWhileSaving !== undefined);
+    await checkedWhileSaving;
+
+    // Bot #1 (Writer) saved, Bot #2 (Researcher) failed: onboarding stays mounted with the error and never reloaded board.view.
+    await app.waitFor("id:onboarding-save-error");
+    expect(app.shows("id:onboarding-screen")).toBe(true);
+    expect(savedBots().map((bot) => bot.name)).toEqual(["Writer"]);
+    expect(count(calls, "board.view")).toBe(boardReadsBeforeContinue);
+
+    // Retry Continue: re-saves Writer with its exact same id, then saves Researcher, creating each preset once in brand order.
+    await app.press("id:onboarding-continue");
+    await app.waitFor("id:onboarding-screen", { state: "gone" });
+    await app.waitFor("id:conversation-section");
+
+    const saves = calls.filter((call) => call.method === "bot.save").map((call) => call.params as { id: string; name: string });
+    const writerSaves = saves.filter((entry) => entry.name === "Writer");
+    const researcherSaves = saves.filter((entry) => entry.name === "Researcher");
+    expect(writerSaves).toHaveLength(2);
+    expect(researcherSaves).toHaveLength(2);
+    expect(writerSaves[0]!.id).toBe(writerSaves[1]!.id);
+    expect(researcherSaves[0]!.id).toBe(researcherSaves[1]!.id);
+    expect(writerSaves[0]!.id).not.toBe(researcherSaves[0]!.id);
+    expect(savedBots().map((bot) => bot.name)).toEqual(["Writer", "Researcher"]);
+    expect(app.shows(`id:conv-bot-${writerSaves[0]!.id}`)).toBe(true);
+    expect(app.shows(`id:conv-bot-${researcherSaves[0]!.id}`)).toBe(true);
+    expect(app.accessibility(`id:conv-bot-${writerSaves[0]!.id}`)?.selected).toBe(true);
+  });
+
+  test("shows a skippable product account sign-in step only when the build composes one, and Skip enters the app (#2984)", async () => {
+    // Without a product account: enters the app directly with no account step.
+    const noAccountCalls: Call[] = [];
+    const noAccountBots: BotView[] = [];
+    const plainApp = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      modules: onboardingShell(noAccountCalls, {
+        view: (params) => ({
+          bots: noAccountBots,
+          roles: ROLES,
+          models: CATALOG_MODELS,
+          groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac",
+          ...(params.botId !== null && noAccountBots.some((bot) => bot.id === params.botId) ? { ...mainThread(params.botId) } : {}),
+        }),
+        device: () =>
+          makeDevice([
+            { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+          ]),
+        saveBot: (profile) => {
+          noAccountBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${profile.id}` });
+          return null;
+        },
+        connect: () => ({ account: null, inboundMcp: null }),
+      }),
+    });
+    await plainApp.waitFor("id:onboarding-cli-claude");
+    await plainApp.press("id:onboarding-continue");
+    await plainApp.waitFor("id:conversation-section");
+    expect(plainApp.shows("id:onboarding-account-step")).toBe(false);
+
+    // With a product account: shows AccountSection after creating Bots, reads connectView live, and Skip enters the app.
+    const accountCalls: Call[] = [];
+    const accountBots: BotView[] = [];
+    let currentConnect: ConnectView = {
+      account: { label: "Acme", status: { state: "disconnected" } },
+      inboundMcp: null,
+    };
+    const accountApp = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      modules: onboardingShell(accountCalls, {
+        view: (params) => ({
+          bots: accountBots,
+          roles: ROLES,
+          models: CATALOG_MODELS,
+          groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac",
+          ...(params.botId !== null && accountBots.some((bot) => bot.id === params.botId) ? { ...mainThread(params.botId) } : {}),
+        }),
+        device: () =>
+          makeDevice([
+            { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+          ]),
+        saveBot: (profile) => {
+          accountBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${profile.id}` });
+          return null;
+        },
+        connect: () => currentConnect,
+        onConnectCall: (method) => {
+          if (method === "connect.accountStart") {
+            currentConnect = {
+              account: {
+                label: "Acme",
+                status: {
+                  state: "authorizing",
+                  sessionId: "s-onboard",
+                  userCode: "ACME-4242",
+                  verificationUrl: "https://acme.example/device",
+                  expiresAt: new Date(Date.now() + 600_000).toISOString(),
+                },
+              },
+              inboundMcp: null,
+            };
+            return currentConnect.account;
+          }
+          return null;
+        },
+      }),
+    });
+    await accountApp.waitFor("id:onboarding-cli-claude");
+    await accountApp.press("id:onboarding-continue");
+    await accountApp.waitFor("id:onboarding-account-step");
+    expect(accountApp.shows("id:connect-account-disconnected")).toBe(true);
+    expect(accountApp.shows("id:onboarding-account-skip")).toBe(true);
+    expect(accountBots).toHaveLength(1);
+
+    // Signing in inside the first-run account step reloads connectView live.
+    await accountApp.press("id:connect-account-sign-in");
+    await accountApp.waitFor("id:connect-account-authorizing");
+    expect(accountApp.shows("text:ACME-4242")).toBe(true);
+
+    // Skip enters the app with the created Bot selected.
+    await accountApp.press("id:onboarding-account-skip");
+    await accountApp.waitFor("id:onboarding-screen", { state: "gone" });
+    await accountApp.waitFor("id:conversation-section");
+    expect(accountApp.accessibility(`id:conv-bot-${accountBots[0]!.id}`)?.selected).toBe(true);
   });
 });

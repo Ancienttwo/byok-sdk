@@ -1,6 +1,11 @@
-import type { ConversationBrand, RoleLocale, RolePresetCopy } from './src/host/conversation/catalog.ts';
+import type { ConversationBrand, RoleLocale, RolePreset, RolePresetCopy } from './src/host/conversation/catalog.ts';
 
-/** The only white-label entry of the desktop app. A fork edits this file and nothing else to rebrand. */
+export interface FirstRunConfig {
+  /** Which role presets first run seeds: the first preset (`'first'`, default), every preset (`'all'`), or an explicit list of preset ids. */
+  readonly bots: 'first' | 'all' | readonly string[];
+}
+
+/** The main white-label entry of the desktop app (Host + UI). UI-only brand assets and wording live under `nsh-app/brand/`. */
 export interface BrandConfig extends ConversationBrand {
   /** Window title and the application name the OS shows. */
   readonly productName: string;
@@ -10,6 +15,8 @@ export interface BrandConfig extends ConversationBrand {
   readonly externalOrigins: readonly string[];
   /** The https page where users get a new version by hand; a link only when its origin is in `externalOrigins`. */
   readonly releasePageUrl?: string;
+  /** First-run seeding: which role presets OnboardingScreen creates (default: `{ bots: 'first' }`). */
+  readonly firstRun?: FirstRunConfig;
 }
 
 const rolePresets: Readonly<Record<string, Record<RoleLocale, RolePresetCopy>>> = {
@@ -46,6 +53,22 @@ export function rolePreset(id: string, locale: RoleLocale): RolePresetCopy {
   return preset[locale];
 }
 
+/**
+ * Resolves the role preset ids first run seeds, in `roles` (brand) order. Every explicitly listed id must name a role
+ * preset in `roles`; an unknown id throws, as {@link rolePreset} does.
+ */
+export function firstRunRoleIds(roles: readonly RolePreset[], firstRun?: FirstRunConfig): readonly string[] {
+  const bots = firstRun?.bots ?? 'first';
+  if (bots === 'first') return roles.length > 0 ? [roles[0]!.id] : [];
+  if (bots === 'all') return roles.map((role) => role.id);
+  const known = new Set(roles.map((role) => role.id));
+  for (const id of bots) {
+    if (!known.has(id)) throw new Error(`Unknown role preset: ${id}`);
+  }
+  const chosen = new Set(bots);
+  return roles.filter((role) => chosen.has(role.id)).map((role) => role.id);
+}
+
 const brand: BrandConfig = {
   productName: 'BYOK Bots',
   productId: 'byok-desktop-bots',
@@ -60,5 +83,7 @@ const brand: BrandConfig = {
     agy: { label: 'Antigravity' },
   },
 };
+
+firstRunRoleIds(brand.roles, brand.firstRun);
 
 export default brand;

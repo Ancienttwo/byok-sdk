@@ -25,7 +25,7 @@ const VARIANT_TEXT: Readonly<Record<ButtonVariant, string>> = {
   outline: "text-foreground",
   secondary: "text-secondary-foreground",
   ghost: "text-foreground",
-  link: "text-primary underline",
+  link: "text-link underline",
 };
 
 const SIZE_BOX: Readonly<Record<ButtonSize, string>> = {

@@ -1,4 +1,4 @@
-import { rolePreset } from "../../../../brand.config.ts";
+import brand, { firstRunRoleIds, rolePreset } from "../../../../brand.config.ts";
 import { appLocale, t } from "../../i18n.ts";
 import { batch, cleanup, computed, resource, signal, Text, View } from "nsh";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
@@ -6,18 +6,22 @@ import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
+  boardView,
+  connectView,
   dismissOnboarding,
   hostReady,
-  boardView,
+  openBots,
+  openSettings,
+  readConnectView,
   readDevice,
   reloadBoardView,
   saveBot,
   selectBot,
-  openBots,
-  openSettings,
+  setOnboardingHeld,
 } from "../../store.ts";
 import { choiceAvailability } from "../conversation/availability.ts";
 import { createCommand } from "../conversation/command.ts";
+import { AccountSection } from "../settings/AccountSection.tsx";
 import { runtimeDisplayName, runtimeOutcomeText, runtimeStatus, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
 import { Badge, Button, RadioGroup, RadioGroupItem, Spinner, SERIF } from "../../ui/index.ts";
 
@@ -94,19 +98,33 @@ function entryDetail(entry: OnboardingCliEntry): string | undefined {
 const PI_WITH_KEY = "pi-with-key";
 
 /**
- * First run (FirstRun board): "Choose where your Bots run" over one radio list of the agents installed on this
+ * First run (FirstRun board, #2984): "Choose where your Bots run" over one radio list of the agents installed on this
  * device (from `settings.device`) and Pi with your own key. Signed-out and otherwise unusable agents stay listed but
- * disabled with their status; Check again re-reads with a sign-in probe. The primary button names the choice and
- * creates the first Bot with it (`bot.save`), or, for Pi, opens Settings › Agents › Pi keys.
+ * disabled with their status; Check again re-reads with a sign-in probe. Continue seeds the presets named by
+ * `brand.firstRun` in brand order (stable Bot ids per mount so retries never duplicate), or, for Pi, opens
+ * Settings › Agents › Pi keys. When the build composes a product account, a skippable sign-in step follows the Bots.
  */
 export function OnboardingScreen() {
-  // Stable across retries so a retried Continue after a transient refusal never creates a duplicate Bot.
-  const botId = crypto.randomUUID();
+  // Stable per-preset ids drawn once per mount so a retried Continue after a refusal saves the same profiles and never duplicates.
+  const botIdsByRole = new Map<string, string>();
+  const fallbackBotId = crypto.randomUUID();
+  const botIdForRole = (roleId: string): string => {
+    let id = botIdsByRole.get(roleId);
+    if (id === undefined) {
+      id = crypto.randomUUID();
+      botIdsByRole.set(roleId, id);
+    }
+    return id;
+  };
+
   const preferredChoice = signal<string | null>(null);
+  const step = signal<"agents" | "account">("agents");
+  const createdFirstBotId = signal<string | null>(null);
   const saveCommand = createCommand();
   let mounted = true;
   cleanup(() => {
     mounted = false;
+    setOnboardingHeld(false);
   });
 
   const deviceReads = signal(0);
@@ -170,28 +188,68 @@ export function OnboardingScreen() {
     return entry === undefined ? t("onboarding.continue") : t("onboarding.continueWith", { agent: entry.choice.label });
   };
 
-  const createFirstBot = async (entry: OnboardingCliEntry) => {
-    const roleId = boardView()?.roles[0]?.id;
-    const preset = roleId === undefined ? undefined : rolePreset(roleId, appLocale());
-    const profile: BotProfile = {
-      id: botId,
-      name: preset?.label ?? entry.choice.label,
-      role: preset?.role ?? t("onboarding.fallbackRole"),
-      persona: preset?.persona ?? t("onboarding.fallbackPersona"),
-      model: entry.choice.id,
-    };
-    if (await saveCommand.run(() => saveBot(profile))) {
-      if (!mounted) {
-        reloadBoardView();
-        return;
-      }
-      batch(() => {
-        selectBot(profile.id);
-        reloadBoardView();
-        dismissOnboarding();
-        openBots();
-      });
+  const finishOnboarding = (firstBotId: string | null) => {
+    batch(() => {
+      if (firstBotId !== null) selectBot(firstBotId);
+      reloadBoardView();
+      dismissOnboarding();
+      openBots();
+    });
+  };
+
+  const buildProfiles = (entry: OnboardingCliEntry): readonly BotProfile[] => {
+    const roles = boardView()?.roles ?? [];
+    if (roles.length === 0) {
+      return [
+        {
+          id: fallbackBotId,
+          name: entry.choice.label,
+          role: t("onboarding.fallbackRole"),
+          persona: t("onboarding.fallbackPersona"),
+          model: entry.choice.id,
+        },
+      ];
     }
+    const locale = appLocale();
+    return firstRunRoleIds(roles, brand.firstRun).map((roleId) => {
+      const preset = rolePreset(roleId, locale);
+      return {
+        id: botIdForRole(roleId),
+        name: preset.label,
+        role: preset.role,
+        persona: preset.persona,
+        model: entry.choice.id,
+      };
+    });
+  };
+
+  const createFirstBots = async (entry: OnboardingCliEntry) => {
+    // Hold first run mounted across the whole batch (and any retry on failure) so a Host hint after Bot #1 cannot unmount us.
+    setOnboardingHeld(true);
+    const profiles = buildProfiles(entry);
+    let firstBotId: string | null = null;
+    let hasAccount = false;
+    const saved = await saveCommand.run(async () => {
+      for (const profile of profiles) {
+        await saveBot(profile);
+      }
+      firstBotId = profiles[0]?.id ?? null;
+      const connect = connectView() ?? (await readConnectView());
+      hasAccount = connect.account !== null;
+    });
+    if (!saved) return;
+    if (!mounted) {
+      reloadBoardView();
+      return;
+    }
+    if (hasAccount) {
+      batch(() => {
+        createdFirstBotId.set(firstBotId);
+        step.set("account");
+      });
+      return;
+    }
+    finishOnboarding(firstBotId);
   };
 
   const handleContinue = () => {
@@ -207,7 +265,7 @@ export function OnboardingScreen() {
     }
     const entry = selectedEntry();
     if (entry !== undefined && !device.loading()) {
-      void createFirstBot(entry);
+      void createFirstBots(entry);
     }
   };
 
@@ -216,110 +274,156 @@ export function OnboardingScreen() {
 
   return (
     <View testID="onboarding-screen" class="w-full max-w-lg gap-5">
-      <View class="items-center gap-1.5">
-        <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
-          {t("onboarding.title")}
-        </Text>
-        <Text class="text-sm text-muted-foreground text-center text-pretty">{t("onboarding.description")}</Text>
-      </View>
+      <If
+        when={step() === "account"}
+        else={
+          <>
+            <View class="items-center gap-1.5">
+              <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
+                {t("onboarding.title")}
+              </Text>
+              <Text class="text-sm text-muted-foreground text-center text-pretty">{t("onboarding.description")}</Text>
+            </View>
 
-      <If when={device() === undefined && deviceFailure() === null}>
-        <View testID="onboarding-loading" class="items-center py-4">
-          <Spinner label={t("onboarding.checking")} />
+            <If when={device() === undefined && deviceFailure() === null}>
+              <View testID="onboarding-loading" class="items-center py-4">
+                <Spinner label={t("onboarding.checking")} />
+              </View>
+            </If>
+
+            <If when={deviceFailure()}>
+              {(message) => (
+                <View role="alert" testID="onboarding-device-error">
+                  <Text class="text-xs text-destructive">{t("onboarding.checkError", { error: message() })}</Text>
+                </View>
+              )}
+            </If>
+
+            <RadioGroup
+              testID="onboarding-agents"
+              accessibilityLabel={t("onboarding.agents")}
+              value={selected()}
+              onValueChange={(value) => preferredChoice.set(value)}
+              class="rounded-lg border border-border p-1"
+            >
+              <Each of={cliEntries()} key={(entry) => entry.choice.id}>
+                {(entry) => (
+                  <RadioGroupItem
+                    testID={`onboarding-cli-${entry().choice.id}`}
+                    value={entry().choice.id}
+                    label={entry().choice.label}
+                    description={entryDetail(entry())}
+                    disabled={!entry().selectable || saveCommand.busy()}
+                    accessibilityLabel={`${entry().choice.label}, ${entry().status.label}`}
+                  >
+                    <Badge testID={`onboarding-cli-${entry().choice.id}-status`} variant={entry().status.variant} accessibilityLabel={entry().status.label}>
+                      {entry().status.symbol}
+                      {entry().status.label}
+                    </Badge>
+                  </RadioGroupItem>
+                )}
+              </Each>
+              <RadioGroupItem
+                testID="onboarding-pi-key"
+                value={PI_WITH_KEY}
+                label={t("onboarding.piWithKey")}
+                description={t("onboarding.piDescription")}
+                disabled={saveCommand.busy()}
+              >
+                <Badge variant="secondary" testID="onboarding-pi-key-status">
+                  {t("onboarding.piKeyStatus")}
+                </Badge>
+              </RadioGroupItem>
+            </RadioGroup>
+
+            <If when={device() !== undefined && cliEntries().every((entry) => !entry.selectable)}>
+              <Text testID="onboarding-no-selectable" class="text-xs text-muted-foreground">
+                {cliEntries().length === 0 ? t("onboarding.noneInstalled") : t("onboarding.noneReady")}
+              </Text>
+            </If>
+
+            <View class="flex-row items-center gap-3">
+              <Text class="text-xs flex-1 min-w-0 text-muted-foreground">{t("onboarding.checkAgainHint")}</Text>
+              <Button
+                testID="onboarding-check-again"
+                variant="secondary"
+                size="sm"
+                loading={checkingAuth()}
+                disabled={!hostReady() || device.loading() || saveCommand.busy()}
+                onPress={checkAgain}
+              >
+                {t("common.checkAgain")}
+              </Button>
+            </View>
+
+            <If when={saveCommand.error()}>
+              {(message) => (
+                <View role="alert" testID="onboarding-save-error">
+                  <Text class="text-xs text-destructive">{message()}</Text>
+                </View>
+              )}
+            </If>
+
+            <Button
+              testID="onboarding-continue"
+              size="lg"
+              loading={saveCommand.busy()}
+              disabled={continueDisabled()}
+              onPress={handleContinue}
+            >
+              {continueLabel()}
+            </Button>
+
+            <View class="items-center gap-0.5">
+              <Text class="text-xs text-muted-foreground text-center">{t("onboarding.laterHint")}</Text>
+              <If when={missing().length > 0}>
+                <Text testID="onboarding-not-installed" class="text-xs text-muted-foreground text-center">
+                  {t("onboarding.notInstalled", { agents: missing().join(t("onboarding.listSeparator")) })}
+                </Text>
+              </If>
+            </View>
+          </>
+        }
+      >
+        <View testID="onboarding-account-step" class="gap-5">
+          <If when={connectView()?.account}>
+            {(account) => (
+              <>
+                <View class="items-center gap-1.5">
+                  <Text role="header" accessibilityLevel={1} class={`${SERIF} text-xl font-semibold text-foreground text-center`}>
+                    {t("onboarding.account.title", { product: account().label })}
+                  </Text>
+                  <Text class="text-sm text-muted-foreground text-center text-pretty">
+                    {t("onboarding.account.description", { product: account().label })}
+                  </Text>
+                </View>
+                <AccountSection account={account()} />
+              </>
+            )}
+          </If>
+          <If
+            when={connectView()?.account?.status.state === "connected"}
+            else={
+              <Button
+                testID="onboarding-account-skip"
+                variant="outline"
+                size="lg"
+                onPress={() => finishOnboarding(createdFirstBotId())}
+              >
+                {t("onboarding.account.skip")}
+              </Button>
+            }
+          >
+            <Button
+              testID="onboarding-account-finish"
+              size="lg"
+              onPress={() => finishOnboarding(createdFirstBotId())}
+            >
+              {t("onboarding.continue")}
+            </Button>
+          </If>
         </View>
       </If>
-
-      <If when={deviceFailure()}>
-        {(message) => (
-          <View role="alert" testID="onboarding-device-error">
-            <Text class="text-xs text-destructive">{t("onboarding.checkError", { error: message() })}</Text>
-          </View>
-        )}
-      </If>
-
-      <RadioGroup
-        testID="onboarding-agents"
-        accessibilityLabel={t("onboarding.agents")}
-        value={selected()}
-        onValueChange={(value) => preferredChoice.set(value)}
-        class="rounded-lg border border-border p-1"
-      >
-        <Each of={cliEntries()} key={(entry) => entry.choice.id}>
-          {(entry) => (
-            <RadioGroupItem
-              testID={`onboarding-cli-${entry().choice.id}`}
-              value={entry().choice.id}
-              label={entry().choice.label}
-              description={entryDetail(entry())}
-              disabled={!entry().selectable || saveCommand.busy()}
-              accessibilityLabel={`${entry().choice.label}, ${entry().status.label}`}
-            >
-              <Badge testID={`onboarding-cli-${entry().choice.id}-status`} variant={entry().status.variant} accessibilityLabel={entry().status.label}>
-                {entry().status.symbol}
-                {entry().status.label}
-              </Badge>
-            </RadioGroupItem>
-          )}
-        </Each>
-        <RadioGroupItem
-          testID="onboarding-pi-key"
-          value={PI_WITH_KEY}
-          label={t("onboarding.piWithKey")}
-          description={t("onboarding.piDescription")}
-          disabled={saveCommand.busy()}
-        >
-          <Badge variant="secondary" testID="onboarding-pi-key-status">
-            {t("onboarding.piKeyStatus")}
-          </Badge>
-        </RadioGroupItem>
-      </RadioGroup>
-
-      <If when={device() !== undefined && cliEntries().every((entry) => !entry.selectable)}>
-        <Text testID="onboarding-no-selectable" class="text-xs text-muted-foreground">
-          {cliEntries().length === 0 ? t("onboarding.noneInstalled") : t("onboarding.noneReady")}
-        </Text>
-      </If>
-
-      <View class="flex-row items-center gap-3">
-        <Text class="text-xs flex-1 min-w-0 text-muted-foreground">{t("onboarding.checkAgainHint")}</Text>
-        <Button
-          testID="onboarding-check-again"
-          variant="secondary"
-          size="sm"
-          loading={checkingAuth()}
-          disabled={!hostReady() || device.loading() || saveCommand.busy()}
-          onPress={checkAgain}
-        >
-          {t("common.checkAgain")}
-        </Button>
-      </View>
-
-      <If when={saveCommand.error()}>
-        {(message) => (
-          <View role="alert" testID="onboarding-save-error">
-            <Text class="text-xs text-destructive">{message()}</Text>
-          </View>
-        )}
-      </If>
-
-      <Button
-        testID="onboarding-continue"
-        size="lg"
-        loading={saveCommand.busy()}
-        disabled={continueDisabled()}
-        onPress={handleContinue}
-      >
-        {continueLabel()}
-      </Button>
-
-      <View class="items-center gap-0.5">
-        <Text class="text-xs text-muted-foreground text-center">{t("onboarding.laterHint")}</Text>
-        <If when={missing().length > 0}>
-          <Text testID="onboarding-not-installed" class="text-xs text-muted-foreground text-center">
-            {t("onboarding.notInstalled", { agents: missing().join(t("onboarding.listSeparator")) })}
-          </Text>
-        </If>
-      </View>
     </View>
   );
 }

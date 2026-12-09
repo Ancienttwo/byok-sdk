@@ -19,7 +19,7 @@ export interface ProgressProps {
   class?: string;
 }
 
-/** shadcn/ui's Progress: an 8 pt `primary/20` rail with a `primary` run, read as one progress bar with its value in words. */
+/** shadcn/ui's Progress: an 8 pt `progress/20` rail with a `progress` run, read as one progress bar with its value in words. */
 export function Progress(props: ProgressProps) {
   const indeterminate = () => props.value === undefined;
   return (
@@ -38,11 +38,11 @@ export function Progress(props: ProgressProps) {
           trackClass={cn(
             "w-full overflow-hidden rounded-full",
             props.size === "sm" ? "h-1" : "h-2",
-            props.tone === "warning" ? "bg-warning/20" : "bg-primary/20",
+            props.tone === "warning" ? "bg-warning/20" : "bg-progress/20",
           )}
           indicatorClass={cn(
             "h-full rounded-full",
-            props.tone === "warning" ? "bg-warning" : "bg-primary",
+            props.tone === "warning" ? "bg-warning" : "bg-progress",
             indeterminate() && "w-1/3 animate-pulse motion-reduce:animate-none",
           )}
         />
