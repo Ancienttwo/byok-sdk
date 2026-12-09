@@ -9,8 +9,9 @@ export function serifClasses(serif: readonly FontFile[] | null): { readonly seri
   };
 }
 
-// Reference `brandFonts` so every font file imported by `brand/ui.ts` stays registered before the first frame.
-const resolved = serifClasses(brandFonts.sans.length >= 0 ? brandFonts.serif : null);
+// Reference `brandFonts.sans` so every sans font file imported by `brand/ui.ts` stays registered before the first frame.
+void brandFonts.sans;
+const resolved = serifClasses(brandFonts.serif);
 
 /**
  * Serif type for page, section, dialog and sheet titles (DESIGN.md § 4): `font-serif` when `brand/ui.ts` supplies
