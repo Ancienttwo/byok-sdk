@@ -1,6 +1,6 @@
+import { FIN_UI_LIMITS } from '@aimpact-inc/fin-ui-spec';
 import { requestTaskAssertion } from '@byok-sdk/client/assertion-client';
 import { McpServerToolError, serveMcpOverStdio, type McpServerToolCall } from '@byok-sdk/client/mcp-server';
-import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import type { ToolOutcome } from '../../widgets/types.ts';
 import {
   COMPOSE_REPORT_TOOL, encodeJson, PATCH_REPORT_INPUT_SCHEMA, PATCH_REPORT_TOOL, READ_REPORT_INPUT_SCHEMA, READ_REPORT_TOOL,
@@ -42,7 +42,7 @@ export async function runWidgetMcpServer(args: readonly string[]): Promise<numbe
       serverInfo: { name: WIDGET_TOOLSET_ID, version: '1' },
       tools: [{
         name: RENDER_WIDGET_TOOL,
-        description: `Shows a widget to the user in this conversation. For data components that take snapshotRef, props carry no asOf or figures (only optional title, code, size, layout); only metric_compare takes props.metrics (${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max} unique metric ids from the snapshot), and no other component accepts props.metrics. price_trend also takes optional overlay (ma, ema, boll, none) and indicator (none, macd, rsi, kdj); the chart computes them from the bars. Never draw a chart in text (ASCII art, block characters, or a chart in a code block): when no data tool result backs a finance widget, use metric_tiles, table or key_value. Returns its id and rev; pass the id as replaces to update that widget in place.`,
+        description: `Shows a widget to the user in this conversation. For data components that take snapshotRef, props carry no asOf or figures (only optional title, code, size, layout); only metric_compare takes props.metrics (${FIN_UI_LIMITS.COMPARE_METRICS_MIN} to ${FIN_UI_LIMITS.COMPARE_METRICS_MAX} unique metric ids from the snapshot), and no other component accepts props.metrics. price_trend also takes optional overlay (ma, ema, boll, none) and indicator (none, macd, rsi, kdj); the chart computes them from the bars. Never draw a chart in text (ASCII art, block characters, or a chart in a code block): when no data tool result backs a finance widget, use metric_tiles, table or key_value. Returns its id and rev; pass the id as replaces to update that widget in place.`,
         inputSchema: WIDGET_CATALOG.inputSchema,
       }, {
         name: COMPOSE_REPORT_TOOL,

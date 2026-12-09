@@ -4,10 +4,11 @@
  * credential shapes, and the outlet is the Host store.
  */
 import { createHash } from 'node:crypto';
+import type { Metric, Unit as AmountUnit } from '@aimpact-inc/fin-ui-spec';
 import type { JsonValue } from '@byok-sdk/core';
 import { redactSecrets } from '@byok-sdk/protocol';
 import { canonicalReportJson, extractReportNumbers, type ReportEvidenceNumber } from '@byok-sdk/protocol/report-layout';
-import { BASE_PROPS, FINANCE_SNAPSHOTS, isPlainObject, type AmountUnit, type Metric } from '../../widgets/spec.ts';
+import { BASE_PROPS, FINANCE_PROPS, isPlainObject } from '../../widgets/spec.ts';
 import type { FinanceItem, HostItem } from '../../widgets/types.ts';
 import type { HostStore } from '../store/store.ts';
 import type {
@@ -19,7 +20,7 @@ export function copyDigest(value: unknown): string {
   return createHash('sha256').update(canonicalReportJson(value)).digest('hex');
 }
 
-const isFinanceItem = (item: HostItem): item is FinanceItem => Object.hasOwn(FINANCE_SNAPSHOTS, item.component);
+const isFinanceItem = (item: HostItem): item is FinanceItem => Object.hasOwn(FINANCE_PROPS, item.component);
 
 /** `{ widgetId: "w<n>" }` and nothing else. */
 function widgetIdOf(binding: unknown): string | undefined {
@@ -35,7 +36,7 @@ function widgetIdOf(binding: unknown): string | undefined {
  */
 export function widgetBlockRegistry(store: Pick<HostStore, 'widgetSource'>): ReportBlockRegistry {
   return {
-    kindClass: kind => Object.hasOwn(FINANCE_SNAPSHOTS, kind) ? 'host_bound' : Object.hasOwn(BASE_PROPS, kind) ? 'model_filled' : undefined,
+    kindClass: kind => Object.hasOwn(FINANCE_PROPS, kind) ? 'host_bound' : Object.hasOwn(BASE_PROPS, kind) ? 'model_filled' : undefined,
     sourceOf: block => widgetIdOf(block.binding),
     resolve: (block, scope) => {
       const widgetId = widgetIdOf(block.binding);

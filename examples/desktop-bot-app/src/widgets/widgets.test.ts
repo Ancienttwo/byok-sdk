@@ -1,9 +1,10 @@
+import { FIN_UI_LIMITS, validateSnapshot } from '@aimpact-inc/fin-ui-spec';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ADDED, GOLDEN, HOST_REFUSED, LIVE_UPDATES, peers, priceTrend, REFUSED, relativeTrend } from './fixtures.ts';
 import { WIDGET_LIMITS } from './limits.ts';
 import {
-  BASE_CATALOG, FINANCE_SNAPSHOTS, FULL_CATALOG, type FinanceComponent, type FinanceModelArgs, type ModelArgs,
+  BASE_CATALOG, FINANCE_PROPS, FULL_CATALOG, type FinanceComponent, type FinanceModelArgs, type ModelArgs,
 } from './spec.ts';
 import type { WidgetFailure, WidgetOutcome } from './types.ts';
 import { buildWidgetItem, validateWidgetArgs as validateArgs } from './validate.ts';
@@ -227,7 +228,7 @@ describe('snapshots', () => {
     ['an undeclared member', 'shareholding', { asOf, holders: [], totalHolders: 0, note: '' }, ['/note additionalProperties']],
     ['an empty declared metric ID', 'peer_comparison', {
       ...peers, subject: 'A', companies: [{ code: 'A', name: '' }], metrics: [{ ...roeMetric, id: '' }], values: { '': { A: 1 } },
-    }, ['/metrics/0/id minLength']],
+    }, ['/metrics/0/id minLength', '/values/ propertyNames']],
     ['a metric that is not an amount', 'statement_chart', {
       ...scaled, reportKind, metrics: [roeMetric], periods: [{ ...current, metrics: { roe: 1 } }],
     }, ['/metrics/0/kind enum']],
@@ -262,10 +263,10 @@ describe('snapshots', () => {
 
   it('accepts every fin-ui periodType and amount unit, and refuses unknown ones', () => {
     for (const periodType of ['FY', 'H1', 'Q1', 'Q2', 'Q3', 'Q4', '9M', 'TTM'] as const) {
-      expect(FINANCE_SNAPSHOTS.metric_compare.safeParse({ ...roeComparison, current: { periodEnd: asOf, periodType } }).success).toBe(true);
+      expect(validateSnapshot('metric_compare', { ...roeComparison, current: { periodEnd: asOf, periodType } }).ok).toBe(true);
     }
     for (const unit of ['one', 'thousand', 'ten_thousand', 'million', 'hundred_million', 'trillion'] as const) {
-      expect(FINANCE_SNAPSHOTS.metric_compare.safeParse({ ...roeComparison, unit }).success).toBe(true);
+      expect(validateSnapshot('metric_compare', { ...roeComparison, unit }).ok).toBe(true);
     }
     expect(snapshotIssues('metric_compare', { ...roeComparison, current: { periodEnd: asOf, periodType: 'H2' } }, { metrics: ['roe', 'revenue'] }))
       .toEqual(['SNAPSHOT_INVALID', '/current/periodType enum']);
@@ -274,9 +275,9 @@ describe('snapshots', () => {
   });
 
   it('reports an item over the byte cap as too large, though its snapshot is valid', () => {
-    const series = Array.from({ length: WIDGET_LIMITS.seriesPoints }, () => 12345.67);
-    const items = Array.from({ length: WIDGET_LIMITS.snapshotRows }, () => ({ code: '', name: '', changePercent: 0, note: '', series }));
-    expect(FINANCE_SNAPSHOTS.change_list.safeParse({ asOf, items }).success).toBe(true);
+    const series = Array.from({ length: FIN_UI_LIMITS.SERIES_POINTS }, () => 12345.67);
+    const items = Array.from({ length: FIN_UI_LIMITS.SNAPSHOT_ROWS }, () => ({ code: '', name: '', changePercent: 0, note: '', series }));
+    expect(validateSnapshot('change_list', { asOf, items }).ok).toBe(true);
     expect(snapshotIssues('change_list', { asOf, items })).toEqual(['WIDGET_TOO_LARGE', ' over-cap']);
   });
 
@@ -307,20 +308,6 @@ describe('snapshots', () => {
     expect(JSON.stringify(copied)).toBe('{"__proto__":{"value":1,"asOf":"2026-11-27"}}');
     expect(copied).not.toBe(roe);
     expect(Object.getPrototypeOf(copied)).toBe(Object.prototype);
-  });
-
-  it('states the open metric ID length in the JSON Schema for value keys', () => {
-    const jsonSchema = z.toJSONSchema(FINANCE_SNAPSHOTS.metric_compare);
-    expect(jsonSchema).toMatchObject({
-      properties: { values: { propertyNames: { type: 'string', minLength: 1, maxLength: 64 } } },
-    });
-    const schema = z.fromJSONSchema(JSON.parse(JSON.stringify(jsonSchema)));
-    const accepts = (id: string) => schema.safeParse({
-      ...comparison,
-      metrics: [roeMetric],
-      values: { [id]: { current: 1, previous: null } },
-    }).success;
-    expect(['roe', 'ebitda', '__proto__', '', 'x'.repeat(65)].map(accepts)).toEqual([true, true, true, false, false]);
   });
 
   it('reports an invalid snapshot as invalid even when it is over the byte cap', () => {
@@ -379,7 +366,7 @@ it('advertises one closed root object that names every component', () => {
 
 it('limits the base catalog to the 13 components without snapshotRef', () => {
   const { argsSchemas, inputSchema } = BASE_CATALOG;
-  const base = [...ARGS_SCHEMAS.keys()].filter(name => !Object.hasOwn(FINANCE_SNAPSHOTS, name));
+  const base = [...ARGS_SCHEMAS.keys()].filter(name => !Object.hasOwn(FINANCE_PROPS, name));
   expect([...argsSchemas.keys()]).toEqual(base);
   expect(argsSchemas.size).toBe(13);
   expect(inputSchema).toMatchObject({ properties: { component: { enum: base } } });
@@ -417,10 +404,10 @@ it('steers snapshotRef props against asOf and restricts props.metrics to metric_
   const props = (renderWidgetInputSchema.properties as Record<string, { description?: string; anyOf?: { title?: string; description?: string; properties?: Record<string, { description?: string }> }[] }>).props!;
   expect(props.description).toMatch(/no asOf/i);
   expect(props.description).toMatch(/Only metric_compare takes props\.metrics/);
-  expect(props.description).toContain(`${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max}`);
+  expect(props.description).toContain(`${FIN_UI_LIMITS.COMPARE_METRICS_MIN} to ${FIN_UI_LIMITS.COMPARE_METRICS_MAX}`);
   const compare = props.anyOf?.find(({ title }) => title === 'metric_compare');
   const otherFinance = props.anyOf?.find(({ title }) => title?.includes('statement_chart'));
-  expect(compare?.properties?.metrics?.description).toContain(`${WIDGET_LIMITS.compareMetrics.min} to ${WIDGET_LIMITS.compareMetrics.max}`);
+  expect(compare?.properties?.metrics?.description).toContain(`${FIN_UI_LIMITS.COMPARE_METRICS_MIN} to ${FIN_UI_LIMITS.COMPARE_METRICS_MAX}`);
   expect(compare?.properties?.metrics?.description).toMatch(/metric_compare only/i);
   expect(otherFinance?.description).toMatch(/no asOf/i);
   expect(otherFinance?.description).toMatch(/no metrics/i);

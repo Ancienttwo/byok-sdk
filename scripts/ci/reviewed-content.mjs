@@ -214,6 +214,8 @@ const REGISTERED_PRIVATE_ADDITIONS = Object.freeze({
       'icons:sync': 'node scripts/sync-icons.mjs',
     }),
     dependencies: Object.freeze({
+      // #2968: fin-ui's zero-dependency, Apache-2.0 finance snapshot contract; the Host validates finance snapshots with it.
+      '@aimpact-inc/fin-ui-spec': '0.2.0',
       // #2714 (ADR-058 D8): the pure-JS, BSD-3-Clause JPEG decoder the effects runner normalises screenshots with.
       'jpeg-js': '0.4.4',
       // #2896: the pure-JS, BSD-3-Clause TOML parser Settings › Tools reads Codex's config.toml with.
