@@ -161,7 +161,7 @@ function watchesOf(executable: string | undefined, entry: string | undefined): P
 
 /** Runs this process as the SDK helper, widget MCP server, effects runner or keys command its argv names; otherwise as the Host, exiting 0 once it closed. */
 export async function runDesktopHost(exit: (code: number) => void,
-  extensions: Pick<HostCompositionOptions, 'connect' | 'usage' | 'productToolsets'> = {}): Promise<void> {
+  extensions: Pick<HostCompositionOptions, 'connect' | 'usage' | 'productToolsets' | 'reportExtensions' | 'mcpToolRules'> = {}): Promise<void> {
   if (await runSdkReservedHelperCommand()) return;
   const args = process.argv.slice(2);
   // The widget MCP server and the effects runner need no Host layout: the runner's paths arrive in its `open` message.

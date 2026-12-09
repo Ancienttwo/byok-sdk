@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest';
 import { BotCollaboration, botLedgerOptions } from '@byok-sdk/bot-collaboration';
 import { stateOf } from '@byok-sdk/bot-collaboration/host-kit';
 import { ResultStubAdapter } from '@byok-sdk/bot-collaboration/testing';
@@ -27,12 +27,14 @@ import { BRIDGE_VERSION, encodeMessage, type HostMethods, type HostState } from 
 import { serveBridge } from '../bridge/server.ts';
 import { DesktopResultRuntime } from '../test/result-runtime.test-support.ts';
 import { widgetTestLaunch, widgetTestServer } from '../test/widget-server.test-support.ts';
+import * as composition from './compose.ts';
 import { composeHost, lateOfferOptions, lateServerConsumers, stoppedDaemonConfig, type HostCompositionOptions } from './compose.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { precheckHostStores } from './precheck.ts';
 import { RESTORE_COMMAND, SNAPSHOT_COMMAND, SNAPSHOT_STATUS_COMMAND, START_FRESH_COMMAND } from '../recovery/protocol.ts';
 import { runRestoreCommand, runSnapshotCommand, runSnapshotStatusCommand, runStartFreshCommand, startFresh } from './recovery.ts';
-import { superviseHost } from './launch.ts';
+import { runDesktopHost, superviseHost } from './launch.ts';
+import { defaultReportExtensions } from './reports/defaults.ts';
 import { McpToolsetsController } from './settings/domain.ts';
 import { mcpToolsetsFile } from './settings/mcp-store.ts';
 import { SkillsDamagedError, skillsFile, skillsStore } from './settings/skills-store.ts';
@@ -291,6 +293,44 @@ describe('desktop Host composition', () => {
       await (closing ?? host.close());
     }
     expect(storeClose.mock.calls.length).toBeGreaterThan(closesAfterOpen);
+  });
+
+  it('forwards report extensions and MCP tool rules unchanged from launch to composition', async () => {
+    await makeRoot();
+    const exit = vi.fn<(code: number) => void>();
+    const existingExtensions = { connect: {}, usage: {}, productToolsets: [] };
+    expectTypeOf(runDesktopHost).toBeCallableWith(exit, existingExtensions);
+    expectTypeOf(runDesktopHost).toBeCallableWith(exit, {});
+    expectTypeOf(runDesktopHost).toBeCallableWith(exit);
+
+    const reportExtensions = vi.fn(defaultReportExtensions);
+    const mcpToolRules = [{ server: 'product-data', tool: 'read_report', access: 'read', decision: 'allow' }] as const;
+    const input = new PassThrough(), output = new PassThrough();
+    const argv = process.argv;
+    const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!;
+    const stdout = Object.getOwnPropertyDescriptor(process, 'stdout')!;
+    const compose = vi.spyOn(composition, 'composeHost').mockRejectedValue(new composition.HostStoppedError('Test Host stopped'));
+    try {
+      process.argv = [process.execPath, path.join(root, 'host.cjs')];
+      Object.defineProperty(process, 'stdin', { ...stdin, get: () => input });
+      Object.defineProperty(process, 'stdout', { ...stdout, get: () => output });
+      input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
+      input.write(encodeMessage({ id: 2, method: 'shutdown' }));
+
+      await runDesktopHost(exit, { ...existingExtensions, reportExtensions, mcpToolRules });
+
+      expect(compose).toHaveBeenCalledOnce();
+      expect(compose.mock.calls[0]![0].reportExtensions).toBe(reportExtensions);
+      expect(compose.mock.calls[0]![0].mcpToolRules).toBe(mcpToolRules);
+      expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+    } finally {
+      process.argv = argv;
+      Object.defineProperty(process, 'stdin', stdin);
+      Object.defineProperty(process, 'stdout', stdout);
+      input.destroy();
+      output.destroy();
+      compose.mockRestore();
+    }
   });
 
   it('answers hello and runs the Host while cf is still installing', async () => {
