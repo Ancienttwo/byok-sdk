@@ -12,7 +12,6 @@ import {
   projectListSurfaces,
   projectReadSurface,
   projectSurfaceToolset,
-  stripNullObjectProperties,
   type ProjectedToolEntry,
   type StoredSurfaceBinding,
   type StoredSurfaceRecord,
@@ -146,7 +145,7 @@ export function handleSurfaceToolCall(
     const presentation = input.presentation === 'card' ? 'card' : 'report';
     const rawComponents = Array.isArray(input.components) ? input.components : [];
     const rawBindings = Array.isArray(input.bindings) ? input.bindings : [];
-    const components = rawComponents.map(comp => stripNullObjectProperties(comp) as JsonObject);
+    const components = rawComponents.filter(isPlainObject).map(comp => structuredClone(comp));
     const bindings = stubBindingsFor(rawBindings, components);
     const surfaceId = `s${state.nextId++}`;
     const rev = 1;
@@ -164,9 +163,9 @@ export function handleSurfaceToolCall(
     const deleteBindingNames = new Set(
       Array.isArray(input.deleteBindingNames) ? input.deleteBindingNames.map(String) : [],
     );
-    const upsertComponents = (Array.isArray(input.upsertComponents) ? input.upsertComponents : []).map(
-      comp => stripNullObjectProperties(comp) as JsonObject,
-    );
+    const upsertComponents = (Array.isArray(input.upsertComponents) ? input.upsertComponents : [])
+      .filter(isPlainObject)
+      .map(comp => structuredClone(comp));
     const rawAddBindings = Array.isArray(input.addBindings) ? input.addBindings : [];
 
     const existing = state.surfaces.get(surfaceId);
@@ -211,8 +210,8 @@ export function handleSurfaceToolCall(
   // list_surfaces
   const presentation = input.presentation === 'card' || input.presentation === 'report'
     ? input.presentation
-    : null;
-  const payload = projectListSurfaces([...state.surfaces.values()], { presentation });
+    : undefined;
+  const payload = projectListSurfaces([...state.surfaces.values()], presentation ? { presentation } : {});
   return okResult(payload as unknown as Record<string, unknown>);
 }
 

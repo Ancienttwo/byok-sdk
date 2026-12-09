@@ -1,10 +1,13 @@
 /**
- * Catalog-driven stub O1 (a) tool projection for ADR-068 S0b (Phase 1).
+ * Catalog-driven stub O1 (a) tool projection for ADR-068 S0b.
  *
  * Projects an A2UI v1.0 desktop effective `catalog.json` into the four O1 (a)
- * surface tools (`create_surface`, `edit_surface`, `read_surface`, `list_surfaces`)
- * targeting the documented strict-mode JSON Schema intersection of OpenAI,
- * Anthropic, and GLM.
+ * surface tools (`create_surface`, `edit_surface`, `read_surface`, `list_surfaces`).
+ * Per the owner's decision (`#2973#issuecomment-7552776715`), surface tools run
+ * without provider strict mode and the Host catalog validator is the single
+ * validation authority, so the projection preserves the catalog's own `required`
+ * lists (optional properties remain optional and non-nullable) while keeping
+ * `additionalProperties: false` and all other D3.5/D4 lowering rules.
  *
  * Pure module: spawns no server, touches no network, and depends only on Node/Bun built-ins.
  */
@@ -58,14 +61,8 @@ export interface ProjectedToolsetMeasurement {
 }
 
 export interface ProjectionOptions {
-  /** Merge components whose projected non-`component` property maps are canonically identical (default: true). */
+  /** Merge components whose projected non-`component` property maps and required lists are canonically identical (default: true). */
   readonly deduplicateIdenticalComponents?: boolean;
-  /**
-   * How optional primitive properties are made nullable:
-   * - `'anyOf'` (default): `{"anyOf":[{"type":"string"},{"type":"null"}]}` (pure scalar `type` everywhere; hoisted via `$defs` when repeated)
-   * - `'type-array'`: `{"type":["string","null"]}` (also documented by OpenAI & Anthropic)
-   */
-  readonly nullablePrimitives?: 'anyOf' | 'type-array';
   /**
    * Run lossless `$defs` common-subexpression elimination (hoist repeated subschemas >=2 occurrences when
    * it reduces compact JSON bytes, inline single-use defs, and assign compact internal `$defs` keys). Default: true.
@@ -91,38 +88,21 @@ function utf8Bytes(value: unknown): number {
 
 interface LowerContext {
   readonly catalogDefs: Readonly<Record<string, JsonObject>>;
-  readonly nullablePrimitives: 'anyOf' | 'type-array';
   readonly namedDefs: Record<string, JsonObject>;
 }
 
-function wrapNullable(ctx: LowerContext, schema: JsonObject): JsonObject {
-  if (
-    ctx.nullablePrimitives === 'type-array' &&
-    typeof schema.type === 'string' &&
-    ['string', 'boolean', 'integer', 'number'].includes(schema.type) &&
-    !('enum' in schema)
-  ) {
-    return { type: [schema.type, 'null'] };
-  }
-  if (Array.isArray(schema.anyOf)) {
-    const hasNull = (schema.anyOf as JsonObject[]).some(b => b.type === 'null');
-    return hasNull ? schema : { anyOf: [...(schema.anyOf as JsonObject[]), { type: 'null' }] };
-  }
-  return { anyOf: [schema, { type: 'null' }] };
-}
-
 /**
- * Lowers one A2UI / catalog JSON Schema node into the strict-mode intersection
- * supported by OpenAI, Anthropic, and GLM:
+ * Lowers one A2UI / catalog JSON Schema node into the projected model-facing
+ * tool schema:
  * - `DynamicString` -> `string` (ADR-068 D3.5)
  * - `ChildList` -> `array<string>` (ADR-068 D4: no template children)
- * - `Action` -> `event`-only without open-key `context` (D4: no `functionCall`; strict mode: no open maps)
+ * - `Action` -> `event`-only without open-key `context` (D4: no `functionCall`; no open maps)
  * - `DataBinding` -> closed `{ "@path": string }`
  * - `oneOf` -> `anyOf`; `const` -> single-value `enum`
- * - Every object closed (`additionalProperties: false`) with all properties in `required` (optional -> nullable)
+ * - Every object closed (`additionalProperties: false`), keeping the catalog's own `required` list (optional properties stay optional and non-nullable)
  * - Drops unsupported facets (`minLength`, `maxLength`, `minItems`, `maxItems`, `minimum`, `maximum`, `format`, `pattern`, `uniqueItems`)
  */
-function lowerToExpandedStrict(node: JsonObject, ctx: LowerContext): JsonObject {
+function lowerToExpanded(node: JsonObject, ctx: LowerContext): JsonObject {
   if (typeof node.$ref === 'string') {
     const ref = node.$ref;
     switch (ref) {
@@ -143,7 +123,7 @@ function lowerToExpandedStrict(node: JsonObject, ctx: LowerContext): JsonObject 
           additionalProperties: false,
         };
       case 'common_types.json#/$defs/Action':
-        // D4 desktop policy: event-only action (no functionCall); strict mode omits open-map event.context.
+        // D4 desktop policy: event-only action (no functionCall); omits open-map event.context.
         return {
           type: 'object',
           properties: {
@@ -151,9 +131,9 @@ function lowerToExpandedStrict(node: JsonObject, ctx: LowerContext): JsonObject 
               type: 'object',
               properties: {
                 name: { type: 'string' },
-                userMessage: wrapNullable(ctx, { type: 'string' }),
+                userMessage: { type: 'string' },
               },
-              required: ['name', 'userMessage'],
+              required: ['name'],
               additionalProperties: false,
             },
           },
@@ -161,14 +141,14 @@ function lowerToExpandedStrict(node: JsonObject, ctx: LowerContext): JsonObject 
           additionalProperties: false,
         };
       case 'common_types.json#/$defs/DynamicNumber':
-        return { anyOf: [{ type: 'number' }, lowerToExpandedStrict({ $ref: 'common_types.json#/$defs/DataBinding' }, ctx)] };
+        return { anyOf: [{ type: 'number' }, lowerToExpanded({ $ref: 'common_types.json#/$defs/DataBinding' }, ctx)] };
       case 'common_types.json#/$defs/DynamicBoolean':
-        return { anyOf: [{ type: 'boolean' }, lowerToExpandedStrict({ $ref: 'common_types.json#/$defs/DataBinding' }, ctx)] };
+        return { anyOf: [{ type: 'boolean' }, lowerToExpanded({ $ref: 'common_types.json#/$defs/DataBinding' }, ctx)] };
       case 'common_types.json#/$defs/DynamicStringList':
         return {
           anyOf: [
             { type: 'array', items: { type: 'string' } },
-            lowerToExpandedStrict({ $ref: 'common_types.json#/$defs/DataBinding' }, ctx),
+            lowerToExpanded({ $ref: 'common_types.json#/$defs/DataBinding' }, ctx),
           ],
         };
       default:
@@ -176,19 +156,19 @@ function lowerToExpandedStrict(node: JsonObject, ctx: LowerContext): JsonObject 
           const defName = ref.slice('#/$defs/'.length);
           const target = ctx.catalogDefs[defName];
           if (!target) throw new Error(`Unresolved catalog $ref: ${ref}`);
-          const lowered = lowerToExpandedStrict(target, ctx);
+          const lowered = lowerToExpanded(target, ctx);
           ctx.namedDefs[defName] = lowered;
           return structuredClone(lowered);
         }
-        throw new Error(`Unsupported $ref in strict projection: ${ref}`);
+        throw new Error(`Unsupported $ref in projection: ${ref}`);
     }
   }
 
   if (Array.isArray(node.oneOf)) {
-    return { anyOf: (node.oneOf as JsonObject[]).map(branch => lowerToExpandedStrict(branch, ctx)) };
+    return { anyOf: (node.oneOf as JsonObject[]).map(branch => lowerToExpanded(branch, ctx)) };
   }
   if (Array.isArray(node.anyOf)) {
-    return { anyOf: (node.anyOf as JsonObject[]).map(branch => lowerToExpandedStrict(branch, ctx)) };
+    return { anyOf: (node.anyOf as JsonObject[]).map(branch => lowerToExpanded(branch, ctx)) };
   }
 
   if ('const' in node) {
@@ -207,28 +187,27 @@ function lowerToExpandedStrict(node: JsonObject, ctx: LowerContext): JsonObject 
 
   if (node.type === 'object') {
     const rawProps = isPlainObject(node.properties) ? node.properties : {};
-    const requiredSet = new Set(Array.isArray(node.required) ? (node.required as string[]) : []);
     const outProps: Record<string, JsonObject> = {};
-    const outRequired: string[] = [];
 
     for (const [propName, propSchema] of Object.entries(rawProps)) {
       if (!isPlainObject(propSchema)) throw new Error(`Invalid property schema at ${propName}`);
-      const lowered = lowerToExpandedStrict(propSchema, ctx);
-      outProps[propName] = requiredSet.has(propName) ? lowered : wrapNullable(ctx, lowered);
-      outRequired.push(propName);
+      outProps[propName] = lowerToExpanded(propSchema, ctx);
     }
+
+    const rawRequired = Array.isArray(node.required) ? (node.required as string[]) : [];
+    const outRequired = rawRequired.filter(k => Object.hasOwn(outProps, k));
 
     return {
       type: 'object',
       properties: outProps,
-      required: outRequired,
+      ...(outRequired.length > 0 ? { required: outRequired } : {}),
       additionalProperties: false,
     };
   }
 
   if (node.type === 'array') {
-    if (!isPlainObject(node.items)) throw new Error('Strict mode requires typed array items');
-    return { type: 'array', items: lowerToExpandedStrict(node.items, ctx) };
+    if (!isPlainObject(node.items)) throw new Error('Projection requires typed array items');
+    return { type: 'array', items: lowerToExpanded(node.items, ctx) };
   }
 
   if (typeof node.type === 'string') {
@@ -237,7 +216,7 @@ function lowerToExpandedStrict(node: JsonObject, ctx: LowerContext): JsonObject 
     return out;
   }
 
-  throw new Error(`Cannot lower schema node to strict mode: ${JSON.stringify(node)}`);
+  throw new Error(`Cannot lower schema node: ${JSON.stringify(node)}`);
 }
 
 const DEF_ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -249,7 +228,7 @@ function shortDefName(index: number): string {
 }
 
 /**
- * Lossless common-subexpression elimination (CSE) over a strict JSON Schema tree.
+ * Lossless common-subexpression elimination (CSE) over a projected JSON Schema tree.
  * Iteratively hoists the repeated subschema (`count >= 2`) with the highest net UTF-8 byte
  * savings into `#/$defs/<k>` until no further hoisting saves bytes.
  * Semantically 100% equivalent: never alters accepted JSON values or object nesting depth.
@@ -394,10 +373,8 @@ function buildExpandedComponentUnion(
   readonly readableHints: Map<string, string>;
 } {
   const deduplicate = options.deduplicateIdenticalComponents ?? true;
-  const nullablePrimitives = options.nullablePrimitives ?? 'anyOf';
   const ctx: LowerContext = {
     catalogDefs: catalog.$defs ?? {},
-    nullablePrimitives,
     namedDefs: {},
   };
 
@@ -413,7 +390,7 @@ function buildExpandedComponentUnion(
   for (const name of Object.keys(catalog.components)) {
     const compDef = catalog.components[name]!;
     const rawProps = isPlainObject(compDef.properties) ? compDef.properties : {};
-    const requiredSet = new Set(Array.isArray(compDef.required) ? (compDef.required as string[]) : []);
+    const rawRequired = Array.isArray(compDef.required) ? (compDef.required as string[]) : [];
 
     // Merge ComponentCommon.id (required) and lower every catalog prop; omit @catalogId/@accessibility/@metadata/@checks.
     const nonCompProps: Record<string, JsonObject> = { id: { type: 'string' } };
@@ -422,9 +399,14 @@ function buildExpandedComponentUnion(
     for (const [propName, propSchema] of Object.entries(rawProps)) {
       if (propName === 'component') continue;
       if (!isPlainObject(propSchema)) throw new Error(`Invalid prop schema ${name}.${propName}`);
-      const lowered = lowerToExpandedStrict(propSchema, ctx);
-      nonCompProps[propName] = requiredSet.has(propName) ? lowered : wrapNullable(ctx, lowered);
-      nonCompRequired.push(propName);
+      nonCompProps[propName] = lowerToExpanded(propSchema, ctx);
+    }
+
+    for (const reqKey of rawRequired) {
+      if (reqKey === 'component' || reqKey === 'id') continue;
+      if (Object.hasOwn(nonCompProps, reqKey) && !nonCompRequired.includes(reqKey)) {
+        nonCompRequired.push(reqKey);
+      }
     }
 
     const sig = canonicalKey({ props: nonCompProps, req: nonCompRequired });
@@ -462,28 +444,23 @@ function buildExpandedComponentUnion(
       server: { type: 'string' },
       tool: { type: 'string' },
       inputJson: { type: 'string' },
-      pointer: wrapNullable(ctx, { type: 'string' }),
+      pointer: { type: 'string' },
     },
-    required: ['name', 'server', 'tool', 'inputJson', 'pointer'],
+    required: ['name', 'server', 'tool', 'inputJson'],
     additionalProperties: false,
   };
 
   const readableHints = new Map<string, string>();
   for (const [name, schema] of Object.entries(ctx.namedDefs)) {
     readableHints.set(canonicalKey(schema), name);
-    readableHints.set(canonicalKey(wrapNullable(ctx, schema)), `Opt${name}`);
   }
-  readableHints.set(canonicalKey({ anyOf: [{ type: 'string' }, { type: 'null' }] }), 'OptStr');
-  readableHints.set(canonicalKey({ anyOf: [{ type: 'boolean' }, { type: 'null' }] }), 'OptBool');
-  readableHints.set(canonicalKey({ anyOf: [{ type: 'integer' }, { type: 'null' }] }), 'OptInt');
-  readableHints.set(canonicalKey({ anyOf: [{ type: 'number' }, { type: 'null' }] }), 'OptNum');
   readableHints.set(canonicalKey({ type: 'array', items: { type: 'string' } }), 'StrList');
   readableHints.set(
-    canonicalKey(lowerToExpandedStrict({ $ref: 'common_types.json#/$defs/DataBinding' }, ctx)),
+    canonicalKey(lowerToExpanded({ $ref: 'common_types.json#/$defs/DataBinding' }, ctx)),
     'DataBinding',
   );
   readableHints.set(
-    canonicalKey(lowerToExpandedStrict({ $ref: 'common_types.json#/$defs/Action' }, ctx)),
+    canonicalKey(lowerToExpanded({ $ref: 'common_types.json#/$defs/Action' }, ctx)),
     'ActionEvent',
   );
 
@@ -556,7 +533,7 @@ export function projectSurfaceToolset(
       `Host-bound components (${hostBoundNames.join(', ')}) set snapshot to {"@path":"/bindings/<name>"} matching bindings[] ` +
       `(inputJson: exact JSON object string of an earlier data tool call this turn) with no model numbers or asOf. ` +
       `Reports allow only layout/commentary/filter and Host-bound components; cited text may use only cited block numbers. ` +
-      `Pass null for unused optional fields. Returns {surfaceId, rev}.`,
+      `Omit unused optional fields. Returns {surfaceId, rev}.`,
     inputSchema: createSchema,
   };
 
@@ -567,7 +544,7 @@ export function projectSurfaceToolset(
       'Keyed by component id and binding name (pass [] for unused arrays): upsertComponents adds/replaces by id; ' +
       'deleteComponentIds deletes by id; addBindings adds new turn bindings; deleteBindingNames removes unused bindings. ' +
       'Existing bindings and Host-bound (id, component, binding) are immutable: delete and add a new id/binding to replace data. ' +
-      'Pass null for unused optional fields. Returns {surfaceId, rev} or stale_base_rev with currentRev.',
+      'Omit unused optional fields. Returns {surfaceId, rev} or stale_base_rev with currentRev.',
     inputSchema: editSchema,
   };
 
@@ -588,18 +565,12 @@ export function projectSurfaceToolset(
   const listTool: ProjectedToolEntry = {
     name: 'list_surfaces',
     description:
-      'Lists visible surfaces in this thread (surfaceId, rev, presentation, title, component ids/types, binding names and block status; never raw snapshot values). Pass presentation "card" or "report", or null for all.',
+      'Lists visible surfaces in this thread (surfaceId, rev, presentation, title, component ids/types, binding names and block status; never raw snapshot values). Omit presentation to list all.',
     inputSchema: {
       type: 'object',
       properties: {
-        presentation: {
-          anyOf: [
-            { type: 'string', enum: ['card', 'report'] },
-            { type: 'null' },
-          ],
-        },
+        presentation: { type: 'string', enum: ['card', 'report'] },
       },
-      required: ['presentation'],
       additionalProperties: false,
     },
   };
@@ -638,9 +609,9 @@ export function measureProjectedTools(
   };
 }
 
-// Strict-mode structural verification
+// Projected schema structural verification
 
-const STRICT_FORBIDDEN_KEYWORDS = new Set([
+const PROJECTED_FORBIDDEN_KEYWORDS = new Set([
   'oneOf',
   'allOf',
   'not',
@@ -676,7 +647,7 @@ const STRICT_FORBIDDEN_KEYWORDS = new Set([
   'metadata',
 ]);
 
-export interface StrictModeAudit {
+export interface ProjectedSchemaAudit {
   readonly ok: boolean;
   readonly violations: readonly string[];
   readonly maxObjectDepth: number;
@@ -685,8 +656,8 @@ export interface StrictModeAudit {
   readonly defsCount: number;
 }
 
-/** Audits one tool's `inputSchema` against the OpenAI + Anthropic + GLM strict-mode intersection. */
-export function auditStrictModeSchema(root: JsonObject): StrictModeAudit {
+/** Audits one projected tool's `inputSchema` for closed objects, acyclic `$defs`, non-nullable optional properties, and forbidden keywords. */
+export function auditProjectedSchema(root: JsonObject): ProjectedSchemaAudit {
   const violations: string[] = [];
   const defs = isPlainObject(root.$defs) ? root.$defs : {};
   const referencedDefs = new Set<string>();
@@ -708,9 +679,13 @@ export function auditStrictModeSchema(root: JsonObject): StrictModeAudit {
     }
 
     for (const kw of Object.keys(node)) {
-      if (STRICT_FORBIDDEN_KEYWORDS.has(kw)) {
-        violations.push(`${ptr}: forbidden strict-mode keyword "${kw}"`);
+      if (PROJECTED_FORBIDDEN_KEYWORDS.has(kw)) {
+        violations.push(`${ptr}: forbidden keyword "${kw}"`);
       }
+    }
+
+    if (Array.isArray(node.type)) {
+      violations.push(`${ptr}: type must be a single string, not an array`);
     }
 
     if (typeof node.$ref === 'string') {
@@ -748,16 +723,17 @@ export function auditStrictModeSchema(root: JsonObject): StrictModeAudit {
       } else {
         const propKeys = Object.keys(node.properties);
         totalObjectProperties += propKeys.length;
-        const req = Array.isArray(node.required) ? (node.required as string[]) : null;
-        if (!req) {
-          violations.push(`${ptr}: object must declare required`);
-        } else {
-          const reqSet = new Set(req);
-          for (const k of propKeys) {
-            if (!reqSet.has(k)) violations.push(`${ptr}: property "${k}" missing from required`);
-          }
-          for (const k of req) {
-            if (!Object.hasOwn(node.properties, k)) violations.push(`${ptr}: required key "${k}" not in properties`);
+        if ('required' in node) {
+          if (!Array.isArray(node.required) || !(node.required as unknown[]).every(k => typeof k === 'string')) {
+            violations.push(`${ptr}: required must be an array of strings`);
+          } else {
+            const req = node.required as string[];
+            if (new Set(req).size !== req.length) {
+              violations.push(`${ptr}: required contains duplicate keys`);
+            }
+            for (const k of req) {
+              if (!Object.hasOwn(node.properties, k)) violations.push(`${ptr}: required key "${k}" not in properties`);
+            }
           }
         }
         for (const [k, sub] of Object.entries(node.properties)) {
@@ -805,7 +781,7 @@ export function auditStrictModeSchema(root: JsonObject): StrictModeAudit {
   };
 }
 
-// Strict-mode argument normalization (boundary adapter to gen-ui admission)
+// Projected argument normalization (boundary adapter to gen-ui admission)
 
 export interface BindingSourceRef {
   readonly server: string;
@@ -831,23 +807,6 @@ export interface NormalizedSurfaceEdit {
 
 export type NormalizeResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
 
-/**
- * Strips `null` from optional object properties (leaving `null` inside arrays such as `Table.rows` untouched)
- * so a strict-mode tool call converts back to exact A2UI v1.0 component instances before `gen-ui` admission.
- */
-export function stripNullObjectProperties(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(stripNullObjectProperties);
-  if (isPlainObject(value)) {
-    const out: JsonObject = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (v === null) continue;
-      out[k] = stripNullObjectProperties(v);
-    }
-    return out;
-  }
-  return value;
-}
-
 function normalizeBindingEntries(entries: readonly unknown[]): NormalizeResult<Record<string, BindingSourceRef>> {
   const out: Record<string, BindingSourceRef> = {};
   for (let i = 0; i < entries.length; i++) {
@@ -872,8 +831,8 @@ function normalizeBindingEntries(entries: readonly unknown[]): NormalizeResult<R
     if (!isPlainObject(parsedInput)) {
       return { ok: false, error: `/bindings/${i}/inputJson: must parse to a JSON object` };
     }
-    if (pointer !== null && pointer !== undefined && typeof pointer !== 'string') {
-      return { ok: false, error: `/bindings/${i}/pointer: must be string or null` };
+    if (pointer !== undefined && typeof pointer !== 'string') {
+      return { ok: false, error: `/bindings/${i}/pointer: must be string` };
     }
     out[name] = {
       server,
@@ -891,7 +850,9 @@ export function normalizeCreateSurfaceArgs(args: unknown): NormalizeResult<Norma
   if (presentation !== 'card' && presentation !== 'report') {
     return { ok: false, error: '/presentation: expected "card" or "report"' };
   }
-  if (!Array.isArray(components)) return { ok: false, error: '/components: expected array' };
+  if (!Array.isArray(components) || components.some(c => !isPlainObject(c))) {
+    return { ok: false, error: '/components: expected array of objects' };
+  }
   if (!Array.isArray(bindings)) return { ok: false, error: '/bindings: expected array' };
   const normBindings = normalizeBindingEntries(bindings);
   if (!normBindings.ok) return normBindings;
@@ -899,7 +860,7 @@ export function normalizeCreateSurfaceArgs(args: unknown): NormalizeResult<Norma
     ok: true,
     value: {
       presentation,
-      components: components.map(c => stripNullObjectProperties(c) as JsonObject),
+      components: (components as JsonObject[]).map(c => structuredClone(c)),
       bindings: normBindings.value,
     },
   };
@@ -912,7 +873,9 @@ export function normalizeEditSurfaceArgs(args: unknown): NormalizeResult<Normali
   if (typeof baseRev !== 'number' || !Number.isInteger(baseRev) || baseRev < 1) {
     return { ok: false, error: '/baseRev: expected positive integer' };
   }
-  if (!Array.isArray(upsertComponents)) return { ok: false, error: '/upsertComponents: expected array' };
+  if (!Array.isArray(upsertComponents) || upsertComponents.some(c => !isPlainObject(c))) {
+    return { ok: false, error: '/upsertComponents: expected array of objects' };
+  }
   if (!Array.isArray(deleteComponentIds) || deleteComponentIds.some(id => typeof id !== 'string')) {
     return { ok: false, error: '/deleteComponentIds: expected string array' };
   }
@@ -927,7 +890,7 @@ export function normalizeEditSurfaceArgs(args: unknown): NormalizeResult<Normali
     value: {
       surfaceId,
       baseRev,
-      upsertComponents: upsertComponents.map(c => stripNullObjectProperties(c) as JsonObject),
+      upsertComponents: (upsertComponents as JsonObject[]).map(c => structuredClone(c)),
       deleteComponentIds: [...(deleteComponentIds as string[])],
       addBindings: normBindings.value,
       deleteBindingNames: [...(deleteBindingNames as string[])],
@@ -1054,7 +1017,7 @@ export function projectReadSurface(stored: StoredSurfaceRecord): ReadSurfaceResu
 /** Projects stored surfaces into a model-safe `list_surfaces` response (zero raw snapshot values). */
 export function projectListSurfaces(
   stored: readonly StoredSurfaceRecord[],
-  filter: { readonly presentation?: 'card' | 'report' | null; readonly limit?: number } = {},
+  filter: { readonly presentation?: 'card' | 'report'; readonly limit?: number } = {},
 ): ListSurfacesResult {
   const filtered = filter.presentation
     ? stored.filter(s => s.presentation === filter.presentation)

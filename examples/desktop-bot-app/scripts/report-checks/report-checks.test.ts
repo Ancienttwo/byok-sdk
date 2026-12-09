@@ -349,8 +349,8 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
           const validCall = {
             presentation: 'report',
             components: [
-              { id: 'root', component: 'ReportRoot', title: 'HBLH.FIX research', subtitle: null, layout: 'report', children: ['kpi_1'] },
-              { id: 'kpi_1', component: 'MetricCompare', snapshot: { '@path': '/bindings/b_sum' }, metrics: ['revenue', 'parent_net_income'], title: 'Summary', size: null, layout: null, emphasis: 'primary', visibleWhen: null },
+              { id: 'root', component: 'ReportRoot', title: 'HBLH.FIX research', layout: 'report', children: ['kpi_1'] },
+              { id: 'kpi_1', component: 'MetricCompare', snapshot: { '@path': '/bindings/b_sum' }, metrics: ['revenue', 'parent_net_income'], title: 'Summary', emphasis: 'primary' },
             ],
             bindings: [
               { name: 'b_sum', server: FIXTURE_TOOLSET_ID, tool: 'get_financial_summary', inputJson: JSON.stringify({ code: 'HBLH.FIX' }), pointer: SNAPSHOT_POINTER },
@@ -430,8 +430,8 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
       toolsList: {
         responseBytes: measured.responseBytes,
         tools: {
-          create_surface: { toolBytes: 15_162 }, edit_surface: { toolBytes: 15_040 },
-          read_surface: { toolBytes: 444 }, list_surfaces: { toolBytes: 446 },
+          create_surface: { toolBytes: 13_547 }, edit_surface: { toolBytes: 13_425 },
+          read_surface: { toolBytes: 444 }, list_surfaces: { toolBytes: 362 },
         },
       },
     });
@@ -509,8 +509,8 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
             const created = await turn.call(SURFACE_TOOLSET_ID, 'create_surface', {
               presentation: 'report',
               components: [
-                { id: 'root', component: 'ReportRoot', title: 'PRLR.FIX research', subtitle: null, layout: 'report', children: ['kpi_1'] },
-                { id: 'kpi_1', component: 'MetricCompare', snapshot: { '@path': '/bindings/b_sum' }, metrics: ['revenue', 'parent_net_income'], title: 'Summary', size: null, layout: null, emphasis: 'primary', visibleWhen: null },
+                { id: 'root', component: 'ReportRoot', title: 'PRLR.FIX research', layout: 'report', children: ['kpi_1'] },
+                { id: 'kpi_1', component: 'MetricCompare', snapshot: { '@path': '/bindings/b_sum' }, metrics: ['revenue', 'parent_net_income'], title: 'Summary', emphasis: 'primary' },
               ],
               bindings: [
                 { name: 'b_sum', server: FIXTURE_TOOLSET_ID, tool: 'get_financial_summary', inputJson: JSON.stringify({ code: 'PRLR.FIX' }), pointer: SNAPSHOT_POINTER },
@@ -529,7 +529,7 @@ describe('the report checks on a real Host with a scripted engine', { timeout: 1
             const edited = await turn.call(SURFACE_TOOLSET_ID, 'edit_surface', {
               surfaceId: 's1', baseRev: 1,
               upsertComponents: [
-                { id: 'root', component: 'ReportRoot', title: 'PRLR.FIX dashboard', subtitle: null, layout: 'dashboard', children: ['kpi_1'] },
+                { id: 'root', component: 'ReportRoot', title: 'PRLR.FIX dashboard', layout: 'dashboard', children: ['kpi_1'] },
               ],
               deleteComponentIds: [], addBindings: [], deleteBindingNames: [],
             });

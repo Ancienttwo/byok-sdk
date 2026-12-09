@@ -6,7 +6,7 @@
  */
 import catalogJson from './catalog.json' with { type: 'json' };
 import {
-  auditStrictModeSchema,
+  auditProjectedSchema,
   LEGACY_TOOL_BUDGETS,
   LEGACY_TOTAL_BUDGET_BYTES,
   measureProjectedTools,
@@ -22,13 +22,9 @@ export function computeByteCountReport() {
   const measurement = measureProjectedTools(tools, LEGACY_TOTAL_BUDGET_BYTES);
 
   const variants = {
-    defaultAnyOfCompactDefs: measurement.totalToolBytes,
-    typeArrayCompactDefs: measureProjectedTools(
-      projectSurfaceToolset(catalog, { nullablePrimitives: 'type-array', compactDefs: true }),
-      LEGACY_TOTAL_BUDGET_BYTES,
-    ).totalToolBytes,
-    anyOfVerboseDefs: measureProjectedTools(
-      projectSurfaceToolset(catalog, { nullablePrimitives: 'anyOf', compactDefs: false }),
+    defaultCompactDefs: measurement.totalToolBytes,
+    verboseDefs: measureProjectedTools(
+      projectSurfaceToolset(catalog, { compactDefs: false }),
       LEGACY_TOTAL_BUDGET_BYTES,
     ).totalToolBytes,
     withoutComponentDeduplication: measureProjectedTools(
@@ -39,7 +35,7 @@ export function computeByteCountReport() {
 
   const audits = tools.map(tool => ({
     name: tool.name,
-    ...auditStrictModeSchema(tool.inputSchema),
+    ...auditProjectedSchema(tool.inputSchema),
   }));
 
   return {
@@ -62,7 +58,7 @@ if (import.meta.main) {
     const { measurement, variants } = report;
     console.log(`Catalog: ${report.catalogId} (${report.componentCount} components, valid=${report.catalogValid})`);
     console.log('');
-    console.log('| Tool | Entry bytes | `inputSchema` | `description` | Strict OK | Max obj depth | `anyOf` branches | `$defs` |');
+    console.log('| Tool | Entry bytes | `inputSchema` | `description` | Audit OK | Max obj depth | `anyOf` branches | `$defs` |');
     console.log('| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |');
     for (const tool of measurement.tools) {
       const audit = report.audits.find(a => a.name === tool.name)!;
@@ -81,9 +77,8 @@ if (import.meta.main) {
       `(delta: ${sign}${measurement.deltaBytes.toLocaleString('en-US')} B, ${pct}% of budget, withinBudget=${measurement.withinBudget})`,
     );
     console.log('Lossless encoding comparison:');
-    console.log(`- Default (anyOf nullable + CSE compact $defs + branch dedup): ${variants.defaultAnyOfCompactDefs.toLocaleString('en-US')} B`);
-    console.log(`- Type-array nullable (["T","null"]) + CSE compact $defs:      ${variants.typeArrayCompactDefs.toLocaleString('en-US')} B`);
-    console.log(`- Verbose $defs keys (anyOf nullable + CSE + branch dedup):    ${variants.anyOfVerboseDefs.toLocaleString('en-US')} B`);
-    console.log(`- Without identical-component branch deduplication:            ${variants.withoutComponentDeduplication.toLocaleString('en-US')} B`);
+    console.log(`- Default (catalog required + CSE compact $defs + branch dedup): ${variants.defaultCompactDefs.toLocaleString('en-US')} B`);
+    console.log(`- Verbose $defs keys (catalog required + CSE + branch dedup):    ${variants.verboseDefs.toLocaleString('en-US')} B`);
+    console.log(`- Without identical-component branch deduplication:              ${variants.withoutComponentDeduplication.toLocaleString('en-US')} B`);
   }
 }

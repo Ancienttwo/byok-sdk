@@ -7,7 +7,7 @@ import { measureToolsList } from '../../scripts/report-checks/tools-list.ts';
 import catalogJson from './catalog.json' with { type: 'json' };
 import { computeByteCountReport } from './byte-count.ts';
 import {
-  auditStrictModeSchema,
+  auditProjectedSchema,
   LEGACY_TOTAL_BUDGET_BYTES,
   measureProjectedTools,
   normalizeCreateSurfaceArgs,
@@ -166,7 +166,7 @@ describe('effective desktop catalog.json (A2UI v1.0 + D3.1 + D4)', () => {
   });
 });
 
-describe('O1 (a) strict-mode tool projection', () => {
+describe('O1 (a) tool projection (catalog required lists, closed objects, non-nullable optionals)', () => {
   const tools = projectSurfaceToolset(catalogJson as unknown as CatalogDefinition);
   const byName = new Map(tools.map(t => [t.name, t]));
 
@@ -180,14 +180,14 @@ describe('O1 (a) strict-mode tool projection', () => {
       expect(tool.inputSchema.anyOf).toBeUndefined();
       expect(tool.inputSchema.allOf).toBeUndefined();
 
-      const audit = auditStrictModeSchema(tool.inputSchema);
+      const audit = auditProjectedSchema(tool.inputSchema);
       expect(audit.violations).toEqual([]);
       expect(audit.ok).toBe(true);
       expect(audit.maxObjectDepth).toBeLessThanOrEqual(5);
     }
   });
 
-  test('deduplicates structurally identical finance components into pairwise-disjoint anyOf branches', () => {
+  test('deduplicates structurally identical finance components and keeps each component catalog required list', () => {
     const createSchema = byName.get('create_surface')!.inputSchema;
     const compItems = ((createSchema.properties as JsonObject).components as JsonObject).items as JsonObject;
     const branches = compItems.anyOf as JsonObject[];
@@ -200,12 +200,25 @@ describe('O1 (a) strict-mode tool projection', () => {
       for (const compName of enumValues) {
         expect(seen.has(compName)).toBe(false);
         seen.add(compName);
+        const catComp = (catalogJson.components as Record<string, JsonObject>)[compName]!;
+        const expectedRequired = [
+          'id',
+          'component',
+          ...(catComp.required as string[]).filter(k => k !== 'component'),
+        ];
+        expect(branch.required).toEqual(expectedRequired);
       }
     }
     expect(seen.size).toBe(33);
+
+    // ReportRoot keeps layout required (report|dashboard) and subtitle optional non-nullable string.
+    const reportRoot = branches.find(b => (((b.properties as JsonObject).component as JsonObject).enum as string[]).includes('ReportRoot'))!;
+    expect(reportRoot.required).toEqual(['id', 'component', 'title', 'layout', 'children']);
+    expect((reportRoot.properties as JsonObject).layout).toEqual({ type: 'string', enum: ['report', 'dashboard'] });
+    expect((reportRoot.properties as JsonObject).subtitle).toEqual({ type: 'string' });
   });
 
-  test('lowers Text.markdown (DynamicString), container children (ChildList), and Action for D3.5 + D4 strict mode', () => {
+  test('lowers Text.markdown (DynamicString), container children (ChildList), and Action while keeping optional props optional and non-nullable', () => {
     const createSchema = byName.get('create_surface')!.inputSchema;
 
     // Valid card create_surface payload covering Text, Table (with null cell), Form (select + toggle), KpiStrip
@@ -218,11 +231,9 @@ describe('O1 (a) strict-mode tool projection', () => {
           defaultTabId: 'tab_kpi',
           children: ['tab_kpi', 'tab_tbl', 'tab_form'],
           title: 'Overview',
-          code: null,
           size: 'md',
           layout: 'full',
           asOf: '2026-12-09',
-          visibleWhen: null,
         },
         { id: 'tab_kpi', component: 'TabPanel', label: 'KPIs', children: ['kpi_1', 'note_1'] },
         {
@@ -230,20 +241,12 @@ describe('O1 (a) strict-mode tool projection', () => {
           component: 'KpiStrip',
           snapshot: { '@path': '/bindings/b_kpi' },
           title: 'Headline',
-          size: null,
-          layout: null,
           emphasis: 'primary',
-          visibleWhen: null,
         },
         {
           id: 'note_1',
           component: 'Text',
           markdown: 'Plain text markdown only.',
-          title: null,
-          code: null,
-          size: null,
-          layout: null,
-          asOf: null,
         },
         { id: 'tab_tbl', component: 'TabPanel', label: 'Table', children: ['tbl_1'] },
         {
@@ -255,11 +258,6 @@ describe('O1 (a) strict-mode tool projection', () => {
           ],
           rows: [['Alpha', 12.5], ['Beta', null]],
           total: 2,
-          title: null,
-          code: null,
-          size: null,
-          layout: null,
-          asOf: null,
         },
         { id: 'tab_form', component: 'TabPanel', label: 'Options', children: ['form_1'] },
         {
@@ -284,16 +282,10 @@ describe('O1 (a) strict-mode tool projection', () => {
             },
           ],
           submit: {
-            action: { event: { name: 'apply_filters', userMessage: 'Apply options' } },
+            action: { event: { name: 'apply_filters' } },
             label: 'Apply',
             destructive: false,
-            confirm: null,
           },
-          title: null,
-          code: null,
-          size: null,
-          layout: null,
-          asOf: null,
         },
       ],
       bindings: [
@@ -308,7 +300,7 @@ describe('O1 (a) strict-mode tool projection', () => {
     };
     expect(validateJsonAgainstSchema(validCard, createSchema).issues).toEqual([]);
 
-    // Valid report create_surface payload covering ReportRoot, FilterBar, Section, Grid, MetricCompare, PriceTrend, Narrative, Callout
+    // Valid report create_surface payload covering ReportRoot (omitting optional subtitle), FilterBar, Section, Grid, MetricCompare, PriceTrend, Narrative, Callout
     const validReport = {
       presentation: 'report',
       components: [
@@ -316,7 +308,6 @@ describe('O1 (a) strict-mode tool projection', () => {
           id: 'root',
           component: 'ReportRoot',
           title: 'Harbourline Q4 Review',
-          subtitle: 'FY2025 vs FY2024',
           layout: 'report',
           children: ['fb_1', 'sec_1'],
         },
@@ -336,7 +327,6 @@ describe('O1 (a) strict-mode tool projection', () => {
           id: 'sec_1',
           component: 'Section',
           heading: 'Financials',
-          description: null,
           children: ['grid_1', 'narr_1', 'call_1'],
           visibleWhen: { filter: 'period', in: ['fy'] },
         },
@@ -345,7 +335,6 @@ describe('O1 (a) strict-mode tool projection', () => {
           component: 'Grid',
           columns: 2,
           children: ['mc_1', 'pt_1'],
-          visibleWhen: null,
         },
         {
           id: 'mc_1',
@@ -353,10 +342,7 @@ describe('O1 (a) strict-mode tool projection', () => {
           snapshot: { '@path': '/bindings/b_mc' },
           metrics: ['revenue', 'parent_net_income'],
           title: 'Headline Comparison',
-          size: null,
-          layout: null,
           emphasis: 'primary',
-          visibleWhen: null,
         },
         {
           id: 'pt_1',
@@ -364,18 +350,13 @@ describe('O1 (a) strict-mode tool projection', () => {
           snapshot: { '@path': '/bindings/b_pt' },
           overlay: 'ma',
           indicator: 'macd',
-          title: null,
-          size: null,
-          layout: null,
           emphasis: 'compact',
-          visibleWhen: null,
         },
         {
           id: 'narr_1',
           component: 'Narrative',
           markdown: 'Revenue rose over the period.',
           citations: ['mc_1'],
-          visibleWhen: null,
         },
         {
           id: 'call_1',
@@ -384,24 +365,24 @@ describe('O1 (a) strict-mode tool projection', () => {
           title: 'Key Takeaway',
           body: 'See chart for trend.',
           citations: ['mc_1', 'pt_1'],
-          visibleWhen: null,
         },
       ],
       bindings: [
         { name: 'b_mc', server: 'fixture-data', tool: 'get_financial_summary', inputJson: '{"code":"HBLH.FIX"}', pointer: '/snapshot' },
-        { name: 'b_pt', server: 'fixture-data', tool: 'get_price_trend', inputJson: '{"code":"HBLH.FIX"}', pointer: '/snapshot' },
+        { name: 'b_pt', server: 'fixture-data', tool: 'get_price_trend', inputJson: '{"code":"HBLH.FIX"}' },
       ],
     };
     expect(validateJsonAgainstSchema(validReport, createSchema).issues).toEqual([]);
 
-    // Valid read_surface and list_surfaces payloads
+    // Valid read_surface and list_surfaces payloads (presentation is optional and non-nullable)
     const readSchema = byName.get('read_surface')!.inputSchema;
     const listSchema = byName.get('list_surfaces')!.inputSchema;
     expect(validateJsonAgainstSchema({ surfaceId: 'r1' }, readSchema).issues).toEqual([]);
     expect(validateJsonAgainstSchema({ surfaceId: 'r1', extra: 1 }, readSchema).ok).toBe(false);
-    expect(validateJsonAgainstSchema({ presentation: null }, listSchema).issues).toEqual([]);
+    expect(validateJsonAgainstSchema({}, listSchema).issues).toEqual([]);
     expect(validateJsonAgainstSchema({ presentation: 'report' }, listSchema).issues).toEqual([]);
-    expect(validateJsonAgainstSchema({}, listSchema).ok).toBe(false);
+    expect(validateJsonAgainstSchema({ presentation: null }, listSchema).ok).toBe(false);
+    expect(validateJsonAgainstSchema({ extra: 1 }, listSchema).ok).toBe(false);
 
     // Valid report edit_surface payload (upsert component + delete component + add/delete binding)
     const editSchema = byName.get('edit_surface')!.inputSchema;
@@ -423,10 +404,7 @@ describe('O1 (a) strict-mode tool projection', () => {
           overlay: 'ma',
           indicator: 'macd',
           title: 'Price Trend',
-          size: null,
-          layout: null,
           emphasis: 'primary',
-          visibleWhen: null,
         },
       ],
       deleteComponentIds: ['old_chart'],
@@ -447,7 +425,7 @@ describe('O1 (a) strict-mode tool projection', () => {
     const badTextBinding = {
       presentation: 'card',
       components: [
-        { id: 'root', component: 'Text', markdown: { '@path': '/bindings/x' }, title: null, code: null, size: null, layout: null, asOf: null },
+        { id: 'root', component: 'Text', markdown: { '@path': '/bindings/x' } },
       ],
       bindings: [],
     };
@@ -457,7 +435,7 @@ describe('O1 (a) strict-mode tool projection', () => {
     const badTemplate = {
       presentation: 'report',
       components: [
-        { id: 'sec_1', component: 'Section', heading: 'Sec', description: null, children: { componentId: 'row', path: '/items' }, visibleWhen: null },
+        { id: 'sec_1', component: 'Section', heading: 'Sec', children: { componentId: 'row', path: '/items' } },
       ],
       bindings: [],
     };
@@ -474,14 +452,7 @@ describe('O1 (a) strict-mode tool projection', () => {
           action: {
             action: { functionCall: { '@call': 'openUrl', args: {} } },
             label: 'Go',
-            destructive: null,
-            confirm: null,
           },
-          title: null,
-          code: null,
-          size: null,
-          layout: null,
-          asOf: null,
         },
       ],
       bindings: [],
@@ -492,24 +463,90 @@ describe('O1 (a) strict-mode tool projection', () => {
     const badBarePath = {
       presentation: 'card',
       components: [
-        { id: 'root', component: 'KpiStrip', snapshot: { path: '/bindings/b1' }, title: null, size: null, layout: null, emphasis: null, visibleWhen: null },
+        { id: 'root', component: 'KpiStrip', snapshot: { path: '/bindings/b1' } },
       ],
       bindings: [],
     };
     expect(validateJsonAgainstSchema(badBarePath, createSchema).ok).toBe(false);
 
-    // Negative: omitting a nullable optional property rejected (strict mode requires all keys)
-    const missingOptionalKey = {
+    // Positive: omitting optional catalog properties is accepted (no required+nullable lowering)
+    const minimalKpi = {
       presentation: 'card',
       components: [
         { id: 'root', component: 'KpiStrip', snapshot: { '@path': '/bindings/b1' } },
       ],
       bindings: [],
     };
-    expect(validateJsonAgainstSchema(missingOptionalKey, createSchema).ok).toBe(false);
+    expect(validateJsonAgainstSchema(minimalKpi, createSchema).issues).toEqual([]);
+
+    // Negative: passing null for optional catalog properties or binding pointer is rejected (non-nullable)
+    expect(
+      validateJsonAgainstSchema(
+        {
+          presentation: 'report',
+          components: [{ id: 'root', component: 'ReportRoot', title: 'R', subtitle: null, layout: 'report', children: [] }],
+          bindings: [],
+        },
+        createSchema,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateJsonAgainstSchema(
+        {
+          presentation: 'card',
+          components: [{ id: 'root', component: 'KpiStrip', snapshot: { '@path': '/bindings/b1' }, layout: null }],
+          bindings: [],
+        },
+        createSchema,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateJsonAgainstSchema(
+        {
+          presentation: 'card',
+          components: [{ id: 'root', component: 'KpiStrip', snapshot: { '@path': '/bindings/b1' } }],
+          bindings: [{ name: 'b1', server: 's', tool: 't', inputJson: '{}', pointer: null }],
+        },
+        createSchema,
+      ).ok,
+    ).toBe(false);
+
+    // Negative: ReportRoot.layout remains required and rejects null or unknown values
+    expect(
+      validateJsonAgainstSchema(
+        {
+          presentation: 'report',
+          components: [{ id: 'root', component: 'ReportRoot', title: 'R', children: [] }],
+          bindings: [],
+        },
+        createSchema,
+      ).ok,
+    ).toBe(false);
+    expect(
+      validateJsonAgainstSchema(
+        {
+          presentation: 'report',
+          components: [{ id: 'root', component: 'ReportRoot', title: 'R', layout: null, children: [] }],
+          bindings: [],
+        },
+        createSchema,
+      ).ok,
+    ).toBe(false);
+
+    // Negative: additionalProperties: false still rejects unknown keys
+    expect(
+      validateJsonAgainstSchema(
+        {
+          presentation: 'card',
+          components: [{ id: 'root', component: 'KpiStrip', snapshot: { '@path': '/bindings/b1' }, bogus: 1 }],
+          bindings: [],
+        },
+        createSchema,
+      ).ok,
+    ).toBe(false);
   });
 
-  test('normalizes strict arguments to A2UI shapes while preserving null Table cells and failing closed on bad bindings', () => {
+  test('normalizes projected arguments while preserving null Table cells and failing closed on bad bindings', () => {
     const normalized = normalizeCreateSurfaceArgs({
       presentation: 'card',
       components: [
@@ -518,16 +555,12 @@ describe('O1 (a) strict-mode tool projection', () => {
           component: 'Table',
           columns: [{ key: 'a', label: 'A', type: 'number' }],
           rows: [[1], [null]],
-          total: null,
           title: 'T',
-          code: null,
-          size: null,
-          layout: null,
-          asOf: null,
         },
       ],
       bindings: [
         { name: 'b1', server: 's', tool: 't', inputJson: '{"code":"HBLH.FIX"}', pointer: '/snapshot' },
+        { name: 'b2', server: 's', tool: 't', inputJson: '{"code":"HBLH.FIX"}' },
       ],
     });
     expect(normalized.ok).toBe(true);
@@ -541,18 +574,27 @@ describe('O1 (a) strict-mode tool projection', () => {
       });
       expect(normalized.value.bindings).toEqual({
         b1: { server: 's', tool: 't', input: { code: 'HBLH.FIX' }, pointer: '/snapshot' },
+        b2: { server: 's', tool: 't', input: { code: 'HBLH.FIX' } },
       });
     }
 
-    // Reject duplicate binding names and malformed/non-object inputJson
+    // Reject duplicate binding names, null pointer, and malformed/non-object inputJson
     expect(
       normalizeCreateSurfaceArgs({
         presentation: 'card',
         components: [],
         bindings: [
-          { name: 'dup', server: 's', tool: 't', inputJson: '{}', pointer: null },
-          { name: 'dup', server: 's', tool: 't', inputJson: '{}', pointer: null },
+          { name: 'dup', server: 's', tool: 't', inputJson: '{}' },
+          { name: 'dup', server: 's', tool: 't', inputJson: '{}' },
         ],
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      normalizeCreateSurfaceArgs({
+        presentation: 'card',
+        components: [],
+        bindings: [{ name: 'b1', server: 's', tool: 't', inputJson: '{}', pointer: null }],
       }).ok,
     ).toBe(false);
 
@@ -562,7 +604,7 @@ describe('O1 (a) strict-mode tool projection', () => {
         baseRev: 1,
         upsertComponents: [],
         deleteComponentIds: [],
-        addBindings: [{ name: 'b1', server: 's', tool: 't', inputJson: '[1,2]', pointer: null }],
+        addBindings: [{ name: 'b1', server: 's', tool: 't', inputJson: '[1,2]' }],
         deleteBindingNames: [],
       }).ok,
     ).toBe(false);
@@ -616,7 +658,7 @@ describe('model-safe read_surface and list_surfaces results', () => {
     expect(JSON.stringify(read)).not.toContain(SECRET_SENTINEL);
     expect(JSON.stringify(read)).not.toContain('987654321');
 
-    const listed = projectListSurfaces([stored], { presentation: null });
+    const listed = projectListSurfaces([stored]);
     expect(listed).toEqual({
       surfaces: [
         {
@@ -662,14 +704,14 @@ describe('in-process byte counts (tools-list.ts parity)', () => {
     expect(measured.budgetBytes).toBe(LEGACY_TOTAL_BUDGET_BYTES);
     expect(measured.withinBudget).toBe(true);
     expect(measured.totalToolBytes).toBeLessThanOrEqual(31_978);
-    // Pin exact Phase-1 measured bytes so accidental drift is caught immediately.
+    // Pin exact measured bytes so accidental drift is caught immediately.
     expect(measured.tools.map(t => [t.name, t.toolBytes])).toEqual([
-      ['create_surface', 15_162],
-      ['edit_surface', 15_040],
+      ['create_surface', 13_547],
+      ['edit_surface', 13_425],
       ['read_surface', 444],
-      ['list_surfaces', 446],
+      ['list_surfaces', 362],
     ]);
-    expect(measured.totalToolBytes).toBe(31_092);
+    expect(measured.totalToolBytes).toBe(27_778);
   });
 });
 

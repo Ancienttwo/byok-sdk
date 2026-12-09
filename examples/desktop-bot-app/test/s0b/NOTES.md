@@ -1,6 +1,6 @@
-# ADR-068 S0b Notes: Effective Desktop Catalog, Strict O1 (a) Projection, Bytes, and Strict Acceptance
+# ADR-068 S0b Notes: Effective Desktop Catalog, O1 (a) Projection, Bytes, and Smoke Readiness
 
-- **Issue**: [aimpact-inc/byok-sdk#2973](https://github.com/aimpact-inc/byok-sdk/issues/2973) (Phase 1 claim `#issuecomment-7550971137`, Phase 2 decision `#issuecomment-7551639482`, Option 1A + 2B, owner strict-mode decision [`#issuecomment-7552776715`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7552776715))
+- **Issue**: [aimpact-inc/byok-sdk#2973](https://github.com/aimpact-inc/byok-sdk/issues/2973) (Phase 1 claim `#issuecomment-7550971137`, Phase 2 decision `#issuecomment-7551639482`, Option 1A + 2B, owner strict-mode decision [`#issuecomment-7552776715`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7552776715), smoke run 2 result [`#issuecomment-7558522866`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7558522866))
 - **Branch**: `spike/2968-s0b-model-surface` (spike only, never merged)
 - **Pinned A2UI v1.0 schema**: `a2ui-project/a2ui@5086aa3822426e875ad2951a2c8e1a272e01f581` (`spec/catalog_definition.json`, `spec/common_types.json`)
 - **Format reference**: `aimpact-inc/gen-ui#5` (`com_aimpact_genui` declaration) and `aimpact-inc/gen-ui#7` (`standard`, `fin-ui` fixtures)
@@ -37,117 +37,111 @@ Four tools, each with a closed object root (`type: "object"`, `additionalPropert
    - Keyed by component `id` and binding `name` (no positional JSON Patch indices).
    - Uses flat typed arrays instead of an `ops` union wrapper so object nesting depth stays at 5 (identical to `create_surface`) and avoids outer-union byte overhead.
 3. **`read_surface`**: `{ surfaceId }` -> model-safe summary carrying `surfaceId`, `rev`, `presentation`, `title`, component summaries (`id`, `component`, `bindingName`, `blockStatus`, `attempts`, `children`, `citations`, `visibleWhen`), and binding summaries (`name`, `componentId`, `component`, `status`, `attempts`, `asOf`). **Never returns `snapshotRoot` or `dataModel`.**
-4. **`list_surfaces`**: `{ presentation: "card" | "report" | null }` -> model-safe list carrying `surfaceId`, `rev`, `presentation`, `title`, `componentIds`, `componentTypes`, and `bindings[{ name, component, status }]`. **Never returns raw snapshot values.**
+4. **`list_surfaces`**: `{ presentation?: "card" | "report" }` -> model-safe list carrying `surfaceId`, `rev`, `presentation`, `title`, `componentIds`, `componentTypes`, and `bindings[{ name, component, status }]`. **Never returns raw snapshot values.**
 
 ---
 
-## 3. Strict-Mode Encoding Analysis (Published Docs Only; No API Calls)
+## 3. Projection Encoding Analysis
 
-### Provider Intersection Target
+### Post-Strict Update (Smoke Run 3)
 
-Based solely on published strict-tool / structured-outputs documentation (no live requests made in Phase 1):
+In Phase 1/2, the projection lowered every optional property to required+nullable (`anyOf: [T, { type: "null" }]` with all keys in `required`) solely for OpenAI/Anthropic/GLM `strict: true` compatibility (`31,092 B` total). After Anthropic rejected `create_surface` and `edit_surface` in strict mode (`compiled grammar is too large`) on both Haiku and Opus, the owner dropped strict mode ([`#issuecomment-7552776715`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7552776715)), making the Host catalog validator the single validation authority.
 
-| Constraint | OpenAI (`strict: true`) | Anthropic (`strict: true`) | GLM (OpenAI-compatible `strict: true`) | Chosen Projection Intersection |
-| --- | --- | --- | --- | --- |
-| Root type | Closed `object` only (no root union) | Closed `object` only | Closed `object` only | Closed `object` |
-| `additionalProperties: false` | Required on every object (no open maps) | Required on every object (no open maps) | Follows OpenAI strict subset | `additionalProperties: false` on every object |
-| `required` | Every property in `properties` required; use nullable for optional | Allows optional properties, accepts nullable-required | Follows OpenAI strict subset | All properties in `required`; optional fields nullable |
-| Unions | `anyOf` supported; `oneOf`, `allOf`, `not`, `discriminator` unsupported | `anyOf` supported; `oneOf`, `not`, `discriminator` unsupported | `anyOf` supported; `oneOf` undocumented/avoided | `anyOf` only |
-| Nullable encoding | `type: ["T","null"]` and `anyOf: [{type:"T"},{type:"null"}]` | Both supported | `anyOf` standard across OpenAI-compat/Zod/Pydantic; `type` array doc coverage sparser | `anyOf: [{type:"T"},{type:"null"}]` hoisted via `$defs` (smaller than `type` array AND avoids multi-type arrays!) |
-| Single literal (`const`) | Not listed in supported keywords (use single-element `enum`) | Supported | `enum` universally supported | `type` + single-element `enum: [v]` |
-| `$defs` / `$ref` | Supported (no sibling keywords on `$ref`) | Supported | Already used by `compose_report` (`#/$defs/visibleWhen`); Phase 2 will confirm multi-def strict behavior | Acyclic `#/$defs/<k>` with zero sibling keywords |
-| Validation facets (`minLength`, `maxLength`, `minItems`, `maxItems`, `minimum`, `maximum`, `format`, `pattern`, `uniqueItems`) | `minLength`/`maxLength`/`uniqueItems` unsupported | `minLength`/`maxLength`/`minimum`/`maximum`/`maxItems`/`minItems>1`/`uniqueItems` unsupported | Undocumented in strict mode | Dropped from tool schema; enforced by `gen-ui` admission / Host |
-| Complexity limits | <= 5,000 properties; nesting depth <= 10 (historically 5) | Grammar state budget; all-required avoids exponential optional blowup | Undocumented limits (verify in Phase 2) | 291–294 props, max object depth **5**, 23 `anyOf` branches |
+In smoke run 2 ([`#issuecomment-7558522866`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7558522866)), 48 of 53 `codex` refusals traced to `ReportRoot`: omitting `subtitle` (only required because of strict-mode lowering) triggered a retry chain that sent `layout: null` (confusing `ReportRoot`'s required `report|dashboard` enum with child components' formerly nullable `layout`). To match the dropped-strict decision, `projection.ts` now:
 
-> **Doc-coverage gap for Phase 2**: GLM's published strict-tool docs are less explicit than OpenAI's and Anthropic's regarding multi-entry `$defs`/`$ref` resolution, 23-branch `anyOf` unions, and exact depth/grammar limits on `api.z.ai` vs `open.bigmodel.cn`. Phase 2 live strict-mode requests must verify all three providers directly.
+- **Keeps the catalog's own `required` list** on every component and nested object: optional catalog properties stay optional and non-nullable (`nullablePrimitives`, `wrapNullable`, and `stripNullObjectProperties` removed).
+- Keeps `binding.pointer`, `Action.event.userMessage`, and `list_surfaces.presentation` optional and non-nullable.
+- **Keeps `additionalProperties: false`** and every other projection rule unchanged (`ReportRoot.layout` stays required `["report", "dashboard"]`, closed object roots, `anyOf` + `enum`, `DynamicString` -> `string`, `ChildList` -> `string[]`, `Action` -> `event`-only without `context`, flat `bindings[]` + `inputJson`, and lossless `$defs` CSE).
+
+### Phase 1 Provider Strict-Mode Intersection (Historical Reference)
+
+The Phase 1/2 strict-mode target (archived in `evidence/*.json`, superseded by [`#issuecomment-7552776715`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7552776715)) targeted the documented strict-tool intersection of OpenAI, Anthropic, and GLM (`additionalProperties: false`, all keys in `required` with optional keys nullable via `anyOf`, `oneOf` -> `anyOf`, `const` -> `enum`, acyclic `#/$defs/<k>`, facets dropped). All rules except required+nullable lowering remain active in the current non-strict projection.
 
 ### Per-Construct `oneOf` and Schema Comparison vs `gen-ui` Admission
 
 Below, **"admission"** refers to `gen-ui` strict v1.0 admission (`aimpact-inc/gen-ui#5`) with the ADR-068 D3 host-binding profile and D4 desktop policy enabled.
 
-| Construct (A2UI / Catalog) | Source Schema Shape | Strict-Mode Projected Encoding | Relation vs `gen-ui` Admission (Desktop D3 + D4) | Notes / Boundary Adapter |
+| Construct (A2UI / Catalog) | Source Schema Shape | Projected Encoding (Non-Strict) | Relation vs `gen-ui` Admission (Desktop D3 + D4) | Notes / Boundary Adapter |
 | --- | --- | --- | --- | --- |
-| Root tool input | Object envelope (`create`/`edit`/`read`/`list`) | Closed `object` (`additionalProperties: false`, all keys required) | **Wider** on `(presentation, component)` pairing | Same root-object trade-off as `spec.ts:541-543`: `create_surface` cannot condition component branches on `presentation` without a root union; admission rejects card-only components in `report` and report-only components in `card`. |
-| `$defs/anyComponent` (`oneOf` + `discriminator`) | 33 component schemas in `oneOf`, combined with `ComponentCommon` via `allOf` + `unevaluatedProperties: false` | 23-branch `anyOf` of closed objects (`id` merged; 11 identical finance components collapsed into one `component.enum` branch; `const` -> `enum`) | **Exact** on branch exclusivity & deduplication; **Wider** on dropped facets & nullable optionals; **Narrower** on requiring explicit `null` keys and omitting `ComponentCommon` optional `@`-members | Pairwise-disjoint `component` enums keep `anyOf` exact vs `oneOf`. Tool boundary strips `null` on optional object keys (`stripNullObjectProperties`). `@catalogId`, `@accessibility`, `@metadata`, `@checks` are omitted (D3.2/D3.4 desktop policy; narrower than generic A2UI admission). |
-| `common_types#/$defs/DynamicString` | `oneOf[string, DataBinding, FunctionCall]` (used on `Text.markdown`, `Action.event.userMessage`) | `{ "type": "string" }` (or `anyOf[string, null]` when optional) | **Exact** under D3.5 + D4 (modulo `null` normalization when optional); **Narrower** than hostless generic A2UI | D3.5 rejects `@path` and `@call` (`text_not_string`) on checked text props; D4 installs zero functions. |
+| Root tool input | Object envelope (`create`/`edit`/`read`/`list`) | Closed `object` (`additionalProperties: false`; `list_surfaces.presentation` optional) | **Wider** on `(presentation, component)` pairing | Same root-object trade-off as `spec.ts:541-543`: `create_surface` cannot condition component branches on `presentation` without a root union; admission rejects card-only components in `report` and report-only components in `card`. |
+| `$defs/anyComponent` (`oneOf` + `discriminator`) | 33 component schemas in `oneOf`, combined with `ComponentCommon` via `allOf` + `unevaluatedProperties: false` | 23-branch `anyOf` of closed objects (`id` merged; 11 identical finance components collapsed into one `component.enum` branch; `const` -> `enum`; catalog `required` preserved) | **Exact** on branch exclusivity, deduplication, and required/optional keys; **Wider** on dropped facets; **Narrower** on omitting `ComponentCommon` optional `@`-members | Pairwise-disjoint `component` enums keep `anyOf` exact vs `oneOf`. Optional catalog properties stay optional and non-nullable (no null-stripping needed). `@catalogId`, `@accessibility`, `@metadata`, `@checks` are omitted (D3.2/D3.4 desktop policy; narrower than generic A2UI admission). |
+| `common_types#/$defs/DynamicString` | `oneOf[string, DataBinding, FunctionCall]` (used on `Text.markdown`, `Action.event.userMessage`) | `{ "type": "string" }` (optional when catalog prop is optional) | **Exact** under D3.5 + D4; **Narrower** than hostless generic A2UI | D3.5 rejects `@path` and `@call` (`text_not_string`) on checked text props; D4 installs zero functions. |
 | `common_types#/$defs/ChildList` | `oneOf[ComponentId[], { componentId, path }]` (containers) | `{ "type": "array", "items": { "type": "string" } }` | **Exact** under D4 on shape (**Wider** on `minItems`/`maxItems`/tree/parent-child rules); **Narrower** than generic A2UI | D4 forbids template children. Tree integrity (`root`, no cycles/orphans, depth <= 4, `allowedParents`/`allowedChildren`) stays in admission. |
-| `common_types#/$defs/Action` | `oneOf[{ event: { name, userMessage?, context? } }, { functionCall }]` (on `ActionSpec`) | `{ event: { name: string, userMessage: string | null } }` (closed; no `functionCall`; no `event.context`) | **Exact** on dropping `functionCall` (D3.4/D4); **Narrower** on omitting `event.context` (and **Wider** on `userMessage: null`) | `event.context` is an open map (`additionalProperties: DynamicValue`) forbidden in strict mode; desktop `Choice`/`Form`/`ConfirmAction` read user values from `/ui/` bindings on `thread.act` rather than model-authored `event.context`. |
+| `common_types#/$defs/Action` | `oneOf[{ event: { name, userMessage?, context? } }, { functionCall }]` (on `ActionSpec`) | `{ event: { name: string, userMessage?: string } }` (closed; no `functionCall`; no `event.context`) | **Exact** on dropping `functionCall` (D3.4/D4) and optional `userMessage`; **Narrower** on omitting `event.context` | `event.context` is an open map (`additionalProperties: DynamicValue`); desktop `Choice`/`Form`/`ConfirmAction` read user values from `/ui/` bindings on `thread.act` rather than model-authored `event.context`. |
 | `common_types#/$defs/DataBinding` | `{ "@path": string }` (`additionalProperties: false`) | Identical closed `{ "@path": string }` | **Exact** on object shape (rejects bare `{ path }` and extra keys); **Wider** on path value | Admission enforces exact `/bindings/^[A-Za-z0-9_-]{1,64}$` on Host-bound `snapshot` and `/ui/<key>` on input `value`. |
 | `common_types#/$defs/DynamicNumber`, `DynamicBoolean`, `DynamicStringList` | `oneOf[literal, DataBinding, FunctionCall]` | Not used in desktop catalog (`projection.ts` lowers them to `anyOf[literal, DataBinding]` if present in another catalog) | **N/A** for desktop catalog (**Exact** under D4 / **Narrower** than generic A2UI by dropping `FunctionCall`) | D3.1 forbids `DynamicNumber` on Host-bound components; base widget numbers/booleans are literals. |
-| `common_types#/$defs/DynamicValue` | `oneOf[string, number, boolean, array, plainObject, DataBinding, FunctionCall]` | Not representable faithfully in strict mode; unused in desktop catalog | **Excluded** (open `plainObject` with `propertyNames`/`not` and untyped `array` violate strict mode) | Relevant constraint for `gen-ui#5` (`catalogComponentSchema`): any catalog exposing `DynamicValue` cannot project cleanly to OpenAI/Anthropic strict mode. |
+| `common_types#/$defs/DynamicValue` | `oneOf[string, number, boolean, array, plainObject, DataBinding, FunctionCall]` | Unused in desktop catalog | **Excluded** | Desktop catalog exposes typed props only. |
 | `common_types#/$defs/FunctionCall`, `CheckRule.condition` | `allOf`/`oneOf` over catalog functions | Excluded completely (`functions: {}`, `@checks` omitted) | **Exact** under D3.4 + D4 (**Narrower** than generic A2UI) | Desktop policy installs zero functions and disallows `@checks`. |
 | `KeyValueCell` (`KeyValue.rows[].value`) | `oneOf[string (<=200), number]` | `anyOf[{ type: "string" }, { type: "number" }]` | **Exact** on type union; **Wider** on string `maxLength` | Disjoint primitive types (`string` vs `number`). |
-| `TableCell` (`Table.rows[][]`) | `oneOf[string (<=200), number, null]` | `anyOf[{ type: "string" }, { type: "number" }, { type: "null" }]` | **Exact** on cell type union; **Wider** on string `maxLength`, row width alignment, and per-column cell type | Positional `rows[][]` avoids open-key `Record<colKey, cell>`; `stripNullObjectProperties` preserves `null` inside arrays. |
-| `FormField` (`Form.fields[]`) | `oneOf[SelectField, ToggleField]` (`type: const "select" | "toggle"`) | `anyOf` of two closed objects (`type: enum["select"]` vs `enum["toggle"]`) | **Exact** on branch exclusivity; **Wider** on dropped length/count/unique-id/default-in-options rules & nullable optionals; **Narrower** on explicit `null` keys | Disjoint `type` enum values preserve `oneOf` exclusivity. |
+| `TableCell` (`Table.rows[][]`) | `oneOf[string (<=200), number, null]` | `anyOf[{ type: "string" }, { type: "number" }, { type: "null" }]` | **Exact** on cell type union; **Wider** on string `maxLength`, row width alignment, and per-column cell type | Positional `rows[][]` avoids open-key `Record<colKey, cell>`; sole legitimate `null` in the projected schema. |
+| `FormField` (`Form.fields[]`) | `oneOf[SelectField, ToggleField]` (`type: const "select" | "toggle"`) | `anyOf` of two closed objects (`type: enum["select"]` vs `enum["toggle"]`; catalog `required` preserved) | **Exact** on branch exclusivity and required/optional keys; **Wider** on dropped length/count/unique-id/default-in-options rules | Disjoint `type` enum values preserve `oneOf` exclusivity. |
 | `Grid.columns` | `integer`, `enum: [2, 3]` | `{ "type": "integer", "enum": [2, 3] }` | **Exact** | Replaces `z.union([z.literal(2), z.literal(3)])`. |
-| Optional properties (all objects) | Absent when omitted | Required key with `anyOf[T, null]` | **Wider** (admits explicit `null`) & **Narrower** (forbids omitting key) | Boundary adapter strips `null` on object properties before admission; only `Table.rows` array elements use `null` meaningfully. |
-| `bindings` table | `Record<bindingName, SnapshotRef>` (open-key map) | `Array<{ name, server, tool, inputJson, pointer }>` | **Shape-adapted**; **Wider** on duplicate `name` entries and `name` regex | Strict mode forbids `additionalProperties: <schema>`. Boundary adapter converts array -> map and fails closed on duplicate or invalid `name`. |
-| `SnapshotRef.input` | `Record<string, unknown>` (open-key map) | `inputJson: string` | **Shape-adapted**; **Wider** (schema accepts any string) | Arbitrary MCP tool inputs (objects, arrays, numbers, booleans) cannot be typed as open objects in strict mode. Boundary adapter parses JSON and fails closed unless the result is a plain object. |
+| Optional properties (all objects) | Absent when omitted | Optional key, non-nullable (`additionalProperties: false` preserved) | **Exact** on presence/absence and non-nullability | Matches catalog `required` lists directly; explicit `null` is rejected by schema validation. |
+| `bindings` table | `Record<bindingName, SnapshotRef>` (open-key map) | `Array<{ name, server, tool, inputJson, pointer? }>` | **Shape-adapted**; **Wider** on duplicate `name` entries and `name` regex | Boundary adapter converts array -> map and fails closed on duplicate or invalid `name`. |
+| `SnapshotRef.input` | `Record<string, unknown>` (open-key map) | `inputJson: string` | **Shape-adapted**; **Wider** (schema accepts any string) | Boundary adapter parses JSON and fails closed unless the result is a plain object. |
 
 ---
 
-## 4. In-Process Byte Counts (`byte-count.ts`)
+## 4. In-Process & Wire Byte Counts (`byte-count.ts`)
 
 Computed identically to `examples/desktop-bot-app/scripts/report-checks/tools-list.ts:38,63`: UTF-8 bytes of compact `JSON.stringify({ name, description, inputSchema })`.
 
-### Projected O1 (a) Toolset vs 31,978 B Legacy Budget
+### Projected O1 (a) Toolset vs 31,978 B Legacy Budget (Current Non-Strict Projection)
 
-| Tool | Entry bytes | `inputSchema` | `description` | Strict audit | Max obj depth | `anyOf` branches | `$defs` |
-| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
-| `create_surface` | 15,162 | 14,316 | 781 | pass | 5 | 23 | 13 |
-| `edit_surface` | 15,040 | 14,468 | 517 | pass | 5 | 23 | 13 |
-| `read_surface` | 444 | 116 | 273 | pass | 1 | 0 | 0 |
-| `list_surfaces` | 446 | 175 | 211 | pass | 1 | 0 | 0 |
-| **Total** | **31,092** | **29,075** | **1,782** | **pass** | | | |
+| Tool | Entry bytes | `inputSchema` | `description` | Audit | Max obj depth | `anyOf` branches | `$defs` | Delta vs strict Phase 1/2 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| `create_surface` | 13,547 | 12,710 | 772 | pass | 5 | 23 | 10 | -1,615 B |
+| `edit_surface` | 13,425 | 12,862 | 508 | pass | 5 | 23 | 10 | -1,615 B |
+| `read_surface` | 444 | 116 | 273 | pass | 1 | 0 | 0 | 0 B |
+| `list_surfaces` | 362 | 119 | 187 | pass | 1 | 0 | 0 | -84 B |
+| **Total** | **27,778** | **25,807** | **1,740** | **pass** | | | | **-3,314 B** |
 
 - **Legacy 4-tool budget**: **31,978 B** (`render_widget` 21,695 + `compose_report` 7,931 + `patch_report` 1,873 + `read_report` 479).
-- **Delta**: **-886 B** (**97.2%** of budget; **within budget**).
+- **Delta**: **-4,200 B** (**86.9%** of budget; **4,200 B / 13.1% headroom**; **within budget**).
 - Note on MCP wire envelope: in `tools/list`, JSON-RPC framing (`{"jsonrpc":"2.0","id":2,"result":{"tools":[...]}}` + 3 commas) adds ~49 B to `responseBytes`, which is outside the per-entry sum (matching `tools-list.ts:31-36` and `report-checks.test.ts:43`).
 
-### CI-Measured MCP-Wire Byte Parity (Draft PR `#2979`)
+### MCP-Wire Byte Parity (Draft PR `#2979`)
 
-Measured via `stub-mcp-server.ts` + `measureToolsList` in PR CI ([run `48308297787`](https://github.com/aimpact-inc/byok-sdk/actions/runs/48308297787), job [`Affected workspace checks` (`148318527411`)](https://github.com/aimpact-inc/byok-sdk/actions/runs/48308297787/job/148318527411), `test/s0b/s0b.test.ts` 10/10 passed):
+`s0b.test.ts` runs `measureToolsList` against `stub-mcp-server.ts` in PR CI and asserts exact byte parity (`wire.tools === inProcess.tools`):
 
-| Tool | In-process entry bytes | CI wire entry bytes | Delta |
+| Tool | Phase 1/2 strict CI wire (`run 48308297787`) | Current non-strict in-process & wire | Delta vs strict |
 | --- | ---: | ---: | ---: |
-| `create_surface` | 15,162 | 15,162 | 0 B |
-| `edit_surface` | 15,040 | 15,040 | 0 B |
+| `create_surface` | 15,162 | 13,547 | -1,615 B |
+| `edit_surface` | 15,040 | 13,425 | -1,615 B |
 | `read_surface` | 444 | 444 | 0 B |
-| `list_surfaces` | 446 | 446 | 0 B |
-| **Sum of tool entries** | **31,092** | **31,092** | **0 B** |
-| Whole JSON-RPC `tools/list` line (`responseBytes`) | — | **31,141** | +49 B framing |
+| `list_surfaces` | 446 | 362 | -84 B |
+| **Sum of tool entries** | **31,092** | **27,778** | **-3,314 B** |
+| Whole JSON-RPC `tools/list` line (`responseBytes`) | 31,141 | 27,827 (+49 B framing) | -3,314 B |
 
 ### Lossless Encoding Sensitivity (All 33 Components, Zero Props Dropped)
 
 | Projection Variant | Total Entry Bytes | Delta vs 31,978 B | Within Budget |
 | --- | ---: | ---: | --- |
-| **Default** (`anyOf` nullable + CSE compact `$defs` + identical-component branch dedup) | **31,092** | **-886 B** | **yes** |
-| `type: ["T","null"]` nullable + CSE compact `$defs` + branch dedup | 30,896 | -1,082 B | yes |
-| Verbose `$defs` names (`anyOf` nullable + CSE + branch dedup) | 33,114 | +1,136 B | no |
-| Without identical-component branch deduplication (33 branches instead of 23) | 39,092 | +7,114 B | no |
+| **Default** (catalog `required` + CSE compact `$defs` + identical-component branch dedup) | **27,778** | **-4,200 B** | **yes** |
+| Verbose `$defs` names (catalog `required` + CSE + branch dedup) | 28,878 | -3,100 B | yes |
+| Without identical-component branch deduplication (33 branches instead of 23) | 34,738 | +2,760 B | no |
 
-### Structural Takeaway & Headroom Risk
+### Structural Takeaway & Headroom
 
-1. **Single-tool efficiency**: `create_surface` alone is **15,162 B** for all 33 components—**14,464 B smaller** than legacy `render_widget` + `compose_report` budgets (`21,695 + 7,931 = 29,626 B`), primarily because A2UI's flat adjacency list eliminates `Tabs`'s duplicate 9-block union and `data_block` indirection.
-2. **Double-schema cost of `edit_surface`**: Because MCP `tools/list` requires each tool to carry a self-contained `inputSchema`, strictly typing `edit_surface.upsertComponents` duplicates the 14.3 KB component schema a second time (legacy `patch_report` stayed at 1,873 B only because `ops[].value` was untyped `{}`).
-3. **Tight headroom (886 B / 2.8%)**:
-   - Adding another Host-bound component that shares the standard finance prop signature (`{ snapshot, title, size, layout, emphasis, visibleWhen }`) adds only ~30 B total (one enum string in `create_surface` and `edit_surface`).
-   - Adding a single new component with a *distinct* prop shape costs ~900–1,400 B across `create_surface` + `edit_surface`, which would exceed 31,978 B unless budgets grow with multi-domain catalogs or `edit_surface` changes encoding.
-   - Both identical-component branch deduplication (`-8,000 B`) and compact internal `$defs` keys (`-2,022 B`) are required for the full 33-component strict O1 (a) toolset to stay under 31,978 B.
+1. **Single-tool efficiency**: `create_surface` alone is **13,547 B** for all 33 components—**16,079 B smaller** than legacy `render_widget` + `compose_report` budgets (`21,695 + 7,931 = 29,626 B`), primarily because A2UI's flat adjacency list eliminates `Tabs`'s duplicate 9-block union and `data_block` indirection.
+2. **Double-schema cost of `edit_surface`**: Because MCP `tools/list` requires each tool to carry a self-contained `inputSchema`, typing `edit_surface.upsertComponents` duplicates the 12.7 KB component schema a second time (legacy `patch_report` stayed at 1,873 B only because `ops[].value` was untyped `{}`).
+3. **Headroom after dropping required+nullable lowering (4,200 B / 13.1%)**:
+   - Dropping required+nullable lowering removed `3,314 B` (`-1,615 B` each on `create_surface` and `edit_surface`, `-84 B` on `list_surfaces`) and cut `$defs` from 13 to 10 (eliminating all `Opt*` wrapper defs and trimming every component's `required` list to catalog-required keys only).
+   - Even verbose `$defs` keys (`28,878 B`) now sit `3,100 B` below the `31,978 B` budget; only disabling identical-component branch deduplication (`34,738 B`) exceeds it.
 
 ---
 
 ## 5. Phase 2 Strict-Mode Acceptance & Recorded Decision
 
-All requests sent one tool per request (`strict: true`, prompt `"Reply with OK only. Do not call any tool."`, smallest output limit `max_tokens: 1` / `max_completion_tokens: 1`, zero retries). All 16 redacted archives (keys and auth headers stripped) are committed under `examples/desktop-bot-app/test/s0b/evidence/`.
+All requests below tested the Phase 1/2 strict-mode projection (`31,092 B`) one tool per request (`strict: true`, prompt `"Reply with OK only. Do not call any tool."`, smallest output limit `max_tokens: 1` / `max_completion_tokens: 1`, zero retries). All 16 redacted archives (keys and auth headers stripped) are committed under `examples/desktop-bot-app/test/s0b/evidence/`.
 
 ### Owner Decision ([`#2973#issuecomment-7552776715`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7552776715))
 
 - **Surface tools are sent without strict mode**; the **Host catalog validator** is the single validation authority (validates every surface tool input against `catalog.json` and returns D6 error codes on failure).
 - **O1 stays `(a)`**. The projected `inputSchema` serves as a model-facing contract rather than a provider decoding grammar constraint.
-- **Byte criterion unchanged** (`31,092 B` of `31,978 B`).
+- **Byte criterion unchanged** (`31,978 B` ceiling; current non-strict projection measures `27,778 B`, down from `31,092 B`).
 - **OpenAI strict rerun no longer needed for the gate** (12 of 16 approved strict-check requests used across GLM + Anthropic Haiku + Anthropic Opus; OpenAI 401 calls failed auth before schema compilation).
-- **Follow-up**: the research note (`docs/researches/`) and in-place ADR-068 S0b criterion rewrite land in a separate docs PR; the first-call pass-rate smoke stays a criterion (paid calls require owner approval).
+- **Follow-up**: the research note (`docs/researches/`) and in-place ADR-068 S0b criterion rewrite land in a separate docs PR; the real-model smoke gate stays a criterion.
 
 ### Cross-Provider Summary
 
@@ -204,7 +198,8 @@ Executed by the owner in their terminal via `strict-check.ts` at `454eb3de` (`20
 
 ---
 
-## 6. Pending Owner-Approved Phases
+## 6. Smoke Runs & Follow-Up
 
-- **Docs PR**: record the S0b measurements in `docs/researches/` and rewrite the ADR-068 S0b criterion in place per [`#2973#issuecomment-7552776715`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7552776715).
-- **Phase 3 (Two-round real-model smoke)**: run `claude`, `codex`, and `pi` (`en` and `zh-Hans`) against the baseline cohorts in `docs/researches/2026-12-04-d13-real-model-checks.md` (§13.1, §15.2, §16.2) once paid calls are approved.
+- **Smoke run 2 (`3cdf3bdb3`, [`#2973#issuecomment-7558522866`](https://github.com/aimpact-inc/byok-sdk/issues/2973#issuecomment-7558522866))**: ran on the strict-lowered `31,092 B` surface — `claude` PASS (`32/32`, 1.00), `codex` FAIL (`44/97`, 0.45; 48/53 refusals on `ReportRoot` `subtitle`/`layout`), `pi` NOT RUN (tool-name collision between inline `byok-subagents` and global `pi-subagents`, filed as `#2990`).
+- **Smoke run 3 (pending)**: rerun on the non-strict `27,778 B` projection (catalog `required` lists preserved, optional properties optional and non-nullable).
+- **Docs PR (pending)**: record final S0b measurements in `docs/researches/` and rewrite the ADR-068 S0b criterion in place once all three engines have verdicts on one surface.
