@@ -58,7 +58,7 @@ export function hostLicenseInventory({ root, host, metafiles, manifests = [] }) 
     [hostFile('sea'), { provenance: "the app's Host: the bundled inputs above inside the official Node binary" }],
     [`${pi}/photon_rs_bg.wasm`, { provenance: "photon-node's wasm, which copyPiRuntimeAssets adds to the Pi root", source: manifestOf(piManifest, '@silvia-odwyer/photon-node') }],
     ...win32.files.map(file => [`${native}/${file}`, { provenance: `${win32.package} ${win32.version}, the official koffi addon @byok-sdk/client pins`, source: manifestOf(client, 'koffi') }]),
-    ...[...sdkNativeAssetTargets.darwin.files, ...win32.agentMemoryHelper.files].map(file => [`${native}/${file}`, { provenance: 'the Agent memory helper of @byok-sdk/client (this repository, MIT)' }]),
+    ...[...sdkNativeAssetTargets.darwin.files, ...win32.agentMemoryHelper.files].map(file => [`${native}/${file}`, { provenance: 'the Agent memory helper of @byok-sdk/client (this repository, Apache-2.0)' }]),
   ].map(([file, entry]) => [`${hostDir}/${file}`, entry]));
   return licenseInventory({ root, metafiles, manifests, copiedRoots: [host], unpackaged });
 }

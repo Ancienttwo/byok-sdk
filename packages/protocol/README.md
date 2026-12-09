@@ -20,6 +20,6 @@ the additive field and silently executing a runtime-only offer.
 import { encodeEnvelope, decodeEnvelope } from '@byok-sdk/protocol';
 ```
 
-MIT licensed. Node.js 24.22.3 or newer.
+Apache-2.0 licensed. Node.js 24.22.3 or newer.
 
 Runtime dependencies and size budgets: [entry dependency contract](../../README.md#entry-dependencies).

@@ -9,6 +9,6 @@ Worker's admin routes and the Host-installed `cf` CLI for deployment and secret
 writes. The design is
 [ADR-059](../../docs/adr/ADR-0059-watch-triggers.md).
 
-MIT licensed. Node.js 24.22.3 or newer.
+Apache-2.0 licensed. Node.js 24.22.3 or newer.
 
 Runtime dependencies and size budgets: [entry dependency contract](../../README.md#entry-dependencies).

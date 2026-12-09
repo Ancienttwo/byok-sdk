@@ -10,6 +10,6 @@ import { replayTimeline } from '@byok-sdk/ui-runtime';
 const snapshot = replayTimeline(activityTail);
 ```
 
-MIT licensed. Node.js 24.22.3 or newer.
+Apache-2.0 licensed. Node.js 24.22.3 or newer.
 
 Runtime dependencies and size budgets: [entry dependency contract](../../README.md#entry-dependencies).
