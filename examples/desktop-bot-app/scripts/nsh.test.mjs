@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -126,6 +126,12 @@ test('verifyCargoMetadataNshProvenance enforces a single pinned git source', () 
           source: null,
           manifest_path: '/tmp/repo/examples/desktop-bot-app/nsh-app/.nsh/rust/macos-host/Cargo.toml',
         },
+        {
+          name: 'nsh-app-byok-nsh-adapter-windows-app',
+          version: '0.0.0',
+          source: null,
+          manifest_path: String.raw`C:\repo\nsh-app\.nsh\rust-describe\windows-app\Cargo.toml`,
+        },
         { name: 'fin-ui', version: '0.0.0', source: null },
         { name: 'nsh-core', version: '0.6.0', source },
         { name: 'nsh-base', version: '0.6.0', source },
@@ -245,13 +251,14 @@ test('the packaging guard locks the release runner build and records compiled cr
   const root = mkdtempSync(join(tmpdir(), 'byok-nsh-package-cargo-'));
   try {
     const receipt = join(root, 'cargo-artifacts.json');
-    const manifests = ['build', '--manifest-path', join(root, '.nsh', 'rust', 'Cargo.toml'), '-p',
+    const runnerManifest = join(root, '.nsh', 'rust-describe', 'Cargo.toml');
+    const manifests = ['build', '--manifest-path', runnerManifest, '-p',
       'nsh-app-byok-nsh-adapter-linux-app', '--no-default-features', '--features', 'js', '--profile', 'runner'];
     const options = {
       pin,
       realCargo: 'cargo',
       env: { BYOK_NSH_PACKAGE_CARGO_RECEIPT: receipt },
-      verifyManifest: () => {},
+      verifyManifest: manifest => assert.equal(manifest, runnerManifest),
       spawn(_cargo, args) {
         assert.deepEqual(args, [...manifests, '--locked', '--message-format=json-render-diagnostics']);
         return { status: 0, stdout: [
@@ -262,6 +269,13 @@ test('the packaging guard locks the release runner build and records compiled cr
     };
     assert.equal(runCargoGuard(manifests, options), 0);
     assert.deepEqual(JSON.parse(readFileSync(receipt, 'utf8')), ['built']);
+
+    const testManifest = join(root, '.nsh', 'rust', 'Cargo.toml');
+    const wrongWorkspace = manifests.map(arg => arg === runnerManifest ? testManifest : arg);
+    assert.throws(
+      () => runCargoGuard(wrongWorkspace, { ...options, verifyManifest: manifest => assert.equal(manifest, testManifest) }),
+      /NSH package runner must build in .*rust-describe/,
+    );
 
     // A release build in Cargo's own `release` profile (a development host's) is not the packaged runner.
     rmSync(receipt);
@@ -638,7 +652,7 @@ test('verifyNoUpdaterPackages accepts no nsh-updater.json or one without package
 test('verifyReleaseRunners requires each desktop runner to start nsh-<os>-app and rejects a development policy', () => {
   const root = mkdtempSync(join(tmpdir(), 'byok-nsh-runner-test-'));
   try {
-    const rustDir = join(root, 'rust');
+    const rustDir = join(root, '.nsh', 'rust-describe');
     const appSrc = join(root, 'adapter', 'src');
     mkdirSync(join(appSrc, 'nested'), { recursive: true });
     writeFileSync(join(appSrc, 'nested', 'quit.rs'), 'pub fn quit() {}\n');
@@ -650,7 +664,7 @@ test('verifyReleaseRunners requires each desktop runner to start nsh-<os>-app an
     // `*-host` crates are NSH's development hosts: only the `*-app` release runners count.
     mkdirSync(join(rustDir, 'macos-host'));
     writeFileSync(join(rustDir, 'macos-host', 'main.rs'), 'Policy::development()\n');
-    const check = () => verifyReleaseRunners({ rustDir, appRustSources: [appSrc] });
+    const check = () => verifyReleaseRunners({ appDir: root, appRustSources: [appSrc] });
     assert.equal(check().files.length, 4);
 
     runner('linux', 'nsh_platform_linux::run_dev()');
@@ -662,6 +676,10 @@ test('verifyReleaseRunners requires each desktop runner to start nsh-<os>-app an
     assert.throws(check, /turns off Policy::harden at .*quit\.rs:1/);
     writeFileSync(join(appSrc, 'nested', 'quit.rs'), 'pub fn f(p: &mut Policy) {\n    p.harden = false;\n}\n');
     assert.throws(check, /turns off Policy::harden at .*quit\.rs:2/);
+
+    writeFileSync(join(appSrc, 'nested', 'quit.rs'), 'pub fn quit() {}\n');
+    renameSync(rustDir, join(root, '.nsh', 'rust'));
+    assert.throws(check, /Release runner missing: .*rust-describe[/\\]macos-app[/\\]main\.rs/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

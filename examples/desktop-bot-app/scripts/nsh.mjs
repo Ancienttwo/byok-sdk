@@ -33,12 +33,14 @@ const NSH_APP_DIR = resolve(DESKTOP_APP_DIR, 'nsh-app');
 const ADAPTER_DIR = resolve(NSH_APP_DIR, 'ext/byok-nsh-adapter');
 const ADAPTER_MANIFEST = join(ADAPTER_DIR, 'Cargo.toml');
 const ADAPTER_TOOLCHAIN_PATH = join(ADAPTER_DIR, 'rust-toolchain.toml');
-const GENERATED_RUNNER_MANIFEST = resolve(NSH_APP_DIR, '.nsh/rust/Cargo.toml');
+// NSH 0.9 uses the describe workspace for check, build and package.
+const RELEASE_RUST_DIR = 'rust-describe';
+const RELEASE_RUST_WORKSPACE = join('.nsh', RELEASE_RUST_DIR);
+const GENERATED_RUNNER_MANIFEST = join(NSH_APP_DIR, RELEASE_RUST_WORKSPACE, 'Cargo.toml');
 const DEFAULT_BUILT_CAPABILITIES = resolve(NSH_APP_DIR, '.nsh/out/capabilities.json');
 const DEFAULT_EXPECTED_CAPABILITIES = resolve(NSH_APP_DIR, 'capabilities.expected.json');
 const DEFAULT_BUILT_BUNDLE = resolve(NSH_APP_DIR, '.nsh/out/bundle.js');
 const DEFAULT_APP_CONFIG = resolve(NSH_APP_DIR, 'nsh.json');
-const DEFAULT_RUST_WORKSPACE = resolve(NSH_APP_DIR, '.nsh/rust');
 /** The app-owned Rust code linked into the release runner: the NSH adapter crate and the `byok-shell` it wraps. */
 const DEFAULT_APP_RUST_SOURCES = [
   resolve(NSH_APP_DIR, 'ext/byok-nsh-adapter/src'),
@@ -196,7 +198,7 @@ export function verifyCargoMetadataNshProvenance(metadata, pin) {
   const isGeneratedRunnerCrate = pkg =>
     pkg.name.startsWith('nsh-app-')
     && typeof pkg.manifest_path === 'string'
-    && /[/\\]\.nsh[/\\]rust[/\\]/.test(pkg.manifest_path);
+    && isGeneratedRunnerManifest(pkg.manifest_path);
   const nshPackages = metadata.packages.filter(
     pkg => (pkg.name === 'nsh' || pkg.name.startsWith('nsh-')) && !isGeneratedRunnerCrate(pkg),
   );
@@ -372,7 +374,7 @@ function rustToolEnv(baseEnv = process.env) {
  * Build environment for source-building the pinned `nsh-cli`.
  * Stamps `NSH_CHANNEL` (`crates/nsh-cli/build.rs:94-101`) so a nightly CLI selects
  * `Nsh::Nightly(rev)` and emits `[patch.crates-io]` for every `nsh-*` crate in generated
- * `.nsh/rust` workspaces (`crates/nsh-cli/src/rust_app.rs:542-574, 3419-3431`), and disables
+ * Rust workspaces (`crates/nsh-cli/src/rust_app.rs:542-574, 3419-3431`), and disables
  * upstream's `Cargo.toml` fat-LTO / single-CGU release profile (`opt-level=2`, `lto=off`,
  * `codegen-units=16`) so cold source builds finish well within the 3-OS CI budget.
  */
@@ -443,8 +445,13 @@ export function parseCargoInvocation(args, cwd = process.cwd()) {
   };
 }
 
+function generatedRunnerWorkspace(manifestPath) {
+  const workspace = /(?:^|[/\\])\.nsh[/\\]([^/\\]+)[/\\](?:[^/\\]+[/\\])?Cargo\.toml$/.exec(manifestPath)?.[1];
+  return workspace === 'rust' || workspace === RELEASE_RUST_DIR ? workspace : undefined;
+}
+
 export function isGeneratedRunnerManifest(manifestPath) {
-  return /(?:^|[/\\])\.nsh[/\\]rust[/\\](?:[^/\\]+[/\\])?Cargo\.toml$/.test(manifestPath);
+  return generatedRunnerWorkspace(manifestPath) !== undefined;
 }
 
 /** The value of `name` in `args` (`name value` or `name=value`), or undefined. */
@@ -479,7 +486,7 @@ function buildPackageRunner({ realCargo, args, cwd, env, spawn, receipt }) {
 }
 
 /**
- * Guards `cargo` invocations made by `nsh` so a generated `.nsh/rust` workspace whose dependency
+ * Guards `cargo` invocations made by `nsh` so a generated Rust workspace whose dependency
  * graph resolves any `nsh-*` crate from more than one source (or a non-pinned source) fails closed
  * before `cargo` compiles.
  */
@@ -505,14 +512,15 @@ export function runCargoGuard(
   }
 
   const { subcommand, manifestPath } = parseCargoInvocation(args, cwd);
-  const generated = isGeneratedRunnerManifest(manifestPath);
-  if (subcommand && CARGO_COMPILE_SUBCOMMANDS.has(subcommand) && generated) {
+  const workspace = generatedRunnerWorkspace(manifestPath);
+  if (subcommand && CARGO_COMPILE_SUBCOMMANDS.has(subcommand) && workspace) {
     verifyManifest(manifestPath, pin, { cargoBin: realCargo, env: cleanEnv, locked: false });
   }
 
   const receipt = cleanEnv.BYOK_NSH_PACKAGE_CARGO_RECEIPT;
   delete cleanEnv.BYOK_NSH_PACKAGE_CARGO_RECEIPT;
-  if (receipt && generated && subcommand === 'build' && isReleaseRunnerBuild(args)) {
+  if (receipt && subcommand === 'build' && isReleaseRunnerBuild(args)) {
+    assert.equal(workspace, RELEASE_RUST_DIR, `NSH package runner must build in ${RELEASE_RUST_WORKSPACE}: ${manifestPath}`);
     return buildPackageRunner({ realCargo, args, cwd, env: cleanEnv, spawn, receipt });
   }
 
@@ -1121,7 +1129,8 @@ function assertNoDevelopmentPolicy(file) {
  * `nsh-<os>-app` runner, whose `Bundle::read_trusted` keeps `Policy::default()` (`harden: true`), and neither it nor
  * the app's own Rust (`appRustSources`) enables `Policy::development()`, `harden: false` or another policy.
  */
-export function verifyReleaseRunners({ rustDir = DEFAULT_RUST_WORKSPACE, appRustSources = DEFAULT_APP_RUST_SOURCES } = {}) {
+export function verifyReleaseRunners({ appDir = NSH_APP_DIR, appRustSources = DEFAULT_APP_RUST_SOURCES } = {}) {
+  const rustDir = join(appDir, RELEASE_RUST_WORKSPACE);
   const files = [];
   for (const os of RELEASE_RUNNER_OSES) {
     const runner = join(rustDir, `${os}-app`, 'main.rs');
@@ -1170,7 +1179,7 @@ function packageShellAt({ bin, pin, project, target, out, receipt, icon }) {
       cwd: project, env: guardedEnv, stdio: 'inherit',
     });
   });
-  const workspace = join(project, '.nsh', 'rust');
+  const workspace = join(project, RELEASE_RUST_WORKSPACE);
   const cargoBin = env.CARGO?.trim() || 'cargo';
   const metadata = readCargoMetadata(join(workspace, 'Cargo.toml'), { cargoBin, env, locked: true });
   verifyCargoMetadataNshProvenance(metadata, pin);
