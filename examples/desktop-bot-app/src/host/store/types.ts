@@ -11,6 +11,8 @@ export interface BotProfile {
   readonly persona: string;
   /** A model catalog entry id from the brand config, never a runtime model name. */
   readonly model: string;
+  /** The role preset id this Bot was created from; absent when not created from a preset. */
+  readonly preset?: string;
   readonly toolsets?: readonly string[];
   /** Reserved for per-Bot skill selection. */
   readonly skills?: readonly string[];

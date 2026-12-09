@@ -879,10 +879,16 @@ it.each([
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 12 WHERE key = 'schema';`);
     old.close();
   }],
-  ['a v13 store, the previous desktop store schema', async (file: string) => {
+  ['a v13 store, without the #2856 P1 thread and provider layout', async (file: string) => {
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 13 WHERE key = 'schema';`);
+    old.close();
+  }],
+  ['a v14 store, the previous desktop store schema without bots.preset', async (file: string) => {
+    HostStore.open(file).close();
+    const old = new DatabaseSync(file);
+    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 14 WHERE key = 'schema';`);
     old.close();
   }],
 ])('refuses %s with a start-fresh reason and leaves it unchanged', async (_label, write) => {
@@ -891,7 +897,7 @@ it.each([
     const file = path.join(root, 'store.sqlite');
     await write(file);
     const before = await readFile(file);
-    expect(() => HostStore.open(file)).toThrow(/reads only schema 14\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/reads only schema 15\. Start fresh/);
     expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -907,15 +913,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 15 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 16 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(14);
+    expect(readSqliteFileUnchanged(file, version)).toBe(15);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 15/);
+    expect(() => HostStore.open(file)).toThrow(/schema 16/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -933,7 +939,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 15 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 16 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).
@@ -1036,6 +1042,95 @@ it('reads 16 saved user toolsets for a Bot and refuses 17', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it('round-trips BotProfile.preset through save, rename and reopen while leaving preset-less Bots without it (#2983)', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'desktop-preset-'));
+  try {
+    const file = path.join(root, 'store.sqlite');
+    const custom = { id: 'custom', name: 'Custom', role: 'Helps', persona: 'Direct.', model: 'default' };
+    let at = 0;
+    const store = HostStore.open(file, () => ++at);
+    try {
+      const created = store.saveBot({ ...WRITER, preset: 'writer' }, () => {});
+      expect(created.bots).toEqual([{ ...WRITER, preset: 'writer' }]);
+      store.saveBot(custom, () => {});
+      expect('preset' in store.roster().bots.find(bot => bot.id === custom.id)!).toBe(false);
+
+      // Re-saving unchanged fields (with or without preset) is a no-op and does not bump team_revision.
+      const beforeNoop = store.roster().revision;
+      expect(store.saveBot({ ...WRITER, preset: 'writer' }, () => {}).revision).toBe(beforeNoop);
+      expect(store.saveBot(WRITER, () => {}).revision).toBe(beforeNoop);
+
+      // Renaming without sending preset keeps the stored preset, as BotSettingsPane edits do.
+      const renamed = store.saveBot({ ...WRITER, name: 'Chief Editor' }, () => {});
+      expect(renamed.revision).toBe(beforeNoop + 1);
+      expect(renamed.bots.find(bot => bot.id === WRITER.id)).toEqual({ ...WRITER, name: 'Chief Editor', preset: 'writer' });
+
+      // Renaming with preset explicitly passed keeps it too.
+      store.saveBot({ ...WRITER, name: 'Lead Editor', preset: 'writer' }, () => {});
+      expect(store.bots().find(bot => bot.id === WRITER.id)).toMatchObject({ name: 'Lead Editor', preset: 'writer', archived: false });
+
+      // An empty string preset is rejected and leaves the store untouched.
+      const beforeReject = store.roster();
+      expect(() => store.saveBot({ ...WRITER, preset: '' }, () => {})).toThrow(/preset/i);
+      expect(store.roster()).toEqual(beforeReject);
+    } finally { store.close(); }
+
+    const reopened = HostStore.open(file);
+    try {
+      expect(reopened.roster().bots).toEqual([
+        { ...WRITER, name: 'Lead Editor', preset: 'writer' },
+        custom,
+      ]);
+      expect('preset' in reopened.bots().find(bot => bot.id === custom.id)!).toBe(false);
+    } finally { reopened.close(); }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('carries preset through bot.save and board.view across rename and reopen without passing preset to K8 (#2983)', async () => {
+  const fx = await open();
+  const makeService = () => new ConversationService({
+    deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive,
+    checkToolsets, conversation: fx.conversation, store: fx.store, server: fx.server,
+    brand: { roles: [{ id: 'writer' }] }, agentHomes: agentHomesDir({ hostStorageRoot: fx.root }),
+    models: () => [{ id: 'default', label: 'Default', runtime: 'pi', mcpToolsets: false, skills: false, resources: false, keyProfile: false }],
+    changed: vi.fn(),
+  });
+  let service = makeService();
+  try {
+    const custom = { id: 'custom', name: 'Custom', role: 'Helps', persona: 'Direct.', model: 'default' };
+    expect(await service.saveBot({ ...WRITER, preset: 'writer' }, checkSkills)).toBeNull();
+    expect(await service.saveBot(custom, checkSkills)).toBeNull();
+
+    // K8 receives the Bot without the Host-only preset field.
+    const k8Writer = fx.conversation.bot.snapshot().team.bots[WRITER.id]!;
+    expect(k8Writer).toBeDefined();
+    expect('preset' in k8Writer).toBe(false);
+
+    const view1 = await service.view({ botId: WRITER.id, threadId: null });
+    expect(view1.bots.find(bot => bot.id === WRITER.id)?.preset).toBe('writer');
+    expect('preset' in view1.bots.find(bot => bot.id === custom.id)!).toBe(false);
+
+    // Invalid preset values fail closed with invalid_params without touching the store.
+    const beforeBad = fx.store.roster();
+    for (const bad of ['', null, 42, ['writer']]) {
+      await expect(service.saveBot({ ...WRITER, preset: bad }, checkSkills)).rejects.toMatchObject({ code: 'invalid_params' });
+    }
+    expect(fx.store.roster()).toEqual(beforeBad);
+
+    // Rename without passing preset keeps preset across board.view and Host reopen.
+    expect(await service.saveBot({ ...WRITER, name: 'Renamed Writer' }, checkSkills)).toBeNull();
+    service.close();
+    await reopen(fx);
+    service = makeService();
+    const view2 = await service.view({ botId: WRITER.id, threadId: null });
+    expect(view2.bots.find(bot => bot.id === WRITER.id)).toMatchObject({ name: 'Renamed Writer', preset: 'writer' });
+    expect('preset' in view2.bots.find(bot => bot.id === custom.id)!).toBe(false);
+    expect('preset' in fx.conversation.bot.snapshot().team.bots[WRITER.id]!).toBe(false);
+  } finally { service.close(); }
+}, 30_000);
 
 describe('Bot threads on the desktop (ADR-057, #2712)', () => {
   const serviceOf = (fx: Pick<Fixture, 'root' | 'conversation' | 'store' | 'server'>, watchFacts?: () => WatchFacts) => new ConversationService({ deviceName: 'test-mac', pendingApprovals: noApprovals, hasResources: () => false, archived: noArchive, checkToolsets, conversation: fx.conversation, store: fx.store, watchFacts,

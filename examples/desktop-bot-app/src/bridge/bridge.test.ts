@@ -62,7 +62,7 @@ describe('desktop bridge', () => {
     expect(await host.exited).toBe(0);
   });
 
-  it('fails closed on an older (v28) or newer bridge version from either side', async () => {
+  it('fails closed on an older (v29) or newer bridge version from either side', async () => {
     for (const badVersion of [BRIDGE_VERSION - 1, BRIDGE_VERSION + 1]) {
       const host = stubHost();
       host.stdin.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: badVersion } }));

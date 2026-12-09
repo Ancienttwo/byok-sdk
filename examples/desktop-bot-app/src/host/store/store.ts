@@ -28,12 +28,13 @@ export interface StoredInboundMcpKey extends InboundMcpKeyView {
 const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 
 /**
- * Version 14 aligns the desktop store with the #2856 P1 thread model, K8-owned provider configuration, and external
- * operations as MCP tools (ADR-057, ADR-058, ADR-064), and holds inbound MCP keys and call metadata (ADR-065 O6). There
- * are no upgrade steps: the product has not shipped, so a store of another version is refused and the owner starts
- * fresh with a new store and K8 ledger (ADR-057 D9).
+ * Version 15 adds the nullable `bots.preset` column recording the role preset id a Bot was created from (#2983), on top
+ * of the #2856 P1 thread model, K8-owned provider configuration, external operations as MCP tools (ADR-057, ADR-058,
+ * ADR-064), and inbound MCP keys and call metadata (ADR-065 O6). There are no upgrade steps: the product has not
+ * shipped, so a store of another version is refused and the owner starts fresh with a new store and K8 ledger
+ * (ADR-057 D9).
  */
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 15;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
  * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,
@@ -50,6 +51,7 @@ const SCHEMA_VERSION = 14;
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL) STRICT;
 CREATE TABLE bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, persona TEXT NOT NULL, model TEXT NOT NULL,
+  preset TEXT CHECK (preset IS NULL OR preset <> ''),
   archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL,
   toolsets TEXT NOT NULL DEFAULT '[]', skills TEXT NOT NULL DEFAULT '[]', dreaming INTEGER NOT NULL DEFAULT 1) STRICT;
 CREATE TABLE entries (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL CHECK (kind IN ('input', 'reply', 'clear')),
@@ -226,7 +228,7 @@ export function inspectHostStore(storePath: string): HostStoreCompatibility {
   }
 }
 
-type BotRecord = Omit<BotProfile, 'toolsets' | 'skills' | 'dreaming'> & { archived: number; toolsets: string; skills: string; dreaming: number };
+type BotRecord = Omit<BotProfile, 'preset' | 'toolsets' | 'skills' | 'dreaming'> & { preset: string | null; archived: number; toolsets: string; skills: string; dreaming: number };
 
 function decodeIds(row: BotRecord, column: 'toolsets' | 'skills'): string[] | undefined {
   let value: unknown;
@@ -247,10 +249,11 @@ function canonicalIds(ids: readonly string[] | undefined): string[] | undefined 
 }
 
 function profileOf(row: BotRecord): BotProfile {
-  const { id, name, role, persona, model } = row;
+  const { id, name, role, persona, model, preset } = row;
+  if (preset === '') throw new StoreFormatError(`Invalid preset for Bot ${row.id}`);
   const toolsets = decodeIds(row, 'toolsets');
   const skills = decodeIds(row, 'skills');
-  return { id, name, role, persona, model, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
+  return { id, name, role, persona, model, ...(preset === null ? {} : { preset }), ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}),
     ...(row.dreaming === 0 ? { dreaming: false as const } : {}) };
 }
 
@@ -520,20 +523,23 @@ export class HostStore {
       const row = this.db.prepare(`SELECT * FROM bots WHERE id = ?`).get(profile.id) as BotRecord | undefined;
       if (row?.archived === 1) throw new StoreConflictError(`Bot ${profile.id} is archived`);
       const prior = row && profileOf(row);
-      const { toolsets: selectedToolsets, skills: selectedSkills, ...base } = profile;
-      // Omitted fields leave selections alone on a profile-only edit. An explicit [] clears them.
+      const { toolsets: selectedToolsets, skills: selectedSkills, preset: selectedPreset, ...base } = profile;
+      if (selectedPreset === '') throw new Error('Bot preset must be a non-empty string');
+      // Omitted fields leave selections and preset alone on a profile-only edit. An explicit [] clears selections.
       const toolsets = canonicalIds(selectedToolsets ?? prior?.toolsets);
       const skills = canonicalIds(selectedSkills ?? prior?.skills);
+      const preset = selectedPreset ?? prior?.preset;
       if (prior && prior.name === profile.name && prior.role === profile.role && prior.persona === profile.persona && prior.model === profile.model
+        && prior.preset === preset
         && sameList(prior.toolsets, toolsets) && sameList(prior.skills, skills) && prior.dreaming === profile.dreaming) return this.roster();
-      const next = { ...base, ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}) };
+      const next = { ...base, ...(preset === undefined ? {} : { preset }), ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}) };
       const current = this.roster();
       const bots = prior ? current.bots.map(bot => bot.id === next.id ? next : bot) : [...current.bots, next];
       admit({ revision: current.revision + 1, bots, rooms: current.rooms }, prior);
-      this.db.prepare(`INSERT INTO bots (id, name, role, persona, model, created, toolsets, skills, dreaming) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      this.db.prepare(`INSERT INTO bots (id, name, role, persona, model, preset, created, toolsets, skills, dreaming) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role, persona = excluded.persona, model = excluded.model,
-          toolsets = excluded.toolsets, skills = excluded.skills, dreaming = excluded.dreaming`)
-        .run(next.id, next.name, next.role, next.persona, next.model, this.now(), JSON.stringify(toolsets ?? []), JSON.stringify(skills ?? []),
+          preset = excluded.preset, toolsets = excluded.toolsets, skills = excluded.skills, dreaming = excluded.dreaming`)
+        .run(next.id, next.name, next.role, next.persona, next.model, preset ?? null, this.now(), JSON.stringify(toolsets ?? []), JSON.stringify(skills ?? []),
           next.dreaming === false ? 0 : 1);
       this.bumpRevision();
       return this.roster();
