@@ -411,9 +411,13 @@ export class WatchService {
         inboxKey, secretsInWorker: [], ...(ids.length ? { restoring: ids } : {}),
       };
       await this.#write(binding);
-      if (!(await this.#waitUntilReady(binding)) && !this.#closed) this.#failed(workerNotReady());
-      const failures = this.#port ? await this.#restore() : [];
-      if (failures.length) this.#failed(restoreFailed(failures));
+      if (await this.#waitUntilReady(binding)) {
+        const failures = this.#port ? await this.#restore() : [];
+        if (failures.length) this.#failed(restoreFailed(failures));
+      } else if (!this.#closed) {
+        // `restoring` stays in the record: Write them back, or the next start, restores once the Worker answers.
+        this.#failed(workerNotReady());
+      }
       this.#startReader();
       await this.#port?.offerChanged();
     });

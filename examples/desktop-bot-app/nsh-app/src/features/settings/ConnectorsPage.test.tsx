@@ -158,14 +158,22 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
   test("a sign-in can be cancelled, and signed in to several accounts the owner picks one; setting up says it may take a minute", async () => {
     const calls: Call[] = [];
     let current = view({ login: { status: "challenge", mode: "device-code", verificationUrl: "https://dash.cloudflare.com/oauth/device", userCode: "ABCD-1234", startedAt: 1 } });
-    let finishConnect!: () => void;
+    // `press` resolves once the app is quiet, after the connect settled; the stub reads the page while it runs.
+    let shownWhileConnecting: boolean | undefined;
     const app = await openConnectors(
       watchShell(calls, () => current, (method) => {
         if (method === "watch.cancelLogin") {
           current = view({ auth: { ...SIGNED_IN, accounts: [{ id: ACCOUNT, name: "Kito" }, { id: "f".repeat(32), name: "Work" }] } });
           return current;
         }
-        if (method === "watch.connect") return new Promise((resolve) => { finishConnect = () => resolve(null); });
+        if (method === "watch.connect") {
+          return new Promise((resolve) =>
+            setTimeout(() => {
+              shownWhileConnecting = app.shows("text:Setting up your Worker. This can take up to a minute…");
+              resolve(null);
+            }, 50),
+          );
+        }
         return null;
       }),
     );
@@ -177,10 +185,8 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     await app.waitUntil(() => sent(calls, "watch.connect").length === 1);
     expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.cancelLogin", "watch.connect"]);
     expect(sent(calls, "watch.connect")[0]!.params).toEqual({ accountId: ACCOUNT });
-    await app.waitFor("id:watches-connect-taking-effect");
-    expect(app.shows("text:Setting up your Worker. This can take up to a minute…")).toBe(true);
-    finishConnect();
-    await app.waitUntil(() => !app.shows("id:watches-connect-taking-effect"));
+    expect(shownWhileConnecting).toBe(true);
+    expect(app.shows("id:watches-connect-taking-effect")).toBe(false);
   });
 
   test("connected: a missing data key is saved to custody, a saved one is written into the Worker, and a watch pauses and is removed in two steps", async () => {

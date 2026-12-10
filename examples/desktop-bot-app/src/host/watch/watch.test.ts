@@ -948,7 +948,8 @@ describe('WatchService', () => {
     await watches.close();
   });
 
-  it('reports worker_not_ready once and still finishes when a new Worker never becomes ready', async () => {
+  it('reports worker_not_ready once, keeps the ledger watches to restore, and still finishes when a new Worker never becomes ready', async () => {
+    const row: Watch = { id: WATCH_ID, botId: 'b', threadId: 'th', version: 1, config: CONFIG, state: 'active', createdAt: 1 };
     let statusCalls = 0;
     (world as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request) => {
       if (new URL(String(input)).pathname === '/v1/status') statusCalls += 1;
@@ -957,7 +958,7 @@ describe('WatchService', () => {
     const reported: Array<{ readonly code: string; readonly message: string; readonly at: number }> = [];
     let lastSeen: { readonly code: string; readonly message: string; readonly at: number } | null = null;
     let watches: WatchService | undefined;
-    const made = await service(fakeK8(), {
+    const made = await service(fakeK8([row]), {
       changed: () => {
         const err = watches?.view().lastError ?? null;
         if (err && err !== lastSeen) {
@@ -992,6 +993,8 @@ describe('WatchService', () => {
     expect(watches.view().connection).toMatchObject({ state: 'connected', generation: 1 });
     expect(watches.view().lastError).toMatchObject({ code: 'worker_not_ready' });
     expect(reported.map(error => error.code)).toEqual(['worker_not_ready']);
+    expect(world.watches.size).toBe(0);
+    expect(watches.view().watches.find(watch => watch.id === WATCH_ID)?.restoring).toBe(true);
   });
 
   it('survives an active watch whose source was removed, projects remaining valid usage, and populates upgradeImpact only on upgrade_needed', async () => {
