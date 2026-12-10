@@ -65,6 +65,10 @@ it('§8.4 queued K4 intent at device capacity -> cancelReason cancelled, refused
   const own = queued.queueOwnTurnAfter(t.taskOf(root), b);
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'Wait for a device slot' }] });
   const session = await t.running(own);
+  await vi.waitFor(async () => {
+    await t.host().drain();
+    expect(fixture.ledger.snapshot().executions[t.taskOf(own)]?.started).toBe(true);
+  }, { timeout: 5000 });
   const d = t.delegationOf(t.taskOf(root));
   const intent = t.host().core.intent(d.id)!;
   expect(intent.phase).toBe('queued');
