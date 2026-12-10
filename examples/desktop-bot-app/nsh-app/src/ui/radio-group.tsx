@@ -46,7 +46,7 @@ export interface RadioGroupItemProps {
   children?: JSX.Element;
 }
 
-/** One option: shadcn/ui's 16 pt ring with a `primary` dot, its label and an optional description, pressable whole. */
+/** One option: a 16 pt ring that fills with `primary` and a `primary-foreground` dot when checked, its label and an optional description, pressable whole. */
 export function RadioGroupItem(props: RadioGroupItemProps) {
   const group = RadioGroupContext();
   const checked = () => group.value() === props.value;
@@ -60,14 +60,15 @@ export function RadioGroupItem(props: RadioGroupItemProps) {
       class={cn("flex-row items-center gap-3 rounded-md px-3 py-2 hover:bg-accent disabled:opacity-50", motion.color, focusRing)}
     >
       <View
+        testID={props.testID ? `${props.testID}-disc` : undefined}
         accessibilityElementsHidden
         class={cn(
-          "size-4 shrink-0 items-center justify-center rounded-full border shadow-xs dark:bg-input/30",
-          checked() ? "border-primary" : "border-input",
+          "size-4 shrink-0 items-center justify-center rounded-full border shadow-xs",
+          checked() ? "border-primary bg-primary dark:bg-primary" : "border-input dark:bg-input/30",
         )}
       >
         <If when={checked()}>
-          <View class="size-2 rounded-full bg-primary" />
+          <View testID={props.testID ? `${props.testID}-dot` : undefined} class="size-1.5 rounded-full bg-primary-foreground" />
         </If>
       </View>
       <View class="min-w-0 flex-1 gap-1">

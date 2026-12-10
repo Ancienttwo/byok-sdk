@@ -2,6 +2,8 @@ import type { ProviderStatus } from "@byok-sdk/keys";
 import { platform } from "nsh";
 import { describe, expect, open, test, type App } from "nsh/test";
 import type { SupervisedHostState } from "../../../../src/bridge/protocol.ts";
+import brand from "../../../../brand.config.ts";
+import brandUi from "../../../brand/ui.ts";
 import {
   appMenuSections,
   buildApplicationMenuItems,
@@ -1363,7 +1365,62 @@ describe("Windows: no Win32 menu bar, every shortcut (#2704, Owner decision 4)",
       expect(app.layout("id:sidebar-header")?.y).toBe(0);
       expect(app.layout("id:conv-header")?.y).toBe(0);
       expect(app.layout("id:conv-header")?.height).toBe(app.layout("id:sidebar-header")?.height);
+      // Sidebar brand mark follows brand/ui.ts: absent in the default brand, rendered when a fork configures `mark`.
+      const hasMark = brandUi.mark !== undefined;
+      expect(app.shows("id:sidebar-brand")).toBe(hasMark);
+      expect(app.shows("id:sidebar-brand-mark")).toBe(hasMark);
+      if (hasMark) {
+        expect(app.shows(`id:sidebar-brand >> text:${brand.productName}`)).toBe(true);
+      }
     }
+  });
+
+  test("ShellSidebar draws brand mark and productName at the start of the top row in both appearances, and keeps the unmarked row when brand/ui.ts omits mark (#2985)", async () => {
+    const TRAFFIC_LIGHTS = 78;
+    const app = await open("./brandMark.fixture.tsx", {
+      platform: "macos",
+      width: 600,
+      height: 600,
+      colorScheme: "light",
+      modules: { "nsh/desktop": { titleBar: { height: 52, left: TRAFFIC_LIGHTS, right: 0 } } },
+    });
+    const readMark = () =>
+      JSON.parse(app.texts().find((entry) => entry.startsWith('{"scheme":'))!) as {
+        scheme: string;
+        bothIsDark: boolean;
+        bothIsLight: boolean;
+        lightOnlyIsLight: boolean;
+      };
+
+    expect(app.shows("id:sidebar-brand")).toBe(true);
+    expect(app.shows("id:sidebar-brand-mark")).toBe(true);
+    expect(app.shows("id:sidebar-brand-name")).toBe(true);
+    expect(app.shows(`id:sidebar-brand >> text:${brand.productName}`)).toBe(true);
+    expect(app.shows("id:conv-new-bot")).toBe(true);
+    expect(app.layout("id:sidebar-header")?.y).toBe(0);
+    expect(app.layout("id:sidebar-header")!.height).toBeGreaterThanOrEqual(52);
+    expect(app.layout("id:sidebar-brand")!.x).toBeGreaterThanOrEqual(TRAFFIC_LIGHTS);
+    expect(app.layout("id:sidebar-brand")!.x).toBeLessThan(app.layout("id:conv-new-bot")!.x);
+    expect(readMark()).toEqual({ scheme: "light", bothIsDark: false, bothIsLight: true, lightOnlyIsLight: true });
+
+    await app.setColorScheme("dark");
+    expect(app.shows("id:sidebar-brand-mark")).toBe(true);
+    expect(app.shows(`id:sidebar-brand >> text:${brand.productName}`)).toBe(true);
+    expect(readMark()).toEqual({ scheme: "dark", bothIsDark: true, bothIsLight: false, lightOnlyIsLight: true });
+
+    // Unmarked configuration through the same brand/ui.ts boundary: keeps the top row without a brand mark slot.
+    const unmarked = await open("./brandMarkNone.fixture.tsx", {
+      platform: "macos",
+      width: 600,
+      height: 600,
+      colorScheme: "light",
+      modules: { "nsh/desktop": { titleBar: { height: 52, left: TRAFFIC_LIGHTS, right: 0 } } },
+    });
+    expect(unmarked.shows("id:sidebar-brand")).toBe(false);
+    expect(unmarked.shows("id:sidebar-brand-mark")).toBe(false);
+    expect(unmarked.shows("id:conv-new-bot")).toBe(true);
+    expect(unmarked.layout("id:sidebar-header")?.y).toBe(0);
+    expect(unmarked.layout("id:sidebar-header")!.height).toBeGreaterThanOrEqual(52);
   });
 
   test("Mica shows through on Windows: a translucent canvas, no sidebar fill; other platforms keep opaque surfaces", async () => {

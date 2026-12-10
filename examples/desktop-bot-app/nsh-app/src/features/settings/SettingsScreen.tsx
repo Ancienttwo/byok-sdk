@@ -9,7 +9,6 @@ import {
   hostReady,
   isQuitting,
   boardView,
-  connectAppsAvailable,
   openSettings,
   readDevice,
   readHostSettings,
@@ -22,8 +21,7 @@ import { KeysScreen, type KeysScreenProps } from "../keys/KeysScreen.tsx";
 import { LoginItemControl } from "../shell/LoginItemControl.tsx";
 import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
 import { AgentsPanel } from "./AgentsPanel.tsx";
-import { ConnectAppsPage } from "./ConnectAppsPage.tsx";
-import { ConnectorsPage } from "./ConnectorsPage.tsx";
+import { ConnectionsPage } from "./ConnectionsPage.tsx";
 import { BotComponentsSection } from "./BotComponentsSection.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
 import { DreamingForm } from "./DreamingForm.tsx";
@@ -311,13 +309,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
 
       <If when={props.page === "connectors"}>
         <View testID="settings-page-connectors" class="gap-6">
-          <ConnectorsPage />
-          {/* Connect apps (ADR-065 D2) shares the Connections page, shown when this build has anything under it. */}
-          <If when={connectAppsAvailable()}>
-            <View testID="settings-page-connect" class="gap-6">
-              <ConnectAppsPage />
-            </View>
-          </If>
+          <ConnectionsPage />
         </View>
       </If>
 

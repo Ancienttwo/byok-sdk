@@ -9,6 +9,7 @@ import {
 
 } from "./runtimeStatus.ts";
 import { skillsTranslations } from "./skillsLabels.ts";
+import { shelfColumns } from "./ToolsCatalog.tsx";
 import { formatDate } from "../../i18n.ts";
 
 const SNAPSHOT_AT = "2026-12-01T08:30:00.000Z";
@@ -16,9 +17,10 @@ const ASIDE_AT = "2026-11-30T18:00:00.000Z";
 
 type Call = { method: string; params: any };
 
+// Two Pi keys profiles: the Dreaming list shows them as Pi's models, under Pi (#2992).
 const MODELS = [
-  { id: "m1", label: "Model One" },
-  { id: "m2", label: "Model Two" },
+  { id: "m1", label: "Model One", runtime: "pi", keyProfile: true },
+  { id: "m2", label: "Model Two", runtime: "pi", keyProfile: true },
 ];
 const RETURNING_BOT = {
   id: "bot-1",
@@ -529,6 +531,24 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     id, kind: "skill", category, publisher: "app", verified: true, featured: false, addedOn: today, status: "addable", missing: [], ...extra,
   });
 
+  test("a shelf holds as many 220 pt cards a row as fit, never more than five (#2994)", async () => {
+    expect([0, 219, 220, 455, 456, 1100, 1180, 2000].map(shelfColumns)).toEqual([1, 1, 1, 1, 2, 4, 5, 5]);
+    const entries = ["a", "b", "c", "d", "e", "f", "g"].map((id) => catalogEntry(id, "docs", { featured: true }));
+    const app = await openSkills([], (method) => {
+      if (method === "settings.skills") return { revision: "r1", skills: [] };
+      if (method === "tools.catalog") return { entries };
+      return null;
+    });
+    await app.waitFor("id:tools-catalog-featured");
+    const top = (id: string) => app.layout(`id:tools-catalog-${id}`)!.y;
+    await app.setViewport(1920, 2400);
+    await app.waitUntil(() => top("e") === top("a"));
+    expect(top("f") > top("a")).toBe(true);
+    await app.setViewport(1100, 2400);
+    await app.waitUntil(() => top("e") > top("a"));
+    expect(app.layout("id:tools-catalog-featured-grid")!.width <= app.layout("id:settings-scroll")!.width).toBe(true);
+  });
+
   test("the catalog shows Featured and New, filters by status, search and kind, and Add puts a tool in the library", async () => {
     const calls: Call[] = [];
     let entries = [
@@ -641,7 +661,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       return { queued: true };
     });
     await app.waitFor("id:tools-catalog-pdf-needs");
-    expect(app.shows("id:tools-catalog-pdf-needs >> text:Needs 2 more things first, about 390 MB to download")).toBe(true);
+    expect(app.shows("id:tools-catalog-pdf-needs >> text:2 more to install first, about 390 MB to download")).toBe(true);
     expect(app.accessibility("id:tools-catalog-pdf-install")?.label).toBe("Install and add PDF");
 
     await app.press("id:tools-catalog-pdf-what");
@@ -826,6 +846,9 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     expect(app.accessibility("id:settings-dreaming-switch")?.checked).toBe("true");
+
+    expect(app.shows("id:settings-dreaming-agent-pi >> text:Pi")).toBe(true);
+    expect(app.shows("id:settings-dreaming-agent-pi >> id:settings-dreaming-model-m2")).toBe(true);
 
     await app.press("id:settings-dreaming-switch");
     await app.press("id:settings-dreaming-model-m2");

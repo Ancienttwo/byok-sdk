@@ -7,11 +7,11 @@ import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
   hostReady, openMcpSettings, readBotConnectors, readDevice, readSkills, readToolsets, saveBot,
-  openSettings, setBotAutonomy, setBotConnector,
+  openConnection, openSettings, setBotAutonomy, setBotConnector,
 } from "../../store.ts";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
 import { runtimeSignInNote } from "../settings/runtimeStatus.ts";
-import { choiceAvailability } from "./availability.ts";
+import { agentPickerItems, choiceAvailability } from "./availability.ts";
 import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
 import { BotResourcesPanel } from "./BotResourcesPanel.tsx";
@@ -44,8 +44,8 @@ const CUSTOM = "(custom)";
  * Bot's connector switches (ADR-059 D14), toolsets and skills; it opens for every agent, and a section the agent
  * cannot take says so. A connector switched on is sent after `bot.save`, so the Bot exists before it.
  *
- * The Agent picker reads `settings.device` when the sheet opens and on Check again (`checkAuth`). It lists the agents
- * that use the user's own sign-in, then the Pi keys profiles, each with its status; a runtime that is not installed is
+ * The Agent picker reads `settings.device` when the sheet opens and on Check again (`checkAuth`). It lists the models
+ * grouped by agent, Pi's keys profiles under Pi, each with its status; a runtime that is not installed is
  * not listed. A new Bot takes only a selectable agent and starts on the first one.
  */
 export function ProfileEditor(props: ProfileEditorProps) {
@@ -168,25 +168,9 @@ export function ProfileEditor(props: ProfileEditorProps) {
     return error === undefined ? null : bridgeErrorText(error);
   };
   const availability = (model: ModelChoice) => choiceAvailability(model, device()?.runtimes);
-  // Sign-in agents first, then the keys profiles: one section each. A runtime that is not installed is left out,
-  // unless it is the Bot's own agent, which the picker always shows.
-  const agentItems = (): SelectOption[] => {
-    const current = profile().model;
-    const ordered = [...props.models.filter((model) => !model.keyProfile), ...props.models.filter((model) => model.keyProfile)];
-    return ordered.flatMap((model) => {
-      const state = availability(model);
-      if (state.status?.key === "not-installed" && model.id !== current) {
-        return [];
-      }
-      const status = state.status === null ? `✓ ${t("profile.keySet")}` : `${state.status.symbol} ${state.status.label}`;
-      return [{
-        value: model.id,
-        title: `${model.label} · ${status}`,
-        disabled: !state.selectable,
-        group: t(model.keyProfile ? "profile.agentGroupKeys" : "profile.agentGroupSignIn"),
-      }];
-    });
-  };
+  // One section per agent, Pi's keys profiles under Pi (#2992). A runtime that is not installed is left out, unless it is
+  // the Bot's own agent, which the picker always shows.
+  const agentItems = (): SelectOption[] => agentPickerItems(props.models, device()?.runtimes, profile().model);
   const selected = () => props.models.find((model) => model.id === profile().model);
   const supportsToolsets = () => selected()?.mcpToolsets === true;
   const supportsSkills = () => selected()?.skills === true;
@@ -231,12 +215,14 @@ export function ProfileEditor(props: ProfileEditorProps) {
     go();
   };
   const save = async () => {
-    const { toolsets: _toolsets, skills: _skills, dreaming: _dreaming, ...current } = profile();
+    const { toolsets: _toolsets, skills: _skills, dreaming: _dreaming, preset: _preset, ...current } = profile();
+    const preset = startFrom() === CUSTOM ? undefined : startFrom();
     const selection = toolsetDraft();
     const skillSelection = skillDraft();
     const dreamingSelection = dreamingDraft();
     const params = {
       ...current,
+      ...(preset === undefined ? {} : { preset }),
       ...(selection ? { toolsets: selection.ids, toolsetsRevision: selection.revision } : {}),
       ...(skillSelection ? { skills: skillSelection.ids, skillsRevision: skillSelection.revision } : {}),
       ...(dreamingSelection === null ? {} : { dreaming: dreamingSelection }),
@@ -436,7 +422,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
               disabled={command.busy()}
               onToggle={toggleConnector}
               onRetry={refreshConnectors}
-              onManage={() => leave(() => openSettings("connectors"))}
+              onManage={() => leave(() => openConnection("cloudflare"))}
             />
             <BotToolsPanel
               registry={toolsets()}

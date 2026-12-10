@@ -611,6 +611,18 @@ export function verifyAppConfig(config) {
   assert.equal(config.updater?.packages, undefined, 'ADR-052 D2 forbids updater.packages in nsh.json');
 }
 
+/**
+ * The app icon (#2997): `nsh.json` `icon` names a square 1024 px PNG under the app, which `nsh package` turns into the
+ * Dock, Finder, taskbar and Linux icons. The tray images stay separate (`assets/tray/`).
+ */
+export function verifyAppIcon(config, appDir) {
+  assert.equal(typeof config.icon, 'string', 'nsh.json needs an icon: a square 1024 px PNG (FORKING.md § 2)');
+  const png = readFileSync(join(appDir, config.icon));
+  assert.ok(png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), `${config.icon} is not a PNG`);
+  const size = { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+  assert.deepStrictEqual(size, { width: 1024, height: 1024 }, `${config.icon} must be 1024 x 1024 px`);
+}
+
 /** The updater configuration's file names: `nsh package` stages `.nsh-updater.json` and ships `nsh-updater.json`. */
 const UPDATER_CONFIG_NAMES = new Set(['nsh-updater.json', '.nsh-updater.json']);
 
@@ -1172,10 +1184,11 @@ function makePackageProject(dir, config) {
   writeFileSync(join(dir, 'nsh.json'), `${JSON.stringify(config, null, 2)}\n`, { flag: 'wx' });
 }
 
-function packageShellAt({ bin, pin, project, target, out, receipt, icon }) {
+function packageShellAt({ bin, pin, project, target, out, receipt }) {
   const env = rustToolEnv();
   withCargoGuardEnv({ ...env, BYOK_NSH_PACKAGE_CARGO_RECEIPT: receipt }, guardedEnv => {
-    execFileSync(bin, ['package', '--target', target, '--out', out, '--icon', icon], {
+    // The app icon is nsh.json's `icon` (#2997).
+    execFileSync(bin, ['package', '--target', target, '--out', out], {
       cwd: project, env: guardedEnv, stdio: 'inherit',
     });
   });
@@ -1198,7 +1211,11 @@ async function runPackage(args, pin) {
   await runDesktopPackage(args, {
     root: DESKTOP_APP_DIR,
     localLicenses: new Map([['.', join(REPO_ROOT, 'LICENSE')]]),
-    readConfig: env => packageConfig(JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8')), env),
+    readConfig: env => {
+      const config = packageConfig(JSON.parse(readFileSync(DEFAULT_APP_CONFIG, 'utf8')), env);
+      verifyAppIcon(config, NSH_APP_DIR);
+      return config;
+    },
     async packageShell({ config, project, ...options }) {
       const bin = await ensurePinnedNsh(pin);
       if (!project) return packageShellAt({ ...options, bin, pin, project: NSH_APP_DIR });

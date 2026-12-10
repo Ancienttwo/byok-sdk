@@ -29,6 +29,9 @@ import {
 
 export type { BoardView };
 
+/** Lone UTF-16 surrogates cannot round-trip unchanged through SQLite TEXT bindings. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 const text = (value: unknown, name: string): string => {
   if (typeof value !== 'string' || value === '') throw new BridgeError('invalid_params', `${name} must be a non-empty string`);
   return value;
@@ -250,6 +253,9 @@ export class ConversationService {
   async saveBot(params: unknown, checkSkills: CheckBotSkills): Promise<null | BotToolsetRefusal | BotSkillRefusal | BotResourceModelRefusal> {
     const value = record(params, 'bot.save');
     const preset = value.preset === undefined ? undefined : text(value.preset, 'preset');
+    if (preset !== undefined && (LONE_SURROGATE.test(preset) || !this.#roles.some(role => role.id === preset))) {
+      throw new BridgeError('invalid_params', `Unknown role preset: ${preset}`);
+    }
     const profile: BotProfile = {
       id: text(value.id, 'id'), name: text(value.name, 'name'), role: text(value.role, 'role'), persona: plainText(value.persona, 'persona'), model: text(value.model, 'model'),
       ...(preset === undefined ? {} : { preset }),

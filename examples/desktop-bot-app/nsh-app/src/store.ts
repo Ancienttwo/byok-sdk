@@ -97,6 +97,8 @@ const botSettingsSectionSignal = signal<BotSettingsSection>("profile");
 const memoryTabSignal = signal<{ readonly botId: string | null; readonly view: MemoryTabView } | null>(null);
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
+/** The connector shown in Settings › Connections' detail pane; null shows the first one listed. */
+const settingsConnectionSignal = signal<ConnectionId | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
 const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const windowWidthSignal = signal(0);
@@ -110,6 +112,7 @@ const headerCommandSignal = signal<{ readonly running: "clear" | "stop" | null; 
   error: null,
 });
 const onboardingDismissedSignal = signal(false);
+const onboardingHeldSignal = signal(false);
 const shellStartSignal = signal<ShellStart>({ status: "pending" });
 const selectedBotIdSignal = signal<string | null>(null);
 /**
@@ -483,14 +486,24 @@ export const watchView = resource(
 );
 
 /**
- * Settings › Connect apps (ADR-065 D2): the one `connect.view` load while any Settings page shows (the navigation lists
- * Connect apps only when this build has a product account or inbound MCP), and again on each Host state hint, so a
- * device approval, a relay change or a new inbound call shows without a reload.
+ * Settings › Connect apps (ADR-065 D2) and first run (#2984): the one `connect.view` load while any Settings page or
+ * first run shows, and again on each Host state hint, so a device approval, a relay change or a new inbound call shows
+ * without a reload.
  */
 export const connectView = resource(
-  () => (hostReady() && routeSignal().mode === "settings" ? { tick: stateHintCount() + connectReloadSignal() } : false),
+  () =>
+    hostReady() && (routeSignal().mode === "settings" || showOnboarding())
+      ? { tick: stateHintCount() + connectReloadSignal() }
+      : false,
   async (): Promise<ConnectView> => await bridge.call("connect.view", undefined),
 );
+
+/** Reads `connect.view` once and updates `connectView`, for first run when deciding whether to show the account step. */
+export async function readConnectView(): Promise<ConnectView> {
+  const view = await bridge.call("connect.view", undefined);
+  connectView.mutate(view);
+  return view;
+}
 
 /**
  * Settings › AI accounts' one-button sign-ins (`agents.view`): read while the page shows and again on each Host state
@@ -556,17 +569,6 @@ export async function signInAgent(
     agentsReloadSignal.update((n) => n + 1);
   }
 }
-
-/**
- * Whether Settings lists Connect apps: this build has something under it (ADR-065 D2: both slots are optional), or the
- * read failed.
- */
-export const connectAppsAvailable = () => {
-  // A failed read keeps the page listed, so its error and Retry stay reachable.
-  if (connectView.error() !== undefined) return true;
-  const view = connectView();
-  return Boolean(view?.account ?? view?.inboundMcp);
-};
 
 /** Reads `connect.view` again (Retry, and after a Connect mutation). */
 export function reloadConnectView(): void {
@@ -1609,9 +1611,17 @@ function leaveWidgetDetailInInspector(end: Exclude<WidgetDetailEnd, "close">): v
   endWidgetDetail(end);
 }
 
+/** Keeps first run mounted across a multi-Bot save batch (and any retry or account step) even after the first Bot saves. */
+export function setOnboardingHeld(held: boolean): void {
+  onboardingHeldSignal.set(held);
+}
+
 /** Dismisses the first-run agent picker for the rest of the current session. */
 export function dismissOnboarding(): void {
-  onboardingDismissedSignal.set(true);
+  batch(() => {
+    onboardingHeldSignal.set(false);
+    onboardingDismissedSignal.set(true);
+  });
 }
 
 /** True while the first `board.view` is in flight so first launch does not flash Keys or read `keys.list` prematurely. */
@@ -1620,7 +1630,13 @@ export const onboardingPending = () =>
 
 /** True on a first launch (no Bots ever created and no Pi key profile configured) until dismissed or settled. */
 export const showOnboarding = () => {
-  if (!hostReady() || onboardingDismissedSignal() || boardView.error() !== undefined) {
+  if (!hostReady() || onboardingDismissedSignal()) {
+    return false;
+  }
+  if (onboardingHeldSignal()) {
+    return true;
+  }
+  if (boardView.error() !== undefined) {
     return false;
   }
   const view = boardView();
@@ -1640,6 +1656,7 @@ const isUsagePage = (route: Route) => route.mode === "settings" && route.page ==
 
 function navigate(next: Route): void {
   batch(() => {
+    onboardingHeldSignal.set(false);
     onboardingDismissedSignal.set(true);
     if (next.mode !== "bots") {
       botSheetSignal.set(null);
@@ -1668,6 +1685,25 @@ export const settingsToolset = () => settingsToolsetSignal();
 /** Shows toolset `id` in Settings › MCP's detail pane. */
 export function selectSettingsToolset(id: string | null): void {
   settingsToolsetSignal.set(id);
+}
+
+/** A connector of Settings › Connections (#2993): Cloudflare, the product account, other apps on this computer. */
+export type ConnectionId = "cloudflare" | "account" | "apps";
+
+/** The connector Settings › Connections shows in its detail pane, or null for the first one listed. */
+export const settingsConnection = () => settingsConnectionSignal();
+
+/** Shows connector `id` in Settings › Connections' detail pane. */
+export function selectSettingsConnection(id: ConnectionId | null): void {
+  settingsConnectionSignal.set(id);
+}
+
+/** Opens Settings › Connections on connector `id` (`settings/connections/<id>`), as another screen links to it. */
+export function openConnection(id: ConnectionId): void {
+  batch(() => {
+    settingsConnectionSignal.set(id);
+    openSettings("connectors");
+  });
 }
 
 /** Whether the Technical details disclosure `key` of a settings page is open; it stays open across page switches. */
@@ -1862,9 +1898,14 @@ export function consumeBotSearchRequest(request: number): boolean {
   return true;
 }
 
+/** A Bot's row, from the current snapshot's rail; undefined for a Bot it does not list. */
+export function botById(id: string): BotView | undefined {
+  return boardView()?.bots.find((bot) => bot.id === id);
+}
+
 /** A Bot's name, from the current snapshot's rail; undefined for a Bot it does not list. */
 export function botName(id: string): string | undefined {
-  return boardView()?.bots.find((bot) => bot.id === id)?.name;
+  return botById(id)?.name;
 }
 
 /** The selected Bot's row, when the current snapshot lists it. */

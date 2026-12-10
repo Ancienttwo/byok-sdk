@@ -311,12 +311,14 @@ export async function runPiRpcHost(argv: readonly string[], packaging: 'installe
   // register, so an unscoped child never appears. bash/MCP/extensions remain
   // per-call approval.
   const subagentExtensionPaths: string[] = [];
+  let ownedSubagentsPath: string | undefined;
   if (config.credentialSource !== 'keys-profile' && !config.disableNativeWriteTools) {
     const fileScoped = config.fileScope !== null && config.toolAuthorization !== null;
     if (packaging === 'installed') {
       const gateExtension = fileURLToPath(new URL('./pi-subagent-gate.js', import.meta.url));
       const fileScopeExtension = fileURLToPath(new URL('./pi-subagent-file-scope.js', import.meta.url));
       extensionFactories.push(...await loadPiSubagentsExtensions(config.toolAuthorization, gateExtension, fileScoped ? fileScopeExtension : undefined));
+      ownedSubagentsPath = `<inline:${PI_SUBAGENT_HOST_EXTENSION}>`;
     } else {
       const assetRoot = bundledAssetRoot();
       const bunExecutable = process.versions.bun !== undefined && /^(?:\/\$bunfs\/|B:[\\/]~BUN[\\/])/u.test(process.argv[1] ?? '');
@@ -341,6 +343,7 @@ export async function runPiRpcHost(argv: readonly string[], packaging: 'installe
       seed.materialize('parent', join(subagentAssets, PI_SUBAGENTS_ASSET_DIR), process.env.PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT);
       subagentExtensionPaths.push(asset.extensionPath);
       extensionFactories.push(...asset.factories);
+      ownedSubagentsPath = asset.extensionPath;
     }
   }
   extensionFactories.push({ name: 'byok-todo', factory: createTodoExtension(localeAnchor), replaceable: true });
@@ -368,6 +371,7 @@ export async function runPiRpcHost(argv: readonly string[], packaging: 'installe
   await runPiSessionRuntime({
     cwd: config.cwd, credentialSource: config.credentialSource, session: args.session, sessionDir,
     onSessionReady: ready,
+    ...(ownedSubagentsPath === undefined ? {} : { ownedSubagentsPath }),
     configureSession: session => refusePiSubagentHostCommands(session, [`<inline:${PI_SUBAGENT_HOST_EXTENSION}>`, ...subagentExtensionPaths]),
     provider: args.provider, model: args.model, exactModel: args.exactModel, thinking: args.thinking,
     ...(resourceAgentDir === undefined ? {} : { resourceAgentDir }),

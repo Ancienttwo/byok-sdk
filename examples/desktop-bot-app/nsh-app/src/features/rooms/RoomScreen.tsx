@@ -4,6 +4,7 @@ import { shortcutLabel } from "../../desktop.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   archiveRoom,
+  botById,
   botName,
   hostReady,
   openRoomSheet,
@@ -17,8 +18,8 @@ import type { RoomMessageView, RoomView } from "../../../../src/host/rooms/view.
 import { createCommand } from "../conversation/command.ts";
 import { roomMentions, withMention, type RoomMember } from "./mentions.ts";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
-import { Avatar, Badge, Button, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Spinner, showAlertDialog } from "../../ui/index.ts";
-import { Bubble, MarkdownView } from "../../components/index.ts";
+import { Badge, Button, DropdownMenu, DropdownMenuItem, Icon, InputGroup, InputGroupAddon, InputGroupTextarea, Spinner, showAlertDialog } from "../../ui/index.ts";
+import { BotAvatar, Bubble, MarkdownView } from "../../components/index.ts";
 
 const nameOf = (id: string) => botName(id) ?? id;
 
@@ -169,7 +170,7 @@ function RoomMessage(props: { message: RoomMessageView }) {
       }
     >
       <View testID={testID()} class="flex-row gap-2.5">
-        <Avatar name={nameOf(props.message.from)} accessibilityLabel="" />
+        <BotAvatar bot={botById(props.message.from) ?? { name: props.message.from }} testID={`${testID()}-avatar`} />
         <View class="flex-1 min-w-0 gap-0.5">
           <View class="flex-row items-center gap-2">
             <Text class="text-sm font-semibold text-foreground">{nameOf(props.message.from)}</Text>

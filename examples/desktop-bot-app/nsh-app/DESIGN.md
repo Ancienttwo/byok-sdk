@@ -66,7 +66,7 @@ This document defines the design system for the NSH Mixed desktop frontend of `e
 ## 3. Semantic Theme Tokens (`nsh.json` `"theme"`)
 
 `nsh.json` `theme.cssVars` holds palette A under shadcn/ui's token names, plus the app's few extensions
-(`success`, `warning`, `bubble-user*`, `ai-narrative*`, `price-up` / `price-down`). The table and the reason for each
+(`link`, `progress`, `success`, `warning`, `bubble-user*`, `ai-narrative*`, `price-up` / `price-down`). The table and the reason for each
 extension are in `src/ui/README.md` § Tokens; a downstream brand overrides values there and nowhere else. Appearance
 defaults to `"system"` (`store.ts`) and switches only through `store.setAppearance` → NSH `setColorScheme(mode)`.
 State never relies on color alone: every status pairs its color with a text label and a distinct glyph.
@@ -76,7 +76,7 @@ contract shared with downstream builds, which override only the values and meet 
 `src/components/ai-narrative.tsx` is the only file that names it.
 
 **Contrast gate**: `src/ui/theme.test.tsx` resolves the tokens in both appearances and fails when body text drops below
-WCAG `4.5:1` (each surface's `-foreground` on it, `muted-foreground` on `background` / `card` / `popover` / `muted`, the
+WCAG `4.5:1` (each surface's `-foreground` on it, `muted-foreground` on `background` / `card` / `popover` / `muted`, `link` on `background` / `card` / `popover`, the
 filled `primary` / `secondary` / `accent` / `destructive` labels, the user bubble), when `success` / `warning` /
 `destructive` text drops below `4.5:1` on `background`, `card` and its own `/15` badge tint, or when a non-text mark
 (the AI rule on `ai-narrative` and `card`) drops below `3:1`. Palette A needs no accepted trade-off: dark `primary`
@@ -218,8 +218,8 @@ Written before `src/features/activity/` and `src/features/settings/` implementat
 Settings › General uses the shared Select. The current choice remains selected as the renderer updates in place,
 with the native Select focus and keyboard behavior. The change has no added motion. Language names use their own
 scripts so the setting remains usable in every locale. Status rows retain glyphs and use translated labels. The
-sidebar and fact columns size proportionally, and action rows can wrap. Windows Inputs and Textareas retain
-`font-cjk` for every selected language.
+sidebar and fact columns size proportionally, and action rows can wrap. Every text, Inputs and Textareas included,
+takes the root's `uiFont` for the selected language (`font-ui-hans` / `font-ui-hant`).
 
 ---
 
@@ -834,8 +834,8 @@ threads, and the owner writing into any open thread.
   heading (`CollapsibleTrigger look="heading"`: "Working · 2" in small muted words, a chevron after) opens and closes
   it; every group starts open but Resolved, and `store.ts` keeps the owner's choice per list. Each row is an `Item`:
   the status icon; the title with how long ago it last changed (`formatAgo`: "now", "12m", "10h", "3d") and, while it
-  is ready for review, a `status-unread` dot (an unseen result); the latest status in one muted line ("Bot · reason"
-  on All, the reason or the Bot's status note in a Bot's tab); then, on a branch line, what hangs off the thread: the
+  is ready for review, a `status-unread` dot (an unseen result); the latest status in one muted line (with the Bot's
+  `BotAvatar` `xs` and `"Bot · reason"` on All, or the reason / Bot's status note in a Bot's tab); then, on a branch line, what hangs off the thread: the
   Bot's todo progress (`list-checks`, `3/5`) and pending approvals (`circle-alert`, "1 approval pending").
 - **Centre, a Bot**: the header row adds the **activity pill** after the Agent pill: the Host's `activity` for the Bot
   (the thread that is working, else the first that needs the owner, else the first that waits), drawn as a `Badge`
@@ -844,8 +844,8 @@ threads, and the owner writing into any open thread.
   `main`'s conversation and composer: there is no Back to Main.
 - **Thread cards** (`ThreadCard.tsx`): a cross-Bot delegation that a thread sent shows as one row in that thread's
   transcript, after the Turn that sent it, while K8 holds the delegation, then after the Bot reply that reported it.
-  It is a pressable `Card` (`rounded-xl`, `border`, `max-w-xl`) of fixed height: the status icon, the
-  target Bot's name and the thread title on the first line (truncated), the status and reason on the second. Pressing
+  It is a pressable `Card` (`rounded-xl`, `border`, `max-w-xl`) of fixed height: the status icon, the target Bot's
+  `BotAvatar` (`xs`), name and the thread title on the first line (truncated), the status and reason on the second. Pressing
   it opens the target Bot's thread. A status change swaps the icon and text in place.
 - **Right panel** (closed by default, `mod+alt+i`; §16's width rule; dragged between 320 and 960 pt, the centre keeping
   400 pt, so it holds a whole conversation, owner 2026-12-08): a browser-style tab strip in the
@@ -890,7 +890,7 @@ threads, and the owner writing into any open thread.
       end a `Switch` (on: runs; labelled "Run <title>") pauses and resumes it, and `⋯` opens a menu whose
       destructive End stops it for good after `confirmAlert`. `routine.list` is read only while Threads shows a Bot.
       None: one muted line. The Bot creates and edits routines itself; nothing here adds one.
-  - **Library** (owner 2026-12-06, the Grok app's Bot page; was Profile): the Bot's `Avatar` (`size-12`), name and
+  - **Library** (owner 2026-12-06, the Grok app's Bot page; was Profile): the Bot's `BotAvatar` (`size-12`), name and
     agent, centred, with Edit Bot… (`settings` icon button, `mod+e`) at the top right, then the Bot's artifacts (§29),
     with no sub-tabs (owner 2026-12-06: what the Bot does is the Threads tab's). `bot.library` is read only while it
     shows; a carousel's View all opens it. No setting sits here: role, persona, Act on its own,

@@ -15,6 +15,7 @@ import {
   readPinnedRustToolchain,
   runCargoGuard,
   verifyAppConfig,
+  verifyAppIcon,
   verifyBundle,
   verifyBundleSources,
   verifyBundleSpecifiers,
@@ -545,6 +546,15 @@ test('verifyAppConfig requires the exact ADR-055 D1 capabilities and no updater.
     }),
     /forbids updater\.packages/,
   );
+});
+
+test('verifyAppIcon takes the 1024 px app icon nsh.json names, never the tray image (#2997)', () => {
+  const appDir = new URL('../nsh-app/', import.meta.url).pathname;
+  const config = JSON.parse(readFileSync(join(appDir, 'nsh.json'), 'utf8'));
+  verifyAppIcon(config, appDir);
+  assert.throws(() => verifyAppIcon({ ...config, icon: undefined }, appDir), /needs an icon/);
+  assert.throws(() => verifyAppIcon({ ...config, icon: 'assets/tray/tray.png' }, appDir), /1024 x 1024/);
+  assert.throws(() => verifyAppIcon({ ...config, icon: 'assets/tray/trayTemplate.svg' }, appDir), /not a PNG/);
 });
 
 test('NSH package updater config comes from the env pair', () => {

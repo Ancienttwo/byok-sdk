@@ -174,6 +174,9 @@ describe("BYOK NSH Foundations Gallery", () => {
           if (method === "board.view") {
             return { bots: [], roles: [], models: [], groups: [], needsYou: 0, busy: false };
           }
+          if (method === "connect.view") {
+            return { account: null, inboundMcp: null };
+          }
           return {
             profile_ref: "foundations-demo",
             provider: "openai",

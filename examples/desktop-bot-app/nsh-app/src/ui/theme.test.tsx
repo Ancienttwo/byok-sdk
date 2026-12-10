@@ -77,6 +77,9 @@ const BODY_PAIRS: readonly Pair[] = [
   // An inactive tab's label on the tab list: shadcn/ui's zinc left it at 4.39:1; palette A clears 4.5:1.
   ["muted-foreground", "muted"],
   ["ai-narrative-foreground", "ai-narrative"],
+  ["link", "background"],
+  ["link", "card"],
+  ["link", "popover"],
 ];
 
 /**
@@ -126,7 +129,7 @@ const MICA_CANVAS = "background/50";
 
 /** Text on the canvas over Mica, 4.5:1: each column's foreground and secondary text and the page's status words. */
 function micaBodyPairs(scheme: "light" | "dark"): readonly Pair[] {
-  return (["foreground", "muted-foreground", "sidebar-foreground", "sidebar-foreground/70", "success", "warning", "destructive"] as const).map(
+  return (["foreground", "muted-foreground", "sidebar-foreground", "sidebar-foreground/70", "link", "success", "warning", "destructive"] as const).map(
     (text) => [text, MICA_CANVAS, MICA[scheme]] as const,
   );
 }
@@ -175,6 +178,44 @@ describe("the kit's theme (src/ui/README.md § Tokens)", () => {
     }
   });
 
+  test("passes every contrast gate for a light-accent brand (#fbcb0a primary with dark primary-foreground and link)", () => {
+    const honeyLight: TokenMap = {
+      ...LIGHT_TOKENS,
+      primary: "#fbcb0aff",
+      "primary-foreground": "#1a1310ff",
+      "sidebar-primary": "#fbcb0aff",
+      "sidebar-primary-foreground": "#1a1310ff",
+      link: "#855c00ff",
+      progress: "#21201cff",
+      "status-unread": "#855c00ff",
+      "ai-narrative-rule": "#855c00ff",
+    };
+    const honeyDark: TokenMap = {
+      ...DARK_TOKENS,
+      primary: "#fbcb0aff",
+      "primary-foreground": "#1a1310ff",
+      "sidebar-primary": "#fbcb0aff",
+      "sidebar-primary-foreground": "#1a1310ff",
+      link: "#fbcb0aff",
+      progress: "#eeeeecff",
+      "status-unread": "#fbcb0aff",
+      "ai-narrative-rule": "#fbcb0aff",
+    };
+    for (const [scheme, tokens] of [["light", honeyLight], ["dark", honeyDark]] as const) {
+      expect({ scheme, failures: contrastFailures(tokens, BODY_PAIRS, 4.5) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, statusPairs(scheme), 4.5) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, MARK_PAIRS, 3) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, micaBodyPairs(scheme), 4.5) }).toEqual({ scheme, failures: [] });
+      expect({ scheme, failures: contrastFailures(tokens, micaMarkPairs(scheme), 3) }).toEqual({ scheme, failures: [] });
+    }
+    // Setting `link` to the light `#fbcb0a` accent in light mode fails the 4.5:1 link contrast gate.
+    const badLink: TokenMap = { ...honeyLight, link: "#fbcb0aff" };
+    const linkFailures = contrastFailures(badLink, BODY_PAIRS, 4.5);
+    expect(linkFailures.some((entry) => entry.startsWith("link on background:"))).toBe(true);
+    expect(linkFailures.some((entry) => entry.startsWith("link on card:"))).toBe(true);
+    expect(linkFailures.some((entry) => entry.startsWith("link on popover:"))).toBe(true);
+  });
+
   test("draws shadcn/ui's variants from the tokens", async () => {
     const app = await open("./theme.fixture.tsx", { ...OPEN, colorScheme: "light" });
     const fill = (id: string) => app.viewStyle(`id:${id}`)?.backgroundColor ?? null;
@@ -189,7 +230,7 @@ describe("the kit's theme (src/ui/README.md § Tokens)", () => {
     expect(fill("btn-destructive")).toBe(LIGHT_TOKENS.destructive);
     expect(text("btn-destructive", "Destructive")).toBe("#ffffffff");
     expect(fill("btn-link")).toBeNull();
-    expect(text("btn-link", "Link")).toBe(LIGHT_TOKENS.primary);
+    expect(text("btn-link", "Link")).toBe(LIGHT_TOKENS.link);
     expect(app.layout("id:btn-default")?.height).toBe(36);
     expect(app.layout("id:btn-sm")?.height).toBe(32);
     expect(app.layout("id:btn-lg")?.height).toBe(40);
@@ -213,13 +254,25 @@ describe("the kit's theme (src/ui/README.md § Tokens)", () => {
     expect(app.accessibility("id:switch")?.checked).toBe("false");
     expect(app.texts()).toContain("Badge off");
     expect(app.texts()).toContain("Button off");
+    expect(app.texts()).toContain("text-secondary-foreground");
     await app.press("id:switch");
     expect(app.accessibility("id:switch")?.checked).toBe("true");
     expect(app.texts()).toContain("Badge on");
     expect(app.texts()).toContain("Button on");
+    // A button's icon color follows its variant (the composer's Send turns from secondary to default).
+    expect(app.texts()).toContain("text-primary-foreground");
+    expect(app.texts()).not.toContain("text-secondary-foreground");
+
+    expect(app.accessibility("id:radio-a")?.checked).toBe("true");
+    expect(fill("radio-a-disc")).toBe(LIGHT_TOKENS.primary);
+    expect(fill("radio-a-dot")).toBe(LIGHT_TOKENS["primary-foreground"]);
+    expect(fill("radio-b-disc")).toBeNull();
 
     await app.setColorScheme("dark");
     expect(fill("btn-default")).toBe(DARK_TOKENS.primary);
+    expect(text("btn-link", "Link")).toBe(DARK_TOKENS.link);
+    expect(fill("radio-a-disc")).toBe(DARK_TOKENS.primary);
+    expect(fill("radio-a-dot")).toBe(DARK_TOKENS["primary-foreground"]);
     expect(fill("card")).toBe(DARK_TOKENS.card);
   });
 

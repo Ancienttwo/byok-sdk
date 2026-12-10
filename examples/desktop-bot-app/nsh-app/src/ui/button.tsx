@@ -25,7 +25,7 @@ const VARIANT_TEXT: Readonly<Record<ButtonVariant, string>> = {
   outline: "text-foreground",
   secondary: "text-secondary-foreground",
   ghost: "text-foreground",
-  link: "text-primary underline",
+  link: "text-link underline",
 };
 
 const SIZE_BOX: Readonly<Record<ButtonSize, string>> = {
@@ -107,7 +107,7 @@ export function Button(props: ButtonProps) {
       ref={props.ref}
       class={cn(buttonVariants({ variant: variant(), size: size() }), props.class)}
     >
-      <Foreground.Provider value={VARIANT_TEXT[variant()]}>
+      <Foreground.Provider value={() => VARIANT_TEXT[variant()]}>
         <If when={props.loading}>
           <Spinner />
         </If>

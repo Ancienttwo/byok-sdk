@@ -1,9 +1,10 @@
 import { formatAgo, formatNumber, t, tCount } from "../../i18n.ts";
 import { Text, View } from "nsh";
 import type { ThreadGroup, ThreadSummary } from "../../../../src/host/threads/project.ts";
-import { groupOpen, openThread, setGroupOpen } from "../../store.ts";
+import { botById, groupOpen, openThread, setGroupOpen } from "../../store.ts";
 import { detailText, statusText, threadBotName, threadFacts, threadLabel, threadName } from "./copy.ts";
 import { ProgressCount, StatusGlyph } from "./StatusGlyph.tsx";
+import { BotAvatar } from "../../components/index.ts";
 import { Collapsible, CollapsibleTrigger, Icon, Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "../../ui/index.ts";
 
 export interface ThreadListProps {
@@ -101,8 +102,24 @@ function ThreadRow(props: { thread: ThreadSummary; list: ThreadListProps }) {
             <View testID={`thread-row-${props.thread.id}-unread`} accessibilityElementsHidden class="size-2 rounded-full bg-status-unread" />
           </If>
         </View>
-        <If when={rowDescription(props.thread, props.list.withBot)}>
-          <ItemDescription class="line-clamp-1">{rowDescription(props.thread, props.list.withBot)}</ItemDescription>
+        <If
+          when={props.list.withBot}
+          else={
+            <If when={rowDescription(props.thread, false)}>
+              <ItemDescription class="line-clamp-1">{rowDescription(props.thread, false)}</ItemDescription>
+            </If>
+          }
+        >
+          <View class="flex-row items-center gap-1.5">
+            <BotAvatar
+              bot={botById(props.thread.botId) ?? { name: props.thread.botId }}
+              testID={`thread-row-${props.thread.id}-avatar`}
+              size="xs"
+            />
+            <View class="min-w-0 flex-1">
+              <ItemDescription class="line-clamp-1">{rowDescription(props.thread, true)}</ItemDescription>
+            </View>
+          </View>
         </If>
         <If when={facts()}>
           <View accessibilityElementsHidden class="flex-row items-center gap-2 pt-1">

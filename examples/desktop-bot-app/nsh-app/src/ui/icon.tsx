@@ -243,7 +243,7 @@ export function Icon(props: IconProps) {
   const classes = () => {
     const own = props.class ?? "";
     const sized = /(^|\s)(size|w|h)-/.test(own) ? "" : "size-4";
-    const colored = /(^|[\s:])text-/.test(own) ? "" : foreground;
+    const colored = /(^|[\s:])text-/.test(own) ? "" : foreground();
     return tint(cn("shrink-0", sized, colored, own));
   };
   return (

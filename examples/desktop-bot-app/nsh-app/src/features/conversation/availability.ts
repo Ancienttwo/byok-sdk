@@ -1,5 +1,8 @@
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
+import { t } from "../../i18n.ts";
+import type { SelectOption } from "../../ui/index.ts";
+import { groupByAgent, modelName } from "../settings/modelGroups.ts";
 import { runtimeStatus, runtimeStatusMeta, type RuntimeStatusKey, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
 
 /**
@@ -33,4 +36,31 @@ export function choiceAvailability(choice: ModelChoice, runtimes: readonly Runti
   }
   const status = runtimeStatus(runtime);
   return { status, selectable: SELECTABLE.has(status.key) };
+}
+
+/**
+ * The Bot agent picker's options (#2699, #2992): one group per agent (runtime) in the Host's order, each holding the
+ * agent's own default and, for Pi, its keys profiles, each with its status. So a keys profile reads as a model of Pi, never
+ * as an agent beside it. A runtime that is not installed is left out, unless it is `current`. `kept` stays choosable
+ * whatever its state (an existing Bot keeps its agent).
+ */
+export function agentPickerItems(
+  models: readonly ModelChoice[],
+  runtimes: readonly RuntimeView[] | undefined,
+  current: string,
+  kept?: string,
+): SelectOption[] {
+  return groupByAgent(models).flatMap((group) =>
+    group.models.flatMap((model) => {
+      const { status, selectable } = choiceAvailability(model, runtimes);
+      if (status?.key === "not-installed" && model.id !== current) return [];
+      const line = status === null ? `✓ ${t("profile.keySet")}` : `${status.symbol} ${status.label}`;
+      return [{
+        value: model.id,
+        title: `${modelName(model)} · ${line}`,
+        disabled: !selectable && model.id !== kept,
+        group: group.agent,
+      }];
+    }),
+  );
 }

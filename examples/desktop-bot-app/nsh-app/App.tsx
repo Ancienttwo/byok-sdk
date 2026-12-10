@@ -16,6 +16,7 @@ import { ConversationScreen } from "./src/features/conversation/ConversationScre
 import { GalleryScreen, loadGalleryTranslations } from "./src/features/gallery/GalleryScreen.tsx";
 import { OnboardingScreen } from "./src/features/onboarding/OnboardingScreen.tsx";
 import { SettingsScreen } from "./src/features/settings/SettingsScreen.tsx";
+import { pageWidth } from "./src/features/settings/SettingsLayout.tsx";
 import { Inspector } from "./src/features/shell/Inspector.tsx";
 import { HostStateScreen } from "./src/features/shell/HostStateScreen.tsx";
 import { LIVE_RECOVERY } from "./src/features/shell/RecoveryPanel.tsx";
@@ -359,7 +360,7 @@ export function App() {
                           {t(`settings.page.${current()}`)}
                         </Text>
                       </ColumnHeader>
-                      <Scroll testID="settings-scroll" class="flex-1" contentClass="p-6 gap-6 max-w-3xl w-full self-center">
+                      <Scroll testID="settings-scroll" class="flex-1" contentClass={cn("p-6 gap-6 w-full self-center", pageWidth(current()))}>
                         <SettingsScreen
                           page={current()}
                           languageLoadFailed={language.error() !== undefined}

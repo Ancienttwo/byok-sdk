@@ -188,7 +188,7 @@ export function DropdownMenuSub(props: DropdownMenuSubProps) {
         // The row is the menu item UI Automation reads (`nsh/base` gives it the role), so it carries the name and the
         // `testID` (its AutomationId on Windows), as `Select`'s trigger does.
         <View testID={props.testID} accessibilityLabel={props.label} class={cn(popupItem, focusRing)}>
-          <Foreground.Provider value="text-muted-foreground">
+          <Foreground.Provider value={() => "text-muted-foreground"}>
             <ItemContent icon={props.icon} text={props.label} description={props.description} />
             <Icon name="chevron-right" class="text-muted-foreground" />
           </Foreground.Provider>

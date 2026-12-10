@@ -6,14 +6,14 @@ import type { BotView } from "../../../../src/host/conversation/view.ts";
 import { t } from "../../i18n.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
-  archiveBot, botSettingsSection, closeBotSettings, hostReady, openMcpSettings, openSettings, readBotAutonomy,
+  archiveBot, botSettingsSection, closeBotSettings, hostReady, openConnection, openMcpSettings, openSettings, readBotAutonomy,
   readBotConnectors, readDevice, readSkills, readToolsets, saveBot, setBotAutonomy, setBotConnector, setBotSettingsSection,
   type BotSettingsSection,
 } from "../../store.ts";
 import { toBridgeCallError } from "../../bridge.ts";
 import { runtimeSignInNote } from "../settings/runtimeStatus.ts";
 import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
-import { choiceAvailability } from "./availability.ts";
+import { agentPickerItems, choiceAvailability } from "./availability.ts";
 import { BotConnectorsPanel } from "./BotConnectorsPanel.tsx";
 import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
 import { BotResourcesPanel } from "./BotResourcesPanel.tsx";
@@ -150,7 +150,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
     mounted = false;
   });
 
-  // The agent picker, as New Bot's: sign-in agents, then keys profiles; a runtime that is not installed is left out.
+  // The agent picker, as New Bot's: grouped by agent, Pi's keys profiles under Pi; a runtime not installed is left out.
   // Check again re-reads it with a sign-in check (`checkAuth`), consumed once.
   const deviceReads = signal(0);
   let pendingCheckAuth = false;
@@ -164,21 +164,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
     deviceReads.update((n) => n + 1);
   };
   const availability = (model: ModelChoice) => choiceAvailability(model, device()?.runtimes);
-  const agentItems = (): SelectOption[] => {
-    const current = draft().model;
-    const ordered = [...props.models.filter((model) => !model.keyProfile), ...props.models.filter((model) => model.keyProfile)];
-    return ordered.flatMap((model) => {
-      const status = availability(model).status;
-      if (status?.key === "not-installed" && model.id !== current) return [];
-      const line = status === null ? `✓ ${t("profile.keySet")}` : `${status.symbol} ${status.label}`;
-      return [{
-        value: model.id,
-        title: `${model.label} · ${line}`,
-        disabled: !availability(model).selectable && model.id !== current,
-        group: t(model.keyProfile ? "profile.agentGroupKeys" : "profile.agentGroupSignIn"),
-      }];
-    });
-  };
+  const agentItems = (): SelectOption[] => agentPickerItems(props.models, device()?.runtimes, draft().model, draft().model);
   const selectedModel = () => props.models.find((model) => model.id === draft().model);
   const selectedNotice = () => {
     const model = selectedModel();
@@ -427,7 +413,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
               disabled={state().kind === "saving"}
               onToggle={toggleConnector}
               onRetry={() => connectors.refetch()}
-              onManage={() => openSettings("connectors")}
+              onManage={() => openConnection("cloudflare")}
             />
             <BotToolsPanel
               registry={toolsets()}

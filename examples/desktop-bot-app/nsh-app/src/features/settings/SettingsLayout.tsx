@@ -1,12 +1,43 @@
-import { Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX } from "nsh";
 import { t } from "../../i18n.ts";
-import { setSettingsDetailsOpen, settingsDetailsOpen } from "../../store.ts";
-import { Card, Collapsible, CollapsibleTrigger, cn } from "../../ui/index.ts";
+import { setSettingsDetailsOpen, settingsDetailsOpen, type SettingsPage } from "../../store.ts";
+import { Button, Card, Collapsible, CollapsibleTrigger, cn } from "../../ui/index.ts";
 
 /**
  * The pieces every settings page is built from (DESIGN.md §21): the intro line with the page's actions, titled sections
  * in the platform's settings look (`SettingsGroup`, `settingsLook`), and the Technical details disclosure.
  */
+
+/**
+ * How wide a settings page reads (#2993, #2994): a column of rows at most `max-w-3xl`; Tools' card grid and Connections'
+ * list beside its detail take the pane, up to 1400 pt.
+ */
+export function pageWidth(page: SettingsPage): string {
+  return page === "skills" || page === "connectors" ? "max-w-[1400px]" : "max-w-3xl";
+}
+
+/**
+ * An error in one line (#2993): a long or multi-line one (a `cf` error) shows its first line, and Details shows the rest
+ * in place, so it never pushes the page down.
+ */
+export function ErrorText(props: { message: string; testID?: string; class?: string }) {
+  const open = signal(false);
+  const first = () => props.message.split("\n")[0]!;
+  // More than fits one line: a second line, or a first line longer than a narrow pane shows whole.
+  const more = () => props.message.trim() !== first().trim() || first().length > 100;
+  return (
+    <View role="alert" testID={props.testID} class={cn("gap-1", props.class)}>
+      <View class="flex-row items-center gap-2">
+        <Text class={cn("min-w-0 shrink text-xs text-destructive", open() ? "" : "line-clamp-1")}>{open() ? props.message : first()}</Text>
+        <If when={more()}>
+          <Button testID={props.testID === undefined ? undefined : `${props.testID}-details`} variant="link" size="xs" expanded={open()} onPress={() => open.update((value) => !value)}>
+            {open() ? t("settings.errorLess") : t("settings.errorDetails")}
+          </Button>
+        </If>
+      </View>
+    </View>
+  );
+}
 
 /** The line under the window's page title: what the page is for, and the page's actions. */
 export function PageIntro(props: { text?: string; testID?: string; children?: JSX.Element }) {

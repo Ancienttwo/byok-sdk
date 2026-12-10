@@ -9,7 +9,11 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Foreground,
   Input,
+  Progress,
+  RadioGroup,
+  RadioGroupItem,
   Switch,
   Tabs,
   TabsList,
@@ -31,6 +35,8 @@ const SNAPSHOT_TOKENS = [
   "popover-foreground",
   "primary",
   "primary-foreground",
+  "link",
+  "progress",
   "secondary",
   "secondary-foreground",
   "muted",
@@ -71,7 +77,14 @@ function tokenSnapshot(): string {
 }
 
 const switchOn = signal(false);
+
+/** Prints the color a control gives its icons, so the test can see it follow the control's variant. */
+function ForegroundProbe() {
+  const foreground = Foreground();
+  return <Text testID="foreground-probe">{foreground()}</Text>;
+}
 const tab = signal("a");
+const radio = signal("a");
 
 mount(() => (
   <View testID="theme-root" class={`flex-1 gap-3 bg-background p-4 ${uiFont("zh-Hans")}`}>
@@ -111,6 +124,16 @@ mount(() => (
     <Switch testID="switch" checked={switchOn()} accessibilityLabel="Switch" onChange={(next) => switchOn.set(next)} />
     <Badge testID="badge-live">{switchOn() ? "Badge on" : "Badge off"}</Badge>
     <Button testID="btn-live" variant="outline">{switchOn() ? "Button on" : "Button off"}</Button>
+    <Button testID="btn-send" variant={switchOn() ? "default" : "secondary"} accessibilityLabel="Send">
+      <ForegroundProbe />
+    </Button>
+
+    <RadioGroup testID="radio-group" accessibilityLabel="Choices" value={radio()} onValueChange={(next) => radio.set(next)}>
+      <RadioGroupItem testID="radio-a" value="a" label="Option A" />
+      <RadioGroupItem testID="radio-b" value="b" label="Option B" />
+    </RadioGroup>
+
+    <Progress testID="progress-bar" value={60} label="Progress" valueText="60%" />
 
     <Card testID="card">
       <CardHeader>

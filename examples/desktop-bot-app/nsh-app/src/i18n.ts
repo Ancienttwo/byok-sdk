@@ -1,27 +1,35 @@
 import { batch, locale, localeSettings, signal, Storage } from "nsh";
-import { availableLocales, setLocale, t as translate } from "nsh/i18n";
+import { addTranslations, availableLocales, setLocale, t as translate } from "nsh/i18n";
 import type { RoleLocale } from "../../src/host/conversation/catalog.ts";
+import brandEn from "../brand/locales/en.json";
+import brandZhHans from "../brand/locales/zh-Hans.json";
+import brandZhHant from "../brand/locales/zh-Hant.json";
 import type { PriceConvention } from "./components/price.ts";
 
 const STORAGE_KEY = "language";
-const LANGUAGE_NAMES: Record<RoleLocale, string> = {
-  en: "English",
-  "zh-Hans": "简体中文",
-  "zh-Hant": "繁體中文",
-};
+export const APP_LOCALES: readonly RoleLocale[] = ["en", "zh-Hans", "zh-Hant"];
+
+// Merge fork-owned brand wording overlays over the upstream dictionaries at startup; brand values win.
+addTranslations({
+  en: brandEn as Record<string, string>,
+  "zh-Hans": brandZhHans as Record<string, string>,
+  "zh-Hant": brandZhHant as Record<string, string>,
+});
 
 type LanguagePreference = "system" | RoleLocale;
 const preference = signal<LanguagePreference | undefined>(undefined);
 export const languagePreference = () => preference();
 
 function isAppLocale(value: string | null): value is RoleLocale {
-  return value !== null && Object.hasOwn(LANGUAGE_NAMES, value);
+  return value !== null && (APP_LOCALES as readonly string[]).includes(value);
 }
 
 export function languageOptions() {
   return [
     { value: "system", title: t("language.system") },
-    ...availableLocales().filter(isAppLocale).map((value) => ({ value, title: LANGUAGE_NAMES[value] })),
+    ...availableLocales()
+      .filter(isAppLocale)
+      .map((value) => ({ value, title: lookup("language.name", { locale: value }) })),
   ];
 }
 

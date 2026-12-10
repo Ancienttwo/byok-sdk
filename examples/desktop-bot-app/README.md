@@ -157,7 +157,6 @@ starts), the login item, and exports the diagnostics bundle to a file the Host n
 
 ## White label
 
-`brand.config.ts` is the main white-label entry (FORKING.md lists the rest): the product name and id, the external
-link origins, the base instruction, the role presets and the model catalog.
+`brand.config.ts` is the Host + UI white-label entry (product name and id, external link origins, base instruction, role presets, first-run seeding and model catalog). UI-only brand files live under the fork-owned `nsh-app/brand/` directory (`ui.ts` for bundled fonts, optional sidebar mark and optional Bot avatars, `assets/` for brand font and image files, and `locales/` for brand string overlays).
 [FORKING.md](FORKING.md) covers a downstream fork: what to copy, what to rebrand, the
 roster and history authority seam, SDK upgrades and the update feed.
