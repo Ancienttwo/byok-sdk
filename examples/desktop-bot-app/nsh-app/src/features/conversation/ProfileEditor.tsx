@@ -7,7 +7,7 @@ import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
   hostReady, openMcpSettings, readBotConnectors, readDevice, readSkills, readToolsets, saveBot,
-  openConnection, openSettings, setBotAutonomy, setBotConnector,
+  openConnection, openSettings, setBotConnector,
 } from "../../store.ts";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
 import { runtimeSignInNote } from "../settings/runtimeStatus.ts";
@@ -40,7 +40,7 @@ const CUSTOM = "(custom)";
  * yet, so its Memory tab only holds the dreaming switch. An existing Bot is edited in its settings tab in the right
  * panel (`BotSettingsPane.tsx`, owner 2026-12-07), never here.
  *
- * Profile also holds Act on its own (#1229), sent after `bot.save`; a new Bot starts by observing. Tools holds the
+ * Profile also holds Act on its own (#1229), sent in `bot.save`. Tools holds the
  * Bot's connector switches (ADR-059 D14), toolsets and skills; it opens for every agent, and a section the agent
  * cannot take says so. A connector switched on is sent after `bot.save`, so the Bot exists before it.
  *
@@ -105,7 +105,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
     connectorDraft.set(new Map());
     connectorReads.update(count => count + 1);
   };
-  // Act on its own (#1229): K8 starts every Bot observing; a saved Bot's switch is read once, a draft is sent after `bot.save`.
+  // Act on its own (#1229): sent with `bot.save` so the created Bot receives the value shown on the form.
   const autonomyDraft = signal<"observe" | "auto" | null>(null);
   const autonomy = () => autonomyDraft() ?? "observe";
   const toggleAutonomy = (checked: boolean) => {
@@ -226,13 +226,12 @@ export function ProfileEditor(props: ProfileEditorProps) {
       ...(selection ? { toolsets: selection.ids, toolsetsRevision: selection.revision } : {}),
       ...(skillSelection ? { skills: skillSelection.ids, skillsRevision: skillSelection.revision } : {}),
       ...(dreamingSelection === null ? {} : { dreaming: dreamingSelection }),
+      autonomy: autonomy(),
     };
     const switches = [...connectorDraft()];
-    const autonomySelection = autonomyDraft();
     if (await command.run(async () => {
       await saveBot(params);
       for (const [connector, enabled] of switches) await setBotConnector(current.id, connector, enabled);
-      if (autonomySelection !== null) await setBotAutonomy(current.id, autonomySelection);
     })) {
       props.onDone(current.id);
     }

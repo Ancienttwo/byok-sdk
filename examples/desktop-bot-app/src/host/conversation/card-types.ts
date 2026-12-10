@@ -26,9 +26,28 @@ export interface WatchSubject {
   readonly preview?: NonNullable<WatchCard['preview']>;
 }
 
+/** One labelled catalog choice shown on a `create_bot` confirmation card. */
+export interface CardLabelledId {
+  readonly id: string;
+  readonly label: string;
+}
+
+/** A proposed new Bot (`create_bot` card), with display labels resolved from the live catalog. */
+export interface BotSubject {
+  readonly kind: 'bot';
+  readonly name: string;
+  readonly role: string;
+  readonly persona: string;
+  readonly model: CardLabelledId;
+  readonly tools: readonly CardLabelledId[];
+  readonly skills: readonly CardLabelledId[];
+  readonly autonomy: 'auto' | 'observe';
+}
+
 /** What a card would do, parsed from its draft by the action the Host offered. */
 export type CardSubject =
   | WatchSubject
+  | BotSubject
   /** `cloudflare_put_secret`: the data key's name, never its value (ADR-058 D5). */
   | { readonly kind: 'secret'; readonly name: string }
   | { readonly kind: 'other'; readonly action: string; readonly draft: Json };

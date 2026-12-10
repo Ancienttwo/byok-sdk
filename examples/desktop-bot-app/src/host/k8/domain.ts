@@ -19,6 +19,7 @@ import { BridgeError } from '../../bridge/protocol.ts';
 import { EFFECTS_READER_TOOLSET_IDS } from '../../effects/protocol.ts';
 import { agentHomesDir } from '../../recovery/stores.ts';
 import { executionCatalog } from '../conversation/catalog.ts';
+import { createBotConnector, createBotDraftChoices } from '../conversation/create-bot.ts';
 import { ConversationService } from '../conversation/service.ts';
 import type { HostDomain, HostContext } from '../domains.ts';
 import { composeReport, patchReport, readReport, ReportService } from '../reports/service.ts';
@@ -53,8 +54,11 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   let catalog: ReturnType<typeof executionCatalog>;
   let opened: Conversation | undefined;
   let conversation: Conversation;
+  let closed = false;
   const effects = context.effects;
   const watches = context.watches;
+  const toolsets = context.mcpToolsets;
+  const skills = context.skills;
   // ADR-043 revised: Bot resource folders stay in the Host store and reach executor reader Turns through K8 `resolveOfferOptions`.
   const resources = new BotResources({
     store, hostStorageRoot: context.hostStorageRoot,
@@ -77,6 +81,20 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       onBotCreated: bot => context.offerOptions.bind(bot.resolveOfferOptions),
       changed: context.changed,
       timeZones: routineTimeZones(),
+      draftChoices: () => createBotDraftChoices({
+        models: catalog.choices.map(choice => choice.id),
+        tools: toolsets.botToolsetIds(),
+        skills: skills.verifiedSkills().map(skill => skill.id),
+      }),
+      botCreator: (port, live) => createBotConnector({
+        store,
+        models: () => catalog.choices,
+        toolsets,
+        skills,
+        hasResources: botId => resources.has(botId),
+        changed: context.changed,
+        closed: () => closed,
+      }, port, live),
       ...(watches ? { watches: {
         options: watchOptions!, connected: () => watches.connected(), confirmable: () => watches.confirmable(),
         connector: port => watches.connector(port),
@@ -107,8 +125,6 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     await opened?.close();
     throw error;
   }
-  const toolsets = context.mcpToolsets;
-  const skills = context.skills;
   toolsets.bindPolicy({
     bots: () => store.bots(),
     active: () => conversation.activeToolsetUses(),
@@ -126,6 +142,11 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     hasResources: botId => resources.has(botId),
     deviceName: hostname().replace(/\.local$/i, ''),
     watchFacts: watchOptions ? () => watchOptions.facts() : undefined,
+    toolLabels: () => new Map([
+      ...toolsets.botToolsetIds().map(id => [id, id] as const),
+      ...context.productToolsets.rows.map(row => [row.id, row.label] as const),
+    ]),
+    skillLabels: () => new Map(skills.verifiedSkills().map(skill => [skill.id, skill.label] as const)),
   });
   // ADR-064 D6: each composer's model gets its facts from the runtime's own model list, read in the background
   // (the adapter caches it); until then a model shows no listed facts. A read that fails or finds the runtime signed
@@ -338,7 +359,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       },
       'bot.setAutonomy': async params => {
         const { botId, autonomy } = autonomyParams(params);
-        await conversation.bot.setBotAutonomy(botId, autonomy);
+        await conversation.setBotAutonomy(botId, autonomy);
         service.changed();
         return null;
       },
@@ -394,6 +415,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       },
     },
     close: async () => {
+      closed = true;
       unsubscribe();
       service.close();
       await widgets.close();

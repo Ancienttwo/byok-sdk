@@ -1,7 +1,6 @@
 import path from 'node:path';
-import { botRoutines, stateOf, threadFacts, ThreadError, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
+import { botRoutines, stateOf, threadFacts, ThreadError, type Autonomy, type CollaborationState, type MessageRef, type Turn, type TurnCancelResult, type WatchFacts } from '@byok-sdk/bot-collaboration/host-kit';
 import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
-import { RequiredSkillsSchema } from '@byok-sdk/protocol';
 import { buildReportEnvelope, REPORT_LAYOUT_SCHEMA_VERSION } from '@byok-sdk/protocol/report-layout';
 import type { ByokServer } from '@byok-sdk/server';
 import type { LedgerState } from '@byok-sdk/server/execution-core';
@@ -10,16 +9,17 @@ import type { BotResourceModelRefusal, BotSkillRefusal, BotToolsetRefusal } from
 import { BridgeError } from '../../bridge/protocol.ts';
 import { OWNER_PRINCIPAL, type Conversation } from '../k8/conversation.ts';
 import type { CheckBotSkills } from '../settings/skills-controller.ts';
-import { StoreConflictError, UserBotToolsetsSchema, WidgetActionInputError, type HostStore } from '../store/store.ts';
+import { StoreConflictError, WidgetActionInputError, type HostStore } from '../store/store.ts';
 import type { BotProfile, ReportRecord, TranscriptEntry, TurnRecord } from '../store/types.ts';
 import { compareNewestFirst, newestFirst, type ArtifactPlace } from '../threads/artifacts.ts';
 import type { PendingApprovals } from '../task-links.ts';
 import type { ConversationBrand, ModelChoice, RolePreset } from './catalog.ts';
+import { saveBotRecord, selectedSkills, selectedToolsets } from './create-bot.ts';
 import { DraftFollowers, type DraftTarget } from './drafts.ts';
 import { memoryFilePath, readMemoryFiles, readMemoryNote } from './memory.ts';
 import { forwardParts } from '../threads/forward.ts';
 import { threadReportParts } from '../threads/report.ts';
-import { cardActivity, cardItem } from './cards.ts';
+import { cardActivity, cardItem, type CardCatalogLabels } from './cards.ts';
 import { groupThreads, progressTurn, ThreadIndex } from '../threads/project.ts';
 import type { BoardView, BotMemory } from './types.ts';
 import {
@@ -45,20 +45,6 @@ const record = (params: unknown, method: string): Record<string, unknown> => {
   if (typeof params !== 'object' || params === null || Array.isArray(params)) throw new BridgeError('invalid_params', `${method} needs an object`);
   return params as Record<string, unknown>;
 };
-
-function selectedToolsets(input: unknown): readonly string[] {
-  if (Array.isArray(input) && input.length === 0) return [];
-  const result = UserBotToolsetsSchema.safeParse(input);
-  if (!result.success) throw new BridgeError('invalid_params', result.error.issues[0]!.message);
-  return result.data;
-}
-
-function selectedSkills(input: unknown): readonly string[] {
-  if (Array.isArray(input) && input.length === 0) return [];
-  const result = RequiredSkillsSchema.safeParse(input);
-  if (!result.success) throw new BridgeError('invalid_params', result.error.issues[0]!.message);
-  return result.data;
-}
 
 /** A K8 thread refusal (a closed thread, `main`, a budget) reaches the renderer with its stable code first. */
 async function threadCommand<T>(work: () => Promise<T> | T): Promise<T> {
@@ -100,6 +86,8 @@ export class ConversationService {
   readonly #deviceName: string;
   readonly #desktopQueueReason?: (threadId: string) => string | undefined;
   readonly #watchFacts?: () => WatchFacts;
+  readonly #toolLabels?: () => ReadonlyMap<string, string>;
+  readonly #skillLabels?: () => ReadonlyMap<string, string>;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -121,8 +109,14 @@ export class ConversationService {
     desktopQueueReason?: (threadId: string) => string | undefined;
     /** The same Host watch facts K8 reads (ADR-059 D7). */
     watchFacts?: () => WatchFacts;
+    /** Display labels for selectable toolsets, used to project `create_bot` confirmation cards. */
+    toolLabels?: () => ReadonlyMap<string, string>;
+    /** Display labels for verified skills, used to project `create_bot` confirmation cards. */
+    skillLabels?: () => ReadonlyMap<string, string>;
   }) {
     this.#watchFacts = options.watchFacts;
+    this.#toolLabels = options.toolLabels;
+    this.#skillLabels = options.skillLabels;
     this.#desktopQueueReason = options.desktopQueueReason;
     this.#hasResources = options.hasResources;
     this.#archived = options.archived;
@@ -225,6 +219,11 @@ export class ConversationService {
       for (const [key, emoji] of Object.entries(state.reactions)) {
         if (emoji.length > 0) reactions.set(key, [...emoji]);
       }
+      const cardLabels: CardCatalogLabels = {
+        models: new Map(this.#models().map(choice => [choice.id, choice.label])),
+        ...(this.#toolLabels ? { tools: this.#toolLabels() } : {}),
+        ...(this.#skillLabels ? { skills: this.#skillLabels() } : {}),
+      };
       view = conversationItems(thread, {
         entries: this.#store.transcript(thread.id), ended, open,
         widgets: this.#store.widgets(selected.id).filter(widget => widget.threadId === thread.id),
@@ -232,7 +231,7 @@ export class ConversationService {
         questions: Object.values(state.questions).filter(question => mine(question.turnId)),
         drafts: this.#drafts.drafts(), taskReasons, tasks, cards: index.cards(thread.id),
         confirmations: Object.values(state.cards).filter(card => mine(card.turnId))
-          .map(card => ({ turnId: card.turnId, item: cardItem(card) })),
+          .map(card => ({ turnId: card.turnId, item: cardItem(card, cardLabels) })),
         prompts: prompts([...ended.map(record => record.projection), ...open], index),
         forwardTargets: forwardTargets(index, thread.id, selected.id, listed),
         liveTurns: new Set(Object.keys(state.turns)),
@@ -262,40 +261,34 @@ export class ConversationService {
     };
     const selection = value.toolsets === undefined ? undefined : selectedToolsets(value.toolsets);
     const revision = selection === undefined ? undefined : text(value.toolsetsRevision, 'toolsetsRevision');
-    const prior = this.#store.roster().bots.find(bot => bot.id === profile.id);
-    const model = this.#models().find(choice => choice.id === profile.model);
-    const effective = selection ?? prior?.toolsets ?? [];
-    if (effective.length > 0 && model?.mcpToolsets !== true) {
-      return { ok: false, code: 'mcp_toolset_model_unsupported', message: `Model ${profile.model} does not support MCP toolsets` };
-    }
-    if (effective.length > 0 || revision !== undefined) {
-      const refusal = this.#checkToolsets(effective, revision);
-      if (refusal) return refusal;
-    }
     const skills = value.skills === undefined ? undefined : selectedSkills(value.skills);
     const skillsRevision = skills === undefined && value.skillsRevision === undefined
       ? undefined : text(value.skillsRevision, 'skillsRevision');
-    const effectiveSkills = skills ?? prior?.skills ?? [];
-    if (effectiveSkills.length > 0 && model?.skills !== true) {
-      return { ok: false, code: 'skill_model_unsupported', message: `Model ${profile.model} does not support skills` };
-    }
-    if (effectiveSkills.length > 0 || skillsRevision !== undefined) {
-      const refusal = checkSkills(effectiveSkills, skillsRevision);
-      if (refusal) return refusal;
-    }
-    if (prior && model?.resources !== true && this.#hasResources(profile.id)) {
-      return { ok: false, code: 'resource_model_unsupported', message: `Model ${profile.model} cannot use this Bot's folders and files` };
-    }
     if (value.dreaming !== undefined && typeof value.dreaming !== 'boolean') throw new BridgeError('invalid_params', 'dreaming must be a boolean');
-    const dreaming = value.dreaming ?? prior?.dreaming;
-    await this.#conversation.saveBot({
-      ...profile,
+    let autonomy: Autonomy | undefined;
+    if (value.autonomy !== undefined) {
+      if (value.autonomy !== 'auto' && value.autonomy !== 'observe') {
+        throw new BridgeError('invalid_params', 'autonomy must be auto or observe');
+      }
+      autonomy = value.autonomy;
+    }
+    return saveBotRecord({
+      conversation: this.#conversation,
+      store: this.#store,
+      models: this.#models,
+      checkToolsets: this.#checkToolsets,
+      checkSkills,
+      hasResources: this.#hasResources,
+      changed: () => this.changed(),
+    }, {
+      profile,
       ...(selection === undefined ? {} : { toolsets: selection }),
+      ...(revision === undefined ? {} : { toolsetsRevision: revision }),
       ...(skills === undefined ? {} : { skills }),
-      ...(dreaming === false ? { dreaming: false as const } : {}),
+      ...(skillsRevision === undefined ? {} : { skillsRevision }),
+      ...(value.dreaming === undefined ? {} : { dreaming: value.dreaming }),
+      ...(autonomy === undefined ? {} : { autonomy }),
     });
-    this.changed();
-    return null;
   }
 
   async archiveBot(params: unknown): Promise<null> {

@@ -1361,9 +1361,12 @@ connection `unsupported` is refused with `watch_topology_unsupported`.
   write operations that default to `ask` via the existing confirmation card
   (ADR-058 D1, ADR-059 D9). The `watch_create`, `watch_update`, `watch_pause`,
   `watch_resume` and `watch_remove` confirmable branches are K8's own. A Host
-  offer that names one is refused at construction. They are offered only while
-  the connection is `connected`, never on a watch or room Turn, and their draft
-  schemas come from `watchDraftSchemas`. When a Turn proposes one, K8 runs
+  offer that names one is refused at construction. Those watch branches and
+  Cloudflare-dependent Host branches are offered only while the connection is
+  `connected`, never on a watch or room Turn, and the watch draft schemas come
+  from `watchDraftSchemas`; non-watch Host confirmable branches (such as the
+  desktop Host's `create_bot`, #3021) remain offered on thread Turns regardless
+  of watch connectivity. When a Turn proposes one, K8 runs
   `checkWatchConfig`, refuses `watch_secret_missing:<name>` for a required
   `source.secrets` entry that is not `in_worker` (optional rotation
   `previousSecret` is not required), refuses `watch_push_fanout_limit` when
@@ -6465,15 +6468,19 @@ never holds the K8 pass ([ADR-058](adr/ADR-0058-external-effect-tools.md) D2, #2
   Turns frozen after it; a frozen schema never changes. A card claims its run
   deadline from the current offer, so a confirmed card whose action the offer
   no longer has fails with no start.
-- `BotOptions.draftChoices(botId)` (#2714) allows a Host to supply per-Bot
+- `BotOptions.draftChoices(botId)` (#2714, #3021) allows a Host to supply per-Bot
   dynamic string `enum` choices on top-level `confirmable_action` draft
   properties when a Turn's outcome schema freezes. A choice names an offered
-  action and a top-level string `enum` property with 1 to 8 distinct strings of
-  1 to 64 characters (`applyDraftChoices`); anything else is a Host error that
-  fails the pass. The frozen schema is composed with the choices, so a draft
-  over its 16 KiB cap is a Host error too, and a schema over budget blocks its
-  Turn with `schema_over_budget` as before. The hosted example passes no
-  choices.
+  action and either a top-level string `enum` property (replacing `enum`) or a
+  top-level `type: 'array'` property whose `items` is a string `enum`
+  (replacing `items.enum`; an empty list `[]` is allowed when the array has no
+  positive `minItems` and narrows it to `maxItems: 0`), with 1 to 16
+  (`DRAFT_CHOICE_VALUES_MAX`, or 0 to 16 for an optional-empty array) distinct
+  strings of 1 to 64 characters (`applyDraftChoices`); anything else is a Host
+  error that fails the pass. The frozen schema is composed with the choices, so
+  a draft over its 16 KiB cap is a Host error too, and a schema over budget
+  blocks its Turn with `schema_over_budget` as before. The hosted example passes
+  no choices.
 
 ## K8 Bot dreaming (#1475)
 

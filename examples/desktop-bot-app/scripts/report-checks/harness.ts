@@ -132,7 +132,7 @@ export async function createCheckBot(handlers: Handlers, engine: EngineId, tools
   const id = `check-${randomUUID()}`;
   const refused = await handlers['bot.save']({
     id, name: `Report check ${label}`, role: 'Research analyst', persona: 'Writes concise research reports from the data tools.',
-    model: ENGINES[engine].model, toolsets: [FIXTURE_TOOLSET_ID], toolsetsRevision,
+    model: ENGINES[engine].model, toolsets: [FIXTURE_TOOLSET_ID], toolsetsRevision, autonomy: 'auto',
   });
   if (refused !== null) throw new Error(`The check Bot was refused: ${refused.code}: ${refused.message}`);
   return id;

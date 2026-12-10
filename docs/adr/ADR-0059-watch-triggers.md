@@ -12,6 +12,7 @@ appliesTo:
 > **来源与追踪**：[#2710](https://github.com/Ancienttwo/byok-sdk/issues/2710)，总 issue [#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707) 阶段 5。
 > **承接**：[ADR-057](./ADR-0057-bot-threads.md)（线程、`threadStatus`、D8 的 routine 时间点模型不变）；[ADR-058](./ADR-0058-external-effect-tools.md)（#2709，外部操作工具）定 Cloudflare 接入与凭据边界（预装 `cf` CLI，默认经 `cf auth login --no-browser` 的 device-code 流程登录、无用户 API token，`Settings › Connectors › Cloudflare` 显示 `cf auth whoami`；数据源 API 密钥与 Worker admin key 经 custody 进程通过 `cf` 写成 Worker secret，不进 Host 内存与模型；写操作默认 `ask` 走现有确认卡；K8 connector 为 `start` + `settleCard` 两段）。本 ADR 引用它，不重复。
 > **修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）**：依据 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（R2c 及 Owner 2026-12-07 决定）支持命中 Turn 执行 `open_thread`，并将 Cloudflare 登录与写操作权限对齐 [ADR-058](./ADR-0058-external-effect-tools.md) 的 `cf` CLI 与单层权限模型；不设本地轮询。
+> **修订 2026-12-11（[#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)）**：澄清 D9 中「连接状态不是 `connected` 时不提供」仅约束 K8 的 `watch_*` 分支与依赖 Cloudflare 的 Host 分支；Host 自有的非 watch 分支（如桌面端的 `create_bot`）不受 watch 连接状态约束，可按 Host 规则在线程 Turn 持续提供。
 
 ## 1. 背景
 
@@ -153,7 +154,7 @@ appliesTo:
   - 连接状态：`none` | `connected` | `upgrade_needed` | `unsupported`。
   - 数据源目录摘要：id、单位、`cadence`、时段、参数，以及每个所需密钥的状态：`in_worker` | `in_custody` | `missing`。
   - 本 Bot 的 Watch：id、标题、版本、状态、条件摘要、最近状态读数。
-- **创建与改动属于写操作，默认 `ask`（使用现有确认卡）。** Host 在 offer 中声明 `watch_create`、`watch_update`、`watch_pause`、`watch_resume`、`watch_remove` 分支（draft schema 由 `@byok-sdk/protocol` 从目录和本 Bot 的 Watch id 生成）。连接状态不是 `connected` 时不提供这些分支。
+- **创建与改动属于写操作，默认 `ask`（使用现有确认卡）。** `watch_create`、`watch_update`、`watch_pause`、`watch_resume`、`watch_remove` 分支（draft schema 由 `@byok-sdk/protocol` 从目录和本 Bot 的 Watch id 生成）以及依赖 Cloudflare 的 Host 分支仅在连接状态为 `connected` 时提供；Host 自有的非 watch 确认卡分支（如桌面端用于创建 Bot 的 `create_bot`，[#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)）不受 watch 连接状态约束，可始终随 `confirmable_action` 提供。
 - **建卡时试跑。** Host 收到 `watch_create` 或 `watch_update` 后：
   1. 用 `checkWatchConfig` 校验并检查 Bot 的 Watch 上限；
   2. 用 `inbox key` 调用 `/v1/dry-run`。

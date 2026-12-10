@@ -36,6 +36,47 @@ describe('confirmation cards (DESIGN.md §26)', () => {
     expect(cardSubject(card('send_message', { text: 'hi' }))).toEqual({ kind: 'other', action: 'send_message', draft: { text: 'hi' } });
   });
 
+  it('projects a create_bot card into a Bot subject with live catalog labels and id fallbacks (#3021)', () => {
+    const draft = {
+      name: 'Researcher',
+      role: 'Reads papers',
+      persona: 'Concise with citations.',
+      model: 'claude',
+      tools: ['product-read', 'custom-mcp'],
+      skills: ['deep-research', 'unknown-skill'],
+      autonomy: 'observe',
+    };
+    const botCard = card('create_bot', draft);
+    const labels = {
+      models: new Map([['claude', 'Claude Code']]),
+      tools: new Map([['product-read', 'Product Data']]),
+      skills: new Map([['deep-research', 'Deep Research']]),
+    };
+    expect(cardSubject(botCard, labels)).toEqual({
+      kind: 'bot',
+      name: 'Researcher',
+      role: 'Reads papers',
+      persona: 'Concise with citations.',
+      model: { id: 'claude', label: 'Claude Code' },
+      tools: [
+        { id: 'product-read', label: 'Product Data' },
+        { id: 'custom-mcp', label: 'custom-mcp' },
+      ],
+      skills: [
+        { id: 'deep-research', label: 'Deep Research' },
+        { id: 'unknown-skill', label: 'unknown-skill' },
+      ],
+      autonomy: 'observe',
+    });
+    expect(cardItem(botCard, labels)).toMatchObject({
+      key: 'kc1', id: 'c1', phase: 'pending', undoability: 'unknown',
+      subject: { kind: 'bot', name: 'Researcher', model: { id: 'claude', label: 'Claude Code' }, autonomy: 'observe' },
+    });
+    expect(cardActivity(botCard)).toEqual({ subject: 'bot', target: 'Researcher' });
+    // Malformed create_bot draft falls through to other.
+    expect(cardSubject(card('create_bot', { name: '' }), labels)).toEqual({ kind: 'other', action: 'create_bot', draft: { name: '' } });
+  });
+
   it.each([
     ['watch_pause', 'paused', 'undoable'],
     ['watch_resume', 'active', 'undoable'],

@@ -10,12 +10,15 @@ import type { BotConnector, BotProfile, BotResource } from '../../host/store/typ
 import type { BridgeDomain } from '../domain.ts';
 
 /**
- * Params for `bot.save`: omitted optional fields (`preset`, `toolsets`, `skills`, `dreaming`) leave the Bot's stored
- * values unchanged on edit.
+ * Params for `bot.save`: omitted optional fields (`preset`, `toolsets`, `skills`, `dreaming`, `autonomy`) leave the
+ * Bot's stored values unchanged on edit. Creating a new Bot requires `autonomy` (`'auto'` or `'observe'`), applied in
+ * the same command with no implicit default.
  */
 export interface SaveBotParams extends Omit<BotProfile, 'dreaming'> {
   /** Absent leaves the saved value, `false` opts the Bot out of dreaming and `true` clears the opt-out. */
   readonly dreaming?: boolean;
+  /** Required when creating a new Bot; omitted on edit leaves the Bot's stored autonomy unchanged. */
+  readonly autonomy?: 'observe' | 'auto';
   /** Required when submitting a toolset selection, including an explicit empty selection. */
   readonly toolsetsRevision?: string;
   /** Required when submitting a skill selection, including an explicit empty selection. */

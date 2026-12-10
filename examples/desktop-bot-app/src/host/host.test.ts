@@ -215,7 +215,7 @@ describe('desktop Host composition', () => {
       const { handlers } = host.domains;
       await handlers['settings.setProviders']({ configuration: { coordinator: 'codex',
         overlays: { codex: { classification: { tier: 'fast', capabilities: ['coding'] } } } } });
-      const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex' };
+      const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex', autonomy: 'auto' as const };
       expect(await remote.call('bot.save', bot)).toEqual({ ok: true, result: null });
       const threadId = mainThreadId(bot.id);
       const params = { actionId: 'remote-send', botId: bot.id, threadId, text: 'Hello', source: 'local', origin: 'cloud' };
@@ -283,7 +283,7 @@ describe('desktop Host composition', () => {
       expect(attached).toHaveBeenCalledOnce();
       expect(events[0]).toMatchObject({ kind: 'state', state: { state: 'running' } });
       await expect(remote.call('board.view', { botId: null, threadId: null })).resolves.toMatchObject({ ok: true });
-      await host.domains.handlers['bot.save']({ id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi' });
+      await host.domains.handlers['bot.save']({ id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi', autonomy: 'auto' });
       expect(events).toContainEqual({ kind: 'changed', seq: expect.any(Number) });
       expect(detached).toHaveLength(1);
       closing = host.close();
@@ -400,7 +400,7 @@ describe('desktop Host composition', () => {
         compat: { supportsStore: false, supportsDeveloperRole: false, supportsUsageInStreaming: true, maxTokensField: 'max_tokens' } },
     }));
     await keys.close();
-    const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi:local' };
+    const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'pi:local', autonomy: 'auto' as const };
     await expect(second.domains.handlers['bot.save'](bot)).rejects.toThrow('Unavailable model: pi:local');
     await second.domains.handlers['keys.profilesChanged'](undefined);
     await second.domains.handlers['bot.save'](bot);
@@ -629,7 +629,7 @@ describe('desktop Host composition', () => {
       expect(await handlers['settings.toolsets'](undefined)).toEqual(before);
 
       const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
-      await expect(handlers['bot.save']({ ...writer, toolsets: ids, toolsetsRevision: before.revision })).resolves.toBeNull();
+      await expect(handlers['bot.save']({ ...writer, toolsets: ids, toolsetsRevision: before.revision, autonomy: 'auto' })).resolves.toBeNull();
       expect((await handlers['board.view']({ botId: writer.id, threadId: null })).bots).toMatchObject([{ id: writer.id, toolsets: ids }]);
     } finally {
       await host.close();
@@ -750,7 +750,7 @@ describe('desktop Host composition', () => {
       await Promise.race([running, host.then(() => { throw new Error('Host stopped before reaching running state'); })]);
       await daemon.mock.results[0]!.value.whenOpen({ signal: AbortSignal.timeout(5000) });
       expect(await call('settings.setProviders', PI_PROVIDER_CONFIG)).toMatchObject({ result: PI_PROVIDER_CONFIG });
-      expect(await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' })).toMatchObject({ result: null });
+      expect(await call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi', autonomy: 'auto' })).toMatchObject({ result: null });
       const opened = await call('thread.open', { requestId: 'widgets', botId: 'writer', title: 'Widgets', provider: 'pi' });
       expect(opened).toMatchObject({ result: { threadId: expect.any(String) } });
       const { threadId } = opened.result as { threadId: string };
@@ -812,7 +812,7 @@ describe('desktop Host composition', () => {
     const { client, daemon, close } = await openHostBridge(options());
     try {
       await daemon.whenOpen({ signal: AbortSignal.timeout(5000) });
-      await client.call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'claude' });
+      await client.call('bot.save', { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'claude', autonomy: 'auto' });
       const { threadId } = await client.call('thread.open', { requestId: 'gateway', botId: 'writer', title: 'Gateway' });
       await client.call('thread.send', { actionId: 'gateway-1', botId: 'writer', threadId, text: 'Draft a note' });
       await vi.waitFor(async () => {
@@ -1413,7 +1413,7 @@ describe('desktop Host composition', () => {
       await expect(client.call('settings.addSkillFolder', { id: 'file', path: entry, expectedRevision: before.revision }))
         .resolves.toMatchObject({ ok: false, code: 'unsupported_file_type' });
       const writer = { id: 'writer', name: 'Writer', role: 'Writes drafts', persona: 'Short answers.', model: 'pi' };
-      await expect(client.call('bot.save', { ...writer, skills: ['review'], skillsRevision: before.revision })).resolves.toBeNull();
+      await expect(client.call('bot.save', { ...writer, skills: ['review'], skillsRevision: before.revision, autonomy: 'auto' })).resolves.toBeNull();
       await rm(entry);
       const reload = await client.call('settings.reloadSkills', undefined);
       if (!reload.ok) throw new Error(reload.message);
@@ -2126,7 +2126,7 @@ describe('ADR-065 Host bridge', () => {
       await expect(handlers['settings.removeToolset']({ id, expectedRevision: registry.revision }))
         .resolves.toMatchObject({ ok: false, code: 'mcp_toolset_reserved_server' });
       await expect(handlers['bot.save']({ id: 'reader', name: 'Reader', role: 'Reads', persona: 'Read data', model: 'pi',
-        toolsets: [id], toolsetsRevision: (await handlers['settings.toolsets'](undefined)).revision })).resolves.toBeNull();
+        toolsets: [id], toolsetsRevision: (await handlers['settings.toolsets'](undefined)).revision, autonomy: 'auto' })).resolves.toBeNull();
     } finally {
       daemons.mockRestore();
       await host.close();
@@ -2200,7 +2200,7 @@ describe('ADR-065 Host bridge', () => {
       const { handlers } = host.domains;
       await handlers['settings.setProviders']({ configuration: { coordinator: 'codex',
         overlays: { codex: { classification: { tier: 'fast', capabilities: ['coding'] } } } } });
-      const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex' };
+      const bot = { id: 'writer', name: 'Writer', role: 'Writes', persona: 'Short.', model: 'codex', autonomy: 'auto' as const };
       await handlers['bot.save'](bot);
       const threadId = mainThreadId(bot.id);
       readView = async () => { latest = await handlers['board.view']({ botId: bot.id, threadId: null }); };
