@@ -1,7 +1,7 @@
 # Host upgrade to 0.52.0
 
-This checklist covers the upgrade from the published 0.51.0 release to the
-0.52.0 candidate. Hosts on an earlier release first follow the
+This checklist covers the upgrade from 0.51.0 to the published 0.52.0
+release. Hosts on an earlier release first follow the
 [0.51.0 checklist](host-upgrade-0.51.0.md) and its predecessors.
 
 0.52.0 keeps wire v9 and all SDK store formats unchanged (server databases,
@@ -13,7 +13,7 @@ from schema 14 to 15 (`bots.preset`) and the native bridge moves from 29 to 30
 (#2983); existing schema 14 desktop stores are refused unchanged and require
 **Start fresh**, which also clears the desktop device enrollment and unpairs
 any configured product account. All ten public `@byok-sdk/*` packages move
-together. The [upgrade manifest](../../packages/client/upgrade-manifest.json)
+together. The [archived upgrade manifest](../../packages/client/upgrade-history/0.51.0-0.52.0.json)
 records three breaking entries and one additive entry.
 
 ## Upgrade order
@@ -42,7 +42,7 @@ records three breaking entries and one additive entry.
    exit code `2` for the breaking entries in this release. On desktop, pair
    the device again and reconnect any product account unpaired by
    **Start fresh**. Resume traffic after verification passes. On failure,
-   stop the candidate and return to 0.51.0 on the retained stores (re-pairing
+   stop 0.52.0 and return to 0.51.0 on the retained stores (re-pairing
    a desktop whose enrollment was cleared).
 
 ## Desktop Host store schema 15 and bridge version 30 (#2983)
