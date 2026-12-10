@@ -665,11 +665,7 @@ export class WatchService {
       } catch {
         const remaining = deadline - this.#now();
         if (this.#closed || remaining <= 0) return false;
-        await new Promise<void>(resolve => {
-          const timer = setTimeout(resolve, Math.min(WORKER_READY_POLL_MS, remaining));
-          timer.unref?.();
-        });
-        if (this.#closed) return false;
+        await new Promise(resolve => setTimeout(resolve, Math.min(WORKER_READY_POLL_MS, remaining)));
       }
     }
   }

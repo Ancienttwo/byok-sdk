@@ -1185,6 +1185,7 @@
   "watch.account.which": "用哪個 Cloudflare 帳號來跑提醒？",
   "watch.connect.interrupted": "上次設定沒做完，你的 Cloudflare 裡可能留下了一個叫 %{name} 的 Worker。看到就刪掉它，然後清除這條再重新連接。",
   "watch.connect.interruptedClear": "清除，重新開始",
+  "watch.connect.takingEffect": "正在部署並等待生效，最多約 1 分鐘…",
   "watch.connection.connected": "已連接",
   "watch.connection.upgrade_needed": "需要更新",
   "watch.disclaimer": "用量按 Cloudflare 公佈的免費額度估算，沒有實測，Cloudflare 可能調整。真正的限制是每次執行 10 毫秒 CPU 和 50 個外部請求，以及每天 10 萬次 Durable Object 行寫入和 10 萬次請求。超出免費額度後 Cloudflare 停止服務，監察暫停到每天 00:00 UTC（香港時間 08:00）重置；已在等待的命中不會遺失。是否付費訂閱 Cloudflare 由你決定，也可以降低頻率或減少監察。",

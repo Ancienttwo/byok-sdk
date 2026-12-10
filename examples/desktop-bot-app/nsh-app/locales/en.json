@@ -1185,6 +1185,7 @@
   "watch.account.which": "Which Cloudflare account should run the alerts?",
   "watch.connect.interrupted": "Setting up didn't finish, so a Worker named %{name} may be left in your Cloudflare account. Delete it there if you see it, then clear this to start again.",
   "watch.connect.interruptedClear": "Clear and start again",
+  "watch.connect.takingEffect": "Setting up your Worker. This can take up to a minute…",
   "watch.connection.connected": "Connected",
   "watch.connection.upgrade_needed": "Update needed",
   "watch.disclaimer": "Usage is estimated from Cloudflare's published free tier, not measured, and Cloudflare may change it. The real limits are 10 ms of CPU and 50 outside requests per run, and 100,000 Durable Object row writes and 100,000 requests a day. Past the free tier Cloudflare stops serving and watches pause until the daily reset at 00:00 UTC (08:00 Hong Kong time); hits already waiting are kept. Whether to pay for Cloudflare is your choice; you can also check less often or keep fewer watches.",

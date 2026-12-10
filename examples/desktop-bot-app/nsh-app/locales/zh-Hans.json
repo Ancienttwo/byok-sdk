@@ -1185,6 +1185,7 @@
   "watch.account.which": "用哪个 Cloudflare 账号来跑提醒？",
   "watch.connect.interrupted": "上次设置没做完，你的 Cloudflare 里可能留下了一个叫 %{name} 的 Worker。看到就删掉它，然后清除这条再重新连接。",
   "watch.connect.interruptedClear": "清除，重新开始",
+  "watch.connect.takingEffect": "正在部署并等待生效，最多约 1 分钟…",
   "watch.connection.connected": "已连接",
   "watch.connection.upgrade_needed": "需要更新",
   "watch.disclaimer": "用量按 Cloudflare 公布的免费额度估算，没有实测，Cloudflare 可能调整。真正的限制是每次运行 10 毫秒 CPU 和 50 个外部请求，以及每天 10 万次 Durable Object 行写入和 10 万次请求。超出免费额度后 Cloudflare 停止服务，监察暂停到每天 00:00 UTC（香港时间 08:00）重置；已在等待的命中不会丢。是否付费订阅 Cloudflare 由你决定，也可以降低频率或减少监察。",
