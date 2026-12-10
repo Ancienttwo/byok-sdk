@@ -98,8 +98,6 @@ const botSettingsSectionSignal = signal<BotSettingsSection>("profile");
 const memoryTabSignal = signal<{ readonly botId: string | null; readonly view: MemoryTabView } | null>(null);
 /** The toolset shown in Settings › MCP's detail pane; null shows the first one the registry lists. */
 const settingsToolsetSignal = signal<string | null>(null);
-/** The connector shown in Settings › Connections' detail pane; null shows the first one listed. */
-const settingsConnectionSignal = signal<ConnectionId | null>(null);
 /** The open Technical details disclosures of the settings pages, by key (`device`, `agent:<id>`, `mcp:<id>`). */
 const settingsDetailsSignal = signal<ReadonlySet<string>>(new Set());
 const windowWidthSignal = signal(0);
@@ -1686,25 +1684,6 @@ export const settingsToolset = () => settingsToolsetSignal();
 /** Shows toolset `id` in Settings › MCP's detail pane. */
 export function selectSettingsToolset(id: string | null): void {
   settingsToolsetSignal.set(id);
-}
-
-/** A connector of Settings › Connections (#2993): Cloudflare, the product account, other apps on this computer. */
-export type ConnectionId = "cloudflare" | "account";
-
-/** The connector Settings › Connections shows in its detail pane, or null for the first one listed. */
-export const settingsConnection = () => settingsConnectionSignal();
-
-/** Shows connector `id` in Settings › Connections' detail pane. */
-export function selectSettingsConnection(id: ConnectionId | null): void {
-  settingsConnectionSignal.set(id);
-}
-
-/** Opens Settings › Connections on connector `id` (`settings/connections/<id>`), as another screen links to it. */
-export function openConnection(id: ConnectionId): void {
-  batch(() => {
-    settingsConnectionSignal.set(id);
-    openSettings("connectors");
-  });
 }
 
 /** Whether the Technical details disclosure `key` of a settings page is open; it stays open across page switches. */

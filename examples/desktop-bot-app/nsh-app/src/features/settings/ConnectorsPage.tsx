@@ -5,8 +5,8 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import { openAllowedExternalUrl } from "../../links.ts";
 import { botName, clearWatchAuth, hostReady, reloadWatchView, watchAuth, watchView } from "../../store.ts";
 import { CLOUDFLARE_LINK_ORIGINS, type WatchRowView, type WatchView } from "../../../../src/bridge/domains/watch.ts";
-import { Alert, AlertTitle, Badge, Button, Icon, Input, QrCode, Select, Spinner } from "../../ui/index.ts";
-import { ErrorText, Section } from "./SettingsLayout.tsx";
+import { Alert, AlertTitle, Badge, Button, DropdownMenu, DropdownMenuItem, Icon, Input, QrCode, Select, Spinner } from "../../ui/index.ts";
+import { ErrorText } from "./SettingsLayout.tsx";
 import { CopyButton } from "../../components/copy-button.tsx";
 import { loadWatchImpactTranslations } from "./watchImpactCopy.ts";
 
@@ -108,9 +108,9 @@ export function ConnectorsPage() {
       </If>
       <If when={watchView()}>
         {(view) => (
-          <Section testID="watches-section" title={t("connectors.cloudflareTitle")} kind="bare">
+          <View testID="watches-section">
             <WatchesBody view={view()} />
-          </Section>
+          </View>
         )}
       </If>
     </View>
@@ -124,6 +124,8 @@ const failure = signal<string | null>(null);
 const connectAfterSignIn = signal(false);
 /** A first connect deploys the Worker and waits until Cloudflare serves its keys, which can take most of a minute. */
 const connecting = signal(false);
+/** The owner picked Disconnect in the ⋯ menu: the row's body asks once more before the Worker goes. */
+const confirmingDisconnect = signal(false);
 
 async function run(work: () => Promise<unknown>): Promise<void> {
   if (busy()) return;
@@ -243,7 +245,7 @@ function CloudflareRow(props: { view: WatchView; connected: Connected | null }) 
         <Text class="text-sm font-semibold text-primary-foreground">CF</Text>
       </View>
       <View class="flex-1 min-w-0 gap-0.5">
-        <Text class="text-sm font-medium text-foreground">Cloudflare</Text>
+        <Text class="text-sm font-medium text-foreground">{t("connectors.cloudflareTitle")}</Text>
         <Text testID="watches-cloudflare-description" class="text-xs text-muted-foreground">{description()}</Text>
       </View>
       <If when={auth().status === "cli_missing"}>
@@ -268,6 +270,25 @@ function CloudflareRow(props: { view: WatchView; connected: Connected | null }) 
                 {t("watch.row.signInAgain")}
               </Button>
             </If>
+            <DropdownMenu
+              testID="watches-menu"
+              align="end"
+              trigger={
+                <Button variant="ghost" testID="watches-more" size="icon-sm" loading={busy()} accessibilityLabel={t("watch.more")}>
+                  <Icon name="ellipsis" />
+                </Button>
+              }
+            >
+              <DropdownMenuItem testID="watches-refresh" icon="refresh-cw" disabled={busy()} onSelect={() => void run(() => bridge.call("watch.refresh", undefined))}>
+                {t("watch.refresh")}
+              </DropdownMenuItem>
+              <DropdownMenuItem testID="watches-rotate" icon="key-round" disabled={busy()} onSelect={() => void run(() => bridge.call("watch.rotateInboxKey", undefined))}>
+                {t("watch.rotate")}
+              </DropdownMenuItem>
+              <DropdownMenuItem testID="watches-disconnect" icon="power" variant="destructive" disabled={busy()} onSelect={() => confirmingDisconnect.set(true)}>
+                {t("watch.disconnect")}
+              </DropdownMenuItem>
+            </DropdownMenu>
           </View>
         )}
       </If>
@@ -368,7 +389,6 @@ function InterruptedNotice(props: { scriptName: string; workers: string }) {
 
 /** Connected: an update when the Worker runs another template, data keys, the watches, usage, and Disconnect. */
 function ConnectedBody(props: { view: WatchView; connection: Connected }) {
-  const confirmingDisconnect = signal(false);
   return (
     <View class="gap-4 pl-14">
       <If when={props.connection.state === "upgrade_needed"}>
@@ -395,37 +415,23 @@ function ConnectedBody(props: { view: WatchView; connection: Connected }) {
           <AlertTitle>{t("watch.usage.warn")}</AlertTitle>
         </Alert>
       </If>
-      <View class="flex-row flex-wrap gap-2">
-        <Button testID="watches-refresh" variant="ghost" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.refresh", undefined))}>
-          {t("watch.refresh")}
-        </Button>
-        <Button testID="watches-rotate" variant="ghost" size="sm" loading={busy()} onPress={() => void run(() => bridge.call("watch.rotateInboxKey", undefined))}>
-          {t("watch.rotate")}
-        </Button>
-        <If
-          when={confirmingDisconnect()}
-          else={
-            <Button testID="watches-disconnect" variant="ghost" size="sm" onPress={() => confirmingDisconnect.set(true)}>
-              {t("watch.disconnect")}
-            </Button>
-          }
-        >
-          <Button
-            testID="watches-disconnect-confirm"
-            variant="destructive"
-            size="sm"
-            loading={busy()}
-            onPress={() => void run(() => bridge.call("watch.disconnect", undefined)).then(() => confirmingDisconnect.set(false))}
-          >
-            {t("watch.disconnectConfirm")}
-          </Button>
-        </If>
-      </View>
       <If when={confirmingDisconnect()}>
-        <View testID="watches-disconnect-detail" class="gap-1.5">
-          <Text class="text-xs text-muted-foreground">{t("watch.disconnectDetail")}</Text>
-          <View class="flex-row">
-            <Button testID="watches-disconnect-open" variant="outline" size="sm" onPress={() => void openCloudflare(props.view.links.workers)}>
+        <View testID="watches-disconnect-detail" role="alert" class="gap-2">
+          <Text class="text-sm text-foreground">{t("watch.disconnectDetail")}</Text>
+          <View class="flex-row flex-wrap items-center gap-2">
+            <Button
+              testID="watches-disconnect-confirm"
+              variant="destructive"
+              size="sm"
+              loading={busy()}
+              onPress={() => void run(() => bridge.call("watch.disconnect", undefined)).then(() => confirmingDisconnect.set(false))}
+            >
+              {t("watch.disconnectConfirm")}
+            </Button>
+            <Button testID="watches-disconnect-cancel" variant="ghost" size="sm" disabled={busy()} onPress={() => confirmingDisconnect.set(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button testID="watches-disconnect-open" variant="ghost" size="sm" onPress={() => void openCloudflare(props.view.links.workers)}>
               <Icon name="external-link" />
               {t("watch.openWorkers")}
             </Button>

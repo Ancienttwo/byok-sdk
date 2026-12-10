@@ -10,12 +10,14 @@ import {
   AlertTitle,
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuItem,
   Icon,
   QrCode,
   showAlertDialog,
 } from "../../ui/index.ts";
 import { CopyButton } from "../../components/index.ts";
-import { ErrorText, Section } from "./SettingsLayout.tsx";
+import { ErrorText } from "./SettingsLayout.tsx";
 
 type AccountStatus = ProductAccountView["status"];
 type Refusal = { readonly ok: false; readonly code: string; readonly message: string };
@@ -55,21 +57,84 @@ const RELAY_BADGE = {
 } as const;
 
 /**
- * The product account sign-in card (ADR-065 D2), shared between Settings › Connections and the optional first-run
- * sign-in step.
+ * The product account (ADR-065 D2) as one flat row, like Cloudflare's: its mark, name and state, then what the state
+ * needs below it; once connected, Check again and Sign out sit in the row's ⋯ menu. Shared between Settings ›
+ * Connections and the optional first-run sign-in step.
  */
 export function AccountSection(props: { account: ProductAccountView }) {
   const label = () => props.account.label;
   const status = () => props.account.status;
+  const connected = () => (status().state === "connected" ? (status() as Extract<AccountStatus, { state: "connected" }>) : null);
+  const description = () => {
+    const current = connected();
+    if (current !== null) {
+      const paired = current.deviceLabel === undefined
+        ? t("connect.account.paired", { date: formatDate(current.pairedAt) })
+        : t("connect.account.pairedAs", { device: current.deviceLabel, date: formatDate(current.pairedAt) });
+      return `${current.accountLabel ?? t("connect.account.signedIn")} · ${paired}`;
+    }
+    return status().state === "disconnected" ? t("connect.account.benefit", { product: label() }) : null;
+  };
   return (
-    <Section testID="connect-account" title={t("connect.account.title", { product: label() })} kind="card">
-      <View class="gap-3">
+    <View testID="connect-account" class="gap-1">
+      <View class="flex-row items-center gap-3 py-3">
+        <View accessibilityElementsHidden class="size-10 items-center justify-center rounded-lg bg-primary">
+          <Text class="text-sm font-semibold text-primary-foreground">{label().slice(0, 1).toUpperCase()}</Text>
+        </View>
+        <View class="flex-1 min-w-0 gap-0.5">
+          <Text class="text-sm font-medium text-foreground">{t("connect.account.title", { product: label() })}</Text>
+          <If when={description()}>
+            {(text) => <Text testID="connect-account-description" class="text-xs text-muted-foreground">{text()}</Text>}
+          </If>
+        </View>
+        <If when={connected()}>
+          {(current) => (
+            <View class="flex-row items-center gap-2">
+              <Badge
+                testID="connect-account-relay"
+                variant={RELAY_BADGE[current().relayState]}
+                accessibilityLabel={t(`connect.relay.${current().relayState}`)}
+              >
+                {t(`connect.relay.${current().relayState}`)}
+              </Badge>
+              <DropdownMenu
+                testID="connect-account-menu"
+                align="end"
+                trigger={
+                  <Button
+                    variant="ghost"
+                    testID="connect-account-more"
+                    size="icon-sm"
+                    loading={accountCommand.busy()}
+                    accessibilityLabel={t("connect.account.more", { product: label() })}
+                  >
+                    <Icon name="ellipsis" />
+                  </Button>
+                }
+              >
+                <DropdownMenuItem
+                  testID="connect-account-refresh"
+                  icon="refresh-cw"
+                  disabled={accountCommand.busy()}
+                  onSelect={() => void accountCommand.run(() => bridge.call("connect.accountRefresh", undefined))}
+                >
+                  {t("common.checkAgain")}
+                </DropdownMenuItem>
+                <DropdownMenuItem testID="connect-account-sign-out" icon="power" variant="destructive" disabled={accountCommand.busy()} onSelect={() => void signOut(label())}>
+                  {t("connect.account.signOut")}
+                </DropdownMenuItem>
+              </DropdownMenu>
+            </View>
+          )}
+        </If>
+      </View>
+      <View class="gap-3 pl-14">
         <AccountBody label={label()} status={status()} />
         <If when={accountCommand.error()}>
           {(message) => <ErrorText testID="connect-account-error" message={message()} />}
         </If>
       </View>
-    </Section>
+    </View>
   );
 }
 
@@ -80,7 +145,6 @@ function AccountBody(props: { label: string; status: AccountStatus }) {
       <If when={props.status.state === "disconnected" ? props.status : null}>
         {(state) => (
           <View testID="connect-account-disconnected" class="gap-3">
-            <Text class="text-sm text-muted-foreground">{t("connect.account.benefit", { product: props.label })}</Text>
             <If when={state().lastError}>
               {(error) => (
                 <Alert variant="destructive" testID="connect-account-last-error">
@@ -103,23 +167,6 @@ function AccountBody(props: { label: string; status: AccountStatus }) {
       <If when={props.status.state === "connected" ? props.status : null}>
         {(state) => (
           <View testID="connect-account-connected" class="gap-3">
-            <View class="flex-row flex-wrap items-center gap-2">
-              <Text class="flex-1 min-w-40 text-sm font-medium text-foreground">
-                {state().accountLabel ?? t("connect.account.signedIn")}
-              </Text>
-              <Badge
-                testID="connect-account-relay"
-                variant={RELAY_BADGE[state().relayState]}
-                accessibilityLabel={t(`connect.relay.${state().relayState}`)}
-              >
-                {t(`connect.relay.${state().relayState}`)}
-              </Badge>
-            </View>
-            <Text class="text-xs text-muted-foreground">
-              {state().deviceLabel === undefined
-                ? t("connect.account.paired", { date: formatDate(state().pairedAt) })
-                : t("connect.account.pairedAs", { device: state().deviceLabel ?? "", date: formatDate(state().pairedAt) })}
-            </Text>
             <Text class="text-xs text-muted-foreground">{t("connect.account.cloudRules", { product: props.label })}</Text>
             <If when={state().lastError}>
               {(error) => (
@@ -129,20 +176,6 @@ function AccountBody(props: { label: string; status: AccountStatus }) {
                 </Alert>
               )}
             </If>
-            <View class="flex-row flex-wrap gap-2">
-              <Button
-                testID="connect-account-refresh"
-                variant="outline"
-                size="sm"
-                loading={accountCommand.busy()}
-                onPress={() => void accountCommand.run(() => bridge.call("connect.accountRefresh", undefined))}
-              >
-                {t("common.checkAgain")}
-              </Button>
-              <Button testID="connect-account-sign-out" variant="ghost" size="sm" disabled={accountCommand.busy()} onPress={() => void signOut(props.label)}>
-                {t("connect.account.signOut")}
-              </Button>
-            </View>
           </View>
         )}
       </If>

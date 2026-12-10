@@ -1,7 +1,7 @@
 import { cleanup, type JSX, Text, View, type ViewRef } from "nsh";
 import brand from "../../../../brand.config.ts";
 import type { SkillBot, SkillsLibraryView, SkillsMutationResult } from "../../../../src/host/settings/types.ts";
-import { t } from "../../i18n.ts";
+import { formattingLocale, t } from "../../i18n.ts";
 import { PageIntro, Section, settingsLook, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
 import { Badge, type BadgeVariant, Button, Card, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, FieldLabel, Icon, Input, Spinner, cn } from "../../ui/index.ts";
 
@@ -178,33 +178,15 @@ function SkillRow(props: {
   );
 }
 
-function AgentsSection(props: Pick<SkillsPanelProps, "agents">) {
+/** One quiet line naming the AIs that can't use Bot skills yet; nothing when every AI can. */
+function AgentsNote(props: Pick<SkillsPanelProps, "agents">) {
+  const cant = () => props.agents.filter((agent) => !agent.takesBotSkills).map(({ name }) => name);
   return (
-    <Section
-      testID="skills-agents"
-      kind="bare"
-      title={t("skills.agentsTitle")}
-      help={[t("skills.agentsNote"), t("skills.agentsHelp", { product: brand.productName })]}
-    >
-      <View role="list" accessibilityLabel={t("skills.agentsTitle")} class={settingsLook.group}>
-        <Each of={props.agents} key={(agent) => agent.id}>
-          {(agent) => (
-            <View testID={`skills-agent-${agent().id}`} class={cn("flex-row items-center", settingsLook.row)}>
-              <Text class="flex-1 min-w-0 text-sm text-foreground">{agent().name}</Text>
-              <View class="shrink-0">
-                <Badge
-                  variant="outline"
-                  accessibilityLabel={t(agent().takesBotSkills ? "skills.agentSupported" : "skills.agentUnsupported")}
-                >
-                  {agent().takesBotSkills ? "✓" : "–"}
-                  {t(agent().takesBotSkills ? "skills.agentSupported" : "skills.agentUnsupported")}
-                </Badge>
-              </View>
-            </View>
-          )}
-        </Each>
-      </View>
-    </Section>
+    <If when={cant().length > 0}>
+      <Text testID="skills-agents" class="text-xs text-muted-foreground">
+        {t("skills.agentsCant", { names: new Intl.ListFormat(formattingLocale(), { style: "short", type: "conjunction" }).format(cant()) })}
+      </Text>
+    </If>
   );
 }
 
@@ -245,7 +227,7 @@ function AddDraft(props: Pick<SkillsPanelProps, "running" | "onAddIdChange" | "o
 }
 
 /**
- * Settings › Tools library (Settings-Skills board): the skills library, then which AIs can use Bot skills. The owner reads
+ * Settings › Tools library (Settings-Skills board): the catalog, the added skills, then the AIs that can't use them yet. The owner reads
  * the library, runs the actions and keeps their state, and calls `loadSkillsTranslations()` first. The panel keeps no
  * state. Folders and packs share one Library; the desktop serves no packs, so a pack shows only once one is saved
  * (joint decision 7335695882). A skill's check result stays under its Technical details.
@@ -340,7 +322,7 @@ export function SkillsPanel(props: SkillsPanelProps) {
           </If>
         </Section>
       </If>
-      <AgentsSection agents={props.agents} />
+      <AgentsNote agents={props.agents} />
       <Dialog
         testID="skills-remove-dialog"
         role="alertdialog"

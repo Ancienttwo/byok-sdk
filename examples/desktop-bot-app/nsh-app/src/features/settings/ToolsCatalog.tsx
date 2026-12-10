@@ -13,9 +13,6 @@ const INSTALL_POLL_MS = 1000;
 /** How long an entry counts as new on the 新上架 shelf. */
 export const NEW_FOR_DAYS = 30;
 
-type Filter = "all" | "added" | "notAdded";
-const FILTERS: readonly Filter[] = ["all", "added", "notAdded"];
-
 const CATEGORY_ICON: Readonly<Record<CatalogCategory, IconName>> = {
   docs: "file-text",
   data: "layout-grid",
@@ -148,61 +145,11 @@ export function isNew(entry: CatalogEntryView, now: number): boolean {
   return Number.isFinite(added) && now - added <= NEW_FOR_DAYS * 86_400_000;
 }
 
-/** A small drawing of what the entry works on, so a shelf reads at a glance (board P-Tools). Decorative. */
-function Preview(props: { category: CatalogCategory }) {
-  const line = "h-1.5 rounded-full bg-muted-foreground/25";
+/** The entry's category as an icon tile beside its name, so a shelf reads at a glance (settings review 2026-12-10). */
+function CategoryTile(props: { category: CatalogCategory }) {
   return (
-    <View accessibilityElementsHidden class="h-20 items-center justify-end bg-muted px-5 pt-3">
-      <View class="w-full flex-1 rounded-t-lg border border-b-0 border-border bg-card px-4 pt-3 gap-2">
-        {props.category === "design" ? (
-          <View class="flex-row gap-2 pt-1">
-            <View class="size-6 rounded-full bg-primary" />
-            <View class="size-6 rounded-full bg-success" />
-            <View class="size-6 rounded-full bg-warning" />
-            <View class="size-6 rounded-full bg-muted-foreground/40" />
-          </View>
-        ) : props.category === "data" ? (
-          <View class="gap-1 pt-0.5">
-            <Each of={[0, 1, 2]} key={(row) => row}>
-              {(row) => (
-                <View class="flex-row gap-1">
-                  <Each of={[0, 1, 2, 3]} key={(cell) => cell}>
-                    {(cell) => (
-                      <View class={cn("h-3 flex-1 rounded-sm", row() === 0 ? "bg-primary/40" : cell() === 3 ? "bg-success/40" : "bg-muted-foreground/20")} />
-                    )}
-                  </Each>
-                </View>
-              )}
-            </Each>
-          </View>
-        ) : props.category === "writing" ? (
-          <View class="gap-2">
-            <View class="h-2 w-3/5 rounded-full bg-foreground/60" />
-            <View class={cn(line, "w-full")} />
-            <View class={cn(line, "w-4/5")} />
-            <View class="flex-row gap-1.5">
-              <View class="h-1.5 w-8 rounded-full bg-primary/60" />
-              <View class="h-1.5 w-10 rounded-full bg-primary/60" />
-            </View>
-          </View>
-        ) : props.category === "calendar" ? (
-          <View class="gap-2">
-            <View class="flex-row items-center gap-2">
-              <View class="size-4 rounded-full bg-primary/50" />
-              <View class="h-2 w-2/5 rounded-full bg-foreground/60" />
-            </View>
-            <View class={cn(line, "w-full")} />
-            <View class={cn(line, "w-3/4")} />
-          </View>
-        ) : (
-          <View class="gap-2">
-            <View class="h-2 w-1/2 rounded-full bg-foreground/60" />
-            <View class={cn(line, "w-full")} />
-            <View class={cn(line, "w-full")} />
-            <View class={cn(line, "w-2/3")} />
-          </View>
-        )}
-      </View>
+    <View accessibilityElementsHidden class="size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+      <Icon name={CATEGORY_ICON[props.category]} class="size-5 text-primary" />
     </View>
   );
 }
@@ -223,24 +170,24 @@ function EntryCard(props: {
   const failed = () => (props.entry.progress?.state === "failed" && props.entry.progress.error !== "cancelled" ? props.entry.progress.error : undefined);
   return (
     <View testID={`tools-catalog-${id()}`} class="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
-      <Preview category={props.entry.category} />
-      <View class="flex-1 gap-1.5 p-4">
-        <View class="flex-row items-center gap-1.5">
-          <Text role="header" accessibilityLevel={3} class="min-w-0 shrink text-sm font-semibold text-foreground line-clamp-2">
-            {title(props.entry)}
-          </Text>
-          <If when={props.entry.verified}>
-            <Icon name="badge-check" class="size-4 text-link" accessibilityLabel={t("tools.catalog.verified")} />
-          </If>
+      <View class="flex-1 gap-2 p-4">
+        <View class="flex-row items-center gap-3">
+          <CategoryTile category={props.entry.category} />
+          <View class="min-w-0 flex-1 gap-0.5">
+            <View class="flex-row items-center gap-1.5">
+              <Text role="header" accessibilityLevel={3} class="min-w-0 shrink text-sm font-semibold text-foreground line-clamp-1">
+                {title(props.entry)}
+              </Text>
+              <If when={props.entry.verified}>
+                <Icon name="badge-check" class="size-4 text-link" accessibilityLabel={t("tools.catalog.verified")} />
+              </If>
+            </View>
+            <Text class="text-xs text-muted-foreground">{publisher(props.entry)}</Text>
+          </View>
         </View>
-        <Text class="text-xs text-muted-foreground">{publisher(props.entry)}</Text>
-        <Text class="text-sm text-foreground line-clamp-2">{description(props.entry)}</Text>
-        {/* The action wraps under the tag when the card is narrow, never clipped (#2994). */}
-        <View class="mt-2 flex-row flex-wrap items-center justify-between gap-2">
-          <Badge variant="secondary">
-            <Icon name={CATEGORY_ICON[props.entry.category]} />
-            {t(`tools.catalog.category.${props.entry.category}`)}
-          </Badge>
+        <Text class="text-sm text-muted-foreground line-clamp-2">{description(props.entry)}</Text>
+        {/* The action sits at the card's end and wraps when the card is narrow, never clipped (#2994). */}
+        <View class="mt-1 flex-row flex-wrap items-center justify-end gap-2">
           <If
             when={!running()}
             else={
@@ -371,9 +318,9 @@ function refusalText(code: string, message: string): string {
 
 /**
  * Settings › Tools: the catalog this repository maintains (#2896, board P-Tools; owner 2026-12-08: our own catalog, no
- * made-up user counts). All / Added / Not added, a search over titles, descriptions and publishers, and category chips
- * for the categories the catalog has. With no filter it shows the 精选 shelf and the 新上架 shelf (entries from the last
- * {@link NEW_FOR_DAYS} days that are not featured); any filter shows one grid of what matches. Add downloads the entry,
+ * made-up user counts). A search over titles, descriptions and publishers, and category chips for the categories the
+ * catalog has. With neither it shows the 精选 shelf and the 新上架 shelf (entries from the last {@link NEW_FOR_DAYS} days
+ * that are not featured); a search or a chip shows one grid of what matches. Add downloads the entry,
  * checks it against the catalog and adds it to the skill library; a Bot then turns it on in its own settings. The owner
  * passes the library's revision, so a change made in the library below reads the catalog again.
  */
@@ -397,7 +344,6 @@ export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => 
   // Cards whose install finished here and added the skill: they say so until the page closes.
   const justAdded = signal<ReadonlySet<string>>(new Set());
   let installing = new Set<string>();
-  const filter = signal<Filter>("all");
   const category = signal<CatalogCategory | null>(null);
   const query = signal("");
   const adding = signal<string | null>(null);
@@ -422,18 +368,15 @@ export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => 
     }
   });
   const categories = computed(() => CATEGORY_ORDER.filter((value) => entries().some((entry) => entry.category === value)));
-  const addedCount = () => entries().filter((entry) => entry.status === "added").length;
   const matches = computed(() => {
     const words = query().trim().toLocaleLowerCase();
     return entries().filter((entry) => {
-      if (filter() === "added" && entry.status !== "added") return false;
-      if (filter() === "notAdded" && entry.status === "added") return false;
       if (category() !== null && entry.category !== category()) return false;
       if (words === "") return true;
       return [title(entry), description(entry), publisher(entry)].some((text) => text.toLocaleLowerCase().includes(words));
     });
   });
-  const browsing = () => filter() === "all" && category() === null && query().trim() === "";
+  const browsing = () => category() === null && query().trim() === "";
   const now = () => props.now?.() ?? Date.now();
   const featured = () => entries().filter((entry) => entry.featured);
   const fresh = () => entries().filter((entry) => !entry.featured && isNew(entry, now()));
@@ -494,23 +437,6 @@ export function ToolsCatalog(props: { libraryRevision?: string; onAdded?: () => 
     <If when={entries().length > 0 || catalog.loading() || catalog.error() !== undefined}>
       <View testID="tools-catalog" class="gap-5">
         <View class="flex-row flex-wrap items-center gap-3">
-          <View role="group" accessibilityLabel={t("tools.catalog.filter")} class="flex-row items-center gap-1 rounded-lg bg-muted p-1">
-            <Each of={FILTERS} key={(value) => value}>
-              {(value) => (
-                <Button
-                  testID={`tools-catalog-filter-${value()}`}
-                  size="xs"
-                  variant={filter() === value() ? "outline" : "ghost"}
-                  selected={filter() === value()}
-                  onPress={() => filter.set(value())}
-                >
-                  {value() === "added" && addedCount() > 0
-                    ? t("tools.catalog.filter.addedCount", { count: formatNumber(addedCount()) })
-                    : t(`tools.catalog.filter.${value()}`)}
-                </Button>
-              )}
-            </Each>
-          </View>
           <Input
             testID="tools-catalog-search"
             class="flex-1 min-w-56"
