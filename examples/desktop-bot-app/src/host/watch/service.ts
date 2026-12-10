@@ -36,6 +36,12 @@ export const CLOUDFLARE_PUT_SECRET = 'cloudflare_put_secret';
 const CONNECT_OUTCOME_UNKNOWN: ReadonlySet<string> = new Set(['connect_incomplete', 'custody_timeout', 'custody_exited', 'custody_failed']);
 
 export const CLOUDFLARE_RUN_DEADLINE_MS = 120_000;
+/**
+ * A brand-new workers.dev Worker answers `503 not_configured` while its two secrets propagate (~25 s). Wait here in
+ * the Host rather than in custody, which runs under `CUSTODY_ROLE_DEADLINE_MS` (120 s).
+ */
+export const WORKER_READY_POLL_MS = 2_000;
+export const WORKER_READY_TIMEOUT_MS = 60_000;
 
 /** K8's side, bound once K8 is open. */
 export interface WatchK8Port {
@@ -83,6 +89,8 @@ export function platformDoorbell(url: string, headers: Record<string, string>): 
 
 const restoreFailed = (failures: readonly string[]) => new CloudflareCustodyError('watch_restore_failed',
   `Watch restoration is incomplete. Retry restoration: ${failures.join('; ')}`);
+const workerNotReady = () => new CloudflareCustodyError('worker_not_ready',
+  'The Worker was created, but it has not started answering yet. Refresh checks again.');
 const errorCode = (error: unknown): string => (error as { code?: unknown } | null)?.code as string ?? 'watch_failed';
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
@@ -398,10 +406,12 @@ export class WatchService {
       // A new Worker starts with an empty hub; the ledger still holds the watches of an earlier connection, and they are
       // written back exactly as after a template switch (D5 step 4), so a failed write is retried on refresh and restart.
       const ids = this.#port?.watchRows().filter(row => row.state !== 'removed').map(row => row.id) ?? [];
-      await this.#write({
+      const binding: ConnectedBinding = {
         state: 'connected', accountId, bindingId, url: receipt.url, scriptName: receipt.scriptName, generation: receipt.generation,
         inboxKey, secretsInWorker: [], ...(ids.length ? { restoring: ids } : {}),
-      });
+      };
+      await this.#write(binding);
+      if (!(await this.#waitUntilReady(binding)) && !this.#closed) this.#failed(workerNotReady());
       const failures = this.#port ? await this.#restore() : [];
       if (failures.length) this.#failed(restoreFailed(failures));
       this.#startReader();
@@ -637,16 +647,41 @@ export class WatchService {
     return result as unknown as Json;
   }
 
+  #readerBase(binding: ConnectedBinding) {
+    return {
+      binding: { url: binding.url, bindingId: binding.bindingId, generation: binding.generation, templateDigest: this.#digest },
+      inboxKey: binding.inboxKey,
+      ...(this.#options.fetch ? { fetch: this.#options.fetch } : {}),
+    };
+  }
+
+  async #waitUntilReady(binding: ConnectedBinding): Promise<boolean> {
+    const probe = createWatchInboxReader({ ...this.#readerBase(binding), commit: async () => {} });
+    const deadline = this.#now() + WORKER_READY_TIMEOUT_MS;
+    for (;;) {
+      try {
+        await probe.status();
+        return true;
+      } catch {
+        const remaining = deadline - this.#now();
+        if (this.#closed || remaining <= 0) return false;
+        await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, Math.min(WORKER_READY_POLL_MS, remaining));
+          timer.unref?.();
+        });
+        if (this.#closed) return false;
+      }
+    }
+  }
+
   #startReader(): void {
     const binding = this.#binding;
     if (this.#closed || !this.#port || binding?.state !== 'connected' || this.#reader) return;
     const port = this.#port;
     this.#reader = createWatchInboxReader({
-      binding: { url: binding.url, bindingId: binding.bindingId, generation: binding.generation, templateDigest: this.#digest },
-      inboxKey: binding.inboxKey,
+      ...this.#readerBase(binding),
       // D6: commit, then ack. The reader acks a page only after K8 committed it.
       commit: async hits => { await port.recordWatchHits(binding.bindingId, hits); this.#options.changed(); },
-      ...(this.#options.fetch ? { fetch: this.#options.fetch } : {}),
       openDoorbell: this.#options.openDoorbell ?? platformDoorbell,
       onError: error => this.#failed(error),
       onStatus: (status, connection) => {
@@ -702,6 +737,7 @@ export class WatchService {
 
   #failed(error: unknown): void {
     const code = errorCode(error);
+    if (code === 'not_configured' && this.#lastError?.code === 'worker_not_ready') return;
     if (code === 'watch_inbox_generation_mismatch' && !this.#aheadOfRecord) {
       this.#aheadOfRecord = true;
       void this.#port?.offerChanged().catch(() => {});
@@ -731,9 +767,9 @@ export class WatchService {
   #now(): number { return this.#options.now?.() ?? Date.now(); }
 
   #serial<T>(work: () => Promise<T>): Promise<T> {
-    const run = this.#queue.then(work);
+    const run = this.#queue.then(() => { this.#lastError = undefined; return work(); });
     this.#queue = run.catch(() => {});
-    return run.then(result => { this.#lastError = undefined; this.#options.changed(); return result; }, (error: unknown) => {
+    return run.then(result => { this.#options.changed(); return result; }, (error: unknown) => {
       this.#failed(error);
       throw error;
     });

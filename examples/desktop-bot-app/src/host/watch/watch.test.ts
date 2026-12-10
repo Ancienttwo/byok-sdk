@@ -24,7 +24,7 @@ import { WATCH_CATALOG } from '../../watch/sources.ts';
 import { watchBindingFile, watchBindingStore, type ConnectedBinding } from './binding.ts';
 import type { AskCustody } from './custody-process.ts';
 import { createWatchDomain } from './domain.ts';
-import { CLOUDFLARE_PUT_SECRET, WatchService, type WatchK8Port } from './service.ts';
+import { CLOUDFLARE_PUT_SECRET, WatchService, WORKER_READY_POLL_MS, WORKER_READY_TIMEOUT_MS, type WatchK8Port } from './service.ts';
 import type { CloudflareLoginEvent } from './types.ts';
 
 const ACCOUNT = '0123456789abcdef0123456789abcdef';
@@ -305,12 +305,15 @@ function fakeK8(rows: Watch[] = []) {
   return port;
 }
 
-async function service(k8 = fakeK8(), extra: { cf?: CfCommand; onAuthEvent?: (event: CloudflareLoginEvent) => void } = {}) {
+async function service(
+  k8 = fakeK8(),
+  extra: { cf?: CfCommand; onAuthEvent?: (event: CloudflareLoginEvent) => void; changed?: () => void } = {},
+) {
   const store = watchBindingStore(watchBindingFile(root));
   const watches = await WatchService.create({
     store, binding: await store.read(), template: TEMPLATE, catalog: CATALOG, custody, cf: () => extra.cf ?? fakeCf,
     ...(extra.onAuthEvent ? { onAuthEvent: extra.onAuthEvent } : {}),
-    changed: () => {}, fetch: world.fetch,
+    changed: extra.changed ?? (() => {}), fetch: world.fetch,
     // The doorbell never rings here: the reader drains when it starts and on `drain()`.
     openDoorbell: () => ({ addEventListener: () => {}, close: () => {} }),
   });
@@ -896,6 +899,99 @@ describe('WatchService', () => {
     expect(uploads()).toHaveLength(2);
     expect(uploads()[1]).not.toBe(`cf deploy ${createdScript}`);
     await second.watches.close();
+  });
+
+  it('waits for a new Worker to stop answering 503 not_configured before restoring watches and starting the reader', async () => {
+    const row: Watch = { id: WATCH_ID, botId: 'b', threadId: 'th', version: 1, config: CONFIG, state: 'active', createdAt: 1 };
+    const k8 = fakeK8([row]);
+    world.hit(1);
+    const realFetch = world.fetch;
+    let notConfigured = 2;
+    let statusCalls = 0;
+    (world as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/v1/status') statusCalls += 1;
+      if (notConfigured > 0) {
+        if (url.pathname === '/v1/status') notConfigured -= 1;
+        return json({ error: 'not_configured', message: 'the Worker bindings, vars or secrets are missing' }, 503);
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+    const { watches } = await service(k8);
+
+    let settled = false;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const connecting = watches.connect(ACCOUNT).then(() => { settled = true; });
+      while (vi.getTimerCount() === 0) await new Promise<void>(resolve => { setImmediate(() => resolve()); });
+      expect(statusCalls).toBe(1);
+      expect(settled).toBe(false);
+      expect(world.watches.size).toBe(0);
+      expect(k8.committed).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(WORKER_READY_POLL_MS);
+      expect(statusCalls).toBe(2);
+      expect(settled).toBe(false);
+      expect(world.watches.size).toBe(0);
+      expect(k8.committed).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(WORKER_READY_POLL_MS);
+      await connecting;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(settled).toBe(true);
+    expect(world.watches.get(WATCH_ID)).toMatchObject({ version: 1, state: 'active' });
+    await vi.waitFor(() => expect(world.events).toContain('ack 1'));
+    expect(k8.committed.flat().map(hit => hit.seq)).toEqual([1]);
+    expect(watches.view().lastError).toBeNull();
+    await watches.close();
+  });
+
+  it('reports worker_not_ready once and still finishes when a new Worker never becomes ready', async () => {
+    let statusCalls = 0;
+    (world as { fetch: typeof fetch }).fetch = (async (input: string | URL | Request) => {
+      if (new URL(String(input)).pathname === '/v1/status') statusCalls += 1;
+      return json({ error: 'not_configured', message: 'the Worker bindings, vars or secrets are missing' }, 503);
+    }) as typeof fetch;
+    const reported: Array<{ readonly code: string; readonly message: string; readonly at: number }> = [];
+    let lastSeen: { readonly code: string; readonly message: string; readonly at: number } | null = null;
+    let watches: WatchService | undefined;
+    const made = await service(fakeK8(), {
+      changed: () => {
+        const err = watches?.view().lastError ?? null;
+        if (err && err !== lastSeen) {
+          lastSeen = err;
+          reported.push(err);
+        }
+      },
+    });
+    watches = made.watches;
+
+    let settled = false;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const connecting = watches.connect(ACCOUNT).then(() => { settled = true; });
+      while (vi.getTimerCount() === 0) await new Promise<void>(resolve => { setImmediate(() => resolve()); });
+      expect(statusCalls).toBe(1);
+      expect(settled).toBe(false);
+      expect(reported).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(WORKER_READY_TIMEOUT_MS - WORKER_READY_POLL_MS);
+      expect(settled).toBe(false);
+      expect(reported).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(WORKER_READY_POLL_MS);
+      await connecting;
+      await watches.close();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(settled).toBe(true);
+    expect(statusCalls).toBeGreaterThanOrEqual(WORKER_READY_TIMEOUT_MS / WORKER_READY_POLL_MS + 1);
+    expect(watches.view().connection).toMatchObject({ state: 'connected', generation: 1 });
+    expect(watches.view().lastError).toMatchObject({ code: 'worker_not_ready' });
+    expect(reported.map(error => error.code)).toEqual(['worker_not_ready']);
   });
 
   it('survives an active watch whose source was removed, projects remaining valid usage, and populates upgradeImpact only on upgrade_needed', async () => {
