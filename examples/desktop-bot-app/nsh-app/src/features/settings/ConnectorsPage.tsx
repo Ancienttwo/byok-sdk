@@ -122,6 +122,8 @@ const busy = signal(false);
 const failure = signal<string | null>(null);
 /** The owner pressed Connect while signed out: once `cf` reports a sign-in, the Worker is set up without another press. */
 const connectAfterSignIn = signal(false);
+/** A first connect deploys the Worker and waits until Cloudflare serves its keys, which can take most of a minute. */
+const connecting = signal(false);
 
 async function run(work: () => Promise<unknown>): Promise<void> {
   if (busy()) return;
@@ -147,7 +149,14 @@ const openCloudflare = (url: string) => openAllowedExternalUrl(url, CLOUDFLARE_L
 
 const connect = (accountId: string) => {
   connectAfterSignIn.set(false);
-  void run(() => bridge.call("watch.connect", { accountId }));
+  void run(async () => {
+    connecting.set(true);
+    try {
+      await bridge.call("watch.connect", { accountId });
+    } finally {
+      connecting.set(false);
+    }
+  });
 };
 
 const startSignIn = () => {
@@ -179,6 +188,11 @@ function WatchesBody(props: { view: WatchView }) {
       <If when={props.view.login.status === "starting"}>
         <View testID="watches-signin-starting" class="pl-14 py-2">
           <Spinner label={t("watch.signIn.starting")} />
+        </View>
+      </If>
+      <If when={connecting()}>
+        <View testID="watches-connect-taking-effect" class="pl-14 py-2">
+          <Spinner label={t("watch.connect.takingEffect")} />
         </View>
       </If>
       <If when={connection().state === "none" && props.view.auth.status === "signed_in" && props.view.auth.accounts.length > 1 ? props.view.auth : null}>
