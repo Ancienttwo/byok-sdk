@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hash, MIN_TOMBSTONE_RETENTION_MS, taskId } from '@byok-sdk/server/execution-core';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { openTeam, updateBotInLedger, type TestTeam } from './__tests__/team.test-support';
 import { crossBot } from './__tests__/cross-bot.test-support';
 import type { AgentMessageInput } from './host';
 import { stateOf } from './model';
@@ -87,8 +87,7 @@ it('cancel while the target waits for persona readback -> cancelled at once, no 
   const [a, b] = await t.createBots(2) as [string, string];
   hold = new Promise(resolve => { release = resolve; });
   try {
-    const update = await t.host().input('pending-profile', 'Update Bot 2', { threadId: t.host().mainThreadId() });
-    await t.finish(update, { update_bot: [{ botId: b, persona: 'Pending persona' }] });
+    updateBotInLedger(fixture, { botId: b, persona: 'Pending persona' });
     const root = await t.host().input('ask-pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
     await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'After your new profile' }] });
     const d = t.delegationOf(t.taskOf(root));

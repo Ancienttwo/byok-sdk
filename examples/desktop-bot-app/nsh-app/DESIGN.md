@@ -599,13 +599,18 @@ and Linux (§2, `src/ui/README.md`). What stays platform-specific is the window 
 Written before the P5 settings pages (`src/features/settings/*`, `src/features/keys/KeysScreen.tsx`,
 `src/features/shell/LoginItemControl.tsx`). It replaces the Settings rows of §10, §13 and §15 for layout; their
 command rules (reads on entry and on an explicit press only, Save waits for a read and the other way round, every
-updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: a page intro line with
-the page's actions (the window header above it shows the title), sections in the settings look (`settingsLook`,
+updater call on a press) stay. Every page composes the same pieces from `SettingsLayout.tsx`: the page's serif title
+(`SettingsTitle`) at the top of its column, a page intro line with the page's actions, sections in the settings look (`settingsLook`,
 owner 2026-12-07: no boxes; a section is its title, then rows divided by hairlines with a hairline under the last,
 each row a title, one plain line and its control on the trailing side), help text under the section, `Alert` for every callout and
 "needs attention" item, and a `Technical details` `Collapsible` that holds every fact a person does not act on (ids,
 paths, revisions, hashes, version checks, clock skew). Copy never says Host, daemon, OAR, BYOK, precheck, verdict or sha256 outside Technical details;
 the app's name comes from `brand.productName` (`%{product}`).
+
+- **Page column** (settings review 2026-12-10): every page starts on the same left edge, 64 pt right of the
+  navigation, so switching pages never moves the content sideways; `pageWidth()` caps a column of rows at
+  `max-w-3xl` and a card grid at `max-w-6xl`. The title bar above the page is empty (window drag only). No boxed
+  frames inside a page: Technical details is a disclosure above a hairline, not a card.
 
 - **Status glyphs** (StatusGlyphs board, `runtimeStatus.ts`): ✓ signed in, ▲ signed out, ? not checked, ◐ check timed
   out, ! untested version, ⊘ version blocked, ■ not installed, ✕ can't run, ▲ rejected during a turn. Only the statuses

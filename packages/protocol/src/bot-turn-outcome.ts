@@ -59,12 +59,6 @@ export const BOT_TURN_OUTCOME_LIMITS = Object.freeze({
   routinePromptMaxLength: 500,
   postTextMaxLength: 2_730,
   roomCallMembersMaxItems: 4,
-  createBotMaxItems: 3,
-  updateBotMaxItems: 1,
-  deleteBotMaxItems: 1,
-  botNameMaxLength: 40,
-  botRoleMaxLength: 80,
-  botPersonaMaxLength: 300,
   createRoomMaxItems: 1,
   updateRoomMaxItems: 1,
   roomNameMaxLength: 40,
@@ -96,7 +90,7 @@ export class BotTurnOutcomeSchemaError extends Error {
 /**
  * Field types, ranges and enums only. The combinations (daysOfWeek and
  * dayOfMonth never together, month needs dayOfMonth), repeated days and
- * dates a month never has are bot-turn-outcome.v3 contract rules
+ * dates a month never has are bot-turn-outcome.v4 contract rules
  * (checkRoutineSchedule).
  */
 function schedule(timeZones: NonEmptyIds): ResultSchema {
@@ -130,7 +124,7 @@ function checkProviderTargets(providers: NonEmptyIds): void {
 
 /**
  * Every id is a Host-filled enum. New objects use Host-offered localId slots
- * (e.g. "new_bot_1"), so a same-outcome reference is also an enum member.
+ * (e.g. "new_thread_1", "new_room_1"), so a same-outcome reference is also an enum member.
  */
 export const botTurnOutcomeFragments = {
   /**
@@ -264,25 +258,8 @@ export const botTurnOutcomeFragments = {
   roomCall(o: { members: NonEmptyIds }): ResultSchema {
     return closed({ members: { type: 'array', minItems: 1, maxItems: L.roomCallMembersMaxItems, items: oneOfIds(o.members) } }, ['members']);
   },
-  /** The contract refuses a repeated localId. */
-  createBot(o: { localIds: NonEmptyIds; models: NonEmptyIds }): ResultSchema {
-    return list(closed({
-      localId: oneOfIds(o.localIds), name: text(L.botNameMaxLength), role: text(L.botRoleMaxLength),
-      persona: text(L.botPersonaMaxLength), model: oneOfIds(o.models),
-    }, ['localId', 'name', 'role', 'persona', 'model']), L.createBotMaxItems);
-  },
-  /** The contract refuses an item that changes no field. */
-  updateBot(o: { botIds: NonEmptyIds; models: NonEmptyIds }): ResultSchema {
-    return list(closed({
-      botId: oneOfIds(o.botIds), name: text(L.botNameMaxLength), role: text(L.botRoleMaxLength),
-      persona: text(L.botPersonaMaxLength), model: oneOfIds(o.models),
-    }, ['botId']), L.updateBotMaxItems);
-  },
-  deleteBot(o: { botIds: NonEmptyIds }): ResultSchema {
-    return list(closed({ botId: oneOfIds(o.botIds) }, ['botId']), L.deleteBotMaxItems);
-  },
   /**
-   * `members`: team Bot ids plus the create_bot localId slots of this outcome.
+   * `members`: existing team Bot ids.
    * The contract refuses a repeated member and an admin outside the members.
    */
   createRoom(o: { localIds: NonEmptyIds; members: NonEmptyIds }): ResultSchema {
@@ -299,7 +276,7 @@ export const botTurnOutcomeFragments = {
 
 export type BotTurnOutcomeKind =
   | 'delegate' | 'cancel_delegation' | 'ask_user' | 'confirmable_action' | 'create_routine' | 'update_routine' | 'cancel_routine'
-  | 'speech' | 'room_call' | 'create_bot' | 'update_bot' | 'delete_bot' | 'create_room' | 'update_room' | 'team_note'
+  | 'speech' | 'room_call' | 'create_room' | 'update_room' | 'team_note'
   | 'open_thread' | 'message_thread' | 'forward_to_thread' | 'resolve_thread' | 'retitle_thread' | 'retarget_thread'
   | 'react' | 'status_note';
 
@@ -354,7 +331,7 @@ export type AskUserAction =
 export interface ConfirmableAction<Draft = unknown> { readonly action: string; readonly summary: string; readonly draft: Draft }
 /**
  * No day field: every day. daysOfWeek and dayOfMonth never appear together;
- * month needs dayOfMonth. The bot-turn-outcome.v3 contract enforces this, so
+ * month needs dayOfMonth. The bot-turn-outcome.v4 contract enforces this, so
  * an outcome that passed validateResultOutcome has this type.
  */
 export type RoutineScheduleFields =
@@ -366,9 +343,6 @@ export interface UpdateRoutineAction { readonly routineId: string; readonly sche
 export interface CancelRoutineAction { readonly routineId: string }
 export type RoomSpeech = { readonly kind: 'post'; readonly text: string } | { readonly kind: 'pass' };
 export interface RoomCallAction { readonly members: readonly string[] }
-export interface CreateBotAction { readonly localId: string; readonly name: string; readonly role: string; readonly persona: string; readonly model: string }
-export interface UpdateBotAction { readonly botId: string; readonly name?: string; readonly role?: string; readonly persona?: string; readonly model?: string }
-export interface DeleteBotAction { readonly botId: string }
 export interface RoomFields {
   readonly name: string; readonly members: readonly string[]; readonly admin?: string;
   readonly mode?: 'mention'; readonly announcement?: string;
@@ -388,9 +362,6 @@ export interface BotTurnOutcome {
   readonly cancel_routine?: readonly CancelRoutineAction[];
   readonly speech?: RoomSpeech;
   readonly room_call?: RoomCallAction;
-  readonly create_bot?: readonly CreateBotAction[];
-  readonly update_bot?: readonly UpdateBotAction[];
-  readonly delete_bot?: readonly DeleteBotAction[];
   readonly create_room?: readonly CreateRoomAction[];
   readonly update_room?: readonly UpdateRoomAction[];
   readonly team_note?: TeamNoteAction;

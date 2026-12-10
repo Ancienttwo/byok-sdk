@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { openTeam, seedBots, type TestTeam } from './__tests__/team.test-support';
 import { inboundKey, type InboundMessage, type Principal } from './channel';
 import { inboundDispositionsOf } from './inbound';
 import { stateOf } from './model';
@@ -100,9 +100,11 @@ it('reports a cancelled destination when the owner cancels the open batch', asyn
 
 it('reports a room input through its round root and the seat Turn that answers it', async () => {
   fixture = await openTeam();
-  const created = await host().input('create-team', 'Create three Bots and one room', { threadId: host().mainThreadId() });
-  await finish(created, { create_bot: [1, 2, 3].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })),
-    create_room: [{ localId: 'new_room_1', name: 'Review room', members: ['new_bot_1', 'new_bot_2', 'new_bot_3'] }] });
+  const ids = seedBots(fixture, [1, 2, 3].map(i => ({ id: `bot-${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })));
+  const created = await host().input('create-team', 'Create one room', { threadId: host().mainThreadId() });
+  await finish(created, {
+    create_room: [{ localId: 'new_room_1', name: 'Review room', members: ids }],
+  });
   const profiles = Object.values(host().snapshot().team.bots).filter(bot => bot.id !== 'main');
   await vi.waitFor(async () => {
     await host().drain();

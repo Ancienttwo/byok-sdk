@@ -91,13 +91,14 @@ it('requires explicit speech, offers management only to Main Bots, and checks cu
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: group }, { speech: { kind: 'post', text: '' } }).ok).toBe(false);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: group }, { speech: { kind: 'pass' } }).ok).toBe(true);
   expect(validateResultOutcome({ contract: BOT_TURN_OUTCOME_CONTRACT, schema: group }, { room_call: { members: ['b0'] }, speech: { kind: 'pass' } }).ok).toBe(true);
-  expect(group.properties).not.toHaveProperty('create_bot');
+  expect(group.properties).not.toHaveProperty('create_room');
   const ordinary = (botId: string) => ({ ...turn, botId, threadId: mainThreadId(botId), source: 'user', authority: 'owner' } as Turn);
   expect(outcomeSchema('b1', state, ordinary('b1')).properties).not.toHaveProperty('speech');
   const main = outcomeSchema('b0', state, ordinary('b0'));
-  expect(Object.keys(main.properties!)).toEqual(expect.arrayContaining(['create_bot', 'update_bot', 'delete_bot', 'create_room', 'team_note']));
+  expect(Object.keys(main.properties!)).toEqual(expect.arrayContaining(['create_room', 'update_room', 'team_note']));
+  for (const removed of ['create_bot', 'update_bot', 'delete_bot']) expect(main.properties).not.toHaveProperty(removed);
   state.team.bots.b0!.mainBot = false;
-  applyManagement(state, 'b0', 'stale-role', { team_note: { text: 'forbidden' } }, { default: template('device') }, accept, 0);
+  applyManagement(state, 'b0', 'stale-role', { team_note: { text: 'forbidden' } }, accept);
   expect(state.team.notes).toEqual([]);
   expect(rejected).toContain('team_note: Main Bot role required');
 });
@@ -166,29 +167,28 @@ it('windows excess room history with a notice and keeps other Bots private turns
 
 it('refuses invalid room edits without partial room mutation', () => {
   const { state, accept, rejected } = setup();
-  const action = { localId: 'new_bot_1', name: 'New', role: 'Worker', persona: 'Persona', model: 'default' };
-  applyManagement(state, 'b0', 'create', { create_bot: [action],
-    create_room: [{ localId: 'new_room_1', name: 'Created', members: ['new_bot_1'] }],
-  }, { default: template('device') }, accept, 0);
-  expect(Object.values(state.team.bots)).toHaveLength(4);
+  applyManagement(state, 'b0', 'create', {
+    create_room: [{ localId: 'new_room_1', name: 'Created', members: ['b1'] }],
+  }, accept);
   const created = Object.values(state.team.rooms).find(r => r.name === 'Created')!;
-  expect(created.members).toEqual([Object.values(state.team.bots).find(b => b.name === 'New')!.id]);
-  const prior = structuredClone(state.team.rooms.r);
-  applyManagement(state, 'b0', 'bad-room', { update_room: [{ roomId: 'r', admin: created.members[0]!, announcement: 'Must not apply' }] },
-    { default: template('device') }, accept, 0);
-  expect(state.team.rooms.r).toEqual(prior);
+  expect(created.members).toEqual(['b1']);
+  const prior = structuredClone(created);
+  applyManagement(state, 'b0', 'bad-room', { update_room: [{ roomId: created.id, admin: 'b0', announcement: 'Must not apply' }] }, accept);
+  expect(state.team.rooms[created.id]).toEqual(prior);
   expect(rejected).toContain('update_room: Admin must be a room member');
 });
 
 it('bounds shared notes at twenty and preserves other valid actions after a refusal', () => {
   const { state, accept, rejected } = setup();
-  for (let i = 0; i < 21; i++) applyManagement(state, 'b0', `note-${i}`, { team_note: { text: `Note ${i}` } }, { default: template('device') }, accept, 0);
+  for (let i = 0; i < 21; i++) applyManagement(state, 'b0', `note-${i}`, { team_note: { text: `Note ${i}` } }, accept);
   expect(state.team.notes).toHaveLength(20);
   expect(rejected).toContain('team_note: Team note limit is 20');
-  applyManagement(state, 'b0', 'partial', { update_bot: [{ botId: 'absent', name: 'X' }], update_room: [{ roomId: 'r', announcement: 'Valid' }] },
-    { default: template('device') }, accept, 0);
+  applyManagement(state, 'b0', 'partial', {
+    create_room: [{ localId: 'unknown_slot', name: 'Bad', members: ['b0'] }],
+    update_room: [{ roomId: 'r', announcement: 'Valid' }],
+  }, accept);
   expect(state.team.rooms.r!.announcement).toBe('Valid');
-  expect(rejected).toContain('update_bot: Bot is archived or absent');
+  expect(rejected).toContain('create_room: Unknown local room slot');
 });
 
 it('gives a member a full running grace after waiting 239 seconds and keeps that deadline across scans', () => {

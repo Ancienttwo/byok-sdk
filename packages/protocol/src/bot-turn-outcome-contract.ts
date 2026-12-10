@@ -1,5 +1,5 @@
 /**
- * Rules of the bot-turn-outcome.v3 contract that the K7 schema subset cannot
+ * Rules of the bot-turn-outcome.v4 contract that the K7 schema subset cannot
  * express. `validateResultOutcome` runs them after the schema check when the
  * projection names this contract. Only type imports from result-schema, so
  * result-schema can dispatch here without an import cycle.
@@ -8,7 +8,7 @@ import type { ResultIssue } from './result-schema.js';
 import { isReactionEmoji } from './reaction-emoji.js';
 import { checkRoutineSchedule, type RoutineSchedule } from './routine-schedule.js';
 
-export const BOT_TURN_OUTCOME_CONTRACT = 'bot-turn-outcome.v3';
+export const BOT_TURN_OUTCOME_CONTRACT = 'bot-turn-outcome.v4';
 /** Every version of the SDK Bot Turn outcome contract shares this prefix. */
 export const BOT_TURN_OUTCOME_CONTRACT_PREFIX = 'bot-turn-outcome.';
 
@@ -72,7 +72,7 @@ function emptyUpdates(outcome: Record<string, unknown>, kind: string, id: string
  * - `duplicate-option-id`: an option id repeated within ask_user.
  * - `recommended-not-option`: an ask_user single_choice recommended id outside options[].id.
  * - `duplicate-target`: a delegate `to` repeated, this Bot included.
- * - `duplicate-local-id`: a create_bot or open_thread localId repeated.
+ * - `duplicate-local-id`: an open_thread localId repeated.
  * - `duplicate-thread-id`: a threadId repeated within message_thread, resolve_thread, retitle_thread, or retarget_thread.
  * - `duplicate-forward`: a forward_to_thread item that repeats the messageRef and threadId of an earlier one.
  * - `invalid-emoji`: a react emoji that is not one RGI emoji grapheme of at most REACTION_EMOJI_MAX_BYTES UTF-8 bytes.
@@ -83,7 +83,7 @@ function emptyUpdates(outcome: Record<string, unknown>, kind: string, id: string
  *   create_room or update_room item.
  * - `admin-not-member`: a create_room admin outside its members.
  * - `empty-update`: an update_routine with neither schedule nor prompt, or an
- *   update_bot or update_room item with no field besides its id.
+ *   update_room item with no field besides its id.
  * - `schedule-invalid`, `schedule-unreachable`, `schedule-beyond-horizon`,
  *   `tz-invalid`: a create_routine or update_routine schedule that
  *   checkRoutineSchedule refuses, with its code.
@@ -106,7 +106,6 @@ export function botTurnOutcomeRuleIssues(outcome: unknown): ResultIssue[] {
     }
   }
   repeatedField(outcome, 'delegate', 'to', 'duplicate-target', 'Duplicate delegation target', issues);
-  repeatedField(outcome, 'create_bot', 'localId', 'duplicate-local-id', 'Duplicate localId', issues);
   repeatedField(outcome, 'open_thread', 'localId', 'duplicate-local-id', 'Duplicate localId', issues);
   for (const kind of ['message_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread'] as const) {
     repeatedField(outcome, kind, 'threadId', 'duplicate-thread-id', 'Duplicate threadId', issues);
@@ -138,7 +137,6 @@ export function botTurnOutcomeRuleIssues(outcome: unknown): ResultIssue[] {
       issues.push({ pointer: `/update_routine/${index}`, keyword: 'empty-update', message: 'An update must change schedule or prompt' });
     }
   }
-  emptyUpdates(outcome, 'update_bot', 'botId', issues);
   emptyUpdates(outcome, 'update_room', 'roomId', issues);
   for (const kind of ['create_routine', 'update_routine']) {
     for (const [item, index] of items(outcome[kind])) {

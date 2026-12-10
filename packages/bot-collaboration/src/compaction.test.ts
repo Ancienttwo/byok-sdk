@@ -98,7 +98,7 @@ it('fails a retired Turn of a Bot archived before the next pass, and does not re
   await settleOutsideK8(bot, turnId);
   await bot.core.flushProjections(async () => {});
   expect(unguarded().compact({ acknowledgedIntentKeys: [turnId], ...retention(now) })).toMatchObject({ compactedIntents: 1 });
-  // The archive only marks the Bot, as `delete_bot` does.
+  // The archive only marks the Bot, as a team snapshot does.
   ledger.transaction(s => { archiveBot(stateOf(s.application).team, 'main'); });
   now += 1000;
   await bot.drain();

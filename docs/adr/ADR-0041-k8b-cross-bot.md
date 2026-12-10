@@ -51,7 +51,7 @@ Already fixed (platform PRD §6, §9.3, §9.4, §9.6; product PRD §5.2; spec
   (`BOT_TURN_OUTCOME_LIMITS.delegateMaxItems`,
   `delegateRequestMaxLength`, `packages/protocol/src/bot-turn-outcome.ts:9-11`).
   The fragment is `botTurnOutcomeFragments.delegate({ to })`
-  (`bot-turn-outcome.ts:107-108`). 在 `bot-turn-outcome.v3` 中，跨 Bot `delegate` 每项还必填 `title`（≤ 80 个码位，用于命名 B 侧 `delegation` 线程，见 [ADR-057](./ADR-0057-bot-threads.md) D5）。
+  (`bot-turn-outcome.ts:107-108`). 在 `bot-turn-outcome.v4` 中，跨 Bot `delegate` 每项还必填 `title`（≤ 80 个码位，用于命名 B 侧 `delegation` 线程，见 [ADR-057](./ADR-0057-bot-threads.md) D5）。
 - Delegation key `H(A.taskId, 'delegate', index)`, hop limit 4, per-root
   configurable cost/duration budget (§6.2), `bot_request` and `bot_reply` Turn
   sources, reply Turn key `H(delegationId)`.
@@ -184,7 +184,7 @@ of §1.1, so `delegate` runs last. Cross-Bot then replaces the
 2. `to == A`（仅限执行者线程，`main` 不提供自委派续跑，见 [ADR-057](./ADR-0057-bot-threads.md) D2）：keep the K8a continuation path, with three changes. The new
    Turn inherits the origin `threadId`, the origin hop (§6.2), the origin authority (§6.1) and the
    origin `delegationId` (§3.6). `addTurn` takes the hop and the authority as inputs.
-3. Duplicate `to` in the same outcome: the `bot-turn-outcome.v3` contract
+3. Duplicate `to` in the same outcome: the `bot-turn-outcome.v4` contract
    refuses it at `submit_result` (#1375), so the apply transaction never sees
    one.
 4. Initiator & target check: 跨 Bot 委派（`to != A`）仅允许由非房间席位的 `main` Turn 发起；房间席位拒绝（`room_seat`），非 `main` 执行者线程上的旧冻结 offer 携带跨 Bot 项时拒绝（`not_main_thread`）。Target must be active, not archived, same team; otherwise `refused` (`target_archived`).
@@ -548,8 +548,10 @@ New map `CollaborationState.delegations: Record<string, Delegation>` in
 - Management fragments, `create_routine.target`, and team-wide `cancel_delegation` for other Bots' delegations are offered only when the
   Bot is a Main Bot in a non-room `main` Turn with `authority = owner`. Apply checks the same stored
   field, so an offer frozen before a change cannot bypass it. 委派方 Bot 取消自己发起的未结委派不要求 `authority = owner` 或 Main Bot 权限（§8.8）。
-- Another Bot's request text therefore never drives `create_bot`,
-  `delete_bot`, `update_room` or `create_routine.target`, at any depth. The
+- Another Bot's request text therefore never drives `create_room`,
+  `update_room`, `team_note` or `create_routine.target`, at any depth (direct
+  Bot management actions were removed in [ADR-057](./ADR-0057-bot-threads.md) /
+  [#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)). The
   Main Bot keeps management on its owner-rooted Turns, including the
   `bot_reply` Turns of its own fan-out.
 - `confirmable_action` and `ask_user` stay available on `bot_request` Turns.
@@ -653,7 +655,7 @@ This meets the §14.2 rows "hop limit → `refused`, A receives it once" and
   writes a K4 cancel if the attempt can still run. A terminal that arrives
   later goes to audit only.
 
-### 8.4 Target archived (`delete_bot`) after acceptance
+### 8.4 Target archived after acceptance
 
 | B state | Host action | Verdict |
 |---|---|---|
@@ -749,7 +751,7 @@ conversation, for B's own execution.
 | K4 core (#532): per-Agent FIFO, `enqueue`, `HostLedger`, `applyOutcome` transaction, `cancel`, expiry by `tasks.cancel` and `tasks.attempt`, `armScan`, projections | Unchanged. `bot_request` and `bot_reply` are `source: 'bot'` intents |
 | `executions.submit` (K5) | Via `core.submit`, with the frozen input |
 | K6 busy `code` | Via the K4 retry rule |
-| K7 `submit_result` and `bot-turn-outcome.v3` | `delegate` fragment with a wider `to` enum; `composeBotTurnOutcomeSchema`; `validateResultOutcome` at apply |
+| K7 `submit_result` and `bot-turn-outcome.v4` | `delegate` fragment with a wider `to` enum; `composeBotTurnOutcomeSchema`; `validateResultOutcome` at apply |
 | `messageEgress` and `send_agent_message` | B's reply channel, with a Host-set `maxBytes` |
 | `createByokServer({ agentMessage })` and `tasks.agentMessage` | Reply acceptance and exact readback (§3.3) |
 | `enqueueAgentHomeProjection` and `readAgentHomeProjection` | Not used directly by Cross-Bot. #531 already gates new Bots on persona readback (`home-projections.ts` on #531). A target enters the enum after its first persona readback (§2.2) |

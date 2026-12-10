@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { addTurn, type Turn } from './turn';
 import { BotTurnOutcomeSchemaError, BOT_TURN_OUTCOME_CONTRACT, PROVIDER_ENUM_MAX, validateResultOutcome, type ResultSchema } from '@byok-sdk/protocol';
 import { applyDraftChoices, COORDINATOR_SYSTEM_PROMPT, DEFAULT_CONFIRMABLE, DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX, EXECUTOR_SYSTEM_PROMPT,
-  NEW_BOTS, outcomeOffer, outcomeSchema, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX, systemPrompt, type ContextState, type DraftChoices } from './schema';
+  outcomeOffer, outcomeSchema, SYSTEM_PROMPT, SYSTEM_PROMPT_MAX, systemPrompt, type ContextState, type DraftChoices } from './schema';
 import { addMainThread, addThread, mainThreadId, ownerThreadId, routineThreadId, THREAD_OVERVIEW_MAX, type ThreadOverviewMeta } from './threads';
 import { watchThreadId } from './watches';
 
@@ -24,12 +24,10 @@ function roomIds(external: boolean) {
     members: properties[action]!.items.properties.members.items.enum, admin: properties[action]!.items.properties.admin.enum }]));
 }
 
-it('#881: external team mode offers only current Bots as room members, because it offers no create_bot', () => {
+it('#3021: owner Main Bot room actions offer only existing Bots as members in both local and external team modes', () => {
   const current = { members: ['main', 'helper'], admin: ['main', 'helper'] };
   expect(roomIds(true)).toEqual({ create_room: current, update_room: current });
-  // Local mode: a room can name a Bot that the same outcome creates.
-  const local = { members: ['main', 'helper', ...NEW_BOTS], admin: ['main', 'helper', ...NEW_BOTS] };
-  expect(roomIds(false)).toEqual({ create_room: local, update_room: local });
+  expect(roomIds(false)).toEqual({ create_room: current, update_room: current });
 });
 
 it('ADR-057 D2 / #881: splits coordinator and executor prompts, narrows per role, and keeps SYSTEM_PROMPT_MAX bounding both', () => {
@@ -191,7 +189,7 @@ it('ADR-058 D2: an executor Turn schema takes the choices in the confirmable_act
   expect(() => basedOn({ browser_run: { basedOn: [] as never } })).toThrow('have 1 to');
 });
 
-it('ADR-057 D2 / D5: composes role-specific v3 schemas for main, executor threads, and watch hits', () => {
+it('ADR-057 D2 / D5: composes role-specific v4 schemas for main, executor threads, and watch hits', () => {
   const bot = (id: string, mainBot: boolean) => ({ id, name: id, role: 'Member', mainBot, archived: false, readyRevision: '1' });
   const state = {
     team: { bots: { main: bot('main', true), peer: bot('peer', false) }, notes: [], homeOperations: [], rounds: {}, seats: {}, rooms: {} },
@@ -218,7 +216,11 @@ it('ADR-057 D2 / D5: composes role-specific v3 schemas for main, executor thread
   expect(mainProps.retarget_thread!.items!.properties!.threadId!.enum).toEqual(expectedAllTargets);
   // resolve_thread excludes routine and watch threads
   expect(mainProps.resolve_thread!.items!.properties!.threadId!.enum).toEqual([work.id]);
-  expect(mainProps).toHaveProperty('create_bot');
+  expect(mainProps).not.toHaveProperty('create_bot');
+  expect(mainProps).not.toHaveProperty('update_bot');
+  expect(mainProps).not.toHaveProperty('delete_bot');
+  expect(mainProps).toHaveProperty('create_room');
+  expect(mainProps).toHaveProperty('team_note');
   expect(mainProps).toHaveProperty('create_routine');
 
   // Empty provider list omits open_thread and retarget_thread

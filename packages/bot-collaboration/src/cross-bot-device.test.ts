@@ -2,7 +2,7 @@ import { readFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { openTeam, seedBots, type TestTeam } from './__tests__/team.test-support';
 import { crossBot } from './__tests__/cross-bot.test-support';
 import { waitForTaskCleanup } from '../../../examples/basic/goal-btw.test-support';
 
@@ -16,9 +16,7 @@ async function finishLocal(id: string, document: unknown = {}) {
 }
 
 async function createRemoteBot() {
-  const root = await t.host().input('create-remote', 'Create a Bot on the second device', { threadId: t.host().mainThreadId() });
-  await finishLocal(root, { create_bot: [{ localId: 'new_bot_1', name: 'Remote reviewer', role: 'Reviewer', persona: 'Check the totals.', model: 'remote' }] });
-  const botId = Object.keys(t.host().snapshot().team.bots).find(id => id !== 'main')!;
+  const [botId] = seedBots(fixture, [{ id: 'remote-reviewer', name: 'Remote reviewer', role: 'Reviewer', persona: 'Check the totals.', model: 'remote' }]) as [string];
   await vi.waitFor(async () => {
     await t.host().drain();
     expect(t.host().snapshot().team.bots[botId]!.readyRevision).toBe('1');

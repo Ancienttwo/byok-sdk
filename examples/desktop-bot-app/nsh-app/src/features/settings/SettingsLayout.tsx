@@ -1,7 +1,7 @@
 import { signal, Text, View, type JSX } from "nsh";
 import { t } from "../../i18n.ts";
 import { setSettingsDetailsOpen, settingsDetailsOpen, type SettingsPage } from "../../store.ts";
-import { Button, Card, Collapsible, CollapsibleTrigger, cn } from "../../ui/index.ts";
+import { Button, Collapsible, CollapsibleTrigger, cn, SERIF } from "../../ui/index.ts";
 
 /**
  * The pieces every settings page is built from (DESIGN.md §21): the intro line with the page's actions, titled sections
@@ -9,11 +9,21 @@ import { Button, Card, Collapsible, CollapsibleTrigger, cn } from "../../ui/inde
  */
 
 /**
- * How wide a settings page reads (#2993, #2994): a column of rows at most `max-w-3xl`; Tools' card grid and Connections'
- * list beside its detail take the pane, up to 1400 pt.
+ * How wide a settings page reads (settings review 2026-12-10): every page starts at the same left edge beside the
+ * navigation; a column of rows is at most `max-w-3xl`, Tools' card grid and Connections' list beside its detail at
+ * most `max-w-6xl`, so switching pages never moves the content sideways.
  */
 export function pageWidth(page: SettingsPage): string {
-  return page === "skills" || page === "connectors" ? "max-w-[1400px]" : "max-w-3xl";
+  return page === "skills" || page === "connectors" ? "max-w-6xl" : "max-w-3xl";
+}
+
+/** The page's title at the top of its column, on the content's left edge (the Claude app's settings). */
+export function SettingsTitle(props: { page: SettingsPage }) {
+  return (
+    <Text testID="settings-title" role="header" accessibilityLevel={1} class={`${SERIF} text-3xl font-semibold text-foreground`}>
+      {t(`settings.page.${props.page}`)}
+    </Text>
+  );
 }
 
 /**
@@ -43,7 +53,7 @@ export function ErrorText(props: { message: string; testID?: string; class?: str
 export function PageIntro(props: { text?: string; testID?: string; children?: JSX.Element }) {
   return (
     <View testID={props.testID} class="flex-row flex-wrap items-center gap-3">
-      <Text class="text-xs flex-1 min-w-48 text-muted-foreground">{props.text ?? ""}</Text>
+      <Text class="text-sm flex-1 min-w-48 text-muted-foreground">{props.text ?? ""}</Text>
       <View class="flex-row flex-wrap items-center gap-2">{props.children}</View>
     </View>
   );
@@ -83,7 +93,7 @@ export function Section(props: {
   return (
     <View testID={props.testID} class="gap-2">
       <View class="min-h-6 flex-row items-center justify-between gap-2">
-        <Text role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-sm font-semibold text-foreground">
+        <Text role="header" accessibilityLevel={2} class="flex-1 min-w-0 text-base font-semibold text-foreground">
           {props.title}
         </Text>
         <If when={Boolean(props.trailing)}>{props.trailing}</If>
@@ -162,17 +172,17 @@ export function FactLine(props: DetailFact) {
  */
 export function TechnicalDetails(props: { id: string; testID?: string; facts: readonly DetailFact[] }) {
   return (
-    <Card size="xs">
+    <View class="border-b border-border pb-2">
       <Collapsible
         open={settingsDetailsOpen(props.id)}
         trigger={<CollapsibleTrigger testID={props.testID} open={settingsDetailsOpen(props.id)} onOpenChange={(open) => setSettingsDetailsOpen(props.id, open)}>{t("settings.technicalDetails")}</CollapsibleTrigger>}
       >
-        <View class="gap-2 border-t border-border pt-2">
+        <View class="gap-2 pt-2">
         <Each of={props.facts} key="index">
           {(fact) => <FactLine label={fact().label} value={fact().value} mono={fact().mono} />}
         </Each>
         </View>
       </Collapsible>
-    </Card>
+    </View>
   );
 }

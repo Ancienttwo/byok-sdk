@@ -530,7 +530,7 @@ function applyTeamSnapshot(state: CommandState, snapshot: TeamSnapshot, ports: C
   if (snapshot.revision <= external.revision) {
     return { outcome: 'refused', reasonCode: 'stale_team', reason: `stale_team: team revision ${snapshot.revision} is not newer than ${external.revision}` };
   }
-  // An archive is permanent, as for delete_bot. Check before any change.
+  // An archive is permanent. Check before any change.
   if (snapshot.bots.some(bot => team.bots[bot.id]?.archived)) throw new Error('An archived Bot cannot return');
   // #879: in Host persona mode each Bot carries the Host's profile revision. Otherwise K8 counts its own.
   if (snapshot.bots.some(bot => (bot.profileRevision !== undefined) !== !!external.persona)) {

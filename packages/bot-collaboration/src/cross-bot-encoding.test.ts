@@ -115,7 +115,8 @@ it('measures the Main Bot schema with 23 cross-Bot delegate ids: eight routines 
   state.team.rooms = {};
   const schema = outcomeSchema(main.id, state, turn, ['default'], routines);
   expect(schema.properties!.delegate!.items!.properties!.to!.enum).toHaveLength(23);
-  expect(schema.properties).toHaveProperty('create_bot');
+  expect(schema.properties).not.toHaveProperty('create_bot');
+  expect(schema.properties).toHaveProperty('create_room');
   expect(Buffer.byteLength(JSON.stringify(schema))).toBeLessThanOrEqual(protocol.RESULT_SCHEMA_MAX_BYTES);
   expect(protocol.resultOutcomeMaxBytes(schema)).toBeLessThanOrEqual(protocol.RESULT_OUTCOME_MAX_BYTES);
   // update_room adds a room enum and members. The schema still fits; a schema over the cap blocks the Turn, never cuts it.

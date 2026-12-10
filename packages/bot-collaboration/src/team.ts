@@ -1,17 +1,17 @@
-import type { AgentHomeProjectionReadback, BotTurnOutcome, CreateBotAction, RoomFields, UpdateBotAction } from '@byok-sdk/protocol';
+import type { AgentHomeProjectionReadback, BotTurnOutcome } from '@byok-sdk/protocol';
 import { hash, canonical, type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { json, type CollaborationState } from './model.js';
-import type { BotProfile, HomeOperation, Room, TeamState } from './team-model.js';
+import type { BotProfile, HomeOperation, TeamState } from './team-model.js';
 import type { BotExecutionTemplate } from './providers.js';
 import type { Publish } from './rules/delegation.js';
 import { roomFields, roomVisibility } from './rules/rooms.js';
 
-import { NEW_BOTS, NEW_ROOMS } from './rules/schema.js';
+import { NEW_ROOMS } from './rules/schema.js';
 import { DEFAULT_AUTONOMY } from './rules/autonomy.js';
 import { addMainThread } from './rules/threads.js';
-import { activeBot, archiveBot, inactive, profileProjection, refuseExternalRooms, refuseExternalTeam, requireMain, TEAM_BOT_LIMIT, withBotSkills, withBotToolsets, type TeamSnapshotBot } from './rules/team.js';
+import { activeBot, inactive, profileProjection, refuseExternalRooms, requireMain, withBotSkills, withBotToolsets, type TeamSnapshotBot } from './rules/team.js';
 
-export { activeBot, inactive, NEW_BOTS, NEW_ROOMS, requireMain, roomFields };
+export { activeBot, inactive, NEW_ROOMS, requireMain, roomFields };
 export const TEAM_NOTE_LIMIT = 20;
 export function projectionRequestId(value: unknown): string {
   const digest = hash(value);
@@ -91,20 +91,12 @@ export function addBot(state: CollaborationState, bot: BotProfile, now: number):
   addMainThread(state, bot.id, now);
   return bot;
 }
-export function createBot(state: CollaborationState, taskId: string, action: CreateBotAction, models: Record<string, ExecutionTemplate>, now: number): BotProfile {
-  if (!NEW_BOTS.includes(action.localId as typeof NEW_BOTS[number])) throw new Error('Unknown local Bot slot');
-  if (Object.values(state.team.bots).filter(b => !b.archived).length >= TEAM_BOT_LIMIT) throw new Error(`Team Bot limit is ${TEAM_BOT_LIMIT}`);
-  const base = models[action.model];
-  if (!base) throw new Error('Unavailable model');
-  const id = hash([taskId, action.localId]);
-  const execution = composeBotExecution(base, {});
-  execution.payload.agentRef = { agentId: id, profileRevision: '1' };
-  // A new Bot defaults to `auto` (ADR-057 D10).
-  const bot: BotProfile = { id, name: action.name, role: action.role, persona: action.persona, model: action.model,
-    mainBot: false, archived: false, revision: '1', readyRevision: null, autonomy: DEFAULT_AUTONOMY, execution };
-  addBot(state, bot, now);
-  projection(state, bot);
-  return bot;
+export interface BotProfileUpdate {
+  readonly botId: string;
+  readonly name?: string;
+  readonly role?: string;
+  readonly persona?: string;
+  readonly model?: string;
 }
 type BotSelections = Pick<BotProfile, 'skills' | 'toolsets'>;
 export function composeBotExecution(base: BotExecutionTemplate | undefined, { skills, toolsets }: BotSelections,
@@ -117,7 +109,7 @@ export function composeBotExecution(base: BotExecutionTemplate | undefined, { sk
   const { logicalModelId: _profile, ...execution } = structuredClone(base);
   return withBotToolsets(withBotSkills(execution, skills), toolsets);
 }
-function applyBotUpdate(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>,
+function applyBotUpdate(state: CollaborationState, action: BotProfileUpdate, models: Record<string, ExecutionTemplate>,
   selections?: BotSelections): void {
   const bot = activeBot(state.team, action.botId);
   const model = action.model ?? bot.model;
@@ -136,12 +128,12 @@ function applyBotUpdate(state: CollaborationState, action: UpdateBotAction, mode
   else delete bot.toolsets;
   projection(state, bot);
 }
-export function updateBot(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>): void {
+export function updateBot(state: CollaborationState, action: BotProfileUpdate, models: Record<string, ExecutionTemplate>): void {
   applyBotUpdate(state, action, models);
 }
 /**
  * The `teamBot` port of a team snapshot (#739 Q4c). A new Bot gets the snapshot id and its first projection.
- * A profile change takes the `update_bot` path, so it queues the same persona projection (T4).
+ * A profile change takes `applyBotUpdate`, so it queues the same persona projection (T4).
  * Host persona mode (#879): the Bot takes the Host's profile revision and no projection is queued.
  */
 export function writeSnapshotBot(state: CollaborationState, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>, now: number): void {
@@ -223,29 +215,21 @@ function writeHostProfile(state: CollaborationState, bot: BotProfile | undefined
   }
 }
 export function applyManagement(state: CollaborationState, actor: string, taskId: string, outcome: BotTurnOutcome,
-  models: Record<string, ExecutionTemplate>, accept: (action: string, work: () => void) => void, now: number): void {
-  const team = state.team, local: Record<string, string> = {};
+  accept: (action: string, work: () => void) => void): void {
+  const team = state.team;
   const managed = (kind: string, work: () => void) => accept(kind, () => { requireMain(team, actor); work(); });
-  // T3: the team authority owns the Bots. Team notes stay local, and rooms too unless it owns them (#1321).
-  const bots = (kind: string, work: () => void) => managed(kind, () => { refuseExternalTeam(team, kind); work(); });
+  // #1321: team notes stay local, and rooms too unless the external team authority owns them.
   const rooms = (kind: string, work: () => void) => managed(kind, () => { refuseExternalRooms(team, kind); work(); });
-  outcome.create_bot?.forEach(action => bots('create_bot', () => { local[action.localId] = createBot(state, taskId, action, models, now).id; }));
-  outcome.update_bot?.forEach(action => bots('update_bot', () => updateBot(state, action, models)));
-  outcome.delete_bot?.forEach(action => bots('delete_bot', () => archiveBot(team, action.botId)));
-  const resolve = (fields: Partial<RoomFields>) => ({ ...fields,
-    ...(fields.members ? { members: fields.members.map(id => local[id] ?? id) } : {}),
-    ...(fields.admin ? { admin: local[fields.admin] ?? fields.admin } : {}),
-  });
   outcome.create_room?.forEach(action => rooms('create_room', () => {
     if (!NEW_ROOMS.includes(action.localId as typeof NEW_ROOMS[number])) throw new Error('Unknown local room slot');
     const id = hash([taskId, action.localId]);
     if (team.rooms[id]) throw new Error('Duplicate local room slot');
-    team.rooms[id] = { id, ...roomFields(team, resolve(action) as RoomFields), messages: [] };
+    team.rooms[id] = { id, ...roomFields(team, action), messages: [] };
   }));
   outcome.update_room?.forEach(action => rooms('update_room', () => {
     const room = team.rooms[action.roomId];
     if (!room) throw new Error('Room not found');
-    const fields = { ...room, ...resolve(action) };
+    const fields = { ...room, ...action };
     if (!action.admin && !fields.members.includes(fields.admin ?? '')) delete fields.admin;
     const next = roomFields(team, fields);
     next.visibleFrom = roomVisibility(room, next.members);
