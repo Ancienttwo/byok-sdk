@@ -106,9 +106,11 @@ async function openSettingsPage(modules: ReturnType<typeof shell>, page?: string
   await app.keyboard.press("mod+,");
   await app.waitFor("id:settings-nav-usage");
   if (page !== undefined) {
-    // Connect apps lives on the Connections page.
-    await app.press(`id:settings-nav-${page === "connect" ? "connectors" : page}`);
-    await app.waitFor(`id:${page}-page`);
+    // The product account lives on the Connections page, the MCP server for other apps in Advanced › Use from other apps.
+    const nav = page === "connect" ? "connectors" : page;
+    await app.waitFor(`id:settings-nav-${nav}`);
+    await app.press(`id:settings-nav-${nav}`);
+    await app.waitFor(`id:${page === "apps" ? "connect" : page}-page`);
   }
   return app;
 }
@@ -124,7 +126,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:settings-page-connectors");
     expect(app.shows("id:connections-account")).toBe(false);
-    expect(app.shows("id:connections-apps")).toBe(false);
+    expect(app.shows("id:settings-nav-apps")).toBe(false);
     await app.press("id:settings-nav-permissions");
     await app.waitFor("id:permissions-local");
     expect(app.shows("id:permissions-product")).toBe(false);
@@ -143,8 +145,11 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     );
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:connect-retry");
+    expect(app.shows("id:settings-nav-apps")).toBe(false);
     fail = false;
     await app.press("id:connect-retry");
+    await app.waitFor("id:settings-nav-apps");
+    await app.press("id:settings-nav-apps");
     await app.waitFor("id:connect-mcp");
   });
 
@@ -237,7 +242,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
           return null;
         },
       }),
-      "connect",
+      "apps",
     );
     await app.waitFor("id:connect-mcp");
     expect(app.shows("id:connect-account")).toBe(false);

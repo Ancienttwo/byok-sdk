@@ -546,7 +546,8 @@ describe("Settings › Connections: a list of connectors beside the chosen one's
     await app.waitFor("id:connections-account");
     expect(app.accessibility("id:connections-cloudflare")?.label).toBe("Cloudflare, Something went wrong");
     expect(app.accessibility("id:connections-account")?.label).toBe("Acme account, Connected");
-    expect(app.accessibility("id:connections-apps")?.label).toBe("Other apps on this computer, Connected");
+    // The MCP server for other apps is no connection: it lives in Advanced › Use from other apps.
+    expect(app.shows("id:connections-apps")).toBe(false);
 
     // The first connector is shown; its error is one line until Details.
     await app.waitFor("id:watches-error");
@@ -561,7 +562,7 @@ describe("Settings › Connections: a list of connectors beside the chosen one's
     expect(app.shows("id:watches-error")).toBe(false);
     expect(app.shows("id:connect-mcp")).toBe(false);
 
-    await app.press("id:connections-apps");
+    await app.press("id:settings-nav-apps");
     await app.waitFor("id:connect-mcp");
     expect(app.shows("id:connect-account")).toBe(false);
   });

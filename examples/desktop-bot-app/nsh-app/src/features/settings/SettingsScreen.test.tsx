@@ -136,14 +136,14 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.press("id:settings-language");
     await app.press("text:简体中文");
     await app.waitFor("text:通用");
-    expect(app.shows("text:设备状态")).toBe(true);
+    expect(app.shows("text:设备和诊断")).toBe(true);
     expect(app.shows("text:运行中（1,234 个活动任务）")).toBe(true);
     expect(app.storage().language).toBe("zh-Hans");
 
     await app.press("id:settings-language");
     await app.press("text:繁體中文");
     await app.waitFor("text:一般");
-    expect(app.shows("text:裝置狀態")).toBe(true);
+    expect(app.shows("text:裝置和診斷")).toBe(true);
     expect(app.storage().language).toBe("zh-Hant");
 
     await app.press("id:settings-language");
@@ -212,7 +212,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("text:Not measured: no observation yet")).toBe(true);
     expect(app.shows("text:dev-1")).toBe(true);
     // Agents on this device use the shared status glyphs; a missing CLI is quiet, not a warning.
-    expect(app.shows("text:Agents on this device")).toBe(true);
+    expect(app.shows("text:AIs on this device")).toBe(true);
     expect(app.accessibility("id:settings-runtime-pi-status")?.label).toBe("not checked");
     expect(app.shows("id:settings-runtime-pi >> text:Pi · 1.3.0")).toBe(true);
     expect(app.accessibility("id:settings-runtime-codex-status")?.label).toBe("not installed");
@@ -274,7 +274,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.keyboard.press("mod+,");
     await app.press("id:settings-nav-mcp");
     await app.waitFor("id:mcp-toolset-docs");
-    expect(app.shows("id:mcp-own-settings >> text:Claude Code, Codex and Antigravity also load the MCP servers you set up for them yourself.")).toBe(true);
+    expect(app.shows("text:Claude Code, Codex and Antigravity also use the tools you added in their own apps.")).toBe(true);
     expect(app.shows("id:mcp-toolset-docs-status >> text:●")).toBe(true);
     expect(app.accessibility("id:mcp-toolset-docs-status")?.label).toBe("Ready");
     expect(app.accessibility("id:mcp-toolset-docs")?.selected).toBe(true);
@@ -1176,7 +1176,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:settings-agent-claude-sign-in")).toBe(false);
   });
 
-  test("Recovery explains the snapshot and Start fresh while the app runs, and offers no action or update content", async () => {
+  test("Updates says what an update keeps to go back to, Device says what Start over does and lists what was put aside, and neither acts", async () => {
     const calls: Call[] = [];
     const base = settingsShell(calls)["byok-nsh-adapter"];
     const app = await open("../../../App.tsx", {
@@ -1199,18 +1199,25 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       },
     });
     await app.keyboard.press("mod+,");
-    await app.press("id:settings-nav-recovery");
-    await app.waitFor(`id:settings-recovery-snapshot-version >> text:Snapshot of ${formatDate(SNAPSHOT_AT)} (version 0.45.0)`);
-    expect(app.shows("id:settings-recovery-fresh")).toBe(true);
-    expect(app.shows("id:settings-recovery-aside")).toBe(true);
-    // The folders earlier actions moved aside, by when (#2704).
-    expect(app.shows(`id:settings-recovery-aside-${ASIDE_AT.replaceAll(":", "-")} >> text:Moved ${formatDate(ASIDE_AT)}`)).toBe(true);
-    expect(app.shows(`id:settings-recovery-aside-${ASIDE_AT.replaceAll(":", "-")} >> text:/byok-desktop-bots\\.aside-2026-11-30T18-00-00\\.000Z$/`)).toBe(true);
-    expect(app.shows("id:settings-recovery-aside-none")).toBe(false);
-    for (const id of ["recovery-restore", "recovery-start-fresh", "update-card", "update-check"]) {
+    expect(app.shows("id:settings-nav-recovery")).toBe(false);
+    await app.press("id:settings-nav-updates");
+    await app.waitFor(`text:A copy from version 0.45.0 is saved (${formatDate(SNAPSHOT_AT)}).`);
+    // No paths on an everyday page; going back is offered by the startup screen only.
+    expect(app.shows("text:/byok-desktop-bots/")).toBe(false);
+    for (const id of ["recovery-restore", "recovery-start-fresh"]) {
       expect(app.shows(`id:${id}`)).toBe(false);
     }
-    for (const word of ["Host", "daemon", "precheck", "verdict", "sha256"]) {
+
+    await app.press("id:settings-nav-device");
+    await app.waitFor("id:settings-recovery");
+    // The folders earlier actions put aside, by when (#2704), with their paths: Device is an advanced page.
+    await app.waitFor(`id:settings-recovery-aside-${ASIDE_AT.replaceAll(":", "-")} >> text:Put aside ${formatDate(ASIDE_AT)}`);
+    expect(app.shows(`id:settings-recovery-aside-${ASIDE_AT.replaceAll(":", "-")} >> text:/byok-desktop-bots\\.aside-2026-11-30T18-00-00\\.000Z$/`)).toBe(true);
+    expect(app.shows("id:settings-recovery-aside-none")).toBe(false);
+    for (const id of ["recovery-restore", "recovery-start-fresh", "update-card"]) {
+      expect(app.shows(`id:${id}`)).toBe(false);
+    }
+    for (const word of ["Host", "daemon", "precheck", "verdict", "sha256", "snapshot", "agent"]) {
       expect(app.shows(`id:settings-recovery >> text:/${word}/`)).toBe(false);
     }
   });

@@ -341,8 +341,9 @@ Written before the P1 shell (`App.tsx`, `src/features/shell/`, `src/store.ts`, `
 - **Settings mode** (plain-app redesign, owner 2026-12-07, after the Claude app's settings): the sidebar becomes the
   settings navigation: Back to Bots, a search field that filters the pages by name, then icon rows in groups split by
   a hairline (`SETTINGS_NAV`): General · AI accounts · Usage | Skills · Connections · Browser and computer ·
-  Permissions | Updates | **Advanced**: Device status · Custom tools · Restore data, and the Host status. Connections
-  holds Connectors and Connect apps on one page. Each page follows its Settings board (§21). AI accounts links to
+  Permissions | Updates | **Advanced**: Device and diagnostics · Custom tools · Use from other apps (only when the
+  build serves an MCP server to other apps), and the Host status. Connections holds the connectors and the product
+  account. Each page follows its Settings board (§21). AI accounts links to
   `agents/pi` (the API keys screen).
 - **Menus** (`desktop.ts`, Shortcuts board, D15; `mod` is Command on macOS and Ctrl elsewhere, `alt` is Option):
   app menu Settings… `mod+,`, Check for Updates…, Restart Host `mod+shift+r`, Quit; File New Bot… `mod+n`, New
@@ -624,7 +625,10 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **Device**: two columns that wrap to one under the minimum width: Needs attention (first, only when an agent's status
   waits on the user or a health check fails; each item links to Settings › Agents with that agent selected) · This
   device (status, tasks running, Technical details) · Agents on this device (glyph + label, Manage link) · Health checks
-  ("N of M checks passed", then each check that did not pass) · Diagnostics (export). Check again re-reads the device.
+  ("N of M checks passed", then each check that did not pass) · Diagnostics (export) · Start over: what the startup
+  screen's Start over does, then the folders earlier restores and start-overs put aside, each set under when it was
+  put aside with its paths selectable (`ShellView.aside`, #2704; only this advanced page shows paths), with no action.
+  Check again re-reads the device.
 - **Agents**: master/detail. "Uses your sign-in" lists the CLIs, "Uses your API key" holds Pi, which opens Pi API keys.
   The detail pane shows the selected agent's status, a notice for a status that waits on the user, Version and Sign-in
   rows, Technical details, and the sign-in action: a known login command (Claude Code, Codex) shows as selectable text
@@ -646,7 +650,8 @@ the app's name comes from `brand.productName` (`%{product}`).
 - **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
   availability to Bots, users, Edit and Remove; servers, commands and revisions in Technical details. Add and Edit
   replace the detail pane with the editor. Statuses: Ready quiet `●`; Not checked yet quiet `?`; Starting quiet `◐`;
-  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`.
+  Needs sign-in warning `▲`; Partly working warning `!`; Stopped working danger `✕`; Can't run here danger `⊘`. Under
+  the list, one muted line says Claude Code, Codex and Antigravity also use the tools added in their own apps.
   "Tools found" lists what the servers answered to `tools/list` the last time a task used the toolset (one server: its
   tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
   servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
@@ -661,8 +666,10 @@ the app's name comes from `brand.productName` (`%{product}`).
   the Bot exists first). A connector that is not connected shows "Not connected" and "Connect in Settings" instead of
   a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
-- **Connect apps** (ADR-065 D2, #2692): listed only when the build has a product account or inbound MCP
-  (`connect.view` is read while Settings shows, and on each Host state hint). The account card follows the adapter's
+- **Product account and Use from other apps** (ADR-065 D2, #2692): the account is a row on Connections when the build
+  has one; the MCP server other apps use is Advanced › Use from other apps, listed only when the build has it
+  (`connect.view` is read while Settings shows, and on each Host state hint; a first read that fails shows its error and
+  Retry on Connections). The account card follows the adapter's
   state: Sign in; while authorizing, the code (large, selectable, Copy), the https link the Host checked (selectable,
   Copy, Open in browser) and the same link as a `QrCode` (kit, black on white in both themes) for a phone, with when the
   code expires and Cancel (owner 2026-12-07: device approval, never a stored token); connected shows the account, the
@@ -688,12 +695,10 @@ the app's name comes from `brand.productName` (`%{product}`).
   `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
   page as its own section; there is no second permissions page.
 - **Updates**: a one-line intro, then one group: a row with this version, its update status and the action that fits
-  (Check for updates, Download, Restart and update), and the Update automatically switch.
-- **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
-  it cannot start, on the Host state screen (§18). So the page shows the snapshot it would restore (the date it was
-  kept and its version), what Start fresh does, and the folders earlier restores and start freshes moved aside, each set
-  under when it was moved with its paths selectable (`ShellView.aside`, #2704), with no actions and no update content
-  (#2694 D7).
+  (Check for updates, Download, Restart and update), and the Update automatically switch. Then "If an update goes
+  wrong": Go back to the previous version, with the copy saved before the last update (its version and date) or that
+  one is saved before the next. Settings is only reachable while the app runs, and going back acts only while it cannot
+  start, on the Host state screen (§18), so this section has no action.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |
 | --- | --- | --- |
