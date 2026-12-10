@@ -186,7 +186,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     expect(sent(calls, "watch.").map((call) => call.method)).toEqual(["watch.cancelLogin", "watch.connect"]);
     expect(sent(calls, "watch.connect")[0]!.params).toEqual({ accountId: ACCOUNT });
     expect(shownWhileConnecting).toBe(true);
-    expect(app.shows("id:watches-connect-taking-effect")).toBe(false);
+    await app.waitUntil(() => !app.shows("id:watches-connect-taking-effect"));
   });
 
   test("connected: a missing data key is saved to custody, a saved one is written into the Worker, and a watch pauses and is removed in two steps", async () => {
