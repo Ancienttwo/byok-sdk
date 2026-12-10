@@ -47,7 +47,7 @@ function usage(overrides: Partial<UsageView> = {}): UsageView {
           kind: "available",
           plan: "Max",
           rateLimited: false,
-          windows: [{ id: "five_hour", label: "5-hour window", usedRatio: 0.42, resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString() }],
+          windows: [{ id: "five_hour", label: "5-hour window", usedRatio: 0.42, resetsAt: new Date(Date.now() + 2 * 3_600_000 - 60_000).toISOString() }],
         },
       },
       { runtimeId: "codex", label: "Codex", fetchedAt: NOW, usage: { kind: "reauth_required", reason: "not_authenticated" } },
