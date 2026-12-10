@@ -7,7 +7,7 @@ those schemas encode and why.
 
 This tree speaks wire major `9`. Releases 0.45.0 through 0.48.0 speak
 wire v8. 0.49.0 is the first v9 release. The published 0.50.0 and 0.51.0
-stay on v9. The
+and the 0.52.0 candidate stay on v9. The
 [Freeze rule](#freeze-rule) governs changes within v9.
 
 **Wire major 9 (#2780).** Hello and presence share an optional version policy

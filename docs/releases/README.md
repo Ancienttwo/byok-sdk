@@ -31,6 +31,12 @@ manifest from these files and deletes them
 
 ## Upgrade manifest
 
+The [0.52.0 candidate](v0.52.0.md) carries the 0.51.0 → 0.52.0 manifest
+with three breaking entries and one additive entry. Follow the
+[Host upgrade checklist](host-upgrade-0.52.0.md). After publication, archive
+the cut manifest at `packages/client/upgrade-history/0.51.0-0.52.0.json`
+and update the baseline to the published snapshot.
+
 The [0.51.0 release](v0.51.0.md) carries the 0.50.0 → 0.51.0 manifest
 with nine breaking and seven additive entries. Follow the
 [Host upgrade checklist](host-upgrade-0.51.0.md). The cut manifest is archived

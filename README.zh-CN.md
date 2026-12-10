@@ -4,7 +4,7 @@
 
 [English](README.md) | 简体中文
 
-`v0.51.0` · `Wire v9` · `Node.js >= 24.22.3` · [Apache-2.0 许可证](LICENSE)
+`v0.52.0 (candidate)` · `Wire v9` · `Node.js >= 24.22.3` · [Apache-2.0 许可证](LICENSE)
 
 ## 概览
 
@@ -25,7 +25,7 @@ Host 应用 ⇄ Server / Cloud 内核 ⇄ 本地守护进程（byok-agent）
 `server` 是共享 `cloud` 内核的 Hono/HTTP 接口，`client` 提供本地守护进程，`keys` 将模型服务商凭证保存在设备上。
 
 ```sh
-npm install @byok-sdk/client@0.51.0 @byok-sdk/server@0.51.0 @byok-sdk/keys@0.51.0
+npm install @byok-sdk/client@0.52.0 @byok-sdk/server@0.52.0 @byok-sdk/keys@0.52.0
 ```
 
 同时安装 `@byok-sdk/cloud`、`@byok-sdk/core` 和 `@byok-sdk/protocol`。
@@ -39,7 +39,7 @@ import { createByokServer } from '@byok-sdk/server';
 `cloud` 提供设备路由，`cloud-dataplane` 提供 Postgres 和 R2 数据层，`ui-runtime` 提供实时活动时间线。在 Workers 上，通过 Hyperdrive 使用 `@byok-sdk/cloud-dataplane/runtime`。
 
 ```sh
-npm install @byok-sdk/cloud@0.51.0 @byok-sdk/cloud-dataplane@0.51.0 @byok-sdk/ui-runtime@0.51.0
+npm install @byok-sdk/cloud@0.52.0 @byok-sdk/cloud-dataplane@0.52.0 @byok-sdk/ui-runtime@0.52.0
 ```
 
 同时安装 `@byok-sdk/core` 和 `@byok-sdk/protocol`。
@@ -47,9 +47,9 @@ npm install @byok-sdk/cloud@0.51.0 @byok-sdk/cloud-dataplane@0.51.0 @byok-sdk/ui
 按需安装扩展包。自托管安装组合已包含 `keys`。
 
 ```sh
-npm install @byok-sdk/bot-collaboration@0.51.0
-npm install @byok-sdk/watch-worker@0.51.0
-npm install @byok-sdk/keys@0.51.0
+npm install @byok-sdk/bot-collaboration@0.52.0
+npm install @byok-sdk/watch-worker@0.52.0
+npm install @byok-sdk/keys@0.52.0
 ```
 
 ### 配对设备并派发任务
@@ -68,7 +68,7 @@ npm exec --no -- byok-agent start --config device.json
 
 ## 软件包
 
-全部 10 个公开包均为 **0.51.0**。
+全部 10 个公开包均为 **0.52.0**（候选版本；npm `latest` 为 **0.51.0**）。
 
 | 软件包 | 用途 |
 | --- | --- |
@@ -143,9 +143,9 @@ npm exec --no -- byok-agent start --config device.json
 
 ## 发布状态
 
-**0.51.0** 于 **2026-12-09（UTC）** 发布，使用 **wire v9**、**K8 账本格式 10** 和 **桌面 bridge 29**。
+**0.52.0 候选版本准备中**（**2026-12-10 UTC**），保持 **wire v9** 与 **K8 账本格式 10**，将 `@byok-sdk/server` 和 `@byok-sdk/cloud` 升级至 **Hono 5**，并将桌面示例移至 **Host 存储 schema 15** 与 **bridge 30**。npm `latest` 仍为 **0.51.0**（**2026-12-09 UTC** 发布）。
 
-[发布说明](docs/releases/v0.51.0.md) · [Host 升级指南](docs/releases/host-upgrade-0.51.0.md) · [变更日志](CHANGELOG.md) · [历史版本](docs/releases/README.md)
+[0.52.0 候选说明](docs/releases/v0.52.0.md) · [Host 升级清单](docs/releases/host-upgrade-0.52.0.md) · [0.51.0 发布说明](docs/releases/v0.51.0.md) · [变更日志](CHANGELOG.md) · [历史版本](docs/releases/README.md)
 
 ## 开发与问题反馈
 
