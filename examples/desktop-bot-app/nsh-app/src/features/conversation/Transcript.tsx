@@ -21,7 +21,7 @@ import { refusalText, STATUS_ICONS, statusText, threadBotName, threadErrorText, 
 import { createCommand, type Command } from "./command.ts";
 import { BotReactions } from "./Reactions.tsx";
 import type { RestoreFocus } from "./widgets/WidgetShell.tsx";
-import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator } from "../../ui/index.ts";
+import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuItem, focusRing, Icon, Input, motion, Separator, SERIF } from "../../ui/index.ts";
 import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
 import { hideMessage, isHidden, loadHiddenMessages } from "./messageActions.ts";
 import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
@@ -615,7 +615,12 @@ export function Transcript(props: TranscriptProps) {
         alignment="bottom"
         initialScrollAtEnd
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 48 }}
-        empty={<Text class="text-sm text-muted-foreground">{t("conversation.noMessages")}</Text>}
+        empty={
+          // The Claude app's new chat: one serif line above the composer, nothing else.
+          <View class="items-center px-4 pb-10">
+            <Text class={`${SERIF} text-center text-2xl font-medium text-foreground`}>{t("conversation.noMessages")}</Text>
+          </View>
+        }
       >
         {(item) => (
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a

@@ -12,6 +12,7 @@ import {
   Sheet,
   SheetHeader,
   SheetTitle,
+  uiFont,
 } from "./index.ts";
 
 /**
@@ -24,7 +25,7 @@ const choice = signal<string | null>("a");
 const chosen = signal("");
 
 mount(() => (
-  <View testID="overlays-root" class="flex-1 gap-3 bg-background p-6">
+  <View testID="overlays-root" class={`flex-1 gap-3 bg-background p-6 ${uiFont("zh-Hans")}`}>
     <Button testID="open-dialog" onPress={() => dialogOpen.set(true)}>Open dialog</Button>
     <Button testID="open-sheet" onPress={() => sheetOpen.set(true)}>Open sheet</Button>
     <Select

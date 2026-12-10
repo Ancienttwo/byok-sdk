@@ -1,6 +1,6 @@
 import { type InputRef, type ViewRef } from "nsh";
 import { Input as BaseInput } from "nsh/base";
-import { cn, focusRing, motion, textFont } from "./utils.tsx";
+import { cn, focusRing, motion } from "./utils.tsx";
 
 /** shadcn/ui's field frame: `border-input`, transparent (a white wash in dark), a light shadow, the focus ring. */
 export function fieldFrame(invalid: boolean | undefined): string {
@@ -13,9 +13,9 @@ export function fieldFrame(invalid: boolean | undefined): string {
   );
 }
 
-/** The text of a field: its colors and the platform's font (Windows `font-cjk-hans` / `font-cjk-hant`). */
+/** The text of a field: its size and colors. Its family is the one the app root passes on (`uiFont`). */
 export function fieldText(): string {
-  return cn("text-sm text-foreground placeholder:text-muted-foreground", textFont());
+  return "text-sm text-foreground placeholder:text-muted-foreground";
 }
 
 export interface InputProps {

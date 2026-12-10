@@ -13,7 +13,7 @@ export function RoomList() {
   return (
     <View testID="room-list" role="navigation" accessibilityLabel={t("rooms.title")} class="shrink-0 max-h-60 pb-2">
       <View class="flex-row items-center justify-between gap-2 pl-4 pr-3 pt-2 pb-1">
-        <Text role="header" accessibilityLevel={2} class="text-xs font-semibold text-muted-foreground">
+        <Text role="header" accessibilityLevel={2} class="text-xs font-medium text-muted-foreground">
           {t("rooms.title")}
         </Text>
         <Button

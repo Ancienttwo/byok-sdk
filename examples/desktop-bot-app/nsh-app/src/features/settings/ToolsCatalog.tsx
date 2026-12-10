@@ -5,7 +5,7 @@ import type {
 import { formatNumber, t } from "../../i18n.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import { addCatalogTool, cancelCatalogInstall, installCatalogTool, readToolsCatalog } from "../../store.ts";
-import { Badge, Button, cn, Icon, type IconName, Input, Popover, Progress, SERIF, Separator, Spinner } from "../../ui/index.ts";
+import { Badge, Button, cn, Icon, type IconName, Input, Popover, Progress, Separator, Spinner } from "../../ui/index.ts";
 
 /** How often a card that is installing reads its progress again. */
 const INSTALL_POLL_MS = 1000;
@@ -226,7 +226,7 @@ function EntryCard(props: {
       <Preview category={props.entry.category} />
       <View class="flex-1 gap-1.5 p-4">
         <View class="flex-row items-center gap-1.5">
-          <Text role="header" accessibilityLevel={3} class={`${SERIF} min-w-0 shrink text-base font-semibold text-foreground line-clamp-2`}>
+          <Text role="header" accessibilityLevel={3} class="min-w-0 shrink text-sm font-semibold text-foreground line-clamp-2">
             {title(props.entry)}
           </Text>
           <If when={props.entry.verified}>
@@ -346,7 +346,7 @@ function Shelf(props: { testID: string; title: string; note: string; children: J
   return (
     <View testID={props.testID} class="gap-3">
       <View class="flex-row items-baseline gap-2">
-        <Text role="header" accessibilityLevel={2} class={`${SERIF} text-sm font-semibold text-foreground`}>{props.title}</Text>
+        <Text role="header" accessibilityLevel={2} class="text-sm font-semibold text-foreground">{props.title}</Text>
         <Text class="text-xs text-muted-foreground">{props.note}</Text>
       </View>
       <View

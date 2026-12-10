@@ -23,6 +23,8 @@ describe("the kit's overlays for screen readers (win2 150% run, #2516)", () => {
     await app.waitFor("id:demo-dialog");
     expect(app.accessibility("id:demo-dialog")?.role).toBe("dialog");
     expect(app.accessibility("id:demo-dialog")?.name).toBe("Rename");
+    // The dialog's layer inherits the window root's type (uiFont), as the page does.
+    expect(app.spanStyle("text:Give it a new name.").fontFamily).toBe("Geist, PingFang SC, Microsoft YaHei UI, Noto Sans CJK SC");
     expect(app.layout("id:demo-dialog-backdrop")).not.toBeNull();
     expect(unnamedPressables(app.accessibility())).toEqual([]);
 

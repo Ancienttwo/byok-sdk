@@ -16,9 +16,8 @@ of its own.
 | App components | `src/components/` | the kit, `nsh`, the app | App-only pieces composed from the kit: `Bubble`, `MarkdownView`, `AiNarrative`, `CopyButton`, `HostStatus`, `WindowTitleBar`, price formatting. |
 | Screens | `src/features/`, `App.tsx` | the kit, app components, `nsh` layout (`View`, `Text`, `Scroll`, `List`) | Layout classes only (`flex-*`, `gap-*`, `p-*`, `w-*`) and the semantic text colors. No `nsh/base` control, no hex or palette class, no arbitrary radius or font size (`scripts/nsh.test.mjs` guards the literals). |
 
-The kit is self-contained so it can be lifted out whole (a community NSH kit upstream). It reads `platform.os` once:
-`textFont()` puts CJK text in `font-cjk-hans` or `font-cjk-hant` on Windows (ADR-052 D4). There is no per-platform look: one set of tokens and
-recipes on macOS, Windows and Linux.
+The kit is self-contained so it can be lifted out whole (a community NSH kit upstream). It never reads `platform.os`:
+there is no per-platform look, one set of tokens, fonts and recipes on macOS, Windows and Linux.
 
 ## Tokens
 
@@ -55,13 +54,20 @@ Chinese serif is subset to the 10,000 most used characters.
 
 | Where | Families | Weights | Used by |
 | --- | --- | --- | --- |
-| `theme.cssVars.theme["font-sans"]` | Geist | 400, 500, 600 | all UI text (NSH's default font) |
-| `tailwind.fontFamily.serif` (`font-serif`) | Source Serif 4, Noto Serif SC (思源宋体) | 500, 600 | `SERIF`: page, section, dialog and sheet titles; `SERIF_READING` (`MarkdownView serif`): the Bot's replies |
+| `theme.cssVars.theme["font-sans"]` | Geist | 400, 500, 600 | NSH's default font, before the root's `uiFont` |
+| `tailwind.fontFamily.ui-hans` / `ui-hant` (`uiFont(language)`) | Geist, then PingFang SC / TC, Microsoft YaHei UI / JhengHei UI, Noto Sans CJK SC / TC | Geist's; the system's for Chinese | all UI text, fields and plain Markdown: set once on each window's root view, inherited |
+| `tailwind.fontFamily.serif` (`font-serif`) | Source Serif 4, Noto Serif SC (思源宋体) | 500, 600 | `SERIF`: display titles (dialogs, sheets, whole-window screens, the first-Bot page); `SERIF_READING` (`MarkdownView serif`): the Bot's replies |
 
-NSH keeps only the first family of a theme font token, so `font-sans` names Geist alone and Chinese UI text takes the
-system's sans (PingFang SC, Microsoft YaHei, Noto Sans CJK). A `tailwind.fontFamily` class keeps its whole list, which
-is why the serif lives there: a character Source Serif 4 lacks comes from Noto Serif SC, then from the system.
-Editable text on Windows keeps `textFont()` (`font-cjk-hant` for `zh-Hant`, `font-cjk-hans` otherwise; ADR-052 D4).
+NSH keeps only the first family of a theme font token, so `font-sans` names Geist alone, and Chinese would take the
+OS's fallback, which mixes faces inside one label (a Traditional Chinese Windows takes JhengHei UI, then YaHei UI for
+the simplified characters it lacks). A `tailwind.fontFamily` class keeps its whole list, and a view's font passes to
+every text inside it (NSH 0.9), so the app root sets `uiFont(appLocale())` once: Geist for Latin, then the first
+installed Chinese sans of the app language's script. A character Source Serif 4 lacks comes from Noto Serif SC, then
+from the system. This also keeps CJK in fields off Windows' `"Segoe UI"` (ADR-052 D4).
+
+Type follows the Claude app (owner 2026-12-09): title-bar headers (a Bot's or room's name, All) and section heads are
+the sans at `text-sm`, `font-medium` / `font-semibold`; serif is for display sizes (`text-lg` and up) and the Bot's
+replies only.
 
 A document the app writes for a browser (a report's print document, ADR-056 D18) reads the same light values as CSS
 custom properties through `paperTokensCss()` (`paper.ts`), never literals.
@@ -90,7 +96,7 @@ Names follow shadcn/ui. Files are kebab-case as in a shadcn/ui project (`button.
 | Alert | `Alert`, `AlertTitle`, `AlertDescription` | `View` | + `success`, `warning`; `live` announces it |
 | Input, Textarea, Label | `Input`, `Textarea`, `Label` | `nsh/base` `Input` | `invalid` draws the destructive ring |
 | Field | `Field`, `FieldLabel`, `FieldDescription`, `FieldError`, `FieldSet`, `FieldLegend`, `FieldGroup`, `FieldContent` | `View` | `FieldError` renders only with text, as `role="alert"` |
-| Input Group | `InputGroup`, `InputGroupTextarea`, `InputGroupAddon`, `InputGroupButton` | `View` + `nsh/base` `Input` | the chat composer (`rounded-2xl`, round Send / Stop) |
+| Input Group | `InputGroup`, `InputGroupTextarea`, `InputGroupInput`, `InputGroupAddon`, `InputGroupButton` | `View` + `nsh/base` `Input` | the chat composer (`rounded-2xl`, round Send / Stop); the sidebar search (icon and `Kbd` inside) |
 | Select | `Select` | `nsh/base` `Select` | takes `items` (see Deviations) |
 | Checkbox, Switch, Radio Group | `Checkbox`, `Switch`, `RadioGroup`, `RadioGroupItem` | `nsh/base` | `RadioGroupItem` takes `label` / `description` and trailing children |
 | Tabs | `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` | `nsh/base` `Tabs` | `TabsList` variants `default` (segmented), `line`, `chips` (a panel's tab strip, kit extension) |

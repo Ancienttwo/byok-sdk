@@ -17,8 +17,8 @@
   },
   "tailwind": {
     "fontFamily": {
-      "cjk-hans": "Microsoft YaHei UI",
-      "cjk-hant": "Microsoft JhengHei UI",
+      "ui-hans": "Geist, PingFang SC, Microsoft YaHei UI, Noto Sans CJK SC",
+      "ui-hant": "Geist, PingFang TC, Microsoft JhengHei UI, Noto Sans CJK TC",
       "serif": "Source Serif 4, Noto Serif SC"
     },
     "radius": {

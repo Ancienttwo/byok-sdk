@@ -828,10 +828,10 @@ test('nsh-app feature pages and app components carry no color, radius or font-si
   assert.deepEqual(found, []);
 });
 
-// One look on every platform (src/ui/README.md): the kit reads `platform.os` only for the Windows CJK font
-// (src/ui/utils.tsx, ADR-052 D4); src/desktop.ts picks the platform's menu roles, tray icon, keycaps and main window
-// title bar. No component, page or App.tsx reads `platform.os`.
-test('nsh-app reads platform.os only in src/ui/utils.tsx and src/desktop.ts', () => {
+// One look on every platform (src/ui/README.md): the kit never reads `platform.os` (its fonts list each OS's Chinese
+// sans, ADR-052 D4); src/desktop.ts picks the platform's menu roles, tray icon, keycaps and main window title bar. No
+// component, page or App.tsx reads `platform.os`.
+test('nsh-app reads platform.os only in src/desktop.ts', () => {
   const appDir = new URL('../nsh-app/', import.meta.url);
   const files = [
     'App.tsx',
@@ -840,7 +840,7 @@ test('nsh-app reads platform.os only in src/ui/utils.tsx and src/desktop.ts', ()
       .filter((file) => /\.tsx?$/.test(file) && !/\.(test|fixture)\.tsx?$/.test(file)),
   ];
   const readers = files.filter((file) => /\bplatform\s*\.\s*os\b/.test(withoutComments(readFileSync(new URL(file, appDir), 'utf8'))));
-  assert.deepEqual(readers.sort(), ['src/desktop.ts', 'src/ui/utils.tsx']);
+  assert.deepEqual(readers.sort(), ['src/desktop.ts']);
 });
 
 // ADR-056 D8 invariant 1 and D9: model-written text has one look, so only src/components/ai-narrative.tsx names the

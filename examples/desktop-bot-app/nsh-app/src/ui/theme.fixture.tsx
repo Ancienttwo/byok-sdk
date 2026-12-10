@@ -18,6 +18,7 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
+  uiFont,
 } from "./index.ts";
 
 /**
@@ -86,7 +87,11 @@ const tab = signal("a");
 const radio = signal("a");
 
 mount(() => (
-  <View testID="theme-root" class="flex-1 gap-3 bg-background p-4">
+  <View testID="theme-root" class={`flex-1 gap-3 bg-background p-4 ${uiFont("zh-Hans")}`}>
+    <Text>设置</Text>
+    <View class={uiFont("zh-Hant")}>
+      <Text>設定</Text>
+    </View>
     <Text testID="token-snapshot">{tokenSnapshot()}</Text>
 
     <View class="flex-row flex-wrap gap-2">

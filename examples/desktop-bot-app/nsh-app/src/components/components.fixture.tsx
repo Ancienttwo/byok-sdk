@@ -1,9 +1,11 @@
-import { mount, platform, Text, token, View } from "nsh";
+import { mount, Text, token, View } from "nsh";
 import { Bubble, HostStatus, LinkText, MarkdownView } from "./index.ts";
+import { appLocale } from "../i18n.ts";
+import { uiFont } from "../ui/index.ts";
 
 /** The app components the components test measures, on the app's canvas. */
 mount(() => (
-  <View testID="components-root" class="flex-1 gap-3 bg-background p-4">
+  <View testID="components-root" class={`flex-1 gap-3 bg-background p-4 ${uiFont(appLocale())}`}>
     <View class="flex-row flex-wrap gap-2">
       <HostStatus testID="host-starting" state={{ state: "starting", pid: 1 }} />
       <HostStatus testID="host-running" state={{ state: "running", pid: 1, activeWork: 2 }} />
@@ -19,7 +21,6 @@ mount(() => (
     <Text testID="tokens">
       {JSON.stringify({ secondary: token("secondary"), secondaryForeground: token("secondary-foreground"), link: token("link") })}
     </Text>
-    <Text>{`Platform: ${platform.os}`}</Text>
     <LinkText testID="link-text" label="Docs" href="https://example.test" onOpen={() => {}} />
     <MarkdownView testID="cjk-markdown" markdown="中文测试" />
     <MarkdownView testID="serif-markdown" markdown="回复正文" serif />
