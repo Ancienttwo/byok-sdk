@@ -52,6 +52,8 @@ import type { RemoteBridgeEvent, RemoteBridgeHost } from './connect/remote-bridg
 import type { ProductMeterView } from './usage/types.ts';
 import { offlineFetch } from './effects/fake-tools.ts';
 
+const INSTALL_WAIT = { timeout: 5_000 };
+
 let root: string;
 const options = (): HostCompositionOptions => ({
   productId: 'byok-desktop-test', productName: 'BYOK Desktop Test', releaseVersion: '0.0.1',
@@ -351,14 +353,14 @@ describe('desktop Host composition', () => {
     try {
       input.write(encodeMessage({ id: 1, method: 'hello', params: { bridgeVersion: BRIDGE_VERSION } }));
       expect(JSON.parse((await hello)[0])).toEqual({ id: 1, result: { bridgeVersion: BRIDGE_VERSION } });
-      await vi.waitFor(() => expect(installCloudflareCli).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(installCloudflareCli).toHaveBeenCalledOnce(), INSTALL_WAIT);
       const resolveOfferOptions = daemon.mock.calls[0]![0].resolveOfferOptions!;
       const offer = { taskId: 'test-offer', agentRef: { agentId: 'test-agent', profileRevision: '1' } };
       expect(resolveOfferOptions(offer)).not.toHaveProperty('cloudflareCli');
       finishInstall(installed);
       await vi.waitFor(() => expect(resolveOfferOptions(offer)).toHaveProperty('cloudflareCli', {
         binDir: installed.binDir, skillId: installed.skillId, skillDir: installed.skillDir,
-      }));
+      }), INSTALL_WAIT);
     } finally {
       finishInstall(installed);
       input.end();

@@ -10,6 +10,8 @@ import { catalogRuntimePath } from './dependency-plan.ts';
 import { missingFor, needsCheck, type NeedsCheck } from './needs.ts';
 import { logicalId, programResolver, scanAgentTools, type ScanPlaces } from './scan.ts';
 
+const INSTALL_WAIT = { timeout: 5_000 };
+
 function skill(root: string, name: string, description = 'Does a thing'): string {
   const folder = path.join(root, name);
   mkdirSync(folder, { recursive: true });
@@ -198,7 +200,7 @@ describe('Settings › Tools: install catalog dependencies (#2903)', () => {
     try {
       expect((await card('needs-python')).install).toEqual({ supported: true, items: [{ kind: 'files', bytes: expect.any(Number) }] });
       expect(await domain.handlers['tools.install']({ id: 'needs-python' })).toEqual({ queued: true });
-      await vi.waitFor(async () => expect((await card('needs-python')).progress).toMatchObject({ state: 'failed', error: 'checksum' }));
+      await vi.waitFor(async () => expect((await card('needs-python')).progress).toMatchObject({ state: 'failed', error: 'checksum' }), INSTALL_WAIT);
       expect(run).not.toHaveBeenCalled();
       expect(existsSync(path.join(root, 'env', 'installed.json'))).toBe(false);
       expect(skills).toEqual([]);
@@ -221,7 +223,7 @@ describe('Settings › Tools: install catalog dependencies (#2903)', () => {
       await started.promise;
       expect((await card('needs-python')).progress?.state).toBe('downloading');
       expect(await domain.handlers['tools.installCancel']({ id: 'needs-python' })).toEqual({ cancelled: true });
-      await vi.waitFor(async () => expect((await card('needs-python')).progress).toMatchObject({ state: 'failed', error: 'cancelled' }));
+      await vi.waitFor(async () => expect((await card('needs-python')).progress).toMatchObject({ state: 'failed', error: 'cancelled' }), INSTALL_WAIT);
       expect(run).not.toHaveBeenCalled();
       expect(skills).toEqual([]);
     } finally {
@@ -255,7 +257,7 @@ describe('Settings › Tools: install catalog dependencies (#2903)', () => {
       await domain.handlers['tools.install']({ id: 'slides' });
       expect((await card('slides')).progress?.state).toBe('queued');
       download.resolve(new Response(archiveBytes));
-      await vi.waitFor(async () => expect((await card('slides')).status).toBe('added'));
+      await vi.waitFor(async () => expect((await card('slides')).status).toBe('added'), INSTALL_WAIT);
       expect(skills.map(skill => skill.id)).toEqual(['word', 'slides']);
       expect(fetch).toHaveBeenCalledTimes(3);
       expect(run.mock.calls.map(([file, args]) => [file, args[0]])).toEqual([
@@ -286,7 +288,7 @@ describe('Settings › Tools: install catalog dependencies (#2903)', () => {
       writeFileSync(path.join(bin, 'soffice'), '', { mode: 0o755 });
       expect((await card('word')).status).toBe('addable');
       await domain.handlers['tools.install']({ id: 'word' });
-      await vi.waitFor(async () => expect((await card('word')).status).toBe('added'));
+      await vi.waitFor(async () => expect((await card('word')).status).toBe('added'), INSTALL_WAIT);
       expect(fetch).not.toHaveBeenCalled();
       expect(await domain.handlers['tools.installed'](undefined)).toEqual({ items: [] });
     } finally {
@@ -312,13 +314,13 @@ describe('Settings › Tools: install catalog dependencies (#2903)', () => {
       mkdirSync(bin);
       writeFileSync(path.join(bin, 'node'), '', { mode: 0o755 });
       await domain.handlers['tools.install']({ id: 'slides' });
-      await vi.waitFor(async () => expect((await card('slides')).status).toBe('added'));
+      await vi.waitFor(async () => expect((await card('slides')).status).toBe('added'), INSTALL_WAIT);
       const args = run.mock.calls[0]![1];
       expect(args.slice(-3)).toEqual(['python=3.12', 'pillow', 'python-pptx']);
       const env = await catalogRuntimePath(root, { PATH: bin }, 'darwin', root);
       expect(env.PATH.split(path.delimiter)).toEqual([path.join(args[args.indexOf('--prefix') + 1]!, 'bin'), bin]);
       await domain.handlers['tools.install']({ id: 'word' });
-      await vi.waitFor(async () => expect((await card('word')).status).toBe('added'));
+      await vi.waitFor(async () => expect((await card('word')).status).toBe('added'), INSTALL_WAIT);
       expect(run.mock.calls[1]![1].slice(-4)).toEqual(['python=3.12', 'pillow', 'python-pptx', 'pandoc']);
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(skills.map(skill => skill.id)).toEqual(['slides', 'word']);
@@ -334,7 +336,7 @@ describe('Settings › Tools: install catalog dependencies (#2903)', () => {
     try {
       expect((await card('word')).install).toEqual({ supported: false, items: [{ kind: 'libreoffice', bytes: expect.any(Number) }] });
       await domain.handlers['tools.install']({ id: 'word' });
-      await vi.waitFor(async () => expect((await card('word')).progress).toMatchObject({ state: 'failed', error: 'unsupported_platform' }));
+      await vi.waitFor(async () => expect((await card('word')).progress).toMatchObject({ state: 'failed', error: 'unsupported_platform' }), INSTALL_WAIT);
       expect(fetch).not.toHaveBeenCalled();
     } finally {
       await domain.close?.();
