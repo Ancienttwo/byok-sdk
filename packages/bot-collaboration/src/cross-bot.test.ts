@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { archiveBotInLedger, openTeam, type TestTeam } from './__tests__/team.test-support';
 import { crossBot } from './__tests__/cross-bot.test-support';
 import { BOT_REPLY_MAX_BYTES } from './delegation';
 
@@ -86,7 +86,8 @@ it('delivers all refused items of one outcome in one refusal report Turn whose s
   const root = await t.host().input('stale-offer', 'Ask Bots 2 and 3', { threadId: t.host().mainThreadId(a) });
   await t.running(root);
   expect(t.host().snapshot().schemas[root]!.properties!.delegate!.items!.properties!.to!.enum).toEqual(expect.arrayContaining([b, c]));
-  for (const botId of [b, c]) await t.finish(await t.host().input(`archive-${botId}`, 'Archive a Bot', { threadId: t.host().mainThreadId() }), { delete_bot: [{ botId }] });
+  for (const botId of [b, c]) archiveBotInLedger(fixture, botId);
+  await t.host().drain();
   await t.finish(root, { delegate: [{ to: b, title: 'Task', request: 'one' }, { to: c, title: 'Task', request: 'two' }] });
   const task = t.taskOf(root);
   expect([t.delegationOf(task, 0), t.delegationOf(task, 1)].map(d => [d.verdict, d.reason])).toEqual([

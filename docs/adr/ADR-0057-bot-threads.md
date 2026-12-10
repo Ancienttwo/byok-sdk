@@ -10,9 +10,9 @@ appliesTo:
 
 # ADR-057：K8 Bot 线程
 
-> **来源与追踪**：[#2708](https://github.com/Ancienttwo/byok-sdk/issues/2708)、[#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)、[#2712](https://github.com/Ancienttwo/byok-sdk/issues/2712)、[#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751) 与 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（Bot 线程重构：协调者 + 并行线程）。下游为 AiphaBee。
+> **来源与追踪**：[#2708](https://github.com/Ancienttwo/byok-sdk/issues/2708)、[#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)、[#2712](https://github.com/Ancienttwo/byok-sdk/issues/2712)、[#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751)、[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（Bot 线程重构：协调者 + 并行线程）与 [#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)（移除 Main Bot 直接 Bot 管理动作）。下游为 AiphaBee。
 > **承接与关联**：[ADR-046](./ADR-0046-bot-shape-agent-unit.md)（Agent 是核心包单位；一个 Bot 一个 home、一份 persona、一份记忆、一个 writer；执行者线程作为 `memory-reader` 可按线程选择不同 runtime 与模型）、[ADR-064](./ADR-0064-model-profiles-and-provider-selection.md)（模型档案、provider 白名单、每小时额度读取与选型复核）、[ADR-058](./ADR-0058-external-effect-tools.md)（外部工具与权限）、[ADR-059](./ADR-0059-watch-triggers.md)（watch 线程与命中触发）。
-> **修订**：修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）：确立「协调者 `main` + 并行执行者线程」模型，规定线程 `memory-reader` 并行执行与跨 Turn 会话续接、资源文件夹与工具可写面、双向信箱、自动归类、状态与生命周期、默认 `auto` 自主度、`ask_user` 推荐与后果字段、精简 IM 通知、Main Bot / Captain 规则与 `bot-turn-outcome.v3` / `K8_FORMAT = 9`。
+> **修订**：修订 2026-12-07（[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)）：确立「协调者 `main` + 并行执行者线程」模型，规定线程 `memory-reader` 并行执行与跨 Turn 会话续接、资源文件夹与工具可写面、双向信箱、自动归类、状态与生命周期、默认 `auto` 自主度、`ask_user` 推荐与后果字段、精简 IM 通知、Main Bot / Captain 规则与 `bot-turn-outcome.v3` / `K8_FORMAT = 9`；修订 2026-12-10（[#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)）：移除 Main Bot 直接创建、编辑、删除 Bot 的 outcome 动作（`create_bot`、`update_bot`、`delete_bot`），合约升级至 `bot-turn-outcome.v4`，`K8_FORMAT = 11`、`STORE_VERSION = 10`、`SWITCH_EXPORT_VERSION = 6`。
 > **签核与推进范围**：原案 2026-12-04 签核；2026-12-07 随 [#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856) 融入 Owner 当日决定并原地修订，P0 文档 PR 后进入 P1/P2 实现与 `docs/spec.md` 同步。
 
 ## 1. 背景与目标模型
@@ -42,7 +42,7 @@ appliesTo:
 **D2. 角色分工、可写面与提示词（R1、R2b、R2c）。**
 
 - **`main` Turn（协调者）**：
-  - outcome 仅包含调度与沟通动作：`open_thread`、`message_thread`、`forward_to_thread`、跨 Bot `delegate`（目标枚举不含本 Bot）、`cancel_delegation`、`ask_user`、routine 动作（`create_routine`、`update_routine`、`cancel_routine`）、`react`、`resolve_thread`、`retitle_thread`、`retarget_thread`、`status_note`；当该 Bot 是 Main Bot 且处于非 Room 的 owner 权限 Turn 时，同时提供团队管理动作（`create_bot`、`update_bot`、`delete_bot`、`create_room`、`update_room`、`team_note`）。
+  - outcome 仅包含调度与沟通动作：`open_thread`、`message_thread`、`forward_to_thread`、跨 Bot `delegate`（目标枚举不含本 Bot）、`cancel_delegation`、`ask_user`、routine 动作（`create_routine`、`update_routine`、`cancel_routine`）、`react`、`resolve_thread`、`retitle_thread`、`retarget_thread`、`status_note`；当该 Bot 是 Main Bot 且处于非 Room 的 owner 权限 Turn 时，同时提供群组与团队笔记管理动作（`create_room`、`update_room`、`team_note`）；协调者 `main` 对 Bot 档案保持只读，不直接提供 `create_bot`、`update_bot`、`delete_bot`（[#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)）。
   - `main` 不提供自委派续跑，也不提供 `confirmable_action`。
   - 工具面：只保留只读能力；长期记忆写入只经 `memory_save`；MCP / 连接器工具仅开放只读工具。只读执行由 adapter 能力 `RuntimeAdapterDescriptor.coordinator: 'tools-off' | 'prompt-only'` 声明，在 runtime 能强制执行的位置强制关闭，在 agy 上走提示词约束（Owner 2026-12-07 决定）：Claude Code 与普通 Pi 声明 `tools-off`（在 `main` offer 关闭原生写文件和 shell 工具），Codex 声明 `tools-off`（对该 offer 启用只读沙盒），agy 声明 `prompt-only`（依靠协调者提示词、技能与事后记忆审计，运行时强制限制由 [#2874](https://github.com/Ancienttwo/byok-sdk/issues/2874) 跟踪）。未声明 `coordinator` 能力的 runtime 不能担任 `main`（[ADR-064](./ADR-0064-model-profiles-and-provider-selection.md) D6）。
 - **执行者线程 Turn（`owner`、`bot`、`delegation`、`routine`、`watch`）**：
@@ -80,9 +80,9 @@ appliesTo:
 - **固定保留（Pinning）**：新增 client API `Daemon.pinReaderSessions(agentRef, sessionRefs)`。K8 在线程开启、关闭、重开或切换会话时向 daemon 声明该 Bot 活线程的固定会话集合（上限 `BOT_ACTIVE_THREADS_MAX = 16`，包含全部未结工作线程及按最近活动补足的打开线程；`16 < 32`，不会挤爆每 home 32 个 / 7 天的 reader 清理窗口）。清理器跳过固定集合内的 run 目录，其余按既有策略清理。线程关闭或自动关闭后取消固定；重开线程从新会话开始。
 - **上下文压缩与 runtime 准入**：会话上下文变长交给各 runtime 原生压缩，Host 不另设轮数上限。只有声明 `readerResourceFolders: true`、`capabilities.resume: true` 且 `!capabilities.durableLane` 的 adapter（非 durable Pi、Claude Code、Codex、agy）进入执行者白名单；durable Pi、dsh、Grok、Cursor、OpenCode v2 不进入执行者白名单。白名单内 runtime 均须通过跨 Turn 续接与四类降级实测。
 
-**D5. `bot-turn-outcome.v3` 动作契约与预算拆分（R1、R3、R4、R6、R8、#2751）。**
+**D5. `bot-turn-outcome.v4` 动作契约与预算拆分（R1、R3、R4、R6、R8、#2751、#3021）。**
 
-- 合约版本为 `bot-turn-outcome.v3`，不同时维护多个版本。凡是 `bot-turn-outcome.` 开头而 daemon 不认识的合约名，在 claim 前拒绝（fail-closed）。Host 应用 outcome 时重跑全部规则，是状态检查的唯一权威；设备侧的同一套 `@byok-sdk/protocol` 规则只用于帮助模型在本轮内自纠。
+- 合约版本为 `bot-turn-outcome.v4`，不同时维护多个版本（#3021 移除 `create_bot`、`update_bot`、`delete_bot`）。凡是 `bot-turn-outcome.` 开头而 daemon 不认识的合约名，在 claim 前拒绝（fail-closed）。Host 应用 outcome 时重跑全部规则，是状态检查的唯一权威；设备侧的同一套 `@byok-sdk/protocol` 规则只用于帮助模型在本轮内自纠。
 - 核心线程与互动动作：
   - **`open_thread`**：1–4 项（`openThreadMaxItems = 4`），封闭对象 `{ localId, title, request, provider, reason }`：`localId` 取自 Host 槽位（`new_thread_1`..`new_thread_4`），`title` 非空白 ≤ 80 码位，`request` 非空白 ≤ 1000 码位，`provider` 取自 Host 当前可用枚举（≤ 16 项，见 [ADR-064](./ADR-0064-model-profiles-and-provider-selection.md)），`reason` 非空白 ≤ 80 码位；拒绝空白与重复 `localId`。应用时建 `origin: 'bot'` 线程并插入 `source: 'thread_open'` 的首 Turn，`authority` 与 `hop` 继承自发起 Turn；应用时复核 `provider` 可用性，不符以 `provider_unavailable` 拒绝。
   - **`message_thread`**：`main` → 线程，1–4 项，封闭对象 `{ threadId, text }`（`threadId` 取自总览枚举 ≤ 16，拒绝重复；`text` 非空白 ≤ 1000 码位）。生成 `source: 'thread_message'`、`authority: 'bot'` 的后台 Turn，继承 root，不可再被转发。
@@ -185,7 +185,7 @@ appliesTo:
 - **IM 通知（R9）**：IM 渠道只承载 `main` 的对话与提问。不发送每 Turn 一条的线程通知；执行者线程的进展与结论经回报由 `main` 自然回复进 IM；只有当某个执行者线程进入 `needs_you` 时，向 IM 发送一条带线程标题、原因与打开链接的通知，回答、确认与后续操作在应用内完成。
 - **Main Bot 与 Captain（R10）**：
   - 保留 Main Bot 角色，`mainBot` 字段、`setMainBot`、`set_main_bot`、`requireMain` 与 `docs/spec.md` §8.8 的命名和语义保持不变。
-  - 每个 Bot 各有自己的性格、职责与线程；Main Bot 不是其他 Bot 的上级，只多一项在非 Room 的 owner 权限 `main` Turn 下管理团队（新建、修改、删除其他 Bot，创建与更新 Room，记录 `team_note` 与跨 Bot 取消委派）的权限。不另设「默认 Bot」字段。
+  - 每个 Bot 各有自己的性格、职责与线程；Main Bot 不是其他 Bot 的上级，只多一项在非 Room 的 owner 权限 `main` Turn 下管理群组与团队笔记（创建与更新 Room、记录 `team_note` 与跨 Bot 取消委派）的权限，不直接新建、修改或删除其他 Bot（Bot 创建改由执行者线程的确认卡经 owner 确认后由 Host 写入，见 [#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)）。不另设「默认 Bot」字段。
   - 首次运行时 Host 创建的唯一初始 Bot 叫 **Captain**，它就是 Main Bot（配通用协调者 persona；名字可由用户修改），其余 Bot 由用户自行定义。
   - 委派取消权限：发起委派的 Bot 可在发起线程内通过 `cancel_delegation` 取消自己发起的委派；Main Bot 在 owner 权限的 `main` Turn 仍可取消其他 Bot 的委派；owner 随时可取消任意委派。
 
@@ -200,10 +200,10 @@ appliesTo:
   - `markThreadViewed(threadId)`：记下当前账本提交序号；
   - `forward(messageRef, { botId, threadId, note? })`：`threadId` 必填。
 - 版本与发布（所有包在同一个 train 发布，全部不写迁移器，打开旧格式一律 fail-closed 拒绝并提示新建）：
-  - outcome 合约：`bot-turn-outcome.v3`；
-  - K8 账本格式：`K8_FORMAT = 10`（[#2938](https://github.com/Ancienttwo/byok-sdk/issues/2938) 移除请求 origin）；
-  - 托管示例存储：`STORE_VERSION = 9`；
-  - owner 切换导出：`SWITCH_EXPORT_VERSION = 5`（仅接受版本 5）；
+  - outcome 合约：`bot-turn-outcome.v4`；
+  - K8 账本格式：`K8_FORMAT = 11`（[#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021) 移除 Main Bot 直接管理 Bot 的 outcome 动作）；
+  - 托管示例存储：`STORE_VERSION = 10`；
+  - owner 切换导出：`SWITCH_EXPORT_VERSION = 6`（仅接受版本 6）；
   - 桌面端 store schema 为 `SCHEMA_VERSION = 13`，bridge 版本为 `BRIDGE_VERSION = 23`。
 - `check:api-surface`、`check:version-authority`、`check:upgrade-manifest` 必须通过；升级清单写明旧格式账本与存储需新建。
 
@@ -227,6 +227,9 @@ appliesTo:
 6. **IM 渠道只投递 `main` 对话与执行者线程的 `needs_you` 通知。**
    - 保护的不变量：IM 单通道里用户的文字回答不会落入看不到问题的线程，也不会产生逐 Turn 通知噪声。
    - 下游做法：常规进展经由 `main` 回报汇总并在 IM 回复；需要人工介入时通过 `needs_you` 通知链接回到应用内对应线程处理。
+7. **协调者 `main` 不直接提供 `create_bot`、`update_bot`、`delete_bot` 动作（[#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)）。**
+   - 保护的不变量：协调者 `main` 对 Bot 团队档案保持只读，模型输出不能绕过 owner 确认直接增删改 Bot 档案或归档现有 Bot。
+   - 下游做法：需要由 Bot 协助创建新 Bot 时，在执行者线程经 Host 提供的 `confirmable_action` 确认卡向 owner 提出草案，确认后由 Host 档案权威写入；修改或归档 Bot 由 owner 在应用设置中操作，或由外部团队权威经 `applyTeam` 同步快照。
 - **AiphaBee 同步跟进**：在同一次 `update:byok` 与 `LOCAL_BOT_MIN_AGENT_BUILD` 升级中更新 spec、线程 UI 与 IM 通知逻辑，不设无线程模式。
 
 ## 2a. 原则核对（唯一事实来源、无兼容路径、第一性原理）
@@ -242,8 +245,8 @@ appliesTo:
 
 **无兼容路径。**
 
-- 只支持 `bot-turn-outcome.v3`，daemon 对未知 `bot-turn-outcome.*` 合约名在 claim 前拒绝（D5）。
-- `K8_FORMAT = 10`、托管 `STORE_VERSION = 9`、`SWITCH_EXPORT_VERSION = 5` 与桌面端存储均不写迁移器，旧格式 fail-closed 拒绝（D11）。
+- 只支持 `bot-turn-outcome.v4`，daemon 对未知 `bot-turn-outcome.*` 合约名在 claim 前拒绝（D5）。
+- `K8_FORMAT = 11`、托管 `STORE_VERSION = 10`、`SWITCH_EXPORT_VERSION = 6` 与桌面端存储均不写迁移器，旧格式 fail-closed 拒绝（D11）。
 - 输入与转发一律显式携带 `threadId`，不设隐式缺省路由；不设「单对话模式」开关；IM 渠道不发逐 Turn 线程通知；执行者线程一律并行执行，默认自主度为 `auto`。
 
 **第一性原理。** 用户要在一个 Bot 内同时推进多件任务且互不串线，同时保持人格与长期记忆统一。最小且自洽的架构是：一个 Bot 仍对应一个 Agent home 和唯一 writer（协调者 `main`），所有任务线程作为 `memory-reader` 在各自固定 run 目录里并行执行并跨 Turn 续接，通过星形双向信箱与 `main` 汇总和路由，由 K8 统一掌控单线程单活、并发槽位、状态计算与生命周期。

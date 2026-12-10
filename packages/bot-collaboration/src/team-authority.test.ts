@@ -79,7 +79,7 @@ it('applies newer team snapshots, replays an applied one and refuses a stale one
   await host.applyTeam(snapshot(1, bot('helper'), MAIN));
   expect(host.snapshot().revision).toBe(revision);
   await expect(host.applyTeam(snapshot(1, MAIN))).rejects.toThrow(new CommitConflict('identity_conflict', 'Team snapshot identity conflict'));
-  // T2, T4: a missing Bot is archived, and a changed persona queues the update_bot projection.
+  // T2, T4: a missing Bot is archived, and a changed persona queues the persona projection.
   await host.applyTeam(snapshot(3, { ...MAIN, persona: 'New persona' }));
   expect(host.snapshot().team.bots.helper!.archived).toBe(true);
   expect(host.snapshot().team.bots.main).toMatchObject({ persona: 'New persona', revision: '2', mainBot: true });
@@ -104,19 +104,6 @@ it('refuses the external team mode for a ledger with a local team', async () => 
   delete fixture.botOptions.team;
   await fixture.reopen();
   expect(fixture.host.snapshot().team.bots.main).toBeDefined();
-});
-
-it('refuses create_bot, update_bot and delete_bot from an outcome in external team mode, and keeps team notes', () => {
-  const state = stateOf({}), refused: Record<string, string> = {};
-  seedCollaboration(state, 'external');
-  const outcome = { create_bot: [{ localId: 'new_bot_1', name: 'New', role: 'Helper', persona: '', model: 'default' }],
-    update_bot: [{ botId: 'main', persona: 'Other' }], delete_bot: [{ botId: 'main' }], team_note: { text: 'Note' } } as unknown as BotTurnOutcome;
-  applyManagement(state, 'main', 'task-1', outcome, { default: template('device', 'main') }, (kind, work) => {
-    try { work(); } catch (cause) { refused[kind] = (cause as Error).message; }
-  }, 0);
-  expect(refused).toEqual(Object.fromEntries(['create_bot', 'update_bot', 'delete_bot'].map(kind => [kind, `external_team: ${kind} is owned by the team authority`])));
-  expect(state.team.bots.main).toMatchObject({ archived: false, persona: '', revision: '1' });
-  expect(state.team.notes.map(note => note.text)).toEqual(['Note']);
 });
 
 /** #1357: Host persona mode on a fake server. No task ever ends, so the first frozen Turn of a Bot stays in flight. */
@@ -208,9 +195,9 @@ it('refuses create_room and update_room from an outcome in the external rooms mo
   seedCollaboration(state, 'rooms');
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'R', members: ['main'] }), messages: [] };
   const outcome = { create_room: [{ localId: 'new_room_1', name: 'New', members: ['main'] }], update_room: [{ roomId: 'r', name: 'S' }] } as unknown as BotTurnOutcome;
-  applyManagement(state, 'main', 'task-1', outcome, { default: template('device', 'main') }, (kind, work) => {
+  applyManagement(state, 'main', 'task-1', outcome, (kind, work) => {
     try { work(); } catch (cause) { refused[kind] = (cause as Error).message; }
-  }, 0);
+  });
   expect(refused).toEqual(Object.fromEntries(['create_room', 'update_room'].map(kind => [kind, `external_rooms: ${kind} is owned by the team authority`])));
   expect(Object.values(state.team.rooms).map(room => room.name)).toEqual(['R']);
   const schema = JSON.stringify(outcomeSchema('main', state, state.turns.t1));

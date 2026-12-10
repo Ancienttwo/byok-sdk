@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hash } from '@byok-sdk/server/execution-core';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { openTeam, seedBots, type TestTeam } from './__tests__/team.test-support';
 import { crossBot } from './__tests__/cross-bot.test-support';
 import { inboundKey, type InboundMessage, type Principal } from './channel';
 import { memberMentions } from './rooms';
@@ -15,9 +15,11 @@ const group = (roomId: string, platformMessageId: string, sender: Principal, tex
   ({ channel: 'fake', platformMessageId, conversation: { kind: 'group', id: roomId }, sender, text, mentions });
 /** Real persona readback for two new Bots and one room with both. */
 async function createRoom() {
-  const id = await t.host().input('create-room', 'Create two Bots and a room', { threadId: t.host().mainThreadId() });
-  await t.finish(id, { create_bot: [1, 2].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })),
-    create_room: [{ localId: 'new_room_1', name: 'Review room', members: ['new_bot_1', 'new_bot_2'] }] });
+  const ids = seedBots(fixture, [1, 2].map(i => ({ id: `bot-${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })));
+  const id = await t.host().input('create-room', 'Create a room', { threadId: t.host().mainThreadId() });
+  await t.finish(id, {
+    create_room: [{ localId: 'new_room_1', name: 'Review room', members: ids }],
+  });
   const team = t.host().snapshot().team, bots = Object.keys(team.bots).filter(botId => botId !== 'main') as [string, string];
   await vi.waitFor(async () => {
     await t.host().drain();

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { canonical, hash } from '@byok-sdk/server/execution-core';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { openTeam, seedBots, type TestTeam } from './__tests__/team.test-support';
 import { ROOM_GRACE_MS, type RoomMessage } from './rooms';
 
 /** #883: a seat ContextPack reads its room messages from an external room history authority. */
@@ -26,10 +26,12 @@ async function finish(id: string, document: unknown) {
 /** A team with one more Bot and a room of both. The Host then restarts with the room history authority, if one is given. */
 async function open(roomHistory: TestTeam['botOptions']['roomHistory'], now?: () => number) {
   fixture = await openTeam({ now });
-  const created = await host().input('create', 'Create a Bot and a room', { threadId: host().mainThreadId() });
-  await finish(created, { create_bot: [{ localId: 'new_bot_1', name: 'Bot 1', role: 'Reviewer', persona: 'Persona 1', model: 'default' }],
-    create_room: [{ localId: 'new_room_1', name: 'Room', members: ['main', 'new_bot_1'] }] });
-  const other = Object.keys(host().snapshot().team.bots).find(id => id !== 'main')!, room = Object.values(host().snapshot().team.rooms)[0]!;
+  const [other] = seedBots(fixture, [{ id: 'bot-1', name: 'Bot 1', role: 'Reviewer', persona: 'Persona 1', model: 'default' }]) as [string];
+  const created = await host().input('create', 'Create a room', { threadId: host().mainThreadId() });
+  await finish(created, {
+    create_room: [{ localId: 'new_room_1', name: 'Room', members: ['main', other] }],
+  });
+  const room = Object.values(host().snapshot().team.rooms)[0]!;
   await vi.waitFor(async () => { await host().drain(); expect(host().snapshot().team.bots[other]!.readyRevision).toBe('1'); }, { timeout: 5000 });
   if (roomHistory) {
     fixture.botOptions.roomHistory = roomHistory;

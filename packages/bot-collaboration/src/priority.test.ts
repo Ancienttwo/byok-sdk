@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { openTeam, seedBots, type TestTeam } from './__tests__/team.test-support';
 import type { BotProfile } from './team-model';
 
 let fixture: TestTeam;
@@ -15,8 +15,7 @@ async function finish(id: string, document: unknown = {}) {
 }
 /** Two ready Bots on the one device of the fixture, so their Agent FIFOs share its slots. */
 async function twoBots(): Promise<[BotProfile, BotProfile]> {
-  const id = await host().input('create-team', 'Create three Bots', { threadId: host().mainThreadId() });
-  await finish(id, { create_bot: [1, 2, 3].map(i => ({ localId: `new_bot_${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })) });
+  seedBots(fixture, [1, 2, 3].map(i => ({ id: `bot-${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })));
   const profiles = Object.values(host().snapshot().team.bots).filter(bot => bot.id !== 'main');
   await vi.waitFor(async () => {
     await host().drain();
