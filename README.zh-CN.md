@@ -4,7 +4,7 @@
 
 [English](README.md) | 简体中文
 
-`v0.52.0 (candidate)` · `Wire v9` · `Node.js >= 24.22.3` · [Apache-2.0 许可证](LICENSE)
+`v0.52.0` · `Wire v9` · `Node.js >= 24.22.3` · [Apache-2.0 许可证](LICENSE)
 
 ## 概览
 
@@ -68,7 +68,7 @@ npm exec --no -- byok-agent start --config device.json
 
 ## 软件包
 
-全部 10 个公开包均为 **0.52.0**（候选版本；npm `latest` 为 **0.51.0**）。
+全部 10 个公开包均为 **0.52.0**。
 
 | 软件包 | 用途 |
 | --- | --- |
@@ -143,9 +143,9 @@ npm exec --no -- byok-agent start --config device.json
 
 ## 发布状态
 
-**0.52.0 候选版本准备中**（**2026-12-10 UTC**），保持 **wire v9** 与 **K8 账本格式 10**，将 `@byok-sdk/server` 和 `@byok-sdk/cloud` 升级至 **Hono 5**，并将桌面示例移至 **Host 存储 schema 15** 与 **bridge 30**。npm `latest` 仍为 **0.51.0**（**2026-12-09 UTC** 发布）。
+**0.52.0** 于 **2026-12-10（UTC）** 在 npm `latest` 发布（全部 10 个公开包），保持 **wire v9** 与 **K8 账本格式 10**，将 `@byok-sdk/server` 和 `@byok-sdk/cloud` 升级至 **Hono 5**，并将桌面示例移至 **Host 存储 schema 15** 与 **bridge 30**。
 
-[0.52.0 候选说明](docs/releases/v0.52.0.md) · [Host 升级清单](docs/releases/host-upgrade-0.52.0.md) · [0.51.0 发布说明](docs/releases/v0.51.0.md) · [变更日志](CHANGELOG.md) · [历史版本](docs/releases/README.md)
+[发布说明](docs/releases/v0.52.0.md) · [Host 升级清单](docs/releases/host-upgrade-0.52.0.md) · [变更日志](CHANGELOG.md) · [历史版本](docs/releases/README.md)
 
 ## 开发与问题反馈
 
