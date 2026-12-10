@@ -841,93 +841,79 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows(`id:skills-agent-codex >> text:${en["skills.agentUnsupported"]}`)).toBe(true);
   });
 
-  test("Refresh reads again and resets the draft; the models come from the shared board.view", async () => {
+  test("the switch and the AI picker save the moment they change; the models come from the shared board.view", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, modules: settingsShell(calls) });
+    const saved = () => calls.filter((call) => call.method === "settings.setDreaming").map((call) => call.params);
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
     expect(app.accessibility("id:settings-dreaming-switch")?.checked).toBe("true");
+    expect(app.shows("id:settings-dreaming-model >> text:Pi › Model One")).toBe(true);
+    expect(app.shows("id:settings-dreaming-status >> text:Changes apply the next time BYOK Bots starts.")).toBe(true);
 
-    expect(app.shows("id:settings-dreaming-agent-pi >> text:Pi")).toBe(true);
-    expect(app.shows("id:settings-dreaming-agent-pi >> id:settings-dreaming-model-m2")).toBe(true);
+    await app.press("id:settings-dreaming-model");
+    await app.press("role:option[Model Two]");
+    await app.waitFor("id:settings-dreaming-result");
+    expect(saved()).toEqual([{ enabled: true, models: ["m2"] }]);
+    await app.waitFor("id:settings-dreaming-model >> text:Pi › Model Two");
+
+    await app.press("id:settings-dreaming-model");
+    await app.press("role:option[Each Bot’s own AI]");
+    await app.waitUntil(() => saved().length === 2);
+    expect(saved()[1]).toEqual({ enabled: true, models: [] });
 
     await app.press("id:settings-dreaming-switch");
-    await app.press("id:settings-dreaming-model-m2");
-    expect(app.accessibility("id:settings-dreaming-switch")?.checked).toBe("false");
-    expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two (#2)");
-
-    await app.press("id:settings-refresh");
-    await app.waitUntil(() => count(calls, "settings.get") === 2);
-    await app.waitUntil(() => app.accessibility("id:settings-dreaming-switch")?.checked === "true");
-    expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two");
+    await app.waitUntil(() => saved().length === 3);
+    expect(saved()[2]).toEqual({ enabled: false, models: [] });
+    await app.waitFor("id:settings-dreaming-model", { state: "gone" });
+    // A save keeps the form: no new settings read.
+    expect(count(calls, "settings.get")).toBe(1);
     expect(count(calls, "settings.device")).toBe(0);
     expect(count(calls, "board.view")).toBe(1);
   });
 
-  test("models are chosen in order, a model that left the catalog stays, and Save sends that order", async () => {
+  test("a saved list keeps its first AI, and one that left the catalog stays listed until another is picked", async () => {
     const calls: Call[] = [];
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
-      modules: settingsShell(calls, { dreaming: () => ({ enabled: true, models: ["gone"] }) }),
+      modules: settingsShell(calls, { dreaming: () => ({ enabled: true, models: ["gone", "m1"] }) }),
     });
     await app.keyboard.press("mod+,");
-    await app.waitFor("id:settings-dreaming-model-gone");
-    expect(app.accessibility("id:settings-dreaming-model-gone")?.label).toBe("gone (#1, no longer in the catalog)");
+    await app.waitFor("id:settings-dreaming-model >> text:gone (no longer available)");
 
-    await app.press("id:settings-dreaming-model-m2");
-    await app.press("id:settings-dreaming-model-m1");
-    expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two (#2)");
-    expect(app.accessibility("id:settings-dreaming-model-m1")?.label).toBe("Model One (#3)");
-
-    await app.press("id:settings-dreaming-model-gone");
-    expect(app.shows("id:settings-dreaming-model-gone")).toBe(false);
-    expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two (#1)");
-
-    await app.press("id:settings-dreaming-save");
+    await app.press("id:settings-dreaming-model");
+    await app.press("role:option[Model One]");
     await app.waitFor("id:settings-dreaming-result");
     expect(calls.filter((call) => call.method === "settings.setDreaming").map((call) => call.params)).toEqual([
-      { enabled: true, models: ["m2", "m1"] },
+      { enabled: true, models: ["m1"] },
     ]);
-    // A save keeps the form: no new settings read, the draft stays as saved.
-    expect(count(calls, "settings.get")).toBe(1);
-    expect(app.accessibility("id:settings-dreaming-model-m1")?.label).toBe("Model One (#2)");
+    await app.press("id:settings-dreaming-model");
+    expect(app.shows("role:option[gone (no longer available)]")).toBe(false);
   });
 
-  test("Refresh waits while a save runs, so the save's reply lands on its own form", async () => {
+  test("a refused save puts the switch back and says why", async () => {
     const calls: Call[] = [];
-    // `press` resolves once the app is quiet, after the save settled; the save stub reads Refresh while it runs.
-    let refreshWhileSaving: { enabled: boolean; busy: boolean | undefined } | undefined;
     const app = await open("../../../App.tsx", {
       platform: "macos",
       width: 1280,
       height: 900,
       modules: settingsShell(calls, {
-        save: (setting) =>
-          new Promise((resolve) =>
-            setTimeout(() => {
-              refreshWhileSaving = {
-                enabled: app.enabled("id:settings-refresh"),
-                busy: app.accessibility("id:settings-refresh")?.busy,
-              };
-              resolve({ dreaming: setting });
-            }, 50),
-          ),
+        save: () => {
+          throw Object.assign(new Error("refused"), { code: "invalid_params" });
+        },
       }),
     });
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
-    await app.press("id:settings-dreaming-model-m2");
-    await app.press("id:settings-dreaming-save");
-    await app.waitFor("id:settings-dreaming-result");
-    expect(refreshWhileSaving).toEqual({ enabled: false, busy: true });
-    expect(count(calls, "settings.get")).toBe(1);
-    expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two (#2)");
-    expect(app.enabled("id:settings-refresh")).toBe(true);
+    await app.press("id:settings-dreaming-switch");
+    await app.waitFor("id:settings-dreaming-error");
+    expect(app.accessibility("id:settings-dreaming-switch")?.checked).toBe("true");
+    expect(app.enabled("id:settings-dreaming-switch")).toBe(true);
   });
 
-  test("a save that outlives a page switch keeps Refresh disabled and holds the remounted read until it settles", async () => {
+  test("a save that outlives a page switch holds the remounted read until it settles", async () => {
     const calls: Call[] = [];
     let stored: DreamingSetting = { enabled: true, models: ["m1"] };
     let checkedWhileSaving: Promise<void> | undefined;
@@ -953,22 +939,19 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
       await app.press("id:settings-nav-device");
       await app.waitUntil(() => count(calls, "settings.device") === 1);
       await app.press("id:settings-nav-general");
-      await app.waitFor("id:settings-refresh");
-      expect(app.enabled("id:settings-refresh")).toBe(false);
+      await app.waitFor("id:settings-dreaming");
       expect(app.shows("id:settings-dreaming-form")).toBe(false);
       expect(count(calls, "settings.get")).toBe(1);
     }
 
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
-    await app.press("id:settings-dreaming-model-m2");
-    await app.press("id:settings-dreaming-save");
+    await app.press("id:settings-dreaming-switch");
     await app.waitUntil(() => count(calls, "settings.setDreaming") === 1);
     await checkedWhileSaving;
     await app.waitFor("id:settings-dreaming-form");
     expect(count(calls, "settings.get")).toBe(2);
-    expect(app.accessibility("id:settings-dreaming-model-m2")?.label).toBe("Model Two (#2)");
-    expect(app.enabled("id:settings-refresh")).toBe(true);
+    expect(app.accessibility("id:settings-dreaming-switch")?.checked).toBe("false");
   });
 
   test("a Settings view left before a running save settles sends no read once it settles", async () => {
@@ -992,48 +975,18 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     async function checkWhileSaving(): Promise<void> {
       await app.press("id:settings-nav-mcp");
       await app.press("id:settings-nav-general");
-      await app.waitFor("id:settings-refresh");
+      await app.waitFor("id:settings-dreaming");
       await app.press("id:settings-back");
       await app.waitFor("id:settings-section", { state: "gone" });
     }
 
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings-dreaming-form");
-    await app.press("id:settings-dreaming-model-m2");
-    await app.press("id:settings-dreaming-save");
+    await app.press("id:settings-dreaming-switch");
     await app.waitUntil(() => count(calls, "settings.setDreaming") === 1);
     await checkedWhileSaving;
     await app.wait(100);
     expect(count(calls, "settings.get")).toBe(1);
-  });
-
-  test("Save waits while a Refresh read runs, so the read cannot replace the form under a running save", async () => {
-    const calls: Call[] = [];
-    let saveEnabledWhileReading: boolean | undefined;
-    const modules = settingsShell(calls);
-    const shell = modules["byok-nsh-adapter"];
-    const answer = shell["ByokShell.call"];
-    shell["ByokShell.call"] = (method: string, params: any) => {
-      if (method === "settings.get" && count(calls, "settings.get") === 1) {
-        calls.push({ method, params });
-        saveEnabledWhileReading = app.enabled("id:settings-dreaming-save");
-        return { dreaming: { enabled: true, models: ["m1"] } };
-      }
-      return answer(method, params);
-    };
-    const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 900, clock: {}, modules });
-    await app.keyboard.press("mod+,");
-    await app.waitFor("id:settings-dreaming-form");
-    expect(app.enabled("id:settings-dreaming-save")).toBe(true);
-
-    await app.press("id:settings-refresh");
-    await app.waitUntil(() => count(calls, "settings.get") === 2);
-    expect(saveEnabledWhileReading).toBe(false);
-
-    await app.waitUntil(() => app.enabled("id:settings-dreaming-save"));
-    await app.press("id:settings-dreaming-save");
-    await app.waitFor("id:settings-dreaming-result");
-    expect(count(calls, "settings.setDreaming")).toBe(1);
   });
 
   test("while no Host runs (the start refused), nothing loads and diagnostics export is disabled with its note", async () => {
@@ -1720,11 +1673,11 @@ describe("automatic updates (#2929)", () => {
 
   test("the switch shows the stored choice, and turning it off stores off and runs nothing", async () => {
     const { app, updates, saves } = await openApp(true, INSTALLABLE);
-    expect(app.shows("text:The app also checks by itself every few hours.")).toBe(true);
+    expect(app.accessibility("id:update-auto-switch")?.checked).toBe("true");
     await app.press("id:update-auto-switch");
     await app.waitUntil(() => saves.length === 1);
     expect(saves).toEqual([false]);
-    await app.waitFor("text:The app checks for updates only when you ask.");
+    await app.waitUntil(() => app.accessibility("id:update-auto-switch")?.checked === "false");
     expect(updates).toEqual([]);
   });
 
@@ -1773,7 +1726,7 @@ describe("automatic updates (#2929)", () => {
     await app.press("id:settings-nav-updates");
     await app.press("id:update-auto-switch");
     await app.waitFor("id:update-auto-error");
-    expect(app.shows("text:The app also checks by itself every few hours.")).toBe(true);
+    expect(app.accessibility("id:update-auto-switch")?.checked).toBe("true");
   });
 });
 

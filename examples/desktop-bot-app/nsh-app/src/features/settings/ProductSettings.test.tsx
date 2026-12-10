@@ -276,7 +276,10 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
       "usage",
     );
     await app.waitFor("id:usage-runtime-claude");
-    expect(app.shows("id:usage-window-claude-five_hour >> text:/^42% used · resets in /")).toBe(true);
+    // The window is named by its length in the app's language, never the AI's own English label.
+    expect(app.shows("id:usage-window-claude-five_hour >> text:5-hour limit")).toBe(true);
+    expect(app.shows("id:usage-window-claude-five_hour >> text:/^42% used · resets in 1h \\d+m$/")).toBe(true);
+    expect(app.shows("id:usage-runtimes >> text:Checked just now")).toBe(true);
     expect(app.shows("id:usage-runtime-pi >> text:Uses your own API keys, so there's no subscription quota.")).toBe(true);
     expect(app.shows("id:usage-product")).toBe(false);
     await app.press("id:usage-refresh");
@@ -449,7 +452,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     expect(app.shows("text:Open a web page")).toBe(true);
     expect(app.shows("text:Changes things")).toBe(true);
     expect(app.shows("text:Only looks · Default: Allow")).toBe(true);
-    expect(app.shows("text:Risky: it always asks you first")).toBe(true);
+    expect(app.shows("text:Risky")).toBe(true);
     expect(app.shows("text:agent_browser_open")).toBe(false);
 
     await app.press("id:permissions-tool-agent-browser-agent_browser_open-decision");
