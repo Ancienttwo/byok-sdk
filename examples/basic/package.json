@@ -16,7 +16,7 @@
   "dependencies": {
     "@byok-sdk/server": "workspace:*",
     "@hono/node-server": "^2.1.3",
-    "hono": "^4.13.11",
+    "hono": "^5.0.0",
     "@byok-sdk/client": "workspace:*",
     "@byok-sdk/protocol": "workspace:*",
     "@byok-sdk/core": "workspace:*"

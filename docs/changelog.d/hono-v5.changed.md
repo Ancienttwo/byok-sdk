@@ -1,0 +1,1 @@
+- **Changed (server, cloud, basic example).** Hono is now `^5.0.0` in `@byok-sdk/server`, `@byok-sdk/cloud`, and the basic example.
