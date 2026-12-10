@@ -1,0 +1,1 @@
+- **Breaking (server, cloud).** `@byok-sdk/server` and `@byok-sdk/cloud` move to Hono 5 (`hono ^5.0.0`, Node >= 22.12, ESM only); `server.hono` is now a Hono 5 app, so apps that mount it must upgrade to Hono 5 ([upgrade steps](docs/releases/next/hono-v5.md#hono-5-for-byok-sdkserver-and-byok-sdkcloud)).

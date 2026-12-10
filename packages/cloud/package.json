@@ -46,7 +46,7 @@
   "dependencies": {
     "@byok-sdk/core": "workspace:*",
     "@byok-sdk/protocol": "workspace:*",
-    "hono": "^4.13.16",
+    "hono": "^5.0.0",
     "zod": "^4.6.6"
   }
 }

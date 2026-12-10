@@ -220,6 +220,12 @@ test('#2596: the exact harness policy file selects nothing and adjacent .ai path
   assert.throws(() => selectImpact(['.ai/harness/other.json']), /Reviewed CI mapping required/i);
 });
 
+test('agent skill markdown and skills-lock.json select nothing; other .agents paths fail closed', () => {
+  const paths = ['.agents/skills/hono/SKILL.md', 'skills-lock.json'];
+  assert.deepEqual(selectImpact(paths), { dirs: [], files: sorted(paths), families: [], reason: 'docs-only' });
+  assert.throws(() => selectImpact(['.agents/skills/hono/run.sh']), /Reviewed CI mapping required/i);
+});
+
 test('ci.yml selects every routine family and the client suites that read it (W7)', () => {
   for (const reader of [
     'packages/cloud-dataplane/src/__tests__/constraints.test.ts',

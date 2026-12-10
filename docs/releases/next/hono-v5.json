@@ -1,0 +1,11 @@
+[
+  {
+    "id": "hono-v5",
+    "impact": "breaking",
+    "summary": "@byok-sdk/server and @byok-sdk/cloud depend on Hono 5 (hono ^5.0.0, Node >= 22.12, ESM only). server.hono is a Hono 5 app, so apps that mount it or share Hono types must upgrade to Hono 5.",
+    "migration": "docs/releases/next/hono-v5.md#hono-5-for-byok-sdkserver-and-byok-sdkcloud",
+    "items": [
+      "behavior:hono-v5"
+    ]
+  }
+]

@@ -62,7 +62,7 @@
     "@byok-sdk/core": "workspace:*",
     "@byok-sdk/protocol": "workspace:*",
     "@hono/node-server": "^2.1.6",
-    "hono": "^4.13.16"
+    "hono": "^5.0.0"
   },
   "devDependencies": {
     "@byok-sdk/conformance": "workspace:*",

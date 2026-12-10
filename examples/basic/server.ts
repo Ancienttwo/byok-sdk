@@ -187,7 +187,7 @@ app.post('/api/tasks/:taskId/approve', async (c) => {
   const taskId = c.req.param('taskId');
   let approvalId: string | undefined;
   try {
-    approvalId = (await c.req.json())?.approvalId;
+    approvalId = (await c.req.json<{ approvalId?: string }>())?.approvalId;
   } catch {
     // no body / not JSON — approve untargeted (whichever approval is
     // currently pending), same as pre-M5.
@@ -211,7 +211,7 @@ app.post('/api/tasks/:taskId/reject', async (c) => {
   let reason: string | undefined;
   let approvalId: string | undefined;
   try {
-    const body = await c.req.json();
+    const body = await c.req.json<{ reason?: string; approvalId?: string }>();
     reason = body?.reason;
     // M5 (approval targeting): same optional targeting as /approve above —
     // see that route's own comment.
@@ -231,7 +231,7 @@ app.post('/api/tasks/:taskId/cancel', async (c) => {
   const taskId = c.req.param('taskId');
   let reason: string | undefined;
   try {
-    reason = (await c.req.json())?.reason;
+    reason = (await c.req.json<{ reason?: string }>())?.reason;
   } catch {
     // no body / not JSON — cancel with no reason
   }
