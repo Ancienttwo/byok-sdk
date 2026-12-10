@@ -481,6 +481,13 @@ export const reviewedScripts = Object.freeze({
     install: true,
   },
   'scripts/release/registry-readback.mjs': { tests: ['scripts/release/beta-release.test.mjs'] },
+  'scripts/release/registry-contract.mjs': {
+    tests: [
+      'scripts/release/registry-contract.test.mjs', 'scripts/release/registry-npm.test.mjs', 'scripts/release/publish.test.mjs',
+      'scripts/release/publish-recovery.test.mjs', 'scripts/release/beta-release.test.mjs',
+    ],
+    install: true,
+  },
   // #1102: the upgrade-manifest gate. Every targeted run also runs the gate itself.
   'scripts/release/check-upgrade-manifest.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
   'scripts/release/check-upgrade-manifest.test.mjs': { tests: ['scripts/release/check-upgrade-manifest.test.mjs'] },
