@@ -190,6 +190,19 @@ test('structured E404 is absent only when requested; authentication, transient a
   }
 });
 
+test('exact-version npmView unwraps a single-element array from npm 12 without altering multi-element or bare-name arrays', () => {
+  const exact = `${old}@0.52.0`;
+  const responses = new Map([
+    [exact, good(['0.52.0'])],
+    [old, good(['0.52.0'])],
+  ]);
+  const { view } = mockRegistry(responses);
+  assert.deepEqual(view(exact, ['version'], true), { found: true, value: '0.52.0' });
+  responses.set(exact, good(['0.52.0', '0.52.1']));
+  assert.deepEqual(view(exact, ['version'], true), { found: true, value: ['0.52.0', '0.52.1'] });
+  assert.deepEqual(view(old, ['versions'], false), { found: true, value: ['0.52.0'] });
+});
+
 test('auth and transient errors also fail a declared first-publication preflight', () => {
   for (const code of ['E401', 'E403', 'ETIMEDOUT', 'E503']) {
     const responses = new Map(names.map((name) => [name, name === fresh
@@ -276,7 +289,7 @@ test('stable release readback requires exact latest for old and new packages, wi
 test('package absence requires a package-document HTTP 404, never tag selection, tombstone or generic E404', () => {
   const options = { invocation: { command: 'npm', prefix: [] }, name: fresh, cwd: '/unused-offline-fixture' };
   assert.equal(npmPackageExists({ ...options, spawn: () => absentPackage() }), false);
-  for (const response of [good(fresh), { status: 0, stdout: '', stderr: '' }]) {
+  for (const response of [good(fresh), good([fresh]), { status: 0, stdout: '', stderr: '' }]) {
     assert.equal(npmPackageExists({ ...options, spawn: () => response }), true);
   }
   for (const response of [

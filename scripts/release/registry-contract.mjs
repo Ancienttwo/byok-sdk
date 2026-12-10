@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const exactStableVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isExactVersionSelector = (selector) => /@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(selector);
 const dependencyFields = ['dependencies', 'optionalDependencies', 'peerDependencies'];
 
 export function runtimeDependencyMetadata(manifest, label) {
@@ -99,6 +100,8 @@ export function npmView(options) {
     throw new Error(`npm view ${selector} returned unreadable output (${result.status})`);
   }
   if (result.status === 0) {
+    // npm 12 wraps exact-version `npm view --json` output in a one-element array.
+    if (isExactVersionSelector(selector) && Array.isArray(value) && value.length === 1) value = value[0];
     if (isRecord(value) && Object.hasOwn(value, 'error')) throw new Error(`npm view ${selector} returned an error payload`);
     return { found: true, value };
   }
@@ -115,7 +118,8 @@ export function npmPackageExists(options) {
   try { value = JSON.parse(result.stdout); } catch {
     throw new Error(`npm package probe ${name} returned unreadable output (${result.status})`);
   }
-  if (result.status === 0 && value === name) return true;
+  // npm 12 wraps the resolved `latest` version's field in a one-element array.
+  if (result.status === 0 && (value === name || (Array.isArray(value) && value.length === 1 && value[0] === name))) return true;
   // Reject npm's synthetic E404 for an unmatched version/tag or an unpublished
   // tombstone. Only a GET of this package's document can establish absence.
   const match = typeof value?.error?.summary === 'string'
