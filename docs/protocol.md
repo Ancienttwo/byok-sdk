@@ -285,7 +285,8 @@ token and reads it as `unknown`.
   `golden/v9.releases.json` registers the published 0.49.0, the first v9
   release, with 538 envelope and 44 HTTP lines, and the published 0.50.0
   with 559 envelope and 45 HTTP lines. It also registers the published
-  0.51.0 with 562 envelope and 46 HTTP lines. The published decoders
+  0.51.0 with 562 envelope and 46 HTTP lines, and the 0.52.0 candidate
+  with the same 562 envelope and 46 HTTP lines. The published decoders
   supply the same-major compatibility baseline.
 - **Published rejection oracle.** `byok-protocol-previous` pins the
   published 0.48.0 registry tarball. Its decoder rejects v9 envelopes,

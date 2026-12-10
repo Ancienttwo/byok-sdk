@@ -145,8 +145,8 @@ rejects v8 envelopes.
 v9 evidence. The initial `golden/v9.envelopes.ndjson` and
 `golden/v9.http.ndjson` derive from the frozen v8 corpus through
 `packages/protocol/src/__tests__/generate-v9-corpus.mjs`. `golden/v9.releases.json`
-registers 0.49.0 (538 envelope and 44 HTTP lines), 0.50.0 (559 and 45) and
-0.51.0 (562 and 46). Each registration pins line counts and
+registers 0.49.0 (538 envelope and 44 HTTP lines), 0.50.0 (559 and 45),
+0.51.0 (562 and 46) and the 0.52.0 candidate (562 and 46). Each registration pins line counts and
 SHA-256 prefixes for both corpora. Covered prefixes are immutable, and
 further lines are append-only.
 
