@@ -223,7 +223,7 @@ describe("BYOK NSH Foundations Gallery", () => {
             calls.push("start");
             return { started: true, alreadyStarted: false, state: RUNNING_HOST };
           },
-          "ByokShell.call": (method: string) => {
+          "ByokShell.call": (method: string, params: any) => {
             calls.push(method);
             if (method === "keys.list") {
               return [];
@@ -231,6 +231,8 @@ describe("BYOK NSH Foundations Gallery", () => {
             if (method === "board.view") {
               return { bots: [RETURNING_BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
             }
+            if (method === "bot.library") return { botId: params?.botId, threads: [] };
+            if (method === "routine.list") return [];
             return null;
           },
         },
