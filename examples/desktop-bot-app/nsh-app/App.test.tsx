@@ -484,6 +484,7 @@ describe("BYOK NSH Foundations Gallery", () => {
           if (method === "settings.toolsets") return { revision: "r1", toolsets: [] };
           if (method === "settings.skills") return { revision: "s1", skills: [] };
           if (method === "bot.library") return { botId: params?.botId, threads: [] };
+          if (method === "routine.list") return [];
           if (method === "bot.memory") {
             return {
               resident: { byteCount: 100, limitBytes: 8192, overLimit: false },

@@ -125,8 +125,16 @@ const panelThreadIdSignal = signal<string | null>(null);
 const panelThreadViewSignal = signal<ThreadView | null | undefined>(undefined);
 /** The thread whose message field last had the focus (Stop Turn's thread); null is the Bot's `main`. */
 const composerThreadSignal = signal<string | null>(null);
-/** All (the board) shows in the centre instead of a Bot. */
+/** The overview (All, the board) shows in the centre instead of a Bot. */
 const boardShownSignal = signal(true);
+/**
+ * The Bot of the thread the right panel shows over the overview (owner 2026-12-10): a thread opens there while the centre
+ * stays on the overview; null while the panel lists every Bot's threads.
+ */
+const overviewPanelBotSignal = signal<string | null>(null);
+/** The overview's right panel shows one Bot's threads and artifacts; null shows every Bot's. */
+const overviewBotFilterSignal = signal<string | null>(null);
+const overviewReloadSignal = signal(0);
 /** The Resolved groups shown open, by list key (`board`, or a Bot id). */
 /** Thread groups the owner opened or closed, by `listKey|status`; the rest show their default (all open but Resolved). */
 const groupOpenSignal = signal<ReadonlyMap<string, boolean>>(new Map());
@@ -261,8 +269,15 @@ function armBusyReread(busy: boolean): void {
   }
 }
 
-/** The Bot whose `main` `boardView` reads (null: none selected, or All or a room shows). */
-export const selectedBotId = () => (boardShownSignal() || selectedRoomIdSignal() !== null ? null : selectedBotIdSignal());
+/**
+ * The Bot the centre and the right panel are about: the selected one; over the overview, the Bot of the thread the right
+ * panel shows (null while it lists every Bot's); null while a room shows.
+ */
+export const selectedBotId = () =>
+  selectedRoomIdSignal() !== null ? null : boardShownSignal() ? overviewPanelBotSignal() : selectedBotIdSignal();
+
+/** The Bot whose `main` the centre shows: the selected one, unless the overview or a room shows. */
+export const centreBotId = () => (boardShownSignal() ? null : selectedBotId());
 
 /** The thread the right panel's Threads tab shows; null while it shows the list. */
 export const panelThreadId = () => panelThreadIdSignal();
@@ -279,9 +294,12 @@ function leavePanelThread(): void {
   docTabsSignal.set([]);
 }
 
-/** Selects `botId` as the centre's Bot: a different Bot than before takes the right panel's thread with it. */
+/**
+ * Selects `botId` as the centre's Bot: a different Bot than the one the right panel showed takes the panel's thread with
+ * it. Call it before the overview leaves, so the panel's Bot is still the one it showed.
+ */
 function setSelectedBot(botId: string | null): void {
-  if (untracked(selectedBotIdSignal) !== botId) leavePanelThread();
+  if (untracked(selectedBotId) !== botId) leavePanelThread();
   selectedBotIdSignal.set(botId);
 }
 
@@ -310,13 +328,13 @@ export const panelThreadRead = resource(
 /** Selects the Bot whose `main` `boardView` reads. */
 export function selectBot(id: string | null): void {
   batch(() => {
+    setSelectedBot(id);
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
-    setSelectedBot(id);
   });
 }
 
-/** Shows All: every Bot's threads that are not idle, by status (DESIGN.md §23). */
+/** Shows the overview: what every Bot does and what needs the owner (DESIGN.md §23). */
 export function openBoard(): void {
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
@@ -324,8 +342,18 @@ export function openBoard(): void {
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(true);
     leavePanelThread();
+    overviewPanelBotSignal.set(null);
   });
 }
+
+/** Makes `botId` the Bot of the overview's right panel: a thread of another Bot leaves it first. */
+function setOverviewPanelBot(botId: string | null): void {
+  if (untracked(overviewPanelBotSignal) !== botId) leavePanelThread();
+  overviewPanelBotSignal.set(botId);
+}
+
+/** Whether the overview shows in the centre of Bots mode (no room). */
+const overviewShown = () => untracked(boardShownSignal) && untracked(selectedRoomIdSignal) === null;
 
 /**
  * Opens one thread of a Bot, from a thread row, a thread card, the activity pill or a sent `@` message: the centre
@@ -333,14 +361,21 @@ export function openBoard(): void {
  * the owner talks to it directly.
  */
 export function openThread(botId: string, threadId: string | null): void {
+  const main = untracked(() => boardView()?.bots.find((bot) => bot.id === botId)?.mainThreadId);
+  const panel = threadId !== null && threadId !== main;
   batch(() => {
     if (routeSignal().mode !== "bots") navigate({ mode: "bots" });
     botSheetSignal.set(null);
+    // Over the overview a thread opens in the right panel and the centre stays (owner 2026-12-10); `main` is the Bot's page.
+    if (panel && overviewShown()) {
+      setOverviewPanelBot(botId);
+      showPanelThread(threadId);
+      return;
+    }
+    setSelectedBot(botId);
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
-    setSelectedBot(botId);
-    const main = untracked(() => boardView()?.bots.find((bot) => bot.id === botId)?.mainThreadId);
-    if (threadId !== null && threadId !== main) showPanelThread(threadId);
+    if (panel) showPanelThread(threadId);
   });
 }
 
@@ -354,9 +389,12 @@ export function showPanelThread(threadId: string): void {
   });
 }
 
-/** ‹ Back: the Threads tab shows its list again, and the thread's documents leave with it. */
+/** ‹ Back: the Threads tab shows its list again (over the overview, every Bot's), and the thread's documents leave with it. */
 export function backToThreadList(): void {
-  setPanelThread(null);
+  batch(() => {
+    setPanelThread(null);
+    if (untracked(boardShownSignal)) overviewPanelBotSignal.set(null);
+  });
 }
 
 /** Makes `threadId` the panel thread (read from now on) without showing the Threads tab; the one before leaves. */
@@ -1538,8 +1576,10 @@ export function openArtifact(target: ArtifactTarget, place: ArtifactPlace): void
   // the tile is on stays under the document.
   batch(() => {
     pendingArtifactSignal.set({ ...target, place });
-    openThread(target.botId, null);
     const main = untracked(() => boardView()?.bots.find((bot) => bot.id === target.botId)?.mainThreadId);
+    // Over the overview, an artifact of a thread opens with that thread in the right panel; one of `main` opens its Bot.
+    if (target.threadId !== main && overviewShown()) setOverviewPanelBot(target.botId);
+    else openThread(target.botId, null);
     if (target.threadId !== main) setPanelThread(target.threadId);
     reloadBoardView();
   });
@@ -1930,6 +1970,8 @@ export function openBotSheet(_request: BotSheetRequest): void {
   const profile: BotProfile = { id: crypto.randomUUID(), name: "", role: "", persona: "", model: "" };
   batch(() => {
     if (routeSignal().mode !== "bots" || showOnboarding()) navigate({ mode: "bots" });
+    // The overview's panel thread belongs to no selected Bot, so it leaves with the overview.
+    if (untracked(boardShownSignal)) leavePanelThread();
     selectedRoomIdSignal.set(null);
     boardShownSignal.set(false);
     botSheetSignal.set({ profile });
@@ -1965,9 +2007,9 @@ export function closeBotSheet(entry: BotSheet, saved: string | undefined): void 
   batch(() => {
     botSheetSignal.set(null);
     if (saved !== undefined && saved !== untracked(selectedBotId)) {
+      setSelectedBot(saved);
       selectedRoomIdSignal.set(null);
       boardShownSignal.set(false);
-      setSelectedBot(saved);
     }
   });
 }
@@ -2109,6 +2151,51 @@ export const botRoutines = resource(
 export function selectedBotRoutines(): readonly RoutineView[] | undefined {
   const read = botRoutines();
   return read !== undefined && read.botId === selectedBotId() ? read.routines : undefined;
+}
+
+/** The Bots the overview lists, in the rail's order: the listed ones, archived ones left out. */
+export const overviewBots = (): readonly BotView[] => (boardView()?.bots ?? []).filter((bot) => !bot.archived);
+
+/**
+ * What the overview's reads depend on, as one string: the listed Bots and the reload count. A resource loads again only
+ * when its source changes (`Object.is`), so a `board.view` read that lists the same Bots reads nothing again.
+ */
+function overviewSource(reload: number): string | false {
+  if (!hostReady() || routeSignal().mode !== "bots" || !boardShownSignal() || selectedRoomIdSignal() !== null) return false;
+  return JSON.stringify({ bots: overviewBots().map((bot) => bot.id), tick: stateHintCount() + overviewReloadSignal() + reload });
+}
+
+const overviewSourceBots = (source: string): string[] => (JSON.parse(source) as { bots: string[] }).bots;
+
+/**
+ * Every listed Bot's open routines, for the overview's "Coming up today" and each Bot's next run (DESIGN.md §23): read
+ * while the overview shows, and again on each Host state hint and after an owner change.
+ */
+export const overviewRoutines = resource(
+  () => overviewSource(routinesReloadSignal()),
+  async (source): Promise<readonly RoutineView[]> =>
+    (await Promise.all(overviewSourceBots(source).map((botId) => bridge.call("routine.list", { botId })))).flat(),
+);
+
+/**
+ * Every listed Bot's Library, for the overview's recent results and its right panel's Library tab (DESIGN.md §23, §29):
+ * read while the overview shows, and again on each Host state hint and on `reloadOverview`.
+ */
+export const overviewLibraries = resource(
+  () => overviewSource(botLibraryReloadSignal()),
+  async (source) => Promise.all(overviewSourceBots(source).map((botId) => bridge.call("bot.library", { botId }))),
+);
+
+/** Reads the overview's routines and Libraries again (Retry). */
+export function reloadOverview(): void {
+  overviewReloadSignal.update((n) => n + 1);
+}
+
+/** The Bot whose threads and artifacts the overview's right panel shows; null shows every Bot's. */
+export const overviewBotFilter = () => overviewBotFilterSignal();
+
+export function setOverviewBotFilter(botId: string | null): void {
+  overviewBotFilterSignal.set(botId);
 }
 
 /** Reads `routine.list` again (Retry). */

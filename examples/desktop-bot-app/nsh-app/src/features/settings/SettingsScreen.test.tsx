@@ -77,7 +77,8 @@ function settingsShell(
       },
       "ByokShell.call": (method: string, params: any) => {
         calls.push({ method, params });
-        if (method === "keys.list") return [];
+        if (method === "keys.list" || method === "routine.list") return [];
+        if (method === "bot.library") return { botId: params?.botId, threads: [] };
         if (method === "board.view") return { bots: [RETURNING_BOT], roles: [{ id: "writer" }], models: MODELS, groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac" };
         if (method === "settings.device") return options.device ? options.device(params) : DEVICE;
         if (method === "settings.get") return { dreaming: (options.dreaming ?? (() => ({ enabled: true, models: ["m1"] })))() };

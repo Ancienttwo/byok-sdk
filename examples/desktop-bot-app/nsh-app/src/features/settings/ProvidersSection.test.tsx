@@ -67,6 +67,7 @@ function shell(calls: Call[], state: { view: ProvidersView }) {
         if (method === "board.view") return { bots: [BOT], roles: [], models: [], groups: [], needsYou: 0, busy: false };
         if (method === "activity.cards") return [];
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
+        if (method === "routine.list") return [];
         if (method === "bot.memory") return { resident: null, notes: null, lastDream: null, nextDream: null };
         if (method === "settings.providers") return state.view;
         if (method === "settings.setProviders") {
