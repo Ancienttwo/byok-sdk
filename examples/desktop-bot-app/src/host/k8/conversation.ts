@@ -9,7 +9,7 @@ import { DEFAULT_INSTRUCTION_MAX_BYTES, historyRowFromTurn, RetentionRefused, RO
 import { BOT_ACTIVE_THREADS_MAX } from '@byok-sdk/bot-collaboration/rules';
 import type { ByokServer, DueWake } from '@byok-sdk/server';
 import { HostLedger, type Json } from '@byok-sdk/server/execution-core';
-import { CREATE_BOT_BRANCH, createBotDraftChoices } from '../conversation/create-bot.ts';
+import { CREATE_BOT_BRANCH } from '../conversation/create-bot.ts';
 import type { HostStore } from '../store/store.ts';
 import type { TurnUsageSink } from '../usage/types.ts';
 import type { TaskOwner } from '../task-links.ts';
@@ -85,9 +85,9 @@ export interface ConversationOptions {
   /** Watches (ADR-059), when this Host ships a watch Worker template. Absent: K8 has no watch section or branch. */
   readonly watches?: ConversationWatches;
   /** Per-Bot draft enum choices evaluated on Turn freeze (fills `create_bot` model/tools/skills from the live catalog). */
-  readonly draftChoices?: (botId: string) => DraftChoices;
+  readonly draftChoices: (botId: string) => DraftChoices;
   /** Bot-roster connector chained after the watch connector to handle confirmed `create_bot` cards. */
-  readonly botCreator?: (port: CardPort, conversation: () => Conversation) => (card: CardStart, signal: AbortSignal) => boolean;
+  readonly botCreator: (port: CardPort, conversation: () => Conversation) => (card: CardStart, signal: AbortSignal) => boolean;
   /** Signalled after outbox projections reach the store, so views reading it refresh. */
   readonly changed?: () => void;
   readonly now?: () => number;
@@ -185,11 +185,7 @@ export class Conversation {
         // needs room for it on top of K8's default bound.
         instructionMaxBytes: DEFAULT_INSTRUCTION_MAX_BYTES + HOST_INSTRUCTION_ALLOWANCE_BYTES,
         outcome: offer,
-        draftChoices: options.draftChoices ?? (() => createBotDraftChoices({
-          models: Object.keys(bound().models),
-          tools: [],
-          skills: [],
-        })),
+        draftChoices: options.draftChoices,
         connector: (() => {
           const port: CardPort = {
             owner: cardId => cardOwner(bound().bot, cardId),
@@ -197,7 +193,7 @@ export class Conversation {
           };
           const chain = [
             ...(options.watches ? [options.watches.connector(port)] : []),
-            ...(options.botCreator ? [options.botCreator(port, bound)] : []),
+            options.botCreator(port, bound),
           ];
           return {
             start: (card, signal) => {

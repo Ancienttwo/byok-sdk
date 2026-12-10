@@ -2,6 +2,7 @@
  * The Host side of the board, bot and thread bridge domains (`src/bridge/domains/{board,bot,thread}.ts`, #2711): one K8
  * conversation answers all three. Owned by A2b #1806; handlers by A3 #1807.
  */
+import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import path from 'node:path';
 import type { ProviderConfiguration } from '@byok-sdk/bot-collaboration';
@@ -94,6 +95,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         hasResources: botId => resources.has(botId),
         changed: context.changed,
         closed: () => closed,
+        newBotId: randomUUID,
       }, port, live),
       ...(watches ? { watches: {
         options: watchOptions!, connected: () => watches.connected(), confirmable: () => watches.confirmable(),

@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import {
-  DRAFT_CHOICE_MAX_LENGTH, DRAFT_CHOICE_VALUES_MAX,
+  DRAFT_CHOICE_VALUES_MAX,
   type Autonomy, type CardStart, type ConfirmableSpec, type DraftChoices,
 } from '@byok-sdk/bot-collaboration/host-kit';
 import { RequiredSkillsSchema } from '@byok-sdk/protocol';
@@ -65,27 +64,8 @@ export interface CreateBotDraft {
   readonly autonomy: Autonomy;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isStringArray = (value: unknown): value is readonly string[] =>
-  Array.isArray(value) && value.every(entry => typeof entry === 'string');
-
-/** Parses a `create_bot` card draft into typed fields, or returns undefined if malformed. */
-export function parseCreateBotDraft(draft: unknown): CreateBotDraft | undefined {
-  if (!isRecord(draft)) return undefined;
-  const { name, role, persona, model, tools, skills, autonomy } = draft;
-  if (typeof name !== 'string' || name.length === 0 || name.length > CREATE_BOT_NAME_MAX) return undefined;
-  if (typeof role !== 'string' || role.length === 0 || role.length > CREATE_BOT_ROLE_MAX) return undefined;
-  if (typeof persona !== 'string' || persona.length === 0 || persona.length > CREATE_BOT_PERSONA_MAX) return undefined;
-  if (typeof model !== 'string' || model.length === 0) return undefined;
-  if (!isStringArray(tools) || !isStringArray(skills)) return undefined;
-  if (autonomy !== 'auto' && autonomy !== 'observe') return undefined;
-  return { name, role, persona, model, tools, skills, autonomy };
-}
-
-const boundChoices = (ids: readonly string[]): string[] =>
-  [...new Set(ids.filter(id => id.length > 0 && id.length <= DRAFT_CHOICE_MAX_LENGTH))].slice(0, DRAFT_CHOICE_VALUES_MAX);
+// Real model profiles, saved MCP toolsets (up to 64) and verified skills (up to 64) can exceed DRAFT_CHOICE_VALUES_MAX.
+const boundChoices = (ids: readonly string[]): string[] => [...new Set(ids)].slice(0, DRAFT_CHOICE_VALUES_MAX);
 
 /** Live per-Turn draft choices for `create_bot` from the Host's current model, toolset, and skill catalogs. */
 export function createBotDraftChoices(catalog: {
@@ -191,8 +171,8 @@ export interface CreateBotConnectorDeps {
   readonly skills: Pick<SkillsController, 'exclusive'>;
   readonly hasResources: (botId: string) => boolean;
   readonly changed: () => void;
-  readonly closed?: () => boolean;
-  readonly newBotId?: () => string;
+  readonly closed: () => boolean;
+  readonly newBotId: () => string;
 }
 
 function codedCreateBotError(error: unknown): string {
@@ -201,9 +181,6 @@ function codedCreateBotError(error: unknown): string {
   if (error instanceof StoreConflictError) return `store_conflict: ${message}`;
   const explicitCode = (error as { code?: unknown } | null)?.code;
   if (typeof explicitCode === 'string' && explicitCode.length > 0) return `${explicitCode}: ${message}`;
-  if (message.startsWith('Unavailable model:')) return `unavailable_model: ${message}`;
-  if (/^MCP toolset .+ is not available for Bots$/.test(message)) return `mcp_toolset_unavailable: ${message}`;
-  if (message.startsWith('Team Bot limit')) return `team_bot_limit: ${message}`;
   return `create_bot_failed: ${message}`;
 }
 
@@ -219,15 +196,16 @@ export function createBotConnector(
   return (card, signal) => {
     if (card.action !== CREATE_BOT_ACTION) return false;
     const run = async (): Promise<{ result: Json } | { error: string }> => {
-      const draft = parseCreateBotDraft(card.draft);
-      if (!draft || draft.name.trim() === '' || draft.role.trim() === '' || draft.persona.trim() === '') {
-        return { error: 'invalid_bot_draft: create_bot draft must have non-blank name, role and persona and valid model, tools, skills and autonomy' };
+      // K8 already validated card.draft against CREATE_BOT_BRANCH's frozen schema; check only blank-after-trim here.
+      const draft = card.draft as unknown as CreateBotDraft;
+      if (draft.name.trim() === '' || draft.role.trim() === '' || draft.persona.trim() === '') {
+        return { error: 'invalid_bot_draft: name, role and persona must not be blank' };
       }
       const tools = selectedToolsets(draft.tools);
       const skills = selectedSkills(draft.skills);
       return deps.toolsets.exclusive(() => deps.skills.exclusive(async checkSkills => {
-        if (deps.closed?.() || signal.aborted) return { error: 'cancelled: Card was cancelled before Bot creation' };
-        const botId = (deps.newBotId ?? randomUUID)();
+        if (deps.closed() || signal.aborted) return { error: 'cancelled: Card was cancelled before Bot creation' };
+        const botId = deps.newBotId();
         const refusal = await saveBotRecord({
           conversation: conversation(),
           store: deps.store,
@@ -249,7 +227,7 @@ export function createBotConnector(
     void run()
       .catch((error: unknown): { error: string } => ({ error: codedCreateBotError(error) }))
       .then(async outcome => {
-        if (deps.closed?.() || signal.aborted) return;
+        if (deps.closed() || signal.aborted) return;
         await port.settle(card.id, outcome);
         deps.changed();
       })

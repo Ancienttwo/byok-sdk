@@ -10,25 +10,28 @@ import { WATCH_ACTIONS, type WatchAction } from '@byok-sdk/protocol/watch';
 import type { JsonValue as Json } from '@byok-sdk/core';
 import { WATCH_CATALOG } from '../../watch/sources.ts';
 import { CLOUDFLARE_PUT_SECRET } from '../watch/service.ts';
-import type { CardActivity, CardItem, CardPhase, CardSubject } from './card-types.ts';
-import { CREATE_BOT_ACTION, parseCreateBotDraft } from './create-bot.ts';
+import type { CardActivity, CardItem, CardLabelledId, CardPhase, CardSubject } from './card-types.ts';
+import { CREATE_BOT_ACTION, type CreateBotDraft } from './create-bot.ts';
 import type { Undoability } from '../task-links.ts';
 
 /** Live catalog labels used to project a `create_bot` card into display-ready `{ id, label }` entries. */
 export interface CardCatalogLabels {
-  readonly models?: ReadonlyMap<string, string>;
-  readonly tools?: ReadonlyMap<string, string>;
-  readonly skills?: ReadonlyMap<string, string>;
+  readonly models: ReadonlyMap<string, string>;
+  readonly tools: ReadonlyMap<string, string>;
+  readonly skills: ReadonlyMap<string, string>;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isWatchAction = (action: string): action is WatchAction => (WATCH_ACTIONS as readonly string[]).includes(action);
 
+// A historical card can outlive a removed keys profile, toolset or skill, so fall back to its raw id when absent.
+const labelOf = (map: ReadonlyMap<string, string>, id: string): CardLabelledId => ({ id, label: map.get(id) ?? id });
+
 /**
  * The subject of a card, from the action the Host offered. K8 checked the draft against that action's frozen schema.
  */
-export function cardSubject(card: Card, labels?: CardCatalogLabels): CardSubject {
+export function cardSubject(card: Card, labels: CardCatalogLabels): CardSubject {
   const { action, draft } = card.action;
   if (isWatchAction(action) && card.watch) {
     const source = WATCH_CATALOG.find(entry => entry.id === card.watch!.config.source.id);
@@ -39,19 +42,17 @@ export function cardSubject(card: Card, labels?: CardCatalogLabels): CardSubject
     };
   }
   if (action === CREATE_BOT_ACTION) {
-    const parsed = parseCreateBotDraft(draft);
-    if (parsed) {
-      return {
-        kind: 'bot',
-        name: parsed.name,
-        role: parsed.role,
-        persona: parsed.persona,
-        model: { id: parsed.model, label: labels?.models?.get(parsed.model) ?? parsed.model },
-        tools: parsed.tools.map(id => ({ id, label: labels?.tools?.get(id) ?? id })),
-        skills: parsed.skills.map(id => ({ id, label: labels?.skills?.get(id) ?? id })),
-        autonomy: parsed.autonomy,
-      };
-    }
+    const parsed = draft as unknown as CreateBotDraft;
+    return {
+      kind: 'bot',
+      name: parsed.name,
+      role: parsed.role,
+      persona: parsed.persona,
+      model: labelOf(labels.models, parsed.model),
+      tools: parsed.tools.map(id => labelOf(labels.tools, id)),
+      skills: parsed.skills.map(id => labelOf(labels.skills, id)),
+      autonomy: parsed.autonomy,
+    };
   }
   if (action === CLOUDFLARE_PUT_SECRET && isRecord(draft) && typeof draft.name === 'string') return { kind: 'secret', name: draft.name };
   return { kind: 'other', action, draft: draft as Json };
@@ -81,7 +82,7 @@ function undoability(subject: CardSubject): Undoability {
 }
 
 /** One card as its thread shows it, without its placement (the view folds it with its Turn). */
-export function cardItem(card: Card, labels?: CardCatalogLabels): Omit<CardItem, 'folded'> {
+export function cardItem(card: Card, labels: CardCatalogLabels): Omit<CardItem, 'folded'> {
   const subject = cardSubject(card, labels);
   return {
     kind: 'card', key: `k${card.id}`, id: card.id, subject, undoability: undoability(subject), summary: card.action.summary,
@@ -93,9 +94,9 @@ export function cardItem(card: Card, labels?: CardCatalogLabels): Omit<CardItem,
 }
 
 export function cardActivity(card: Card): CardActivity {
-  const subject = cardSubject(card);
-  const target = subject.kind === 'watch' ? subject.config.title
-    : subject.kind === 'bot' ? subject.name
-      : subject.kind === 'secret' ? subject.name : subject.action;
-  return { subject: subject.kind, target };
+  const { action, draft } = card.action;
+  if (isWatchAction(action) && card.watch) return { subject: 'watch', target: card.watch.config.title };
+  if (action === CREATE_BOT_ACTION) return { subject: 'bot', target: (draft as unknown as CreateBotDraft).name };
+  if (action === CLOUDFLARE_PUT_SECRET && isRecord(draft) && typeof draft.name === 'string') return { subject: 'secret', target: draft.name };
+  return { subject: 'other', target: action };
 }

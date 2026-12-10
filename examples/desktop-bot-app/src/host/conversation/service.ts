@@ -86,8 +86,8 @@ export class ConversationService {
   readonly #deviceName: string;
   readonly #desktopQueueReason?: (threadId: string) => string | undefined;
   readonly #watchFacts?: () => WatchFacts;
-  readonly #toolLabels?: () => ReadonlyMap<string, string>;
-  readonly #skillLabels?: () => ReadonlyMap<string, string>;
+  readonly #toolLabels: () => ReadonlyMap<string, string>;
+  readonly #skillLabels: () => ReadonlyMap<string, string>;
 
   constructor(options: {
     conversation: Conversation; store: HostStore; server: Pick<ByokServer, 'tasks'>; brand: Pick<ConversationBrand, 'roles'>;
@@ -110,9 +110,9 @@ export class ConversationService {
     /** The same Host watch facts K8 reads (ADR-059 D7). */
     watchFacts?: () => WatchFacts;
     /** Display labels for selectable toolsets, used to project `create_bot` confirmation cards. */
-    toolLabels?: () => ReadonlyMap<string, string>;
+    toolLabels: () => ReadonlyMap<string, string>;
     /** Display labels for verified skills, used to project `create_bot` confirmation cards. */
-    skillLabels?: () => ReadonlyMap<string, string>;
+    skillLabels: () => ReadonlyMap<string, string>;
   }) {
     this.#watchFacts = options.watchFacts;
     this.#toolLabels = options.toolLabels;
@@ -221,8 +221,8 @@ export class ConversationService {
       }
       const cardLabels: CardCatalogLabels = {
         models: new Map(this.#models().map(choice => [choice.id, choice.label])),
-        ...(this.#toolLabels ? { tools: this.#toolLabels() } : {}),
-        ...(this.#skillLabels ? { skills: this.#skillLabels() } : {}),
+        tools: this.#toolLabels(),
+        skills: this.#skillLabels(),
       };
       view = conversationItems(thread, {
         entries: this.#store.transcript(thread.id), ended, open,
