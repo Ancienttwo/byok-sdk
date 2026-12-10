@@ -6,6 +6,7 @@ import { bridgeErrorText } from "../../statusCopy.ts";
 import { hostReady, openSettings, refreshUsage, reloadUsageView, usageView } from "../../store.ts";
 import type { ProductMeterRow, ProductMeterView, RuntimeQuotaView } from "../../../../src/bridge/domains/usage.ts";
 import { Badge, Button, Icon, Progress, Spinner } from "../../ui/index.ts";
+import { shortReset } from "../shell/UsageButton.tsx";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 
 type RuntimeUsage = RuntimeQuotaView["usage"];
@@ -13,12 +14,28 @@ type UsageWindow = Extract<RuntimeUsage, { kind: "available" }>["windows"][numbe
 
 const percent = (ratio: number) => formatNumber(Math.min(1, Math.max(0, ratio)), { style: "percent", maximumFractionDigits: 0 });
 
-/** "Resets in 3 h" for a future instant, else its date. */
+/** "Resets in 1d 21h" for a future instant, else its date. */
 function resetText(at: string | undefined | null): string | null {
   if (at === undefined || at === null) return null;
+  const left = shortReset(at);
+  if (left !== null) return t("usage.resetsIn", { time: left });
   const time = Date.parse(at);
-  if (!Number.isFinite(time)) return null;
-  return time > Date.now() ? t("usage.resetsIn", { time: formatAgo(Date.now(), time) }) : t("usage.resetAt", { time: formatDate(time) });
+  return Number.isFinite(time) ? t("usage.resetAt", { time: formatDate(time) }) : null;
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** Window lengths of the ids Claude Code reports without one, so every window can be named in the app's language. */
+const WINDOW_LENGTH: Record<string, number> = { five_hour: 5 * HOUR, seven_day: 7 * DAY, seven_day_opus: 7 * DAY, seven_day_sonnet: 7 * DAY };
+
+/** "5-hour limit", "Weekly limit": a window named by its length; the AI's own label only when the length is unknown. */
+function windowName(window: UsageWindow): string {
+  const length = window.durationMs ?? (window.id === undefined ? undefined : WINDOW_LENGTH[window.id]);
+  if (length === undefined) return window.label;
+  if (length === 7 * DAY) return t("usage.window.week");
+  if (length % DAY === 0) return t("usage.window.days", { days: formatNumber(length / DAY) });
+  if (length % HOUR === 0) return t("usage.window.hours", { hours: formatNumber(length / HOUR) });
+  return window.label;
 }
 
 /**
@@ -78,7 +95,16 @@ export function UsagePage() {
                 </Section>
               )}
             </If>
-            <Section testID="usage-runtimes" title={t("usage.runtimes")} help={[t("usage.runtimesHelp")]}>
+            <Section
+              testID="usage-runtimes"
+              title={t("usage.runtimes")}
+              help={[t("usage.runtimesHelp")]}
+              trailing={
+                <If when={checkedAt(view().runtimes)}>
+                  {(at) => <Text class="text-xs text-muted-foreground">{checkedText(at())}</Text>}
+                </If>
+              }
+            >
               <If when={view().runtimes.length === 0}>
                 <Row>
                   <Text class="flex-1 text-xs text-muted-foreground">{t("usage.noRuntimes")}</Text>
@@ -136,10 +162,15 @@ function RuntimeRow(props: { runtime: RuntimeQuotaView }) {
         <If when={usage().kind === "unsupported" ? (usage() as Extract<RuntimeUsage, { kind: "unsupported" }>) : null}>
           {(unsupported) => <Text class="text-xs text-muted-foreground">{unsupportedText(unsupported())}</Text>}
         </If>
-        <Text class="text-xs text-muted-foreground">{checkedText(Date.parse(props.runtime.fetchedAt))}</Text>
       </View>
     </Row>
   );
+}
+
+/** The oldest read among the AIs, so the one line never claims a fresher read than any row has. */
+function checkedAt(runtimes: readonly RuntimeQuotaView[]): number | null {
+  const times = runtimes.map((runtime) => Date.parse(runtime.fetchedAt)).filter(Number.isFinite);
+  return times.length === 0 ? null : Math.min(...times);
 }
 
 const checkedText = (at: number) =>
@@ -173,7 +204,8 @@ function unsupportedText(usage: Extract<RuntimeUsage, { kind: "unsupported" }>):
 function WindowBar(props: { runtimeId: string; window: UsageWindow }) {
   const label = () => {
     const scope = props.window.scope;
-    return scope !== undefined && scope.kind !== "account" ? t("usage.windowFor", { window: props.window.label, model: scope.name }) : props.window.label;
+    const name = windowName(props.window);
+    return scope !== undefined && scope.kind !== "account" ? t("usage.windowFor", { window: name, model: scope.name }) : name;
   };
   const value = () => {
     const reset = resetText(props.window.resetsAt);

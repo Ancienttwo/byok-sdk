@@ -1,4 +1,5 @@
-import { formatNumber, t } from "../../i18n.ts";
+import brand from "../../../../brand.config.ts";
+import { t } from "../../i18n.ts";
 import { errorText } from "../../statusCopy.ts";
 import { cleanup, signal, Text, untracked, View } from "nsh";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
@@ -6,13 +7,16 @@ import type { DreamingSetting, HostSettings } from "../../../../src/host/setting
 import { toBridgeCallError } from "../../bridge.ts";
 import { groupByAgent, modelName } from "./modelGroups.ts";
 import { Row } from "./SettingsLayout.tsx";
-import { Button, Checkbox, Switch } from "../../ui/index.ts";
+import { Select, Switch } from "../../ui/index.ts";
+
+/** The Select value for "each Bot's own AI": an empty `models` list, so a dream takes the Bot's own template. */
+const EACH_BOT = "";
 
 /**
- * The rows of Settings › General's Dreaming section: the global switch and the preferred models, in the order picked;
- * K8 reads them when the app next starts. The draft
- * starts from `saved` when the form mounts (each settings load mounts a new form); a save keeps it. Save waits while
- * `reading`: the read in flight mounts a new form from a value that may predate the save and drops its reply.
+ * The rows of Settings › General's overnight memory section (settings review 2026-12-10): the switch and which AI
+ * tidies, each saved the moment it changes; K8 reads them when the app next starts, which the last row says. The
+ * value starts from `saved` when the form mounts (each settings load mounts a new form); a save keeps it. While
+ * `reading`, the controls wait: the read in flight mounts a new form from a value that may predate a save.
  */
 export function DreamingForm(props: {
   saved: () => DreamingSetting;
@@ -21,116 +25,102 @@ export function DreamingForm(props: {
   save: (setting: DreamingSetting) => Promise<HostSettings>;
   onSaved: (setting: DreamingSetting) => void;
 }) {
-  const draft = signal<DreamingSetting>(untracked(props.saved));
+  const value = signal<DreamingSetting>(untracked(props.saved));
   const busy = signal(false);
   const saved = signal(false);
   const saveError = signal<string | null>(null);
-  // A save can land after a Refresh replaced this form or the section unmounted: it then changes nothing.
+  // A save can land after a read replaced this form or the section unmounted: it then changes nothing.
   let mounted = true;
   cleanup(() => {
     mounted = false;
   });
 
-  const known = () => new Set(props.models.map((model) => model.id));
-  const departed = () => draft().models.filter((id) => !known().has(id));
-  const rank = (id: string) => draft().models.indexOf(id) + 1;
-  const toggle = (id: string) =>
-    draft.update((current) => ({
-      ...current,
-      models: current.models.includes(id) ? current.models.filter((model) => model !== id) : [...current.models, id],
-    }));
-
-  const save = async () => {
-    if (busy() || props.reading) {
-      return;
-    }
+  const save = async (next: DreamingSetting) => {
+    if (busy() || props.reading) return;
+    const prior = value();
+    value.set(next);
     busy.set(true);
     saved.set(false);
     saveError.set(null);
     try {
-      const settings = await props.save(draft());
+      const settings = await props.save(next);
       if (mounted) {
         props.onSaved(settings.dreaming);
         saved.set(true);
       }
     } catch (error) {
       if (mounted) {
+        value.set(prior);
         saveError.set(toBridgeCallError(error).code);
       }
     } finally {
-      if (mounted) {
-        busy.set(false);
-      }
+      if (mounted) busy.set(false);
     }
   };
 
+  // One AI, or each Bot's own: the first of a list saved before this form keeps its place, and one that left the
+  // catalog stays listed until another is picked.
+  const chosen = () => value().models[0] ?? EACH_BOT;
+  const items = () => {
+    const known = props.models.map((model) => model.id);
+    const departed = chosen() !== EACH_BOT && !known.includes(chosen())
+      ? [{ value: chosen(), title: t("dreaming.departedModel", { model: chosen() }) }]
+      : [];
+    return [
+      { value: EACH_BOT, title: t("dreaming.eachBot") },
+      ...groupByAgent(props.models).flatMap((group) =>
+        group.models.map((model) => ({ value: model.id, title: modelName(model), group: group.agent })),
+      ),
+      ...departed,
+    ];
+  };
+  const locked = () => busy() || props.reading;
+
   return (
     <View testID="settings-dreaming-form">
-      <Row label={t("dreaming.enabled")}>
+      <Row label={t("dreaming.enabled")} description={t("dreaming.enabledDescription")}>
         <Switch
           testID="settings-dreaming-switch"
           accessibilityLabel={t("dreaming.enabled")}
-          checked={draft().enabled}
-          onChange={(enabled) => draft.update((current) => ({ ...current, enabled }))}
+          checked={value().enabled}
+          disabled={locked()}
+          onChange={(enabled) => void save({ ...value(), enabled })}
         />
       </Row>
-      <Row start label={t("dreaming.models")} description={t("dreaming.preferredFirst")}>
-      <View role="group" accessibilityLabel={t("dreaming.preferredModels")} class="flex-1 min-w-48 gap-1.5">
-        {/* Pick the agent, then its model (#2992): each agent's models under its name, Pi's keys profiles under Pi. */}
-        <Each of={groupByAgent(props.models)} key={(group) => group.runtime}>
-          {(group) => (
-            <View role="group" accessibilityLabel={group().agent} testID={`settings-dreaming-agent-${group().runtime}`} class="gap-1.5">
-              <Text class="text-xs font-medium text-muted-foreground">{group().agent}</Text>
-              <Each of={group().models} key={(model) => model.id}>
-                {(model) => (
-                  <Checkbox
-                    testID={`settings-dreaming-model-${model().id}`}
-                    label={rank(model().id) > 0 ? t("dreaming.rankedModel", { model: modelName(model()), rank: formatNumber(rank(model().id)) }) : modelName(model())}
-                    checked={rank(model().id) > 0}
-                    onChange={() => toggle(model().id)}
-                  />
-                )}
-              </Each>
-            </View>
-          )}
-        </Each>
-        <Each of={departed()} key={(id) => id}>
-          {(id) => (
-            <Checkbox
-              testID={`settings-dreaming-model-${id()}`}
-              label={t("dreaming.departedModel", { model: id(), rank: formatNumber(rank(id())) })}
-              checked
-              onChange={() => toggle(id())}
-            />
-          )}
-        </Each>
-      </View>
-      </Row>
-      <Row>
-        <View class="flex-1 min-w-40">
-          <If when={saved()}>
-            <View testID="settings-dreaming-result" role="region" accessibilityLiveRegion="polite">
-              <Text class="text-xs text-muted-foreground">{t("dreaming.saved")}</Text>
-            </View>
-          </If>
-          <If when={saveError()}>
-            {(message) => (
-              <View testID="settings-dreaming-error" role="alert">
-                <Text class="text-xs text-destructive">{t("dreaming.saveError", { error: errorText(message()) })}</Text>
-              </View>
-            )}
-          </If>
-        </View>
-        <Button
-          testID="settings-dreaming-save"
-          size="sm"
-          loading={busy()}
-          disabled={props.reading}
-          onPress={() => void save()}
+      <If when={value().enabled}>
+        <Row label={t("dreaming.models")} description={t("dreaming.modelsDescription")}>
+          <Select
+            testID="settings-dreaming-model"
+            accessibilityLabel={t("dreaming.models")}
+            items={items()}
+            value={chosen()}
+            disabled={locked()}
+            onValueChange={(model) => {
+              if (model !== null && model !== chosen()) void save({ ...value(), models: model === EACH_BOT ? [] : [model] });
+            }}
+          />
+        </Row>
+      </If>
+      <View testID="settings-dreaming-status" role="region" accessibilityLiveRegion="polite" class="py-3">
+        <If
+          when={saveError()}
+          else={
+            <Text testID={saved() ? "settings-dreaming-result" : undefined} class="text-xs text-muted-foreground">
+              {busy()
+                ? t("dreaming.saving")
+                : saved()
+                  ? t("dreaming.saved", { product: brand.productName })
+                  : t("dreaming.appliesOnRestart", { product: brand.productName })}
+            </Text>
+          }
         >
-          {t("dreaming.save")}
-        </Button>
-      </Row>
+          {(message) => (
+            <View testID="settings-dreaming-error" role="alert">
+              <Text class="text-xs text-destructive">{t("dreaming.saveError", { error: errorText(message()) })}</Text>
+            </View>
+          )}
+        </If>
+      </View>
     </View>
   );
 }

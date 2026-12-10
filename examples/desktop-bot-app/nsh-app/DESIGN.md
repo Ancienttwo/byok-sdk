@@ -206,10 +206,10 @@ Written before `src/features/activity/` and `src/features/settings/` implementat
 | Approve / Reject confirmation | Native `confirmAlert` (`AlertDialog`, the OS alert dialog): the platform presents it, moves focus in and back, and Escape cancels it (`closeOnEscape`) | The OS alert follows the system's reduced-motion setting |
 | Approve / Reject running and its result | `Button loading` while the decision runs (both buttons disabled); a Host refusal (a stale approval included) shows `role="alert"` text in flow and the cards reload to the decided state | Spinner stops under `motion-reduce:`; busy and disabled states stay explicit |
 | `activity.cards` failure | A `role="alert"` banner with Retry replaces the list; no stale cards stay on screen | Instant appearance |
-| Settings load and Refresh (`settings.device`, `settings.get`) | Loads only when the section shows or Refresh is pressed; `Button loading` on Refresh; device facts, runtimes, and doctor checks swap in at once when the read lands | Spinner stops under `motion-reduce:`; content appears at once |
+| Settings load and Refresh (`settings.device`, `settings.get`) | Loads only when the section shows, or on Device's Refresh; `Button loading` on Refresh; device facts, runtimes, and doctor checks swap in at once when the read lands | Spinner stops under `motion-reduce:`; content appears at once |
 | Runtime and health check status | See §21: `runtimeStatus.ts` glyph + label, `quiet` unless the status waits on the user | Instant swap; symbol and label always shown |
-| Dreaming switch and model choice | `Switch` thumb `motion.thumb` (`duration-200 ease-in-out`); `Checkbox` state wash `duration-150`; the `#1` / `#2` order label swaps in the row label | `motion-reduce:transition-none`: thumb and tick jump to the end state; order stays explicit in text |
-| Dreaming save | `Button loading` while `settings.setDreaming` runs; Refresh shows `Button loading` and stays disabled until the save settles, also after a section switch remounts Settings (its read waits for the save); Save in turn disables while a settings read runs; the result shows in a polite live region, a failure as `role="alert"` text | Spinner stops under `motion-reduce:`; result text appears at once |
+| Dreaming switch and AI choice | `Switch` thumb `motion.thumb` (`duration-200 ease-in-out`); the AI `Select` (Each Bot's own AI, then the models under their agent) shows only while the switch is on | `motion-reduce:transition-none`: the thumb jumps to the end state |
+| Dreaming save | Each change saves at once through `settings.setDreaming` (no Save button); both controls disable until it settles, and a section switch remounts Settings with a read that waits for the save; the status line (polite live region) reads Saving…, then Saved, else that changes apply at the next start; a refused save puts the control back and shows `role="alert"` text | Status text appears at once |
 | Diagnostics export while the Host is not running | The button disables and a muted note explains why, in flow without layout shift | Identical |
 | Drag / swipe / throw | None in these workspaces | N/A |
 
@@ -617,8 +617,10 @@ the app's name comes from `brand.productName` (`%{product}`).
   that wait on the user take a tint (`warning`: signed out, untested version; `danger`: version blocked, can't run,
   rejected); the others use the `quiet` `Badge` (no fill, secondary text). Grok's "Sign-in held" is not shown until the
   Host projects it (#2694 D5).
-- **General**: Appearance (Language `Select`, Theme `Tabs`) · Startup (open at login `Switch`) · Dreaming (switch,
-  preferred models in order, Save; Refresh in the section header) · Market colors (`Select`, always shown, #2694 D14).
+- **General**: Appearance (Language `Select`, Theme `Tabs`, market colors `Select`, #2694 D14) · Startup (open at
+  login `Switch` with one line on what it does) · Tidy memory at night (switch and which AI, each saved as it changes;
+  the status line says changes apply at the next start). No section carries help text or a Refresh: every row says what
+  it does in its own description.
 - **Device**: two columns that wrap to one under the minimum width: Needs attention (first, only when an agent's status
   waits on the user or a health check fails; each item links to Settings › Agents with that agent selected) · This
   device (status, tasks running, Technical details) · Agents on this device (glyph + label, Manage link) · Health checks
@@ -674,8 +676,10 @@ the app's name comes from `brand.productName` (`%{product}`).
   pending and reset; uncapped rows as a value), Manage plan opens the https billing page in the browser. Agent
   subscriptions: one row per agent with its plan or "Limit reached" badge and one `Progress` per window (model windows
   name the model), "Sign in" for a signed-out agent opens Settings › Agents on it (its own CLI login), and an agent that
-  reports no quota says why (own API keys, needs an update). Refresh in the intro calls `usage.refresh`; nothing else
-  rereads (the Host caches 60 s).
+  reports no quota says why (own API keys, needs an update). A window is named by its length in the app's language
+  ("5-hour limit", "Weekly limit"; `durationMs`, else the known Claude Code ids), the AI's own label only when the length
+  is unknown; the reset reads in the popover's short form ("resets in 1d 21h"). One "Checked …" line beside the section
+  title gives the oldest read. Refresh in the intro calls `usage.refresh`; nothing else rereads (the Host caches 60 s).
 - **Permissions** (ADR-065 D4): Built-in tools (the product's toolsets, each with a lock `Badge`, which Bots get it,
   where requests may use it, its preapproved tools), On this computer (read-only summary: requests made in the app
   follow each Bot's settings), and, only when the build has a product account, From the web: the user's MCP toolsets as
@@ -683,8 +687,8 @@ the app's name comes from `brand.productName` (`%{product}`).
   operations, confirmation cards, routine changes, memory) with a lock badge and no control. Each change sends
   `permissions.updateOrigin` with the view's revision; a conflict rereads. Per-tool allow / ask / deny (#2856) joins this
   page as its own section; there is no second permissions page.
-- **Updates**: one section, This version (version, update status and its actions, Update automatically, Check for
-  updates), with the snapshot note under it.
+- **Updates**: a one-line intro, then one group: a row with this version, its update status and the action that fits
+  (Check for updates, Download, Restart and update), and the Update automatically switch.
 - **Recovery**: informational. Settings is only reachable while the app runs, and Restore and Start fresh act only while
   it cannot start, on the Host state screen (§18). So the page shows the snapshot it would restore (the date it was
   kept and its version), what Start fresh does, and the folders earlier restores and start freshes moved aside, each set
