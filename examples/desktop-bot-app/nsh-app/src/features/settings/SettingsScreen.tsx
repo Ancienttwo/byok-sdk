@@ -36,7 +36,7 @@ import { PermissionsPage } from "./PermissionsPage.tsx";
 import { loadSkillsTranslations } from "./skillsLabels.ts";
 import { SkillsSettings } from "./SkillsSettings.tsx";
 import { UpdateSettings } from "./UpdateSettings.tsx";
-import { UsagePage } from "./UsagePage.tsx";
+import { PlanSection } from "./UsagePlan.tsx";
 import { Button, Spinner, Tabs, TabsList, TabsTrigger } from "../../ui/index.ts";
 
 loadSkillsTranslations();
@@ -227,18 +227,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
 
       <If when={props.page === "agents"}>
         <View testID="settings-page-agents" class="gap-6">
-          <PageIntro text={ready() ? t("settings.agentsDescription") : t("settings.wait")}>
-            <Button
-              testID="settings-agents-check-again"
-              variant="outline"
-              size="sm"
-              loading={checkingAuth()}
-              disabled={!ready() || device.loading()}
-              onPress={checkAgain}
-            >
-              {t("common.checkAgain")}
-            </Button>
-          </PageIntro>
+          <PageIntro text={ready() ? t("settings.agentsDescription") : t("settings.wait")} />
           <If when={deviceFailure()}>
             {(message) => <Alert testID="settings-agents-error" text={t("settings.agentsError", { error: message() })} />}
           </If>
@@ -251,6 +240,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
           <If when={deviceLoading()}>
             <Spinner label={t("settings.agentsLoading")} />
           </If>
+          <PlanSection />
           <ProvidersSection />
         </View>
       </If>
@@ -291,12 +281,6 @@ export function SettingsScreen(props: SettingsScreenProps) {
       <If when={props.page === "connectors"}>
         <View testID="settings-page-connectors" class="gap-6">
           <ConnectionsPage />
-        </View>
-      </If>
-
-      <If when={props.page === "usage"}>
-        <View testID="settings-page-usage" class="gap-6">
-          <UsagePage />
         </View>
       </If>
 

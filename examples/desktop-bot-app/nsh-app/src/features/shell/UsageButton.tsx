@@ -168,17 +168,12 @@ export function UsageButton() {
             {(message) => <Text role="alert" class="px-2 text-xs text-destructive">{t("usage.unavailable", { error: message() })}</Text>}
           </If>
           <Each of={summaries()} key={(summary) => summary.runtimeId}>
-            {(summary) => <UsageRow summary={summary()} onPress={() => go(summary().state === "signedOut" ? "agents" : "usage")} />}
+            {(summary) => <UsageRow summary={summary()} onPress={() => go("agents")} />}
           </Each>
           <Separator class="my-1" />
           <Button testID="usage-popover-add-account" variant="ghost" size="sm" class="w-full justify-start" onPress={() => go("agents")}>
             <Icon name="plus" />
             <Text class="flex-1 text-sm text-foreground">{t("agents.account.add")}</Text>
-            <Icon name="chevron-right" />
-          </Button>
-          <Button testID="usage-popover-details" variant="ghost" size="sm" class="w-full justify-start" onPress={() => go("usage")}>
-            <Icon name="activity" />
-            <Text class="flex-1 text-sm text-foreground">{t("usage.popover.details")}</Text>
             <Icon name="chevron-right" />
           </Button>
           <Button testID="usage-popover-accounts" variant="ghost" size="sm" class="w-full justify-start" onPress={() => go("agents")}>
