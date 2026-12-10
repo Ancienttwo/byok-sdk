@@ -47,7 +47,7 @@ export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
  */
 export type InspectorPane = InspectorTab | "document";
 export type SettingsPage =
-  | "general" | "agents" | "agents/pi" | "skills" | "connectors" | "effects" | "permissions" | "updates"
+  | "general" | "agents" | "agents/pi" | "skills" | "connectors" | "abilities" | "updates"
   | "device" | "mcp" | "apps";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
@@ -63,7 +63,7 @@ export type Route =
  */
 export const SETTINGS_NAV: readonly { readonly advanced: boolean; readonly pages: readonly SettingsPage[] }[] = [
   { advanced: false, pages: ["general", "agents"] },
-  { advanced: false, pages: ["skills", "connectors", "effects", "permissions"] },
+  { advanced: false, pages: ["skills", "connectors", "abilities"] },
   { advanced: false, pages: ["updates"] },
   { advanced: true, pages: ["device", "mcp", "apps"] },
 ];
@@ -608,13 +608,13 @@ export function reloadUsageView(): void {
 }
 
 /**
- * Settings › Permissions (ADR-065 D4): `permissions.view` while the page shows, and again on each Host state hint, so a
+ * Settings › What Bots can do (ADR-065 D4): `permissions.view` while the page shows, and again on each Host state hint, so a
  * toolset or effects change made elsewhere shows here.
  */
 export const permissionsView = resource(
   () => {
     const route = routeSignal();
-    return hostReady() && route.mode === "settings" && route.page === "permissions"
+    return hostReady() && route.mode === "settings" && route.page === "abilities"
       ? { tick: stateHintCount() + permissionsReloadSignal() }
       : false;
   },
@@ -626,15 +626,15 @@ export function reloadPermissionsView(): void {
   permissionsReloadSignal.update((n) => n + 1);
 }
 
-/** Whether Settings › Browser and computer or the right panel's Preview shows: the views that read the effects state. */
+/** Whether Settings › What Bots can do or the right panel's Preview shows: the views that read the effects state. */
 const effectsShown = () => {
   const route = routeSignal();
-  return route.mode === "settings" ? route.page === "effects" : route.mode === "bots" && inspector() === "preview";
+  return route.mode === "settings" ? route.page === "abilities" : route.mode === "bots" && inspector() === "preview";
 };
 
 /**
  * Browser and computer use (ADR-058, DESIGN.md §26): the one `effects.settings` load while a Bot's conversation or
- * Settings › Browser and computer shows, and again on each Host state hint and on `reloadEffectsView`. It carries the
+ * Settings › What Bots can do shows, and again on each Host state hint and on `reloadEffectsView`. It carries the
  * two switches, each kind's programs' state, the open sessions, and each thread's browser and computer steps (Preview,
  * and the thread header's link to it).
  */
@@ -642,7 +642,7 @@ export const effectsView = resource(
   () => {
     if (!hostReady()) return false;
     const route = routeSignal();
-    const shows = route.mode === "settings" ? route.page === "effects" : route.mode === "bots";
+    const shows = route.mode === "settings" ? route.page === "abilities" : route.mode === "bots";
     return shows ? { tick: stateHintCount() + effectsReloadSignal() } : false;
   },
   async (): Promise<EffectsView> => await bridge.call("effects.settings", undefined),
