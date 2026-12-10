@@ -121,6 +121,33 @@ describe("Confirmation cards and external operations (#2714, #2856, ADR-058, DES
     expect(app.shows("id:conv-card-c1-undo")).toBe(false);
   });
 
+  test("a create_bot card shows the proposed Bot in plain words and Create confirms it (#3021)", async () => {
+    const calls: Call[] = [];
+    const subject = {
+      kind: "bot", name: "Market Scout", role: "Watches US tech stocks", persona: "Brief, numbers first, flags big moves.",
+      model: { id: "claude", label: "Claude Code" }, tools: [{ id: "web", label: "Web search" }, { id: "fx", label: "FX rates" }],
+      skills: [], autonomy: "observe",
+    } as const;
+    const host: Host = {
+      items: [reply, card({ subject, undoability: "undoable", summary: "Your scout for tech earnings" })], effects: EMPTY_EFFECTS,
+      summary: mainSummary("w", { status: "needs_you", reason: { kind: "card" } }),
+    };
+    const app = await openBot(calls, host);
+    await app.waitFor("id:conv-card-c1-bot");
+    expect(app.shows("text:Create a Bot")).toBe(true);
+    expect(app.shows("text:Market Scout")).toBe(true);
+    expect(app.shows("text:Watches US tech stocks")).toBe(true);
+    expect(app.shows("text:Brief, numbers first, flags big moves.")).toBe(true);
+    for (const words of ["Claude Code", "Web search, FX rates", "None", "Off: it only suggests those steps, and you decide."]) {
+      expect(app.shows(`id:conv-card-c1-bot >> text:${words}`)).toBe(true);
+    }
+    expect(app.shows("text:This can be undone afterwards.")).toBe(true);
+    expect(app.shows("text:Create")).toBe(true);
+    await app.press("id:conv-card-c1-confirm");
+    await app.waitUntil(() => sent(calls, "thread.decideCard").length === 1);
+    expect(sent(calls, "thread.decideCard")).toEqual([{ cardId: "c1", decision: "confirmed" }]);
+  });
+
   test("a refused decision shows an alert; Decline sends rejected", async () => {
     const calls: Call[] = [];
     const host: Host = {

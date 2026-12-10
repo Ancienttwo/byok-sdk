@@ -1719,5 +1719,13 @@
   "connections.health.attention": "Needs you",
   "connections.health.error": "Something went wrong",
   "connections.health.off": "Not set up",
-  "connections.health.checking": "Checking…"
+  "connections.health.checking": "Checking…",
+  "effects.card.create": "Create",
+  "effects.bot.listSeparator": ", ",
+  "effects.bot.none": "None",
+  "effects.bot.label.ai": "AI",
+  "effects.bot.label.tools": "Tools",
+  "effects.bot.label.skills": "Skills",
+  "effects.bot.autonomy.auto": "On: it starts work, sets schedules and hands work to other Bots by itself.",
+  "effects.bot.autonomy.observe": "Off: it only suggests those steps, and you decide."
 }

@@ -1719,5 +1719,13 @@
   "connections.health.attention": "需要你处理",
   "connections.health.error": "出错了",
   "connections.health.off": "未设置",
-  "connections.health.checking": "正在检查…"
+  "connections.health.checking": "正在检查…",
+  "effects.card.create": "创建",
+  "effects.bot.listSeparator": "、",
+  "effects.bot.none": "无",
+  "effects.bot.label.ai": "AI",
+  "effects.bot.label.tools": "工具",
+  "effects.bot.label.skills": "技能",
+  "effects.bot.autonomy.auto": "开：它会自己开始做事、安排例行任务、把工作交给其他 Bot。",
+  "effects.bot.autonomy.observe": "关：这些步骤它只提建议，由你决定。"
 }

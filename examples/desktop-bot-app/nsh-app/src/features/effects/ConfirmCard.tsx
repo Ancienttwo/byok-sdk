@@ -1,6 +1,7 @@
 import { cleanup, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { formatDate, formatNumber, t, tCount } from "../../i18n.ts";
-import type { CardItem, CardSubject, WatchSubject } from "../../../../src/host/conversation/view.ts";
+import type { BotSubject, CardItem, CardSubject, WatchSubject } from "../../../../src/host/conversation/view.ts";
+import { BotAvatar } from "../../components/bot-avatar.tsx";
 import {
   cancelCard, claimApprovalFocus, decideCard, detailsShown, hostReady, setDetailsShown,
 } from "../../store.ts";
@@ -114,7 +115,7 @@ export function ConfirmCard(props: { item: () => CardItem }) {
               disabled={pressed() !== null || !hostReady()}
               onPress={() => run("confirm", () => decideCard(item().id, "confirmed"))}
             >
-              {t("effects.card.confirm")}
+              {t(item().subject.kind === "bot" ? "effects.card.create" : "effects.card.confirm")}
             </Button>
           </View>
         </If>
@@ -154,6 +155,9 @@ function Subject(props: { subject: CardSubject; testID: string }) {
       <If when={props.subject.kind === "watch" ? props.subject : undefined}>
         {(subject) => <WatchFacts subject={subject()} testID={props.testID} />}
       </If>
+      <If when={props.subject.kind === "bot" ? props.subject : undefined}>
+        {(subject) => <BotFacts subject={subject()} testID={props.testID} />}
+      </If>
       <If when={props.subject.kind === "secret" ? props.subject : undefined}>
         {(subject) => <Text class="text-sm text-foreground">{t("effects.card.secret", { name: subject().name })}</Text>}
       </If>
@@ -164,6 +168,42 @@ function Subject(props: { subject: CardSubject; testID: string }) {
           </View>
         )}
       </If>
+    </View>
+  );
+}
+
+/**
+ * A proposed new Bot (#3021): who it is in its own words, then the AI, tools and skills it gets and whether it acts on
+ * its own, in plain words. Creating it is the owner's Create press; the Bot can be archived afterwards.
+ */
+function BotFacts(props: { subject: BotSubject; testID: string }) {
+  const list = (items: BotSubject["tools"]) => (items.length ? items.map((entry) => entry.label).join(t("effects.bot.listSeparator")) : t("effects.bot.none"));
+  const facts = () => ([
+    [t("effects.bot.label.ai"), props.subject.model.label],
+    [t("effects.bot.label.tools"), list(props.subject.tools)],
+    [t("effects.bot.label.skills"), list(props.subject.skills)],
+    [t("autonomy.label"), t(props.subject.autonomy === "auto" ? "effects.bot.autonomy.auto" : "effects.bot.autonomy.observe")],
+  ] as const);
+  return (
+    <View testID={`${props.testID}-bot`} class="gap-2.5">
+      <View class="flex-row items-center gap-3">
+        <BotAvatar bot={{ name: props.subject.name }} />
+        <View class="flex-1 min-w-0 gap-0.5">
+          <Text testID={`${props.testID}-bot-name`} class="text-sm font-semibold text-foreground">{props.subject.name}</Text>
+          <Text class="text-xs text-muted-foreground">{props.subject.role}</Text>
+        </View>
+      </View>
+      <Text testID={`${props.testID}-bot-persona`} class="text-sm text-foreground">{props.subject.persona}</Text>
+      <View class="gap-1">
+        <Each of={facts()} key="index">
+          {(fact) => (
+            <View class="flex-row gap-3" accessible accessibilityLabel={t("common.fact", { label: fact()[0], value: fact()[1] })}>
+              <Text class="text-xs basis-1/3 min-w-0 text-muted-foreground">{fact()[0]}</Text>
+              <Text class="text-xs flex-1 min-w-0 text-foreground">{fact()[1]}</Text>
+            </View>
+          )}
+        </Each>
+      </View>
     </View>
   );
 }
