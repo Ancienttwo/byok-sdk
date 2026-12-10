@@ -409,7 +409,7 @@ export function syncTurn<E extends FreezeExecution, R extends ContextRoutine>(st
 
 /**
  * A sealed routine Turn (#953): the offer carries the member's template byte for byte in place of an instruction, with no
- * ContextPack and no history, and the plaintext `bot-turn-outcome.v3` result contract. Only a reseal fixes a missing
+ * ContextPack and no history, and the plaintext `bot-turn-outcome.v4` result contract. Only a reseal fixes a missing
  * template or a Bot Agent that the template is not sealed for, so those end the Turn `failed`: a blocked routine Turn keeps
  * its occurrence open, and an open occurrence stops the version switch that the reseal needs. An outcome schema over
  * budget depends on the state, not on the version, so it blocks the Turn as for a plain one until the state shrinks.

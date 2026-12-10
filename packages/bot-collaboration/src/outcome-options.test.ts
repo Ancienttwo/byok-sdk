@@ -63,16 +63,17 @@ it('offers only the allowed actions of each Turn kind, and the frozen schema ref
   expect(keys(outcomeSchema('main', state, turn, ['default'], [], outcomeOffer({ actions: { turn: [], main: [] } })))).toEqual(['status_note']);
 });
 
-it('offers new_bot_* room members only when the Main Bot list offers create_bot', () => {
+it('offers only existing Bots as room members and refuses removed Bot management actions in Main Bot allowlists', () => {
   const { state, turn } = ownerState();
   state.team.rooms.r = { id: 'r', ...roomFields(state.team, { name: 'Room', members: ['main'] }), messages: [] };
   const members = (schema: Schema, action: string) => schema.properties![action]!.items!.properties!.members!.items!.enum;
-  const all = outcomeSchema('main', state, turn, ['default'], [], outcomeOffer({ actions: { main: ['create_bot', 'create_room', 'update_room'] } }));
-  expect(members(all, 'create_room')).toEqual(['main', 'new_bot_1', 'new_bot_2', 'new_bot_3']);
   const rooms = outcomeSchema('main', state, turn, ['default'], [], outcomeOffer({ actions: { main: ['create_room', 'update_room'] } }));
   expect(members(rooms, 'create_room')).toEqual(['main']);
   expect(members(rooms, 'update_room')).toEqual(['main']);
   expect(protocol.validateResultOutcome({ contract: protocol.BOT_TURN_OUTCOME_CONTRACT, schema: rooms }, { create_room: [{ localId: 'new_room_1', name: 'Room', members: ['new_bot_1'] }] }).ok).toBe(false);
+  for (const removed of ['create_bot', 'update_bot', 'delete_bot']) {
+    expect(() => outcomeOffer({ actions: { main: [removed as never] } })).toThrow(`Unknown Main Bot action: ${removed}`);
+  }
 });
 
 it('offers the Host time zones in create_routine and update_routine', () => {

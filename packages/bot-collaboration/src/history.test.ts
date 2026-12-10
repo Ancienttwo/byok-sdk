@@ -24,7 +24,7 @@ function setup(members = ['b0', 'b1', 'b2']) {
     state.turns[id] = { id, root: id, botId, request, source: 'room_slot', hop: 0, status: 'queued' };
   }, noPublish);
   const membersAs = (next: string[], taskId: string) => applyManagement(state, 'b0', taskId,
-    { update_room: [{ roomId: 'r', members: next }] }, { default: template('device') }, (_kind, work) => work(), 0);
+    { update_room: [{ roomId: 'r', members: next }] }, (_kind, work) => work());
   return { ledger, state, advance, membersAs };
 }
 

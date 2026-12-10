@@ -42,6 +42,7 @@
 //   BOT_ROUTINE -> dist/routines.d.ts
 //   BOT_THREAD_CONCURRENCY -> dist/rules/priority.d.ts
 //   BotProfile -> dist/team-model.d.ts
+//   BotProfileUpdate -> dist/team.d.ts
 //   BotProviderRuntimeAccess -> dist/providers.d.ts
 //   BotRoutine -> dist/routines.d.ts
 //   BotRoutineInput -> dist/routines.d.ts
@@ -980,7 +981,7 @@ export { exportMarkOf, type SwitchExportMark, type SwitchHeader } from './migrat
 export { stateOf } from './model.js';
 export { concludeRoutineTurn, createDefinition, endable, owned, resealDefinition, ROUTINE_LATE_AFTER_MS, ROUTINE_WAIT_MS, routineCalendar, routineOccurrence, routineTurn, sealedDefinition, sealedTemplate, SealedRoutineVersionError, updateDefinition, type SealedRoutineAction } from './routines.js';
 export { sealLedger } from './switch.js';
-export { applyHomeTerminal, applyManagement, applyModels, checkHomeReadback, failHomeFlush, homeEnqueued, homeHead, homeRequests, planHomeRetry, updateBot, writeSnapshotBot, type HomeReadback } from './team.js';
+export { applyHomeTerminal, applyManagement, applyModels, checkHomeReadback, failHomeFlush, homeEnqueued, homeHead, homeRequests, planHomeRetry, updateBot, writeSnapshotBot, type BotProfileUpdate, type HomeReadback } from './team.js';
 export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume, retryOnAnotherAccount, usageOfExecution } from './rules/terminal-facts.js';
 export { turnForIntent, turnIntentKey } from './rules/turn.js';
 export { assignThreadProviders, availableProviderModels, availableProviders, resolveTurnExecution, runtimeIdOf, threadChoices, type BotProviderRuntimeAccess } from './providers.js';
@@ -1335,7 +1336,7 @@ export type LTestHost = Awaited<ReturnType<typeof openLTestHost>>;
 // ==== @byok-sdk/bot-collaboration dist/migration.d.ts ====
 import { type Conclusion, type Intent, type Json, type Occurrence, type RetryPolicy, type Routine, type RoutineDefinition } from '@byok-sdk/server/execution-core';
 import type { CollaborationState } from './model.js';
-export declare const SWITCH_EXPORT_VERSION = 5;
+export declare const SWITCH_EXPORT_VERSION = 6;
 export declare const SWITCH_SECTIONS: readonly ['collaboration', 'archived', 'intents', 'routines', 'occurrences', 'outbox', 'tombstones'];
 export type SwitchSection = typeof SWITCH_SECTIONS[number];
 export interface SwitchDevice {
@@ -2920,7 +2921,7 @@ export interface ContextState extends DelegationView {
 // support
 export declare const TURN_ACTIONS: readonly ['delegate', 'cancel_delegation', 'ask_user', 'confirmable_action', 'create_routine', 'update_routine', 'cancel_routine', 'open_thread', 'message_thread', 'forward_to_thread', 'resolve_thread', 'retitle_thread', 'retarget_thread', 'react'];
 // support
-export declare const MAIN_ACTIONS: readonly ['create_bot', 'update_bot', 'delete_bot', 'create_room', 'update_room', 'team_note', 'cancel_delegation'];
+export declare const MAIN_ACTIONS: readonly ['create_room', 'update_room', 'team_note', 'cancel_delegation'];
 export type TurnAction = typeof TURN_ACTIONS[number];
 export type MainAction = typeof MAIN_ACTIONS[number];
 export type PromptRole = 'coordinator' | 'executor';
@@ -3837,7 +3838,7 @@ export interface TeamState {
     external?: ExternalTeam;
 }
 // ==== @byok-sdk/bot-collaboration dist/team.d.ts ====
-import type { AgentHomeProjectionReadback, BotTurnOutcome, UpdateBotAction } from '@byok-sdk/protocol';
+import type { AgentHomeProjectionReadback, BotTurnOutcome } from '@byok-sdk/protocol';
 import { type ExecutionTemplate } from '@byok-sdk/server/execution-core';
 import { type CollaborationState } from './model.js';
 import type { HomeOperation, TeamState } from './team-model.js';
@@ -3852,10 +3853,17 @@ export declare function planHomeRetry(op: HomeOperation, now: number): HomeOpera
 export declare function homeEnqueued(op: HomeOperation, now: number): void;
 export declare function applyHomeTerminal(state: CollaborationState, op: HomeOperation, terminal: HomeReadback, publish: Publish): void;
 export declare function failHomeFlush(op: HomeOperation, error: unknown): void;
-export declare function updateBot(state: CollaborationState, action: UpdateBotAction, models: Record<string, ExecutionTemplate>): void;
+export interface BotProfileUpdate {
+    readonly botId: string;
+    readonly name?: string;
+    readonly role?: string;
+    readonly persona?: string;
+    readonly model?: string;
+}
+export declare function updateBot(state: CollaborationState, action: BotProfileUpdate, models: Record<string, ExecutionTemplate>): void;
 export declare function writeSnapshotBot(state: CollaborationState, row: TeamSnapshotBot, models: Record<string, ExecutionTemplate>, now: number): void;
 export declare function applyModels(state: CollaborationState, models: Readonly<Record<string, ExecutionTemplate>>): void;
-export declare function applyManagement(state: CollaborationState, actor: string, taskId: string, outcome: BotTurnOutcome, models: Record<string, ExecutionTemplate>, accept: (action: string, work: () => void) => void, now: number): void;
+export declare function applyManagement(state: CollaborationState, actor: string, taskId: string, outcome: BotTurnOutcome, accept: (action: string, work: () => void) => void): void;
 // ==== @byok-sdk/bot-collaboration dist/testing.d.ts ====
 export type { VectorTestApi, VectorMatchers } from './vector-test-api.js';
 export { cardCallVectors, cardVectors, coalesceVectors, commitVectors, deviceVectors, homeVectors, replyVectors, roomVectors, seedCollaboration, seedRoom, settlementVectors, SYNC_OPTIONS, syncVectors, VECTOR_NOW, type CardCallSubject, type CardSubject, type CoalesceSubject, type VectorCardStart, type CommitSubject, type DeviceSubject, type HomeCalls, type HomeSubject, type ReplySubject, type RoomSubject, type SeedTeam, type SettlementSubject, type SyncIntentRecord, type SyncSubject } from './commit-vectors.test-support.js';

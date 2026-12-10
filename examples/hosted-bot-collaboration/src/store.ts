@@ -509,7 +509,7 @@ export class HostedCollaborationStore {
         revoke: routeId => revokePush(state, routeId, now()),
         resend: deliveryId => resendUnknown(state, deliveryId, now()).id,
       } } : {}),
-      manage: taskId => (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, models, managed, now()) };
+      manage: taskId => (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, managed) };
   }
 
   /**

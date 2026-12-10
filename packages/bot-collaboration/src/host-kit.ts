@@ -83,7 +83,7 @@ export { concludeRoutineTurn, createDefinition, endable, owned, resealDefinition
   type SealedRoutineAction } from './routines.js';
 export { sealLedger } from './switch.js';
 export { applyHomeTerminal, applyManagement, applyModels, checkHomeReadback, failHomeFlush, homeEnqueued, homeHead, homeRequests, planHomeRetry,
-  updateBot, writeSnapshotBot, type HomeReadback } from './team.js';
+  updateBot, writeSnapshotBot, type BotProfileUpdate, type HomeReadback } from './team.js';
 
 export { clearFreshReaderSession, executionStartedAt, failureOfTerminal, memoryWarningOfTerminal, retryDeclinedResume, retryOnAnotherAccount,
   usageOfExecution } from './rules/terminal-facts.js';

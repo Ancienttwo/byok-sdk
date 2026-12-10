@@ -103,9 +103,9 @@ describe('switch export format (#975)', () => {
     expect(sealSwitchExport(shuffled).manifest.digest).toBe(sealed.manifest.digest);
   });
 
-  it('refuses a version 4 document and a Bot without its main thread (ADR-057 D11)', () => {
+  it('refuses a version 5 document and a Bot without its main thread (ADR-057 D11)', () => {
     const sealed = sealSwitchExport(content());
-    expect(() => verifySwitchExport({ ...sealed, version: 4 as never })).toThrow(SwitchExportError);
+    expect(() => verifySwitchExport({ ...sealed, version: 5 as never })).toThrow(SwitchExportError);
     expect(() => sealSwitchExport(content(state => { state.team.bots.b2 = bot('b2', 'd1'); }))).toThrow('Bot b2 has no main thread');
   });
 

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ByokServer } from '@byok-sdk/server';
 import { hash } from '@byok-sdk/server/execution-core';
-import { openTeam, type TestTeam } from './__tests__/team.test-support';
+import { archiveBotInLedger, openTeam, updateBotInLedger, type TestTeam } from './__tests__/team.test-support';
 import { crossBot } from './__tests__/cross-bot.test-support';
 import { stateOf } from './model';
 import { BotCollaboration } from './host';
@@ -132,15 +132,15 @@ it('B runs bot_request in its delegation thread while its main Turn is running',
   expect(t.delegation(d.id).verdict).toBe('answered');
 });
 
-it('Main Bot changes B\'s profile during a delegation: the running execution keeps its revision, the next one waits for readback', async () => {
+it('updating B\'s profile during a delegation: the running execution keeps its revision, the next one waits for readback', async () => {
   fixture = await openTeam({ routeMessages: true });
   const [a, b] = await t.createBots(2) as [string, string];
   const first = await t.host().input('profile-1', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   await t.finish(first, { delegate: [{ to: b, title: 'Task', request: 'Old profile' }] });
   const d1 = t.delegationOf(t.taskOf(first));
   await t.running(d1.id);
-  const update = await t.host().input('update-b', 'Update Bot 2', { threadId: t.host().mainThreadId() });
-  await t.finish(update, { update_bot: [{ botId: b, persona: 'New persona' }] });
+  updateBotInLedger(fixture, { botId: b, persona: 'New persona' });
+  await t.host().drain();
   expect(t.host().core.intent(d1.id)!.execution.payload.agentRef.profileRevision).toBe('1');
   await t.finish(d1.id);
   await t.finish(hash(['bot_reply', d1.id]));
@@ -160,7 +160,8 @@ it('under budget: refusal report runs A; exhausted duration/cost budget: refusal
   // Refusal under budget (e.g. target_archived) runs A's model once.
   const under = await t.host().input('under-budget', 'Ask archived Bot', { threadId: t.host().mainThreadId(a) });
   await t.running(under);
-  await t.finish(await t.host().input('archive-b', 'Archive', { threadId: t.host().mainThreadId() }), { delete_bot: [{ botId: b }] });
+  archiveBotInLedger(fixture, b);
+  await t.host().drain();
   await t.finish(under, { delegate: [{ to: b, title: 'Task', request: 'Archived target' }] });
   expect(t.delegationOf(t.taskOf(under))).toMatchObject({ verdict: 'refused', reason: 'target_archived' });
   const report = hash(['bot_reply', t.taskOf(under)]);
@@ -211,8 +212,7 @@ it('keeps a target with a pending newer profile in the enum; its bot_request wai
   fixture = await openTeam({ routeMessages: true, holdProjection: () => hold ?? Promise.resolve() });
   const [a, b] = await t.createBots(2) as [string, string];
   hold = new Promise(resolve => { release = resolve; });
-  const update = await t.host().input('pending-profile', 'Update Bot 2', { threadId: t.host().mainThreadId() });
-  await t.finish(update, { update_bot: [{ botId: b, persona: 'Pending persona' }] });
+  updateBotInLedger(fixture, { botId: b, persona: 'Pending persona' });
   expect(t.host().snapshot().team.bots[b]).toMatchObject({ revision: '2', readyRevision: null });
   const root = await t.host().input('ask-pending', 'Ask Bot 2', { threadId: t.host().mainThreadId(a) });
   await t.running(root);

@@ -167,9 +167,9 @@ export interface BotOptions {
    */
   historyTimeoutMs?: number;
   /**
-   * External team authority (#739 Q4c). Absent: this Host creates the Main Bot and owns its local team.
+   * External team authority (#739 Q4c). Absent: this Host creates the Main Bot (Captain) and owns its local team.
    * `external`: the constructor creates no Bot. `applyTeam` writes the authority's Bot snapshots, and
-   * `setMainBot`, `create_bot`, `update_bot` and `delete_bot` refuse with `external_team`. The mode is stored
+   * `setMainBot` refuses with `external_team`. The mode is stored
    * in the ledger, so a ledger cannot change its mode at a restart.
    */
   team?: 'external';
@@ -892,7 +892,7 @@ export class BotCollaboration {
           taskId,
           routines: tx.routines,
           roomPosts: !!this.options.roomHistory,
-          manage: (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, this.models(), managed, this.now()),
+          manage: (turn, outcome, managed) => applyManagement(state, turn.botId, taskId, outcome, managed),
           providerAvailable: (botId, providerKey) => this.providersFor(committed, state, botId, this.now(), Infinity).some(provider => provider.key === providerKey),
           submitted: turnId => { const intent = intentFor(committed, turnId); return !!intent && !(intent.phase === 'queued' && intent.attempts === 0); },
           onCloseCancel: turnIds => { for (const turnId of turnIds) this.pendingTurnCancels.add(turnId); },
