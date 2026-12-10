@@ -1,1 +1,0 @@
-- **Changed (licensing, #2980).** The repository, all published packages, and the desktop example moved from MIT to Apache-2.0.

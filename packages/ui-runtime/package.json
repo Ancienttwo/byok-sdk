@@ -1,6 +1,6 @@
 {
   "name": "@byok-sdk/ui-runtime",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "description": "React-free deterministic Live Activity Timeline projection for BYOK task activity",
   "type": "module",
   "license": "Apache-2.0",
