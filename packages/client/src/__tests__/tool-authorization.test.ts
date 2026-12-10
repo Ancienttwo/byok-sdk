@@ -111,7 +111,9 @@ describe('tool authorization policy admission', () => {
       console.log(JSON.stringify({ elapsedMs: performance.now() - started, rejected, level }));
     `;
     // A timeout kills the old pathological matcher without blocking Vitest's own event loop.
-    const child = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8', timeout: 2_000 });
+    // It also covers Node start-up and the dist import, which take seconds on a loaded
+    // runner; elapsedMs below is the real bound, and this stays under testTimeout.
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8', timeout: 8_000 });
     expect(child.error).toBeUndefined();
     expect(child.status, child.stderr).toBe(0);
     const result = JSON.parse(child.stdout) as { elapsedMs: number; rejected: boolean; level?: string };
