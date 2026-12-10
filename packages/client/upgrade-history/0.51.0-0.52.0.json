@@ -1,0 +1,128 @@
+{
+  "schemaVersion": 1,
+  "package": "@byok-sdk/client",
+  "from": {
+    "version": "0.51.0",
+    "snapshotSha256": "b316cc034dda7e67959db555044f5f5171130f70281ee6458284c21437fdcb10"
+  },
+  "to": {
+    "version": "0.52.0",
+    "snapshotSha256": "a37f730bbbfa95f69fd849eb3f640258621864eeea7f27f3e94f14717e999f44"
+  },
+  "configFields": {
+    "status": "tracked",
+    "source": "packages/client/daemon-config.schema.json",
+    "owner": "#1094"
+  },
+  "entries": [
+    {
+      "id": "mcp-observation-limits",
+      "impact": "additive",
+      "summary": "The protocol and client entry points export the inline activity-event limit and the in-process MCP observation limits. Hosts and MCP tool authors can use these constants when sizing structured results for widget snapshots.",
+      "migration": "https://github.com/aimpact-inc/byok-sdk/issues/2961",
+      "items": [
+        "export:@byok-sdk/client#DEFAULT_MAX_INLINE_EVENT_BYTES",
+        "export:@byok-sdk/client#MCP_OBSERVATION_INDEX_MAX_BYTES",
+        "export:@byok-sdk/client#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+        "export:@byok-sdk/client#MCP_OBSERVATION_MAX_STRUCTURED_BYTES",
+        "export:@byok-sdk/protocol#DEFAULT_MAX_INLINE_EVENT_BYTES",
+        "export:@byok-sdk/protocol#MCP_OBSERVATION_INDEX_MAX_BYTES",
+        "export:@byok-sdk/protocol#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+        "export:@byok-sdk/protocol#MCP_OBSERVATION_MAX_STRUCTURED_BYTES",
+        "export:@byok-sdk/protocol/constants#DEFAULT_MAX_INLINE_EVENT_BYTES",
+        "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_INDEX_MAX_BYTES",
+        "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+        "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_MAX_STRUCTURED_BYTES"
+      ]
+    },
+    {
+      "id": "desktop-host-store-v15",
+      "impact": "breaking",
+      "summary": "The desktop example Host requires SQLite schema 15 (adding the nullable bots.preset column). Existing schema 14 stores are refused unchanged (new-path-repair, ADR-057 D9); drain the desktop, keep a rollback snapshot if needed, and use Start fresh.",
+      "migration": "docs/releases/host-upgrade-0.52.0.md#desktop-host-store-schema-15-and-bridge-version-30-2983",
+      "items": [
+        "behavior:desktop-host-store-v15"
+      ]
+    },
+    {
+      "id": "desktop-bridge-v30",
+      "impact": "breaking",
+      "summary": "The desktop example Host and shell require BRIDGE_VERSION 30 (EXPECTED_BRIDGE_VERSION 30). Ship both together; bot.save accepts optional preset (omitting it on edit keeps the existing value) and board.view returns it on BotView.",
+      "migration": "docs/releases/host-upgrade-0.52.0.md#desktop-host-store-schema-15-and-bridge-version-30-2983",
+      "items": [
+        "behavior:desktop-bridge-v30"
+      ]
+    },
+    {
+      "id": "hono-v5",
+      "impact": "breaking",
+      "summary": "@byok-sdk/server and @byok-sdk/cloud depend on Hono 5 (hono ^5.0.0, Node >= 22.12, ESM only). server.hono is a Hono 5 app, so apps that mount it or share Hono types must upgrade to Hono 5.",
+      "migration": "docs/releases/host-upgrade-0.52.0.md#hono-5-for-byok-sdkserver-and-byok-sdkcloud",
+      "items": [
+        "behavior:hono-v5"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "item": "export:@byok-sdk/client#DEFAULT_MAX_INLINE_EVENT_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/client#MCP_OBSERVATION_INDEX_MAX_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/client#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/client#MCP_OBSERVATION_MAX_STRUCTURED_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#DEFAULT_MAX_INLINE_EVENT_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MCP_OBSERVATION_INDEX_MAX_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/protocol#MCP_OBSERVATION_MAX_STRUCTURED_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#DEFAULT_MAX_INLINE_EVENT_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_INDEX_MAX_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_INDEX_MAX_ENTRIES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    },
+    {
+      "item": "export:@byok-sdk/protocol/constants#MCP_OBSERVATION_MAX_STRUCTURED_BYTES",
+      "change": "added",
+      "entry": "mcp-observation-limits"
+    }
+  ]
+}
