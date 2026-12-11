@@ -186,9 +186,12 @@ function ConversationHeader() {
           </Text>
           <If when={selectedBot()?.role}>
             {(role) => (
-              <Badge variant="secondary" testID="conv-header-role" class="max-w-60">
-                <Text class="text-xs font-medium leading-snug text-secondary-foreground line-clamp-1">{role()}</Text>
-              </Badge>
+              // The badge aligns itself to the top of its box: its own box centres it on the name.
+              <View class="min-w-0 shrink">
+                <Badge variant="secondary" testID="conv-header-role" class="max-w-60">
+                  <Text class="text-xs font-medium leading-snug text-secondary-foreground line-clamp-1">{role()}</Text>
+                </Badge>
+              </View>
             )}
           </If>
           <View accessibilityLiveRegion="polite">

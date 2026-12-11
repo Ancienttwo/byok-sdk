@@ -228,9 +228,11 @@ function BotSummaryRow(props: { bot: BotView }) {
       <ItemContent class="gap-1">
         <View class="flex-row items-center gap-2">
           <Text class="text-sm font-semibold text-foreground">{props.bot.name}</Text>
-          <Badge variant="secondary" class="max-w-60">
-            <Text class="text-xs font-medium leading-snug text-secondary-foreground line-clamp-1">{props.bot.role}</Text>
-          </Badge>
+          <View class="min-w-0 shrink">
+            <Badge variant="secondary" class="max-w-60">
+              <Text class="text-xs font-medium leading-snug text-secondary-foreground line-clamp-1">{props.bot.role}</Text>
+            </Badge>
+          </View>
           <View class="flex-1" />
           <If when={props.bot.last}>
             {(last) => <Text class="shrink-0 text-xs text-muted-foreground">{formatAgo(last().at)}</Text>}
