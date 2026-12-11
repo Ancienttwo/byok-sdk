@@ -17,6 +17,7 @@ import { createEffectsDomain } from './effects/domain.ts';
 import { createConnectDomain, type ConnectOptions } from './connect/domain.ts';
 import type { DraftUpdate } from './conversation/view.ts';
 import { createUsageDomain } from './usage/domain.ts';
+import { createBrowserDomain } from './browser/domain.ts';
 import type { UsageOptions } from './usage/types.ts';
 import { createPermissionsDomain, type PermissionsStore } from './permissions/domain.ts';
 import type { ProductToolsetPolicy } from './permissions/product-toolsets.ts';
@@ -191,6 +192,7 @@ export async function composeDomains(
       await open(createPermissionsDomain),
       await open(createAgentsDomain),
       await open(createToolsDomain),
+      await open(createBrowserDomain),
       await open(async ({ notion }) => createNotionDomain(notion)),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));

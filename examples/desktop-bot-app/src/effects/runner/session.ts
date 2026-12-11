@@ -3,7 +3,7 @@
  * Each backend (`browser.ts`, `desktop.ts`) owns its stdio MCP client, enforces its argument allowlist and
  * per-site/per-app/high-risk permission policy, and normalizes screenshots in-process.
  */
-import type { EffectErrorCode, EffectToolSpec, NormalizedShotPayload, ToolCallReport } from '../protocol.ts';
+import type { BrowserClickTarget, EffectErrorCode, EffectToolSpec, NormalizedShotPayload, ToolCallReport } from '../protocol.ts';
 import { normalizeShot } from './image/normalize.ts';
 import {
   McpAbortedError, McpBackendGoneError, McpProtocolError, McpStdioClient, McpTimeoutError,
@@ -27,6 +27,8 @@ export interface CallAuthorizationRequest {
 
 export interface ToolCallControl {
   readonly signal: AbortSignal;
+  readonly targetId?: string;
+  beforeBrowserDispatch?(target?: BrowserClickTarget): Promise<'person_in_control' | 'tool_failed' | 'aborted' | undefined>;
   requestAuthorization(request: CallAuthorizationRequest): Promise<{ readonly approved: boolean; readonly reason?: string }>;
 }
 

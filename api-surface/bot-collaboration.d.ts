@@ -1205,6 +1205,12 @@ export declare class BotCollaboration {
     setMemberMentions(roomId: string, value: MemberMentions, ...by: PrincipalArg): Promise<void>;
     createRoom(roomId: string, fields: RoomFields): Promise<void>;
     updateRoom(roomId: string, update: Partial<RoomFields>): Promise<void>;
+    askFromTask(task: {
+        taskId: string;
+        turnId: string;
+        botId: string;
+        threadId: string;
+    }, reason: string): Promise<boolean>;
     answer(id: string, answer: string, ...by: PrincipalArg): Promise<void>;
     decide(id: string, decision: 'confirmed' | 'rejected', ...by: PrincipalArg): Promise<void>;
     routines(botId?: string): RoutineSummary[];
