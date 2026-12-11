@@ -122,7 +122,7 @@ export function syncTurnInLedger(ledger: HostLedger, s: LedgerState, rows: Appli
       return memoryWarningOfTerminal(row && s.executions[row.taskId]?.terminal?.envelope);
     },
     preparationError: id => intentFor(s, id)?.preparationError,
-    retired: id => turnIntentRetired(ledger, s, turn, options.now) ? 'result_retired' : retiredIdentity('turn', id, (namespace, row) => rows.isRetired(namespace, row)) ? 'turn_retired' : undefined,
+    retired: id => turnIntentRetired(ledger, s, turn, options.now) ? 'result_retired' : retiredIdentity(id, (namespace, row) => rows.isRetired(namespace, row)) ? 'turn_retired' : undefined,
     // #957: a Turn whose Bot's device is frozen for a switch, or owned by H, is held and never frozen into an intent.
     deviceRefusal: botId => botDeviceRefusal(state, botId),
     dreamHold: botId => dreamHolds(s).get(botId),

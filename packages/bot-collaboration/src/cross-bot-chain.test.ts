@@ -8,7 +8,7 @@ import { outcomeSchema } from './schema';
 let fixture: TestTeam;
 afterEach(async () => { await fixture?.close(); });
 const t = crossBot(() => fixture);
-const MANAGEMENT = ['create_room', 'update_room', 'team_note'];
+const MANAGEMENT = ['team_note'];
 
 it('delegation thread continues itself keeping hop, never cross-delegates, and a main Turn at hop 4 refuses cross-Bot delegate at hop 5', async () => {
   fixture = await openTeam({ routeMessages: true });

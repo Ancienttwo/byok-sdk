@@ -21,7 +21,7 @@ function setup() {
   const bot = (id: string) => ({ id, name: id, role: 'Member', mainBot: id === 'main', archived: false, readyRevision: '1',
     execution: { deviceId: 'device', payload: { agentRef: { agentId: id, profileRevision: '1' } } } });
   const state = {
-    team: { bots: { main: bot('main'), helper: bot('helper') }, rooms: {}, rounds: {}, seats: {}, roots: {}, notes: [], homeOperations: [] },
+    team: { bots: { main: bot('main'), helper: bot('helper') }, notes: [], homeOperations: [] },
     threads: {}, threadViews: {}, reactions: {}, turns: {}, budgets: {}, delegations: {}, batches: {}, replies: {}, rejected: [], audit: [],
     cards: {}, questions: {}, sequence: 0, inputs: {}, inputBatches: {},
   } as unknown as ThreadActionState & ContextState;
@@ -317,7 +317,7 @@ it('D1, D4: inputs that alternate between two threads of a busy Bot coalesce per
   // ADR-057 D3/D7: a new Turn on `main` does not disturb open batches on executor threads `a` and `b`.
   addTurn(state, { id: 'answer-main', root: 'owner', source: 'answer', request: 'x', botId: 'main', threadId: MAIN, hop: 0, authority: 'owner' });
   expect(batches.map(batch => batch.state)).toEqual(['open', 'open']);
-  // A new Turn on thread `a` seals only `a`'s batch; `b` stays open until its own boundary or room seat.
+  // A new Turn on thread `a` seals only `a`'s batch; `b` stays open until its own boundary.
   const nextA = addTurn(state, { id: 'answer-a', root: 'owner', source: 'answer', request: 'x', botId: 'main', threadId: a, hop: 0, authority: 'owner' });
   const sealed = Object.values(state.turns).filter(turn => turn.inputIds);
   expect(sealed.map(turn => turn.threadId)).toEqual([a]);
@@ -460,17 +460,15 @@ it('#2751: Bot react applies at Turn end with idempotent add, per-Turn cap, per-
   refused.length = 0;
 
   // Refs that are not live human inputs of this thread refuse with not_reactable:
-  // another thread, another Bot, non-user Turn, forwarded Turn, room seat, unknown id.
+  // another thread, another Bot, non-user Turn, forwarded Turn, unknown id.
   const topic = openOwnerThread(state, 'main', { requestId: 'r-other', title: 'Other' }, 1);
   const topicTurn = addTurn(state, { id: 'tt', root: 'tt', source: 'user', request: 'Hi', botId: 'main', threadId: topic, hop: 0, authority: 'owner' });
   const helperTurn = addTurn(state, { id: 'ht', root: 'ht', source: 'user', request: 'Hi', botId: 'helper', threadId: mainThreadId('helper'), hop: 0, authority: 'owner' });
   const fwdId = ownerForward(state, inputRef, { botId: 'main', threadId: topic });
-  const seat = addTurn(state, { id: 'seat', root: 'seat', source: 'room_slot', request: 'hi', botId: 'main', hop: 0, authority: 'bot' });
   for (const badRef of [topicTurn.id, helperTurn.id, cont.id, fwdId, 'missing']) {
     applyBotReact(state, owner, react({ messageRef: badRef, emoji: '👍' }), accept);
   }
-  applyBotReact(state, seat, react({ messageRef: owner.id, emoji: '👍' }), accept);
-  expect(refused).toEqual(Array(6).fill(['react', 'not_reactable']));
+  expect(refused).toEqual(Array(5).fill(['react', 'not_reactable']));
   refused.length = 0;
 
   // Invalid emoji refuse with invalid_emoji via the shared protocol rule.

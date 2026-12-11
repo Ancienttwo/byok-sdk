@@ -4,30 +4,13 @@ import { inboundKey, type InboundMessage, type Principal } from './channel';
 import { inboundDispositionsOf } from './inbound';
 import { stateOf } from './model';
 
-it.each([
-  ['succeeded', false, 'answered'],
-  ['cancelled', false, 'failed'],
-  ['succeeded', true, 'cancelled'],
-] as const)('projects a %s seat with a cancelled sibling and root cancellation %s as %s', (conclusion, cancelledRoot, expected) => {
-  const state = stateOf({});
-  state.channel = { inbounds: { message: { id: 'message', root: 'round', conversation: { kind: 'group', id: 'room' },
-    channel: 'fake', sequence: 1 } }, deliveries: {}, pushRoutes: {} };
-  state.team.rounds.round = { id: 'round', root: 'round', roomId: 'room', input: '', seats: ['a', 'b'], limit: 2, counts: {}, closed: true };
-  state.turns.a = { id: 'a', root: 'a', botId: 'a', source: 'room_slot', request: '', hop: 0,
-    status: conclusion === 'succeeded' ? 'succeeded' : 'failed', conclusion };
-  expect(inboundDispositionsOf(state)[0]).toMatchObject({ disposition: expected === 'cancelled' ? 'answered' : expected });
-  state.turns.b = { id: 'b', root: 'b', botId: 'b', source: 'room_slot', request: '', hop: 0, status: 'failed', conclusion: 'cancelled' };
-  if (cancelledRoot) state.turns.round = { ...state.turns.b, id: 'round', root: 'round' };
-  expect(inboundDispositionsOf(state)).toEqual([{ id: 'message', disposition: expected, turnId: 'round' }]);
-});
-
 let fixture: TestTeam;
 afterEach(async () => { await fixture?.close(); });
 const host = () => fixture.host;
 const owner: Principal = { id: 'owner', kind: 'human' };
 const member: Principal = { id: 'im:member', kind: 'human' };
 const direct = (platformMessageId: string, sender: Principal | undefined, text = 'Hello'): InboundMessage =>
-  ({ channel: 'fake', platformMessageId, conversation: { kind: 'direct', id: 'main' }, sender, text, mentions: [] });
+  ({ channel: 'fake', platformMessageId, conversation: { kind: 'direct', id: 'main' }, sender, text });
 async function running(id: string) {
   let drained = false;
   await vi.waitFor(async () => {
@@ -96,29 +79,6 @@ it('reports a cancelled destination when the owner cancels the open batch', asyn
   const batch = (await host().receive(message)).id!;
   await host().cancelTurn(batch);
   expect(disposition(inboundKey(message))).toEqual({ id: inboundKey(message), disposition: 'cancelled', turnId: batch });
-});
-
-it('reports a room input through its round root and the seat Turn that answers it', async () => {
-  fixture = await openTeam();
-  const ids = seedBots(fixture, [1, 2, 3].map(i => ({ id: `bot-${i}`, name: `Bot ${i}`, role: 'Reviewer', persona: `Persona ${i}`, model: 'default' })));
-  const created = await host().input('create-team', 'Create one room', { threadId: host().mainThreadId() });
-  await finish(created, {
-    create_room: [{ localId: 'new_room_1', name: 'Review room', members: ids }],
-  });
-  const profiles = Object.values(host().snapshot().team.bots).filter(bot => bot.id !== 'main');
-  await vi.waitFor(async () => {
-    await host().drain();
-    for (const profile of profiles) expect(host().snapshot().team.bots[profile.id]?.readyRevision).toBe(host().snapshot().team.bots[profile.id]?.revision);
-  }, { timeout: 5000 });
-  const room = Object.values(host().snapshot().team.rooms)[0]!;
-  const message: InboundMessage = { channel: 'fake', platformMessageId: 'r1', conversation: { kind: 'group', id: room.id },
-    sender: member, text: 'Review this', mentions: [profiles[0]!.id] };
-  const round = (await host().receive(message)).id!;
-  // The round root is the inbound root; its seat Turn is still open.
-  expect(disposition(inboundKey(message))).toEqual({ id: inboundKey(message), disposition: 'coalesced', turnId: round });
-  const seat = host().snapshot().team.rounds[round]!.seats[0]!;
-  await finish(seat, { speech: { kind: 'pass' } });
-  expect(disposition(inboundKey(message))).toEqual({ id: inboundKey(message), disposition: 'answered', turnId: round });
 });
 
 it('reports a failed destination when the Turn fails', async () => {

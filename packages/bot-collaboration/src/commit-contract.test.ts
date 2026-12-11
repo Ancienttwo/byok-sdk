@@ -13,10 +13,9 @@ import type { CommandRecord } from './rules/commit';
 import { DatabaseSync } from 'node:sqlite';
 import { commitCommand, expireCards, refuseRetired, reportCardDecisions, RetiredIdentityError, type AdmittedIds, type Command,
   type CommandPorts } from './rules/commands';
-import { cardVectors, coalesceVectors, commitVectors, replyVectors, roomVectors, seedCollaboration, settlementVectors, SYNC_OPTIONS,
-  syncVectors, VECTOR_NOW, type CardSubject, type CoalesceSubject, type CommitSubject, type ReplySubject, type RoomSubject, type SeedTeam, type SettlementSubject,
+import { cardVectors, coalesceVectors, commitVectors, replyVectors, seedCollaboration, settlementVectors, SYNC_OPTIONS,
+  syncVectors, VECTOR_NOW, type CardSubject, type CoalesceSubject, type CommitSubject, type ReplySubject, type SeedTeam, type SettlementSubject,
   type SyncIntentRecord, type SyncSubject } from './commit-vectors.test-support';
-import { advanceRoomsAndTurns } from './rooms';
 import { intentRows, settleDelegations } from './delegation';
 import { syncTurn } from './rules/sync';
 import { checkReply, replyCheckDue, type Conclusion, type ReplyCheck } from './rules/delegation';
@@ -45,7 +44,7 @@ function ports(state: CollaborationState, publish: CommandPorts['publish'], comm
   return { now: () => VECTOR_NOW, publish, admitInput: fields => admitUserInput(state, fields, undefined, VECTOR_NOW),
     teamBot: row => writeSnapshotBot(state, row, { default: template('device', 'main') }, VECTOR_NOW),
     ...(command?.kind === 'outcome' ? { outcome: { committed: { intent: () => undefined },
-      ...botOutcomePorts({ taskId: command.taskId, manage: () => {}, roomPosts: false, providerAvailable: (_b, key) => key === 'default',
+      ...botOutcomePorts({ taskId: command.taskId, manage: () => {}, providerAvailable: (_b, key) => key === 'default',
         routines: { create: () => {}, update: () => {}, lifecycle: () => {}, list: () => [] } }) } } : {}) };
 }
 /** Rows that retention moved, and permanent tombstones, kept in memory like the K4 row port. */
@@ -196,12 +195,10 @@ it('L: keeps a record for a refused message only; K4 deduplicates an accepted on
   expect(Object.keys(state.commands ?? {})).toEqual(['task-9:m1']);
 });
 
-it('treats a Turn id and an input id as one identity space at admission, and keeps rounds apart', () => {
+it('treats a Turn id and an input id as one identity space at admission', () => {
   const retired = (namespace: string) => (ns: string, id: string) => ns === namespace && id === 'x';
-  expect(() => refuseRetired({ turn: [], input: ['x'], round: [] }, retired('turn'))).toThrow(RetiredIdentityError);
-  expect(() => refuseRetired({ turn: ['x'], input: [], round: [] }, retired('input'))).toThrow(RetiredIdentityError);
-  expect(() => refuseRetired({ turn: [], input: [], round: ['x'] }, retired('turn'))).not.toThrow();
-  expect(() => refuseRetired({ turn: ['x'], input: ['x'], round: [] }, retired('round'))).not.toThrow();
+  expect(() => refuseRetired({ turn: [], input: ['x'] }, retired('turn'))).toThrow(RetiredIdentityError);
+  expect(() => refuseRetired({ turn: ['x'], input: [] }, retired('input'))).toThrow(RetiredIdentityError);
 });
 
 it('records the root of the input itself when the input also seals an earlier due batch', () => {
@@ -229,7 +226,7 @@ it('records the root of the input itself when the input also seals an earlier du
 });
 
 /**
- * The L ledger with L's sync order (K8 host.ts `sync`): the room step and the Turn steps, then `settleDelegations` on the K8
+ * The L ledger with L's sync order (K8 host.ts `sync`): the Turn steps, then `settleDelegations` on the K8
  * `intentFacts` adapter.
  * Commands take the intent rows as the L Host's owner commands and outcomes do (host.ts `commitOwner`, `committed`).
  */
@@ -245,7 +242,7 @@ function settlementSubject(): SettlementSubject & { ledger: HostLedger } {
     settle: (now, timers) => {
       ledger.transaction((s, rows) => {
         const state = stateOf(s.application);
-        advanceRoomsAndTurns(s, state, now, turn => syncTurnInLedger(ledger, s, rows, turn, { ...SYNC_OPTIONS, now }), (id, value) => project(s, id, value));
+        for (const turn of Object.values(state.turns)) syncTurnInLedger(ledger, s, rows, turn, { ...SYNC_OPTIONS, now });
         settleDelegations(s, state, now, (id, value) => project(s, id, value), timers);
       });
     },
@@ -311,19 +308,3 @@ function coalesceSubject(policy?: CoalescePolicy): CoalesceSubject {
 }
 coalesceVectors({ describe, it, expect }, 'L HostLedger', coalesceSubject);
 cardVectors({ describe, it, expect }, 'L HostLedger', cardSubject);
-
-/** The L ledger with L's room step and Turn steps, through the function that K8 host.ts `sync` runs. */
-function roomSubject(): RoomSubject {
-  const base = ledgerSubject(), ledger = base.ledger;
-  return {
-    ...base,
-    sync: now => {
-      ledger.transaction((s, rows) => {
-        advanceRoomsAndTurns(s, stateOf(s.application), now, turn => syncTurnInLedger(ledger, s, rows, turn, { ...SYNC_OPTIONS, now }), (id, value) => project(s, id, value));
-      });
-    },
-    claim: turnId => { ledger.transaction(s => { s.executions[taskId(turnId, 0)]!.started = true; }); },
-    cancelReason: turnId => ledger.snapshot().intents[hash(turnId)]?.cancelReason,
-  };
-}
-roomVectors({ describe, it, expect }, 'L HostLedger', roomSubject);

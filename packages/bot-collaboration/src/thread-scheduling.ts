@@ -4,7 +4,7 @@ import { admitDeviceSlot, BOT_THREAD_CONCURRENCY, isAutonomous, type DispatchInt
 import { turnForIntent, turnIntentKey } from './rules/turn.js';
 import { isMainThread, mainThreadId } from './rules/threads.js';
 
-export const executorTurn = (turn: Turn): boolean => turn.threadId !== undefined && turn.source !== 'room_slot'
+export const executorTurn = (turn: Turn): boolean => turn.threadId !== undefined
   && turn.threadId !== mainThreadId(turn.botId);
 
 /** The only Turn of a thread eligible to freeze. A settled K4 intent still owns the thread until K8 syncs its terminal. */

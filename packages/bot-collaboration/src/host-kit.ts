@@ -3,7 +3,6 @@
 // can bundle it.
 import { botTurnInstruction as buildBotTurnInstruction, type BotHistoryState, type ContextTurn, type CoordinatorContext, type InstructionLimits } from './rules/context.js';
 import { outcomeSchema, promptActions, type CheckedOffer, type ContextRoutine, type ContextState, type ProviderSummary } from './rules/schema.js';
-import type { RoomMessage } from './rules/rooms.js';
 import type { Turn } from './rules/turn.js';
 import type { ThreadOverviewMeta } from './rules/threads.js';
 import type { CrossBotResourcePolicy } from './rules/context-scope.js';
@@ -12,7 +11,7 @@ import type { CrossBotResourcePolicy } from './rules/context-scope.js';
 export interface BotTurnInstructionOptions<R extends ContextRoutine = ContextRoutine> {
   state: ContextState & BotHistoryState; turn: Turn; limits: InstructionLimits; models: readonly string[];
   providers?: readonly string[]; providerSummaries?: readonly ProviderSummary[]; threadOverviewMeta?: Readonly<Record<string, ThreadOverviewMeta>>;
-  routines?: readonly R[]; injected?: readonly ContextTurn[]; room?: readonly RoomMessage[]; offer?: CheckedOffer;
+  routines?: readonly R[]; injected?: readonly ContextTurn[]; offer?: CheckedOffer;
   crossBotResourcePolicy?: CrossBotResourcePolicy;
   /** The `instruction` of the Bot's execution template, which sync puts after the role prompt (`withHostInstruction`). */
   hostInstruction?: string;
@@ -26,7 +25,7 @@ export function botTurnInstruction<R extends ContextRoutine>(options: BotTurnIns
   const coordinator: CoordinatorContext | undefined = options.providerSummaries || options.threadOverviewMeta
     ? { ...(options.providerSummaries ? { providers: options.providerSummaries } : {}),
       ...(options.threadOverviewMeta ? { threadMeta: options.threadOverviewMeta } : {}) } : undefined;
-  const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected, options.room,
+  const { instruction } = buildBotTurnInstruction(options.state, options.turn, options.limits, routines, options.injected,
     promptActions(schema, options.offer, options.turn), undefined, undefined, options.crossBotResourcePolicy, coordinator,
     undefined, options.hostInstruction);
   return { instruction };
@@ -58,8 +57,7 @@ export { DEFAULT_DREAM_MAX_DURATION_MS, DREAM_WAIT_MS, type DreamBot, type Dream
 export { CommitConflict, commitInLedger, retainInLedger, revisionOf, supersedeWaitingRoutine, type CardConnector, type CardStart } from './commit.js';
 export type { Command, CommandPorts, CommitRequest, CommitResult, Disposition, OutboxIntent } from './commit.js';
 export type { BotRoutine, BotRoutineInput, RoutineSummary } from './routines.js';
-export type { BotProfile, Room, Round, Seat, TeamState } from './team-model.js';
-export { DEFAULT_MEMBER_MENTIONS, ROOM_GRACE_MS, ROOM_CONTEXT_BYTES, ROOM_CONTEXT_MESSAGES, memberMentions, type MemberMentions, type RoomMessage } from './rooms.js';
+export type { BotProfile, TeamState } from './team-model.js';
 export { TEAM_NOTE_LIMIT } from './team.js';
 export { DEFAULT_AUTONOMY, autonomyOf, wouldDoRows, type Autonomy, type WouldDo, type WouldDoAction } from './rules/autonomy.js';
 export { inboundDisposition, inboundDispositions, type InboundDisposition, type InboundRow, type InboundState } from './rules/inbound.js';

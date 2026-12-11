@@ -34,7 +34,7 @@ export async function openTeam(options: { now?: () => number; holdProjection?: (
   holdMessage?: (input: AgentMessageInput, stage: 'before' | 'after') => Promise<void>;
   /** Initial autonomy of the Main Bot. Default: `'auto'` (product default). */
   mainAutonomy?: Autonomy;
-  bot?: Pick<BotOptions, 'team' | 'rooms' | 'history' | 'coalesce' | 'deviceConcurrency' | 'rootBudget'> & Partial<Pick<BotOptions, 'connector' | 'outcome'>> } = {}) {
+  bot?: Pick<BotOptions, 'team' | 'history' | 'coalesce' | 'deviceConcurrency' | 'rootBudget'> & Partial<Pick<BotOptions, 'connector' | 'outcome'>> } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'k8b-'));
   const productId = 'k8b-test';
   let ledger = new HostLedger(join(root, 'host.sqlite'), `product:${productId}`, botLedgerOptions);
@@ -158,7 +158,7 @@ export function updateBotInLedger(fixture: TestTeam, update: BotProfileUpdate): 
   const models = fixture.botOptions.models ?? { default: fixture.botOptions.execution };
   fixture.ledger.transaction(s => { updateBot(stateOf(s.application), update, models); });
 }
-/** Archives a Bot directly in the ledger (leaving every room). */
+/** Archives a Bot directly in the ledger. */
 export function archiveBotInLedger(fixture: TestTeam, botId: string): void {
   fixture.ledger.transaction(s => { archiveBot(stateOf(s.application).team, botId); });
 }

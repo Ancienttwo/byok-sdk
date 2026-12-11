@@ -2,7 +2,6 @@ import { BOT_TURN_OUTCOME_CONTRACT, validateResultOutcome, type AskUserAction, t
 import { hash } from '@byok-sdk/server/execution-core/canonical';
 import { json, type Card, type Json, type Question, type Turn } from './turn.js';
 import { applyDelegate, arbitrateCancel, endChain, observeStart, type DelegationBot, type DelegationState, type IntentFacts, type Publish, type RootBudgetPolicy } from './delegation.js';
-import { applySpeech, memberPresent, roomMessageProjection, type RoomsState } from './rooms.js';
 import { inactive, requireMain } from './team.js';
 import { autonomyGate, observes, type Autonomy, type AutonomyState } from './autonomy.js';
 import { isMainThread, ThreadError, type ThreadRuntimeFacts, type ThreadsState } from './threads.js';
@@ -18,7 +17,7 @@ import { isWatchAction, proposeWatch, WatchError, type WatchContext, type Watche
 export type Accept = (action: string, work: () => void) => void;
 type Action<K extends 'create_routine' | 'update_routine' | 'cancel_routine'> = NonNullable<BotTurnOutcome[K]>[number];
 export interface OutcomeState extends DelegationState, AutonomyState, ThreadsState {
-  team: { bots: Readonly<Record<string, DelegationBot & { readonly mainBot: boolean; readonly autonomy?: Autonomy }>> } & RoomsState;
+  team: { bots: Readonly<Record<string, DelegationBot & { readonly mainBot: boolean; readonly autonomy?: Autonomy }>> };
   schemas: Record<string, ResultSchema>; cards: Record<string, Card>; questions: Record<string, Question>; sequence: number;
   watches?: WatchesState;
 }
@@ -43,11 +42,6 @@ export interface OutcomePorts {
    * becomes a card. Absent: refused, the Host has no watches.
    */
   watch?: WatchContext;
-  /**
-   * Mode: room history mode (#883). An accepted seat post also publishes `room-message:<roomId>:<messageId>` with the stored
-   * message, so the Host can write it to its room authority. Absent: off, no such projection.
-   */
-  roomPosts?: boolean;
   /**
    * ADR-057 D5 / ADR-064 D4: rechecks whether `providerKey` is currently available for `botId`. Absent or false refuses
    * `open_thread` and `retarget_thread` with `provider_unavailable` (never substitutes another provider).
@@ -84,7 +78,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   turn.outcome = json(document);
   // A refused action is visible to the next Turn of the same thread only (ADR-057 D4). A thread refusal records its code.
   const reject = (action: string, reason: string) => {
-    state.rejected.push({ botId: turn.botId, ...(turn.threadId === undefined ? {} : { threadId: turn.threadId }), taskId, action, reason });
+    state.rejected.push({ botId: turn.botId, threadId: turn.threadId, taskId, action, reason });
   };
   const accept: Accept = (action, work) => {
     try { work(); } catch (error) {
@@ -92,27 +86,14 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     }
   };
   const bot = state.team.bots[turn.botId];
-  const seat = state.team.seats[turn.id];
-  if (inactive(bot) || seat && (!memberPresent(state.team, seat) || ['removed', 'busy', 'blocked'].includes(seat.status))) {
+  if (inactive(bot)) {
     state.audit.push(`Outcome audit only: ${taskId}`); return;
   }
   // #1229: the rules build the gate from the state, so no Host adapter can leave it out. `ports.publish` is the
   // command layer's publish, so each would-do projection is also an outbox intent.
   const gate = autonomyGate(state, turn.id, taskId, ports.now, ports.publish);
-  if (seat) {
-    applySpeech(state.team, turn.id, outcome, taskId, ports.now(), ports.publish, accept, gate);
-    if (state.team.seats[turn.id]?.status === 'post' && outcome.speech?.kind === 'post') {
-      ports.deliver?.(turn, `speech:${turn.id}`, outcome.speech.text);
-      if (ports.roomPosts) {
-        const roomId = state.team.rounds[seat.roundId]!.roomId, message = state.team.rooms[roomId]!.messages.find(row => row.id === turn.id)!;
-        ports.publish(roomMessageProjection(roomId, message.id), { roomId, ...message });
-      }
-    }
-  }
   const main = isMainThread(state, turn.botId, turn.threadId);
   const managed: Accept = (kind, work) => accept(kind, () => {
-    // Also deny management from room offers or executor thread offers frozen before this policy change.
-    if (seat) throw new Error('Room seats cannot manage the team');
     // Another Bot's request never drives management, at any depth (§6.1).
     if (turn.authority !== 'owner') throw new Error('Management needs owner authority');
     if (!main) throw new Error('Management requires the main thread');
@@ -121,7 +102,6 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   ports.manage(turn, outcome, managed);
   // Delegator or Main Bot cancel (ADR-041 §8.8, ADR-057 D10): after management, before routines, in the same arbitration as cancelDelegation.
   outcome.cancel_delegation?.forEach(action => accept('cancel_delegation', () => {
-    if (seat) throw new Error('Room seats cannot cancel delegations');
     if (turn.source === 'watch') throw new Error('Watch hit Turns cannot cancel delegations');
     const d = state.delegations[action.delegationId];
     if (!d) throw new Error('Delegation not found');
@@ -142,7 +122,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   // K4 routine commands refuse before any write, so a rejected action changes no routine. Coordinator (`main`) only (ADR-057 D2).
   // #1229: an observing Bot records the routine it would have created. No routine row, wake or occurrence is written.
   outcome.create_routine?.forEach((action, index) => {
-    if (seat || !main || turn.source === 'watch') {
+    if (!main || turn.source === 'watch') {
       accept('create_routine', () => { throw new ThreadError('not_main_thread', 'Only the main thread can manage routines'); });
       return;
     }
@@ -150,11 +130,11 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     accept('create_routine', () => addRoutineThread(state, turn.botId, ports.createRoutine(turn, action, index), action.prompt, ports.now()));
   });
   outcome.update_routine?.forEach(action => accept('update_routine', () => {
-    if (seat || !main || turn.source === 'watch') throw new ThreadError('not_main_thread', 'Only the main thread can manage routines');
+    if (!main || turn.source === 'watch') throw new ThreadError('not_main_thread', 'Only the main thread can manage routines');
     ports.updateRoutine(turn, action);
   }));
   outcome.cancel_routine?.forEach(action => accept('cancel_routine', () => {
-    if (seat || !main || turn.source === 'watch') throw new ThreadError('not_main_thread', 'Only the main thread can manage routines');
+    if (!main || turn.source === 'watch') throw new ThreadError('not_main_thread', 'Only the main thread can manage routines');
     ports.cancelRoutine(turn, action);
   }));
   // ADR-057 D4a: a Turn of a closed thread still finishes, but it opens no card, question, thread or forward there.
@@ -165,7 +145,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
     return true;
   };
   outcome.confirmable_action?.forEach((action, index) => {
-    if (seat || main || turn.source === 'watch') {
+    if (main || turn.source === 'watch') {
       accept('confirmable_action', () => {
         throw new Error(main ? 'Coordinator main Turn cannot propose confirmable_action' : 'This Turn cannot propose confirmable_action');
       });
@@ -210,7 +190,7 @@ export function applyTurnOutcome(state: OutcomeState, turnId: string, taskId: st
   const resolved = applyResolveThread(state, turn, outcome, ports.now(),
     { intent: id => ports.committed.intent(id), submitted: id => ports.submitted?.(id) ?? false }, ports.publish, accept);
   if (resolved.cancel.length) ports.onCloseCancel?.(resolved.cancel);
-  const { successor } = applyDelegate(state, turn, taskId, outcome, !!seat, ports.now(), ports.publish, accept, gate, ports.rootBudget);
+  const { successor } = applyDelegate(state, turn, taskId, outcome, ports.now(), ports.publish, accept, gate, ports.rootBudget);
   if (turn.delegationId) {
     // A device terminal proves that this chain Turn ran.
     observeStart(state, turn, ports.now(), ports.publish, taskId);

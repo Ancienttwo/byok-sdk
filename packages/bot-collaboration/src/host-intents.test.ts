@@ -1048,7 +1048,7 @@ it('retries a main quota failure with its conversation intact and delivers one r
   await bot.input('prior', 'Remember the blue folder', { threadId });
   botDocument = undefined;
   const turnId = (await bot.receive({ channel: 'fake', platformMessageId: 'follow-up', conversation: { kind: 'direct', id: 'main' },
-    sender: { kind: 'human', id: 'owner' }, text: 'Which folder?', mentions: [],
+    sender: { kind: 'human', id: 'owner' }, text: 'Which folder?',
     replyRoute: { kind: 'reply', channel: 'fake', inboundId: 'follow-up', token: 'reply-token', expiresAt: Date.now() + 600_000 } })).id!;
   const first = bot.core.intent(turnId)!;
   expect(first.execution.payload.target).not.toHaveProperty('account');

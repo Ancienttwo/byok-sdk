@@ -91,7 +91,7 @@ export function retryDeclinedResume(state: ResumeState, turn: Turn, conclusion: 
  */
 export function retryOnAnotherAccount(state: ResumeState, turn: Turn, conclusion: string | undefined,
   failure: TurnFailure | undefined, anotherAccount: ((turn: Turn) => boolean) | undefined): boolean {
-  if (turn.conclusion || turn.source === 'routine' || turn.source === 'room_slot' || turn.threadId === undefined
+  if (turn.conclusion || turn.source === 'routine' || turn.threadId === undefined
     || conclusion !== 'failed' || failure?.class !== 'quota' || !anotherAccount) return false;
   const bot = state.team.bots[turn.botId];
   const thread = state.threads[turn.threadId];

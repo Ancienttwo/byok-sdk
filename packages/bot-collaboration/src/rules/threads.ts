@@ -6,7 +6,7 @@ import type { Card, MessageRef, Question, Turn, TurnFailure } from './turn.js';
 
 /**
  * Bot threads as pure rules (ADR-057). A thread splits one Bot's conversation; it never splits its Agent, home, memory or
- * writer queue (D2). Every Turn outside a room seat belongs to exactly one thread, set at insert (D1). The thread record
+ * writer queue (D2). Every Turn belongs to exactly one thread, set at insert (D1). The thread record
  * holds no status: `threadStatus` derives it each time (D6).
  */
 export type ThreadOrigin = 'main' | 'owner' | 'bot' | 'delegation' | 'routine' | 'watch';

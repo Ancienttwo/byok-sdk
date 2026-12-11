@@ -4,14 +4,12 @@ import { json, type CollaborationState } from './model.js';
 import type { BotProfile, HomeOperation, TeamState } from './team-model.js';
 import type { BotExecutionTemplate } from './providers.js';
 import type { Publish } from './rules/delegation.js';
-import { roomFields, roomVisibility } from './rules/rooms.js';
 
-import { NEW_ROOMS } from './rules/schema.js';
 import { DEFAULT_AUTONOMY } from './rules/autonomy.js';
 import { addMainThread } from './rules/threads.js';
-import { activeBot, inactive, profileProjection, refuseExternalRooms, requireMain, withBotSkills, withBotToolsets, type TeamSnapshotBot } from './rules/team.js';
+import { activeBot, inactive, profileProjection, requireMain, withBotSkills, withBotToolsets, type TeamSnapshotBot } from './rules/team.js';
 
-export { activeBot, inactive, NEW_ROOMS, requireMain, roomFields };
+export { activeBot, inactive, requireMain };
 export const TEAM_NOTE_LIMIT = 20;
 export function projectionRequestId(value: unknown): string {
   const digest = hash(value);
@@ -218,24 +216,6 @@ export function applyManagement(state: CollaborationState, actor: string, taskId
   accept: (action: string, work: () => void) => void): void {
   const team = state.team;
   const managed = (kind: string, work: () => void) => accept(kind, () => { requireMain(team, actor); work(); });
-  // #1321: team notes stay local, and rooms too unless the external team authority owns them.
-  const rooms = (kind: string, work: () => void) => managed(kind, () => { refuseExternalRooms(team, kind); work(); });
-  outcome.create_room?.forEach(action => rooms('create_room', () => {
-    if (!NEW_ROOMS.includes(action.localId as typeof NEW_ROOMS[number])) throw new Error('Unknown local room slot');
-    const id = hash([taskId, action.localId]);
-    if (team.rooms[id]) throw new Error('Duplicate local room slot');
-    team.rooms[id] = { id, ...roomFields(team, action), messages: [] };
-  }));
-  outcome.update_room?.forEach(action => rooms('update_room', () => {
-    const room = team.rooms[action.roomId];
-    if (!room) throw new Error('Room not found');
-    const fields = { ...room, ...action };
-    if (!action.admin && !fields.members.includes(fields.admin ?? '')) delete fields.admin;
-    const next = roomFields(team, fields);
-    next.visibleFrom = roomVisibility(room, next.members);
-    Object.assign(room, next);
-    if (!next.admin) delete room.admin;
-  }));
   if (outcome.team_note) managed('team_note', () => {
     if (team.notes.length >= TEAM_NOTE_LIMIT) throw new Error('Team note limit is 20');
     team.notes.push({ id: hash([taskId, 'team_note']), text: outcome.team_note!.text });

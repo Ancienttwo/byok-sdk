@@ -122,7 +122,7 @@ export function liveWatches(state: { watches?: WatchesState }, botId: string): W
 /** ADR-058 D4: the run deadline of every `watch_*` branch, one Worker admin write through custody. */
 export const WATCH_RUN_DEADLINE_MS = 60_000;
 export function watchBranches(state: { watches?: WatchesState }, botId: string, context: WatchContext | undefined, turn?: Pick<Turn, 'source'>): ConfirmableSpec[] {
-  if (context?.connection !== 'connected' || turn?.source === 'watch' || turn?.source === 'room_slot') return [];
+  if (context?.connection !== 'connected' || turn?.source === 'watch') return [];
   return watchDraftSchemas(context.catalog, liveWatches(state, botId).map(row => row.id)).map(branch => ({ ...branch, runDeadlineMs: WATCH_RUN_DEADLINE_MS }));
 }
 

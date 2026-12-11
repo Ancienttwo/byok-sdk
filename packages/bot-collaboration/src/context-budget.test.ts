@@ -11,7 +11,6 @@ import { BotCollaboration, type BotOptions } from './host';
 import { stateOf } from './model';
 import { contextPack, contextTurns } from './host-kit';
 import { contextPack as historyPack } from './rules/context';
-import { roomFields } from './team';
 import { botRoutines, createDefinition, updateDefinition } from './routines';
 import { deliverRoutine, routineOf, routineRow, seedRoutine } from './routines.test-support';
 import { botLedgerOptions } from './compaction';
@@ -46,7 +45,7 @@ it('selects a declared recent window, summarizes outcomes and includes only curr
   const context = contextPack(state, 3, undefined, undefined, undefined, undefined, undefined, botRoutines([routine]));
   expect(context.historyWindow).toEqual({ turnLimit: 3,
     omittedCards: 0, omittedQuestions: 0, omittedPendingCards: 0, omittedPendingQuestions: 0,
-    maxBytes: 32768, omittedMessages: 0, omittedRejections: 0, currentRequestBytes: 0, metadataOverBudget: false, notice: null });
+    maxBytes: 32768, omittedRejections: 0, currentRequestBytes: 0, metadataOverBudget: false, notice: null });
   expect(context.history.recent.map(row => row.meta)).toEqual(Array.from({ length: 20 }, (_, n) => expect.objectContaining({ id: `turn-${n}`, outcomeSummary: ['delegate'] })));
   expect(JSON.stringify(context)).not.toContain('full-document-must-stay-out');
   expect(context.rejectedActions.map(r => r.reason)).toEqual(['unseen']);
@@ -262,28 +261,10 @@ it('reserves only refusal feedback that is present in the frozen ContextPack', a
   expect(ledger!.snapshot().executions[bot!.core.intent(first)!.taskId]!.input).toEqual(frozen);
 });
 
-it('keeps a released blocked room seat unadmitted after a restart with a larger budget', async () => {
-  await setup({ contextMaxBytes: 512 });
-  ledger!.transaction(s => {
-    const state = stateOf(s.application);
-    state.team.rooms.room = { id: 'room', ...roomFields(state.team, { name: 'Room', members: ['main'] }), messages: [] };
-  });
-  const round = await bot!.roomInput('blocked-seat', 'room', 'x'.repeat(1024), ['main']);
-  const seat = bot!.snapshot().team.rounds[round]!.seats[0]!;
-  const saved = structuredClone(bot!.snapshot().team.seats[seat]);
-  expect(saved).toMatchObject({ status: 'blocked', released: true });
-  expect(bot!.core.intent(seat)).toBeUndefined();
-  await reopen({ contextMaxBytes: 8192 });
-  await bot!.drain();
-  expect(bot!.snapshot().team.seats[seat]).toEqual(saved);
-  expect(bot!.core.intent(seat)).toBeUndefined();
-  expect(bot!.snapshot().turns[seat]).toMatchObject({ status: 'blocked', blockedReason: saved!.reason });
-});
-
 it('leaves a turn with a missing Bot unadmitted without a fixed-point spin', async () => {
   await setup();
   ledger!.transaction(s => {
-    stateOf(s.application).turns.orphan = { id: 'orphan', root: 'orphan', botId: 'missing', source: 'user',
+    stateOf(s.application).turns.orphan = { id: 'orphan', root: 'orphan', botId: 'missing', threadId: mainThreadId('missing'), ordinal: 1, source: 'user',
       request: 'Unadmitted', hop: 0, status: 'queued' };
   });
   await bot!.drain();
