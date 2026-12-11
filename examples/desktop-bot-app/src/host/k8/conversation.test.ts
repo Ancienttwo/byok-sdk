@@ -914,10 +914,10 @@ it.each([
     old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 13 WHERE key = 'schema';`);
     old.close();
   }],
-  ['a v14 store, the previous desktop store schema without bots.preset', async (file: string) => {
+  ['a v15 store, the previous desktop store schema without pages metadata', async (file: string) => {
     HostStore.open(file).close();
     const old = new DatabaseSync(file);
-    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 14 WHERE key = 'schema';`);
+    old.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 15 WHERE key = 'schema';`);
     old.close();
   }],
 ])('refuses %s with a start-fresh reason and leaves it unchanged', async (_label, write) => {
@@ -926,7 +926,7 @@ it.each([
     const file = path.join(root, 'store.sqlite');
     await write(file);
     const before = await readFile(file);
-    expect(() => HostStore.open(file)).toThrow(/reads only schema 15\. Start fresh/);
+    expect(() => HostStore.open(file)).toThrow(/reads only schema 16\. Start fresh/);
     expect(await readFile(file)).toEqual(before);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -942,15 +942,15 @@ it('refuses a newer committed WAL schema without checkpointing it', async () => 
     execFileSync(process.execPath, ['-e', `
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(process.argv[1]);
-      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 16 WHERE key = 'schema'; COMMIT;");
+      db.exec("PRAGMA wal_autocheckpoint = 0; BEGIN IMMEDIATE; UPDATE meta SET value = 17 WHERE key = 'schema'; COMMIT;");
       process.exit(0);
     `, file]);
     const version = (db: DatabaseSync) => db.prepare("SELECT value FROM meta WHERE key = 'schema'").get()?.value;
-    expect(readSqliteFileUnchanged(file, version)).toBe(15);
+    expect(readSqliteFileUnchanged(file, version)).toBe(16);
     const wal = `${file}-wal`;
     const mainBefore = await readFile(file);
     const walBefore = await readFile(wal);
-    expect(() => HostStore.open(file)).toThrow(/schema 16/);
+    expect(() => HostStore.open(file)).toThrow(/schema 17/);
     expect(await readFile(file)).toEqual(mainBefore);
     expect(await readFile(wal)).toEqual(walBefore);
   } finally {
@@ -968,7 +968,7 @@ it.each([
   ['a future Host store', (file: string) => {
     HostStore.open(file).close();
     const next = new DatabaseSync(file);
-    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 16 WHERE key = 'schema';`);
+    next.exec(`PRAGMA journal_mode = DELETE; UPDATE meta SET value = 17 WHERE key = 'schema';`);
     next.close();
   }],
   // `_` is a LIKE wildcard: NOT LIKE 'sqlite_%' would count this file as new (#2318).

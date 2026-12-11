@@ -6788,6 +6788,67 @@ one that already depends on it at runtime needs nothing extra. The
 provider-facing JSON Schemas are the goldens `report-layout.schema.json` and
 `report-patch.schema.json` in `packages/protocol/src/__tests__/golden/`.
 
+## Desktop web page artifacts (#3039, ADR-0070)
+
+Free-form interactive HTML pages and mini-apps authored by a Bot are kept
+separate from A2UI widgets and reports (`examples/desktop-bot-app/src/pages/`
+and `src/host/pages/`). Pages carry an AI-generated/unverified notice and never
+enter the Host-bound report catalog or cite report blocks; verified figures
+stay on widgets and reports.
+
+- **Reserved MCP toolset (`byok-desktop-pages`).** Registered through
+  `hostReservedToolsets` with its own stdio MCP server command
+  (`byok-desktop-pages-mcp`) and task-assertion audience (`byok-desktop-pages`).
+  Per-tool rules classify `read_page` as `read` and `create_page` and
+  `update_page` as `write` with `allow`, so a Bot's `main` thread can only read
+  pages while worker threads create and edit them.
+  - `create_page({ title, html })` creates a new page and returns `{ pageId, version: 1 }`.
+  - `update_page({ pageId, baseVersion, edits | html, note? })` requires either
+    `edits` (an array of `{ find, replace }` pairs where each `find` matches
+    exactly once in `baseVersion`) or full replacement `html`, never both or
+    neither. Stale `baseVersion` fails closed with `PAGE_VERSION_CONFLICT` and
+    `currentVersion`. Returns `{ pageId, version }`.
+  - `read_page({ pageId? })` returns the current HTML, version, title, and
+    `text/html;profile=mcp-app` MIME type for `pageId`, or lists the calling
+    Bot's pages (`pageId`, `title`, `version`) when omitted.
+  - The model channel refuses unknown properties (including `_meta.ui.csp` and
+    `_meta.ui.permissions`); every page runs under the Host's fixed shell CSP.
+- **Limits (fail closed with distinct error codes).**
+  - Single version HTML: at most **512 KiB** UTF-8 (`PAGE_TOO_LARGE`), leaving
+    JSON-escaping headroom under the 1 MiB MCP stdio frame limit.
+  - Versions per page: at most **50** (`PAGE_VERSION_LIMIT`).
+  - Pages per Bot: at most **100** (`PAGE_COUNT_LIMIT`).
+  - Total stored shell bytes per Bot: at most **50 MiB** (`PAGE_STORAGE_LIMIT`),
+    bounding pre-update Host snapshots.
+  - Page writes per Turn (`create_page` + `update_page`): at most **4**
+    (`PAGE_TURN_LIMIT`).
+- **Storage and transcript projection.** `store.sqlite` (schema 16; pre-launch
+  no-migrator rule refuses earlier schemas unchanged) stores metadata only in
+  `pages` and `page_versions`. Each version's static shell file is written once
+  to `<hostStorageRoot>/host/pages/<botId>/<pageId>/v<N>.html` and never
+  mutated. Transcripts project `kind: 'page'` items keyed `g<pageId>` (`p` is
+  taken by `PromptItem`), ordered alongside widgets and reports in
+  `src/host/threads/artifacts.ts` and listed in `bot.library`.
+- **Static MCP Apps (`2026-01-26`) shell and bridge.** `buildPageShellHtml`
+  writes a single self-contained `.html` file styled from `nsh.json` semantic
+  tokens (no color literals): `<base href="about:blank">` followed by the exact
+  CSP `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'`,
+  a fixed top banner showing title, version, and the localized unverified
+  notice, the model HTML embedded as JSON with `<`, `>`, `&`, U+2028, and U+2029
+  escaped as `\uXXXX`, a `<iframe sandbox="allow-scripts">` populated via
+  `srcdoc` with a leading script that deletes `RTCPeerConnection` and its
+  prefixed variants, and a minimal MCP Apps host answering `ui/initialize`
+  (`protocolVersion: "2026-01-26"`, empty `hostCapabilities`, `hostContext` with
+  `platform: "desktop"`, `theme`, `locale`, `displayMode: "inline"`), accepting
+  `ui/notifications/initialized` and `ui/notifications/size-changed`, rejecting
+  other requests with JSON-RPC `-32601`, accepting messages only from
+  `event.source === frame.contentWindow`, and replying with target `"*"`.
+  Bridge version 31 adds `shell.openPage` and `shell.savePage` (taking
+  `PageRef = { botId, pageId, version? }`) backed by shell-only `bot.pageFile`
+  (`{ path, name }`); `shell.openPage` opens the file in the default browser via
+  `open_path` and `shell.savePage` copies it through a native `.html` save
+  dialog while `shell.saveFile` remains CSV-only.
+
 ## Hosted mailbox hold (#410)
 
 `ByokCloudOptions` and `CloudRootStores` require `MailboxWake`. Held

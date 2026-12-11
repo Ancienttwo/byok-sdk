@@ -1,6 +1,7 @@
 import type { Turn } from '@byok-sdk/bot-collaboration/host-kit';
 import type { JsonValue } from '@byok-sdk/core';
 import type { ReportPayload } from '@byok-sdk/protocol/report-layout';
+import type { PageItemId, PageVersionSummary } from '../../pages/types.ts';
 import type { HostItem } from '../../widgets/types.ts';
 
 /** One Bot of the roster. The Host store is the team authority; K8 receives the roster as `applyTeam` snapshots. */
@@ -198,6 +199,25 @@ export interface WidgetCaller {
   activeTurn(): (Pick<Turn, 'id' | 'botId' | 'source'> & { readonly threadId: string }) | undefined;
   /** K8's `inputRoot`: the Turn that an input committed. It can open a `k8.sqlite` transaction and wait for its lock. */
   inputRoot(actionId: string, threadId: string): string | undefined;
+}
+
+/** The K8 facts of a pages toolset call (same synchronous contract as a widget caller). */
+export interface PageCaller {
+  activeTurn(): (Pick<Turn, 'id' | 'botId' | 'source'> & { readonly threadId: string }) | undefined;
+  inputRoot(actionId: string, threadId: string): string | undefined;
+}
+
+/** Metadata of one stored web page artifact and all of its immutable versions (ADR-0070 D4). */
+export interface PageRecord {
+  readonly id: PageItemId;
+  readonly pageId: number;
+  readonly botId: string;
+  readonly threadId: string;
+  readonly turnId: string;
+  readonly anchor: number;
+  readonly title: string;
+  readonly version: number;
+  readonly versions: readonly PageVersionSummary[];
 }
 
 /** The card a screenshot belongs to: the Bot, the Turn that proposed the card, and the card (ADR-058 D8). */

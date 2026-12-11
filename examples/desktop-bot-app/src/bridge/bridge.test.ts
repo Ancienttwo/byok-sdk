@@ -179,7 +179,15 @@ describe('desktop bridge', () => {
       expect(contract.hostMethods).toContain(method);
       expect(contract.mainMethods).not.toContain(method);
     }
-    expect(contract.shellToHostMethods).toEqual(['bot.memoryFile', 'keys.profilesChanged']);
+    expect(contract.shellToHostMethods).toEqual(['bot.memoryFile', 'bot.pageFile', 'keys.profilesChanged']);
+    expect(contract.hostMethods).toContain('bot.pageFile');
+    expect(contract.rendererMethods).not.toContain('bot.pageFile');
+    expect(contract.mainMethods).not.toContain('bot.pageFile');
+    for (const method of ['shell.openPage', 'shell.savePage']) {
+      expect(contract.rendererMethods).toContain(method);
+      expect(contract.mainMethods).toContain(method);
+      expect(contract.hostMethods).not.toContain(method);
+    }
     expect(contract.hostMethods).toContain('keys.profilesChanged');
     expect(contract.rendererMethods).not.toContain('keys.profilesChanged');
     expect(contract.mainMethods).not.toContain('keys.profilesChanged');

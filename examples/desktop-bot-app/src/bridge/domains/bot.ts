@@ -79,6 +79,13 @@ export type BotResourceRefusal = {
   readonly message: string;
 };
 
+/** Reference to one stored web page artifact version (ADR-0070 D5). */
+export interface PageRef {
+  readonly botId: string;
+  readonly pageId: number;
+  readonly version?: number;
+}
+
 export interface BotMethods {
   /** Creates (under a renderer-made id, reused on retry) or edits a Bot. */
   'bot.save': { params: SaveBotParams; result: null | BotToolsetRefusal | BotSkillRefusal | BotResourceModelRefusal };
@@ -92,6 +99,11 @@ export interface BotMethods {
    * and when `MEMORY.md` is not a regular file.
    */
   'bot.memoryFile': { params: { botId: string }; result: { path: string } };
+  /**
+   * Shell only (ADR-0070 D5): the absolute path of one stored page version's shell HTML file and its suggested `.html`
+   * filename, for `shell.openPage` and `shell.savePage`.
+   */
+  'bot.pageFile': { params: PageRef; result: { path: string; name: string } };
   /**
    * #2733: the Bot's Library (Profile › Library): its widgets and reports by thread, newest first, reports with their
    * L1 envelopes. Read-only; an unknown Bot is refused, an archived one answers.
@@ -143,5 +155,5 @@ export const BOT_DOMAIN = {
     'bot.connectors', 'bot.setConnector',
   ],
   main: [],
-  shellToHost: ['bot.memoryFile'],
+  shellToHost: ['bot.memoryFile', 'bot.pageFile'],
 } as const satisfies BridgeDomain<BotMethods>;

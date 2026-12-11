@@ -1262,9 +1262,23 @@ rl.on('line', line => {{
       ? {{ id: msg.id, error: {{ code: 'method_failed', message: 'Bot nobody has no MEMORY.md' }} }}
       : {{ id: msg.id, result: {{ path }} }}) + '\n');
   }}
+  if (msg.method === 'bot.pageFile') {{
+    const responses = {{
+      b1: {{ path: {page_file}, name: 'Calculator-v2.html' }},
+      rel: {{ path: 'b1/1/v1.html', name: 'rel-v1.html' }},
+      badext: {{ path: {other}, name: 'bad-v1.html' }},
+      badname: {{ path: {page_file}, name: '../escape.html' }},
+    }};
+    const found = responses[msg.params.botId];
+    process.stdout.write(JSON.stringify(found === undefined
+      ? {{ id: msg.id, error: {{ code: 'invalid_params', message: 'Unknown page' }} }}
+      : {{ id: msg.id, result: found }}) + '\n');
+  }}
 }});
 "#,
         memory = serde_json::to_string(&tmp.path().join("b1").join("MEMORY.md").to_string_lossy().into_owned())
+            .unwrap(),
+        page_file = serde_json::to_string(&tmp.path().join("b1").join("1").join("v2.html").to_string_lossy().into_owned())
             .unwrap(),
         other = serde_json::to_string(&tmp.path().join("b1").join("AGENTS.md").to_string_lossy().into_owned())
             .unwrap(),
@@ -1336,6 +1350,45 @@ rl.on('line', line => {{
     assert_eq!(unknown.unwrap_err().code, "method_failed");
     for bot in ["rel", "other"] {
         let refused = router.memory_file(&json!({ "botId": bot })).unwrap_err();
+        assert_eq!(refused.code, "method_failed", "{bot}: {}", refused.message);
+    }
+
+    // ADR-0070 D5: shell.openPage / shell.savePage resolve the page file through shell-only bot.pageFile.
+    let page_blocked = router
+        .dispatch_renderer("bot.pageFile", json!({ "botId": "b1", "pageId": 1 }))
+        .expect_err("renderer must never call shell-only bot.pageFile");
+    assert_eq!(page_blocked.code, "unknown_method");
+    let resolved = router
+        .page_file("shell.openPage", &json!({ "botId": "b1", "pageId": 1, "version": 2 }))
+        .unwrap();
+    assert_eq!(resolved.path, tmp.path().join("b1").join("1").join("v2.html"));
+    assert_eq!(resolved.name, "Calculator-v2.html");
+    assert_eq!(
+        router
+            .page_file("shell.savePage", &json!({ "botId": "b1", "pageId": 1 }))
+            .unwrap(),
+        resolved
+    );
+    for params in [
+        json!({}),
+        json!({ "botId": "", "pageId": 1 }),
+        json!({ "botId": "b1", "pageId": 0 }),
+        json!({ "botId": "b1", "pageId": "1" }),
+        json!({ "botId": "b1", "pageId": 1, "version": 0 }),
+        json!({ "botId": "b1", "pageId": 1, "version": null }),
+        json!({ "botId": "b1", "pageId": 1, "path": "/etc/passwd" }),
+        Value::Null,
+    ] {
+        assert_eq!(
+            router.page_file("shell.openPage", &params).unwrap_err().code,
+            "invalid_params",
+            "{params}"
+        );
+    }
+    for bot in ["rel", "badext", "badname"] {
+        let refused = router
+            .page_file("shell.savePage", &json!({ "botId": bot, "pageId": 1 }))
+            .unwrap_err();
         assert_eq!(refused.code, "method_failed", "{bot}: {}", refused.message);
     }
 

@@ -456,6 +456,8 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwa
     }
     case "card":
       return <ConfirmCard item={props.item as () => Item<"card">} />;
+    case "page":
+      return null;
   }
 }
 

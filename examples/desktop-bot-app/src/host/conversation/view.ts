@@ -1,6 +1,7 @@
 import type { CollaborationState, Turn } from '@byok-sdk/bot-collaboration/host-kit';
 import { reactionMessageKey } from '@byok-sdk/bot-collaboration/rules';
 import type { REPORT_LAYOUT_SCHEMA_VERSION, ReportEnvelope } from '@byok-sdk/protocol/report-layout';
+import type { PageItemId, PageVersionSummary } from '../../pages/types.ts';
 import type { WidgetItemId } from '../../widgets/spec.ts';
 import type { HostItem } from '../../widgets/types.ts';
 import type { BotRow, ReportItemId, TranscriptEntry, TurnRecord, WidgetRecord } from '../store/types.ts';
@@ -141,6 +142,7 @@ export type ConversationItem =
    */
   | { readonly kind: 'threads'; readonly key: string; readonly folded: boolean; readonly threads: readonly ThreadSummary[] }
   | ReportItem
+  | PageItem
   /** A confirmation card the thread proposed (ADR-058, DESIGN.md §26): after the reply of its Turn. */
   | CardItem;
 
@@ -161,8 +163,22 @@ export interface ReportItem {
   readonly folded: boolean;
 }
 
-/** An artifact as the Library lists it (#2733): a widget or a report item, without the transcript's fold state. */
-export type ArtifactItem = (HostItem & { readonly key: WidgetItemId }) | Omit<ReportItem, 'folded'>;
+/**
+ * One web page artifact (ADR-0070 D4): metadata only (`g<pageId>` key; `p` is taken by `PromptItem`).
+ * Opening or saving any version goes through `shell.openPage` / `shell.savePage` -> `bot.pageFile`.
+ */
+export interface PageItem {
+  readonly kind: 'page';
+  readonly key: PageItemId;
+  readonly pageId: number;
+  readonly title: string;
+  readonly version: number;
+  readonly versions: readonly PageVersionSummary[];
+  readonly folded: boolean;
+}
+
+/** An artifact as the Library lists it (#2733, ADR-0070 D4): a widget, report, or web page without transcript fold state. */
+export type ArtifactItem = (HostItem & { readonly key: WidgetItemId }) | Omit<ReportItem, 'folded'> | Omit<PageItem, 'folded'>;
 
 /** One thread of a Bot's Library: its K8 id and title (null for `main`, which the renderer names), its artifacts newest first. */
 export interface LibraryThread {
@@ -181,6 +197,12 @@ export interface BotLibrary {
 export interface ReportPlacement {
   readonly anchor: number;
   readonly item: Omit<ReportItem, 'folded'>;
+}
+
+/** A stored web page artifact as the view places it: its anchor base and the item without its fold state. */
+export interface PagePlacement {
+  readonly anchor: number;
+  readonly item: Omit<PageItem, 'folded'>;
 }
 
 /** A thread `thread.forward` can send a message of this thread to: an open thread of this Bot, or another Bot's `main`. */
@@ -293,6 +315,8 @@ export interface ConversationSources {
   readonly widgets: readonly WidgetRecord[];
   /** The store's reports of the Bot, in the order of their numeric ids. */
   readonly reports: readonly ReportPlacement[];
+  /** The store's web page artifacts of this thread, in the order of their numeric ids. */
+  readonly pages?: readonly PagePlacement[];
   readonly drafts: ReadonlyMap<string, Draft>;
   /** Server display reasons of ended Turns' tasks, by Turn id. */
   readonly taskReasons: ReadonlyMap<string, string>;
@@ -397,6 +421,11 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
   for (const { anchor, item } of sources.reports) {
     placed.push({ at: after(anchor) + ARTIFACT_SLOT.report, item: { ...item, folded: anchor < epoch } });
   }
+  const pages = sources.pages ?? [];
+  // A web page artifact follows widgets and reports of its Turn and precedes thread cards, question and reply (ADR-0070 D4).
+  for (const { anchor, item } of pages) {
+    placed.push({ at: after(anchor) + ARTIFACT_SLOT.page, item: { ...item, folded: anchor < epoch } });
+  }
   return {
     botId: thread.botId,
     threadId: thread.id,
@@ -405,6 +434,7 @@ export function conversationItems(thread: ThreadSummary, sources: ConversationSo
     artifacts: newestFirst([
       ...sources.widgets.map(({ anchor, item }) => ({ anchor, key: item.id })),
       ...sources.reports.map(({ anchor, item }) => ({ anchor, key: item.key })),
+      ...pages.map(({ anchor, item }) => ({ anchor, key: item.key })),
     ]).map(artifact => artifact.key),
     cancellable: sources.open.map(turn => turn.id),
     forwardTargets: sources.forwardTargets,

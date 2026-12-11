@@ -33,6 +33,39 @@ pub struct LoginItemView {
     pub enabled: bool,
 }
 
+/// Host-resolved page shell file path and suggested `.html` filename (`bot.pageFile`, ADR-0070 D5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageFile {
+    pub path: PathBuf,
+    pub name: String,
+}
+
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+fn is_page_shell_filename(path: &std::path::Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let Some(digits) = name.strip_prefix('v').and_then(|rest| rest.strip_suffix(".html")) else {
+        return false;
+    };
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0')
+}
+
+fn is_plain_html_name(name: &str) -> bool {
+    if name.is_empty()
+        || name.chars().count() > 120
+        || name.contains(['/', '\\', ':', '\0'])
+        || name.starts_with('.')
+    {
+        return false;
+    }
+    std::path::Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+}
+
 /// Structured refusal emitted by [`ShellRouter::dispatch_renderer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellRouteError {
@@ -222,6 +255,79 @@ impl ShellRouter {
                 )
             })?;
         Ok(path)
+    }
+
+    /// `shell.openPage` / `shell.savePage` (ADR-0070 D5): resolves one stored page version's shell HTML path and
+    /// suggested `.html` export filename from the Host's shell-only `bot.pageFile`. The renderer names only `PageRef`,
+    /// never HTML or a filesystem path.
+    pub fn page_file(&self, method: &str, params: &Value) -> Result<PageFile, ShellRouteError> {
+        if method != "shell.openPage" && method != "shell.savePage" {
+            return Err(ShellRouteError::new(
+                BridgeErrorCode::UnknownMethod.as_str(),
+                format!("Unsupported page method `{method}`"),
+            ));
+        }
+        self.ensure_main_method(method)?;
+        let invalid = || {
+            ShellRouteError::new(
+                BridgeErrorCode::InvalidParams.as_str(),
+                format!("{method} needs {{ botId: string, pageId: number, version?: number }}"),
+            )
+        };
+        let object = params.as_object().ok_or_else(invalid)?;
+        if object.keys().any(|key| key != "botId" && key != "pageId" && key != "version") {
+            return Err(invalid());
+        }
+        let bot_id = object
+            .get("botId")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(invalid)?;
+        let page_id = object
+            .get("pageId")
+            .and_then(Value::as_u64)
+            .filter(|&id| (1..=MAX_SAFE_INTEGER).contains(&id))
+            .ok_or_else(invalid)?;
+        let version = match object.get("version") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_u64()
+                    .filter(|&ver| (1..=MAX_SAFE_INTEGER).contains(&ver))
+                    .ok_or_else(invalid)?,
+            ),
+        };
+        let forward = match version {
+            Some(ver) => serde_json::json!({ "botId": bot_id, "pageId": page_id, "version": ver }),
+            None => serde_json::json!({ "botId": bot_id, "pageId": page_id }),
+        };
+        let answer = self
+            .supervisor
+            .call_shell_to_host("bot.pageFile", forward)
+            .map_err(|err| ShellRouteError::new(err.code.as_str(), err.message))?;
+        let path = answer
+            .get("path")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute() && is_page_shell_filename(path))
+            .ok_or_else(|| {
+                ShellRouteError::new(
+                    BridgeErrorCode::MethodFailed.as_str(),
+                    "bot.pageFile did not answer an absolute v<N>.html page path",
+                )
+            })?;
+        let name = answer
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|name| is_plain_html_name(name))
+            .ok_or_else(|| {
+                ShellRouteError::new(
+                    BridgeErrorCode::MethodFailed.as_str(),
+                    "bot.pageFile did not answer a valid plain .html filename",
+                )
+            })?
+            .to_owned();
+        Ok(PageFile { path, name })
     }
 
     /// Executes `shell.state` with explicit app version (contract-checked).

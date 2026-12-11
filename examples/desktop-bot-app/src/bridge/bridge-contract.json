@@ -122,6 +122,8 @@
     "shell.openMemory",
     "shell.saveFile",
     "shell.print",
+    "shell.openPage",
+    "shell.savePage",
     "shell.computerAccess",
     "shell.requestComputerAccess"
   ],
@@ -138,6 +140,8 @@
     "shell.openMemory",
     "shell.saveFile",
     "shell.print",
+    "shell.openPage",
+    "shell.savePage",
     "shell.computerAccess",
     "shell.requestComputerAccess"
   ],
@@ -245,10 +249,12 @@
     "tools.installed",
     "tools.uninstall",
     "bot.memoryFile",
+    "bot.pageFile",
     "keys.profilesChanged"
   ],
   "shellToHostMethods": [
     "bot.memoryFile",
+    "bot.pageFile",
     "keys.profilesChanged"
   ],
   "hostCommands": {

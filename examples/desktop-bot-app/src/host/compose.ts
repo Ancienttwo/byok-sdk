@@ -43,6 +43,10 @@ import { WatchBindingDamagedError, watchBindingFile, watchBindingStore } from '.
 import { custodyProcess, type CustodyCommand } from './watch/custody-process.ts';
 import { WatchService } from './watch/service.ts';
 import {
+  PAGE_TOOL_ROUTES, PAGE_TOOLSET_AUDIENCE, PAGE_TOOLSET_ID, pageToolset, READ_PAGE_TOOL, type PageServerCommand,
+} from './pages/protocol.ts';
+import { latePageRoute } from './pages/service.ts';
+import {
   READ_REPORT_TOOL, RENDER_WIDGET_TOOL, WIDGET_TOOL_ROUTES, WIDGET_TOOLSET_AUDIENCE, WIDGET_TOOLSET_ID, widgetToolset, type WidgetServerCommand,
 } from './widgets/protocol.ts';
 import { filePortStore } from './loopback-port.ts';
@@ -75,6 +79,10 @@ export interface HostCompositionOptions {
    * widget route does not exist.
    */
   readonly widgetServer?: WidgetServerCommand;
+  /**
+   * How to start the pages MCP server (ADR-0070 D3). Omitted, the Host has no pages toolset and its routes do not exist.
+   */
+  readonly pageServer?: PageServerCommand;
   /** Rules for MCP tools supplied by an embedding Host, alongside the app's built-in tool rules. */
   readonly mcpToolRules?: OfferMcpToolRules;
   /** How to start the external-operations runner (ADR-058 D5): this Host's executable under `byok-effects-runner`. */
@@ -365,9 +373,17 @@ function hostDaemonConfig(options: Pick<HostCompositionOptions, 'productId' | 'p
     },
     agentEgress: { policy: AGENT_EGRESS_POLICY },
     // Per-MCP-tool authorization is enforced through `resolveOfferOptions().mcpToolRules` across all runtimes (ADR-058 D1).
-    // The Host's own widget toolset is trusted, so it never asks.
-    toolAuthorization: { default: 'all', rules: { allowWithoutAsking: [{ id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } }] } },
-    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
+    // The Host's own widget and pages toolsets are trusted, so they never ask.
+    toolAuthorization: {
+      default: 'all',
+      rules: {
+        allowWithoutAsking: [
+          { id: 'desktop-widgets', match: { mcpServer: WIDGET_TOOLSET_ID } },
+          { id: 'desktop-pages', match: { mcpServer: PAGE_TOOLSET_ID } },
+        ],
+      },
+    },
+    deviceAssertion: { audiences: [WIDGET_TOOLSET_AUDIENCE, PAGE_TOOLSET_AUDIENCE, EFFECTS_TOOLSET_AUDIENCE] },
     localAgentRelease: { version: options.releaseVersion },
     ...hosting?.daemon,
     ...launcherOf(hosting, options.hostStorageRoot),
@@ -417,8 +433,8 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     if (error instanceof McpToolsetsDamagedError) throw new HostStoppedError(error.message, { cause: error });
     throw error;
   });
-  // Product toolsets may not take the id or server name of the Host's own widget and external-operations toolsets.
-  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], [WIDGET_TOOLSET_ID, ...EFFECTS_READER_TOOLSET_IDS]);
+  // Product toolsets may not take the id or server name of the Host's own widget, pages, and external-operations toolsets.
+  const productToolsets = productToolsetPolicy(options.productToolsets ?? [], [WIDGET_TOOLSET_ID, PAGE_TOOLSET_ID, ...EFFECTS_READER_TOOLSET_IDS]);
   const conflict = reservedToolsetConflict(toolsets, productToolsets.names);
   if (conflict !== undefined) {
     throw new HostStoppedError(`MCP toolset ${JSON.stringify(conflict)} in ${toolsetStore.file} uses an id or a server name that this app reserves`);
@@ -465,6 +481,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   });
 
   const widgets = options.widgetServer && lateWidgetRoute();
+  const pages = options.pageServer && latePageRoute();
   const late = lateServerConsumers();
   const server = createByokServer({
     productId: options.productId, storage: { kind: 'sqlite', path: serverDb },
@@ -475,8 +492,9 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     portStore: filePortStore(path.join(hostDir, 'loopback-port'), message => new HostStoppedError(message)),
     createHandler: () => request =>
       widgets?.matches(request) ? widgets.handle(request)
-        : effects.matchesRoute(request) ? effects.handleRoute(request)
-          : server.hono.fetch(request),
+        : pages?.matches(request) ? pages.handle(request)
+          : effects.matchesRoute(request) ? effects.handleRoute(request)
+            : server.hono.fetch(request),
   }).catch(async (error: unknown) => {
     await server.close();
     throw error;
@@ -528,10 +546,19 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
           decision: 'allow' as const,
         }))
       : [];
+    // ADR-0070 D3: read_page is a read (available on main); create_page and update_page are allowed writes in threads.
+    const pageRules = options.pageServer
+      ? Object.keys(PAGE_TOOL_ROUTES).map(tool => ({
+          server: PAGE_TOOLSET_ID,
+          tool,
+          access: tool === READ_PAGE_TOOL ? 'read' as const : 'write' as const,
+          decision: 'allow' as const,
+        }))
+      : [];
     const offerMcpToolRules = () => {
       const overrides = toolDecisions.current();
       return Object.freeze([
-        ...widgetRules, ...effectsMcpToolRules(overrides),
+        ...widgetRules, ...pageRules, ...effectsMcpToolRules(overrides),
         ...productToolRules(productToolsets.mcpToolRules, overrides), ...(options.mcpToolRules ?? []),
       ]);
     };
@@ -542,6 +569,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       hostReservedToolsets: {
         ...productToolsets.configs,
         ...(options.widgetServer ? { [WIDGET_TOOLSET_ID]: widgetToolset(options.widgetServer, listener.serverUrl) } : {}),
+        ...(options.pageServer ? { [PAGE_TOOLSET_ID]: pageToolset(options.pageServer, listener.serverUrl) } : {}),
         ...effectsReservedToolsets(options.effectsRunner, listener.serverUrl),
       },
       readerToolsetDefaults: [...EFFECTS_READER_TOOLSET_IDS],
@@ -572,7 +600,12 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     }
     const started = daemon;
     const mcpToolsets = new McpToolsetsController(started, toolsetStore, toolsets, changed,
-      [...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []), ...EFFECTS_READER_TOOLSET_IDS, ...productToolsets.requiredIds],
+      [
+        ...(options.widgetServer ? [WIDGET_TOOLSET_ID] : []),
+        ...(options.pageServer ? [PAGE_TOOLSET_ID] : []),
+        ...EFFECTS_READER_TOOLSET_IDS,
+        ...productToolsets.requiredIds,
+      ],
       productToolsets.selectableIds, productToolsets.names);
     const skills = new SkillsController(started, skillStore, library, changed);
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
@@ -585,6 +618,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       consumers: { bind: late.bind },
       connect: options.connect, usage: options.usage, productToolsets, permissions: permissionsStore(permissions), toolDecisions, sdkHelperHost: options.sdkHosting?.helperHost,
       ...(widgets ? { widgets } : {}),
+      ...(pages ? { pages } : {}),
       reportExtensions: options.reportExtensions ?? defaultReportExtensions,
       mcpToolsets, skills,
       effects,

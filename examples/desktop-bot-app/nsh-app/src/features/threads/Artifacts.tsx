@@ -30,6 +30,9 @@ export function artifactTile(item: ArtifactItem | DetailItem): Tile {
     const card = reportCard(item);
     return { title: card.title, kind: t("artifacts.report"), tab: "report", disabled: card.state === "unavailable" };
   }
+  if (item.kind === "page") {
+    return { title: item.title, kind: `v${item.version}`, tab: "report", disabled: true };
+  }
   return { title: frameOf(item).title, kind: componentName(item.component), tab: panelTabs(item)[0]!, disabled: false };
 }
 
