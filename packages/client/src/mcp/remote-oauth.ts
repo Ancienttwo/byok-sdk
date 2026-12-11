@@ -116,13 +116,11 @@ function rememberAccess(tokens: OAuthTokens): AccessToken {
 export class McpRemoteOAuth {
   readonly #access = new Map<string, AccessToken>();
   readonly #operations = new Map<string, Promise<unknown>>();
-  readonly #unusable = new Set<string>();
 
   constructor(private readonly options: McpRemoteOAuthOptions) {}
 
   async status(serverUrl: string): Promise<McpRemoteConnectionState> {
     const url = endpoint(serverUrl).href;
-    if (this.#unusable.has(url)) return 'expired';
     const credential = await this.#read(url);
     return credential === undefined ? 'none' : credential.refreshToken === null ? 'expired' : 'connected';
   }
@@ -228,7 +226,6 @@ export class McpRemoteOAuth {
         if (!response.ok) throw new Error(`OAuth revocation failed (HTTP ${response.status})`);
       } finally {
         await entry.delete();
-        this.#unusable.delete(url.href);
       }
     });
   }
@@ -238,7 +235,7 @@ export class McpRemoteOAuth {
       const current = this.#access.get(url);
       if (!force && current !== undefined && current.expiresAt > Date.now()) return current.value;
       this.#access.delete(url);
-      const credential = this.#unusable.has(url) ? undefined : await this.#read(url);
+      const credential = await this.#read(url);
       if (credential?.refreshToken == null) throw new Error('MCP authorization is required');
       const fetchFn = oauthFetch();
       const metadata = await this.#metadata(credential, fetchFn);
@@ -256,11 +253,7 @@ export class McpRemoteOAuth {
         }
         throw error;
       }
-      if (!tokens.refresh_token || tokens.refresh_token === credential.refreshToken) {
-        await this.#write(url, { ...credential, refreshToken: null });
-        throw new Error('The authorization server did not rotate the refresh token');
-      }
-      await this.#write(url, { ...credential, refreshToken: tokens.refresh_token });
+      await this.#write(url, { ...credential, refreshToken: tokens.refresh_token ?? credential.refreshToken });
       this.#access.set(url, rememberAccess(tokens));
       return tokens.access_token;
     });
@@ -288,11 +281,8 @@ export class McpRemoteOAuth {
   }
 
   async #write(url: string, credential: Credential): Promise<void> {
-    // A failed store write must never reuse the former grant in this process.
-    this.#unusable.add(url);
     this.#access.delete(url);
     await this.#entry(url).replace(JSON.stringify(credential));
-    this.#unusable.delete(url);
   }
 
   #serialize<T>(url: string, operation: () => Promise<T>): Promise<T> {
