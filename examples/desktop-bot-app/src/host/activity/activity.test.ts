@@ -1,5 +1,7 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import type { ByokServer, TaskApprovalSnapshot, TaskTimelineSnapshot } from '@byok-sdk/server';
+import { createEnvelope, PROTOCOL_VERSION, type Envelope } from '@byok-sdk/protocol';
+import { createByokServer, type ByokServer, type TaskApprovalSnapshot, type TaskTimelineSnapshot } from '@byok-sdk/server';
 import type { HostContext } from '../domains.ts';
 import { TaskLinks } from '../task-links.ts';
 import { createActivityDomain } from './domain.ts';
@@ -175,5 +177,99 @@ describe('activity domain', () => {
     await vi.waitFor(() => expect(changed).toHaveBeenCalled());
     await vi.waitFor(() => expect(handlers['activity.cards'](undefined)).rejects.toThrow('feed broke'));
     await close!();
+  });
+
+  it('projects real server.tasks.timeline/approvals into ActivityCard and clears pending approvals once settled', async () => {
+    const productId = 'activity-domain-live';
+    const server = createByokServer({ productId, storage: { kind: 'memory' }, longPollHoldMs: 50 });
+    const changed = vi.fn();
+    const links = new TaskLinks();
+    links.bindOwners(() => new Map([
+      ['task-empty', { botId: 'writer', turnId: 'turn-0', turnOrdinal: 1 }],
+      ['task-live', { botId: 'writer', turnId: 'turn-1', turnOrdinal: 2 }],
+    ]));
+    const { handlers, close } = await createActivityDomain({ server, changed, tasks: links } as unknown as HostContext);
+    try {
+      const { publicKey } = generateKeyPairSync('ed25519');
+      const { code: pairingCode } = await server.pairing.createPairingCode({ productId });
+      const pairing = await server.hono.request('/byok/pair', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pairingCode, deviceName: 'desktop-test', devicePublicKey: publicKey.export({ format: 'jwk' }).x, expectedDeviceDigest: null }),
+      });
+      expect(pairing.status).toBe(200);
+      const { deviceId, accessToken } = await pairing.json() as { deviceId: string; accessToken: string };
+      const send = async (envelope: Envelope) => {
+        const res = await server.hono.request('/byok/messages', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ messages: [envelope] }),
+        });
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ accepted: 1 });
+      };
+      const agentRef = { agentId: 'writer', profileRevision: 'rev-1' };
+      await send(createEnvelope('conn.hello', {
+        deviceId, productId, protocolVersions: [PROTOCOL_VERSION],
+        capabilities: ['agent-home-contract', 'agent-egress-policy', 'agent-egress-reliable-ack', 'agent-egress-fresh-session', 'terminal-projection-selection'],
+        harnesses: [{ id: 'pi', capabilities: { steer: true, resume: true, approvalInteractive: false, selectionModes: ['device-default'], effort: false } }],
+      }));
+      const egressPolicy = {
+        policyRevision: '1',
+        activity: { delivery: 'latest-value' as const, maxCoalesceMs: 250, maxEventBytes: 262144 },
+        reliable: { maxPendingEventsPerAgent: 8, maxPendingBytesPerAgent: 4096, maxPendingBytesPerTenant: 8192 },
+        transfers: { workspace: 'disabled' as const, transcript: 'disabled' as const, artifact: 'disabled' as const },
+      };
+      const payload = {
+        instruction: 'check activity card',
+        target: { lane: 'harness' as const, harnessId: 'pi' as const, selection: { mode: 'device-default' as const } },
+        session: { mode: 'fresh' as const },
+        agentRef,
+        egressPolicy,
+        terminalProjection: { mode: 'none' as const },
+      };
+
+      await server.executions.submit({ taskId: 'task-empty', deviceId, payload });
+      await server.executions.submit({ taskId: 'task-live', deviceId, payload });
+      await send(createEnvelope('task.claim', { deviceId, agentRef, executor: { id: 'pi' } }, { taskId: 'task-live' }));
+      await send(createEnvelope('task.started', {}, { taskId: 'task-live' }));
+      await send(createEnvelope('task.progress', {
+        seq: 1,
+        events: [
+          { type: 'tool_use', tool: 'read', toolCallId: 'c1', input: { file: 'a.ts' } },
+          { type: 'tool_result', tool: 'read', toolCallId: 'c1', output: 'ok', isError: false },
+          { type: 'tool_use', tool: 'edit', toolCallId: 'c2', input: { file: 'b.ts' } },
+          { type: 'tool_result', tool: 'edit', toolCallId: 'c2', output: 'denied', isError: true },
+          { type: 'tool_use', tool: 'search', toolCallId: 'c3', input: { query: 'todo' } },
+        ],
+      }, { taskId: 'task-live' }));
+      await send(createEnvelope('task.await_approval', { summary: 'Run deploy?', approvalId: 'ap-live' }, { taskId: 'task-live' }));
+
+      await vi.waitFor(async () => {
+        const cards = await handlers['activity.cards'](undefined);
+        expect(cards.map((c) => c.taskId)).toEqual(['task-live', 'task-empty']);
+      });
+
+      const emptyCard = await handlers['activity.card']({ taskId: 'task-empty' });
+      expect(emptyCard).toMatchObject({ taskId: 'task-empty', timeline: null, approvals: null, summary: { tools: 0, failures: 0, pendingApprovals: 0 } });
+
+      const pendingCard = await handlers['activity.card']({ taskId: 'task-live' });
+      expect(pendingCard.summary).toEqual({ tools: 3, activeTool: 'search', failures: 1, pendingApprovals: 1 });
+      const beforeSettle = await links.approvals();
+      expect([...beforeSettle.byBot]).toEqual([['writer', 1]]);
+      expect(beforeSettle.byTask.get('task-live')).toEqual([{ approvalId: 'ap-live', summary: 'Run deploy?', undoability: 'unknown' }]);
+
+      // Pending -> settled: desktop card and per-Bot counts must no longer show pending approvals.
+      await handlers['activity.approve']({ taskId: 'task-live', approvalId: 'ap-live' });
+      const settledCard = await handlers['activity.card']({ taskId: 'task-live' });
+      expect(settledCard.summary).toEqual({ tools: 3, activeTool: 'search', failures: 1, pendingApprovals: 0 });
+      expect(settledCard.approvals?.items[0]).toMatchObject({ approvalId: 'ap-live', status: 'approved', correlation: 'paired' });
+      const afterSettle = await links.approvals();
+      expect([...afterSettle.byBot]).toEqual([]);
+      expect([...afterSettle.byTask]).toEqual([]);
+    } finally {
+      await close!();
+      await server.close();
+    }
   });
 });
