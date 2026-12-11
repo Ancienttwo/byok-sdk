@@ -8,7 +8,7 @@ appliesTo:
 ---
 # ADR-039：SDK Bot 模式产品方案（PRD）
 
-群聊引擎的下线及后续 Host 群组模型见 [ADR-0073](./ADR-0073-remove-rooms.md)。
+群聊引擎的下线及后续 Host 群组模型见 [ADR-0074](./ADR-0074-remove-rooms.md)。
 
 > **来源**：PR [#523](https://github.com/Ancienttwo/byok-sdk/pull/523) 加入本文，PR [#524](https://github.com/Ancienttwo/byok-sdk/pull/524) 写入 v3 裁定，PR [#579](https://github.com/Ancienttwo/byok-sdk/pull/579) 补 K8b 对齐。决定在 §3（M1–M3、A1、R1、L1、G1）、§12 决策表和「PRODUCT RULINGS 2026-10-19」。其余各节是这些决定的背景。
 > **移入**：#1291 把本文从已退役的 plans 目录（`2026-10-18-bot-mode-product-prd.md`）移到这里。正文未改；只把指向已移走或已删除文件的链接改为新位置或合入它的 PR。

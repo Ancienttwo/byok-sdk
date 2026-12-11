@@ -10,7 +10,7 @@ appliesTo:
 
 # ADR-057：K8 Bot 线程
 
-群聊引擎的下线及后续 Host 群组模型见 [ADR-0073](./ADR-0073-remove-rooms.md)。
+群聊引擎的下线及后续 Host 群组模型见 [ADR-0074](./ADR-0074-remove-rooms.md)。
 
 > **来源与追踪**：[#2708](https://github.com/Ancienttwo/byok-sdk/issues/2708)、[#2707](https://github.com/Ancienttwo/byok-sdk/issues/2707)、[#2712](https://github.com/Ancienttwo/byok-sdk/issues/2712)、[#2751](https://github.com/Ancienttwo/byok-sdk/issues/2751)、[#2856](https://github.com/Ancienttwo/byok-sdk/issues/2856)（Bot 线程重构：协调者 + 并行线程）与 [#3021](https://github.com/aimpact-inc/byok-sdk/issues/3021)（移除 Main Bot 直接 Bot 管理动作）。下游为 AiphaBee。
 > **承接与关联**：[ADR-046](./ADR-0046-bot-shape-agent-unit.md)（Agent 是核心包单位；一个 Bot 一个 home、一份 persona、一份记忆、一个 writer；执行者线程作为 `memory-reader` 可按线程选择不同 runtime 与模型）、[ADR-064](./ADR-0064-model-profiles-and-provider-selection.md)（模型档案、provider 白名单、每小时额度读取与选型复核）、[ADR-058](./ADR-0058-external-effect-tools.md)（外部工具与权限）、[ADR-059](./ADR-0059-watch-triggers.md)（watch 线程与命中触发）。
