@@ -11,6 +11,7 @@ import {
 import { skillsTranslations } from "./skillsLabels.ts";
 import { shelfColumns } from "./ToolsCatalog.tsx";
 import { formatDate } from "../../i18n.ts";
+import { AUTO_UPDATE_FIRST_MS, IDLE_INSTALL_MS } from "../../store.ts";
 
 const SNAPSHOT_AT = "2026-12-01T08:30:00.000Z";
 const ASIDE_AT = "2026-11-30T18:00:00.000Z";
@@ -1674,7 +1675,7 @@ describe("automatic updates (#2929)", () => {
   const INSTALLABLE = { canInstall: true, version: "2.0.0", notes: "Notes", releasePageUrl: null };
 
   /** App.tsx with the stored choice `automatic`; the switch's saves and every updater call land in the returned lists. */
-  async function openApp(automatic: boolean, update: unknown) {
+  async function openApp(automatic: boolean, update: unknown, options: { clock?: boolean } = {}) {
     const updates: string[] = [];
     const saves: boolean[] = [];
     const answer = (name: string, result: unknown) => () => {
@@ -1683,6 +1684,7 @@ describe("automatic updates (#2929)", () => {
     };
     const app = await open("../../../App.tsx", {
       platform: "macos", width: 1280, height: 1400, locale: "en-US",
+      ...(options.clock ? { clock: {} } : {}),
       modules: {
         "byok-nsh-adapter": {
           ...settingsShell([])["byok-nsh-adapter"],
@@ -1729,6 +1731,31 @@ describe("automatic updates (#2929)", () => {
     await app.press("id:update-ready-install");
     await app.waitUntil(() => updates.length === 4);
     expect(updates).toEqual(["discard", "check", "stage", "install"]);
+  });
+
+  test("a downloaded update installs by itself only after the app stays in the background for 10 minutes", async () => {
+    const { app, updates } = await openApp(true, INSTALLABLE, { clock: true });
+    await app.wait(AUTO_UPDATE_FIRST_MS);
+    await app.waitUntil(() => updates.length === 3);
+    expect(updates).toEqual(["discard", "check", "stage"]);
+    await app.press("id:settings-back");
+    await app.waitFor("id:update-ready");
+    expect(app.shows("text:It installs by itself while you’re away and nothing is running, or restart now. Work in progress stops.")).toBe(true);
+
+    // In front, nothing installs however long it waits.
+    await app.wait(IDLE_INSTALL_MS + 1000);
+    expect(updates).toHaveLength(3);
+
+    // Coming back before the 10 minutes are up starts the wait again.
+    await app.setLifecycle("background");
+    await app.wait(IDLE_INSTALL_MS - 60_000);
+    await app.setLifecycle("active");
+    await app.setLifecycle("background");
+    await app.wait(IDLE_INSTALL_MS - 60_000);
+    expect(updates).toHaveLength(3);
+    await app.wait(60_000);
+    await app.waitUntil(() => updates.length === 4);
+    expect(updates[3]).toBe("install");
   });
 
   test("an update the app cannot install is not downloaded; the sidebar points to the download page", async () => {

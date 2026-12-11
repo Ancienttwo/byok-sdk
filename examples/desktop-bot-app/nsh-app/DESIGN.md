@@ -1220,7 +1220,7 @@ and no pills: K8 drops a message's reactions with its Turn.
 ## 29. Artifact carousel and Library (#2733)
 
 Written with the code (`threads/Artifacts.tsx`, `shell/Inspector.tsx`, `store.ts`; Host `threads/artifacts.ts`). An
-artifact is a widget (`w<n>`), a report (`r<n>`) or a web page (`g<n>`, §34) of a thread; each belongs to the thread of the Turn that made it
+artifact is a widget (`w<n>`), a report (`r<n>`) or a web page (`g<n>`, §36) of a thread; each belongs to the thread of the Turn that made it
 (#2732). One order, owned by the Host, serves the transcript, the carousel and the Library: a Turn's artifacts sit after
 its anchor entry, its widgets by id, then its report; newest first is the reverse.
 
@@ -1377,7 +1377,24 @@ Settings › AI accounts, in the group under the AI rows, after "Add other model
 - The first import becomes the default AI only when no default exists yet.
 - There is no "Follow cc-switch" switch and no "Copy to another device" (ADR-0071 D1).
 
-## 34. Web page artifacts (owner 2026-12-11, ADR-0070)
+## 34. First run picks, quota side by side, idle install (owner 2026-12-11, after Mira)
+
+- **First run.** "Choose where your Bots run" lists each AI found on this computer as a checkbox row: name, version or what to do, status badge. Every ready AI starts ticked. One ticked AI carries the `Default` badge; the others offer a quiet `Make default`. Unticking the default hands it to the next ticked AI. Continue names the default ("Continue with Codex"); an unticked AI is switched off for the Bots (its models' overlays `enabled: false`) before the Bots save. Under a rule, "Other ways to start" holds two ghost rows that leave first run for Settings › AI accounts without creating Bots: "Pi with your own key" and "Bring over a setup from cc-switch or Magpie" (§33).
+- **AI accounts quota.** An AI's windows sit side by side in its row, 5-hour beside weekly, more wrapping below. Each tile: the window's name with the share used on the right (warning colour from 80%), a thin bar, then when it resets.
+- **Updates.** With Update automatically on, a downloaded update installs by itself once the app has stayed out of the front for 10 minutes with no task running (ADR-0072); any return or task restarts the wait. The switch's line and the sidebar's ready notice say so in plain words. With the switch off, only `Restart and update` installs.
+
+## 35. Web pages in the right panel (ADR-0073, owner 2026-12-11)
+
+Mocks (light/dark): working, taking over for a sign-in, first import — project files `in-app-browser/`.
+
+- **Tabs.** Each web page is a top-level tab in the right panel's bar, after the fixed Threads and Library icons: the opener's Bot avatar and the page title, then `+`. There is no separate "Browser" tab and no second tab row. `×` shows only on the selected tab (and on hover). Width tiers, narrowing in order as tabs are added: selected ≤ 160 pt and others ≤ 120 pt (about 7 Chinese characters) → others 80 pt (about 4) → others avatar only, the selected one keeps avatar, at least 4 characters and `×` → the oldest move into a `»` menu. Titles cut with "…"; the full title is the hover tip and the `»` menu row. Threads, Library and `+` never compress. With the browser-use switch off, page tabs and `+` are hidden.
+- **Address row.** Back, forward, reload, the address (host in the foreground colour, path muted, lock for https), `Open in default browser`, `⋯`. Not "Open in Chrome": the system opens the default browser.
+- **Page area.** The NSH WebView showing the Host's viewer page; the page keeps its own colours in dark mode. Where the Bot is about to click, a 2 px accent ring with a soft halo and a one-line accent label ("<thread> · clicks "View all"") are drawn by the viewer, never into the page.
+- **Status strip** (52 pt, bottom, card colour). Bot working: avatar, "「<thread>」 is working on this page", second line "It stops as soon as you use the mouse or keyboard", ghost `Pause`, outline `Let me do it`. You in control: warning-tinted strip, hand icon, "You're in control · 「<thread>」 is paused", "Hand it back when you're signed in", primary `Hand back to Bot`. When a thread needs the person (sign-in, code, payment), the chat gets a "needs you" card with the key icon and an accent border.
+- **First import card** (centred on a new tab). Serif title "Stay signed in to the sites you use", one line on what it does and that it stays on this computer. Source segmented control (Chrome / Edge / Firefox; Windows shows Firefox only). A search field under it filters by site name or domain and shows the total. "Take care · not imported by default": mail, banks, sign-in providers, each with a warning-tinted tag, unchecked. "Other sites" with `Select none`, checked. "n more sites ›". Key icon line: "Your Mac will ask once; choose Allow." Buttons `Not now` / `Import n sites`.
+- **Page artifacts** open as a page tab labelled "Page · without your sign-ins"; the card's second button stays `Open in default browser`.
+
+## 36. Web page artifacts (owner 2026-12-11, ADR-0070)
 
 Written with the code (`conversation/pages/PageCard.tsx`, `conversation/pages/model.ts`, `threads/Artifacts.tsx`,
 `store.ts`). A web page (`g<n>`) is a page or small app the Bot wrote. The app never draws it: every version opens in
@@ -1395,7 +1412,7 @@ the default browser, where it runs in a sandbox, and the app shows only its titl
   of the row's kind.
 - **Words**: "Web page" / 网页 / 網頁 everywhere, never "artifact" or "HTML". The open button names where the page
   opens: "Open in default browser" / 用默认浏览器打开 (the system's default, which may not be Chrome), never a bare "in
-  browser", because the right panel will gain its own browser tab (thread "在右侧面板内置浏览器"). When that tab can show
+  browser", because the right panel will gain its own browser tab (§35, ADR-0073). When that tab can show
   pages, the card's primary action becomes Open (in the panel) and Open in default browser stays as the second action.
 
 | State Change | Tool & Tokens | Reduced Motion Behavior |

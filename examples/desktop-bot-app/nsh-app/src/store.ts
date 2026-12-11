@@ -2,7 +2,7 @@ import { formatListTime, formatNumber, t } from "./i18n.ts";
 import brand from "../../brand.config.ts";
 import { bridgeErrorText, errorText, restartSeconds, turnConclusionText } from "./statusCopy.ts";
 import { ByokShell } from "byok-nsh-adapter";
-import { appInfo, batch, resource, setColorScheme, signal, untracked } from "nsh";
+import { appInfo, batch, computed, effect, lifecycle, resource, setColorScheme, signal, untracked } from "nsh";
 import type { WindowRef } from "nsh/desktop";
 import type { BotConnectorsView, BotConnectorView, BotResourcesView, PageRef, SaveBotParams } from "../../src/bridge/domains/bot.ts";
 import type { ActivityCard } from "../../src/host/activity/cards.ts";
@@ -2850,7 +2850,10 @@ export async function discardUpdate(): Promise<void> {
   });
 }
 
-/** Call only on the user's explicit confirmation, never on quit (ADR-052 D5). */
+/**
+ * Installs the staged update: on the user's press, or from {@link idleInstall} while nobody is using the app and no task
+ * runs (ADR-0072, revising ADR-052 D5). Never on quit.
+ */
 export async function installUpdate(): Promise<void> {
   await runUpdateStep("install", async (before) => {
     await updater.install();
@@ -2862,6 +2865,8 @@ export async function installUpdate(): Promise<void> {
 /** Automatic updates (#2929): the first round this long after start (at once when the switch turns on), then one every 4 hours. */
 export const AUTO_UPDATE_FIRST_MS = 30_000;
 export const AUTO_UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
+/** How long the app stays idle (in the background, no task running) before a staged update installs by itself (ADR-0072). */
+export const IDLE_INSTALL_MS = 10 * 60 * 1000;
 
 const autoUpdateSignal = signal<{ readonly on: boolean; readonly saveFailed: boolean }>({ on: false, saveFailed: false });
 
@@ -2882,9 +2887,9 @@ function scheduleAutoUpdate(inMs: number): void {
 
 /**
  * One automatic round: check the feed, then download and stage an update this app can install, while the Host keeps
- * running. It never installs: the sidebar's ready notice and Settings › Updates ask for that press (ADR-052 D5). A round
- * skips while a step runs, an update is staged, the app quits or recovers, or an update failure stopped the app, so it
- * never clears what the Host state screen explains.
+ * running. It never installs: a press in the sidebar's ready notice or Settings › Updates does, or the idle install
+ * (ADR-0072). A round skips while a step runs, an update is staged, the app quits or recovers, or an update failure
+ * stopped the app, so it never clears what the Host state screen explains.
  */
 export async function runAutoUpdate(): Promise<void> {
   const ready = () => {
@@ -2904,6 +2909,27 @@ export async function runAutoUpdate(): Promise<void> {
   if (untracked(updateViewSignal).update?.canInstall === true && ready()) await stageUpdate();
 }
 
+/**
+ * Whether a staged update may install by itself now (ADR-0072): the switch is on, nobody is using the app (it is not the
+ * front app) and the Host runs with no task, so the restart interrupts nothing. Resumable state (threads waiting on the
+ * user, routines) lives through the restart.
+ */
+export function idleForInstall(): boolean {
+  const view = updateViewSignal();
+  const host = liveHostStateSignal();
+  return (
+    autoUpdateSignal().on &&
+    view.staged &&
+    view.running === null &&
+    view.update?.canInstall === true &&
+    lifecycle() !== "active" &&
+    host?.state === "running" &&
+    host.activeWork === 0 &&
+    !quittingSignal() &&
+    !recoveryBusySignal()
+  );
+}
+
 /** Reads the stored choice and starts the rounds when it is on. Returns the cleanup that stops them. */
 export function startAutoUpdates(): () => void {
   let stopped = false;
@@ -2912,10 +2938,26 @@ export function startAutoUpdates(): () => void {
     autoUpdateSignal.set({ on, saveFailed: false });
     scheduleAutoUpdate(AUTO_UPDATE_FIRST_MS);
   });
+  // Install once the app stayed idle for IDLE_INSTALL_MS without a break: any use or task restarts the wait.
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const idle = computed(idleForInstall);
+  effect(() => {
+    if (!idle()) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined;
+      if (!stopped && untracked(idleForInstall)) void installUpdate();
+    }, IDLE_INSTALL_MS);
+    return () => {
+      if (idleTimer !== undefined) clearTimeout(idleTimer);
+      idleTimer = undefined;
+    };
+  });
   return () => {
     stopped = true;
     if (autoUpdateTimer !== undefined) clearTimeout(autoUpdateTimer);
     autoUpdateTimer = undefined;
+    if (idleTimer !== undefined) clearTimeout(idleTimer);
+    idleTimer = undefined;
   };
 }
 

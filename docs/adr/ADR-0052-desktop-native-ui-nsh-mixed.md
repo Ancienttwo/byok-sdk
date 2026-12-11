@@ -9,6 +9,8 @@ appliesTo:
 
 # ADR-052：本地桌面端原生 UI 采用 NSH Mixed + `byok-shell` 底座
 
+> **被 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 修订**：D2 对 `webview` 的永久禁止收窄为只给 Host 本机查看页（`hosts: []` + `runtimeOrigin`），见文末「修订（2026-12-11，#3054 内置浏览器）」。
+
 > **被 [ADR-068](./ADR-0068-gen-ui-a2ui.md) 修订**：§4 归属规则的后半条（无 UI schema 有多个消费者时进 `@byok-sdk/protocol` 子路径）按 ADR-068 O3 修订，前半条（UI 与渲染代码不进 `packages/*`）不变。
 
 > **来源与追踪**：总 issue [#2457](https://github.com/Ancienttwo/byok-sdk/issues/2457)（子 issue [#2458](https://github.com/Ancienttwo/byok-sdk/issues/2458)、[#2459](https://github.com/Ancienttwo/byok-sdk/issues/2459)、[#2460](https://github.com/Ancienttwo/byok-sdk/issues/2460)、[#2461](https://github.com/Ancienttwo/byok-sdk/issues/2461)、[#2462](https://github.com/Ancienttwo/byok-sdk/issues/2462)、[#2479](https://github.com/Ancienttwo/byok-sdk/issues/2479)），承接 [#1499](https://github.com/Ancienttwo/byok-sdk/issues/1499)。
@@ -94,7 +96,7 @@ appliesTo:
     1. **检查清单**（失败向 UI 上报 `update_check_failed`；验签/策略失败上报 `update_verify_failed`）：先检查是否存在未解决的 `pending-swap.json`（若存在则拒绝原地更新并直接提示 `update_install_corrupted` 手动修复）；再通过 `sys.updater`（`UpdaterHost`）读取 `nsh package` 打包的 `nsh-updater.json`，断言 `Config::package_roots().is_empty()`，按「各平台安装形态准入」判定 `inAppEligible`（为 `true` 时在安装锁保护下执行上述受控陈旧残留清理，即便随后检查结果已是最新版亦覆盖 Windows 残留清理）。接着经 HTTPS 获取 `latest.json` 与 `latest.json.sig`，用嵌入的 Ed25519 `publicKey` 验签后额外校验 `manifest.id == "io.byok-sdk.byok-desktop-bots"`（`nsh-updater` 的 `Config::open()` 本身不校验 `id`）并拒绝任何携带 `package` 字段（`.nshpkg` OTA）的清单，再经 `Config::check()` 校验 `semver > current`。若有新版本且 `inAppEligible == false`，直接返回 `{ canInstall: false, version, notes, releasePageUrl }`（`releasePageUrl` 为白名单发布页 URL 或 `null`，绝非 manifest 归档 URL）走手动下载提示，不进入下载与交棒。
     2. **流式下载与校验**（传输失败上报 `update_download_failed`；大小/SHA-256 校验失败上报 `update_verify_failed`）：在安装锁与 `<part>.lock` 保护下，经 `UpdaterHost::get` 支持 HTTP `Range` 续传写入 `<data_dir>/updates/download-<sha256>.part`（可选优先 zstd delta 补丁、失败回退整包），校验大小与 SHA-256 后原子重命名为 `download-<sha256>`。
     3. **交换前归档布局校验与预解包验签**（失败上报 `update_stage_failed`）：在 NSH `2964346` 中，`Staged` 的 `target` 与 `executable` 字段均为私有（`install.rs:248-259`），`Staged::finish()` 仅在交换完成后才返回目标路径，且 `nsh_core::restart::set_program` 为 `pub(crate)`（`restart.rs:50`），接入层无法改写重启目标路径。因此必须在**交换之前直接校验已验签下载归档的目录布局**（读取 `.tar.gz`/`.tar`/`.zip` 目录项，或在封装的 staging 访问器上显式校验）：(a) 归档内唯一顶层目录名与当前安装根目录名（含 macOS `.app` 名）完全一致，确保 `Installation::target()` 不会重命名目录；(b) 与当前 `nsh_core::restart::program_path()` 对应的相对主可执行路径存在于归档中；(c) 归档内包含 `resources/host/` 负载。校验通过后，在安装锁保护下调用 `Installation::stage(&archive)` 解包至 `.nsh-updater-staged-<pid>-<name>`，校验可执行权限并在 macOS 执行 `/usr/bin/codesign --verify --deep --strict`。此阶段未动任何已安装文件，任一步失败直接丢弃 `Staged` 并释放安装锁，不打断 Host。
-  - **交棒阶段（由显式用户命令触发，在持有上述安装锁前提下按以下严格顺序在 Rust 接入层执行）**：
+  - **交棒阶段（由显式用户命令触发，或在「自动更新」打开时于应用空闲 10 分钟后触发，见 [ADR-072](./ADR-0072-desktop-idle-install-updates.md)；在持有上述安装锁前提下按以下严格顺序在 Rust 接入层执行）**：
     1. **`MaintenanceLock::try_begin()`**（`maintenance.rs:78`）：获取独占 `MaintenanceGuard`（互斥 `shell.restore`、`shell.startFresh`、`keys.submit`、并发更新，并令 `begin_quit()` 等待）。失败向 UI 上报 **`maintenance_busy`**，Host 不受影响。
     2. **`MaintenanceGuard::begin_pending()`**（`maintenance.rs:176`）：交棒状态由 `None` 迁至 `Pending`（阻塞对等维护操作，尚未封死锁）。
     3. **`HostSupervisor::stop()`**（`host.rs:550`，10 s 优雅 NDJSON `shutdown` + 校验退出码 `0` + 释放 `KeepAwakeGuard`）：注意 `HostSupervisor::stop()` 入口即置 `paused = true, stopping = true`（`host.rs:550-558`）。若停止失败或超时，向 UI 上报 **`update_host_stop_failed`**，**禁止**继续快照或替换，保持 `MaintenanceGuard` 不释放并立即转入下方「交棒未确认时的维护窗内回滚与 Host 恢复」。
@@ -231,3 +233,11 @@ appliesTo:
 - NSH 0.9.0 的 `check`、`build`、`package` 使用 `.nsh/rust-describe`，`test` 使用 `.nsh/rust`。Release runner 检查、打包回执和 `verify-lock --all` 使用发布工作区。Cargo 守卫在两个工作区编译前都校验单一来源。
 - D5 的更新暂存目录改为 `.nsh-updater-staged-<pid>.<seq>-<app>`。接入层持有安装锁，调用 NSH 前拒绝本进程和本应用已有的同类目录，调用后只接受一个匹配目录，再执行原暂存校验。清理仅删除已退出进程留下且超过保留期的暂存目录。
 - 按 §3 的升级规则，#2458 的 Windows 实机验签、P1 fixture 和隔离验收需要使用 v0.9.0 重新验证。
+
+## 修订（2026-12-11，[#3054](https://github.com/aimpact-inc/byok-sdk/issues/3054) 内置浏览器）
+
+依据：Owner 2026-12-11 选定 [ADR-0073](./ADR-0073-desktop-in-app-browser.md) 的「Chrome 画面 + WebView 显示」方案。
+
+- D2「TSX VM 权限边界」、§3：`webview` 不再永久禁止，只允许 `"webview": { "hosts": [], "runtimeOrigin": true }`。`hosts` 为空，WebView 不能打开任何外部网站；每个 WebView 的 `allowOrigin` 只放行 Host 本次启动的回环查看页。`input`、`media` 不授予。集合本身仍以 [ADR-055](./ADR-0055-nsh-badge-and-clipboard-capabilities.md) §2 D1 为唯一来源。
+- 保护的不变量不变：Shell 进程不渲染、不解析外部网页内容。外部网页只以 Chrome 编码的 JPEG 帧出现，并在 WebView 自己的网页进程里解码（ADR-0073 D2）。
+- `process`、`fs`、`network`、`host` 仍永久禁止；signed package 与 release 隔离验收不变。
