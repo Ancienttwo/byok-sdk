@@ -82,6 +82,7 @@ export class ConversationService {
   readonly #changed: () => void;
   readonly #agentHomes: string;
   readonly #checkToolsets: CheckToolsets;
+  readonly #defaultToolsets: readonly string[];
   readonly #archived: (botId: string) => Promise<void>;
   readonly #deviceName: string;
   readonly #desktopQueueReason?: (threadId: string) => string | undefined;
@@ -97,6 +98,7 @@ export class ConversationService {
     /** The directory of the Agent homes, one per Bot id. */
     agentHomes: string;
     checkToolsets: CheckToolsets;
+    defaultToolsets?: readonly string[];
     /** The pending approvals of the activity domain's tracked tasks (`TaskLinks.approvals`). */
     pendingApprovals: () => Promise<PendingApprovals>;
     /** Whether the Bot has resources (#2713): such a Bot keeps a model that can take them. */
@@ -129,6 +131,7 @@ export class ConversationService {
     this.#server = options.server;
     this.#roles = options.brand.roles;
     this.#checkToolsets = options.checkToolsets;
+    this.#defaultToolsets = options.defaultToolsets ?? [];
     this.#models = options.models;
     this.#drafts = new DraftFollowers(options.server, () => this.changed(), options.onDraft);
   }
@@ -282,6 +285,7 @@ export class ConversationService {
       store: this.#store,
       models: this.#models,
       checkToolsets: this.#checkToolsets,
+      defaultToolsets: this.#defaultToolsets,
       checkSkills,
       hasResources: this.#hasResources,
       changed: () => this.changed(),

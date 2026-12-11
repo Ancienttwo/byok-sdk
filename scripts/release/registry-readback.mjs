@@ -37,6 +37,7 @@ const packages = [
   '@byok-sdk/client',
   '@byok-sdk/cloud-dataplane',
   '@byok-sdk/ui-runtime',
+  '@byok-sdk/market-data',
   '@byok-sdk/bot-collaboration',
   '@byok-sdk/watch-worker',
   '@byok-sdk/keys',

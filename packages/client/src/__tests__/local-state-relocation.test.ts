@@ -10,7 +10,7 @@ import {
   LocalStateRelocationIntegrityError,
   localStateRelocation,
 } from '../index';
-import { setAgentHomeLeaseFaultsForTests } from '../agent-home';
+import { setAgentHomeLeaseFaultsForTests } from '../agent-home-lease-markers';
 import { acquireDaemonOwner, DaemonOwnerActiveError } from '../util/daemon-owner';
 import { claimServiceLifecycleOwner, releaseServiceLifecycleOwner, ServiceUnitError } from '../lifecycle/service-unit';
 import * as mutationGate from '../util/path-mutation-gate';
