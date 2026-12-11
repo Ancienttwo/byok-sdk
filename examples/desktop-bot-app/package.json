@@ -5,6 +5,12 @@
   "description": "Private desktop reference app: NSH Mixed native shell (byok-shell) supervising a BYOK Host child over a private stdio bridge",
   "type": "module",
   "license": "Apache-2.0",
+  "exports": {
+    "./phone-contract": {
+      "types": "./src/host/connect/phone-contract.ts",
+      "default": "./src/host/connect/phone-contract.ts"
+    }
+  },
   "scripts": {
     "build:host": "node scripts/package/bundle-host.mjs --format cjs",
     "dev": "bun run build:host && node scripts/nsh.mjs run",

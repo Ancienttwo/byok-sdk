@@ -1,6 +1,9 @@
 import type { MethodHandlers } from '../../bridge/domain.ts';
 import { BRIDGE_VERSION, bridgeCallFailure, type BridgeErrorCode, type BridgeMethods, type HostMethods, type HostState, type RendererMethod } from '../../bridge/protocol.ts';
 import type { DraftUpdate } from '../conversation/view.ts';
+import { sanitizePhoneBridgeEvent, sanitizePhoneCallResult } from './phone-sanitize.ts';
+
+export { sanitizePhoneBridgeEvent, sanitizePhoneCallResult };
 
 export const REMOTE_BRIDGE_METHODS = Object.freeze([
   'status', 'board.view',
@@ -14,6 +17,16 @@ export const REMOTE_BRIDGE_METHODS = Object.freeze([
   'watch.view', 'watch.setState', 'usage.view',
 ] as const satisfies readonly (keyof HostMethods & RendererMethod)[]);
 export type RemoteBridgeMethod = (typeof REMOTE_BRIDGE_METHODS)[number];
+
+export const PHONE_REMOTE_METHODS = Object.freeze([
+  'status', 'board.view',
+  'thread.report', 'thread.markViewed',
+  'activity.cards', 'activity.card',
+  'thread.open', 'thread.send', 'thread.cancel',
+  'thread.decideCard', 'activity.approve', 'activity.reject',
+  'thread.act',
+] as const satisfies readonly RemoteBridgeMethod[]);
+export type PhoneRemoteMethod = (typeof PHONE_REMOTE_METHODS)[number];
 
 type DeniedMethod = Exclude<keyof BridgeMethods, RemoteBridgeMethod>;
 const LOCAL_SETUP_HINTS = {
@@ -60,9 +73,47 @@ const LOCAL_SETUP_HINTS = {
   'watch.deleteSecret': 'settings.connectors', 'watch.rotateInboxKey': 'settings.connectors', 'watch.upgradeTemplate': 'settings.connectors',
   'watch.restoreWatches': 'settings.connectors', 'watch.disconnect': 'settings.connectors',
 } as const satisfies Record<DeniedMethod, string>;
-export type RemoteSetupHint = (typeof LOCAL_SETUP_HINTS)[DeniedMethod];
+
+type PhoneDeniedMethod = Exclude<RemoteBridgeMethod, PhoneRemoteMethod>;
+const PHONE_EXCLUDED_SETUP_HINTS = {
+  'bot.save': 'desktop',
+  'bot.archive': 'desktop',
+  'bot.memory': 'bot.memory',
+  'bot.library': 'desktop',
+  'bot.autonomy': 'desktop',
+  'bot.setAutonomy': 'desktop',
+  'bot.connectors': 'settings.connectors',
+  'thread.clear': 'desktop',
+  'thread.rename': 'desktop',
+  'thread.close': 'desktop',
+  'thread.reopen': 'desktop',
+  'thread.forward': 'desktop',
+  'thread.cancelCard': 'desktop',
+  'thread.retryReportBlock': 'desktop',
+  'routine.list': 'desktop',
+  'routine.setLifecycle': 'desktop',
+  'group.list': 'desktop',
+  'group.view': 'desktop',
+  'group.save': 'desktop',
+  'group.archive': 'desktop',
+  'group.topic': 'desktop',
+  'group.post': 'desktop',
+  'group.pinTopic': 'desktop',
+  'group.archiveTopic': 'desktop',
+  'watch.view': 'settings.connectors',
+  'watch.setState': 'settings.connectors',
+  'usage.view': 'settings.usage',
+} as const satisfies Record<PhoneDeniedMethod, string>;
+
+export type RemoteSetupHint = (typeof LOCAL_SETUP_HINTS)[DeniedMethod] | (typeof PHONE_EXCLUDED_SETUP_HINTS)[PhoneDeniedMethod];
 const remoteMethods: ReadonlySet<string> = new Set(REMOTE_BRIDGE_METHODS);
+const phoneMethods: ReadonlySet<string> = new Set(PHONE_REMOTE_METHODS);
 const isRemoteMethod = (method: string): method is RemoteBridgeMethod => remoteMethods.has(method);
+const isPhoneRemoteMethod = (method: string): method is PhoneRemoteMethod => phoneMethods.has(method);
+
+export interface RemoteCallOptions {
+  readonly signal?: AbortSignal;
+}
 
 export type RemoteCallResult<M extends RemoteBridgeMethod = RemoteBridgeMethod> =
   | { readonly ok: true; readonly result: BridgeMethods[M]['result'] }
@@ -78,17 +129,43 @@ export interface RemoteBridgeHost {
   readonly bridgeVersion: number;
   readonly allowedMethods: readonly RemoteBridgeMethod[];
   /** One call from an authenticated owner client, with the owner's rights. `method` is the name read off the product's wire. */
-  call<M extends RemoteBridgeMethod>(method: M, params: BridgeMethods[M]['params']): Promise<RemoteCallResult<M>>;
-  call(method: string, params: unknown): Promise<RemoteCallResult>;
+  call<M extends RemoteBridgeMethod>(method: M, params: BridgeMethods[M]['params'], options?: RemoteCallOptions): Promise<RemoteCallResult<M>>;
+  call(method: string, params: unknown, options?: RemoteCallOptions): Promise<RemoteCallResult>;
   /** Sends the current state immediately, then live events until unsubscribed or the Host closes. */
   subscribe(listener: (event: RemoteBridgeEvent) => void): () => void;
+}
+
+export interface PhoneRemoteBridgeHost {
+  readonly bridgeVersion: number;
+  readonly allowedMethods: readonly PhoneRemoteMethod[];
+  call<M extends PhoneRemoteMethod>(method: M, params: BridgeMethods[M]['params'], options?: RemoteCallOptions): Promise<RemoteCallResult<M>>;
+  call(method: string, params: unknown, options?: RemoteCallOptions): Promise<RemoteCallResult>;
+  subscribe(listener: (event: RemoteBridgeEvent) => void): () => void;
+}
+
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Aborted'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error('Aborted'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      error => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 export function createRemoteBridge(
   handlers: MethodHandlers<HostMethods>, status: () => HostState, signal: AbortSignal,
 ) {
   const listeners = new Set<(event: RemoteBridgeEvent) => void>();
-  const inflight = new Set<Promise<RemoteCallResult>>();
+  const inflight = new Set<Promise<unknown>>();
   let seq = 0;
   signal.addEventListener('abort', () => listeners.clear(), { once: true });
 
@@ -101,36 +178,136 @@ export function createRemoteBridge(
       }
     }
   };
-  const call = async (method: string, params: unknown): Promise<RemoteCallResult> => {
+  const call = async (method: string, params: unknown, options?: RemoteCallOptions): Promise<RemoteCallResult> => {
     if (!isRemoteMethod(method)) {
       if (!Object.hasOwn(LOCAL_SETUP_HINTS, method)) return { ok: false, code: 'unknown_method', message: `Unknown method ${method}` };
       return { ok: false, code: 'remote_method_forbidden', message: 'Use the desktop app for this action.',
         setupHint: LOCAL_SETUP_HINTS[method as DeniedMethod] };
     }
-    const run = (async (): Promise<RemoteCallResult> => {
-      try {
-        signal.throwIfAborted();
-        return { ok: true, result: await handlers[method](params) };
-      } catch (error) {
-        const failure = bridgeCallFailure(error);
-        return { ok: false, code: failure.code, message: failure.message };
-      }
-    })();
-    inflight.add(run);
-    try { return await run; }
-    finally { inflight.delete(run); }
+    const callerSignal = options?.signal;
+    const callSignal = callerSignal ? AbortSignal.any([signal, callerSignal]) : signal;
+    if (callSignal.aborted) {
+      const failure = bridgeCallFailure(callSignal.reason ?? new Error('Aborted'));
+      return { ok: false, code: failure.code, message: failure.message };
+    }
+    const execution = Promise.resolve().then(() => handlers[method](params));
+    inflight.add(execution);
+    execution.then(() => inflight.delete(execution), () => inflight.delete(execution));
+    try {
+      return { ok: true, result: await raceAbort(execution, callSignal) };
+    } catch (error) {
+      const failure = bridgeCallFailure(error);
+      return { ok: false, code: failure.code, message: failure.message };
+    }
   };
   const host: RemoteBridgeHost = {
     bridgeVersion: BRIDGE_VERSION,
     allowedMethods: REMOTE_BRIDGE_METHODS,
     call: call as RemoteBridgeHost['call'],
     subscribe(listener) {
-      if (!signal.aborted) {
-        listeners.add(listener);
+      if (signal.aborted) return () => {};
+      listeners.add(listener);
+      try {
         listener({ kind: 'state', state: status() });
+      } catch (error) {
+        listeners.delete(listener);
+        throw error;
       }
       return () => { listeners.delete(listener); };
     },
   };
   return { host, emit, changed: () => emit({ kind: 'changed', seq: ++seq }), drain: () => Promise.allSettled(inflight) };
+}
+
+/**
+ * Isolates one consumer attachment (`ProductAccountAdapter`, remote listener session) on a shared
+ * `RemoteBridgeHost`: aborting `signal` cancels only calls made through this handle and removes
+ * only listeners registered through it, without affecting sibling consumers.
+ */
+export function scopeRemoteBridgeHost(host: RemoteBridgeHost, signal: AbortSignal): RemoteBridgeHost {
+  return {
+    bridgeVersion: host.bridgeVersion,
+    allowedMethods: host.allowedMethods,
+    call: ((method: string, params: unknown, options?: RemoteCallOptions) => {
+      const callSignal = options?.signal ? AbortSignal.any([signal, options.signal]) : signal;
+      return host.call(method, params, { ...options, signal: callSignal });
+    }) as RemoteBridgeHost['call'],
+    subscribe(listener) {
+      if (signal.aborted) return () => {};
+      const scopedListener = (event: RemoteBridgeEvent) => listener(event);
+      const unsubscribe = host.subscribe(scopedListener);
+      const onAbort = () => unsubscribe();
+      signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) {
+        signal.removeEventListener('abort', onAbort);
+        unsubscribe();
+        return () => {};
+      }
+      return () => {
+        signal.removeEventListener('abort', onAbort);
+        unsubscribe();
+      };
+    },
+  };
+}
+
+function checkPhoneThreadAct(params: unknown): RemoteCallResult<'thread.act'> | null {
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+    return { ok: false, code: 'invalid_params', message: 'thread.act needs botId, itemKey, action, actionKey and values' };
+  }
+  const value = params as Record<string, unknown>;
+  if (typeof value.itemKey !== 'string') {
+    return { ok: false, code: 'invalid_params', message: 'thread.act needs botId, itemKey, action, actionKey and values' };
+  }
+  if (!value.itemKey.startsWith('q') || value.action !== 'answer') {
+    return { ok: false, code: 'remote_method_forbidden', message: 'Use the desktop app for this action.', setupHint: 'desktop' };
+  }
+  return null;
+}
+
+/**
+ * Pure Host-side phone dispatch wrapper over `RemoteBridgeHost`: enforces `PHONE_REMOTE_METHODS`,
+ * restricts `thread.act` to Ask answers (refusing widget actions with `remote_method_forbidden`),
+ * and applies the closed outbound auth-material sanitizer to replies and pushed events.
+ */
+export function createPhoneRemoteBridge(host: RemoteBridgeHost, signal?: AbortSignal): PhoneRemoteBridgeHost {
+  const scoped = signal ? scopeRemoteBridgeHost(host, signal) : host;
+  const call = async (method: string, params: unknown, options?: RemoteCallOptions): Promise<RemoteCallResult> => {
+    if (!isPhoneRemoteMethod(method)) {
+      if (Object.hasOwn(PHONE_EXCLUDED_SETUP_HINTS, method)) {
+        return {
+          ok: false,
+          code: 'remote_method_forbidden',
+          message: 'Use the desktop app for this action.',
+          setupHint: PHONE_EXCLUDED_SETUP_HINTS[method as PhoneDeniedMethod],
+        };
+      }
+      if (Object.hasOwn(LOCAL_SETUP_HINTS, method)) {
+        return {
+          ok: false,
+          code: 'remote_method_forbidden',
+          message: 'Use the desktop app for this action.',
+          setupHint: LOCAL_SETUP_HINTS[method as DeniedMethod],
+        };
+      }
+      return { ok: false, code: 'unknown_method', message: `Unknown method ${method}` };
+    }
+    if (method === 'thread.act') {
+      const refusal = checkPhoneThreadAct(params);
+      if (refusal !== null) return refusal;
+    }
+    const result = await scoped.call(method, params, options);
+    return sanitizePhoneCallResult(result as RemoteCallResult<PhoneRemoteMethod>);
+  };
+  return {
+    bridgeVersion: scoped.bridgeVersion,
+    allowedMethods: PHONE_REMOTE_METHODS,
+    call: call as PhoneRemoteBridgeHost['call'],
+    subscribe(listener) {
+      return scoped.subscribe(event => {
+        const sanitized = sanitizePhoneBridgeEvent(event);
+        if (sanitized !== null) listener(sanitized);
+      });
+    },
+  };
 }
