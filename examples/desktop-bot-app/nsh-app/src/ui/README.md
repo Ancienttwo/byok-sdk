@@ -2,8 +2,8 @@
 
 `src/ui` is the one UI standard of the desktop app (owner 2026-12-05): the components of
 [shadcn/ui](https://ui.shadcn.com) (new-york v4, on Radix / Base UI) rebuilt on NSH's unstyled `nsh/base` primitives,
-with shadcn/ui's names, props, variants and class recipes, shadcn/ui's token names over the app's own **warm white +
-clay** palette (Radix Colors Sand), bundled fonts and **Lucide** icons. A person who knows
+with shadcn/ui's names, props, variants and class recipes, shadcn/ui's token names over the app's own **neutral white +
+clay** palette, bundled fonts and **Lucide** icons. A person who knows
 shadcn/ui reads a screen here without a glossary; a screen that needs a control asks the kit for it and styles nothing
 of its own.
 
@@ -21,11 +21,13 @@ there is no per-platform look, one set of tokens, fonts and recipes on macOS, Wi
 
 ## Tokens
 
-`nsh.json` `theme.cssVars` holds palette A, "warm white + clay" (owner 2026-12-07), under shadcn/ui's token names,
+`nsh.json` `theme.cssVars` holds palette A, "neutral white + clay" (owner 2026-12-07; neutral base 2026-12-11), under shadcn/ui's token names,
 light and dark: `background`, `foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent`,
 `destructive`, `border`, `input`, `ring`, `chart-1`..`chart-5`, `sidebar*`, each `-foreground` an alias of
-`foreground` except the filled `primary` / `destructive` labels. Grays are Radix Colors **Sand** steps (light
-`background` sand-1 warmed to `#faf9f5`, dark sand-1 `#191918`); `primary` and `ring` are the clay accent (light
+`foreground` except the filled `primary` / `destructive` labels. Grays are a neutral ladder pushed to both ends
+(owner 2026-12-11: the warm sand base left too little contrast for shade to carry meaning): light `background` `#ffffff`,
+`muted` `#f1f1ef`, `accent` `#e8e8e5`, `border` `#e2e2df`; dark `background` `#0e0e0e`, `card` `#1a1a19`, `muted`
+`#232322`, `accent` `#2e2e2c`, `border` `#3a3a37`; `primary` and `ring` are the clay accent (light
 `#b5532f` with white labels, dark `#d97757` with dark labels); status colors are Radix grass / amber / red steps chosen
 to clear the gates below. `radius` is `0.625rem`, and `tailwind.radius` gives `rounded-sm` / `md` / `lg` / `xl` the
 shadcn/ui steps `6` / `8` / `10` / `14` pt. `resolved-tokens.fixture.ts` lists every resolved value.

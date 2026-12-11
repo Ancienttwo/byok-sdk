@@ -68,7 +68,7 @@ export interface BotConnectorView {
   readonly watches: number;
 }
 
-/** The connectors this build ships, each with the Bot's switch. A build without a watch template has none. */
+/** The connectors this build ships, each with the Bot's switch. */
 export interface BotConnectorsView {
   readonly connectors: readonly BotConnectorView[];
 }

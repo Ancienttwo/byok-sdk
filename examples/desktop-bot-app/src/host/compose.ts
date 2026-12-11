@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -25,6 +26,11 @@ import { effectsMcpToolRules, effectsReservedToolsets } from './effects/mcp-endp
 import type { RunnerCommand } from './effects/runner-process.ts';
 import { EffectsService } from './effects/service.ts';
 import { EffectsSettingsDamagedError, effectsSettingsFile, effectsSettingsStore } from './effects/settings.ts';
+import { DriveArtifacts } from './drive/service.ts';
+import { renderDrivePdf } from './drive/pdf.ts';
+import { GoogleOAuth, type GoogleOAuthClients } from './google/oauth.ts';
+import { GoogleConnection } from './google/service.ts';
+import { platformSecretStore } from './keys/secret-store.ts';
 import { EffectsTools } from './effects/tools.ts';
 import { k8LedgerTenant } from './k8/conversation.ts';
 import { keysDbPath, piByokLauncher } from './keys/launcher.ts';
@@ -97,6 +103,7 @@ export interface HostCompositionOptions {
    * D5). Omitted, the Host has no watches: K8 gets no watch section or branch, and Settings › Connectors shows none.
    */
   readonly watches?: { readonly template: WatchTemplate; readonly custody: CustodyCommand };
+  readonly google?: { readonly clients: GoogleOAuthClients; readonly externalOrigins: readonly string[] };
   /** Readiness of the Host-installed Cloudflare CLI and its usage skill (ADR-058 D1, D5). */
   readonly cloudflareCli?: CloudflareCliProvisioning;
   /**
@@ -469,12 +476,13 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
   } else {
     options.shutdownSignal?.addEventListener('abort', forwardShutdown, { once: true });
   }
+  const effectsTools = new EffectsTools({ root: path.join(options.hostStorageRoot, 'tools'), changed, fetch: options.effectsToolsFetch });
   const effects = new EffectsService({
     hostStorageRoot: options.hostStorageRoot,
     runner: options.effectsRunner,
     store: effectsStore,
     settings: effectsSettings,
-    tools: new EffectsTools({ root: path.join(options.hostStorageRoot, 'tools'), changed, fetch: options.effectsToolsFetch }),
+    tools: effectsTools,
     changed,
     ...(hosting?.daemon.nativeAssetRoot === undefined ? {} : { nativeAssetRoot: hosting.daemon.nativeAssetRoot }),
     shutdownSignal: shutdown.signal,
@@ -611,6 +619,7 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
     const runtime = hostRuntimeAccess(started, adapters, shutdown.signal);
     await started.pairEmbedded(server);
     await started.start();
+    const googleConfig = options.google;
     domains = await composeDomains({
       daemon: started, daemonConfig, adapters, runtime, offerOptions: { bind: offerOptions.bind },
       shutdownSignal: shutdown.signal, server, storeDir: options.storeDir, hostStorageRoot: options.hostStorageRoot,
@@ -625,7 +634,19 @@ export async function composeHost(options: HostCompositionOptions): Promise<Comp
       ...(watches ? { watches } : {}),
       changed,
       onDraft: draft => remote?.emit({ kind: 'draft', ...draft }),
-    });
+    }, googleConfig && (store => {
+      const google = new GoogleConnection({
+        oauth: new GoogleOAuth(googleConfig),
+        secrets: platformSecretStore<string>({ nativeAssetRoot: hosting?.daemon.nativeAssetRoot }),
+        credentialName: `google-oauth-${createHash('sha256').update(options.productId).digest('hex')}`, store, externalOrigins: googleConfig.externalOrigins,
+        shutdownSignal: shutdown.signal, changed,
+        onAuthEvent: auth => options.onEvent?.({ event: 'google.auth', auth }),
+      });
+      return { google, drive: new DriveArtifacts({
+        google, store, productName: options.productName, externalOrigins: googleConfig.externalOrigins,
+        renderPdf: html => renderDrivePdf(effectsTools, html),
+      }) };
+    }));
     const account = options.connect?.productAccount;
     const attach = account?.attachRemoteBridge;
     if (attach && !shutdown.signal.aborted) {

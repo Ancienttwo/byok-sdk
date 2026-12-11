@@ -241,6 +241,7 @@ export async function runDesktopHost(exit: (code: number) => void,
     effectsRunner: { command: executable, args: [...(entry === undefined ? [] : [entry]), EFFECTS_RUNNER_COMMAND] },
     effectsToolsFetch: fetch,
     ...watchesOf(executable, entry),
+    ...(brand.googleOAuth && { google: { clients: brand.googleOAuth, externalOrigins: brand.externalOrigins } }),
     installCloudflareCli: ensureCloudflareCli,
   });
   exit(0);

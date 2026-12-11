@@ -88,6 +88,14 @@ describe('desktop bridge', () => {
     expect(() => decodeHostMessage(JSON.stringify({ event: 'unknown', payload: {} }))).toThrow(BridgeError);
   });
 
+  it('decodes Google auth pushes', () => {
+    const event: HostBridgeEvent = {
+      event: 'google.auth',
+      auth: { state: 'challenge', verificationUrl: 'https://www.google.com/device', userCode: 'ABCD-1234' },
+    };
+    expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
+  });
+
   it('answers a domain method through the Host bridge; a refused param or a failing handler answers only that call', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

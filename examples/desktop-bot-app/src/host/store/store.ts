@@ -8,11 +8,14 @@ import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
 import { PAGE_LIMITS } from '../../pages/limits.ts';
 import { pageTaskInactive, refusePage, type PageOutcome, type PageVersionSummary, type PageWriteResult } from '../../pages/types.ts';
+import { DRIVE_SAVE_KINDS, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
+import type { RoleLocale } from '../conversation/catalog.ts';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { BASE_PROPS, FINANCE_PROPS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
+import { BOT_CONNECTORS } from './types.ts';
 import type {
   BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, PageCaller, PageRecord,
   ReportItemCopy, ReportItemId, ReportRecord, RoomMentions, RoomMessageRecord, RoomProfile, RoomRow, Roster,
@@ -23,6 +26,18 @@ import type {
 import { INBOUND_MCP_CALL_METHODS, INBOUND_MCP_CALL_OUTCOMES, INBOUND_MCP_TRANSPORTS,
   type InboundMcpCallLogEntry, type InboundMcpKeyView, type McpCallLogParams } from '../connect/types.ts';
 
+export interface StoredGoogleAccount {
+  readonly subject: string;
+  readonly email: string;
+  readonly scopes: string;
+  readonly locale: RoleLocale;
+  readonly expired: 0 | 1;
+}
+
+export interface StoredDriveSave extends DriveSaved {
+  readonly id: string;
+}
+
 export interface StoredInboundMcpKey extends InboundMcpKeyView {
   readonly salt: string;
   readonly digest: string;
@@ -30,13 +45,7 @@ export interface StoredInboundMcpKey extends InboundMcpKeyView {
 
 const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 
-/**
- * Version 16 adds `pages` and `page_versions` metadata tables for web page artifacts (ADR-0070 D4), on top of
- * `bots.preset` (#2983), the #2856 P1 thread model, K8-owned provider configuration, external operations as MCP tools
- * (ADR-057, ADR-058, ADR-064), and inbound MCP keys and call metadata (ADR-065 O6). There are no upgrade steps: the
- * product has not shipped, so a store of another version is refused and the owner starts fresh with a new store and
- * K8 ledger (ADR-057 D9).
- */
+// Stores from other versions are refused under the start-fresh rule (ADR-057 D9).
 const SCHEMA_VERSION = 16;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
@@ -102,8 +111,18 @@ CREATE TABLE bot_resources (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES
   access TEXT NOT NULL CHECK (access IN ('read', 'write')), added INTEGER NOT NULL,
   UNIQUE (bot_id, path), CHECK (kind = 'folder' OR access = 'read')) STRICT;
 CREATE INDEX bot_resources_bot ON bot_resources (bot_id, added);
-CREATE TABLE bot_connectors (bot_id TEXT NOT NULL REFERENCES bots (id), connector TEXT NOT NULL CHECK (connector IN ('cloudflare')),
+CREATE TABLE bot_connectors (bot_id TEXT NOT NULL REFERENCES bots (id), connector TEXT NOT NULL CHECK (connector IN (${sqlEnum(BOT_CONNECTORS)})),
   PRIMARY KEY (bot_id, connector)) STRICT;
+CREATE TABLE google_account (
+  id INTEGER PRIMARY KEY CHECK (id = 1), subject TEXT NOT NULL, email TEXT NOT NULL, scopes TEXT NOT NULL,
+  locale TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE drive_folders (key TEXT PRIMARY KEY, drive_id TEXT NOT NULL) STRICT;
+CREATE TABLE drive_saves (
+  bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(DRIVE_SAVE_KINDS)})), drive_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
+  PRIMARY KEY (bot_id, artifact_key, kind)
+) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
   step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
   height INTEGER NOT NULL CHECK (height > 0), created INTEGER NOT NULL) STRICT;
@@ -1373,6 +1392,60 @@ export class HostStore {
       else this.db.prepare(`DELETE FROM bot_connectors WHERE bot_id = ? AND connector = ?`).run(botId, connector);
       return this.connectorRows(botId);
     });
+  }
+
+  googleAccount(): StoredGoogleAccount | undefined {
+    return this.db.prepare(`SELECT subject, email, scopes, locale, expired FROM google_account WHERE id = 1`).get() as StoredGoogleAccount | undefined;
+  }
+
+  setGoogleAccount(account: Omit<StoredGoogleAccount, 'expired'>): void {
+    this.transaction(() => {
+      if (this.googleAccount()?.subject !== account.subject) this.clearDriveRows();
+      this.db.prepare(`INSERT OR REPLACE INTO google_account (id, subject, email, scopes, locale) VALUES (1, ?, ?, ?, ?)`)
+        .run(account.subject, account.email, account.scopes, account.locale);
+    });
+  }
+
+  expireGoogleAccount(): void {
+    this.db.prepare(`UPDATE google_account SET expired = 1 WHERE id = 1`).run();
+  }
+
+  clearGoogleAccount(): void {
+    this.transaction(() => {
+      this.db.prepare(`DELETE FROM google_account`).run();
+      this.clearDriveRows();
+    });
+  }
+
+  private clearDriveRows(): void {
+    this.db.exec(`DELETE FROM drive_saves; DELETE FROM drive_folders; DELETE FROM bot_connectors WHERE connector = 'google_drive';`);
+  }
+
+  driveFolder(key: string): string | undefined {
+    return (this.db.prepare(`SELECT drive_id FROM drive_folders WHERE key = ?`).get(key) as { drive_id: string } | undefined)?.drive_id;
+  }
+
+  setDriveFolder(key: string, id: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO drive_folders (key, drive_id) VALUES (?, ?)`).run(key, id);
+  }
+
+  driveSummary(): Pick<DriveView, 'saved' | 'lastSavedAt'> {
+    return this.db.prepare(`SELECT count(*) AS saved, max(saved_at) AS lastSavedAt FROM drive_saves`).get() as unknown as Pick<DriveView, 'saved' | 'lastSavedAt'>;
+  }
+
+  driveSaved(botId: string): DriveSaved[] {
+    return this.db.prepare(`SELECT artifact_key AS key, kind, url, saved_at AS savedAt FROM drive_saves
+      WHERE bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(botId) as unknown as DriveSaved[];
+  }
+
+  driveFile(botId: string, key: string, kind: DriveSaved['kind']): string | undefined {
+    return (this.db.prepare(`SELECT drive_id FROM drive_saves WHERE bot_id = ? AND artifact_key = ? AND kind = ?`)
+      .get(botId, key, kind) as { drive_id: string } | undefined)?.drive_id;
+  }
+
+  recordDriveSave(botId: string, file: StoredDriveSave): void {
+    this.db.prepare(`INSERT OR REPLACE INTO drive_saves (bot_id, artifact_key, kind, drive_id, url, saved_at)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(botId, file.key, file.kind, file.id, file.url, file.savedAt);
   }
 
   private connectorRows(botId: string): BotConnector[] {
