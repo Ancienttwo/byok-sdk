@@ -300,6 +300,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
                 value={profile().role}
                 onChange={(e) => edit({ role: e.value })}
               />
+              <FieldDescription>{t("profile.roleHint")}</FieldDescription>
             </Field>
             <Field>
               <FieldLabel>{t("profile.persona")}</FieldLabel>

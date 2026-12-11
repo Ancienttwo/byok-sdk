@@ -217,8 +217,8 @@ describe('PiAdapter against the fake-pi fixture', () => {
     const result = await adapter.detect();
     expect(result.kind).toBe('available');
     if (result.kind !== 'available') throw new Error('expected available runtime');
-    expect(result.version).toBe('1.8.0');
-    expect(result.versionVerdict).toEqual({ state: 'allow', minimumVersion: '1.8.0' });
+    expect(result.version).toBe('1.9.1');
+    expect(result.versionVerdict).toEqual({ state: 'allow', minimumVersion: '1.9.1' });
   });
 
   it('detects a package script without execute permission, preserving its version', async () => {

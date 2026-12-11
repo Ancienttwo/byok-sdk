@@ -32,6 +32,11 @@ export interface RolePresetCopy {
   readonly label: string;
   readonly role: string;
   readonly persona: string;
+  /**
+   * Tasks a new Bot of this preset suggests in its empty chat (DESIGN.md §31), each one plain sentence the owner could
+   * send as is; three show at a time and "More ideas" shows the next three.
+   */
+  readonly starters: readonly string[];
 }
 /** What the Host reads from the brand config for conversations. */
 export interface ConversationBrand {

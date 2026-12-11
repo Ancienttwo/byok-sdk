@@ -15,7 +15,7 @@ import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
 import { ReportCard } from "./reports/ReportCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
-import { ThreadCard } from "../threads/ThreadCard.tsx";
+import { ThreadReceipt } from "../threads/ThreadCard.tsx";
 import { ConfirmCard } from "../effects/ConfirmCard.tsx";
 import { refusalText, STATUS_ICONS, statusText, threadBotName, threadErrorText, threadName } from "../threads/copy.ts";
 import { createCommand, type Command } from "./command.ts";
@@ -25,6 +25,7 @@ import { Button, Card, cn, Dialog, DialogDescription, DialogFooter, DialogHeader
 import { Bubble, copyText, MarkdownView } from "../../components/index.ts";
 import { hideMessage, isHidden, loadHiddenMessages } from "./messageActions.ts";
 import { MessageMenu, type MessageMenuOwner } from "./MessageMenu.tsx";
+import { Starters } from "./Starters.tsx";
 
 type Item<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -447,8 +448,8 @@ function RowFor(props: { item: () => ConversationItem; owner: WidgetOwner; forwa
       return <QuestionRow item={props.item as () => Item<"question">} />;
     case "widget":
       return <WidgetRow item={props.item as () => Item<"widget">} owner={props.owner} />;
-    case "thread":
-      return <ThreadCard testID={`conv-row-${props.item().key}`} thread={(props.item() as Item<"thread">).thread} />;
+    case "threads":
+      return <ThreadReceipt testID={`conv-row-${props.item().key}`} threads={(props.item() as Item<"threads">).threads} />;
     case "report": {
       const item = props.item as () => Item<"report">;
       return <ReportCard item={item()} onOpen={(restoreFocus) => props.owner.expand(item().key, restoreFocus, "report")} />;
@@ -616,9 +617,10 @@ export function Transcript(props: TranscriptProps) {
         initialScrollAtEnd
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 48 }}
         empty={
-          // The Claude app's new chat: one serif line above the composer, nothing else.
-          <View class="items-center px-4 pb-10">
+          // The Claude app's new chat: one serif line above the composer, then a few tasks to start from (§31).
+          <View class="items-center gap-6 px-4 pb-10">
             <Text class={`${SERIF} text-center text-2xl font-medium text-foreground`}>{t("conversation.noMessages")}</Text>
+            <Starters botId={props.botId} threadId={props.threadId} />
           </View>
         }
       >

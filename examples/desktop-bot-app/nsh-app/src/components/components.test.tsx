@@ -150,7 +150,7 @@ describe("app components on the kit", () => {
       from: "c",
       state: "open",
       status: "working",
-      approvals: 0,
+      approvals: [],
       at: 3,
     };
     const THREAD_C: ThreadSummary = {
@@ -161,7 +161,7 @@ describe("app components on the kit", () => {
       from: "w",
       state: "open",
       status: "working",
-      approvals: 0,
+      approvals: [],
       at: 2,
     };
     const ROOM: RoomSummary = { id: "room-1", name: "Hive", members: ["w", "c", "r"], announcement: null, at: Date.now() };
@@ -217,8 +217,7 @@ describe("app components on the kit", () => {
             const thread = mainSummary(params.botId);
             const items: readonly ConversationItem[] = params.botId === "c"
               ? [
-                  { kind: "thread", key: "dw", folded: false, thread: THREAD_W },
-                  { kind: "thread", key: "dc", folded: false, thread: THREAD_C },
+                  { kind: "threads", key: "sc", folded: false, threads: [THREAD_W, THREAD_C] },
                 ]
               : [];
             return {
@@ -281,9 +280,9 @@ describe("app components on the kit", () => {
 
       // 4. Delegation ThreadCard rows in transcript
       await app.press("id:conv-bot-c");
-      await app.waitFor("id:conv-row-dw");
-      await expectAvatar("id:conv-row-dw-avatar", options.writerInitials, options.writerHasImage);
-      await expectAvatar("id:conv-row-dc-avatar", "CH", false);
+      await app.waitFor("id:conv-row-sc-0");
+      await expectAvatar("id:conv-row-sc-0-avatar", options.writerInitials, options.writerHasImage);
+      await expectAvatar("id:conv-row-sc-1-avatar", "CH", false);
 
       // 5. Inspector Library tab
       await app.keyboard.press("mod+alt+2");

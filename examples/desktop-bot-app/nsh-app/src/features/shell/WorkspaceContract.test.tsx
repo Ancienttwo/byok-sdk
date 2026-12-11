@@ -46,7 +46,7 @@ const WATCH_THREAD: ThreadSummary = {
   title: "NVDA price alert",
   state: "open",
   status: "waiting",
-  approvals: 0,
+  approvals: [],
   at: 30,
 };
 const ROUTINE_THREAD: ThreadSummary = {
@@ -56,7 +56,7 @@ const ROUTINE_THREAD: ThreadSummary = {
   title: "Morning digest",
   state: "open",
   status: "waiting",
-  approvals: 0,
+  approvals: [],
   at: 20,
 };
 const DELEGATION_THREAD: ThreadSummary = {
@@ -67,7 +67,7 @@ const DELEGATION_THREAD: ThreadSummary = {
   state: "open",
   status: "working",
   from: "bot-b",
-  approvals: 0,
+  approvals: [],
   at: 40,
 };
 

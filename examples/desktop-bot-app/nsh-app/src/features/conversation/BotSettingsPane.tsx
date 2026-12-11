@@ -19,6 +19,7 @@ import { BotMemoryPanel } from "./BotMemoryPanel.tsx";
 import { BotResourcesPanel } from "./BotResourcesPanel.tsx";
 import { BotSkillsPicker } from "./BotSkillsPicker.tsx";
 import { BotToolsPanel } from "./BotToolsPanel.tsx";
+import { fillComposer } from "./messageActions.ts";
 import {
   Badge, Button, Field, FieldDescription, FieldLabel, Input, Select, type SelectOption, Switch, Tabs, TabsList, TabsTrigger,
   Textarea,
@@ -307,6 +308,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
                 value={draft().role}
                 onChange={(event) => editText({ role: event.value })}
               />
+              <FieldDescription>{t("profile.roleHint")}</FieldDescription>
               <If when={draft().role.trim() === ""}>
                 <Text class="text-xs text-destructive">{t("botSettings.required")}</Text>
               </If>
@@ -389,6 +391,25 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
                   <Text role="alert" class="text-xs text-destructive">{t("autonomy.unavailable", { error: bridgeErrorText(error()) })}</Text>
                 )}
               </If>
+            </Field>
+            <Field testID="bot-settings-reminders">
+              <FieldLabel>{t("reminders.title")}</FieldLabel>
+              <View class="flex-row items-center gap-3">
+                <View class="flex-1 gap-0.5">
+                  <Text class="text-sm text-foreground">{t("reminders.brief.title")}</Text>
+                  <Text class="text-xs text-muted-foreground">{t("reminders.brief.hint")}</Text>
+                </View>
+                <Button
+                  testID="bot-settings-brief"
+                  size="sm"
+                  variant="outline"
+                  accessibilityHint={t("starters.hint")}
+                  onPress={() => fillComposer({ botId, threadId: props.bot.mainThreadId, text: t("reminders.brief.prompt") })}
+                >
+                  {t("reminders.brief.set")}
+                </Button>
+              </View>
+              <FieldDescription>{t("reminders.always")}</FieldDescription>
             </Field>
             <View class="flex-row border-t border-border pt-4">
               <Button
