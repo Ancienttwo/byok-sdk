@@ -1713,5 +1713,13 @@
   "abilities.always.own": "It can change its own routines and memory.",
   "permissions.tools.mixed": "Mixed",
   "permissions.tools.each": "Set one by one",
-  "permissions.tools.eachClose": "Done"
+  "permissions.tools.eachClose": "Done",
+  "effects.card.create": "Create",
+  "effects.bot.listSeparator": ", ",
+  "effects.bot.none": "None",
+  "effects.bot.label.ai": "AI",
+  "effects.bot.label.tools": "Tools",
+  "effects.bot.label.skills": "Skills",
+  "effects.bot.autonomy.auto": "On: it starts work, sets schedules and hands work to other Bots by itself.",
+  "effects.bot.autonomy.observe": "Off: it only suggests those steps, and you decide."
 }

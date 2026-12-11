@@ -71,7 +71,7 @@ describe('confirmation cards (DESIGN.md §26)', () => {
       autonomy: 'observe',
     });
     expect(cardItem(botCard, labels)).toMatchObject({
-      key: 'kc1', id: 'c1', phase: 'pending', undoability: 'unknown',
+      key: 'kc1', id: 'c1', phase: 'pending', undoability: 'undoable',
       subject: { kind: 'bot', name: 'Researcher', model: { id: 'claude', label: 'Claude Code' }, autonomy: 'observe' },
     });
     expect(cardActivity(botCard)).toEqual({ subject: 'bot', target: 'Researcher' });

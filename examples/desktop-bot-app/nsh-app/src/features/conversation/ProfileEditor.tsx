@@ -105,13 +105,9 @@ export function ProfileEditor(props: ProfileEditorProps) {
     connectorDraft.set(new Map());
     connectorReads.update(count => count + 1);
   };
-  // Act on its own (#1229): sent with `bot.save` so the created Bot receives the value shown on the form.
-  const autonomyDraft = signal<"observe" | "auto" | null>(null);
-  const autonomy = () => autonomyDraft() ?? "observe";
-  const toggleAutonomy = (checked: boolean) => {
-    const next = checked ? "auto" : "observe";
-    autonomyDraft.set(next === "observe" ? null : next);
-  };
+  // Act on its own (#1229, #3019): a new Bot starts on, as K8's default (ADR-057 D10); `bot.save` sends what the form shows.
+  const autonomy = signal<"observe" | "auto">("auto");
+  const toggleAutonomy = (checked: boolean) => autonomy.set(checked ? "auto" : "observe");
   const savedDreaming = props.initial.dreaming !== false;
   const dreamingDraft = signal<boolean | null>(null);
   const dreaming = () => dreamingDraft() ?? savedDreaming;

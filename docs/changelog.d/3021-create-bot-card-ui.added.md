@@ -1,0 +1,1 @@
+- **Added (desktop, #3021).** A `create_bot` card shows the proposed Bot in plain words: avatar, name, role, persona, AI, tools, skills and whether it acts on its own, with a Create button. Creating a Bot reads as undoable (it can be archived).
