@@ -30,6 +30,7 @@ import { ROOM_DOMAIN, type RoomMethods } from './domains/room.ts';
 import { ROUTINE_DOMAIN, type RoutineMethods } from './domains/routine.ts';
 import { SETTINGS_DOMAIN, type SettingsMethods } from './domains/settings.ts';
 import { SHELL_DOMAIN, type ShellMethods } from './domains/shell.ts';
+import { DINGTALK_DOMAIN, FEISHU_DOMAIN, type CliAuthProgress, type CliConnectorMethods } from './domains/cli-connectors.ts';
 import { THREAD_DOMAIN, type ThreadMethods } from './domains/thread.ts';
 
 export const BRIDGE_VERSION = 31;
@@ -63,7 +64,8 @@ export interface CloudflareAuthEvent { readonly event: 'watch.auth'; readonly au
 export interface GoogleAuthEvent { readonly event: 'google.auth'; readonly auth: GoogleLoginEvent }
 
 /** Every push event sent by the Host without a request id. */
-export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent | GoogleAuthEvent;
+export type HostBridgeEvent = HostStateEvent | CloudflareAuthEvent | GoogleAuthEvent
+  | { readonly event: 'feishu.auth' | 'dingtalk.auth'; readonly auth: CliAuthProgress };
 
 /** The bridge's own methods. `hello` and `shutdown` belong to the shell alone. */
 export const CORE_METHODS = ['hello', 'status', 'shutdown'] as const;
@@ -79,14 +81,14 @@ export interface CoreMethods {
  * domain's (`src/bridge/domains/`). A domain method not named `<domain>.<verb>`
  * fails to compile, so no two modules can declare one name.
  */
-export interface BridgeMethods extends CoreMethods, Prefixed<BoardMethods, 'board'>, Prefixed<BotMethods, 'bot'>,
+export interface BridgeMethods extends CoreMethods, CliConnectorMethods, Prefixed<BoardMethods, 'board'>, Prefixed<BotMethods, 'bot'>,
   Prefixed<ThreadMethods, 'thread'>, Prefixed<RoutineMethods, 'routine'>, Prefixed<RoomMethods, 'room'>, Prefixed<ActivityMethods, 'activity'>,
   Prefixed<SettingsMethods, 'settings'>, Prefixed<KeysMethods, 'keys'>, Prefixed<ShellMethods, 'shell'>,
   Prefixed<EffectsMethods, 'effects'>,
   Prefixed<WatchMethods, 'watch'>, Prefixed<GoogleMethods, 'google'>, Prefixed<DriveMethods, 'drive'>, Prefixed<ConnectMethods, 'connect'>, Prefixed<UsageMethods, 'usage'>, Prefixed<PermissionsMethods, 'permissions'>, Prefixed<AgentsMethods, 'agents'>, Prefixed<ToolsMethods, 'tools'> {}
 export type BridgeMethod = keyof BridgeMethods;
 
-const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, ROOM_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN] as const;
+const DOMAINS = [BOARD_DOMAIN, BOT_DOMAIN, THREAD_DOMAIN, ROUTINE_DOMAIN, ROOM_DOMAIN, ACTIVITY_DOMAIN, SETTINGS_DOMAIN, KEYS_DOMAIN, SHELL_DOMAIN, EFFECTS_DOMAIN, WATCH_DOMAIN, GOOGLE_DOMAIN, DRIVE_DOMAIN, CONNECT_DOMAIN, USAGE_DOMAIN, PERMISSIONS_DOMAIN, AGENTS_DOMAIN, TOOLS_DOMAIN, FEISHU_DOMAIN, DINGTALK_DOMAIN] as const;
 
 /** The methods the UI (renderer) may call. The shell answers {@link MAIN_METHODS} itself and forwards the rest to the Host. */
 export const RENDERER_METHODS = ['status', ...DOMAINS.flatMap(domain => domain.renderer), ...DOMAINS.flatMap(domain => domain.main)] as const satisfies readonly BridgeMethod[];
@@ -204,13 +206,17 @@ const withId = (value: Record<string, unknown>): Record<string, unknown> & { id:
 /** Parses one line from the peer. A malformed line is a broken pipe, never skipped. */
 export const decodeMessage = (line: string): Record<string, unknown> & { id: number } => withId(parseLine(line));
 
-/** Main's read of a Host line: a push event, or a reply carrying its request id. */
+/** Main's read of a Host line: a push event (`state` or connector auth), or a reply carrying its request id. */
 export function decodeHostMessage(line: string): HostBridgeEvent | (Record<string, unknown> & { id: number }) {
   const value = parseLine(line);
   if (!('event' in value)) return withId(value);
   if (value.event === 'state' && isRecord(value.state)) return value as unknown as HostStateEvent;
   if ((value.event === 'watch.auth' || value.event === 'google.auth') && isRecord(value.auth) && typeof value.auth.state === 'string') {
     return value as unknown as CloudflareAuthEvent | GoogleAuthEvent;
+  }
+  if ((value.event === 'feishu.auth' || value.event === 'dingtalk.auth')
+    && isRecord(value.auth) && typeof value.auth.state === 'string' && typeof value.auth.step === 'string') {
+    return value as unknown as HostBridgeEvent;
   }
   throw new BridgeError('invalid_message', 'Bridge event is not a valid Host event');
 }

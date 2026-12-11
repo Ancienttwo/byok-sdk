@@ -1,0 +1,14 @@
+{
+  "feishu": {
+    "package": "@larksuite/cli",
+    "version": "1.0.101",
+    "binary": "lark-cli",
+    "nativeDirectory": "bin"
+  },
+  "dingtalk": {
+    "package": "dingtalk-workspace-cli",
+    "version": "1.0.72",
+    "binary": "dws",
+    "nativeDirectory": "vendor"
+  }
+}

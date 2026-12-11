@@ -1,3 +1,4 @@
+import type { CliConnectionState } from './cli-connectors.ts';
 /**
  * The bot bridge domain (#2711, ADR-057): a Bot's profile, archive, memory and Library. Methods are named `bot.<verb>`; the
  * Host handlers live in `src/host/k8/domain.ts`.
@@ -62,7 +63,7 @@ export interface BotResourcesView {
 export interface BotConnectorView {
   readonly id: BotConnector;
   /** The device-wide connection: only `connected` and `upgrade_needed` let a switch turn on. */
-  readonly connection: 'none' | 'interrupted' | 'connected' | 'upgrade_needed';
+  readonly connection: CliConnectionState | 'interrupted' | 'upgrade_needed';
   readonly enabled: boolean;
   /** This Bot's watches that are not removed; they keep reporting when the switch is off. */
   readonly watches: number;
