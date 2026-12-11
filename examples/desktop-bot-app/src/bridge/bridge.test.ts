@@ -112,6 +112,15 @@ describe('desktop bridge', () => {
     }
   });
 
+  it('decodes Notion auth progress and refuses a malformed challenge', () => {
+    const event: HostBridgeEvent = {
+      event: 'notion.auth',
+      auth: { state: 'challenge', authorizationUrl: 'https://mcp.notion.com/authorize' },
+    };
+    expect(decodeHostMessage(encodeMessage(event).trim())).toEqual(event);
+    expect(() => decodeHostMessage(JSON.stringify({ event: 'notion.auth', auth: { state: 'challenge' } }))).toThrow(BridgeError);
+  });
+
   it('answers a domain method through the Host bridge; a refused param or a failing handler answers only that call', async () => {
     const input = new PassThrough();
     const output = new PassThrough();

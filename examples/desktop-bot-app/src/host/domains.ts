@@ -32,6 +32,8 @@ import type { OneDriveArtifacts } from './onedrive/service.ts';
 import { createDriveDomain } from './drive/domain.ts';
 import type { DriveArtifacts } from './drive/service.ts';
 import { createCliConnectorDomain, createCliConnectors, type CliConnectors } from './cli-connectors/domain.ts';
+import { createNotionDomain } from './notion/domain.ts';
+import { NotionService } from './notion/service.ts';
 import { createWatchDomain } from './watch/domain.ts';
 import type { WatchService } from './watch/service.ts';
 import type { EffectsService } from './effects/service.ts';
@@ -123,6 +125,7 @@ export interface HostContext {
   readonly drive?: DriveArtifacts;
   readonly microsoft?: MicrosoftConnection;
   readonly onedrive?: OneDriveArtifacts;
+  readonly notion: NotionService;
   /** The k8 domain binds each task's Bot and Turn, the activity domain the tasks' pending approvals. */
   readonly tasks: TaskLinks;
   /** The k8 domain owns provider configuration in its ledger; the settings domain exposes it on the bridge. */
@@ -164,7 +167,8 @@ async function closeAll(domains: readonly { close?(): Promise<void> }[]): Promis
 type OAuthConnectors = Pick<HostContext, 'google' | 'drive' | 'microsoft' | 'onedrive'>;
 
 export async function composeDomains(
-  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'cliConnectors' | keyof OAuthConnectors>,
+  host: Omit<HostContext, 'profiles' | 'tasks' | 'providers' | 'store' | 'cliConnectors' | 'notion' | keyof OAuthConnectors>,
+  notionOptions: Omit<ConstructorParameters<typeof NotionService>[0], 'store' | 'changed' | 'shutdownSignal'>,
   createConnectors: (store: HostStore) => OAuthConnectors,
 ): Promise<ComposedDomains> {
   const store = HostStore.open(path.join(host.hostStorageRoot, 'host', 'store.sqlite'));
@@ -175,6 +179,8 @@ export async function composeDomains(
       ...createConnectors(store),
       store,
       cliConnectors: createCliConnectors(host.hostStorageRoot, store, host.onEvent, host.shutdownSignal),
+      notion: new NotionService({ ...notionOptions, store, changed: host.changed,
+        ...(host.shutdownSignal === undefined ? {} : { shutdownSignal: host.shutdownSignal }) }),
       profiles: new ProviderProfiles(keysDbPath(host.hostStorageRoot)),
       tasks: new TaskLinks(),
       providers: new LateProviders(),
@@ -202,6 +208,7 @@ export async function composeDomains(
       await open(createAgentsDomain),
       await open(createToolsDomain),
       await open(createBrowserDomain),
+      await open(async ({ notion }) => createNotionDomain(notion)),
     );
     const misplaced = MAIN_METHODS.find(name => Object.hasOwn(handlers, name));
     if (misplaced) throw new Error(`Bridge method ${misplaced} is answered by main, not the Host`);

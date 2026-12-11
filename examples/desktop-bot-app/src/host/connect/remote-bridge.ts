@@ -29,6 +29,8 @@ const LOCAL_SETUP_HINTS = {
   'feishu.disconnect': 'settings.connectors', 'feishu.save': 'settings.connectors', 'feishu.saved': 'settings.connectors', 'feishu.sendToSelf': 'settings.connectors',
   'dingtalk.view': 'settings.connectors', 'dingtalk.connect': 'settings.connectors', 'dingtalk.cancel': 'settings.connectors',
   'dingtalk.disconnect': 'settings.connectors', 'dingtalk.save': 'settings.connectors', 'dingtalk.saved': 'settings.connectors', 'dingtalk.sendToSelf': 'settings.connectors',
+  'notion.view': 'settings.connectors', 'notion.connect': 'settings.connectors', 'notion.cancel': 'settings.connectors',
+  'notion.disconnect': 'settings.connectors', 'notion.save': 'settings.connectors', 'notion.saved': 'settings.connectors',
   'connect.view': 'settings.connectors', 'connect.accountStart': 'settings.connectors', 'connect.accountCancel': 'settings.connectors',
   'connect.accountRefresh': 'settings.connectors', 'connect.accountUnpair': 'settings.connectors',
   'connect.mcpSetEnabled': 'settings.connectors', 'connect.mcpCreateKey': 'settings.connectors', 'connect.mcpRevokeKey': 'settings.connectors',

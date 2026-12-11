@@ -4,6 +4,7 @@
  */
 import { MICROSOFT_SERVICE_SCOPES, type MicrosoftService, type MicrosoftView } from '../../bridge/domains/microsoft.ts';
 import type { GoogleView } from '../../bridge/domains/google.ts';
+import type { NotionView } from '../../bridge/domains/notion.ts';
 import type { BotConnectorView, BotConnectorsView } from '../../bridge/domains/bot.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
 import type { HostStore } from '../store/store.ts';
@@ -47,6 +48,11 @@ export function microsoftConnection(view: MicrosoftView, service: MicrosoftServi
   return view.state === 'connected' ? 'connected' : 'none';
 }
 
+/** The Bot switch's connection for Notion: a sign-in still in progress is not a connection yet. */
+export function notionConnection(notion: NotionView): BotConnectorView['connection'] {
+  return notion.state === 'expired' ? 'interrupted' : notion.state === 'signing_in' ? 'none' : notion.state;
+}
+
 /** Projects the device-wide connection states and the Bot's persisted switches. */
 export function connectorsView(
   store: HostStore,
@@ -58,7 +64,8 @@ export function connectorsView(
 }
 
 const CONNECTOR_NAMES: Record<BotConnector, string> = {
-  cloudflare: 'Cloudflare', google_drive: 'Google Drive', onedrive: 'OneDrive', outlook: 'Outlook', feishu: 'Feishu', dingtalk: 'DingTalk',
+  cloudflare: 'Cloudflare', google_drive: 'Google Drive', onedrive: 'OneDrive', outlook: 'Outlook', notion: 'Notion',
+  feishu: 'Feishu', dingtalk: 'DingTalk',
 };
 
 /** Refuses to turn a connector on while the device has no connection for it; off is always allowed. */

@@ -30,7 +30,8 @@ import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { CLI_CONNECTORS } from '../../bridge/domains/cli-connectors.ts';
 import type { BotConnectorView } from '../../bridge/domains/bot.ts';
 import {
-  checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, MICROSOFT_CONNECTORS, microsoftConnection, setConnectorParams,
+  checkConnectorSwitch, connectorsParams, connectorsView, driveConnection, MICROSOFT_CONNECTORS, microsoftConnection, notionConnection,
+  setConnectorParams,
 } from '../connectors/view.ts';
 import { TopicService } from '../groups/service.ts';
 import { groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
@@ -320,6 +321,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       ...(watches ? [{ id: 'cloudflare' as const, connection: watches.view().connection.state, watches: conversation.bot.liveWatches(botId).length }] : []),
       ...(google ? [{ id: 'google_drive' as const, connection: driveConnection(google.view()), watches: 0 }] : []),
       ...(microsoft ? MICROSOFT_CONNECTORS.map(id => ({ id, connection: microsoftConnection(microsoft.view(), id), watches: 0 })) : []),
+      { id: 'notion' as const, connection: notionConnection(await context.notion.view()), watches: 0 },
       ...cli,
     ];
   };
