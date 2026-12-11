@@ -10,7 +10,7 @@ Then replace the workspace dependencies:
 
 | In this repository | In your fork |
 | --- | --- |
-| `@byok-sdk/client`, `@byok-sdk/server`, `@byok-sdk/keys`, `@byok-sdk/ui-runtime`, `@byok-sdk/bot-collaboration`: `workspace:*` | The npm packages at the version of the tag you copied. The SDK packages are released together under one version, K8 (`@byok-sdk/bot-collaboration`) included, so pin all of them to exactly that version. |
+| `@byok-sdk/client`, `@byok-sdk/server`, `@byok-sdk/keys`, `@byok-sdk/bot-collaboration`: `workspace:*` | The npm packages at the version of the tag you copied. The SDK packages are released together under one version, K8 (`@byok-sdk/bot-collaboration`) included, so pin all of them to exactly that version. |
 
 K8 is a dependency, not code you copy: you take its fixes by bumping the version with the rest of the SDK. `@byok-sdk/bot-collaboration` reaches npm with the first release the repository owner publishes after #1845. Until then no version of it exists on npm to pin. The app imports K8 through its entries only:
 

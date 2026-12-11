@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ByokServer } from '@byok-sdk/server';
+import type { ByokServer, TaskApprovalSnapshot, TaskTimelineSnapshot } from '@byok-sdk/server';
 import type { HostContext } from '../domains.ts';
 import { TaskLinks } from '../task-links.ts';
 import { createActivityDomain } from './domain.ts';
@@ -36,41 +36,69 @@ const feed = (failure?: Error): Tasks['events'] => async function* (_taskId, opt
   await new Promise(resolve => options?.signal?.addEventListener('abort', resolve));
 };
 
-const activity = {
-  tenantId: 'tenant', taskId: 'task-1', floor: 0, after: 0, sourceDropped: 0, byteCapacity: 1024, retainedBytes: 0, dropped: 0,
-  entries: [{
-    kind: 'progress', taskId: 'task-1', sourceEnvelopeId: 'env-1', batchSeq: 1, sourceDropped: 0, revision: 1, receivedAt: NOW,
-    events: [
-      { type: 'tool_use', tool: 'read', toolCallId: 'a', input: {} },
-      { type: 'tool_result', tool: 'read', toolCallId: 'a', output: 'boom', isError: true },
-      { type: 'tool_use', tool: 'write', toolCallId: 'b', input: {} },
-    ],
-  }],
-} as unknown as Awaited<ReturnType<Tasks['activity']>>;
-type ApprovalEvent = { type: 'approval_requested'; approvalId: string; summary: string } | { type: 'approval_resolved'; approvalId: string; decision: 'approve' };
-/** An approval timeline of one task with these events, in order. */
-const timeline = (taskId: string, events: readonly ApprovalEvent[]) => ({
-  tenantId: 'tenant', taskId, dropped: 0, cursor: events.length,
-  entries: events.map((event, index) => ({
-    taskId, sourceEnvelopeId: `${taskId}-approval-${index}`, revision: index + 1, receivedAt: NOW,
-    event: event.type === 'approval_resolved' ? { ...event, resolvedBy: 'local', at: NOW } : event,
+const timelineSnapshot: TaskTimelineSnapshot = {
+  taskId: 'task-1',
+  dropped: 0,
+  gaps: [],
+  items: [
+    {
+      kind: 'tool',
+      tool: 'read',
+      toolCallId: 'a',
+      state: 'output-error',
+      input: {},
+      output: 'boom',
+      eventKeys: [
+        { sourceEnvelopeId: 'env-1', eventIndex: 0 },
+        { sourceEnvelopeId: 'env-1', eventIndex: 1 },
+      ],
+      orderKey: { taskId: 'task-1', revision: 1, offset: 0 },
+    },
+    {
+      kind: 'tool',
+      tool: 'write',
+      toolCallId: 'b',
+      state: 'input-available',
+      input: {},
+      eventKeys: [{ sourceEnvelopeId: 'env-1', eventIndex: 2 }],
+      orderKey: { taskId: 'task-1', revision: 1, offset: 2 },
+    },
+  ],
+};
+type ApprovalItemSpec = { approvalId: string; summary: string; status: 'pending' | 'approved' };
+/** A folded approval snapshot of one task with these items, in order. */
+const approvalSnapshot = (taskId: string, items: readonly ApprovalItemSpec[]): TaskApprovalSnapshot => ({
+  taskId,
+  dropped: 0,
+  cursor: items.length,
+  items: items.map((item, index) => ({
+    kind: 'approval',
+    approvalId: item.approvalId,
+    lifecycle: item.status === 'pending' ? 'approval-requested' : 'approval-responded',
+    status: item.status,
+    correlation: item.status === 'pending' ? 'unpaired-request' : 'paired',
+    firstRevision: index + 1,
+    sourceRevisions: [index + 1],
+    sourceEnvelopeIds: [`${taskId}-approval-${index}`],
+    summary: item.summary,
+    ...(item.status === 'approved' ? { decision: 'approve' as const, resolvedBy: 'local' as const, resolvedAt: NOW } : {}),
   })),
-}) as unknown as Awaited<ReturnType<Tasks['approvalTimeline']>>;
-const approvals = timeline('task-1', [{ type: 'approval_requested', approvalId: 'ap-1', summary: 'Write?' }]);
+});
+const approvals = approvalSnapshot('task-1', [{ approvalId: 'ap-1', summary: 'Write?', status: 'pending' }]);
 /** The server's task records: task-1 has ended, task-2 still runs, and the server no longer holds the others. */
 const records: Record<string, { createdAt: string; updatedAt: string; terminalAt?: string; result?: unknown }> = {
   'task-1': { createdAt: NOW, terminalAt: '2026-11-12T00:02:30.000Z', updatedAt: '2026-11-12T00:09:00.000Z', result: { status: 'succeeded' } },
   'task-2': { createdAt: NOW, updatedAt: '2026-11-12T00:01:00.000Z' },
 };
 
-function domain(events: Tasks['events'], options: { taskIds?: readonly string[]; timelines?: Record<string, ReturnType<typeof timeline>>; links?: TaskLinks } = {}) {
+function domain(events: Tasks['events'], options: { taskIds?: readonly string[]; approvalsByTask?: Record<string, TaskApprovalSnapshot>; links?: TaskLinks } = {}) {
   const changed = vi.fn();
   const approve = vi.fn<Tasks['approve']>(async () => {});
-  const timelines = options.timelines ?? { 'task-1': approvals };
+  const approvalsByTask = options.approvalsByTask ?? { 'task-1': approvals };
   const tasks = {
     events, approve, reject: vi.fn(),
-    activity: async (taskId: string) => taskId === 'task-1' ? activity : undefined,
-    approvalTimeline: async (taskId: string) => timelines[taskId],
+    timeline: async (taskId: string) => taskId === 'task-1' ? timelineSnapshot : undefined,
+    approvals: async (taskId: string) => approvalsByTask[taskId],
     get: async (taskId: string) => records[taskId],
   };
   const server = { events: createdEvents(options.taskIds ?? ['task-0', 'task-1']), tasks } as unknown as ByokServer;
@@ -106,15 +134,16 @@ describe('activity domain', () => {
     ]));
     const { changed, created } = domain(feed(), {
       links, taskIds: ['task-0', 'task-1', 'task-2', 'task-3', 'task-4'],
-      timelines: {
+      approvalsByTask: {
         // An unowned task's approval counts on its card and for no Bot.
-        'task-0': timeline('task-0', [{ type: 'approval_requested', approvalId: 'ap-0', summary: 'Deploy?' }]),
+        'task-0': approvalSnapshot('task-0', [{ approvalId: 'ap-0', summary: 'Deploy?', status: 'pending' }]),
         'task-1': approvals,
-        'task-2': timeline('task-2', [
-          { type: 'approval_requested', approvalId: 'ap-2', summary: 'Run git push?' }, { type: 'approval_requested', approvalId: 'ap-5', summary: 'Tag v1?' },
-          { type: 'approval_requested', approvalId: 'ap-3', summary: 'Read?' }, { type: 'approval_resolved', approvalId: 'ap-3', decision: 'approve' },
+        'task-2': approvalSnapshot('task-2', [
+          { approvalId: 'ap-2', summary: 'Run git push?', status: 'pending' },
+          { approvalId: 'ap-5', summary: 'Tag v1?', status: 'pending' },
+          { approvalId: 'ap-3', summary: 'Read?', status: 'approved' },
         ]),
-        'task-3': timeline('task-3', [{ type: 'approval_requested', approvalId: 'ap-4', summary: 'Edit?' }, { type: 'approval_resolved', approvalId: 'ap-4', decision: 'approve' }]),
+        'task-3': approvalSnapshot('task-3', [{ approvalId: 'ap-4', summary: 'Edit?', status: 'approved' }]),
       },
     });
     const { handlers, close } = await created;

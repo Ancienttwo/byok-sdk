@@ -1,15 +1,17 @@
-import { InMemoryActivityStore, tenantId } from '@byok-sdk/cloud';
-import type { ActivityTail, TimelineEvent } from '@byok-sdk/cloud';
 import { describe, expect, it } from 'vitest';
 import {
+  InMemoryActivityStore,
   TimelineFoldError,
+  type ActivityTail,
+  type TimelineEvent,
   type ToolTimelineItem,
   createTimelineState,
   foldTimelineEvent,
   projectTimeline,
   replayTimeline,
+  tenantId,
   withTimelineMetadata,
-} from '../index';
+} from '../../index';
 
 const receivedAt = '2026-08-16T12:00:00.000Z';
 

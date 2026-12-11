@@ -6,10 +6,10 @@ import { parseBunLock } from '../release/pi-runtime-identity.mjs';
 import { dependencyLockImpact, normalizeDependencyVersions } from './dependency-impact.mjs';
 import { admitDocumentationScripts } from './documentation-checks.mjs';
 
-// The ten published manifests. A contract test keeps this list equal to the
+// The nine published manifests. A contract test keeps this list equal to the
 // non-private packages/*/package.json files.
 export const publicManifests = Object.freeze([
-  'bot-collaboration', 'client', 'cloud', 'cloud-dataplane', 'core', 'keys', 'protocol', 'server', 'ui-runtime', 'watch-worker',
+  'bot-collaboration', 'client', 'cloud', 'cloud-dataplane', 'core', 'keys', 'protocol', 'server', 'watch-worker',
 ].map(name => `packages/${name}/package.json`));
 
 const version = value => typeof value === 'string' && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(value);

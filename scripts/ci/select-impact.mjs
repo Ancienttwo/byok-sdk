@@ -9,6 +9,38 @@ import { resolveScriptChecks, scriptTestInputs } from './script-test-inputs.mjs'
 // generated files. Only the deletion of this one path is reviewed.
 const RETIRED_API_SURFACE_README = 'api-surface/README.md';
 
+// #3071: retired ui-runtime and live-activity-host paths; only deletions are admitted.
+const RETIRED_UI_RUNTIME_FILES = new Set([
+  'api-surface/ui-runtime.d.ts',
+  'examples/live-activity-host/README.md',
+  'examples/live-activity-host/package.json',
+  'examples/live-activity-host/src/__tests__/fix-timeline-redaction.test.ts',
+  'examples/live-activity-host/src/__tests__/host.test.ts',
+  'examples/live-activity-host/src/index.ts',
+  'examples/live-activity-host/tsconfig.build.json',
+  'examples/live-activity-host/tsconfig.json',
+  'examples/live-activity-host/tsup.config.ts',
+  'packages/ui-runtime/LICENSE',
+  'packages/ui-runtime/README.md',
+  'packages/ui-runtime/package.json',
+  'packages/ui-runtime/src/__tests__/approval-timeline.test.ts',
+  'packages/ui-runtime/src/__tests__/constraints.test.ts',
+  'packages/ui-runtime/src/__tests__/fix-timeline-redaction.test.ts',
+  'packages/ui-runtime/src/__tests__/timeline.test.ts',
+  'packages/ui-runtime/src/__tests__/todo-progress.test.ts',
+  'packages/ui-runtime/src/approval-timeline.ts',
+  'packages/ui-runtime/src/approval-types.ts',
+  'packages/ui-runtime/src/index.ts',
+  'packages/ui-runtime/src/timeline-rules.ts',
+  'packages/ui-runtime/src/timeline.ts',
+  'packages/ui-runtime/src/todo-progress.ts',
+  'packages/ui-runtime/src/types.ts',
+  'packages/ui-runtime/tsconfig.build.json',
+  'packages/ui-runtime/tsconfig.json',
+  'packages/ui-runtime/tsup.config.ts',
+  'tests/unit/registry-readback-ui-runtime.test.ts',
+]);
+
 // #1316: the archived upgrade manifests, one exact path each.
 const UPGRADE_HISTORY_FILES = new Set(['0.31.0-0.32.0', '0.32.0-0.33.0', '0.33.0-0.34.0', '0.34.0-0.35.0', '0.35.0-0.36.0', '0.36.0-0.37.0', '0.37.0-0.38.0', '0.38.0-0.39.0', '0.39.0-0.40.0', '0.40.0-0.41.0', '0.41.0-0.42.0', '0.42.0-0.43.0', '0.43.0-0.44.0', '0.44.0-0.44.1', '0.44.1-0.45.0', '0.45.0-0.45.1', '0.45.1-0.46.0', '0.46.0-0.46.1', '0.46.1-0.47.0', '0.47.0-0.47.1', '0.47.1-0.48.0', '0.48.0-0.49.0', '0.49.0-0.50.0', '0.50.0-0.51.0', '0.51.0-0.52.0'].map(name => `packages/client/upgrade-history/${name}.json`));
 
@@ -49,7 +81,6 @@ export const workspaceGraph = {
       "@byok-sdk/keys",
       "@byok-sdk/protocol",
       "@byok-sdk/server",
-      "@byok-sdk/ui-runtime",
       "@byok-sdk/watch-worker"
     ]
   },
@@ -86,13 +117,6 @@ export const workspaceGraph = {
       "@byok-sdk/example-host-execution-core",
       "@byok-sdk/example-hosted-bot-collaboration",
       "@byok-sdk/server"
-    ]
-  },
-  "examples/live-activity-host": {
-    "name": "@byok-sdk/example-live-activity-host",
-    "dependencies": [
-      "@byok-sdk/cloud",
-      "@byok-sdk/ui-runtime"
     ]
   },
   "examples/packaging": {
@@ -184,13 +208,6 @@ export const workspaceGraph = {
     "name": "@byok-sdk/testkit",
     "dependencies": [
       "@byok-sdk/core",
-      "@byok-sdk/protocol"
-    ]
-  },
-  "packages/ui-runtime": {
-    "name": "@byok-sdk/ui-runtime",
-    "dependencies": [
-      "@byok-sdk/cloud",
       "@byok-sdk/protocol"
     ]
   },
@@ -539,7 +556,6 @@ const reviewedBuildConfigOwners = Object.freeze({
   'packages/protocol/tsup.config.ts': 'packages/protocol',
   'packages/server/tsup.config.ts': 'packages/server',
   'packages/testkit/tsup.config.ts': 'packages/testkit',
-  'packages/ui-runtime/tsup.config.ts': 'packages/ui-runtime',
   'packages/watch-worker/tsup.config.ts': 'packages/watch-worker',
 });
 const archContextFiles = new Set(['.archcontext/manifest.yaml', '.archcontext/product.yaml', '.archcontext/policies/review.yaml',
@@ -603,7 +619,7 @@ export function selectImpact(paths, context = {}) {
       for (const id of knownFamilies) if (id !== 'build-test' && id !== 'macos-client') families.add(id);
       continue;
     }
-    if (path === RETIRED_API_SURFACE_README) {
+    if (path === RETIRED_API_SURFACE_README || RETIRED_UI_RUNTIME_FILES.has(path)) {
       if (existsSync(resolve(context.cwd ?? process.cwd(), path))) requireMapping(path);
       scripts = true; continue;
     }
@@ -691,6 +707,12 @@ export function selectImpact(paths, context = {}) {
     }
     if (path === 'api-surface/entries.json') {
       for (const dir of changedApiOwners(context)) {
+        // #3071: only removed ui-runtime entries are covered by the deleted-path checks.
+        if (dir === 'packages/ui-runtime') {
+          const entries = JSON.parse(readFileSync(resolve(context.cwd ?? process.cwd(), path), 'utf8'));
+          if (Object.keys(entries).some(key => /^@byok-sdk\/ui-runtime(?:[/#]|$)/.test(key))) requireMapping(path);
+          continue;
+        }
         if (!workspaceGraph[dir]) requireMapping(path);
         dirs.add(dir);
       }

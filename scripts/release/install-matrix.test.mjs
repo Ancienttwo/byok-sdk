@@ -13,7 +13,7 @@ const runtimeFields = ['dependencies', 'optionalDependencies', 'peerDependencies
 // sets ruled in #535 over the unchanged ADR-035 topology.
 const expectedSets = new Map([
   ['Self-hosted', ['@byok-sdk/client', '@byok-sdk/keys', '@byok-sdk/server']],
-  ['Hosted / Cloudflare', ['@byok-sdk/cloud', '@byok-sdk/cloud-dataplane', '@byok-sdk/ui-runtime']],
+  ['Hosted / Cloudflare', ['@byok-sdk/cloud', '@byok-sdk/cloud-dataplane']],
 ]);
 
 function parseInstallMatrix(readme) {

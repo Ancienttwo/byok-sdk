@@ -21,7 +21,6 @@
     "@byok-sdk/keys": "workspace:*",
     "@byok-sdk/protocol": "workspace:*",
     "@byok-sdk/server": "workspace:*",
-    "@byok-sdk/ui-runtime": "workspace:*",
     "@byok-sdk/watch-worker": "workspace:*",
     "jpeg-js": "0.4.4",
     "smol-toml": "1.9.1",

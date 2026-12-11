@@ -4,7 +4,7 @@ title: 桌面右侧面板内置浏览器：Bot 的 Chrome 出画面，NSH WebVie
 decidedAt: 2026-12-11
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
   - component.sdk.client-execution
 ---
 

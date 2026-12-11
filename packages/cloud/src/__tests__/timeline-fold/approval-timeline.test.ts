@@ -1,4 +1,3 @@
-import { tenantId, type ApprovalObservation, type ApprovalTimelineTail } from '@byok-sdk/cloud';
 import { describe, expect, it } from 'vitest';
 import {
   ApprovalProjectionError,
@@ -7,7 +6,10 @@ import {
   foldApprovalTail,
   projectApprovalTimeline,
   replayApprovalTimeline,
-} from '../index';
+  tenantId,
+  type ApprovalObservation,
+  type ApprovalTimelineTail,
+} from '../../index';
 
 const receivedAt = '2026-08-16T12:00:00.000Z';
 

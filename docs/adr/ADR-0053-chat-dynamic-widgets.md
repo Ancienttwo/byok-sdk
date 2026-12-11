@@ -4,13 +4,15 @@ title: NSH 桌面对话的动态 widget：纯数据规格、Host 校验与解析
 decidedAt: 2026-11-27
 appliesTo:
   - capability.sdk.sdk-root
-  - module.sdk.ui-runtime
+  - capability.desktop.desktop-bot-app
   - module.sdk.protocol
 ---
 
 # ADR-053：对话动态 widget
 
 > **被 [ADR-068](./ADR-0068-gen-ui-a2ui.md) 部分取代**：D3 与 D7.1 的规格格式被取代；D7.2–D7.5 的状态、快照与交互规则，以及 D2、D5、D6、D8 的规则保留为 Host 规则、应用规则或移入目录；D4 由 A2UI `action` 映射。逐条处置见 ADR-068 §3。
+
+> **被 [#3071](https://github.com/aimpact-inc/byok-sdk/issues/3071) 修订**：`@byok-sdk/ui-runtime` 已并入 `@byok-sdk/cloud` 并删包；`@byok-sdk/server` 面向展示的读接口由 `tasks.activity` / `tasks.approvalTimeline` 改为折叠快照 `tasks.timeline` / `tasks.approvals`，D3 归属规则不变，见文末「修订（2026-12-11，#3071 合并 `ui-runtime` 至 `cloud`）」。
 
 > **来源与追踪**：总 issue [#2552](https://github.com/Ancienttwo/byok-sdk/issues/2552)，本 ADR 由调研子 issue [#2553](https://github.com/Ancienttwo/byok-sdk/issues/2553) 产出，约束后续子 issue [#2554](https://github.com/Ancienttwo/byok-sdk/issues/2554)（Host 工具、校验、解析、条目投影）、[#2555](https://github.com/Ancienttwo/byok-sdk/issues/2555)（base 目录渲染）、[#2556](https://github.com/Ancienttwo/byok-sdk/issues/2556)（finance 目录渲染）、[#2557](https://github.com/Ancienttwo/byok-sdk/issues/2557)（交互方法），以及 O1 裁定后拆出的 [#2559](https://github.com/Ancienttwo/byok-sdk/issues/2559)（`@byok-sdk/server` 的 task-context 声明与断言验证，阻塞 #2554）。承接 [ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md)（NSH Mixed、D2 能力集、D3 Host/UI 边界、D6 UI 层规范）。
 > **依据文档**：[NSH 对话 widget 调研](../researches/2026-11-27-nsh-chat-widgets.md)（下称「调研」），基线 `main@18b963e8a`，NSH pin `2964346`。
@@ -594,3 +596,10 @@ O1–O4 已由 Owner 于 2026-11-27 裁定（[决议记录](https://github.com/A
 ## 修订（2026-12-06，[#2798](https://github.com/Ancienttwo/byok-sdk/issues/2798) 两个 finance 组件）
 
 - D7.4：finance 目录从 11 个增加到 13 个，新增 `kpi_strip` 与 `valuation_sensitivity`。快照、校验规则与上限见上方 D7.4 的类型与表，取舍见 ADR-056 D15。两者的 props 都是 `FinanceCommon`；状态只有 `ready`（单元格为 null 不使条目 `degraded`，与 `metric_table` 相同）。
+
+## 修订（2026-12-11，[#3071](https://github.com/aimpact-inc/byok-sdk/issues/3071) 合并 `ui-runtime` 至 `cloud`）
+
+依据：Owner 2026-12-11 决定（[#3071](https://github.com/aimpact-inc/byok-sdk/issues/3071)，方案「并进 cloud，删包」）。
+
+- D3：独立的 `@byok-sdk/ui-runtime` 包已删除，其无 UI 的时间线/审批折叠现归属 `@byok-sdk/cloud`。D3 归属规则本身不变：UI 与渲染代码不进 `packages/*`，多消费者共享的无 UI schema 进 `@byok-sdk/protocol` 子路径。
+- D5、§3 第四行：`@byok-sdk/server` 面向展示的读接口改为返回折叠快照的 `tasks.timeline(taskId)` 与 `tasks.approvals(taskId)`（取代原 `tasks.activity` / `tasks.approvalTimeline`），仅用于展示、不作为 `snapshotRef` 来源的规则不变。

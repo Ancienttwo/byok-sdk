@@ -36,10 +36,10 @@ import { createByokServer } from '@byok-sdk/server';
 
 ### 托管 / Cloudflare
 
-`cloud` 提供设备路由，`cloud-dataplane` 提供 Postgres 和 R2 数据层，`ui-runtime` 提供实时活动时间线。在 Workers 上，通过 Hyperdrive 使用 `@byok-sdk/cloud-dataplane/runtime`。
+`cloud` 提供设备路由和活动/审批时间线折叠，`cloud-dataplane` 提供 Postgres 和 R2 数据层。在 Workers 上，通过 Hyperdrive 使用 `@byok-sdk/cloud-dataplane/runtime`。
 
 ```sh
-npm install @byok-sdk/cloud@0.52.0 @byok-sdk/cloud-dataplane@0.52.0 @byok-sdk/ui-runtime@0.52.0
+npm install @byok-sdk/cloud@0.52.0 @byok-sdk/cloud-dataplane@0.52.0
 ```
 
 同时安装 `@byok-sdk/core` 和 `@byok-sdk/protocol`。
@@ -68,17 +68,16 @@ npm exec --no -- byok-agent start --config device.json
 
 ## 软件包
 
-全部 10 个公开包均为 **0.52.0**。
+全部 9 个公开包均为 **0.52.0**。
 
 | 软件包 | 用途 |
 | --- | --- |
 | [`@byok-sdk/client`](packages/client/README.md) | 设备守护进程、`byok-agent` CLI 和运行时适配器 |
 | [`@byok-sdk/server`](packages/server/README.md) | 自托管 Hono 接口和 Host 执行 API |
-| [`@byok-sdk/cloud`](packages/cloud/README.md) | 托管设备 HTTP 处理器和共享协调内核 |
+| [`@byok-sdk/cloud`](packages/cloud/README.md) | 托管设备 HTTP 处理器、共享协调内核与时间线折叠 |
 | [`@byok-sdk/cloud-dataplane`](packages/cloud-dataplane/README.md) | Postgres 存储、R2/S3 对象存储和数据库迁移 |
 | [`@byok-sdk/bot-collaboration`](packages/bot-collaboration/README.md) | K8 Bot 线程、任务委派、例行任务和监控协调 |
 | [`@byok-sdk/watch-worker`](packages/watch-worker/README.md) | 在用户的 Cloudflare 账户中定时检查数值，并记录触发结果 |
-| [`@byok-sdk/ui-runtime`](packages/ui-runtime/README.md) | 无 React 依赖的实时活动时间线视图模型 |
 | [`@byok-sdk/keys`](packages/keys/README.md) | 在设备本地管理模型服务商配置和托管凭证 |
 | [`@byok-sdk/core`](packages/core/README.md) | 租户与设备类型、存储接口和共享基础组件 |
 | [`@byok-sdk/protocol`](packages/protocol/README.md) | 通信协议的消息结构、编解码和版本协商 |
@@ -92,7 +91,6 @@ npm exec --no -- byok-agent start --config device.json
 | 自托管或桌面嵌入 | 在应用中嵌入 `@byok-sdk/server`，设备侧运行 `@byok-sdk/client`。在嵌入式桌面应用（Topology L）中，两者都在设备上运行。状态由 SQLite 持久化，设备通过经认证的 HTTP 长轮询通信。[桌面参考应用](examples/desktop-bot-app/README.md) |
 | 多租户托管（Topology H） | 在 Node.js VPS 上搭配 `@byok-sdk/cloud` 和 `@byok-sdk/cloud-dataplane`，接入 Postgres 和 R2。在 Cloudflare Workers 上，通过 Hyperdrive 使用 `@byok-sdk/cloud-dataplane/runtime` 并关闭查询缓存。Host 负责身份验证和运维。[部署指南](packages/cloud-dataplane/README.md#deployment-compositions) |
 | Bot 编排（K8） | 在协调 Bot 的 `main` 线程中对话，将可并行的工作委派给各执行 Bot 的独立线程。Topology L 的 Host 还可接收用户 Cloudflare Worker 发来的监控触发结果。[Bot 协作](packages/bot-collaboration/README.md) |
-| 实时活动时间线 | 用 `@byok-sdk/ui-runtime` 将带类型的活动事件流汇总为视图模型。Host 负责授权、脱敏、传输和渲染。[时间线示例](examples/live-activity-host/README.md) |
 | 设备本地凭证托管 | 在本地启动器或连接器进程中使用 `@byok-sdk/keys` 管理模型服务商配置，并从设备存储中读取密钥。[Keys 指南](packages/keys/README.md) |
 
 ## 支持的运行时
@@ -130,7 +128,6 @@ npm exec --no -- byok-agent start --config device.json
 | [Host 执行核心](examples/host-execution-core/README.md) | 将 K4 Host 执行核心与 SQLite、真实守护进程组合使用 |
 | [托管 Bot 协作](examples/hosted-bot-collaboration/README.md) | 在 Node.js 和 Postgres 上运行托管 K8 参考实现 |
 | [Workers 上的托管 Bot 协作](examples/hosted-bot-collaboration-worker/README.md) | 用 Wrangler 在本地运行 Worker 组合 |
-| [实时活动 Host](examples/live-activity-host/README.md) | 对活动数据授权和脱敏后在浏览器中展示 |
 | [外部 Bot MCP](examples/byok-mcp-server/README.md) | 组合 Host 侧授权及任务、例行任务、记忆工具 |
 | [Codex 交互 Host](examples/codex-interaction-host/README.md) | 用离线 app-server 测试夹具演示原生交互 |
 | [打包](examples/packaging/README.md) | 打包守护进程并验证外置 Pi sidecar 的边界 |
