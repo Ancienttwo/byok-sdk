@@ -648,8 +648,10 @@ the app's name comes from `brand.productName` (`%{product}`).
   the button as it was. No Toast: the confirmation stays next to the control that caused it.
 - **Pi API keys**: breadcrumb Agents › Pi › API keys with Reload and Add key; the providers list on the left, the
   provider form on the right; the secret rules of ADR-052 D2 option A are unchanged.
-- **Skills**: Library (each skill with its kind, who uses it, status, Remove; hashes and check codes in Technical details)
-  above "Which agents can use them". Statuses: Found / Verified quiet `✓`; Folder missing danger `▲`; Can't be used
+- **Skills** (Tools library): the catalog (search and category chips, no status filter; each card a small category
+  tile, title, publisher, two lines of description and its one action), then Added (each skill with its kind, who uses
+  it, status, Remove; hashes and check codes in Technical details), then one quiet line naming only the AIs that can't
+  use Bot skills yet (none when every AI can). Statuses: Found / Verified quiet `✓`; Folder missing danger `▲`; Can't be used
   danger `✕` (a broken skill blocks the Bots that use it, so it is coloured). There is no Locate action: the library has
   no call to repoint a folder, so a missing folder is removed and added again.
 - **MCP**: master/detail. Toolsets list with status, then the selected toolset's exposure, preapproved tools,
@@ -661,8 +663,11 @@ the app's name comes from `brand.productName` (`%{product}`).
   tools; more: each server's tools under its name), with how many and when (`observedTools`, #2704). It says what the
   servers listed, not whether the toolset is ready, so it never changes the status. Before a task uses the toolset, and
   after its definition changes, it says the list appears once a task uses it.
-- **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never per Bot. One section per connector; Cloudflare holds the usage disclaimer under its title, then the connect card (or
-  the connected Worker with the Editor token, Refresh, Rotate inbox key and Disconnect), Data keys, Cloudflare usage and
+- **Connectors** (ADR-059 D14, owner 2026-12-05): a service is connected once for the device here, never per Bot. The connectors stand one under the other with no list
+  beside a detail pane (settings review 2026-12-10): each is one flat row (mark, name, state line, status badge, the one
+  action that fits now) with what it needs indented below. Cloudflare's row is titled "Cloudflare price alerts"; once
+  connected, Check the connection, Change the alert key and Disconnect sit in its ⋯ menu, and Disconnect asks once more
+  inline (with Open Workers). Below the row: Data keys, Cloudflare usage and
   Events and watches: every Bot's watches, each naming its Bot, with Pause/Resume and a two-step Remove. The page reads
   `watch.view` on entry and on each Host state hint only. The per-Bot switch lives in the Bot's settings (§14a):
   its Tools section's Connectors (`BotConnectorsPanel.tsx`, first section) reads `bot.connectors` when Tools opens and
@@ -671,10 +676,11 @@ the app's name comes from `brand.productName` (`%{product}`).
   the Bot exists first). A connector that is not connected shows "Not connected" and "Connect in Settings" instead of
   a switch, and a switch that is off over existing watches says
   they keep reporting until paused or removed here.
-- **Product account and Use from other apps** (ADR-065 D2, #2692): the account is a row on Connections when the build
-  has one; the MCP server other apps use is Advanced › Use from other apps, listed only when the build has it
-  (`connect.view` is read while Settings shows, and on each Host state hint; a first read that fails shows its error and
-  Retry on Connections). The account card follows the adapter's
+- **Product account and Use from other apps** (ADR-065 D2, #2692): the account is a flat row on Connections, like
+  Cloudflare's, when the build has one (connected: account and since when in its state line, Check again and Sign out in
+  its ⋯ menu); the MCP server other apps use is Advanced › Use from other apps, listed only when the build has it
+  (`connect.view` is read while Settings shows, and on each Host state hint; a read that fails shows its error and Retry
+  on Connections). The account card follows the adapter's
   state: Sign in; while authorizing, the code (large, selectable, Copy), the https link the Host checked (selectable,
   Copy, Open in browser) and the same link as a `QrCode` (kit, black on white in both themes) for a phone, with when the
   code expires and Cancel (owner 2026-12-07: device approval, never a stored token); connected shows the account, the
