@@ -1,0 +1,9 @@
+[
+  {
+    "id": "desktop-host-store-v16",
+    "impact": "breaking",
+    "summary": "The desktop example Host uses SQLite schema 16 for Google account and Drive artifact metadata. Existing schema 15 desktop stores are refused unchanged and need Start fresh.",
+    "migration": "docs/releases/next/3058.md#desktop-host-store-schema-16-3058",
+    "items": ["behavior:desktop-host-store-v16"]
+  }
+]
