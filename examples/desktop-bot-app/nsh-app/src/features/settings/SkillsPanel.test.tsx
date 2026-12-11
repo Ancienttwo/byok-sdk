@@ -136,13 +136,10 @@ describe("SkillsPanel (#2562 S3, #2700)", () => {
     }
   });
 
-  test("the agents section shows the capability it is given, whatever the agent's name", async () => {
+  test("one line names the AIs that can't use Bot skills, whatever their names, and none that can", async () => {
     const app = await launch("loading");
-    expect(app.shows("text:Claude, Codex and Antigravity also use skills you installed yourself.")).toBe(true);
-    expect(app.shows(`id:skills-agents >> text:${en["skills.agentsTitle"]}`)).toBe(true);
-    expect(app.shows("id:skills-agent-claude >> text:Claude Code")).toBe(true);
-    expect(app.shows("id:skills-agent-claude >> text:Not yet")).toBe(true);
-    expect(app.shows("id:skills-agent-other >> text:Yes")).toBe(true);
+    expect(app.shows("text:Claude Code can’t use these skills yet.")).toBe(true);
+    expect(app.shows("text:Other agent")).toBe(false);
   });
 
   test("Remove names the row's entry, and the dialog shows the entry it was opened with, not the later row", async () => {

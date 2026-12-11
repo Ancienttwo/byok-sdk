@@ -551,7 +551,7 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.layout("id:tools-catalog-featured-grid")!.width <= app.layout("id:settings-scroll")!.width).toBe(true);
   });
 
-  test("the catalog shows Featured and New, filters by status, search and kind, and Add puts a tool in the library", async () => {
+  test("the catalog shows Featured and New, filters by search and kind, and Add puts a tool in the library", async () => {
     const calls: Call[] = [];
     let entries = [
       catalogEntry("pdf", "docs", { publisher: "anthropic", featured: true }),
@@ -574,18 +574,12 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(app.shows("id:tools-catalog-new >> id:tools-catalog-email-reply")).toBe(true);
     expect(app.shows("id:tools-catalog-new >> id:tools-catalog-pdf")).toBe(false);
     expect(app.shows("id:tools-catalog-theme-factory")).toBe(false);
-    expect(app.shows("id:tools-catalog-filter-added >> text:Added · 1")).toBe(true);
-
-    await app.press("id:tools-catalog-filter-notAdded");
+    await app.press("id:tools-catalog-category-design");
     await app.waitFor("id:tools-catalog-results");
     expect(app.shows("id:tools-catalog-theme-factory")).toBe(true);
     expect(app.shows("id:tools-catalog-weekly-report")).toBe(false);
-    expect(app.shows("id:tools-catalog-results >> text:3 found")).toBe(true);
-
-    await app.press("id:tools-catalog-category-design");
     expect(app.shows("id:tools-catalog-results >> text:1 found")).toBe(true);
     await app.press("id:tools-catalog-category-design");
-    await app.press("id:tools-catalog-filter-all");
     await app.type("id:tools-catalog-search", "reply");
     await app.waitUntil(() => app.shows("id:tools-catalog-results >> text:1 found"));
     expect(app.shows("id:tools-catalog-email-reply")).toBe(true);
@@ -601,7 +595,6 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     await app.waitFor("id:tools-catalog-email-reply-added");
     expect(calls.filter((call) => call.method === "tools.add").map((call) => call.params)).toEqual([{ id: "email-reply" }]);
     await app.waitUntil(() => count(calls, "settings.skills") > skillReads);
-    expect(app.shows("id:tools-catalog-filter-added >> text:Added · 2")).toBe(true);
   });
 
   test("removing a catalog skill from the library reads the catalog again, so its card can be added again", async () => {
@@ -838,8 +831,8 @@ describe("SettingsScreen (#2461 Slice 5)", () => {
     expect(count(calls, "settings.reloadSkills")).toBe(1);
 
     const { en } = skillsTranslations;
-    expect(app.shows(`id:skills-agent-pi >> text:${en["skills.agentSupported"]}`)).toBe(true);
-    expect(app.shows(`id:skills-agent-codex >> text:${en["skills.agentUnsupported"]}`)).toBe(true);
+    // Only the AIs that can't use Bot skills are named, in one line.
+    expect(app.shows(`text:${en["skills.agentsCant"].replace("%{names}", "Codex")}`)).toBe(true);
   });
 
   test("the switch and the AI picker save the moment they change; the models come from the shared board.view", async () => {

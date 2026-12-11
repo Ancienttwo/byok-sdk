@@ -135,7 +135,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
       }),
     );
     await app.waitFor("id:watches-connect");
-    expect(app.shows("text:Cloudflare (price alerts)")).toBe(true);
+    expect(app.shows("text:Cloudflare price alerts")).toBe(true);
     expect(app.shows("id:watches-account")).toBe(false);
     calls.length = 0;
     await app.press("id:watches-connect");
@@ -249,6 +249,33 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
       { method: "watch.setState", params: { watchId: "w-1", state: "paused" } },
       { method: "watch.setState", params: { watchId: "w-1", state: "removed" } },
     ]);
+  });
+
+  test("Check, Change the alert key and Disconnect sit in the row's ⋯ menu; Disconnect asks once more", async () => {
+    const calls: Call[] = [];
+    let current = view({ connection: CONNECTED, auth: SIGNED_IN });
+    const app = await openConnectors(
+      watchShell(calls, () => current, (method) => {
+        if (method === "watch.disconnect") current = view({ auth: SIGNED_IN });
+        return null;
+      }),
+    );
+    await app.waitFor("id:watches-more");
+    expect(app.shows("id:watches-disconnect")).toBe(false);
+    await app.press("id:watches-more");
+    await app.press("id:watches-rotate");
+    await app.waitUntil(() => sent(calls, "watch.rotateInboxKey").length === 1);
+    await app.press("id:watches-more");
+    await app.press("id:watches-disconnect");
+    await app.waitFor("id:watches-disconnect-detail");
+    expect(sent(calls, "watch.disconnect")).toEqual([]);
+    await app.press("id:watches-disconnect-cancel");
+    await app.waitFor("id:watches-disconnect-detail", { state: "gone" });
+    await app.press("id:watches-more");
+    await app.press("id:watches-disconnect");
+    await app.press("id:watches-disconnect-confirm");
+    await app.waitFor("id:watches-connect");
+    expect(sent(calls, "watch.disconnect").length).toBe(1);
   });
 
   test("an unfinished connect names the Worker that may exist, and only the owner's clear ends it", async () => {
@@ -368,6 +395,7 @@ describe("Settings › Connectors › Cloudflare (#2715, ADR-059 D9, D10, D14)",
     expect(app.shows("id:watches-upgrade-impact-w-recover >> text:Recovers")).toBe(true);
     expect(app.shows("id:watches-upgrade-impact-w-recover >> text:Holiday table is renewed; checking will resume after updating.")).toBe(true);
 
+    await app.press("id:watches-more");
     await app.press("id:watches-refresh");
     await app.waitFor("id:watches-upgrade-impact-none");
     expect(app.shows("id:watches-upgrade-impact")).toBe(false);
@@ -454,7 +482,7 @@ describe("Edit Bot › Tools › Connectors (ADR-059 D14)", () => {
       }),
     );
     await app.waitFor("id:conv-connector-cloudflare-switch");
-    expect(app.shows("text:Cloudflare (price alerts)")).toBe(true);
+    expect(app.shows("text:Cloudflare price alerts")).toBe(true);
     expect(calls.filter((call) => call.method === "bot.connectors")).toEqual([{ method: "bot.connectors", params: { botId: BOT.id } }]);
     expect(app.accessibility("id:conv-connector-cloudflare-switch")?.checked).toBe("false");
     expect(app.shows("text:Its 2 watches keep reporting. Pause or remove them in Settings › Connectors.")).toBe(true);
@@ -522,7 +550,7 @@ describe("Edit Bot › Tools › Connectors (ADR-059 D14)", () => {
   });
 });
 
-describe("Settings › Connections: a list of connectors beside the chosen one's pane (#2993)", () => {
+describe("Settings › Connections: the connectors one under the other, each a flat row (#2993, settings review)", () => {
   const CONNECT = {
     account: { label: "Acme", status: { state: "connected", accountLabel: "kito", pairedAt: "2026-12-09T00:00:00Z", relayState: "connected" } },
     inboundMcp: {
@@ -542,40 +570,23 @@ describe("Settings › Connections: a list of connectors beside the chosen one's
       return null;
     });
 
-  test("one connector's error stays in its own pane, collapsed to a line, and every other connector is one click away", async () => {
+  test("Cloudflare and the product account sit on one page; Cloudflare's error is one line under its own row", async () => {
     const app = await openConnectors(shell([]));
-    await app.waitFor("id:connections-account");
-    expect(app.accessibility("id:connections-cloudflare")?.label).toBe("Cloudflare, Something went wrong");
-    expect(app.accessibility("id:connections-account")?.label).toBe("Acme account, Connected");
+    await app.waitFor("id:connect-account");
+    expect(app.shows("id:watches-cloudflare")).toBe(true);
     // The MCP server for other apps is no connection: it lives in Advanced › Use from other apps.
-    expect(app.shows("id:connections-apps")).toBe(false);
+    expect(app.shows("id:connect-mcp")).toBe(false);
 
-    // The first connector is shown; its error is one line until Details.
     await app.waitFor("id:watches-error");
     expect(app.shows("id:watches-error >> text:cloudflare_api_error: No Cloudflare dev-server is installed in this project.")).toBe(true);
     expect(app.texts().some((text) => text.includes("@cloudflare/vite-plugin"))).toBe(false);
     await app.press("id:watches-error-details");
     expect(app.texts().some((text) => text.includes("@cloudflare/vite-plugin"))).toBe(true);
-
-    await app.press("id:connections-account");
-    await app.waitFor("id:connections-detail-account");
-    expect(app.shows("id:connect-account")).toBe(true);
-    expect(app.shows("id:watches-error")).toBe(false);
-    expect(app.shows("id:connect-mcp")).toBe(false);
+    // The account below is not touched by Cloudflare's error.
+    expect(app.shows("id:connect-account-error")).toBe(false);
 
     await app.press("id:settings-nav-apps");
     await app.waitFor("id:connect-mcp");
     expect(app.shows("id:connect-account")).toBe(false);
-  });
-
-  test("a narrow window shows the list as a select above the pane", async () => {
-    const app = await openConnectors(shell([]));
-    await app.waitFor("id:connections-list");
-    await app.setViewport(820, 900);
-    await app.waitFor("id:connections-select");
-    expect(app.shows("id:connections-list")).toBe(false);
-    await app.press("id:connections-select");
-    await app.press("role:option[Acme account · Connected]");
-    await app.waitFor("id:connect-account");
   });
 });

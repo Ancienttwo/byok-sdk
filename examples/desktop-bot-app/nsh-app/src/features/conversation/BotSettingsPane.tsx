@@ -6,7 +6,7 @@ import type { BotView } from "../../../../src/host/conversation/view.ts";
 import { t } from "../../i18n.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
-  archiveBot, botSettingsSection, closeBotSettings, hostReady, openConnection, openMcpSettings, openSettings, readBotAutonomy,
+  archiveBot, botSettingsSection, closeBotSettings, hostReady, openMcpSettings, openSettings, readBotAutonomy,
   readBotConnectors, readDevice, readSkills, readToolsets, saveBot, setBotAutonomy, setBotConnector, setBotSettingsSection,
   type BotSettingsSection,
 } from "../../store.ts";
@@ -413,7 +413,7 @@ export function BotSettingsPane(props: { bot: BotView; models: readonly ModelCho
               disabled={state().kind === "saving"}
               onToggle={toggleConnector}
               onRetry={() => connectors.refetch()}
-              onManage={() => openConnection("cloudflare")}
+              onManage={() => openSettings("connectors")}
             />
             <BotToolsPanel
               registry={toolsets()}

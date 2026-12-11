@@ -126,7 +126,7 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     await app.waitUntil(() => calls.some((call) => call.method === "connect.view"));
     await app.press("id:settings-nav-connectors");
     await app.waitFor("id:settings-page-connectors");
-    expect(app.shows("id:connections-account")).toBe(false);
+    expect(app.shows("id:connect-account")).toBe(false);
     expect(app.shows("id:settings-nav-apps")).toBe(false);
     await app.press("id:settings-nav-permissions");
     await app.waitFor("id:permissions-local");
@@ -215,10 +215,13 @@ describe("Settings › Connect apps, Usage, Permissions (ADR-065 Slice 4, #2692)
     );
     await app.waitFor("id:connect-account-connected");
     expect(app.shows("id:connect-account-relay >> text:Reconnecting")).toBe(true);
+    expect(app.shows("text:/^me@acme · Connected since /")).toBe(true);
     app.onDialog(() => "Cancel");
+    await app.press("id:connect-account-more");
     await app.press("id:connect-account-sign-out");
     expect(sent(calls, "connect.")).toEqual([]);
     app.onDialog(() => "Sign out");
+    await app.press("id:connect-account-more");
     await app.press("id:connect-account-sign-out");
     await app.waitUntil(() => sent(calls, "connect.").length === 1);
     expect(sent(calls, "connect.")).toEqual([{ method: "connect.accountUnpair", params: null }]);

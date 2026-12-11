@@ -7,7 +7,7 @@ import type { BotProfile } from "../../../../src/host/store/types.ts";
 import { bridgeErrorText, errorText } from "../../statusCopy.ts";
 import {
   hostReady, openMcpSettings, readBotConnectors, readDevice, readSkills, readToolsets, saveBot,
-  openConnection, openSettings, setBotAutonomy, setBotConnector,
+  openSettings, setBotAutonomy, setBotConnector,
 } from "../../store.ts";
 import type { BotConnectorView } from "../../../../src/bridge/domains/bot.ts";
 import { runtimeSignInNote } from "../settings/runtimeStatus.ts";
@@ -422,7 +422,7 @@ export function ProfileEditor(props: ProfileEditorProps) {
               disabled={command.busy()}
               onToggle={toggleConnector}
               onRetry={refreshConnectors}
-              onManage={() => leave(() => openConnection("cloudflare"))}
+              onManage={() => leave(() => openSettings("connectors"))}
             />
             <BotToolsPanel
               registry={toolsets()}
