@@ -1,15 +1,21 @@
 import { View, type JSX } from "nsh";
 import { TitleBarRow, type TitleBarEdges } from "../../components/index.ts";
 import { drawsOwnTitleBar } from "../../desktop.ts";
-import { inspectorShown } from "../../store.ts";
+import { inspectorShown, sidebarHidden } from "../../store.ts";
 import { cn } from "../../ui/index.ts";
 
 /** The shell's columns, left to right (DESIGN.md §16): the sidebar, the page and the inspector when it shows. */
 export type ShellColumn = "sidebar" | "page" | "inspector";
 
-/** The window edges a column reaches: the sidebar the left, the inspector the right, the page the right while no inspector shows. */
+/**
+ * The window edges a column reaches: the sidebar the left, the inspector the right, the page the left while the sidebar
+ * is folded away and the right while no inspector shows.
+ */
 export function columnEdges(column: ShellColumn): TitleBarEdges {
-  return { left: column === "sidebar", right: column === "inspector" || (column === "page" && !inspectorShown()) };
+  return {
+    left: column === "sidebar" || (column === "page" && sidebarHidden()),
+    right: column === "inspector" || (column === "page" && !inspectorShown()),
+  };
 }
 
 /**

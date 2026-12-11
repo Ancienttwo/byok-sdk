@@ -7,7 +7,6 @@ import {
   archiveBot,
   archiveConfirm,
   botSheet,
-  botModelLabel,
   clearSelectedContext,
   closeArchiveConfirm,
   closeBotSheet,
@@ -34,6 +33,7 @@ import { ArchiveBotDialog } from "./ArchiveBotDialog.tsx";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { ThreadChat } from "./ThreadChat.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
+import { SidebarToggle } from "../shell/SidebarToggle.tsx";
 import { NewThreadDialog } from "../threads/NewThread.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
 import {
@@ -178,12 +178,22 @@ function ConversationHeader() {
   };
   return (
     <View class="shrink-0">
-      <ColumnHeader testID="conv-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-5 pr-2.5">
+      <ColumnHeader testID="conv-header" column="page" class="h-13 flex-row items-center justify-between gap-3 pl-2.5 pr-2.5">
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
+          <SidebarToggle />
           <Text role="header" accessibilityLevel={1} class="min-w-0 shrink line-clamp-1 text-sm font-medium text-foreground">
             {selectedBot()?.name ?? ""}
           </Text>
-          <Badge variant="secondary" testID="conv-header-agent">{selectedBot() ? botModelLabel(selectedBot()!) : ""}</Badge>
+          <If when={selectedBot()?.role}>
+            {(role) => (
+              // The badge aligns itself to the top of its box: its own box centres it on the name.
+              <View class="min-w-0 shrink">
+                <Badge variant="secondary" testID="conv-header-role" class="max-w-60">
+                  <Text class="text-xs font-medium leading-snug text-secondary-foreground line-clamp-1">{role()}</Text>
+                </Badge>
+              </View>
+            )}
+          </If>
           <View accessibilityLiveRegion="polite">
             <If when={selectedBot()?.activity}>{(activity) => <ActivityPill bot={selectedBot()!} activity={activity()} />}</If>
           </View>

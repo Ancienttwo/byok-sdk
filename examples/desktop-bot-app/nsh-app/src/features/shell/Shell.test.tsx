@@ -148,7 +148,9 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.accessibility("id:shell-all")?.selected).toBe(true);
     expect(app.accessibility("id:conv-bot-bot-a")?.selected).toBe(false);
     expect(app.shows("id:conv-bot-bot-b")).toBe(true);
-    expect(app.shows("text:ZAI GLM-4.7")).toBe(true);
+    // A Bot shows its role, never which AI runs it: that stays in its settings (owner 2026-12-11).
+    expect(app.shows("id:conv-bot-bot-b >> text:Reviews")).toBe(true);
+    expect(app.shows("text:ZAI GLM-4.7")).toBe(false);
     expect(app.shows("id:settings-section")).toBe(false);
     expect(app.shows("id:keys-screen")).toBe(false);
     expect(app.shows("id:inspector")).toBe(false);
@@ -162,13 +164,12 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.press("id:conv-bot-bot-b");
     expect(app.accessibility("id:conv-bot-bot-b")?.selected).toBe(true);
-    await app.waitFor("id:conv-header-agent");
-    expect(app.shows("text:Reviewer")).toBe(true);
+    await app.waitFor("id:conv-header-role >> text:Reviews");
     // One store-owned board.view load per Bot selection: nothing else in the shell reads it.
     await app.waitUntil(() => calls.some((call) => call.method === "board.view" && call.params?.botId === "bot-b"));
   });
 
-  test("each Bot row previews its latest row with its time, or names its agent while it has none (#2698 D1)", async () => {
+  test("each Bot row previews its latest row with its time, or names its role while it has none (#2698 D1)", async () => {
     const calls: { method: string; params: any }[] = [];
     const now = Date.now();
     const bots = [
@@ -182,7 +183,7 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     expect(app.shows("id:conv-bot-bot-a >> text:Draft ready.")).toBe(true);
     expect(app.shows("id:conv-bot-bot-b >> text:You: Check this")).toBe(true);
     expect(app.shows("id:conv-bot-bot-c >> text:Context cleared")).toBe(true);
-    expect(app.shows("id:conv-bot-bot-d >> text:claude")).toBe(true);
+    expect(app.shows("id:conv-bot-bot-d >> text:Writes")).toBe(true);
     expect(app.shows("id:conv-bot-bot-a-time")).toBe(true);
     expect(app.shows("id:conv-bot-bot-d-time")).toBe(false);
   });
@@ -345,6 +346,51 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
     await app.waitFor("id:settings-page-general");
   });
 
+  test("the page header's sidebar button folds the whole sidebar away and brings it back; Settings and Find Bot keep it (owner 2026-12-11)", async () => {
+    const calls: { method: string; params: any }[] = [];
+    const LIGHTS = 78;
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1280,
+      height: 820,
+      modules: { ...botShell(calls), "nsh/desktop": { titleBar: { height: 52, left: LIGHTS, right: 0 } } },
+    });
+    await app.waitFor("id:conv-bot-bot-a");
+    await app.press("id:conv-bot-bot-a");
+    await app.waitFor("id:conv-header");
+    const toggle = app.layout("id:sidebar-toggle")!;
+    const name = app.layout("id:conv-header >> text:Writer")!;
+    // First in the header, before the Bot's name.
+    expect(toggle.x).toBeLessThan(name.x);
+    expect(app.accessibility("id:sidebar-toggle")?.label).toBe("Hide sidebar");
+    expect(app.layout("id:main-pane")!.x).toBeGreaterThan(0);
+
+    await app.press("id:sidebar-toggle");
+    await app.waitUntil(() => !app.shows("id:conv-bot-bot-a"));
+    expect(app.layout("id:main-pane")!.x).toBe(0);
+    expect(app.accessibility("id:sidebar-toggle")?.label).toBe("Show sidebar");
+    // The page now reaches the window's left edge: its header keeps clear of the traffic lights.
+    expect(app.layout("id:sidebar-toggle")!.x).toBeGreaterThanOrEqual(LIGHTS);
+
+    // The overview keeps the button, so the sidebar can always come back.
+    await app.keyboard.press("mod+0");
+    await app.waitFor("id:board-header >> id:sidebar-toggle");
+    await app.press("id:sidebar-toggle");
+    await app.waitFor("id:conv-bot-bot-a");
+
+    // Find Bot brings a folded sidebar back for its search field; Settings always shows its navigation.
+    await app.press("id:sidebar-toggle");
+    await app.waitUntil(() => !app.shows("id:conv-bot-bot-a"));
+    await app.keyboard.press("mod+f");
+    await app.waitFor("id:conv-bot-bot-a");
+    await app.press("id:sidebar-toggle");
+    await app.waitUntil(() => !app.shows("id:conv-bot-bot-a"));
+    await app.keyboard.press("mod+,");
+    await app.waitFor("id:settings-section");
+    expect(app.layout("id:main-pane")!.x).toBeGreaterThan(0);
+    expect(app.shows("id:sidebar-toggle")).toBe(false);
+  });
+
   test("the inspector is closed by default, toggles with its button and mod+alt+i, and switches tabs with mod+alt+1..3", async () => {
     const calls: { method: string; params: any }[] = [];
     const app = await open("../../../App.tsx", { platform: "macos", width: 1280, height: 820, modules: botShell(calls) });
@@ -372,8 +418,9 @@ describe("BYOK NSH shell: Bot list, conversation, inspector, settings mode (#269
 
     await app.keyboard.press("mod+alt+2");
     await app.waitFor("id:inspector-library-tab");
-    // Library is the Bot's page: its name over its artifacts, no settings (role, persona, switches), no sub-tabs.
-    expect(app.shows("text:Writes")).toBe(false);
+    // Library is the Bot's page: its name and role over its artifacts, no settings (persona, switches), no sub-tabs.
+    expect(app.shows("id:inspector-library-tab >> text:Writes")).toBe(true);
+    expect(app.shows("text:Short.")).toBe(false);
     expect(app.shows("id:inspector-autonomy-switch")).toBe(false);
     await app.waitFor("id:inspector-library");
     await app.waitUntil(() => since().some((call) => call.method === "bot.library"));
