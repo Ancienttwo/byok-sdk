@@ -267,7 +267,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H store on real Postgres (#793 D2a)
     expect(state.audit.slice(-lines.length)).toEqual(lines);
     expect(Object.keys(state.questions)).toEqual(['q1', ...ids]);
     // The dump, which the "writes nothing" checks compare, lists the entries in position order too.
-    const entries = (JSON.parse(await store().dump(scope)) as string[][][])[4]!.filter(row => row[0] === 'audit').map(row => Number(row[2]));
+    const entries = (JSON.parse(await store().dump(scope)) as string[][][])[4]!.filter(row => row[0] === 'audit').map(row => Number(row[1]));
     expect(entries).toEqual(entries.map((_, i) => i));
   });
 

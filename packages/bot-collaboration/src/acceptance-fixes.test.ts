@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { BOT_TURN_OUTCOME_CONTRACT, validateResultOutcome } from '@byok-sdk/protocol';
 import { hash } from '@byok-sdk/server/execution-core';
 import { openTeam, seedBots, updateBotInLedger, type TestTeam } from './__tests__/team.test-support';
 import { projectionRequestId } from './team';
@@ -65,6 +64,7 @@ it('keeps real outcome refusals private to their originating Bot', async () => {
 });
 
 it('offers the team note to the owner Main Bot', async () => {
+  await setup();
   const ordinary = await host().input('main-ordinary', 'Manage through my own conversation', { threadId: host().mainThreadId() });
   const ordinaryKeys = Object.keys(host().snapshot().schemas[ordinary]!.properties!);
   expect(ordinaryKeys).toEqual(expect.arrayContaining(['team_note']));
