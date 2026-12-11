@@ -98,7 +98,7 @@ impl KeepAwake {
 }
 
 /// Default client identifier passed to OS sleep inhibitors for active Host supervision.
-pub const DEFAULT_KEEP_AWAKE_WHO: &str = "byok-desktop-bots";
+pub const DEFAULT_KEEP_AWAKE_WHO: &str = crate::PRODUCT_ID;
 
 /// Default reason string passed to OS sleep inhibitors for active Host supervision.
 pub const DEFAULT_KEEP_AWAKE_REASON: &str = "Host has active work";

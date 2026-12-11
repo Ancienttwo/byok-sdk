@@ -928,7 +928,7 @@ export function selectImpact(paths, context = {}) {
       continue;
     }
     if (dir === 'examples/desktop-bot-app'
-      && /^native\/byok-shell\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|(?:src|tests)\/.+\.rs)$/.test(relative)) {
+      && /^native\/byok-shell\/(?:Cargo\.(?:toml|lock)|rust-toolchain\.toml|build\.rs|(?:src|tests)\/.+\.rs)$/.test(relative)) {
       dirs.add(dir); continue;
     }
     // #2788: the nsh-kline nshm, moved to fin-ui in #2927; its deleted paths still select the desktop example.

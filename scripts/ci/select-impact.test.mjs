@@ -424,11 +424,11 @@ test('a platform family is selected only by a path it owns', () => {
     assert.ok(selectImpact([`examples/desktop-bot-app/${path}`]).families.includes('desktop'), path);
   }
   // #2457 / #2460 Slice 0: the reviewed Rust shell crate files select the desktop example; unmapped native paths still throw.
-  for (const path of ['native/byok-shell/Cargo.toml', 'native/byok-shell/Cargo.lock', 'native/byok-shell/rust-toolchain.toml', 'native/byok-shell/src/lib.rs', 'native/byok-shell/src/contract.rs', 'native/byok-shell/tests/contract.rs']) {
+  for (const path of ['native/byok-shell/Cargo.toml', 'native/byok-shell/Cargo.lock', 'native/byok-shell/rust-toolchain.toml', 'native/byok-shell/build.rs', 'native/byok-shell/src/lib.rs', 'native/byok-shell/src/contract.rs', 'native/byok-shell/tests/contract.rs']) {
     const impact = selectImpact([`examples/desktop-bot-app/${path}`]);
     assert.ok(impact.families.includes('desktop') && impact.dirs.includes('examples/desktop-bot-app'), path);
   }
-  for (const path of ['examples/desktop-bot-app/native/other/x.rs', 'examples/desktop-bot-app/native/byok-shell/build.rs']) {
+  for (const path of ['examples/desktop-bot-app/native/other/x.rs', 'examples/desktop-bot-app/native/byok-shell/other.rs']) {
     assert.throws(() => selectImpact([path]), /mapping/i, path);
   }
   // #2788: the nsh-kline nshm crate selects the desktop example; a build script stays unmapped.
