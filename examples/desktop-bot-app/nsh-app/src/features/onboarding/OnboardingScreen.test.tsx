@@ -5,6 +5,7 @@ import type { ModelChoice, RolePreset } from "../../../../src/host/conversation/
 import type { BoardView } from "../../../../src/host/conversation/types.ts";
 import type { BotView } from "../../../../src/host/conversation/view.ts";
 import type { DeviceView, RuntimeView } from "../../../../src/host/settings/types.ts";
+import type { ProviderModelView, ProvidersView } from "../../../../src/bridge/domains/settings.ts";
 import { BUSY_REREAD_MS } from "../../store.ts";
 import { mainThread } from "../threads/testkit.ts";
 
@@ -41,6 +42,7 @@ function onboardingShell(
     saveBot?: (profile: any) => unknown;
     connect?: () => ConnectView;
     onConnectCall?: (method: string, params: any) => unknown;
+    providers?: ProvidersView;
   },
 ) {
   return {
@@ -56,6 +58,8 @@ function onboardingShell(
         if (method === "board.view") return options.view(params);
         if (method === "settings.device") return options.device(params);
         if (method === "bot.save") return options.saveBot ? options.saveBot(params) : null;
+        if (method === "settings.providers") return options.providers ?? null;
+        if (method === "settings.setProviders") return options.providers ? { ...options.providers, configuration: params.configuration } : null;
         if (method === "connect.view") return options.connect ? options.connect() : { account: null, inboundMcp: null };
         if (method.startsWith("connect.") && options.onConnectCall) return options.onConnectCall(method, params);
         if (method === "bot.library") return { botId: params?.botId, threads: [] };
@@ -106,9 +110,12 @@ describe("OnboardingScreen (#2547)", () => {
 
     await app.waitFor("id:onboarding-cli-claude");
     expect(app.shows("text:Choose where your Bots run")).toBe(true);
-    expect(app.accessibility("id:onboarding-agents")?.role).toBe("radiogroup");
-    expect(app.accessibility("id:onboarding-cli-claude")?.role).toBe("radio");
+    expect(app.accessibility("id:onboarding-agents")?.role).toBe("list");
+    expect(app.accessibility("id:onboarding-cli-claude")?.role).toBe("checkbox");
     expect(app.accessibility("id:onboarding-cli-claude")?.checked).toBe("true");
+    // The only ticked agent is the default; nothing to switch to.
+    expect(app.shows("id:onboarding-cli-claude-is-default")).toBe(true);
+    expect(app.shows("id:onboarding-cli-claude-default")).toBe(false);
     expect(app.accessibility("id:onboarding-cli-claude-status")?.label).toBe("signed in");
     expect(app.shows("text:Version 2.1.0")).toBe(true);
     // The primary button names the choice.
@@ -150,7 +157,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(boardViews.some((call) => call.params?.botId === savePayloads[0].id)).toBe(true);
   });
 
-  test("signed-out CLI is a disabled radio with its status glyph and label (no sign-in command); Check again enables Continue", async () => {
+  test("signed-out CLI is a disabled checkbox with its status glyph and label (no sign-in command); Check again enables Continue", async () => {
     const calls: Call[] = [];
     const savedBots: BotView[] = [];
     let signedIn = false;
@@ -255,7 +262,7 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.shows("text:Not on this computer: Claude Code.")).toBe(true);
   });
 
-  test("zero selectable CLIs disables Continue; choosing Pi with your own key names it and continues to Keys", async () => {
+  test("zero selectable CLIs disables Continue; Pi with your own key opens Keys and import opens AI accounts", async () => {
     const calls: Call[] = [];
 
     const app = await open("../../../App.tsx", {
@@ -277,17 +284,110 @@ describe("OnboardingScreen (#2547)", () => {
     expect(app.enabled("id:onboarding-cli-claude")).toBe(false);
     expect(app.enabled("id:onboarding-pi-key")).toBe(true);
 
-    await app.press("id:onboarding-pi-key");
-    expect(app.accessibility("id:onboarding-pi-key")?.checked).toBe("true");
-    expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Pi");
-    expect(app.enabled("id:onboarding-continue")).toBe(true);
-    expect(count(calls, "bot.save")).toBe(0);
+    expect(app.enabled("id:onboarding-import")).toBe(true);
+    expect(app.accessibility("id:onboarding-pi-key")?.role).toBe("button");
 
-    await app.press("id:onboarding-continue");
+    await app.press("id:onboarding-pi-key");
     await app.waitFor("id:onboarding-screen", { state: "gone" });
+    expect(count(calls, "bot.save")).toBe(0);
     await app.waitFor("id:keys-screen");
     expect(app.shows("id:settings-page-agents-pi")).toBe(true);
     expect(app.accessibility("id:settings-nav-agents")?.selected).toBe(true);
+  });
+
+  test("several ready agents start ticked; Make default moves the default, and an unticked agent is switched off before the Bots save", async () => {
+    const calls: Call[] = [];
+    const savedBots: BotView[] = [];
+    const providerModel = (id: string, label: string): ProviderModelView => ({
+      id,
+      label,
+      runtime: id.split(":")[0]!,
+      executor: true,
+      effort: false,
+      keyProfile: false,
+      admitted: true,
+      effective: { status: "classified", baseSource: "sdk", routes: [], capabilities: [], enabled: true, unavailable: false },
+    });
+    const providers: ProvidersView = {
+      deviceId: "dev-1",
+      configuration: { overlays: { "codex:gpt": { priority: 2 } } },
+      models: [providerModel("claude:opus", "Claude Opus"), providerModel("claude:sonnet", "Claude Sonnet"), providerModel("codex:gpt", "Codex")],
+      exhausted: [],
+    };
+
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      modules: onboardingShell(calls, {
+        view: () => ({ bots: savedBots, roles: ROLES, models: CATALOG_MODELS, groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac" }),
+        device: () =>
+          makeDevice([
+            { id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true },
+            { id: "codex", present: true, outcome: "available", version: "0.9.0", verdict: "allow", authPresent: true },
+          ]),
+        saveBot: (profile) => {
+          savedBots.push({ ...profile, archived: false, state: "idle", pendingApprovals: 0, mainThreadId: `main:${profile.id}` });
+          return null;
+        },
+        providers,
+      }),
+    });
+
+    await app.waitFor("id:onboarding-cli-codex");
+    expect(app.accessibility("id:onboarding-cli-claude")?.checked).toBe("true");
+    expect(app.accessibility("id:onboarding-cli-codex")?.checked).toBe("true");
+    expect(app.shows("id:onboarding-cli-claude-is-default")).toBe(true);
+    expect(app.shows("id:onboarding-cli-codex-default")).toBe(true);
+    expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Claude Code");
+
+    await app.press("id:onboarding-cli-codex-default");
+    await app.waitFor("id:onboarding-cli-codex-is-default");
+    expect(app.shows("id:onboarding-cli-claude-default")).toBe(true);
+    expect(app.accessibility("id:onboarding-continue")?.name).toBe("Continue with Codex");
+
+    // Unticking the default hands the default to the other ticked agent; unticking both leaves nothing to continue with.
+    await app.press("id:onboarding-cli-codex");
+    await app.waitUntil(() => app.accessibility("id:onboarding-cli-codex")?.checked === "false");
+    expect(app.shows("id:onboarding-cli-claude-is-default")).toBe(true);
+    expect(app.shows("id:onboarding-cli-codex-default")).toBe(false);
+    await app.press("id:onboarding-cli-claude");
+    await app.waitUntil(() => app.accessibility("id:onboarding-continue")?.name === "Continue");
+    expect(app.enabled("id:onboarding-continue")).toBe(false);
+    await app.press("id:onboarding-cli-claude");
+    await app.waitUntil(() => app.enabled("id:onboarding-continue"));
+    expect(count(calls, "settings.setProviders")).toBe(0);
+
+    await app.press("id:onboarding-continue");
+    await app.waitFor("id:conversation-section");
+    const writes = calls.filter((call) => call.method === "settings.setProviders");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.params.configuration).toEqual({ overlays: { "codex:gpt": { priority: 2, enabled: false } } });
+    const saveIndex = calls.findIndex((call) => call.method === "bot.save");
+    expect(calls.findIndex((call) => call.method === "settings.setProviders")).toBeLessThan(saveIndex);
+    expect(calls[saveIndex]?.params.model).toBe("claude");
+  });
+
+  test("import from cc-switch or Magpie leaves first run for Settings › AI accounts without creating Bots", async () => {
+    const calls: Call[] = [];
+    const app = await open("../../../App.tsx", {
+      platform: "macos",
+      width: 1200,
+      height: 860,
+      modules: onboardingShell(calls, {
+        view: () => ({ bots: [], roles: ROLES, models: CATALOG_MODELS, groups: [], needsYou: 0, busy: false, deviceName: "Studio Mac" }),
+        device: () => makeDevice([{ id: "claude", present: true, outcome: "available", version: "2.1.0", verdict: "allow", authPresent: true }]),
+      }),
+    });
+
+    await app.waitFor("id:onboarding-import");
+    expect(app.shows("text:Other ways to start")).toBe(true);
+    await app.press("id:onboarding-import");
+    await app.waitFor("id:onboarding-screen", { state: "gone" });
+    await app.waitFor("id:settings-page-agents");
+    expect(app.accessibility("id:settings-nav-agents")?.selected).toBe(true);
+    expect(count(calls, "bot.save")).toBe(0);
+    expect(count(calls, "settings.setProviders")).toBe(0);
   });
 
   test("never shows onboarding or calls settings.device when a Bot (even archived) or a Pi key profile exists", async () => {

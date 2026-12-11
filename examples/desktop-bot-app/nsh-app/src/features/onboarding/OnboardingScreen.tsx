@@ -4,10 +4,13 @@ import { batch, cleanup, computed, resource, signal, Text, View } from "nsh";
 import type { ModelChoice } from "../../../../src/host/conversation/catalog.ts";
 import type { RuntimeView } from "../../../../src/host/settings/types.ts";
 import type { BotProfile } from "../../../../src/host/store/types.ts";
+import { bridge } from "../../bridge.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   boardView,
   connectView,
+  providersView,
+  saveProviders,
   dismissOnboarding,
   hostReady,
   openBots,
@@ -23,7 +26,8 @@ import { choiceAvailability } from "../conversation/availability.ts";
 import { createCommand } from "../conversation/command.ts";
 import { AccountSection } from "../settings/AccountSection.tsx";
 import { runtimeDisplayName, runtimeOutcomeText, runtimeStatus, type RuntimeStatusMeta } from "../settings/runtimeStatus.ts";
-import { Badge, Button, RadioGroup, RadioGroupItem, Spinner, SERIF } from "../../ui/index.ts";
+import type { ModelProfileOverlay, ProviderConfiguration, ProvidersView } from "../../../../src/bridge/domains/settings.ts";
+import { Badge, Button, Checkbox, Icon, Spinner, SERIF } from "../../ui/index.ts";
 
 export interface OnboardingCliEntry {
   readonly choice: ModelChoice;
@@ -94,15 +98,26 @@ function entryDetail(entry: OnboardingCliEntry): string | undefined {
   }
 }
 
-/** The Pi row's id in the selection: it creates no Bot here but opens Pi's provider keys. */
-const PI_WITH_KEY = "pi-with-key";
+/**
+ * The AI configuration with every model of the `left` runtimes switched off, so the Bots never hand them work
+ * (owner 2026-12-11, after Mira's "Choose local agents"). Other overlays stay as they are.
+ */
+export function withRuntimesOff(view: ProvidersView, left: ReadonlySet<string>): ProviderConfiguration {
+  const overlays: Record<string, ModelProfileOverlay> = { ...view.configuration.overlays };
+  for (const model of view.models) {
+    if (left.has(model.runtime)) overlays[model.id] = { ...overlays[model.id], enabled: false };
+  }
+  return { ...view.configuration, overlays };
+}
 
 /**
- * First run (FirstRun board, #2984): "Choose where your Bots run" over one radio list of the agents installed on this
- * device (from `settings.device`) and Pi with your own key. Signed-out and otherwise unusable agents stay listed but
- * disabled with their status; Check again re-reads with a sign-in probe. Continue seeds the presets named by
- * `brand.firstRun` in brand order (stable Bot ids per mount so retries never duplicate), or, for Pi, opens
- * Settings › Agents › Pi keys. When the build composes a product account, a skippable sign-in step follows the Bots.
+ * First run (FirstRun board, #2984; Mira-style picks, owner 2026-12-11): "Choose where your Bots run" lists the agents
+ * installed on this device (from `settings.device`). Each ready agent has a box, ticked to start, and one of the ticked
+ * ones is the default the first Bots run on; an agent left unticked is switched off for the Bots. Signed-out and otherwise
+ * unusable agents stay listed but disabled with their status; Check again re-reads with a sign-in probe. Continue seeds the
+ * presets named by `brand.firstRun` in brand order (stable Bot ids per mount so retries never duplicate). Below, two ways
+ * that skip the Bots for now: your own API key, or a setup from cc-switch or Magpie, both in Settings › AI accounts. When
+ * the build composes a product account, a skippable sign-in step follows the Bots.
  */
 export function OnboardingScreen() {
   // Stable per-preset ids drawn once per mount so a retried Continue after a refusal saves the same profiles and never duplicates.
@@ -172,21 +187,24 @@ export function OnboardingScreen() {
 
   // The user's choice while it stays selectable; else the first selectable CLI, re-aligned after Check again.
   // Pi is chosen only by the user, so a device with no ready CLI starts with nothing chosen.
+  // The agents the owner unticked; every other ready agent is used.
+  const unticked = signal<ReadonlySet<string>>(new Set());
+  const used = (entry: OnboardingCliEntry) => entry.selectable && !unticked().has(entry.choice.id);
   const selected = computed<string | null>(() => {
     const preferred = preferredChoice();
-    if (preferred === PI_WITH_KEY) {
-      return PI_WITH_KEY;
-    }
     const entries = cliEntries();
-    const match = entries.find((entry) => entry.choice.id === preferred && entry.selectable)
-      ?? entries.find((entry) => entry.selectable);
+    const match = entries.find((entry) => entry.choice.id === preferred && used(entry)) ?? entries.find(used);
     return match?.choice.id ?? null;
   });
+  const tick = (id: string, on: boolean) => {
+    const next = new Set(unticked());
+    if (on) next.delete(id);
+    else next.add(id);
+    unticked.set(next);
+  };
   const selectedEntry = () => cliEntries().find((entry) => entry.choice.id === selected());
 
   const continueLabel = () => {
-    const choice = selected();
-    if (choice === PI_WITH_KEY) return t("onboarding.continueWith", { agent: runtimeDisplayName("pi") });
     const entry = selectedEntry();
     return entry === undefined ? t("onboarding.continue") : t("onboarding.continueWith", { agent: entry.choice.label });
   };
@@ -231,7 +249,12 @@ export function OnboardingScreen() {
     // Hold first run mounted across the whole batch (and any retry on failure) so a Host hint after Bot #1 cannot unmount us.
     setOnboardingHeld(true);
     const profiles = buildProfiles(entry);
+    const left = new Set(cliEntries().filter((candidate) => candidate.selectable && !used(candidate)).map((candidate) => candidate.choice.runtime));
     const saved = await saveCommand.run(async () => {
+      if (left.size > 0) {
+        const view = providersView() ?? (await bridge.call("settings.providers", undefined));
+        if (view) await saveProviders(withRuntimesOff(view, left));
+      }
       for (const profile of profiles) {
         await saveBot({ ...profile, autonomy: "auto" });
       }
@@ -310,21 +333,22 @@ export function OnboardingScreen() {
     if (busy()) {
       return;
     }
-    if (selected() === PI_WITH_KEY) {
-      batch(() => {
-        dismissOnboarding();
-        openSettings("agents/pi");
-      });
-      return;
-    }
     const entry = selectedEntry();
     if (entry !== undefined && !device.loading()) {
       void createFirstBots(entry);
     }
   };
 
-  const continueDisabled = () =>
-    busy() || selected() === null || (selected() !== PI_WITH_KEY && (!hostReady() || device.loading()));
+  const continueDisabled = () => busy() || selected() === null || !hostReady() || device.loading();
+
+  /** Your own API key, or a setup from cc-switch or Magpie: set up in Settings, and the Bots come later. */
+  const elsewhere = (page: "agents" | "agents/pi") => {
+    if (busy()) return;
+    batch(() => {
+      dismissOnboarding();
+      openSettings(page);
+    });
+  };
 
   const accountError = () => {
     if (connectView()?.account) return null;
@@ -361,42 +385,49 @@ export function OnboardingScreen() {
               )}
             </If>
 
-            <RadioGroup
-              testID="onboarding-agents"
-              accessibilityLabel={t("onboarding.agents")}
-              value={selected()}
-              onValueChange={(value) => preferredChoice.set(value)}
-              class="rounded-lg border border-border p-1"
-            >
+            <View testID="onboarding-agents" role="list" accessibilityLabel={t("onboarding.agents")} class="rounded-lg border border-border p-1">
               <Each of={cliEntries()} key={(entry) => entry.choice.id}>
                 {(entry) => (
-                  <RadioGroupItem
-                    testID={`onboarding-cli-${entry().choice.id}`}
-                    value={entry().choice.id}
-                    label={entry().choice.label}
-                    description={entryDetail(entry())}
-                    disabled={!entry().selectable || busy()}
-                    accessibilityLabel={`${entry().choice.label}, ${entry().status.label}`}
-                  >
+                  <View class="flex-row items-center gap-3 rounded-md px-3 py-2">
+                    <Checkbox
+                      testID={`onboarding-cli-${entry().choice.id}`}
+                      checked={used(entry())}
+                      disabled={!entry().selectable || busy()}
+                      accessibilityLabel={`${entry().choice.label}, ${entry().status.label}`}
+                      onChange={(on) => tick(entry().choice.id, on)}
+                    />
+                    <View class="min-w-0 flex-1 gap-1">
+                      <Text class="text-sm font-medium leading-snug text-foreground">{entry().choice.label}</Text>
+                      <If when={entryDetail(entry())}>
+                        {(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}
+                      </If>
+                    </View>
                     <Badge testID={`onboarding-cli-${entry().choice.id}-status`} variant={entry().status.variant} accessibilityLabel={entry().status.label}>
                       {entry().status.symbol}
                       {entry().status.label}
                     </Badge>
-                  </RadioGroupItem>
+                    <If when={used(entry())}>
+                      <If
+                        when={selected() === entry().choice.id}
+                        else={
+                          <Button
+                            testID={`onboarding-cli-${entry().choice.id}-default`}
+                            variant="ghost"
+                            size="xs"
+                            disabled={busy()}
+                            onPress={() => preferredChoice.set(entry().choice.id)}
+                          >
+                            {t("onboarding.makeDefault")}
+                          </Button>
+                        }
+                      >
+                        <Badge testID={`onboarding-cli-${entry().choice.id}-is-default`}>{t("onboarding.default")}</Badge>
+                      </If>
+                    </If>
+                  </View>
                 )}
               </Each>
-              <RadioGroupItem
-                testID="onboarding-pi-key"
-                value={PI_WITH_KEY}
-                label={t("onboarding.piWithKey")}
-                description={t("onboarding.piDescription")}
-                disabled={busy()}
-              >
-                <Badge variant="secondary" testID="onboarding-pi-key-status">
-                  {t("onboarding.piKeyStatus")}
-                </Badge>
-              </RadioGroupItem>
-            </RadioGroup>
+            </View>
 
             <If when={device() !== undefined && cliEntries().every((entry) => !entry.selectable)}>
               <Text testID="onboarding-no-selectable" class="text-xs text-muted-foreground">
@@ -435,6 +466,18 @@ export function OnboardingScreen() {
             >
               {continueLabel()}
             </Button>
+
+            <View testID="onboarding-other-ways" class="gap-1 border-t border-border pt-3">
+              <Text class="text-xs text-muted-foreground">{t("onboarding.otherWays")}</Text>
+              <Button testID="onboarding-pi-key" variant="ghost" size="sm" class="justify-start" disabled={busy()} onPress={() => elsewhere("agents/pi")}>
+                <Icon name="key-round" />
+                {t("onboarding.piWithKey")}
+              </Button>
+              <Button testID="onboarding-import" variant="ghost" size="sm" class="justify-start" disabled={busy()} onPress={() => elsewhere("agents")}>
+                <Icon name="arrow-down" />
+                {t("onboarding.import")}
+              </Button>
+            </View>
 
             <View class="items-center gap-0.5">
               <Text class="text-xs text-muted-foreground text-center">{t("onboarding.laterHint")}</Text>
