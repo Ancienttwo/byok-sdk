@@ -12,7 +12,7 @@ import type {
   TimelineOrderKey,
   TodoProgress,
   ToolTimelineState,
-} from '@byok-sdk/ui-runtime';
+} from '@byok-sdk/server';
 import type { BridgeErrorCode, BridgeMethods, HostState } from '../../bridge/protocol.ts';
 import type { ActivityCard } from '../activity/cards.ts';
 import type { CardLabelledId, CardSubject } from '../conversation/card-types.ts';
