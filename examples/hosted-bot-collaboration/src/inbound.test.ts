@@ -16,13 +16,8 @@ const store = () => opened!.store;
 const IDENTITY: InboundIdentity = { owner: 'owner', self: { fake: ['own-bot'] } };
 const DIRECT = { kind: 'direct', id: 'main' } as const, GROUP = { kind: 'group', id: 'r1' } as const;
 const message = (fields: Partial<InboundMessage> = {}): InboundMessage => ({ channel: 'fake', platformMessageId: 'in1', conversation: DIRECT,
-  sender: { id: 'owner', kind: 'human' }, text: 'Do it', mentions: [], ...fields });
+  sender: { id: 'owner', kind: 'human' }, text: 'Do it', ...fields });
 const REPLY = { kind: 'reply', channel: 'fake', inboundId: 'in1', token: 'secret', expiresAt: VECTOR_NOW + 600_000 } as const;
-/** Room `r1` with the Main Bot as its one member. */
-const room = (state: CollaborationState) => {
-  seedCollaboration(state);
-  state.team.rooms.r1 = { id: 'r1', name: 'R', members: ['main'], mode: 'mention', announcement: '', admin: 'main', visibleFrom: {}, messages: [] };
-};
 
 describe.skipIf(POSTGRES_URL === undefined)('H inbound channel entry on real Postgres (#793 D2b-out-3)', () => {
   beforeAll(async () => { opened = await openStore(); });
@@ -74,33 +69,20 @@ describe.skipIf(POSTGRES_URL === undefined)('H inbound channel entry on real Pos
     expect((await on.read(scope)).channel?.inbounds ?? {}).toEqual({});
   });
 
-  it('takes a human message in a room as room input, and replays a redelivery', async () => {
-    const { on, scope } = await scoped(true, room);
-    const human = message({ conversation: GROUP, sender: { id: 'alice', kind: 'human' }, mentions: ['main'] });
-    const first = await on.receive(scope, human, IDENTITY, vectorClock);
-    expect(first).toEqual({ kind: 'room_input', id: hash(['room-input', 'r1', inboundKey(human)]) });
-    const state = await on.read(scope);
-    expect(state.team.rooms.r1!.messages).toEqual([expect.objectContaining({ from: 'alice', text: 'Do it' })]);
-    expect(state.channel!.inbounds[inboundKey(human)]).toMatchObject({ root: first.id });
-    const before = await on.dump(scope);
-    expect(await on.receive(scope, human, IDENTITY, vectorClock)).toEqual(first);
-    expect(await on.dump(scope)).toBe(before);
-  });
-
-  it('takes a bot message in a room as background with no mention, as L roomInput, and replays a redelivery', async () => {
-    const { on, scope } = await scoped(true, room);
-    const bot = message({ conversation: GROUP, platformMessageId: 'in2', sender: { id: 'other-bot', kind: 'bot' }, mentions: ['main'], text: 'Hi' });
-    const first = await on.receive(scope, bot, IDENTITY, vectorClock);
-    expect(first).toEqual({ kind: 'bot_background', id: hash(['room-input', 'r1', inboundKey(bot)]) });
-    const state = await on.read(scope);
-    expect(state.team.rooms.r1!.messages).toEqual([expect.objectContaining({ from: 'other-bot', text: 'Hi' })]);
-    expect(JSON.parse(state.team.rounds[first.id!]!.input)).toMatchObject({ mentions: [] });
-    // The command id is L roomInput's.
-    expect(await commandKeys(scope)).toEqual([hash(['room_input', 'r1', inboundKey(bot)])]);
-    const before = await on.dump(scope);
-    expect(await on.receive(scope, bot, IDENTITY, vectorClock)).toEqual(first);
-    expect(await on.dump(scope)).toBe(before);
-  });
+  it.each([{ id: 'owner', kind: 'human' }, { id: 'other-bot', kind: 'bot' }] as const)(
+    'audits an unsupported group message from a $kind without admitting input',
+    async sender => {
+      const { on, scope } = await scoped(true);
+      const before = await on.read(scope);
+      expect(await on.receive(scope, message({ conversation: GROUP, sender, replyRoute: REPLY }), IDENTITY, vectorClock))
+        .toEqual({ kind: 'group_unsupported' });
+      const after = await on.read(scope);
+      expect(after.audit).toHaveLength(before.audit.length + 1);
+      expect(after.turns).toEqual(before.turns);
+      expect(after.channel).toEqual(before.channel);
+      expect(await commandKeys(scope)).toEqual([]);
+    },
+  );
 
   it('checks the inbound identity and reply route in the commit, as L, and a refusal writes nothing', async () => {
     const { on, scope } = await scoped(true), before = await on.dump(scope);

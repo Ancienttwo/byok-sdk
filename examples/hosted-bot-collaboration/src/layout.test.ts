@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type CollaborationState, stateOf } from '@byok-sdk/bot-collaboration/host-kit';
-import type { CommandRecord } from '@byok-sdk/bot-collaboration/rules';
+import { mainThreadId, type CommandRecord } from '@byok-sdk/bot-collaboration/rules';
 import { seedCollaboration } from '@byok-sdk/bot-collaboration/testing';
 import { assemble, FRAME_MAX_BYTES, split } from './layout';
 
@@ -12,12 +12,9 @@ function rich(): CollaborationState {
   for (const id of ['b', '10', '2', '__proto__', '\ud800']) {
     Object.defineProperty(state.turns, id, { value: { ...state.turns.t1!, id }, enumerable: true, writable: true, configurable: true });
   }
-  state.team.rooms.r1 = { id: 'r1', name: 'Room', members: ['main'], mode: 'mention', announcement: '', visibleFrom: { main: 1 },
-    messages: [{ id: 'm1', from: 'owner', text: 'a', late: false }, { id: 'm2', from: 'main', text: 'b', late: true }] };
-  state.team.rooms.r2 = { id: 'r2', name: 'Empty', members: [], mode: 'mention', announcement: '', visibleFrom: {}, messages: [] };
   state.team.notes.push({ id: 'n2', text: 'second' }, { id: 'n1', text: 'first' });
   state.audit.push('one', 'two');
-  state.rejected.push({ botId: 'main', taskId: 'x', action: 'a', reason: 'r' });
+  state.rejected.push({ botId: 'main', threadId: mainThreadId('main'), taskId: 'x', action: 'a', reason: 'r' });
   state.channel = { inbounds: {}, pushRoutes: {}, deliveries: {} };
   state.commands = { i1: { evidence: 'sha256:x', result: { revision: 1, disposition: { outcome: 'accepted' }, outbox: [] } },
     // #823 adds `root` to the record type; the row layout must keep it (#793 25a).
@@ -49,7 +46,6 @@ describe('H row layout (#793 D2a)', () => {
   it('keeps no entity, list element or record in the frame', () => {
     const rows = split(rich()), frame = JSON.parse(rows.frame);
     expect(frame.turns).toEqual({});
-    expect(frame.team.rooms).toEqual({});
     expect(frame.team.notes).toEqual([]);
     expect(frame.commands).toEqual({});
     expect(frame.mailbox).toEqual({ reports: {} });
@@ -61,7 +57,6 @@ describe('H row layout (#793 D2a)', () => {
     expect([...rows.entities.get('mailbox_report')!.keys()]).toEqual(['"rep1"']);
     expect([...rows.entities.get('thread_cleanup')!.keys()]).toEqual(['"cl1"']);
     expect(rows.providers).toBeDefined();
-    expect(rows.entries.get('room_message\u0000"r1"')!.bodies).toHaveLength(2);
     expect(rows.commands.get('"i1"')).not.toHaveProperty('root');
     expect(rows.commands.get('"i2"')!.root).toBe('turn:t1');
   });

@@ -53,8 +53,8 @@ async function tombstones(client: PoolClient, scopeKey: string, ids: Array<[Reti
     return retired.has(identity);
   };
 }
-const identities = (namespace: RetiredNamespace, id: string): Array<[RetiredNamespace, string]> =>
-  namespace === 'round' ? [['round', id]] : [['turn', id], ['input', id]];
+const identities = (id: string): Array<[RetiredNamespace, string]> =>
+  [['turn', id], ['input', id]];
 
 /** The intent tombstone of a Turn id (#793 S8): compaction removed its intent row for good. K4's intent id, `hash(key)`. */
 export const intentIdentity = (turnId: string): string => hash(turnId);
@@ -73,8 +73,8 @@ export async function retire(client: PoolClient, scopeKey: string, kind: Tombsto
 
 /** The Turn ids among `turnIds` that retention retired (#798). */
 export async function retiredTurns(client: PoolClient, scopeKey: string, turnIds: readonly string[]): Promise<Set<string>> {
-  const isRetired = await tombstones(client, scopeKey, turnIds.flatMap(id => identities('turn', id)));
-  return new Set(turnIds.filter(id => retiredIdentity('turn', id, isRetired)));
+  const isRetired = await tombstones(client, scopeKey, turnIds.flatMap(identities));
+  return new Set(turnIds.filter(id => retiredIdentity(id, isRetired)));
 }
 
 /**
@@ -114,8 +114,7 @@ export async function commitInStore(client: PoolClient, scope: string, state: Co
     admitted: ids => { admitted = ids; } }, ports);
   if (admitted) {
     const ids = admitted as AdmittedIds;
-    const isRetired = await tombstones(client, scopeKey, (['turn', 'input', 'round'] as const).flatMap(namespace =>
-      ids[namespace].flatMap(id => identities(namespace, id))));
+    const isRetired = await tombstones(client, scopeKey, [...ids.turn, ...ids.input].flatMap(identities));
     refuseRetired(ids, isRetired);
   }
   return result;

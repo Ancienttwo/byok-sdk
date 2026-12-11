@@ -272,7 +272,7 @@ describe.skipIf(POSTGRES_URL === undefined)('H outbox sender on real Postgres (#
 
     const hostClock = () => NOW;
     const MESSAGE: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conversation: DIRECT, sender: { id: 'owner', kind: 'human' }, text: 'Do it',
-      mentions: [], replyRoute: { kind: 'reply', channel: 'fake', inboundId: 'in1', token: 'secret', expiresAt: NOW + 600_000 } };
+      replyRoute: { kind: 'reply', channel: 'fake', inboundId: 'in1', token: 'secret', expiresAt: NOW + 600_000 } };
     /** A channel store whose owner message `MESSAGE` has a Turn with a frozen intent, as `receive()` and a sync leave it. */
     async function received() {
       const channelStore = new HostedCollaborationStore(opened!.pool, store().schema, { host: TEST_HOST, channel: true });

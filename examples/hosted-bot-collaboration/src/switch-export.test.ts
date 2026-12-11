@@ -168,7 +168,7 @@ async function plain(): Promise<string> {
 }
 
 const owner: InboundMessage = { channel: 'fake', platformMessageId: 'in1', conversation: { kind: 'direct', id: 'main' },
-  sender: { id: 'owner', kind: 'human' }, text: 'Do it', mentions: [] };
+  sender: { id: 'owner', kind: 'human' }, text: 'Do it' };
 /** Each store entry that writes, and the refusal it gives on an exported scope with its device frozen away from H. */
 const entries: Array<[string, (scope: string, digest: string) => Promise<unknown>, 'exported' | 'switching']> = [
   ['a command that adds no execution', scope => store().commit(scope, { scope, commandId: randomUUID(), command: { kind: 'cancel_turn', turnId: 't1' } }, clock), 'exported'],

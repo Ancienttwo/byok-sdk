@@ -49,6 +49,6 @@ describe.skipIf(POSTGRES_URL === undefined)('H intent table checks on real Postg
     await insert(scope, 'u', taskId('u', 0), taskId('u', 0), 0, 'user');
     await insert(scope, 'b', taskId('b', 0), taskId('b', 0), 1, 'bot');
     await insert(scope, 'r', taskId('r', 0), taskId('r', 0), 2, 'routine');
-    await expect(insert(scope, 'x', taskId('x', 0), taskId('x', 0), 3, 'room_slot')).rejects.toThrow(/intent_source_check/);
+    await expect(insert(scope, 'x', taskId('x', 0), taskId('x', 0), 3, 'other')).rejects.toThrow(/intent_source_check/);
   });
 });

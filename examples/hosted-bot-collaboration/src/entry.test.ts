@@ -18,11 +18,10 @@ import { mainThreadId } from '@byok-sdk/bot-collaboration/rules';
 let opened: Awaited<ReturnType<typeof openStore>> | undefined;
 const store = () => opened!.store;
 const OWNER = { id: 'owner', kind: 'human' } as const;
-/** The seed of a scope: the vector team, card `c1` that stays pending, and room `r1` with the Main Bot as its one member. */
+/** The seed of a scope: the vector team, card `c1` that stays pending. */
 const seed = (state: CollaborationState) => {
   seedCollaboration(state);
   state.cards.c1!.expiresAt = Number.MAX_SAFE_INTEGER;
-  state.team.rooms.r1 = { id: 'r1', name: 'R', members: ['main'], mode: 'mention', announcement: '', admin: 'main', visibleFrom: {}, messages: [] };
 };
 
 /**
@@ -111,29 +110,17 @@ describe.skipIf(POSTGRES_URL === undefined)('H authenticated command entry on re
 
   it('refuses an unverified principal after its audit line', async () => {
     const { scope, entry, as } = await scoped();
-    await expect(entry.roomInput(as({ id: '', kind: 'human' }), 'r1', 'k1', 'Hi')).rejects.toMatchObject({ code: 'unverified_sender',
-      message: 'unverified_sender: roomInput needs a verified principal' });
-    expect((await store().read(scope)).audit).toEqual(['Action refused unverified_sender: roomInput r1']);
-  });
-
-  it('takes room input from a verified human with its mentions, and from a bot principal with none (R5)', async () => {
-    const { scope, entry, as } = await scoped();
-    const human = await entry.roomInput(as({ id: 'alice', kind: 'human' }), 'r1', 'k1', 'Main?', ['main']);
-    expect(human).toBe(hash(['room-input', 'r1', 'k1']));
-    const bot = await entry.roomInput(as({ id: 'own-bot', kind: 'bot' }), 'r1', 'k2', 'Background', ['main']);
-    const team = (await store().read(scope)).team;
-    expect(team.rounds[human]!.seats).toHaveLength(1);
-    expect(team.rounds[bot]!.seats).toEqual([]);
-    expect(team.rooms.r1!.messages.map(row => row.from)).toEqual(['alice', 'own-bot']);
+    await expect(entry.input(as({ id: '', kind: 'human' }), mainThreadId('main'), 'k1', 'Hi')).rejects.toMatchObject({ code: 'unverified_sender',
+      message: 'unverified_sender: input needs a verified principal' });
+    expect((await store().read(scope)).audit).toEqual([`Action refused unverified_sender: input ${mainThreadId('main')}`]);
   });
 
   it.each([['unbound', false], ['revoked', true]] as const)(
-    'rolls back a commit that adds a Turn or a seat for a Bot whose device is %s, and syncs nothing', async (reason, bound) => {
+    'rolls back a commit that adds a Turn for a Bot whose device is %s, and syncs nothing', async (reason, bound) => {
       const { scope, entry, as, synced } = await scoped(bound);
       if (reason === 'revoked') await store().revokeDevice(scope, 'device', VECTOR_NOW);
       const before = await store().dump(scope);
       await expect(entry.input(as(), mainThreadId('main'), 'k1', 'Hello')).rejects.toMatchObject({ name: DeviceBindingError.name, reason });
-      await expect(entry.roomInput(as(), 'r1', 'k1', 'Main?', ['main'])).rejects.toBeInstanceOf(DeviceBindingError);
       expect(await store().dump(scope)).toBe(before);
       expect(synced).toEqual([]);
       // An answer adds a Turn too. A command that adds none commits, and the sync after it holds the seeded Turn `t1` of that

@@ -4,8 +4,6 @@ import { type Command, CommitConflict, type CommitResult, type DelegationCancelR
 import type { KeylessCommand } from '@byok-sdk/bot-collaboration/rules';
 import type { HostedCollaborationStore } from './store';
 
-type RoomInputCommand = Extract<Command, { kind: 'room_input' }>;
-type CreateRoomCommand = Extract<Command, { kind: 'create_room' }>;
 type PushRouteCommand = Extract<KeylessCommand, { kind: 'enable_push_route' }>;
 /** A K8 `update_routine` action, as the store's owner API takes it. */
 type UpdateRoutineAction = Parameters<HostedCollaborationStore['updateRoutine']>[2];
@@ -46,7 +44,7 @@ export interface CommandEntryOptions<C> {
 /**
  * The authenticated product command entry of H (#793 S10), L's owner API (K8 host.ts) for requests: each method
  * authenticates, checks the principal (R2), commits with L's command id, then syncs the scope.
- * A commit that adds work (a Turn that is not concluded, a room seat, or an input batch or an input to one) for a Bot
+ * A commit that adds work (a Turn that is not concluded, a new input batch, or an input added to a batch) for a Bot
  * whose device has no active H binding rolls back with `DeviceBindingError` (§55a, the entry half).
  *
  * L trusts the caller of `setMainBot`, `createRoom`, `updateRoom`, `retryPersona` and its routine API; every call here comes from a
@@ -63,12 +61,6 @@ export class HostedCommandEntry<C> {
   async input(credential: C, threadId: string, key: string, request: string): Promise<string> {
     const { scope, principal } = await this.owned(credential, 'input', threadId);
     return turnOf(await this.commit(scope, hash(['input', threadId, key]), { kind: 'input', threadId, key, request, sender: principal.id }));
-  }
-  /** Any verified principal posts in a room. A bot principal's mentions select no seat (R5). Returns the room input id. */
-  async roomInput(credential: C, roomId: string, key: string, text: string, mentions: RoomInputCommand['mentions'] = []): Promise<string> {
-    const { scope, principal } = await this.verifiedCaller(credential, 'roomInput', roomId);
-    return turnOf(await this.commit(scope, hash(['room_input', roomId, key]),
-      { kind: 'room_input', key, roomId, text, mentions: principal.kind === 'bot' ? [] : mentions, from: principal.id }));
   }
   async answer(credential: C, questionId: string, answer: string): Promise<void> {
     const { scope } = await this.owned(credential, 'answer', questionId);
@@ -132,15 +124,6 @@ export class HostedCommandEntry<C> {
   async setMainBot(credential: C, botId: string, mainBot: boolean): Promise<void> {
     const { scope } = await this.owned(credential, 'setMainBot', botId);
     await this.keyless(scope, { kind: 'set_main_bot', botId, mainBot });
-  }
-  /** Owner room with a Host room id (#1321): the same id with the same fields replays, other fields are an identity conflict. */
-  async createRoom(credential: C, roomId: string, fields: CreateRoomCommand['fields']): Promise<void> {
-    const { scope } = await this.owned(credential, 'createRoom', roomId);
-    await this.commit(scope, hash(['create_room', roomId]), { kind: 'create_room', roomId, fields });
-  }
-  async updateRoom(credential: C, roomId: string, update: Extract<KeylessCommand, { kind: 'update_room' }>['update']): Promise<void> {
-    const { scope } = await this.owned(credential, 'updateRoom', roomId);
-    await this.keyless(scope, { kind: 'update_room', roomId, update });
   }
   /** Owner switch of one Bot between `observe` and `auto` (#1229). Only outcomes recorded after the switch are affected. */
   async setBotAutonomy(credential: C, botId: string, autonomy: Extract<KeylessCommand, { kind: 'set_autonomy' }>['autonomy']): Promise<void> {
@@ -228,7 +211,7 @@ function valueOf<T>(result: CommitResult): T {
   if (result.disposition.outcome !== 'accepted') throw new Error('Unexpected refused command');
   return result.disposition.value as T;
 }
-/** The Turn or round id of an input command. These commands never refuse; they throw. */
+/** The Turn or open input batch id of an input command. These commands never refuse; they throw. */
 function turnOf(result: CommitResult): string {
   if (result.disposition.outcome !== 'accepted' || typeof result.disposition.value !== 'string') throw new Error('Input command has no Turn id');
   return result.disposition.value;

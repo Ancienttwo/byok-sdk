@@ -10,16 +10,15 @@ export const MAPS = [
   ['thread', ['threads']], ['thread_view', ['threadViews']], ['reaction', ['reactions']], ['thread_cleanup', ['threadCleanups']], ['turn', ['turns']], ['budget', ['budgets']], ['delegation', ['delegations']], ['batch', ['batches']],
   ['mailbox_report', ['mailbox', 'reports']], ['reply', ['replies']], ['schema', ['schemas']], ['question', ['questions']], ['card', ['cards']],
   ['input', ['inputs']], ['input_batch', ['inputBatches']],
-  ['bot', ['team', 'bots']], ['room', ['team', 'rooms']], ['round', ['team', 'rounds']], ['seat', ['team', 'seats']], ['root', ['team', 'roots']],
+  ['bot', ['team', 'bots']],
   ['would_do', ['wouldDo']], ['inbound', ['channel', 'inbounds']], ['push_route', ['channel', 'pushRoutes']], ['delivery', ['channel', 'deliveries']],
 ] as const satisfies ReadonlyArray<readonly [string, readonly string[]]>;
-/** Each list of the state and its entry kind. Room messages are lists inside the room entities. */
+/** Each list of the state and its entry kind. */
 export const LISTS = [
   ['audit', ['audit']], ['rejected', ['rejected']], ['note', ['team', 'notes']], ['home_operation', ['team', 'homeOperations']],
 ] as const satisfies ReadonlyArray<readonly [string, readonly string[]]>;
-export const ROOM_MESSAGE = 'room_message';
 export type EntityKind = typeof MAPS[number][0];
-export type EntryKind = typeof LISTS[number][0] | typeof ROOM_MESSAGE;
+export type EntryKind = typeof LISTS[number][0];
 /** The frame holds no history. A larger frame means a state field that this layout does not map. */
 export const FRAME_MAX_BYTES = 4096;
 
@@ -42,8 +41,7 @@ export interface Split {
   /** One scope row for provider configuration, quota reads and exhaustion marks (ADR-064). */
   providers?: string;
   entities: Map<EntityKind, Map<string, string>>;
-  /** Keyed by `kind` and owner: the owner is '' for a state list and the room key for room messages. */
-  entries: Map<string, { kind: EntryKind; owner: string; bodies: string[] }>;
+  entries: Map<EntryKind, string[]>;
   commands: Map<string, StoredCommand>;
 }
 type Container = Record<string, unknown>;
@@ -54,15 +52,14 @@ function parent(root: Container, path: readonly string[]): Container | undefined
   return at && typeof at === 'object' ? at as Container : undefined;
 }
 const plain = (value: unknown): value is Container => value !== null && typeof value === 'object' && !Array.isArray(value);
-export const entryGroup = (kind: EntryKind, owner: string): string => `${kind}\u0000${owner}`;
 
 /** Splits a state into rows. It does not change `state`. */
 export function split(state: CollaborationState): Split {
   const root = JSON.parse(JSON.stringify(state)) as Container;
   const out: Split = { frame: '', entities: new Map(), entries: new Map(), commands: new Map() };
-  const list = (kind: EntryKind, owner: string, values: unknown) => {
+  const list = (kind: EntryKind, values: unknown) => {
     if (!Array.isArray(values)) throw new Error(`Invalid ${kind} list`);
-    out.entries.set(entryGroup(kind, owner), { kind, owner, bodies: values.map(value => JSON.stringify(value)) });
+    out.entries.set(kind, values.map(value => JSON.stringify(value)));
   };
   for (const [kind, path] of MAPS) {
     const at = parent(root, path), name = path.at(-1)!, map = at && own(at, name);
@@ -70,11 +67,6 @@ export function split(state: CollaborationState): Split {
     if (!plain(map)) throw new Error(`Invalid ${kind} map`);
     const rows = new Map<string, string>();
     for (const [id, value] of Object.entries(map)) {
-      if (kind === 'room') {
-        if (!plain(value)) throw new Error('Invalid room');
-        list(ROOM_MESSAGE, storedKey(id), value.messages);
-        value.messages = [];
-      }
       rows.set(storedKey(id), JSON.stringify(value));
     }
     out.entities.set(kind, rows);
@@ -83,7 +75,7 @@ export function split(state: CollaborationState): Split {
   for (const [kind, path] of LISTS) {
     const at = parent(root, path), name = path.at(-1)!;
     if (!at || own(at, name) === undefined) continue;
-    list(kind, '', at[name]);
+    list(kind, at[name]);
     at[name] = [];
   }
   const commands = own(root, 'commands');
@@ -127,16 +119,9 @@ export function assemble(rows: Split): CollaborationState {
     if (!plain(map)) throw new Error(`Stored ${kind} rows have no map in the frame`);
     for (const [key, body] of entities) define(map, idOf(key), JSON.parse(body));
   }
-  for (const { kind, owner, bodies } of rows.entries.values()) {
-    let target: unknown;
-    if (kind === ROOM_MESSAGE) {
-      const rooms = own(own(root, 'team') as Container, 'rooms') as Container | undefined;
-      const room = rooms && own(rooms, idOf(owner));
-      target = plain(room) ? room.messages : undefined;
-    } else {
-      const path = LISTS.find(([name]) => name === kind)![1];
-      target = parent(root, path) && own(parent(root, path)!, path.at(-1)!);
-    }
+  for (const [kind, bodies] of rows.entries) {
+    const path = LISTS.find(([name]) => name === kind)![1];
+    const target = parent(root, path) && own(parent(root, path)!, path.at(-1)!);
     if (!Array.isArray(target) || target.length) throw new Error(`Stored ${kind} rows have no list in the frame`);
     for (const body of bodies) target.push(JSON.parse(body));
   }
