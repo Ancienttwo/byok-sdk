@@ -1,6 +1,6 @@
 import { formatAgo, formatNumber, formattingLocale, t, tCount } from "../../i18n.ts";
 import { Scroll, Text, View, type JSX } from "nsh";
-import type { BotView } from "../../../../src/host/conversation/view.ts";
+import type { ArtifactItem, BotView } from "../../../../src/host/conversation/view.ts";
 import type { RoutineView } from "../../../../src/host/routines/view.ts";
 import type { ThreadStatus, ThreadSummary } from "../../../../src/host/threads/project.ts";
 import { bridgeErrorText } from "../../statusCopy.ts";
@@ -10,7 +10,6 @@ import {
   botModelLabel,
   chooseBot,
   hostReady,
-  openArtifact,
   openThread,
   overviewBots,
   overviewLibraries,
@@ -19,7 +18,7 @@ import {
 } from "../../store.ts";
 import { detailText, progressText, threadBotName, threadName } from "./copy.ts";
 import { StatusGlyph } from "./StatusGlyph.tsx";
-import { artifactTile, renderedArtifacts, type RenderedArtifact } from "./Artifacts.tsx";
+import { artifactTile, pressArtifact } from "./Artifacts.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { ColumnHeader } from "../shell/ColumnHeader.tsx";
 import { InspectorShowButton } from "../shell/InspectorToggle.tsx";
@@ -254,13 +253,13 @@ function BotSummaryRow(props: { bot: BotView }) {
 interface Result {
   readonly botId: string;
   readonly threadId: string;
-  readonly item: RenderedArtifact;
+  readonly item: ArtifactItem;
 }
 
 /** Each Bot's newest artifacts (its Library's order), taken in turn so every Bot shows: the overview's recent results. */
 function recentResults(): Result[] {
   const perBot = (overviewLibraries() ?? []).map((library) =>
-    library.threads.flatMap((thread) => renderedArtifacts(thread.artifacts).map((item): Result => ({ botId: library.botId, threadId: thread.threadId, item }))));
+    library.threads.flatMap((thread) => thread.artifacts.map((item): Result => ({ botId: library.botId, threadId: thread.threadId, item }))));
   const picked: Result[] = [];
   for (let index = 0; picked.length < RESULT_LIMIT && perBot.some((list) => index < list.length); index += 1) {
     for (const list of perBot) if (index < list.length && picked.length < RESULT_LIMIT) picked.push(list[index]!);
@@ -283,14 +282,11 @@ function RecentResults() {
                 focusable
                 accessibilityLabel={t("artifacts.open", { kind: artifactTile(entry().item).kind, title: artifactTile(entry().item).title })}
                 accessibilityState={{ disabled: artifactTile(entry().item).disabled }}
-                onPress={() => {
-                  const tile = artifactTile(entry().item);
-                  if (!tile.disabled) openArtifact({ botId: entry().botId, threadId: entry().threadId, key: entry().item.key, tab: tile.tab }, "library");
-                }}
+                onPress={() => pressArtifact(entry(), "library")}
                 class={cn("w-40 active:opacity-80", motion.color, focusRing)}
               >
                 <Card size="xs" class="h-24 gap-1.5 hover:bg-accent">
-                  <Icon name={entry().item.kind === "report" ? "file-text" : "layout-dashboard"} class="text-muted-foreground" />
+                  <Icon name={artifactTile(entry().item).icon} class="text-muted-foreground" />
                   <Text class="text-sm font-medium text-foreground line-clamp-2">{artifactTile(entry().item).title}</Text>
                   <View class="flex-row items-center gap-1.5">
                     <BotAvatar bot={botById(entry().botId) ?? { name: entry().botId }} size="xs" />

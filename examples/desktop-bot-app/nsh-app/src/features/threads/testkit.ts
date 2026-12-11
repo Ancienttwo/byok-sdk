@@ -7,9 +7,9 @@ import type { ThreadSummary } from "../../../../src/host/threads/project.ts";
 
 export const mainId = (botId: string): string => `main:${botId}`;
 
-/** A thread's artifacts as the Host lists them (#2733): its widget and report items in reverse transcript order. */
+/** A thread's artifacts as the Host lists them (#2733): its widget, report and page items in reverse transcript order. */
 export const artifactsOf = (items: readonly ConversationItem[]): ArtifactKey[] =>
-  items.flatMap((item) => (item.kind === "widget" || item.kind === "report" ? [item.key] : [])).reverse();
+  items.flatMap((item) => (item.kind === "widget" || item.kind === "report" || item.kind === "page" ? [item.key] : [])).reverse();
 
 export function mainSummary(botId: string, overrides: Partial<ThreadSummary> = {}): ThreadSummary {
   return { id: mainId(botId), botId, origin: "main", title: null, state: "open", status: "idle", approvals: [], at: 0, ...overrides };

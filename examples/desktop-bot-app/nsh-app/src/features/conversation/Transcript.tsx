@@ -13,6 +13,7 @@ import { actionItem, WidgetConfirmation } from "./widgets/ActionCard.tsx";
 import { isLocked, type ConfirmationRequest, type SubmissionStatus, type WidgetDraft, type WidgetSubmission } from "./widgets/actions.ts";
 import { loadWidgetTranslations, type PanelTab } from "./widgets/catalog.ts";
 import { ReportCard } from "./reports/ReportCard.tsx";
+import { PageCard } from "./pages/PageCard.tsx";
 import { WidgetCard, WidgetDetailSheet } from "./widgets/WidgetCard.tsx";
 import { WorkingRow } from "./WorkCard.tsx";
 import { ThreadReceipt } from "../threads/ThreadCard.tsx";
@@ -430,9 +431,7 @@ function WidgetRow(props: { item: () => Item<"widget">; owner: WidgetOwner }) {
 }
 
 /** One mounted row: its branch is chosen once, and it reads `item()` as the same key and kind update (a streaming draft). */
-type TranscriptItem = Exclude<ConversationItem, Item<"page">>;
-
-function RowFor(props: { item: () => TranscriptItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
+function RowFor(props: { botId: string; item: () => ConversationItem; owner: WidgetOwner; forwarding: Forwarding; menu: MessageMenuOwner }) {
   switch (props.item().kind) {
     case "input":
       return <InputRow item={props.item as () => Item<"input">} forwarding={props.forwarding} menu={props.menu} />;
@@ -456,6 +455,8 @@ function RowFor(props: { item: () => TranscriptItem; owner: WidgetOwner; forward
       const item = props.item as () => Item<"report">;
       return <ReportCard item={item()} onOpen={(restoreFocus) => props.owner.expand(item().key, restoreFocus, "report")} />;
     }
+    case "page":
+      return <PageCard botId={props.botId} item={(props.item as () => Item<"page">)()} />;
     case "card":
       return <ConfirmCard item={props.item as () => Item<"card">} />;
   }
@@ -515,9 +516,7 @@ export function Transcript(props: TranscriptProps) {
       () => deleteFailed.set(true),
     );
   };
-  const shown = () => props.items.filter((item): item is TranscriptItem =>
-    item.kind !== "page" && !((item.kind === "input" || item.kind === "reply") && isHidden(props.botId, props.threadId, item.key)),
-  );
+  const shown = () => props.items.filter((item) => !((item.kind === "input" || item.kind === "reply") && isHidden(props.botId, props.threadId, item.key)));
   const folded = () => shown().filter(isFolded).length;
   const unfolded = () => historyUnfolded(props.botId);
   const visible = () => (unfolded() ? shown() : shown().filter((item) => !isFolded(item)));
@@ -632,7 +631,7 @@ export function Transcript(props: TranscriptProps) {
           // A List cell outlives its item: scrolling recycles it for another key, and the Host keeps `t<turnId>` when a
           // working Turn ends. Mounting per key and kind gives each row its own renderer and local state.
           <Each of={[item()]} key={(current) => `${current.key}:${current.kind}`}>
-            {(current) => <RowFor item={current} owner={owner} forwarding={forwarding} menu={menu} />}
+            {(current) => <RowFor botId={props.botId} item={current} owner={owner} forwarding={forwarding} menu={menu} />}
           </Each>
         )}
       </List>

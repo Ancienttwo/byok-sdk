@@ -1220,7 +1220,7 @@ and no pills: K8 drops a message's reactions with its Turn.
 ## 29. Artifact carousel and Library (#2733)
 
 Written with the code (`threads/Artifacts.tsx`, `shell/Inspector.tsx`, `store.ts`; Host `threads/artifacts.ts`). An
-artifact is a widget (`w<n>`) or a report (`r<n>`) of a thread; each belongs to the thread of the Turn that made it
+artifact is a widget (`w<n>`), a report (`r<n>`) or a web page (`g<n>`, §33) of a thread; each belongs to the thread of the Turn that made it
 (#2732). One order, owned by the Host, serves the transcript, the carousel and the Library: a Turn's artifacts sit after
 its anchor entry, its widgets by id, then its report; newest first is the reverse.
 
@@ -1365,4 +1365,30 @@ board m3 in `/mnt/project-files/mira-borrow/`.
 | --- | --- | --- |
 | Quiet hours row appears / leaves | Mounts at once under its switch | Identical |
 | Menu-bar title appears, changes or leaves | `Tray.set` on the next `board.view` read | Identical |
+| Drag / swipe / throw | None | N/A |
+
+## 33. Web page artifacts (owner 2026-12-11, ADR-0070)
+
+Written with the code (`conversation/pages/PageCard.tsx`, `conversation/pages/model.ts`, `threads/Artifacts.tsx`,
+`store.ts`). A web page (`g<n>`) is a page or small app the Bot wrote. The app never draws it: every version opens in
+the default browser, where it runs in a sandbox, and the app shows only its title, version and age.
+
+- **Card** (transcript, after its Turn's widgets and report): a `Card` `sm` of fixed height: the `globe` glyph and the
+  title (level 2, truncated); "Web page · Version 3 · 1h"; one notice line, "Made by AI. Its data is not checked."
+  (muted), or why the last open or save failed (destructive, polite live region) until the next try; a `Separator`,
+  then Versions (`ghost` `Button` with `history`, opening a `DropdownMenu` of every version, newest first, each with
+  its note and age, pressing one opens that version), Save as file… (`ghost`; the native save dialog) and Open in
+  browser (`secondary` with `external-link`).
+- **Carousel and Library** (§29): a page is an artifact like the others, with the `globe` glyph and the kind "Web page ·
+  Version n". The Library gains a fourth chip, Pages. Pressing a page's tile or row opens its newest version in the
+  browser at once; it never opens the detail panel and leaves no document tab. A failed open shows its reason in place
+  of the row's kind.
+- **Words**: "Web page" / 网页 / 網頁 everywhere, never "artifact" or "HTML".
+
+| State Change | Tool & Tokens | Reduced Motion Behavior |
+| --- | --- | --- |
+| Open / Save pressed | The browser or the save dialog takes over; the card does not change | Identical |
+| A failure notice appears or clears | Text swaps in the fixed notice line | Identical |
+| Versions menu opens | Kit `DropdownMenu` popup motion | `motion-reduce:transition-none` |
+| A new version arrives | The card re-renders on the next `board.view` read | Identical |
 | Drag / swipe / throw | None | N/A |

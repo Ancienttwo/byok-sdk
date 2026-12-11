@@ -248,6 +248,6 @@ describe("Artifacts: the thread's carousel and the Bot's Library (#2733, DESIGN.
     await app.waitFor("id:inspector-library-retry");
     answer = { botId: "a", threads: [] };
     await app.press("id:inspector-library-retry");
-    await app.waitFor("id:inspector-library >> text:No cards or reports yet.");
+    await app.waitFor("id:inspector-library >> text:No cards, reports or pages yet.");
   });
 });
