@@ -1,4 +1,4 @@
-This Host reads store schema 15 (adding the nullable `bots.preset` column for #2983 on top of the #2856 P1 thread model, provider configuration and external-operations MCP tools, plus inbound MCP keys and call metadata from ADR-065 O6). It refuses older stores unchanged, including schema 14 and the `store-v2.sqlite` fixture.
+This Host reads store schema 16, which adds the shared Google account and Drive artifact metadata. It refuses other store versions unchanged, including the v0.52.0 schema 15 and the `store-v2.sqlite` fixture.
 
 `store-v2.sqlite` was created by `HostStore` at `fa287bc6d` with Node 24.22.1 and the script below. It seeds two Bots, one with toolsets and one archived. The transcript has a retained Turn, a clear, a failed Turn and an unbound input. `close()` left no `-wal` or `-shm` file. SHA-256: `bd1945aa9da1a4b4b6eb1b12009e280ed8b5259adeb4040811e2281c3e0e400f`.
 
@@ -29,4 +29,4 @@ store.archiveBot('critic');
 store.close();
 ```
 
-`../../k8/conversation.test.ts` and `../../host.test.ts` check that a store of any other schema (this fixture, schemas 6–14 from fixed SQL, a future schema 16) is refused with its file unchanged. The v2 SQLite fixture retains its original bytes.
+`../../k8/conversation.test.ts` and `../../host.test.ts` check that a store of any other schema (this fixture, schemas 6–14 from fixed SQL, a future schema 17) is refused with its file unchanged. The v2 SQLite fixture retains its original bytes.

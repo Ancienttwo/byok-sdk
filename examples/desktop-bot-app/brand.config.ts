@@ -1,3 +1,4 @@
+import { DRIVE_LINK_ORIGINS } from './src/bridge/domains/drive.ts';
 import type { ConversationBrand, RoleLocale, RolePreset, RolePresetCopy } from './src/host/conversation/catalog.ts';
 
 export interface FirstRunConfig {
@@ -17,6 +18,13 @@ export interface BrandConfig extends ConversationBrand {
   readonly releasePageUrl?: string;
   /** First-run seeding: which role presets OnboardingScreen creates (default: `{ bots: 'first' }`). */
   readonly firstRun?: FirstRunConfig;
+  /** Google connectors (ADR-0075). Public OAuth clients from the downstream's own Google Cloud project. */
+  readonly googleOAuth?: {
+    readonly desktopClientId: string;
+    readonly desktopClientSecret?: string;
+    readonly deviceClientId: string;
+    readonly deviceClientSecret: string;
+  };
 }
 
 const rolePresets: Readonly<Record<string, Record<RoleLocale, RolePresetCopy>>> = {
@@ -91,5 +99,6 @@ const brand: BrandConfig = {
 };
 
 firstRunRoleIds(brand.roles, brand.firstRun);
+if (brand.googleOAuth) Object.assign(brand, { externalOrigins: [...new Set([...brand.externalOrigins, ...DRIVE_LINK_ORIGINS])] });
 
 export default brand;

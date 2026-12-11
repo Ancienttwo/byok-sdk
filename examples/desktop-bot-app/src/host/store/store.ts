@@ -6,19 +6,34 @@ import type { StoreCompatibilityVerdict } from '@byok-sdk/core';
 import { readSqliteSnapshot, SQLITE_USER_OBJECT, sqliteOpenPath, SqliteSnapshotError } from '@byok-sdk/core/sqlite-node';
 import { RequiredSkillsSchema, RequiredToolsetsSchema } from '@byok-sdk/protocol';
 import { reportPayload } from '@byok-sdk/protocol/report-layout';
+import { DRIVE_SAVE_KINDS, type DriveSaved, type DriveView } from '../../bridge/domains/drive.ts';
+import type { RoleLocale } from '../conversation/catalog.ts';
 import { checkWidgetAction, widgetActionText } from '../../widgets/actions.ts';
 import { WIDGET_LIMITS } from '../../widgets/limits.ts';
 import { BASE_PROPS, FINANCE_PROPS, isPlainObject, type ModelArgs } from '../../widgets/spec.ts';
 import type { BaseItem, FinanceItem, HostItem, RenderWidgetResult, ReportToolOutcome, ToolFailure, WidgetOutcome } from '../../widgets/types.ts';
 import { buildWidgetItem } from '../../widgets/validate.ts';
+import { BOT_CONNECTORS } from './types.ts';
 import type {
-  BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, RoomMentions,
-  RoomMessageRecord, RoomProfile, RoomRow, Roster, StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
+  BotConnector, BotProfile, BotResource, BotRow, EffectShot, EffectShotOwner, InputEntry, ReportItemCopy, ReportItemId, ReportRecord, 
+  GroupProfile, GroupRow, Roster, TopicPostRecord, TopicRow, TopicBotRow, StagedReport, TranscriptEntry, TurnProjection, TurnRecord, WidgetActionSubmission,
   ReportWriteResult, WidgetCaller, WidgetRecord, WidgetSource,
 } from './types.ts';
 
 import { INBOUND_MCP_CALL_METHODS, INBOUND_MCP_CALL_OUTCOMES, INBOUND_MCP_TRANSPORTS,
   type InboundMcpCallLogEntry, type InboundMcpKeyView, type McpCallLogParams } from '../connect/types.ts';
+
+export interface StoredGoogleAccount {
+  readonly subject: string;
+  readonly email: string;
+  readonly scopes: string;
+  readonly locale: RoleLocale;
+  readonly expired: 0 | 1;
+}
+
+export interface StoredDriveSave extends DriveSaved {
+  readonly id: string;
+}
 
 export interface StoredInboundMcpKey extends InboundMcpKeyView {
   readonly salt: string;
@@ -27,21 +42,19 @@ export interface StoredInboundMcpKey extends InboundMcpKeyView {
 
 const sqlEnum = (values: readonly string[]) => values.map(value => `'${value}'`).join(', ');
 
-/**
- * Version 15 adds the nullable `bots.preset` column recording the role preset id a Bot was created from (#2983), on top
- * of the #2856 P1 thread model, K8-owned provider configuration, external operations as MCP tools (ADR-057, ADR-058,
- * ADR-064), and inbound MCP keys and call metadata (ADR-065 O6). There are no upgrade steps: the product has not
- * shipped, so a store of another version is refused and the owner starts fresh with a new store and K8 ledger
- * (ADR-057 D9).
- */
-const SCHEMA_VERSION = 15;
+// Stores from other versions are refused under the start-fresh rule (ADR-057 D9).
+const SCHEMA_VERSION = 16;
 /**
  * `entries.thread_id`: an input or a clear names its thread, a reply has its Turn's. `entries.refused`: K8's refusal code
- * of an input it will never take (its thread closed, ADR-057 D4a). `turns.thread_id` is null exactly for a room seat Turn,
- * which K8 places in no thread.
+ * of an input it will never take (its thread closed, ADR-057 D4a). 
  *
- * Rooms (#2713) are part of the roster (its revision covers them), with each member's first visible message, and the
- * room transcript: owner posts keyed by action id, Bot posts keyed by K8's seat id.
+ * Groups (ADR-0077) are boards of topics and not part of the roster: K8 knows nothing of them. `topic_posts` are the
+ * posts that call Bots, keyed by action id: the owner's, and a Bot's reply that calls other Bots, with the Bots each one
+ * goes to. An owner post is an input to each called Bot's `main` (`topic_inputs`, keyed by the input's action id); a Bot's
+ * call is that reply forwarded to the called Bot's `main` with bot authority (`topic_forwards`, keyed by the forward
+ * Turn, whose id is its root). Those Turns' roots tie each Bot's replies and the threads it opens to the topic.
+ * `topic_bots` are the Bots called into a topic, with the transcript `seq` up to which each one's replies were read for
+ * calls. `topic_tags` are the hashtags of the owner's posts.
  *
  * `bot_resources` (#2713): a Bot's linked folders and uploaded files, each path once per Bot; a file is read-only.
  *
@@ -77,21 +90,41 @@ CREATE TABLE reports (id INTEGER PRIMARY KEY, bot_id TEXT NOT NULL, thread_id TE
 CREATE INDEX reports_bot ON reports (bot_id, id);
 CREATE INDEX reports_turn ON reports (turn_id);
 CREATE TABLE report_turn_patches (turn_id TEXT PRIMARY KEY, patches INTEGER NOT NULL CHECK (patches >= 1)) STRICT;
-CREATE TABLE rooms (id TEXT PRIMARY KEY, name TEXT NOT NULL, announcement TEXT NOT NULL DEFAULT '',
+CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, announcement TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL) STRICT;
-CREATE TABLE room_members (room_id TEXT NOT NULL REFERENCES rooms (id), bot_id TEXT NOT NULL REFERENCES bots (id),
-  position INTEGER NOT NULL, visible_from INTEGER NOT NULL, PRIMARY KEY (room_id, bot_id)) STRICT;
-CREATE TABLE room_messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, room_id TEXT NOT NULL REFERENCES rooms (id), id TEXT NOT NULL UNIQUE,
-  sender TEXT NOT NULL, text TEXT NOT NULL, late INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL,
-  action_id TEXT UNIQUE, mentions TEXT, round_id TEXT) STRICT;
-CREATE INDEX room_messages_room ON room_messages (room_id, seq);
+CREATE TABLE topics (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups (id), title TEXT NOT NULL, created INTEGER NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, viewed INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX topics_group ON topics (group_id, created);
+CREATE TABLE topic_posts (seq INTEGER PRIMARY KEY AUTOINCREMENT, topic_id TEXT NOT NULL REFERENCES topics (id), action_id TEXT NOT NULL UNIQUE,
+  author TEXT NOT NULL, text TEXT NOT NULL, mentions TEXT NOT NULL, targets TEXT NOT NULL, at INTEGER NOT NULL,
+  delivered INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX topic_posts_topic ON topic_posts (topic_id, seq);
+CREATE TABLE topic_bots (topic_id TEXT NOT NULL REFERENCES topics (id), bot_id TEXT NOT NULL REFERENCES bots (id),
+  called_by TEXT NOT NULL, joined INTEGER NOT NULL, scanned INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (topic_id, bot_id)) STRICT;
+CREATE TABLE topic_inputs (action_id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES topics (id), bot_id TEXT NOT NULL REFERENCES bots (id)) STRICT;
+CREATE INDEX topic_inputs_topic ON topic_inputs (topic_id);
+CREATE TABLE topic_forwards (turn_id TEXT PRIMARY KEY, topic_id TEXT NOT NULL REFERENCES topics (id), bot_id TEXT NOT NULL REFERENCES bots (id)) STRICT;
+CREATE INDEX topic_forwards_topic ON topic_forwards (topic_id);
+CREATE TABLE topic_tags (topic_id TEXT NOT NULL REFERENCES topics (id), tag TEXT NOT NULL, PRIMARY KEY (topic_id, tag)) STRICT;
+CREATE INDEX topic_tags_tag ON topic_tags (tag);
 CREATE TABLE bot_resources (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots (id),
   kind TEXT NOT NULL CHECK (kind IN ('folder', 'file')), name TEXT NOT NULL, path TEXT NOT NULL,
   access TEXT NOT NULL CHECK (access IN ('read', 'write')), added INTEGER NOT NULL,
   UNIQUE (bot_id, path), CHECK (kind = 'folder' OR access = 'read')) STRICT;
 CREATE INDEX bot_resources_bot ON bot_resources (bot_id, added);
-CREATE TABLE bot_connectors (bot_id TEXT NOT NULL REFERENCES bots (id), connector TEXT NOT NULL CHECK (connector IN ('cloudflare')),
+CREATE TABLE bot_connectors (bot_id TEXT NOT NULL REFERENCES bots (id), connector TEXT NOT NULL CHECK (connector IN (${sqlEnum(BOT_CONNECTORS)})),
   PRIMARY KEY (bot_id, connector)) STRICT;
+CREATE TABLE google_account (
+  id INTEGER PRIMARY KEY CHECK (id = 1), subject TEXT NOT NULL, email TEXT NOT NULL, scopes TEXT NOT NULL,
+  locale TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE drive_folders (key TEXT PRIMARY KEY, drive_id TEXT NOT NULL) STRICT;
+CREATE TABLE drive_saves (
+  bot_id TEXT NOT NULL REFERENCES bots (id), artifact_key TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN (${sqlEnum(DRIVE_SAVE_KINDS)})), drive_id TEXT NOT NULL, url TEXT NOT NULL, saved_at INTEGER NOT NULL,
+  PRIMARY KEY (bot_id, artifact_key, kind)
+) STRICT;
 CREATE TABLE effect_shots (id TEXT PRIMARY KEY, bot_id TEXT NOT NULL, turn_id TEXT NOT NULL, card_id TEXT NOT NULL,
   step INTEGER NOT NULL CHECK (step >= 0), png BLOB NOT NULL, width INTEGER NOT NULL CHECK (width > 0),
   height INTEGER NOT NULL CHECK (height > 0), created INTEGER NOT NULL) STRICT;
@@ -267,24 +300,34 @@ function resourceOf(row: ResourceRecord): BotResource {
   return { id: row.id, kind: row.kind, name: row.name, path: row.path, access: row.access, added: row.added };
 }
 
-interface RoomRecord { id: string; name: string; announcement: string; archived: number; created: number }
-interface RoomMessageRow {
-  seq: number; room_id: string; id: string; sender: string; text: string; late: number; at: number;
-  action_id: string | null; mentions: string | null; round_id: string | null;
+interface GroupRecord { id: string; name: string; announcement: string; archived: number; created: number }
+interface TopicRecord { id: string; group_id: string; title: string; created: number; pinned: number; archived: number; viewed: number }
+interface TopicPostRow { seq: number; topic_id: string; action_id: string; author: string; text: string; mentions: string; targets: string; at: number; delivered: number }
+interface TopicBotRecord { topic_id: string; bot_id: string; called_by: string; joined: number; scanned: number }
+
+function groupOf(row: GroupRecord): GroupRow {
+  return { id: row.id, name: row.name, announcement: row.announcement, archived: row.archived === 1, created: row.created };
 }
 
-function roomMessageOf(row: RoomMessageRow): RoomMessageRecord {
-  let mentions: RoomMentions | undefined;
-  if (row.mentions !== null) {
-    const value: unknown = JSON.parse(row.mentions);
-    if (value !== 'all' && !(Array.isArray(value) && value.every(id => typeof id === 'string'))) throw new StoreFormatError(`Invalid mentions of room message ${row.id}`);
-    mentions = value as RoomMentions;
-  }
+function topicOf(row: TopicRecord): TopicRow {
+  return { id: row.id, groupId: row.group_id, title: row.title, created: row.created, pinned: row.pinned === 1, archived: row.archived === 1, viewed: row.viewed };
+}
+
+function botIds(value: string, what: string): string[] {
+  const ids: unknown = JSON.parse(value);
+  if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) throw new StoreFormatError(`Invalid ${what}`);
+  return ids as string[];
+}
+
+function topicPostOf(row: TopicPostRow): TopicPostRecord {
   return {
-    seq: row.seq, roomId: row.room_id, id: row.id, from: row.sender, text: row.text, late: row.late === 1, at: row.at,
-    ...(row.action_id === null ? {} : { actionId: row.action_id }), ...(mentions === undefined ? {} : { mentions }),
-    ...(row.round_id === null ? {} : { roundId: row.round_id }),
+    seq: row.seq, topicId: row.topic_id, actionId: row.action_id, author: row.author, text: row.text, at: row.at, delivered: row.delivered === 1,
+    mentions: botIds(row.mentions, `mentions of topic post ${row.action_id}`), targets: botIds(row.targets, `targets of topic post ${row.action_id}`),
   };
+}
+
+function topicBotOf(row: TopicBotRecord): TopicBotRow {
+  return { topicId: row.topic_id, botId: row.bot_id, calledBy: row.called_by, joined: row.joined, scanned: row.scanned };
 }
 
 interface EntryRow {
@@ -505,7 +548,7 @@ export class HostStore {
   roster(): Roster {
     const { value } = this.db.prepare(`SELECT value FROM meta WHERE key = 'team_revision'`).get() as { value: number };
     const rows = this.db.prepare(`SELECT * FROM bots WHERE archived = 0 ORDER BY created, id`).all() as BotRecord[];
-    return { revision: value, bots: rows.map(profileOf), rooms: this.rooms().filter(room => !room.archived).map(({ archived: _, ...room }) => room) };
+    return { revision: value, bots: rows.map(profileOf) };
   }
 
   /** Every Bot, archived ones included, for the UI. */
@@ -535,7 +578,7 @@ export class HostStore {
       const next = { ...base, ...(preset === undefined ? {} : { preset }), ...(toolsets ? { toolsets } : {}), ...(skills ? { skills } : {}) };
       const current = this.roster();
       const bots = prior ? current.bots.map(bot => bot.id === next.id ? next : bot) : [...current.bots, next];
-      admit({ revision: current.revision + 1, bots, rooms: current.rooms }, prior);
+      admit({ revision: current.revision + 1, bots }, prior);
       this.db.prepare(`INSERT INTO bots (id, name, role, persona, model, preset, created, toolsets, skills, dreaming) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, role = excluded.role, persona = excluded.persona, model = excluded.model,
           preset = excluded.preset, toolsets = excluded.toolsets, skills = excluded.skills, dreaming = excluded.dreaming`)
@@ -571,8 +614,6 @@ export class HostStore {
       if (!row) throw new StoreConflictError(`Unknown Bot ${id}`);
       if (row.archived === 1) return this.roster();
       this.db.prepare(`UPDATE bots SET archived = 1 WHERE id = ?`).run(id);
-      // A snapshot lists only unarchived Bots, so the archived Bot leaves every room in the same revision.
-      this.db.prepare(`DELETE FROM room_members WHERE bot_id = ?`).run(id);
       this.bumpRevision();
       return this.roster();
     });
@@ -965,8 +1006,7 @@ export class HostStore {
 
   /**
    * The ContextPack history of `turnId`: the ended Turns of `threadId` after that thread's latest clear, oldest first,
-   * except `turnId`. `threadId` null (a dream) reads every thread of the Bot, each after its own latest clear; a room
-   * seat Turn is in no thread and so in no history.
+   * except `turnId`. `threadId` null (a dream) reads every thread of the Bot, each after its own latest clear.
    */
   history(botId: string, threadId: string | null, turnId: string): TurnRecord[] {
     const epochs = new Map<string, number>();
@@ -1018,136 +1058,193 @@ export class HostStore {
     this.db.prepare(`DELETE FROM effect_shots WHERE bot_id = ?`).run(botId);
   }
 
-  /** Every room, archived ones included, oldest first, each with its members in the owner's order. */
-  rooms(): RoomRow[] {
-    const rows = this.db.prepare(`SELECT * FROM rooms ORDER BY created, id`).all() as unknown as RoomRecord[];
-    const members = this.db.prepare(`SELECT room_id, bot_id FROM room_members ORDER BY room_id, position`).all() as Array<{ room_id: string; bot_id: string }>;
-    return rows.map(row => ({
-      id: row.id, name: row.name, members: members.filter(member => member.room_id === row.id).map(member => member.bot_id),
-      ...(row.announcement === '' ? {} : { announcement: row.announcement }), archived: row.archived === 1,
-    }));
+  /** Every group, archived ones included, oldest first. */
+  groups(): GroupRow[] {
+    return (this.db.prepare(`SELECT * FROM groups ORDER BY created, id`).all() as unknown as GroupRecord[]).map(groupOf);
   }
 
-  /**
-   * Creates or edits a room and bumps the team revision. Its members are unarchived Bots; a member that joins sees the
-   * room's messages from now on, one that stays keeps what it saw, and one that leaves and comes back starts again from
-   * now. An archived room cannot be edited, and an unchanged room writes nothing. `admit` sees the candidate roster first.
-   */
-  saveRoom(room: RoomProfile, admit: (candidate: Roster) => void): Roster {
-    return this.transaction(() => {
-      const row = this.db.prepare(`SELECT archived FROM rooms WHERE id = ?`).get(room.id) as { archived: number } | undefined;
-      if (row?.archived === 1) throw new StoreConflictError(`Room ${room.id} is archived`);
-      for (const botId of room.members) this.requireBot(botId);
-      const current = this.roster();
-      const prior = current.rooms.find(entry => entry.id === room.id);
-      const next: RoomProfile = { id: room.id, name: room.name, members: [...room.members], ...(room.announcement ? { announcement: room.announcement } : {}) };
-      if (prior && prior.name === next.name && (prior.announcement ?? '') === (next.announcement ?? '') && sameList(prior.members, next.members)) return current;
-      admit({ ...current, revision: current.revision + 1, rooms: prior ? current.rooms.map(entry => entry.id === room.id ? next : entry) : [...current.rooms, next] });
-      this.db.prepare(`INSERT INTO rooms (id, name, announcement, created) VALUES (?, ?, ?, ?)
-        ON CONFLICT (id) DO UPDATE SET name = excluded.name, announcement = excluded.announcement`)
-        .run(next.id, next.name, next.announcement ?? '', this.now());
-      const from = (this.db.prepare(`SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM room_messages`).get() as { seq: number }).seq;
-      const stay = new Set(prior?.members ?? []);
-      this.db.prepare(`DELETE FROM room_members WHERE room_id = ? AND bot_id NOT IN (SELECT value FROM json_each(?))`).run(room.id, JSON.stringify(next.members));
-      next.members.forEach((botId, position) => {
-        if (stay.has(botId)) this.db.prepare(`UPDATE room_members SET position = ? WHERE room_id = ? AND bot_id = ?`).run(position, room.id, botId);
-        else this.db.prepare(`INSERT INTO room_members (room_id, bot_id, position, visible_from) VALUES (?, ?, ?, ?)`).run(room.id, botId, position, from);
-      });
-      this.bumpRevision();
-      return this.roster();
-    });
+  /** One unarchived group; an unknown or archived one is refused. */
+  group(id: string): GroupRow {
+    const row = this.db.prepare(`SELECT * FROM groups WHERE id = ?`).get(id) as GroupRecord | undefined;
+    if (!row) throw new StoreConflictError(`Unknown group ${id}`);
+    if (row.archived === 1) throw new StoreConflictError(`Group ${id} is archived`);
+    return groupOf(row);
   }
 
-  /** Archives a room for good and bumps the team revision. Its messages stay. */
-  archiveRoom(id: string): Roster {
-    return this.transaction(() => {
-      const row = this.db.prepare(`SELECT archived FROM rooms WHERE id = ?`).get(id) as { archived: number } | undefined;
-      if (!row) throw new StoreConflictError(`Unknown room ${id}`);
-      if (row.archived === 1) return this.roster();
-      this.db.prepare(`UPDATE rooms SET archived = 1 WHERE id = ?`).run(id);
-      this.db.prepare(`DELETE FROM room_members WHERE room_id = ?`).run(id);
-      this.bumpRevision();
-      return this.roster();
-    });
-  }
-
-  /**
-   * Writes an owner post keyed by its action id before K8 sees it, so the next seat reads it (K8 `roomHistory`). A retry
-   * with the same arguments returns the first record. The mentions must be members of the room.
-   */
-  recordRoomInput(actionId: string, roomId: string, text: string, mentions: RoomMentions): RoomMessageRecord {
-    return this.transaction(() => {
-      const prior = this.db.prepare(`SELECT * FROM room_messages WHERE action_id = ?`).get(actionId) as RoomMessageRow | undefined;
-      if (prior) {
-        if (prior.room_id !== roomId || prior.text !== text || prior.mentions !== JSON.stringify(mentions)) {
-          throw new StoreConflictError(`Action ${actionId} was committed with other arguments`);
-        }
-        return roomMessageOf(prior);
-      }
-      const room = this.rooms().find(entry => entry.id === roomId);
-      if (!room) throw new StoreConflictError(`Unknown room ${roomId}`);
-      if (room.archived) throw new StoreConflictError(`Room ${roomId} is archived`);
-      if (mentions !== 'all' && mentions.some(botId => !room.members.includes(botId))) throw new StoreConflictError(`A mention is not a member of room ${roomId}`);
-      const row = this.db.prepare(`INSERT INTO room_messages (room_id, id, sender, text, at, action_id, mentions) VALUES (?, ?, 'user', ?, ?, ?, ?) RETURNING *`)
-        .get(roomId, `input:${actionId}`, text, this.now(), actionId, JSON.stringify(mentions)) as unknown as RoomMessageRow;
-      return roomMessageOf(row);
-    });
-  }
-
-  /** Records the round K8 committed for an owner post. */
-  bindRoomInput(actionId: string, roundId: string): void {
-    const row = this.db.prepare(`SELECT round_id FROM room_messages WHERE action_id = ?`).get(actionId) as { round_id: string | null } | undefined;
-    if (!row) throw new StoreConflictError(`Unknown room input ${actionId}`);
-    if (row.round_id !== null && row.round_id !== roundId) throw new StoreConflictError(`Room input ${actionId} is bound to round ${row.round_id}`);
-    this.db.prepare(`UPDATE room_messages SET round_id = ? WHERE action_id = ?`).run(roundId, actionId);
-  }
-
-  /** Owner posts whose K8 commit is not recorded yet: a restart gives them to K8 again under the same key. */
-  unboundRoomInputs(): RoomMessageRecord[] {
-    return (this.db.prepare(`SELECT * FROM room_messages WHERE action_id IS NOT NULL AND round_id IS NULL ORDER BY seq`).all() as unknown as RoomMessageRow[])
-      .map(roomMessageOf);
-  }
-
-  /**
-   * Writes one Bot post from K8's `room-message:` projection. K8 delivers it at least once, so a repeat with the same body
-   * writes nothing; another body under the same id is refused.
-   */
-  recordRoomMessage(message: { readonly roomId: string; readonly id: string; readonly from: string; readonly text: string; readonly late: boolean }): void {
+  /** Creates a group under the renderer's id (reused on retry) or edits one. An archived group cannot be edited. */
+  saveGroup(group: GroupProfile): void {
     this.transaction(() => {
-      const prior = this.db.prepare(`SELECT * FROM room_messages WHERE id = ?`).get(message.id) as RoomMessageRow | undefined;
-      if (prior) {
-        if (prior.room_id !== message.roomId || prior.sender !== message.from || prior.text !== message.text || (prior.late === 1) !== message.late) {
-          throw new StoreConflictError(`Room message ${message.id} was written with another body`);
-        }
-        return;
-      }
-      if (!this.db.prepare(`SELECT 1 FROM rooms WHERE id = ?`).get(message.roomId)) throw new StoreConflictError(`Unknown room ${message.roomId}`);
-      this.db.prepare(`INSERT INTO room_messages (room_id, id, sender, text, late, at) VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(message.roomId, message.id, message.from, message.text, message.late ? 1 : 0, this.now());
+      const row = this.db.prepare(`SELECT archived FROM groups WHERE id = ?`).get(group.id) as { archived: number } | undefined;
+      if (row?.archived === 1) throw new StoreConflictError(`Group ${group.id} is archived`);
+      this.db.prepare(`INSERT INTO groups (id, name, announcement, created) VALUES (?, ?, ?, ?)
+        ON CONFLICT (id) DO UPDATE SET name = excluded.name, announcement = excluded.announcement`).run(group.id, group.name, group.announcement, this.now());
     });
   }
 
-  /** The room's whole transcript in commit order. */
-  roomMessages(roomId: string): RoomMessageRecord[] {
-    return (this.db.prepare(`SELECT * FROM room_messages WHERE room_id = ? ORDER BY seq`).all(roomId) as unknown as RoomMessageRow[]).map(roomMessageOf);
+  /** Archives a group for good with every topic in it, and returns the topics this archived. */
+  archiveGroup(id: string): string[] {
+    return this.transaction(() => {
+      const row = this.db.prepare(`SELECT archived FROM groups WHERE id = ?`).get(id) as { archived: number } | undefined;
+      if (!row) throw new StoreConflictError(`Unknown group ${id}`);
+      const topics = (this.db.prepare(`SELECT id FROM topics WHERE group_id = ? AND archived = 0 ORDER BY created, id`).all(id) as Array<{ id: string }>)
+        .map(entry => entry.id);
+      this.db.prepare(`UPDATE groups SET archived = 1 WHERE id = ?`).run(id);
+      this.db.prepare(`UPDATE topics SET archived = 1, pinned = 0 WHERE group_id = ?`).run(id);
+      return topics;
+    });
   }
 
-  /** Each room's latest message time, epoch ms. */
-  roomTimes(): Map<string, number> {
-    const rows = this.db.prepare(`SELECT room_id, MAX(at) AS at FROM room_messages GROUP BY room_id`).all() as Array<{ room_id: string; at: number }>;
-    return new Map(rows.map(row => [row.room_id, row.at]));
+  /** A group's topics, archived ones included, oldest first. */
+  topics(groupId: string): TopicRow[] {
+    return (this.db.prepare(`SELECT * FROM topics WHERE group_id = ? ORDER BY created, id`).all(groupId) as unknown as TopicRecord[]).map(topicOf);
+  }
+
+  /** One topic; an unknown one is refused. */
+  topic(id: string): TopicRow {
+    const row = this.db.prepare(`SELECT * FROM topics WHERE id = ?`).get(id) as TopicRecord | undefined;
+    if (!row) throw new StoreConflictError(`Unknown topic ${id}`);
+    return topicOf(row);
+  }
+
+  /** Pins or unpins an unarchived topic. */
+  pinTopic(id: string, pinned: boolean): void {
+    if (this.topic(id).archived) throw new StoreConflictError(`Topic ${id} is archived`);
+    this.db.prepare(`UPDATE topics SET pinned = ? WHERE id = ?`).run(pinned ? 1 : 0, id);
+  }
+
+  /** The owner read the topic's replies up to transcript `seq`; `viewed` never moves back. */
+  markTopicViewed(id: string, seq: number): void {
+    this.db.prepare(`UPDATE topics SET viewed = MAX(viewed, ?) WHERE id = ?`).run(seq, id);
+  }
+
+  /** Archives a topic for good; false when it already was. */
+  archiveTopic(id: string): boolean {
+    if (this.topic(id).archived) return false;
+    this.db.prepare(`UPDATE topics SET archived = 1, pinned = 0 WHERE id = ?`).run(id);
+    return true;
   }
 
   /**
-   * K8 `roomHistory` (#883): the last `limit` messages of the room that member `botId` can see, oldest first, from the
-   * message it joined at. A Bot that is not a member sees nothing.
+   * Writes one owner post keyed by its action id: a new topic in `groupId` (titled `title`), or a follow-up in `topicId`.
+   * A retry with the same arguments returns the first record. The group and the topic must not be archived.
    */
-  roomHistory(roomId: string, botId: string, limit: number): RoomMessageRecord[] {
-    const member = this.db.prepare(`SELECT visible_from FROM room_members WHERE room_id = ? AND bot_id = ?`).get(roomId, botId) as { visible_from: number } | undefined;
-    if (!member) return [];
-    return (this.db.prepare(`SELECT * FROM (SELECT * FROM room_messages WHERE room_id = ? AND seq >= ? ORDER BY seq DESC LIMIT ?) ORDER BY seq`)
-      .all(roomId, member.visible_from, limit) as unknown as RoomMessageRow[]).map(roomMessageOf);
+  recordTopicPost(post: {
+    readonly actionId: string; readonly author: string; readonly text: string; readonly mentions: readonly string[]; readonly targets: readonly string[];
+    readonly tags: readonly string[];
   }
+    & ({ readonly groupId: string; readonly title: string } | { readonly topicId: string })): TopicPostRecord {
+    return this.transaction(() => {
+      const prior = this.db.prepare(`SELECT * FROM topic_posts WHERE action_id = ?`).get(post.actionId) as TopicPostRow | undefined;
+      if (prior) {
+        const record = topicPostOf(prior);
+        const topicId = 'topicId' in post ? post.topicId : this.topic(record.topicId).groupId === post.groupId ? record.topicId : undefined;
+        if (record.topicId !== topicId || record.author !== post.author || record.text !== post.text || !sameList(record.mentions, post.mentions)
+          || !sameList(record.targets, post.targets)) {
+          throw new StoreConflictError(`Topic post ${post.actionId} was written with other arguments`);
+        }
+        return record;
+      }
+      for (const botId of post.targets) this.requireBot(botId);
+      let topicId: string;
+      if ('topicId' in post) {
+        const topic = this.topic(post.topicId);
+        if (topic.archived) throw new StoreConflictError(`Topic ${topic.id} is archived`);
+        this.group(topic.groupId);
+        topicId = topic.id;
+      } else {
+        this.group(post.groupId);
+        topicId = `topic-${post.actionId}`;
+        this.db.prepare(`INSERT INTO topics (id, group_id, title, created) VALUES (?, ?, ?, ?)`).run(topicId, post.groupId, post.title, this.now());
+      }
+      const row = this.db.prepare(`INSERT INTO topic_posts (topic_id, action_id, author, text, mentions, targets, at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+        .get(topicId, post.actionId, post.author, post.text, JSON.stringify(post.mentions), JSON.stringify(post.targets), this.now()) as unknown as TopicPostRow;
+      const tag = this.db.prepare(`INSERT OR IGNORE INTO topic_tags (topic_id, tag) VALUES (?, ?)`);
+      for (const name of post.tags) tag.run(topicId, name);
+      return topicPostOf(row);
+    });
+  }
+
+  /** A topic's owner posts in commit order. */
+  topicPosts(topicId: string): TopicPostRecord[] {
+    return (this.db.prepare(`SELECT * FROM topic_posts WHERE topic_id = ? ORDER BY seq`).all(topicId) as unknown as TopicPostRow[]).map(topicPostOf);
+  }
+
+  /** Posts that some target's thread has not taken yet, in commit order: the Host gives them again at start. */
+  undeliveredTopicPosts(): TopicPostRecord[] {
+    return (this.db.prepare(`SELECT * FROM topic_posts WHERE delivered = 0 ORDER BY seq`).all() as unknown as TopicPostRow[]).map(topicPostOf);
+  }
+
+  markTopicPostDelivered(actionId: string): void {
+    this.db.prepare(`UPDATE topic_posts SET delivered = 1 WHERE action_id = ?`).run(actionId);
+  }
+
+  /** The Bots called into a topic, in the order they were called. */
+  topicBots(topicId: string): TopicBotRow[] {
+    return (this.db.prepare(`SELECT * FROM topic_bots WHERE topic_id = ? ORDER BY joined, bot_id`).all(topicId) as unknown as TopicBotRecord[]).map(topicBotOf);
+  }
+
+  /** Every Bot called into every topic of a group. */
+  groupBots(groupId: string): TopicBotRow[] {
+    return (this.db.prepare(`SELECT tb.* FROM topic_bots tb JOIN topics t ON t.id = tb.topic_id WHERE t.group_id = ? ORDER BY tb.joined, tb.bot_id`)
+      .all(groupId) as unknown as TopicBotRecord[]).map(topicBotOf);
+  }
+
+  /** Records a Bot called into a topic once, by `calledBy` (`user` or a Bot id); calling it again changes nothing. */
+  joinTopic(topicId: string, botId: string, calledBy: string): void {
+    this.requireBot(botId);
+    this.db.prepare(`INSERT OR IGNORE INTO topic_bots (topic_id, bot_id, called_by, joined) VALUES (?, ?, ?, ?)`).run(topicId, botId, calledBy, this.now());
+  }
+
+  /** Ties a `main` input action of a Bot to a topic before the input is written. */
+  recordTopicInput(actionId: string, topicId: string, botId: string): void {
+    const prior = this.db.prepare(`SELECT topic_id, bot_id FROM topic_inputs WHERE action_id = ?`).get(actionId) as { topic_id: string; bot_id: string } | undefined;
+    if (prior && (prior.topic_id !== topicId || prior.bot_id !== botId)) throw new StoreConflictError(`Topic input ${actionId} was written for another topic`);
+    if (!prior) this.db.prepare(`INSERT INTO topic_inputs (action_id, topic_id, bot_id) VALUES (?, ?, ?)`).run(actionId, topicId, botId);
+  }
+
+  /** The K8 roots of a topic per Bot: of the `main` Turns its inputs and forwards started. An input K8 has not taken has none yet. */
+  topicRoots(topicId: string): Map<string, Set<string>> {
+    const rows = this.db.prepare(`SELECT ti.bot_id, t.root FROM topic_inputs ti JOIN entries e ON e.action_id = ti.action_id
+      JOIN turns t ON t.turn_id = e.turn_id WHERE ti.topic_id = ?
+      UNION ALL SELECT bot_id, turn_id AS root FROM topic_forwards WHERE topic_id = ?`).all(topicId, topicId) as Array<{ bot_id: string; root: string }>;
+    const roots = new Map<string, Set<string>>();
+    for (const row of rows) roots.set(row.bot_id, (roots.get(row.bot_id) ?? new Set()).add(row.root));
+    return roots;
+  }
+
+  /** A Bot's call forwarded into another Bot's `main` for a topic: the forward Turn, which is its own root. */
+  recordTopicForward(turnId: string, topicId: string, botId: string): void {
+    this.db.prepare(`INSERT OR IGNORE INTO topic_forwards (turn_id, topic_id, bot_id) VALUES (?, ?, ?)`).run(turnId, topicId, botId);
+  }
+
+  /** What ties the Bot's `main` Turns to topics: the inputs of owner posts (by action id) and the forwards of Bot calls (by root). */
+  botTopicKeys(botId: string): { inputs: Array<{ actionId: string; topicId: string }>; forwards: Map<string, string> } {
+    const inputs = (this.db.prepare(`SELECT action_id, topic_id FROM topic_inputs WHERE bot_id = ?`).all(botId) as Array<{ action_id: string; topic_id: string }>)
+      .map(row => ({ actionId: row.action_id, topicId: row.topic_id }));
+    const forwards = this.db.prepare(`SELECT turn_id, topic_id FROM topic_forwards WHERE bot_id = ?`).all(botId) as Array<{ turn_id: string; topic_id: string }>;
+    return { inputs, forwards: new Map(forwards.map(row => [row.turn_id, row.topic_id])) };
+  }
+
+  /** The Bot's replies were read for calls up to transcript `seq`. */
+  markTopicScanned(topicId: string, botId: string, seq: number): void {
+    this.db.prepare(`UPDATE topic_bots SET scanned = MAX(scanned, ?) WHERE topic_id = ? AND bot_id = ?`).run(seq, topicId, botId);
+  }
+
+  /** Each topic's hashtags of a group, sorted. */
+  topicTags(groupId: string): Map<string, string[]> {
+    const rows = this.db.prepare(`SELECT tt.topic_id, tt.tag FROM topic_tags tt JOIN topics t ON t.id = tt.topic_id WHERE t.group_id = ? ORDER BY tt.tag`)
+      .all(groupId) as Array<{ topic_id: string; tag: string }>;
+    const tags = new Map<string, string[]>();
+    for (const row of rows) tags.set(row.topic_id, [...tags.get(row.topic_id) ?? [], row.tag]);
+    return tags;
+  }
+
+  /** The unarchived topics, oldest first: the Host reads their Bots' new replies for calls. */
+  liveTopics(): TopicRow[] {
+    return (this.db.prepare(`SELECT * FROM topics WHERE archived = 0 ORDER BY created, id`).all() as unknown as TopicRecord[]).map(topicOf);
+  }
+
+
 
   /** One Bot's resources, oldest first. An unknown or archived Bot is refused. */
   resources(botId: string): BotResource[] {
@@ -1232,6 +1329,60 @@ export class HostStore {
       else this.db.prepare(`DELETE FROM bot_connectors WHERE bot_id = ? AND connector = ?`).run(botId, connector);
       return this.connectorRows(botId);
     });
+  }
+
+  googleAccount(): StoredGoogleAccount | undefined {
+    return this.db.prepare(`SELECT subject, email, scopes, locale, expired FROM google_account WHERE id = 1`).get() as StoredGoogleAccount | undefined;
+  }
+
+  setGoogleAccount(account: Omit<StoredGoogleAccount, 'expired'>): void {
+    this.transaction(() => {
+      if (this.googleAccount()?.subject !== account.subject) this.clearDriveRows();
+      this.db.prepare(`INSERT OR REPLACE INTO google_account (id, subject, email, scopes, locale) VALUES (1, ?, ?, ?, ?)`)
+        .run(account.subject, account.email, account.scopes, account.locale);
+    });
+  }
+
+  expireGoogleAccount(): void {
+    this.db.prepare(`UPDATE google_account SET expired = 1 WHERE id = 1`).run();
+  }
+
+  clearGoogleAccount(): void {
+    this.transaction(() => {
+      this.db.prepare(`DELETE FROM google_account`).run();
+      this.clearDriveRows();
+    });
+  }
+
+  private clearDriveRows(): void {
+    this.db.exec(`DELETE FROM drive_saves; DELETE FROM drive_folders; DELETE FROM bot_connectors WHERE connector = 'google_drive';`);
+  }
+
+  driveFolder(key: string): string | undefined {
+    return (this.db.prepare(`SELECT drive_id FROM drive_folders WHERE key = ?`).get(key) as { drive_id: string } | undefined)?.drive_id;
+  }
+
+  setDriveFolder(key: string, id: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO drive_folders (key, drive_id) VALUES (?, ?)`).run(key, id);
+  }
+
+  driveSummary(): Pick<DriveView, 'saved' | 'lastSavedAt'> {
+    return this.db.prepare(`SELECT count(*) AS saved, max(saved_at) AS lastSavedAt FROM drive_saves`).get() as unknown as Pick<DriveView, 'saved' | 'lastSavedAt'>;
+  }
+
+  driveSaved(botId: string): DriveSaved[] {
+    return this.db.prepare(`SELECT artifact_key AS key, kind, url, saved_at AS savedAt FROM drive_saves
+      WHERE bot_id = ? ORDER BY saved_at DESC, artifact_key, kind`).all(botId) as unknown as DriveSaved[];
+  }
+
+  driveFile(botId: string, key: string, kind: DriveSaved['kind']): string | undefined {
+    return (this.db.prepare(`SELECT drive_id FROM drive_saves WHERE bot_id = ? AND artifact_key = ? AND kind = ?`)
+      .get(botId, key, kind) as { drive_id: string } | undefined)?.drive_id;
+  }
+
+  recordDriveSave(botId: string, file: StoredDriveSave): void {
+    this.db.prepare(`INSERT OR REPLACE INTO drive_saves (bot_id, artifact_key, kind, drive_id, url, saved_at)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(botId, file.key, file.kind, file.id, file.url, file.savedAt);
   }
 
   private connectorRows(botId: string): BotConnector[] {

@@ -13,7 +13,7 @@ import { hash } from '@byok-sdk/server/execution-core/canonical';
 import brand from '../../../brand.config.ts';
 import type { BoardMethods } from '../../bridge/domains/board.ts';
 import type { BotMethods } from '../../bridge/domains/bot.ts';
-import type { RoomMethods } from '../../bridge/domains/room.ts';
+import type { GroupMethods } from '../../bridge/domains/group.ts';
 import type { RoutineMethods } from '../../bridge/domains/routine.ts';
 import type { ThreadMethods } from '../../bridge/domains/thread.ts';
 import { BridgeError } from '../../bridge/protocol.ts';
@@ -28,7 +28,8 @@ import { dreamingOption, settingsFile, settingsStore } from '../settings/store.t
 import type { ProviderExhaustionView, ProviderModelView, ProviderQuotaSummary, ProvidersView } from '../settings/types.ts';
 import { autonomyParams, autonomyView } from '../autonomy/view.ts';
 import { checkConnectorSwitch, connectorsParams, connectorsView, setConnectorParams } from '../connectors/view.ts';
-import { roomIdParam, roomPost, roomProfile, roomSummaries, roomView } from '../rooms/view.ts';
+import { TopicService } from '../groups/service.ts';
+import { groupProfile, idParam, pinParams, topicPost } from '../groups/view.ts';
 import { lifecycleParams, routineViews } from '../routines/view.ts';
 import { BotResources } from '../resources/service.ts';
 import { StoreConflictError } from '../store/store.ts';
@@ -42,7 +43,7 @@ import { Conversation, routineTimeZones } from './conversation.ts';
  * custody receipt (`ProviderProfiles`).
  * Closing first drains the widget calls, then ends the external-operation sessions, then closes the conversation (and its K8 ledger) before domain composition closes the store; the daemon stops after every domain closed.
  */
-export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods & RoutineMethods & RoomMethods>> {
+export async function createK8Domain(context: HostContext): Promise<HostDomain<BoardMethods & BotMethods & ThreadMethods & RoutineMethods & GroupMethods>> {
   const { deviceId } = context.daemon.status();
   if (deviceId === undefined) throw new Error('The daemon has no device id after start');
   const hostDir = path.join(context.hostStorageRoot, 'host');
@@ -57,7 +58,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   let conversation: Conversation;
   let closed = false;
   const effects = context.effects;
-  const watches = context.watches;
+  const { watches, google } = context;
   const toolsets = context.mcpToolsets;
   const skills = context.skills;
   // ADR-043 revised: Bot resource folders stay in the Host store and reach executor reader Turns through K8 `resolveOfferOptions`.
@@ -70,6 +71,13 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
   });
   // ADR-059 D14: the connection is device-wide; the Bots that may use it are the store's switches.
   const watchOptions = watches?.k8Options(() => store.connectorBots('cloudflare'));
+  // ADR-0077: a Bot's new reply may call another Bot into a topic; the scan starts once the posts left over are given again.
+  const topics = new TopicService({ store, conversation: () => conversation, changed: context.changed });
+  let topicsLive = false;
+  const changed = () => {
+    context.changed();
+    if (topicsLive) topics.scan();
+  };
   try {
     catalog = catalogOf(await context.profiles.load());
     for (const id of toolsets.defaultToolsetIds) store.initializeDefaultToolset(id);
@@ -81,7 +89,7 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       runtime: context.runtime,
       resourceFolders: botId => resources.folders(botId),
       onBotCreated: bot => context.offerOptions.bind(bot.resolveOfferOptions),
-      changed: context.changed,
+      changed,
       timeZones: routineTimeZones(),
       draftChoices: () => createBotDraftChoices({
         models: catalog.choices.map(choice => choice.id),
@@ -129,6 +137,8 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
     await opened?.close();
     throw error;
   }
+  await topics.recover();
+  topicsLive = true;
   toolsets.bindPolicy({
     bots: () => store.bots(),
     active: () => conversation.activeToolsetUses(),
@@ -352,15 +362,15 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
       },
       'bot.connectors': params => {
         const { botId } = connectorsParams(params);
-        return connectorsView(store, watches, botId, conversation.bot.liveWatches(botId).length);
+        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length);
       },
       // ADR-059 D14: K8 reads the switches with the watch facts at its next sync, so the Bot's next Turn has them.
       'bot.setConnector': params => {
         const { botId, connector, enabled } = setConnectorParams(params);
-        checkConnectorSwitch(watches, enabled);
+        checkConnectorSwitch(watches, google?.view(), connector, enabled);
         store.setBotConnector(botId, connector, enabled);
         service.changed();
-        return connectorsView(store, watches, botId, conversation.bot.liveWatches(botId).length);
+        return connectorsView(store, watches, google?.view(), botId, conversation.bot.liveWatches(botId).length);
       },
       'bot.setAutonomy': async params => {
         const { botId, autonomy } = autonomyParams(params);
@@ -395,32 +405,40 @@ export async function createK8Domain(context: HostContext): Promise<HostDomain<B
         service.changed();
         return null;
       },
-      'room.list': () => roomSummaries(store.rooms(), store.roomTimes()),
-      'room.view': params => {
-        const roomId = roomIdParam(params, 'room.view', 'roomId');
-        const room = store.rooms().find(entry => entry.id === roomId && !entry.archived);
-        if (!room) throw new StoreConflictError(`Unknown room ${roomId}`);
-        return roomView(room, store.roomMessages(roomId), conversation.bot.snapshot().team);
+      'group.list': () => topics.list(),
+      'group.view': params => topics.view(idParam(params, 'group.view', 'groupId')),
+      'group.save': params => {
+        topics.saveGroup(groupProfile(params));
+        return null;
       },
-      'room.save': async params => {
-        await conversation.saveRoom(roomProfile(params));
+      'group.archive': async params => {
+        await topics.archiveGroup(idParam(params, 'group.archive', 'id'));
         service.changed();
         return null;
       },
-      'room.archive': async params => {
-        await conversation.archiveRoom(roomIdParam(params, 'room.archive', 'id'));
-        service.changed();
+      'group.topic': params => topics.topic(idParam(params, 'group.topic', 'topicId')),
+      'group.post': async params => {
+        try {
+          return { topicId: await topics.post(topicPost(params)) };
+        } finally {
+          service.changed();
+        }
+      },
+      'group.pinTopic': params => {
+        const { topicId, pinned } = pinParams(params);
+        topics.pin(topicId, pinned);
         return null;
       },
-      'room.send': async params => {
-        const post = roomPost(params);
-        await conversation.postToRoom(post.actionId, post.roomId, post.text, post.mentions);
+      'group.archiveTopic': async params => {
+        await topics.archiveTopic(idParam(params, 'group.archiveTopic', 'topicId'));
         service.changed();
         return null;
       },
     },
     close: async () => {
       closed = true;
+      topicsLive = false;
+      await topics.settled();
       unsubscribe();
       service.close();
       await widgets.close();
