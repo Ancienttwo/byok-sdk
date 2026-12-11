@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { NativeOAuth, type OAuthOptions } from '../oauth/native.ts';
 import { GRAPH_ORIGIN, graphReply, graphUrl } from './graph.ts';
 
-const account = z.object({ id: z.string().min(1), mail: z.email() });
+// Many personal and some work accounts have no `mail`; the user principal name is always present.
+const account = z.object({ id: z.string().min(1), mail: z.email().nullish(), userPrincipalName: z.string().min(1) });
 
 interface MicrosoftOAuthOptions extends OAuthOptions {
   readonly clientId: string;
@@ -24,12 +25,12 @@ export class MicrosoftOAuth extends NativeOAuth {
       authorizeParams: { prompt: 'consent' },
       client: () => ({ client_id: clientId }),
       readAccount: async (grant, signal) => {
-        const response = await fetch(graphUrl('/me?$select=id,mail', graphOrigin), {
+        const response = await fetch(graphUrl('/me?$select=id,mail,userPrincipalName', graphOrigin), {
           headers: { Authorization: `Bearer ${grant.access_token}` }, redirect: 'error',
           signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
         });
-        const { id, mail } = await graphReply(response, account);
-        return { subject: id, email: mail };
+        const { id, mail, userPrincipalName } = await graphReply(response, account);
+        return { subject: id, email: mail ?? userPrincipalName };
       },
     }, options);
   }

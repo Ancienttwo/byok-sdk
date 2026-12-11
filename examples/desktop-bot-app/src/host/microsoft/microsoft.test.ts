@@ -17,6 +17,7 @@ import { MicrosoftConnection } from './service.ts';
 const CLIENT = 'public-microsoft-client';
 const CREDENTIAL = 'microsoft-fixture';
 const EMAIL = 'person@example.com';
+const PRINCIPAL = 'person@outlook.com';
 const BASE_SCOPES = ['openid', 'email', 'offline_access', 'User.Read'];
 const ROOT = '/v1.0/me/drive/special/approot';
 const OAUTH = '/common/oauth2/v2.0';
@@ -59,6 +60,7 @@ async function fixture() {
   const rendered: string[] = [];
   const refreshErrors = { denied: false };
   const missing = new Set<string>();
+  const profile: { mail: string | null } = { mail: EMAIL };
   let nextLogin = receipt<OAuthLoginEvent>();
   let opened = receipt<{ status: number; text: string }>();
   let scopes = '';
@@ -108,7 +110,7 @@ async function fixture() {
           else json({ access_token: 'latest-access', expires_in: 30 });
         } else json({ error: 'unexpected_grant' }, 400);
       } else if (path === '/v1.0/me' && method === 'GET') {
-        json({ id: 'account-id', mail: EMAIL });
+        json({ id: 'account-id', mail: profile.mail, userPrincipalName: PRINCIPAL });
       } else if (path === ROOT && method === 'GET') {
         json(item('root'));
       } else if (path === '/v1.0/me/drive/items/root/children' && method === 'POST') {
@@ -173,14 +175,14 @@ async function fixture() {
     nextLogin = receipt<OAuthLoginEvent>();
     opened = receipt();
     expect(m['microsoft.connect']({ mode, services, locale: 'zh-Hant' })).toMatchObject({ state: 'signing_in' });
-    expect(await nextLogin.promise).toEqual({ state: 'succeeded', email: EMAIL });
+    expect(await nextLogin.promise).toEqual({ state: 'succeeded', email: profile.mail ?? PRINCIPAL });
     return mode === 'browser' ? opened.promise : undefined;
   };
   const save = (target: OneDriveSaveTarget) =>
     d['onedrive.save']({ botId: BOT, target });
   return {
     m, d, save, outlook: new Outlook(microsoft, server.url), store, signIn, calls, secrets, events, intervals, rendered,
-    missing, refreshErrors, advance: () => { now += 30_001; },
+    missing, refreshErrors, profile, advance: () => { now += 30_001; },
   };
 }
 
@@ -213,6 +215,14 @@ describe('Microsoft 365 Host', () => {
     expect(f.store.oauthAccounts('microsoft').read()).toEqual({
       subject: 'account-id', email: EMAIL, scopes: parameters.get('scope'), locale: 'zh-Hant', expired: 0,
     });
+  });
+
+  it('falls back to the user principal name when the Graph profile has no mail', async () => {
+    const f = await fixture();
+    f.profile.mail = null;
+    await f.signIn();
+    expect(f.calls.find(call => call.url.pathname === '/v1.0/me')?.url.searchParams.get('$select')).toBe('id,mail,userPrincipalName');
+    expect(f.m['microsoft.view'](undefined)).toMatchObject({ state: 'connected', email: PRINCIPAL });
   });
 
   it('polls a Microsoft device challenge with the same client and re-consents with the union', async () => {
