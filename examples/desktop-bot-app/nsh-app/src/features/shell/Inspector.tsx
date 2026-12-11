@@ -3,7 +3,7 @@ import { QuietEmpty } from "./EmptyStates.tsx";
 import { cleanup, effect, Scroll, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { shortcutLabel } from "../../desktop.ts";
 import {
-  boardShown,
+  allBotsPanel,
   boardView,
   botSettingsTabOpen,
   claimInspectorTabFocus,
@@ -171,7 +171,7 @@ export function Inspector() {
       </If>
       <If when={(inspector() === "threads" && panelThreadId() === null) || inspector() === "library"}>
         <Scroll testID="inspector-scroll" class="flex-1" contentClass="p-4 gap-4">
-          <If when={!boardShown()} else={<OverviewPanel />}>
+          <If when={!allBotsPanel()} else={<OverviewPanel />}>
             <If when={selectedBot()} else={<QuietEmpty icon="panel-right" title={t("shell.noBot")} />}>
               {(bot) => (
                 <View class="gap-4">
@@ -202,7 +202,7 @@ interface ClosableTabEntry {
 
 /** The Bot whose settings the settings tab shows: the selected one, unless it is archived or the overview shows. */
 const settingsBot = (): BotView | undefined => {
-  if (boardShown()) return undefined;
+  if (allBotsPanel()) return undefined;
   const bot = selectedBot();
   return bot === undefined || bot.archived ? undefined : bot;
 };
@@ -428,7 +428,7 @@ function filteredGroups(botId: string | null): readonly ThreadGroup[] {
 
 /** The threads that wait on the owner (the selected Bot's, or every Bot's over the overview): they need you, or are ready for review. */
 function threadsWaiting(): number {
-  return ((boardShown() ? boardView()?.groups : selectedBotThreads()?.groups) ?? [])
+  return ((allBotsPanel() ? boardView()?.groups : selectedBotThreads()?.groups) ?? [])
     .filter((group) => group.status === "needs_you" || group.status === "ready_for_review")
     .reduce((sum, group) => sum + group.total, 0);
 }

@@ -25,24 +25,10 @@ export interface BotRow extends BotProfile {
   readonly archived: boolean;
 }
 
-/** The roster at one revision: the store's team revision, its unarchived Bots and its unarchived rooms, oldest first. */
+/** The roster at one revision: the store's team revision and its unarchived Bots, oldest first. */
 export interface Roster {
   readonly revision: number;
   readonly bots: readonly BotProfile[];
-  readonly rooms: readonly RoomProfile[];
-}
-
-/**
- * One room of the roster (#2713): a group channel of Bots. The Host store is its authority; K8 receives it in the team
- * snapshot (`rooms: 'external'`). Archive is irreversible: K8 archives a room that a later snapshot no longer lists.
- */
-export interface RoomProfile {
-  readonly id: string;
-  readonly name: string;
-  /** Roster Bot ids, distinct, in the order the owner chose them. */
-  readonly members: readonly string[];
-  /** Shown to every member seat; absent when empty. */
-  readonly announcement?: string;
 }
 
 /**
@@ -68,29 +54,66 @@ export interface BotResource {
   readonly added: number;
 }
 
-/** A room row: archived rooms included, for the UI. */
-export interface RoomRow extends RoomProfile {
-  readonly archived: boolean;
+/**
+ * One group (ADR-0077): a board of topics. It has no members: the owner calls any Bot into a topic with `@`, and a topic
+ * that calls nobody goes to the Main Bot. K8 knows nothing of groups; each called Bot works the topic in its own thread.
+ */
+export interface GroupProfile {
+  readonly id: string;
+  readonly name: string;
+  /** Given to every Bot called into one of the group's topics; empty when none. */
+  readonly announcement: string;
 }
 
-/** Who a room post addresses: the members it mentions, or every member. */
-export type RoomMentions = readonly string[] | 'all';
+/** A group row: archived groups included. Archive is irreversible: nothing can be posted in the group again. */
+export interface GroupRow extends GroupProfile {
+  readonly archived: boolean;
+  readonly created: number;
+}
 
 /**
- * One room message in commit order (`seq`). An owner post is `from: 'user'` and keyed by the renderer's action id; its
- * `roundId` is K8's once K8 committed it. A Bot post comes from K8's `room-message:` projection, keyed by its seat id.
+ * One topic of a group: its title is the first line of its first post. A pinned topic lists first. Archive is
+ * irreversible: nothing can be posted in the topic again, and the threads of the Bots working it close.
  */
-export interface RoomMessageRecord {
-  readonly seq: number;
-  readonly roomId: string;
+export interface TopicRow {
   readonly id: string;
-  readonly from: string;
+  readonly groupId: string;
+  readonly title: string;
+  readonly created: number;
+  readonly pinned: boolean;
+  readonly archived: boolean;
+  /** The transcript `seq` up to which the owner read the topic's replies. */
+  readonly viewed: number;
+}
+
+/**
+ * One post that calls Bots into a topic, keyed by its action id: an owner post (`author: 'user'`, its first one included,
+ * keyed by the renderer's action id), or a Bot's reply that calls other Bots by name (`author`: that Bot). `mentions` are
+ * the Bots it called; `targets` are the Bots it goes to (the mentions, or else for an owner post the Bots already working
+ * the topic, or else the Main Bot), fixed when it was written. `delivered`: every target's thread took it.
+ */
+export interface TopicPostRecord {
+  readonly seq: number;
+  readonly topicId: string;
+  readonly actionId: string;
+  readonly author: string;
   readonly text: string;
-  readonly late: boolean;
+  readonly mentions: readonly string[];
+  readonly targets: readonly string[];
   readonly at: number;
-  readonly actionId?: string;
-  readonly mentions?: RoomMentions;
-  readonly roundId?: string;
+  readonly delivered: boolean;
+}
+
+/**
+ * One Bot called into a topic: by whom first (`user` for the owner, else the calling Bot's id), when, and `scanned`, the
+ * transcript `seq` up to which its replies were read for calls of other Bots. The Bot works the topic from its `main`.
+ */
+export interface TopicBotRow {
+  readonly topicId: string;
+  readonly botId: string;
+  readonly calledBy: string;
+  readonly joined: number;
+  readonly scanned: number;
 }
 
 /**

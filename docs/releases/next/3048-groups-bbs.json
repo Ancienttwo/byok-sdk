@@ -1,0 +1,11 @@
+[
+  {
+    "id": "desktop-groups-bbs",
+    "impact": "breaking",
+    "summary": "The desktop example replaces Rooms with groups as boards of topics: bridge 31 group.* replaces room.*, and Host store schema 16 replaces the room tables with group and topic tables and refuses older stores with no migration.",
+    "migration": "docs/releases/next/3048-groups-bbs.md#desktop-groups-become-boards-of-topics-3048",
+    "items": [
+      "behavior:desktop-groups-bbs"
+    ]
+  }
+]
