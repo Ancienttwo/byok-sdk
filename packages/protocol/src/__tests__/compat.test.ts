@@ -30,7 +30,7 @@ import {
   steerRefusalEnvelopeId,
   type MessageType,
 } from '../index';
-import { AgentMemorySelectionSchema } from '../messages';
+import { AgentMemorySelectionSchema } from '../messages-task-offer';
 import { type WireAddition } from '../wire-additions';
 
 /** Frozen former majors, v9 corpus coverage, and the published v8 rejection oracle. */

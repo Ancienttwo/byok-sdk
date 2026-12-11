@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentHomeProjectionAgentRefSchema } from './messages.js';
+import { AgentHomeProjectionAgentRefSchema } from './messages-conn.js';
 
 /**
  * Host-approved Agent memory intents — the wire half.

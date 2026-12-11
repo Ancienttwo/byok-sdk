@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createEnvelope, decodeEnvelope, MESSAGE_PAYLOAD_SCHEMAS } from '../index';
-import { ConnHelloPayloadSchema, HarnessInfoSchema } from '../messages';
+import { ConnHelloPayloadSchema, HarnessInfoSchema } from '../messages-conn';
 
 /**
  * M4 Phase 4: the version-negotiation compat-matrix drill. A self-contained

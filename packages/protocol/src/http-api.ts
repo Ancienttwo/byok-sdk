@@ -7,7 +7,7 @@ import {
   HarnessInventorySchema,
   RuntimeUnavailableListSchema,
   AgentHomeProjectionAgentRefSchema,
-} from './messages.js';
+} from './messages-conn.js';
 import {
   InputPreparationProfileIdSchema,
   InputPreparationPolicyRevisionSchema,

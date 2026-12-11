@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AgentEgressContentHashSchema, AgentEgressPolicyRevisionSchema } from './agent-egress.js';
-import { AgentRefSchema, RuntimeIdSchema } from './messages.js';
+import { AgentRefSchema, RuntimeIdSchema } from './messages-conn.js';
 import { SealedMemoryProjectionSchema } from './sealed-payload.js';
 
 /** One hosted projection is bounded before it enters the redaction or storage seam. */
