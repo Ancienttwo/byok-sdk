@@ -9,7 +9,7 @@ import {
   settingsToolset,
 } from "../../store.ts";
 import { PageIntro, Row, Section, TechnicalDetails, type DetailFact } from "./SettingsLayout.tsx";
-import { Alert, AlertDescription, AlertTitle, Badge, type BadgeVariant, Button, Field, FieldDescription, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea } from "../../ui/index.ts";
+import { Badge, type BadgeVariant, Button, Field, FieldDescription, FieldLabel, Input, Item, ItemActions, ItemContent, ItemDescription, ItemTitle, Select, Spinner, Textarea } from "../../ui/index.ts";
 
 /** StatusGlyphs (DESIGN.md §17): only a toolset that needs the person (warning) or cannot run (danger) is coloured. */
 const LIFECYCLE_BADGE = {
@@ -387,15 +387,7 @@ function McpRegistry() {
                   </View>
                 </If>
               </Section>
-              <Alert
-                variant="default"
-                testID="mcp-own-settings"
-              >
-                <AlertTitle>{t("mcp.ownSettingsTitle")}</AlertTitle>
-                <If when={t("mcp.nativeSettingsNote")}>
-                  <AlertDescription>{t("mcp.nativeSettingsNote")}</AlertDescription>
-                </If>
-              </Alert>
+              <Text testID="mcp-own-settings" class="text-xs text-muted-foreground">{t("mcp.nativeSettingsNote")}</Text>
             </View>
             <View class="flex-1 min-w-72">
               <If

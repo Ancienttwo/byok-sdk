@@ -48,7 +48,7 @@ export type BotSettingsSection = "profile" | "tools" | "memory" | "files";
 export type InspectorPane = InspectorTab | "document";
 export type SettingsPage =
   | "general" | "agents" | "agents/pi" | "usage" | "skills" | "connectors" | "effects" | "permissions" | "updates"
-  | "device" | "mcp" | "recovery";
+  | "device" | "mcp" | "apps";
 /** The window's one route (DESIGN.md §16). `gallery` exists in development builds only. */
 export type Route =
   | { readonly mode: "bots" }
@@ -58,13 +58,14 @@ export type Route =
 /**
  * The settings navigation (DESIGN.md §21, plain-app redesign 2026-12-07): groups split by a hairline, everyday pages
  * first, then what the app connects to, then updates; the last group, Advanced, holds what only a technical person
- * needs. `agents/pi` is reached from AI accounts. Connectors also holds Connect apps.
+ * needs. `agents/pi` is reached from AI accounts. Connections holds the product account; Advanced › Use from other apps
+ * holds the MCP server other apps use, shown only when the build has one.
  */
 export const SETTINGS_NAV: readonly { readonly advanced: boolean; readonly pages: readonly SettingsPage[] }[] = [
   { advanced: false, pages: ["general", "agents", "usage"] },
   { advanced: false, pages: ["skills", "connectors", "effects", "permissions"] },
   { advanced: false, pages: ["updates"] },
-  { advanced: true, pages: ["device", "mcp", "recovery"] },
+  { advanced: true, pages: ["device", "mcp", "apps"] },
 ];
 /** The settings pages in navigation order. */
 export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_NAV.flatMap((group) => group.pages);
@@ -1688,7 +1689,7 @@ export function selectSettingsToolset(id: string | null): void {
 }
 
 /** A connector of Settings › Connections (#2993): Cloudflare, the product account, other apps on this computer. */
-export type ConnectionId = "cloudflare" | "account" | "apps";
+export type ConnectionId = "cloudflare" | "account";
 
 /** The connector Settings › Connections shows in its detail pane, or null for the first one listed. */
 export const settingsConnection = () => settingsConnectionSignal();

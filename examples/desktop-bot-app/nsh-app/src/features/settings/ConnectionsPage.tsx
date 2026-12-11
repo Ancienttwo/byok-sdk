@@ -1,14 +1,16 @@
 import { signal, Text, View } from "nsh";
 import { t } from "../../i18n.ts";
+import { bridgeErrorText } from "../../statusCopy.ts";
 import {
   connectView,
   hostReady,
+  reloadConnectView,
   selectSettingsConnection,
   settingsConnection,
   watchView,
   type ConnectionId,
 } from "../../store.ts";
-import { cn, Empty, EmptyHeader, EmptyTitle, Icon, type IconName, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Select } from "../../ui/index.ts";
+import { Button, cn, Empty, EmptyHeader, EmptyTitle, Icon, type IconName, Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle, Select } from "../../ui/index.ts";
 import { ConnectAppsPage } from "./ConnectAppsPage.tsx";
 import { ConnectorsPage } from "./ConnectorsPage.tsx";
 import { PageIntro } from "./SettingsLayout.tsx";
@@ -55,30 +57,23 @@ function accountHealth(): Health {
   return "off";
 }
 
-function appsHealth(): Health {
-  if (connectView.error() !== undefined) return "error";
-  const mcp = connectView()?.inboundMcp;
-  if (mcp == null) return "checking";
-  return mcp.enabled ? "connected" : "off";
-}
-
 /**
- * The connectors this build has, in a fixed order: Cloudflare (when the build has watches), its product account and the
- * MCP server for other apps on this computer (each when the build has it, ADR-065 D2). A failed read keeps its rows, so
- * the error and Retry stay one click away.
+ * The connectors this build has, in a fixed order: Cloudflare (when the build has watches) and its product account (when
+ * the build has one, ADR-065 D2). The MCP server for other apps lives in Advanced › Use from other apps.
  */
 function connections(): Connection[] {
   const list: Connection[] = [];
   if (watchView() !== null) list.push({ id: "cloudflare", title: "Cloudflare", icon: "globe", health: cloudflareHealth() });
   const connect = connectView();
-  const failed = connectView.error() !== undefined;
   if (connect?.account != null) {
     list.push({ id: "account", title: t("connect.account.title", { product: connect.account.label }), icon: "user-round", health: accountHealth() });
   }
-  if (connect?.inboundMcp != null || (failed && connect === undefined)) {
-    list.push({ id: "apps", title: t("connect.mcp.title"), icon: "monitor", health: appsHealth() });
-  }
   return list;
+}
+
+function firstReadFailure(): string | null {
+  const error = connectView.error();
+  return connectView() === undefined && error !== undefined ? bridgeErrorText(error) : null;
 }
 
 const healthLabel = (health: Health) => t(`connections.health.${health}`);
@@ -97,6 +92,17 @@ export function ConnectionsPage() {
   return (
     <View testID="connections-page" class="gap-6" onLayout={(event) => width.set(event.bounds.size.width)}>
       <PageIntro text={hostReady() ? t("connectors.intro") : t("settings.wait")} />
+      {/* A first read that failed lists no account, so its error and Retry show here; a later one shows in the pane. */}
+      <If when={firstReadFailure()}>
+        {(message) => (
+          <View role="alert" testID="connect-error" class="flex-row items-center gap-3">
+            <Text class="flex-1 text-xs text-destructive">{t("connect.unavailable", { error: message() })}</Text>
+            <Button testID="connect-retry" variant="outline" size="sm" loading={connectView.loading()} onPress={reloadConnectView}>
+              {t("common.retry")}
+            </Button>
+          </View>
+        )}
+      </If>
       <If when={hostReady() && list().length === 0 && watchView() === null && connectView() !== undefined}>
         <Empty testID="connectors-none">
           <EmptyHeader>
@@ -149,7 +155,7 @@ export function ConnectionsPage() {
               {/* One pane per connector: keyed so its local state (a sign-in, a dialog) starts fresh. */}
               <Each of={[current().id]} key={(id) => id}>
                 {(id) =>
-                  id() === "cloudflare" ? <ConnectorsPage /> : <ConnectAppsPage part={id() === "account" ? "account" : "apps"} />
+                  id() === "cloudflare" ? <ConnectorsPage /> : <ConnectAppsPage part="account" />
                 }
               </Each>
             </View>

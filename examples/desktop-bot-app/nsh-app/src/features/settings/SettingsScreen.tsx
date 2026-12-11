@@ -20,6 +20,7 @@ import { KeysScreen, type KeysScreenProps } from "../keys/KeysScreen.tsx";
 import { LoginItemControl } from "../shell/LoginItemControl.tsx";
 import { DiagnosticsExportButton } from "../shell/RecoveryPanel.tsx";
 import { AgentsPanel } from "./AgentsPanel.tsx";
+import { ConnectAppsPage } from "./ConnectAppsPage.tsx";
 import { ConnectionsPage } from "./ConnectionsPage.tsx";
 import { BotComponentsSection } from "./BotComponentsSection.tsx";
 import { DevicePanel } from "./DevicePanel.tsx";
@@ -28,7 +29,7 @@ import { ExternalOperationsPage } from "./ExternalOperationsPage.tsx";
 import { LanguageSetting } from "./LanguageSetting.tsx";
 import { McpPanel } from "./McpPanel.tsx";
 import { PriceConventionSetting } from "./PriceConventionSetting.tsx";
-import { RecoveryPage } from "./RecoveryPage.tsx";
+import { StartOverSection, UpdateSnapshot } from "./RecoverySections.tsx";
 import { ProvidersSection } from "./ProvidersSection.tsx";
 import { PageIntro, Row, Section } from "./SettingsLayout.tsx";
 import { PermissionsPage } from "./PermissionsPage.tsx";
@@ -220,6 +221,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
               </Row>
             </If>
           </Section>
+          <StartOverSection />
         </View>
       </If>
 
@@ -314,12 +316,13 @@ export function SettingsScreen(props: SettingsScreenProps) {
         <View testID="settings-page-updates" class="gap-6">
           <PageIntro text={t("update.intro")} />
           <UpdateSettings releasePageUrl={brand.releasePageUrl} allowedOrigins={brand.externalOrigins} />
+          <UpdateSnapshot />
         </View>
       </If>
 
-      <If when={props.page === "recovery"}>
-        <View testID="settings-page-recovery" class="gap-6">
-          <RecoveryPage />
+      <If when={props.page === "apps"}>
+        <View testID="settings-page-apps" class="gap-6">
+          <ConnectAppsPage part="apps" />
         </View>
       </If>
     </View>
