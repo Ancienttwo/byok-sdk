@@ -14,7 +14,7 @@ appliesTo:
 > - Owner 2026-12-11 裁定显示位置：**在默认浏览器中打开**，不在 NSH 内嵌 WebView，不放宽 [ADR-052](./ADR-0052-desktop-native-ui-nsh-mixed.md) D2。
 > - Owner 同日同意网页 Artifact 与 dynamic widget（gen-ui，ADR-068）的 NSH 模块分开（D1）。
 > - Council 第 1 轮（2026-12-11，Carbon，`b041e3c6a`）：Go with conditions。七项阻断已并入本稿：外壳 CSP 对 `srcdoc` 的继承（D5）、MCP 1 MiB 帧上限（D2）、导出与打开的 bridge 权威（D5、D7）、条目 key 前缀冲突（D4）、缩略图不能复用 Bot 的浏览器会话（D6）、`readOnlyToolsets` 已移除（D3）、MCP Apps 握手字段（D5）。评审全文不入库。
-> - §6 的 O1–O4 待 Owner 裁定；裁定前本 ADR 只是草案，不进实现。
+> - Owner 2026-12-11 按建议裁定 §6 的 O1–O4。
 >
 > **承接**：ADR-052 D2（禁止 `webview`）、[ADR-056](./ADR-0056-desktop-dynamic-reports.md) D18（把自带样式的 HTML 交给浏览器）、[ADR-058](./ADR-0058-external-effect-tools.md)（截图在执行进程内重编码）、[ADR-068](./ADR-0068-gen-ui-a2ui.md)（A2UI 生成式 UI；§5 回链本 ADR）。
 >
@@ -143,6 +143,8 @@ type PageRef = { botId: string; pageId: number; version?: number };
 
 ## 6. Owner 问题
 
+裁定（2026-12-11）：O1 (a)、O2 (a)、O3 (b)、O4 (b)，均按「建议」列。
+
 | # | 问题 | 选项 | 建议 |
 |---|---|---|---|
 | O1 | 第一期页面能否回传 | (a) 静态外壳文件，页面不能给 Bot 发消息或调工具；(b) Host 在 loopback 上另起一个只服务页面的监听，用一次性令牌打开，实现 `ui/message` 与 `tools/call` | (a)：零新增端口与令牌，打开与导出是同一份文件。(b) 留作 S3，做时再定令牌与工具允许清单。Carbon 同意 |
@@ -150,7 +152,7 @@ type PageRef = { botId: string; pageId: number; version?: number };
 | O3 | 已连接的第三方 MCP server 带 `_meta.ui.resourceUri` 的工具结果怎么显示 | (a) 第一期就按 D5 打开；(b) 放到 S3 | (b)：第三方页面通常要外部来源和 `tools/call` 回连，静态外壳里不能用。Carbon 同意 |
 | O4 | 发布到网址 | (a) 不做，只导出文件；(b) 发布到用户自己的 Cloudflare 账号 | (b) 作为 S4：用户已有 Cloudflare 连接与 `cf` CLI，复用 watch 的部署路径；公开前用确认卡再确认一次。Carbon 同意 |
 
-## 7. 实施切片（裁定后）
+## 7. 实施切片
 
 | 切片 | 内容 | 执行 |
 |---|---|---|
